@@ -18,8 +18,36 @@ pub(in super::super) use transport::Links;
 // write, without copying every source node on each read-only solve.
 #[derive(Clone, Default)]
 pub(super) struct Sites {
-    occurrences: Vec<(Id, Node)>,
+    occurrences: Vec<(Occurrence, Node)>,
     links: Vec<(Node, Links)>,
+}
+
+// Every expression already has a dispatch site. Remember its eligibility
+// as a diagnostic witness at collection time, before lower bounds change.
+// A port index fits in half the usize range because ports live in a Vec.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Occurrence(usize);
+
+impl Occurrence {
+    fn new(port: Id, producer: bool) -> Self {
+        const { assert!(size_of::<Port>() >= 2) }
+        Self(port * 2 + usize::from(producer))
+    }
+
+    fn port(self) -> Id {
+        self.0 / 2
+    }
+}
+
+impl Sites {
+    // Only the first conflict needs a witness. Look up the first eligible
+    // occurrence before a successful solve consumes the dispatch sites.
+    pub(super) fn producer(&self, id: Id) -> Option<&Node> {
+        let key = Occurrence::new(id, true);
+        self.occurrences
+            .iter()
+            .find_map(|(k, n)| (*k == key).then_some(n))
+    }
 }
 
 // DispatchRepresentation.get_iff and InstantiatedDispatch.read_iff.
@@ -95,17 +123,24 @@ impl Graph {
         self.direct_inputs.insert(ports, site.clone());
     }
 
-    // GroundedDispatch.delivered_iff. This exact key was chosen before
-    // consuming the demand. Keep it on its original source occurrence
-    // only. The packed pass already carries the two widening keys.
-    pub(super) fn retain_input(&mut self, ports: (Id, Id, Id), key: Base) {
-        if matches!(key, Base::Int | Base::Str | Base::Bool)
-            && let Some(site) = self.direct_inputs.remove(&ports)
-        {
+    // GroundedDispatch.delivered_iff. Retain the selected key both
+    // at the direct site and through reopened dictionary slots. The
+    // packed pass already carries widening keys on scalars. A list
+    // needs its element key even when the element widens.
+    pub(super) fn retain_input(&mut self, source: Id, selector: &Selector, item: Id, key: Base) {
+        let list = selector.unary().is_some() && self.lists.contains_key(&source);
+        if !list && !matches!(key, Base::Int | Base::Str | Base::Bool) {
+            return;
+        }
+        let ports = (source, selector.port, item);
+        if let Some(site) = self.direct_inputs.remove(&ports) {
             #[cfg(test)]
-            attached::output_replay::grounded::emit(&site, ports);
+            if !list {
+                attached::output_replay::grounded::emit(&site, ports);
+            }
             self.inner_representations.push((site, key));
         }
+        self.retain_role_key(item, selector, key);
     }
 
     // The formal port, not just the particular value that arrived,
@@ -117,7 +152,19 @@ impl Graph {
     }
 
     pub(in super::super) fn representation_site(&mut self, i: Id, n: &Node) {
-        self.dispatch.edit().occurrences.push((i, n.clone()));
+        self.dispatch
+            .edit()
+            .occurrences
+            .push((Occurrence::new(i, false), n.clone()));
+    }
+
+    pub(in super::super) fn expression_site(&mut self, id: Id, node: &Node) {
+        let producer = self.ports[id].lower != Bound::NEVER || node.kind() == K::OperatorChain;
+        self.empty_site(id, node);
+        self.dispatch
+            .edit()
+            .occurrences
+            .push((Occurrence::new(id, producer), node.clone()));
     }
 
     pub(in super::super) fn prepare_dispatch(&mut self, open: bool) -> Option<Arc<Cache>> {
@@ -171,7 +218,7 @@ impl Graph {
             self.inner_representations.extend(
                 sites
                     .iter()
-                    .filter_map(|(i, n)| Some((n.clone(), base.get(*i)?))),
+                    .filter_map(|(i, n)| Some((n.clone(), base.get(i.port())?))),
             );
         }
         if active && !links.is_empty() {
@@ -203,7 +250,7 @@ impl Graph {
                 requests: groups::requests(self, &sites),
                 sites: sites
                     .into_iter()
-                    .map(|(i, n)| (Site::new(&n, 0), i))
+                    .map(|(i, n)| (Site::new(&n, 0), i.port()))
                     .collect(),
             })
         })
@@ -278,6 +325,7 @@ impl Graph {
 
     pub(in super::super) fn take_representations(&mut self) -> Vec<(Node, Base)> {
         self.prepare_dispatch(false);
+        self.collect_role_keys();
         std::mem::take(&mut self.inner_representations)
     }
 }
@@ -305,8 +353,8 @@ pub(in super::super) struct Cache {
     base: Table,
     has_wide: bool,
     requests: Option<Box<groups::Requests>>,
-    sites: HashMap<Site, Id>,
-    calls: HashMap<Site, Links>,
+    sites: rustc_hash::FxHashMap<Site, Id>,
+    calls: rustc_hash::FxHashMap<Site, Links>,
 }
 
 #[derive(Debug, Clone)]
@@ -367,10 +415,7 @@ impl Scheme {
                     && let Some(b) = plan.cache.base.read(&instance.incoming, *port)
                     && let Some(arg) = local.names.get_mut(name)
                 {
-                    let tag = arg.scalar_tag().recover(Some(b));
-                    if let Data::Scalar(_, e) | Data::Inferred(e, _) = arg {
-                        *arg = tag.data(e.clone());
-                    }
+                    arg.recover_representation(|| Some(b));
                 }
             }
         }
@@ -436,6 +481,14 @@ impl Instance {
         self.shared.as_ref()?.for_call(*formal)
     }
 
+    // At a binary method the field tail also has a receiver site.
+    // Its dictionary key belongs to the argument at application time.
+    pub(in super::super::super) fn apply_method_argument(&self, node: &Node, value: &mut Data) {
+        value.recover_representation(|| {
+            self.shared.as_ref()?.argument(&Site::new(node, self.delta))
+        });
+    }
+
     fn lookup(&self, node: &Node) -> Option<Option<Base>> {
         let site = Site::new(node, self.delta);
         if let Some(key) = self.shared.as_ref().and_then(|g| g.get(&site)) {
@@ -447,43 +500,71 @@ impl Instance {
 }
 
 impl Driver<'_> {
+    // A partially solved call can have both locally discharged slots
+    // and slots forwarded by the caller's own specialization.
+    pub(in super::super::super) fn role_choices(
+        &self,
+        env: &Env,
+        site: &Node,
+    ) -> Option<Rc<HashMap<usize, Base>>> {
+        let forwarded = env.representations.as_ref().and_then(|p| p.for_call(site));
+        let Some(fixed) = self.decisions.fixed_roles.get(site) else {
+            return forwarded;
+        };
+        let Some(mut keys) = forwarded else {
+            return Some(fixed.clone());
+        };
+        Rc::make_mut(&mut keys).extend(fixed.iter());
+        Some(keys)
+    }
+
+    pub(in super::super::super) fn list_receiver_base(
+        &self,
+        env: &Env,
+        site: &Node,
+    ) -> Option<Base> {
+        if site.kind() != K::FieldTail {
+            return None;
+        }
+        env.representations
+            .as_ref()
+            .and_then(|p| p.shared.as_ref()?.get(&Site::new(site, p.delta)))
+            .unwrap_or_else(|| self.decisions.representations.get(site).copied())
+    }
+
     // A tag is an upper bound. Conversion stays lazy (Data::represented)
     // so a display of the unconverted payload keeps the original value.
-    pub(in super::super::super) fn at_representation(
+    #[inline]
+    pub(in super::super::super) fn apply_representation(
         &self,
         env: &Env,
         node: &Node,
-        value: Data,
-    ) -> Data {
-        self.represented_value(env.representations.as_deref(), node, value)
+        value: &mut Data,
+    ) {
+        self.apply_scoped_representation(env.representations.as_deref(), node, value)
     }
 
-    pub(in super::super::super) fn represented_value(
+    #[inline]
+    pub(in super::super::super) fn apply_scoped_representation(
         &self,
         local: Option<&Instance>,
         node: &Node,
-        value: Data,
-    ) -> Data {
-        if self.decisions.representations.is_empty() && local.is_none() {
-            return value;
-        }
-        let tag = value.scalar_tag();
-        let (Data::Scalar(_, e) | Data::Inferred(e, _)) = value else {
-            return value;
-        };
-        let selected = local
-            .and_then(|p| p.lookup(node))
-            // A direct method's non-widening key can refer to its first
-            // argument, not the receiver at this dot. Only fixed_input
-            // consumes such keys, at the dispatch point.
-            .unwrap_or_else(|| {
-                self.decisions
-                    .representations
-                    .get(node)
-                    .copied()
-                    .filter(|b| matches!(b, Base::Rat | Base::Float))
+        value: &mut Data,
+    ) {
+        if local.is_some() || !self.decisions.representations.is_empty() {
+            value.recover_representation(|| {
+                // A local decision of None still hides the global key.
+                // A direct method's non-widening key can name its first
+                // argument. Only fixed_input consumes it at dispatch.
+                local.and_then(|p| p.lookup(node)).unwrap_or_else(|| {
+                    self.decisions
+                        .representations
+                        .get(node)
+                        .copied()
+                        .filter(|b| matches!(b, Base::Rat | Base::Float))
+                })
             });
-        tag.recover(selected).data(e)
+        }
     }
 }
 
@@ -497,20 +578,53 @@ fn a_probe_can_add_and_consume_sites_without_changing_the_source_graph() {
     let mut g = Graph::default();
     let a = g.literal(Bound::scalar(Base::Int));
     let b = g.literal(Bound::scalar(Base::Float));
-    g.producer_site(a, &node);
-    g.representation_site(a, &node);
+    g.expression_site(a, &node);
 
     let mut probe = g.probe();
     assert!(std::ptr::eq(&*g.origins, &*probe.origins));
     assert!(std::ptr::eq(&*g.dispatch, &*probe.dispatch));
-    probe.producer_site(b, &node);
-    probe.representation_site(b, &node);
-    assert!(probe.origins.expressions.contains_key(&b));
-    assert!(!g.origins.expressions.contains_key(&b));
+    probe.expression_site(b, &node);
+    assert_eq!(probe.dispatch.producer(b), Some(&node));
+    assert_eq!(g.dispatch.producer(b), None);
     assert_eq!(probe.dispatch.occurrences.len(), 2);
     probe.prepare_dispatch(false);
     assert!(probe.dispatch.occurrences.is_empty());
-    assert_eq!(g.dispatch.occurrences, [(a, node)]);
+    assert_eq!(g.dispatch.occurrences.len(), 1);
+    assert_eq!(g.dispatch.producer(a), Some(&node));
+}
+
+#[cfg(test)]
+#[test]
+fn diagnostic_sites_retain_the_first_eligible_expression_at_collection_time() {
+    let text: Arc<str> = "1".into();
+    let header = Arc::new(yu_syntax::scan_header(text.clone()));
+    let parsed = yu_syntax::parse_file(text, header, Arc::default());
+    let root = Node::new_root(parsed.green().clone());
+    let chain = root
+        .descendants()
+        .find(|n| n.kind() == K::OperatorChain)
+        .unwrap();
+    let literal = chain.first_child().unwrap();
+    let mut g = Graph::default();
+    let a = g.port();
+    let b = g.port();
+    g.expression_site(a, &literal);
+    g.expression_site(b, &chain);
+    g.ports[a].lower = Bound::scalar(Base::Int);
+    g.representation_site(a, &root);
+    assert_eq!(g.dispatch.producer(a), None);
+    g.expression_site(a, &literal);
+    g.expression_site(a, &chain);
+    assert_eq!(g.dispatch.producer(a), Some(&literal));
+    assert_eq!(g.dispatch.producer(b), Some(&chain));
+    assert_eq!(
+        g.dispatch
+            .occurrences
+            .iter()
+            .map(|(i, _)| i.port())
+            .collect::<Vec<_>>(),
+        [a, b, a, a, a]
+    );
 }
 
 #[cfg(test)]

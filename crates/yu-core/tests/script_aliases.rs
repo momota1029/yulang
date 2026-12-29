@@ -137,7 +137,183 @@ pub carry(p:{values:list (item)}): [out] {values:list (item)} = {say "seen"; p}
         assert_eq!(script.run(&mut stdout, 100).unwrap(), ["42"]);
         assert_eq!(stdout, b"seen\n");
     }
-    assert!(compile("type bad = {values:list (list int)}\n0").is_err());
+}
+
+#[test]
+fn nested_sequence_fields_are_transparent_through_record_aliases() {
+    let prelude = Prelude::standard().unwrap();
+    for (field, expected) in [
+        ("list (list int)", "list (list int)"),
+        ("list row", "list (list int)"),
+        ("array (list item)", "array (list int)"),
+        ("list (array int)", "list (array int)"),
+        ("array (array int)", "array (array int)"),
+    ] {
+        let shape = format!("{{values:{field}}}");
+        let view = format!("{{values: {expected}}}");
+        for named in [false, true] {
+            let mut src = String::from("type item = int\ntype row = list item\n");
+            let ty = if named {
+                src.push_str(&format!("type payload = {shape}\n"));
+                "payload"
+            } else {
+                shape.as_str()
+            };
+            src.push_str(&format!(
+                "pub carry(p:{ty}): [out] {ty} = {{say \"seen\"; p}}\n(carry {{values:[[42]],}}).values[0][0]"
+            ));
+            let (script, types) = prelude.inspect_script(src.clone().into()).unwrap();
+            assert_eq!(
+                types,
+                [("carry".into(), Some(format!("{view} -> [out] {view}")))],
+                "{src}"
+            );
+            let mut stdout = Vec::new();
+            assert_eq!(script.run(&mut stdout, 100).unwrap(), ["42"], "{src}");
+            assert_eq!(stdout, b"seen\n");
+        }
+    }
+    let src = "type payload = {xs:list (list int)}\nmy f(p:payload)=p.xs[0][0]\nf {xs:[[false]],}";
+    assert_eq!(compile(src).err().unwrap().cause, Cause::InconsistentTypes);
+    for element in ["missing", "payload"] {
+        let src = format!("type payload = {{xs:list (list {element})}}\n0");
+        assert!(compile(&src).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn option_fields_keep_the_payload_in_aliases_and_updates() {
+    for head in ["opt", "std::data::opt::opt"] {
+        let src = format!(
+            "type row={{p:{head} int}}
+my f(a:row)=case a.p: just y -> y+1, nil -> 0
+my $a:row={{p:nil,}}
+f $a
+&a.p=just 4
+f $a"
+        );
+        assert_eq!(run(&src), ["0", "()", "5"]);
+        assert!(compile(&src.replace("just 4", "just true")).is_err());
+    }
+    let src = "type row={p:opt (list int)}
+my a:list row=[]
+a+[{p:just [2],}]";
+    assert_eq!(run(src), ["[{p: opt::just [2]}]"]);
+    assert!(compile(&src.replace("[2]", "[false]")).is_err());
+}
+
+#[test]
+fn aliases_keep_the_declaration_scope_under_option_constructors() {
+    let lib = Prelude::standard().unwrap();
+    for (payload, value, ty) in [
+        ("item", "{x:7,}", "{x: int}"),
+        ("{x:int}", "{x:7,}", "{x: int}"),
+        ("unit", "()", "()"),
+    ] {
+        let src = format!(
+            "mod data:
+    pub type bag={{v:maybe}}
+    my type maybe=opt {payload}
+    my type item={{x:int}}
+type item={{x:str}}
+type maybe=str
+pub take(x:data::bag)=x.v
+take {{v:just {value},}}"
+        );
+        let (script, types) = lib.inspect_script(src.clone().into()).unwrap();
+        assert_eq!(
+            types,
+            [("take".into(), Some(format!("{{v: opt {ty}}} -> opt {ty}")))]
+        );
+        assert!(script.run(&mut Vec::new(), 128).is_ok());
+        assert!(compile(&src.replace(value, "true")).is_err());
+    }
+    let src = "type it=opt item
+type item={x:int}
+my $cell:it=nil
+&cell=just {x:7,}
+case $cell: just r -> r.x, nil -> 0";
+    assert_eq!(run(src), ["()", "7"]);
+    assert!(compile(&src.replace("x:7", "x:false")).is_err());
+}
+
+#[test]
+fn an_alias_path_respects_a_lexical_std_module() {
+    let shadow = r#"mod std:
+    pub mod data:
+        pub mod opt:
+            pub type opt 'a with:
+                struct self:
+                    value: 'a"#;
+    let src = format!(
+        "{shadow}
+type it=std::data::opt::opt int
+pub f(x:it)=x.value
+f (std::data::opt::opt {{value:17}})"
+    );
+    assert_eq!(run(&src), ["17"]);
+    for alias in [
+        "type it=std::data::opt::opt int\nmy x:it=nil",
+        "type it=std::data::opt::opt {x:int}\nmy x:it=nil",
+        "type row={p:std::data::opt::opt int}\nmy x:row={p:nil,}",
+    ] {
+        assert!(
+            compile(&format!("{shadow}\n{alias}\nx")).is_err(),
+            "{alias}"
+        );
+    }
+}
+
+#[test]
+fn empty_lists_and_absent_options_recover_unit_columns() {
+    for name in ["()", "unit", "token"] {
+        let src = format!(
+            "type token=unit
+type batch={{items:list {name},head:opt {name}}}
+my $b:batch={{items:[],head:nil}}
+&b.items=[()]
+&b.head=just ()
+($b.items,$b.head)"
+        );
+        assert_eq!(run(&src), ["()", "()", "([()], opt::just ())"]);
+        for bad in [
+            src.replace("[()]", "[false]"),
+            src.replace("just ()", "just false"),
+        ] {
+            assert!(compile(&bad).is_err(), "{bad}");
+        }
+    }
+    let src = "type pair=(unit,int)
+type packet={entry:opt pair}
+my $p:packet={entry:nil,}
+&p.entry=just ((),7)
+$p.entry";
+    assert_eq!(run(src), ["()", "opt::just ((), 7)"]);
+    assert!(compile(&src.replace("(),7", "false,7")).is_err());
+}
+
+#[test]
+fn unused_structural_aliases_check_every_constructor_argument() {
+    for ty in [
+        "list (list H)",
+        "array (opt H)",
+        "opt (list H)",
+        "list (opt H)",
+    ] {
+        let src = format!("struct H 'a {{v:'a}}\ntype row={{x:{ty}}}");
+        let issue = compile(&src).err().expect(&src);
+        assert_eq!(&src[issue.range], "H", "{src}");
+    }
+    for src in [
+        "type row={v:opt row}",
+        "type cell=opt row\ntype row={child:cell}",
+        "type cell=opt {child:cell}",
+        "type cell=opt {v:missing}",
+        "type row={v:opt int bool}",
+        "type row={v:std::data::opt::opt int bool}",
+    ] {
+        assert!(compile(src).is_err(), "{src}");
+    }
 }
 
 #[test]
@@ -206,13 +382,8 @@ my {x:n=3} = value
         run("pub keep(p:((int,))):((int,))=p\nkeep (42,)"),
         ["(42,)"]
     );
-    let source = "type invalid = {xs:(list (list int))}\n0";
-    let e = compile(source).err().unwrap_or_else(|| panic!("{source}"));
-    assert_eq!(
-        e.cause,
-        Cause::Unsupported(yu_syntax::SyntaxKind::TypeExpression)
-    );
-    assert_eq!(&source[e.range], "list int");
+    let source = "type payload = {xs:(list (list int))}\nmy p:payload={xs:[[42]],}\np.xs[0][0]";
+    assert_eq!(run(source), ["42"]);
 }
 
 #[test]
@@ -407,6 +578,49 @@ fn empty_record_annotations_do_not_change_operation_packets() {
         ),
         ["()"]
     );
+}
+
+#[test]
+fn a_record_alias_resolves_closed_tag_fields_at_the_declaration() {
+    let src = "mod origin:
+    my type number = float
+    pub type state = {tag: :ready | :some number}
+type number = str
+type packet = {payload: origin::state}
+pub read(x:packet) = case x.payload.tag: :ready -> 0.0, :some v -> v
+read {payload: {tag: :some 7,},}
+read {payload: {tag: :ready,},}";
+    assert_eq!(run(src), ["7.0", "0.0"]);
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [(
+            "read".into(),
+            Some("{payload: {tag: :ready | :some float}} -> float".into())
+        )]
+    );
+
+    for src in [
+        "type never_tag = {tag?: :{}}\nmy f(x:never_tag) = x\nmy bad() = f {tag: :ready,}",
+        "type state = {tag: :{ready, some int}}\nmy bad():state = {tag: :some false,}",
+        "type state = {tag: :a int}\nmy f(x:state) = x\nmy bad() = f {tag: :other,}",
+    ] {
+        let err = compile(src).err().expect(src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+    for src in [
+        "type row = {tag: :some row}\n0",
+        "type row = {tag: :some missing}\n0",
+    ] {
+        assert!(compile(src).is_err(), "{src}");
+    }
+    let src = "type row = {tag: :ready | :ready}\n0";
+    let err = compile(src).err().expect(src);
+    assert_eq!(err.cause, Cause::Duplicate("ready".into()));
+    assert_eq!(err.range.start, src.rfind("ready").unwrap());
 }
 
 #[test]
@@ -614,4 +828,467 @@ catch send (keep v):
             "{src}"
         );
     }
+}
+
+const PLACES: &str = "struct p {x: int, y: int} with:
+    our a.sum = a.x + a.y
+enum e:
+    c int
+    n
+type t = p
+type u = t
+type te = e
+type tp = (u, int)
+";
+
+/// The output of a program that names `p` and `e`, and of the program that
+/// names their aliases instead.
+fn same_with_aliases(source: &str, expected: &str) {
+    let aliased = source
+        .replace("{p}", "u")
+        .replace("{e}", "te")
+        .replace("{pair}", "tp");
+    let direct = source
+        .replace("{p}", "p")
+        .replace("{e}", "e")
+        .replace("{pair}", "(p, int)");
+    for body in [direct, aliased] {
+        let source = format!("{PLACES}{body}");
+        let mut output = Vec::new();
+        compile(&source)
+            .unwrap_or_else(|e| panic!("{source}: {e:?}"))
+            .run(&mut output, 2_000)
+            .unwrap();
+        assert_eq!(String::from_utf8(output).unwrap(), expected, "{source}");
+    }
+}
+
+#[test]
+fn an_alias_of_a_nominal_type_stands_where_the_type_can() {
+    for (source, expected) in [
+        (
+            "our f(a: {p}): {p} = a\nsay: (f (p {x: 1, y: 2})).sum",
+            "3\n",
+        ),
+        ("my d: {p} = p {x: 1, y: 2}\nsay d.sum", "3\n"),
+        (
+            "my d: list {p} = [p {x: 1, y: 2}]\nsay d",
+            "[p { x: 1, y: 2 }]\n",
+        ),
+        (
+            "our f(d: {pair}) = case d:\n    (a, b) -> a.sum + b\nsay: f (p {x: 1, y: 2}, 3)",
+            "6\n",
+        ),
+        (
+            "struct o {q: {p}}\nsay: (o {q: p {x: 1, y: 2}}).q.sum",
+            "3\n",
+        ),
+        (
+            "enum w:\n    k {p}\nsay: case w::k (p {x: 1, y: 2}):\n    w::k a -> a.sum",
+            "3\n",
+        ),
+        (
+            "our f(g: {p} -> {p}) = (g (p {x: 1, y: 2})).sum\nsay: f \\a -> a",
+            "3\n",
+        ),
+        (
+            "our f(g: int -> {e}) = case g 4:\n    e::c k -> k\n    e::n -> 0\nsay: f \\a -> e::c a",
+            "4\n",
+        ),
+        (
+            "our f(a: {e}) = case a:\n    e::c k -> k\n    e::n -> 0\nsay: f: e::c 3",
+            "3\n",
+        ),
+        (
+            "act q:\n    our get: int -> {p}\nsay: (catch q::get 1:\n    q::get k, r -> r (p {x: k, y: 2})).sum",
+            "3\n",
+        ),
+        (
+            "impl Display {p}:\n    our a.show = \"P\"\nsay: p {x: 1, y: 2}",
+            "P\n",
+        ),
+        (
+            "impl Eq {p}:\n    our a.eq b = a.x == b.x\nsay: p {x: 1, y: 2} == p {x: 1, y: 3}",
+            "true\n",
+        ),
+    ] {
+        same_with_aliases(source, expected);
+    }
+}
+
+#[test]
+fn a_conversion_sees_the_type_that_an_alias_names() {
+    for (source, expected) in [
+        (
+            "our cast(a: int): {p} = p {x: a, y: 2}\nour f(a: p) = a.sum\nsay: f 3",
+            "5\n",
+        ),
+        (
+            "our cast(a: int): p = p {x: a, y: 2}\nour f(a: {p}) = a.sum\nsay: f 3",
+            "5\n",
+        ),
+        (
+            "our cast(a: int): p = p {x: a, y: 2}\nour f(a: ({p})) = a.sum\nsay: f 3",
+            "5\n",
+        ),
+        (
+            "our cast(a: int): p = p {x: a, y: 2}\nour f(a: int): {p} = a\nsay: (f 1).sum",
+            "3\n",
+        ),
+        (
+            "our cast(a: int): p = p {x: a, y: 2}\nour f(a: {pair}) = case a:\n    (z, w) -> z.sum + w\nsay: f (3, 4)",
+            "9\n",
+        ),
+        (
+            "our cast(a: int): p = p {x: a, y: 2}\nstruct o {q: {p}}\nsay: (o {q: 3}).q.sum",
+            "5\n",
+        ),
+        (
+            "our cast(a: {p}): int = a.sum\nmy d: int = p {x: 1, y: 2}\nsay d",
+            "3\n",
+        ),
+    ] {
+        same_with_aliases(source, expected);
+    }
+    // Two names of one type give one conversion.
+    let twice = "our cast(a: int): p = p {x: a, y: 2}\nour cast(a: int): u = p {x: a, y: 3}";
+    assert_eq!(
+        compile(&format!("{PLACES}{twice}")).err().unwrap().cause,
+        Cause::InvalidConstruction
+    );
+}
+
+#[test]
+fn nominal_fields_of_record_aliases_resolve_in_the_declaration_scope() {
+    let flat = "type payload={h:X}
+type X=H
+struct H {n:list int}
+struct B {n:list int}
+pub f(m:payload)=
+    my h=m.h
+    my g()=h.n[0]
+    g()
+f {h:H {n:[7],},}";
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(flat.into())
+        .unwrap();
+    assert_eq!(types, [("f".into(), Some("{h: H} -> int".into()))]);
+    assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), ["7"]);
+    assert!(compile(&flat.replace("h:H {", "h:B {")).is_err());
+
+    for owner in ["H", "model::H", "model::X"] {
+        for kind in ["list", "array"] {
+            let source = format!(
+                "mod model:
+    pub struct H {{n:list int}}
+    pub type X=H
+use model::*
+struct B {{n:list int}}
+type payload={{h:{kind} {owner}}}
+pub f(m:payload)=m.h[0].n[0]
+f {{h:[H {{n:[7],}}],}}"
+            );
+            assert_eq!(run(&source), ["7"]);
+            assert!(
+                compile(&source.replace("[H {", "[B {")).is_err(),
+                "{source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn appending_anonymous_rows_checks_declared_nominal_columns_even_after_empty_lists() {
+    for init in ["", "{v:A {x:1,},}"] {
+        let source = format!(
+            "struct A {{x:int}}
+struct B {{x:int}}
+type row={{v:A}}
+my xs:list row=[{init}]
+xs+[{{v:A {{x:2,}},}}]"
+        );
+        assert!(compile(&source).is_ok(), "{source}");
+        assert!(
+            compile(&source.replace("A {x:2", "B {x:2")).is_err(),
+            "{source}"
+        );
+    }
+    for src in [
+        "type row={v:Missing}\n0",
+        "type row={v:list Missing}\n0",
+        "type row={v:A}\nstruct A 'x {x:'x}\n0",
+        "struct A {x:int}\ntype row={v:A}\nact X:\n    our take: row -> int\n0",
+    ] {
+        let issue = compile(src).err().expect(src);
+        assert!(
+            matches!(issue.cause, Cause::Unsupported(_)),
+            "{src}: {issue:?}"
+        );
+    }
+}
+
+#[test]
+fn an_alias_of_a_nominal_type_is_only_a_type() {
+    for source in [
+        "my d: u = 3",
+        "our f(g: int -> u) = g 1\nf \\a -> a",
+        "my d: tp = (1, 1)",
+        "say u",
+        "u {x: 1, y: 2}",
+        "te::c 1",
+        "type w = list p\nmy d: w = [1]",
+    ] {
+        assert!(compile(&format!("{PLACES}{source}")).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn an_inferred_type_names_the_type_behind_an_alias() {
+    let source = format!("{PLACES}our f(a: u, b: te): u = a\nour g(a: tp) = 1");
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.as_str().into())
+        .unwrap();
+    for (name, ty) in [("f", "p -> e -> p"), ("g", "(p, int) -> int")] {
+        assert!(types.contains(&(name.into(), Some(ty.into()))), "{types:?}");
+    }
+}
+
+#[test]
+fn transparent_any_keeps_the_value_and_hides_its_type() {
+    let src = r#"type opaque=(any)
+type hidden=opaque
+type values=list hidden
+our pass(x:hidden)=x
+our head(xs:values)=xs[0]
+our mask(x:int):opaque=x
+pass (true,3)
+head [1,2]
+mask 42"#;
+    let (code, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("pass".into(), Some("any -> any".into())),
+            ("head".into(), Some("list any -> any".into())),
+            ("mask".into(), Some("int -> any".into())),
+        ]
+    );
+    assert_eq!(
+        code.run(&mut Vec::new(), 100).unwrap(),
+        ["(true, 3)", "1", "42"]
+    );
+
+    for src in [
+        "type hidden=any\nour narrow(x:hidden):int=x",
+        "type hidden=any\nour head(x:list hidden):int=x[0]",
+        "type values=list any\nour keep(xs:values)=xs\nmy xs:list int=[1]\nkeep xs",
+    ] {
+        assert_eq!(
+            compile(src).err().expect(src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn an_any_leaf_in_an_applied_alias_checks_only_the_other_fields_storage() {
+    let decl = "type pair 't=(any,'t)\nour last(x:pair int)=x.1";
+    assert_eq!(
+        run(&format!("{decl}\nlast ({{a:true,}},2)\nlast (false,3)")),
+        ["2", "3"]
+    );
+    for src in [
+        format!("{decl}\nlast (false,true)"),
+        "type pair 't=(any,'t)\nour bad(x:pair int):int=x.0".into(),
+    ] {
+        assert_eq!(
+            compile(&src).err().expect(&src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn sequences_of_record_aliases_keep_their_declaration_scope() {
+    let src = r#"mod data:
+    pub type table = array rows
+    my type rows = list row
+    my type row = {n:number,value:any}
+    my type number = float
+type number = str
+type row = {n:str,value:int}
+type rows = list row
+our get(p:data::table) = p[0][0].n
+my $p:data::table=[[{n:4,value:7}]]
+&p[0][0].value=(1,true)
+get $p
+$p[0][0].value"#;
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [(
+            "get".into(),
+            Some("array (list {n: float, value: any}) -> float".into())
+        )]
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 128).unwrap(),
+        ["()", "4.0", "(1, true)"]
+    );
+    assert!(compile(&src.replace("n:4", "n:true")).is_err());
+    assert!(compile(&format!("{src}\n$p[0][0].value + 1")).is_err());
+
+    let src = r#"type row=list any
+type col=array row
+my $p:{v:col}={v:[[7]],}
+&p.v[0][0]=(1,true)
+$p.v[0][0]"#;
+    assert_eq!(run(src), ["()", "(1, true)"]);
+}
+
+#[test]
+fn structural_sequence_aliases_check_unused_fields_cycles_and_arity() {
+    for src in [
+        "type rows=list {w:int,w:bool}",
+        "type rows=array {w:missing}",
+        "type rows=list row\ntype row={children:rows}",
+        "type rows=array {x:rows}",
+        "type rows=list {w:int} bool",
+        "type row={w:int}\ntype rows=array row\nmy xs:rows int=[]",
+    ] {
+        assert!(compile(src).is_err(), "{src}");
+    }
+    assert_eq!(
+        run(
+            "type cells=list {n:int}\ntype bucket={xs:cells}\nour get(p:bucket)=p.xs[0].n\nget {xs:[{n:7,}],}"
+        ),
+        ["7"]
+    );
+}
+
+#[test]
+fn an_effect_row_keeps_the_value_alias_and_the_declared_permission() {
+    let src = r#"type xs=list {x:float,y:int}
+our keep(p:xs): [out] xs={say "ok";p}
+keep [{x:4,y:3}]"#;
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [(
+            "keep".into(),
+            Some("list {x: float, y: int} -> [out] list {x: float, y: int}".into())
+        )]
+    );
+    let mut out = Vec::new();
+    assert_eq!(script.run(&mut out, 100).unwrap(), ["[{x: 4.0, y: 3}]"]);
+    assert_eq!(out, b"ok\n");
+    assert!(compile(&src.replace("[out]", "[]")).is_err());
+    assert!(compile(&src.replace(";p}", ";[true]}")).is_err());
+    assert_eq!(
+        run("type values=list int\nour f ():[out] values={say 1;[4]}\nf ()"),
+        ["[4]"]
+    );
+}
+
+#[test]
+fn record_fields_expand_aliases_of_whole_lists_and_arrays() {
+    for kind in ["list", "array"] {
+        let src = format!(
+            "type values={kind} any
+type row={{v:values,n:int}}
+my $p:list row=[{{v:[7,true],n:1,}}]
+&p[0]={{v:[(1,2),true],n:2,}}
+$p[0].v[0]
+$p[0].n+1"
+        );
+        assert_eq!(run(&src), ["()", "(1, 2)", "3"]);
+        assert!(compile(&format!("{src}\n$p[0].v[1]+1")).is_err());
+
+        let src = format!(
+            "type values={kind} int
+our first(obj:{{v:values,n:int}})=obj.v[0]+obj.n
+first {{v:[7,8],n:1,}}"
+        );
+        assert_eq!(run(&src), ["8"]);
+        assert!(compile(&src.replace("[7,8]", "[true]")).is_err());
+    }
+}
+
+#[test]
+fn any_list_fields_resolve_in_the_record_declaration_scope() {
+    let src = "type row={v:list any,n:int}
+my p:list row=[{v:[7,(2,true)],n:1,},{n:2,v:[false],}]
+p[0].v[1]
+p[0].n+p[1].n";
+    assert_eq!(run(src), ["(2, true)", "3"]);
+    assert!(compile(&format!("{src}\np[0].v[0]+1")).is_err());
+
+    let src = "type hidden=any
+type row={v:list hidden,n:int}
+my $o:list row=[{v:[7,true],n:1,}]
+&o[0]={v:[true,1],n:2,}
+$o[0].v[1]";
+    assert_eq!(run(src), ["()", "1"]);
+    assert!(compile(&format!("{src}\n$o[0].v[1]+1")).is_err());
+    assert_eq!(
+        run("type hidden=any\nmy obj:{v:list hidden}={v:[7,true],}\nobj.v[1]"),
+        ["true"]
+    );
+    assert_eq!(
+        run("type hidden=any\nmy obj:{v:hidden}={v:(true,7),}\nobj.v"),
+        ["(true, 7)"]
+    );
+
+    // A forward reference named any still orders declarations and
+    // participates in cycles, just like every other alias.
+    let src = "type row={v:list any,n:int}
+type any=int
+my obj:row={v:[7,2],n:1,}
+obj.v[1]+1";
+    assert_eq!(run(src), ["3"]);
+    assert!(compile(&src.replace("[7,2]", "[7,true]")).is_err());
+    assert!(compile("type row={v:list any,n:int}\ntype any=row").is_err());
+    assert!(compile("type row={v:list missing,n:int}").is_err());
+    assert_eq!(
+        compile("type row={v:list any,n:int}\nmy a:list int=[1,2]\nmy obj:row={v:a,n:1,}")
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn stored_arrow_endpoints_follow_aliases_of_any() {
+    let src = r#"type hidden=any
+my drop(x:any)=42
+my call:hidden -> int=drop
+my mask:int -> hidden=\x -> x
+call (true,1)
+mask 4"#;
+    assert_eq!(run(src), ["42", "4"]);
+    assert_eq!(
+        compile(&format!("{src}\nmy x:int=mask 1"))
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
+    assert_eq!(
+        run("type any=int\ntype hidden=any\nour add(x:hidden)=x+1\nadd 2"),
+        ["3"]
+    );
 }

@@ -18,7 +18,9 @@ pub(in super::super) enum Path {
 #[derive(Clone, Copy, Debug)]
 pub(in super::super) enum Kind {
     Value(u8),
-    Column(u8),
+    // Position holding the gathered word and the subscript used by
+    // this read. A captured list can supply more than one column.
+    Column(u8, Option<u8>),
     Width(Option<Base>),
     Callable(u32),
     Prefix(u8),

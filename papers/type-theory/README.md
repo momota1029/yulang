@@ -6,7 +6,7 @@
 
 | 入口 | PDF | Yumark 原稿 |
 | --- | --- | --- |
-| 型システムを比較する | [Yulang は何を推論するのか](yulang-inference-ja.pdf)（表紙＋本文19ページ） | [inference-ja.yu](inference-ja.yu) |
+| 型システムを比較する | [Yulang は何を推論するのか](yulang-inference-ja.pdf)（初版、表紙＋本文19ページ） | [改訂版の原稿](inference-ja.yu) |
 | 計算の意味から考える | [計算を木として読む](yulang-effects-ja.pdf)（表紙＋本文10ページ） | [effects-ja.yu](effects-ja.yu) |
 | プログラムから考える | [Yulang の型は何を守るのか](yulang-type-theory-ja.pdf)（表紙＋本文10ページ） | [ja.yu](ja.yu) |
 
@@ -16,11 +16,13 @@
 初期値が文字列でも結果が整数だと推論できるか。
 Koka 3.2.9 と Yulang の両方で試し、必要十分な制約を求める。
 [推論編の再現手順と根拠](inference.md)に各ページの作例と証明の範囲をまとめた。
+初版 PDF の13ページでは `hit` だけ行が空だった。改訂版の原稿と[現行の作例](examples/siblings.yu)では、
+`hit` と `miss` のどちらにも `[box]` が残る。外側のハンドラーの答えを変えると、実行時にどちらの要求が外まで届くか分かる。
 
 | ページ | 内容 | 作例と証明 |
 | --- | --- | --- |
 | 1～7 | 二度の適用、合併型、構造的部分型、制約の消去 | [twice.yu](examples/twice.yu)、[twicecase.kk](examples/twicecase.kk)、[Twice.lean](Twice.lean) |
-| 8～13 | 高階合成、操作の保護、書き込みと読み出しの型区間 | [routing.yu](examples/routing.yu)、[sharing.yu](examples/sharing.yu) |
+| 8～13 | 高階合成、操作の保護、書き込みと読み出しの型区間、親の行と操作の捕捉 | [routing.yu](examples/routing.yu)、[sharing.yu](examples/sharing.yu)、[siblings.yu](examples/siblings.yu) |
 | 14～17 | 無限行の最小解、一つの閉路の所属判定、一般化と主性 | [partial.yu](examples/partial.yu)、[定理一覧](inference.md#lean-で検査する範囲) |
 | 18～19 | 任意の反復回数に対する予測、初期値をそのまま返す分岐、比較の結論 | [skip.yu](examples/skip.yu)、[Twice.lean](Twice.lean) |
 
@@ -112,6 +114,7 @@ python3 papers/type-theory/press.py
 四つのファイルをそろえたディレクトリーを `YUMARK_FONTS` に指定すれば TeX のインストールは不要。
 レンダラーを別の場所にビルドした場合は、実行ファイルのパスを `YULANG` に指定する。
 指定した原稿の組版がすべて成功した後で PDF を置き換える。
+推論編では改訂版の原稿から組み直すため、初版 PDF を残したい場合は下記の `preview.pdf` への出力を使う。
 
 ```sh
 cd papers/type-theory

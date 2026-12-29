@@ -155,3 +155,104 @@ say: (0..<521).fold (1,0) step"#,
     );
     assert_eq!(t.grouped_steps, 0);
 }
+
+// Linked program modules are selected by the ordinary entry point.
+// The experimental comparison compiler has a separate import surface.
+fn check_linked_columns(src: &str, expected: &str) {
+    use yu_core::effect::nominal::syntax::script::{RunInput, RunTarget};
+    let text = src.into();
+    for registers in [false, true] {
+        RunInput::standard(&text, None, true, registers)
+            .unwrap()
+            .execute(|target| {
+                let mut bytes = Vec::new();
+                match target {
+                    RunTarget::Script(p, _) if !registers => {
+                        p.run_with_host(&mut bytes, 65536, Host::Preview).unwrap();
+                    }
+                    RunTarget::Registers(p) if registers => {
+                        bytes = p.run(65536).unwrap();
+                        assert_eq!(p.observe(65536).unwrap().0, bytes);
+                    }
+                    _ => panic!("unexpected execution target for {src}"),
+                }
+                assert_eq!(bytes, expected.as_bytes());
+                Ok(Vec::new())
+            })
+            .unwrap();
+    }
+}
+
+#[test]
+fn first_seen_codes_use_only_the_visible_text_slice() {
+    check_linked_columns(
+        r#"use std::stats::group::*
+my keys = ["ignored", "青", "e\u{301}", "青", "", "é", "tail"]
+my inside = case keys:
+    [_,..xs,_] -> xs
+    _ -> []
+my f = factor inside
+say f.levels
+say f.codes"#,
+        "[青, e\u{301}, , é]\n[0, 1, 0, 2, 3]\n",
+    );
+}
+
+#[test]
+fn numeric_fields_keep_zero_signs_and_missing_positions() {
+    check_linked_columns(
+        r#"use std::stats::table::*
+my t = delimited "," "k,v\n A, -0.0\nB, NA\nY, 1.25\nZ,-5.0e-1"
+my a = numeric_column "v" t
+say a.values
+say a.present"#,
+        "[-0.0, 0.0, 1.25, -0.5]\n[true, false, true, true]\n",
+    );
+}
+
+#[test]
+fn repeated_projections_preserve_raw_fields_and_row_order() {
+    check_linked_columns(
+        r#"use std::stats::table::*
+my t = delimited "," "k,x,y\r\n A, 001.00,bad\r\n \r\n B,-0,NA"
+say: required_column "x" t
+say: column "k" t
+say: column_at 1 t
+say t[1]"#,
+        "[1.0, -0.0]\n[A, B]\n[001.00, -0]\n[A, 001.00, bad]\n",
+    );
+}
+
+#[test]
+fn tagged_record_aliases_use_the_payload_type_from_the_declaring_module() {
+    use yu_core::effect::nominal::syntax::script::RunTarget;
+    let src = r"mod origin:
+    my type number = float
+    pub type state = {tag: :ready | :some number}
+type number = str
+type packet = {payload: origin::state}
+pub read(x:packet) = case x.payload.tag: :ready -> 0.0, :some v -> v
+say: read {payload: {tag: :some 7,},}
+say: read {payload: {tag: :ready,},}";
+    let lib = Prelude::standard().unwrap();
+    // Linked type aliases currently require the script path. Check
+    // the ordinary selector too, including the declaration's scope.
+    for prefer_registers in [false, true] {
+        let mut bytes = Vec::new();
+        lib.run_selected(
+            src.into(),
+            None,
+            false,
+            prefer_registers,
+            |target| match target {
+                RunTarget::Script(p, _) => p.run_with_host(&mut bytes, 65536, Host::Preview),
+                RunTarget::Registers(p) => {
+                    p.run_to(&mut bytes, 65536)?;
+                    Ok(Vec::new())
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(bytes, b"7.0\n0.0\n");
+    }
+}

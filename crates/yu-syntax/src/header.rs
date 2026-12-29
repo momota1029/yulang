@@ -44,7 +44,7 @@ pub(crate) fn discover_header(source: &str) -> HeaderDiscovery {
 pub(crate) fn discover_header_with_cursor(
     source: &str,
     recover: &mut Recover,
-    output: &mut rowan::GreenNodeBuilder,
+    output: &mut dyn crate::cursor::SyntaxOutput,
 ) -> HeaderDiscovery {
     output.start_node(SyntaxKind::Root.into());
     let mut remaining = source;
@@ -194,43 +194,36 @@ pub(super) fn operator_selected(
     {
         return false;
     }
-    let mut word = item.payload_view().spelling().unwrap_or("").to_owned();
-    if matches!(word.as_str(), "my" | "our" | "pub" | "lazy") {
-        let mut position = origin;
-        let mut line = LineEntry::InLine;
-        let mut selected = false;
-        let _: Option<()> = i.token(|mut lex| {
-            if matches!(word.as_str(), "my" | "our" | "pub") {
-                let item = crate::declaration::next_use_item_lex(
-                    lex.rb(),
-                    &mut position,
-                    &mut line,
-                    fence,
-                );
-                if item.leading_view().is_grammar_empty()
-                    || item.leading_view().contains_line_break()
-                {
-                    return None;
-                }
-                word = item.payload_view().spelling().unwrap_or("").to_owned();
-            }
-            if word == "lazy" {
-                let item =
-                    crate::declaration::next_use_item_lex(lex, &mut position, &mut line, fence);
-                if item.leading_view().is_grammar_empty()
-                    || item.leading_view().contains_line_break()
-                {
-                    return None;
-                }
-                word = item.payload_view().spelling().unwrap_or("").to_owned();
-            }
-            selected = matches!(word.as_str(), "prefix" | "infix" | "suffix" | "nullfix");
-            None
-        });
-        selected
-    } else {
-        matches!(word.as_str(), "prefix" | "infix" | "suffix" | "nullfix")
+    let fixity =
+        |word: Option<&str>| matches!(word, Some("prefix" | "infix" | "suffix" | "nullfix"));
+    let first = item.payload_view().spelling();
+    if !matches!(first, Some("my" | "our" | "pub" | "lazy")) {
+        return fixity(first);
     }
+
+    let mut position = origin;
+    let mut line = LineEntry::InLine;
+    let mut selected = false;
+    let _: Option<()> = i.token(|mut lex| {
+        if first != Some("lazy") {
+            let item =
+                crate::declaration::next_use_item_lex(lex.rb(), &mut position, &mut line, fence);
+            if item.leading_view().is_grammar_empty() || item.leading_view().contains_line_break() {
+                return None;
+            }
+            let word = item.payload_view().spelling();
+            if word != Some("lazy") {
+                selected = fixity(word);
+                return None;
+            }
+        }
+        let item = crate::declaration::next_use_item_lex(lex, &mut position, &mut line, fence);
+        if !item.leading_view().is_grammar_empty() && !item.leading_view().contains_line_break() {
+            selected = fixity(item.payload_view().spelling());
+        }
+        None
+    });
+    selected
 }
 
 /// The body is scanned once on the live lexical cursor. Nested lexical regions

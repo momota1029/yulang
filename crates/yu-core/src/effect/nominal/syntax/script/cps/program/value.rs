@@ -12,6 +12,7 @@ pub(super) mod dense;
 mod packed;
 mod products;
 mod render;
+mod rows;
 use crate::effect::nominal::syntax::script::product::Rendering;
 mod text;
 
@@ -29,6 +30,9 @@ pub(super) enum V {
     // Operand of Eq only, including a partially applied .eq. Keep
     // the original storage until a corresponding pair is reached.
     CompareReal(Rc<V>),
+    // A short capture fits beside the tag, in the same register as a
+    // machine integer. No borrowed slice survives the input row.
+    ShortText(arrayvec::ArrayString<8>),
     Scalar(Rc<Value>),
     Dense(Rc<dense::Array>),
     Tuple(Rc<Components>, bool),
@@ -57,8 +61,12 @@ pub(super) enum V {
 pub(super) enum Sequence {
     One(V, Elements),
     Flat(VecDeque<V>, Elements),
+    // Absolute exclusive end in the original storage. The start is
+    // still carried by V::List. Only non-mobile sequences use a view.
+    Prefix { source: Rc<Sequence>, end: usize },
     Packed(packed::Packed),
     Block(crate::recursive::branch::lists::TextBlock),
+    Rows(Rc<rows::Rows>),
     Range { first: BigInt, len: usize },
 }
 
@@ -98,6 +106,20 @@ impl Elements {
     }
 
     pub fn add(&mut self, x: &V, empty: bool) {
+        // FixedElements.extend: a matching word is already fixed by
+        // V::widen. Preserve only a previously checked conversion.
+        if let Self::Numbers(base) = *self {
+            let same = match x {
+                V::Float(_) => base == Base::Float,
+                V::Small(_) => base == Base::Int,
+                V::Bit(_) => base == Base::Bool,
+                V::Scalar(v) => base == v.kind(),
+                _ => false,
+            };
+            if same {
+                return;
+            }
+        }
         let next = Self::of(x);
         *self = if empty { next } else { self.join(next) };
     }
@@ -135,12 +157,29 @@ pub(super) enum Boundary {
 }
 
 #[derive(Clone, Copy)]
-enum Movement {
-    Receive(Transport),
+enum Movement<'a> {
+    Receive(Transport, Option<&'a TagPermissions>),
     Pass(Transport),
     Leave(usize, usize),
 }
 
+impl Movement<'_> {
+    // A permission belongs to one path in one parameter. An unlisted
+    // branch inherits the original mask but cannot search a sibling's
+    // table when it happens to contain the same tag further down.
+    fn select(self, matches: impl Fn(&GrantKey) -> bool) -> Option<Self> {
+        let Self::Receive(t, Some(table)) = self else {
+            return None;
+        };
+        let grants = table.get(&t.grant)?;
+        Some(match grants.iter().find(|(key, _)| matches(key)) {
+            Some(&(_, grant)) => Self::Receive(Transport { grant, ..t }, Some(table)),
+            None => Self::Receive(t, None),
+        })
+    }
+}
+
+#[derive(Clone)]
 pub(super) struct Closure {
     pub owners: Owners,
     pub captures: smallvec::SmallVec<[V; 2]>,
@@ -190,11 +229,19 @@ impl V {
         }
     }
 
+    pub fn is_scalar(&self) -> bool {
+        matches!(
+            self,
+            Self::Small(_) | Self::Float(_) | Self::Bit(_) | Self::ShortText(_) | Self::Scalar(_)
+        )
+    }
+
     pub fn scalar(self) -> Run<Value> {
         Ok(match self {
             Self::Small(i) => Value::Num(i.into()),
             Self::Float(bits) => Value::Float(bits),
             Self::Bit(b) => Value::Bit(b),
+            Self::ShortText(s) => Value::Text(s.as_str().into()),
             Self::Scalar(v) => Rc::unwrap_or_clone(v),
             _ => return Err(Invalid),
         })
@@ -330,7 +377,7 @@ impl V {
             }
             Some(Shape::List(item)) => {
                 if let Self::List(_, data) = &self
-                    && match &**data {
+                    && match data.storage() {
                         Sequence::Packed(xs) => xs.matches(item),
                         Sequence::Range { .. } => {
                             matches!(item.as_ref(), Shape::Number(Base::Int))
@@ -430,8 +477,8 @@ impl V {
         }
     }
 
-    pub fn protect(self, t: Transport) -> Self {
-        self.cross(Movement::Receive(t))
+    pub fn protect(self, t: Transport, tags: &TagPermissions) -> Self {
+        self.cross(Movement::Receive(t, (!tags.is_empty()).then_some(tags)))
     }
 
     pub fn transported(self, t: Transport) -> Self {
@@ -469,14 +516,14 @@ impl V {
         self
     }
 
-    fn cross(self, how: Movement) -> Self {
+    fn cross(self, how: Movement<'_>) -> Self {
         if !self.mobile() {
             return self;
         }
         let step = |v: &mut V| *v = std::mem::replace(v, Self::Unit).cross(how);
         let enter = |v: Self, grant: Option<usize>| {
-            if let (Movement::Receive(t), Some(grant)) = (how, grant) {
-                v.cross(Movement::Receive(Transport { grant, ..t }))
+            if let (Movement::Receive(t, _), Some(grant)) = (how, grant) {
+                v.cross(Movement::Receive(Transport { grant, ..t }, None))
             } else {
                 v.cross(how)
             }
@@ -494,11 +541,17 @@ impl V {
                 Self::Struct(data, true)
             }
             Self::Tuple(mut xs, _) => {
-                Rc::make_mut(&mut xs).iter_mut().for_each(step);
+                for (i, v) in Rc::make_mut(&mut xs).iter_mut().enumerate() {
+                    let next = how.select(|k| matches!(k, GrantKey::Index(n) if *n == i));
+                    *v = std::mem::replace(v, Self::Unit).cross(next.unwrap_or(how));
+                }
                 Self::Tuple(xs, true)
             }
             Self::Record(mut xs, _) => {
-                Rc::make_mut(&mut xs).values_mut().for_each(step);
+                for (name, v) in Rc::make_mut(&mut xs).iter_mut() {
+                    let next = how.select(|k| matches!(k, GrantKey::Field(n) if n == name));
+                    *v = std::mem::replace(v, Self::Unit).cross(next.unwrap_or(how));
+                }
                 Self::Record(xs, true)
             }
             Self::ShotList(_) if matches!(how, Movement::Leave(..)) => self,
@@ -519,7 +572,11 @@ impl V {
                         *kind = Elements::Mixed;
                         step(v);
                     }
-                    Sequence::Block(_) | Sequence::Packed(_) | Sequence::Range { .. } => {
+                    Sequence::Block(_)
+                    | Sequence::Rows(_)
+                    | Sequence::Packed(_)
+                    | Sequence::Range { .. }
+                    | Sequence::Prefix { .. } => {
                         unreachable!("non-mobile sequence")
                     }
                 }
@@ -527,6 +584,10 @@ impl V {
             }
             Self::Variant(pair, _) => {
                 let (tag, x) = Rc::unwrap_or_clone(pair);
+                if let Some(next) = how.select(|k| matches!(k, GrantKey::Tag(n) if *n == tag.name))
+                {
+                    return Self::tagged(tag, x.map(|v| v.cross(next)));
+                }
                 let x = x.map(|v| match tag.grants.as_ref() {
                     [] => v.cross(how),
                     [_] if !tag.named.is_empty() => {
@@ -554,11 +615,11 @@ impl V {
             }
             f => match how {
                 Movement::Leave(first, end) => f.leave_parameters(first..end),
-                Movement::Receive(t) | Movement::Pass(t) => match f {
+                Movement::Receive(t, _) | Movement::Pass(t) => match f {
                     Self::Crossed(pair, _) if pair.0 == t.inverse() => Rc::unwrap_or_clone(pair).1,
                     _ => {
                         let source = match how {
-                            Movement::Receive(_) => Boundary::Parameter,
+                            Movement::Receive(..) => Boundary::Parameter,
                             _ => Boundary::Callback,
                         };
                         Self::Crossed(Rc::new((t, f)), source)
@@ -595,17 +656,16 @@ pub(super) fn binary(op: Arithmetic, x: V, y: V) -> Run<V> {
             _ => unreachable!("real arithmetic result"),
         });
     }
+    if matches!(op, Eq | Less | Greater)
+        && let (Ok(a), Ok(b)) = (x.text(), y.text())
+    {
+        return Ok(V::Bit(match op {
+            Eq => a == b,
+            Less => a < b,
+            _ => a > b,
+        }));
+    }
     match (&x, &y, op) {
-        (V::Scalar(a), V::Scalar(b), Eq | Less | Greater)
-            if matches!((a.as_ref(), b.as_ref()), (Value::Text(_), Value::Text(_))) =>
-        {
-            let (a, b) = (x.text()?, y.text()?);
-            Ok(V::Bit(match op {
-                Eq => a == b,
-                Less => a < b,
-                _ => a > b,
-            }))
-        }
         (V::CompareReal(a), b, Eq) => a.equal_reals(b).map(V::Bit),
         (V::Dense(a), V::Dense(b), _) => a.binary(op, b),
         (V::Bit(a), V::Bit(b), Eq) => Ok(V::Bit(a == b)),

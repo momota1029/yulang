@@ -1,0 +1,5 @@
+{"task": "graphics", "version": "tuned", "allocs": 889496, "reallocs": 53924, "requested_bytes": 233102614, "peak_growth": 51503311, "retained_growth": 34101760, "control_words": 84064, "rss_kib": 110624}
+{"task": "paths", "version": "tuned", "allocs": 1022798, "reallocs": 58202, "requested_bytes": 280503791, "peak_growth": 64982923, "retained_growth": 43030071, "control_words": 96879, "rss_kib": 127300}
+{"task": "edit", "version": "tuned", "allocs": 2570, "reallocs": 36, "requested_bytes": 677459, "peak_growth": 459836, "retained_growth": 162711, "control_words": 4, "rss_kib": 38252}
+{"task": "setup", "version": "tuned", "allocs": 132728, "reallocs": 4552, "requested_bytes": 12359246, "peak_growth": 5130225, "retained_growth": 3682767, "control_words": 4}
+{"task": "open", "version": "tuned", "nodes": 13330, "calls": 1, "requested_bytes": 24, "largest": 24, "edit_largest": 98304}

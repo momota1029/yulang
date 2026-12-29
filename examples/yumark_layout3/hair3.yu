@@ -1,0 +1,52 @@
+mod layout3;
+pub use layout3::*
+mod sweep;
+pub use sweep::*
+mod scalp;
+pub use scalp::*
+mod fringe;
+pub use fringe::*
+mod comb;
+pub use comb::portrait
+
+// Write the actual rings as well as their frames. Consumers connect
+// adjacent samples without reconstructing a path or fitting a new length.
+my quote s = case std::data::json::stringify(string s):
+    ok value -> value
+    err message -> builtin::abort message
+my entries(xs:list str) = "["+xs.join(",")+"]"
+my coord(p:point3) = [p.x,p.y,p.z].show
+my section(s:section3) =
+    my pos = coord s.frame.position
+    my basis = entries: (axes3 s.frame.axes).map coord
+    my w = s.width.show
+    my d = s.thickness.show
+    my ring = entries: (ring3 s sides).map coord
+    """{"center":%{pos},"basis":%{basis},"width":%{w},"thickness":%{d},"rim":%{ring}}"""
+my one(k:lock3) =
+    my name = quote k.shape.name
+    my polar = k.cut.polar.show
+    my angle = k.cut.azimuth.show
+    my length = k.cut.length.show
+    my measured = (measure3 k.shape).show
+    my span = k.span.show
+    my c = k.cut
+    my profile = """{"pitch":%{c.pitch.show},"turn":%{c.turn.show},"curl":%{c.curl.show},"lift":%{c.lift.show},"fullness":%{c.fullness.show},"taper":%{c.taper.show}}"""
+    my sections = entries: k.shape.sections.map section
+    """{"name":%{name},"polar":%{polar},"azimuth":%{angle},"span":%{span},"length":%{length},"measured":%{measured},"profile":%{profile},"sections":%{sections}}"""
+
+pub hair_json(u:fringe3) =
+    my r = coord u.head.radii
+    my shift = u.head.part.show
+    my north = coord: surface3 u.head 0 0
+    my south = coord: surface3 u.head 180 0
+    my parallels = entries: (parallels3 u.head 48 96).map: \row -> entries: row.map coord
+    my head = """{"radii":%{r},"part":%{shift},"north":%{north},"south":%{south},"parallels":%{parallels}}"""
+    my m = sides.show
+    my hair = entries: u.locks.map one
+    """{"unit":"mm","axes":["right","back","up"],"head":%{head},"sides":%{m},"locks":%{hair}}"""
+
+pub emit(u:[layout_error] _) =
+    case (layout_error::wrap: hair_json u):
+        ok text -> say text
+        err e -> builtin::abort e.show

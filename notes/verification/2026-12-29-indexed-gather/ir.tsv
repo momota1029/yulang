@@ -1,0 +1,16 @@
+version	task	instructions
+joint-ir	difference	338040
+joint-ir	ends	761316
+joint-ir	identity	3408201
+joint-ir	scattered	3609843
+joint-ir	shift	186630
+four-ir	difference	338038
+four-ir	ends	761314
+four-ir	identity	2158234
+four-ir	scattered	2709881
+four-ir	shift	186629
+slots-ir	difference	338038
+slots-ir	ends	761321
+slots-ir	identity	1758237
+slots-ir	scattered	2159889
+slots-ir	shift	186636

@@ -95,6 +95,39 @@ def discrete_frames(suite):
         ("(t.integer_column_at 1).missing_count", 1),
     ]
     suite.run(["::methods", "::glm"], SETUP, cases)
+    typed = f"""
+my t = typed_frame [int_type,int_type,str_type,float_type,int_type] {json.dumps(TABLE)}
+my test = typed_frame [float_type,str_type,int_type] {json.dumps(TEST)}
+my u = t.take_rows [0,1,2,3,4,5,6,7,8,9,10]
+my counts = (u.count_sample 0 [1] [2]).interact 1 2
+my rates = (t.exposure_sample 0 3 [1] [2]).interact 1 2
+my trials = (t.trial_sample 0 4 [1] [2]).interact 1 2
+my m = counts.fit (poisson_glm 60)
+my r = rates.fit (poisson_exposure 60)
+my b = trials.fit (binomial_glm 60)
+my p = test.predict_with_exposure r rates
+"""
+    suite.run(
+        ["::dataframe", "::frame_model", "::frame_responses", "::glm"],
+        typed,
+        [
+            ("counts.indices", keep),
+            ("rates.indices", keep),
+            ("trials.indices", keep),
+            ("counts.y", y),
+            ("trials.trials", n),
+            ("rates.exposure", time),
+            ("m.fitted", np.tile(sums / 2, 2)),
+            ("r.fitted", aligned[keep]),
+            ("b.fitted", np.tile(probs, 2)),
+            ("p.indices", [0, 2, 4, 5]),
+            ("p.values", preds),
+            ("(test.exposures_for rates).exposure", [5, 3, 1, 2.5]),
+            ("(test.predict_using m counts.design).indices", [0, 1, 2, 4, 5]),
+            ("(test.predict_using b trials.design).values", probs[[3, 0, 0, 1, 2]]),
+            ("(rates.aligned r.fitted).values", aligned),
+        ],
+    )
 
 
 def r_discrete_frames(suite):
@@ -116,21 +149,34 @@ def r_discrete_frames(suite):
             }})"""
         ]
     )
+    checks = [
+        ("r.coefficients", ref[:3]),
+        ("r.fitted", ref[3:11]),
+        ("r.log_likelihood", ref[11]),
+        ("b.coefficients", ref[12:15]),
+        ("b.fitted", ref[15:23]),
+        ("b.log_likelihood", ref[23]),
+    ]
+    table = json.dumps(TABLE)
     suite.run(
         ["::responses", "::glm"],
         f"""
-my t = {json.dumps(TABLE)}
+my t = {table}
 my r = fit_rates (poisson_exposure 60) (exposure_frame 0 3 [1] [2] t)
 my b = fit_trials (binomial_probit 60) (trial_frame 0 4 [1] [2] t)
 """,
-        [
-            ("r.coefficients", ref[:3]),
-            ("r.fitted", ref[3:11]),
-            ("r.log_likelihood", ref[11]),
-            ("b.coefficients", ref[12:15]),
-            ("b.fitted", ref[15:23]),
-            ("b.log_likelihood", ref[23]),
-        ],
+        checks,
+        atol=3e-8,
+        rtol=3e-8,
+    )
+    suite.run(
+        ["::dataframe", "::frame_responses", "::glm"],
+        f"""
+my t = typed_frame [int_type,int_type,str_type,float_type,int_type] {table}
+my r = (t.exposure_sample 0 3 [1] [2]).fit (poisson_exposure 60)
+my b = (t.trial_sample 0 4 [1] [2]).fit (binomial_probit 60)
+""",
+        checks,
         atol=3e-8,
         rtol=3e-8,
     )
@@ -170,6 +216,27 @@ my q = s.probabilities_on ordered t
         atol=2e-8,
         rtol=2e-8,
     )
+    typed = """
+my x = opt_int_column "x" [just 0,just 0,just 0,just 0,just 0,nil,just 1,just 1,just 1,just 1,just 2]
+my y = opt_str_column "label" [just "B",nil,just "A",just "A",just "C",just "Z",just "A",just "B",just "C",just "C",nil]
+my s = (dataframe [x,y]).label_sample 1 [0] []
+my t = dataframe [opt_int_column "x" [just 0,nil,just 1]]
+my m = s.fit_in [1,0,2] (multinomial_logit 100)
+my ordered = s.fit_in [2,0,1] (ordinal_logit 100)
+"""
+    suite.run(
+        ["::dataframe", "::frame_responses", "::categorical"],
+        typed,
+        [
+            ("s.indices", [0, 2, 3, 4, 6, 7, 8, 9]),
+            ("(t.predict_probabilities m s).values", p[:, [1, 0, 2]]),
+            ("(t.predict_labels m s).ids", [1, 2]),
+            ("(t.predict_probabilities ordered s).values", p[:, [2, 0, 1]]),
+            ("(t.predict_labels ordered s).ids", [1, 2]),
+        ],
+        atol=2e-8,
+        rtol=2e-8,
+    )
 
 
 def r_csv_responses(suite):
@@ -188,23 +255,41 @@ stopifnot(b$converged,m$converged)
 cat(sprintf('%.17g',c(coef(b),fitted(b),deviance(b),logLik(b),p,
                      coef(m),fitted(m),deviance(m),logLik(m))),sep='\n')
 """
-    program = """
+    loader = """
 use std::stats::glm::*
-use std::stats::methods::*
-use std::stats::table::*
 my load name =
     my path = std::text::path::of_bytes: std::text::str::to_bytes name
-    delimited ",": std::io::file::read_text path
-my t = load "ucb.csv"
+    std::io::file::read_text path
+"""
+    raw = """
+use std::stats::methods::*
+use std::stats::table::*
+my t = delimited ",": load "ucb.csv"
 my s = t.trial_frame 2 3 [] [0,1]
 my b = s.fit (binomial_glm 80)
+my new = (t.select_columns_at [1,0]).take_rows [11,10,9,8,7,6,5,4,3,2,1,0]
+my p = (s.predict_on b new).values
+my sprays = delimited ",": load "sprays.csv"
+my m = (sprays.count_frame 0 [] [1]).fit (poisson_glm 80)
+"""
+    typed = """
+use std::stats::dataframe::*
+use std::stats::frame_model::*
+use std::stats::frame_responses::*
+my t = delimited_frame "," [str_type,str_type,int_type,int_type]: load "ucb.csv"
+my s = t.trial_sample 2 3 [] [0,1]
+my b = s.fit (binomial_glm 80)
+my new = (t.select_columns_at [1,0]).take_rows [11,10,9,8,7,6,5,4,3,2,1,0]
+my p = (new.predict_using b s.design).values
+my sprays = delimited_frame "," [int_type,str_type]: load "sprays.csv"
+my m = (sprays.count_sample 0 [] [1]).fit (poisson_glm 80)
+"""
+    report = """
 say b.coefficients
 say b.fitted
 say b.deviance
 say b.log_likelihood
-my new = (t.select_columns_at [1,0]).take_rows [11,10,9,8,7,6,5,4,3,2,1,0]
-say: (s.predict_on b new).values
-my m = ((load "sprays.csv").count_frame 0 [] [1]).fit (poisson_glm 80)
+say p
 say m.coefficients
 say m.fitted
 say m.deviance
@@ -214,9 +299,12 @@ say m.log_likelihood
         values = subprocess.check_output(
             ["Rscript", "--vanilla", "-e", script], cwd=tmp, text=True, timeout=30
         )
-        observed = subprocess.check_output(
-            [suite.binary, "run"], input=program, cwd=tmp, text=True, timeout=60
-        )
+        outputs = [
+            subprocess.check_output(
+                [suite.binary, "run"], input=loader + program + report, cwd=tmp, text=True, timeout=60
+            )
+            for program in (raw, typed)
+        ]
     ref = np.array([float(v) for v in values.splitlines()])
     assert ref.shape == (113,)
     expected = [
@@ -230,8 +318,9 @@ say m.log_likelihood
         ref[111],
         ref[112],
     ]
-    for line, want in zip(observed.splitlines(), expected, strict=True):
-        value = ast.literal_eval(line)
-        assert np.shape(value) == np.shape(want)
-        np.testing.assert_allclose(value, want, atol=2e-12, rtol=2e-10)
-        suite.count += 1
+    for observed in outputs:
+        for line, want in zip(observed.splitlines(), expected, strict=True):
+            value = ast.literal_eval(line)
+            assert np.shape(value) == np.shape(want)
+            np.testing.assert_allclose(value, want, atol=2e-12, rtol=2e-10)
+            suite.count += 1

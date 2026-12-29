@@ -1,0 +1,8 @@
+prepared-mask  2.052 (1.523–4.824) → 0.111 (0.058–0.971)  -94.60%  paired -1.955 ms  shorter 96/96  resampled [-95.32, -93.65]%
+prepared-down  2.008 (1.528–2.865) → 0.122 (0.064–0.314)  -93.93%  paired -1.874 ms  shorter 96/96  resampled [-94.64, -93.33]%
+prepared-match  2.244 (1.568–2.971) → 0.133 (0.066–0.286)  -94.08%  paired -2.088 ms  shorter 96/96  resampled [-94.34, -93.49]%
+prepared-false  2.364 (1.644–4.230) → 0.152 (0.072–0.299)  -93.58%  paired -2.209 ms  shorter 96/96  resampled [-94.44, -92.84]%
+prepared-bits  1.667 (1.461–3.059) → 0.133 (0.076–0.389)  -92.02%  paired -1.553 ms  shorter 96/96  resampled [-92.79, -91.42]%
+prepared-fold  1.876 (1.426–4.304) → 0.114 (0.067–0.848)  -93.95%  paired -1.702 ms  shorter 96/96  resampled [-94.44, -92.89]%
+prepared-vary  2.017 (1.503–2.716) → 1.132 (0.820–1.856)  -43.87%  paired -0.828 ms  shorter 96/96  resampled [-49.84, -40.22]%
+prepared-each  0.162 (0.132–0.337) → 0.172 (0.135–0.278)  +5.97%  paired +0.004 ms  shorter 33/96  resampled [-2.43, +12.84]%

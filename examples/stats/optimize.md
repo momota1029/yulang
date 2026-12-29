@@ -9,7 +9,7 @@
 係数と共分散行列から、係数の比とその標準誤差を概算する。
 この例では勾配が `[-0.75,0.5]` となり、非対角の共分散も標準誤差に寄与する。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my ratio b = b[1]/b[0]
@@ -35,7 +35,7 @@ say: x.delta_covariance both cov
 
 ## 求根と最適化　`std::stats::optimize`
 
-```yulang
+```yuami
 use std::stats::optimize::*
 
 my cost x = (x[0]-1.0)*(x[0]-1.0)+2.0*x[1]*x[1]

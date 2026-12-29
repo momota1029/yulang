@@ -12,7 +12,7 @@ import { armGuardSource, armGuardTypes, armSource, armTypes, choiceSource, choic
 import { localEchoSource, localEchoTypes } from "./local-echo.mjs";
 
 const [, , legacyPath, cli] = process.argv;
-if (!legacyPath || !cli) throw new Error("Expected the old wasm-bindgen directory and yulang binary");
+if (!legacyPath || !cli) throw new Error("Expected the old wasm-bindgen directory and yuami binary");
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const tag = "yulang2-oracle";
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" });

@@ -73,7 +73,7 @@ pub(super) fn read(
         arm
     };
     let nodes = last.children().collect::<Vec<_>>();
-    scope.shots(condition::parse(d.lib, &nodes, &last).ok()?)?;
+    scope.shots(condition::parse_in(d.lib, d.link, &nodes, &last).ok()?)?;
     let ports = local.map(|s| format!("{s},")).unwrap_or_default();
     Some(
         format!(
@@ -175,7 +175,7 @@ impl Scope<'_, '_> {
         } else {
             let nodes = reply.children().collect::<Vec<_>>();
             let Group::Binary(Infix::Add, l, r) =
-                condition::parse(self.d.lib, &nodes, &reply).ok()?
+                condition::parse_in(self.d.lib, self.d.link, &nodes, &reply).ok()?
             else {
                 return None;
             };

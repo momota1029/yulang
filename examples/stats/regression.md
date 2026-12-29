@@ -8,7 +8,7 @@
 予測値と保存済みの当てはめの照合は、同じ予測値を持つ異なる行まで識別できるわけではない。
 `RegressionDiagnostics` のメソッドを使うと推定結果をドットの左に置ける。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [[1],[2],[3],[4]]
@@ -35,7 +35,7 @@ say: m.linear_contrast 0.95 4.0 [1,2.5]
 
 ### 係数の分散と相関を扱う
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [[1],[2],[3],[4],[5],[6]]
@@ -77,7 +77,7 @@ say: fit.covariance_table 0.95 fit.df cov
 訓練・評価の両方に適用する。`lasso_alpha_max rows y` は切片以外をすべて 0 とする解が
 最適になる最小の罰則係数。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [[1,0],[2,2],[3,1],[4,0],[5,0],[6,4]]

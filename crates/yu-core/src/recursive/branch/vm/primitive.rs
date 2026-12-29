@@ -8,12 +8,14 @@ use num_traits::Zero;
 use std::sync::Arc;
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
+#[cfg(feature = "syntax")]
+pub(crate) mod columns;
 mod fields;
 #[cfg(feature = "syntax")]
 mod regular;
 mod scalar;
 #[cfg(feature = "syntax")]
-pub(crate) use fields::{length, parts, plain_edge, trim};
+pub(crate) use fields::{cells, length, partition, parts, plain_edge, trim};
 mod memo;
 #[cfg(feature = "syntax")]
 mod references;
@@ -80,6 +82,20 @@ pub(crate) enum Op {
     GraphicWidth,
     #[cfg(feature = "syntax")]
     Regex(regular::Regular),
+    #[cfg(feature = "syntax")]
+    Cells,
+    #[cfg(feature = "syntax")]
+    Rows,
+    #[cfg(feature = "syntax")]
+    Project,
+    #[cfg(feature = "syntax")]
+    Levels,
+    #[cfg(feature = "syntax")]
+    Numbers,
+    #[cfg(feature = "syntax")]
+    Required,
+    #[cfg(feature = "syntax")]
+    ReferenceParts,
 }
 
 impl Op {
@@ -111,7 +127,24 @@ impl Op {
         })
     }
 
+    // A range and a nested list each use two physical input slots.
+    #[cfg(feature = "syntax")]
+    pub(crate) fn source_arity(self) -> usize {
+        match self {
+            Self::SliceRange | Self::Project => 2,
+            _ => self.signature().0.len(),
+        }
+    }
+
     pub fn list_input(self, index: usize) -> bool {
+        #[cfg(feature = "syntax")]
+        if self == Self::Project {
+            return index == 1 || index == 2;
+        }
+        #[cfg(feature = "syntax")]
+        if matches!(self, Self::Levels | Self::Numbers | Self::Required) {
+            return index == 0;
+        }
         index == 0
             && matches!(
                 self,
@@ -122,7 +155,14 @@ impl Op {
     pub fn list_result(self) -> bool {
         #[cfg(feature = "syntax")]
         match self {
-            Self::ReferenceRows => return true,
+            Self::ReferenceRows
+            | Self::ReferenceParts
+            | Self::Cells
+            | Self::Levels
+            | Self::Numbers
+            | Self::Required
+            | Self::Rows
+            | Self::Project => return true,
             Self::Regex(op) => return op.lists(),
             _ => (),
         }
@@ -137,6 +177,18 @@ impl Op {
         match self {
             #[cfg(feature = "syntax")]
             Self::Regex(op) => op.signature(),
+            #[cfg(feature = "syntax")]
+            Self::Cells => (&[Str, Str], &[Str]),
+            #[cfg(feature = "syntax")]
+            Self::Rows => (&[Str, Str], &[Int, Str]),
+            #[cfg(feature = "syntax")]
+            Self::Project => (&[Int, Int, Str], &[Str]),
+            #[cfg(feature = "syntax")]
+            Self::Levels => (&[Str], &[Str, Int]),
+            #[cfg(feature = "syntax")]
+            Self::Numbers => (&[Str], &[Base::Float, Bool]),
+            #[cfg(feature = "syntax")]
+            Self::Required => (&[Str], &[Base::Float]),
             Self::Starts | Self::Ends => (&[Str, Str], &[Bool]),
             Self::DecodeLossy => (&[Int], &[Str]),
             Self::Length | Self::LineCount | Self::Encode | Self::Decimals | Self::GraphicWidth => {
@@ -151,7 +203,7 @@ impl Op {
             Self::WordPrefix | Self::Repeat => (&[Str, Int], &[Str]),
             Self::LineExtent => (&[Str], &[Int, Int]),
             #[cfg(feature = "syntax")]
-            Self::ReferenceRows => (&[Str, Str], &[Str]),
+            Self::ReferenceRows | Self::ReferenceParts => (&[Str, Str], &[Str]),
             Self::Split | Self::Join => (&[Str, Str], &[Str]),
             Self::Partition => (&[Str, Str], &[Bool, Str, Str]),
             Self::IntDiv | Self::IntMod => (&[Int, Int], &[Int]),
@@ -191,22 +243,48 @@ fn long_decimal(s: &str) -> Option<BigInt> {
     s.parse().ok()
 }
 
-// Private to bundled Yulang programs. An invalid field discards the
-// entire prefix. The caller checks the length and owns the diagnostic.
+// Private to bundled Yulang programs. The column is all-or-nothing.
+// Keep a single packed prefix until the word parser asks for a retry.
 fn decimals(items: &[Value]) -> Option<List> {
-    let mut values = Vec::with_capacity(items.len());
-    for item in items {
-        let Value::Text(s) = item else { return None };
-        let n = match short_decimal(s) {
-            Some((valid, n)) => valid.then_some(n),
-            None => long_decimal(s),
-        };
-        let Some(n) = n else {
-            return Some(List::default());
-        };
-        values.push(Value::Num(n));
+    decimal_fields(items.iter().map(|v| match v {
+        Value::Text(s) => Some(s.as_ref()),
+        _ => None,
+    }))
+}
+
+fn decimal_fields<'a>(mut fields: impl ExactSizeIterator<Item = Option<&'a str>>) -> Option<List> {
+    let count = fields.len();
+    let mut words = Vec::with_capacity(count);
+    while let Some(item) = fields.next() {
+        let s = item?;
+        match decimal_word(s) {
+            Some((true, n)) => words.push(n),
+            Some((false, _)) => return Some(List::default()),
+            None => {
+                // The current field may overflow and still contain a bad
+                // digit. Validate the whole field before widening the prefix.
+                let Some(n) = long_decimal(s) else {
+                    return Some(List::default());
+                };
+                let mut values = Vec::with_capacity(count);
+                values.extend(words.into_iter().map(|x| Value::Num(x.into())));
+                values.push(Value::Num(n));
+                for item in fields {
+                    let s = item?;
+                    let n = match short_decimal(s) {
+                        Some((valid, n)) => valid.then_some(n),
+                        None => long_decimal(s),
+                    };
+                    let Some(n) = n else {
+                        return Some(List::default());
+                    };
+                    values.push(Value::Num(n));
+                }
+                return Some(List::leaf(values));
+            }
+        }
     }
-    Some(List::leaf(values))
+    Some(List::ints(words))
 }
 
 impl Call {
@@ -339,6 +417,13 @@ impl Call {
                 Value::Text(out.into())
             }
             #[cfg(feature = "syntax")]
+            Op::ReferenceParts => {
+                let pieces = references::parts::read(&text(0)?, &text(1)?);
+                let items = pieces.into_iter().map(|s| Value::Text(s.into())).collect();
+                put(0, Slot::List(List::leaf(items)))?;
+                return Some(Ok(()));
+            }
+            #[cfg(feature = "syntax")]
             Op::ReferenceRows => {
                 let (path, source) = (text(0)?, text(1)?);
                 let items = match references::rows(path, source) {
@@ -357,11 +442,61 @@ impl Call {
                 put(0, Slot::List(fields::split(text(0)?, text(1)?)))?;
                 return Some(Ok(()));
             }
+            #[cfg(feature = "syntax")]
+            Op::Rows => {
+                let (widths, fields) = List::table(text(0)?, text(1)?).unwrap_or_default();
+                put(0, Slot::List(widths))?;
+                put(1, Slot::List(fields))?;
+                return Some(Ok(()));
+            }
+            #[cfg(feature = "syntax")]
+            Op::Project => {
+                let (Value::Num(pos), Some(Slot::List(widths)), Some(Slot::List(fields))) =
+                    (val(0)?, inputs.get(self.args[1]), inputs.get(self.args[2]))
+                else {
+                    return None;
+                };
+                let column = usize::try_from(pos)
+                    .ok()
+                    .and_then(|i| fields.project(widths, i));
+                put(0, Slot::List(column.unwrap_or_default()))?;
+                return Some(Ok(()));
+            }
+            #[cfg(feature = "syntax")]
+            Op::Cells => {
+                put(0, Slot::List(List::leaf(cells(text(0)?, text(1)?))))?;
+                return Some(Ok(()));
+            }
+            #[cfg(feature = "syntax")]
+            Op::Required => {
+                let Slot::List(list) = inputs.get(self.args[0])? else {
+                    return None;
+                };
+                put(0, Slot::List(columns::required_list(list)?))?;
+                return Some(Ok(()));
+            }
+            #[cfg(feature = "syntax")]
+            Op::Levels | Op::Numbers => {
+                let Slot::List(list) = inputs.get(self.args[0])? else {
+                    return None;
+                };
+                let (a, b) = self.op.project(list)?;
+                put(0, Slot::List(a))?;
+                put(1, Slot::List(b))?;
+                return Some(Ok(()));
+            }
             Op::Decimals => {
                 let Slot::List(list) = inputs.get(self.args[0])? else {
                     return None;
                 };
-                put(0, Slot::List(decimals(list.slice())?))?;
+                let values = if let Some(words) = list.printed_words() {
+                    words
+                } else if let Some(fields) = list.fields() {
+                    decimal_fields(fields.map(Some))?
+                } else {
+                    decimals(list.slice())?
+                };
+                put(0, Slot::List(values))?;
                 return Some(Ok(()));
             }
             op => match op.scalar(val, |i, v| put(i, Slot::scalar(v)))? {
@@ -518,4 +653,32 @@ fn short_decimal_replies_match_full_width_even_with_memoization() {
     }
     assert_eq!(short_decimal("0.000000"), Some((false, 0.into())));
     assert_eq!(short_decimal("9223372036854775808"), None);
+}
+
+#[test]
+fn decimal_columns_preserve_order_across_a_late_wide_value_and_stop_at_the_first_error() {
+    let texts = ["+000", "9223372036854775807", "-9223372036854775808", "-23"];
+    let expected = [0, i64::MAX, i64::MIN, -23].map(|x| Value::Num(x.into()));
+    let words = decimal_fields(texts.into_iter().map(Some)).unwrap();
+    assert_eq!(words.slice(), expected);
+    for wide in [
+        "9223372036854775808",
+        "-9223372036854775809",
+        "+00000000000000000000000001",
+    ] {
+        for i in 0..=texts.len() {
+            let mut input: Vec<_> = texts.into_iter().map(Some).collect();
+            input.insert(i, Some(wide));
+            let mut full = expected.to_vec();
+            full.insert(i, Value::Num(long_decimal(wide).unwrap()));
+            assert_eq!(decimal_fields(input.iter().copied()).unwrap().slice(), full);
+            input.extend([Some("9999999999999999999z"), None]);
+            assert_eq!(decimal_fields(input.into_iter()).unwrap().len(), 0);
+        }
+    }
+    assert!(decimal_fields([Some("4"), None, Some("z")].into_iter()).is_none());
+    assert_eq!(
+        decimal_fields([Some("z"), None].into_iter()).unwrap().len(),
+        0
+    );
 }

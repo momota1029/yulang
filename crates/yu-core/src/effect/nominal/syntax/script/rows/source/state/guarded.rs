@@ -131,7 +131,9 @@ impl Scope<'_, '_> {
             return (reference(&end)? == "false").then(|| ".read".into());
         }
         let ns = expr.children().collect::<Vec<_>>();
-        let Group::Binary(Infix::Eq, l, r) = condition::parse(self.d.lib, &ns, expr).ok()? else {
+        let Group::Binary(Infix::Eq, l, r) =
+            condition::parse_in(self.d.lib, self.d.link, &ns, expr).ok()?
+        else {
             return None;
         };
         let (Group::Operand(lhs), Group::Operand([n])) = (*l, *r) else {

@@ -1,0 +1,71 @@
+// Same four lines as the free-input app in examples/latency.yu.
+// The publisher supplies one threshold per rendering, in milliseconds.
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::drawing::*
+use std::mark::jlreq::{*, figure}
+
+my path = std::text::path::of_bytes:std::text::str::to_bytes "yumark-choice.txt"
+my choice = if std::io::file::is_file path: std::io::file::read_text path else: "30 ms"
+my limit = case choice:
+    ~":digits ms" -> case digits.to_int:
+        just n if not (n < 0 or n > 80) -> n
+        _ -> builtin::abort "expected a threshold from 0 to 80 ms"
+    _ -> builtin::abort "expected a threshold in ms"
+
+my log = "GET /api/users took 41 ms\nPOST /api/users took 18 ms\nGET /api/orders took 72 ms\nGET /api/health took 7 ms"
+my sample rows (line: str) = case line:
+    ~"GET /api/:resource took :duration ms{ending = ..}"
+        if ending == "\n" or ending == "\r\n" or ending == "" ->
+        case duration.to_int:
+            just ms -> rows + [(resource, ms)]
+            nil -> rows
+    _ -> rows
+
+my requests = log.lines.fold [] sample
+my add (count, sum) (_, ms) =
+    if ms < limit: (count, sum)
+    else: (count + 1, sum + ms)
+my report (count, sum) = {count:count, total:sum}
+my stats = report:requests.fold (0, 0) add
+my numeral (x: int) = math {mathml:"<mn>%{x}</mn>",}
+my size = builtin::length requests
+my all = numeral size
+my slow = numeral stats.count
+my threshold = numeral limit
+my total = numeral stats.total
+
+my chart() =
+    my navy = ink 24 54 76
+    my x ms = 4200 + 175*ms
+    drawing 22200 8500:
+        for i in 0..<size:
+            my (name, ms) = requests[i]
+            my y = 1700 + 2200*i
+            my color = if ms < limit: ink 199 212 218 else: ink 22 120 114
+            text_at(size=1100, ink=navy, align="end", pt(3600,y+340), name)
+            paint pen(width=28, fill=just color, color):rect(pt(x 0,y-530),pt(x ms,y+530))
+            text_at(size=1100, ink=navy, align="end", pt(21900,y+340), "%{ms} ms")
+        paint pen(width=100, ink 183 83 27):line(pt(x limit,480),pt(x limit,7300))
+
+write_japanese(em=12, leading=21, chars=36, lines=31, manuscript::get())
+
+...
+
+\title: 遅い応答は何割か
+
+あるサーバーのログから、三つの GET リクエストを取り出した。応答に$t$ミリ秒以上かかると「遅い」と数える。
+
+橙色の線を$\threshold;$ミリ秒に引いた。線に届く棒を緑で示す。
+
+\figure:latency[三つのリクエストの応答時間]{\chart()}
+
+緑の棒の本数を$N(t)$とする。遅い応答の割合を$S(t)$、その応答時間の合計を$T(t)$ミリ秒と書く。
+
+$$
+S(\threshold;) &= (N(\threshold;))/\all; = \slow;/\all; \
+T(\threshold;) &= \total;
+$$
+
+下限を$41$ミリ秒に合わせてから、$42$ミリ秒に上げてみよう。色が変わるのはどの棒だろうか。

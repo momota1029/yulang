@@ -4,7 +4,7 @@
 
 ## Cox 比例ハザードモデル　`std::stats::cox`
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my rows = [[1,0],[2,1],[3,1],[5,0],[6,0],[4,1],[2,1],[1,1],[3,1],[2,0],[1,0],[3,0]]
@@ -47,7 +47,9 @@ say: curve.survival_values [0,1,4,5,7,10]
 
 ## 正定値行列と二次形式　`std::stats::matrix`
 
-```yulang
+特異な行列や不定値の対称行列に対する計算は[固有値分解](spectral.md)を参照。
+
+```yuami
 use std::stats::methods::*
 
 my a = [[4,2,2],[2,10,4],[2,4,6]]

@@ -1,0 +1,203 @@
+use std::mark::score::{score,attack,ratio_fit,score_tokens}
+use std::mark::compose::{chord,smooth}
+use std::mark::music::{playing,phrase,fold_music,transcribe}
+use std::stats::sample::{draw,draw_sequence,validate}
+use std::time::{instant}
+
+pub act improvising:
+    pub index: int -> int
+
+-- 候補から一つを選ぶ。何番目を使うかは演奏を受け取るハンドラが決める。
+pub choose(options:list 'a) =
+    my n = builtin::length options
+    if n == 0: builtin::abort "choose needs at least one option"
+    my i = improvising::index n
+    if i < 0 or not (i < n): builtin::abort "choice index outside the options"
+    options[i]
+
+my record(state:int, body:[improvising] _) = catch body:
+    improvising::index size, k ->
+        my (next_seed,i) = draw state size
+        record next_seed: k i
+    part -> (state,part)
+
+-- 指定した乱数の種から一つの譜面を作る。
+pub seeded(seed:int, song:[improvising,playing] _) =
+    validate seed 1
+    my (_,part) = record seed: transcribe song
+    part
+
+-- 現在時刻から即興用の種を一つ作る。
+pub fresh_seed() =
+    my t:instant = std::time::clock::now()
+    1+builtin::int_mod(t.epoch_nanos,2147483646)
+
+-- 時刻から種を決めて一度演奏し、できた譜面を返す。
+pub improvise(song:[improvising,playing] _) =
+    seeded fresh_seed() song
+
+-- 指定した種から乱数列を引き継いで演奏を繰り返し、譜面のリストを返す。
+pub takes(seed:int, count:int, song:[improvising,playing] _) =
+    if count < 1: builtin::abort "takes needs a positive count"
+    validate seed count
+    my play state _ = record state: transcribe song
+    (draw_sequence seed count play).values
+
+-- 最初の奏者が冒頭を弾き、以後は直前の譜面に二人が交互に答える。1往復を2フレーズとして演奏する。
+pub trade(rounds:int, first:score -> [playing] (), second:score -> [playing] (), opening:score) =
+    if rounds < 1: builtin::abort "trade needs at least one round"
+    // Each reply is captured once. Reuse it for playback and the next player.
+    my $heard = opening
+    for i in 0..<rounds:
+        if i > 0:
+            my reply = transcribe: first $heard
+            &heard = reply
+        phrase $heard
+        my answer = transcribe: second $heard
+        phrase answer
+        &heard = answer
+
+-- 一つの種で演奏を再現し、各フレーズを別々の譜面として順に返す。
+pub turns(seed:int, song:[improvising,playing] _) =
+    validate seed 1
+    my append(xs:list score, part:score) = xs+[part]
+    my (_,parts) = record seed: fold_music [] append song
+    parts
+
+// Capture inside each branch so that its continuation owns the score so far.
+my explore(room:int, body:[improvising] _) = catch body:
+    improvising::index size, k ->
+        if size < 1: builtin::abort "choose needs at least one option"
+        if size > room: builtin::abort "all_takes exceeds its limit. Raise it or use takes"
+        // Every sibling still needs at least one completed score.
+        my $parts:list score = []
+        for i in 0..<size:
+            my available = room-builtin::length($parts)-(size-i-1)
+            &parts += explore available: k i
+        $parts
+    part -> [part]
+
+-- 分岐を候補の順にすべてたどる。指定した件数を超える場合は診断を出す。
+pub all_takes(limit:int, song:[improvising,playing] _) =
+    if limit < 1: builtin::abort "all_takes needs a positive limit"
+    explore limit: transcribe song
+
+-- 各譜面を一度ずつ採点し、最高点の譜面を返す。同点では最初の譜面を選ぶ。
+pub best_by(rate, parts:list score) =
+    if builtin::length parts == 0: builtin::abort "best_by needs at least one take"
+    my $best = parts[0]
+    my $high = rate $best
+    for i in 1..<builtin::length parts:
+        my candidate = parts[i]
+        my value = rate candidate
+        if value > $high:
+            &best = candidate
+            &high = value
+    $best
+
+// Standard scores are chronological, but a hand-built score can have
+// concurrent attacks in any order. Only skip a prefix when both are ordered.
+my chronological(part:score) =
+    my $previous = 0
+    my $ordered = true
+    for e in part.events:
+        if e.start < $previous: &ordered = false
+        &previous = e.start
+    $ordered
+
+-- 伴奏と旋律で同時に鳴る音の組を指定した関数で採点し、重なるマス数で重み付けして平均する。
+pub consonance_by(rate, backing:score, line:score) =
+    my ordered = chronological backing and chronological line
+    my $first = 0
+    my $total = 0.0
+    my $weight = 0.0
+    for a in backing.events:
+        if builtin::length a.tones == 0: next
+        for i in $first..<builtin::length line.events:
+            my b = line.events[i]
+            if ordered and not (b.start < a.stop): last
+            if ordered and i == $first and not (a.start < b.stop): &first += 1
+            my start = if a.start > b.start: a.start else: b.start
+            my stop = if a.stop < b.stop: a.stop else: b.stop
+            if not (start < stop): next
+            my duration = 1.0*(stop-start)
+            for base in a.tones:
+                for lead in b.tones:
+                    my value = rate base lead
+                    &total += duration*value
+                    &weight += duration
+    if $weight == 0.0: 0.0 else: $total/$weight
+
+-- 伴奏と旋律の周波数比を重なった時間に応じて採点する。重なる音がなければ0を返す。
+pub consonance backing line = consonance_by ratio_fit backing line
+
+// One name per slot, with the same rests and ties as a written chord grid.
+pub struct accompaniment {names:list str, part:score}
+
+my stretched(e:attack, start:int, stop:int) =
+    attack {start,stop,tones:e.tones,accent:e.accent}
+
+my match_chord(choices:list score, names:list str, start:int, stop:int, line:score) =
+    my values = choices.map: \candidate ->
+        my e = stretched candidate.events[0] start stop
+        my backing = score {cells:line.cells,events:[e]}
+        consonance backing line
+    // Equal interval sets can differ by a few ulps after tuning and logs.
+    // Compare against the global maximum so ties cannot drift down a chain.
+    my high = values.fold 0.0: \best v -> if v > best: v else: best
+    my $best = 0
+    for i in 0..<builtin::length values:
+        if high-values[i] < 0.000000000001:
+            &best = i
+            last
+    names[$best]
+
+-- 旋律に合わせてコード譜の ? を埋め、各区間の名前と演奏用の伴奏譜を返す。
+pub chord_chart({plan = ""}, span:int, palette:list str, line:score) =
+    if span < 1: builtin::abort "harmonize needs a positive number of cells per chord"
+    if line.cells < 1: builtin::abort "harmonize needs a nonempty score"
+    if builtin::length palette == 0: builtin::abort "harmonize needs at least one chord"
+    my count = 1+builtin::int_div(line.cells-1,span)
+    my slots =
+        if plan == "": (0..<count).map: \_ -> "?"
+        else: score_tokens plan
+    if not (builtin::length slots == count):
+        builtin::abort "harmonize needs %{count} slots in plan, got %{builtin::length(slots)}"
+    my choices = palette.map chord
+    my ordered = chronological line
+    my $first = 0
+    my $out:array str = [..slots]
+    my boundary i = if i == count: line.cells else: i*span
+    for i in 0..<count:
+        if slots[i] == "-" and (i == 0 or slots[i-1] == "."):
+            builtin::abort "harmonize needs a chord or ? before the tie at slot %{i}"
+        if not (slots[i] == "?"): next
+        // A tie is part of the question. Rate the whole span together.
+        my $end = i+1
+        for j in i+1..<count:
+            if not (slots[j] == "-"): last
+            &end += 1
+        my start = boundary i
+        my stop = boundary $end
+        my $notes:list attack = []
+        for j in $first..<builtin::length line.events:
+            my e = line.events[j]
+            if ordered and not (e.start < stop): last
+            if ordered and j == $first and not (start < e.stop): &first += 1
+            if e.start < stop and start < e.stop and builtin::length e.tones > 0:
+                &notes += [e]
+        if builtin::length $notes == 0:
+            for j in i..<$end: &out[j] = "."
+        else:
+            my local = score {cells:line.cells,events:$notes}
+            &out[i] = match_chord choices palette start stop local
+    my names = (0..<count).map: \i -> $out[i]
+    // Smooth the symbols before retiming so slash basses remain pinned.
+    my voiced = smooth: names.join " "
+    my events = voiced.events.map: \e ->
+        stretched(e,boundary e.start,boundary e.stop)
+    accompaniment {names,part:score {cells:line.cells,events}}
+
+-- 指定したマス数ごとに旋律と響き合う和音を選び、plan で指定したコードを保った伴奏譜を返す。
+pub harmonize({plan = ""}, span:int, palette:list str, line:score) =
+    chord_chart(plan=plan,span,palette,line).part

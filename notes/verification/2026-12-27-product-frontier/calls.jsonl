@@ -1,0 +1,4 @@
+{"profile": "graphics-after.cg", "Graph>::initial_shapes": 761, "Classes>::merge": 123490, "Classes>::close": 2070}
+{"profile": "graphics-before.cg", "Graph>::initial_shapes": 1041, "Classes>::merge": 144234, "Classes>::close": 2350}
+{"profile": "paths-after.cg", "Graph>::initial_shapes": 818, "Classes>::merge": 141543, "Classes>::close": 2214}
+{"profile": "paths-before.cg", "Graph>::initial_shapes": 1090, "Classes>::merge": 162410, "Classes>::close": 2486}

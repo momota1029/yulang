@@ -243,6 +243,31 @@ fn wp18_prepass_ignores_literals_docs_and_yumark_fences() {
 }
 
 #[test]
+fn source_matching_checks_the_whole_word_and_the_active_dash_operator() {
+    use crate::{
+        OperatorTable,
+        lexical::unmatched::UnmatchedOpeners,
+        operator_table::{OperatorDeclaration, OperatorFixities},
+    };
+
+    let empty = OperatorTable::empty();
+    for word in ["rule", "rules", "rule名", "rule?", "rule!", "myrule"] {
+        let source = format!("{word} {{}}");
+        let openers = UnmatchedOpeners::scan(&source, &empty);
+        assert_eq!(openers.closer_is_paired(source.len() - 1), word != "rule");
+    }
+    let dash = OperatorTable::from_declarations([OperatorDeclaration::new(
+        "--",
+        OperatorFixities::new().with_nullfix(),
+    )])
+    .unwrap();
+    let same_line = "(x -- )";
+    assert!(UnmatchedOpeners::scan(same_line, &empty).contains(0));
+    assert!(!UnmatchedOpeners::scan(same_line, &dash).contains(0));
+    assert!(UnmatchedOpeners::scan("(x\n-- )", &dash).contains(0));
+}
+
+#[test]
 fn wp18_prepass_matches_down_the_stack_and_ignores_stray_closers() {
     for (source, unmatched) in [
         ("([{}])", vec![]),

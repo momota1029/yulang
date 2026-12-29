@@ -1,15 +1,15 @@
-# Yulang and Yumark for Visual Studio Code
+# Yuami and Yumark for Visual Studio Code
 
-Open a trusted folder containing a `.yu` or `.tex` manuscript. The bundled `yulang-lsp` provides
+Open a trusted folder containing a `.yu` or `.tex` manuscript. The bundled `yuami-lsp` provides
 diagnostics, semantic highlighting, hover, completion, definitions and references.
 Install the [Marketplace pre-release](https://marketplace.visualstudio.com/items?itemName=momota1029.yulang-yumark)
 on your **extension host**. A local Windows window uses the Windows package. A window connected
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
-## Work with LaTeX in 0.3.18
+## Work with LaTeX in 0.3.25
 
-[Get the VSIX for your extension host](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.17).
+[Get the VSIX for your extension host](https://github.com/momota1029/yuami/releases/tag/v0.2.0-preview.24).
 For TeX input, install [Fuzukue 3 preview.14 or later](https://github.com/momota1029/fuzukue/releases/tag/v3.0.0-preview.14)
 on that host as well. The extension finds its bundled `fuzukue-v3-server`
 in the default installation directory. Set `yumark.sync.serverPath` to the
@@ -27,9 +27,13 @@ or account is needed. Standalone Yumark preview uses only the VSIX.
    it unless `yumark.preview.followOnSave` is false. Click a word on the
    page to open its source. Navigation inside an expanded macro can land on
    the nearest literal text. Use Alt+click on a link to reach the source.
+   With a server that reports input locations, place the cursor on an
+   active `\input`, `\include` or `\subfile` to jump to the first mapped
+   word in that occurrence. Clicking the word returns to the included file.
 3. **Export PDF** proposes `name.yumark.pdf`. Preview alone creates no project
    files. The PDF is typeset by Yumark. LaTeX packages are interpreted only
-   where supported. Check the footer for deferred blocks and unconverted math.
+   where supported. The footer reports deferred blocks, unconverted math
+   and TeX commands left in the text when the server provides those counts.
 
 ### Keep two editable files
 
@@ -47,7 +51,77 @@ Replaced originals are kept under `Fuzukue-backups/`.
 - `yumark.sync.onSave` defaults to false. Turn it on for two-way sync on
   save of an existing pair. It never creates a new pair on save.
 - Sync operates on local files. You decide which changes to commit or share.
-  [Workflow and limits](https://github.com/momota1029/fuzukue/blob/v3.0.0-preview.14/docs/tex-sync.md)
+  [Workflow and limits](https://github.com/momota1029/fuzukue/blob/main/docs/tex-sync.md)
+
+## New in 0.3.25
+
+### Find the corresponding passage
+
+With Fuzukue v3 preview.26 or a build that supports `--tex-sync --positions`,
+save and sync the manuscript first. Right-click a word or formula in the
+editor and choose **TeX ↔ Yumark の対応箇所へ移動**. The same command is in the
+Command Palette. It returns to the actual chapter file, including sections
+read with `\input`. For a mapped macro it selects the corresponding command.
+The command reads the saved files without building a PDF or applying changes.
+If either side has changed, save and sync again before navigating.
+
+Portable builds also include the 5 pt and 6 pt Latin Modern Roman faces
+used for small type in the Fuzukue preview.
+
+## New in 0.3.24
+
+Japanese articles keep the class layout when a page has running heads.
+With Fuzukue v3 preview.25 or later, importing a preamble that sets
+`\setlength{\headheight}{14pt}` produces `headheight=14` in `jsarticle`.
+The preview uses the same line count and header height as the class.
+
+## New in 0.3.23
+
+Open the [two-curve example](https://github.com/momota1029/yuami/blob/v0.2.0-preview.22/examples/yumark_graphics/comparison.yu)
+and change the first coefficient from `-2.0` to `-3.0`. The blue peak narrows.
+The axes extend from −2.4 to 2.4. To draw just the central part of the
+blue curve on the same axes, change its `graph_on(frame, -2, 2, 100, …)`
+to `graph_on(frame, -1, 1, 100, …)`. Use `graph` for the full axis.
+Changing a legend entry adjusts its box while keeping the data rectangle fixed.
+The live preview draws rotated labels and clears the whole old label after an edit.
+Drag a blue arrow button to reposition an editable slide panel.
+
+For an imported plot, use **Sync** to send supported edits back to the
+coauthor's original TeX. This requires a Fuzukue server with framed plot import.
+Standalone LaTeX export draws the evaluated paths in TikZ.
+
+## New in 0.3.21
+
+The bundled renderer understands inset frame titles, rules and rounded panels
+from Fuzukue v3 preview.24. In Beamer documents, a vertical space before
+a group of columns moves the whole group. Space inside a column stays local.
+The exported TeX keeps a single editable title for single-line frame headings.
+
+## New in 0.3.20
+
+If a coauthor adds a missing figure, listing or input file in a new folder,
+the extension now notices the folder and checks the manuscript again.
+For the new import options, use Fuzukue v3 preview.22 or later on the
+extension host. In a shared chapter, write `% !TeX root = ../en/paper.tex`
+at the top to choose the edition for preview and reference numbers.
+The parent must include the chapter. Keep both inside the open folder.
+
+Yumark can export fenced listings as editable LaTeX, retain break points
+between inline code fragments and order a numeric bibliography with
+`\bibtex("abbrv", references)`. Keep the matching typesetter on all devices
+that open a newly converted manuscript.
+
+## New in 0.3.19
+
+The preview includes Latin Modern Mono for inline code. In an AMS article,
+named sizes follow the document's base size. With an 11pt body,
+`\small[Example]` prints at 10pt. The same size command survives LaTeX export.
+
+Use `\section_title(toc=true)[Preface]` for a starred heading with an
+explicit contents entry. To edit a short contents title independently,
+use `\section_title(toc_title="Guide")[A reader's guide]`. A literal colon
+at the end of a line immediately after a command needs a separator, as in
+`\bib_at("paper", "Introduction");:`. The colon then prints as punctuation.
 
 ## New in 0.3.15
 
@@ -56,7 +130,7 @@ running slide titles and flow diagrams. Use `\multicols(2){…}` in a manuscript
 that imports `std::mark::print`. The LaTeX export keeps the column environment
 and the text area of a standard article.
 
-[Download the matching VSIX or CLI](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.13)
+[Download the matching VSIX or CLI](https://github.com/momota1029/yuami/releases/tag/v0.2.0-preview.13)
 for your extension host.
 
 ## New in 0.3.14
@@ -67,7 +141,7 @@ Tables can share the remaining width between `X` columns and keep stacked
 lines together in a cell. The PDF preview also covers more subscript letters
 in ordinary text.
 
-[Download the matching VSIX or CLI](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.12)
+[Download the matching VSIX or CLI](https://github.com/momota1029/yuami/releases/tag/v0.2.0-preview.12)
 for your extension host.
 
 ## New in 0.3.13
@@ -81,12 +155,12 @@ narrow fixed space or `\qquad()` for a two-em gap.
 A PDF link such as `\slide_link("result")[See the result]` points to
 the first stage of the slide marked `\slide_label("result")`.
 
-Choose the matching [VSIX or portable CLI](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.9)
+Choose the matching [VSIX or portable CLI](https://github.com/momota1029/yuami/releases/tag/v0.2.0-preview.9)
 for your platform.
 
 ## New in 0.3.12
 
-Edit an [AMS article with a diagram](https://github.com/momota1029/yulang/blob/v0.2.0-preview.8/notes/verification/yumark-ams-sections-figures.yu).
+Edit an [AMS article with a diagram](https://github.com/momota1029/yuami/blob/v0.2.0-preview.8/notes/verification/yumark-ams-sections-figures.yu).
 Change the title, a theorem or a diagram label and check the live preview.
 The editor recalculates the running heads, numbering and connector positions.
 The default `amsart` layout numbers equations continuously on the left.
@@ -113,22 +187,22 @@ portable CLI uses the same fonts. Keep its `bin` and `share` folders together.
 
 Write a slide with `\block[Identity]{...}` or `\alertblock[Warning]{...}` in
 the Beamer theme. Preview it in Canvas and export the same source with
-the [matching CLI](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.6).
+the [matching CLI](https://github.com/momota1029/yuami/releases/tag/v0.2.0-preview.6).
 The release includes a complete slide to try, plus packages for both Mac
 architectures, Windows and Linux.
 
 ## New in 0.3.6
 
 Save a program that imports a library and run it with the matching
-[Yulang CLI](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.5)
+[Yuami CLI](https://github.com/momota1029/yuami/releases/tag/v0.2.0-preview.5)
 on the same machine. The language server can prepare checked instructions
-for the CLI, including calls to [statistics methods](https://github.com/momota1029/yulang/tree/v0.2.0-preview.5/examples/stats).
+for the CLI, including calls to [statistics methods](https://github.com/momota1029/yuami/tree/v0.2.0-preview.5/examples/stats).
 For a WSL window, run the Linux CLI in that WSL environment.
 
 The two tools share a per-user cache containing saved source text.
-Unsaved edits stay in the language server session. Set `YULANG_CACHE=off`
+Unsaved edits stay in the language server session. Set `YUAMI_CACHE=off`
 in the environment of both tools before launch to opt out.
-See [cache locations and limits](https://github.com/momota1029/yulang/blob/v0.2.0-preview.5/README.md#run-a-saved-program-again).
+See [cache locations and limits](https://github.com/momota1029/yuami/blob/v0.2.0-preview.5/README.md#run-a-saved-program-again).
 
 ## New in 0.3.5
 
@@ -139,14 +213,14 @@ the equation. The spelling stays out of the exported PDF.
 
 ## New in 0.3.4
 
-Open [the slide example](https://github.com/momota1029/yulang/tree/main/examples/yumark_slides)
+Open [the slide example](https://github.com/momota1029/yuami/tree/main/examples/yumark_slides)
 and run **Yumark: Open Live Preview**. Turn on **Edit pages**, click the text
 to change a sentence or drag a placement handle to move the diagram.
 You can review each change in the source editor before saving.
 
 ## New in 0.3.3
 
-Try the [drawing example](https://github.com/momota1029/yulang/blob/main/examples/yumark_graphics/main.yu).
+Try the [drawing example](https://github.com/momota1029/yuami/blob/main/examples/yumark_graphics/main.yu).
 Open the live preview and change `my frequency = 4` to `3`. The same function
 draws the petals and plots the wave. Hover over `show` in `(i*15).show` to
 see the result and receiver types, or delete `show` and request completion
@@ -156,7 +230,7 @@ after the dot.
 Theorems and proofs now need `use std::mark::ams::theorem::*`. Tables move to
 `use std::mark::table::*` and citations to `use std::mark::bibliography::*`.
 If you imported `table` explicitly from `jlreq`, remove that name from the
-import. See the [migration examples](https://github.com/momota1029/yulang/tree/main/examples/yumark_packages).
+import. See the [migration examples](https://github.com/momota1029/yuami/tree/main/examples/yumark_packages).
 
 ## Moving from the 0.2.0 or 0.3.0 VSIX
 
@@ -169,9 +243,9 @@ uses `yulang` for a different language with the same file extension.
    `momota1029.yulang` and reload the window. The new ID installs separately,
    and both versions register the same preview commands.
 2. Install the pre-release of `momota1029.yulang-yumark`. Open a `.yu`
-   file and check that the status bar shows **Yulang and Yumark**.
+   file and check that the status bar shows **Yuami and Yumark**.
 3. In settings for this project, move the editor options you used for
-   Yulang from `[yulang]` to `[yulang-yumark]`. Update any `files.associations`
+   Yuami from `[yulang]` to `[yulang-yumark]`. Update any `files.associations`
    or `editorLangId` conditions you added for this language. Keep settings
    intended for MaxXing's extension under `yulang`.
 
@@ -192,7 +266,7 @@ reload, install the old VSIX and restore your previous settings.
 ## Live typesetting
 
 1. Open the parent file, for example
-   [main.yu](https://github.com/momota1029/yulang/tree/main/examples/yumark_article)
+   [main.yu](https://github.com/momota1029/yuami/tree/main/examples/yumark_article)
    with its sibling chapters. Use the preview icon or **Yumark: Open Live Preview**.
    This runs the manuscript locally. Only open trusted projects.
 2. Edit a paragraph in `introduction.yu` without saving. The canvas updates from
@@ -232,11 +306,26 @@ after 30 seconds. Reopen the preview to restart it.
 
 ## Try a mathematical paper
 
-Open [the lattice path paper](https://github.com/momota1029/yulang/tree/main/examples/yumark_paths)
+Open [the lattice path paper](https://github.com/momota1029/yuami/tree/main/examples/yumark_paths)
 with all three files in the same folder. Preview `main.yu` and edit the two pairs
 of columns in `census.yu` or the bibliography in `refs.bib`. Export a PDF from
 the preview to include unsaved edits. To upgrade or roll back a manually installed
 preview, install the matching VSIX from the desired release and reload the window.
+
+## Debug a Yuami script
+
+The extension built from this source includes `yuami-dap`. In a trusted folder,
+save a `.yu` script, set a breakpoint next to an executable statement and press
+F5. Choose **Yuami** if prompted. Use F11 to step into a call, F10 to step
+over it and Shift+F11 to return to the caller. Expand a list, tuple, record, struct
+or variant in **Variables**. To keep a value in view as you step, enter its
+variable name in **Watch**. You can also inspect a name in the Debug Console.
+
+This preview runs saved scripts supported by the register machine. Breakpoints
+apply to the entry file. The preview host provides arguments and console output.
+Runtime file, network and clock operations are unavailable. See the
+[debug adapter guide](https://github.com/momota1029/yuami/blob/main/apps/yulang-dap/README.md)
+for a walkthrough and launch settings.
 
 ## Development
 

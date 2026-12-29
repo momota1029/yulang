@@ -1,0 +1,17 @@
+task	version	total_ir	extend	element_cast	materialize_get
+append	scoped-ir	79388843	1136	1251	647067
+front	scoped-ir	196079935	1136	648203	1295154
+rational	scoped-ir	82650469	1136	1251	647067
+spread	scoped-ir	79555060	0	1251	647067
+append	move-ir	79440000	1136	1251	647067
+front	move-ir	196128822	1136	648203	1295154
+rational	move-ir	82701626	1136	1251	647067
+spread	move-ir	79628937	0	1251	647067
+append	chain-ir	7040251	1136	1251	1252
+front	chain-ir	7045934	1	1253	1254
+rational	chain-ir	7069930	1136	1251	1252
+spread	chain-ir	79628937	0	1251	647067
+append	finish-ir	6935771	1136	1251	1252
+front	finish-ir	6941454	1	1253	1254
+rational	finish-ir	6965450	1136	1251	1252
+spread	finish-ir	6693880	0	1251	1252

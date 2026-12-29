@@ -9,19 +9,46 @@ use std::{fmt, sync::Arc};
 
 pub use crate::interval::Rational;
 
-// A finite binary64 has at most 1074 fractional decimal digits.
-// Keep the decimal expansion identical to Fresh.Number.showFloat.
+// Fresh.Number.showFloat. An odd numerator over 2^k needs exactly k
+// decimal places because multiplying by 5^k leaves a final 5 for k > 0.
+// Integers and both signed zeros keep one fractional digit.
 pub(super) fn display(x: f64, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    if !x.is_finite() {
-        return write!(f, "{x}");
+    let bits = x.to_bits();
+    let fraction = bits & ((1 << 52) - 1);
+    let (significand, shift) = match ((bits >> 52) & 0x7ff) as i32 {
+        0x7ff => return write!(f, "{x}"),
+        0 if fraction == 0 => return write!(f, "{x:.1}"),
+        0 => (fraction, -1074),
+        exponent => (fraction | (1 << 52), exponent - 1023 - 52),
+    };
+    let zeros = significand.trailing_zeros();
+    let power = shift + zeros as i32;
+    // shift <= 11 keeps the whole part below 2^64. For a reduced
+    // fraction r / 2^k, each block of 19 digits absorbs 19 factors of
+    // two. Split r * 5^19 at bit k-19 for the block and next remainder.
+    if power >= -63 && shift <= 11 {
+        let odd = significand >> zeros;
+        let sign = if x.is_sign_negative() { "-" } else { "" };
+        if power >= 0 {
+            return write!(f, "{sign}{}.0", odd << power);
+        }
+        let mut k = (-power) as usize;
+        let whole = odd >> k;
+        let mut r = odd & ((1 << k) - 1);
+        write!(f, "{sign}{whole}.")?;
+        while k > 19 {
+            k -= 19;
+            let product = u128::from(r) * 5_u128.pow(19);
+            let digits = (product >> k) as u64;
+            r = product as u64 & ((1 << k) - 1);
+            write!(f, "{digits:019}")?;
+        }
+        // The last product is below 10^k <= 10^19 < 2^64.
+        let digits = r * 5u64.pow(k as u32);
+        return write!(f, "{digits:0k$}");
     }
-    let exact = format!("{x:.1074}");
-    let digits = exact.trim_end_matches('0');
-    f.write_str(digits)?;
-    if digits.ends_with('.') {
-        f.write_str("0")?;
-    }
-    Ok(())
+    let places = (-power).max(1) as usize;
+    write!(f, "{x:.places$}")
 }
 
 impl Union {
@@ -52,6 +79,24 @@ impl Union {
 impl Value {
     pub fn float(x: f64) -> Self {
         Self::Float(x.to_bits())
+    }
+
+    /// Form the display payload without a temporary heap string on the
+    /// common fixed-point path. Keep unbounded output for extreme values.
+    pub(super) fn display_text(&self) -> Self {
+        #[cfg(feature = "syntax")]
+        if let Self::Float(bits) = self {
+            use fmt::Write;
+            // All exponents from -11 through 63 fit the block renderer:
+            // at most 63 fractional digits, or a 20-digit integer.
+            if (1012..=1086).contains(&((bits >> 52) & 0x7ff)) {
+                let mut text = arrayvec::ArrayString::<68>::new();
+                if write!(text, "{self}").is_ok() {
+                    return Self::Text(text.as_str().into());
+                }
+            }
+        }
+        Self::Text(self.to_string().into())
     }
 
     fn rational(self) -> Option<BigRational> {
@@ -139,6 +184,7 @@ impl Expr {
             Self::Literal(x) => matches!(x, Value::Rat(_) | Value::Float(_) | Value::Text(_)),
             Self::Read(_) | Self::Capture(_) => false,
             Self::Action(a) => a.result.widening().is_some() || a.result.contains(Base::Str),
+            Self::Numeric(..) => true,
             Self::Binary(op, x, y) => {
                 matches!(
                     op,
@@ -234,4 +280,63 @@ pub(super) fn append(a: &str, b: &str) -> Value {
     s.push_str(a);
     s.push_str(b);
     Value::Text(s.into())
+}
+
+#[test]
+fn binary64_display_matches_the_full_decimal_expansion() {
+    fn check(bits: u64) {
+        for sign in [0, 1_u64 << 63] {
+            let x = f64::from_bits(bits | sign);
+            let expected = if x.is_finite() {
+                let mut digits = format!("{x:.1074}");
+                digits.truncate(digits.trim_end_matches('0').len());
+                if digits.ends_with('.') {
+                    digits.push('0');
+                }
+                digits
+            } else {
+                x.to_string()
+            };
+            assert_eq!(
+                Value::float(x).display_text(),
+                Value::Text(expected.as_str().into())
+            );
+            assert_eq!(
+                Value::float(x).to_string(),
+                expected,
+                "{:016x}",
+                x.to_bits()
+            );
+        }
+    }
+
+    for x in [0.1, 3.125, 19.03125, f64::MAX, f64::INFINITY, f64::NAN] {
+        check(x.to_bits());
+    }
+    // Include zero, both sides of the normal boundary, powers of two,
+    // neighboring values and the transition to integer spacing.
+    for e in [
+        0_u64, 1, 2, 510, 1022, 1023, 1024, 1074, 1075, 1076, 1086, 1087, 2046,
+    ] {
+        for fraction in [0_u64, 1, 1 << 51, (1 << 52) - 1] {
+            check((e << 52) | fraction);
+        }
+    }
+    // Check block boundaries and the first fallback, including long runs
+    // of zeros both before and after a nonzero block.
+    for k in 1..=64 {
+        let scale = 2f64.powi(k);
+        for n in [
+            1.0,
+            3.0,
+            (1u64 << 53) as f64 - 1.0,
+            scale - 1.0,
+            5.0 * scale + 1.0,
+        ] {
+            check((n / scale).to_bits());
+        }
+    }
+    for bit in 0..52 {
+        check((1023_u64 << 52) | (1 << bit));
+    }
 }

@@ -1,6 +1,9 @@
 // Keep number tokens and every member in input order, including repeated names.
+-- JSON の値を表す。数は元の表記を、オブジェクトは重複する名前も含めて項目の順序を保つ。
 pub enum value = null | boolean bool | number str | string str | array (list value) | object (list (str,value))
 
+-- 入力全体を一つの JSON 値として読み取る。成功時は ok に値を、失敗時は err に理由を入れる。
 pub parse (source:str) = builtin::json_parse source
 
+-- JSON 値をテキストに変換する。数の表記が不正なら err に理由を入れる。
 pub stringify (x:value) = builtin::json_stringify x

@@ -3,7 +3,8 @@
 use super::{Error, Program, Source};
 use std::{ops::Range, sync::Arc};
 use yu_syntax::{
-    SyntaxEnvironment, SyntaxKind as K, SyntaxNode as Node, SyntaxToken, parse_file, scan_header,
+    SyntaxDiagnostic, SyntaxDiagnosticCause, SyntaxEnvironment, SyntaxKind as K,
+    SyntaxNode as Node, SyntaxToken, parse_file, scan_header,
 };
 
 mod acts;
@@ -25,6 +26,8 @@ mod modules;
 mod operators;
 mod patterns;
 mod prelude;
+#[cfg(not(target_family = "wasm"))]
+pub mod realm;
 mod roles;
 mod scalar;
 pub mod script;
@@ -41,7 +44,7 @@ pub struct Checked {
     pub unreachable: Vec<Range<usize>>,
 }
 
-/// A child module's source as it was read during this compilation.
+/// A module's source as it was read during this compilation.
 /// Keep the text and its path together so an excerpt never reopens a file.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SourceFile(Arc<(std::path::PathBuf, Arc<str>)>);
@@ -75,6 +78,8 @@ pub struct Diagnostic {
     pub cause: Cause,
     /// The constructor of a missing case or a named value that lacks Display.
     pub constructor: Option<Box<str>>,
+    /// The source name of an operation that no handler receives.
+    pub operation: Option<Box<str>>,
     /// Evidence for an incompatible shape, if the failing edge is known.
     pub shape: Option<Box<ShapeMismatch>>,
     pub origins: Option<Box<TypeOrigins>>,
@@ -134,6 +139,16 @@ impl std::fmt::Display for ShapeMismatch {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Cause {
     Syntax,
+    UnknownInfix(Box<str>),
+    CyclicInfixReference(Box<str>),
+    ShallowStringLine {
+        actual: usize,
+        expected: usize,
+    },
+    MissingYumarkBody {
+        colon: usize,
+        header: Box<str>,
+    },
     ModuleLoad(Box<ModuleError>),
     Unsupported(K),
     Duplicate(String),
@@ -172,6 +187,8 @@ pub enum Cause {
     Unhandled(crate::effect::Mark),
     UnhandledLabel(String),
     UnhandledReference,
+    /// An effect of a function outside the row that its type declares.
+    UndeclaredEffect(String),
     NonExhaustiveCase,
     RefutableParameter,
     AlternativeBindings,
@@ -209,20 +226,59 @@ fn checked_file(
 }
 
 fn validate(file: &yu_syntax::ParsedFile) -> Result<(), Diagnostic> {
-    if let Some(r) = file.structural_recoveries().first() {
-        return Err(syntax_error(r.range().clone()));
-    }
-    if let Some(issue) = syntax_issues(file)?.first() {
-        return Err(syntax_error(issue.primary().clone()));
+    let issues = syntax_issues(file)?;
+    // A failed reference can also make every use of that infix malformed.
+    // Keep structural errors ahead of ordinary operator conflicts.
+    // The editor presents both in source order.
+    if let Some(issue) = issues
+        .iter()
+        .find(|issue| {
+            !matches!(
+                issue.cause(),
+                SyntaxDiagnosticCause::ConflictingOperatorFixity(_)
+            )
+        })
+        .or_else(|| issues.first())
+    {
+        return Err(syntax_issue_error(issue, file.source()));
     }
     Ok(())
 }
 
-fn syntax_issues(
-    file: &yu_syntax::ParsedFile,
-) -> Result<Vec<yu_syntax::SyntaxDiagnostic>, Diagnostic> {
-    file.syntax_diagnostics()
-        .map_err(|_| syntax_error(0..file.source().len()))
+fn syntax_issues(file: &yu_syntax::ParsedFile) -> Result<Vec<SyntaxDiagnostic>, Diagnostic> {
+    file.syntax_diagnostics().map_err(|failure| {
+        // A failed operator-header mapping can still leave a useful CST site.
+        if !matches!(failure, yu_syntax::SyntaxDiagnosticError::Structural(_))
+            && let Ok(recoveries) = file.try_structural_recoveries()
+            && let Some(first) = recoveries.first()
+        {
+            return syntax_error(first.range().clone());
+        }
+        syntax_error(0..file.source().len())
+    })
+}
+
+fn syntax_issue_error(issue: &SyntaxDiagnostic, text: &str) -> Diagnostic {
+    let mut error = syntax_error(issue.primary().clone());
+    match issue.cause() {
+        SyntaxDiagnosticCause::UnknownInfix(name) => {
+            error.cause = Cause::UnknownInfix(name.clone())
+        }
+        SyntaxDiagnosticCause::CyclicInfixReference(name) => {
+            error.cause = Cause::CyclicInfixReference(name.clone())
+        }
+        _ => {}
+    }
+    if let SyntaxDiagnosticCause::Structural(s) = issue.cause()
+        && let Some((header, insert)) = s.missing_indented_body()
+    {
+        error.range = insert..insert;
+        error.cause = Cause::MissingYumarkBody {
+            colon: header.end - 1,
+            header: text[header].trim_start().into(),
+        };
+    }
+    error
 }
 
 fn syntax_error(range: Range<usize>) -> Diagnostic {
@@ -230,6 +286,7 @@ fn syntax_error(range: Range<usize>) -> Diagnostic {
         range,
         cause: Cause::Syntax,
         constructor: None,
+        operation: None,
         shape: None,
         origins: None,
         source: None,
@@ -277,14 +334,33 @@ fn entry(root: Node, mut scope: declarations::Scope) -> Result<Checked, Diagnost
     })
 }
 
-// Use character positions within the line even when the CST span is
-// byte-based. Clamp the highlighted range to the first line of a call.
-fn source_span(source: &str, offset: usize, end: usize) -> String {
+// Use character positions within the line even when the CST span is byte-based.
+struct SourceLine {
+    number: usize,
+    start: usize,
+    indent: usize,
+}
+
+fn source_line(source: &str, offset: usize) -> SourceLine {
     let before = &source[..offset];
     let number = before.bytes().filter(|&c| c == b'\n').count() + 1;
     let start = before.rfind('\n').map_or(0, |x| x + 1);
-    let line = source[start..].lines().next().unwrap_or_default();
     let indent = before[start..].chars().count();
+    SourceLine {
+        number,
+        start,
+        indent,
+    }
+}
+
+// Clamp the highlighted range to the first line of a call.
+fn source_span(source: &str, offset: usize, end: usize) -> String {
+    let SourceLine {
+        number,
+        start,
+        indent,
+    } = source_line(source, offset);
+    let line = source[start..].lines().next().unwrap_or_default();
     let column = indent + 1;
     let width = source[offset..end.min(start + line.len()).max(offset)]
         .trim_end()
@@ -299,6 +375,46 @@ fn source_span(source: &str, offset: usize, end: usize) -> String {
     )
 }
 
+impl TypeOrigins {
+    /// Render type mismatches with the declaration and use sites that explain them.
+    pub fn report(&self, entry: &std::path::Path, text: &str, at: &str) -> String {
+        use std::fmt::Write;
+        let mut result = format!(
+            "type mismatch: {} is not {}\n",
+            self.actual.ty, self.expected.ty
+        );
+        let related = [("expected", &self.expected), ("actual", &self.actual)];
+        for (role, site) in related
+            .into_iter()
+            .chain(self.callee.iter().map(|s| ("callee", s)))
+        {
+            let path = site.source.as_deref().unwrap_or(entry);
+            let kind = site.kind.as_str().replace('-', " ");
+            if role == "callee" {
+                writeln!(
+                    result,
+                    "note: this callee requires an argument compatible with `{}`",
+                    site.ty
+                )
+                .unwrap();
+            } else {
+                writeln!(
+                    result,
+                    "note: {role} type comes from this {kind}: {}",
+                    site.ty
+                )
+                .unwrap();
+            }
+            writeln!(result, "    {}:{:?}", path.display(), site.range).unwrap();
+            if let Some(excerpt) = site.excerpt(text) {
+                writeln!(result, "{excerpt}").unwrap();
+            }
+        }
+        result.push_str(at);
+        result
+    }
+}
+
 impl TypeOrigin {
     pub fn excerpt(&self, entry: &str) -> Option<String> {
         let text = self.source.as_ref().map_or(entry, |s| s.0.1.as_ref());
@@ -308,9 +424,17 @@ impl TypeOrigin {
 }
 
 impl Diagnostic {
-    /// Render the original line for an entry-file diagnostic.
-    pub fn excerpt(&self, text: &str) -> Option<String> {
-        self.excerpt_at(text, self.range.clone())
+    /// Render the original line in the file that owns the diagnostic.
+    pub fn excerpt(&self, entry: &str) -> Option<String> {
+        let text = self.source.as_ref().map_or(entry, SourceFile::text);
+        text.get(self.range.clone())?;
+        let body = source_span(text, self.range.start, self.range.end);
+        if let Cause::MissingYumarkBody { colon, .. } = self.cause {
+            text.get(colon..=colon)?;
+            let opener = source_span(text, colon, colon + 1);
+            return Some(format!("{opener}\n{body}"));
+        }
+        Some(body)
     }
 
     /// Render a related location in the same entry file as this diagnostic.
@@ -328,6 +452,7 @@ fn error(node: &Node, cause: Cause) -> Diagnostic {
         range: usize::from(r.start())..usize::from(r.end()),
         cause,
         constructor: None,
+        operation: None,
         shape: None,
         origins: None,
         source: None,
@@ -338,30 +463,26 @@ fn unsupported(node: &Node) -> Diagnostic {
     error(node, Cause::Unsupported(node.kind()))
 }
 
+fn has_children<const N: usize>(node: &Node, kinds: [K; N]) -> bool {
+    node.green()
+        .children()
+        .filter_map(|part| part.into_node())
+        .map(|child| child.kind())
+        .eq(kinds.map(Into::into))
+}
+
+// Check the complete shape before opening any cursor. In particular,
+// a failed speculative read must not open the following sibling.
 fn children<const N: usize>(node: &Node, kinds: [K; N]) -> Result<[Node; N], Diagnostic> {
-    let mut iter = node.children();
-    let out = [(); N].map(|_| iter.next());
-    if iter.next().is_some()
-        || out
-            .iter()
-            .zip(kinds)
-            .any(|(n, k)| n.as_ref().map(Node::kind) != Some(k))
-    {
+    if !has_children(node, kinds) {
         return Err(unsupported(node));
     }
-    Ok(out.map(Option::unwrap))
+    let mut iter = node.children();
+    Ok([(); N].map(|_| iter.next().expect("checked children")))
 }
 
 fn one(node: &Node, kind: K) -> Result<Node, Diagnostic> {
-    // For speculative shape queries, only materialize the
-    // single child once its kind and arity are known.
-    if !node
-        .green()
-        .children()
-        .filter_map(|c| c.into_node())
-        .map(|n| n.kind())
-        .eq([kind.into()])
-    {
+    if !has_children(node, [kind]) {
         return Err(unsupported(node));
     }
     Ok(node.first_child().expect("a single child"))
@@ -448,10 +569,12 @@ fn one_value_name(chain: &Node) -> Result<Node, Diagnostic> {
 }
 
 fn label_name(n: &Node) -> Option<String> {
-    let mut ts = tokens(n);
-    let t = ts.next()?;
-    (ts.next().is_none() && t.kind() == K::SigilIdentifier && t.text().starts_with('\''))
-        .then(|| t.text().to_owned())
+    let green = n.green();
+    let mut ts = spellings(&green);
+    let (K::SigilIdentifier, text) = ts.next()? else {
+        return None;
+    };
+    (ts.next().is_none() && text.starts_with('\'')).then(|| text.to_owned())
 }
 
 // Borrow from an immutable CST without allocating token cursors. Mutable
@@ -468,6 +591,13 @@ fn plain_identifier(node: &Node) -> Option<&str> {
 }
 
 fn identifier(node: &Node) -> Result<String, Diagnostic> {
+    identifier_text(node).map(std::borrow::Cow::into_owned)
+}
+
+// Lookups can borrow even a name surrounded by punctuation. Mutable
+// trees and names taken from a temporary parent need an owned spelling.
+fn identifier_text(node: &Node) -> Result<std::borrow::Cow<'_, str>, Diagnostic> {
+    use std::borrow::Cow;
     let green = node.green();
     if node.kind() == K::PathTail
         && green.text_len() == 0.into()
@@ -489,13 +619,35 @@ fn identifier(node: &Node) -> Result<String, Diagnostic> {
             Some(K::YmStrongMarker) => return Ok("strong".into()),
             Some(K::YmInlineLink) => return Ok("inline_link".into()),
             Some(K::YmFenceMarker) => return Ok("code_block".into()),
-            Some(K::Colon) => return identifier(&node.parent().ok_or_else(|| unsupported(node))?),
+            Some(K::Colon) => {
+                return identifier(&node.parent().ok_or_else(|| unsupported(node))?)
+                    .map(Cow::Owned);
+            }
             _ => {}
         }
     }
-    identifier_token(&green, node.kind())
-        .map(str::to_owned)
-        .ok_or_else(|| unsupported(node))
+    match green {
+        Cow::Borrowed(green) => identifier_token(green, node.kind()).map(Cow::Borrowed),
+        Cow::Owned(green) => {
+            identifier_token(&green, node.kind()).map(|s| Cow::Owned(s.to_owned()))
+        }
+    }
+    .ok_or_else(|| unsupported(node))
+}
+
+#[test]
+fn identifier_readers_preserve_names_across_cursor_kinds() {
+    use std::borrow::Cow;
+    let mut builder = rowan::GreenNodeBuilder::new();
+    builder.start_node(K::IdentifierExpression.into());
+    builder.token(K::Identifier.into(), "名前");
+    builder.finish_node();
+    let node = Node::new_root(builder.finish());
+    assert!(matches!(identifier_text(&node), Ok(Cow::Borrowed("名前"))));
+    let editable = node.clone_for_update();
+    let name = identifier_text(&editable).unwrap();
+    assert!(matches!(name, Cow::Owned(_)));
+    assert_eq!(name, identifier(&node).unwrap());
 }
 
 // Unlike plain_identifier, punctuation may surround the single name.

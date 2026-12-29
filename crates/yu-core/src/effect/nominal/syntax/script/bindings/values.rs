@@ -11,6 +11,13 @@ pub(in super::super) struct Application {
 }
 
 impl Application {
+    pub(in super::super) fn path_len(&self) -> usize {
+        self.arguments
+            .iter()
+            .take_while(|n| n.kind() == K::PathTail)
+            .count()
+    }
+
     pub(in super::super) fn read(body: &Node) -> Option<Self> {
         let mut chain = body.clone();
         let mut arguments = Vec::new();
@@ -50,6 +57,7 @@ impl Driver<'_> {
     fn with_value_scope<A>(&self, env: &Env, query: impl FnOnce(Values<'_, '_>) -> A) -> A {
         query(Values {
             driver: self,
+            position: env.position,
             is_bound: &|name| !matches!(env.get(name), Some(Data::Computation(_))),
             named: &|name, head| {
                 let value = env
@@ -98,26 +106,58 @@ type Named<'a> = dyn Fn(&str, &Node) -> Option<(ValuePrefix, usize)> + 'a;
 
 pub(in super::super) struct Values<'a, 'lib> {
     pub driver: &'a Driver<'lib>,
+    pub position: Option<usize>,
     pub is_bound: &'a dyn Fn(&str) -> bool,
     pub named: &'a Named<'a>,
 }
 
-impl Values<'_, '_> {
+pub(in super::super) enum Qualified<'a> {
+    Binding(&'a Data, Option<String>),
+    Member(ValuePrefix),
+}
+
+impl<'a> Values<'a, '_> {
+    // Select the binding before counting applications. Lexical modules
+    // take precedence over implicit companions as in an ordinary call.
+    pub(in super::super) fn qualified(&self, head: &Node, path: &[Node]) -> Option<Qualified<'a>> {
+        let d = self.driver;
+        let name = identifier(head).ok()?;
+        if let Some(key) = d.linked_path_key(self.position, &name, head, path).ok()? {
+            return Some(Qualified::Binding(d.linked_value(&key)?, Some(key)));
+        }
+        let (first, rest) = path.split_first()?;
+        let (owner, leaf) = linked::member(name, first.clone(), rest.iter().cloned()).ok()?;
+        let name = identifier(&leaf).ok()?;
+        if let Some(sig) = d.attached.results.member(&owner, &name) {
+            return Some(Qualified::Member(ValuePrefix::new(
+                sig.inputs.iter().map(|_| true),
+            )));
+        }
+        if let Some(value) = d.qualified(&owner, &name, head) {
+            return Some(Qualified::Binding(value, None));
+        }
+        // A generated error handler is a value until its single call.
+        d.effects.catalog.error_handler(&owner, &name, head)?;
+        Some(Qualified::Member(ValuePrefix::new(std::iter::once(true))))
+    }
+
     pub(in super::super) fn classify(&self, call: &Application) -> Option<Instantiation> {
-        if let [path, rest @ ..] = call.arguments.as_slice()
-            && path.kind() == K::PathTail
-            && let Some(sig) = self
-                .driver
-                .attached
-                .results
-                .member(&identifier(&call.head).ok()?, &identifier(path).ok()?)
-        {
-            let prefix = ValuePrefix::new(sig.inputs.iter().map(|_| true));
-            return self.apply(prefix, 0, rest);
+        let (path, args) = call.arguments.split_at(call.path_len());
+        if !path.is_empty() {
+            let prefix = match self.qualified(&call.head, path)? {
+                Qualified::Binding(value, _) => {
+                    if args.is_empty() && !matches!(value, Data::Computation(_)) {
+                        return Some(Instantiation::Fresh);
+                    }
+                    self.driver.remaining_prefix(value)?
+                }
+                Qualified::Member(prefix) => prefix,
+            };
+            return self.apply(prefix, 0, args);
         }
         let (prefix, supplied) = match call.head.kind() {
             K::IdentifierExpression => {
-                let name = identifier(&call.head).ok()?;
+                let name = identifier_text(&call.head).ok()?;
                 if let Some(v) = (self.named)(&name, &call.head) {
                     v
                 } else {
@@ -125,7 +165,7 @@ impl Values<'_, '_> {
                         .driver
                         .attached
                         .results
-                        .imported(self.driver, None, &name, &call.head)
+                        .imported(self.driver, self.position, &name, &call.head)
                         .ok()??;
                     (ValuePrefix::new(sig.inputs.iter().map(|_| true)), 0)
                 }
@@ -194,15 +234,22 @@ pub(in super::super) fn lambda_prefix(node: &Node, start: usize) -> ValuePrefix 
 impl Values<'_, '_> {
     pub(in super::super) fn is_value(&self, node: &Node) -> bool {
         match node.kind() {
-            K::OperatorChain if node.children().nth(1).is_some() => {
+            K::OperatorChain
+                if node
+                    .green()
+                    .children()
+                    .filter_map(|c| c.into_node())
+                    .nth(1)
+                    .is_some() =>
+            {
                 Application::read(node).and_then(|call| self.classify(&call))
                     == Some(Instantiation::Fresh)
             }
             K::OperatorChain | K::MlArgument => single(node).is_ok_and(|n| self.is_value(&n)),
             K::LambdaExpression | K::IntegerLiteral | K::FloatLiteral => true,
             K::IdentifierExpression => {
-                tokens(node).all(|t| t.kind() != K::SigilIdentifier)
-                    && identifier(node).is_ok_and(|id| (self.is_bound)(&id))
+                spellings(&node.green()).all(|(kind, _)| kind != K::SigilIdentifier)
+                    && identifier_text(node).is_ok_and(|id| (self.is_bound)(&id))
             }
             K::StringLiteral => !node.children().any(|n| n.kind() == K::StringInterpolation),
             K::ParenthesizedExpression => node.children().all(|c| self.is_value(&c)),

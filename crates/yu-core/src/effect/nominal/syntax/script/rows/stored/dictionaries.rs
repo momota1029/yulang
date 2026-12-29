@@ -204,12 +204,11 @@ impl Store {
 
     pub(in super::super::super) fn resolve_roles(
         &self,
-        env: &Env,
+        selected: Option<Rc<HashMap<usize, Base>>>,
         site: &Node,
         key: Option<&str>,
         v: &mut Data,
     ) -> Option<Rc<HashMap<usize, Base>>> {
-        let selected = env.representations.as_ref().and_then(|p| p.for_call(site));
         let mark = self
             .slots
             .as_ref()
@@ -363,8 +362,8 @@ impl Tree {
                         node.direct = true;
                     }
                 }
-                for (name, value) in &local.names {
-                    child(Field::Name(name.clone()), value)
+                for (name, value) in local.names.iter() {
+                    child(Field::Name(name.to_owned()), value)
                 }
             }
             Data::Record(_, xs) => {

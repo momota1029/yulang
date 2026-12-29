@@ -322,3 +322,55 @@ fn private_initializers_must_be_ordered_even_through_an_indirect_call() {
             json!([{"Push":{"Num":"0"}},{"CapturedIndex":{"start":usize::MAX,"count":1}},"Return"])
     });
 }
+
+#[test]
+fn nominal_results_and_computed_dispatch_keep_the_full_owner_after_linking() {
+    use std::sync::Arc;
+    use yu_core::{
+        effect::nominal::{Decl, Key},
+        recursive::branch::cases::{Input, Plan},
+    };
+
+    for owner in [0, u32::MAX as usize, usize::MAX] {
+        let layout = Arc::new(Layout {
+            owner,
+            name: "choice".into(),
+            parameters: vec!["a".into()],
+            variants: vec![("empty".into(), 0), ("full".into(), 1)],
+        });
+        let decl = Decl {
+            owner,
+            arity: 1,
+            layout: vec![None, Some(0)],
+        };
+        let key = |tag| Key { owner, tag };
+        let plan = Plan::resolve(&decl, [(key(0), 2), (key(1), 3)]).unwrap();
+        let make = choose(
+            Expr::Read(0),
+            Expr::Make(layout.clone(), 1, Some(text("kept").into())),
+            Expr::Make(layout.clone(), 0, None),
+        );
+        let input = Input::Value(layout, call(0, Expr::Read(0)));
+        let program = Program::compile(vec![
+            body(make),
+            body(Expr::Case(plan.into(), Box::new(input))),
+            body(text("none")),
+            body(Expr::Read(0)),
+        ])
+        .unwrap();
+        let linked = roundtrip(&program).link().unwrap();
+        for (b, name, expected) in [(false, "empty", "none"), (true, "full", "kept")] {
+            let tagged = Outcome::Tagged {
+                key: key(usize::from(b)),
+                name: format!("choice::{name}"),
+                payload: b.then(|| Value::Text("kept".into())),
+            };
+            let selected = Outcome::Value(Value::Text(expected.into()));
+            for (entry, outcome) in [(0, tagged), (1, selected)] {
+                let result = Some(Exit::Return(outcome));
+                assert_eq!(program.run(entry, Value::Bit(b), 8), result);
+                assert_eq!(linked.run(entry, Value::Bit(b), 8), result);
+            }
+        }
+    }
+}

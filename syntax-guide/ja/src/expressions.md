@@ -1,11 +1,11 @@
 # 式の基本
 
-Yulang は式指向で、ここに出る構文はほとんどが値を持つ。この章は、値の書き方、名前の引き方、lambda、`if`、`case` を順に見る。
+Yuami は式指向で、ここに出る構文はほとんどが値を持つ。この章は、値の書き方、名前の引き方、lambda、`if`、`case` を順に見る。
 呼び出しの形(`f(x)` / `f (x)` / `f: x`)と波括弧の読み分けは [空白で意味が変わる形](whitespace.md) に書いた。
 
 ## 値の書き方
 
-```yulang
+```yuami
 1            // 整数
 1.5          // 小数
 "hello"      // 文字列
@@ -22,7 +22,7 @@ true         // 真偽値
 
 ### 数値の書き方
 
-```yulang
+```yuami
 1_000_000    // 桁区切りの _
 0xff         // 16 進
 0b1010       // 2 進
@@ -38,7 +38,7 @@ true         // 真偽値
 
 ### list と record の spread
 
-```yulang
+```yuami
 [1, ..xs, 3]          // xs の要素をここに展開する
 {x: 1, ..rest}        // rest の field をここに展開する
 [0, ..(1..10), 11]    // range など、走査できる値も展開できる
@@ -49,7 +49,7 @@ list の spread は、list だけでなく、走査できる値(`Fold` を実装
 
 ### 文字列
 
-```yulang
+```yuami
 "line1\nline2"        // escape
 "smile \u{1F600}"     // Unicode escape
 "hello %{name}"       // 式の埋め込み
@@ -68,7 +68,7 @@ list の spread は、list だけでなく、走査できる値(`Fold` を実装
 
 `"""` で囲むと、複数行の文字列になる。字下げの取り方は、閉じの `"""` がどこにあるかで決まる。
 
-```yulang
+```yuami
 my a =
     """
     line1
@@ -88,7 +88,7 @@ my b = """
 
 ## 名前を引く
 
-```yulang
+```yuami
 x                        // 名前
 std::data::list::map     // module の path
 p.x                      // field、または method
@@ -109,7 +109,7 @@ list の index が有効なのは `0 ≤ i < 長さ` のときだけで、**負�
 
 ### `x.foo::bar`
 
-```yulang
+```yuami
 x.foo::bar     // foo::bar x(path の先を method として x に適用する)
 (x.foo)::bar   // field を取ってから path を進む
 ```
@@ -118,7 +118,7 @@ x.foo::bar     // foo::bar x(path の先を method として x に適用する)
 
 ## lambda
 
-```yulang
+```yuami
 \x -> x + 1
 \x y -> x + y     // \x -> \y -> x + y と同じ
 ```
@@ -126,7 +126,7 @@ x.foo::bar     // foo::bar x(path の先を method として x に適用する)
 `\pat -> body`。引数には名前だけでなく pattern を書ける。複数並べると、カリー化された lambda になる。
 引数に書けるのは、必ず成功する pattern(tuple・record・`_`・名前)だけ。`\(just x) -> x` のように失敗しうるものは、エラーになる(`case` を使う)。
 
-```yulang
+```yuami
 \(a, b) -> a + b
 \{x, y} -> x + y
 \_ -> 0
@@ -136,7 +136,7 @@ x.foo::bar     // foo::bar x(path の先を method として x に適用する)
 
 ## ブロックと `with`
 
-```yulang
+```yuami
 {
     my x = 1
     x + 1
@@ -147,7 +147,7 @@ x.foo::bar     // foo::bar x(path の先を method として x に適用する)
 
 ### 式の `with:`
 
-```yulang
+```yuami
 my area r = pi * r * r with:
     our pi = 3.14159         // our なので、本体から見える
     my unused = 1            // my なので、本体からは見えない
@@ -160,7 +160,7 @@ my area r = pi * r * r with:
 
 ## `if`
 
-```yulang
+```yuami
 if n < 0: "negative"
 elsif n == 0: "zero"
 else: "positive"
@@ -170,7 +170,7 @@ if cond { a } else { b }
 
 `if` は式で、条件は真偽値。条件は上から順に試す。`else` が無いとき、式全体は `opt` になる。
 
-```yulang
+```yuami
 if cond: do_something()          // 結果は opt unit。文として使える
 my r = if x > 0: x               // opt int(通れば just x、通らなければ nil)
 ```
@@ -179,7 +179,7 @@ my r = if x > 0: x               // opt int(通れば just x、通らなけれ�
 
 ## `case`
 
-```yulang
+```yuami
 case n:
     0 -> "zero"
     x if x < 0 -> "negative"
@@ -189,7 +189,7 @@ case n:
 arm は上から順に試す。最初に pattern が合って、guard が真になった arm が選ばれる。guard は pattern の後ろに `if` で書き、pattern が束縛した名前を使える。
 arm の本体が複数の文のときは、`->` の後ろで改行して字下げする。波括弧でも書ける。
 
-```yulang
+```yuami
 case n:
     0 -> "zero"
     x ->
@@ -203,7 +203,7 @@ case n:
 
 `case:` と書くと、一引数の関数ができる。`\x -> case x:` の略。複数の値を受け取るときは一つの tuple を渡し、`(x, y) -> ...` の形で分解する。
 
-```yulang
+```yuami
 my handle = case:
     ok res -> res
     err e  -> fail_page e
@@ -215,7 +215,7 @@ my handle = case:
 
 ### `catch:`（対象なし）
 
-```yulang
+```yuami
 my h = catch:
     flip::coin(), k -> k true
     v -> v
@@ -225,7 +225,7 @@ my h = catch:
 
 ## パイプライン `|`
 
-```yulang
+```yuami
 "data" | parse | render     // render (parse "data")
 xs | map f                  // map f xs
 ```

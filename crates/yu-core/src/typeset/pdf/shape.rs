@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 pub(super) struct Shaper<'font, 'text> {
     pub face: Face<'font>,
+    plans: Plans,
     bounds: HashMap<u16, Option<rustybuzz::ttf_parser::Rect>>,
     cache: HashMap<&'text str, Vec<(KrillaGlyph, u32)>>,
     pub(super) words: Option<&'font mut WordShapes>,
@@ -36,6 +37,7 @@ impl<'font, 'text> Shaper<'font, 'text> {
         let face = Face::from_slice(bytes, 0).ok_or(Error::Font)?;
         Ok(Self {
             face,
+            plans: Plans::default(),
             cache: HashMap::new(),
             bounds: HashMap::new(),
             words: None,
@@ -64,7 +66,7 @@ impl<'font, 'text> Shaper<'font, 'text> {
 
     pub fn label(&self, text: &str) -> Result<(Vec<KrillaGlyph>, u64), Error> {
         let shaped =
-            shape(&self.face, 0, 0, text).map_err(|e| Error::Furniture(format!("{e:?}")))?;
+            shape(&self.face, None, 0, 0, text).map_err(|e| Error::Furniture(format!("{e:?}")))?;
         let width = shaped.iter().map(|(_, a)| u64::from(*a)).sum();
         Ok((shaped.into_iter().map(|(g, _)| g).collect(), width))
     }
@@ -89,16 +91,20 @@ impl<'font, 'text> Shaper<'font, 'text> {
             if let Some(run) = words.get(text) {
                 return target.append(run, offset);
             }
-            let run = shape(&self.face, paragraph, offset, text)?;
+            let run = shape(&self.face, Some(&mut self.plans), paragraph, offset, text)?;
             let width = target.append(&run, offset)?;
             words.insert(text, run);
             return Ok(width);
         }
         let run = match self.cache.entry(text) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-            std::collections::hash_map::Entry::Vacant(e) => {
-                e.insert(shape(&self.face, paragraph, offset, text)?)
-            }
+            std::collections::hash_map::Entry::Vacant(e) => e.insert(shape(
+                &self.face,
+                Some(&mut self.plans),
+                paragraph,
+                offset,
+                text,
+            )?),
         };
         target.append(run, offset)
     }
@@ -160,8 +166,35 @@ impl WordShapes {
     }
 }
 
+// A Shaper owns one immutable face. Paragraph runs use left-to-right
+// direction (checked below), no explicit language and no user features.
+// Bound the number of plans even for a manuscript with many scripts.
+#[derive(Default)]
+struct Plans(Vec<(rustybuzz::Script, rustybuzz::ShapePlan)>);
+
+impl Plans {
+    fn get(&mut self, face: &Face<'_>, buffer: &UnicodeBuffer) -> Option<&rustybuzz::ShapePlan> {
+        let script = buffer.script();
+        // An undetermined script can mean None in the original buffer.
+        // Let rustybuzz preserve that distinction when building its plan.
+        if script == rustybuzz::script::UNKNOWN || buffer.language().is_some() {
+            return None;
+        }
+        if let Some(i) = self.0.iter().position(|(s, _)| *s == script) {
+            return Some(&self.0[i].1);
+        }
+        if self.0.len() == 8 {
+            return None;
+        }
+        let plan = rustybuzz::ShapePlan::new(face, buffer.direction(), Some(script), None, &[]);
+        self.0.push((script, plan));
+        Some(&self.0.last()?.1)
+    }
+}
+
 fn shape(
     face: &Face<'_>,
+    plans: Option<&mut Plans>,
     paragraph: usize,
     offset: usize,
     text: &str,
@@ -178,7 +211,10 @@ fn shape(
             byte: offset,
         });
     }
-    let shaped = rustybuzz::shape(face, &[], buffer);
+    let shaped = match plans.and_then(|p| p.get(face, &buffer)) {
+        Some(plan) => rustybuzz::shape_with_plan(face, plan, buffer),
+        None => rustybuzz::shape(face, &[], buffer),
+    };
     let infos = shaped.glyph_infos();
     let pos = shaped.glyph_positions();
     let units = face.units_per_em() as f32;
@@ -234,19 +270,57 @@ pub struct FormulaText {
     pub down: u64,
 }
 
+/// Measure independent formula literals and drawing labels from one face.
+/// Reuse the font and script plans, never a previous label's text ranges.
+pub struct FormulaShaper<'font> {
+    face: Face<'font>,
+    plans: Plans,
+    bounds: HashMap<u16, Option<rustybuzz::ttf_parser::Rect>>,
+}
+
+impl<'font> FormulaShaper<'font> {
+    pub fn new(bytes: &'font [u8]) -> Result<Self, Error> {
+        Ok(Self {
+            face: Face::from_slice(bytes, 0).ok_or(Error::Font)?,
+            plans: Plans::default(),
+            bounds: HashMap::new(),
+        })
+    }
+
+    pub fn measure(&mut self, text: &str) -> Result<FormulaText, Error> {
+        let face = &self.face;
+        let run = shape(face, Some(&mut self.plans), 0, 0, text)?;
+        Ok(FormulaText::from_run(face, run, |id| {
+            *self
+                .bounds
+                .entry(id)
+                .or_insert_with(|| face.glyph_bounding_box(rustybuzz::ttf_parser::GlyphId(id)))
+        }))
+    }
+}
+
 impl FormulaText {
     pub fn measure(bytes: &[u8], text: &str) -> Result<Self, Error> {
         let face = Face::from_slice(bytes, 0).ok_or(Error::Font)?;
+        let run = shape(&face, None, 0, 0, text)?;
+        Ok(Self::from_run(&face, run, |id| {
+            face.glyph_bounding_box(rustybuzz::ttf_parser::GlyphId(id))
+        }))
+    }
+
+    fn from_run(
+        face: &Face<'_>,
+        run: Vec<(KrillaGlyph, u32)>,
+        mut bounds: impl FnMut(u16) -> Option<rustybuzz::ttf_parser::Rect>,
+    ) -> Self {
         let units = face.units_per_em() as u64;
         let mut width = 0u64;
         let mut up = 0;
         let mut down = 0;
-        let mut glyphs = Vec::new();
-        for (g, advance) in shape(&face, 0, 0, text)? {
+        let mut glyphs = Vec::with_capacity(run.len());
+        for (g, advance) in run {
             width += u64::from(advance);
-            if let Some(rect) =
-                face.glyph_bounding_box(rustybuzz::ttf_parser::GlyphId(g.glyph_id.to_u32() as u16))
-            {
+            if let Some(rect) = bounds(g.glyph_id.to_u32() as u16) {
                 let dy = (g.y_offset * units as f32).round() as i32;
                 up = up.max(i32::from(rect.y_max) + dy);
                 down = down.max(-i32::from(rect.y_min) - dy);
@@ -254,12 +328,12 @@ impl FormulaText {
             glyphs.push(g);
         }
         let em = |v: u64| (v * 1000).div_ceil(units);
-        Ok(Self {
+        Self {
             glyphs,
             width: em(width),
             up: em(up as u64),
             down: em(down as u64),
-        })
+        }
     }
 }
 
@@ -279,4 +353,91 @@ fn word_shapes_evict_in_bounded_batches() {
     assert_eq!(words.current.len(), 1);
     assert_eq!(words.previous.len(), 1);
     assert_eq!(words.get("long").unwrap().len(), MAX_GLYPHS);
+}
+
+#[test]
+#[ignore = "set YUMARK_FONTS to the directory with the regular and bold HaranoAji fonts"]
+fn plans_match_cold_shaping_across_scripts_and_offsets() {
+    let dir = std::path::PathBuf::from(std::env::var_os("YUMARK_FONTS").unwrap());
+    for font in ["HaranoAjiMincho-Regular.otf", "HaranoAjiGothic-Medium.otf"] {
+        let bytes = std::fs::read(dir.join(font)).unwrap();
+        let mut shaper = Shaper::new(&bytes).unwrap();
+        let mut actual = Glyphs::default();
+        let mut expected = Glyphs::default();
+        let mut start = 12;
+        for piece in [
+            "日",
+            "本",
+            "。",
+            "office",
+            "あ",
+            "漢",
+            "ヨ",
+            "AV",
+            "か\u{3099}",
+            "A",
+            "日",
+        ] {
+            let cold = shape(&shaper.face, None, 2, start, piece).unwrap();
+            let width = expected.append(&cold, start).unwrap();
+            assert_eq!(shaper.append(&mut actual, 2, start, piece).unwrap(), width);
+            start += piece.len();
+        }
+        assert_eq!(shaper.plans.0.len(), 4);
+        assert_eq!(actual.ends, expected.ends);
+        assert_eq!(actual.items.len(), expected.items.len());
+        for (g, other) in actual.items.iter().zip(&expected.items) {
+            assert_eq!(g.glyph_id, other.glyph_id);
+            assert_eq!(g.text_range, other.text_range);
+            assert_eq!(g.x_advance, other.x_advance);
+            assert_eq!(g.x_offset, other.x_offset);
+            assert_eq!(g.y_offset, other.y_offset);
+        }
+        assert!(matches!(
+            shaper.append(&mut actual, 2, start, "אב"),
+            Err(Error::Direction { paragraph: 2, byte }) if byte == start
+        ));
+    }
+}
+
+#[test]
+#[ignore = "set YUMARK_FONTS to the directory with the regular and bold HaranoAji fonts"]
+fn formula_shaper_preserves_metrics_clusters_and_errors_across_labels() {
+    let dir = std::path::PathBuf::from(std::env::var_os("YUMARK_FONTS").unwrap());
+    for font in ["HaranoAjiMincho-Regular.otf", "HaranoAjiGothic-Medium.otf"] {
+        let bytes = std::fs::read(dir.join(font)).unwrap();
+        let mut shaper = FormulaShaper::new(&bytes).unwrap();
+        for text in [
+            "",
+            "AV",
+            "距離 15 度",
+            "軌跡",
+            "か\u{3099}",
+            "office",
+            " ",
+            "אב",
+            "\u{10ffff}",
+            "AV",
+        ] {
+            let expected = FormulaText::measure(&bytes, text);
+            let actual = shaper.measure(text);
+            match (actual, expected) {
+                (Ok(a), Ok(b)) => {
+                    assert_eq!((a.width, a.up, a.down), (b.width, b.up, b.down));
+                    assert_eq!(a.glyphs.len(), b.glyphs.len());
+                    for (g, h) in a.glyphs.iter().zip(&b.glyphs) {
+                        assert_eq!(g.glyph_id, h.glyph_id);
+                        assert_eq!(g.text_range, h.text_range);
+                        assert_eq!(
+                            (g.x_advance, g.x_offset, g.y_offset),
+                            (h.x_advance, h.x_offset, h.y_offset)
+                        );
+                    }
+                }
+                (Err(a), Err(b)) => assert_eq!(format!("{a:?}"), format!("{b:?}")),
+                _ => panic!("inconsistent label {text:?} for {font}"),
+            }
+        }
+        assert!(shaper.plans.0.len() > 1);
+    }
 }

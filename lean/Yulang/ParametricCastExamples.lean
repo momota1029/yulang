@@ -22,6 +22,11 @@ theorem target_only_variable_rejected : escapingRule.check = false := by decide
 theorem unbox_valid : Valid [unboxRule] :=
   (checkRules_exact _).mp (by decide)
 
+theorem specialized_unbox_overlaps :
+    unboxRule.Overlaps ⟨box integer, integer⟩ := by
+  apply (Rule.overlaps_ground_iff _ _ (unbox_valid _ (by simp)) (by decide) (by decide)).mpr
+  decide
+
 theorem unbox_ground (term : Term) (ground : Ground term) : Ground (box term) := by
   simpa [Ground, box, Term.bound, argsBound] using ground
 

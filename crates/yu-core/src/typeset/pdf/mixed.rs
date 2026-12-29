@@ -24,9 +24,35 @@ pub struct Object {
     pub down: u32,
 }
 
+/// A linked part of a drawing. All coordinates are relative to its
+/// baseline in thousandths of the surrounding em, with positive y down.
+#[derive(Clone, Copy, Debug)]
+pub struct ObjectLink {
+    pub paragraph: usize,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub folio: Option<ObjectFolio>,
+}
+
+/// A page caption at the baseline of a part of an inline drawing.
+/// The slot follows the drawing's scale, including a wrapped equation.
+#[derive(Clone, Copy, Debug)]
+pub struct ObjectFolio {
+    pub face: usize,
+    pub size: f32,
+    pub gap: f32,
+    pub width: f32,
+    pub baseline: f32,
+    pub ink: Option<[u8; 3]>,
+}
+
+mod ams_align;
 pub mod book;
 mod cache;
 pub mod callout;
+pub mod footnotes;
 pub mod japanese;
 pub mod measurement;
 pub mod multicol;
@@ -37,21 +63,54 @@ mod equations;
 pub use equations::MathBreak;
 mod glue;
 mod grid;
+mod label;
 mod list;
 pub mod text_box;
 pub use glue::Leader;
 pub use glue::{Flex, Glue};
 pub(super) mod output;
-pub use output::{BookTarget, DiagramPath, Page, SlideLayer, SlideLine};
+pub use output::{BookTarget, DiagramPath, Page, SlideCell, SlideLayer, SlideLine, SlideTable};
+mod bookmarks;
 mod deferred;
 mod outline;
 pub use deferred::{Deferred, Labels};
 mod latin;
+#[cfg(feature = "layout-trace")]
+mod layout_trace;
 mod runs;
 mod slides;
 mod spelling;
 use runs::{Content, Run, prepare};
 pub use slides::{Panel, Slide, SlideFonts, slide_pages};
+
+/// First face of a complete Latin Modern Mono family. A class can adjust
+/// the physical size after parsing the initial, nominal style.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Typewriter(pub usize);
+
+impl Typewriter {
+    pub fn at(self, design: f32) -> usize {
+        self.0 + [8.5, 9.5, 11.5].partition_point(|size| design >= *size)
+    }
+
+    fn resize(self, face: usize, design: f32) -> Option<usize> {
+        (self.0..self.0 + 4)
+            .contains(&face)
+            .then(|| self.at(design))
+    }
+}
+
+#[test]
+fn typewriter_size_changes_keep_the_family_optional_and_local() {
+    let family = Typewriter(22);
+    assert_eq!(family.at(8.), 22);
+    assert_eq!(family.at(9.), 23);
+    assert_eq!(family.at(10.95), 24);
+    assert_eq!(family.resize(24, 12.), Some(25));
+    assert_eq!(family.resize(22, 10.), Some(24));
+    assert_eq!(family.resize(21, 9.), None);
+    assert_eq!(family.resize(26, 9.), None);
+}
 
 /// Select the em for quarter spacing when the two sides have different sizes.
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -69,7 +128,7 @@ pub struct Spacing {
     pub separate_sizes: bool,
 }
 
-#[derive(Default, Clone, Copy, PartialEq)]
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
 pub enum Alignment {
     #[default]
     Justify,
@@ -138,46 +197,70 @@ pub enum Hyperlink {
     Web(std::sync::Arc<str>),
 }
 
-pub fn web_address(address: &str) -> bool {
-    // Keep both PDF actions and the TeX exporter on the same input subset.
-    // URI fragments are allowed (http::Uri itself discards them).
-    address.len() <= 4096
-        && address
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-._~:/?#[]@!$&'()*+,;=%".contains(&b))
-        && address.parse::<http::Uri>().is_ok_and(|u| {
-            matches!(u.scheme_str(), Some("https" | "http"))
-                && u.host().is_some_and(|h| !h.is_empty())
-                && u.authority().is_some_and(|a| !a.as_str().contains('@'))
-        })
-}
+pub use crate::typeset::web_address;
 
 /// The class skip before an AMS block. Explicit paragraph spacing, title
 /// material and the interior of a multi-line formula remain fixed.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "layout-trace", derive(Debug))]
 pub enum ArticleSkip {
     #[default]
     Fixed,
+    Author,
+    Abstract,
+    Contents,
+    TocEntry,
     Section,
     Minor,
     Theorem,
     Proof,
+    Alignment,
+    AlignmentRow,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SlideAlignment {
+    first: bool,
+    jot: u32,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct OutlineLinks {
+    title: bool,
+    page: bool,
+    leaders: [u8; 3],
 }
 
 #[derive(Clone, Default, PartialEq)]
 pub struct Paragraph {
+    bookmarks: Vec<bookmarks::Bookmark>,
+    outline_links: Option<OutlineLinks>,
     callouts: Vec<callout::Layer>,
     multicol: Option<multicol::Column>,
     pub english: Option<std::sync::Arc<English>>,
     /// Measure Latin lines by their glyphs, with the top skip supplied
     /// by the article at page breaks.
     pub article_ink: bool,
+    pub lmodern: bool,
     pub article_skip: ArticleSkip,
+    /// Includes all paragraphs and displays of the boxed AMS abstract.
+    article_summary: bool,
+    /// Outgoing skip of a theorem or proof that may span several
+    /// paragraphs. Its flexibility survives an equal incoming skip.
+    pub article_after: ArticleSkip,
+    article_head_space: Option<usize>,
+    article_control_space: Option<usize>,
+    article_joins: Vec<Range<usize>>,
+    // The optional families need not be installed in one fixed order.
+    article_designs: [Option<usize>; 4],
     article_title: bool,
     // None for body and ordinary marked footnotes, true at the first credit.
     article_note: Option<bool>,
+    marks: Option<Box<footnotes::Marks>>,
     text: String,
     item: Option<Box<list::Item>>,
+    article_list: Option<Box<list::Article>>,
+    article_fields: Option<Box<ams_align::Fields>>,
     runs: Vec<Run>,
     /// An explicit point size is independent of class-defined design steps.
     pub font_points: Option<FontPoints>,
@@ -219,7 +302,14 @@ pub struct Paragraph {
     pub full_width: bool,
     /// A fixed presentation frame or an absolute rectangle on that frame.
     pub slide: Option<Box<Slide>>,
+    slide_counter: Option<slides::Counter>,
+    slide_breaks: Option<Box<slides::Breaks>>,
+    // Additional space after the line containing each UTF-8 boundary.
+    slide_skips: Vec<(usize, u32)>,
+    line_gaps: Vec<(usize, i32)>,
     slide_format: Option<slides::Format>,
+    // Extra alignment spacing in thousandths of a TeX point.
+    slide_alignment: Option<SlideAlignment>,
     slide_cell: Option<Box<slides::Cell>>,
     /// A full-bleed colour layer, including the fractional paper edges.
     pub slide_fill: Option<[u8; 3]>,
@@ -253,6 +343,16 @@ impl FontPoints {
 }
 
 impl Paragraph {
+    /// Signed PDF millipoints following a hard break. Unlike a new
+    /// paragraph this leaves the role, indent and footnote anchor intact.
+    pub fn space_after_break(&mut self, gap: i32) -> Result<(), &'static str> {
+        if !self.text.ends_with('\n') {
+            return Err("line gap without a break");
+        }
+        self.line_gaps.push((self.byte_len(), gap));
+        Ok(())
+    }
+
     /// Use the article's Latin font metrics, including the optional
     /// italic family. AMS titles set wider interword glue in capitals.
     pub fn article_metrics(&mut self, italic: Option<usize>, title: bool) {
@@ -261,9 +361,74 @@ impl Paragraph {
         self.composition.italic = italic;
     }
 
+    /// Select the metric tables only for the optional faces actually loaded.
+    pub fn article_fonts(&mut self, fonts: SlideFonts, title: bool) {
+        self.article_metrics(fonts.italic, title);
+        self.article_designs = [
+            fonts.tiny_roman,
+            fonts.footnote_roman,
+            fonts.small_bold,
+            fonts.script_bold,
+        ];
+    }
+
+    /// amsart prints \textit{Date}: followed by a control space.
+    /// The colon is upright and the space ignores its sentence factor.
+    pub fn article_date_label(&mut self, italic: usize, upright: usize, size: Option<f32>) {
+        self.styled_text("Date", italic, size);
+        self.composition.italic_ends.push(self.text.len());
+        self.article_control_space = Some(self.text.len() + 1);
+        self.styled_text(": ", upright, size);
+    }
+
+    /// The class supplies these separators. Keep them distinguishable from
+    /// commas and conjunctions inside an author's own name.
+    pub fn mark_author_separator(&mut self, start: usize) {
+        if self.article_skip == ArticleSkip::Author
+            && matches!(self.text.get(start..), Some(", " | " AND " | ", AND "))
+        {
+            self.article_joins.push(start..self.text.len());
+        }
+    }
+
+    /// An optional upright note interrupts the theorem heading. Resume
+    /// its initial font for punctuation, preserving plain-text offsets.
+    pub fn article_head_punctuation(&mut self, stop: bool) {
+        let (face, size) = self.runs.first().map_or((0, None), |r| (r.face, r.size));
+        if stop {
+            self.article_head_space = Some(self.text.len() + 1);
+        } else if self.article_skip == ArticleSkip::Proof {
+            self.article_head_space = Some(self.text.len());
+        }
+        self.styled_text(if stop { ". " } else { " " }, face, size);
+    }
+
+    /// The AMS abstract list has a 3pc margin on each side. Keep the
+    /// fractional PDF measure when the compositor chooses line endings.
+    pub fn article_abstract(&mut self) {
+        self.article_skip = ArticleSkip::Abstract;
+        self.continue_abstract();
+    }
+
+    pub fn continue_abstract(&mut self) {
+        self.article_summary = true;
+        self.composition.side = Some(36. * 72. / 72.27);
+        self.keep_whole = true;
+        self.keep_next = true;
+    }
+
     /// Group first-page credit lines under the AMS footnote rule.
     pub fn article_note(&mut self, first: bool) {
         self.article_note = Some(first);
+    }
+
+    /// Set the left margin of continuation lines in PDF points. A marker
+    /// on the first line stays in the text, retaining its link and offsets.
+    pub fn hanging_indent(&mut self, points: f32) {
+        self.block.indent = 0;
+        self.composition.side = Some(points.max(0.));
+        self.composition.left_only = true;
+        self.composition.hanging = true;
     }
 
     /// Apply a declared size to the assembled display, including all
@@ -355,7 +520,16 @@ impl Paragraph {
             return false;
         }
         if start < self.text.len() {
-            self.references.push((start..self.text.len(), target));
+            // A single manual link may cross a text / inline formula
+            // boundary. Join only touching ranges with the same target.
+            if let Some((span, previous)) = self.references.last_mut()
+                && span.end == start
+                && *previous == target
+            {
+                span.end = self.text.len();
+            } else {
+                self.references.push((start..self.text.len(), target));
+            }
         }
         true
     }
@@ -366,6 +540,17 @@ impl Paragraph {
         self.styled_text(text, face, size);
         self.references
             .push((start..self.text.len(), Hyperlink::Paragraph(target)));
+    }
+
+    /// Select the clickable areas of a contents row. Keep the original
+    /// references for source mapping and reserve the page number even
+    /// when the printed page is not itself a link.
+    pub fn outline_links(&mut self, title: bool, page: bool, leaders: [u8; 3]) {
+        self.outline_links = Some(OutlineLinks {
+            title,
+            page,
+            leaders,
+        });
     }
 
     /// Link a reserved page number to the first line of its target.
@@ -380,6 +565,15 @@ impl Paragraph {
     }
 
     fn reserve_page(&mut self, slot: PageSlot, face: usize, size: Option<f32>, automatic: bool) {
+        let start = self.text.len();
+        let target = slot.target;
+        self.page_number(slot, face, size, automatic);
+        self.references
+            .push((start..self.text.len(), Hyperlink::Paragraph(target)));
+    }
+
+    /// Reserve a live page number without creating a clickable region.
+    pub fn page_number(&mut self, slot: PageSlot, face: usize, size: Option<f32>, automatic: bool) {
         let kind = ReservationKind::Page {
             target: slot.target,
             trailing: slot.trailing,
@@ -424,10 +618,6 @@ impl Paragraph {
             content: Content::Page(self.slots.len()),
         });
         self.text.push('\u{fffc}');
-        if let ReservationKind::Page { target, .. } = kind {
-            self.references
-                .push((start..self.text.len(), Hyperlink::Paragraph(target)));
-        }
         self.slots.push(Reservation {
             sample,
             description,
@@ -496,6 +686,12 @@ impl Paragraph {
     }
 }
 
+// Class dimensions are expressed in TeX points. The page breaker works
+// in thousandths of a PDF point (bp), including the baseline pitch.
+fn tex_pitch(milli: u64) -> u64 {
+    (milli * 7200 + 3613) / 7227
+}
+
 #[derive(Clone)]
 struct Row {
     table: Option<Box<japanese::table::Placement>>,
@@ -511,11 +707,21 @@ struct Row {
     // Absolute left edge in points and line measure in body font units.
     area: Option<(f32, u32)>,
     locked: bool,
+    // Retain the actual break even when the current page penalty is zero.
+    divided_word: bool,
+    // Horizontal expansion of eligible Latin text, in thousandths.
+    expansion: i8,
+    // Cost of starting a page here. The line cache carries the cost of
+    // a split word. Add the paragraph edge costs after restoring it.
+    page_penalty: i32,
     extra: u64,
+    // Prefix through this line, (last footnote row + 1, insertion skip).
+    note_rule: (u32, u32),
 }
 
 mod columns;
 mod cuts;
+mod tex_cost;
 #[cfg(test)]
 fn pages(
     rows: &mut [Row],
@@ -771,6 +977,7 @@ pub fn layout_book_deferred<T: BookTarget>(
         return Err(Error::Geometry);
     }
     let mut geo = Geometry::for_body(s, &shapers[0], book.width(), book.height(), book.frame)?;
+    geo.breaks = book.policy();
     if book.composition.is_some() {
         // A full-width rule and a row of whole ems round upwards in the
         // shaper. Use the same unit and rounding for fractional frames.
@@ -783,6 +990,7 @@ pub fn layout_book_deferred<T: BookTarget>(
         }
         let width = (book.width() - f64::from(c.gutter)) / 2.;
         let mut narrow = Geometry::for_body(s, &shapers[0], width, book.height(), book.frame)?;
+        narrow.breaks = geo.breaks;
         if book.composition.is_some() {
             let units = width * f64::from(shapers[0].face.units_per_em()) / f64::from(s.size);
             narrow.width = NonZeroU32::new(units.ceil() as u32).ok_or(Error::Geometry)?;
@@ -840,7 +1048,7 @@ pub fn layout_book_deferred<T: BookTarget>(
     let mut ranges = Vec::new();
     let mut shaped = Vec::new();
     let mut budget = max_pieces;
-    let markers = list::measure(paragraphs, &shapers[0], &mut budget)?;
+    let markers = list::measure(paragraphs, &shapers, geo.scale, s.size, &mut budget)?;
     let marker = |i: usize| markers.get(i).and_then(Option::as_deref);
     let mut automatic = Vec::new();
     let mut slides = slides::Flow::new(paragraphs, book, min_gap)?;
@@ -917,14 +1125,30 @@ pub fn layout_book_deferred<T: BookTarget>(
         ranges.push(start..rows.len());
         shaped.push(g);
     }
+    if book.style == book::PageStyle::AmsArticle {
+        ams_align::place(paragraphs, &mut shaped, &ranges, &mut rows, &geo);
+    }
     (trace.phase)(BookPhase::Lines);
     let height = NonZeroU32::new((book.height() * 1000.).floor() as u32).ok_or(Error::Geometry)?;
-    let leading = NonZeroU32::new((s.leading * 1000.).ceil() as u32).ok_or(Error::Geometry)?;
+    let pitch = s.leading * 1000.;
+    let leading = NonZeroU32::new(if book.style == book::PageStyle::AmsArticle {
+        pitch.round() as u32
+    } else {
+        pitch.ceil() as u32
+    })
+    .ok_or(Error::Geometry)?;
     let metrics = cuts::Metrics {
         height,
         leading,
         gap: (min_gap * 1000.).ceil() as u32,
     };
+    #[cfg(feature = "layout-trace")]
+    if book.style == book::PageStyle::AmsArticle && layout_trace::enabled() {
+        layout_trace::record(serde_json::json!({
+            "kind": "frame", "width": book.width(), "height": book.height(),
+            "top": s.margin_y, "left": s.margin_x, "leading": s.leading, "gap": min_gap,
+        }));
+    }
     let mut destinations = vec![None; paragraphs.len()];
     let mut boxes = deferred::Boxes::default();
     let mut unplaced = Vec::new();
@@ -1053,6 +1277,7 @@ pub fn layout_book_deferred<T: BookTarget>(
     if let Some(src) = guide
         && boxes.is_empty()
         && book.columns.is_none()
+        && !slides.as_ref().is_some_and(slides::Flow::has_continuations)
     {
         guided = japanese::guide::apply(
             src,
@@ -1111,6 +1336,9 @@ pub fn layout_book_deferred<T: BookTarget>(
         guided,
     );
     (trace.phase)(BookPhase::Pages);
+    if let Some(flow) = &slides {
+        target.slide_pages(&flow.pages);
+    }
     let em = shapers[0].face.units_per_em() as f32;
     let mut offset = 0;
     let mut titles = Titles::default();
@@ -1129,6 +1357,9 @@ pub fn layout_book_deferred<T: BookTarget>(
         Some(flow) => flow.pages[index].clone(),
         None => index..index + 1,
     };
+    if let Some(outline) = bookmarks::build(paragraphs, &destinations, physical) {
+        target.bookmarks(outline);
+    }
     for (index, count) in layout.into_iter().enumerate() {
         // Slide margins denote fixed left and right edges, even for furniture.
         let origin = if slides.is_some() {
@@ -1145,7 +1376,13 @@ pub fn layout_book_deferred<T: BookTarget>(
         if book.composition.is_some() {
             marks.advance(lines, paragraphs);
         }
+        let sheets = match &slides {
+            Some(flow) => flow.sheets(index, lines, paragraphs)?,
+            None => None,
+        };
         let mut paint = |canvas: &mut dyn Page, page: usize, step: usize| {
+            let sheet = sheets.as_ref().map(|sheets| sheets.page(lines, step));
+            let lines = sheet.as_deref().unwrap_or(lines);
             if slides.is_some()
                 && let Some(layer) = lines
                     .iter()
@@ -1176,7 +1413,12 @@ pub fn layout_book_deferred<T: BookTarget>(
                             .pane_width()
                             .unwrap_or(units as f32 * geo.scale);
                         let top = if row.area.is_some() { 0. } else { s.margin_y };
-                        (left(index, row), top, width)
+                        (
+                            left(index, row),
+                            top,
+                            width,
+                            row.glyphs.end == shaped[row.paragraph].glyphs.items.len(),
+                        )
                     },
                 )?;
             }
@@ -1215,18 +1457,63 @@ pub fn layout_book_deferred<T: BookTarget>(
                 true
             } else if let book::Folio::Running(face) = book.position {
                 let width = book.width() as f32;
-                let y = s.margin_y - 15.5;
-                let size = 7. * (72. / 72.27);
-                let mut label = |text: &str, align: f32, y: f32, room: f32| -> Result<f32, Error> {
+                let pt = 72. / 72.27;
+                let ams = book.style == book::PageStyle::AmsArticle;
+                let y = s.margin_y - if ams { 14. * pt } else { 15.5 };
+                let design = if ams {
+                    (s.size.round() - 3.).clamp(5., 9.)
+                } else {
+                    7.
+                };
+                let size = design * pt;
+                let mut label = |text: &str,
+                                 align: f32,
+                                 y: f32,
+                                 room: f32,
+                                 title: bool|
+                 -> Result<f32, Error> {
                     let shaper = shapers.get(face).ok_or(Error::Font)?;
                     let id = if text.chars().all(|c| shaper.face.glyph_index(c).is_some()) {
                         face
                     } else {
                         0
                     };
-                    let (glyphs, advance) = shapers[id].label(text)?;
-                    let len = advance as f32 * size / shapers[id].face.units_per_em() as f32;
-                    // An overlong running title must not collide with the folio.
+                    let measure = |value: &str| -> Result<_, Error> {
+                        let (mut glyphs, advance) = shapers[id].label(value)?;
+                        let measured = advance as f32 / shapers[id].face.units_per_em() as f32;
+                        let width = if ams && id != 0 {
+                            latin::running(
+                                &mut glyphs,
+                                value,
+                                id,
+                                design as u8,
+                                title,
+                                book.lmodern,
+                            )
+                            .unwrap_or(measured)
+                        } else {
+                            measured
+                        };
+                        Ok((glyphs, width * size))
+                    };
+                    let (mut glyphs, mut len) = measure(text)?;
+                    let abbreviated;
+                    let mut text = text;
+                    let mut size = size;
+                    // In amsart the folio is a zero-width box. Keep the
+                    // same centre and design, but reserve the actual number
+                    // before fitting a long title or list of coauthors.
+                    if ams && room > 0. && len > room {
+                        if room < 0.75 * len {
+                            abbreviated = book::abbreviate(text, room / len);
+                            text = &abbreviated;
+                            (glyphs, len) = measure(text)?;
+                        }
+                        if len > room {
+                            size *= room / len;
+                            len = room;
+                        }
+                    }
                     if len <= room && !glyphs.is_empty() {
                         canvas.text(
                             Point::from_xy(origin + align * (width - len), y),
@@ -1242,13 +1529,22 @@ pub fn layout_book_deferred<T: BookTarget>(
                 let mut room = width;
                 if let Some((folio, align)) = book.folio(index) {
                     if index == 0 {
-                        label(&folio, 0.5, s.margin_y + book.height() + 10.2, width)?;
+                        let skip = if ams { 12. * pt } else { 10.2 };
+                        label(&folio, 0.5, s.margin_y + book.height() + skip, width, false)?;
                     } else {
-                        room -= 2. * (label(&folio, align, y, width)? + size);
+                        let gap = if ams { size / 2. } else { size };
+                        room -= 2. * (label(&folio, align, y, width, false)? + gap);
                     }
                 }
                 if let Some(text) = shown.pick(book.head(index)) {
-                    label(text, 0.5, y, room)?;
+                    label(
+                        text,
+                        0.5,
+                        y,
+                        room,
+                        book.number(index) % 2 == 1
+                            || matches!(&book.recto, book::Head::Fixed(title) if text==title),
+                    )?;
                 }
                 true
             } else {
@@ -1264,7 +1560,8 @@ pub fn layout_book_deferred<T: BookTarget>(
                 }
                 .paint(canvas, em, &geo, text, &shapers[0].label(text)?)?;
             }
-            for (line, row) in rows[offset..offset + count as usize].iter().enumerate() {
+            let mut ruled = [false; 2];
+            for (line, row) in lines.iter().enumerate() {
                 let p = &paragraphs[row.paragraph];
                 if p.slide.as_ref().is_some_and(|slide| slide.step > step)
                     && !p.slide_format.is_some_and(|style| style.running)
@@ -1282,6 +1579,14 @@ pub fn layout_book_deferred<T: BookTarget>(
                     .composition
                     .pane_width()
                     .map_or(row_width, |width| (width / geo.scale).round() as u32);
+                // A slide panel stores its outer bounds on an integer
+                // grid. Use the same fractional measure as the formula
+                // when placing its tag and exporting the AMS environment.
+                let display_width = if p.display_math && p.slide_format.is_some() {
+                    row_width as f32 + p.slide_width_correction(row_width, geo.scale) as f32
+                } else {
+                    row_width as f32
+                };
                 let origin = left(index, row);
                 let start = g.position(row.glyphs.start);
                 let inset = row.inset;
@@ -1310,6 +1615,38 @@ pub fn layout_book_deferred<T: BookTarget>(
                             * geo.scale
                 };
                 let edge = Point::from_xy(origin + row_width as f32 * geo.scale, y);
+                #[cfg(feature = "layout-trace")]
+                if book.composition.is_some() && layout_trace::japanese() {
+                    layout_trace::record_js(serde_json::json!({
+                        "kind": "row", "page": index + 1, "line": line + 1,
+                        "paragraph": row.paragraph, "start": row.glyphs.start, "end": end,
+                        "x": x(row.glyphs.start), "y": y, "right": x(end), "locked": row.locked,
+                    }));
+                }
+                #[cfg(feature = "layout-trace")]
+                if book.style == book::PageStyle::AmsArticle && layout_trace::enabled() {
+                    layout_trace::record(serde_json::json!({
+                        "kind": "row", "page": index + 1, "line": line + 1, "paragraph": row.paragraph,
+                        "start": row.glyphs.start, "end": end, "x": x(row.glyphs.start), "y": y,
+                        "right": x(end), "before": row.before as f64 / 1000.,
+                        "up": row.up as f64 / 1000., "down": row.down as f64 / 1000.,
+                        "display": p.display_math, "locked": row.locked, "attachment": p.bottom_at.is_some(),
+                    }));
+                }
+                if p.slide_format.is_some_and(|v| v.roman())
+                    && lines
+                        .get(line + 1)
+                        .is_none_or(|next| next.paragraph != row.paragraph)
+                {
+                    p.paint_continuation(
+                        canvas,
+                        &shapers,
+                        step,
+                        Point::from_xy(x(end), y),
+                        origin,
+                        edge,
+                    )?;
+                }
                 if let Some(format) = p.slide_format
                     && p.slide.as_ref().is_some_and(|s| s.step == step)
                     && !row.glyphs.is_empty()
@@ -1365,7 +1702,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                             display: p.display_math.then_some([
                                 origin,
                                 y - row.up as f32 * 0.001,
-                                row_width as f32 * geo.scale,
+                                display_width * geo.scale,
                             ]),
                             anchors,
                             references: if first {
@@ -1383,6 +1720,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                             } else {
                                 None
                             },
+                            table: if first { p.slide_table(y) } else { None },
                             rules: if first {
                                 let mut rules = borders.remove(&row.paragraph).unwrap_or_default();
                                 rules.extend_from_slice(p.slide_rules());
@@ -1394,20 +1732,37 @@ pub fn layout_book_deferred<T: BookTarget>(
                         },
                     );
                 }
-                if p.article_note == Some(true) && row.glyphs.start == 0 {
-                    // A 5pc separator precedes the first footnote by 11.5pt.
-                    let pt = 72. / 72.27;
-                    canvas.rule(left(index, row), y - 11.7 * pt, 60. * pt, 0.4 * pt, [0; 3])?;
+                if row.glyphs.start == 0
+                    && !ruled[usize::from(row.right)]
+                    && let Some(note) = p.marks.as_ref().and_then(|m| m.body).or_else(|| {
+                        (p.article_note == Some(true)).then(|| footnotes::Style::ams(10))
+                    })
+                {
+                    let (above, width, weight) = note.rule(
+                        geo.width.get() as f32 * geo.scale,
+                        row.up,
+                        ranges[row.paragraph].len() == 1,
+                    );
+                    canvas.rule(left(index, row), y - above, width, weight, [0; 3])?;
+                    ruled[usize::from(row.right)] = true;
                 }
                 p.composition
                     .draw_lines(canvas, row, runs, x, edge, s.size)?;
                 // Source mapping and paint use exactly the same row origins.
                 let lines = runs.wrapped.as_ref().map_or(&p.multline, |w| &w.rows);
+                let ams_multline = p.article_ink && !p.multline.is_empty();
+                let first_tag = ams_multline && p.left_label;
+                let tag_y = if first_tag {
+                    let size = p.runs[0].size.unwrap_or(s.size);
+                    y - p.multline[0].1 as f32 * size / 1000.
+                } else {
+                    y + runs.tag_offset
+                };
                 let tag_left = |width: u64| {
                     if p.left_label {
                         origin
                     } else {
-                        origin + (row_width as u64 - width) as f32 * geo.scale
+                        origin + (display_width - width as f32).max(0.) * geo.scale
                     }
                 };
                 let derivation = || {
@@ -1416,10 +1771,27 @@ pub fn layout_book_deferred<T: BookTarget>(
                     let reserve = runs
                         .label
                         .as_ref()
+                        .filter(|_| runs.tag_offset == 0.)
                         .map_or(0., |(_, w)| *w as f32 * geo.scale + s.size);
                     lines.iter().enumerate().map(move |(i, (part, above))| {
                         let slack = width - part.width as f32 * size / 1000.;
-                        let dx = if i == 0 {
+                        let dx = if ams_multline {
+                            // The two outside rows keep a 10pt margin.
+                            // leqno puts the tag beside the first, reqno
+                            // beside the last. Interior rows stay centered.
+                            let label = runs
+                                .label
+                                .as_ref()
+                                .map_or(0., |(_, w)| *w as f32 * geo.scale);
+                            let margin = 10. * (72. / 72.27);
+                            if i == 0 {
+                                ((if first_tag { label } else { 0. }) + margin).min(slack)
+                            } else if i + 1 == lines.len() {
+                                (slack - margin - if first_tag { 0. } else { label }).max(0.)
+                            } else {
+                                slack / 2.
+                            }
+                        } else if i == 0 {
                             inset * geo.scale
                         } else if i + 1 == lines.len() {
                             if p.left_label { slack } else { slack - reserve }
@@ -1487,18 +1859,52 @@ pub fn layout_book_deferred<T: BookTarget>(
                     }
                     if let Some((_, width)) = &runs.label {
                         let left = tag_left(*width);
-                        cluster(0..p.byte_len(), left, left + *width as f32 * geo.scale);
+                        let right = left + *width as f32 * geo.scale;
+                        if ams_multline || runs.tag_offset != 0. {
+                            report(super::Placement {
+                                paragraph: row.paragraph,
+                                bytes: 0..p.byte_len(),
+                                page,
+                                row: line,
+                                left,
+                                right,
+                                top: tag_y - 0.75 * s.size,
+                                bottom: tag_y + 0.25 * s.size,
+                            });
+                        } else {
+                            cluster(0..p.byte_len(), left, right);
+                        }
                     }
                 }
                 let skip = runs
                     .links
-                    .partition_point(|(range, _)| range.end <= row.glyphs.start);
-                for (range, target) in &runs.links[skip..] {
+                    .partition_point(|link| link.glyphs.end <= row.glyphs.start);
+                for link in &runs.links[skip..] {
+                    let range = &link.glyphs;
+                    let target = &link.target;
                     if range.start >= row.glyphs.end {
                         break;
                     }
+                    let page_slot = range.end == g.items.len()
+                        && matches!(p.runs[runs.owners[range.start]].content, Content::Page(_));
+                    if let Some(policy) = p.outline_links
+                        && !(if page_slot { policy.page } else { policy.title })
+                    {
+                        continue;
+                    }
                     let left = x(range.start.max(row.glyphs.start));
-                    let right = x(range.end.min(row.glyphs.end));
+                    let mut right = x(range.end.min(row.glyphs.end));
+                    if range.end <= row.glyphs.end && link.trailing > 0 {
+                        let edge = right - link.trailing as f32 * diagram_scale * geo.scale;
+                        if edge > left {
+                            right = edge;
+                        }
+                    }
+                    // Only the reserved page number is shifted. The text
+                    // link ends before the dot leaders that fill the gap.
+                    if shift > 0. && range.end + 1 == end {
+                        right -= shift * diagram_scale * geo.scale;
+                    }
                     let [left, top, right, bottom] = bounds(left, right);
                     let rect = Rect::from_xywh(left, top, right - left, bottom - top)
                         .ok_or(Error::Geometry)?;
@@ -1515,24 +1921,25 @@ pub fn layout_book_deferred<T: BookTarget>(
                         .flatten()
                         .ok_or(Error::Geometry)?;
                     // A destination may be introduced after the title.
-                    let first = paragraphs[*target].slide.as_ref().map_or(0, |s| s.step);
+                    let first = paragraphs[*target].first_step();
                     canvas.link(rect, physical(page).start + first, point);
                 }
                 if row.glyphs.start == 0
                     && let Some(mark) = marker(row.paragraph)
+                    && !mark.glyphs.is_empty()
                 {
-                    let x = origin + mark.left as f32 * geo.scale;
+                    let x = origin + mark.left * geo.scale;
                     canvas.text(
                         Point::from_xy(x, y),
                         &mark.glyphs,
-                        0,
+                        mark.face,
                         mark.text,
-                        s.size,
+                        mark.size,
                         [0; 3],
                     );
                 }
                 if let Some((label, width)) = &runs.label {
-                    label.draw(canvas, tag_left(*width), y);
+                    label.draw(canvas, tag_left(*width), tag_y);
                 }
                 if let Some((cx, cy, angle)) = turn {
                     canvas.rotate_row(Point::from_xy(cx, cy), angle);
@@ -1558,22 +1965,79 @@ pub fn layout_book_deferred<T: BookTarget>(
                         if p.display_math && p.slide.is_none() {
                             canvas.display_size(row.paragraph, size);
                         }
+                        // A number on an arrow or a script can occupy only
+                        // a fraction of a cell. Use the same origin as the
+                        // final drawing, including wrapped parts and turns.
+                        let mut draw =
+                            |id, left: f32, baseline: f32, size: f32| -> Result<(), Error> {
+                                canvas.object(id, left, baseline, size, color);
+                                if let Some(provider) = &deferred {
+                                    for link in provider.labels.object_links(id) {
+                                        let scale = size / 1000.;
+                                        let x = left + link.x * scale;
+                                        let y = baseline + link.y * scale;
+                                        let [a, b, c, d] = japanese::graph::turned_bounds(
+                                            turn,
+                                            [x, y, x + link.width * scale, y + link.height * scale],
+                                        );
+                                        let rect = Rect::from_xywh(a, b, c - a, d - b)
+                                            .ok_or(Error::Geometry)?;
+                                        let (page, point) = destinations
+                                            .get(link.paragraph)
+                                            .copied()
+                                            .flatten()
+                                            .ok_or(Error::Geometry)?;
+                                        let first = paragraphs[link.paragraph].first_step();
+                                        canvas.link(rect, physical(page).start + first, point);
+                                        if let Some(slot) = link.folio {
+                                            // Never bake a page number into a cached formula.
+                                            // As for prose page references, use the logical
+                                            // folio, including front matter and counter resets.
+                                            let number = folios.label(page);
+                                            if number.is_empty() {
+                                                continue;
+                                            }
+                                            provider.labels.math_folio(link.paragraph, &number);
+                                            let text = format!("p.{number}");
+                                            let face = shapers.get(slot.face).ok_or(Error::Font)?;
+                                            let (glyphs, used) = face.label(&text)?;
+                                            let em = (scale * slot.size).min(
+                                                scale
+                                                    * slot.width
+                                                    * face.face.units_per_em() as f32
+                                                    / used.max(1) as f32,
+                                            );
+                                            canvas.text(
+                                                Point::from_xy(
+                                                    x + (link.width + slot.gap) * scale,
+                                                    y + slot.baseline * scale,
+                                                ),
+                                                &glyphs,
+                                                slot.face,
+                                                &text,
+                                                em,
+                                                slot.ink.unwrap_or(color),
+                                            );
+                                        }
+                                    }
+                                }
+                                Ok(())
+                            };
                         if lines.is_empty() {
-                            canvas.object(obj.id, x(a), y, size, color);
+                            draw(obj.id, x(a), y, size)?;
                         } else {
                             for (i, (part, left, baseline, size)) in derivation().enumerate() {
                                 if let Some(w) = &runs.wrapped {
                                     for &(id, offset) in &w.offsets[i] {
-                                        canvas.object(
+                                        draw(
                                             id,
                                             left + offset as f32 * size / 1000.,
                                             baseline,
                                             size,
-                                            color,
-                                        );
+                                        )?;
                                     }
                                 } else {
-                                    canvas.object(part.id, left, baseline, size, color);
+                                    draw(part.id, left, baseline, size)?;
                                 }
                             }
                         }
@@ -1587,6 +2051,14 @@ pub fn layout_book_deferred<T: BookTarget>(
                         while b < end && runs.owners[b] == k {
                             b += 1;
                         }
+                        let expansion = if row.expansion != 0
+                            && run.content == Content::Text
+                            && latin::metric_face(p, run.face).is_some_and(latin::expandable)
+                        {
+                            row.expansion
+                        } else {
+                            0
+                        };
                         if let Content::Grid = run.content {
                             runs.grid.as_ref().ok_or(Error::Geometry)?.paint(
                                 canvas,
@@ -1644,7 +2116,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                                         run.face,
                                         ".",
                                         size,
-                                        color,
+                                        p.outline_links.map_or(color, |policy| policy.leaders),
                                     );
                                 }
                             }
@@ -1657,13 +2129,14 @@ pub fn layout_book_deferred<T: BookTarget>(
                                 color,
                             );
                         } else {
-                            canvas.text(
+                            canvas.expanded_text(
                                 Point::from_xy(x(a), y),
                                 &g.items[a..b],
                                 run.face,
                                 &p.text,
                                 size,
                                 color,
+                                expansion,
                             );
                         }
                         // The discretionary mark has no manuscript bytes.
@@ -1672,13 +2145,14 @@ pub fn layout_book_deferred<T: BookTarget>(
                         if b == row.glyphs.end
                             && let Ok(i) = runs.hyphens.binary_search_by_key(&b, |h| h.0)
                         {
-                            canvas.text(
+                            canvas.expanded_text(
                                 Point::from_xy(x(b), y),
                                 std::slice::from_ref(runs.hyphens[i].1.as_ref()),
                                 run.face,
                                 "",
                                 size,
                                 color,
+                                expansion,
                             );
                         }
                         a = b;
@@ -1687,6 +2161,9 @@ pub fn layout_book_deferred<T: BookTarget>(
                 if turn.is_some() {
                     canvas.rotate_row(Point::from_xy(0., 0.), 0.);
                 }
+            }
+            if let Some(flow) = &slides {
+                flow.folio(canvas, &shapers, index, step, s)?;
             }
             if !running && let Some((folio, align)) = book.folio(index) {
                 draw::Margin {
@@ -1720,7 +2197,7 @@ pub fn layout_book_deferred<T: BookTarget>(
 mod tests {
     use super::*;
 
-    fn row(up: u64, down: u64) -> Row {
+    pub(super) fn row(up: u64, down: u64) -> Row {
         Row {
             table: None,
             paragraph: 0,
@@ -1734,12 +2211,34 @@ mod tests {
             right: false,
             area: None,
             locked: false,
+            divided_word: false,
+            expansion: 0,
+            page_penalty: 0,
             extra: 0,
+            note_rule: (0, 0),
         }
     }
 
-    fn n(value: u32) -> NonZeroU32 {
+    pub(super) fn n(value: u32) -> NonZeroU32 {
         NonZeroU32::new(value).unwrap()
+    }
+
+    #[test]
+    fn a_soft_penalty_changes_the_native_cut_without_changing_the_slack_measure() {
+        let choose = |at: usize, penalty: i32| {
+            let mut rows = vec![row(80, 20); 6];
+            rows[at].page_penalty = penalty;
+            pages(&mut rows, &[n(6)], n(400), n(100), 0).unwrap()
+        };
+        let balanced = choose(3, 100);
+        assert_eq!(balanced.lines, [3, 3]);
+        assert_eq!(balanced.squared_slack, 20000);
+        let earlier = choose(2, -250);
+        assert_eq!(earlier.lines, [2, 4]);
+        assert_eq!(earlier.squared_slack, 40000);
+        let later = choose(3, 250);
+        assert_eq!(later.lines, [4, 2]);
+        assert_eq!(later.squared_slack, 40000);
     }
 
     #[test]
@@ -1821,6 +2320,24 @@ mod tests {
     }
 
     #[test]
+    fn footnote_rule_belongs_to_the_column_containing_the_first_marker() {
+        let mut rows = vec![row(4, 2); 5];
+        for (r, (total, at)) in rows
+            .iter_mut()
+            .zip([(0, 0), (11, 2), (11, 2), (22, 4), (22, 4)])
+        {
+            r.extra = total;
+            r.note_rule = (at, 9);
+        }
+        assert_eq!(cuts::insertion(&rows, 0, &rows[0]), 0);
+        assert_eq!(cuts::insertion(&rows, 0, &rows[1]), 20);
+        assert_eq!(cuts::insertion(&rows, 0, &rows[4]), 31);
+        assert_eq!(cuts::insertion(&rows, 2, &rows[2]), 0);
+        assert_eq!(cuts::insertion(&rows, 2, &rows[4]), 20);
+        assert_eq!(cuts::insertion(&rows, 4, &rows[4]), 0);
+    }
+
+    #[test]
     fn pinned_material_is_charged_only_on_the_page_of_its_line() {
         let mut rows = [row(10, 5), row(10, 5), row(10, 5)];
         rows[1].extra = 16;
@@ -1831,6 +2348,198 @@ mod tests {
         rows[1].extra = 17;
         let layout = pages(&mut rows, &[n(1); 3], n(50), n(19), 2).unwrap();
         assert_eq!(layout.lines, [1, 1, 1]);
+    }
+
+    #[test]
+    fn ams_front_matter_follows_the_abstract_box_at_each_design_size() {
+        use cuts::ams::Skips;
+        // The first and last abstract line have different heights.
+        // Only the first receives the opening skip. The final depth
+        // belongs to the vtop, followed by the section's own skip.
+        for (normal, small) in [(10, 7), (11, 8), (12, 10), (13, 11), (14, 12)] {
+            let lead = n(tex_pitch(normal * 1000) as u32);
+            let notes = n(tex_pitch(small * 1000) as u32);
+            let mut ps: [Paragraph; 5] = std::array::from_fn(|_| Paragraph::default());
+            ps[0].article_metrics(None, true);
+            ps[1].article_skip = ArticleSkip::Author;
+            ps[1].line_pitch = Some(notes);
+            ps[2].article_abstract();
+            ps[2].line_pitch = Some(notes);
+            ps[3].article_skip = ArticleSkip::Section;
+            let mut rows = [
+                row(6_000, 0),
+                row(5_000, 0),
+                row(6_500, 0),
+                row(4_000, 1_700),
+                row(6_000, 0),
+                row(5_000, 0),
+            ];
+            for (r, i) in rows.iter_mut().zip([0, 1, 2, 2, 3, 4]) {
+                r.paragraph = i;
+            }
+            rows[3].pitch = Some(notes);
+            rows[4].before = ((7 * normal + 5) / 10) * 1000;
+            rows[5].before = normal.div_ceil(2) * 1000;
+            Skips::measure(&ps, &mut rows, lead, u64::from(lead.get()), &[0; 5]);
+            cuts::chain(&mut rows, n(500_000), lead, 0).unwrap();
+            let [title, author, first, last, section, body] = rows.map(|r| r.baseline);
+            let topsep = tex_pitch(175 * small);
+            assert_eq!(author - title, 29_888);
+            assert!((first - author).abs_diff(19_925 + topsep + 6_500) <= 1);
+            assert_eq!(last - first, u64::from(notes.get()));
+            assert!(
+                (section - last).abs_diff(33_873 + topsep + 1_700 + tex_pitch(700 * normal)) <= 2
+            );
+            assert!((body - section).abs_diff(tex_pitch(1_500 * normal)) <= 1);
+        }
+    }
+
+    #[test]
+    fn tex_breaks_keep_table_rows_and_reserve_the_repeated_header() {
+        use book::PageStyle;
+        use japanese::table::{Header, Placement};
+        // Five two-cell rows. One is the repeated header. Each page
+        // has room for three physical rows, never half of a cell pair.
+        let ps: Vec<_> = (0..10).map(|_| Paragraph::default()).collect();
+        let mut rows = Vec::new();
+        for i in 0..ps.len() {
+            let mut place = Placement::default();
+            place.continuation = i % 2 == 1;
+            place.repeat = (i >= 4 && !place.continuation).then_some(Header {
+                first: 0,
+                end: 2,
+                height: 10_000,
+            });
+            let mut line = row(8_000, 2_000);
+            line.table = Some(Box::new(place));
+            line.locked = i == 2;
+            line.paragraph = i;
+            line.baseline = i as u64 / 2 * 10_000;
+            rows.push(line);
+        }
+        let layout = cuts::tex::paginate(
+            &rows,
+            &ps,
+            30_000,
+            PageStyle::Standard,
+            &[],
+            &[],
+            &cuts::ams::Skips::default(),
+        )
+        .unwrap();
+        assert_eq!(layout.lines, [6, 4]);
+        // Reduce the sheet so a repeated heading changes both cuts.
+        let layout = cuts::tex::paginate(
+            &rows,
+            &ps,
+            25_000,
+            PageStyle::Standard,
+            &[],
+            &[],
+            &cuts::ams::Skips::default(),
+        )
+        .unwrap();
+        assert_eq!(layout.lines, [4, 2, 2, 2]);
+    }
+
+    #[test]
+    fn tex_need_lines_explicit_starts_and_footnote_reservations() {
+        use book::PageStyle;
+        let ps: Vec<_> = (0..9).map(|_| Paragraph::default()).collect();
+        let mut rows = vec![row(8_000, 2_000); 9];
+        for (i, line) in rows.iter_mut().enumerate() {
+            line.paragraph = i;
+            line.baseline = i as u64 * 10_000;
+            if i >= 3 {
+                line.extra = 5_000;
+                line.note_rule = (4, 5_000);
+            }
+        }
+        let plan = |starts: &[usize], need: &[(usize, u64)]| {
+            cuts::tex::paginate(
+                &rows,
+                &ps,
+                40_000,
+                PageStyle::Standard,
+                starts,
+                need,
+                &cuts::ams::Skips::default(),
+            )
+            .unwrap()
+            .lines
+        };
+        assert_eq!(plan(&[], &[]), [3, 3, 3]);
+        assert_eq!(plan(&[7], &[(2, 30_000)]), [2, 3, 2, 2]);
+        assert_eq!(plan(&[], &[(1, 30_000)]), [3, 3, 3]);
+    }
+
+    #[test]
+    fn ams_keeps_the_first_skip_on_ties_and_the_fixed_proof_skip() {
+        use ArticleSkip::*;
+        use cuts::ams::Skips;
+        // A theorem can end with body text or a display. Its postskip
+        // survives both, including before a run-in subsection.
+        let ps = [
+            (Fixed, Fixed),
+            (Minor, Theorem),
+            (Proof, Theorem),
+            (Fixed, Proof),
+        ]
+        .map(|(article_skip, article_after)| Paragraph {
+            article_skip,
+            article_after,
+            ..Paragraph::default()
+        });
+        let mut rows = [row(1, 2), row(1, 2), row(1, 2), row(1, 2)];
+        let lead = tex_pitch(13_000);
+        for (i, r) in rows.iter_mut().enumerate() {
+            r.paragraph = i;
+            r.before = [0, 7_000, 7_000, 6_000][i];
+        }
+        let glue = Skips::measure(&ps, &mut rows, n(lead as u32), lead, &[0; 4]);
+        assert_eq!(
+            rows.clone().map(|r| r.before),
+            [0, lead.div_ceil(2), lead.div_ceil(2), tex_pitch(6000)]
+        );
+        // Both theorem skips shrink by .2 baselines. Proof glue has no shrink.
+        cuts::chain(&mut rows, n(100_000), n(lead as u32), 0).unwrap();
+        let natural = rows[3].baseline + rows[3].down;
+        let previous = rows.clone().map(|r| r.baseline);
+        glue.fit(&mut rows, 0, natural - 2_000, false);
+        assert_eq!(rows[1].baseline, previous[1] - 1_000);
+        assert_eq!(rows[2].baseline, previous[2] - 2_000);
+        assert_eq!(rows[3].baseline, previous[3] - 2_000);
+
+        // With a 12.5pt pitch the stream uses a nominal 13pt.
+        // A run-in heading after a theorem inherits the longer skip.
+        rows[1].before = 7_000;
+        Skips::measure(
+            &ps,
+            &mut rows,
+            n(tex_pitch(12_500) as u32),
+            tex_pitch(10_000),
+            &[0; 4],
+        );
+        assert_eq!(rows[1].before, tex_pitch(12_500).div_ceil(2));
+    }
+
+    #[test]
+    fn ams_short_display_skips_share_the_stretch_even_when_one_is_zero_length() {
+        let ps: [Paragraph; 4] = std::array::from_fn(|_| Paragraph::default());
+        let mut rows = [row(1, 2), row(1, 2), row(1, 2), row(1, 2)];
+        for (i, r) in rows.iter_mut().enumerate() {
+            r.paragraph = i;
+            r.before = [0, 0, 2_100, 0][i];
+        }
+        let glue = cuts::ams::Skips::measure(&ps, &mut rows, n(12_000), 12_000, &[0, 1, 1, 0]);
+        cuts::chain(&mut rows, n(60_000), n(12_000), 0).unwrap();
+        let before = rows.clone().map(|r| r.baseline);
+        let natural = before[3] + rows[3].down;
+        glue.fit(&mut rows, 0, natural + 4_000, false);
+        assert_eq!(
+            rows.map(|r| r.baseline),
+            [0, before[1] + 2_000, before[2] + 4_000, before[3] + 4_000]
+        );
     }
 
     #[test]
@@ -1851,7 +2560,7 @@ mod tests {
             r.paragraph = i;
             r.before = [8_000, 6_000, 6_000, 6_000][i];
         }
-        let glue = Skips::measure(&ps, &mut rows, n(12_000));
+        let glue = Skips::measure(&ps, &mut rows, n(12_000), 12_000, &[0; 4]);
         cuts::chain(&mut rows, n(60_000), n(12_000), 0).unwrap();
         let natural = rows[3].baseline + rows[3].down;
         assert_eq!(natural, 54_002);
@@ -1882,25 +2591,32 @@ mod tests {
     fn ams_end_glue_does_not_balance_the_last_page_or_hide_an_overflow() {
         use book::PageStyle;
         let test = |style| {
-            let mut rows = vec![row(13, 2); 7];
+            let mut rows = vec![row(13_000, 2_000); 7];
             // Four lines fit (15 + 3 * 19 = 72), except with a note.
-            rows[6].extra = 1;
-            cuts::pages(&mut rows, &[n(1); 7], n(72), n(19), 2, style).unwrap()
+            rows[6].extra = 1_000;
+            cuts::pages(&mut rows, &[n(1); 7], n(72_000), n(19_000), 2_000, style).unwrap()
         };
         let ams = test(PageStyle::AmsArticle);
         assert_eq!(ams.lines, [4, 3]);
         assert_eq!(ams.squared_slack, 0);
-        assert_eq!(test(PageStyle::Standard).squared_slack, 18 * 18);
-        let mut rows = vec![row(13, 2); 6];
-        let standard =
-            cuts::pages(&mut rows, &[n(1); 6], n(72), n(19), 2, PageStyle::Standard).unwrap();
+        assert_eq!(test(PageStyle::Standard).squared_slack, 18_000 * 18_000);
+        let mut rows = vec![row(13_000, 2_000); 6];
+        let standard = cuts::pages(
+            &mut rows,
+            &[n(1); 6],
+            n(72_000),
+            n(19_000),
+            2_000,
+            PageStyle::Standard,
+        )
+        .unwrap();
         assert_eq!(standard.lines, [3, 3]);
         let ams = cuts::pages(
             &mut rows,
             &[n(1); 6],
-            n(72),
-            n(19),
-            2,
+            n(72_000),
+            n(19_000),
+            2_000,
             PageStyle::AmsArticle,
         )
         .unwrap();
@@ -1910,24 +2626,24 @@ mod tests {
     #[test]
     fn ams_top_skip_reserves_the_first_baseline_for_short_lines_only() {
         let fit = |up, height| {
-            let mut rows = vec![row(10, 5); 4];
-            rows[0] = row(up, 5);
+            let mut rows = vec![row(8_000, 5_000); 4];
+            rows[0] = row(up, 5_000);
             cuts::pages(
                 &mut rows,
                 &[n(1); 4],
                 n(height),
-                n(19),
-                2,
+                n(19_000),
+                2_000,
                 book::PageStyle::AmsArticle,
             )
             .unwrap()
             .lines
         };
-        // max(13, up) + 3 * 19 + 5. A tall first box provides its own top skip.
-        assert_eq!(fit(10, 75), [4]);
-        assert_eq!(fit(10, 74), [3, 1]);
-        assert_eq!(fit(14, 76), [4]);
-        assert_eq!(fit(14, 75), [3, 1]);
+        // max(10 TeX pt, up) + 3 * 19bp + 5bp, in thousandths of a bp.
+        assert_eq!(fit(8_000, 71_963), [4]);
+        assert_eq!(fit(8_000, 71_962), [3, 1]);
+        assert_eq!(fit(14_000, 76_000), [4]);
+        assert_eq!(fit(14_000, 75_999), [3, 1]);
     }
 
     #[test]

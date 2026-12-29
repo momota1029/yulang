@@ -1,9 +1,9 @@
 # HDF5 との行列の受け渡し
 
-密行列は [Yulang で直接読み書きする](#yulang-で直接読み書きする)か、
+密行列は [Yuami で直接読み書きする](#yulang-で直接読み書きする)か、
 独立したコマンドで CSV・TSV に変換する。疎行列は
 [範囲を指定して読む](#疎行列のグループを直接読む)か、Matrix Market を介して受け渡せる。
-変換ツールに渡すテキストは Yulang の[分割出力](exchange.md)で作れる。
+変換ツールに渡すテキストは Yuami の[分割出力](exchange.md)で作れる。
 
 ## 変換ツールを選ぶ
 
@@ -31,7 +31,7 @@ yulang_matrix_hdf5() { python3 -B tools/bioc/hdf5_io.py "$@"; }
 Python 版にはハードリンクに対応する場所が必要。テキスト側だけ、ファイル名 `-` で
 標準入力・標準出力を選べる。標準出力やシェルの `>` は途中で止まると一部だけ残る。
 
-## Yulang で直接読み書きする
+## Yuami で直接読み書きする
 
 [標準ライブラリ](../../lib/std/bioc/hdf5.yu)の `std::bioc::hdf5` は密行列の
 行と長方形を扱う。実ファイルを開くにはネイティブ版の CLI に `hdf5` を付けてビルドする。
@@ -43,8 +43,8 @@ C コンパイラと CMake が必要。高水準 API を含む既存の HDF5 と
 `/measurements` があればそのファイルから始められる。
 
 ```sh
-cargo build --locked --release -p yu-core --features hdf5 --bin yulang
-cli=${CARGO_TARGET_DIR:-target}/release/yulang
+cargo build --locked --release -p yu-core --features hdf5 --bin yuami
+cli=${CARGO_TARGET_DIR:-target}/release/yuami
 dir=$(mktemp -d)
 printf ',x,y,z\na,NA,0,1\nb,NaN,-0.0,2\n' |
     yulang_matrix_hdf5 from-text - "$dir/input.h5" --dataset /measurements --hdf5array --distinguish-missing
@@ -95,7 +95,7 @@ yulang_matrix_hdf5 to-text "$dir/new.h5" - --hdf5array --distinguish-missing
 [ホスト効果](../../lib/std/io/hdf5.yu)の `read` をハンドラで受ける。
 次の例は上のビルドを行わずに試せる。左上から 2 行 3 列を 1 回読む例専用の応答である。
 
-```yulang
+```yuami
 use std::bioc::hdf5::*
 use std::bioc::delayed::*
 use std::bioc::missing::*
@@ -121,7 +121,7 @@ say values.h5_complete.row_sums
 次の例では指定された長方形を 1 で埋めて返す。3 行 5 列の表を分割すると、
 右端と下端でブロックが小さくなる。続いて、列ごとの分割で全要素を数える。
 
-```yulang
+```yuami
 use std::bioc::hdf5::*
 
 my mock (x:[hdf5] _) = catch x:
@@ -179,7 +179,7 @@ yulang_matrix_hdf5 to-text "$dir/scores.h5" - --hdf5array
 [再開ごとに同じハンドラで包む](../../spec/05-effects.md)。
 `block_size=2` の最後の区間は 1 列だけになる。
 
-```yulang
+```yuami
 use std::bioc::hdf5::*
 use std::bioc::pcatools_hdf5::*
 my mock (x:[hdf5] _) = catch x:
@@ -220,7 +220,7 @@ true
 得点にも地点名と主成分名を付けて保存する。
 
 ```sh
-cli=${CARGO_TARGET_DIR:-target}/release/yulang
+cli=${CARGO_TARGET_DIR:-target}/release/yuami
 dir=$(mktemp -d)
 yulang_matrix_hdf5 from-text examples/bioc/files/channels.csv "$dir/train.h5" \
     --hdf5array --dataset /readings
@@ -273,7 +273,7 @@ yulang_matrix_hdf5 to-text "$dir/train.h5" - --dataset /readings \
 
 既定では値が欠けていると変換を止める。密行列を変換するときに限り
 `--allow-missing` を両方向に指定できる。下の例では読み出した CSV を
-[Yulang の読み手](files.md)で確認し、欠損位置を保ったまま TSV へ書き出す。
+[Yuami の読み手](files.md)で確認し、欠損位置を保ったまま TSV へ書き出す。
 
 ```sh
 yulang_matrix_hdf5 from-text examples/bioc/files/gaps.csv "$dir/gaps.h5" --allow-missing
@@ -330,7 +330,7 @@ yulang_matrix_hdf5 to-text "$dir/distances.h5" - --allow-missing --hdf5array
 ## 圧縮した座標
 
 行・列の ID は座標に含まれない。行列の位置と別表の対応は手元に残す。
-[座標の例](files/sites.mtx)を Yulang で読み、重複をまとめてゼロを除いた後に変換する。
+[座標の例](files/sites.mtx)を Yuami で読み、重複をまとめてゼロを除いた後に変換する。
 
 ```sh
 "$cli" run examples/bioc/files/normalize_mtx.yu -- \

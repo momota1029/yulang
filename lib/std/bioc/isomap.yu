@@ -1,0 +1,227 @@
+// A union of neighbor lists with lengths, including zero-length links.
+// Retain one shortest-path row per landmark for later projections.
+use std::bioc::{*, check_index}
+use std::bioc::neighbors::*
+use std::bioc::graphs::*
+use std::bioc::communities::*
+use std::bioc::manifold::{*, check_neighbors, symmetric_links}
+use std::stats::distance::*
+use std::stats::numeric::*
+use std::stats::ordination::{*, landmark_cover_from_rows}
+
+pub role Geodesics 'm:
+    pub m.geodesic_components = geodesic_components m
+    pub m.geodesic_path start goal = geodesic_path start goal m
+    pub m.geodesic_distances = geodesic_distances m
+    pub m.geodesic_distances_at ids = geodesic_distances_at ids m
+impl Geodesics 'm
+
+my shorter a b = if a < b: a else: b
+my routes table =
+    my shape = check_neighbors true false table
+    symmetric_links (\d -> d) shorter shape.size table
+
+pub geodesic_components (table:neighbor_result) =
+    check_neighbors true false table
+    weak_components: knn_graph table.index
+
+my infinity = 1.0/0.0
+
+// Indexed minimum heap. A position of -1 denotes an unseen vertex,
+// -2 a settled one. A decrease replaces the old key in the same heap.
+my shortest graph start goal =
+    my n = graph.n
+    my $cost:array float = [..(0..<n).map: \_ -> infinity]
+    my $parent:array int = [..(0..<n).map: \_ -> -1]
+    my $position:array int = [..(0..<n).map: \_ -> -1]
+    my $heap:array int = [..(0..<n)]
+    my $count = 0
+    my before i j = $cost[i] < $cost[j] or ($cost[i] == $cost[j] and i < j)
+    my put p id =
+        &position[id] = p
+        &heap[p] = id
+    my decrease id d via =
+        &cost[id] = d
+        &parent[id] = via
+        my $p = $position[id]
+        if $p < 0:
+            &p = $count
+            &count += 1
+        for _ in 0..<n:
+            if $p == 0: last
+            my up = builtin::int_div ($p-1) 2
+            my other = $heap[up]
+            if not (before id other): last
+            put $p other
+            &p = up
+        put $p id
+    my pop () =
+        my id = $heap[0]
+        &count -= 1
+        &position[id] = -2
+        if $count > 0:
+            my tail = $heap[$count]
+            my $p = 0
+            for _ in 0..<n:
+                my l = 2*$p+1
+                if not (l < $count): last
+                my r = l+1
+                my c = if r < $count and before $heap[r] $heap[l]: r else: l
+                if not (before $heap[c] tail): last
+                put $p $heap[c]
+                &p = c
+            put $p tail
+        id
+    decrease start 0.0 start
+    for _ in 0..<n:
+        if $count == 0: last
+        my i = pop ()
+        if i == goal: last
+        my base = $cost[i]
+        for h in graph.ptr[i]..<graph.ptr[i+1]:
+            my j = graph.index[h]
+            if $position[j] == (-2): next
+            my d = base+graph.values[h]
+            if d < $cost[j]: decrease j d i
+    {cost:$cost,parent:$parent}
+
+pub geodesic_path (start:int) (goal:int) (table:neighbor_result) =
+    my graph = routes table
+    check_index start graph.n
+    check_index goal graph.n
+    my path = shortest graph start goal
+    if path.parent[goal] < 0:
+        my component = (geodesic_components table).membership
+        if component[start] == component[goal]: builtin::abort "bioc: geodesic overflow"
+        nil
+    else:
+        my $ids:array int = [..(0..<graph.n)]
+        my $cur = goal
+        my $count = 0
+        for _ in 0..<graph.n:
+            &ids[$count] = $cur
+            &count += 1
+            if $cur == start: last
+            &cur = path.parent[$cur]
+        my vertices:array int = [..(0..<$count).map: \i -> $ids[$count-1-i]]
+        just {distance:path.cost[goal],vertices:vertices}
+
+my row graph i =
+    my ds = (shortest graph i (-1)).cost
+    for d in ds:
+        if not (finite d): builtin::abort "bioc: disconnected graph or geodesic overflow"
+    ds
+
+pub geodesic_distances_at (ids:list int) table =
+    my graph = routes table
+    for id in ids: check_index id graph.n
+    my ds:array (array float) = [..ids.map (row graph)]
+    ds
+
+// The reverse sum can round differently. Reuse the upper entry for
+// both halves so the result is also valid input to precomputed.
+my all_rows graph =
+    my n = graph.n
+    my $d:array (array float) = [..(0..<n).map: \_ -> []]
+    for i in 0..<n:
+        my $ds = row graph i
+        for j in 0..<i: &ds[j] = $d[j][i]
+        &d[i] = $ds
+    $d
+
+pub geodesic_distances table = all_rows: routes table
+
+pub role Isomap 'm:
+    pub m.isomap k axes = isomap k axes m
+    pub m.isomap_distances k axes = isomap_distances k axes m
+    pub m.isomap_neighbors axes = isomap_neighbors axes m
+    pub m.landmark_isomap k ids axes = landmark_isomap k ids axes m
+    pub m.landmark_isomap_neighbors ids axes = landmark_isomap_neighbors ids axes m
+    pub m.farthest_isomap k start count axes = farthest_isomap k start count axes m
+    pub m.farthest_isomap_neighbors start count axes = farthest_isomap_neighbors start count axes m
+impl Isomap 'm
+
+pub struct isomap_fit {
+    size:int, coordinates:array (array float), cover:landmark_cover,
+    geodesics:array (array float), axes:pcoa_fit
+} with:
+    pub f.isomap_distances_to links = isomap_distances_to links f
+    pub f.project_isomap_neighbors links = project_isomap_neighbors links f
+    pub f.project_isomap k queries data = project_isomap k queries data f
+    impl Display:
+        pub f.show = "isomap_fit(points=%{f.size}, landmarks=%{builtin::length f.cover.landmarks}, axes=%{f.axes.dimensions})"
+
+// One traversal per anchor, including the farthest-first search.
+// Only points in the anchor set own stored geodesic distance rows.
+my fit auto start count (ids:list int) axes (table:neighbor_result) =
+    my n = table.nsubjects
+    if count < 2 or count > n: builtin::abort "bioc: expected 2 to n Isomap landmarks"
+    if axes < 1 or not (axes < count): builtin::abort "bioc: invalid Isomap axis count"
+    check_index start n
+    my $slot:array int = [..(0..<n).map: \_ -> -1]
+    if not auto:
+        for id in ids:
+            check_index id n
+            if $slot[id] == 0: builtin::abort "bioc: repeated Isomap landmark"
+            &slot[id] = 0
+    my graph = routes table
+    my $geodesics:array (array float) = [..(0..<count).map: \_ -> []]
+    my $selected:array int = [..(0..<count)]
+    my prepare h proposed =
+        my id = if auto: proposed else: ids[h]
+        &slot[id] = h
+        &selected[h] = id
+        my $ds = row graph id
+        for j in 0..<h: &ds[$selected[j]] = $geodesics[j][id]
+        my ds = $ds
+        &geodesics[h] = ds
+        (id,\other -> ds[other])
+    my cover = landmark_cover_from_rows n start count prepare
+    my lengths = $geodesics
+    my at = $slot
+    my read i j =
+        if at[i] < 0: lengths[at[j]][i]
+        else: lengths[at[i]][j]
+    my space = indexed_distances n read
+    my projection = landmark_pcoa cover.landmarks axes space
+    my coords = if count == n and not auto and ids == [..(0..<n)]: projection.fit.coordinates
+        else: landmark_positions space projection
+    isomap_fit {size:n,coordinates:coords,cover:cover,geodesics:lengths,axes:projection.fit}
+
+pub landmark_isomap_neighbors (ids:list int) axes table =
+    fit false 0 (builtin::length ids) ids axes table
+
+pub farthest_isomap_neighbors start count axes table = fit true start count [] axes table
+
+pub isomap_neighbors axes (table:neighbor_result) =
+    landmark_isomap_neighbors [..(0..<table.nsubjects)] axes table
+
+pub isomap k axes data = isomap_neighbors axes: find_knn k data
+pub isomap_distances k axes space = isomap_neighbors axes: find_knn_distances k space
+pub landmark_isomap k ids axes data = landmark_isomap_neighbors ids axes: find_knn k data
+pub farthest_isomap k start count axes data =
+    farthest_isomap_neighbors start count axes: find_knn k data
+
+// Each query connects only to training points. Do not add shortcuts
+// to the training graph, or through other queries in the same batch.
+pub isomap_distances_to (links:neighbor_result) (f:isomap_fit) =
+    my shape = check_neighbors false false links
+    if not (shape.subjects == f.size): builtin::abort "bioc: wrong Isomap reference size"
+    my query i:array float =
+        my ids = links.index[i]
+        my costs = links.distance[i]
+        my k = builtin::length ids
+        if k == 0: builtin::abort "bioc: no links for Isomap projection"
+        my best path =
+            my $d = infinity
+            for j in 0..<k: &d = shorter $d (costs[j]+path[ids[j]])
+            if not (finite $d): builtin::abort "bioc: Isomap projection overflow"
+            $d
+        [..f.geodesics.map best]
+    my result:array (array float) = [..(0..<shape.queries).map query]
+    result
+
+pub project_isomap_neighbors links (f:isomap_fit) =
+    project_pcoa (isomap_distances_to links f) f.axes
+
+pub project_isomap k queries data f = project_isomap_neighbors (query_knn k queries data) f

@@ -445,9 +445,28 @@ fn matching_close(c: char) -> Option<char> {
     }
 }
 
+// Only a negative test. Scan::open_opaque determines the actual opener,
+// including nested comments, rule strings and quoted Yumark.
+fn literal_lead(source: &str) -> bool {
+    matches!(source.as_bytes().first(), Some(b'/' | b'\'' | b'~' | b'"'))
+}
+
 /// Source matching reuses the committed lexer's opaque-body scanner. It does
 /// not tokenize or build a second literal/comment grammar.
 pub(crate) fn skip_source_opaque(
+    i: LexIn,
+    origin: usize,
+    line_indent: Option<usize>,
+    unmatched: &mut [bool],
+) -> bool {
+    // The delimiter walk already consumes identifiers. Avoid scanning
+    // ordinary words twice or looking up the dash operator for each one.
+    let source = i.remainder();
+    (literal_lead(source) || source.starts_with("rule") || source.starts_with("--"))
+        && scan_source_opaque(i, origin, line_indent, unmatched)
+}
+
+fn scan_source_opaque(
     mut i: LexIn,
     origin: usize,
     line_indent: Option<usize>,
@@ -567,6 +586,9 @@ pub(crate) fn skip_source_opaque(
 /// Header body scanning shares the same iterative literal/comment owner, but
 /// does not enable source-matching's rule/document recognition.
 pub(crate) fn skip_literal(i: LexIn) -> bool {
+    if !literal_lead(i.remainder()) {
+        return false;
+    }
     let mut scan = Scan {
         origin: 0,
         initial_len: i.remainder().len(),

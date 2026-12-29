@@ -164,7 +164,13 @@ fn scan(
                     run.boundary(&mut paragraphs);
                     paragraphs.push(Paragraph::Standalone(n));
                 } else {
-                    run.newline = None;
+                    // The closing line of a fenced block can own its
+                    // terminator inside an indented argument. A following
+                    // empty line still ends the enclosing paragraph.
+                    // Count the terminator without inventing a text leaf
+                    // or changing any source offsets.
+                    run.newline = (block && n.last_token().is_some_and(|t| t.kind() == K::Newline))
+                        .then(|| (usize::from(n.text_range().end()), 0));
                     run.leaves.push(Leaf::Embedded(n));
                 }
                 boundary = display;

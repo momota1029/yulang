@@ -7,12 +7,16 @@ mod tex;
 use super::{
     Error, Geometry, Paragraph, Row,
     book::{Book, PageStyle},
-    typeset,
+    tex_pitch, typeset,
 };
 use std::{num::NonZeroU32, ops::Range};
 pub(super) use tex::Cell;
 pub use tex::SlideFonts;
-pub(super) use tex::{Format, append_label, fit, fit_labels, paint};
+pub(super) use tex::{Format, fit, fit_labels, paint};
+mod continuation;
+mod folio;
+pub(super) use continuation::Breaks;
+pub(super) use folio::Counter;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Panel {
@@ -100,8 +104,12 @@ struct Cursor {
 }
 
 struct Frame {
+    counter: Option<Counter>,
+    number: usize,
+    total: usize,
     center: bool,
     has_title: bool,
+    continuations: usize,
 }
 
 pub(super) struct Flow {
@@ -152,12 +160,33 @@ impl Flow {
             if slide.page == masks.len() {
                 masks.push(vec![]);
                 frames.push(Frame {
+                    counter: None,
+                    number: 0,
+                    total: 0,
                     center: book.style == PageStyle::Beamer,
                     has_title: false,
+                    continuations: 0,
                 });
                 previous = None;
             }
             let frame = &mut frames[slide.page];
+            // The measured stack already distributed the frame's glue.
+            // A cover or untitled frame has no title panel to signal this.
+            if p.slide_format.is_some_and(|s| s.themed()) {
+                frame.center = false;
+            }
+            if let Some(counter) = p.slide_counter {
+                frame.counter = Some(counter);
+            }
+            if p.slide_format.is_some_and(|s| s.heading.is_some()) {
+                frame.continuations = frame.continuations.max(1);
+            }
+            if let Some(breaks) = &p.slide_breaks {
+                frame.center = false;
+                if let Some(&(last, _)) = breaks.lines.last() {
+                    frame.continuations = frame.continuations.max(last + 1);
+                }
+            }
             frame.has_title |= slide.title && p.byte_len() > 0;
             if let Some(panel) = slide.panel {
                 // The text has already flowed around absolute coordinates.
@@ -178,6 +207,15 @@ impl Flow {
                 previous = None;
             }
         }
+        let mut cursor = 0;
+        for (i, (frame, range)) in frames.iter().zip(&mut pages).enumerate() {
+            if frame.continuations > 0 && range.len() > 1 {
+                return Err(error(i, "pause and frame breaks cannot share a slide"));
+            }
+            *range = cursor..cursor + range.len().max(frame.continuations);
+            cursor = range.end;
+        }
+        folio::assign(&mut frames);
         for page in &mut masks {
             page.sort_by_key(|r| r.x);
         }
@@ -359,11 +397,6 @@ impl Flow {
 // Default frame title separation is 0.3 cm on all sides.
 const TITLE_INSET: f32 = 3. * 72. / 25.4;
 
-// Beamer leading is given in TeX points. Absolute coordinates are bp.
-fn tex_pitch(milli: u64) -> u64 {
-    (milli * 7200 + 3613) / 7227
-}
-
 fn mpt(x: u32) -> u64 {
     u64::from(x) * 1000
 }
@@ -443,6 +476,13 @@ impl Area<'_> {
         self.cursor.end = Some((inset + width as f32) * self.scale);
     }
 
+    // The frame is split only after all its lines have been shaped.
+    // Fixed panels retain their original checked bounds.
+    pub fn measure_frame(&mut self) {
+        if self.slide.panel.is_none() && self.masks.is_empty() {
+            self.bottom = u64::MAX;
+        }
+    }
     pub fn pending_skip(&self) -> u64 {
         self.before.natural - self.before.minimum
     }

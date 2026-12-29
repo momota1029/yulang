@@ -9,6 +9,11 @@ use yu_core::effect::nominal::syntax::{
     script::{EditError, Host, Incremental, RunError, Script, Types},
 };
 
+mod repl;
+pub use repl::Repl;
+
+const PREVIEW_DEPTH: usize = 65_536;
+
 #[derive(Default)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub struct Playground {
@@ -155,7 +160,7 @@ impl Playground {
         let mut bytes = Vec::new();
         let result = image
             .script
-            .run_with_host(&mut bytes, 65_536, Host::Preview);
+            .run_with_host(&mut bytes, PREVIEW_DEPTH, Host::Preview);
         let stdout = String::from_utf8(bytes).expect("VM writes UTF-8");
         match result {
             Ok(roots) => Output {
@@ -171,12 +176,7 @@ impl Playground {
                 stdout,
                 error: Some(Problem {
                     hint: None,
-                    message: match e {
-                        RunError::Io(e) => e.to_string(),
-                        RunError::Abort(message) => message.to_string(),
-                        RunError::Timeout => "call depth exceeded".into(),
-                        RunError::InvalidImage => "invalid code image".into(),
-                    },
+                    message: runtime_error(e),
                     start: None,
                     end: None,
                     related: Vec::new(),
@@ -184,6 +184,15 @@ impl Playground {
                 ..Output::default()
             },
         }
+    }
+}
+
+fn runtime_error(e: RunError) -> String {
+    match e {
+        RunError::Io(e) => e.to_string(),
+        RunError::Abort(message) => message.to_string(),
+        RunError::Timeout => "call depth exceeded".into(),
+        RunError::InvalidImage => "invalid code image".into(),
     }
 }
 
@@ -247,6 +256,7 @@ struct Related {
 impl From<Diagnostic> for Problem {
     fn from(diagnostic: Diagnostic) -> Self {
         let hint = diagnostic.unsupported_hint();
+        let message = diagnostic.summary();
         let mut related = Vec::new();
         if let Some(origins) = diagnostic.origins {
             let pair = [("expected", origins.expected), ("actual", origins.actual)];
@@ -280,7 +290,7 @@ impl From<Diagnostic> for Problem {
             }
         }
         Self {
-            message: format!("{:?}", diagnostic.cause),
+            message,
             hint,
             start: Some(diagnostic.range.start),
             end: Some(diagnostic.range.end),
@@ -292,6 +302,24 @@ impl From<Diagnostic> for Problem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_rest_annotation_checks_the_invariant_element_type() {
+        let mut engine = Playground::new();
+        let source = "pub f(xs:list int)=case xs: [..rs:list int]->rs\nsay: f [3,4]";
+        let initial = engine.evaluate(source);
+        assert!(initial.error.is_none(), "{}", initial.encode());
+        assert_eq!(initial.stdout, "[3, 4]\n");
+        let types = initial.types.to_vec();
+        let bad = "pub f(xs:list int)=case xs: [..rs:list float]->rs\nsay 3";
+        let invalid = engine.evaluate(bad);
+        assert!(invalid.stdout.is_empty() && invalid.roots.is_empty());
+        assert_eq!(invalid.error.unwrap().message, "InconsistentTypes");
+        let repaired = engine.evaluate(source);
+        assert!(repaired.error.is_none(), "{}", repaired.encode());
+        assert_eq!(repaired.stdout, "[3, 4]\n");
+        assert_eq!(repaired.types, types);
+    }
 
     #[test]
     fn display_hint_tracks_the_edited_type_and_clears_on_repair() {
@@ -527,6 +555,27 @@ read (rtype {run: \f -> {f 7; ()}})"#;
     }
 
     #[test]
+    fn a_private_import_stays_out_of_types_across_visibility_edits() {
+        let mut p = Playground::new();
+        let src = "use std::stats::numeric::square as sq\nmy calc x=sq x\nsay: calc 3.0";
+        let start = src.find("my calc").unwrap();
+        let initial: serde_json::Value = serde_json::from_str(&p.run(src)).unwrap();
+        assert_eq!(initial["stdout"], "9.0\n");
+        assert_eq!(initial["types"], serde_json::json!([]));
+        let edited: serde_json::Value =
+            serde_json::from_str(&p.run_edit(start, start + 2, "our")).unwrap();
+        assert_eq!(edited["stdout"], initial["stdout"]);
+        assert_eq!(
+            edited["types"],
+            serde_json::json!([["calc", "float -> float"]])
+        );
+        let restored: serde_json::Value =
+            serde_json::from_str(&p.run_edit(start, start + 3, "my")).unwrap();
+        assert_eq!(restored["stdout"], initial["stdout"]);
+        assert_eq!(restored["types"], initial["types"]);
+    }
+
+    #[test]
     fn types_are_projections_of_the_checked_image() {
         let mut p = Playground::new();
         let src = include_str!("../../../examples/playground/types.yu");
@@ -543,6 +592,26 @@ read (rtype {run: \f -> {f 7; ()}})"#;
                 ]
             );
         }
+    }
+
+    #[test]
+    fn editing_a_captured_list_updates_the_public_reader_type() {
+        let mut p = Playground::new();
+        let source = "our first (xs:list int) = {my at i=xs[i]; at 0}";
+        let decode = |json: String| serde_json::from_str::<serde_json::Value>(&json).unwrap();
+        let original = decode(p.run(source));
+        assert_eq!(
+            original["types"],
+            serde_json::json!([["first", "list int -> int"]])
+        );
+        let start = source.find("int").unwrap();
+        let edited = decode(p.run_edit(start, start + 3, "str"));
+        assert_eq!(
+            edited["types"],
+            serde_json::json!([["first", "list str -> str"]])
+        );
+        let restored = decode(p.run_edit(start, start + 3, "int"));
+        assert_eq!(restored["types"], original["types"]);
     }
 
     #[test]
@@ -606,6 +675,313 @@ read (rtype {run: \f -> {f 7; ()}})"#;
         let good = engine.evaluate("type scalar = int\nour f(x:scalar)=x\nsay: f 7");
         assert!(good.error.is_none(), "{}", good.encode());
         assert_eq!(good.stdout, "7\n");
+    }
+
+    #[test]
+    fn unused_inline_ascription_names_are_checked_before_execution() {
+        let mut engine = Playground::new();
+        for body in [
+            "our p()={my unused=(1 as ((missing_type)));2}",
+            "our p()=(1 as missing_type int)",
+            "our p()=([] as list (missing_type int))",
+            "our p()=(1, 2) as (int, missing_type int)",
+            "our f(x:missing_type int)=7",
+            "our f(x):missing_type int=x",
+            "our f(x:list (missing_type int))=7",
+            "our p()=(1, 2) as (int, missing_type)",
+            "our p()=({x:1,y:2,} as {x:int,y:missing_type})",
+            "our p()=((1, 2), 3) as ((int, missing_type), int)",
+            "our p()=[] as list (int, missing_type)",
+            "our p()=({x:1,y:[2],} as {x:int,y:list missing_type})",
+            "our p()=({x:1,} as {x?:int,x:missing_type})",
+        ] {
+            let source = format!("// 型 🦋\n{body}\nsay 3");
+            let out = engine.evaluate(&source);
+            assert!(out.stdout.is_empty() && out.roots.is_empty(), "{source}");
+            let error = out.error.unwrap();
+            assert_eq!(
+                &source[error.start.unwrap()..error.end.unwrap()],
+                "missing_type"
+            );
+            assert_eq!(error.message, "Unknown(\"missing_type\")");
+        }
+        let good = engine.evaluate("our p()=(41 as int)+1\nsay: p()");
+        assert!(good.error.is_none(), "{}", good.encode());
+        assert_eq!(good.stdout, "42\n");
+    }
+
+    #[test]
+    fn unused_qualified_inline_heads_are_checked_before_execution() {
+        let mut engine = Playground::new();
+        for (body, name, spelling) in [
+            ("our p(x)=x as (int,absent::item)", "absent", "absent::item"),
+            ("our p(x)=x as {a:absent::item}", "absent", "absent::item"),
+            (
+                "our p(x)=x as {a?:int,a:absent::item}",
+                "absent",
+                "absent::item",
+            ),
+            (
+                "our p(x)=x as list (int,absent::item)",
+                "absent",
+                "absent::item",
+            ),
+            (
+                "our p(x)=x as (int,std::control::var::absent)",
+                "absent",
+                "::absent",
+            ),
+            (
+                "our p(x)=x as (int,std::data::list::absent)",
+                "absent",
+                "::absent",
+            ),
+            (
+                "our p()=(1 as absent::item int)",
+                "absent",
+                "absent::item int",
+            ),
+            (
+                "our p(x)=x as absent::ref _ int",
+                "absent",
+                "absent::ref _ int",
+            ),
+            (
+                "our p()=([] as list (absent::item int))",
+                "absent",
+                "absent::item int",
+            ),
+            (
+                "our p()=(1,2) as (int,absent::item int)",
+                "absent",
+                "absent::item int",
+            ),
+            (
+                "our p()=({x:1,} as {x:absent::item int})",
+                "absent",
+                "absent::item int",
+            ),
+            (
+                "our p()=({x:1,} as {x?:int,x:absent::item int})",
+                "absent",
+                "absent::item int",
+            ),
+            (
+                "our p(x)=x as std::control::var::absent int",
+                "absent",
+                "::absent",
+            ),
+            (
+                "our p(x)=x as std::data::list::absent int",
+                "absent",
+                "::absent",
+            ),
+        ] {
+            let source = format!("// 型 🦋\n{body}\nsay 3");
+            let out = engine.evaluate(&source);
+            assert!(out.stdout.is_empty() && out.roots.is_empty(), "{source}");
+            let error = out.error.unwrap();
+            assert_eq!(
+                source[error.start.unwrap()..error.end.unwrap()].trim(),
+                spelling
+            );
+            assert_eq!(error.message, format!("Unknown(\"{name}\")"));
+        }
+        for (body, finish, expected) in [
+            ("our p()=({x:1,} as {x:int,x:absent::item})", "say 3", "3\n"),
+            (
+                "mod owner:\n    pub type scalar=int\nour p()=(1,2) as (int,owner::scalar)",
+                "say 3",
+                "3\n",
+            ),
+            (
+                "mod std:\n    pub mod control:\n        pub mod var:\n            pub type scalar=int\nour p(x)=x as (int,std::control::var::scalar)",
+                "say 3",
+                "3\n",
+            ),
+            (
+                "our p()=({x:1,} as {x:int,x:absent::item int})",
+                "say 3",
+                "3\n",
+            ),
+            (
+                "our p()=[] as std::data::list::list int",
+                "say: p()",
+                "[]\n",
+            ),
+            ("our p(x)=x as std::control::var::ref _ int", "say 3", "3\n"),
+            ("our p(x)=x as std::prelude::ref _ int", "say 3", "3\n"),
+            (
+                "mod std:\n    pub mod prelude:\n        pub struct ref 'a 'b {value:'b}\nour p(x)=x as std::prelude::ref int str",
+                "say 3",
+                "3\n",
+            ),
+            (
+                "mod owner:\n    pub type seq 'a=list 'a\nour p()=[] as owner::seq int",
+                "say: p()",
+                "[]\n",
+            ),
+            (
+                "mod owner:\n    pub struct box 'a {v:'a}\nour p(x)=x as owner::box int",
+                "say 3",
+                "3\n",
+            ),
+        ] {
+            let result = engine.evaluate(&format!("{body}\n{finish}"));
+            assert!(result.error.is_none(), "{}", result.encode());
+            assert_eq!(result.stdout, expected, "{body}");
+        }
+    }
+
+    #[test]
+    fn ordinary_list_alternative_bindings_are_only_read_after_a_match() {
+        let mut engine = Playground::new();
+        let source = include_str!(
+            "../../../crates/yu-core/tests/fixtures/ordinary-list-alternative-bindings.yu"
+        );
+        let initial = engine.evaluate(source);
+        assert!(initial.error.is_none(), "{}", initial.encode());
+        assert_eq!(
+            initial.stdout,
+            "[3]\n[3]\n[]\n[]\n[4, 5]\n7\n7\n(3, [4])\n(3, [4])\n(3, [4])\n(9, [])\n(9, [])\n"
+        );
+        let types = initial.types.to_vec();
+        let invalid = engine.evaluate("pub f(xs:list int)=case xs: [x,..rs] | [..rs,x]->rs\nsay 3");
+        assert!(invalid.stdout.is_empty() && invalid.roots.is_empty());
+        assert_eq!(invalid.error.unwrap().message, "NonExhaustiveCase");
+        let repaired = engine.evaluate(source);
+        assert!(repaired.error.is_none(), "{}", repaired.encode());
+        assert_eq!(
+            repaired.stdout,
+            "[3]\n[3]\n[]\n[]\n[4, 5]\n7\n7\n(3, [4])\n(3, [4])\n(3, [4])\n(9, [])\n(9, [])\n"
+        );
+        assert_eq!(repaired.types, types);
+    }
+
+    #[test]
+    fn a_missing_operation_in_an_unused_function_blocks_the_edited_image() {
+        let mut engine = Playground::new();
+        let source = "act ask:\n    our get: () -> int\nour f()=ask::get()\nsay 1";
+        let initial = engine.evaluate(source);
+        assert!(initial.error.is_none(), "{}", initial.encode());
+        assert_eq!(initial.stdout, "1\n");
+        assert_eq!(
+            initial
+                .types
+                .iter()
+                .find(|(name, _)| name == "f")
+                .unwrap()
+                .1,
+            Some("() -> [ask] int".into())
+        );
+        let invalid = source.replace("get()", "missing()");
+        let out = engine.evaluate(&invalid);
+        assert!(out.stdout.is_empty() && out.roots.is_empty());
+        let error = out.error.unwrap();
+        assert_eq!(error.message, "Unknown(\"missing\")");
+        let start = invalid.find("ask::missing").unwrap();
+        assert_eq!(error.start, Some(start));
+        assert_eq!(error.end, Some(start + 3));
+        let repaired = engine.evaluate(source);
+        assert!(repaired.error.is_none(), "{}", repaired.encode());
+        assert_eq!(repaired.stdout, "1\n");
+    }
+
+    #[test]
+    fn a_missing_enum_constructor_blocks_an_unused_function() {
+        let mut engine = Playground::new();
+        let source = "enum e:\n    c\nour f()=e::c\nsay 1";
+        let initial = engine.evaluate(source);
+        assert!(initial.error.is_none(), "{}", initial.encode());
+        assert_eq!(initial.stdout, "1\n");
+        let invalid = source.replace("e::c", "e::missing()");
+        let out = engine.evaluate(&invalid);
+        assert!(out.stdout.is_empty() && out.roots.is_empty());
+        let issue = out.error.unwrap();
+        assert_eq!(issue.message, "Unknown(\"missing\")");
+        let start = invalid.find("::missing").unwrap();
+        assert_eq!(issue.start, Some(start));
+        assert_eq!(issue.end, Some(start + "::missing".len()));
+        let repaired = engine.evaluate(source);
+        assert!(repaired.error.is_none(), "{}", repaired.encode());
+        assert_eq!(repaired.stdout, "1\n");
+    }
+
+    #[test]
+    fn an_undeclared_structure_field_type_blocks_the_edited_image() {
+        let mut engine = Playground::new();
+        let source = "// 日本語 🦋\nstruct s {x:list int}\nsay 1";
+        let initial = engine.evaluate(source);
+        assert!(initial.error.is_none(), "{}", initial.encode());
+        assert_eq!(initial.stdout, "1\n");
+        let invalid = source.replace("list int", "list missing");
+        let out = engine.evaluate(&invalid);
+        assert!(out.stdout.is_empty() && out.roots.is_empty());
+        let issue = out.error.unwrap();
+        assert_eq!(issue.message, "Unknown(\"missing\")");
+        let start = invalid.find("missing").unwrap();
+        assert_eq!(issue.start, Some(start));
+        assert_eq!(issue.end, Some(start + 7));
+        let repaired = engine.evaluate(source);
+        assert!(repaired.error.is_none(), "{}", repaired.encode());
+        assert_eq!(repaired.stdout, "1\n");
+    }
+
+    #[test]
+    fn a_type_alias_used_as_a_value_namespace_blocks_the_edited_image() {
+        let mut engine = Playground::new();
+        let source = "enum e:\n    c\ntype te=e\nour f()=e::c\nsay 1";
+        let initial = engine.evaluate(source);
+        assert!(initial.error.is_none(), "{}", initial.encode());
+        assert_eq!(initial.stdout, "1\n");
+        let invalid = source.replace("e::c", "te::c");
+        let out = engine.evaluate(&invalid);
+        assert!(out.stdout.is_empty() && out.roots.is_empty());
+        let issue = out.error.unwrap();
+        assert_eq!(issue.message, "Unknown(\"te\")");
+        let start = invalid.rfind("te::c").unwrap();
+        assert_eq!(issue.start, Some(start));
+        assert_eq!(issue.end, Some(start + 2));
+        let repaired = engine.evaluate(source);
+        assert!(repaired.error.is_none(), "{}", repaired.encode());
+        assert_eq!(repaired.stdout, "1\n");
+    }
+
+    #[test]
+    fn an_undeclared_enum_payload_type_blocks_the_edited_image() {
+        let mut engine = Playground::new();
+        let source = "// 編集 🦋\nenum e:\n    c list int\nsay 1";
+        let initial = engine.evaluate(source);
+        assert!(initial.error.is_none(), "{}", initial.encode());
+        assert_eq!(initial.stdout, "1\n");
+        let invalid = source.replace("list int", "list missing");
+        let out = engine.evaluate(&invalid);
+        assert!(out.stdout.is_empty() && out.roots.is_empty());
+        let issue = out.error.unwrap();
+        assert_eq!(issue.message, "Unknown(\"missing\")");
+        let start = invalid.find("missing").unwrap();
+        assert_eq!(issue.start, Some(start));
+        assert_eq!(issue.end, Some(start + 7));
+        let repaired = engine.evaluate(source);
+        assert!(repaired.error.is_none(), "{}", repaired.encode());
+        assert_eq!(repaired.stdout, "1\n");
+    }
+
+    #[test]
+    fn missing_declared_operation_is_rejected_after_an_edit() {
+        let mut p = Playground::new();
+        let source = "act ask:\n    our get: () -> int\nour f()=ask::get()\nsay 3";
+        let good = p.evaluate(source);
+        assert!(good.error.is_none());
+        assert_eq!(good.stdout, "3\n");
+        let start = source.rfind("get").unwrap();
+        let bad: serde_json::Value =
+            serde_json::from_str(&p.run_edit(start, start + 3, "missing")).unwrap();
+        let owner = source.rfind("ask::get").unwrap();
+        assert_eq!(bad["error"]["message"], "Unknown(\"missing\")");
+        assert_eq!(bad["error"]["start"], owner);
+        assert_eq!(bad["error"]["end"], owner + 3);
+        assert_eq!(bad["stdout"], "");
     }
 
     #[test]

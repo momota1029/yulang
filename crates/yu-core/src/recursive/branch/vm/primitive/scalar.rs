@@ -132,14 +132,14 @@ impl Op {
             }
             Op::Partition => {
                 let (s, sep) = (text(0)?, text(1)?);
-                let at = fields::first(s, sep);
-                let (left, right) = match at {
-                    Some(i) => (Arc::from(&s[..i]), Arc::from(&s[i + sep.len()..])),
+                let parts = fields::partition(s, sep);
+                let (left, right) = match parts {
+                    Some((left, right)) => (Arc::from(left), Arc::from(right)),
                     None => (Arc::default(), Arc::default()),
                 };
                 put(1, Value::Text(left))?;
                 put(2, Value::Text(right))?;
-                Value::Bit(at.is_some())
+                Value::Bit(parts.is_some())
             }
             Op::Decimal => {
                 let n = long_decimal(text(0)?);

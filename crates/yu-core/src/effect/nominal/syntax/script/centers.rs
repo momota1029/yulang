@@ -14,7 +14,7 @@ enum Head {
 
 enum Heads {
     Dense(Vec<Head>),
-    Sparse(HashMap<usize, Head>),
+    Sparse(rustc_hash::FxHashMap<usize, Head>),
 }
 
 impl Heads {
@@ -28,7 +28,7 @@ impl Heads {
         let mut heads = if registers <= transfers.saturating_mul(4) {
             Self::Dense(vec![Head::Open(0); registers])
         } else {
-            Self::Sparse(HashMap::new())
+            Self::Sparse(Default::default())
         };
         let mut links = Vec::with_capacity(2 * transfers);
         // Prepend in reverse to preserve the order of both direct and
@@ -65,8 +65,16 @@ fn neighbors(links: &[(usize, usize)], mut head: usize) -> impl Iterator<Item = 
 }
 
 impl Driver<'_> {
-    pub(super) fn resolve_centers(&mut self, site: &Node) -> Check<()> {
-        if self.list_roots.is_empty() || (self.list_links.is_empty() && self.weak.ties.is_empty()) {
+    pub(super) fn resolve_centers(
+        &mut self,
+        site: &Node,
+        flow: &mut Vec<(usize, usize)>,
+    ) -> Check<()> {
+        let replacements = std::mem::take(&mut self.weak.replacements);
+        if self.list_roots.is_empty()
+            || (self.list_links.is_empty() && self.weak.ties.is_empty() && replacements.is_empty())
+        {
+            flow.extend(replacements);
             return Ok(());
         }
         // A delayed builder may now be a scalar instruction.
@@ -86,6 +94,7 @@ impl Driver<'_> {
             assert_eq!(seeded, expected);
         }
         if todo.is_empty() {
+            flow.extend(replacements);
             return Ok(());
         }
         // Each use of the bare empty literal is fresh. Its aliases
@@ -113,9 +122,7 @@ impl Driver<'_> {
             let linked = |src| todo[start..].iter().any(|&(j, _)| src == j);
             // Only the original builders need to convert elements.
             // Transfers copy the immutable chunk unchanged.
-            if let Some(lists::Writer::Build(pc) | lists::Writer::EmptyBuild(pc)) =
-                self.list_writer(i)
-            {
+            if let Some(pc) = self.list_writer(i).and_then(lists::Writer::builder) {
                 use crate::recursive::branch::lists::Op as ListOp;
                 let Step::List(writer) = &mut self.steps[pc] else {
                     unreachable!("resolved list builder")
@@ -124,6 +131,7 @@ impl Driver<'_> {
                 // linked copy can rely on the type of its source.
                 if matches!(writer.op, ListOp::Select { .. } | ListOp::Concat(_))
                     || matches!(writer.op, ListOp::Alias(src) if linked(src))
+                    || matches!(writer.op, ListOp::Trim { source, .. } if linked(source))
                     || matches!(writer.op, ListOp::Append(a, b)
                         if linked(a) || linked(b))
                 {
@@ -137,6 +145,15 @@ impl Driver<'_> {
                 }
             }
         }
+        // §4b.1, §6.5. Unfixed elements admit each replacement as a
+        // new lower bound, including in flat columns. At a pinned
+        // destination the VM checks the item against the fixed mask
+        // and performs any numeric widening at the store.
+        flow.extend(
+            replacements
+                .into_iter()
+                .filter(|&(_, dst)| !matches!(heads.at(dst), Head::Seen(_))),
+        );
         Ok(())
     }
 }

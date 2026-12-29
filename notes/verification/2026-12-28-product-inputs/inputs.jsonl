@@ -1,0 +1,2 @@
+{"task": "graphics", "nominal": 644, "nominal_ports": 103075, "nominal_checks": 261, "nominal_checked_ports": 61526, "nominal_changes": 4, "removed_edges": 14, "fixed": 111, "fixed_ports": 40283, "fixed_checks": 0, "variant_entries": 20030}
+{"task": "paths", "nominal": 655, "nominal_ports": 105402, "nominal_checks": 287, "nominal_checked_ports": 64904, "nominal_changes": 4, "removed_edges": 14, "fixed": 120, "fixed_ports": 42036, "fixed_checks": 0, "variant_entries": 20454}

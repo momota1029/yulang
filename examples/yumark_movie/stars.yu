@@ -1,0 +1,130 @@
+use std::mark::movie::*
+use std::mark::drawing::*
+use std::mark::plot::*
+
+// The guide on the PDF and the animated pen use the same points.
+my blue = ink 24 44 175
+my night = ink 14 25 83
+my light = ink 179 201 255
+my mint = ink 134 255 210
+my sun = ink 255 220 91
+my coral = ink 255 158 128
+my white = ink 255 255 255
+my center = pt 46800 13800
+my vertex(n:int, i:float) =
+    my delta = polar(9630, 360.0*i/n - 90)
+    offset center delta.x delta.y
+my star n step edges = samples edges 0 edges: \i -> vertex n (step*i)
+my odd_triangle = [vertex 6 1,vertex 6 3,vertex 6 5,vertex 6 1]
+my triangle_count = ["ゼロ","に","よん","あれっ？"]
+my star_count = ["ゼロ","さん","ろく","いち","よん","なな","に","ご","ゼロ"]
+my left x y size color text = text_at(align = "start",size=size,ink=color,pt(x,y),text)
+my board(n:int, step:int, edges:int, number:str, heading:str, detail:str, footer:str) =
+    drawing 62000 34000:
+        fill night:rect(pt(0,0),pt(62000,27300))
+        fill blue:rect(pt(0,0),pt(31300,27300))
+        left 2250 3250 2150 mint "Yumark"
+        left 23000 3250 1530 light number
+        paint pen(width=55,ink(82,109,219)):line(pt(2250,5250),pt(28950,5250))
+        left 2200 10300 3180 white heading
+        left 2260 15700 1940 sun detail
+        left 2310 23600 1420 light footer
+        for j in 1..3:
+            paint pen(width=49,ink(40,60,122)):circle(center,3210*j)
+        if edges > 0:
+            paint pen(width=155,ink(76,103,175)):polyline(star n step edges)
+        for i in 0..<n:
+            my p = vertex n i
+            fill (if i == 0: sun else: white):circle(p,428)
+            my label = between center p 1.19
+            text_at(ink=light,size=1420,label,i.show)
+
+write_movie(bpm=120, manuscript::get())
+
+...
+
+\scene{
+    \board(5,2,5,"01 / 06","星を描こう","ひとつ飛ばしで結ぶ","5 個の点　・　2 ずつ進む")
+}
+
+\chapter[ひとつ飛ばし]
+
+\trace(ink=mint,width=3,beats=5,star 5 2 5)
+
+\zunda(beats=6)[ひとつ飛ばしで、星が描けたのだ！]
+
+\scene{
+    \board(6,2,0,"02 / 06","点を増やす","5 個から 6 個へ","スタートは 0")
+}
+
+\spot(vertex 6 0)
+
+\metan[じゃあ、点を六つに増やしたら？]
+
+\trace(ink=sun,width=3,beats=3,star 6 2 3)
+
+\chant(zundamon,triangle_count)[0、2、4……あれっ？]
+
+\scene{
+    \board(6,2,3,"03 / 06","もう一周？","0 → 2 → 4 → 0","偶数の点しか通れない")
+}
+
+\chapter[三角形になる理由]
+
+\trace(ink=mint,width=3,beats=3,star 6 2 3)
+
+\spot(ink=coral,at=2,vertex 6 1)
+
+\spot(ink=coral,at=3,vertex 6 3)
+
+\spot(ink=coral,at=4,vertex 6 5)
+
+\metan(beats=6)[三角形で戻っちゃう。奇数の点が余るわね。]
+
+\trace(ink=coral,width=3,beats=3,odd_triangle)
+
+\zunda[こっちは、もう一本いるのだ。]
+
+\scene{
+    \board(7,2,7,"04 / 06","では、7 個","0 → 2 → 4 → 6 → 1","7 を引くと、偶数が奇数に")
+}
+
+\chapter[七つなら？]
+
+\trace(ink=mint,width=3,beats=7,star 7 2 7)
+
+\metan(beats=7,read = "ななこなら、ろく、たす、に、から、ななをひいて、いち。")[7 個なら、6 ＋ 2 から 7 を引いて 1。]
+
+\trace(ink=sun,width=3,beats=4,star 7 2 7)
+
+\zunda[奇数に行けた！　全部つながったのだ！]
+
+\scene{
+    \board(8,3,0,"05 / 06","次は 8 個","3 ずつ進むと？","一筆で全部の点を通れるかな")
+}
+
+\chapter[最後のクイズ]
+
+\spot(vertex 8 0)
+
+\metan(read = "じゃあ、はちこを、さんずつ進むと？")[じゃあ、8 個を 3 ずつ進むと？]
+
+\subtitle(2)[一筆で全部通れる？]
+
+\trace(ink=mint,width=3,beats=8,star 8 3 8)
+
+\chant(zundamon,star_count)[0、3、6、1、4、7、2、5、0！]
+
+\scene{
+    \board(8,3,8,"06 / 06","一筆の条件","最大公約数が 1","点の数と、進む数を比べる")
+}
+
+\trace(ink=sun,width=3,beats=4,star 8 3 8)
+
+\metan(read = "点の数と進む数の、さいだいこうやくすうが、いちなら成功よ。")[点の数と進む数の最大公約数が 1 なら成功よ。]
+
+\card[この動画も、Yumark で。][VOICEVOX:ずんだもん　 VOICEVOX:四国めたん]
+
+\fade(1)
+
+\zunda(read = "この星も、ぼくの声も、ユーマークで書いたのだ。")[この星も、ぼくの声も、Yumark で書いたのだ。]

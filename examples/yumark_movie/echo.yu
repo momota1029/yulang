@@ -1,0 +1,22 @@
+use std::mark::score::*
+use std::mark::performance::*
+use std::mark::movie::*
+use std::mark::drawing::ink
+
+my bell = mark "ベル": track(gain=50,"tines",read_score(". 0 . 7 . 14 - -"))
+my song = sequence [bell,bell]
+write_movie(bpm=120,hosts=false,manuscript::get())
+
+...
+
+\stage(ink 12 28 46)
+
+\on("ベル"):
+    \pop(y=96,size=32)[1 回目|2 回目]
+
+\conduct(song)
+
+\hits("ベル"):
+    \ripple(y=230,ink=ink(104,244,202),104)
+
+    \burst(y=230,ink=ink(255,213,105),70)

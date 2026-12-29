@@ -1,0 +1,22 @@
+use std::mark::improv::*
+use std::mark::music::*
+use std::mark::performance::*
+use std::mark::movie::*
+
+my solo() =
+    for _ in 0..<16:
+        note (choose [0,2,4,7,9]) 1
+    pause 2
+
+// Keep the printed seed to play the same take again.
+my seed = case args::get():
+    [] -> fresh_seed()
+    [text] -> case text.to_int:
+        just n -> n
+        nil -> builtin::abort "expected an integer seed"
+    _ -> builtin::abort "expected at most one seed"
+
+my part = seeded seed: solo()
+say "seed = %{seed}"
+write_audio 108
+conduct: reverb 30: track("tines",part)

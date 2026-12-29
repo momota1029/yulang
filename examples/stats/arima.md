@@ -7,7 +7,7 @@
 `arima_fit p d q xs` は `d` 階差分を取った系列について、自己回帰 `p` 次、
 移動平均 `q` 次のモデルを求める。`d` は 0、1、2 に対応する。
 
-```yulang
+```yuami
 use std::stats::arima::*
 use std::stats::methods::*
 
@@ -25,7 +25,7 @@ say: m.residuals.ljung_box 8 2
 `arima_fit` は上限 100 回、`d` が 0 なら平均を推定し、それ以外では平均を 0 とする。
 1 階差分で平均を推定した場合の `location` は元の系列のドリフト。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my y = [0,1,4,5,8]

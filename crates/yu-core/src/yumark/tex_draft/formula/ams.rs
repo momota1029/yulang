@@ -6,6 +6,7 @@ use yu_syntax::yumark_array;
 pub(in super::super) fn aligned(
     s: &str,
     env: &str,
+    labels: &super::super::Labels<'_>,
     lookup: &mut dyn FnMut(&str) -> Result<Option<Target>, String>,
 ) -> Result<Translation, String> {
     if s.len() > 4096 {
@@ -24,7 +25,9 @@ pub(in super::super) fn aligned(
     let mut p = Formula {
         s,
         at: opening.len(),
+        scripted_limits: 0,
         parameter: false,
+        labels,
         lookup,
         out: Translation::default(),
     };
@@ -191,12 +194,19 @@ impl Formula<'_, '_> {
         loop {
             let mut columns = 1;
             loop {
-                self.row(if aligned { End::ArrayCell } else { End::Cell }, depth + 1)?;
+                self.space();
+                let continuation =
+                    target == "aligned" && columns == 1 && self.rest().starts_with('&');
+                if !continuation {
+                    self.row(if aligned { End::ArrayCell } else { End::Cell }, depth + 1)?;
+                }
                 if !self.consume("&") {
                     break;
                 }
                 columns += 1;
-                self.emit(if env == "cases" || aligned {
+                self.emit(if continuation {
+                    "& "
+                } else if env == "cases" || aligned {
                     " & "
                 } else {
                     ","

@@ -1,0 +1,79 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm.rs b/crates/yu-core/src/recursive/branch/vm.rs
+index 0ecc2fc47a..4a3de7980e 100644
+--- a/crates/yu-core/src/recursive/branch/vm.rs
++++ b/crates/yu-core/src/recursive/branch/vm.rs
+@@ -19,6 +19,10 @@ pub enum Outcome {
+ #[derive(Clone)]
+ enum Slot {
+     Atom(Atom),
++    // This is the ordinary untagged false atom before the first write.
++    // A one-word discriminant suffices to initialize or discard the slot.
++    #[cfg(feature = "syntax")]
++    Initial,
+     #[cfg(feature = "syntax")]
+     List(lists::List),
+     #[cfg(feature = "syntax")]
+@@ -110,6 +114,15 @@ impl Slot {
+
+     fn atom(&self) -> Option<&Atom> {
+         match self {
++            #[cfg(feature = "syntax")]
++            Self::Initial => Some(
++                &const {
++                    Atom {
++                        tag: None,
++                        value: Value::Bit(false),
++                    }
++                },
++            ),
+             Self::Atom(v) => Some(v),
+             #[cfg(feature = "syntax")]
+             Self::List(_) | Self::Closure(_) | Self::Answer(_) | Self::Queue(_) => None,
+@@ -117,7 +130,13 @@ impl Slot {
+     }
+
+     fn atom_mut(&mut self) -> Option<&mut Atom> {
++        #[cfg(feature = "syntax")]
++        if matches!(self, Self::Initial) {
++            *self = Self::scalar(Value::Bit(false));
++        }
+         match self {
++            #[cfg(feature = "syntax")]
++            Self::Initial => unreachable!(),
+             Self::Atom(v) => Some(v),
+             #[cfg(feature = "syntax")]
+             Self::List(_) | Self::Closure(_) | Self::Answer(_) | Self::Queue(_) => None,
+@@ -126,6 +145,11 @@ impl Slot {
+
+     fn take(self) -> Option<Atom> {
+         match self {
++            #[cfg(feature = "syntax")]
++            Self::Initial => Some(Atom {
++                tag: None,
++                value: Value::Bit(false),
++            }),
+             Self::Atom(v) => Some(v),
+             #[cfg(feature = "syntax")]
+             Self::List(_) | Self::Closure(_) | Self::Answer(_) | Self::Queue(_) => None,
+diff --git a/crates/yu-core/src/recursive/branch/vm/deferred.rs b/crates/yu-core/src/recursive/branch/vm/deferred.rs
+index 6206a5408b..c28e2ef3f4 100644
+--- a/crates/yu-core/src/recursive/branch/vm/deferred.rs
++++ b/crates/yu-core/src/recursive/branch/vm/deferred.rs
+@@ -45,7 +45,7 @@ impl Session<'_, '_> {
+         };
+         if stack.len() != count {
+             stack.reserve(count + count.min(16));
+-            stack.resize_with(count, || Slot::scalar(Value::Bit(false)));
++            stack.resize_with(count, || Slot::Initial);
+         }
+         stack
+     }
+@@ -79,7 +79,7 @@ impl Session<'_, '_> {
+         };
+         let value = stack.get(body.result)?.atom()?.value.clone();
+         for i in body.inputs.iter().copied().chain(body.id..body.limit) {
+-            *stack.get_mut(i)? = Slot::scalar(Value::Bit(false));
++            *stack.get_mut(i)? = Slot::Initial;
+         }
+         scratch.0.set(stack);
+         Some(value)

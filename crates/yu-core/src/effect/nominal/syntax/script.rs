@@ -1,29 +1,32 @@
 //! Specialize closed scripts with known product shapes into ordered
 //! UnionFlow cells. The host only sees committed output and root slots.
 use super::{
-    Cause, Diagnostic, K, Node, Prelude, error, has_tokens, identifier, identifier_token, one,
-    plain_identifier, spellings, tokens, unsupported,
+    Cause, Diagnostic, K, Node, Prelude, error, has_tokens, identifier, identifier_text,
+    identifier_token, one, plain_identifier, spellings, tokens, unsupported,
 };
 use super::{OriginKind, ShapeMismatch, TypeOrigin, TypeOrigins};
 use crate::{
     fatal::Exit,
     interval::Base,
     recursive::branch::{
-        Binding, CallPlan, Expr, Function, Memo, Op, Outcome, Program, Step, Union, Value,
-        WordPlan,
+        CallPlan, Expr, Function, Memo, Op, Outcome, Program, Step, Union, Value, WordPlan,
         handlers::{ArgSource, Arguments, Kind},
     },
 };
 use std::{collections::HashMap, io, rc::Rc, sync::Arc};
 
+mod ambiguity;
 mod apply;
 mod attached;
+pub use ambiguity::Warning;
 use attached::Arithmetic;
 pub(super) use attached::fold_contract;
 pub(super) use attached::operator_contract;
 mod bindings;
 #[cfg(not(target_family = "wasm"))]
 mod cache;
+mod casts;
+use casts::Casts;
 mod centers;
 mod console;
 mod control;
@@ -39,6 +42,8 @@ mod effects;
 mod host;
 use effects::Tag;
 pub use host::Host;
+#[cfg(not(target_family = "wasm"))]
+pub use host::with_window_host;
 pub(super) mod exports;
 mod expression;
 pub use exports::Types;
@@ -69,12 +74,13 @@ mod references;
 mod registers;
 mod render;
 mod shapes;
-pub use render::PrintJob;
+pub use render::{PrintInputs, PrintJob};
 mod rows;
 pub(super) use rows::LibrarySchemes;
 pub use rows::{Activation, EditError, Incremental, InferenceStats, Scheme};
 mod rule;
 mod scalar_calls;
+mod symbols;
 mod test_runner;
 pub use test_runner::{TestBinding, TestSuite};
 pub(super) mod text;
@@ -112,10 +118,15 @@ pub struct Script {
     recursive_report: Option<Box<str>>,
     #[cfg(test)]
     method_reports: Vec<Box<str>>,
-    schemes: Vec<(String, Arc<Scheme>)>,
+    schemes: exports::Signatures,
     external_values: std::collections::HashSet<String>,
+    warnings: Vec<Warning>,
     code: Program,
     steps: Vec<Step>,
+    emissions: Box<[Emission]>,
+    // The compiler's replay and certificate tests also inspect the
+    // exact register kinds after checking.
+    #[cfg(test)]
     publish: Vec<Event>,
     words: Option<WordPlan>,
     word_calls: Option<Box<CallPlan>>,
@@ -151,6 +162,11 @@ fn display(value: &Value) -> String {
 }
 
 impl Script {
+    /// Advice about the entry file. It never changes the program.
+    pub fn warnings(&self) -> &[Warning] {
+        &self.warnings
+    }
+
     fn new(code: Program, mut steps: Vec<Step>, publish: Vec<Event>) -> Self {
         let words = WordPlan::prepare(&code, &steps);
         let word_calls = if words.is_none() {
@@ -166,14 +182,17 @@ impl Script {
         Self {
             code,
             steps,
+            emissions: publish.iter().map(Emission::from).collect(),
+            #[cfg(test)]
             publish,
             words,
             word_calls,
             memo: None,
             #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
             frozen_revision: Default::default(),
-            schemes: Vec::new(),
+            schemes: Default::default(),
             external_values: Default::default(),
+            warnings: Vec::new(),
             host_sites: HashMap::new(),
             render_sources: Vec::new(),
             #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
@@ -196,13 +215,18 @@ impl Script {
 
     /// Public declaration types in declaration order, including shared weak bindings.
     pub fn schemes(&self) -> &[(String, Arc<Scheme>)] {
-        &self.schemes
+        self.schemes.entries()
     }
 
     /// Value bindings and reexports visible from outside this band.
     /// Companion methods have their own receiver-based visibility.
     pub fn external_value_schemes(&self) -> impl Iterator<Item = &(String, Arc<Scheme>)> {
-        self.schemes
+        let schemes = if self.external_values.is_empty() {
+            &[][..]
+        } else {
+            self.schemes()
+        };
+        schemes
             .iter()
             .filter(|(name, _)| self.external_values.contains(name))
     }
@@ -286,7 +310,38 @@ impl Script {
         resource: impl FnMut(&str) -> Result<Arc<str>, String>,
         report: impl FnOnce(&str, &Arc<str>, std::ops::Range<usize>),
     ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
-        self.execute(out, depth, host, args, resource, report, None)
+        self.execute(
+            out,
+            depth,
+            host,
+            args,
+            resource,
+            report,
+            PrintInputs::Stream(args, &[]),
+        )
+    }
+
+    /// The compositor knows the signed words appended to both preview
+    /// argument lists. Keep the same read-only host and source report.
+    #[doc(hidden)]
+    pub fn run_preview_with_metrics(
+        &self,
+        out: &mut impl io::Write,
+        depth: usize,
+        args: &[String],
+        metrics: &[i32],
+        resource: impl FnMut(&str) -> Result<Arc<str>, String>,
+        report: impl FnOnce(&str, &Arc<str>, std::ops::Range<usize>),
+    ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
+        self.execute(
+            out,
+            depth,
+            Host::Preview,
+            args,
+            resource,
+            report,
+            PrintInputs::Stream(args, metrics),
+        )
     }
 
     /// Deliver expression results to the same sink as console writes, in
@@ -304,7 +359,7 @@ impl Script {
             &[],
             |path| Err(format!("no document resource provider for {path:?}")),
             |_, _, _| {},
-            None,
+            PrintInputs::Stream(&[], &[]),
             root,
         )?;
         Ok(())
@@ -318,7 +373,7 @@ impl Script {
         args: &[String],
         resource: impl FnMut(&str) -> Result<Arc<str>, String>,
         report: impl FnOnce(&str, &Arc<str>, std::ops::Range<usize>),
-        job: Option<render::PrintJob<'_>>,
+        job: PrintInputs<'_>,
     ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
         let mut roots = Vec::new();
         let boxes =
@@ -336,16 +391,22 @@ impl Script {
         args: &[String],
         mut resource: impl FnMut(&str) -> Result<Arc<str>, String>,
         report: impl FnOnce(&str, &Arc<str>, std::ops::Range<usize>),
-        job: Option<render::PrintJob<'_>>,
+        job: PrintInputs<'_>,
         mut root: impl FnMut(&mut W, String),
     ) -> Result<DeferredBoxes<'_>, RunError> {
-        let (destination, options, mut documents) = match job {
-            Some(job) => (
+        let (destination, options, mut documents, metrics) = match job {
+            PrintInputs::Documents(job, metrics) => (
                 std::slice::from_ref(job.destination),
                 job.options,
                 Some(job.documents),
+                metrics,
             ),
-            None => (&[][..], Ok(args), None),
+            PrintInputs::Stream(options, metrics) => (&[][..], Ok(options), None, metrics),
+        };
+        let program_metrics = if documents.is_some() {
+            &[][..]
+        } else {
+            metrics
         };
         let mut boxes = DeferredBoxes::new(self, depth);
         let mut failure = None;
@@ -356,7 +417,7 @@ impl Script {
         // observable without appending a root for every connection.
         let streaming = std::cell::Cell::new(false);
         let steps = &self.steps;
-        let publish = &self.publish;
+        let publish = &self.emissions;
         // A writer can re-enter the same script. The inner call executes
         // normally, without sharing mutable caches or a recording in progress.
         let mut memo = self.memo.as_ref().and_then(|m| m.try_borrow_mut().ok());
@@ -375,15 +436,15 @@ impl Script {
         let mut emit = |index: Option<usize>, value: &Value| {
             let event = match index {
                 Some(i) => publish.get(i)?,
-                None => &Event::Write,
+                None => &Emission::Write,
             };
             match event {
-                Event::Pending(_) => return None,
-                Event::Private | Event::List { .. } | Event::Opaque(_) => (),
-                Event::Root | Event::ScalarRoot if streaming.get() => (),
-                Event::Root => root(trace.borrow_mut().out, value.to_string()),
-                Event::ScalarRoot => root(trace.borrow_mut().out, display(value)),
-                Event::Destination => {
+                Emission::Pending => return None,
+                Emission::Local | Emission::Opaque => (),
+                Emission::Root | Emission::ScalarRoot if streaming.get() => (),
+                Emission::Root => root(trace.borrow_mut().out, value.to_string()),
+                Emission::ScalarRoot => root(trace.borrow_mut().out, display(value)),
+                Emission::Destination => {
                     let Value::Text(path) = value else {
                         return None;
                     };
@@ -398,7 +459,7 @@ impl Script {
                         stack.push((path.to_string(), String::new()));
                     }
                 }
-                Event::Command => {
+                Emission::Command => {
                     let Value::Text(line) = value else {
                         return None;
                     };
@@ -411,7 +472,7 @@ impl Script {
                         return None;
                     }
                 }
-                Event::Write => {
+                Emission::Write => {
                     let Value::Text(s) = value else { return None };
                     if let Err(e) = trace.borrow_mut().write(s) {
                         failure = Some(e);
@@ -426,12 +487,7 @@ impl Script {
                 &self.code,
                 steps,
                 depth,
-                |i| {
-                    !matches!(
-                        publish[i],
-                        Event::Private | Event::List { .. } | Event::Opaque(_)
-                    )
-                },
+                |i| !matches!(publish[i], Emission::Local | Emission::Opaque),
                 |i, v| emit(Some(i), v),
             )
         } else {
@@ -451,10 +507,11 @@ impl Script {
                     |action, value| trace.borrow_mut().request(action, value),
                     |source| match source {
                         ArgSource::Program => {
-                            Arguments::materialize(args, arguments.as_deref_mut())
+                            Arguments::with_metrics(args, program_metrics, arguments.as_deref_mut())
                         }
-                        ArgSource::Typeset => Arguments::materialize(
+                        ArgSource::Typeset => Arguments::with_metrics(
                             options.unwrap_or_default(),
+                            if options.is_ok() { metrics } else { &[] },
                             arguments.as_deref_mut(),
                         ),
                         ArgSource::Destination => Arguments::materialize(destination, None),
@@ -492,8 +549,7 @@ impl Script {
     }
 }
 
-// Named module declarations have one value slot. A simple alias may
-// publish several spellings for that slot, but not distinct projections.
+// A simple alias can publish several spellings of a single value.
 pub(super) fn scalar_alias_names(pat: &Node) -> Option<Vec<Node>> {
     let shape = bindings::scalar_initializer_alias(pat)?;
     let mut names = Vec::with_capacity(1 + shape.aliases.len());
@@ -505,24 +561,40 @@ pub(super) fn scalar_alias_names(pat: &Node) -> Option<Vec<Node>> {
 }
 
 fn scalar_alias_shape(pat: &Node) -> Option<bindings::BindingShape> {
-    let shape = bindings::BindingShape::read_parameter(pat).ok()?;
-    if shape.head.kind() != K::IdentifierPattern {
-        return None;
-    }
-    let mut path = pat.clone();
+    // Alias tails can sit inside a sequence of transparent parentheses.
+    // Keep the full reader (including discarded aliases) off the common
+    // path where there is no alias anywhere on that spine.
+    let green = pat.green();
+    let mut path = &*green;
     loop {
-        if path
-            .children()
-            .any(|part| part.kind() == K::PatternAliasTail)
+        let mut parts = path.children().filter_map(|part| part.into_node());
+        if parts
+            .clone()
+            .any(|part| part.kind() == K::PatternAliasTail.into())
         {
-            return Some(shape);
+            let shape = bindings::BindingShape::read_parameter(pat).ok()?;
+            return (shape.head.kind() == K::IdentifierPattern).then_some(shape);
         }
-        let head = path.first_child()?;
-        if head.kind() != K::ParenthesizedPattern || product::comma(&head) {
+        let head = parts.next()?;
+        if head.kind() != K::ParenthesizedPattern.into()
+            || spellings(head).any(|(_, word)| word == ",")
+        {
             return None;
         }
-        path = one(&head, K::Pattern).ok()?;
+        let mut inner = head.children().filter_map(|part| part.into_node());
+        path = inner.next()?;
+        if path.kind() != K::Pattern.into() || inner.next().is_some() {
+            return None;
+        }
     }
+}
+
+pub(super) fn product_binding(pat: &Node) -> bool {
+    bindings::BindingShape::read_parameter(pat).is_ok_and(|shape| match shape.head.kind() {
+        K::ParenthesizedPattern => product::comma(&shape.head),
+        K::RecordPattern | K::ListPattern => true,
+        _ => false,
+    })
 }
 
 impl Prelude {
@@ -537,7 +609,7 @@ impl Prelude {
         test: bool,
     ) -> Result<Script, Diagnostic> {
         self.compile_reporting(
-            self.surface(text.clone())?,
+            self.surface_at(text.clone(), file, None)?,
             Entry::new(file, Some(&text)),
             test,
             None,
@@ -558,7 +630,7 @@ impl Prelude {
     ) -> Result<(Script, Types), Diagnostic> {
         let mut report = Vec::new();
         let script = self.compile_reporting(
-            self.surface(text.clone())?,
+            self.surface_at(text.clone(), file, None)?,
             Entry::new(file, Some(&text)),
             false,
             Some(&mut report),
@@ -577,7 +649,11 @@ impl Prelude {
         tests: Option<&mut test_runner::Plan>,
         reuse: Option<Reuse<'_, '_>>,
     ) -> Result<Script, Diagnostic> {
-        let mut link = self.link_script(&surface, entry.path, test, None, None)?;
+        let mut link = if matches!(&reuse, Some(Reuse::Components(rev)) if rev.plain_script()) {
+            None
+        } else {
+            self.link_script(&surface, entry.path, test, None, None)?
+        };
         if tests.is_some()
             && let Some(link) = &mut link
         {
@@ -602,11 +678,66 @@ impl Prelude {
         sources: Option<&super::modules::Sources>,
         parsed: Option<&mut (dyn super::modules::ChildParser + 'static)>,
     ) -> Check<Option<super::modules::Link>> {
+        self.link_with_lock(
+            surface,
+            file,
+            test,
+            sources,
+            parsed,
+            #[cfg(not(target_family = "wasm"))]
+            None,
+        )
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[doc(hidden)]
+    pub fn check_for_lock(
+        &self,
+        text: Arc<str>,
+        file: &std::path::Path,
+        lock: &mut super::realm::Lock,
+    ) -> Result<Script, Diagnostic> {
+        let surface = self.surface_for_lock(text.clone(), Some(file), Some(lock))?;
+        let link = self.link_with_lock(&surface, Some(file), false, None, None, Some(lock))?;
+        self.compile_linked(
+            surface,
+            &link,
+            Entry::new(Some(file), Some(&text)),
+            false,
+            None,
+            None,
+            None,
+        )
+    }
+
+    fn link_with_lock(
+        &self,
+        surface: &super::surface::Surface,
+        file: Option<&std::path::Path>,
+        test: bool,
+        sources: Option<&super::modules::Sources>,
+        parsed: Option<&mut (dyn super::modules::ChildParser + 'static)>,
+        #[cfg(not(target_family = "wasm"))] lock: Option<&mut super::realm::Lock>,
+    ) -> Check<Option<super::modules::Link>> {
         let root = &surface.root;
         let sites = &surface.sites;
-        (!sites.embeds.is_empty() || root.children().any(super::modules::needs_link))
-            .then(|| super::modules::Link::collect(self, root, file, test, sites, sources, parsed))
-            .transpose()
+        (sites.infixes.active()
+            || !sites.embeds.is_empty()
+            || root.children().any(super::modules::needs_link))
+        .then(|| {
+            super::modules::Link::collect(
+                self,
+                root,
+                file,
+                test,
+                sites,
+                sources,
+                parsed,
+                #[cfg(not(target_family = "wasm"))]
+                lock,
+            )
+        })
+        .transpose()
     }
 
     // A session must compile the very same files that supplied its key.
@@ -620,9 +751,12 @@ impl Prelude {
         tests: Option<&mut test_runner::Plan>,
         reuse: Option<Reuse<'_, '_>>,
     ) -> Result<Script, Diagnostic> {
-        self.compile_body(surface, link, &entry, test, report, tests, reuse)
-            .map(|s| s.expect("the script entry requests a reference image"))
-            .map_err(|e| entry.publish(e))
+        let mut script = self
+            .compile_body(surface, link, &entry, test, report, tests, reuse)
+            .map_err(|e| entry.publish(e))?
+            .expect("the script entry requests a reference image");
+        script.warnings = entry.warnings.take();
+        Ok(script)
     }
 
     fn compile_body(
@@ -660,15 +794,18 @@ impl Prelude {
             math_type,
         } = surface;
         let root = root.clone();
+        let plain = link.is_none() && revision.as_deref().is_some_and(|rev| rev.plain_script());
         let (aliases, record_sources) = match link {
             Some(link) => (link.type_aliases.clone(), link.alias_records.clone()),
+            None if plain => Default::default(),
             None => super::aliases::Aliases::collect_script(&root)?,
         };
         let imports = |path: &str| {
             // A local glob cannot also activate bundled helpers or roles.
-            !link
-                .as_ref()
-                .is_some_and(|link| link.shadows_entry_library(path))
+            !plain
+                && !link
+                    .as_ref()
+                    .is_some_and(|link| link.shadows_entry_library(path))
                 && root.children().any(|item| {
                     item.kind() == K::UseDeclaration
                         && super::declarations::glob(&item).as_deref() == Ok(path)
@@ -688,23 +825,17 @@ impl Prelude {
             d.cps = Some(Box::new(cps::Capture::new(target, controls)));
         }
         let tail = root.last_child().filter(|n| n.kind() == K::Manuscript);
-        if imports("std::text::parse") {
-            d.load_parse()?;
+        let open_parse = imports("std::text::parse");
+        if open_parse || sites.parser_actions || link.as_ref().is_some_and(|l| l.parser_actions) {
+            d.load_parse(open_parse)?;
         }
         // The declaration and list implementation are validated together
         // by build/index.rs, including the associated type and failure arm.
         d.attached.index = self.standard_index || imports("std::list");
         d.types.aliases = aliases.clone();
         d.attached.aliases = aliases;
-        // Check even unused aliases in dependency order. Each direct
-        // record is still attached to its declaration's source.
-        for record in record_sources {
-            effects::packet::Payload::annotated_product(&record, &d.types).map_err(
-                |e| match link {
-                    Some(link) => link.locate(&record, e),
-                    None => e,
-                },
-            )?;
+        if let Some(link) = link {
+            d.attached.annotations = link.annotations.clone();
         }
         // The suspended tail can affect arbitrary earlier roots. The
         // expression cache does not yet track this backwards dependency.
@@ -735,13 +866,17 @@ impl Prelude {
                     .flatten(),
             )
         };
+        let mut statements = Vec::new();
+        let mut flat_items = None;
         if link.is_none() {
-            d.library = self.recursive_library(
-                &root,
-                stream(),
-                &d.types,
-                revision.as_deref_mut().and_then(|r| r.objects()),
-            )?;
+            let cache = revision.as_deref_mut().and_then(|r| r.objects());
+            d.library = if plain {
+                let (library, items) = self.flat_library(&root, &d.types, cache)?;
+                flat_items = Some(items);
+                library
+            } else {
+                self.recursive_library(stream, &d.types, cache)?
+            };
         }
         if (testing || link.is_some() || test)
             && let Some(module) = &self.testing
@@ -758,6 +893,7 @@ impl Prelude {
         // inside fold_lines even when the importing script has none.
         if (self.standard_flow || imports("std::control::flow"))
             && (link.is_some() || flow || files || config)
+            && d.loops.is_none()
         {
             d.load_flow()?;
         }
@@ -785,7 +921,7 @@ impl Prelude {
                     .ok_or_else(|| unsupported(&module))?
                     .id,
             );
-            d.effects.catalog.host_act(
+            d.effects.catalog.library_act(
                 &one(&module, K::ActDeclaration)?,
                 &scope,
                 self.exports.acts.len(),
@@ -805,7 +941,7 @@ impl Prelude {
             }
             let module = self.bundled(kind)?;
             let act = one(&module, K::ActDeclaration)?;
-            d.effects.catalog.host_act(
+            d.effects.catalog.library_act(
                 &act,
                 &d.types,
                 self.exports.acts.len(),
@@ -816,7 +952,7 @@ impl Prelude {
         if link.as_ref().is_some_and(|l| l.uses_typeset()) {
             for kind in [Module::Layout, Module::Resource] {
                 let module = self.bundled(kind)?;
-                d.effects.catalog.host_act(
+                d.effects.catalog.library_act(
                     &one(&module, K::ActDeclaration)?,
                     &d.types,
                     self.exports.acts.len(),
@@ -856,16 +992,18 @@ impl Prelude {
         {
             inputs.install(&mut d);
         }
+        if let Some(link) = link {
+            d.effects.catalog.install_names(link.effect_names());
+        }
         let mut preamble = super::modules::Preamble::default();
         let mut structures = Vec::new();
         let mut sums = Vec::new();
-        let mut cast_headers = Vec::new();
+        let mut cast_nodes = Vec::new();
         let mut implementations = attached::Implementations::default();
-        let mut statements = Vec::new();
         let mut anchors = Vec::new();
         let headers = link.iter().flat_map(|l| l.headers.iter().cloned());
         let mut fixed_prefix = self.standard_entry && link.is_none() && !test && !testing && !flow;
-        for item in headers.chain(stream()) {
+        for item in headers.chain((!plain).then(stream).into_iter().flatten()) {
             if matches!(
                 item.kind(),
                 K::TypeDeclaration
@@ -891,11 +1029,22 @@ impl Prelude {
                     statements.push(item);
                 }
                 K::ErrorDeclaration => {
-                    d.effects
-                        .catalog
-                        .error_decl(&item, &d.types, self.exports.acts.len())?;
+                    let (key, name) = match link.as_ref().and_then(|l| l.effect(statements.len())) {
+                        Some((key, path)) => (Some(key), path.to_owned()),
+                        None => (None, identifier(&item)?),
+                    };
+                    d.effects.catalog.error_decl(
+                        &item,
+                        &d.types,
+                        self.exports.acts.len(),
+                        name.clone(),
+                        key,
+                    )?;
                     if item.children().any(|n| n.kind() == K::DerivesClause) {
-                        sums.push(item);
+                        sums.push((name, item.clone()));
+                    }
+                    if link.is_some() {
+                        statements.push(item);
                     }
                 }
                 K::ActDeclaration => {
@@ -904,7 +1053,7 @@ impl Prelude {
                             .first_child()
                             .is_some_and(|head| identifier(&head).as_deref() == Ok("print_job"))
                     {
-                        d.effects.catalog.host_act(
+                        d.effects.catalog.library_act(
                             &item,
                             &d.types,
                             self.exports.acts.len(),
@@ -917,15 +1066,23 @@ impl Prelude {
                             &d.types,
                             self.exports.acts.len(),
                             d.link.map(|_| statements.len()),
+                            d.link.and_then(|l| l.effect(statements.len())),
                         )?;
                     }
                     if d.link.is_some() {
                         statements.push(item);
                     }
                 }
-                K::EnumDeclaration if link.is_none() => {
-                    d.types.declare_script_enum(&item)?;
-                    sums.push(item);
+                K::EnumDeclaration => {
+                    if let Some(link) = link {
+                        let key = link.at(statements.len()).key();
+                        sums.push((link.enum_name(&key).unwrap().to_owned(), item.clone()));
+                        d.types.declare_linked_enum(&item, key)?;
+                        statements.push(item);
+                    } else {
+                        d.types.declare_script_enum(&item)?;
+                        sums.push((identifier(&item)?, item));
+                    }
                 }
                 K::UseDeclaration
                     if link.is_none()
@@ -939,7 +1096,8 @@ impl Prelude {
                 }
                 K::UseDeclaration if link.is_none() && d.open_enum(&item)? => {}
                 K::CastDeclaration => {
-                    cast_headers.push(d.cast_header(&item)?);
+                    let position = statements.len();
+                    cast_nodes.push((position, item.clone()));
                     statements.push(item);
                 }
                 K::RoleDeclaration => roles.push(item),
@@ -974,31 +1132,44 @@ impl Prelude {
                 _ => return Err(unsupported(item)),
             }
         }
-        d.result_imports(&roles, &mut statements)?;
+        let statements = if let Some(items) = flat_items {
+            debug_assert!(statements.is_empty() && roles.is_empty());
+            items
+        } else {
+            d.result_imports(&roles, &mut statements)?;
+            super::modules::Statements::Ready(statements)
+        };
         let file_scope;
         let scope = if let Some(link) = link {
             link
         } else {
-            file_scope = super::modules::Link::file_scope(
-                &statements,
-                revision.as_deref_mut().and_then(|r| r.names()),
-            )?;
+            file_scope = match revision.as_deref_mut() {
+                Some(rev) => rev.file_scope(&statements),
+                None => super::modules::Link::file_scope(statements.all(), None, |_| None),
+            }?;
             &file_scope
         };
         if let Some(Inspection::Editor(Some(index), _, _)) = &mut report {
-            index.resolve(scope, &statements, Some((self, &d.bundled.imports)));
+            index.resolve(scope, statements.all(), Some((self, &d.bundled.imports)));
         }
         d.selections = match &report {
             Some(Inspection::Editor(_, query, _) | Inspection::Completion(query)) => Some(*query),
             _ => None,
         };
         d.link = Some(scope);
+        // The surface scan includes every identifier named `any`, even
+        // in type positions. The lightweight file scope has no sites.
+        d.may_use_any = sites.control_names || scope.control_names;
         let typeset = scope.uses_typeset();
         if typeset || !anchors.is_empty() {
-            structures.push((d.load_references(&statements, &anchors, typeset)?, None));
+            structures.push((
+                d.load_references(statements.all(), &anchors, typeset)?,
+                None,
+            ));
         }
         if link.is_none() && d.bundled.imports.has_named() {
             for item in statements
+                .all()
                 .iter()
                 .filter(|i| i.kind() == K::BindingStatement)
             {
@@ -1034,6 +1205,16 @@ impl Prelude {
                 Ok((node, name, position, None))
             })
             .collect::<Check<Vec<_>>>()?;
+        if link.is_none() {
+            d.bundled.open_layouts(&root, |name| {
+                structures
+                    .iter()
+                    .find_map(|(node, local, _, _)| (local == name).then_some(node))
+                    .or_else(|| {
+                        (scope.file_binding(name) || d.types.declared_type(name)).then_some(&root)
+                    })
+            })?;
+        }
         if d.effects.catalog.has_unresolved_replies() {
             for (node, name, _, repr) in &mut structures {
                 *repr = Some(d.structure_header(node, name)?);
@@ -1083,6 +1264,16 @@ impl Prelude {
         d.link_companions()?;
         let (ordinary, mut defaults) = implementations.split();
         for role in &roles {
+            if !preamble.named_roles.is_empty() {
+                let head = role
+                    .first_child()
+                    .filter(|n| n.kind() == K::TypeExpression)
+                    .ok_or_else(|| unsupported(role))?;
+                let name = identifier(&head)?;
+                if preamble.named_roles.contains(&name) {
+                    return Err(error(&head, Cause::Duplicate(name)));
+                }
+            }
             if defaults.take(role)? || result_members::only_members(role) {
                 continue;
             }
@@ -1094,46 +1285,110 @@ impl Prelude {
             d.attached.declare(&role, &d.effects.catalog, &d.types)?;
         }
         d.attached.validate_parents()?;
-        for (node, name, position, repr) in structures {
+        for (node, name, position, repr) in &structures {
             if let Some(repr) = repr {
-                d.structure_members(&node, &repr, &name, position)?;
+                d.structure_members(node, repr, name, *position)?;
             } else {
-                d.structure(&node, name, position)?;
+                let repr = d.structure_header(node, name)?;
+                d.structure_members(node, &repr, name, *position)?;
             }
         }
-        for sum in sums {
-            d.declare_variants(&sum)?;
+        // Check even unused aliases in dependency order. Each direct
+        // record is still attached to its declaration's source.
+        for record in record_sources {
+            effects::packet::Payload::check_alias(&record, &d).map_err(|e| match link {
+                Some(link) => link.locate(&record, e),
+                None => e,
+            })?;
         }
-        kinds::install(&mut d, stream)?;
-        d.attached.list_keys |= d.attached.kinds.active;
+        // All nominal identities are now available, even in a flat
+        // script without the linked module annotation table. Check the
+        // user's field declarations, not synthesized or bundled shapes.
+        for (node, name, _, _) in &structures {
+            if node.ancestors().last().as_ref() == Some(&root)
+                || link.as_ref().is_some_and(|l| l.source_of(node).is_some())
+            {
+                d.check_structure_field_names(node, name)?;
+            }
+        }
+        for (name, sum) in sums {
+            d.declare_variants(&sum, name)?;
+        }
+        if plain {
+            // local::flat excludes type syntax and nominal declarations.
+            // Keep the ordinary registry finalization for the prelude.
+            kinds::install(&mut d, std::iter::empty, |_, _| None)?;
+        } else {
+            // Reuse the declaration identities assigned during shape registration.
+            // Only kinded declarations need the index, so first-order scripts
+            // do not build another syntax table.
+            let structure_names = std::cell::OnceCell::new();
+            kinds::install(&mut d, stream, |d, item| {
+                let names = structure_names.get_or_init(|| {
+                    structures
+                        .iter()
+                        .map(|(node, name, _, _)| (node, name.as_str()))
+                        .collect::<rustc_hash::FxHashMap<_, _>>()
+                });
+                d.attached
+                    .layouts
+                    .get(names.get(item).copied()?)
+                    .map(|layout| kinds::Constructor::Structure(layout.id))
+            })?;
+        }
+        // A cast can refer to a later type or applied alias. Resolve both
+        // endpoints only after assigning nominal identities and kinds,
+        // and publish every signature before inferring any body.
+        let cast_headers = d.declare_casts(cast_nodes, link.as_ref())?;
+        d.attached.list_keys |= d.attached.kinds.active || d.casts.needs_parameters();
         for role in &roles {
             d.declare_results(role)?;
         }
+        d.infer_role_defaults()?;
         for item in ordinary {
-            if d.implement_results(&item)? {
+            if d.implement_results(&item).map_err(|e| d.locate(&item, e))? {
                 continue;
             }
             let index = d.attached.fold_bodies.len();
-            d.attached.implement(&d.shapes, &item, &d.effects.catalog)?;
+            d.attached
+                .implement(&d.shapes, &item, &d.effects.catalog)
+                .map_err(|e| d.locate(&item, e))?;
             d.install_fold(index, None)?;
         }
         d.attached
-            .finish_projections(&d.shapes, &d.effects.catalog, scope)?;
+            .finish_projections(&d.shapes, &d.effects.catalog)?;
         d.attached.index_receivers();
         d.attached.index_outputs();
         defaults.install(&mut d)?;
         d.infer_equalities()?;
-        if sites.annotated_scalar_patterns
-            || link.as_ref().is_some_and(|l| l.annotated_scalar_patterns)
-        {
-            // The active declaration stream includes unused bodies. The
-            // written formal domain is independent of specializing calls.
-            for item in scope.headers.iter().chain(&statements) {
-                d.check_annotated_formals(item)?;
+        if sites.needs_pattern_checks || link.as_ref().is_some_and(|l| l.needs_pattern_checks) {
+            // The active declaration stream includes unused bodies. Even there,
+            // a binding must be total independently of specializing calls.
+            for item in scope.headers.iter().chain(statements.all()) {
+                d.check_binding_patterns(item)?;
             }
         }
-        for item in scope.headers.iter().chain(&statements) {
-            d.check_local_written_type_names(item)?;
+        // Both checks below only consume PatternTypeAnnotation sites.
+        // Keep their separate diagnostic phases and declaration order.
+        let annotations = |item: &Node| {
+            let file = item.ancestors().last()?;
+            let starts = if file == root {
+                sites.pattern_type_starts.as_deref()?
+            } else {
+                scope.pattern_type_starts(&file)?
+            };
+            let range = item.text_range();
+            let i = starts.partition_point(|&at| at < range.start());
+            let rest = &starts[i..];
+            Some(&rest[..rest.partition_point(|&at| at < range.end())])
+        };
+        if !plain {
+            for item in scope.headers.iter().chain(statements.all()) {
+                let starts = annotations(item);
+                if !matches!(starts, Some([])) {
+                    d.check_local_written_type_names(item, starts)?;
+                }
+            }
         }
         let mut group = Vec::new();
         let mut public = Vec::new();
@@ -1152,6 +1407,9 @@ impl Prelude {
             revision.as_deref_mut().map(|r| (r, &root)),
             editor,
         )?;
+        if let Some(slots) = &d.deferred {
+            public.reserve(slots.public_count() + 1);
+        }
         let mut cast_headers = cast_headers.into_iter();
         // A declaration-only library has no cuts to schedule. Test
         // discovery also records lexical reads during this traversal.
@@ -1162,21 +1420,33 @@ impl Prelude {
         };
         let mut deferred = Vec::new();
         let mut inspection = rows::Store::inspection(&statements);
-        for (i, item) in statements.iter().enumerate() {
+        for i in 0..statements.len() {
             while let Some((_, label, key)) = aliases.next_if(|(before, _, _)| *before == i) {
-                public.push((label, exports::Export::Global(key)));
+                public.push((label, exports::Export::Global(key.into())));
             }
+            if let Some(header) = d.deferred.as_ref().and_then(|slots| slots.header(i)) {
+                // Deferred only admits flat, independent function insertions.
+                // Publish in source order without opening the retained body.
+                if header.public {
+                    public.push((header.name().to_owned(), exports::Export::Deferred(i)));
+                }
+                continue;
+            }
+            let item = &statements[i];
             if item.kind() == K::TypeDeclaration {
                 let name = identifier(item)?;
                 let owner = scope.structure(&scope.at(i).key()).unwrap_or(&name);
                 d.export_companion(owner, item, &mut public)?;
                 continue;
             }
-            if matches!(item.kind(), K::ActDeclaration | K::StructDeclaration) {
+            if matches!(
+                item.kind(),
+                K::ActDeclaration | K::StructDeclaration | K::EnumDeclaration | K::ErrorDeclaration
+            ) {
                 continue;
             }
             let position = Some(i);
-            if let Some((labels, value)) = headers.get_mut(i).and_then(Option::take) {
+            if let Some((labels, value)) = headers.take(i) {
                 if has_initializers
                     && let Some(f) = value.row_definition()
                     && f.inferred.get().is_none()
@@ -1184,12 +1454,14 @@ impl Prelude {
                     deferred.push(f.clone());
                 }
                 if let Data::Function(f) = &value
-                    && f.scheme.is_some()
+                    && f.erased().is_some()
                 {
                     group.push(f.clone());
                 }
+                // A checked flat script admits my/our but neither pub
+                // nor any reexport that could widen a binding.
                 for (label, key) in labels {
-                    if scope.external_value(i) {
+                    if !plain && scope.external_value(i, &key) {
                         external.insert(label.clone());
                     }
                     public.push((label, exports::Export::Global(key)));
@@ -1213,7 +1485,7 @@ impl Prelude {
                 K::OperatorChain | K::ForStatement | K::PostfixIfExpression
             ) {
                 let value = d
-                    .expr(&mut Env::at(position), item)
+                    .with_annotations(|d| d.expr(&mut Env::at(position), item))
                     .map_err(|e| d.locate(item, e))?;
                 if let Data::Inferred(expr, _) = value {
                     d.push(expr, Event::ScalarRoot);
@@ -1230,19 +1502,21 @@ impl Prelude {
                 }
             } else if item.kind() == K::BindingStatement {
                 let mut env = Env::at(position);
-                d.statement(&mut env, item)
+                d.with_annotations(|d| d.statement(&mut env, item))
                     .map_err(|e| scope.locate(item, e))?;
                 let at = scope.at(i);
-                let mut bindings = env.names.into_iter().collect::<Vec<_>>();
+                let mut bindings: Vec<_> = env.names.into_entries().collect();
                 bindings.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+                let visible = exports::public(item);
                 for (name, value) in bindings {
-                    if let Some(label) = exports::public_name(item, &name, Some(at)) {
-                        if scope.external_value(i) {
+                    let key = at.binding_key(&name);
+                    if let Some(label) = exports::public_name(visible, name, at) {
+                        if !plain && scope.external_value(i, &key) {
                             external.insert(label.clone());
                         }
-                        public.push((label, exports::Export::Global(at.binding_key(&name))));
+                        public.push((label, exports::Export::Global(key.clone().into())));
                     }
-                    d.globals.insert(at.binding_key(&name), value);
+                    d.globals.insert(key, value);
                 }
                 // Resolve pending readers at the first cut where all
                 // statically known captures have been initialized.
@@ -1250,7 +1524,10 @@ impl Prelude {
                     d.infer_linked_rows(&ready, linked_waits.as_mut())?;
                 }
             } else if item.kind() == K::CastDeclaration {
-                cast_headers.next().unwrap().validate(&mut d, item)?;
+                let (_, header) = cast_headers.next().unwrap();
+                header
+                    .validate(&mut d, item)
+                    .map_err(|e| d.locate(item, e))?;
             } else {
                 // A lazy library declaration can extend the initial scope.
                 linked_waits = None;
@@ -1260,7 +1537,7 @@ impl Prelude {
                 plan.end(i, &mut d.steps);
             }
         }
-        public.extend(aliases.map(|(_, label, key)| (label, exports::Export::Global(key))));
+        public.extend(aliases.map(|(_, label, key)| (label, exports::Export::Global(key.into()))));
         d.define_group(&mut group)?;
         if has_initializers {
             // A computed capture can supply a type after its initializer.
@@ -1282,18 +1559,26 @@ impl Prelude {
         }
         let instances = d.attached.results.instances().collect::<Vec<_>>();
         for instance in instances {
-            d.check_result_member(&instance)?;
+            d.check_result_member(&instance)
+                .map_err(|e| d.locate(&instance.function.body, e))?;
         }
         #[cfg(test)]
         let prerequisites = d.prerequisite_table(&report_bodies);
-        for item in &statements {
-            d.require_binding_arrows(item)?;
+        if !plain {
+            for item in statements.all() {
+                let starts = annotations(item);
+                if !matches!(starts, Some([])) {
+                    d.require_binding_arrows(item, starts)?;
+                }
+            }
         }
-        d.effects.closed()?;
-        let flow = d.resolve_ports(&root)?;
+        if let Some((site, diagnostic)) = d.effects.unhandled() {
+            return Err(d.locate(site, diagnostic));
+        }
+        let mut flow = d.resolve_ports(&root)?;
         d.resolve_layouts()?;
         d.arrays.validate(&d.steps)?;
-        d.resolve_centers(&root)?;
+        d.resolve_centers(&root, &mut flow)?;
         let checked = d
             .globals
             .names
@@ -1301,21 +1586,20 @@ impl Prelude {
             .filter_map(Data::row_definition)
             .filter(|f| f.inferred.get().is_some())
             .map(|f| &f.body);
-        d.library.complete(checked)?;
+        if let Some(slots) = &d.deferred {
+            d.library.complete_added(slots.added_symbol(), checked)?;
+        } else {
+            d.library.complete(checked)?;
+        }
         let public: exports::Public = public
             .into_iter()
-            .map(|(label, key)| {
-                let scheme = match key {
-                    exports::Export::Global(key) => d
-                        .linked_value(&key)
-                        .and_then(|value| d.stored.original(&key, value))
-                        .cloned(),
-                    exports::Export::Method(f) => f.inferred.get().cloned(),
-                };
-                (label, scheme)
-            })
+            .map(|(label, key)| (label, d.export_scheme(&key).cloned()))
             .collect();
-        d.stored.finish(&root, &public, &d.attached)?;
+        d.stored
+            .finish(&root, &public, &d.attached, &d.effects.catalog)?;
+        entry
+            .warnings
+            .replace(d.entry_warnings(&root, sites.case_blocks)?);
         let mut captured = None;
         let report = match report {
             Some(Inspection::CellLayouts(_)) => return Ok(None),
@@ -1337,6 +1621,17 @@ impl Prelude {
         };
         if let Some(interfaces) = d.interfaces.take() {
             interfaces.finish()?;
+        }
+        // List centers, overload resolution and scalar expansion are
+        // complete. Release their tables before allocating the interval
+        // graph. Only CPS lowering can still read the global environment.
+        drop(d.list_links);
+        drop(d.list_roots);
+        drop(d.attached);
+        drop(d.decisions);
+        drop(d.scalar_calls);
+        if captured.is_none() {
+            d.globals = Env::default();
         }
         let links = crate::recursive::branch::Links {
             equal: d.weak.ties,
@@ -1362,7 +1657,6 @@ impl Prelude {
         let code = match assembled {
             Ok(code) => code,
             Err(cells) => {
-                let slots: Vec<_> = (0..cells.len()).map(Binding::Value).collect();
                 let f = Function {
                     bindings: cells,
                     body: Expr::Literal(Value::Bit(false)),
@@ -1372,9 +1666,8 @@ impl Prelude {
                 let diagnostic = |e: crate::recursive::branch::Diagnostic| {
                     error(&d.library.sites[e.function], Cause::Branch(e.error))
                 };
-                let prepared = Program::prepare_module(
+                let prepared = Program::prepare_script(
                     d.library.functions,
-                    &slots,
                     links,
                     revision.and_then(|r| r.bodies()),
                 )
@@ -1417,10 +1710,10 @@ impl Prelude {
             return Ok(None);
         }
         if let (Some(plan), Some(link)) = (tests, link) {
-            plan.finish(link);
+            plan.finish(link, entry);
         }
         let mut script = Script::new(code, d.steps, d.publish);
-        script.schemes = exports::finish(public, &d.stored, report);
+        script.schemes = exports::finish(public, &d.stored, report, d.deferred.is_some());
         script.external_values = external;
         script.host_sites = d.effects.host_sites;
         #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
@@ -1451,6 +1744,7 @@ impl Prelude {
 type Check<T> = Result<T, Diagnostic>;
 use flow::Env;
 type Fields = HashMap<String, Data>;
+type Shapes = super::modules::NameMap<Rc<attached::Shape>>;
 
 // The two declaration spaces have independent IDs. Both can own
 // immutable children and slices of children in a recursive frame.
@@ -1462,7 +1756,7 @@ enum TreeFamily {
 
 #[derive(Clone)]
 struct ArithmeticEvidence {
-    selected: Option<Base>,
+    selected: Option<rows::arithmetic::Choice>,
     origin: Node,
 }
 
@@ -1480,6 +1774,7 @@ enum Data {
     // Structural elements stay in their original representation. A
     // checked enum center belongs to the list, even when it is empty.
     List(lists::Items),
+    Segments(Rc<[lists::Segment]>),
     ListView(Rc<Data>),
     // The first list supplied to the curried node constructor.
     Constructor(crate::effect::nominal::Key, Rc<Vec<Data>>),
@@ -1499,14 +1794,13 @@ enum Data {
     Never(Option<Expr>),
     Label(labels::Label),
     Cell(Rc<references::Reference>),
+    ReferenceGet(Rc<Data>),
     ReferenceRun(Rc<Data>),
     CheckedRun(references::Center, Rc<Data>),
     SelectedRun(Rc<references::RunChoice>),
     CheckedUpdate(references::Center, Rc<Data>),
     ReadFirst(usize),
-    Replace(Rc<Data>),
-    Patch(Rc<(Vec<String>, Data)>),
-    Splice(Rc<(flow::Range, Expr)>),
+    Patch(Rc<references::Patch>),
     Lambda(Rc<Env>, Node, usize),
     Thunk(Rc<Env>, Rc<super::branch::condition::SavedGroup>, Node),
     Fold(Rc<fold::Partial>),
@@ -1525,6 +1819,10 @@ enum Data {
     Queue(usize),
     Closure(usize),
     Variant(usize, Option<Rc<effects::Visibility>>),
+    // A value whose branches have different representations. The slot
+    // keeps which branch ran. Only a use that treats every member on its
+    // own may open it, so any other use has no arm for it and is refused.
+    Choice(usize),
     Parser(Arc<crate::recursive::branch::recognizer::Rule>),
     RuleAction(Rc<rule::Action>),
     Function(Rc<bindings::Definition>),
@@ -1550,9 +1848,75 @@ enum Event {
     Command,
 }
 
-// Index the visible rules by target, then source. A known expectation
-// can rule out any conversion before the producer's type is available.
-type Casts = HashMap<String, HashMap<String, (String, Node)>>;
+// Register publication once the program has been checked. A long
+// manuscript may have millions of short-lived list registers. The
+// executor does not need a writer, type tag or pending slot per entry.
+// Deferred evaluations may use locals but must still reject opaque
+// registers, even though neither is printed by the ordinary runner.
+#[derive(Clone, Copy)]
+enum Emission {
+    Local,
+    Pending,
+    Opaque,
+    Root,
+    ScalarRoot,
+    Write,
+    Destination,
+    Command,
+}
+
+impl From<&Event> for Emission {
+    fn from(event: &Event) -> Self {
+        match event {
+            Event::Private | Event::List { .. } => Self::Local,
+            Event::Pending(_) => Self::Pending,
+            Event::Opaque(_) => Self::Opaque,
+            Event::Root => Self::Root,
+            Event::ScalarRoot => Self::ScalarRoot,
+            Event::Write => Self::Write,
+            Event::Destination => Self::Destination,
+            Event::Command => Self::Command,
+        }
+    }
+}
+
+// Only store resolved syntax inside calls (depth > 0). Standalone
+// bindings rarely repeat a site. Values, pins and diagnostics stay local.
+#[derive(Default)]
+struct Annotations<'a> {
+    active: bool,
+    targets: rustc_hash::FxHashMap<Node, (Node, product::AnnotationTarget<'a>)>,
+    columns: std::cell::RefCell<HashMap<String, lists::RecordLayout>>,
+}
+
+impl<'a> Annotations<'a> {
+    // Equal green nodes at the same offset can belong to distinct source
+    // roots. A private layout or a lexical alias depends on that root.
+    fn target(&self, ty: &Node) -> Option<product::AnnotationTarget<'a>> {
+        let (root, target) = self.targets.get(ty)?;
+        (ty.ancestors().last().as_ref() == Some(root)).then_some(*target)
+    }
+
+    fn remember(&mut self, ty: &Node, target: product::AnnotationTarget<'a>) {
+        let root = ty.ancestors().last().unwrap();
+        self.targets.insert(ty.clone(), (root, target));
+    }
+
+    // Each table starts empty and grows only by insertion. Keeping the
+    // allocation for a singleton amortizes small calls across initializers.
+    // Release larger tables so later clears never scan a past peak.
+    fn suspend(&mut self) -> bool {
+        let active = std::mem::take(&mut self.active);
+        let columns = self.columns.get_mut();
+        if self.targets.len() > 1 || columns.len() > 1 {
+            *self = Self::default();
+        } else if !self.targets.is_empty() || !columns.is_empty() {
+            self.targets.clear();
+            columns.clear();
+        }
+        active
+    }
+}
 
 struct Driver<'a> {
     cps: Option<Box<cps::Capture>>,
@@ -1567,12 +1931,14 @@ struct Driver<'a> {
     library: super::branch::recursion::Library,
     types: super::declarations::Scope,
     link: Option<&'a super::modules::Link>,
+    may_use_any: bool,
     selections: Option<&'a editor::Members>,
     entry: Option<&'a Entry<'a>>,
     cells: render::Cells,
     render_code: Option<render::Cache>,
     publish: Vec<Event>,
     globals: Env,
+    deferred: Option<Box<rows::Deferred<'a>>>,
     // Reset at the start of one inference attempt. Even an optional
     // lookup can change its answer after a computed initializer.
     missed_slot: std::cell::Cell<bool>,
@@ -1581,22 +1947,28 @@ struct Driver<'a> {
     with_plans: std::cell::RefCell<rustc_hash::FxHashMap<Node, Rc<bindings::with_scope::Plan>>>,
     decisions: rows::Decisions,
     parameters: rustc_hash::FxHashMap<Node, effects::Parameter>,
+    annotations: Annotations<'a>,
     scalar_calls: scalar_calls::Cache,
     records: rustc_hash::FxHashMap<Node, Rc<[product::Entry]>>,
     record_arms: patterns::RecordArms,
     tagged_product_annotations: patterns::TaggedProductAnnotations,
     chains: expression::Chains,
+    single_arms: rustc_hash::FxHashMap<Node, control::SingleArm>,
     strings: rustc_hash::FxHashMap<Node, Rc<[super::format::Chunk]>>,
     statements: rustc_hash::FxHashMap<Node, bindings::LocalStep>,
     lambda_references: bindings::LambdaReferences,
     evidence: Option<Rc<rows::Evidence>>,
-    shapes: HashMap<String, Rc<attached::Shape>>,
+    shapes: Shapes,
     attached: attached::Catalog,
     methods: bindings::Methods,
     bundled: text::Modules,
     casts: Rc<Casts>,
+    /// The module whose conversions apply, when it is not that of the site.
+    writer: Option<casts::Module>,
+    uses: Vec<ambiguity::Uses>,
     depth: usize,
-    region: Rc<()>,
+    // Reference liveness needs an identity only for cells and deferred reentry.
+    region: Option<Rc<()>>,
     next_cell: usize,
     cell_planning: Option<references::Planning<'a>>,
     weak: weak::Groups,
@@ -1623,7 +1995,19 @@ impl Event {
         }
     }
 }
+
 impl Driver<'_> {
+    // Specializations in a single initializer share declarations. A lazy
+    // library load ends that interval, even if compilation later resumes.
+    #[inline]
+    fn with_annotations<T>(&mut self, f: impl FnOnce(&mut Self) -> Check<T>) -> Check<T> {
+        debug_assert!(!self.annotations.active);
+        self.annotations.active = true;
+        let result = f(self);
+        self.annotations.suspend();
+        result
+    }
+
     fn push(&mut self, expr: Expr, event: Event) -> Expr {
         self.steps.push(Step::Eval(self.cells.len()));
         self.cells.push(expr);
@@ -1671,7 +2055,9 @@ impl Driver<'_> {
         if let Some(choices) = self.result_choices(env, site) {
             callee.attach_results(choices);
         }
-        let roles = self.stored.resolve_roles(env, site, key, &mut callee);
+        let roles = self
+            .stored
+            .resolve_roles(self.role_choices(env, site), site, key, &mut callee);
         if let Some((f, _)) = callee.definition() {
             let arithmetic = env
                 .numeric
@@ -1703,6 +2089,16 @@ impl Driver<'_> {
         Ok(self.global_entry(position, name, site)?.map(|(v, _)| v))
     }
 
+    // A deferred function already has a portable scheme. Publishing
+    // its type alone must not instantiate a definition.
+    fn export_scheme<'a>(&'a self, export: &'a exports::Export<'_>) -> Option<&'a Arc<Scheme>> {
+        match export {
+            exports::Export::Deferred(i) => Some(self.deferred.as_ref()?.scheme(*i)),
+            exports::Export::Global(key) => self.stored.original(key, self.linked_value(key)?),
+            exports::Export::Method(f) => f.inferred.get(),
+        }
+    }
+
     // Linked reexports keep the canonical key even across library boundaries.
     fn linked_value(&self, key: &str) -> Option<&Data> {
         let value = self.globals.get(key).or_else(|| self.bundled.imported(key));
@@ -1725,6 +2121,12 @@ impl Driver<'_> {
             && let Some(key) =
                 link.value_key(position, name, site, || self.globals.get(name).is_some())?
         {
+            if let Some(slots) = &self.deferred
+                && let Some((i, item)) = link.file_local(name, key)
+                && let Some(value) = slots.get(i, item, &self.library)
+            {
+                return Ok(Some((value, Some(key))));
+            }
             return self
                 .linked_value(key)
                 .map(|v| Some((v, Some(key))))
@@ -1816,4 +2218,41 @@ fn single(n: &Node) -> Check<Node> {
         return Err(unsupported(n));
     }
     Ok(x)
+}
+
+// Derived GreenNode equality recurses through the entire tree. Keep
+// just the current pair of paths for deep bodies and patterns.
+pub(super) fn same_tree(left: &rowan::GreenNodeData, right: &rowan::GreenNodeData) -> bool {
+    use rowan::NodeOrToken::{Node, Token};
+    if std::ptr::eq(left, right) {
+        return true;
+    }
+    let mut path = smallvec::SmallVec::<[_; 8]>::new();
+    let mut pair = (left, right);
+    loop {
+        let (a, b) = pair;
+        if a.kind() != b.kind()
+            || a.text_len() != b.text_len()
+            || a.children().len() != b.children().len()
+        {
+            return false;
+        }
+        path.push(a.children().zip(b.children()));
+        loop {
+            let Some(kids) = path.last_mut() else {
+                return true;
+            };
+            match kids.next() {
+                Some((Node(a), Node(b))) => {
+                    pair = (a, b);
+                    break;
+                }
+                Some((Token(a), Token(b))) if a == b => {}
+                Some(_) => return false,
+                None => {
+                    path.pop();
+                }
+            }
+        }
+    }
 }

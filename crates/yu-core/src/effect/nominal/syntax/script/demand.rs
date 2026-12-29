@@ -32,8 +32,11 @@ pub struct RunInput<'a> {
     render: bool,
     prefer_registers: bool,
     input: Input<'a>,
+    warn: Option<&'a mut dyn FnMut(&Warning)>,
     #[cfg(not(target_family = "wasm"))]
     request: Option<cache::Request<'a>>,
+    #[cfg(not(target_family = "wasm"))]
+    lock: Option<&'a mut super::super::realm::Lock>,
 }
 
 enum Input<'a> {
@@ -112,8 +115,11 @@ impl Prelude {
             render,
             prefer_registers,
             input: Input::Check(self),
+            warn: None,
             #[cfg(not(target_family = "wasm"))]
             request: None,
+            #[cfg(not(target_family = "wasm"))]
+            lock: None,
         }
         .execute(execute)
     }
@@ -126,12 +132,33 @@ impl<'a> RunInput<'a> {
         render: bool,
         prefer_registers: bool,
     ) -> Result<Self, Diagnostic> {
+        Self::standard_with_lock(
+            text,
+            file,
+            render,
+            prefer_registers,
+            #[cfg(not(target_family = "wasm"))]
+            None,
+        )
+    }
+
+    #[doc(hidden)]
+    pub fn standard_with_lock(
+        text: &'a Arc<str>,
+        file: Option<&'a Path>,
+        render: bool,
+        prefer_registers: bool,
+        #[cfg(not(target_family = "wasm"))] mut lock: Option<&'a mut super::super::realm::Lock>,
+    ) -> Result<Self, Diagnostic> {
         #[cfg(not(target_family = "wasm"))]
         let request = file
             .filter(|_| prefer_registers)
             .and_then(|path| cache::Request::new(path, text));
         #[cfg(not(target_family = "wasm"))]
-        let input = match request.as_ref().and_then(cache::Request::load) {
+        let input = match request
+            .as_ref()
+            .and_then(|request| request.load(lock.as_deref_mut()))
+        {
             Some(image) => Input::Ready(Box::new(image)),
             None => Input::Check(Prelude::standard()?),
         };
@@ -143,9 +170,19 @@ impl<'a> RunInput<'a> {
             render,
             prefer_registers,
             input,
+            warn: None,
             #[cfg(not(target_family = "wasm"))]
             request,
+            #[cfg(not(target_family = "wasm"))]
+            lock,
         })
+    }
+
+    /// Report the advice of the checker before the program starts.
+    #[must_use]
+    pub fn warn(mut self, report: &'a mut dyn FnMut(&Warning)) -> Self {
+        self.warn = Some(report);
+        self
     }
 
     pub fn execute(
@@ -158,8 +195,11 @@ impl<'a> RunInput<'a> {
             render,
             prefer_registers,
             input,
+            warn,
             #[cfg(not(target_family = "wasm"))]
             request,
+            #[cfg(not(target_family = "wasm"))]
+            mut lock,
         } = self;
         let lib = match input {
             #[cfg(not(target_family = "wasm"))]
@@ -168,9 +208,29 @@ impl<'a> RunInput<'a> {
             }
             Input::Check(lib) => lib,
         };
-        let surface = lib.surface(text.clone()).map_err(ScriptError::Compile)?;
+        // A locking run must finish checking before any initialization.
+        #[cfg(not(target_family = "wasm"))]
+        let locking = lock.as_ref().is_some_and(|plan| plan.requires_full_check());
+        #[cfg(target_family = "wasm")]
+        let locking = false;
+        let surface = lib
+            .surface_for_lock(
+                text.clone(),
+                file,
+                #[cfg(not(target_family = "wasm"))]
+                lock.as_deref_mut(),
+            )
+            .map_err(ScriptError::Compile)?;
         let link = lib
-            .link_script(&surface, file, false, None, None)
+            .link_with_lock(
+                &surface,
+                file,
+                false,
+                None,
+                None,
+                #[cfg(not(target_family = "wasm"))]
+                lock,
+            )
             .map_err(ScriptError::Compile)?;
         let mut renderer;
         let mut literals = None;
@@ -186,10 +246,15 @@ impl<'a> RunInput<'a> {
         } else {
             lib
         };
-        let split = Partition::read(&surface.root);
+        // The partitioner has no edges for a file's infix bindings.
+        let split = if locking || surface.sites.infixes.active() {
+            None
+        } else {
+            Partition::read(&surface.root)
+        };
         let compile = |items: Option<&[Node]>, inspection: Option<Inspection<'_>>| {
             let entry = Entry::new(file, Some(text));
-            lib.compile_body(
+            let compiled = lib.compile_body(
                 surface.clone(),
                 &link,
                 &entry,
@@ -197,8 +262,10 @@ impl<'a> RunInput<'a> {
                 inspection,
                 None,
                 items.map(Reuse::Items),
-            )
-            .map_err(|e| entry.publish(e))
+            );
+            compiled
+                .map(|script| (script, entry.warnings.take()))
+                .map_err(|e| entry.publish(e))
         };
         let result = {
             let mut program = None;
@@ -206,10 +273,16 @@ impl<'a> RunInput<'a> {
             // The operation catalogue decides eligibility for remaining requests.
             let eligible = prefer_registers && literals.is_none() && registers(&surface);
             let inspection = eligible.then_some(Inspection::Cps(cps::Target::Prefer(&mut program)));
-            let script = compile(split.as_ref().map(|p| p.now.as_slice()), inspection)
+            let (script, warnings) = compile(split.as_ref().map(|p| p.now.as_slice()), inspection)
                 .map_err(ScriptError::Compile)?;
+            if let Some(warn) = warn {
+                warnings.iter().for_each(warn);
+            }
+            // A saved image runs without a check, so it could not repeat
+            // the warnings.
             #[cfg(not(target_family = "wasm"))]
             if split.is_none()
+                && warnings.is_empty()
                 && let (Some(request), Some(link), Some(image)) = (request, link.as_ref(), &program)
             {
                 let _ = request.publish(link, image);

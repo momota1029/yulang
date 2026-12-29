@@ -18,6 +18,146 @@ const PAIR: &str = "struct pair 'left 'right { right: 'right, left: 'left } with
 const AT: &str = "'a -> 'b -> 'c where 'a: Pick('b, answer = 'c)";
 
 #[test]
+fn a_generic_method_cannot_assume_a_tuple_width_for_its_parameter() {
+    let source = "struct Pair 'x 'y {v:'x,a:'y}
+role Extract 'a:
+    type out
+    our a.extract: out
+impl Extract (Pair 'x 'y):
+    type out = 'x
+    our x.extract = x.v.0";
+    let lib = Prelude::standard().unwrap();
+    for tail in ["", "\n(Pair {v:(3,4),a:true}).extract"] {
+        let input = format!("{source}{tail}");
+        let issue = lib
+            .compile_script(input.clone().into())
+            .err()
+            .expect(&input);
+        assert_eq!(issue.cause, Cause::InconsistentTypes);
+        assert_eq!(&input[issue.range], "x.v.0");
+    }
+    let tuple = source.replace("x.v.0", "(x.v,42).0");
+    let input = format!("{tuple}\n(Pair {{v:(3,4),a:true}}).extract");
+    assert_eq!(
+        compile(&input).run(&mut Vec::new(), 32).unwrap(),
+        ["(3, 4)"]
+    );
+}
+
+const EXTRACT: &str = "role Extract 'a:
+    type out
+    our a.extract: out";
+const RECORD: &str = "impl Extract ({v:'x,a:'y,..'r}):
+    type out = 'x
+    our x.extract = x.v";
+
+#[test]
+fn an_open_record_receiver_preserves_the_selected_fields_whole_type() {
+    for head in [RECORD.to_owned(), RECORD.replace("v:'x,a:'y", "a:'y,v:'x")] {
+        let source = format!(
+            "{EXTRACT}
+{head}
+pub f r=r.extract
+my r={{v:5,a:true,extract:11}}
+(r.extract,f r,(f {{a:1,v:[2,3]}})[0],(f {{v:(4,7),a:true}}).1,(f {{a:0,v:{{k:9,}}}}).k)"
+        );
+        let lib = Prelude::standard().unwrap();
+        let (script, types) = lib.inspect_script(source.clone().into()).unwrap();
+        assert_eq!(
+            types,
+            [(
+                "f".into(),
+                Some("'a -> 'b where 'a: Extract(out = 'b)".into())
+            )],
+            "{source}"
+        );
+        assert_eq!(
+            script.run(&mut Vec::new(), 256).unwrap(),
+            ["(11, 5, 2, 7, 9)"]
+        );
+    }
+}
+
+#[test]
+fn required_record_fields_select_a_unique_impl_before_resolving_its_output() {
+    let lib = Prelude::standard().unwrap();
+    let fail = |src: String| lib.compile_script(src.clone().into()).err().expect(&src);
+    for (arg, receiver) in [("{v:5,}", "record"), ("(Box {v:5,a:true})", "Box")] {
+        let src = format!(
+            "{EXTRACT}
+{RECORD}
+struct Box {{v:int,a:bool}}
+pub f x=x.extract
+f {arg}"
+        );
+        let issue = fail(src.clone());
+        assert_eq!(&src[issue.range], "extract");
+        assert_eq!(
+            issue.cause,
+            Cause::MissingImpl {
+                method: "extract".into(),
+                receiver: receiver.into(),
+            }
+        );
+    }
+    let overlap = format!(
+        "{EXTRACT}
+{RECORD}
+impl Extract ({{a:'z,..'rest}}):
+    type out = 'z
+    our x.extract = x.a
+pub f x=x.extract
+f {{v:5,a:true}}"
+    );
+    assert!(
+        matches!(fail(overlap).cause, Cause::AmbiguousImpl {method,candidates}
+        if method == "extract" && candidates.len() == 2)
+    );
+    for wrong in ["x.a", "x.v.0", "x.other", "[x.v]"] {
+        let src = format!(
+            "{EXTRACT}\n{}\n0",
+            RECORD.replace("= x.v", &format!("= {wrong}"))
+        );
+        assert_eq!(fail(src.clone()).cause, Cause::InconsistentTypes, "{src}");
+    }
+}
+
+#[test]
+fn a_record_impl_uses_only_keys_guaranteed_by_the_receivers_type() {
+    let entries = "impl Extract ({v:'x,..'r}):
+    type out='x
+    our x.extract=x.v
+impl Extract ({a:'x,..'r}):
+    type out='x
+    our x.extract=x.a
+pub f x=x.extract";
+    let source = format!(
+        "{EXTRACT}
+{entries}
+pub g(r:{{v:int,a?:bool}})=f r
+pub choose(b:bool)=f (if b: ({{v:3,a:true}}) else: ({{v:4,}}))
+(g {{v:1,a:true}},g {{v:2,}},choose true,choose false)"
+    );
+    assert_eq!(
+        compile(&source).run(&mut Vec::new(), 256).unwrap(),
+        ["(1, 2, 3, 4)"]
+    );
+    let source = format!(
+        "{EXTRACT}
+{RECORD}
+pub f x=x.extract
+pub g(r:{{v:int,a?:bool}})=f r
+g {{v:1,a:true}}"
+    );
+    let issue = Prelude::standard()
+        .unwrap()
+        .compile_script(source.into())
+        .err()
+        .unwrap();
+    assert!(matches!(issue.cause,Cause::MissingImpl {method,..} if method=="extract"));
+}
+
+#[test]
 fn the_declaration_survives_modules_currying_and_instantiation() {
     for body in ["at x k=x.pick k", "at x=x.pick"] {
         let source = format!(
@@ -99,6 +239,36 @@ our other x=at (pair {{left:1,right:false}}) (at (pair {{left:true,right:x}}) 0)
         compile(&src).run(&mut Vec::new(), 64).unwrap(),
         [r#"(42, false, "text", false)"#]
     );
+}
+
+#[test]
+fn a_failed_keyed_lookup_keeps_the_diagnostic_of_a_literal_key() {
+    for (decl, key, cause) in [
+        (PAIR.to_owned(), "\"s\"", Cause::Unknown("Pick".into())),
+        (
+            PAIR.replace("Pick bool", "Pick int"),
+            "0",
+            Cause::Ambiguous("pick".into()),
+        ),
+    ] {
+        let prelude = Prelude::standard().unwrap();
+        for call in ["p.pick", "read p"] {
+            let issue = |arg: &str| {
+                let src = format!(
+                    "{PICK}
+{decl}
+my p=pair {{left:1,right:false}}
+my read x k=x.pick k
+{call} {arg}"
+                );
+                prelude.compile_script(src.into()).err().unwrap()
+            };
+            let plain = issue(key);
+            let indexed = issue(&format!("[{key}][0]"));
+            assert_eq!(indexed.cause, cause);
+            assert_eq!(indexed.range, plain.range);
+        }
+    }
 }
 
 #[test]
@@ -852,6 +1022,79 @@ get \"abc\""
 }
 
 #[test]
+fn a_closed_associated_sequence_keeps_its_kind_and_invariant_element() {
+    let source = "struct Box {xs:array int}
+role Items 'b:
+    type out
+    our b.items: out
+impl Items Box:
+    type out = array int
+    our x.items = x.xs
+our vals x=x.items
+our direct (x:Box) = x.items";
+    let get = "\nmy b=Box {xs:[1],}\n";
+    for kind in ["array", "list"] {
+        let program = source.replace("out = array", &format!("out = {kind}"));
+        check(
+            &program,
+            &[
+                ("vals", "'a -> 'b where 'a: Items(out = 'b)"),
+                ("direct", &format!("Box -> {kind} int")),
+            ],
+        );
+        let src = format!(
+            "{program}{get}my c:list int=vals b\nmy xs:array int=b.xs\n(c,direct b,xs,c[0])"
+        );
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 32).unwrap(),
+            ["([1], [1], [1], 1)"]
+        );
+    }
+    let alias = format!(
+        "type I = int\ntype A = array (I)\n{}",
+        source.replace("out = array int", "out = (A)")
+    );
+    check(
+        &alias,
+        &[
+            ("vals", "'a -> 'b where 'a: Items(out = 'b)"),
+            ("direct", "Box -> array int"),
+        ],
+    );
+    let converted = source
+        .replace("out = array int", "out = array float")
+        .replace("= x.xs", "= [1]");
+    assert_eq!(
+        compile(&format!("{converted}{get}vals b"))
+            .run(&mut Vec::new(), 32)
+            .unwrap(),
+        ["[1.0]"]
+    );
+
+    let lib = Prelude::standard().unwrap();
+    for bad in [
+        source.replace("xs:array int", "xs:list int"),
+        source.replace("out = array int", "out = array float"),
+        source.replace("= x.xs", "= [1]+[2]"),
+        source.replace("= x.xs", "= [true]"),
+        format!("{source}{get}my c:list float=vals b\nc"),
+        format!(
+            "{}{get}my c:array int=vals b\nc",
+            source.replace("out = array", "out = list")
+        ),
+    ] {
+        assert_eq!(
+            lib.compile_script(bad.clone().into())
+                .err()
+                .expect(&bad)
+                .cause,
+            Cause::InconsistentTypes,
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn a_nominal_output_checks_the_open_body_even_for_a_direct_field() {
     let source = "struct tag {text:str}
 struct token {v:tag}
@@ -979,6 +1222,83 @@ first()"#;
             .compile_script(wrong.into())
             .is_err()
     );
+}
+
+const FIRST: &str = "role Input 'a:
+    type v
+    our a.src: v
+impl Input (list int):
+    type v = int
+    our xs.src=xs[0]
+impl Input (list rat):
+    type v = rat
+    our xs.src=xs[0]
+impl Input (list float):
+    type v = float
+    our xs.src=xs[0]
+my f x=x.src";
+
+#[test]
+fn a_selected_list_method_sees_its_numeric_element_representation() {
+    for body in [
+        "(f [1,2.0], ([1,1/2]).src, f ([1]+[2.0]))",
+        "my go xs=f xs\nmy mk ()=[1,1/2]\n(go [1,2.0],go (mk()),go ([1.0]+[2]))",
+    ] {
+        let src = format!("{FIRST}\n{body}");
+        let out = compile(&src).run(&mut Vec::new(), 32).unwrap();
+        assert_eq!(out, ["(1.0, 1/1, 1.0)"], "{src}");
+    }
+}
+
+#[test]
+fn a_list_method_can_use_evidence_from_a_range_or_a_mapped_division() {
+    let src = format!(
+        r"{FIRST}
+(f [..(1..2)], f ([1,2].map: \x -> x/3))"
+    );
+    let out = compile(&src).run(&mut Vec::new(), 32).unwrap();
+    assert_eq!(out, ["(1, 1/3)"]);
+}
+
+#[test]
+fn a_mapped_list_cell_converts_writes_at_the_selected_element_type() {
+    let src = format!(
+        r"{FIRST}
+my $xs=[1,2].map: \x -> x/3
+&xs[0]=2
+f $xs"
+    );
+    let out = compile(&src).run(&mut Vec::new(), 32).unwrap();
+    assert_eq!(out, ["()", "2/1"]);
+    let bad = src.replace("[0]=2", "[0]=true");
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .is_err()
+    );
+}
+
+#[test]
+fn a_list_instance_must_agree_with_all_writes_even_if_the_body_ignores_the_list() {
+    let methods = "role Read 'a:
+    our a.read: int
+impl Read (list bool) {our xs.read=1}
+impl Read (list int) {our xs.read=2}
+my read x=x.read";
+    let prelude = Prelude::standard().unwrap();
+    for write in [
+        "&xs=[false]",
+        "&xs[0]=false",
+        "my $ys = $xs\n&ys=[false]",
+        "my $ys = $xs\n&ys[0]=false",
+    ] {
+        let src = format!("{methods}\nmy $xs=[1]\nmy chosen=read $xs\n{write}\nchosen");
+        assert!(
+            prelude.compile_script(src.as_str().into()).is_err(),
+            "{src}"
+        );
+    }
 }
 
 #[test]

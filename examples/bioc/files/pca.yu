@@ -1,4 +1,4 @@
-// Run from the repository root with a native Yulang CLI.
+// Run from the repository root with a native Yuami CLI.
 use std::bioc::files::*
 use std::bioc::file_pca::*
 

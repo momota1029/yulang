@@ -1,0 +1,11 @@
+version	task	instructions
+baseline-ir	bit	4222993
+baseline-ir	direct	1139547127
+baseline-ir	int	2224490
+baseline-ir	plain	2224369
+baseline-ir	reverse	1174947325
+accept-ir	bit	4222997
+accept-ir	direct	1022367
+accept-ir	int	2224494
+accept-ir	plain	2224366
+accept-ir	reverse	2227789

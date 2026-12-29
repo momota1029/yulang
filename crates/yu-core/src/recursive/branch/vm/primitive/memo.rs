@@ -35,6 +35,8 @@ struct DecimalColumn {
 }
 
 impl DecimalColumn {
+    const MAX_FIELDS: usize = 4096;
+
     fn matches(&self, items: &[Value]) -> bool {
         self.fields.len() == items.len()
             && self.fields.iter().zip(items).all(
@@ -45,7 +47,7 @@ impl DecimalColumn {
     fn remember(items: &[Value], values: &List) -> Option<Self> {
         // At most 128 KiB of digit strings, with bounded integer sizes.
         // Empty output is the failure sentinel, not a reusable prefix.
-        if items.len() > 4096 || values.slice().is_empty() {
+        if items.len() > Self::MAX_FIELDS || values.len() == 0 {
             return None;
         }
         let fields = items
@@ -127,8 +129,10 @@ impl Memo {
         let Slot::List(source) = inputs.get(call.args[0])? else {
             return None;
         };
-        let items = source.slice();
-        if let Some(old) = &self.decimals
+        // Over-limit columns can never be cache keys. Do not force
+        // a packed text column into a value per field to check the key.
+        let key = (source.len() <= DecimalColumn::MAX_FIELDS).then(|| source.slice());
+        if let (Some(old), Some(items)) = (&self.decimals, key)
             && old.matches(items)
         {
             *outputs.first_mut()? = Slot::List(old.values.clone());
@@ -140,7 +144,7 @@ impl Memo {
         }
         let result = call.calculate(inputs, outputs)?;
         if let (Ok(()), [Slot::List(values)]) = (&result, outputs) {
-            self.decimals = DecimalColumn::remember(items, values);
+            self.decimals = key.and_then(|items| DecimalColumn::remember(items, values));
         }
         Some(result)
     }

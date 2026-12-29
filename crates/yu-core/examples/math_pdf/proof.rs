@@ -17,7 +17,7 @@ use wasm_bindgen::prelude::*;
 use yu_core::effect::nominal::syntax::SourceFile;
 use yu_core::effect::nominal::syntax::{
     Cause,
-    script::{Host, ManuscriptSession, RunError},
+    script::{ManuscriptSession, RunError},
 };
 use yu_core::typeset::deferred::Evaluate;
 use yu_core::typeset::pdf::{
@@ -97,7 +97,10 @@ pub struct Preview {
     pub(super) lines: LineCache,
     fonts: print::Faces,
     tables: Rc<[measure::Table; 1]>,
+    // Only the header changes when an edit needs new samples or runs.
     arguments: Vec<String>,
+    metrics: Rc<[i32]>,
+    math_samples: String,
     editing: bool,
     #[cfg(not(target_arch = "wasm32"))]
     saved: Option<Saved>,
@@ -163,8 +166,11 @@ pub struct SlideInfo {
     pub end: usize,
 }
 
-fn slide_index(paragraphs: &[mixed::Paragraph]) -> Vec<SlideInfo> {
-    let mut slides: Vec<_> = mixed::slide_pages(paragraphs)
+fn slide_index(
+    paragraphs: &[mixed::Paragraph],
+    pages: Vec<std::ops::Range<usize>>,
+) -> Vec<SlideInfo> {
+    let mut slides: Vec<_> = pages
         .into_iter()
         .map(|range| SlideInfo {
             title: String::new(),
@@ -362,9 +368,7 @@ impl Preview {
         if !tables[0].install_script(bytes) {
             return false;
         }
-        self.arguments.truncate(2);
-        self.arguments
-            .extend(tables[0].values().map(|n| n.to_string()));
+        self.metrics = tables[0].values().collect();
         true
     }
 
@@ -408,6 +412,8 @@ impl Preview {
             fonts: self.fonts.clone(),
             tables: self.tables.clone(),
             arguments: self.arguments.clone(),
+            metrics: self.metrics.clone(),
+            math_samples: self.math_samples.clone(),
             editing: true,
             #[cfg(not(target_arch = "wasm32"))]
             saved: None,
@@ -432,8 +438,8 @@ impl Preview {
             symbols
         };
         let table = measure::table(&math, symbols, true)?;
-        let mut arguments = vec!["--flow".into(), symbols.to_owned()];
-        arguments.extend(table.values().map(|n| n.to_string()));
+        let arguments = vec!["--flow".into(), symbols.to_owned()];
+        let metrics = table.values().collect();
         Ok(Self {
             entry: entry.into(),
             compiler,
@@ -445,6 +451,8 @@ impl Preview {
             },
             tables: Rc::new([table]),
             arguments,
+            metrics,
+            math_samples: String::new(),
             editing: false,
             #[cfg(not(target_arch = "wasm32"))]
             saved: None,
@@ -456,6 +464,24 @@ impl Preview {
     }
 
     pub fn compose(
+        &mut self,
+        files: &HashMap<PathBuf, Arc<str>>,
+        english: bool,
+    ) -> Result<Proof, Problem> {
+        // Only retry when a page suffix inside a formula needs a
+        // different measure. Keep the preceding revision's samples.
+        for pass in 0..3 {
+            let proof = self.compose_pass(files, english)?;
+            let samples = &proof.edition.scene.math_samples;
+            if self.math_samples == *samples || pass == 2 {
+                return Ok(proof);
+            }
+            self.math_samples.clone_from(samples);
+        }
+        unreachable!()
+    }
+
+    fn compose_pass(
         &mut self,
         files: &HashMap<PathBuf, Arc<str>>,
         english: bool,
@@ -478,17 +504,18 @@ impl Preview {
             })
             .map_err(|e| {
                 let path = e.source.as_deref().unwrap_or(entry);
+                let body_message = e.yumark_body_message(english);
                 let Some(file) = files.get(path).filter(|s| s.get(e.range.clone()).is_some())
                 else {
+                    let message = body_message.unwrap_or_else(|| format!("{:?}", e.cause));
                     return Problem::Message(format!(
-                        "{}:{}..{}  {:?}",
+                        "{}:{}..{}  {message}",
                         path.display(),
                         e.range.start,
-                        e.range.end,
-                        e.cause
+                        e.range.end
                     ));
                 };
-                let message = match e.cause {
+                let message = body_message.unwrap_or_else(|| match e.cause {
                     Cause::Unknown(name) if english => format!("Unknown name “{name}”"),
                     Cause::Duplicate(name) if english => format!("Duplicate name “{name}”"),
                     Cause::Ambiguous(name) if english => format!("Ambiguous name “{name}”"),
@@ -496,17 +523,32 @@ impl Preview {
                     Cause::Duplicate(name) => format!("「{name}」が重複しています"),
                     Cause::Ambiguous(name) => format!("「{name}」の候補が複数あります"),
                     cause => format!("{cause:?}"),
-                };
+                });
                 diagnostic(&message, path, file, e.range)
             })?;
         let compiled = now();
+        // A document with only equation tags can have no other string
+        // literals in math. Collect those runs before the empty fast path.
+        texts::reference_texts(
+            std::iter::once(source.as_ref())
+                .chain(script.render_sources().iter().map(|s| s.text())),
+            &mut literals,
+        );
         let slides = texts::slide_math(source);
-        let bodies = if slides || texts::japanese_article(source) || texts::sans_text(source) {
+        let bodies = if slides
+            || texts::japanese_article(source)
+            || texts::sans_text(source)
+            || texts::ams_text(source)
+        {
             &self.fonts.bodies[..]
         } else {
             &self.fonts.bodies[..2]
         };
         let mut args = std::borrow::Cow::Borrowed(&self.arguments);
+        if !self.math_samples.is_empty() {
+            args.to_mut()
+                .splice(1..1, ["--mpages".into(), self.math_samples.clone()]);
+        }
         let texts = if literals.is_empty() && !slides {
             texts::Texts::default()
         } else {
@@ -515,11 +557,11 @@ impl Preview {
         let mut out = Vec::new();
         let mut location = None;
         let (_, boxes) = script
-            .run_with_resource_diagnostics(
+            .run_preview_with_metrics(
                 &mut out,
                 65_536,
-                Host::Preview,
                 &args,
+                &self.metrics,
                 |name| {
                     files
                         .get(&entry.with_file_name(name))
@@ -767,7 +809,10 @@ impl Layout<'_> {
         let lines = &mut *self.lines;
         let bodies = if texts::extended(commands) {
             &fonts.bodies[..]
-        } else if texts::english_article(commands) || texts::extra_latin(commands) {
+        } else if texts::english_article(commands)
+            || texts::grid_roman(commands)
+            || texts::extra_latin(commands)
+        {
             &fonts.bodies[..fonts.bodies.len().min(7)]
         } else {
             &fonts.bodies[..2]
@@ -863,7 +908,7 @@ impl Layout<'_> {
         })?;
         starts.resize(pages.len() + 1, entries.len());
         #[allow(unused_mut)]
-        let mut slides = slide_index(&paragraphs);
+        let mut slides = slide_index(&paragraphs, std::mem::take(&mut print.slide_pages));
         #[cfg(not(target_arch = "wasm32"))]
         if slides.len() == insertions.len() {
             for (slide, points) in slides.iter_mut().zip(insertions) {
@@ -912,6 +957,7 @@ impl Layout<'_> {
             },
             slides,
         };
+        scene.math_samples = labels.math_samples();
         Ok(Proof {
             #[cfg(any(target_arch = "wasm32", test))]
             captured: None,

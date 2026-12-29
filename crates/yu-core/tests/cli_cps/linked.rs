@@ -6,7 +6,11 @@ use yu_core::effect::nominal::syntax::{
     script::{Host, RunError, RunTarget, ScriptError},
 };
 
-fn compare(text: &str, file: Option<&Path>, depth: usize) -> (String, Result<(), ScriptError>) {
+pub(super) fn compare(
+    text: &str,
+    file: Option<&Path>,
+    depth: usize,
+) -> (String, Result<(), ScriptError>) {
     compare_host(text, file, depth, Host::Preview, &[])
 }
 
@@ -39,6 +43,19 @@ fn compare_host(
     assert_eq!(format!("{result:?}"), format!("{expected:?}"), "{text}");
     assert_eq!(actual, reference);
     (String::from_utf8(actual).unwrap(), result)
+}
+
+#[test]
+fn linked_pattern_publishes_each_result_of_one_initializer() {
+    let src = r#"mod coords:
+    pub (d,k) = {say "once"; (10,4)}
+    my (d,k) = (k,d)
+    pub swapped() = (d,k)
+use coords::k as terms
+say: (coords::d,terms,coords::swapped())"#;
+    let (out, result) = compare(src, None, 100);
+    result.unwrap();
+    assert_eq!(out, "once\n(10, 4, (4, 10))\n");
 }
 
 #[test]

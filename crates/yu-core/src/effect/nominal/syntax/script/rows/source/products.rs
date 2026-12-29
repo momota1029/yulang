@@ -9,24 +9,37 @@ pub(super) fn annotate(
     g: &mut Graph,
     id: Id,
     group: Node,
-    input: bool,
+    site: ValueSite,
+    variables: &mut HashMap<String, Id>,
 ) -> Option<()> {
-    let signature = effects::packet::Payload::annotated_product(&group, d.types_at(&group)).ok()?;
-    columns(
+    let input = site.input();
+    let signature = effects::packet::Payload::annotated_product(&group, d, site.header()).ok()?;
+    // Share the enclosing declaration's variables across all tagged
+    // fields and both views, even when no field is projected.
+    let mut callbacks = Callbacks {
+        values: std::mem::take(variables),
+        ..Callbacks::default()
+    };
+    let accepted = columns(
         d,
         g,
         id,
         &signature,
-        Mode::Annotation,
-        &mut Callbacks::default(),
-    )?;
-    if input {
-        // The body must admit every well-typed value, including all
-        // combinations of missing fields at each level.
-        let sample = g.port();
-        shape(d, g, sample, &signature, true)?;
-        g.flow(sample, id);
-    }
+        Mode::Annotation { input },
+        &mut callbacks,
+    )
+    .and_then(|()| {
+        if input {
+            // The body must admit every well-typed value, including all
+            // combinations of missing fields at each level.
+            let sample = g.port();
+            columns(d, g, sample, &signature, Mode::Provided, &mut callbacks)?;
+            g.flow(sample, id);
+        }
+        Some(())
+    });
+    *variables = callbacks.values;
+    accepted?;
     if group.kind() == K::NamedRecordType {
         g.closed_record_annotations.insert(id, group);
     }
@@ -200,11 +213,12 @@ impl Callbacks {
 enum Mode {
     Provided,
     Demand,
-    Annotation,
+    Annotation { input: bool },
 }
 
 pub(super) fn annotate_leaf(g: &mut Graph, id: Id, ty: Payload, provided: bool) -> Option<()> {
     match ty {
+        Payload::Top => g.annotate_top(id),
         Payload::Scalar(b) => g.annotate(id, b),
         Payload::List(item) => g.pin_list(id, item, provided),
         Payload::Packet(_)
@@ -225,6 +239,11 @@ pub(super) fn annotate_leaf(g: &mut Graph, id: Id, ty: Payload, provided: bool) 
 
 pub(super) fn leaf(g: &mut Graph, ty: Payload, provided: bool) -> Option<Id> {
     match ty {
+        Payload::Top => {
+            let id = g.port();
+            g.annotate_top(id);
+            Some(id)
+        }
         Payload::Scalar(b) if provided => Some(g.literal(b)),
         Payload::Scalar(b) => {
             let id = g.port();
@@ -260,7 +279,11 @@ pub(super) fn annotate_endpoint(
         let declared = endpoint(d, g, ty, provided)?;
         if provided {
             g.flow(declared, id);
+            // The supplied result must fit also when nothing calls it.
+            let required = endpoint(d, g, ty, false)?;
+            g.flow(id, required);
         } else {
+            g.declared_input(id, declared);
             g.flow(id, declared);
         }
         Some(())
@@ -353,6 +376,7 @@ pub(super) fn construct_closed(
     }
     let demand = g.port();
     g.product(demand, columns, false);
+    let record = g.expected(record, demand);
     g.flow(record, demand);
     nominal(d, g, d.attached.layouts.get(name)?.id, true)
 }
@@ -422,7 +446,44 @@ fn columns(
         if col.optional {
             g.optional.entry(id).or_default().insert(key.clone());
         }
-        let item = if let Some(nested) = col.nested() {
+        let item = if col.top() {
+            let port = g.port();
+            g.annotate_top(port);
+            port
+        } else if let Some(ty) = col.structural_annotation() {
+            let port = g.port();
+            annotate_value(d, g, port, ty, provided)?;
+            port
+        } else if let Some((key, path)) = col.open() {
+            let input = provided || matches!(mode, Mode::Annotation { input: true });
+            let leaf = g.header_variable(&mut callbacks.values, key.map(str::to_owned), input)?;
+            if path.is_empty() {
+                leaf
+            } else {
+                let port = g.port();
+                data_fields::bind_collection(d, g, port, path, leaf, provided)?;
+                port
+            }
+        } else if col.headers() {
+            let name = leaf(
+                g,
+                super::super::Payload::Scalar(Bound::scalar(Base::Str)),
+                provided,
+            )?;
+            let value = opaque(g, text::BYTES, provided);
+            let item = g.port();
+            g.product(
+                item,
+                [(Field::Index(0), name), (Field::Index(1), value)].into(),
+                provided,
+            );
+            g.list(item, provided)
+        } else if let Some(tags) = col.tags() {
+            let port = g.port();
+            let input = provided || matches!(mode, Mode::Annotation { input: true });
+            symbols::annotate(d, g, port, tags, &mut callbacks.values, input)?;
+            port
+        } else if let Some(nested) = col.nested() {
             let port = g.port();
             columns(d, g, port, nested, mode, callbacks)?;
             port
@@ -431,7 +492,7 @@ fn columns(
             let port = g.port();
             g.pin_array(port, Bound::scalar(item), provided);
             port
-        } else if matches!(mode, Mode::Annotation) {
+        } else if matches!(mode, Mode::Annotation { .. }) {
             let port = g.port();
             annotate_leaf(g, port, col.leaf()?, false)?;
             port
@@ -454,16 +515,8 @@ fn columns(
         }
         _ => return None,
     }
-    if matches!(mode, Mode::Annotation) {
-        let written = fields
-            .keys()
-            .map(|key| {
-                let required = matches!(key, Field::Name(_)) && !g.is_optional(id, key);
-                (key.clone(), required)
-            })
-            .collect();
-        g.declared_record_presence
-            .insert(id, Arc::new(defaults::RecordPresence { written }));
+    if matches!(mode, Mode::Annotation { .. }) {
+        g.record_presence(id, &fields);
     }
     g.product(id, fields, provided);
     Some(())
@@ -809,6 +862,34 @@ impl Source<'_, '_> {
         now: Id,
         slots: &mut HashMap<String, Id>,
     ) {
+        // A $ binding has a sigil token and exports no immutable name.
+        // Solve the written type of a mutable product or list just as
+        // for a local binding. Its initializer alone can be narrower.
+        if let Some(head) = pat.first_child()
+            && head.kind() == K::IdentifierPattern
+            && tokens(&head)
+                .next()
+                .is_some_and(|t| t.kind() == K::SigilIdentifier && t.text().starts_with('$'))
+        {
+            if let Some(ann) = head.next_sibling() {
+                if ann.kind() == K::PatternTypeAnnotation
+                    && let Ok(ty) = one(&ann, K::TypeExpression)
+                    && (self.d.is_list_annotation(&ty)
+                        || ty.children().any(|n| {
+                            matches!(n.kind(), K::NamedRecordType | K::ParenthesizedTypeGroup)
+                        })
+                        || self.d.types_at(&ty).aliases.record(&ty, false).is_some()
+                        || self.d.types_at(&ty).aliases.plain_at(&ty).is_some())
+                    && let Some(center) = self.ascribe(value, &ty)
+                {
+                    self.g.list_constructions.push((head, center));
+                }
+            } else {
+                self.g.inferred_cell = Some(self.g.list_constructions.len());
+                self.g.list_constructions.push((head, value));
+            }
+            return;
+        }
         if let Ok([head, ann]) = children(pat, [K::IdentifierPattern, K::PatternTypeAnnotation]) {
             if let Ok(ty) = one(&ann, K::TypeExpression)
                 && let Ok(name) = identifier(&head)
@@ -886,19 +967,18 @@ impl Source<'_, '_> {
     }
 
     pub(super) fn parens(&mut self, n: &Node, now: Id) -> Option<Id> {
-        if n.first_child().is_none() {
+        let mut fields = n.children().peekable();
+        let Some(first) = fields.next() else {
             return Some(self.g.literal(Bound::UNIT));
-        }
-        if !syntax::comma(n)
-            && let Ok(inner) = single(n)
-        {
-            let (id, exit) = self.completed_expression(&inner, now)?;
+        };
+        if fields.peek().is_none() && !syntax::comma(n) {
+            let (id, exit) = self.completed_expression(&first, now)?;
             self.note_strict_exit(id, n, exit);
             return Some(id);
         }
         let mut items = Product::new();
         let mut exit = None;
-        for (i, field) in n.children().enumerate() {
+        for (i, field) in std::iter::once(first).chain(fields).enumerate() {
             let (item, leaves) = self.completed_expression(&field, now)?;
             exit = exit.or(leaves);
             items.insert(Field::Index(i), item);
@@ -909,8 +989,9 @@ impl Source<'_, '_> {
         Some(id)
     }
 
-    pub(super) fn record(&mut self, n: &Node, now: Id) -> Option<Id> {
+    pub(super) fn record(&mut self, n: &Node, now: Id, argument: bool) -> Option<Id> {
         let mut record = product::Record::default();
+        let mut sites = Product::new();
         let mut exit = None;
         for stmt in n
             .children()
@@ -921,20 +1002,27 @@ impl Source<'_, '_> {
             let (item, leaves) = self.completed_expression(&rhs, now)?;
             exit = exit.or(leaves);
             if let Some(name) = key {
-                record.field(Field::Name(name), item);
+                let field = Field::Name(name);
+                if argument && self.g.has_casts() {
+                    sites.entry(field.clone()).or_insert((item, rhs));
+                }
+                record.field(field, item);
             } else {
                 record.extend(self.g, item)?;
             }
         }
         let id = self.g.port();
         record.finish(self.g, id)?;
+        if !sites.is_empty() {
+            self.g.construction_fields(id, sites);
+        }
         self.note_strict_exit(id, n, exit);
         Some(id)
     }
 
     pub(super) fn actual(&mut self, node: &Node, now: Id) -> Option<Id> {
         if let Some(record) = syntax::argument_record(node) {
-            self.record(&record, now)
+            self.record(&record, now, true)
         } else {
             self.expr(node, now)
         }

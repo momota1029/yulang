@@ -1,4 +1,5 @@
 use super::*;
+mod insertion;
 
 fn compare(session: &mut Incremental, source: &str) -> String {
     let (script, types) = session.inspect_script(source.into()).unwrap();

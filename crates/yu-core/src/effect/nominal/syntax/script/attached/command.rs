@@ -18,7 +18,7 @@ impl Driver<'_> {
         let target = match answer {
             ValueOf::Fixed(base) => Some(base),
             ValueOf::Input(actual) => actual.upper_tag(),
-            ValueOf::Nominal(_) => None,
+            ValueOf::Nominal(_) | ValueOf::Sequence(..) => None,
         };
         let Some(target) = target else {
             // Structural answers have no primitive conversion.

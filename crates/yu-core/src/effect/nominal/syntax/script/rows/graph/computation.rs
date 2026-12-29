@@ -6,6 +6,38 @@ use project::Boundary;
 pub(super) mod observations;
 
 impl Graph {
+    // §5.5, ScriptRows.Callback.projected. A partial operation
+    // filter cannot discharge an incoming callback parent. Wait until
+    // the consumer of each computation has supplied its own exclusions.
+    pub(super) fn restrict_callback_filters(&mut self) {
+        let Some(siblings) = &self.siblings else {
+            return;
+        };
+        if self.handled.is_empty() || self.callback_rows.is_empty() {
+            return;
+        }
+        for (id, keys) in self.handled.edit() {
+            if !self.callback_rows.contains(id) {
+                continue;
+            }
+            keys.sort_unstable();
+            keys.dedup();
+            let mut partial = HashSet::new();
+            for group in keys.chunk_by(|x, y| x.0 == y.0) {
+                let parent = group[0].0;
+                if let Some(ops) = siblings.get(&parent)
+                    && !group.iter().map(|key| key.1).eq(ops.iter().copied())
+                {
+                    partial.insert(parent);
+                    if let Some(family) = &mut self.families {
+                        family.caught.extend(group.iter().map(|&key| (*id, key)));
+                    }
+                }
+            }
+            keys.retain(|key| !partial.contains(&key.0));
+        }
+    }
+
     // Reopening an arrow preserves its argument contract even inside
     // a record origin or a default template. Only local grants are
     // evidence for method lookup (Graph::known).
@@ -19,12 +51,14 @@ impl Graph {
         let Some(arrow) = outer.ports[value].arrow else {
             return;
         };
-        if let Some(grant) = outer.grants.get(&arrow.latent) {
+        if let Some(mut grant) = outer.contract(arrow.latent).cloned() {
             let latent = self.materialize(input).latent;
-            self.grants.insert(latent, grant.clone());
-        } else if let Some(grant) = outer.opened.get(&arrow.latent) {
-            let latent = self.materialize(input).latent;
-            self.opened.insert(latent, grant.clone());
+            grant.captured = true;
+            if outer.grants.contains_key(&arrow.latent) {
+                self.grants.insert(latent, grant);
+            } else {
+                self.opened.insert(latent, grant);
+            }
         }
     }
 
@@ -271,7 +305,10 @@ impl Graph {
             let shared = self.row();
             self.rows[shared] = std::mem::take(&mut self.rows[site]);
             for &origin in origins.iter() {
-                self.consume(shared, origin, mask.clone(), site);
+                let cut = self.consume(shared, origin, mask.clone(), site);
+                if self.callback_rows.contains(&site) {
+                    self.callback_rows.insert(cut);
+                }
             }
             #[cfg(test)]
             if let Some(log) = &mut trace {

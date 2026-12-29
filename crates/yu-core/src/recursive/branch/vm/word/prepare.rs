@@ -55,13 +55,13 @@ impl CallPlan {
         let image = program.image();
         // Body zero is the dummy module entry. Ignore the potentially large
         // private initializer suffix, including every mutable document input.
-        let public = &image.bodies[..image.public()];
-        if public.len() <= 1 || !public.iter().any(|b| arithmetic(&b.code)) {
+        let count = image.public();
+        let public = || image.bodies.iter().take(count);
+        if count <= 1 || !public().any(|b| arithmetic(&b.code)) {
             return None;
         }
         let mut sites = Vec::new();
-        let mut bodies = public
-            .iter()
+        let mut bodies = public()
             .map(|body| {
                 if body.code.iter().any(|i| matches!(i, I::Capture(_))) {
                     return Vec::new();
@@ -72,8 +72,7 @@ impl CallPlan {
         // Image::ordered guarantees public call targets. If any tape is
         // missing, exclude its SCC and every transitive caller before entry.
         if bodies.iter().any(Vec::is_empty) {
-            let edges = public
-                .iter()
+            let edges = public()
                 .map(|body| {
                     body.entries
                         .stored()
@@ -83,7 +82,7 @@ impl CallPlan {
                         .collect::<Vec<_>>()
                 })
                 .collect::<Vec<_>>();
-            let blocked = (0..public.len()).filter(|&i| bodies[i].is_empty());
+            let blocked = (0..count).filter(|&i| bodies[i].is_empty());
             let groups = crate::recursive::graph::partition(&edges, blocked);
             for (i, body) in bodies.iter_mut().enumerate() {
                 if !groups.safe[groups.index[i]] {

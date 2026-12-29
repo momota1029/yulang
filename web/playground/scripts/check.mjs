@@ -327,6 +327,37 @@ for (const signature of [
     }
 }
 
+// A written name remains checked even if its containing callback type
+// is not elaborated because the declaration is never used.
+for (const arrow of [
+    "(missing, int) -> int",
+    "(int -> missing) -> int",
+    "int -> (int, missing)",
+    "int -> { x: missing }",
+    "int -> list (missing,int)",
+    "list missing -> int",
+    "int -> [_] (missing,int)",
+]) {
+    const program = `my missing=10\npub f(g: ${arrow}): int = 1\nsay 3`;
+    const {error, stdout} = run(program);
+    const start = program.lastIndexOf("missing");
+    assert.equal(error?.message, 'Unknown("missing")', program);
+    assert.equal(error.start, start, program);
+    assert.equal(error.end, start + "missing".length, program);
+    assert.equal(stdout, "", program);
+}
+for (const arrow of [
+    "(int, 'a) -> 'a",
+    "int -> ['e] (int, 'a)",
+    "int -> { missing: int }",
+    "list (int,int) -> int",
+]) {
+    const program = `pub f(g: ${arrow}): int = 1\nsay 3`;
+    const result = run(program);
+    assert.equal(result.error, null, program);
+    assert.equal(result.stdout, "3\n", program);
+}
+
 const dormantChoice = `pub pick x = case x:
     (y, 0) | (1, z) -> 1
     _ -> 9`;
@@ -1262,6 +1293,20 @@ assert.equal(namedHandlerRestored.error, null);
 assert.deepEqual(namedHandlerRestored.types, namedHandlerGood.types);
 assert.deepEqual(namedHandlerRestored.roots, namedHandlerGood.roots);
 
+const lexicalReferenceAnnotation = read("../../../crates/yu-core/tests/fixtures/lexical-reference-annotation.yu").toString("utf8");
+const lexicalReferenceResult = run(lexicalReferenceAnnotation);
+assert.equal(lexicalReferenceResult.error, null);
+assert.equal(lexicalReferenceResult.stdout, "local\nstart\n");
+for (const scope of [
+    "struct ref 'e 'a { own: 'a }",
+    "mod foreign:\n    pub struct ref 'e 'a { own: 'a }\nuse foreign::ref",
+]) {
+    const source = scope + '\nmy $s = "x"\nmy actual: ref _ str = &s\nsay 3';
+    const bad = run(source);
+    assert.notEqual(bad.error, null, source);
+    assert.equal(bad.stdout, "", source);
+}
+
 const referenceCenter = `type label = str
 pub read (r: std::prelude::ref 'e (label)) = r.get()
 {my $buffer = "start"; my r: std::prelude::ref _ ((label)) = &buffer; read r}`;
@@ -1762,7 +1807,23 @@ for (const source of [directRecordWithList, aliasedRecordWithList]) {
     assert.deepEqual(result.roots, ["42"]);
     assert.equal(result.stdout, "seen\n");
 }
-assert.ok(run("type bad = {values:list (list int)}\n0").error);
+const nestedAliasDeclaration = run("type bad = {values:list (list int)}\n0");
+assert.equal(nestedAliasDeclaration.error, null);
+assert.deepEqual(nestedAliasDeclaration.roots, ["0"]);
+assert.equal(nestedAliasDeclaration.stdout, "");
+for (const original of [directRecordWithList, aliasedRecordWithList]) {
+    const source = original
+        .replaceAll("list (item)", "list (list (item))")
+        .replace("values:[42]", "values:[[42]]")
+        .replace(".values[0]", ".values[0][0]");
+    const result = run(source);
+    assert.equal(result.error, null);
+    assert.deepEqual(result.types, [
+        ["carry", "{values: list (list int)} -> [out] {values: list (list int)}"],
+    ]);
+    assert.deepEqual(result.roots, ["42"]);
+    assert.equal(result.stdout, "seen\n");
+}
 
 const groupedColumns = `type item = int
 DECLpub keep(p:SHAPE): [out] SHAPE = {say "seen"; p}
@@ -1790,7 +1851,6 @@ for (const shape of [plainColumns, parenthesizedColumns]) {
 }
 for (const [source, message, at] of [
     ["my r:{x:((int))}={x:(42,),}\nr", "InconsistentTypes", "{x:(42,),}"],
-    ["type invalid = {xs:(list (list int))}\n0", "Unsupported(TypeExpression)", "list int"],
     ["act carrier:\n    our take: (int, (int)) -> int\n0", "Unsupported(ParenthesizedTypeGroup)", "(int)"],
     ["act carrier:\n    our take: () -> (int, (int))\n0", "Unsupported(ParenthesizedTypeGroup)", "(int)"],
 ]) {
@@ -1798,6 +1858,15 @@ for (const [source, message, at] of [
     assert.equal(error.message, message);
     assert.equal(Buffer.from(source).subarray(error.start, error.end).toString(), at);
 }
+
+const groupedNestedAliasDeclaration = run("type invalid = {xs:(list (list int))}\n0");
+assert.equal(groupedNestedAliasDeclaration.error, null);
+assert.deepEqual(groupedNestedAliasDeclaration.roots, ["0"]);
+assert.equal(groupedNestedAliasDeclaration.stdout, "");
+const groupedNestedAlias = run("type payload = {xs:(list (list int))}\nmy p:payload={xs:[[42]],}\np.xs[0][0]");
+assert.equal(groupedNestedAlias.error, null);
+assert.deepEqual(groupedNestedAlias.roots, ["42"]);
+assert.equal(groupedNestedAlias.stdout, "");
 
 const singletonValueColumn = `type payload = {child:{one:((int,))},maybe?:(list int,)}
 pub pass(p:payload): [out] payload = {say "passed"; p}
@@ -2784,6 +2853,139 @@ for (const source of [
     assert.equal(bad.error.message, "InconsistentTypes", source);
     assert.equal(bad.stdout, "", source);
 }
+// A free ordinary branch result keeps the fixed arity of each alternative.
+const fixedProductJoin = run(read("../../../crates/yu-core/tests/fixtures/fixed-product-join.yu").toString("utf8"));
+assert.equal(fixedProductJoin.error, null);
+assert.equal(fixedProductJoin.stdout, "3\n0\n4\n0\n");
+assert.deepEqual(fixedProductJoin.roots, ["((1,), (1, 2), (1, 2), (1,), (1,), (1, 2), (3,), (0, 1), (4,), (-1, 0), (1,), (1, 2))"]);
+assert.deepEqual(fixedProductJoin.types, [
+    ["forward", "bool -> ((int,) | (int, int))"],
+    ["reverse", "bool -> ((int, int) | (int,))"],
+    ["by_case", "int -> ((int,) | (int, int))"],
+    ["dynamic", "int -> [out] ((int,) | (int, int))"],
+    ["recursive", "int -> ((int,) | (int, int))"],
+]);
+for (const source of [
+    "our f b = if b: (1,) else: (1,2)\nour g b={my x:(int,int)=f b;2}\nsay 3",
+    "our f b = if b: (1,) else: (1,2)\nour g(b:bool):(int,int)=f b\nsay 3",
+    "our f b = if b: ((1,),7) else: ((1,2),8)\nour g b={my x:((int,int),int)=f b;2}\nsay 3",
+]) {
+    const bad = run(source);
+    assert.ok(["Arity", "InconsistentTypes"].includes(bad.error?.message), source);
+    assert.equal(bad.stdout, "", source);
+}
+
+// A dormant numeric selector cannot read a missing alternative field.
+for (const source of [
+    read("../../../crates/yu-core/tests/fixtures/missing-joined-position.yu").toString("utf8"),
+    "our g b=(if b: (1,) else: (1,2)).1\nsay 3",
+    "our f b=if b: (1,) else: (1,2)\nmy identity x=x\nour g b=(identity (f b)).1\nsay 3",
+]) {
+    const bad = run(source);
+    assert.equal(bad.error?.message, "InconsistentTypes", source);
+    assert.equal(bad.stdout, "", source);
+    const start = source.indexOf(".1");
+    assert.deepEqual([bad.error.start, bad.error.end], [start, start + 2], source);
+}
+
+// Each selected branch carries its entire homogeneous closure list.
+const closureListChoice = run(read("../../../crates/yu-core/tests/fixtures/closure-list-choice.yu").toString("utf8"));
+assert.equal(closureListChoice.error, null);
+assert.equal(closureListChoice.stdout, "41\n0\n");
+assert.deepEqual(closureListChoice.roots, ["([<closure>], 1, 1, [<closure>], [<closure>], 1, [<closure>], 1)"]);
+assert.deepEqual(closureListChoice.types, [
+    ["pick", "bool -> (int | array (int -> int))"],
+    ["reverse", "bool -> (int | array (int -> int))"],
+    ["captured", "int -> bool -> (int | array (int -> int))"],
+]);
+for (const body of [
+    "my xs:list int = [f true]",
+    "f true == f false",
+    "case f true:\n    x -> x",
+    "my g b = {my $x = f b; $x}\ng true",
+]) {
+    const source = "our f(b:bool) = if b: [\\(x:int) -> x+1] else: 1\n" + body;
+    const bad = run(source);
+    assert.notEqual(bad.error, null, source);
+    assert.equal(bad.stdout, "", source);
+}
+
+const positionalTypeNames = run(read("../../../crates/yu-core/tests/fixtures/positional-type-names.yu").toString("utf8"));
+assert.equal(positionalTypeNames.error, null);
+assert.equal(positionalTypeNames.stdout, "42\n42\n41\n2\n2\n");
+assert.deepEqual(positionalTypeNames.types, [
+    ["named", "() -> int"],
+    ["nested", "() -> int"],
+    ["discarded", "() -> [out] int"],
+    ["singleton", "() -> int"],
+]);
+for (const source of [
+    "our p()={my (_:missing_type,x)=(1,2);x}\nsay 3",
+    "our p((_:missing_type,x))=x\nsay 3",
+    "our p=\\((_:missing_type,x))->x\nsay 3",
+    "my (u:missing_type,x)=(1,2)\nsay 3",
+]) {
+    const rejected = run(source);
+    assert.equal(rejected.error?.message, 'Unknown("missing_type")', source);
+    assert.equal(rejected.error.start, source.indexOf("missing_type"));
+    assert.equal(rejected.error.end, source.indexOf("missing_type") + "missing_type".length);
+    assert.equal(rejected.stdout, "");
+}
+
+const localFunctionNames = run(read("../../../crates/yu-core/tests/fixtures/local-function-type-names.yu").toString("utf8"));
+assert.equal(localFunctionNames.error, null);
+assert.equal(localFunctionNames.stdout, "42\n42\n41\n2\n");
+assert.deepEqual(localFunctionNames.types, [
+    ["formal_view", "() -> int"],
+    ["result_view", "() -> int"],
+    ["formal_effect", "() -> [out] int"],
+]);
+for (const source of [
+    "our p()={my g(x:missing_type)=1;2}\nsay 3",
+    "our p()={my g(_:missing_type)=1;2}\nsay 3",
+    "our p()={my g():((missing_type))=1;2}\nsay 3",
+]) {
+    const rejected = run(source);
+    assert.equal(rejected.error?.message, 'Unknown("missing_type")', source);
+    assert.equal(rejected.error.start, source.indexOf("missing_type"));
+    assert.equal(rejected.error.end, source.indexOf("missing_type") + "missing_type".length);
+    assert.equal(rejected.stdout, "");
+}
+
+const discardedLocals = run(read("../../../crates/yu-core/tests/fixtures/discarded-local-type-names.yu").toString("utf8"));
+assert.equal(discardedLocals.error, null);
+assert.equal(discardedLocals.stdout, "41\n2\n1\n2\n2\n2\n");
+assert.deepEqual(discardedLocals.types, [
+    ["kept_effect", "() -> [out] int"],
+    ["kept_formal", "() -> int"],
+    ["kept_group", "() -> int"],
+    ["kept_tuple", "() -> int"],
+    ["kept_hole", "() -> int"],
+]);
+for (const source of [
+    "our p()={my _:missing_type=1;2}\nsay 3",
+    "our p()={my (_:missing_type)=1;2}\nsay 3",
+    "our p()={my (n:missing_type)=1;2}\nsay 3",
+    "our p()={my f=\\((_:list ((missing_type))))->1;2}\nsay 3",
+]) {
+    const rejected = run(source);
+    assert.equal(rejected.error?.message, 'Unknown("missing_type")', source);
+    assert.equal(rejected.error.start, source.indexOf("missing_type"));
+    assert.equal(rejected.error.end, source.indexOf("missing_type") + "missing_type".length);
+    assert.equal(rejected.stdout, "");
+}
+
+const directLambdaLocal = run("our f=\\()->{my x:((int))=41;x+1}\nsay: f()");
+assert.equal(directLambdaLocal.error, null);
+assert.equal(directLambdaLocal.stdout, "42\n");
+for (const body of ["my x:missing_type=1", "my g=\\(x:missing_type)->1"]) {
+    const source = `our f=\\()->{${body};2}\nsay 3`;
+    const rejected = run(source);
+    assert.equal(rejected.error?.message, 'Unknown("missing_type")');
+    assert.equal(rejected.error.start, source.indexOf("missing_type"));
+    assert.equal(rejected.error.end, source.indexOf("missing_type") + "missing_type".length);
+    assert.equal(rejected.stdout, "");
+}
 const localLambdaType = run("our p()={my f=\\(x:((int)))->x+1;f 41}\nsay: p()");
 assert.equal(localLambdaType.error, null);
 assert.equal(localLambdaType.stdout, "42\n");
@@ -2851,6 +3053,38 @@ for (const source of [
     const invalid = run(source);
     assert.equal(invalid.error.message, "InconsistentTypes", source);
     assert.equal(invalid.stdout, "", source);
+}
+
+const groupedNominalCase = run(read("../../../crates/yu-core/tests/fixtures/grouped-nominal-case.yu").toString("utf8"));
+assert.equal(groupedNominalCase.error, null);
+assert.equal(groupedNominalCase.stdout, "20.5\n20.5\n20.5\n9\n(0.0, 20.5, 0.0)\n0\n");
+assert.deepEqual(groupedNominalCase.types, [
+    ["plain", "() -> float"],
+    ["grouped", "() -> float"],
+    ["typed", "() -> float"],
+    ["half", "bool -> [out] float"],
+    ["dormant", "() -> [out] int"],
+]);
+for (const [source, cause] of [
+    ["pub f()=case opt::just 41: ((opt::just n))->0, ((opt::just (n:bool)))->1, _->2\nsay 3", "InconsistentTypes"],
+    ["pub f()=case opt::nil: ((opt::nil))->0, ((opt::just (n:int))) if n>0->n\nf()", "NonExhaustiveCase"],
+]) {
+    const invalid = run(source);
+    assert.equal(invalid.error?.message, cause, source);
+    assert.equal(invalid.stdout, "");
+}
+
+const groupedScalarCase = run(read("../../../crates/yu-core/tests/fixtures/grouped-scalar-case-annotation.yu").toString("utf8"));
+assert.equal(groupedScalarCase.error, null);
+assert.equal(groupedScalarCase.stdout, "41.0\n1\n41.0\n42\n(41.0, (41, true))\n(41.0, 41, true)\n41.0\n(41.0, true, 2)\n(41.0, true)\n");
+assert.deepEqual(groupedScalarCase.types, [["pick", "int -> float"]]);
+for (const source of [
+    "our f(n:int)=case n: _->1, x:((bool))->0\nsay 3",
+    "our f(n:int)=case (:pt n): :pt raw->raw, :pt (x:((bool)))->0\nsay 3",
+]) {
+    const invalid = run(source);
+    assert.equal(invalid.error?.message, "InconsistentTypes");
+    assert.equal(invalid.stdout, "");
 }
 
 // Scalar ascriptions on a tagged payload bind a view, not a new test.

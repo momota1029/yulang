@@ -1,0 +1,10 @@
+our kept_effect()={my _:int={say 41;1};2}
+our kept_formal()={my f=\(_:int)->1;f 41}
+our kept_group()={my (_:int)=1;2}
+our kept_tuple()={my (_:int,x)=(1,2);x}
+our kept_hole()={my _:_=1;2}
+say: kept_effect()
+say: kept_formal()
+say: kept_group()
+say: kept_tuple()
+say: kept_hole()

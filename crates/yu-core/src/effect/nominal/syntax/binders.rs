@@ -15,7 +15,7 @@ pub(super) fn exports(root: &Node) -> Result<(), Diagnostic> {
             Some(K::PubKw | K::OurKw)
         ) && let Some(pat) = header.first_child()
         {
-            collect::<false>(&pat, &mut public, &mut |_, _| {})?;
+            extend(&pat, &mut public)?;
         }
     }
     Ok(())
@@ -36,6 +36,16 @@ pub(super) fn names(pat: &Node) -> Result<HashSet<String>, Diagnostic> {
     with_defaults(pat, |_, _| {})
 }
 
+/// A linked pattern needs each introducing site for export diagnostics.
+/// Visit the same binders, in the same order, as the flat scope check.
+pub(super) fn sites(pat: &Node) -> Result<Vec<Node>, Diagnostic> {
+    let mut sites = Vec::new();
+    collect::<false>(pat, &mut HashSet::new(), &mut |_, _| {}, &mut |n| {
+        sites.push(n.clone());
+    })?;
+    Ok(sites)
+}
+
 // A default sees the bindings already introduced by this pattern,
 // before the subpattern on its own field binds anything.
 pub(super) fn with_defaults(
@@ -53,21 +63,22 @@ pub(super) fn extend_with_defaults(
     seen: &mut HashSet<String>,
     mut default: impl FnMut(&Node, &HashSet<String>),
 ) -> Result<(), Diagnostic> {
-    collect::<false>(pat, seen, &mut default)
+    collect::<false>(pat, seen, &mut default, &mut |_| {})
 }
 
 pub(super) fn extend(pat: &Node, seen: &mut HashSet<String>) -> Result<(), Diagnostic> {
-    collect::<false>(pat, seen, &mut |_, _| {})
+    extend_with_defaults(pat, seen, |_, _| {})
 }
 
 pub(super) fn arm_names(pat: &Node, seen: &mut HashSet<String>) -> Result<(), Diagnostic> {
-    collect::<true>(pat, seen, &mut |_, _| {})
+    collect::<true>(pat, seen, &mut |_, _| {}, &mut |_| {})
 }
 
 fn collect<const ARM: bool>(
     node: &Node,
     seen: &mut HashSet<String>,
     default: &mut dyn FnMut(&Node, &HashSet<String>),
+    bind: &mut dyn FnMut(&Node),
 ) -> Result<(), Diagnostic> {
     match node.kind() {
         K::Pattern if ARM => {
@@ -101,14 +112,17 @@ fn collect<const ARM: bool>(
         K::Pattern => {
             let mut parts = node.children();
             if let Some(head) = parts.next() {
-                collect::<ARM>(&head, seen, default)?;
+                collect::<ARM>(&head, seen, default, bind)?;
             }
             // An alias adds a name to this pattern, unlike an annotation
             // or the arguments following a declaration's callable name.
             for alias in parts.filter(|part| part.kind() == K::PatternAliasTail) {
                 let name = identifier(&alias)?;
-                if name != "_" && !seen.insert(name) {
-                    return Err(error(&alias, Cause::Duplicate(identifier(&alias)?)));
+                if name != "_" {
+                    if !seen.insert(name) {
+                        return Err(error(&alias, Cause::Duplicate(identifier(&alias)?)));
+                    }
+                    bind(&alias);
                 }
             }
         }
@@ -118,7 +132,7 @@ fn collect<const ARM: bool>(
         | K::ListPattern
         | K::ListPatternSpreadItem => {
             for child in node.children() {
-                collect::<ARM>(&child, seen, default)?;
+                collect::<ARM>(&child, seen, default, bind)?;
             }
         }
         K::IdentifierPattern | K::RecordPatternField => {
@@ -128,11 +142,14 @@ fn collect<const ARM: bool>(
                 default(&rhs, seen);
             }
             if let Some(sub) = node.children().find(|n| n.kind() == K::Pattern) {
-                return collect::<ARM>(&sub, seen, default);
+                return collect::<ARM>(&sub, seen, default, bind);
             }
             let name = spelling(node)?;
-            if name != "_" && !seen.insert(name) {
-                return Err(error(node, Cause::Duplicate(spelling(node)?)));
+            if name != "_" {
+                if !seen.insert(name) {
+                    return Err(error(node, Cause::Duplicate(spelling(node)?)));
+                }
+                bind(node);
             }
         }
         _ => {}

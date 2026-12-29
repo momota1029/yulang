@@ -151,4 +151,39 @@ theorem transfer_reader {ι : Type} (source limit : Mask) (out : ι → Mask) :
   intro a b edge used
   exact ⟨fun t h => used.1 t (edge t h), fun i t h => used.2 i t (edge t h)⟩
 
+/-- In a scalar module a possible tag forces a scalar head. If the
+    head pass covers all seeds and follows every transfer, the least
+    masks already send nothing from a bottom arm. This includes cycles
+    of aliases and module links. -/
+theorem heads_cover {ι : Type} (edge : ι → ι → Prop) (seed lower : ι → Mask)
+    (scalar : ι → Prop) (starts : ∀ i t, seed i t → scalar i)
+    (closed : ∀ i j, edge i j → scalar i → scalar j)
+    (least : ∀ x, Below seed x → Imports edge x x → Below lower x)
+    (i : ι) (bottom : ¬ scalar i) (out : Mask) : Fits (lower i) out := by
+  have cover := least (fun j _ => scalar j) starts
+    (fun j k e _ h => closed j k e h)
+  exact fun t h => (bottom (cover i t h)).elim
+
+/-- A sequence of alternatives can transfer each result straight to
+    the final join. Intermediate joins have no other consumers.
+    This holds for fixed masks and for any assignment to open inputs,
+    including when the outer join has other incoming constraints. -/
+theorem flat_join (arms : List Mask) (last out : Mask) :
+    Fits (arms.foldr (fun a b t => a t ∨ b t) last) out ↔
+      Fits last out ∧ ∀ a ∈ arms, Fits a out := by
+  induction arms with
+  | nil => exact ⟨fun h => ⟨h, fun _ h => nomatch h⟩, And.left⟩
+  | cons a arms ih =>
+    constructor
+    · intro h
+      obtain ⟨hl, hs⟩ := ih.mp (fun t ht => h t (.inr ht))
+      refine ⟨hl, ?_⟩
+      intro x hx
+      cases hx with
+      | head => exact fun t ht => h t (.inl ht)
+      | tail _ hx => exact hs x hx
+    · rintro ⟨hl, hs⟩ t (ht | ht)
+      · exact hs a (.head _) t ht
+      · exact ih.mpr ⟨hl, fun x hx => hs x (.tail _ hx)⟩ t ht
+
 end Yulang.ClosedInitializers

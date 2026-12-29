@@ -1,0 +1,70 @@
+use std::mark::score::*
+use std::mark::improv::*
+use std::mark::compose::{chord}
+use std::mark::performance::*
+
+my close a b = assert (a-b < 0.00000001 and b-a < 0.00000001)
+my unison(base:pitch, lead:pitch) = if base.hz == lead.hz: 1.0 else: 0.0
+my same = consonance_by unison
+my c = read_score("0")
+my e = read_score("4")
+my fifth = pitch {step:99,hz:660.0}
+
+mod test consonant:
+    my exact_ratios =
+        my a = tune(9)
+        for hz in [220.0,440.0,528.0,550.0,660.0,880.0]:
+            my p = pitch {step:0,hz}
+            close 1.0 (ratio_fit a p)
+            close 1.0 (ratio_fit p a)
+        close 1.0 (ratio_fit fifth a)
+    my width =
+        my quarter = tune(root=69,edo=48,steps=true,1)
+        close 0.5 (ratio_fit tune(9) quarter)
+    my tuning =
+        my pure = adaptive_all [c,e]
+        my twelve = consonance c e
+        my more = consonance (retune 53 c) (retune 53 e)
+        close 0.769406499 twelve
+        close 0.996837848 more
+        close 1.0 (consonance pure[0] pure[1])
+    my root =
+        close 1.0 (consonance c (read_score(root=48,"12")))
+        close (consonance c e) (consonance c (read_score(root=64,"0")))
+    my held =
+        my pad = read_score("0 - - 7")
+        my note = read_score("0 - - -")
+        close 0.75 (same pad note)
+        close 0.75 (same note pad)
+    my gaps =
+        close 0.0 (consonance (read_score("0 .")) (read_score(". 0")))
+        close 0.0 (consonance (read_drums "X.x") c)
+        close 0.0 (consonance c (read_score(".")))
+        close 1.0 (same c (read_score("0 - - .")))
+    my pairs =
+        my a = read_score("0,4,7")
+        my b = read_score("4,7")
+        close (2.0/6) (same a b)
+        close (1.0/3) (same a c)
+    my hand_written =
+        my a = read_score("0 4")
+        my b = score {cells:2,events:[a.events[1],a.events[0]]}
+        close 1.0 (same a b)
+        close 1.0 (same b a)
+    my direction =
+        my above(base:pitch, lead:pitch) = if lead.hz > base.hz: 1 else: -1
+        close 1.0 (consonance_by above c e)
+        close (-1.0) (consonance_by above e c)
+    my choice =
+        my lines = [c,read_score("1")]
+        my select name = best_by (consonance(chord name)) lines
+        0 assert_eq select("C").events[0].tones[0].step
+        1 assert_eq select("Db").events[0].tones[0].step
+    my grid =
+        my left = track(division=2,"keys",read_score("0 4"))
+        my right = track(division=3,"keys",read_score("0 0 4"))
+        my lanes = parts: parallel [left,right]
+        close (5.0/6) (same lanes[0] lanes[1])
+    my sparse =
+        my long = augment 100000000: read_score("0 . 7 -")
+        close 1.0 (same long long)

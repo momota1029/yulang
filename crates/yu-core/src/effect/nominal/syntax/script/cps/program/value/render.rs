@@ -52,9 +52,9 @@ impl V {
             Self::Small(i) => write!(out, "{i}").map_err(|_| Invalid)?,
             Self::Float(bits) => write!(out, "{}", Value::Float(*bits)).map_err(|_| Invalid)?,
             Self::Bit(v) => out.push_str(if *v { "true" } else { "false" }),
-            Self::Scalar(x)
-                if mode != Rendering::Display
-                    && let Value::Text(t) = x.as_ref() =>
+            Self::ShortText(t) if mode == Rendering::Display => out.push_str(t),
+            x if mode != Rendering::Display
+                && let Ok(t) = x.text() =>
             {
                 write!(out, "{t:?}").map_err(|_| Invalid)?;
             }

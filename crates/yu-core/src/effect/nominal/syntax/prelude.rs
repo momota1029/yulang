@@ -117,7 +117,9 @@ include!("../../../../build/module_sources.rs");
 pub(super) struct Library {
     pub root: rowan::GreenNode,
     pub control_names: bool,
-    pub annotated_scalar_patterns: bool,
+    pub needs_pattern_checks: bool,
+    pub pattern_type_starts: Option<std::sync::Arc<[rowan::TextSize]>>,
+    pub parser_actions: bool,
     pub args: bool,
     pub float_rows: bool,
     pub hdf5: bool,
@@ -142,6 +144,22 @@ impl ScriptModule {
         ("std::mark::journal", Self::Journal),
         ("std::mark::notes", Self::ResearchNotes),
         ("std::mark::slides", Self::Slides),
+        ("std::mark::score", Self::MarkScore),
+        ("std::mark::harmony", Self::MarkHarmony),
+        ("std::mark::compose", Self::MarkCompose),
+        ("std::mark::music", Self::MarkMusic),
+        ("std::mark::improv", Self::MarkImprov),
+        ("std::mark::performance", Self::MarkPerformance),
+        ("std::mark::score_view", Self::ScoreView),
+        ("std::mark::timbre", Self::MarkTimbre),
+        ("std::mark::timbre_view", Self::TimbreView),
+        ("std::mark::movie", Self::Movie),
+        ("std::window", Self::Window),
+        ("std::physics", Self::Physics),
+        ("std::game", Self::Game),
+        ("std::game::timeline", Self::GameTimeline),
+        ("std::game::sprites", Self::GameSprites),
+        ("std::game::tiles", Self::GameTiles),
         ("std::mark::beamer", Self::Beamer),
         ("std::mark::page", Self::Page),
         ("std::mark::cd", Self::CommutativeDiagram),
@@ -153,6 +171,7 @@ impl ScriptModule {
         ("std::mark::beamer::flow", Self::FlowSlides),
         ("std::mark::latex", Self::Latex),
         ("std::mark::drawing", Self::Drawing),
+        ("std::mark::inputs", Self::PaperInputs),
         ("std::mark::diagram", Self::Diagram),
         ("std::mark::plot", Self::Plot),
         ("std::mark::stats", Self::StatisticalFigures),
@@ -184,9 +203,26 @@ impl ScriptModule {
         ("std::bioc::missing", Self::BiocMissing),
         ("std::bioc::neighbors", Self::BiocNeighbors),
         ("std::bioc::graphs", Self::BiocGraphs),
+        ("std::bioc::communities", Self::BiocCommunities),
+        ("std::bioc::bluster", Self::BiocBluster),
+        ("std::bioc::stability", Self::BiocStability),
+        ("std::bioc::ensemble", Self::BiocEnsemble),
+        ("std::bioc::minibatch", Self::BiocMinibatch),
+        ("std::bioc::affinity", Self::BiocAffinity),
+        ("std::bioc::som", Self::BiocSom),
+        ("std::bioc::dmm", Self::BiocDmm),
+        ("std::bioc::walktrap", Self::BiocWalktrap),
+        ("std::bioc::manifold", Self::BiocManifold),
+        ("std::bioc::procrustes", Self::BiocProcrustes),
+        ("std::bioc::isomap", Self::BiocIsomap),
+        ("std::bioc::tsne", Self::BiocTsne),
+        ("std::bioc::barnes_hut", Self::BiocBarnesHut),
+        ("std::bioc::umap", Self::BiocUmap),
         ("std::bioc::multi_assay", Self::BiocMultiAssay),
         ("std::bioc::single_cell", Self::BiocSingleCell),
         ("std::mark::pcatools", Self::PcaFigures),
+        ("std::mark::clusters", Self::ClusterFigures),
+        ("std::mark::manifold", Self::ManifoldFigures),
         ("std::bioc::vectors", Self::BiocVectors),
         ("std::bioc::ranges", Self::BiocRanges),
         ("std::stats", Self::Stats),
@@ -206,6 +242,7 @@ impl ScriptModule {
         ("std::stats::counts", Self::StatsCounts),
         ("std::stats::covariance", Self::StatsCovariance),
         ("std::stats::cox", Self::StatsCox),
+        ("std::stats::dataframe", Self::StatsDataFrame),
         ("std::stats::design", Self::StatsDesign),
         ("std::stats::diagnostics", Self::StatsDiagnostics),
         ("std::stats::discriminant", Self::StatsDiscriminant),
@@ -218,8 +255,15 @@ impl ScriptModule {
         ("std::stats::fitting", Self::StatsFitting),
         ("std::stats::forecast", Self::StatsForecast),
         ("std::stats::frame", Self::StatsFrame),
+        ("std::stats::frame_groups", Self::StatsFrameGroups),
+        ("std::stats::frame_join", Self::StatsFrameJoin),
+        ("std::stats::frame_model", Self::StatsFrameModel),
+        ("std::stats::frame_reshape", Self::StatsFrameReshape),
+        ("std::stats::frame_responses", Self::StatsFrameResponses),
+        ("std::stats::gap", Self::StatsGap),
         ("std::stats::glm", Self::StatsGlm),
         ("std::stats::gof", Self::StatsGof),
+        ("std::stats::gower", Self::StatsGower),
         ("std::stats::group", Self::StatsGroup),
         ("std::stats::infer", Self::StatsInfer),
         ("std::stats::integration", Self::StatsIntegration),
@@ -229,6 +273,7 @@ impl ScriptModule {
         ("std::stats::learners", Self::StatsLearners),
         ("std::stats::matrix", Self::StatsMatrix),
         ("std::stats::mcmc", Self::StatsMcmc),
+        ("std::stats::medoids", Self::StatsMedoids),
         ("std::stats::methods", Self::StatsMethods),
         ("std::stats::metrics", Self::StatsMetrics),
         ("std::stats::missing", Self::StatsMissing),
@@ -243,6 +288,7 @@ impl ScriptModule {
         ("std::stats::numeric", Self::StatsNumeric),
         ("std::stats::optimize", Self::StatsOptimize),
         ("std::stats::order", Self::StatsOrder),
+        ("std::stats::ordination", Self::StatsOrdination),
         ("std::stats::origin", Self::StatsOrigin),
         ("std::stats::panel", Self::StatsPanel),
         ("std::stats::partitions", Self::StatsPartitions),
@@ -265,6 +311,7 @@ impl ScriptModule {
         ("std::stats::sliding", Self::StatsSliding),
         ("std::stats::smoothing", Self::StatsSmoothing),
         ("std::stats::special", Self::StatsSpecial),
+        ("std::stats::spectral", Self::StatsSpectral),
         ("std::stats::splines", Self::StatsSplines),
         ("std::stats::stationarity", Self::StatsStationarity),
         ("std::stats::survival", Self::StatsSurvival),
@@ -287,7 +334,9 @@ impl ScriptModule {
         Ok(cache.get_or_init(|| Library {
             root: surface.root.green().into_owned(),
             control_names: surface.sites.control_names,
-            annotated_scalar_patterns: surface.sites.annotated_scalar_patterns,
+            needs_pattern_checks: surface.sites.needs_pattern_checks,
+            pattern_type_starts: surface.sites.pattern_type_starts,
+            parser_actions: surface.sites.parser_actions,
             args: surface.args,
             float_rows: surface.float_rows,
             hdf5: surface.hdf5,
@@ -355,10 +404,13 @@ impl Module {
     value_modules! {
         "std::control::junction" => Junction,
         "std::control::nondet" => Nondet,
+        "std::control::task" => Task,
         "std::io::file" => File,
         "std::io::net" => Net,
         "std::io::process" => Process,
+        "std::io::http" => Http,
         "std::io::env" => Env,
+        "std::window::host" => WindowHost,
         "std::time" => Time,
         "std::int" => Int,
         "std::data::range" => Range,
@@ -532,6 +584,7 @@ impl Prelude {
             "std::list" => self.standard_index,
             "std::num" => self.standard_num,
             "std::core::cmp" => self.standard_cmp,
+            "std::core::fmt" => self.standard_entry,
             _ => false,
         }
     }
@@ -657,10 +710,7 @@ impl Prelude {
     }
 
     pub(super) fn surface(&self, text: Arc<str>) -> Result<super::surface::Surface, Diagnostic> {
-        let header = Arc::new(scan_header(text.clone()));
-        let surface = parse(text, header, self.syntax.clone())?;
-        super::binders::exports(&surface.root)?;
-        Ok(surface)
+        self.surface_at(text, None, None)
     }
 
     pub(super) fn num_contract(&self) -> Result<(), Diagnostic> {
@@ -759,7 +809,7 @@ pub(super) fn abort_message(expr: &super::Node) -> Result<Arc<str>, Diagnostic> 
 pub(super) struct Escapes {
     pub owners: HashMap<u64, String>,
     pub operations: HashMap<String, crate::effect::Mark>,
-    pub handlers: HashMap<String, crate::effect::Mark>,
+    pub handlers: super::modules::NameMap<crate::effect::Mark>,
 }
 
 impl Escapes {
@@ -801,5 +851,13 @@ impl Escapes {
             }
         }
         Ok(names)
+    }
+
+    pub fn unhandled(&self, mark: &crate::effect::Mark, site: &super::Node) -> Diagnostic {
+        let name = self.operations.iter().find(|(_, m)| *m == mark);
+        Diagnostic {
+            operation: name.map(|(name, _)| name.as_str().into()),
+            ..super::error(site, super::Cause::Unhandled(mark.clone()))
+        }
     }
 }

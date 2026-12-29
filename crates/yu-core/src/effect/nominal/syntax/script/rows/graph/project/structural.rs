@@ -228,6 +228,8 @@ impl Symbols {
             |b: &Option<Bound>| b.map_or("none".to_owned(), |v| format!("(some {})", lower(v)));
         let mut children = Vec::new();
         let tag = match t {
+            // The structural readback fixture has no positive top tag.
+            Ty::Top => panic!("outside structural readback probe {t:?}"),
             Ty::Input(name, b) => format!("(.input {name} {})", upper(b)),
             Ty::Output(vars, b) => format!("(.output {vars:?} {})", lower(*b)),
             Ty::Arrow(input, rows, output) => {

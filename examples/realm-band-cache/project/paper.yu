@@ -1,0 +1,2 @@
+use realm/shared::palette
+say palette

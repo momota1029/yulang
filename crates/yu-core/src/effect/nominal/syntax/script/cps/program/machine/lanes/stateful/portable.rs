@@ -5,10 +5,12 @@ use super::*;
 pub(super) fn run<const TRACE: bool>(
     plan: &Plan,
     window: &mut Window,
-    mut memory: Memory<'_>,
+    memory: &mut Memory<'_>,
+    rows: std::ops::Range<usize>,
 ) -> usize {
     let bank = &mut window.slots;
-    for done in 0..window.len {
+    let end = rows.end;
+    for done in rows {
         bank[ITEM as usize] = window.first + done as i64;
         let mut pc = 0;
         loop {
@@ -17,16 +19,7 @@ pub(super) fn run<const TRACE: bool>(
             match op {
                 Op::Binary(dst, op, x, y) => {
                     let (a, b) = (bank[x as usize], bank[y as usize]);
-                    let value = match op {
-                        Arithmetic::Add => a.checked_add(b),
-                        Arithmetic::Sub => a.checked_sub(b),
-                        Arithmetic::Mul => a.checked_mul(b),
-                        Arithmetic::Eq => Some(i64::from(a == b)),
-                        Arithmetic::Less => Some(i64::from(a < b)),
-                        Arithmetic::Greater => Some(i64::from(a > b)),
-                        _ => None,
-                    };
-                    let Some(value) = value else {
+                    let Some(value) = super::super::portable::apply(Kind::Int, op, a, b) else {
                         return done;
                     };
                     bank[dst as usize] = value;
@@ -37,11 +30,31 @@ pub(super) fn run<const TRACE: bool>(
                     };
                     bank[dst as usize] = v;
                 }
-                Op::Lookup(dst, i) => {
-                    let Some(x) = index(bank[i as usize], memory.view().len()) else {
+                Op::Compare(c, skip) => {
+                    let (a, b) = (bank[c.x as usize], bank[c.y as usize]);
+                    let real = |x| f64::from_bits(x as u64);
+                    let mut bit = i64::from(match c.test {
+                        Predicate::WordEqual => a == b,
+                        Predicate::WordLess => a < b,
+                        Predicate::RealEqual => real(a) == real(b),
+                        Predicate::RealLess => real(a) < real(b),
+                    });
+                    // ComparedBranch.branch: materialize both values
+                    // before branching, even if one is used only later.
+                    bank[c.dst as usize] = bit;
+                    if let Some(dst) = c.inverse {
+                        bit ^= 1;
+                        bank[dst.get() as usize] = bit;
+                    }
+                    if skip != 0 && bit == 0 {
+                        pc = skip as usize;
+                    }
+                }
+                Op::Lookup(dst, which, i) => {
+                    let Some(word) = memory[which as usize].get(bank[i as usize]) else {
                         return done;
                     };
-                    bank[dst as usize] = memory.view()[x];
+                    bank[dst as usize] = word;
                 }
                 Op::Not(dst, bit) => bank[dst as usize] = bank[bit as usize] ^ 1,
                 Op::Unless(c, no) => {
@@ -52,14 +65,12 @@ pub(super) fn run<const TRACE: bool>(
                 Op::Stop => return done,
                 Op::Commit(exit) => {
                     let exit = &plan.exits[exit as usize];
-                    if let Some((i, x)) = exit.indexed {
-                        let Memory::Write(xs) = &mut memory else {
-                            return done;
-                        };
-                        let Some(index) = index(bank[i as usize], xs.len()) else {
-                            return done;
-                        };
-                        xs[index] = bank[x as usize];
+                    if let Some((which, i, x)) = exit.indexed
+                        && memory[which as usize]
+                            .write(bank[i as usize], bank[x as usize])
+                            .is_none()
+                    {
+                        return done;
                     }
                     if TRACE {
                         bank[PRIMITIVES as usize] += exit.calls as i64;
@@ -87,10 +98,5 @@ pub(super) fn run<const TRACE: bool>(
             }
         }
     }
-    window.len
-}
-
-#[inline]
-fn index(i: i64, n: usize) -> Option<usize> {
-    usize::try_from(i).ok().filter(|&i| i < n)
+    end
 }

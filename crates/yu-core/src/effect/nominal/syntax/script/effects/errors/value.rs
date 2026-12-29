@@ -59,9 +59,13 @@ impl Catalog {
         }
         let (name, member) =
             linked::member(identifier(head)?, member.clone(), path.iter().cloned())?;
-        if !self.errors.families.contains_key(&name)
-            || expected.is_some_and(|ty| !identifier(ty).is_ok_and(|x| x == name || x == "_"))
-        {
+        let Some(owner) = self.error_family(&name, head) else {
+            return Ok(None);
+        };
+        if expected.is_some_and(|ty| {
+            !Self::row_name(ty)
+                .is_ok_and(|(x, _)| x == "_" || self.error_family(&x, ty) == Some(owner))
+        }) {
             return Ok(None);
         }
         let label = identifier(&member)?;
@@ -104,6 +108,37 @@ impl Driver<'_> {
                 .is_some_and(|cases| !cases.is_empty() && cases.iter().all(|v| check(&v.body))),
             _ => check(value),
         }
+    }
+
+    pub(in super::super::super) fn has_debug(&self, value: &Data) -> bool {
+        match value {
+            Data::Scalar(..)
+            | Data::Inferred(..)
+            | Data::Tuple(_)
+            | Data::Sequence(_)
+            | Data::Columns(_)
+            | Data::Pending(_) => true,
+            // The registers of a member are known only in its own arm.
+            Data::Choice(_) => true,
+            Data::Record(Some(name), _) => self
+                .attached
+                .layouts
+                .get(name)
+                .is_some_and(|l| l.debug.is_some()),
+            _ => self.all_tags(value, |tag| !matches!(tag, Tag::Symbol(_))),
+        }
+    }
+
+    // Every member of a mixed value needs its own standard debug form.
+    pub(in super::super::super) fn debug(&mut self, value: &Data, site: &Node) -> Check<Data> {
+        if let Data::Choice(i) = value {
+            return self.dispatch(*i, site, |d, v| d.debug(&v, site));
+        }
+        if !self.has_debug(value) {
+            return Err(missing_projection(site, "debug", None));
+        }
+        let text = self.render(value, site, product::Rendering::Debug)?;
+        Ok(self.store(Base::Str, text))
     }
 
     pub(in super::super::super) fn error_constructor(
@@ -190,19 +225,45 @@ impl Driver<'_> {
         })
     }
 
+    /// The names that a shown constructor has.
+    pub(super) fn shown_name(&self, tag: &Tag, site: &Node) -> Check<(&str, &str)> {
+        Ok(match tag {
+            Tag::Error(id) => {
+                let v = &self.effects.catalog.errors.variants[id];
+                (v.name.as_str(), v.label.as_str())
+            }
+            _ => self.tag_name(tag, site)?,
+        })
+    }
+
+    /// The error that the head of a written type names, and the number
+    /// of nodes that its path takes.
+    pub(in super::super::super) fn written_error(&self, ty: &Node) -> Option<(&str, usize)> {
+        let (name, _) = Catalog::row_name(ty).ok()?;
+        let owner = self.effects.catalog.error_family(&name, ty)?;
+        let path = ty.children().filter(|n| n.kind() == K::TypePathTail);
+        Some((owner, path.count()))
+    }
+
     pub(in super::super::super) fn check_tag_type(
         &mut self,
         value: Data,
         ty: &Node,
         site: &Node,
     ) -> Check<Data> {
+        if let Some(tags) = super::super::super::symbols::annotation(ty) {
+            return self.expect_symbol(value, &tags, site);
+        }
         let qualified_opt = self.qualified_opt_annotation(ty);
-        let (name, resolved) = if qualified_opt {
-            ("opt".to_owned(), self.lib.exports.owner("opt"))
+        let (name, resolved, length) = if qualified_opt {
+            ("opt".to_owned(), self.lib.exports.owner("opt"), 3)
         } else {
+            let (resolved, length) = self.annotated_enum(ty).unzip();
             let name = identifier(ty)?;
-            let resolved = self.types_at(ty).owner(&name);
-            (name, resolved)
+            match self.written_error(ty) {
+                Some((owner, length)) if resolved.is_none() => (owner.to_owned(), None, length),
+                _ => (name, resolved, length.unwrap_or(0)),
+            }
         };
         let valid = if qualified_opt || resolved != self.types.owner(&name) {
             self.all_tags(
@@ -215,8 +276,7 @@ impl Driver<'_> {
         if !valid {
             return Err(value.incompatible(site, &name));
         }
-        let prefix =
-            usize::from(rows::annotation(ty).is_some()) + if qualified_opt { 3 } else { 0 };
+        let prefix = usize::from(rows::annotation(ty).is_some()) + length;
         let args = ty
             .children()
             .skip(prefix)
@@ -232,10 +292,8 @@ impl Driver<'_> {
         } else if name == "result" {
             2
         } else {
-            self.effects
-                .catalog
-                .arity(&name)
-                .ok_or_else(|| mismatch(site))?
+            let head = self.effects.catalog.error_head(&name);
+            head.ok_or_else(|| mismatch(site))?.1
         };
         if args.len() != arity {
             return Err(error(ty, Cause::Arity));
@@ -318,6 +376,7 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         if matches!(tag, Tag::Enum(key) if self.types.product_patterns(key.owner) || self.attached.variants.contains_key(&tag))
+            || super::super::super::patterns::tested_payload(arms)
         {
             return self.product_case(env, tag, payload, arms, site);
         }
@@ -328,7 +387,10 @@ impl Driver<'_> {
         let mut wild = false;
         for arm in arms.children().filter(|a| a.kind() == K::CaseArm) {
             let (pat, guard, body) = control::case_arm(&arm)?;
-            let mut fields = pat.children().peekable();
+            // This is ordinary case dispatch, not a handler's operation
+            // arm. Only peel complete, comma-free pattern groups.
+            let inner = crate::effect::nominal::syntax::branch::decision::pattern::ungroup(&pat);
+            let mut fields = inner.children().peekable();
             let head = fields
                 .next()
                 .filter(|n| n.kind() == K::IdentifierPattern)
@@ -343,8 +405,10 @@ impl Driver<'_> {
                 )?;
                 let same = if let Tag::Enum(key) = &tag {
                     self.types_at(&head).owner(&family) == Some(key.owner)
-                } else {
+                } else if owner == "result" {
                     family == owner
+                } else {
+                    self.effects.catalog.error_family(&family, &head) == Some(owner)
                 };
                 if !same {
                     return Err(error(&pat, Cause::WrongEnum));
@@ -363,10 +427,15 @@ impl Driver<'_> {
                 }
                 continue;
             } else if let Tag::Enum(key) = &tag {
-                let resolved = self
-                    .types_at(&head)
-                    .resolve(&head, None)?
-                    .ok_or_else(|| error(&head, Cause::Unknown(first.clone())))?;
+                let Some(resolved) = self.types_at(&head).resolve(&head, None)? else {
+                    // §3b.2. A bare name that was not opened binds the
+                    // entire value. Use the matrix path to share that
+                    // binding with its guard and body.
+                    if next.is_none() && !matches!(first.as_str(), "true" | "false") {
+                        return self.product_case(env, tag, payload, arms, site);
+                    }
+                    return Err(error(&head, Cause::Unknown(first)));
+                };
                 if resolved.owner != key.owner {
                     return Err(error(&head, Cause::WrongEnum));
                 }
@@ -392,8 +461,8 @@ impl Driver<'_> {
                 let id = self
                     .effects
                     .catalog
-                    .operation(owner, &key, &pat)?
-                    .ok_or_else(|| mismatch(&pat))?;
+                    .error_variant(owner, &key)
+                    .ok_or_else(|| error(&pat, Cause::Unknown(key.clone())))?;
                 !self.effects.catalog.nullary(id)
             };
             if fields.next().is_some() || takes != arg.is_some() {
@@ -427,7 +496,7 @@ impl Driver<'_> {
             return self.caller_case(env, Data::Symbol(tag, payload), arms, true);
         }
         let fallback = selected.ok_or_else(|| error(site, Cause::NonExhaustiveCase))?;
-        self.tag_arms(env, payload, guarded, fallback, site)
+        self.tag_arms(env, payload, guarded, fallback, None, site)
     }
 }
 

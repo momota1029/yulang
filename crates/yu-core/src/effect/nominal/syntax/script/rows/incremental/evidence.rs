@@ -29,6 +29,7 @@ impl Evidence {
             let output = match answer.value {
                 Some(ValueOf::Fixed(b)) => Some(Output::Direct(Column::Fixed(b))),
                 Some(ValueOf::Nominal(id)) => Some(Output::Nominal(id)),
+                Some(ValueOf::Sequence(kind, base)) => Some(Output::Sequence(kind, base)),
                 Some(ValueOf::Input(_)) => continue,
                 None => None,
             };

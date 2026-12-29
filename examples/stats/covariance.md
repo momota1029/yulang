@@ -9,7 +9,7 @@
 `rows.empirical_covariance` は分母を `n` とする最尤推定の共分散。
 `s.cov_to_cor` は分散が正の共分散行列 `s` を相関行列に変換する。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [[1,2,1],[3,3,2],[2,6,2],[5,4,3],[7,8,6],[0,4,1]]
@@ -29,7 +29,7 @@ say: x.partial_correlations
 `rows.ledoit_wolf` と `rows.oas` は分母 `n` の共分散をもとにこの重みを推定し、
 列平均 `location`、推定後の `covariance`、重み `shrinkage` を返す。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my data = [[1,2,3,4],[0,2,1,4],[2,4,3,2]]
@@ -44,7 +44,7 @@ say: data.mahalanobis fitted.location fitted.covariance
 
 ### Hotelling の T²
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [[1,2],[3,3],[2,6],[5,4],[7,8],[0,4]]
@@ -74,7 +74,7 @@ say: x.two_sample_hotelling y
 値 `[1,3,5]` に `[1,2,1]` を付ける例で、同じ平均 3 に対する分散を比べる。
 中央の 3 を 2 回測ったデータなら、`frequency_variance` が展開後の `[1,3,3,5]` の標本分散と一致する。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [1,3,5]
@@ -123,7 +123,7 @@ say (x.frequency_variance counts, [1,3,3,5].variance)
 ちょうど半分なら両側の平均を取る。反復回数なら `frequency_median counts x` が
 繰り返して並べた列と同じ中央値を、列を展開せずに返す。
 
-```yulang
+```yuami
 use std::stats::weights::*
 use std::stats::methods::*
 
@@ -150,10 +150,10 @@ say: (x.frequency_median n,x.frequency_mad n)
 
 `weighted_median_r w x` と `weighted_mad_r w x` は R 4.5.3 と
 [matrixStats 1.6.0 の補間](https://github.com/cran/matrixStats/blob/1.6.0/src/weightedMedian_lowlevel_template.h)
-に合わせて、正の重みがある位置を並べ替える。Yulang だけで実行できる。
+に合わせて、正の重みがある位置を並べ替える。Yuami だけで実行できる。
 同じ値に異なる重みを付けると、補間に使う隣同士の重みが変わることがある。
 
-```yulang
+```yuami
 use std::stats::weights::*
 use std::stats::methods::*
 
@@ -186,7 +186,7 @@ R の [quick ソート](https://stat.ethz.ch/R-manual/R-devel/library/base/html/
 ちょうど半分で切れる場合は境界の両側が候補になる。下の例では 0 と 1 の重みの和も、
 10 と 11 の重みの和も 3 なので、候補は 1 と 10。
 
-```yulang
+```yuami
 use std::stats::weights::*
 use std::stats::methods::*
 
@@ -224,7 +224,7 @@ R 4.5.3 と matrixStats 1.6.0 に合わせ、重みを正規化してから加�
 [表の度数をそのまま使う実行例](weights.yu)では、行を複製せずに集計する。
 行列版は先頭の `std::stats::covariance::*` にあり、`CovarianceAnalysis` では行列を左に置く。
 
-```yulang
+```yuami
 use std::stats::covariance::*
 
 my rows = [[1,9],[3,5],[5,1]]

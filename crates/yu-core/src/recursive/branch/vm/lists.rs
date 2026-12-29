@@ -30,6 +30,9 @@ mod column;
 mod dense;
 pub(crate) use dense::{Dense, Linear, Operand};
 mod equality;
+mod fields;
+#[cfg(feature = "syntax")]
+pub(crate) use fields::FieldRanges;
 mod floats;
 mod integers;
 mod lines;
@@ -83,28 +86,55 @@ pub(crate) enum RowShape {
     Unit,
     Tuple(Rc<[RowShape]>),
     Record(Option<String>, Rc<[(String, RowShape)]>),
+    // Both have a length and a private octet column. Keep their nominal
+    // identities distinct from each other and from a list of integers.
+    Bytes,
+    Path,
+    // A private grapheme carries a single string column.
+    Char,
     // One length per outer row followed by concatenated child columns.
     List(Rc<RowShape>),
     // The same offsets as a list, but the length is the tag (0 or 1).
     Opt(Rc<RowShape>),
+    // Only in a record. Absent fields own no payload and are omitted
+    // from rendering, including the separator before the next key.
+    OptionalField(Rc<RowShape>),
 }
 
 impl RowShape {
     pub(crate) fn width(&self) -> usize {
         match self {
-            Self::Leaf | Self::Unit => 1,
+            Self::Leaf | Self::Unit | Self::Char => 1,
+            Self::Bytes | Self::Path => 2,
             Self::Tuple(xs) => xs.iter().map(Self::width).sum(),
+            // NestedColumns.empty_record_markers. An empty record
+            // still owns one private zero per row for checked indexing.
+            Self::Record(_, xs) if xs.is_empty() => 1,
             Self::Record(_, xs) => xs.iter().map(|(_, x)| x.width()).sum(),
-            Self::List(inner) | Self::Opt(inner) => 1 + inner.width(),
+            Self::List(inner) | Self::Opt(inner) | Self::OptionalField(inner) => 1 + inner.width(),
         }
     }
 
     pub(crate) fn flat(&self) -> bool {
         match self {
-            Self::Leaf | Self::Unit => true,
+            Self::Leaf | Self::Unit | Self::Char => true,
             Self::Tuple(xs) => xs.iter().all(Self::flat),
             Self::Record(_, xs) => xs.iter().all(|(_, x)| x.flat()),
-            Self::List(_) | Self::Opt(_) => false,
+            Self::List(_) | Self::Opt(_) | Self::OptionalField(_) | Self::Bytes | Self::Path => {
+                false
+            }
+        }
+    }
+
+    pub(crate) fn renderable(&self, mode: Rendering) -> bool {
+        match self {
+            Self::Bytes | Self::Char => false,
+            Self::Path => mode != Rendering::Display,
+            Self::Leaf | Self::Unit => true,
+            Self::List(item) => item.renderable(mode),
+            Self::Opt(item) | Self::OptionalField(item) => item.renderable(mode.argument()),
+            Self::Tuple(items) => items.iter().all(|x| x.renderable(mode)),
+            Self::Record(_, fields) => fields.iter().all(|(_, x)| x.renderable(mode)),
         }
     }
 
@@ -119,6 +149,26 @@ impl RowShape {
     ) -> Option<bool> {
         let mut row = columns;
         match self {
+            Self::Bytes | Self::Char | Self::OptionalField(_) => None,
+            Self::Path => {
+                let (lengths, items) = row.split_first_mut()?;
+                let size = lengths.next()?;
+                let Value::Num(n) = size.as_ref() else {
+                    return None;
+                };
+                let data = items.first_mut()?;
+                let mut raw = Vec::new();
+                for _ in 0..usize::try_from(n).ok()? {
+                    let byte = data.next()?;
+                    let Value::Num(b) = byte.as_ref() else {
+                        return None;
+                    };
+                    raw.push(u8::try_from(b).ok()?);
+                }
+                let text = Value::Text(String::from_utf8_lossy(&raw).as_ref().into());
+                show(out, &text, true)?;
+                Some(false)
+            }
             Self::Unit => {
                 row.first_mut()?.next()?;
                 out.push_str("()");
@@ -176,17 +226,37 @@ impl RowShape {
                 Some(false)
             }
             Self::Record(owner, fields) => {
+                if fields.is_empty() {
+                    row.first_mut()?.next()?;
+                }
                 if let Some(owner) = owner {
                     write!(out, "{} {{ ", owner.rsplit("::").next()?).ok()?;
                 } else {
                     out.push('{');
                 }
-                for (i, (key, x)) in fields.iter().enumerate() {
-                    if i > 0 {
+                let mut first = true;
+                for (key, x) in fields.iter() {
+                    let (field, rest) = row.split_at_mut_checked(x.width())?;
+                    row = rest;
+                    let (x, field) = if let Self::OptionalField(child) = x {
+                        let (presence, values) = field.split_first_mut()?;
+                        let count = presence.next()?;
+                        let Value::Num(n) = count.as_ref() else {
+                            return None;
+                        };
+                        match usize::try_from(n).ok()? {
+                            0 => continue,
+                            1 => (child.as_ref(), values),
+                            _ => return None,
+                        }
+                    } else {
+                        (x, field)
+                    };
+                    if !first {
                         out.push_str(", ");
                     }
+                    first = false;
                     write!(out, "{key}: ").ok()?;
-                    let (field, rest) = row.split_at_mut_checked(x.width())?;
                     // Anonymous fields use the quoted argument form,
                     // even when the surrounding list uses Display.
                     x.show(
@@ -198,7 +268,6 @@ impl RowShape {
                             mode
                         },
                     )?;
-                    row = rest;
                 }
                 out.push_str(if owner.is_some() { " }" } else { "}" });
                 Some(owner.is_some())
@@ -271,6 +340,12 @@ pub(crate) enum Op {
     Append(usize, usize),
     Concat(Vec<usize>),
     Lengths(Vec<usize>),
+    // Viewing a homogeneous record column at an optional-field
+    // annotation gives one zero or one per row of its parent.
+    FieldPresence {
+        source: usize,
+        present: bool,
+    },
     Select {
         test: usize,
         yes: usize,
@@ -296,6 +371,9 @@ pub(crate) enum Op {
         source: usize,
         index: usize,
         item: usize,
+        // NumericDispatch.replace_iff. The existing source is already
+        // in the destination representation. Convert only the new item.
+        widen: Option<Base>,
     },
 }
 
@@ -371,8 +449,9 @@ impl Instruction {
                     && int.subset(out)
                     && [*lo, *hi, *key].into_iter().all(|i| input(i, int))
             }
-            Op::ShowRows(columns, shape, _) => {
+            Op::ShowRows(columns, shape, mode) => {
                 !list(self.to)
+                    && shape.renderable(*mode)
                     && !columns.is_empty()
                     && columns.len() == shape.width()
                     && columns.iter().copied().all(sequence)
@@ -419,6 +498,7 @@ impl Instruction {
             Op::Append(a, b) => feeds(*a, true) && feeds(*b, true),
             Op::Concat(ids) => ids.iter().all(|&i| feeds(i, true)),
             Op::Lengths(ids) => fits(int) && ids.iter().copied().all(sequence),
+            Op::FieldPresence { source, .. } => fits(int) && sequence(*source),
             Op::Select { test, yes, no } => {
                 input(*test, Union::atom(Base::Bool)) && feeds(*yes, true) && feeds(*no, true)
             }
@@ -426,61 +506,81 @@ impl Instruction {
                 source,
                 index,
                 item,
-            } => feeds(*source, true) && input(*index, int) && feeds(*item, false),
+                widen,
+            } => {
+                *widen = None;
+                if !feeds(*source, true) || !input(*index, int) || list(*item) {
+                    return false;
+                }
+                if feeds(*item, false) {
+                    return true;
+                }
+                // A fixed scalar destination accepts only subtypes.
+                // Preserve the ordinary mask check for open unions.
+                *widen = [Base::Rat, Base::Float].into_iter().find(|&target| {
+                    out == Union::atom(target) && mask(*item).is_some_and(|m| m.is_subtype_of(out))
+                });
+                widen.is_some()
+            }
         }
     }
 
-    // A flat immutable column needs neither a seek cursor nor a cloned
-    // scalar on its way to the destination. On any miss leave the stack
-    // untouched, including for checked_index's original abort message.
     #[inline]
-    pub(super) fn read_flat(
+    fn lookup(&self, walks: &mut Walks, xs: &List, i: usize) -> Option<Value> {
+        if matches!(self.op, Op::Walk(..)) {
+            walks.at(self.to, xs, i)
+        } else {
+            walks.read(self.to, xs, i)
+        }
+    }
+
+    // Check the index once on valid reads, including uncached links.
+    // Leave misses to execute for the original checked_index diagnostic.
+    #[inline]
+    pub(super) fn read_into(
         &self,
         cells: &mut [Slot],
         choices: &mut super::choices::Choices,
-    ) -> bool {
-        let (Op::Read(xs, key) | Op::Walk(xs, key)) = self.op else {
-            return false;
+        walks: &mut Walks,
+    ) -> Option<bool> {
+        let (Op::Read(src, key) | Op::Walk(src, key)) = self.op else {
+            return Some(false);
         };
-        let Some(Slot::List(List(Some(root)))) = cells.get(xs) else {
-            return false;
+        let Slot::List(xs) = cells.get(src)? else {
+            return None;
         };
-        let Some(Value::Num(index)) = cells.get(key).and_then(Slot::atom).map(|a| &a.value) else {
-            return false;
+        let Value::Num(index) = &cells.get(key)?.atom()?.value else {
+            return None;
         };
         let Ok(i) = usize::try_from(index) else {
-            return false;
+            return Some(false);
         };
-        if xs >= self.to || self.to >= cells.len() {
-            return false;
+        if i >= xs.len() {
+            return Some(false);
         }
-        // A borrowed item would force every line or index before the first step.
-        if matches!(self.op, Op::Walk(..))
-            && matches!(
-                root.as_ref(),
-                Node::Lines(_) | Node::Ints(Words::Selected(_))
-            )
-        {
-            return false;
-        }
-        if matches!(root.as_ref(), Node::Floats(_) | Node::Ints(_)) {
-            let Some(x) = root.read(i) else { return false };
-            choices.before_write(cells, self.to).unwrap();
-            cells[self.to] = Slot::scalar(x);
-            return true;
-        }
-        if root.item(i).is_none() {
-            return false;
-        }
-        // The watch and undo log inspect the complete old register file.
-        // The column lives strictly before the output slot.
-        choices.before_write(cells, self.to).unwrap();
-        let (before, after) = cells.split_at_mut(self.to);
-        let Slot::List(List(Some(root))) = &before[xs] else {
-            unreachable!()
+        let root = xs.0.as_deref()?;
+        let value = match root {
+            Node::Link { flat, .. } if flat.get().is_none() => self.lookup(walks, xs, i)?,
+            // A borrowed view would evaluate every line or selected index.
+            Node::Lines(_) | Node::Ints(Words::Selected(_)) if matches!(self.op, Op::Walk(..)) => {
+                self.lookup(walks, xs, i)?
+            }
+            Node::Floats(_) | Node::Ints(_) | Node::Fields(_) => root.read(i)?,
+            _ if src < self.to => {
+                // Save the complete old register file, then borrow the
+                // immutable source and reuse the output's integer digits.
+                choices.before_write(cells, self.to)?;
+                let (before, after) = cells.split_at_mut(self.to);
+                let Slot::List(List(Some(root))) = &before[src] else {
+                    unreachable!()
+                };
+                after[0].copy_scalar(root.item(i)?);
+                return Some(true);
+            }
+            _ => root.read(i)?,
         };
-        after[0].copy_scalar(root.item(i).unwrap());
-        true
+        *choices.destination(cells, self.to)? = Slot::scalar(value);
+        Some(true)
     }
 
     pub(super) fn execute(
@@ -584,24 +684,13 @@ impl Instruction {
                 };
                 Slot::List(list(if *flag { *yes } else { *no })?.clone())
             }
-            Op::Read(xs, key) => {
+            Op::Read(xs, key) | Op::Walk(xs, key) => {
                 let xs = list(*xs)?;
                 let key = number(*key)?;
                 if let Ok(i) = usize::try_from(key)
                     && i < xs.len()
                 {
-                    Slot::scalar(walks.read(self.to, xs, i)?)
-                } else {
-                    return Some(fatal::checked_index(xs, key).map(|v| Slot::scalar(v.clone())));
-                }
-            }
-            Op::Walk(xs, key) => {
-                let xs = list(*xs)?;
-                let key = number(*key)?;
-                if let Ok(i) = usize::try_from(key)
-                    && i < xs.len()
-                {
-                    Slot::scalar(walks.at(self.to, xs, i)?)
+                    Slot::scalar(self.lookup(walks, xs, i)?)
                 } else {
                     return Some(fatal::checked_index(xs, key).map(|v| Slot::scalar(v.clone())));
                 }
@@ -615,7 +704,10 @@ impl Instruction {
                 let mut span = match *window {
                     RowWindow::Item(index) | RowWindow::Replace { index, .. } => {
                         let key = number(index)?;
-                        if let Exit::Abort(msg) = fatal::checked_index(rows, key) {
+                        // Only the position is needed. Borrowing a width here
+                        // would expand the entire packed length column.
+                        if let Exit::Abort(msg) = fatal::checked_index(&Positions(rows.len()), key)
+                        {
                             return Some(Exit::Abort(msg));
                         }
                         let pos = usize::try_from(key).ok()?;
@@ -636,7 +728,10 @@ impl Instruction {
                     let updated = before.append(list(with)?)?.append(&after)?;
                     return Some(Exit::Return(Slot::List(updated)));
                 }
-                if matches!(source.0.as_deref(), Some(Node::Floats(_) | Node::Ints(_))) {
+                if matches!(
+                    source.0.as_deref(),
+                    Some(Node::Floats(_) | Node::Ints(_) | Node::Fields(_))
+                ) {
                     return Some(Exit::Return(Slot::List(
                         source.trim(start, source.len().checked_sub(end)?)?,
                     )));
@@ -661,6 +756,12 @@ impl Instruction {
                 }))
             }
             Op::Length(xs) => Slot::scalar(Value::Num(BigInt::from(list(*xs)?.len()))),
+            Op::FieldPresence { source, present } => {
+                Slot::List(List::leaf(vec![
+                    Value::Num(BigInt::from(u8::from(*present)));
+                    list(*source)?.len()
+                ]))
+            }
             Op::Lengths(ids) => Slot::List(List::leaf(
                 ids.iter()
                     .map(|&i| Some(Value::Num(BigInt::from(list(i)?.len()))))
@@ -700,18 +801,10 @@ impl Instruction {
                 source,
                 index,
                 item,
+                widen,
             } => {
                 let xs = list(*source)?;
                 let key = number(*index)?;
-                if let Some(Node::Floats(data)) = xs.0.as_deref()
-                    && let Ok(i) = usize::try_from(key)
-                    && i < data.len()
-                    && let Value::Float(bits) = values(*item)?
-                {
-                    let mut copy = data.to_vec();
-                    copy[i] = f64::from_bits(*bits);
-                    return Some(Exit::Return(Slot::List(List::floats(copy))));
-                }
                 // A successful borrowed lookup would force a packed leaf's
                 // entire Value view before every point update.
                 let Some(i) = usize::try_from(key).ok().filter(|&i| i < xs.len()) else {
@@ -720,7 +813,20 @@ impl Instruction {
                     };
                     return Some(Exit::Abort(msg));
                 };
-                Slot::List(xs.replace(i, values(*item)?)?)
+                let converted;
+                let mut value = values(*item)?;
+                if let Some(base) = widen {
+                    converted = value.clone().convert(*base)?;
+                    value = &converted;
+                }
+                if let Some(Node::Floats(data)) = xs.0.as_deref()
+                    && let Value::Float(bits) = value
+                {
+                    let mut copy = data.to_vec();
+                    copy[i] = f64::from_bits(*bits);
+                    return Some(Exit::Return(Slot::List(List::floats(copy))));
+                }
+                Slot::List(xs.replace(i, value)?)
             }
         };
         let result = match (self.cast, result) {
@@ -770,6 +876,7 @@ enum Node {
     Floats(Packed<f64>),
     Ints(Words),
     Lines(lines::Lines),
+    Fields(Box<fields::Fields>),
     Link {
         len: usize,
         height: u32,
@@ -805,6 +912,7 @@ impl List {
             Some(Node::Floats(xs)) => xs.len(),
             Some(Node::Ints(xs)) => xs.len(),
             Some(Node::Lines(xs)) => xs.len,
+            Some(Node::Fields(xs)) => xs.len,
             Some(Node::Link { len, .. }) => *len,
         }
     }
@@ -902,6 +1010,9 @@ impl List {
                     let part = Node::Floats(xs.part(start..end));
                     out = out.append(&Self(Some(Rc::new(part))))?;
                 }
+                Node::Fields(xs) => {
+                    out = out.append(&xs.window(start, 1, end - start))?;
+                }
                 Node::Lines(lines) => {
                     let part = Chunk {
                         items: lines.values().clone(),
@@ -978,6 +1089,7 @@ impl List {
             Some(Node::Floats(xs)) => xs.view(),
             Some(Node::Ints(xs)) => xs.view(),
             Some(Node::Lines(xs)) => xs.values(),
+            Some(Node::Fields(xs)) => xs.values(),
             Some(Node::Link { len, flat, .. }) => flat.get_or_init(|| {
                 let mut out = Vec::with_capacity(*len);
                 for leaf in self.leaves() {
@@ -1010,6 +1122,7 @@ impl fatal::Indexed for List {
 impl Node {
     fn read(&self, i: usize) -> Option<Value> {
         match self {
+            Self::Fields(xs) => Some(Value::Text(xs.get(i)?.into())),
             Self::Floats(xs) => xs.get(i).copied().map(Value::float),
             Self::Ints(xs) => xs.get(i).map(|&x| Value::Num(x.into())),
             _ => self.item(i).cloned(),
@@ -1021,6 +1134,7 @@ impl Node {
             Self::One(v) => (i == 0).then_some(v),
             Self::Leaf(xs) => xs.get(i),
             Self::Lines(xs) => (i < xs.len).then(|| &xs.values()[i]),
+            Self::Fields(xs) => (i < xs.len).then(|| &xs.values()[i]),
             Self::Ints(xs) => (i < xs.len()).then(|| &xs.view()[i]),
             Self::Floats(xs) => (i < xs.len()).then(|| &xs.view()[i]),
             Self::Link { flat, .. } => flat.get()?.get(i),
@@ -1109,13 +1223,21 @@ mod tests {
         for op in [Op::Walk(0, 1), Op::Read(0, 1)] {
             let mut choices = super::super::choices::Choices::default();
             let mut walks = Walks::default();
+            let mut direct = Walks::default();
             for to in [1, 2] {
                 let inst = Instruction {
                     op: op.clone(),
                     to,
                     cast: None,
                 };
-                for xs in [&first, &second, &tree] {
+                for xs in [
+                    &first,
+                    &second,
+                    &tree,
+                    &List::default(),
+                    &List::floats(vec![-0.0, 0.25]),
+                    &List::ints(vec![i64::MIN, 16]),
+                ] {
                     for key in [-1, 0, 1, 2, 3] {
                         let mut cells = [
                             Slot::List(xs.clone()),
@@ -1124,7 +1246,9 @@ mod tests {
                         ];
                         let before = cells[to].atom().unwrap().value.clone();
                         let expected = inst.execute(&cells, &mut walks, None).unwrap();
-                        let handled = inst.read_flat(&mut cells, &mut choices);
+                        let handled = inst
+                            .read_into(&mut cells, &mut choices, &mut direct)
+                            .unwrap();
                         let actual = &cells[to].atom().unwrap().value;
                         if handled {
                             let Exit::Return(result) = expected else {
@@ -1133,11 +1257,99 @@ mod tests {
                             assert_eq!(actual, &result.atom().unwrap().value);
                         } else {
                             assert_eq!(actual, &before);
-                            assert!(std::ptr::eq(xs, &tree) || matches!(expected, Exit::Abort(_)));
+                            assert!(matches!(expected, Exit::Abort(_)));
                         }
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn only_a_nonsequential_seek_forces_the_selected_index_column() {
+        let xs = List::ints(vec![4, 2, 4, 1, 4, 1])
+            .select_rows(6, selection::Comparison::Equal, Value::Num(4.into()))
+            .unwrap();
+        let mut choices = super::super::choices::Choices::default();
+        let mut walks = Walks::default();
+        let inst = Instruction {
+            op: Op::Walk(0, 1),
+            to: 1,
+            cast: None,
+        };
+        let mut cells = [Slot::List(xs), Slot::scalar(Value::Bit(false))];
+        let (_, (_, views)) = super::super::Step::selected_counts(|| {
+            for i in [0, 1, 2, 0, 1, 2] {
+                cells[1] = Slot::scalar(Value::Num(i.into()));
+                assert_eq!(
+                    inst.read_into(&mut cells, &mut choices, &mut walks),
+                    Some(true)
+                );
+                assert_eq!(cells[1].atom().unwrap().value, Value::Num((2 * i).into()));
+            }
+        });
+        assert_eq!(views, 0);
+        // Starting again at row one is a seek in the filtered column.
+        let (_, (_, views)) = super::super::Step::selected_counts(|| {
+            for i in [1, 0, 2] {
+                cells[1] = Slot::scalar(Value::Num(i.into()));
+                assert_eq!(
+                    inst.read_into(&mut cells, &mut choices, &mut walks),
+                    Some(true)
+                );
+                assert_eq!(cells[1].atom().unwrap().value, Value::Num((2 * i).into()));
+            }
+        });
+        assert_eq!(views, 1);
+    }
+
+    #[test]
+    fn valid_reads_may_overwrite_their_input_and_misses_preserve_it() {
+        let mut choices = super::super::choices::Choices::default();
+        let mut walks = Walks::default();
+        let left = List::ints((0..22).collect());
+        let right = List::floats(vec![-0.0; 19]);
+        let xs = left.append(&right).unwrap();
+        let Some(root) = &xs.0 else { unreachable!() };
+        for op in [Op::Read(0, 1), Op::Walk(0, 1)] {
+            let inst = Instruction {
+                op,
+                to: 0,
+                cast: None,
+            };
+            for (i, value) in [
+                (21, Value::Num(21.into())),
+                (22, Value::float(-0.0)),
+                (40, Value::float(-0.0)),
+                (0, Value::Num(0.into())),
+            ] {
+                let mut cells = [Slot::List(xs.clone()), Slot::scalar(Value::Num(i.into()))];
+                assert_eq!(
+                    inst.read_into(&mut cells, &mut choices, &mut walks),
+                    Some(true)
+                );
+                assert_eq!(cells[0].atom().unwrap().value, value);
+            }
+            for index in [
+                BigInt::from(-1),
+                BigInt::from(41),
+                BigInt::from(1) << 130usize,
+            ] {
+                let mut cells = [Slot::List(xs.clone()), Slot::scalar(Value::Num(index))];
+                assert_eq!(
+                    inst.read_into(&mut cells, &mut choices, &mut walks),
+                    Some(false)
+                );
+                let Slot::List(List(Some(old))) = &cells[0] else {
+                    panic!("changed input")
+                };
+                assert!(Rc::ptr_eq(root, old));
+                assert!(matches!(
+                    inst.execute(&cells, &mut walks, None),
+                    Some(Exit::Abort(_))
+                ));
+            }
+            assert_eq!(xs.slice().len(), 41);
         }
     }
 

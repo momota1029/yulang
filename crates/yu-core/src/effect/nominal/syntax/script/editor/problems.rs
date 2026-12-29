@@ -1,6 +1,6 @@
 //! Present the parser's ordered diagnostics for one editor revision.
 //! A missing token has an insertion point, not an adjacent token's range.
-use super::{Analysis, Diagnostic, Problem};
+use super::{Analysis, Diagnostic, Problem, syntax};
 use yu_syntax::{ExpectedSyntax, SyntaxDiagnostic, SyntaxDiagnosticCause};
 
 impl Analysis {
@@ -21,7 +21,13 @@ impl Analysis {
         if !problems.is_empty() {
             return;
         }
-        let mut message = format!("{:?}", error.cause);
+        problems.push(Problem::from_diagnostic(error));
+    }
+}
+
+impl Problem {
+    fn from_diagnostic(error: Diagnostic) -> Self {
+        let mut message = error.summary();
         if let Some(hint) = error.unsupported_hint() {
             message.push('\n');
             message.push_str(&hint);
@@ -32,17 +38,23 @@ impl Analysis {
                 origins.expected.ty, origins.actual.ty
             ));
         }
-        problems.push(Problem {
+        Self {
             range: error.range,
             message,
-        });
+        }
     }
 }
 
-pub(super) fn describe(issue: &SyntaxDiagnostic) -> Problem {
+pub(super) fn describe(issue: &SyntaxDiagnostic, text: &str) -> Problem {
     let message = match issue.cause() {
+        SyntaxDiagnosticCause::UnknownInfix(_) | SyntaxDiagnosticCause::CyclicInfixReference(_) => {
+            return Problem::from_diagnostic(syntax::syntax_issue_error(issue, text));
+        }
         SyntaxDiagnosticCause::ConflictingOperatorFixity(c) => {
             format!("conflicting operator fixity for `{}`", c.spelling())
+        }
+        SyntaxDiagnosticCause::Structural(s) if s.missing_indented_body().is_some() => {
+            return Problem::from_diagnostic(syntax::syntax_issue_error(issue, text));
         }
         SyntaxDiagnosticCause::Structural(s) => {
             if let Some(item) = s

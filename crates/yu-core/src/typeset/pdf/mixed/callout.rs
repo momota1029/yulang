@@ -5,10 +5,44 @@ use std::collections::BTreeMap;
 
 const MAX_DEPTH: usize = 12;
 
+/// Single rules supported by listings. The border lies outside the text
+/// measure. On a page break only the outer ends receive horizontal rules.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ListingFrame {
+    left: bool,
+    right: bool,
+    top: bool,
+    bottom: bool,
+}
+impl ListingFrame {
+    pub fn parse(spec: &str) -> Option<Self> {
+        let edges = match spec {
+            "single" => "tblr",
+            "lines" => "tb",
+            "topline" => "t",
+            "bottomline" => "b",
+            "none" => "",
+            "tlr" | "blr" | "lr" | "tb" | "t" | "b" | "l" | "r" | "tl" | "tr" | "bl" | "br"
+            | "tbl" | "tbr" | "tblr" => spec,
+            _ => return None,
+        };
+        Some(Self {
+            left: edges.contains('l'),
+            right: edges.contains('r'),
+            top: edges.contains('t'),
+            bottom: edges.contains('b'),
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Style {
     pub bar: bool,
+    pub listing: Option<ListingFrame>,
     pub weight: f32,
+    /// Inner corner radius, in PDF points.
+    pub radius: f32,
+    pub balanced: bool,
     pub padding: [f32; 4],
     pub fill: [u8; 3],
     pub stroke: [u8; 3],
@@ -16,9 +50,18 @@ pub struct Style {
 impl Style {
     pub fn parse(spec: &str) -> Result<Self, &'static str> {
         let mut it = spec.split_ascii_whitespace();
+        let mut listing = None;
         let bar = match it.next() {
             Some("bar") => true,
             Some("frame") => false,
+            Some("listing") => {
+                listing = Some(
+                    it.next()
+                        .and_then(ListingFrame::parse)
+                        .ok_or("invalid listing frame")?,
+                );
+                false
+            }
             _ => return Err("invalid callout edge"),
         };
         let mut length = |limit: f32| {
@@ -27,25 +70,70 @@ impl Style {
                 .filter(|v| (0.0..=limit).contains(v))
                 .ok_or("invalid callout length")
         };
-        let weight = length(32.)?;
-        let padding = [length(144.)?, length(144.)?, length(144.)?, length(144.)?];
+        let (weight, padding) = if listing.is_some() {
+            const PT: f32 = 72. / 72.27;
+            (0.4 * PT, [3. * PT; 4])
+        } else {
+            (
+                length(32.)?,
+                [length(144.)?, length(144.)?, length(144.)?, length(144.)?],
+            )
+        };
         let mut color = || {
             it.next()
                 .and_then(|s| s.parse().ok())
                 .ok_or("invalid callout color")
         };
         let fill = [color()?, color()?, color()?];
-        let stroke = [color()?, color()?, color()?];
+        let stroke = if listing.is_some() {
+            [0; 3]
+        } else {
+            [color()?, color()?, color()?]
+        };
+        let mut it = it.peekable();
+        let radius = if !bar && listing.is_none() && it.next_if_eq(&"round").is_some() {
+            it.next()
+                .and_then(|v| v.parse::<f32>().ok())
+                .filter(|r| (0.0..=144.).contains(r))
+                .ok_or("invalid callout radius")?
+        } else {
+            0.
+        };
+        let balanced = listing.is_none() && it.next_if_eq(&"balanced").is_some();
         if it.next().is_some() {
             return Err("extra callout arguments");
         }
         Ok(Self {
             bar,
+            listing,
             weight,
+            radius,
+            balanced,
             padding,
             fill,
             stroke,
         })
+    }
+}
+
+#[test]
+fn optional_callout_corners_keep_old_frames_and_reject_invalid_dimensions() {
+    let parse =
+        |suffix: &str| Style::parse(&format!("frame 0.5 2 3 2 3 220 239 237 30 40 50{suffix}"));
+    let sharp = parse("").unwrap();
+    assert_eq!(sharp.radius, 0.);
+    assert!(!sharp.balanced);
+    let round = parse(" round 4.5 balanced").unwrap();
+    assert_eq!(round.radius, 4.5);
+    assert!(round.balanced);
+    for suffix in [
+        " round",
+        " round NaN",
+        " round -1",
+        " round 145",
+        " balanced balanced",
+    ] {
+        assert!(parse(suffix).is_err());
     }
 }
 
@@ -112,6 +200,8 @@ impl Groups {
                     title,
                     first,
                     last,
+                    balanced_start: g.style.balanced && i == g.start,
+                    balanced_end: g.style.balanced && i + 1 == g.end,
                 });
                 if title && i + 1 < g.end {
                     p.keep_next = true;
@@ -131,10 +221,20 @@ pub(super) struct Layer {
     title: bool,
     first: bool,
     last: bool,
+    pub(super) balanced_start: bool,
+    pub(super) balanced_end: bool,
+}
+impl Layer {
+    pub(super) fn balanced(&self) -> bool {
+        self.style.balanced
+    }
 }
 impl Layer {
     fn edges(self) -> (f32, f32) {
         let s = self.style;
+        if s.listing.is_some() {
+            return (0., 0.);
+        }
         (
             s.padding[0] + s.weight,
             s.padding[2] + if s.bar { 0. } else { s.weight },
@@ -150,6 +250,11 @@ pub(super) fn insets(p: &Paragraph) -> (f32, f32) {
 pub(super) fn height(p: &Paragraph, first: bool, last: bool, up: &mut u64, down: &mut u64) {
     for layer in &p.callouts {
         let s = layer.style;
+        // A listing is measured from line struts. Its rules must not
+        // increase the ink of the first or last line of program text.
+        if s.listing.is_some() {
+            continue;
+        }
         let line = if s.bar { 0. } else { s.weight };
         if first && layer.first {
             *up += ((s.padding[1] + line) * 1000.).round() as u64;
@@ -158,6 +263,17 @@ pub(super) fn height(p: &Paragraph, first: bool, last: bool, up: &mut u64, down:
             *down += ((s.padding[3] + line) * 1000.).round() as u64;
         }
     }
+}
+
+pub(super) fn listing_rules(p: &Paragraph) -> (bool, bool) {
+    p.callouts
+        .iter()
+        .find_map(|l| {
+            l.style
+                .listing
+                .map(|f| (l.first && f.top, l.last && f.bottom))
+        })
+        .unwrap_or_default()
 }
 
 struct Area {
@@ -184,30 +300,67 @@ impl Area {
         }
         // The editable Beamer writer consumes the very same rectangles as
         // the PDF painter, including only one copy per multi-line panel.
-        let mut rule = |x, y, width, height, ink| {
+        let mut panel = |x, y, width, height, ink, radii| {
+            let layer = SlideLayer {
+                x,
+                y,
+                width,
+                height,
+                ink,
+                radii,
+                transition: None,
+            };
             if let Some(rules) = rules.as_deref_mut() {
-                rules.entry(self.paragraph).or_default().push(SlideLayer {
-                    x,
-                    y,
-                    width,
-                    height,
-                    ink,
-                    radii: [0.; 2],
-                    transition: None,
-                });
+                rules.entry(self.paragraph).or_default().push(layer);
             }
-            canvas.rule(x, y, width, height, ink)
+            layer.paint(canvas)
         };
+        if s.radius > 0. {
+            // Paint two solid panels so the PDF and the editable Beamer
+            // export agree even for a thick border or a very short box.
+            let half = w.min(h) / 2.;
+            let b = s.weight.min(half);
+            let outer = (b + s.radius).min(half);
+            if b > 0. || self.title_bottom.is_some() {
+                panel(self.left, self.top, w, h, s.stroke, [outer; 2])?;
+            }
+            if b < half {
+                let inner = outer - b;
+                let y = self
+                    .title_bottom
+                    .unwrap_or(self.top + b)
+                    .max(self.top + b)
+                    .min(self.bottom - b);
+                let height = self.bottom - b - y;
+                if height > 0. {
+                    let radius = inner.min(height / 2.);
+                    let top = if self.title_bottom.is_none() {
+                        radius
+                    } else {
+                        0.
+                    };
+                    panel(self.left + b, y, w - 2. * b, height, s.fill, [top, radius])?;
+                }
+            }
+            return Ok(());
+        }
+        let mut rule = |x, y, width, height, ink| panel(x, y, width, height, ink, [0.; 2]);
         rule(self.left, self.top, w, h, s.fill)?;
         if let Some(y) = self.title_bottom {
             rule(self.left, self.top, w, y - self.top, s.stroke)?;
         }
         let b = s.weight.min(w).min(h);
         if b > 0. {
-            rule(self.left, self.top, b, h, s.stroke)?;
-            if !s.bar {
+            if s.listing.is_none_or(|f| f.left) {
+                rule(self.left, self.top, b, h, s.stroke)?;
+            }
+            if !s.bar && s.listing.is_none_or(|f| f.right) {
                 rule(self.right - b, self.top, b, h, s.stroke)?;
+            }
+            if !s.bar && s.listing.is_none_or(|f| f.top) {
                 rule(self.left, self.top, w, b, s.stroke)?;
+            }
+            if !s.bar && s.listing.is_none_or(|f| f.bottom) {
                 rule(self.left, self.bottom - b, w, b, s.stroke)?;
             }
         }
@@ -220,7 +373,7 @@ pub(super) fn paint(
     paragraphs: &[Paragraph],
     step: usize,
     mut rules: Option<&mut BTreeMap<usize, Vec<SlideLayer>>>,
-    bounds: impl Fn(&Row) -> (f32, f32, f32),
+    bounds: impl Fn(&Row) -> (f32, f32, f32, bool),
 ) -> Result<(), Error> {
     let depth = lines
         .iter()
@@ -237,7 +390,7 @@ pub(super) fn paint(
             let Some(layer) = p.callouts.get(n) else {
                 continue;
             };
-            let (x, y, width) = bounds(row);
+            let (x, y, width, last_row) = bounds(row);
             let (mut left, mut right) = (x, x + width);
             let mut top = y + (row.baseline as f32 - row.up as f32) / 1000.;
             let mut bottom = y + (row.baseline as f32 + row.down as f32) / 1000.;
@@ -250,6 +403,20 @@ pub(super) fn paint(
                 }
                 if parent.last && layer.last {
                     bottom -= parent.style.padding[3];
+                }
+            }
+            let mut style = layer.style;
+            if let Some(f) = &mut style.listing {
+                let margin = style.padding[0] + style.weight;
+                left += p.composition.side.unwrap_or_default() - margin;
+                right += margin;
+                f.top &= layer.first && row.glyphs.start == 0;
+                f.bottom &= layer.last && last_row;
+                if f.top {
+                    top -= margin;
+                }
+                if f.bottom {
+                    bottom += margin;
                 }
             }
             if area.as_ref().is_some_and(|a| {
@@ -265,8 +432,11 @@ pub(super) fn paint(
                 right,
                 bottom,
                 title_bottom: None,
-                style: layer.style,
+                style,
             });
+            if let (Some(edges), Some(current)) = (&mut a.style.listing, style.listing) {
+                edges.bottom |= current.bottom;
+            }
             if layer.title {
                 a.title_bottom = Some(bottom);
             }
@@ -284,6 +454,28 @@ pub(super) fn paint(
 mod tests {
     use super::*;
     const STYLE: &str = "begin bar 2 6 1 3 1 250 240 240 0 100 100";
+    #[test]
+    fn listing_edges_follow_the_excerpts_and_leave_the_measure_intact() {
+        for (frame, top, bottom) in [
+            ("tlr", true, false),
+            ("blr", false, true),
+            ("single", true, true),
+            ("lr", false, false),
+            ("none", false, false),
+        ] {
+            let mut g = Groups::default();
+            g.record(0, &format!("begin listing {frame} 247 247 247"))
+                .unwrap();
+            g.record(0, "body").unwrap();
+            g.record(3, "end").unwrap();
+            let mut ps = vec![Paragraph::default(); 3];
+            g.apply(&mut ps).unwrap();
+            assert_eq!(insets(&ps[0]), (0., 0.));
+            assert_eq!(listing_rules(&ps[0]), (top, false));
+            assert_eq!(listing_rules(&ps[1]), (false, false));
+            assert_eq!(listing_rules(&ps[2]), (false, bottom));
+        }
+    }
     #[test]
     fn title_and_body_keep_distinct_padding() {
         let mut g = Groups::default();

@@ -14,6 +14,148 @@ fn run(src: &str) -> (Vec<String>, String) {
 }
 
 #[test]
+fn file_patterns_keep_their_projections_when_linking_a_library() {
+    let src = r#"use std::mark::typeset::*
+my (d,k) = (10,4)
+my read() = (d,k)
+my (d, (k,_)) = {say "once"; (k,(d,true))}
+my {x:a = d, y = a + k} = {}
+(read(),d,k,a,y)"#;
+    let (values, log) = run(src);
+    assert_eq!(values, ["((10, 4), 4, 10, 4, 14)"]);
+    assert_eq!(log, "once\n");
+}
+
+#[test]
+fn linked_patterns_reject_duplicate_and_refutable_bindings() {
+    for binding in [
+        "my (a, (b,a))=(1,(2,3))",
+        "pub (a,b)=(1,2)\n    our {x:a}={x:3,}",
+    ] {
+        let src = format!("mod child:\n    {binding}\n0");
+        let err = compile(&src).err().unwrap();
+        assert_eq!(err.cause, Cause::Duplicate("a".into()));
+        assert_eq!(src[err.range].trim(), "a");
+    }
+    for binding in ["my (a,b)=(1,2,3)", "my [a]=[1]", "my (0,a)=(0,1)"] {
+        assert!(compile(&format!("mod child:\n    {binding}\n0")).is_err());
+    }
+}
+
+#[test]
+fn destructuring_distinguishes_bindings_from_constructor_named_functions() {
+    for (src, result) in [
+        (
+            "my some_opt = opt::just 1\nmy just x = some_opt\nsay: just 2",
+            "just 1\n",
+        ),
+        ("my just(x) = x + 1\nsay: just(3)", "4\n"),
+        ("my [..xs] = [1,2]\nsay xs", "[1, 2]\n"),
+        ("my [..xs] = []\nsay xs", "[]\n"),
+        ("my (x,y) = (1,2)\nsay (x,y)", "(1, 2)\n"),
+        ("case opt::just 2: just x -> say x, nil -> say 0", "2\n"),
+    ] {
+        assert_eq!(run(src).1, result, "{src}");
+    }
+    let lib = Prelude::standard().unwrap();
+    for (src, at) in [
+        (
+            "my some_opt = opt::just 1\nmy (just x) = some_opt",
+            "just x",
+        ),
+        ("my ((opt::just x)) = opt::just 1", "opt::just x"),
+        ("my (just(x)) = opt::just 1", "just(x)"),
+        ("enum e = a int | b\nmy (e::a x) = e::a 1", "e::a x"),
+        ("enum e = a int | b\nuse e::*\nmy (a x) = e::a 1", "a x"),
+        ("my f z = {my (just x) = nil; z}\n3", "just x"),
+        ("my [] = []", "[]"),
+        ("my [first, ..rest] = [1]", "[first, ..rest]"),
+        ("my f z = {my [..init, end] = [1]; z}\n3", "[..init, end]"),
+    ] {
+        for e in [
+            lib.compile_script(src.into()).err().expect(src),
+            lib.inspect_script(src.into()).err().expect(src),
+        ] {
+            assert_eq!(e.cause, Cause::RefutableParameter, "{src}: {e:?}");
+            assert_eq!(&src[e.range], at, "{src}");
+        }
+    }
+}
+
+#[test]
+fn a_bare_unopened_name_binds_the_enum_and_warns_only_on_later_arms() {
+    let source = r#"enum color = red | green | blue
+my c = color::blue
+case c:
+    red -> "r"
+    green -> "g"
+    blue -> "b""#;
+    let program = compile(source).unwrap();
+    assert_eq!(program.run(&mut Vec::new(), 100).unwrap(), ["\"r\""]);
+    let unreachable: Vec<_> = program
+        .warnings()
+        .iter()
+        .map(|warning| {
+            assert!(warning.message.contains("unreachable") && warning.message.contains("red"));
+            &source[warning.range.clone()]
+        })
+        .collect();
+    assert_eq!(unreachable, ["green", "blue"]);
+    for (arms, expected) in [
+        (
+            "case color::blue: red -> case red: color::blue -> 1, _ -> 2",
+            "1",
+        ),
+        (
+            "case color::blue: red if false -> 1, color::blue -> 2, color::red -> 3",
+            "2",
+        ),
+        ("case color::blue: color::red -> 1, color::blue -> 2", "2"),
+        ("use color::*\ncase color::blue: red -> 1, blue -> 2", "2"),
+        ("case opt::just 2: nil -> 1, just x -> x", "2"),
+    ] {
+        let src = format!("enum color = red | blue\n{arms}");
+        let program = compile(&src).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+        assert!(
+            program.warnings().is_empty(),
+            "{src}: {:?}",
+            program.warnings()
+        );
+        assert_eq!(
+            program.run(&mut Vec::new(), 100).unwrap(),
+            [expected],
+            "{src}"
+        );
+    }
+    let e = compile("enum color = red | blue\nred").err().unwrap();
+    assert_eq!(e.cause, Cause::Unknown("red".into()));
+}
+
+#[test]
+fn tagged_scalar_payloads_test_and_cover_the_value_behind_a_name() {
+    let src = "my f x = case x: :flag true -> 1, :flag false -> 0\n\
+               my yes = :flag true\nmy no = :flag false\n(f yes, f no)";
+    assert_eq!(run(src).0, ["(1, 0)"]);
+    assert_eq!(
+        run("my x = :flag false\ncase x: :flag true -> 1, _ -> 2").0,
+        ["2"]
+    );
+    assert_eq!(
+        run("my x = :num 4\ncase x: :num 0..2 -> 1, :num v -> v + 2").0,
+        ["6"]
+    );
+    for arms in [
+        ":flag true -> 1",
+        ":flag true if true -> 1, :flag false -> 0",
+        ":flag false -> 0, :flag false -> 1",
+    ] {
+        let src = format!("my x = :flag true\ncase x: {arms}");
+        let e = compile(&src).err().expect(&src);
+        assert_eq!(e.cause, Cause::NonExhaustiveCase, "{src}: {e:?}");
+    }
+}
+
+#[test]
 fn public_names_survive_private_shadowing_for_duplicate_detection() {
     for source in [
         "pub a=1\npub a=2\na",
@@ -114,6 +256,30 @@ my {x = ({say 3;20}), y = x+b} : {x?:int} = {x:2,}
 (a,b,x,y)");
     assert_eq!(roots, ["(1, 10, 2, 12)"]);
     assert_eq!(out, "1\n2\n");
+}
+
+#[test]
+fn case_defaults_check_the_solved_input_of_each_projection() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "our f (p:{a:{w:int}})=case p.a: {w=4} -> w",
+        "our f (xs:list {w:int})=case xs[0]: {w=4} -> w",
+        "our f (xs:list {w:int})=case xs: [] -> 0, [{w=4},..] -> w",
+        "our f (p:list {a:array {w:int}})=case p[0].a: [..,{w=4}] if true -> w, _ -> 0",
+        "our f (p:(int,{w:int}))=case p.1: {w=4} -> w",
+    ] {
+        let err = lib
+            .inspect_script(src.into())
+            .err()
+            .unwrap_or_else(|| panic!("{src}"));
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        assert_eq!(&src[err.range], "w=4", "{src}");
+        for allowed in ["{w?:int}", "{n:int}"] {
+            let src = src.replace("{w:int}", allowed);
+            lib.inspect_script(src.clone().into())
+                .unwrap_or_else(|e| panic!("{src}: {e:?}"));
+        }
+    }
 }
 
 #[test]
@@ -796,6 +962,66 @@ choose 41"
 }
 
 #[test]
+fn grouping_inside_scalar_case_annotations_preserves_the_required_view() {
+    let source = include_str!("fixtures/grouped-scalar-case-annotation.yu");
+    assert_eq!(
+        run(source).1,
+        "41.0\n1\n41.0\n42\n(41.0, (41, true))\n(41.0, 41, true)\n41.0\n(41.0, true, 2)\n(41.0, true)\n"
+    );
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(types, [("pick".into(), Some("int -> float".into()))]);
+
+    // The grouped scalar is looked up at its written occurrence,
+    // independently of a same-name alias in the enclosing module.
+    let scoped = "type scalar=int
+mod m:
+    type scalar=float
+    pub pick(n:int)=case n: x:((scalar))->x
+say: m::pick 41";
+    assert_eq!(run(scoped).1, "41.0\n");
+
+    // The existing nominal unary-payload route also uses the scalar decoder.
+    let nominal = "pub f () = case opt::just 41:
+    opt::just (n: ((float))) -> n / 2.0
+    _ -> 0.0
+f()";
+    assert_eq!(run(nominal).0, ["20.5"]);
+}
+
+#[test]
+fn grouped_scalar_case_annotations_keep_dormant_constraints() {
+    for source in [
+        "our f(n:int)=case n: x:((bool))->0, _->1\nsay 3",
+        "our f(n:int)=case n: _->1, x:((bool))->0\nsay 3",
+        "our f(n:int)=case (:pt n): :pt raw->raw, :pt (x:((bool)))->0\nsay 3",
+    ] {
+        let issue = compile(source).err().expect(source);
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{source}: {issue:?}");
+    }
+    // A guard does not supply coverage, even with a grouped annotation.
+    let guard = "our f(n:int)=case n: x:((int)) if true->x\nsay: f 41";
+    assert_eq!(
+        compile(guard).err().expect(guard).cause,
+        Cause::NonExhaustiveCase
+    );
+
+    // The brackets of a singleton product are not scalar grouping.
+    use yu_syntax::SyntaxKind as K;
+    let unsupported = "case 41: x:((int,))->x";
+    let issue = compile(unsupported).err().expect(unsupported);
+    assert_eq!(issue.cause, Cause::Unsupported(K::TypeExpression));
+    assert_eq!(&unsupported[issue.range], "((int,))");
+    // Neither grouping nor scalar case support changes the meaning of
+    // an arrow or applied type.
+    for source in ["case 41: x:((int->int))->x", "case 41: x:((list int))->x"] {
+        assert!(compile(source).is_err(), "{source}");
+    }
+}
+
+#[test]
 fn grouping_preserves_scalar_annotation_and_its_subject() {
     let src = "pub choose n = case n:\n    ((value: int)) -> value\nchoose 41";
     let (_, types) = Prelude::standard()
@@ -857,6 +1083,74 @@ fn grouping_keeps_the_tuple_column_for_dynamic_variant_matching() {
 get true
 get false";
     assert_eq!(run(src).0, ["41", "0"]);
+}
+
+#[test]
+fn grouping_whole_nominal_arms_preserves_their_payloads_and_effects() {
+    let source = include_str!("fixtures/grouped-nominal-case.yu");
+    assert_eq!(run(source).1, "20.5\n20.5\n20.5\n9\n(0.0, 20.5, 0.0)\n0\n");
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(source.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("plain".into(), Some("() -> float".into())),
+            ("grouped".into(), Some("() -> float".into())),
+            ("typed".into(), Some("() -> float".into())),
+            ("half".into(), Some("bool -> [out] float".into())),
+            ("dormant".into(), Some("() -> [out] int".into())),
+        ]
+    );
+}
+
+#[test]
+fn grouping_whole_nominal_arms_does_not_hide_checks() {
+    for source in [
+        "pub f()=case opt::just 41: ((opt::just (n:bool)))->0, _->1\nf()",
+        "pub f()=case opt::just 41: ((opt::just n))->0, ((opt::just (n:bool)))->1, _->2\nsay 3",
+        "pub f()=case opt::nil: ((opt::nil))->0, ((opt::just (n:int)))->{my wrong:int=true;wrong}\nsay 3",
+    ] {
+        let err = compile(source).err().expect(source);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{source}: {err:?}");
+    }
+    let missing = "pub f()=case opt::nil: ((opt::nil))->0, ((opt::just (n:int))) if n>0->n\nf()";
+    assert_eq!(
+        compile(missing).err().expect(missing).cause,
+        Cause::NonExhaustiveCase
+    );
+    // The same parentheses with a comma form a tuple pattern, and
+    // are not another way to write an arm of the original enum.
+    assert!(compile("case opt::just 41: (opt::just n,) -> n, _ -> 0").is_err());
+}
+
+#[test]
+fn grouping_whole_nominal_arms_retains_unresolved_role_constraints() {
+    // A function's unused Add requirement can remain generalized. The
+    // same constraint is checked at a call, irrespective of grouping.
+    for body in [
+        "pub f()=case opt::nil: opt::nil->0, opt::just (n:int)->true+1",
+        "pub f()=case opt::nil: ((opt::nil))->0, ((opt::just (n:int)))->true+1",
+    ] {
+        let unused = format!("{body}\nsay 3");
+        let (_, types) = Prelude::standard()
+            .unwrap()
+            .inspect_script(unused.clone().into())
+            .unwrap();
+        assert_eq!(
+            types,
+            [(
+                "f".into(),
+                Some("() -> ('a | int | bool) where ('a | int | bool): Add".into())
+            )],
+            "{body}"
+        );
+        assert_eq!(run(&unused).1, "3\n");
+        let invoked = format!("{body}\nsay: f()");
+        let err = compile(&invoked).err().expect(&invoked);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{body}: {err:?}");
+    }
 }
 
 #[test]
@@ -1327,4 +1621,74 @@ fn many_annotated_record_fields_share_the_original_input() {
     let source =
         format!("say: case {{{fields}}}:\n    {{{binders}}} as whole -> (v0,v31,whole.p31)");
     assert_eq!(run(&source).1, "(0.0, 31.0, 31)\n");
+}
+
+#[test]
+fn catch_all_arms_accept_opaque_lists_functions_and_nominal_records() {
+    let src = r#"struct item {a:int}
+our pass(x:any)=case x: value -> value
+our drop(x:any)=case x: _ -> 4
+pass [1,2]
+pass [(1,true)]
+drop []
+drop (\x -> x)
+drop (item {a:3})"#;
+    let (code, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("pass".into(), Some("any -> any".into())),
+            ("drop".into(), Some("any -> int".into())),
+        ]
+    );
+    assert_eq!(
+        code.run(&mut Vec::new(), 100).unwrap(),
+        ["[1, 2]", "[(1, true)]", "4", "4", "4"]
+    );
+    assert_eq!(
+        compile("our bad(x:any)=case x: y -> y[0]")
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn a_whole_subject_binding_preserves_the_value_and_runs_effects_once() {
+    let src = r#"case {say "seen"; [2,3]}: xs -> xs[0]+xs[1]
+case [(1,true)]: xs -> xs[0].1
+case [1,2]: y if false -> 0, xs -> xs[1]
+case (\x -> x+1): f -> f 1"#;
+    let (values, log) = run(src);
+    assert_eq!(values, ["5", "true", "2", "2"]);
+    assert_eq!(log, "seen\n");
+    assert_eq!(
+        compile("case [1,2]: y if false -> 0").err().unwrap().cause,
+        Cause::NonExhaustiveCase
+    );
+    assert!(compile("case [1,2]: y:int -> y").is_err());
+}
+
+#[test]
+fn grouped_sole_rest_binders_preserve_the_entire_list() {
+    let program = include_str!("fixtures/grouped-rest-list-parameter.yu");
+    assert_eq!(
+        run(program).1,
+        "[]\n[1, 2]\n[3, 4]\n19\n7\n17\n[5, 6]\n([8, 9], 42)\n"
+    );
+    for source in [
+        "our f ([..(xs)]) = xs\nsay: f 8",
+        "our f ([..(_)]) = 1\nsay: f false",
+        "our f ([..(xs)]:list int) = xs\nsay: f [false]",
+        "our f ([..(xs,)]) = xs\nsay: f []",
+        "our f ([..(true)]) = 1\nsay: f []",
+        "our f ([..(nil)]) = 1\nsay: f []",
+        "enum color = red | blue\nuse color::*\nour f ([..(red)]) = 1\nsay: f []",
+    ] {
+        assert!(compile(source).is_err(), "{source}");
+    }
 }

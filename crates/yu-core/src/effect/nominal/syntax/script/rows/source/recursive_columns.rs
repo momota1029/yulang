@@ -7,8 +7,12 @@ impl Driver<'_> {
     // [] has no physical row. The step can still demand a tuple via
     // projections or a pattern. Only an unpinned empty may acquire a
     // layout this way. Emit the same checked body on ordinary inputs.
-    pub(in super::super::super) fn empty_item_shape(&self, step: &Data) -> Option<RowShape> {
-        let (g, item) = self.probe(&Env::default(), |s, _| {
+    pub(in super::super::super) fn empty_item_shape(
+        &self,
+        step: &Data,
+        site: &Node,
+    ) -> Option<RowShape> {
+        let (g, item) = self.probe(&Env::default(), site, |s, _| {
             let mut budget = TREE_LIMIT;
             let callee = s.actual_shape(step, 2, &mut budget)?;
             let next = s.g.callable(callee).output;
@@ -41,7 +45,7 @@ impl Driver<'_> {
         let scheme = f.inferred.get()?;
         let mut origins = HashMap::new();
         let mut budget = TREE_LIMIT;
-        let (mut g, _) = self.probe(env, |source, now| {
+        let (mut g, _) = self.probe(env, &f.body, |source, now| {
             let mut stage = scheme.instantiate(source.g);
             let mut ty = &scheme.ty;
             let mut state = None;
@@ -222,7 +226,7 @@ impl Driver<'_> {
         if self.types.layout(owner).0 == 0 {
             return None;
         }
-        let (g, out) = self.probe(&Env::default(), |s, _| {
+        let (g, out) = self.probe(&Env::default(), site, |s, _| {
             let mut budget = TREE_LIMIT;
             let fun = s.actual_shape(step, 2, &mut budget)?;
             let next = s.g.callable(fun).output;

@@ -1,8 +1,8 @@
 # MatrixGenerics の関数から探す
 
 R の [MatrixGenerics 1.22.0](https://www.bioconductor.org/packages/release/bioc/manuals/MatrixGenerics/man/MatrixGenerics.pdf)
-で公開された `row`・`col` で始まる各 38 名から、Yulang で対応する計算を探す表。
-R の名前を行と列で 1 組にまとめた。`rowSums` と `rowSums2` などは同じ Yulang 関数に対応する。
+で公開された `row`・`col` で始まる各 38 名から、Yuami で対応する計算を探す表。
+R の名前を行と列で 1 組にまとめた。`rowSums` と `rowSums2` などは同じ Yuami 関数に対応する。
 R の引数、型、欠損の伝播、属性、出力形状の全組合せを網羅した互換性検査ではない。
 
 - [基本集計](README.md)では配列・二重リストに `std::bioc::matrix`、
@@ -16,7 +16,7 @@ R の引数、型、欠損の伝播、属性、出力形状の全組合せを網
   例えば `rowMeans(x, na.rm=TRUE)` に対して、観測値が 1 個以上ある各行の平均は
   `m.row_observed_means` で求める。通常の測定行列は有限な数値を扱う。
 
-| R で行ごと | R で列ごと | Yulang で行ごと | Yulang で列ごと | 照合した条件・使い方 |
+| R で行ごと | R で列ごと | Yuami で行ごと | Yuami で列ごと | 照合した条件・使い方 |
 | --- | --- | --- | --- | --- |
 | `rowAlls` | `colAlls` | `row_all` | `col_all` | すべて指定値に等しいか |
 | `rowAnyNAs` | `colAnyNAs` | `row_any_missing` | `col_any_missing` | 明示した欠損位置が一つ以上あるか |

@@ -1,0 +1,14 @@
+use std::bioc::files::*
+use std::bioc::minibatch::*
+
+my source = std::text::path::of_bytes: std::text::str::to_bytes "examples/bioc/files/readings.csv"
+my table = csv_matrix(columns=just [1,2],source)
+my init = [[10.0,-2.0],[10.0,2.0]].start_minibatch
+my train state offset rows = rows.update_minibatch state
+my fit = (table.fold_file_blocks 2 init train).state
+say (fit.steps,fit.counts)
+my report n offset rows =
+    my ids = rows.predict_centers fit.centers
+    say (offset,ids)
+    n+builtin::length ids
+say: (table.fold_file_blocks 3 0 report).state

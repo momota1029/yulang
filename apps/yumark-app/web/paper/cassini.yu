@@ -1,0 +1,91 @@
+// The two products differ by one. Look at them before and after rounding.
+// Use integers also for rounding, so no step depends on a JS evaluation.
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::drawing::*
+use std::mark::jlreq::{*, figure}
+
+my path = std::text::path::of_bytes:std::text::str::to_bytes "yumark-choice.txt"
+my choice = if std::io::file::is_file path: std::io::file::read_text path else: "n = 40"
+my n = case choice:
+    ~"n = :digits" -> case digits.to_int:
+        just i if i > 34 and i < 46 -> i
+        _ -> builtin::abort "添字の範囲は 35 から 45 まで。"
+    _ -> builtin::abort "n = 40 のように指定してください。"
+
+// Round each product to 53 significant binary digits, ties to even.
+// Here even the larger product at n = 45 is less than 2^61.
+my rounded (a: int) =
+    my double (u: int) _ = if a < 9007199254740992*u: u else: u*2
+    my u = (0..<8).fold 1 double
+    my q = builtin::int_div(a,u)
+    my twice = (a-q*u)*2
+    if twice > u or (twice == u and builtin::int_mod(q,2) == 1): (q+1)*u
+    else: q*u
+
+my step (a, b) _ = (b, a + b)
+my products (a: int, b: int) = {f:b, p:a*(a+b), q:b*b}
+my pair (i: int) = products: (1..<i).fold (0,1) step
+my now = pair n
+my numeral (v: int) =
+    if v < 0: math {mathml:"<mrow><mo>−</mo><mn>%{0-v}</mn></mrow>",}
+    else: math {mathml:"<mn>%{v}</mn>",}
+my selected = numeral n
+my value = numeral now.f
+my left = numeral now.p
+my right = numeral now.q
+my delta = numeral:now.p-now.q
+my approx_left = numeral:rounded now.p
+my approx_right = numeral:rounded now.q
+my approx_delta = numeral:rounded(now.p)-rounded(now.q)
+
+my comparison() =
+    my navy = ink 24 54 76
+    my green = ink 0 112 106
+    my orange = ink 181 78 30
+    my grey = ink 193 206 216
+    my x (i: int) = 2080 + (i-35)*1960
+    my y (d: int) = 3780 - 1370*d
+    drawing 23300 7050:
+        for k in 0..<4:
+            my row = 2-k
+            text_at(size=890, ink=navy, align="end", pt(1300, y(row)+292), row.show)
+            paint pen(width=34, grey):line(pt(1640, y row),pt(22120, y row))
+        paint pen(width=58, dash=144, gap=90, navy):line(pt(x n,435),pt(x n,5720))
+        for j in 35..<46:
+            my s = pair j
+            my d = rounded s.p - rounded s.q
+            text_at(size=930, ink=navy, pt(x j,6460), j.show)
+            paint solid(green):ellipse(pt(x(j)-202, y(s.p-s.q)),154,154)
+            paint solid(orange):rect(pt(x(j)+65, y(d)-137),pt(x(j)+339, y(d)+137))
+
+write_japanese(em=12, leading=21, chars=36, lines=31, manuscript::get())
+
+...
+
+差が$1$になるはずの二つの整数を引き算したら、答えが$2$になった。計算のどこでずれたのだろう。フィボナッチ数を$F_0=0$、$F_1=1$、$F_(n+1)=F_n+F_(n-1)$で定める。三つの項を並べ、両端の積$P$から真ん中の二乗$Q$を引いてみよう。
+
+$$D_n=F_(n-1) F_(n+1)-F_n^2$$
+
+漸化式を使うと$D_(n+1)=F_(n+1)(F_n-F_(n+1))+F_n^2=-D_n$となる。$D_1=-1$なので、差は必ず$1$と$-1$を交互に取る。
+
+では、$n=\selected;$、$F_n=\value;$のときはどうだろう。まず整数のまま計算してみる。
+
+$$
+P &= \left; \
+Q &= \right; \
+P-Q &= \delta;
+$$
+
+今度は JavaScript の Number と同じ精度で計算してみよう。三つの項は正確に表せる範囲にある。ところが積は、引き算の前に二進で有効$53$桁に丸められる。丸めた値を$p$と$q$にしよう。
+
+$$
+p &= \approx_left; \
+q &= \approx_right; \
+p-q &= \approx_delta;
+$$
+
+\figure:diff[緑の丸が整数、橙の四角が丸めた後の差]{\comparison()}
+
+$39$、$40$、$41$と一つずつ進めて、二つの積の末尾を見比べよう。$2^(53)$以上$2^(54)$未満では、表せる整数は偶数だけだ。ちょうど中間なら、二つの偶数のうち$4$の倍数を選ぶ。$40$のとき、どちらの積がどちら向きに丸まるだろう。$41$で二つの積の差が消える理由も考えてみよう。

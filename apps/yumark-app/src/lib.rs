@@ -82,7 +82,7 @@ impl App {
     }
 
     /// The same initial frame is encoded by the native publisher and by
-    /// Wizer. Stable field order permits a byte-for-byte build-time check.
+    /// the Wasm instance. Stable field order permits a byte-for-byte build-time check.
     pub fn screen_json(&self) -> Result<String, String> {
         #[derive(serde::Serialize)]
         struct Initial<'a> {
@@ -250,9 +250,9 @@ impl Program {
             .run_with_args(&mut out, 512, Host::Preview, &input)
             .map_err(|e| match e {
                 yu_core::effect::nominal::syntax::script::RunError::Abort(message) => {
-                    format!("Yulang execution: {message}")
+                    format!("Yuami execution: {message}")
                 }
-                other => format!("Yulang execution: {other:?}"),
+                other => format!("Yuami execution: {other:?}"),
             })?;
         // On load, check that the registry actually ran once. On dispatch,
         // the selected callback alone must have acknowledged the event.

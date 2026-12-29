@@ -108,8 +108,10 @@ impl Graph {
         routes.into()
     }
 
-    pub(super) fn route_successors(&self) -> Vec<smallvec::SmallVec<[Id; 1]>> {
-        let mut edges = vec![smallvec::SmallVec::new(); self.rows.len()];
+    pub(super) fn route_successors(&self) -> Vec<Successors> {
+        // SmallVec::clone copies through an iterator even for an empty row.
+        let mut edges = Vec::with_capacity(self.rows.len());
+        edges.resize_with(self.rows.len(), Successors::new);
         for (to, inputs) in self.rows.iter().enumerate() {
             for &from in inputs {
                 edges[from].push(to);
@@ -164,19 +166,22 @@ impl Graph {
             vec![Vec::new(); self.rows.len()]
         };
         let mut work = Vec::new();
-        let mut seen = HashSet::new();
+        // Only membership matters. The seed sequence and the traversal
+        // stack, never this set, determine the first label at each row.
+        let mut seen = visits::Visits::new(visible.len());
         #[cfg(test)]
         let mut order = Vec::new();
-        let mut seeds = self.operations.iter();
+        let mut seeds = self.operations.iter().map(|(i, op)| (i, op));
         let mut converted = VecDeque::new();
         while let Some((start, op)) = seeds.next().or_else(|| converted.pop_front()) {
             let key = (op.parent, op.op);
+            let mut first = seen.for_key(key);
             work.push(*start);
             self.traverse(
                 key,
                 &mut work,
                 |i| {
-                    let fresh = seen.insert((i, key));
+                    let fresh = first(i);
                     #[cfg(test)]
                     if fresh {
                         order.push((i, key));
@@ -189,7 +194,24 @@ impl Graph {
                     if !self.conversions.is_empty()
                         && let Some(next) = self.conversions.get(&(i, key))
                     {
-                        converted.push_back(next);
+                        converted.push_back((&next.0, &next.1));
+                    }
+                    // Inline lambdas and recursive calls can receive an
+                    // actual callback before a scheme exists. Probe the
+                    // whole boundary, keeping the original source key.
+                    if self.callback_rows.contains(&i)
+                        && let Some(exit) = self.exits.get(&i)
+                        && let Some(ops) = self.siblings.as_ref().and_then(|xs| xs.get(&op.parent))
+                    {
+                        for target in &exit.targets {
+                            if !self.reaches(i, *target, key, |_| {})
+                                && ops
+                                    .iter()
+                                    .any(|&k| self.reaches(i, *target, (op.parent, k), |_| {}))
+                            {
+                                converted.push_back((target, op));
+                            }
+                        }
                     }
                     visible[i].push(op.clone());
                     false
@@ -245,8 +267,8 @@ impl Graph {
     fn scan_arrows(&self, root: Id, follow_return: bool, mut emit: impl FnMut(Arrow)) {
         #[cfg(test)]
         let (mut visited, mut actual) = (Vec::new(), Vec::new());
-        let mut work = vec![root];
-        let mut seen = HashSet::new();
+        let mut work: ExpandedPorts = smallvec::smallvec![root];
+        let mut seen = VisitMarks::default();
         while let Some(i) = work.pop() {
             if !seen.insert(i) {
                 continue;
@@ -447,7 +469,7 @@ impl Graph {
 
     fn reaches(&self, from: Id, to: Id, key: Key, mut observe: impl FnMut(Id)) -> bool {
         // The key is constant for a subtraction probe (no conversion).
-        let mut seen = HashSet::new();
+        let mut seen = PortSet::default();
         self.traverse(
             key,
             &mut vec![from],
@@ -532,4 +554,37 @@ impl Graph {
         }
         parents
     }
+}
+
+#[test]
+fn propagation_preserves_the_first_label_across_filters_and_conversion_cycles() {
+    let mut graph = Graph::default();
+    let (source, converted, target) = (graph.row(), graph.row(), graph.row());
+    let op = |i, name: &str| Operation {
+        parent: 1,
+        op: i,
+        name: name.into(),
+    };
+    for i in 0..40 {
+        graph.emit(op(i, "first"), source);
+        graph.emit(op(i, "later"), source);
+    }
+    graph.convert(
+        source,
+        converted,
+        std::iter::once((op(3, "three"), op(40, "converted"))),
+    );
+    graph.convert(
+        converted,
+        source,
+        std::iter::once((op(40, "forty"), op(3, "cycle"))),
+    );
+    graph.residual(converted, vec![(1, 1), (1, 35)], target);
+    graph.propagate();
+    let mut expected: Vec<_> = (0..40)
+        .filter(|i| !matches!(i, 1 | 3 | 35))
+        .map(|i| op(i, "first"))
+        .collect();
+    expected.push(op(40, "converted"));
+    assert_eq!(graph.visible(target), expected);
 }

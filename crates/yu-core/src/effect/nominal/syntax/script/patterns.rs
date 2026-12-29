@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod constructor;
 pub(super) use constructor::Constructor;
 mod coverage;
-pub(super) use coverage::{Candidates, list_complete};
+pub(super) use coverage::{Candidates, Prepared, list_matrix};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Missing {
@@ -28,9 +28,15 @@ pub(super) struct Match {
     pub bindings: BTreeMap<String, Data>,
     pub total: bool,
     pub optional: Optional,
-    // A missing key has no value to bind on this producer. A literal
-    // test that happens to be false still participates in coverage.
-    missing: bool,
+    refuted: Option<Refuted>,
+}
+
+// Neither case supplies bindings for this specialization. A length
+// mismatch still contributes its tests to the general list matrix.
+#[derive(Clone, Copy)]
+enum Refuted {
+    Unavailable,
+    Length,
 }
 
 fn bit(b: bool) -> Data {
@@ -39,7 +45,7 @@ fn bit(b: bool) -> Data {
 
 impl Match {
     pub(super) fn impossible(&self) -> bool {
-        self.missing
+        self.refuted.is_some()
     }
 
     fn bind(&mut self, id: String, value: Data, site: &Node) -> Check<()> {
@@ -325,6 +331,96 @@ impl Driver<'_> {
         case_annotation(self.types_at(pat), pat)
     }
 
+    // The rest of an ordinary list case binds a list, not its
+    // element center. Only a direct named rest projection is admitted.
+    pub(super) fn list_rest_annotation(&self, pat: &Node) -> Check<Option<(String, Base, Node)>> {
+        if !self.ordinary_list_rest(pat) {
+            return Ok(None);
+        }
+        let inner = ungroup(pat);
+        let Some(ty) = bindings::named_value_annotation(&inner) else {
+            return Ok(None);
+        };
+        let head = inner.first_child().ok_or_else(|| unsupported(&inner))?;
+        let Atom::Bind(name) = Atom::read(self.types_at(&head), &head)? else {
+            return Err(unsupported(&head));
+        };
+        // Restrict to the standard list form, not array or another
+        // nominal annotation. The remaining value is an invariant list.
+        let leaf = super::super::aliases::ungroup_source(ty.clone());
+        let spelled = identifier(&leaf)?;
+        if !self.is_list_annotation(&leaf)
+            || !matches!(spelled.as_str(), "list" | "std")
+            || spelled == "list"
+                && (self.types_at(&leaf).aliases.contains_at(&leaf, "list")
+                    || self.types_at(&leaf).declared_type("list")
+                    || self.declared_structure(&leaf).is_some()
+                    || self
+                        .link
+                        .is_some_and(|link| link.applied_structure_annotation(&leaf).is_some()))
+        {
+            return Err(unsupported(&ty));
+        }
+        let arg = self.annotation_list_argument(&leaf)?;
+        let item = lists::ungroup_element(one(&arg, K::TypeExpression)?)?;
+        if let Ok(spelled) = identifier(&item)
+            && !self.standard_str_annotation(&item)
+            && (self.types_at(&item).declared_type(&spelled)
+                || self.declared_structure(&item).is_some())
+        {
+            return Err(unsupported(&item));
+        }
+        let base = self.annotation_scalar_element(&leaf)?;
+        if !matches!(base, Base::Int | Base::Float | Base::Str) {
+            return Err(unsupported(&ty));
+        }
+        Ok(Some((name, base, ty)))
+    }
+
+    fn ordinary_list_rest(&self, pat: &Node) -> bool {
+        let Some(mut at) = pat
+            .parent()
+            .filter(|head| head.kind() == K::ListPatternSpreadItem)
+            .and_then(|head| head.parent())
+            .filter(|head| head.kind() == K::ListPattern)
+        else {
+            return false;
+        };
+        if !ungroup(pat)
+            .children()
+            .any(|n| n.kind() == K::PatternTypeAnnotation)
+        {
+            return false;
+        }
+        let Some(root) = choice_pattern_of(pat) else {
+            return false;
+        };
+        if root
+            .parent()
+            .and_then(|arm| arm.parent())
+            .and_then(|block| block.parent())
+            .and_then(|case| case.first_child())
+            .is_some_and(|first| first.kind() == K::CaseLabel)
+        {
+            return false;
+        }
+        // The list may occur under transparent grouping, an alias or as one
+        // disjunct, but not inside another list, a product or a payload.
+        while at != root {
+            let Some(parent) = at.parent() else {
+                return false;
+            };
+            if !(parent.kind() == K::Pattern
+                || parent.kind() == K::PatternAlternationTail
+                || parent.kind() == K::ParenthesizedPattern && !product::comma(&parent))
+            {
+                return false;
+            }
+            at = parent;
+        }
+        true
+    }
+
     pub(super) fn record_case_annotation(
         &self,
         pat: &Node,
@@ -441,16 +537,12 @@ impl Driver<'_> {
         names.and_then(|names| names.issue).map_or(Ok(()), Err)
     }
 
-    // A list arm is recognized only at the root by the ordinary case
-    // dispatcher. Use the same front, rest, and back subpatterns as the
-    // runtime, without pretending that a list nested in a product works.
-    fn ordinary_list_names(&self, plan: &Plan) -> Option<ChoiceNames> {
+    // Share projection order and the caller's remaining depth budget
+    // with lists nested inside another list, record or tuple.
+    fn ordinary_list_names(&self, plan: &Plan, depth: usize, in_tag: bool) -> Option<ChoiceNames> {
         let mut names = ChoiceNames::default();
         for (_, part) in &plan.parts {
-            names.include(
-                self.ordinary_choice_names(part, CHOICE_CHECK_DEPTH - 1, false)?,
-                part,
-            );
+            names.include(self.ordinary_choice_names(part, depth, in_tag)?, part);
         }
         for (alias, site) in &plan.aliases {
             names.bind(alias.clone(), site, false);
@@ -461,7 +553,7 @@ impl Driver<'_> {
     fn check_list_choices(&self, pat: &Node, plans: &[Plan]) -> Check<()> {
         let mut first = None;
         for plan in plans {
-            let Some(names) = self.ordinary_list_names(plan) else {
+            let Some(names) = self.ordinary_list_names(plan, CHOICE_CHECK_DEPTH - 1, false) else {
                 return Ok(());
             };
             if let Some(issue) = names.issue {
@@ -491,6 +583,11 @@ impl Driver<'_> {
             for name in pattern.binders {
                 names.bind(name, pat, in_tag);
             }
+            return Some(names);
+        }
+        if let Some((name, _, _)) = self.list_rest_annotation(pat).ok()? {
+            let mut names = ChoiceNames::default();
+            names.bind(name, pat, in_tag);
             return Some(names);
         }
         let mut first: Option<ChoiceNames> = None;
@@ -550,6 +647,10 @@ impl Driver<'_> {
                 if in_tag && !head.children().any(|n| n.kind() == K::StringInterpolation) =>
             {
                 ()
+            }
+            K::ListPattern => {
+                let plan = Plan::from_list(head, Vec::new()).ok()?;
+                return self.ordinary_list_names(&plan, depth, in_tag);
             }
             K::ParenthesizedPattern => {
                 for part in head.children() {
@@ -627,8 +728,8 @@ impl Driver<'_> {
         let mut candidates = Candidates::default();
         for arm in block.children().filter(|a| a.kind() == K::CaseArm) {
             let (pat, guard, _) = control::case_arm(&arm)?;
-            if let Some(other) = self.nested_constructor(&pat)? {
-                self.same_constructor(&tag, &other.tag, &pat)?;
+            if let Some(other) = self.nested_constructor(&ungroup(&pat))? {
+                self.same_constructor(&other.tag, &tag, &pat)?;
             }
             candidates.add(&pat, vec![], guard.is_some());
         }
@@ -741,8 +842,20 @@ impl Driver<'_> {
         env: &Env,
         subject: Data,
         block: &Node,
+        covered: bool,
+        arms: impl Iterator<Item = Check<(Node, Option<Node>, Node)>>,
+    ) -> Check<Data> {
+        self.projected_rows(env, subject, block, covered, arms, None)
+    }
+
+    pub(super) fn projected_rows(
+        &mut self,
+        env: &Env,
+        subject: Data,
+        block: &Node,
         mut covered: bool,
         arms: impl Iterator<Item = Check<(Node, Option<Node>, Node)>>,
+        residual: Option<(String, Data)>,
     ) -> Check<Data> {
         let mut rows = Vec::new();
         let mut fallback = Data::Never(None);
@@ -769,6 +882,21 @@ impl Driver<'_> {
         while let Some(arm) = arms.next() {
             let (pat, guard, body) = arm?;
             let mut local = env.clone();
+            if let Some((name, value)) = &residual
+                && arms.peek().is_none()
+            {
+                // The runtime must not introduce a dead alternative
+                // carrying a tag already discharged by this column.
+                if !covered && let Err(error) = std::mem::take(&mut candidates).check(self, block) {
+                    if error.cause != Cause::NonExhaustiveCase {
+                        return Err(error);
+                    }
+                    local.insert(name.clone(), value.clone());
+                    fallback = self.expr(&mut local, &body)?;
+                }
+                covered = true;
+                break;
+            }
             let annotation = match &subject {
                 Data::Scalar(..) | Data::Inferred(..) | Data::Never(_) => {
                     case_annotation(self.types_at(&pat), &pat)?
@@ -783,7 +911,7 @@ impl Driver<'_> {
                     bindings: BTreeMap::from([(p.binders.remove(0), value)]),
                     total: true,
                     optional: vec![],
-                    missing: false,
+                    refuted: None,
                 }
             } else if is_list || view.is_some() {
                 let plans = if view.is_some() {
@@ -797,15 +925,12 @@ impl Driver<'_> {
                 whole_list = view.is_none()
                     && arms.peek().is_none()
                     && guard.is_none()
-                    && matches!(
-                        subject,
-                        Data::List(_) | Data::Packed(_) | Data::Sequence(_) | Data::Columns(_)
-                    )
+                    && subject.is_sequence()
                     && matches!(plans.as_slice(), [plan] if plan.whole_binder(self));
                 if whole_list {
                     self.match_pattern(env, &subject, &pat)?
                 } else {
-                    let (mut found, _) = self.first_choice(&pat, plans, |d, plan, _| {
+                    let (mut found, _) = self.first_choice(&pat, plans, true, |d, plan, _| {
                         d.list_choice(env, &subject, plan, &pat, guard.is_none(), &mut coverage)
                             .map(|m| (m, pat.clone()))
                     })?;
@@ -816,7 +941,10 @@ impl Driver<'_> {
             } else {
                 self.match_pattern(env, &subject, &pat)?
             };
-            if found.impossible() {
+            if let Some(reason) = found.refuted {
+                if matches!(reason, Refuted::Length) && !covered && !is_list && guard.is_none() {
+                    candidates.skipped_length(&pat, &subject, found.optional);
+                }
                 continue;
             }
             if !covered && (!found.total || guard.is_some()) {
@@ -884,7 +1012,13 @@ impl Driver<'_> {
             covered = coverage.full(self, block);
         }
         if !covered {
-            if !matches!(subject, Data::Record(..) | Data::Tuple(_)) {
+            // Projecting a tagged value also produces a one-column
+            // matrix. Split its bits or integer intervals just as in
+            // a tuple field. Guarded tests never cover a column.
+            if !matches!(
+                subject,
+                Data::Record(..) | Data::Tuple(_) | Data::Scalar(Base::Bool | Base::Int, _)
+            ) {
                 return Err(error(block, Cause::NonExhaustiveCase));
             }
             candidates.check(self, block)?;
@@ -902,11 +1036,20 @@ impl Driver<'_> {
     pub(super) fn match_pattern(&mut self, env: &Env, subject: &Data, pat: &Node) -> Check<Match> {
         let pat = &ungroup(pat);
         if lists::pattern::projected_list(pat) {
-            let plan = Plan::read(pat)?;
-            let mut found = self.match_list(env, subject, &plan, pat)?;
-            // A nested list must cover every possible length. An outer
-            // list choice accounts for its own length separately.
-            found.total &= plan.width() == (0, true);
+            let plans = Plan::choices(self, pat)?;
+            if let [plan] = &plans[..] {
+                let mut found = self.match_list(env, subject, plan, pat)?;
+                // An outer list accounts for its own length separately.
+                found.total &= plan.width() == (0, true);
+                return Ok(found);
+            }
+            self.check_list_choices(pat, &plans)?;
+            let mut coverage = Coverage::default();
+            let (mut found, _) = self.first_choice(pat, plans, true, |d, plan, _| {
+                d.list_choice(env, subject, plan, pat, true, &mut coverage)
+                    .map(|m| (m, pat.clone()))
+            })?;
+            found.total = coverage.full(self, pat);
             return Ok(found);
         }
         if let Data::Range(r) = subject
@@ -927,8 +1070,11 @@ impl Driver<'_> {
             }
             return Ok(found);
         }
-        let (mut result, disjunction) =
-            self.first_choice(pat, alternatives(pat)?, |d, (head, aliases), more| {
+        let (mut result, disjunction) = self.first_choice(
+            pat,
+            alternatives(pat)?,
+            false,
+            |d, (head, aliases), more| {
                 let mut found = d.match_head(env, subject, &head)?;
                 if !found.impossible() || !more {
                     for name in aliases {
@@ -936,7 +1082,8 @@ impl Driver<'_> {
                     }
                 }
                 Ok((found, head))
-            })?;
+            },
+        )?;
         // Keep the tests for binding and control flow. Coverage of
         // this single arm also controls forwarding at the handler.
         if disjunction
@@ -989,6 +1136,7 @@ impl Driver<'_> {
         &mut self,
         pat: &Node,
         choices: impl IntoIterator<Item = T>,
+        guard_bindings: bool,
         mut visit: impl FnMut(&mut Self, T, bool) -> Check<(Match, Node)>,
     ) -> Check<(Match, bool)> {
         let mut pending = Vec::new();
@@ -1021,17 +1169,30 @@ impl Driver<'_> {
                     bindings,
                     total,
                     optional,
-                    missing: false,
+                    refuted: None,
                 };
                 continue;
             }
             if !bindings.keys().eq(result.bindings.keys()) {
                 return Err(error(pat, Cause::AlternativeBindings));
             }
+            // List projections are only initialized when their length
+            // gates succeed. If every alternative misses, no choice
+            // binding may be read, even while forming the joined value.
+            let gate = if guard_bindings && !bindings.is_empty() {
+                result.test = self.merge(test, bit(true), result.test, pat)?;
+                Some(self.unless(result.test.clone(), pat)?)
+            } else {
+                None
+            };
             for ((_, left), right) in bindings.into_iter().zip(result.bindings.values_mut()) {
                 *right = self.merge(test, left, right.clone(), pat)?;
             }
-            result.test = self.merge(test, bit(true), result.test, pat)?;
+            if let Some(gate) = gate {
+                self.patch(gate);
+            } else {
+                result.test = self.merge(test, bit(true), result.test, pat)?;
+            }
             result.total |= total;
             result.optional.extend(optional);
         }
@@ -1054,12 +1215,19 @@ impl Driver<'_> {
             let total = found.total
                 || found.impossible()
                     && plan.parts.iter().all(|(_, item)| {
-                        one(item, K::IdentifierPattern).is_ok_and(|head| {
-                            identifier(&head).is_ok_and(|s| !matches!(s.as_str(), "true" | "false"))
-                                && matches!(self.nested_constructor(item), Ok(None))
-                        })
+                        self.list_rest_annotation(item)
+                            .is_ok_and(|annotation| annotation.is_some())
+                            || one(item, K::IdentifierPattern).is_ok_and(|head| {
+                                identifier(&head)
+                                    .is_ok_and(|s| !matches!(s.as_str(), "true" | "false"))
+                                    && matches!(self.nested_constructor(item), Ok(None))
+                            })
                     });
-            coverage.add(plan, total);
+            coverage.add(
+                plan,
+                total,
+                (!found.impossible()).then_some(&found.optional),
+            );
         }
         Ok(found)
     }
@@ -1079,7 +1247,7 @@ impl Driver<'_> {
             bindings: BTreeMap::new(),
             total: true,
             optional: Vec::new(),
-            missing: false,
+            refuted: None,
         };
         let mut local = env.clone();
         let mut gates = Vec::new();
@@ -1092,7 +1260,7 @@ impl Driver<'_> {
                         bindings: BTreeMap::from([(pattern.binders.remove(0), value)]),
                         total: true,
                         optional: vec![],
-                        missing: false,
+                        refuted: None,
                     }
                 } else {
                     self.match_pattern(&local, &xs[i], &field)?
@@ -1111,7 +1279,7 @@ impl Driver<'_> {
                 let source = fields.get(&name);
                 let Some(item) = self.field_or(&mut local, source, rhs.as_ref(), &field)? else {
                     result.test = bit(false);
-                    result.missing = true;
+                    result.refuted = Some(Refuted::Unavailable);
                     result.total = false;
                     break;
                 };
@@ -1136,7 +1304,7 @@ impl Driver<'_> {
                             bindings: BTreeMap::from([(pattern.binders.remove(0), value)]),
                             total: true,
                             optional: vec![],
-                            missing: false,
+                            refuted: None,
                         }
                     } else {
                         self.match_pattern(&local, &item, &child)?
@@ -1151,7 +1319,8 @@ impl Driver<'_> {
             };
             if part.impossible() {
                 result.test = bit(false);
-                result.missing = true;
+                result.refuted = part.refuted;
+                result.optional.extend(part.optional);
                 result.total = false;
                 break;
             }
@@ -1205,7 +1374,7 @@ impl Driver<'_> {
             bindings: BTreeMap::new(),
             total: true,
             optional: Vec::new(),
-            missing: false,
+            refuted: None,
         };
         let mut gates = Vec::new();
         let whole = subject;
@@ -1223,7 +1392,7 @@ impl Driver<'_> {
         };
         if known.is_some_and(|n| !plan.fits(n)) {
             result.test = bit(false);
-            result.missing = true;
+            result.refuted = Some(Refuted::Length);
             result.total = false;
             return Ok(result);
         }
@@ -1233,14 +1402,34 @@ impl Driver<'_> {
         }
         let mut local = env.clone();
         for (projection, node) in &plan.parts {
-            let value = if matches!(projection, lists::pattern::Projection::Whole) {
+            let annotated_rest = self.list_rest_annotation(node)?;
+            let value = if let Some((_, base, ty)) = &annotated_rest {
+                // Resolve the shared center at the original construction
+                // boundary. The slice itself retains the original handle.
+                let Data::Sequence(i) = subject else {
+                    return Err(mismatch(ty));
+                };
+                let input = Data::Sequence(self.pin_list(*i, *base, ty)?);
+                plan.select(self, &input, projection, &size, node)?
+            } else if matches!(projection, lists::pattern::Projection::Whole) {
                 whole.clone()
             } else {
                 plan.select(self, subject, projection, &size, node)?
             };
-            let part = self.match_pattern(&local, &value, node)?;
+            let part = if let Some((name, _, _)) = annotated_rest {
+                Match {
+                    test: bit(true),
+                    bindings: BTreeMap::from([(name, value)]),
+                    total: true,
+                    optional: vec![],
+                    refuted: None,
+                }
+            } else {
+                self.match_pattern(&local, &value, node)?
+            };
             if part.impossible() {
-                result.missing = true;
+                result.refuted = part.refuted;
+                result.optional.extend(part.optional);
                 result.total = false;
                 break;
             }
@@ -1249,6 +1438,7 @@ impl Driver<'_> {
                 result.bind(name, v, node)?;
             }
             result.total &= part.total;
+            result.optional.extend(part.optional);
             if !matches!(part.test, Data::Scalar(_, Expr::Literal(Value::Bit(true)))) {
                 gates.push(self.unless(part.test, node)?);
             }
@@ -1267,7 +1457,7 @@ impl Driver<'_> {
             bindings: BTreeMap::new(),
             total: true,
             optional: Vec::new(),
-            missing: false,
+            refuted: None,
         };
         match head.kind() {
             K::ParenthesizedPattern | K::RecordPattern => {
@@ -1293,7 +1483,8 @@ impl Driver<'_> {
                 let (test, captures) = self.match_rule(env, input, rule, head)?;
                 // A parser that only raises parse::expected has no
                 // success payload to bind in this specialization.
-                result.missing = matches!(test, Data::Scalar(_, Expr::Literal(Value::Bit(false))));
+                result.refuted = matches!(test, Data::Scalar(_, Expr::Literal(Value::Bit(false))))
+                    .then_some(Refuted::Unavailable);
                 result.test = test;
                 result.total = false;
                 result.bindings.extend(captures);
@@ -1320,12 +1511,35 @@ impl Driver<'_> {
     }
 }
 
+// The argument of a successful tag still has its own tests and
+// choices. Check their coverage and bindings together (§3b.4–6).
+pub(super) fn tested_payload(arms: &Node) -> bool {
+    arms.children()
+        .filter(|arm| arm.kind() == K::CaseArm)
+        .filter_map(|arm| arm.first_child())
+        .any(|pat| {
+            pat.descendants().any(|n| {
+                (matches!(
+                    n.kind(),
+                    K::RuleLiteral
+                        | K::RuleExpression
+                        | K::StringLiteral
+                        | K::IntegerPattern
+                        | K::RangePattern
+                        | K::PatternAlternationTail
+                ) || n.kind() == K::IdentifierPattern
+                    && matches!(plain_identifier(&n), Some("true" | "false")))
+                    && n.parent().is_some_and(|parent| parent.kind() == K::Pattern)
+            })
+        })
+}
+
 pub(super) fn nested_arms(driver: &Driver<'_>, arms: &Node) -> bool {
     arms.children()
         .filter(|n| n.kind() == K::CaseArm)
         .filter_map(|n| n.first_child())
         .any(|pat| {
-            pat.children().any(|p| {
+            ungroup(&pat).children().any(|p| {
                 matches!(p.kind(), K::PatternMlApplicationTail | K::PatternCallTail)
                     // Skip the argument tail of the outer constructor.
                     // A selected import can remove the inner path, but

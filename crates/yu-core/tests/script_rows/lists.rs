@@ -105,6 +105,28 @@ our read ()=[ask::get()][key::at()]";
 }
 
 #[test]
+fn pinned_list_elements_select_their_arithmetic_before_the_first_call() {
+    let src = r#"our succ (xs:list int) = xs[0]+1
+our scale (xs:array float) = xs[0]*2
+our sum (xs:list (list rat)) = case xs: [[x,y],..] -> x+y, _ -> 0
+our append (r:{v:list str}) = r.v[0]+"!"
+(succ [4],scale [1.5],sum [[1/2,1/4]],append {v:["ok"],})"#;
+    check(
+        src,
+        &[
+            ("succ", "list int -> int"),
+            ("scale", "array float -> float"),
+            ("sum", "list (list rat) -> rat"),
+            ("append", "{v: list str} -> str"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        [r#"(5, 3.0, 3/4, "ok!")"#]
+    );
+}
+
+#[test]
 fn only_a_known_list_requires_an_integer_index_and_bounds_failure_is_fatal() {
     use yu_core::effect::nominal::syntax::script::RunError;
     let src = "our read (xs:list int) i=xs[i]";
@@ -564,6 +586,70 @@ first xs ys";
                 Cause::InconsistentTypes,
                 "{wrong}"
             );
+        }
+    }
+}
+
+#[test]
+fn a_record_pattern_in_a_list_reads_the_actual_fields_across_calls() {
+    let src = r#"my first xs = case xs: [{x}] -> x, _ -> 0
+my relay xs = first xs
+my a:list {x:int}=[{x:3,}]
+my $p:list {x:int}=[{x:5,}]
+(first a, relay $p)"#;
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["(3, 5)"]);
+    let typed = src.replace("first xs =", "first(xs:list {x:int}) =");
+    let wider = typed.replace(
+        "a:list {x:int}=[{x:3,}]",
+        "a:list {x:int,y:bool}=[{x:3,y:true}]",
+    );
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(wider.into())
+            .is_err()
+    );
+}
+
+#[test]
+fn declared_list_rows_keep_both_bounds_and_shared_variables_when_forwarded() {
+    let src = r#"our first(xs:list {v:int})=xs[0].v
+our relay xs=first xs
+our inner(xs:array ({v:'a},int))=xs[0].0.v
+our again xs=inner xs
+(relay [{v:3,extra:true}],again [({v:"ok",},4)],again [({v:5,},6)])"#;
+    check(
+        src,
+        &[
+            ("first", "list {v: int} -> int"),
+            ("relay", "list {v: int} -> int"),
+            ("inner", "array ({v: 'a}, int) -> 'a"),
+            ("again", "array ({v: 'a}, int) -> 'a"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        [r#"(3, "ok", 5)"#]
+    );
+}
+
+#[test]
+fn an_existing_list_cannot_change_a_fixed_record_or_tuple_center() {
+    let lib = Prelude::standard().unwrap();
+    for (target, source, value) in [
+        ("{v:int}", "{v:any}", "{v:1,}"),
+        ("{v:any}", "{v:int}", "{v:1,}"),
+        ("{v:int}", "{v:float}", "{v:1.0,}"),
+        ("(float,bool)", "(int,bool)", "(1,true)"),
+        ("({v:any},int)", "({v:any,w:int},int)", "({v:true,w:2},1)"),
+        ("{v:list {n:int}}", "{v:list {n:any}}", "{v:[{n:1,}],}"),
+    ] {
+        for callee in ["take", "relay"] {
+            let src = format!(
+                "our take(xs:list {target})=42\nour relay ys=take ys\nour bad ()={{my a:list {source}=[{value}]; {callee} a}}"
+            );
+            assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
+            assert!(lib.inspect_script(src.clone().into()).is_err(), "{src}");
         }
     }
 }

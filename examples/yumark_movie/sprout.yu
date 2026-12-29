@@ -1,0 +1,26 @@
+use std::mark::music::*
+use std::mark::score::*
+use std::mark::movie::*
+
+my riff = read_score("4 0")
+my song() =
+    note 7 2
+    phrase riff
+    note 2 1
+    pause 1
+    phrase: read_score("0,4,7 -")
+
+my part = transcribe: song()
+write_audio 100
+perform(division=1,sound="tines",part)
+
+// An independent handler can skip all pitch data and keep just the clock.
+my elapsed(song:[playing] _) = catch song:
+    playing::hit _, k -> elapsed: k()
+    playing::advance n, k -> n+elapsed(k())
+    _ -> 0
+
+mod test:
+    my beats = 8 assert_eq elapsed(song())
+    my attacks = 5 assert_eq builtin::length part.events
+    my harmony = 3 assert_eq builtin::length(part.events[4].tones)

@@ -1,0 +1,4 @@
+{"task": "paths", "mode": "heap", "version": "before", "sample": 0, "output": 21312, "allocs": 53676, "reallocs": 901, "bytes": 12497603, "peak_growth": 7509040}
+{"task": "paths", "mode": "heap", "version": "lists", "sample": 0, "output": 21312, "allocs": 53676, "reallocs": 901, "bytes": 12497603, "peak_growth": 7509040}
+{"task": "graphics", "mode": "heap", "version": "before", "sample": 0, "output": 62101, "allocs": 48829, "reallocs": 2180, "bytes": 14108594, "peak_growth": 6683839}
+{"task": "graphics", "mode": "heap", "version": "lists", "sample": 0, "output": 62101, "allocs": 48829, "reallocs": 2180, "bytes": 14108594, "peak_growth": 6683839}

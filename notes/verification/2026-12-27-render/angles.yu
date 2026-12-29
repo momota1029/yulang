@@ -1,0 +1,13 @@
+use std::mark::drawing::*
+
+my report(a: float) =
+    my p = polar 12.34 a
+    say: a.show + " " + (sin_deg a).show + " " + (cos_deg a).show + " " + p.x.show + " " + p.y.show
+for i in 0..1440:
+    report(i-720)
+for a in [-720.125, -90.0000001, -0.0, 0.001, 89.9999999, 179.999999, 360.001, 123456.789]:
+    report a
+my figure = drawing 62000 34000:
+    for sweep in [-360.0, -287.5, -270.0, -180.0, -90.0, -0.125, 0.125, 90.0, 180.0, 270.0, 287.5, 360.0]:
+        draw: arc(pt(8000,8000), 4000, -789.5, sweep)
+say figure.contents

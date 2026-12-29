@@ -1,0 +1,38 @@
+// Each request runs against an immutable copy of rules.yu. The preview
+// has no window or files. Only one integer is returned to the game.
+mod rules;
+
+my number raw =
+    my (ok,n) = builtin::str_decimal raw
+    if not ok: builtin::abort "expected an integer"
+    n
+
+my balance(n:int) =
+    if n < 0: builtin::abort "expected a nonnegative gem count"
+    n
+
+my chest gems = balance: rules::open_chest gems
+
+my enemy gems = case rules::meet_enemy gems:
+    just n -> balance n
+    nil -> -1
+
+my patrol turn dx left right =
+    my free d = (d == (-1) and left) or (d == 1 and right)
+    my move = rules::patrol turn dx free
+    if not (move == 0 or free move): builtin::abort "illegal patrol step"
+    move
+
+my answer = case args::get():
+    [] ->
+        // Check all three entry points before publishing this revision.
+        chest 0
+        enemy 0
+        enemy 1
+        patrol 2 1 true false
+        0
+    ["chest",g] -> chest: number g
+    ["enemy",g] -> enemy: number g
+    ["patrol",turn,dx,left,right] -> patrol(number turn,number dx,left == "true",right == "true")
+    _ -> builtin::abort "unknown island rule"
+say answer

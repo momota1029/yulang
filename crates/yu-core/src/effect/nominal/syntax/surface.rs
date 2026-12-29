@@ -5,6 +5,10 @@ use super::{Cause, Diagnostic, K, Node};
 use rowan::{Children, GreenNode, GreenNodeData, GreenToken, NodeOrToken};
 
 mod edit;
+mod infix;
+pub(super) mod lexical;
+pub(super) mod reference;
+pub(super) use infix::operator_bindings;
 mod sparse;
 pub(super) use edit::{Change, Update};
 pub(super) use sparse::visit_selected;
@@ -30,11 +34,35 @@ pub(super) struct Surface {
 
 #[derive(Clone, Default)]
 pub(super) struct Sites {
+    pub infixes: super::modules::infix::Infixes,
     pub embeds: Vec<rowan::TextSize>,
     pub anchors: Vec<rowan::TextSize>,
     pub control_names: bool,
     pub local_libraries: Vec<&'static str>,
-    pub annotated_scalar_patterns: bool,
+    pub needs_pattern_checks: bool,
+    // Sorted starts in the projected file. None requests a full walk.
+    pub pattern_type_starts: Option<std::sync::Arc<[rowan::TextSize]>>,
+    pub case_blocks: bool,
+    pub parser_actions: bool,
+}
+
+// Keep simple string patterns independent of the standard handler.
+// Groups, function calls and non-string captures may need it even
+// without an explicit import (§9.1).
+fn parser_action(item: &GreenNodeData, parent: &GreenNodeData) -> bool {
+    if item.children().any(|n| n.kind() == K::RuleCapture.into()) {
+        return false; // Visit the captured item itself.
+    }
+    if item.children().any(|n| n.kind() == K::StringLiteral.into()) {
+        return parent.kind() == K::RuleCapture.into();
+    }
+    item.children().any(|part| {
+        part.kind() == K::RuleAlternation.into()
+            || part.kind() == K::RuleQuantifier.into()
+            || part
+                .into_token()
+                .is_some_and(|tok| tok.kind() == K::Identifier.into() && tok.text() != "word")
+    })
 }
 
 impl Sites {
@@ -61,7 +89,25 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Result<Surface, Diagnosti
 }
 
 pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface, Diagnostic> {
+    project_tree::<false>(root, source).map(|(surface, _)| surface)
+}
+
+pub(super) fn project_indexed(
+    file: &yu_syntax::ParsedFile,
+) -> Result<(Surface, Option<lexical::Index>), Diagnostic> {
+    project_tree::<true>(file.green(), file.source())
+}
+
+// Keep the per-child index check out of ordinary batch compilation.
+fn project_tree<const COLLECT: bool>(
+    root: &GreenNodeData,
+    source: &str,
+) -> Result<(Surface, Option<lexical::Index>), Diagnostic> {
+    let mut index = COLLECT.then(lexical::Index::default);
+    // Expression-only files can have many lines but very few spellings.
+    let hint = root.children().len().div_ceil(2).min(128);
     let mut sites = Sites::default();
+    let mut annotations = Vec::new();
     let mut qualified = Vec::new();
     let mut handlers = false;
     let mut flow = false;
@@ -80,7 +126,29 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
     let mut offset = 0;
     let root = loop {
         let frame = stack.last_mut().unwrap();
-        match frame.rest.next() {
+        let mut part = frame.rest.next();
+        let mut kind = frame.node.kind();
+        if COLLECT
+            && let Some(words) = &mut index
+            && let Some(child) = part
+        {
+            match lexical::classify(root, frame, child) {
+                lexical::Part::Name(word) => {
+                    words.add(word, hint);
+                    // The single identifier token still needs its actual
+                    // parent kind for the library and control flags below.
+                    kind = child.kind();
+                    part = Some(NodeOrToken::Token(word));
+                }
+                lexical::Part::Plain(t) => {
+                    offset += usize::from(t.text_len());
+                    continue;
+                }
+                lexical::Part::Branch => {}
+                lexical::Part::Other => index = None,
+            }
+        }
+        match part {
             Some(NodeOrToken::Node(node)) if documentation(node) => {
                 let end = offset + usize::from(node.text_len());
                 let token = GreenToken::new(K::BlockComment.into(), &source[offset..end]);
@@ -88,15 +156,14 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                 offset = end;
             }
             Some(NodeOrToken::Node(node)) => {
+                if node.kind() == K::PathTail.into() && !frame.run_call {
+                    frame.run_call = reference::candidate(frame, node);
+                }
                 if node.kind() == K::StringEscape.into()
                     && frame.node.kind() == K::StringLiteral.into()
                     && node
                         .children()
                         .any(|part| part.kind() == K::StringEscapeUnicodeStart.into())
-                    && frame.node.children().any(|part| {
-                        part.into_token()
-                            .is_some_and(|t| t.kind() == K::StringStart.into() && t.text() == "\"")
-                    })
                     && super::format::unicode_escape(node).is_none()
                 {
                     return Err(Diagnostic {
@@ -104,15 +171,22 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                         cause: Cause::Unsupported(K::StringLiteral),
                         source: None,
                         constructor: None,
+                        operation: None,
                         shape: None,
                         origins: None,
                     });
                 }
                 if node.kind() == K::Pattern.into() && frame.node.kind() == K::BindingHeader.into()
                 {
-                    check_product_binders(node, offset)?;
+                    sites.needs_pattern_checks |= check_binding_head(node, offset)?;
                 }
-                if !sites.annotated_scalar_patterns
+                if node.kind() == K::PolymorphicVariantType.into() {
+                    check_tag_names(node, offset)?;
+                }
+                if node.kind() == K::PatternTypeAnnotation.into() {
+                    annotations.push(rowan::TextSize::from(offset as u32));
+                }
+                if !sites.needs_pattern_checks
                     && node.kind() == K::PatternTypeAnnotation.into()
                     && frame.node.kind() == K::Pattern.into()
                     && frame
@@ -129,7 +203,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                                         .any(|(_, word)| matches!(word, "true" | "false"))
                         })
                 {
-                    sites.annotated_scalar_patterns = true;
+                    sites.needs_pattern_checks = true;
                 }
                 if node.kind() == K::UseTree.into() && frame.node.kind() == K::YmInlineRef.into() {
                     sites.embeds.push(rowan::TextSize::from(offset as u32));
@@ -137,10 +211,46 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                 math |= node.kind() == K::InlineMathExpression.into()
                     || node.kind() == K::BlockMathExpression.into();
                 handlers |= node.kind() == K::CatchArm.into();
+                sites.case_blocks |= node.kind() == K::CaseBlock.into();
+                if !sites.parser_actions && node.kind() == K::RuleItem.into() {
+                    sites.parser_actions = parser_action(node, frame.node);
+                }
+                // §9.1. Rule syntax used as a value is valid even in a
+                // binding default. Only an actual pattern on the binding
+                // path is refutable, including in an unused function.
+                if (node.kind() == K::RuleLiteral.into() || node.kind() == K::RuleExpression.into())
+                    && frame.node.kind() == K::Pattern.into()
+                    && binding_pattern(&stack)
+                {
+                    return Err(Diagnostic {
+                        range: offset..offset + usize::from(node.text_len()),
+                        cause: Cause::RefutableParameter,
+                        source: None,
+                        constructor: None,
+                        operation: None,
+                        shape: None,
+                        origins: None,
+                    });
+                }
                 stack.push(Frame::new(node, offset));
             }
             Some(NodeOrToken::Token(t)) => {
-                let kind = frame.node.kind();
+                if t.kind() == K::StringStart.into()
+                    && t.text().len() >= 3
+                    && let Err((at, actual, expected)) = super::message::heredoc::Layout::measure(
+                        &Node::new_root(frame.node.to_owned()),
+                    )
+                {
+                    return Err(Diagnostic {
+                        range: frame.start + at.start..frame.start + at.end,
+                        cause: Cause::ShallowStringLine { actual, expected },
+                        source: None,
+                        constructor: None,
+                        operation: None,
+                        shape: None,
+                        origins: None,
+                    });
+                }
                 // A source literal must round to a finite value even in
                 // code whose body is never specialized or evaluated.
                 if kind == K::FloatLiteral.into() && t.kind() == K::Float.into() {
@@ -149,6 +259,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                         cause,
                         source: None,
                         constructor: None,
+                        operation: None,
                         shape: None,
                         origins: None,
                     })?;
@@ -179,10 +290,24 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                 if t.kind() == K::Identifier.into() {
                     if matches!(
                         t.text(),
-                        "map" | "set" | "process" | "env" | "json" | "regex"
+                        "map"
+                            | "set"
+                            | "process"
+                            | "http"
+                            | "env"
+                            | "json"
+                            | "regex"
+                            | "task"
+                            | "host"
                     ) && (kind == K::PathTail.into() || kind == K::TypePathTail.into())
                     {
                         qualified.push(rowan::TextSize::from((offset - t.text().len()) as u32));
+                    }
+                    if t.text() == "char"
+                        && kind == K::TypeExpression.into()
+                        && !sites.local_libraries.contains(&"std::text::str")
+                    {
+                        sites.local_libraries.push("std::text::str");
                     }
                     math_type |= t.text() == "math" && kind == K::TypeExpression.into();
                     config |= t.text() == "config"
@@ -272,6 +397,9 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                         parent.replace(super::yumark::embed(current.finish(), command).into());
                     } else if kind == K::CaseExpression.into() && subjectless_case(current.node) {
                         parent.replace(case_function(current.finish()).into());
+                    } else if current.run_call {
+                        let text = &source[current.start..offset];
+                        parent.replace(reference::project(current.finish(), text).into());
                     } else if !current.edits.is_empty() {
                         parent.replace(current.finish().into());
                     }
@@ -309,11 +437,14 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
             }
         {
             let path = match (super::identifier(&data).as_deref(), t.text()) {
+                (Ok("control"), "task") => "std::control::task",
                 (Ok("data"), "map") => "std::data::map",
                 (Ok("data"), "json") => "std::data::json",
                 (Ok("data"), "set") => "std::data::set",
                 (Ok("io"), "process") => "std::io::process",
+                (Ok("io"), "http") => "std::io::http",
                 (Ok("io"), "env") => "std::io::env",
+                (Ok("window"), "host") => "std::window::host",
                 (Ok("text"), "regex") => "std::text::regex",
                 _ => continue,
             };
@@ -322,7 +453,8 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
             }
         }
     }
-    Ok(Surface {
+    sites.pattern_type_starts = Some(annotations.into());
+    let surface = Surface {
         root,
         sites,
         handlers,
@@ -338,13 +470,56 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
         testing,
         math,
         math_type,
-    })
+    };
+    Ok((surface, index))
+}
+
+// §4.5. Each written type has its own namespace. Inferred joins of
+// expressions do not pass through this check.
+fn check_tag_names(tags: &GreenNodeData, start: usize) -> Result<(), Diagnostic> {
+    let mut seen = std::collections::HashSet::new();
+    for tag in Node::new_root(tags.to_owned()).children() {
+        let Some(name) = super::tokens(&tag).find(|t| t.kind() == K::Identifier) else {
+            continue;
+        };
+        if !seen.insert(name.text().to_owned()) {
+            let mut error = super::error(&tag, Cause::Duplicate(name.text().to_owned()));
+            let range = name.text_range();
+            error.range = start + usize::from(range.start())..start + usize::from(range.end());
+            return Err(error);
+        }
+        // The current structural tag representation carries one payload.
+        // Never publish a type that silently drops further written slots.
+        if let Some(extra) = tag.children().nth(1) {
+            let mut error = super::unsupported(&extra);
+            error.range = start + error.range.start..start + error.range.end;
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+fn binding_pattern(stack: &[Frame<'_>]) -> bool {
+    for frame in stack.iter().rev() {
+        let kind = frame.node.kind();
+        if kind == K::BindingHeader.into() || kind == K::LambdaExpression.into() {
+            return true;
+        }
+        if kind == K::CaseArm.into()
+            || kind == K::CatchArm.into()
+            || kind == K::OperatorChain.into()
+        {
+            return false;
+        }
+    }
+    false
 }
 
 // §3b.1 / Fresh.Binders.exact_scan: a product binding introduces a set of
 // distinct keys even in a body that is never called. Only the binding head
 // is one pattern path; formal stages and separate bindings have their own scopes.
-fn check_product_binders(pattern: &GreenNodeData, start: usize) -> Result<(), Diagnostic> {
+// Return whether the head also needs a §3b.5 check in its own scope.
+fn check_binding_head(pattern: &GreenNodeData, start: usize) -> Result<bool, Diagnostic> {
     let head = pattern.children().find_map(NodeOrToken::into_node);
     if head.is_some_and(|h| {
         h.kind() == K::ParenthesizedPattern.into() || h.kind() == K::RecordPattern.into()
@@ -355,7 +530,11 @@ fn check_product_binders(pattern: &GreenNodeData, start: usize) -> Result<(), Di
         error.range = start + error.range.start..start + error.range.end;
         return Err(error);
     }
-    Ok(())
+    Ok(head.is_some_and(|h| {
+        h.kind() == K::ListPattern.into()
+            || h.kind() == K::ParenthesizedPattern.into()
+                && !super::spellings(h).any(|(kind, _)| kind == K::Comma)
+    }))
 }
 
 // §3.7. Only the checked, unlabeled form has exactly the case keyword
@@ -472,6 +651,7 @@ struct Frame<'a> {
     rest: Children<'a>,
     edits: Vec<(usize, Element)>,
     start: usize,
+    run_call: bool,
 }
 
 impl<'a> Frame<'a> {
@@ -481,6 +661,7 @@ impl<'a> Frame<'a> {
             rest: node.children(),
             edits: Vec::new(),
             start,
+            run_call: false,
         }
     }
 

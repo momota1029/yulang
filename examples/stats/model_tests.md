@@ -6,7 +6,7 @@
 `errors` は残差を表す。時系列では等間隔の観測を時刻順に渡す。
 `std::stats::methods` の `ModelTests` から同名のメソッドも使える。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [[1],[2],[3],[4],[5],[6],[7],[8],[9],[10],[11],[12]]
@@ -38,7 +38,7 @@ say: x.reset_test 3 y
 
 ## 系列の向きと標本を分ける位置
 
-```yulang
+```yuami
 use std::stats::model_tests::*
 
 my x = [1,2,7,2,4,2,5,2,7,9,9,1,7,5,0,8,1,2,4,2,1,2]

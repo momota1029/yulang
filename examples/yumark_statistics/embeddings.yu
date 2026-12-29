@@ -1,0 +1,67 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::manifold::*
+use std::bioc::manifold::*
+use std::bioc::tsne::*
+use std::bioc::umap::*
+
+// Entries per station at 07, 10, 13, 16, 19 and 22 h.
+my counts = [
+    [86.0,34,26,20,26, 9],[73.0,38,30,19,18,14],[79.0,35,25,31,20,12],
+    [64.0,37,36,25,28,12],[90.0,29,17,24,22,16],[81.0,29,24,21,17,17],
+    [72.0,37,24,27,31,18],[58.0,28,32,28,34,16],
+    [24.0,42,56,40,15, 8],[15.0,34,58,27,30,11],[27.0,39,51,31,17,17],
+    [20.0,36,62,38,29,13],[16.0,43,71,42,26, 9],[24.0,52,80,34,30, 7],
+    [31.0,54,70,30,24,10],[35.0,30,45,26,32,15],
+    [22.0,38,30,35,66,14],[27.0,30,32,25,60,16],[26.0,34,36,27,61,12],
+    [15.0,34,29,31,66,19],[12.0,28,22,40,76,22],[21.0,27,30,44,83,14],
+    [21.0,31,39,30,72, 9],[23.0,26,36,29,54,10]]
+my peak = (0..<24).map: \i -> ["Morning","Midday","Evening"][builtin::int_div(i,8)]
+my p = counts.tsne_probabilities 3.5
+my t = p.tsne_seeded (tsne_options(learning_rate=5,exaggeration=3,20)) 17 2 120
+my graph = counts.umap_graph 6
+my u = graph.umap_seeded (umap_options(learning_rate=0.6,0.15)) 25 2 80
+my ks = [1,2,3,4,5,6,7,8,9,10,11]
+my a = counts.embedding_sweep ks t.coordinates
+my b = counts.embedding_sweep ks u.coordinates
+my maps = t.coordinates.map_comparison "t-SNE" "UMAP" peak u.coordinates
+my scores = a.retention_comparison "t-SNE" "UMAP" b
+
+my total (values:array int) = values.fold 0: \a b -> a+b
+my hits (s:embedding_report) = total s.shared
+if not (hits a[0] == 20 and hits b[0] == 11 and hits a[6] == 162 and hits b[6] == 162):
+    builtin::abort "unexpected station neighborhoods"
+
+// Stations 10 and 15 are both at squared distance 496 from station 13.
+// Allow for rounding when either one fills the last of four slots.
+my bounds coords =
+    my s = (counts.retention_bounds [4] 1.0e-12 coords)[0]
+    [total s.min_shared,total s.max_shared]
+if not (bounds t.coordinates == [85,85] and bounds u.coordinates == [76,77]):
+    builtin::abort "unexpected station tie bounds"
+my boundary = counts.neighborhood_bounds 4 1.0e-12 12 u.coordinates
+my candidates = boundary.original.tied
+if not ((candidates == [9,14] or candidates == [14,9]) and boundary.original.slots == 1):
+    builtin::abort "unexpected candidate stations"
+my nearby = boundary.display.closer+boundary.display.tied
+my selected id = nearby.fold false: \found i -> found or i == id
+if not (builtin::length nearby == 4 and selected 14 and not (selected 9)):
+    builtin::abort "unexpected UMAP order"
+
+write_japanese(running="駅の混み方と近傍の広さ", lines=44, manuscript::get())
+
+...
+
+\title: 同じ三つの群でも、隣の駅は同じか
+\abstract: 架空の 24 駅で、朝 7 時から夜 10 時まで 3 時間おきに改札を通った人数を記録した。六つの人数の差が小さい駅を近くに置いたとき、混み方の似た駅をどこまで読み取れるだろうか。
+
+\figure:stations[左は t-SNE、右は UMAP。記号は各駅で一番混んだ時間帯を示す]{\maps;}
+
+\stations;では朝、昼、夕方に混む駅が両方の図でまとまって見える。配置には六つの人数だけを使い、駅の地理的な位置は使っていない。そこで各駅について、六つの人数から計算したユークリッド距離で近い駅と、図で近い駅がどれだけ一致するかを調べた。
+
+\figure:check[近い k 駅の一致率。破線は 23 駅から無作為に k 駅を選んだ場合の期待値]{\scores;}
+
+\check;で 7 駅まで数えると、両図とも延べ 168 駅のうち 162 駅が一致した。一番近い駅に絞ると、t-SNE は 24 駅中 20 駅、UMAP は 11 駅まで差が開く。
+
+元の表では、13 番の駅から 10 番と 15 番までの距離が等しい。t-SNE ではどちらを 4 位に選んでも延べ 96 駅中 85 駅が一致する。UMAP では 10 番を選ぶと 76 駅、15 番なら 77 駅になる。別の設定や駅でも同じ差が出るとは限らない。

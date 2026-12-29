@@ -6,6 +6,7 @@ pub type set 'k 'e with:
         type item = 'k
         our s.fold z f = s.entries.fold z: \a p -> f a p.0
 
+-- 要素の順序を比較関数 less で決める空の集合を作る。
 pub empty less =
     std::data::set::set {entries:std::data::map::empty less}
 
@@ -14,6 +15,7 @@ pub insert (s:set 'k 'e) key =
 
 pub get (s:set 'k 'e) key = std::data::map::get s.entries key
 
+-- 集合に key が含まれるかを返す。
 pub contains (s:set 'k 'e) key = std::data::map::contains s.entries key
 
 pub size (s:set 'k 'e) = std::data::map::size s.entries
@@ -27,4 +29,5 @@ pub from_list less (items:list _) =
 
 pub fold (s:set 'k 'e) z f = s.fold z f
 
+-- 集合の要素を比較順に並べたリストを返す。
 pub to_list (s:set 'k 'e) = s.fold []: \xs x -> xs + [x]

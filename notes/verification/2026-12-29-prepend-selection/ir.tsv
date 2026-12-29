@@ -1,0 +1,13 @@
+version	task	instructions
+baseline-ir	append	7145912
+baseline-ir	back	1050057205
+baseline-ir	bit	875665032
+baseline-ir	front	1059254987
+baseline-ir	offset	1094630541
+baseline-ir	spread	1015845962
+ends-ir	append	7145969
+ends-ir	back	105976
+ends-ir	bit	7541742
+ends-ir	front	7545628
+ends-ir	offset	8750151
+ends-ir	spread	7545779

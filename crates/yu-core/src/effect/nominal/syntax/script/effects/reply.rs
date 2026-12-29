@@ -127,12 +127,8 @@ impl Driver<'_> {
                     q.protected = q.protected.iter().copied().chain([c.reply]).collect();
                 }
             }
-            let graph = Rc::new(graph::Graph::action(
-                first,
-                &self.steps,
-                &mut extra,
-                &self.effects.routes,
-            ));
+            let mut queries =
+                graph::Residuals::action(first, &self.steps, &mut extra, &self.effects.routes);
             let sites = self.effects.replies.entry(k.owner).or_default();
             let mut seen = HashSet::new();
             for (op, _, _) in &k.spec.operations {
@@ -142,7 +138,7 @@ impl Driver<'_> {
                         .any(|q| q.operation == *op && !q.hidden.contains(&k.owner))
                 {
                     sites.paths.entry(*op).or_default().push(Path {
-                        rest: graph.residual(&extra, *op, k.owner),
+                        rest: queries.residual(&extra, *op, k.owner),
                         next: k.operation,
                     });
                 }
@@ -263,12 +259,12 @@ impl Boundary {
             action.extend(row.iter().cloned());
             row.retain(|q| !self.covered.contains(&q.operation) || q.hidden.contains(&self.owner));
         }
-        let graph = Rc::new(graph::Graph::action(
+        let mut queries = graph::Residuals::action(
             self.owner,
             &d.steps[..self.end],
             &mut action,
             &d.effects.routes,
-        ));
+        );
         let Step::Handler(step) = &d.steps[self.owner] else {
             unreachable!()
         };
@@ -285,7 +281,7 @@ impl Boundary {
         for shot in &self.shots {
             let mut row = residuals
                 .entry(shot.op)
-                .or_insert_with(|| graph.residual(&action, shot.op, self.owner))
+                .or_insert_with(|| queries.residual(&action, shot.op, self.owner))
                 .to_vec();
             shot.project(&d.effects.catalog, &mut d.steps, &mut row);
             changes.insert(shot.pc, row);

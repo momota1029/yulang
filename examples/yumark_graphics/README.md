@@ -11,10 +11,10 @@ TeX 環境の順に探す。`YUMARK_FONTS` に指定するディレクトリに�
 `latinmodern-math.otf`、`HaranoAjiMincho-Regular.otf`、`HaranoAjiGothic-Medium.otf` を置く。
 
 ```sh
-cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang --example math_pdf
+cargo build --release --locked -p yu-core --features syntax,pdf --bin yuami --example math_pdf
 out=${CARGO_TARGET_DIR:-target}
 src=examples/yumark_graphics/main.yu
-"$out/release/yulang" -o "$out/flowers.pdf" "$src"
+"$out/release/yuami" -o "$out/flowers.pdf" "$src"
 "$out/release/examples/math_pdf" --html "$src" "$out/flowers.html"
 ```
 
@@ -26,7 +26,7 @@ src=examples/yumark_graphics/main.yu
 [小さい例](direct.yu)では `std::mark::format`、`std::mark::jlreq`、
 `std::mark::drawing`、`std::mark::diagram` を開き、次の一段落を置く。
 
-```yulang
+```yuami
 \drawing(24000, 12000, {
     my a = node 4000 3000 "A"
     my b = node 20000 9000 "B"
@@ -68,10 +68,35 @@ src=examples/yumark_graphics/main.yu
 `connect(bend=4400, lift=660, a, b, "向き")` は弦の中点から制御点をずらし、曲線と文字を描く。
 `head=0` で矢じりを省き、空文字列で文字を省く。`text_at` は任意の点に一行の文字列を置く。
 `align` は `"start"`、`"center"`、`"end"` から選ぶ。
+`text_at(turn=-90, pt(700,5000), "Height")` は指定した点を中心に一行を反時計回りに 90 度回す。
+`turn` はその文字列にだけ作用する。次のラベルには影響しない。
 
 `samples n lo hi f` は区間を n 分割し、両端を含む n+1 個の点を返す。
-`graph g n f` は関数、`series g points` は点列を折れ線の値にする。
+`graph g n f` は横軸の全域で関数を描く。`graph_on(g, lo, hi, n, f)` は
+横軸の中の区間 `lo` から `hi` だけを n 分割して描く。両端はその区間に含まれ、
+関数を区間外で評価しない。`series g points` は点列を折れ線の値にする。
 `scatter` は点列をその場で描く。折れ線を途切れさせたい場所では列を分ける。
+`sin_rad`、`cos_rad` はラジアン、`sin_deg`、`cos_deg` は度数で引数を取る。
+
+## 軸と凡例を付けたグラフ
+
+[二つの曲線の比較](comparison.yu)では `std::mark::plot` を開き、
+`framed_plot` に横軸、縦軸、枠内を描く関数を渡す。
+横軸は −2.4 から 2.4 まで、曲線は −2 から 2 までとし、左右に 0.4 ずつ空きを取る。
+青い曲線の `graph_on(frame, -2, 2, 100, …)` を `graph_on(frame, -1, 1, 100, …)`
+にすると、同じ縮尺のまま中央の区間だけを描く。
+`-2.0` を `-3.0` に変えると青い山の幅が狭くなり、山の高さは変わらない。
+続いて `"狭い曲線"` を書き換えると凡例の幅が変わる。データの範囲と枠の寸法は保たれる。
+
+- `width` と `height` は目盛りや軸名の余白を除いた枠の内寸で、単位は PDF ポイント。
+  `em` は図を置く本文の 1 em を同じ単位で指定する。既定値は 10。11 ポイントの原稿なら `em=11` を渡す。
+- `numeric_axis(label = "高さ", 0, 1.1, [0.0, 0.5, 1.0])` は数値をそのまま目盛りにする。
+  表記を選ぶには `plot_axis(0, 1, [(0.0,"0%"), (0.5,"50%"), (1.0,"100%")])` を使う。
+  縦軸の名前は左側に沿わせる。幅の見積もりが枠の高さを超える場合は上に置く。
+- `line_key` と `dot_key` は線と点の凡例を作る。`plot_legend` の `at` は枠の左下を
+  `pt(0,0)`、右上を `pt(1,1)` とした相対位置。既定では凡例の右上、`left=true` なら左上がこの位置に来る。
+- `legend outside plot` が出たら、凡例の位置か文字の大きさを変える。
+  横幅は文字の種類から見積もるので、書体によっては文字の間隔も出力で確認する。
 
 ## 図が収まらないとき
 

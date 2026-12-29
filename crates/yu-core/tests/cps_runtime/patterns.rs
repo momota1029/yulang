@@ -5,6 +5,56 @@ use super::*;
 fn route_by_static_parser_patterns() {
     examples(&["playground/string-match"]);
 }
+
+#[test]
+fn delimited_fields_keep_overlaps_and_the_first_complete_suffix() {
+    check(
+        r#"use std::text::parse::*
+my pair s = case s:
+    ~"{left = ..}|{right = ..}" -> (left, right)
+    _ -> ("no", "match")
+say (pair "東京|猫|次", pair "|末尾", pair "a|", pair "x")
+say: case "baaa": rule { head = .. "aa" } -> head, _ -> "bad"
+say: case "e\u{301}": rule { left = .. "\u{301}" } -> "bad", _ -> "cluster"
+say: case "a\r\n": rule { left = .. "\n" } -> "bad", _ -> "crlf""#,
+        "((東京, 猫|次), (, 末尾), (a, ), (no, match))\nba\ncluster\ncrlf\n",
+    );
+}
+
+#[test]
+fn a_closed_parser_returned_as_a_value_can_use_the_strict_call() {
+    let report = check(
+        r#"use std::text::parse::*
+my parse s = case s: ~"GET :key" -> key, _ -> "?"
+my pass f = f
+my callback = pass parse
+say: callback "GET 東京"
+say: callback "POST items""#,
+        "東京\n?\n",
+    );
+    assert!(report.strict_calls > 0);
+}
+
+#[test]
+fn captured_text_crosses_the_inline_boundary_without_changing_value() {
+    check(
+        r#"use std::text::parse::*
+my parse s = case s:
+    ~":key={tail = ..}" if key == "東京" or key == "resource" or key == "resource2" ->
+        (key, tail)
+    _ -> ("?", "?")
+my (short, empty) = parse "東京="
+my (eight, number) = parse "resource=00000042"
+my (long, large) = parse "resource2=123456789012345678901234567890"
+say (short, empty == "", short + empty)
+say (eight < long, long > eight, number.to_int == just 42)
+say (large.to_int == just 123456789012345678901234567890)
+say [parse "東京=日本", parse "東京=日本語"]
+say: case "resource=é": ~":k={v = ..}" -> v, _ -> "bad""#,
+        "(東京, true, 東京)\n(true, true, true)\ntrue\n[(東京, 日本), (東京, 日本語)]\né\n",
+    );
+}
+
 #[test]
 fn closed_negative_intervals_and_annotations() {
     check(
@@ -64,6 +114,62 @@ fn each_list_choice_has_the_same_fields() {
 }
 
 #[test]
+fn nested_list_rests_bound_reads_writes_and_folds_at_both_ends() {
+    check(
+        r#"my middle xs = case xs:
+    [_, ..inside, _] -> inside
+    _ -> []
+my init xs = case xs:
+    [..rest, _] -> rest
+    [] -> []
+my xs = [0,1,2,3,4,5,6]
+my ys = init (middle (middle xs))
+my $zs = ys
+&zs[1] = 42
+say: (xs, ys, $zs, ys + [7], [1] + ys)
+say: (init [1], middle [1,2], middle [4])
+my large = middle (init [..(0..1002)])
+say: (builtin::length large, large[0], large[999], large.fold 0 (\a b -> a+b))
+my packed = (0..1002).map (\i -> i * 2)
+say: (middle (init packed)).fold 0 (\a b -> a+b)"#,
+        "([0, 1, 2, 3, 4, 5, 6], [2, 3], [2, 42], [2, 3, 7], [1, 2, 3])\n([], [], [])\n(1000, 1, 1000, 500500)\n1001000\n",
+    );
+}
+
+#[test]
+fn a_discarded_recursive_element_does_not_hold_every_previous_rest() {
+    // A view retaining the hidden array at each step would leave a
+    // deep chain to destroy even though the result has just one item.
+    let src = r#"enum tree = leaf int | branch (list tree)
+my seed: list tree = [tree::leaf 1]
+my step (acc: list tree) (i: int): list tree = case [tree::leaf i, tree::branch acc]:
+    [..init, _] -> init
+    [] -> acc
+my xs = (0..<10000).fold seed step
+say: builtin::length xs"#;
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    assert_eq!(p.run(64).unwrap(), b"1\n");
+}
+
+#[test]
+fn a_hidden_last_element_is_out_of_bounds() {
+    let src = "say: case [1,2,3,4]: [_,..xs,_] -> xs[2], _ -> 0";
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    assert_eq!(
+        p.run(32),
+        Err(RuntimeError::Abort(
+            "index 2 out of bounds for length 2".into()
+        ))
+    );
+}
+
+#[test]
 fn projected_constructor_payloads_and_list_tails_keep_their_comparisons() {
     check(
         r#"my xs = ["","1","2"].map: \s -> s.to_int
@@ -94,6 +200,45 @@ my same s = case s:
 say: same "POST color""##,
         "0\n(color, POST color)\n",
     );
+}
+
+#[test]
+fn optional_record_columns_only_evaluate_the_selected_default() {
+    check(
+        r#"my xs:list {x?:int}=[{x:3,},{},{x:7,}]
+my get i = case xs[i]: {x={say i;9}} -> x
+say (get 0,get 1,get 2)
+say: xs.map: \r -> r"#,
+        "1\n(3, 9, 7)\n[{x: 3}, {}, {x: 7}]\n",
+    );
+}
+
+#[test]
+fn projected_records_print_only_present_fields_in_name_order() {
+    check(
+        r#"my xs:list {n:int,x?:str,y?:bool}=[{n:1,y:false},{n:2,x:"hi"},{n:3,}]
+say (xs[0],xs[1],xs[2])
+say xs"#,
+        "({n: 1, y: false}, {n: 2, x: \"hi\"}, {n: 3})\n\
+         [{n: 1, y: false}, {n: 2, x: \"hi\"}, {n: 3}]\n",
+    );
+}
+
+#[test]
+fn resumed_projected_list_guard_keeps_the_first_successful_projection() {
+    let report = check(
+        r#"act pick:
+    our get: () -> int
+my both(a:[pick] _) = catch a:
+    pick::get(), k -> (k 1) + (k 2)
+    v -> v
+say: both:
+    case ([1,2],7):
+        (([x,..] | [..,x]),n) if x == pick::get() -> n+x
+        _ -> 10"#,
+        "18\n",
+    );
+    assert_eq!((report.captures, report.resumes), (1, 2));
 }
 
 #[test]
@@ -327,6 +472,158 @@ say: case (:ready): :ready () -> 7"#,
     );
 }
 
+const TAGGED_ASK: &str = r"pub act ask:
+    our get: () -> int
+my inside (a:[ask] _) = catch a: ask::get(), k -> k 1
+my outside (a:[ask] _) = catch a: ask::get(), k -> k 42
+my emit () = ask::get()";
+
+#[test]
+fn tagged_permissions_belong_to_the_received_parameter_and_selected_branch() {
+    for (program, expected) in [
+        (
+            r"my granted (x: :f (() -> [ask] int)) = case x: :f f -> inside (f())
+my hidden (x: :f (() -> int)) = case x: :f f -> inside (f())
+my wrapper data = granted data
+my v = :f emit
+say: outside (granted v)
+say: outside (hidden v)
+say: outside (wrapper v)
+say: outside (granted v)",
+            "1\n42\n42\n1\n",
+        ),
+        (
+            r"my app(x: :outer (:f (() -> [ask] int) | :g (() -> int))) = case x: :outer v -> (case v: :f f -> inside (f()), :g f -> inside (f()))
+say: outside (app (:outer (:f emit)))
+say: outside (app (:outer (:g emit)))",
+            "1\n42\n",
+        ),
+        (
+            r"my test (x: :f (() -> [ask] int)) (y: :f (() -> int)) = (case x: :f f -> inside (f())) + (case y: :f g -> inside (g()))
+my a = test (:f emit)
+say: outside (a (:f emit))",
+            "43\n",
+        ),
+        (
+            r"pub first (xs: list (:f (() -> [ask] int))) = case xs[0]: :f f -> inside (f())
+pub mapped (xs: list (:f (() -> [ask] int))) = xs.map (\t -> case t: :f f -> inside (f()))
+say: outside (first [:f emit])
+say: outside (mapped [:f emit])
+say: outside (outside (mapped [:f emit, :f emit]))
+say: outside (mapped [])",
+            "1\n[42]\n[42, 42]\n[]\n",
+        ),
+    ] {
+        check(&format!("{TAGGED_ASK}\n{program}"), expected);
+    }
+}
+
+#[test]
+fn tagged_permissions_follow_the_field_path_through_a_product() {
+    for (body, expected) in [
+        (
+            r"pub check(r: {a: :f (() -> [ask] int), b: :f (() -> int)}) =
+    (case r.a: :f f -> inside (f())) + (case r.b: :f f -> inside (f()))
+say: outside (check {b: :f emit, a: :f emit})",
+            "43\n",
+        ),
+        (
+            r"my check(x: (:f (() -> [ask] int), :f (() -> int))) =
+    (case x.0: :f f -> inside (f())) + (case x.1: :f f -> inside (f()))
+say: outside (check (:f emit, :f emit))",
+            "43\n",
+        ),
+        (
+            r"pub check(r: :outer {t: :f (() -> [ask] int)}) = case r:
+    :outer rr -> (case rr.t: :f f -> inside (f()))
+say: outside (check (:outer {t: :f emit,}))",
+            "1\n",
+        ),
+        (
+            r"pub check(x:{t?: :f (() -> [ask] int)}) = case x:
+    {t:p} -> (case p: :f f -> inside (f()))
+    _ -> 3
+say: outside (check {})
+say: outside (check {t: :f emit,})",
+            "3\n1\n",
+        ),
+    ] {
+        check(&format!("{TAGGED_ASK}\n{body}"), expected);
+    }
+}
+
+#[test]
+fn tagged_record_aliases_preserve_the_numeric_payload_view() {
+    check(
+        r"type number = float
+type state = {tag: :ready | :some number}
+type packet = {payload: state}
+pub read(x:packet) = case x.payload.tag: :ready -> 0.0, :some v -> v
+say: read {payload: {tag: :some 7,},}
+say: read {payload: {tag: :ready,},}",
+        "7.0\n0.0\n",
+    );
+}
+
+#[test]
+fn tagged_fields_preserve_presence_and_convert_only_the_selected_tag() {
+    check(
+        r"pub read(r:{state?: :{a, b int}}) = case r:
+    {state:v} -> (case v: :a -> 0, :b n -> n)
+    _ -> 3
+my pick b = if b: ({state: :b 4,}) else: ({})
+say: read (pick true)
+say: read (pick false)",
+        "4\n3\n",
+    );
+    check(
+        r"pub f(x:{s: :a float | :b}) = case x.s: :a n -> n, :b -> 0.0
+my choose b = if b: ({s: :a 7,}) else: ({s: :b,})
+say: f (choose true)
+say: f (choose false)",
+        "7.0\n0.0\n",
+    );
+    check(
+        r"pub read(x:{k?: {s: :a int}}) = case x:
+    {k: ks} -> (case ks.s: :a n -> n)
+    _ -> -1
+say: read {}
+say: read {k: {s: :a 2,},}",
+        "-1\n2\n",
+    );
+}
+
+#[test]
+fn tagged_domains_convert_only_the_selected_payload() {
+    check(
+        r"pub numeric(x: :a float | :b int) = case x: :a n -> say n, :b n -> say n
+numeric (:a 3)
+numeric (:b 3)
+pub apply(x: :f (int -> float)) = case x: :f f -> f 3
+say: apply (:f (\n -> n))
+my v: :f (int -> float) = :f (\n -> n)
+say: case v: :f f -> f 12",
+        "3.0\n3\n3.0\n12.0\n",
+    );
+}
+
+#[test]
+fn tagged_sequence_elements_keep_numeric_and_callback_domains() {
+    for head in ["list", "std::data::list::list", "array"] {
+        let body = r"pub floatval(xs:list (:a float)) = xs.map (\v -> case v: :a n -> n)
+say: floatval [:a 3]
+pub test (xs: list (:f (() -> [ask] int))) = case xs[0]: :f f -> inside (f())
+say: outside (test [:f emit, :f emit])";
+        check(
+            &format!(
+                "{TAGGED_ASK}\n{}",
+                body.replace("list (", &format!("{head} ("))
+            ),
+            "[3.0]\n1\n",
+        );
+    }
+}
+
 #[test]
 fn grouped_tag_arms_bind_the_same_payload() {
     check(
@@ -474,4 +771,12 @@ fn annotated_tuple_paths_keep_original_input_and_check_dormant_arms() {
         panic!("expected the type error in the dormant annotated case");
     };
     assert_eq!(issue.cause, Cause::InconsistentTypes);
+}
+
+#[test]
+fn grouped_sole_rest_binders_have_the_same_cps_binding_path() {
+    check(
+        include_str!("../fixtures/grouped-rest-list-parameter.yu"),
+        "[]\n[1, 2]\n[3, 4]\n19\n7\n17\n[5, 6]\n([8, 9], 42)\n",
+    );
 }

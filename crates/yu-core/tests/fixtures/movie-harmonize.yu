@@ -1,0 +1,68 @@
+use std::mark::score::*
+use std::mark::improv::*
+use std::mark::compose::{smooth}
+
+my palette = ["C","F","G","Dm","Em","Am"]
+my tune_line = read_score("16 19 17 21 16 19 21 19")
+my pair = ["C","Db"]
+my pitches(s:score) = s.events.map: \e -> e.tones.map: \p -> p.step
+my times(s:score) = s.events.map: \e -> [e.start,e.stop]
+
+mod test harmonization:
+    my automatic =
+        my result = chord_chart(2,palette,tune_line)
+        ["C","F","C","C"] assert_eq result.names
+        pitches(smooth "C F C C") assert_eq pitches(result.part)
+        [[0,2],[2,4],[4,6],[6,8]] assert_eq times(result.part)
+    my ending =
+        my forced = harmonize(plan="? ?|G C",2,palette,tune_line)
+        pitches(smooth "C F G C") assert_eq pitches(forced)
+        8 assert_eq forced.cells
+    my bass =
+        my result = chord_chart(plan="? F/A",1,["C"],read_score("0 0"))
+        ["C","F/A"] assert_eq result.names
+        [-3,0,5] assert_eq pitches(result.part)[1]
+    my duration =
+        ["Db"] assert_eq chord_chart(4,pair,read_score("0 1 - -")).names
+        ["C"] assert_eq chord_chart(4,pair,read_score("0 - - 1")).names
+    my crossing =
+        my result = chord_chart(2,pair,read_score("0 1 - - 0"))
+        "Db" assert_eq result.names[1]
+        "C" assert_eq result.names[2]
+        [[0,2],[2,4],[4,5]] assert_eq times(result.part)
+        5 assert_eq result.part.cells
+    my tie =
+        my result = chord_chart(plan="? - - -",1,pair,read_score("0 1 - -"))
+        ["Db","-","-","-"] assert_eq result.names
+        [[0,4]] assert_eq times(result.part)
+    my short_last =
+        my part = harmonize(plan="C -",3,pair,read_score("1 - - -"))
+        [[0,4]] assert_eq times(part)
+    my rests =
+        my result = chord_chart(plan="? - G .",1,pair,read_score(". . . 1"))
+        [".",".","G","."] assert_eq result.names
+        [[2,3]] assert_eq times(result.part)
+    my no_pitch =
+        my part = harmonize(2,pair,read_drums "X.x")
+        3 assert_eq part.cells
+        0 assert_eq builtin::length part.events
+    my order =
+        my raw = read_score("0 1")
+        my line = score {cells:2,events:[raw.events[1],raw.events[0]]}
+        ["C","Db"] assert_eq chord_chart(1,pair,line).names
+    my equal =
+        ["Cmaj"] assert_eq chord_chart(1,["Cmaj","C"],read_score("0")).names
+        my line = read_score("17 21")
+        ["Dm"] assert_eq chord_chart(2,["Dm","F"],line).names
+        ["F"] assert_eq chord_chart(2,["F","Dm"],line).names
+    my absolute_pitch =
+        ["Db"] assert_eq chord_chart(1,pair,read_score(root=61,"0")).names
+    my long =
+        my part = augment 100000000: read_score("1 0")
+        ["Db","C"] assert_eq chord_chart(100000000,pair,part).names
+    my late_entry =
+        my line = read_score(". . . . 1 - 0 - 0")
+        my result = chord_chart(plan="G7/B|? - . ?",2,pair,line)
+        ["G7/B","Db","-",".","C"] assert_eq result.names
+        [[0,2],[2,6],[8,9]] assert_eq times(result.part)
+        11 assert_eq result.part.events[0].tones[0].step

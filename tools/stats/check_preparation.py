@@ -138,12 +138,32 @@ my test = take_rows [9,10,11,12] t
         ("complete.rows", data.dropna().values),
         ("complete.indices", data.dropna().index),
     ]
+    typed = f"""
+my d = typed_frame [int_type,float_type] {table}
+my complete = d.complete_rows_at [0,1]
+my train = d.take_rows [0,1,2,3,4,5,6,7,8]
+my test = (d.take_rows [9,10,11,12]).select_columns_at [1,0]
+"""
+    typed_cases = [
+        ("complete.rows", data.dropna().values),
+        ("complete.indices", data.dropna().index),
+    ]
     for stat in ["mean", "median"]:
         imp = SimpleImputer(strategy=stat).fit(data.iloc[:9])
         cases.append(
             (f'impute_rows(fit_imputer {stat} ["x","y"] train,test)', imp.transform(data.iloc[9:]))
         )
+        typed += f"my fit_{stat} = train.fit_imputer_at {stat} [0,1]\n"
+        expected = imp.transform(data.iloc[9:])
+        typed_cases.extend(
+            [
+                (f"fit_{stat}.fill", imp.statistics_),
+                (f"test.imputed_rows fit_{stat}", expected),
+                (f"((test.imputed fit_{stat}).complete_rows_at [0,1]).rows", expected[:, ::-1]),
+            ]
+        )
     suite.run(["", "::table", "::frame", "::missing"], setup, cases)
+    suite.run(["", "::dataframe"], typed, typed_cases)
 
     y = np.array([1, 5, 6, 7, 9, 4, 3, 7, 2, 9, 1, 5, 6])
     ids = np.arange(len(y)) % 3
@@ -160,13 +180,30 @@ my fit_predict a b test =
 my cv = cross_validate {ids.tolist()} fit_predict rmse rows {y.tolist()}
 """
     scores = [np.mean((predictions[ids == k] - y[ids == k]) ** 2) ** 0.5 for k in range(3)]
+    results = [
+        ("cv.predictions", predictions),
+        ("cv.scores", scores),
+        ("cv.mean", np.mean(scores)),
+        ("cv.sd", np.std(scores, ddof=1)),
+    ]
     suite.run(
         ["::frame", "::table", "::missing", "::model", "::metrics", "::validation", ""],
         setup,
-        [
-            ("cv.predictions", predictions),
-            ("cv.scores", scores),
-            ("cv.mean", np.mean(scores)),
-            ("cv.sd", np.std(scores, ddof=1)),
-        ],
+        results,
+    )
+    # Pass positions through cross_validate. Only the training positions
+    # can influence the per-fold medians, even with reordered test columns.
+    suite.run(
+        ["::dataframe", "::model", "::metrics", "::validation", ""],
+        f"""
+my d = typed_frame [int_type,float_type] {table}
+my fit_predict a b test =
+    my train = d.take_rows a
+    my imp = train.fit_imputer_at median [0,1]
+    my fit = lm (train.imputed_rows imp) b
+    my held = (d.take_rows test).select_columns_at [1,0]
+    predict fit (held.imputed_rows imp)
+my cv = cross_validate {ids.tolist()} fit_predict rmse [..(0..<d.nrows)] {y.tolist()}
+""",
+        results,
     )

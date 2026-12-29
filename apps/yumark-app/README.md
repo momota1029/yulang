@@ -1,7 +1,7 @@
 # Yumark アプリを動かす
 
 [本の見本](examples/book.yu)では、中央で原稿を書き、右側の Inbox で章を追加したり目次を編集したりできる。
-画面は Yumark で書き、操作と親の handler は Yulang で書く。登録した操作は MCP クライアントからも呼び出せる。
+画面は Yumark で書き、操作と親の handler は Yuami で書く。登録した操作は MCP クライアントからも呼び出せる。
 Rust ライブラリと CLI で画面の木を検査できる。fuzukue の試作版は同じ木を GPUI で表示する。
 両者の役割は[アプリの設計メモ](../../notes/design/2026-12-19-yumark-app.md)を参照。
 
@@ -208,7 +208,7 @@ my tools() = mcp::tool "add_chapter" add_chapter
   [アプリの展開処理](src/derive.rs)が `derives mcp::Input` から
   `impl McpInput chapter` を生成し、ボタンから渡す値を型名と宣言順の項目に変換する。
   登録箇所には入力から構造体を組み立てて関数を呼ぶ処理を生成する。
-  [MCP 用ライブラリ](yu/mcp.yu)と[画面の描画先](yu/screen.yu)を含め、通常の Yulang として型検査する。
+  [MCP 用ライブラリ](yu/mcp.yu)と[画面の描画先](yu/screen.yu)を含め、通常の Yuami として型検査する。
   この展開は `yumark-app` に限定している。入力値や前の状態は VM の引数として渡す。
 - 親の handler の内側で `tools()` を一度呼ぶ。見本の `book` は
   `outline::append` を受けて章を追加し、`activity::notice` をさらに上の `collect_notices` へ送る。

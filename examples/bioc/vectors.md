@@ -21,7 +21,7 @@
 次の例では 7 回の測定から 4 回を残す。間の区間を除くと同じ値が隣り合うため、
 測定値も地点名も一つの区間に戻る。
 
-```yulang
+```yuami
 use std::bioc::vectors::*
 
 my levels = numeric_runs [1.5,3.0,1.5] [3,2,2]
@@ -65,7 +65,7 @@ say: (levels.window_runs 1 4).decode_runs
 いずれかの値が切り替わる位置まで進み、集計結果、左の値、右の値、共通部分の長さを渡す。
 `keep_runs` と `fold_run_pairs` では展開後の長さが一致する必要がある。
 
-```yulang
+```yuami
 use std::bioc::vectors::*
 
 my sites = rle_labels ["北","北","南","南","南"]

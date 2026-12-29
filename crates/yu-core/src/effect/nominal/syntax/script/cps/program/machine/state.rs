@@ -7,6 +7,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let V::Reference(id) = self.read(r)? else {
             return Err(Invalid);
         };
+        self.state_position(id)
+    }
+
+    pub(super) fn state_position(&self, id: usize) -> Run<usize> {
         self.marks
             .iter()
             .rev()

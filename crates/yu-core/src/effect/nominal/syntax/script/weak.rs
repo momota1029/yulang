@@ -10,6 +10,9 @@ pub(super) struct Groups {
     paths: HashMap<(usize, Projection), usize>,
     positions: Vec<Position>,
     pub ties: Vec<(usize, usize)>,
+    // A replacement contributes an element, not another list. Wait
+    // until invariant list transfers have revealed all fixed targets.
+    pub replacements: Vec<(usize, usize)>,
 }
 
 struct Position {
@@ -198,7 +201,17 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let mut output = Some(key);
         let input = self.advance_weak(&mut output);
-        let arg = self.weak_use(input, true, arg, site)?;
+        // A stored binary method still dispatches on the solved argument.
+        // The private occurrence participates in weak equalities as usual,
+        // but must carry the representation chosen at this application.
+        let selected = match &callee {
+            Data::Keyed(_, attached::PendingInput::Key(..)) => arg.upper_tag(),
+            _ => None,
+        };
+        let mut arg = self.weak_use(input, true, arg, site)?;
+        if let Data::Inferred(_, tag @ None) = &mut arg {
+            *tag = selected;
+        }
         let result = self.supply_in(scope, callee, arg, site)?;
         self.weak_use(output, false, result, site)
     }

@@ -18,7 +18,7 @@
 のように、先頭の成分数を指定できる。`std::bioc::singular` の `MatrixDecompositions` は、
 既定値で使う `m.run_svd`、`m.singular_values`、`m.run_pca` を提供する。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 use std::bioc::singular::*
 
@@ -42,7 +42,7 @@ say fit.reconstruct
 
 ## PCA の得点と新しい観測の射影
 
-```yulang
+```yuami
 use std::bioc::delayed::*
 use std::bioc::sparse::*
 use std::bioc::singular::*

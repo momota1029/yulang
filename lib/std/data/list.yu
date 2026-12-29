@@ -4,8 +4,10 @@ pub type list 'a with:
     pub xs.first = std::data::list::first xs
     pub xs.last = std::data::list::last xs
 
+-- 先頭の要素を just で包んで返す。空のリストなら nil を返す。
 pub first xs = if builtin::length xs == 0: opt::nil else: opt::just xs[0]
 
+-- 末尾の要素を just で包んで返す。空のリストなら nil を返す。
 pub last xs =
     my size = builtin::length xs
     if size == 0: opt::nil else: opt::just xs[size - 1]
@@ -13,6 +15,7 @@ pub last xs =
 // Keep the instance's order, including repeated projections.
 pub map_fold xs f = xs.fold []: \out x -> out + [f x]
 
+-- 各要素に f を適用し、元の順序で結果を並べたリストを返す。
 pub map (xs: list 'a) f = std::data::list::map_fold xs f
 
 pub enum list_view 'a = empty | leaf 'a | node(list 'a, list 'a)

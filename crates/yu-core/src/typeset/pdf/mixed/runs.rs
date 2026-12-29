@@ -3,7 +3,7 @@
 //! each run so painting never needs to consult the manuscript again.
 use super::{
     Alignment, Error, Geometry, GlyphId, Glyphs, KrillaGlyph, NonZeroU32, Object, Paragraph,
-    QuarterEm, Row, Shaper, spacing, typeset,
+    QuarterEm, Row, Shaper, label, spacing, typeset,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -28,31 +28,58 @@ impl Paragraph {
     /// Apply font fallback after the class has selected its final faces.
     /// Keep each grapheme together, retain byte-based links and colors, and
     /// update the run numbers used for page and deferred text reservations.
-    pub fn fallback_faces(&mut self, mut choose: impl FnMut(usize, &str) -> usize) {
+    pub fn fallback_faces(&mut self, choose: impl FnMut(usize, &str) -> usize) {
+        self.fallback_runs(None, choose)
+    }
+
+    /// With a known body size, give literal numeric subscripts a script
+    /// run. Picture labels already have their script size from the slide.
+    pub fn fallback_runs(&mut self, body: Option<f32>, choose: impl FnMut(usize, &str) -> usize) {
+        self.choose_faces(body, false, choose);
+    }
+
+    /// Reassign a script in a mixed-language paragraph, including ASCII.
+    /// Object, link, script and color ranges still address the same bytes.
+    pub fn map_text_faces(&mut self, choose: impl FnMut(usize, &str) -> usize) {
+        self.choose_faces(None, true, choose);
+    }
+
+    fn choose_faces(
+        &mut self,
+        body: Option<f32>,
+        include_ascii: bool,
+        mut choose: impl FnMut(usize, &str) -> usize,
+    ) {
         use unicode_segmentation::UnicodeSegmentation;
         let mut changes = Vec::new();
+        let picture = self.slide_format.is_some_and(|s| s.label.is_some());
         for (i, run) in self.runs.iter().enumerate() {
             if !matches!(run.content, Content::Text) {
                 continue;
             }
             let end = self.runs.get(i + 1).map_or(self.text.len(), |r| r.start);
             let text = &self.text[run.start..end];
-            if text.is_ascii() {
+            if !include_ascii && text.is_ascii() {
                 continue;
             }
-            let mut current = run.face;
+            let mut current = (run.face, run.size);
             for (offset, cluster) in text.grapheme_indices(true) {
-                let face = if cluster.is_ascii()
-                    || self.slide_format.is_some_and(|s| s.label.is_some())
-                        && cluster.chars().all(|c| ('₀'..='₉').contains(&c))
-                {
-                    run.face
+                let next = if !include_ascii && cluster.is_ascii() {
+                    (run.face, run.size)
+                } else if label::subscript(cluster) && (picture || body.is_some()) {
+                    if picture {
+                        (run.face, run.size)
+                    } else if let Some(script) = self.composition.tag_script {
+                        (script.face, Some(script.size))
+                    } else {
+                        (run.face, run.size.or(body).map(|s| 0.7 * s))
+                    }
                 } else {
-                    choose(run.face, cluster)
+                    (choose(run.face, cluster), run.size)
                 };
-                if face != current {
-                    changes.push((i, run.start + offset, face));
-                    current = face;
+                if next != current {
+                    changes.push((i, run.start + offset, next));
+                    current = next;
                 }
             }
         }
@@ -67,15 +94,37 @@ impl Paragraph {
                 self.slots[slot].run = self.runs.len();
             }
             self.runs.push(run);
-            while let Some((_, start, face)) = changes.next_if(|c| c.0 == i) {
+            while let Some((_, start, (face, size))) = changes.next_if(|c| c.0 == i) {
+                let updated = Run {
+                    start,
+                    face,
+                    size,
+                    ..run
+                };
                 if start == run.start {
-                    self.runs.last_mut().unwrap().face = face;
+                    *self.runs.last_mut().unwrap() = updated;
                 } else {
-                    self.runs.push(Run { start, face, ..run });
+                    self.runs.push(updated);
                 }
             }
         }
     }
+}
+
+pub(super) struct InlineFrame {
+    pub bytes: std::ops::Range<usize>,
+    /// A filled box carries the optional LaTeX strut flag.
+    pub fill: Option<bool>,
+    pub up: u64,
+    pub down: u64,
+}
+
+pub(super) struct Link {
+    pub glyphs: std::ops::Range<usize>,
+    pub target: super::Hyperlink,
+    // Japanese justification can add inter-script space to the last
+    // glyph's advance. It belongs to neither side of the link.
+    pub trailing: u64,
 }
 
 pub(super) struct Shaped {
@@ -88,11 +137,12 @@ pub(super) struct Shaped {
     pub grid: Option<super::grid::Grid>,
     pub reserved: Vec<super::Extent>,
     pub owners: Vec<usize>,
-    pub links: Vec<(std::ops::Range<usize>, super::Hyperlink)>,
+    pub links: Vec<Link>,
     pub label: Option<(super::japanese::decoration::Line<String>, u64)>,
+    pub tag_offset: f32,
     pub colors: Vec<(usize, [u8; 3])>,
     // Byte bounds and measured ascent/depth, including the frame padding.
-    pub frames: Vec<(usize, usize, u64, u64)>,
+    pub frames: Vec<InlineFrame>,
 }
 
 impl Shaped {
@@ -158,6 +208,60 @@ fn cell(size: f32, ascent: u16) -> (f64, f64) {
     )
 }
 
+// An author can also supply a hyphen in a compound. Require both
+// halves to be adjacent. A dash or an explicit newline is a different
+// break, even if the visible end of the line happens to be a hyphen.
+pub(super) fn continues_word(text: &str, next: usize) -> bool {
+    let (head, tail) = text.split_at(next);
+    head.strip_suffix(['-', '‐'])
+        .and_then(|s| s.chars().next_back())
+        .is_some_and(|c| c.is_alphanumeric() || c == '\u{fffc}')
+        && tail.starts_with(char::is_alphanumeric)
+}
+
+#[test]
+fn compound_hyphens_bind_the_word_across_pages_but_not_dashes_or_hard_breaks() {
+    for (before, after) in [
+        ("finite-", "dimensional"),
+        ("L2‐", "norm"),
+        ("é-", "x"),
+        ("\u{fffc}-", "Lipschitz"),
+    ] {
+        assert!(continues_word(&format!("{before}{after}"), before.len()));
+    }
+    for (before, after) in [
+        ("-", "item"),
+        ("A--", "B"),
+        ("A–", "B"),
+        ("A—", "B"),
+        ("A-", " B"),
+        ("A-\n", "B"),
+        ("A-", ""),
+    ] {
+        assert!(!continues_word(&format!("{before}{after}"), before.len()));
+    }
+}
+
+// When the page builder must keep a divided word on the same sheet,
+// n consecutive divisions bind n+1 lines. Even an empty sheet must be
+// able to hold that chain. A finite broken penalty imposes no such limit.
+pub(super) fn division_limit(p: &Paragraph, geo: &Geometry<'_>) -> u32 {
+    let limit = geo.breaks.line_settings.hyphen_limit.unwrap_or(u32::MAX);
+    if geo.breaks.broken_penalty < 10_000 || p.slide.is_some() || p.keep_whole {
+        return limit;
+    }
+    let rows = match p.line_pitch {
+        None => geo.rows.get(),
+        Some(pitch) => {
+            let height = (geo.height as f64 * f64::from(geo.settings.leading)) as u64;
+            1 + (height
+                .saturating_sub(u64::from(pitch.get()).min((geo.settings.size * 1000.) as u64))
+                / u64::from(pitch.get())) as u32
+        }
+    };
+    limit.min(rows.saturating_sub(1))
+}
+
 pub(super) fn prepare<'a>(
     p: &'a Paragraph,
     index: usize,
@@ -196,8 +300,27 @@ pub(super) fn reflow<'a>(
     let initial = reserved.is_empty();
     reserved.resize(p.slots.len(), super::Extent::default());
     let mut dims = Vec::with_capacity(p.runs.len());
+    let frames: Vec<_> = p.composition.frames().collect();
     for run in &p.runs {
-        let size = run.size.unwrap_or(geo.settings.size);
+        let size = if let Some(gap) = p.composition.number_gap
+            && matches!(run.content, Content::Glue(_))
+        {
+            // The glue between the label and the program is one em at
+            // this size. A zero gap still needs a finite shaping scale.
+            gap.max(0.001)
+        } else if matches!(run.content, Content::Glue(_))
+            && frames.iter().any(|f| {
+                f.fill.is_some()
+                    && (f.bytes.start == run.start
+                        || f.bytes.end == run.start + '\u{fffc}'.len_utf8())
+            })
+        {
+            // The two 0.3em glue nodes of a color box are 3 TeX points
+            // even inside a caption, a large title or a nested font change.
+            10. * 72. / 72.27
+        } else {
+            run.size.unwrap_or(geo.settings.size)
+        };
         let em = base * f64::from(size) / f64::from(geo.settings.size);
         if !em.is_finite() || em <= 0. || em > u32::MAX as f64 {
             return Err(Error::Geometry);
@@ -272,7 +395,8 @@ pub(super) fn reflow<'a>(
         ));
     }
     let mut shaped = Shaped {
-        frames: p.composition.frames().map(|(l, r)| (l, r, 0, 0)).collect(),
+        tag_offset: 0.,
+        frames,
         edges: [0.; 2],
         hyphens: vec![],
         wrapped: None,
@@ -308,6 +432,13 @@ pub(super) fn reflow<'a>(
             }),
         )
     });
+    // The themed stack owns the final height check. Its natural size
+    // can exceed the sheet before shrinkable skips are taken up.
+    if p.slide_format.is_some_and(|s| s.themed())
+        && let Some(area) = &mut area
+    {
+        area.measure_frame();
+    }
     let full = area.as_ref().map_or(geo.width.get(), |a| a.units(geo));
     let full = p
         .composition
@@ -316,6 +447,7 @@ pub(super) fn reflow<'a>(
     let side = (f64::from(p.composition.side.unwrap_or(p.side_inset as f32)) / f64::from(geo.scale))
         .round() as u32;
     let mut right = if p.composition.left_only { 0 } else { side };
+    let continuation = if p.composition.hanging { side } else { 0 };
     let mut side = side;
     if !p.callouts.is_empty() {
         let (left_pad, right_pad) = super::callout::insets(p);
@@ -326,6 +458,23 @@ pub(super) fn reflow<'a>(
             .checked_add((right_pad / geo.scale).round() as u32)
             .ok_or(Error::Geometry)?;
     }
+    let full = if p.composition.display_margin > 0.
+        && side == 0
+        && right == 0
+        && marker.is_none()
+        && shaped.frames.is_empty()
+        && shaped.label.is_none()
+        && p.composition.column_width().is_none()
+        && let Some(eq) = &p.equation
+    {
+        eq.display_measure(
+            full,
+            (p.composition.display_margin / geo.scale).floor() as u32,
+            dims[0].0,
+        )
+    } else {
+        full
+    };
     let text_width = full
         .checked_sub(side.checked_add(right).ok_or(Error::Geometry)?)
         .and_then(|w| w.checked_sub(marker.map_or(0, |m| m.inset)))
@@ -335,6 +484,8 @@ pub(super) fn reflow<'a>(
         })?;
     let indent = if let Some(indent) = p.composition.indent {
         (f64::from(indent) * base / f64::from(geo.settings.size)).round() as u32
+    } else if p.article_ink {
+        (p.block.indent as f64 * (72. / 72.27) * base / f64::from(geo.settings.size)).round() as u32
     } else if geo.frame.is_some() {
         (p.block.indent as f64 * base / f64::from(geo.settings.size)).ceil() as u32
     } else {
@@ -342,7 +493,7 @@ pub(super) fn reflow<'a>(
     };
     let hang = p
         .slide_format
-        .map_or(0, |f| (f.hang / geo.scale).round() as u32)
+        .map_or(continuation, |f| (f.hang / geo.scale).round() as u32)
         .min(side);
     let first_room = (text_width + hang)
         .checked_sub(indent)
@@ -351,24 +502,41 @@ pub(super) fn reflow<'a>(
         *budget = budget
             .checked_sub(eq.len() - 1)
             .ok_or(typeset::Error::PieceLimit)?;
-        let reserve = shaped.label.as_ref().map_or(0, |(_, w)| *w + base as u64);
+        let single = p.ams_equation();
+        let gap = if single {
+            let size = p.runs[0].size.unwrap_or(geo.settings.size);
+            (dims[0].0 * f64::from(super::ams_align::quad(size))).ceil() as u64
+        } else {
+            base as u64
+        };
+        let reserve = shaped.label.as_ref().map_or(0, |(_, w)| *w + gap);
         let Content::Object(whole) = p.runs[0].content else {
             return Err(Error::Geometry);
         };
         let advance = (f64::from(whole.width) * dims[0].0 / 1000.).ceil() as u64;
         if advance > u64::from(first_room).saturating_sub(reserve) {
-            let compact = p
-                .slide_format
-                .filter(|s| s.themed())
-                .and_then(|_| eq.fit_binary_glue(first_room, reserve, dims[0].0));
-            let layout = match compact {
-                Some(row) => row,
-                None => eq.layout(first_room, reserve, dims[0].0, index)?,
+            let compact = if p.elastic_display() {
+                eq.fit_binary_glue(first_room, reserve, dims[0].0)
+            } else {
+                None
             };
-            let size = f64::from(p.runs[0].size.unwrap_or(geo.settings.size));
-            dims[0].1 = (f64::from(layout.envelope.up) * size).ceil() as u64;
-            dims[0].2 = (f64::from(layout.envelope.down) * size).ceil() as u64;
-            shaped.wrapped = Some(Box::new(layout));
+            // In an AMS equation the number may move away. Only split
+            // the formula itself if it still exceeds the entire column.
+            let layout = match compact {
+                Some(row) => Some(row),
+                None if single && advance <= u64::from(first_room) => None,
+                None if single => Some(match eq.fit_binary_glue(first_room, 0, dims[0].0) {
+                    Some(row) => row,
+                    None => eq.layout(first_room, 0, dims[0].0, index)?,
+                }),
+                None => Some(eq.layout(first_room, reserve, dims[0].0, index)?),
+            };
+            if let Some(layout) = layout {
+                let size = f64::from(p.runs[0].size.unwrap_or(geo.settings.size));
+                dims[0].1 = (f64::from(layout.envelope.up) * size).ceil() as u64;
+                dims[0].2 = (f64::from(layout.envelope.down) * size).ceil() as u64;
+                shaped.wrapped = Some(Box::new(layout));
+            }
         }
     }
     let mut k = 0;
@@ -396,16 +564,18 @@ pub(super) fn reflow<'a>(
                     run.content = Content::Object(layout.envelope);
                 }
                 let first_in_run = shaped.glyphs.items.len();
-                if p.slide_format.is_some_and(|f| f.label.is_some())
-                    && matches!(run.content, Content::Text)
+                if matches!(run.content, Content::Text)
+                    && (p.slide_format.is_some_and(|f| f.label.is_some())
+                        || run.size.is_some() && label::subscript(&p.text[at..stop]))
                 {
-                    super::slides::append_label(
+                    label::append_label(
                         &mut shaped.glyphs,
                         &p.text,
                         at..stop,
                         &shapers[run.face],
                         dims[k].0,
                         run.size.ok_or(Error::Geometry)?,
+                        p.composition.tag_script.map(|s| s.base),
                     )?;
                 } else {
                     shaped.append(run, &mut shapers[run.face], i, at..stop, &p.text, dims[k].0)?;
@@ -417,6 +587,11 @@ pub(super) fn reflow<'a>(
                             && p.text[at..stop].starts_with('▶'))
                 {
                     super::latin::advances(p, &mut shaped.glyphs, first_in_run, &run, dims[k].0)?;
+                }
+                if let Some(marks) = &p.marks {
+                    for glyph in &mut shaped.glyphs.items[first_in_run..] {
+                        glyph.y_offset += marks.raise(&p.text, glyph.text_range.start);
+                    }
                 }
                 shaped.owners.resize(shaped.glyphs.items.len(), k);
                 at = stop;
@@ -448,6 +623,24 @@ pub(super) fn reflow<'a>(
             }))
         },
     )?;
+    // listings sets its line number in the left margin. Give that
+    // measured prefix more room only on the first physical line, and
+    // keep it on the sheet even for an unusually narrow margin.
+    let gutter = if let Some(gap) = p.composition.number_gap
+        && area.is_none()
+        && let Some(glue) = p
+            .runs
+            .iter()
+            .find(|run| matches!(run.content, Content::Glue(_)))
+        && let Some(end) = shaped.glyphs.boundary(glue.start)
+    {
+        let width = shaped.glyphs.position(end) as f32 + gap / geo.scale;
+        let margin = (geo.settings.margin_x / geo.scale).max(0.) + (side + indent) as f32;
+        width.min(margin).round() as u32
+    } else {
+        0
+    };
+    let first_room = first_room.checked_add(gutter).ok_or(Error::Geometry)?;
     if (p.composition.enabled || p.composition.column_width().is_some())
         && !p.display_math
         && p.slide.is_none()
@@ -465,9 +658,27 @@ pub(super) fn reflow<'a>(
     *budget -= pieces.len();
     // Object replacement characters offer breaks on both sides. The
     // glue before an inline operator is elastic but never a legal cut.
-    if !shaped.frames.is_empty() || p.inline_cuts.iter().any(|s| s.joined) {
+    if !p.slots.is_empty() || !shaped.frames.is_empty() || p.inline_cuts.iter().any(|s| s.joined) {
         super::glue::join(&mut pieces, |end| {
-            shaped.frames.iter().any(|&(a, b, _, _)| a < end && end < b)
+            // A live page number is a digit sequence. U+FFFC alone
+            // would allow a break between the period and digits in p.23.
+            let page = !p.slots.is_empty()
+                && p.text[..end].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '.')
+                && p.slots
+                    .binary_search_by_key(&end, |slot| p.runs[slot.run].start)
+                    .is_ok_and(|i| {
+                        matches!(
+                            p.slots[i].kind,
+                            super::ReservationKind::Page {
+                                trailing: false,
+                                ..
+                            }
+                        )
+                    });
+            page || shaped
+                .frames
+                .iter()
+                .any(|f| f.bytes.start < end && end < f.bytes.end)
                 || p.inline_cuts
                     .binary_search_by_key(&end, |s| s.byte)
                     .is_ok_and(|i| p.inline_cuts[i].joined)
@@ -490,9 +701,11 @@ pub(super) fn reflow<'a>(
                 byte,
             })
         };
-        shaped
-            .links
-            .push((boundary(range.start)?..boundary(range.end)?, target.clone()));
+        shaped.links.push(Link {
+            glyphs: boundary(range.start)?..boundary(range.end)?,
+            target: target.clone(),
+            trailing: 0,
+        });
     }
     let first = first_room;
     if p.english.is_none()
@@ -516,31 +729,65 @@ pub(super) fn reflow<'a>(
         measured = super::text_box::place(p, g, &mut pieces, em, geo.scale, text_width)?;
         &measured
     };
-    let japanese = if (area.is_none() || p.slide_format.is_some())
-        && marker.is_none()
+    // Justified AMS paragraphs share the TeX glue and line fitness
+    // calculation with jsclasses. The title and author list use
+    // infinite side skips but still pay for a break at a hyphen.
+    let tex_lines = geo.breaks.lines == super::book::BreakAlgorithm::Tex
+        && p.slide.is_none()
+        && (p.block.align == Alignment::Justify
+            || p.article_title
+            || p.article_skip == super::ArticleSkip::Author)
+        && (!p.article_ink || p.english.is_some());
+    #[cfg(feature = "layout-trace")]
+    if p.article_ink && super::layout_trace::enabled() {
+        super::layout_trace::record(serde_json::json!({
+            "kind": "paragraph", "id": index, "title": p.article_title,
+            "role": format!("{:?}", p.article_skip), "bytes": p.text.len(),
+            "first": first as f32 * geo.scale, "width": text_width as f32 * geo.scale,
+        }));
+    }
+    let mut adjustments = Vec::new();
+    let division_limit = division_limit(p, geo);
+    if geo.breaks.line_settings.explicit_hyphen == 10_000 || division_limit == 0 {
+        super::glue::join(&mut pieces, |end| continues_word(&p.text, end));
+    }
+    let horizontal = if (area.is_none() || p.slide_format.is_some())
+        && (marker.is_none() || tex_lines && p.article_list.is_some())
         && !p.display_math
-        && p.composition.enabled
+        && (p.composition.enabled || tex_lines)
     {
         super::japanese::horizontal::layout(
             p,
             shapers,
             g,
             &shaped.owners,
+            &mut shaped.links,
+            &mut shaped.hyphens,
             em,
             &pieces,
             first,
             text_width,
             geo.scale,
+            geo.breaks.emergency_stretch
+                * geo.settings.size
+                * if p.article_ink { 72. / 72.27 } else { 1. },
+            geo.breaks.line_settings,
+            geo.breaks.microtype,
+            division_limit,
+            &mut adjustments,
         )
     } else {
         None
     };
-    let mut slots = if p.glues.is_empty() || japanese.is_some() {
+    if horizontal.is_none() && p.article_ink && !p.inline_cuts.is_empty() {
+        super::glue::english::fixed_formula_spaces(p, g, &mut pieces, em)?;
+    }
+    let mut slots = if p.glues.is_empty() || horizontal.is_some() {
         vec![]
     } else {
         super::glue::slots(p, g, em, &mut pieces)?
     };
-    let english = if p.english.is_some() && japanese.is_none() {
+    let english = if p.english.is_some() && horizontal.is_none() {
         Some(super::glue::english::EnglishLines::new(
             p,
             g,
@@ -548,6 +795,8 @@ pub(super) fn reflow<'a>(
             shapers,
             em,
             base,
+            geo.breaks,
+            division_limit,
             &mut pieces,
             &mut slots,
             budget,
@@ -573,7 +822,7 @@ pub(super) fn reflow<'a>(
         };
         if first && let Some(mark) = marker {
             for glyph in &mark.glyphs {
-                let (u, d) = shapers[0].ink(glyph, geo.settings.size);
+                let (u, d) = shapers[mark.face].ink(glyph, mark.size);
                 up = up.max(u);
                 down = down.max(d);
             }
@@ -613,12 +862,18 @@ pub(super) fn reflow<'a>(
                 fall = fall.max(d);
             }
             // Inner boxes close first. Enclosing boxes include their rules.
-            for (l, r, top, bottom) in &mut shaped.frames {
-                if (*l..*r).contains(&glyph.text_range.start) {
-                    rise += pad;
-                    fall += pad;
-                    *top = (*top).max(rise);
-                    *bottom = (*bottom).max(fall);
+            for frame in &mut shaped.frames {
+                if frame.bytes.contains(&glyph.text_range.start) {
+                    if frame.fill == Some(true) && !matches!(run.content, Content::Glue(_)) {
+                        let size = run.size.unwrap_or(geo.settings.size);
+                        rise = rise.max((840. * size).round() as u64);
+                        fall = fall.max((360. * size).round() as u64);
+                    }
+                    let padding = if frame.fill.is_some() { 2989 } else { pad };
+                    rise += padding;
+                    fall += padding;
+                    frame.up = frame.up.max(rise);
+                    frame.down = frame.down.max(fall);
                 }
             }
             up = up.max(rise);
@@ -664,8 +919,14 @@ pub(super) fn reflow<'a>(
     } else {
         (None, Vec::new())
     };
-    let available = |i: usize| bands.get(i).map_or(full, |b| b.units) - inset(i);
-    let para = if let Some(para) = japanese {
+    let available = |i: usize| {
+        if i == 0 && gutter > 0 {
+            first_room
+        } else {
+            bands.get(i).map_or(full, |b| b.units) - inset(i)
+        }
+    };
+    let para = if let Some(para) = horizontal {
         para
     } else if let Some(plan) = english {
         plan.layout(
@@ -695,23 +956,61 @@ pub(super) fn reflow<'a>(
     } else {
         super::glue::layout(p, index, g, em, &pieces, available, &slots, planned)?
     };
+    // Reflow associates each edited byte position with its actual line
+    // at the current scale. A skip at a break belongs to the preceding
+    // line. It has no width and must not affect line-breaking choices.
+    let mut skips = p
+        .slide_skips
+        .iter()
+        .filter(|_| p.slide.is_some())
+        .peekable();
+    let mut skipped = 0u64;
+    let mut line_gaps = p.line_gaps.iter().peekable();
     for (line_no, line) in para.lines.iter().enumerate() {
+        // Only change the step into the following row. The first row
+        // of a new page uses its own top skip instead.
+        let mut gap = 0i32;
+        while let Some(&(_, n)) = line_gaps.next_if(|&&(byte, _)| byte <= line.source.start) {
+            gap = gap.saturating_add(n);
+        }
         let room = available(line_no);
-        let slack = (room - line.columns) as f32;
-        let inset = (inset(line_no) - right) as f32
-            + if shaped.wrapped.is_some() {
+        let mut slack = (room - line.columns) as f32;
+        if slack > 0.
+            && p.slide_format.is_some()
+            && matches!(p.block.align, Alignment::Center | Alignment::Right)
+        {
+            slack = (slack + p.slide_width_correction(room, geo.scale) as f32).max(0.);
+        }
+        let inset = (inset(line_no) - right) as f32 - if line_no == 0 { gutter as f32 } else { 0. }
+            + if p.ams_equation() {
+                slack / 2.
+            } else if shaped.wrapped.is_some() {
                 0.
             } else if let Some((last, _)) = p.multline.last() {
-                let used = (f64::from(last.width) * dims[0].0 / 1000.).ceil() as u64;
+                let tagged = if p.article_ink && p.left_label {
+                    &p.multline[0].0
+                } else {
+                    last
+                };
+                let used = (f64::from(tagged.width) * dims[0].0 / 1000.).ceil() as u64;
+                let gap = if p.article_ink {
+                    (10. * (72. / 72.27) / geo.scale).ceil() as u64
+                } else {
+                    base as u64
+                };
                 if let Some((_, label)) = &shaped.label
-                    && used + label + base as u64 > u64::from(room)
+                    && used + label + gap > u64::from(room)
                 {
                     return Err(Error::Furniture(format!(
-                        "paragraph {}: no room for display label and one em gap",
+                        "paragraph {}: no room for display label and gap",
                         index + 1
                     )));
                 }
                 0.
+            } else if p.ams_fields().is_some() {
+                // The other rows share this axis. Place the tags once
+                // the widths and occupied fields of every row are known.
+                slack / 2.
             } else if let Some((_, label)) = &shaped.label {
                 // BoxPlacement.numbered_inset, in basic font units.
                 let remaining = u64::from(room - line.columns)
@@ -726,11 +1025,18 @@ pub(super) fn reflow<'a>(
                 if p.left_label { slack - start } else { start }
             } else {
                 match p.block.align {
+                    Alignment::Justify
+                        if p.composition.plain_caption() && para.lines.len() == 1 =>
+                    {
+                        slack / 2.
+                    }
                     Alignment::Justify | Alignment::Left => 0.,
                     Alignment::Center => slack / 2.,
                     Alignment::Right => slack,
                 }
             };
+        let (left, expansion) = adjustments.get(line_no).copied().unwrap_or_default();
+        let inset = inset - left;
         if line_no == 0 {
             shaped.edges[0] = inset / base as f32;
         }
@@ -745,27 +1051,70 @@ pub(super) fn reflow<'a>(
                 flow.put(up, down, line_no == 0, bands.get(line_no).copied(), full)
             })
             .transpose()?;
+        let baseline = band.map_or(0, |b| b.baseline) + skipped;
+        let mut below = 0u64;
+        while let Some(&(_, gap)) = skips.next_if(|&&(at, _)| at <= line.source.end) {
+            below += u64::from(gap);
+        }
+        skipped += below;
+        // Carry the chosen line break across both page searches. A
+        // synthetic hyphen isn't a text glyph and a dash isn't a split.
+        let divided_word = line_no > 0
+            && p.slide.is_none()
+            && (shaped.hyphens.binary_search_by_key(&a, |h| h.0).is_ok()
+                || continues_word(&p.text, line.source.start));
+        let broken_penalty = if divided_word {
+            geo.breaks.broken_penalty
+        } else {
+            0
+        };
         rows.push(Row {
             table: None,
             paragraph: index,
             glyphs: a..b,
             up,
             down,
-            baseline: band.map_or(0, |b| b.baseline),
+            baseline,
             area: band.map(|b| (b.left, b.units)),
-            pitch: if line_no > 0 { p.line_pitch } else { None },
+            // Lists and the AMS abstract keep their local baseline
+            // distance at the start of each paragraph and display.
+            pitch: if gap < 0 {
+                // Negative skips reduce the nominal step. Preserve the
+                // minimum clearance of the two actual ink boxes.
+                let pitch = p.line_pitch.map_or_else(
+                    || (geo.settings.leading * 1000.).round() as u32,
+                    NonZeroU32::get,
+                );
+                NonZeroU32::new(pitch.saturating_add_signed(gap).max(1))
+            } else if line_no > 0 || p.composition.local_first_pitch() || p.article_summary {
+                p.line_pitch
+            } else {
+                None
+            },
             before: if line_no == 0 {
                 area.as_ref().map_or_else(
                     || p.composition.plain_skip(1000 * u64::from(p.block.before)),
                     |a| a.pending_skip(),
                 )
             } else {
-                0
+                gap.max(0) as u64
             },
             inset,
+            expansion,
             right: false,
-            locked: line_no > 0 && p.keep_whole,
-            extra: 0,
+            // Bind only the two lines of the broken word. A manual
+            // page break opens a paragraph and never reaches this case.
+            locked: line_no > 0 && (p.keep_whole || broken_penalty >= 10_000),
+            divided_word,
+            page_penalty: broken_penalty,
+            note_rule: (0, 0),
+            // Only a skip after the last line remains to be added to
+            // the frame cursor. Others are part of the baseline deltas.
+            extra: if line_no + 1 == para.lines.len() {
+                below
+            } else {
+                0
+            },
         });
     }
     let count = u32::try_from(para.lines.len())

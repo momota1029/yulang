@@ -1,0 +1,108 @@
+// A small toy built from the same boxes, layers and pins as the bookcase.
+my navy = (43,39,62)
+my violet = (75,70,103)
+my cream = (255,224,195)
+my milk = (255,248,225)
+my lemon = (255,190,39)
+my rose = (242,67,101)
+my coral = (251,131,122)
+my aqua = (55,179,202)
+
+my tile(name,color,x:float,y:float,z:float,w:float,d:float,h:float) =
+    shift3 xyz(x,y,z): box3 name color w d h
+
+// The pin stays at the center of the knot when the loops change width.
+pub bow(span:float) =
+    if not (span > 20): fail layout_error::bad_size "bow"
+    my wing = (span-20)/2
+    my loop name x =
+        named3 name: group3 [
+            tile("outer",rose,x,3,0,wing*0.6,21,34),
+            tile("shine",coral,x+wing*0.1,2,24,wing*0.32,1,4)
+        ]
+    my ribbon = group3 [
+        loop "left" 0, loop("right",span-wing*0.6),
+        tile("fold-l",rose,wing*0.6,3,5,wing*0.4,21,24),
+        tile("fold-r",rose,wing+20,3,5,wing*0.4,21,24),
+        tile("knot",rose,wing,0,0,20,27,32)
+    ]
+    pin3 "tie" xyz(span/2,13.5,0) ribbon
+
+my eye inside =
+    my iris = group3 [
+        tile "gold" lemon 2 (-1) 2 13 1 15,
+        box3 "rim" navy 17 1 17
+    ]
+    group3 [
+        box3 "white" milk 40 2 22,
+        shift3 xyz(11.5,-1,5) iris,
+        tile "glint" milk 22 (-3) 8 3 1 3,
+        tile "lid" navy 0 (-2) 22 40 4 5,
+        tile "brow" navy 6 0 34 28 2 3,
+        tile "frown" navy inside 0 31 11 2 3,
+        tile "blush" coral 5 0 (-9) 17 2 4
+    ]
+
+my head() =
+    my lock id x length =
+        tile(id,violet,x,-11,81-length,24,3,length)
+    my face = group3 [
+        tile "shell" navy 0 0 0 144 76 99,
+        tile "face" cream 8 (-8) 6 128 8 75,
+        tile "top" violet 0 (-11) 81 144 11 18,
+        tile "side-l" violet 0 (-11) 5 8 11 76,
+        tile "side-r" violet 136 (-11) 5 8 11 76,
+        lock "bang-a" 12 13, lock "bang-b" 36 9, lock "bang-c" 60 24,
+        lock "bang-d" 84 9, lock "bang-e" 108 13,
+        shift3 xyz(21,-10,30): named3 "left" (eye 24),
+        shift3 xyz(83,-10,30): named3 "right" (eye 5),
+        tile "lip-l" navy 64 (-10) 19 5 2 3,
+        tile "lip-c" navy 69 (-10) 22 6 2 3,
+        tile "lip-r" navy 75 (-10) 19 5 2 3
+    ]
+    pin3 "crown" xyz(72,14,99): pin3 "chin" xyz(72,38,0) face
+
+my body() =
+    my foot name = box3 name navy 30 50 18
+    my jacket = stack3 0 [box3 "hem" milk 86 58 26, box3 "collar" aqua 86 58 28]
+    my torso = group3 [
+        shift3 xyz(0,13,0): row3 20 [foot "shoe-l",foot "shoe-r"],
+        shift3 xyz(-3,9,18) jacket,
+        tile "sleeve-l" (250,143,68) (-24) 10 22 21 56 50,
+        tile "sleeve-r" (116,105,221) 83 10 22 21 56 50,
+        tile "zip" navy 38 7 18 4 2 54,
+        tile "pull" lemon 35 4 51 10 3 15,
+        tile "neck" cream 18 18 72 44 40 6
+    ]
+    pin3 "feet" xyz(40,38,0) torso
+
+my join torso joint span =
+    my ornament = named3 "bow": bow span
+    my decorated = attach3 head() "crown" ornament "bow/tie"
+    my base = named3 "body": socket3 "neck-top" joint torso
+    attach3 base "body/neck-top" (named3 "head" decorated) "head/chin"
+
+my neck = xyz 40 38 78
+pub toy span = join body() (at3 neck) span
+
+// A flat chin needs clearance when tilting. Lift its supporting plane
+// vertically until the highest point of the torso just touches it.
+pub pose({clearance=true,bearing=false},yaw:float,tilt:float,span:float) =
+    if not (yaw-yaw == 0 and tilt-tilt == 0):
+        fail layout_error::bad_direction "neck-top"
+    my right = xyz(cos_deg yaw,sin_deg yaw,0)
+    my front = xyz(right.y,-right.x,0)
+    my up = plus3(times3(sin_deg tilt,right),xyz(0,0,cos_deg tilt))
+    my joint = facing3 "neck-top" neck front up
+    my normal = joint.axes.up
+    if not (normal.z > 1.0e-9): fail layout_error::bad_direction "neck-top"
+    my torso = if bearing:
+        group3 [body(),tile "bearing" navy 32 30 neck.z 16 16 6]
+    else: body()
+    my lift = (support3(torso,normal) - dot3(neck,normal))/normal.z
+    my position = if clearance: plus3(neck,xyz 0 0 lift) else: xyz neck.x neck.y torso.hi.z
+    join torso (frame3 {position,axes:joint.axes}) span
+
+pub on_shelf shelf span =
+    my child = named3 "toy": toy span
+    attach3 shelf "roof" child "toy/body/feet"

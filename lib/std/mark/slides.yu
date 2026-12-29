@@ -53,7 +53,9 @@ my publish kind manuscript =
     my path = output_path()
     article_output_as(presentation_mode kind path, path, manuscript, base, article_block, defaults, 25)
 
+-- スライドの原稿をPDFに書き出す。
 pub write_slides manuscript = publish "pdf" manuscript
+-- スライドの原稿をPowerPoint用のPPTXファイルに書き出す。
 pub write_pptx manuscript = publish "pptx" manuscript
 pub write_beamer manuscript = publish "beamer" manuscript
 pub write_presentation manuscript = publish "auto" manuscript

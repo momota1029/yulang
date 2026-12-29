@@ -133,10 +133,13 @@ pub(in super::super::super) fn case_annotation(
         return Err(unsupported(&head));
     }
     let ty = one(&ann, K::TypeExpression)?;
-    if ty.first_child().is_some() {
+    let leaf = super::super::super::aliases::ungroup_source(ty.clone());
+    if leaf.first_child().is_some() {
         return Err(unsupported(&ty));
     }
-    let base = Base::from_name(&super::super::annotations::nominal(types, &ty)?)
+    // Resolve the scalar at the written leaf; the caller still uses the
+    // complete original annotation as the location of its type constraint.
+    let base = Base::from_name(&super::super::annotations::nominal(types, &leaf)?)
         .ok_or_else(|| unsupported(&ty))?;
     Ok(Some((
         Pattern {

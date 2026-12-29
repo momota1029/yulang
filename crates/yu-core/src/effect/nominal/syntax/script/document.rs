@@ -93,15 +93,22 @@ impl Prefix {
         cache: &mut Option<Self>,
         lib: &Prelude,
         text: Arc<str>,
+        path: Option<&Path>,
+        sources: Option<&modules::Sources>,
     ) -> Result<Surface, Diagnostic> {
         let header = Arc::new(scan_header(text.clone()));
         let surface =
             if let Some(surface) = cache.as_ref().and_then(|p| p.replace(lib, &text, &header)) {
                 surface
             } else {
-                let file = checked_file(text, header, lib.syntax.clone())?;
-                let surface = surface::project(&file)?;
-                *cache = Self::new(file);
+                let (file, infixes) = lib.script_syntax(text, path, sources, |_| {})?;
+                super::super::validate(&file)?;
+                let surface = modules::infix::project(&file, infixes)?;
+                *cache = if surface.sites.infixes.has_imports() {
+                    None
+                } else {
+                    Self::new(file)
+                };
                 surface
             };
         binders::exports(&surface.root)?;
@@ -163,6 +170,21 @@ impl ManuscriptSession {
         self.compile_from(text, Some(sources), literal)
     }
 
+    /// Compile a read-only publication, retaining just the checked
+    /// program. No later edit can rebind its source slots. Resolve
+    /// user modules only within the supplied in-memory revision.
+    pub fn compile_immutable(
+        mut self,
+        text: Arc<str>,
+        sources: &HashMap<PathBuf, Arc<str>>,
+    ) -> Result<Script, Diagnostic> {
+        self.compile_with_sources(text, sources, |_| {})?;
+        Ok(self
+            .cached
+            .expect("a successful compile installed its script")
+            .script)
+    }
+
     /// Keep the checked program and its input key, leaving the interactive
     /// parser to open the actual project on the first request.
     #[cfg(feature = "preview-cache")]
@@ -186,7 +208,13 @@ impl ManuscriptSession {
         }
         let mut lib = Prelude::standard()?.clone();
         lib.render_site = Some(self.site);
-        let surface = Prefix::parse(&mut self.prefix, &lib, text.clone())?;
+        let surface = Prefix::parse(
+            &mut self.prefix,
+            &lib,
+            text.clone(),
+            Some(&self.file),
+            sources,
+        )?;
         if let (Some(project), Some(old), Some(files)) = (&self.project, &mut self.cached, sources)
             && project
                 .rebind(
@@ -214,7 +242,9 @@ impl ManuscriptSession {
         render::math_literals(&surface.root, link.as_ref(), literal);
         let mut inputs = Inputs::default();
         let mut key = Key::extract(&surface, &text, link.as_ref(), &mut inputs);
-        let project = if link.is_some() && key.is_some() {
+        // Rebinding a closed set replays ordinary child files in isolation.
+        // A realm/ route also depends on the original entry's root.
+        let project = if link.as_ref().is_some_and(|l| !l.uses_band_routes()) && key.is_some() {
             sources.and_then(|files| Project::remember(files, &surface, &self.parsed))
         } else {
             None
@@ -716,7 +746,7 @@ fn reparsing_a_manuscript_preserves_the_full_surface() {
     let mut cache = None;
     let prefix = "my title = \"原稿\"\r\nmy price x = x + 1\r\n... \t\r\n";
     let text: Arc<str> = format!("{prefix}ここに本文").into();
-    Prefix::parse(&mut cache, lib, text).unwrap();
+    Prefix::parse(&mut cache, lib, text, None, None).unwrap();
     let original = cache.as_ref().unwrap().file.green().clone();
     for body in [
         "",
@@ -726,7 +756,7 @@ fn reparsing_a_manuscript_preserves_the_full_surface() {
         "変更した本文",
     ] {
         let text: Arc<str> = format!("{prefix}{body}").into();
-        let got = Prefix::parse(&mut cache, lib, text.clone()).unwrap();
+        let got = Prefix::parse(&mut cache, lib, text.clone(), None, None).unwrap();
         let expected = lib.surface(text).unwrap();
         assert_eq!(got.root.green(), expected.root.green());
         assert_eq!(Key::flags(&got), Key::flags(&expected));
@@ -742,7 +772,7 @@ fn reparsing_a_manuscript_preserves_the_full_surface() {
         "my title = 2\nmy rest = 3".into(),
     ] {
         let text: Arc<str> = change.into();
-        let got = Prefix::parse(&mut cache, lib, text.clone());
+        let got = Prefix::parse(&mut cache, lib, text.clone(), None, None);
         let expected = lib.surface(text);
         assert_eq!(
             got.map(|s| s.root.green().into_owned()),

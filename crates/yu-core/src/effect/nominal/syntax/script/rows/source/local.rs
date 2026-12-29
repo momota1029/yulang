@@ -1,6 +1,43 @@
 //! §4.7. Open the quantified part of a local binding at each use.
 use super::*;
 use crate::inference::{Instantiation, ValuePrefix};
+use std::cell::OnceCell;
+
+// The declarations of one local group see the same enclosing
+// bindings. Only probe if a capture needs more shape information.
+// Read paths on demand from that single probe until the group closes.
+type Owners = OnceCell<Option<Box<Graph>>>;
+
+fn capture_owner(g: &mut Graph, input: Id, owner: &graph::CaptureOwner) {
+    use graph::CaptureOwner;
+    let owner = match owner {
+        CaptureOwner::Direct(head) => head,
+        CaptureOwner::Sequence(kind, item) => {
+            let center = g.capture_sequence(input, *kind);
+            return capture_owner(g, center, item);
+        }
+        CaptureOwner::Fields(fields) => {
+            let mut items = Product::new();
+            for (name, path) in fields {
+                let child = g.port();
+                if let Some(path) = path {
+                    capture_owner(g, child, path);
+                }
+                items.insert(name.clone(), child);
+            }
+            return g.product(input, items, false);
+        }
+    };
+    let Some(layout) = &owner.layout else {
+        return;
+    };
+    let shape = attached::OpenStructure {
+        name: owner.name.to_string(),
+        layout: layout.clone(),
+        args: vec![None; layout.arity],
+    };
+    annotate_structure(g, input, shape, &mut HashMap::new());
+}
 
 impl Source<'_, '_> {
     // Preserve the existing definition's quantifiers across a local
@@ -10,8 +47,8 @@ impl Source<'_, '_> {
         &mut self,
         rhs: &Node,
     ) -> Option<(Rc<stored::Local>, std::vec::IntoIter<Node>)> {
-        use bindings::values::{Application, Values, lambda_prefix, value_prefix};
-        let call = Application::read(rhs)?;
+        use bindings::values::{Application, Qualified, Values, lambda_prefix, value_prefix};
+        let mut call = Application::read(rhs)?;
         if !self.d.attached.results.is_empty()
             && let Some(local) = self.member_template(&call)
         {
@@ -19,6 +56,7 @@ impl Source<'_, '_> {
         }
         let scope = Values {
             driver: self.d,
+            position: self.position,
             is_bound: &|name| {
                 !self
                     .params
@@ -35,8 +73,10 @@ impl Source<'_, '_> {
                 }
             },
         };
+        let n = call.path_len();
+        let (path, args) = call.arguments.split_at(n);
         let fresh = |prefix, applied| {
-            (scope.apply(prefix, applied, &call.arguments)? == Instantiation::Fresh).then_some(())
+            (scope.apply(prefix, applied, args)? == Instantiation::Fresh).then_some(())
         };
         let name = call.head;
         let template = match name.kind() {
@@ -47,13 +87,29 @@ impl Source<'_, '_> {
             }
             K::IdentifierExpression => {
                 let key = identifier(&name).ok()?;
-                if let Some(i) = self.params.get(&key) {
+                if path.is_empty()
+                    && let Some(i) = self.params.get(&key)
+                {
                     let local = self.g.locals.get(i)?;
                     fresh(local.prefix, local.applied)?;
                     local.clone()
                 } else {
-                    let value = self.d.global_at(self.position, &key, &name).ok()??;
-                    let (scheme, prefix) = if let Some(s) = self.d.stored.binding(value) {
+                    // As in ordinary lookup, an ascription or projection
+                    // stored on this particular name takes precedence.
+                    let binding;
+                    let (value, slot) = if path.is_empty() {
+                        self.d.global_entry(self.position, &key, &name).ok()??
+                    } else {
+                        binding = scope.qualified(&name, path)?;
+                        let Qualified::Binding(value, ref slot) = binding else {
+                            return None;
+                        };
+                        (value, slot.as_deref())
+                    };
+                    let stored = slot
+                        .and_then(|k| self.d.stored.values.get(k))
+                        .or_else(|| self.d.stored.binding(value));
+                    let (scheme, prefix) = if let Some(s) = stored {
                         (s.clone(), self.d.remaining_prefix(value)?)
                     } else {
                         let def = value.row_definition()?;
@@ -74,7 +130,60 @@ impl Source<'_, '_> {
             }
             _ => return None,
         };
+        if n != 0 {
+            call.arguments.drain(..n);
+        }
         Some((template, call.arguments.into_iter()))
+    }
+
+    // A projection or call in the enclosing body can supply a
+    // nominal head before its pending edges have been processed.
+    // Without that head, reading a declared field in the local body
+    // would impose a structural record on the original argument.
+    fn capture_shapes(&mut self, scope: &Scope, g: &mut Graph, owners: &Owners) -> Option<()> {
+        if scope.ports.is_empty() || !self.g.has_structures() {
+            return Some(());
+        }
+        // Rebuild parameter slots in the lexical order of the lift.
+        for (&(value, _), &input) in scope.arguments.iter().zip(&scope.inputs) {
+            if !g.unconstrained(input) {
+                continue;
+            }
+            if let Some(field) = self.g.field_uses.get(&value)
+                && let Some(dot) = self.dots.get(field.projection)
+                && dot.result == value
+                && let Some(ty) = dot.capture_type(self.d, self.g, self.schedule)
+            {
+                annotate_value(self.d, g, input, ty, true)?;
+            } else if let Some(owner) = owners
+                .get_or_init(|| self.probe_owners())
+                .as_deref()
+                .and_then(|probe| probe.capture_owner(value))
+            {
+                capture_owner(g, input, &owner);
+            }
+        }
+        Some(())
+    }
+
+    fn probe_owners(&mut self) -> Option<Box<Graph>> {
+        // Only successful owner evidence crosses this boundary
+        // (RoleAtUse.declared_fields). Keep plans, failures and
+        // provisional choices private until the outer solve.
+        let mut probe = self.g.probe();
+        let mut schedule = Schedule {
+            shape_only: true,
+            frozen: self.schedule.frozen.clone(),
+            ..Schedule::default()
+        };
+        handler::solve_body(
+            self.d,
+            self.locals,
+            &mut probe,
+            self.dots.clone(),
+            &mut schedule,
+        )?
+        .then(|| Box::new(probe))
     }
 
     // Lambda lift lexical values into inputs of the same scheme used
@@ -84,14 +193,15 @@ impl Source<'_, '_> {
         if self.in_arm || self.marker.is_some() {
             return None;
         }
-        let mut g = Graph::with_casts(self.d);
+        let mut g = Graph::with_casts(self.d, node);
         let mut scope = Scope::new(self.owner);
         self.capture_references(
             &mut g,
             &mut scope,
             self.params,
-            &self.d.lambda_references.get(node),
+            &self.d.lambda_references.get(self.d.link, node),
         )?;
+        self.capture_shapes(&scope, &mut g, &Owners::new())?;
         let mut dots = Vec::new();
         let locals = &scope.enclosing;
         let now = g.row();
@@ -119,10 +229,22 @@ impl Source<'_, '_> {
             .map_err(|e| self.schedule.invalid = Some(e))
             .ok()?;
         let scheme = Arc::new(g.generalize_closure(root, node)?);
+        if !scheme.arithmetic.is_empty() {
+            let plan = scheme.lambda_numbers(node, &scope.numeric_captures());
+            self.g.local_numbers.push((node.last_child()?, plan));
+        }
         self.g.take_plans(self.d, g);
+        self.settle_captures(&scope);
         let mut local = scope.template(scheme, prefix);
         local.lambda_value = true;
         Some(local)
+    }
+
+    // The body reads a captured value in a graph of its own.
+    fn settle_captures(&mut self, scope: &Scope) {
+        for &(value, _) in &scope.arguments {
+            self.g.settle(value);
+        }
     }
 
     fn capture_references(
@@ -158,8 +280,12 @@ impl Source<'_, '_> {
         env: &mut HashMap<String, Id>,
         group: &bindings::Group,
     ) -> Option<()> {
+        let owners = Owners::new();
         for component in &group.components {
-            let mut g = Graph::with_casts(self.d);
+            let mut g = Graph::with_casts(
+                self.d,
+                &group.functions[component[0]].1.row_definition()?.body,
+            );
             let mut scope = Scope::new(self.owner);
             let mut members = Vec::new();
             for &i in component {
@@ -171,6 +297,7 @@ impl Source<'_, '_> {
             for f in &members {
                 self.capture_references(&mut g, &mut scope, env, &f.references)?;
             }
+            self.capture_shapes(&scope, &mut g, &owners)?;
             let Component::Exported(schemes) =
                 solve_component(self.d, &members, self.schedule, &mut g, Some(&scope))?
                     .map_err(|err| self.schedule.invalid = Some(err))
@@ -179,9 +306,16 @@ impl Source<'_, '_> {
                 return None;
             };
             self.g.take_plans(self.d, g);
+            self.settle_captures(&scope);
+            let mut captures = None;
             for (&i, scheme) in component.iter().zip(schemes) {
                 let (name, value) = &group.functions[i];
                 let f = value.row_definition()?;
+                if !scheme.arithmetic.is_empty() && !scope.inputs.is_empty() {
+                    let names = captures.get_or_insert_with(|| scope.numeric_captures());
+                    let plan = scheme.function_numbers(f, names);
+                    self.g.local_numbers.push((f.body.clone(), plan));
+                }
                 let scheme = Arc::new(scheme);
                 if scope.inputs.is_empty() {
                     let _ = f.inferred.set(scheme.clone());
@@ -192,6 +326,9 @@ impl Source<'_, '_> {
                     scope.template(scheme, bindings::values::value_prefix(&f.params));
                 template.lambda_value = !f.params.is_empty();
                 let port = template.capture_port(self.g);
+                if let [Param::Pattern { node, .. }] = f.params.as_slice() {
+                    self.g.captured_reply(node, port, env, f.lexical_names());
+                }
                 self.g.locals.insert(port, Rc::new(template));
                 env.insert(name.clone(), port);
                 if self.d.selections.is_some()
@@ -213,7 +350,7 @@ pub(super) struct Scope {
     params: HashMap<String, Id>,
     names: HashMap<String, *const Definition>,
     pub enclosing: HashMap<*const Definition, Id>,
-    inputs: Vec<Id>,
+    pub(super) inputs: Vec<Id>,
     arguments: Vec<(Id, Option<Id>)>,
     ports: HashMap<Id, Id>,
 }
@@ -282,7 +419,9 @@ impl Scope {
             return Some(port);
         }
         let input = g.port();
-        g.capture_callback(outer, value, input);
+        if let Some((target, owner)) = g.capture_input(outer, value, input) {
+            capture_owner(g, target, &owner);
+        }
         let row = outer.computations.get(&value).copied();
         if let Some(action) = row {
             // §5.4. A capture keeps the original grants, including the
@@ -324,6 +463,29 @@ impl Scope {
         root
     }
 
+    fn numeric_captures(&self) -> Vec<Option<&str>> {
+        // Several names may denote one lifted input. Pick a stable direct
+        // alias. A reference through another closure has no local name.
+        let mut names = HashMap::<Id, &str>::new();
+        for (name, &port) in &self.params {
+            names
+                .entry(port)
+                .and_modify(|n| *n = (*n).min(name))
+                .or_insert(name);
+        }
+        self.inputs
+            .iter()
+            .zip(&self.arguments)
+            .map(|(input, (_, row))| {
+                if row.is_some() {
+                    None
+                } else {
+                    names.get(input).copied()
+                }
+            })
+            .collect()
+    }
+
     fn template(&self, scheme: Arc<Scheme>, prefix: ValuePrefix) -> stored::Local {
         stored::Local {
             scheme,
@@ -357,6 +519,10 @@ impl Graph {
     // Buffered argument ports belong to the inner graph. Freeze their
     // calling convention before releasing that graph.
     pub(super) fn take_plans(&mut self, d: &Driver<'_>, mut source: Self) {
+        self.take_uses(&mut source);
+        self.take_constructions(&mut source);
+        self.top_lists.extend(source.take_top_lists());
+        self.top_cells.append(&mut source.top_cells);
         if source.result_calls.is_some() || source.local_result_plans.is_some() {
             self.local_result_plans
                 .get_or_insert_default()
@@ -368,15 +534,20 @@ impl Graph {
         source.resolve_column_plans(d);
         self.column_plans.extend(source.column_plans);
         self.inner_calls.extend(source.inner_calls);
+        self.inner_fixed_roles.extend(source.inner_fixed_roles);
         self.lambda_slots.extend(source.lambda_slots);
+        self.local_numbers.extend(source.local_numbers);
         self.field_checks.extend(source.field_checks);
         self.reference_checks.extend(source.reference_checks);
+        self.enum_lists.extend(source.enum_lists);
         self.binding_arrows.extend(source.binding_arrows);
         self.local_groups.extend(source.local_groups);
         self.plans.extend(source.plans);
         self.methods.extend(source.methods);
         self.display_sites.extend(source.display_sites);
         self.keyed_sites.extend(source.keyed_sites);
+        self.operand_sites.extend(source.operand_sites);
+        self.receiver_sites.extend(source.receiver_sites);
         self.settled_buffers.extend(source.settled_buffers);
         self.settled_buffers.extend(
             source
@@ -398,14 +569,16 @@ impl Source<'_, '_> {
         if f.recursive.get() || f.receiver.is_some() || f.module_binding {
             return None;
         }
-        let mut g = Graph::with_casts(self.d);
+        let mut g = Graph::with_casts(self.d, &f.body);
         let mut scope = Scope::new(self.owner);
         self.capture_references(&mut g, &mut scope, self.params, &f.references)?;
+        self.capture_shapes(&scope, &mut g, &Owners::new())?;
         let Component::Exported(mut schemes) =
             solve_component(self.d, &[f], self.schedule, &mut g, Some(&scope))?.ok()?
         else {
             return None;
         };
+        self.settle_captures(&scope);
         let template = scope.template(
             Arc::new(schemes.pop()?),
             bindings::values::value_prefix(&f.params),

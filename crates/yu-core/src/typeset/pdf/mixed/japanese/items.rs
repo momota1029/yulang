@@ -1,5 +1,7 @@
 //! enumitem label formats on native list items. The numbers are computed
 //! after edits, and the marker is outside the text measure.
+use super::super::{SlideFonts, latin, list};
+use super::{Alignment, Book, Content, PT, Paragraph};
 #[derive(Clone, PartialEq)]
 pub(super) struct Item {
     pub first: bool,
@@ -22,6 +24,25 @@ pub struct Sequence {
 }
 
 impl Sequence {
+    /// Explicit enumitem lengths use the theorem body's quad. The
+    /// class labelsep stays fixed, as does an explicit upright marker.
+    pub(super) fn in_body(data: &str) -> Result<(Self, bool), &'static str> {
+        let Some((shape @ ("italic" | "upright-body"), rest)) = data.split_once(' ') else {
+            return Self::read(data).map(|(_, _, s)| (s, false));
+        };
+        let (em, spec) = rest.split_once(' ').ok_or("missing list body em")?;
+        let q = em
+            .parse::<f32>()
+            .ok()
+            .filter(|q| (0.5..=2.).contains(q))
+            .ok_or("invalid list body em")?;
+        let (_, _, mut group) = Self::read(spec)?;
+        group.margin *= q;
+        group.spacing *= q;
+        group.around *= q;
+        Ok((group, shape == "italic"))
+    }
+
     pub fn read(data: &str) -> Result<(&str, u32, Self), &'static str> {
         let mut args = data.split_ascii_whitespace();
         let style = args.next().ok_or("missing list style")?;
@@ -73,6 +94,8 @@ pub(super) struct Member {
     pub group: Sequence,
     pub outer: f32,
     pub outer_default: u8,
+    pub depth: u8,
+    pub closing: Option<u8>,
     pub first: bool,
     pub last: bool,
 }
@@ -104,6 +127,191 @@ impl Member {
             style: String::new(),
             start: 1,
         }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Quote {
+    fixed: bool,
+    first: bool,
+    last: bool,
+    size: u8,
+}
+
+impl Quote {
+    pub fn read(name: &str, text: &str) -> Result<Self, &'static str> {
+        let (range, size) = text.rsplit_once(' ').ok_or("missing quote size")?;
+        let (first, last) = match range {
+            "first" => (true, false),
+            "first end" => (true, true),
+            "next" => (false, false),
+            "next end" => (false, true),
+            _ => return Err("invalid quote range"),
+        };
+        Ok(Self {
+            fixed: name == "quotation",
+            first,
+            last,
+            size: size
+                .parse()
+                .ok()
+                .filter(|n| matches!(n, 6..=10 | 12 | 14 | 17 | 20 | 22))
+                .ok_or("invalid quote size")?,
+        })
+    }
+}
+
+/// In amsart the four left margins are measured in the upright text
+/// face once, using counter 13. Local enumitem overrides in em use
+/// the current font's quad (including the italic face of a theorem).
+pub(super) fn article(
+    book: &Book,
+    roman: bool,
+    fonts: SlideFonts,
+    indent: u32,
+) -> impl FnMut(&mut Paragraph) + use<> {
+    let design = book.settings.size.round() as u8;
+    let (size, pitch) = super::table::ams_dimensions(design, 10);
+    let spread = book.settings.leading / pitch;
+    let face = match design {
+        _ if !roman => 0,
+        8 => 4,
+        9 if fonts.extra => 13,
+        12 if fonts.extra => 12,
+        _ => 2,
+    };
+    let margins = ["(13)", "(m)", "(xiii)", "(M)"]
+        .map(|s| latin::marker_width(face, s, book.lmodern).unwrap_or(1.78) * size + 5. * PT);
+    #[derive(Clone, Copy, Default)]
+    struct Level {
+        em: f32,
+        left: f32,
+        top: (u64, u64),
+    }
+    let mut levels = [Level::default(); 32];
+    move |p| {
+        // Both AMS quotation environments are anonymous lists. Their
+        // margins are symmetric and only subsequent paragraphs indent.
+        if let Some(q) = p.composition.article_quote {
+            let outer = p
+                .composition
+                .sequence
+                .map_or(0., |member| levels[usize::from(member.depth)].left);
+            let left = if q.fixed {
+                36. * PT
+            } else {
+                margins[0] + indent as f32 * PT
+            };
+            let gap = (pitch * 175.).round() as u64;
+            p.composition.side = Some(left + outer);
+            p.composition.left_only = false;
+            p.block.indent = if q.first { 0 } else { indent };
+            p.block.align = Alignment::Justify;
+            if q.size != 10 {
+                let local = super::table::ams_dimensions(design, q.size).1;
+                p.line_pitch = std::num::NonZeroU32::new((local * spread * 1000.).round() as u32);
+            }
+            p.article_list = Some(Box::new(list::Article {
+                face,
+                size,
+                left,
+                before: if q.first { (gap, gap) } else { (0, 0) },
+                after: if q.last { (gap, gap) } else { (0, 0) },
+                last: q.last,
+            }));
+            return;
+        }
+        let Some(seq) = p.composition.sequence else {
+            return;
+        };
+        let level = usize::from(seq.depth);
+        if seq.first {
+            let italic = p
+                .runs
+                .iter()
+                .find(|r| matches!(r.content, Content::Text))
+                .is_some_and(|r| fonts.italic.is_some_and(|s| (s..s + 5).contains(&r.face)));
+            let em = size
+                * match (italic, design) {
+                    (true, 8) => 1.097225,
+                    (true, 9) => 1.049397,
+                    (true, 10 | 11) => 1.022217,
+                    (false, 8) => 1.062515,
+                    (false, 9) => 1.027771,
+                    (false, 12) => 0.9791565,
+                    _ => 1.,
+                };
+            let outer = level.checked_sub(1).map_or(0., |i| levels[i].left);
+            let left = outer
+                + if seq.group.margin > 0. {
+                    seq.group.margin * em
+                } else {
+                    margins.get(level).copied().unwrap_or(10. * PT)
+                        + if level == 0 { indent as f32 * PT } else { 0. }
+                };
+            let top = seq
+                .group
+                .top(em, if level == 0 { pitch * 0.175 } else { 0. });
+            let gap = (top * 1000.).round() as u64;
+            let plus = if seq.group.around < 0. && !seq.group.compact {
+                gap
+            } else {
+                0
+            };
+            levels[level] = Level {
+                em,
+                left,
+                top: (gap, plus),
+            };
+        }
+        let Level { em, left, top } = levels[level];
+        p.composition.side = Some(left);
+        p.composition.left_only = true;
+        if p.item.is_some() {
+            p.block.indent = 0;
+            p.block.align = Alignment::Justify;
+        }
+        let before = if seq.first {
+            top
+        } else if p.item.is_some() {
+            ((seq.group.spacing.max(0.) * em * 1000.).round() as u64, 0)
+        } else {
+            (0, 0)
+        };
+        // LaTeX closes the inner list first and retains the largest
+        // intervening skip, preferring the first on ties.
+        let mut after = (0, 0);
+        if let Some(end) = seq.closing {
+            for state in levels[usize::from(end)..=level].iter().rev() {
+                if state.top.0 > after.0 {
+                    after = state.top;
+                }
+            }
+        }
+        p.article_list = Some(Box::new(list::Article {
+            face,
+            size,
+            left,
+            before,
+            after,
+            last: seq.last,
+        }));
+    }
+}
+
+#[test]
+fn enumitem_lengths_follow_the_body_even_with_an_upright_label() {
+    let (normal, italics) = Sequence::in_body("(a) 1 2 0.25 false 0.4").unwrap();
+    assert!(!italics);
+    let (adjusted, italics) = Sequence::in_body("italic 1.1 (a) 1 2 0.25 false 0.4").unwrap();
+    assert!(italics);
+    let (upright, italics) = Sequence::in_body("upright-body 1.1 (a) 1 2 0.25 false 0.4").unwrap();
+    assert!(!italics && upright == adjusted);
+    assert_eq!(upright.margin, normal.margin * 1.1);
+    assert_eq!(upright.spacing, normal.spacing * 1.1);
+    assert_eq!(upright.around, normal.around * 1.1);
+    for quad in ["0", "2.1", "NaN", ""] {
+        assert!(Sequence::in_body(&format!("italic {quad} (a) 1 2 0.25 false 0.4")).is_err());
     }
 }
 

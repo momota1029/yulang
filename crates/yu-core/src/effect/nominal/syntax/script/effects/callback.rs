@@ -1,5 +1,6 @@
 //! §5.4–5.5. The permissions on the path of a callback apply only
 //! to new delimiters. Its original callers keep their own visibility.
+use super::super::super::aliases::{after_path, has_path};
 use super::*;
 use crate::recursive::branch::handlers::visibility;
 #[cfg(test)]
@@ -46,7 +47,7 @@ impl Catalog {
             let (name, count) = Self::row_name(&item)?;
             let (parent, arity) = self
                 .family(&name, &item)
-                .ok_or_else(|| error(&item, Cause::Unknown(name.clone())))?;
+                .ok_or_else(|| self.unknown_family(name.clone(), &item))?;
             if count != arity {
                 return Err(unsupported(&item));
             }
@@ -156,29 +157,34 @@ enum Delimiter {
 
 type Frame = (Delimiter, Mask, Arc<[usize]>);
 
-// An ordinary call inherits all installed delimiters. Keep this operation
-// constant time even for a long handler stack. Only a change of the stack
-// or a change of grants needs a private copy.
-#[derive(Default, Clone)]
-struct Frames(Option<Rc<Vec<Frame>>>);
+// A call inherits the installed delimiters and the producer's guards.
+// Share each stack independently until an entry is added or changed.
+#[derive(Clone)]
+struct SharedStack<T>(Option<Rc<Vec<T>>>);
 
-impl Frames {
-    fn edit(&mut self) -> &mut Vec<Frame> {
+impl<T> Default for SharedStack<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<T: Clone> SharedStack<T> {
+    fn edit(&mut self) -> &mut Vec<T> {
         Rc::make_mut(self.0.get_or_insert_with(Default::default))
     }
 }
 
-impl std::ops::Deref for Frames {
-    type Target = [Frame];
+impl<T> std::ops::Deref for SharedStack<T> {
+    type Target = [T];
 
-    fn deref(&self) -> &[Frame] {
+    fn deref(&self) -> &[T] {
         self.0.as_deref().map_or(&[], Vec::as_slice)
     }
 }
 
-impl<'a> IntoIterator for &'a Frames {
-    type Item = &'a Frame;
-    type IntoIter = std::slice::Iter<'a, Frame>;
+impl<'a, T> IntoIterator for &'a SharedStack<T> {
+    type Item = &'a T;
+    type IntoIter = std::slice::Iter<'a, T>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
@@ -189,11 +195,11 @@ impl<'a> IntoIterator for &'a Frames {
 pub(in super::super) struct Visibility {
     // Each delimiter remembers which parameter boundaries surrounded
     // its installation. A closure can re-enter those boundaries later.
-    frames: Frames,
+    frames: SharedStack<Frame>,
     scopes: Arc<[usize]>,
     // Parameters crossed by the producer of a request. These are
     // independent of the scopes surrounding a newly installed handler.
-    guards: Vec<(usize, Mask)>,
+    guards: SharedStack<(usize, Mask)>,
     // A higher-order argument can cross back to the caller while the
     // callback producing it still cannot see the caller's new handlers.
     suspended: Option<Rc<Suspended>>,
@@ -313,7 +319,7 @@ impl Visibility {
                 *mask = meet(mask, grant);
             }
         }
-        self.guards.push((at, grant.clone()));
+        self.guards.edit().push((at, grant.clone()));
     }
 
     pub(super) fn pop(&mut self, owner: usize) {
@@ -351,10 +357,10 @@ impl Visibility {
             .find_map(|(id, parent, op)| (parent == mark.parent && op == mark.op).then_some(id))
     }
 
-    pub(in super::super) fn enter_condition(&mut self, label: usize, parent: u64) {
+    pub(in super::super) fn enter_condition(&mut self, label: usize, parent: u64, glob: &Mask) {
         self.frames.edit().push((
             Delimiter::Condition(label, parent),
-            Rc::new(Permission::Glob),
+            glob.clone(),
             self.scopes.clone(),
         ));
     }
@@ -395,7 +401,9 @@ pub(in super::super) struct Callback {
     // Applies only while carried as a declared data field (§5.4).
     field_mask: Option<Mask>,
     pub(in super::super) quantified: bool,
-    checks: Vec<(Option<Endpoint>, Option<Endpoint>)>,
+    // The input and the output, with the module that wrote the boundary.
+    // Its rules convert the values, wherever the function is called.
+    checks: Vec<(Option<Endpoint>, Option<Endpoint>, casts::Module)>,
     // An endpoint-only value view has no crossing of its own.
     stored_view: bool,
 }
@@ -501,7 +509,7 @@ impl Window {
         let mut result = self.origin.clone();
         result.scopes.clone_from(&caller.scopes);
         if caller.scopes.contains(&self.at) {
-            result.guards.push((self.at, self.grant.clone()));
+            result.guards.edit().push((self.at, self.grant.clone()));
         }
         for (id, mask, installed) in &caller.frames {
             if result.frames.iter().any(|(prior, _, _)| prior == id) {
@@ -580,10 +588,12 @@ impl Data {
         matches!(
             self,
             Self::Function(_)
+                | Self::ReferenceGet(_)
                 | Self::ReferenceRun(_)
                 | Self::CheckedUpdate(..)
                 | Self::CheckedRun(..)
                 | Self::SelectedRun(..)
+                | Self::Parser(_)
                 | Self::RuleAction(_)
                 | Self::Operation(..)
                 | Self::Partial(_)
@@ -750,6 +760,21 @@ impl Callback {
         }
     }
 
+    // An embedded recognizer inspects only input. No callback or
+    // parse operation runs. Calling this value as a function still
+    // uses its original window and any boundary checks.
+    pub(in super::super) fn pure_recognizer(
+        &self,
+    ) -> Option<std::sync::Arc<crate::recursive::branch::recognizer::Rule>> {
+        if self.checks.is_empty()
+            && self.credits.is_empty()
+            && let Data::Parser(rule) = &self.callee
+        {
+            return Some(rule.clone());
+        }
+        None
+    }
+
     pub(in super::super) fn neutral_stored_view(&self) -> bool {
         self.stored_view
             && self.window.at == 0
@@ -886,7 +911,7 @@ impl Callback {
     pub(super) fn unit_thunk(&self) -> bool {
         matches!(
             self.checks.as_slice(),
-            [(Some(Endpoint::Port(Ty::Unit)), None)]
+            [(Some(Endpoint::Port(Ty::Unit)), None, _)]
         )
     }
 
@@ -910,7 +935,8 @@ impl Callback {
             self.checks.as_slice(),
             [(
                 Some(Endpoint::Port(Ty::Unit)),
-                Some(Endpoint::Port(Ty::Scalar(_)))
+                Some(Endpoint::Port(Ty::Scalar(_))),
+                _
             )]
         )
     }
@@ -924,7 +950,7 @@ impl Callback {
             && !self.callee.concrete_unit_thunk()
             && match self.checks.as_slice() {
                 [] => true,
-                [(a, b)] => scalar(a) && scalar(b),
+                [(a, b, _)] => scalar(a) && scalar(b),
                 _ => false,
             }
     }
@@ -1017,12 +1043,13 @@ impl Callback {
         permission: Permission,
         next: &mut usize,
         checks: (Option<Ty>, Option<Ty>),
+        module: casts::Module,
     ) -> Data {
         let mask = Rc::new(permission);
         let mut cb = Self::cross(env, arg, mask.clone(), next);
         cb.window.annotation = Some(mask);
-        cb.checks
-            .push((checks.0.map(Endpoint::Port), checks.1.map(Endpoint::Port)));
+        let [input, output] = [checks.0, checks.1].map(|ty| ty.map(Endpoint::Port));
+        cb.checks.push((input, output, module));
         Data::Callback(Rc::new(cb))
     }
 
@@ -1068,6 +1095,7 @@ impl Callback {
 // for an operation's single-field reply wrapper would lose its owner.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Endpoint {
+    Top,
     Port(Ty),
     Structure(usize),
     Enum(usize),
@@ -1084,7 +1112,7 @@ struct StoredArrowParts {
 
 impl StoredArrowParts {
     fn endpoint(node: &Node, tail: K) -> Option<Node> {
-        let mut parts = node.children().filter(|n| n.kind() != tail);
+        let mut parts = after_path(node).filter(|n| n.kind() != tail);
         let Some(group) = parts.next() else {
             return Some(node.clone());
         };
@@ -1102,7 +1130,7 @@ impl StoredArrowParts {
         let leaf = product::transparent_type_group(&written, false).unwrap_or(written);
         // No nested row, nested arrow or composite endpoint belongs to
         // this single-stage scalar arrow ascription.
-        if let Some(child) = leaf.first_child() {
+        if let Some(child) = after_path(&leaf).next() {
             if child.kind() != K::ParenthesizedTypeGroup
                 || child.first_child().is_some()
                 || product::comma(&child)
@@ -1141,7 +1169,7 @@ impl StoredArrowParts {
 // argument checks are installed separately at every invocation.
 #[derive(Clone)]
 pub(in super::super) struct Parameter {
-    name: String,
+    name: smol_str::SmolStr,
     aliases: Vec<String>,
     mode: ParameterMode,
 }
@@ -1150,6 +1178,7 @@ pub(in super::super) struct Parameter {
 enum ParameterMode {
     Plain,
     Annotated(Node),
+    Tagged(symbols::Parameter),
     Computation(Node),
     Function(Option<Endpoint>, Option<Endpoint>, Mask),
 }
@@ -1237,33 +1266,67 @@ impl Driver<'_> {
                 let arg = self.hidden_callback(origin, arg);
                 self.expect(arg, &ty, site)?
             }
-            ParameterMode::Function(input, output, grant) => match arg {
-                Data::Handler(spec, mut bound)
-                    if spec.parameters.unary()
-                        && spec.queue.is_none()
-                        && input.is_none()
-                        && output.is_none() =>
-                {
-                    Bound::protect_arms(&mut bound, origin, grant);
-                    Data::Handler(spec, bound)
-                }
-                arg if arg.callable() => {
-                    let mut f =
-                        Callback::cross(origin, arg, grant.clone(), &mut self.effects.crossings);
-                    f.window.annotation = Some(grant);
-                    f.checks.push((input, output));
-                    Data::Callback(Rc::new(f))
-                }
-                value => return Err(value.incompatible(site, "function")),
-            },
+            ParameterMode::Tagged(plan) => self.bind_tagged_parameter(plan, arg, site, origin)?,
+            ParameterMode::Function(input, output, grant) => {
+                self.callback_argument(origin, arg, site, input, output, grant)?
+            }
         };
         for name in plan.aliases {
             env.insert(name, value.clone());
         }
         if plan.name != "_" {
-            env.insert(plan.name, value);
+            env.names.insert(plan.name, value);
         }
         Ok(())
+    }
+
+    pub(in super::super) fn tagged_callback(
+        &mut self,
+        origin: &Env,
+        arg: Data,
+        site: &Node,
+        ty: &Node,
+        arrow: Node,
+    ) -> Check<Data> {
+        let sig = self.callback_signature(ty, arrow, None)?;
+        self.callback_argument(
+            origin,
+            arg,
+            site,
+            sig.input,
+            sig.output,
+            Rc::new(sig.permission),
+        )
+    }
+
+    fn callback_argument(
+        &mut self,
+        origin: &Env,
+        arg: Data,
+        site: &Node,
+        input: Option<Endpoint>,
+        output: Option<Endpoint>,
+        grant: Mask,
+    ) -> Check<Data> {
+        Ok(match arg {
+            Data::Handler(spec, mut bound)
+                if spec.parameters.unary()
+                    && spec.queue.is_none()
+                    && input.is_none()
+                    && output.is_none() =>
+            {
+                Bound::protect_arms(&mut bound, origin, grant);
+                Data::Handler(spec, bound)
+            }
+            arg if arg.callable() => {
+                let mut f =
+                    Callback::cross(origin, arg, grant.clone(), &mut self.effects.crossings);
+                f.window.annotation = Some(grant);
+                f.checks.push((input, output, self.boundary(site)));
+                Data::Callback(Rc::new(f))
+            }
+            value => return Err(value.incompatible(site, "function")),
+        })
     }
 
     fn prepare_parameter(&self, pat: &Node) -> Check<Option<Parameter>> {
@@ -1302,22 +1365,26 @@ impl Driver<'_> {
                     ParameterMode::Annotated(ty)
                 };
                 return Ok(Some(Parameter {
-                    name,
+                    name: name.into(),
                     aliases,
                     mode,
                 }));
+            } else if let Some(plan) = symbols::Parameter::read(self.lib, self.link, &ty) {
+                // Apply the selected payload's grant before any generic
+                // hidden crossing can obscure this parameter's permission.
+                ParameterMode::Tagged(plan)
             } else {
                 return Ok(None);
             };
             return Ok(Some(Parameter {
-                name: identifier(&id)?,
+                name: identifier(&id)?.into(),
                 aliases,
                 mode,
             }));
         }
         if references::key(&id).is_none() {
             return Ok(Some(Parameter {
-                name: self.binding_name(&id)?,
+                name: self.binding_name(&id)?.into(),
                 aliases,
                 mode: ParameterMode::Plain,
             }));
@@ -1325,13 +1392,37 @@ impl Driver<'_> {
         Ok(None)
     }
 
+    // The caller can stand in another file than the written arrow.
     fn callback_signature(
         &self,
         ty: &Node,
         arrow: Node,
         bound: Option<Permission>,
     ) -> Check<Signature> {
-        let mut parts = ty.children().peekable();
+        self.read_signature(ty, arrow, bound)
+            .map_err(|e| self.locate(ty, e))
+    }
+
+    // The path of a linked structure, an enum or an alias belongs to
+    // its name.
+    fn endpoint_parts(&self, ty: &Node) -> std::iter::Peekable<impl Iterator<Item = Node> + use<>> {
+        let linked = self
+            .link
+            .is_some_and(|link| link.endpoint_structure(ty).is_some())
+            || self.annotated_enum(ty).is_some()
+            || identifier(ty).is_ok_and(|name| self.types_at(ty).aliases.contains_at(ty, &name));
+        ty.children()
+            .filter(move |n| !linked || n.kind() != K::TypePathTail)
+            .peekable()
+    }
+
+    fn read_signature(
+        &self,
+        ty: &Node,
+        arrow: Node,
+        bound: Option<Permission>,
+    ) -> Check<Signature> {
+        let mut parts = self.endpoint_parts(ty);
         let input_arg = parts.next_if(Ty::argument);
         if parts.next().as_ref() != Some(&arrow)
             || parts.next().is_some()
@@ -1341,7 +1432,7 @@ impl Driver<'_> {
         }
         let input = self.callback_type(ty, input_arg)?;
         let result = one(&arrow, K::TypeExpression)?;
-        let mut parts = result.children().peekable();
+        let mut parts = self.endpoint_parts(&result);
         let row = parts
             .next_if(|c| c.kind() == K::BracketRow)
             .filter(|r| !Catalog::row_parameter(r));
@@ -1389,19 +1480,28 @@ impl Driver<'_> {
             let name = identifier(node).ok()?;
             // Other well-formed annotation categories retain their own
             // checking paths. An absent simple name is a real error.
-            if matches!(name.as_str(), "_" | "any" | "never") {
+            let scope = self.types_at(node);
+            if scope.top_endpoint(node)
+                || scope
+                    .aliases
+                    .declared_at(node)
+                    .is_some_and(|declared| self.types_at(&declared).top_annotation(&declared))
+            {
+                return Some(Ok(Endpoint::Top));
+            }
+            if matches!(name.as_str(), "_" | "never") {
                 return None;
             }
-            let scope = self.types_at(node);
             let resolved = match scope.aliases.scalar_endpoint_at(node, &name) {
                 Ok(Some(scalar)) => scalar,
                 Ok(None) => return None,
+                Err(()) if has_path(node) => return None,
                 Err(())
                     if scope.declared_type(&name)
                         || self
                             .attached
                             .layouts
-                            .contains_key(self.bundled.annotation(&name, node)) =>
+                            .contains_key(self.annotated_layout(node, &name)) =>
                 {
                     return None;
                 }
@@ -1471,7 +1571,7 @@ impl Driver<'_> {
         let sig = self
             .stored_arrow_signature(ty)
             .ok_or_else(|| unsupported(ty))??;
-        let check = (sig.input, sig.output);
+        let check = (sig.input, sig.output, self.boundary(site));
         if let Data::Callback(mut cb) = value {
             Rc::make_mut(&mut cb).checks.push(check);
             return Ok(Data::Callback(cb));
@@ -1566,7 +1666,7 @@ impl Driver<'_> {
         // The value check consumes the upper bound. The grant is used
         // only on a later crossing, meeting any previous protection.
         sig.row = None;
-        let check = (sig.input, sig.output);
+        let check = (sig.input, sig.output, self.boundary(site));
         if !checked {
             let callee = match &value {
                 Data::Callback(cb) => &cb.callee,
@@ -1603,6 +1703,7 @@ impl Driver<'_> {
 
     fn endpoint_payload(v: Option<Endpoint>, ty: &Node) -> Check<Option<rows::Payload>> {
         v.map(|t| match t {
+            Endpoint::Top => Ok(rows::Payload::Top),
             Endpoint::Port(t) => t.payload().ok_or_else(|| unsupported(ty)),
             Endpoint::Structure(id) => Ok(rows::Payload::Record(id)),
             Endpoint::Enum(owner) => Ok(rows::Payload::Enum(owner)),
@@ -1645,7 +1746,7 @@ impl Driver<'_> {
         Ok(rows::Grant {
             permission,
             names,
-            keys: Box::default(),
+            ..Default::default()
         })
     }
 
@@ -1658,25 +1759,178 @@ impl Driver<'_> {
             if name == "_" {
                 return Ok(None);
             }
-            if let Some(layout) = self
-                .attached
-                .layouts
-                .get(self.bundled.annotation(&name, ty))
+            if self.types_at(ty).top_endpoint(ty) {
+                return Ok(Some(Endpoint::Top));
+            }
+            if let Some(declared) = self.types_at(ty).aliases.declared_at(ty) {
+                let arg = after_path(&declared).next();
+                return self.callback_type(&declared, arg);
+            }
+            if let Some(layout) = self.attached.layouts.get(self.annotated_layout(ty, &name))
                 && layout.arity == 0
             {
                 return Ok(Some(Endpoint::Structure(layout.id)));
             }
-            if let Some(owner) = self.types_at(ty).owner(&name)
+            if let Some((owner, _)) = self.annotated_enum(ty)
                 && self.types.layout(owner).0 == 0
             {
                 return Ok(Some(Endpoint::Enum(owner)));
+            }
+            // The scalar reader takes an arrow for a compound type, and
+            // would leave an alias of a linked input unresolved.
+            if ty
+                .last_child()
+                .is_some_and(|n| n.kind() == K::TypeArrowTail)
+                && let Ok(Some(scalar)) = self.types_at(ty).aliases.scalar_endpoint_at(ty, &name)
+            {
+                if scalar == "unit" {
+                    return Ok(Some(Endpoint::Port(Ty::Unit)));
+                }
+                if let Some(base) = Base::from_name(scalar) {
+                    return Ok(Some(Endpoint::Port(Ty::Scalar(base))));
+                }
             }
         }
         Ty::read(&self.types, ty, arg).map(|ty| Some(Endpoint::Port(ty)))
     }
 
-    fn callback_value(&mut self, value: Data, ty: Endpoint, site: &Node) -> Check<Data> {
+    /// The declared type of the results of `f`, where a rule can convert them.
+    pub(in super::super) fn converted_output(&self, f: &Callback) -> Option<String> {
+        let mut outputs = f.checks.iter().rev();
+        let &(_, output, module) = outputs.find(|(_, output, _)| output.is_some())?;
+        self.endpoint_name(output?)
+            .filter(|name| self.casts.mentions(module, name))
+    }
+
+    // The names a §6.5 rule can mention.
+    fn endpoint_name(&self, ty: Endpoint) -> Option<String> {
         match ty {
+            Endpoint::Port(Ty::Scalar(base)) => Some(base.name().to_owned()),
+            Endpoint::Port(Ty::Nominal(id)) | Endpoint::Structure(id) => {
+                Some(self.attached.layout_by_id(id)?.0.to_string())
+            }
+            _ => None,
+        }
+    }
+
+    // §6.5. An unannotated parameter has the type its body determined.
+    // Convert once at the entry, so that every use sees the same value.
+    pub(in super::super) fn enter_inferred(
+        &mut self,
+        arg: Data,
+        expected: &rows::Expected,
+        component: bool,
+        site: &Node,
+    ) -> Check<Data> {
+        match (expected, arg) {
+            (rows::Expected::Name(_), Data::Choice(i)) => self.each_member(i, site, |d, v| {
+                d.enter_inferred(v, expected, component, site)
+            }),
+            (rows::Expected::Name(to), arg)
+                if arg
+                    .nominal()
+                    .is_some_and(|from| from != to.as_ref() && self.has_cast(from, to, site)) =>
+            {
+                self.convert_named(arg, to, component, site)
+            }
+            (rows::Expected::Product(parts), Data::Tuple(xs)) => {
+                let xs = xs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, x)| match parts.get(i.to_string().as_str()) {
+                        Some(part) => self.enter_inferred(x.clone(), part, true, site),
+                        None => Ok(x.clone()),
+                    })
+                    .collect::<Check<Vec<_>>>()?;
+                Ok(Data::Tuple(xs.into()))
+            }
+            (rows::Expected::Product(parts), Data::Record(None, mut fields)) => {
+                for (name, part) in parts {
+                    if let Some(x) = fields.get(name).cloned() {
+                        let x = self.enter_inferred(x, part, true, site)?;
+                        Rc::make_mut(&mut fields).insert(name.clone(), x);
+                    }
+                }
+                Ok(Data::Record(None, fields))
+            }
+            (rows::Expected::Arrow(input, output), arg) if arg.callable() => {
+                let check = (
+                    self.named_endpoint(input, site),
+                    self.named_endpoint(output, site),
+                );
+                let (None, None) = check else {
+                    let module = self.boundary(site);
+                    return Ok(Data::Callback(Rc::new(Callback {
+                        checks: vec![(check.0, check.1, module)],
+                        stored_view: true,
+                        ..Callback::plain(arg)
+                    })));
+                };
+                Ok(arg)
+            }
+            (_, arg) => Ok(arg),
+        }
+    }
+
+    // §6.3 and §6.5. The solved receiver type is the expected type of the
+    // other operand. Numbers of different widths join without a rule.
+    pub(in super::super) fn operand(
+        &mut self,
+        receiver: &Data,
+        arg: Data,
+        method: &Node,
+        site: &Node,
+    ) -> Check<Data> {
+        if !self.decisions.operand_plans.contains(method) {
+            return Ok(arg);
+        }
+        let Some(name) = receiver.nominal() else {
+            return Ok(arg);
+        };
+        let expected = rows::Expected::Name(name.into());
+        self.enter_inferred(arg, &expected, false, site)
+    }
+
+    fn named_endpoint(&self, expected: &rows::Expected, site: &Node) -> Option<Endpoint> {
+        let rows::Expected::Name(name) = expected else {
+            return None;
+        };
+        // Leave every other endpoint to the ordinary call.
+        if !self.casts.mentions(self.boundary(site), name) {
+            return None;
+        }
+        Some(match Base::from_name(name) {
+            Some(base) => Endpoint::Port(Ty::Scalar(base)),
+            None => Endpoint::Structure(self.attached.layouts.get(name.as_ref())?.id),
+        })
+    }
+
+    fn has_cast(&self, from: &str, to: &str, site: &Node) -> bool {
+        self.casts.connects(self.boundary(site), from, to)
+    }
+
+    fn callback_value(
+        &mut self,
+        value: Data,
+        ty: Endpoint,
+        module: casts::Module,
+        site: &Node,
+    ) -> Check<Data> {
+        if let Data::Choice(i) = value {
+            return self.each_member(i, site, |d, v| d.callback_value(v, ty, module, site));
+        }
+        let value = if !self.casts.is_empty()
+            && let Some(to) = self.endpoint_name(ty)
+            && let Some(from) = value.nominal()
+            && from != to
+            && self.casts.connects(module, from, &to)
+        {
+            self.convert_in(module, value, &to, true, site)?
+        } else {
+            value
+        };
+        match ty {
+            Endpoint::Top => Ok(value),
             Endpoint::Port(port) => Ok(self.typed_port(value, port, site)?.data(Some(port))),
             Endpoint::Enum(owner) => {
                 if matches!(value, Data::Never(_))
@@ -1711,16 +1965,16 @@ impl Driver<'_> {
         mut arg: Data,
         site: &Node,
     ) -> Check<Data> {
-        for (input, _) in f.checks.iter().rev() {
+        for &(input, _, module) in f.checks.iter().rev() {
             if let Some(ty) = input {
-                arg = self.callback_value(arg, *ty, site)?;
+                arg = self.callback_value(arg, ty, module, site)?;
             }
         }
         if f.neutral_stored_view() && f.credits.is_empty() {
             let mut result = self.supply_in(scope, f.callee.clone(), arg, site)?;
-            for (_, output) in &f.checks {
+            for &(_, output, module) in &f.checks {
                 if let Some(ty) = output {
-                    result = self.callback_value(result, *ty, site)?;
+                    result = self.callback_value(result, ty, module, site)?;
                 }
             }
             return Ok(result);
@@ -1763,9 +2017,9 @@ impl Driver<'_> {
             site,
         )?;
         Callback::transfer(&mut result, &barriers, &inverse, Passage::Result);
-        for (_, output) in &f.checks {
+        for &(_, output, module) in &f.checks {
             if let Some(ty) = output {
-                result = self.callback_value(result, *ty, site)?;
+                result = self.callback_value(result, ty, module, site)?;
             }
         }
         Ok(result)
@@ -1784,6 +2038,21 @@ fn inherited_frames_detach_only_on_change() {
     assert!(caller.admits(3, 0) && !caller.admits(5, 0));
     caller.pop(3);
     assert!(callee.admits(3, 0) && !caller.admits(3, 0));
+}
+
+#[test]
+fn inherited_guards_do_not_follow_a_new_crossing() {
+    let mut caller = Visibility::default();
+    caller.push(3);
+    caller.cross_action(3, 1, &Rc::new(Permission::Only(vec![7])));
+    let mut callee = caller.clone();
+    assert!(std::ptr::eq(&caller.guards[0], &callee.guards[0]));
+    callee.cross_action(3, 2, &Rc::new(Permission::Hidden));
+    assert!(caller.admits(3, 7));
+    assert!(!callee.admits(3, 7));
+    assert!(caller.protection(7).is_empty());
+    assert_eq!(&*callee.protection(7), &[2]);
+    assert_eq!(&*callee.protection(8), &[1, 2]);
 }
 
 #[test]

@@ -16,9 +16,34 @@ fn published_papers() -> Result<()> {
         ("main", [2, 10, 100, 1000]),
         ("panel", [2, 10, 100, 1000]),
         ("area", [2, 4, 8, 16]),
+        ("threshold", [7, 41, 42, 80]),
     ] {
         exercise(&mut live, &mut reference, source, values)
             .with_context(|| format!("paper/{source}.yu"))?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Chromium, release math_pdf and the typesetting fonts"]
+fn numeric_sliders_match_independent_calculations() -> Result<()> {
+    let temp = dir()?;
+    let mut tab = Browser::launch()?;
+    tab.viewport(320, 820, 1., "light")?;
+    for (name, initial, first, last) in [("fourth", 9, 1, 60), ("cassini", 40, 35, 45)] {
+        let source = Path::new(PROJECT).join(format!("web/paper/{name}.yu"));
+        let page = temp.path().join(format!("{name}.html"));
+        run(Command::new(APP)
+            .args(["paper", "--strip-source", "--slider"])
+            .arg(format!("n = {initial}"))
+            .arg(source)
+            .arg(&page)
+            .args((first..=last).map(|n| format!("n = {n}"))))?;
+        tab.open(&page, true)?;
+        let check = include_str!("numbers.js");
+        ensure!(tab.eval(&format!("({check})({name:?},{first},{last})"))? == true);
+        ensure!(tab.scripts_requested.is_empty());
+        tab.check_errors()?;
     }
     Ok(())
 }
@@ -32,18 +57,14 @@ fn exercise(
     let temp = dir()?;
     let root = temp.path();
     let source = Path::new(PROJECT).join(format!("web/paper/{name}.yu"));
-    let renderer = env::var_os("MATH_PDF")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            Path::new(APP)
-                .parent()
-                .unwrap()
-                .join("examples")
-                .join(format!("math_pdf{}", env::consts::EXE_SUFFIX))
-        })
-        .canonicalize()
-        .context("build math_pdf or set MATH_PDF")?;
-    let labels = values.map(|n| format!("n = {n}"));
+    let renderer = renderer()?;
+    let labels = values.map(|n| {
+        if name == "threshold" {
+            format!("{n} ms")
+        } else {
+            format!("n = {n}")
+        }
+    });
     let path = |i: usize| root.join(format!("static-{i}.html"));
     let buttons = root.join("buttons.html");
     let range = root.join("slider.html");
@@ -107,6 +128,19 @@ fn exercise(
                     ))? == true
                 );
                 json!([[n - 1, 2 * n], [n + 1, 2 * n], [1, n]])
+            } else if name == "threshold" {
+                let (count, sum) = [(3, 120), (2, 113), (1, 72), (0, 0)][i];
+                // N(t) is the complete numerator, including its argument.
+                let terms = live.eval(
+                    r#"(() => {
+                        const rows = [...document.querySelectorAll('.equations')].at(-1);
+                        const [ratio, total] = rows.querySelectorAll('.rhs');
+                        return [ratio.querySelector('mfrac').firstElementChild.textContent,
+                                Number(total.querySelector('mn').textContent)];
+                    })()"#,
+                )?;
+                ensure!(terms == json!([format!("N({n})"), sum]), "{terms}");
+                json!([[count, 3]])
             } else {
                 json!([[1, n + 1], [n, n + 1], [1, n + 1]])
             };
@@ -154,7 +188,21 @@ fn exercise(
     Ok(())
 }
 
-fn select_fraction(tab: &mut Browser) -> Result<()> {
+pub(super) fn renderer() -> Result<PathBuf> {
+    env::var_os("MATH_PDF")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            Path::new(APP)
+                .parent()
+                .unwrap()
+                .join("examples")
+                .join(format!("math_pdf{}", env::consts::EXE_SUFFIX))
+        })
+        .canonicalize()
+        .context("build math_pdf or set MATH_PDF")
+}
+
+pub(super) fn select_fraction(tab: &mut Browser) -> Result<()> {
     let target = tab.eval(
         r#"(() => {
             const cell = [...document.querySelectorAll('.rhs[data-formula]')]
@@ -185,7 +233,7 @@ fn select_fraction(tab: &mut Browser) -> Result<()> {
     Ok(())
 }
 
-fn compare(live: &mut Browser, reference: &mut Browser, hide: bool) -> Result<()> {
+pub(super) fn compare(live: &mut Browser, reference: &mut Browser, hide: bool) -> Result<()> {
     if hide {
         live.eval("document.querySelector('[data-choices]').hidden=true")?;
     }

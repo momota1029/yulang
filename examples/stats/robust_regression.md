@@ -5,7 +5,7 @@
 [同じ 12 点に異なる直線を当てはめる例](robust_regression.yu)では、最後の応答が大きい。
 説明変数の行列に切片は含めない。`RobustRegression` のメソッドも使える。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [[0],[1],[2],[3],[4],[5],[6],[7],[8],[9],[10],[11]]

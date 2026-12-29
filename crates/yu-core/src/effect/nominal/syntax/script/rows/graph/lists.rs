@@ -3,6 +3,377 @@
 //! edges identify centers, never the shared skeleton of a hidden field.
 use super::*;
 
+mod centers;
+
+impl ItemCenter {
+    pub(in super::super::super) fn scalar_target(&self) -> Option<Base> {
+        match self {
+            Self::Fixed(b) if !b.unit && !b.range => b.scalars.sole_atom(),
+            _ => None,
+        }
+    }
+
+    // A missing optional field supplies no expression to allocate
+    // registers from. Use its closed type only to choose the slots.
+    // Nothing from this template is observable on the absent path.
+    pub(in super::super::super) fn inactive_item(
+        &self,
+        d: &mut Driver<'_>,
+        site: &Node,
+    ) -> Check<Data> {
+        Ok(match self {
+            Self::Any | Self::Union(_) | Self::Fixed(Bound::UNIT) => Data::unit(),
+            Self::Opt(owner, _) => {
+                let [_, nil] = d
+                    .lib
+                    .option_tags()
+                    .filter(|[_, k]| k.owner == *owner)
+                    .ok_or_else(|| mismatch(site))?;
+                Data::Symbol(Tag::Enum(nil), None)
+            }
+            Self::Fixed(b) => Data::literal(Driver::filler(
+                b.scalars.sole_atom().ok_or_else(|| unsupported(site))?,
+            )),
+            Self::List(_, item) => match item.column_shape() {
+                Some(tree) if tree != RowShape::Leaf => d.empty_columns(tree),
+                _ => Data::Sequence(d.pack(Vec::new(), site)?),
+            },
+            Self::Product(fields, _) if product::tuple(fields) => Data::Tuple(
+                fields
+                    .values()
+                    .map(|ty| ty.inactive_item(d, site))
+                    .collect::<Check<_>>()?,
+            ),
+            Self::Product(fields, _) => {
+                let mut values = Fields::with_capacity(fields.len());
+                for (key, ty) in fields {
+                    let Field::Name(name) = key else {
+                        return Err(mismatch(site));
+                    };
+                    values.insert(name.clone(), ty.inactive_item(d, site)?);
+                }
+                Data::Record(None, Rc::new(values))
+            }
+        })
+    }
+
+    // Lowering can know the destination even when a function is
+    // still waiting for the arity of another projection. Carry fixed
+    // scalar demands through boxing, including a value whose tag is
+    // determined only when the image is checked. Leave any untouched.
+    pub(in super::super::super) fn check_write(&self, value: &mut Data, site: &Node) -> Check<()> {
+        match (self, value) {
+            (Self::Fixed(bound), Data::Scalar(base, _))
+                if bound.join(Bound::scalar(*base)) != *bound =>
+            {
+                return Err(mismatch(site));
+            }
+            (Self::Fixed(bound), Data::Inferred(expr, _)) => {
+                *expr = Expr::Ascribe(bound.scalars, Box::new(expr.clone()));
+            }
+            (Self::Product(fields, _), Data::Tuple(values)) => {
+                if fields.len() != values.len() {
+                    return Err(mismatch(site));
+                }
+                let values = Rc::make_mut(values);
+                for (key, ty) in fields {
+                    let Field::Index(i) = key else {
+                        return Err(mismatch(site));
+                    };
+                    ty.check_write(values.get_mut(*i).ok_or_else(|| mismatch(site))?, site)?;
+                }
+            }
+            (Self::Product(fields, optional), Data::Record(None, values)) => {
+                let values = Rc::make_mut(values);
+                for (key, ty) in fields {
+                    let Field::Name(name) = key else {
+                        return Err(mismatch(site));
+                    };
+                    let Some(value) = values.get_mut(name) else {
+                        if optional.contains(key) {
+                            continue;
+                        }
+                        return Err(mismatch(site));
+                    };
+                    match value {
+                        Data::Optional(pair) if optional.contains(key) => {
+                            ty.check_write(&mut Rc::make_mut(pair).1, site)?;
+                        }
+                        value => ty.check_write(value, site)?,
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    // The last parameter of a mapper can occur at several depths
+    // in its result. Substitute a closed item only for that exact
+    // dependency. A join or an independent variable stays unresolved.
+    pub(super) fn read(
+        ty: &Ty,
+        input: Option<(Id, &AnyPosition)>,
+        option: Option<usize>,
+    ) -> Option<Self> {
+        Self::layout(ty, option, false, &|vars, b| {
+            if let Some((id, position)) = input
+                && super::columns::layout_input(vars, b) == Some(id)
+            {
+                return position.center();
+            }
+            (vars.is_empty() && b != Bound::NEVER).then_some(Self::Fixed(b))
+        })
+    }
+}
+
+impl ItemLeaf for Bound {
+    fn shape(&self) -> Option<RowShape> {
+        match *self {
+            Bound::UNIT => Some(RowShape::Unit),
+            b if !b.unit && !b.range => Some(RowShape::Leaf),
+            _ => None,
+        }
+    }
+    fn opaque(parts: Option<&Rc<[ItemCenter]>>) -> AnyPosition {
+        match parts {
+            Some(parts) => AnyPosition::Alternatives(Some(parts.clone())),
+            None => AnyPosition::Item,
+        }
+    }
+    fn product(center: Rc<ItemCenter>) -> ProductLayout {
+        ProductLayout::Solved(center)
+    }
+}
+
+impl ItemLeaf for RowShape {
+    fn shape(&self) -> Option<RowShape> {
+        Some(self.clone())
+    }
+    fn opaque(_: Option<&Rc<[ItemCenter<Self>]>>) -> AnyPosition {
+        AnyPosition::Alternatives(None)
+    }
+    fn product(center: Rc<ItemCenter<Self>>) -> ProductLayout {
+        ProductLayout::Open(center)
+    }
+}
+
+impl<L: ItemLeaf> ItemCenter<L> {
+    pub(super) fn layout(
+        ty: &Ty,
+        option: Option<usize>,
+        open: bool,
+        output: &impl Fn(&[Id], Bound) -> Option<Self>,
+    ) -> Option<Self> {
+        let read = |ty: &Ty| Self::layout(ty, option, open, output);
+        match ty {
+            Ty::Top => Some(Self::Any),
+            Ty::Union(_) if open => Some(Self::Any),
+            Ty::Union(members) => Some(Self::Union(
+                members.iter().map(read).collect::<Option<_>>()?,
+            )),
+            Ty::Enum(head, item)
+                if let Nominal::Enum(id) = head.owner
+                    && option == Some(id) =>
+            {
+                Some(Self::Opt(id, Rc::new(read(item)?)))
+            }
+            Ty::Output(vars, b) => output(vars, *b),
+            // The literal head is an array lower bound. Retain that
+            // direction without introducing a new array requirement.
+            Ty::List(_, item, _, ListHead::Known(kind, _)) if !kind.numeric() => {
+                Some(Self::List(*kind, Rc::new(read(item)?)))
+            }
+            Ty::Product(fields, layout) if !layout.open && layout.spread.is_none() => {
+                Some(Self::Product(
+                    fields
+                        .iter()
+                        .map(|(k, v)| Some((k.clone(), read(v)?)))
+                        .collect::<Option<_>>()?,
+                    layout.optional.clone(),
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    // A solved center has already passed the depth and tree budget
+    // of selection_types. Keep an independent projection at every list
+    // boundary, including those reached through tuple or record fields.
+    pub(in super::super::super) fn position(self: &Rc<Self>) -> Option<AnyPosition> {
+        if !matches!(self.as_ref(), Self::Product(..)) {
+            return self.field_position();
+        }
+        let mut paths = Vec::new();
+        self.collect_fields(&mut Vec::new(), &mut paths);
+        (!paths.is_empty()).then(|| AnyPosition::ProductFields {
+            paths: paths.into(),
+            layout: L::product(self.clone()),
+        })
+    }
+
+    fn field_position(&self) -> Option<AnyPosition> {
+        match self {
+            Self::Any => Some(L::opaque(None)),
+            Self::Union(parts) => Some(L::opaque(Some(parts))),
+            Self::Opt(owner, item) => Some(AnyPosition::OptionPayload {
+                owner: *owner,
+                payload: Rc::new(item.position()?),
+            }),
+            Self::List(kind, item) => Some(AnyPosition::ListElement {
+                kind: *kind,
+                element: Rc::new(item.position()?),
+            }),
+            Self::Fixed(_) | Self::Product(..) => None,
+        }
+    }
+
+    fn collect_fields(&self, keys: &mut Vec<(Field, bool)>, paths: &mut Vec<AnyPath>) {
+        if let Self::Product(fields, optional) = self {
+            for (key, child) in fields {
+                keys.push((key.clone(), optional.contains(key)));
+                child.collect_fields(keys, paths);
+                keys.pop();
+            }
+        } else if let Some(position) = self.field_position() {
+            paths.push(AnyPath {
+                keys: keys.clone(),
+                position,
+            });
+        }
+    }
+
+    pub(in super::super::super) fn column_shape(&self) -> Option<RowShape> {
+        Some(match self {
+            Self::Any | Self::Union(_) => return None,
+            Self::Opt(_, item) => RowShape::Opt(Rc::new(item.column_shape()?)),
+            Self::Fixed(b) => b.shape()?,
+            Self::List(_, item) => RowShape::List(Rc::new(item.column_shape()?)),
+            Self::Product(fields, _) if product::tuple(fields) => RowShape::Tuple(
+                fields
+                    .values()
+                    .map(Self::column_shape)
+                    .collect::<Option<_>>()?,
+            ),
+            Self::Product(fields, optional) => RowShape::Record(
+                None,
+                fields
+                    .iter()
+                    .map(|(key, field)| {
+                        let Field::Name(name) = key else { return None };
+                        let shape = field.column_shape()?;
+                        Some((
+                            name.clone(),
+                            if optional.contains(key) {
+                                RowShape::OptionalField(Rc::new(shape))
+                            } else {
+                                shape
+                            },
+                        ))
+                    })
+                    .collect::<Option<_>>()?,
+            ),
+        })
+    }
+}
+impl ItemCenter {
+    pub(in super::super) fn bind(&self, g: &mut Graph) -> Id {
+        self.bind_at(g, false)
+    }
+
+    fn bind_at(&self, g: &mut Graph, invariant: bool) -> Id {
+        let id = g.port();
+        self.bind_to(g, id, invariant);
+        id
+    }
+
+    fn bind_to(&self, g: &mut Graph, id: Id, invariant: bool) {
+        match self {
+            Self::Any => g.annotate_top(id),
+            Self::Union(parts) => {
+                for part in parts.iter() {
+                    let value = part.bind_at(g, invariant);
+                    if matches!(part, Self::Product(..)) {
+                        g.provided.insert(value);
+                    }
+                    g.alternative(value, id);
+                }
+            }
+            Self::Opt(owner, payload) => {
+                let item = payload.bind_at(g, invariant);
+                g.annotate_variant(
+                    id,
+                    Head {
+                        owner: Nominal::Enum(*owner),
+                        name: "opt".into(),
+                        layout: None,
+                    },
+                    item,
+                );
+            }
+            Self::Fixed(b) => g.annotate(id, *b),
+            Self::List(kind, element) => {
+                let item = element.bind_at(g, true);
+                // This is the closed type of the location. A write
+                // must supply a list even under an optional field.
+                g.bind_list(id, item, false);
+                g.containers.insert(id, *kind);
+            }
+            Self::Product(fields, optional) => {
+                let fields = fields
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.bind_at(g, invariant)))
+                    .collect();
+                if !optional.is_empty() {
+                    g.optional.insert(id, optional.clone());
+                }
+                // A copied list reopens with exactly the same item
+                // fields, including the flags for optional values.
+                if invariant {
+                    g.record_presence(id, &fields);
+                }
+                g.product(id, fields, false);
+            }
+        }
+    }
+}
+
+impl AnyPosition {
+    pub(in super::super::super) fn center(&self) -> Option<ItemCenter> {
+        Some(match self {
+            Self::Item => ItemCenter::Any,
+            Self::Alternatives(parts) => ItemCenter::Union(parts.clone()?),
+            Self::OptionPayload { owner, payload } => {
+                ItemCenter::Opt(*owner, Rc::new(payload.center()?))
+            }
+            Self::ProductFields {
+                layout: ProductLayout::Solved(center),
+                ..
+            } => center.as_ref().clone(),
+            Self::ProductFields { .. } => return None,
+            Self::ListElement { kind, element } => {
+                ItemCenter::List(*kind, Rc::new(element.center()?))
+            }
+        })
+    }
+
+    pub(in super::super) fn bind_item(&self, g: &mut Graph) -> Option<Id> {
+        Some(match self {
+            Self::Item => ItemCenter::Any.bind(g),
+            Self::Alternatives(_) | Self::OptionPayload { .. } => self.center()?.bind_at(g, true),
+            Self::ProductFields {
+                layout: ProductLayout::Solved(center),
+                ..
+            } => center.bind_at(g, true),
+            Self::ProductFields { .. } => return None,
+            Self::ListElement { kind, element } => {
+                let inner = element.bind_item(g)?;
+                g.sequence(inner, true, *kind)
+            }
+        })
+    }
+}
+
 // An unannotated body whose every branch constructs [] has no
 // element constraint to share with its callers. A *call* still
 // produces a single weak value, including when aliases reuse it.
@@ -16,6 +387,769 @@ pub(super) enum ResultKind {
 }
 
 impl Graph {
+    pub(in super::super) fn literal_center(&mut self) -> Id {
+        let id = self.port();
+        self.ports[id].literal_center = true;
+        self.ports[id].item_origin = ItemOrigin::Construction;
+        id
+    }
+
+    pub(in super::super) fn reopen_item(&mut self, id: Id, origin: ItemOrigin, fresh: bool) {
+        let source = &mut self.ports[id].item_origin;
+        *source = (*source).max(origin);
+        if fresh && *source == ItemOrigin::Construction {
+            self.note_branch_join(id);
+        }
+    }
+
+    pub(super) fn literal_centers(&self) -> PortSet {
+        self.containers
+            .iter()
+            .filter_map(|(&id, &kind)| {
+                let center = *self.lists.get(&id)?;
+                (kind == Container::Literal
+                    && self.ports[center].literal_center
+                    && self.free_leaf(center))
+                .then_some(center)
+            })
+            .collect()
+    }
+
+    // §4b.1, §6.5. Elements and branch arms contribute lower bounds.
+    // Resolve positive any on either side of the join before imposing
+    // a sibling's structural shape on those bounds.
+    pub(super) fn resolve_top_joins(&mut self) {
+        let mut centers = self.literal_centers();
+        centers.extend(
+            self.covariant_joins
+                .iter()
+                .copied()
+                .filter(|&id| self.free_leaf(id)),
+        );
+        while !centers.is_empty() && self.pending.iter().any(|(_, to)| centers.contains(to)) {
+            let mut probe = self.snapshot();
+            probe.pending.retain(|(_, to)| !centers.contains(to));
+            let mut width = width::Width::new(&mut probe);
+            if probe.align_products(&mut width, None) != Some(true) || !probe.propagate_top() {
+                return;
+            }
+            // A join of lists equates their invariant element centers.
+            // Restore those edges before looking inside the literals,
+            // so either arm can supply the other one's any demand.
+            // A declared top at the join accepts the whole value and
+            // must not inherit the list shape of a replacement.
+            let mut lists: PortSet = centers
+                .intersection(&self.covariant_joins)
+                .filter(|&&id| !probe.ports[id].top)
+                .copied()
+                .collect();
+            for &(from, to) in &self.pending {
+                if !probe.lists.contains_key(&from) {
+                    lists.remove(&to);
+                }
+            }
+            if !lists.is_empty() {
+                centers.retain(|id| !lists.contains(id));
+                continue;
+            }
+            self.join_input_tops(&centers, &mut probe);
+            self.apply_literal_tops(&centers, &probe);
+            // An outer list demand exposes its inner demand only when
+            // linked to its elements. Restore each such group once.
+            let before = centers.len();
+            centers.retain(|&id| probe.leaf(id) && !probe.ports[id].top);
+            if centers.len() == before {
+                return;
+            }
+        }
+    }
+
+    // After the cut, an indexed read or fold can resolve its own
+    // element independently of the other inputs. Follow positive
+    // product fields and option payloads. A list center is invariant
+    // and an arrow input would reverse the direction of the bound.
+    fn join_input_tops(&self, centers: &PortSet, probe: &mut Graph) {
+        let mut inputs = PortMap::<ProductLinks>::default();
+        for &(from, to) in &self.pending {
+            if centers.contains(&to) {
+                inputs.entry(to).or_default().push(from);
+            }
+        }
+        let marked = probe.top_paths_from(inputs.values().flatten().copied(), false);
+        let mut work: Vec<_> = inputs.into_iter().collect();
+        let mut remaining = TREE_LIMIT;
+        while let Some((to, sources)) = work.pop() {
+            if probe.ports[to].top {
+                continue;
+            }
+            if sources.iter().any(|&id| probe.ports[id].top) {
+                if probe.free_leaf(to) {
+                    probe.annotate_top(to);
+                }
+                continue;
+            }
+            let Some(&root) = sources.iter().find(|id| marked.contains(id)) else {
+                continue;
+            };
+            if let Some((head, _)) = probe.variants.get(&root).cloned() {
+                if remaining == 0
+                    || !sources.iter().all(|id| {
+                        probe
+                            .variants
+                            .get(id)
+                            .is_some_and(|(h, _)| h.owner == head.owner)
+                    })
+                {
+                    continue;
+                }
+                remaining -= 1;
+                if probe.free_leaf(to) {
+                    let arg = probe.port();
+                    probe.annotate_variant(to, head.clone(), arg);
+                }
+                if let Some((other, out)) = probe.variants.get(&to)
+                    && head.owner == other.owner
+                {
+                    work.push((*out, sources.iter().map(|s| probe.variants[s].1).collect()));
+                }
+                continue;
+            }
+            // A product path needs a common skeleton. Leave width and
+            // arity differences to the ordinary product solver.
+            let fields = probe.products[&root].clone();
+            if fields.len() > remaining
+                || !sources.iter().all(|id| {
+                    probe
+                        .products
+                        .get(id)
+                        .is_some_and(|other| other.keys().eq(fields.keys()))
+                })
+            {
+                continue;
+            }
+            remaining -= fields.len();
+            if probe.free_leaf(to) {
+                let fresh = fields
+                    .keys()
+                    .map(|key| (key.clone(), probe.port()))
+                    .collect();
+                probe.product(to, fresh, false);
+            }
+            if let Some(dest) = probe.products.get(&to) {
+                for (key, &child) in dest {
+                    if fields.contains_key(key) {
+                        let from = sources.iter().map(|s| probe.products[s][key]).collect();
+                        work.push((child, from));
+                    }
+                }
+            }
+        }
+    }
+
+    // Empty lists can occur inside calls. A cell gives the result a
+    // single instance, including the case of a named empty producer.
+    pub(super) fn construction_centers(&self) -> PortSet {
+        let Some(i) = self.inferred_cell else {
+            return self.literal_centers();
+        };
+        let value = self.list_constructions[i].1;
+        self.lists
+            .iter()
+            .filter_map(|(&id, &item)| {
+                let p = &self.ports[item];
+                let candidate = id == value
+                    || self.ports[id].result == ResultKind::Empty
+                    || p.literal_center && self.containers.get(&id) == Some(&Container::Literal);
+                (candidate && !p.top && self.free_leaf(item)).then_some(item)
+            })
+            .collect()
+    }
+
+    // A re-opened function can already expose the item structure
+    // without fixing its fields. Its existing shape has to be checked
+    // against the consumer rather than replaced with a fresh skeleton.
+    pub(super) fn structured_cell(&self) -> bool {
+        self.inferred_cell
+            .and_then(|i| self.lists.get(&self.list_constructions[i].1))
+            .is_some_and(|item| {
+                !self.declared_record_presence.contains_key(item)
+                    && (self.products.contains_key(item) || self.lists.contains_key(item))
+            })
+    }
+
+    // Follow the same producers as scalar dictionary selection. A
+    // method on an unrelated value cannot fix this cell's weak element.
+    fn role_uses(&self, item: Id) -> bool {
+        let Some(inputs) = self.cell_role_inputs.as_ref().filter(|s| !s.is_empty()) else {
+            return false;
+        };
+        let mut seen = PortSet::default();
+        let mut todo: Vec<_> = inputs.iter().copied().collect();
+        while let Some(i) = todo.pop() {
+            if seen.insert(i) {
+                todo.extend_from_slice(&self.ports[i].before);
+            }
+        }
+        let mut checked = PortSet::default();
+        todo.push(item);
+        while let Some(i) = todo.pop() {
+            if seen.contains(&i) {
+                return true;
+            }
+            if !self.ports[i].top && checked.insert(i) {
+                todo.extend(self.lists.get(&i));
+                if let Some(fields) = self.products.get(&i) {
+                    todo.extend(fields.values());
+                }
+            }
+        }
+        false
+    }
+
+    // §4b.1, §6.5. Carry over a solved scalar representation only
+    // for a numeric conversion or dictionary use. A scalar ceiling
+    // supplies no evidence. A declared product also decides the layout
+    // when the first rows omit a field.
+    pub(super) fn restore_cell_row(&mut self, d: &Driver<'_>, centers: &mut PortSet, probe: &Self) {
+        let Some(i) = self.inferred_cell else { return };
+        let result = self.list_constructions[i].1;
+        let Some(&item) = probe.lists.get(&result) else {
+            return;
+        };
+        // A call can return one of its arguments. The consumer's
+        // declaration may have become the representative in the
+        // probe, so recover a shared construction by its list head.
+        let open = centers.get(&item).copied().or_else(|| {
+            self.lists
+                .iter()
+                .filter_map(|(id, &slot)| {
+                    (centers.contains(&slot) && probe.lists.get(id) == Some(&item)).then_some(slot)
+                })
+                .min()
+        });
+        if self.lists.contains_key(&result) && open.is_none() && !self.structured_cell() {
+            return;
+        }
+        let (leaf, _) = probe.list_tail(item);
+        let role = probe.role_uses(item);
+        let solved = if probe.ports[item].top {
+            Rc::new(ItemCenter::Any)
+        } else if probe.leaf(item)
+            && let Some(key) = probe.fixed_scalar_reader(std::iter::empty())(item)
+            && (matches!(key, Base::Float | Base::Rat) || role)
+        {
+            Rc::new(ItemCenter::Fixed(Bound::scalar(key)))
+        } else if (probe.declared_record_presence.contains_key(&leaf)
+            || item != leaf && probe.ports[leaf].top
+            || role && !probe.leaf(item))
+            && let Some(center) = probe.item_center(item)
+        {
+            center
+        } else {
+            let head = self.list_constructions[i].0.clone();
+            self.reserve_fields(d, head, probe, item);
+            return;
+        };
+        // The probe can choose the annotation as its representative
+        // or acquire its first list witness through a pending method.
+        // Only bind directly to an open port in the original graph.
+        if let Some(id) = open {
+            solved.bind_to(self, id, true);
+            centers.remove(&id);
+        } else {
+            let center = solved.bind_at(self, true);
+            let expected = self.list(center, false);
+            self.flow(result, expected);
+        }
+    }
+
+    pub(super) fn apply_literal_tops(&mut self, centers: &PortSet, probe: &Self) {
+        let marked = probe.top_paths_from(centers.iter().copied(), false);
+        for &id in centers {
+            if probe.ports[id].top {
+                self.annotate_top(id);
+            }
+        }
+        // The probe owns its port numbers. Copy only the skeleton
+        // leading to a top leaf. Keep each sibling open for checking.
+        let mut slots: PortMap<_> = centers.intersection(&marked).map(|&id| (id, id)).collect();
+        let mut visit: Vec<_> = slots.keys().copied().collect();
+        while let Some(id) = visit.pop() {
+            let target = slots[&id];
+            let mut child_slot = |child: Id| {
+                if marked.contains(&child) {
+                    *slots.entry(child).or_insert_with(|| {
+                        visit.push(child);
+                        self.port()
+                    })
+                } else {
+                    let slot = self.port();
+                    if probe.ports[child].top {
+                        self.annotate_top(slot);
+                    }
+                    slot
+                }
+            };
+            if let Some((head, item)) = probe.variants.get(&id) {
+                let arg = child_slot(*item);
+                self.annotate_variant(target, head.clone(), arg);
+                continue;
+            }
+            let fields = probe.products[&id]
+                .iter()
+                .map(|(key, &child)| (key.clone(), child_slot(child)))
+                .collect();
+            self.ports[target].top_skeleton = true;
+            // A solved annotation also determines which dynamic
+            // fields can be absent, even when no initial row has one.
+            if let Some(row) = probe.declared_record_presence.get(&id) {
+                self.declared_record_presence.insert(target, row.clone());
+                if let Some(keys) = probe.optional.get(&id) {
+                    self.optional.insert(target, keys.clone());
+                }
+            }
+            self.product(target, fields, false);
+        }
+        self.pending
+            .retain(|&(_, to)| !(centers.contains(&to) && self.ports[to].top));
+    }
+
+    pub(super) fn option_payload(&self, id: Id) -> Option<Id> {
+        let (head, item) = self.variants.get(&id)?;
+        self.option_head(head).then_some(*item)
+    }
+
+    pub(super) fn projects_top(&self, id: Id) -> bool {
+        self.products.contains_key(&id) || self.option_payload(id).is_some()
+    }
+
+    // Joins follow positive fields and option payloads. Only storage
+    // can descend into invariant lists once their centers are solved.
+    pub(super) fn top_paths_from(&self, roots: impl Iterator<Item = Id>, storage: bool) -> PortSet {
+        let branch = |id| self.projects_top(id) || storage && self.lists.contains_key(&id);
+        let mut parents = PortMap::<ProductLinks>::default();
+        let mut visit = Vec::new();
+        for id in roots {
+            if branch(id) {
+                parents.entry(id).or_insert_with(|| {
+                    visit.push(id);
+                    ProductLinks::new()
+                });
+            }
+        }
+        let mut tops = Vec::new();
+        while let Some(id) = visit.pop() {
+            let fields = self
+                .products
+                .get(&id)
+                .into_iter()
+                .flat_map(|xs| xs.values());
+            let items = self.lists.get(&id).filter(|_| storage);
+            for child in fields.chain(items).copied().chain(self.option_payload(id)) {
+                if self.ports[child].top {
+                    tops.push(id);
+                } else if branch(child) {
+                    parents
+                        .entry(child)
+                        .or_insert_with(|| {
+                            visit.push(child);
+                            ProductLinks::new()
+                        })
+                        .push(id);
+                }
+            }
+        }
+        let mut marked = PortSet::default();
+        while let Some(id) = tops.pop() {
+            if marked.insert(id) {
+                tops.extend_from_slice(&parents[&id]);
+            }
+        }
+
+        marked
+    }
+
+    pub(in super::super) fn solve_item_position(&mut self, id: Id) -> Option<AnyPosition> {
+        if !self.has_top || !self.solve()? || !self.projects_top(id) {
+            return None;
+        }
+        self.item_center(id)?.position()
+    }
+
+    pub(super) fn item_center(&self, root: Id) -> Option<Rc<ItemCenter>> {
+        let types = self.selection_types(&[root])?;
+        ItemCenter::read(types.first()?, None, self.option_owner).map(Rc::new)
+    }
+
+    fn top_paths(&self, root: Id, dynamic: &PortSet) -> Option<AnyPosition> {
+        if let Some(center) = self.item_center(root) {
+            return center.position();
+        }
+        // For an open product, preserve just the known paths without
+        // exporting the unsolved sibling types to another graph.
+        let mut remaining = TREE_LIMIT;
+        let mut work = vec![(root, Vec::new())];
+        let mut paths = Vec::new();
+        while let Some((id, path)) = work.pop() {
+            for (key, &child) in self.products.get(&id)? {
+                if !self.ports[child].top && !dynamic.contains(&child) {
+                    continue;
+                }
+                remaining = remaining.checked_sub(1)?;
+                let mut keys = path.clone();
+                keys.push((key.clone(), self.is_optional(id, key)));
+                let position = if self.ports[child].top {
+                    AnyPosition::Item
+                } else if self.lists.contains_key(&child) || self.variants.contains_key(&child) {
+                    self.item_center(child)?.position()?
+                } else {
+                    work.push((child, keys));
+                    continue;
+                };
+                paths.push(AnyPath { keys, position });
+            }
+        }
+        Some(AnyPosition::ProductFields {
+            paths: paths.into(),
+            layout: ProductLayout::Unknown,
+        })
+    }
+
+    fn list_tail(&self, mut item: Id) -> (Id, Vec<Container>) {
+        let mut kinds = Vec::new();
+        while !self.ports[item].top && kinds.len() < 128 {
+            let Some(&child) = self.lists.get(&item) else {
+                break;
+            };
+            let kind = self.family(item);
+            if matches!(kind, Container::Matrix | Container::Vector) {
+                break;
+            }
+            kinds.push(kind);
+            item = child;
+        }
+        (item, kinds)
+    }
+
+    // A branch or a spread can carry an established tuple list
+    // even when there is no arithmetic operator in this probe.
+    pub(super) fn tuple_join_conflict(&self, shapes: &shape::Classes) -> bool {
+        let joined: PortSet = self
+            .list_joins()
+            .filter(|&id| shapes.list(id).is_some())
+            .map(|id| shapes.representative(id))
+            .collect();
+        !joined.is_empty()
+            && self.lists.iter().any(|(&id, &item)| {
+                joined.contains(&shapes.representative(id))
+                    && matches!(shapes.head(item), shape::Shape::Conflict)
+                    && self
+                        .products
+                        .get(&item)
+                        .is_some_and(|fields| product::tuple(fields))
+                    && self.ports[item].item_origin == ItemOrigin::Declaration
+            })
+    }
+
+    // The failed closure has one conflicting class. An unfinished
+    // nominal projection is not evidence of incompatible tuple widths.
+    fn conflicting_tuple_widths(&self, shapes: &shape::Classes) -> bool {
+        let mut first = None;
+        self.products.iter().any(|(&id, fields)| {
+            product::tuple(fields)
+                && matches!(shapes.head(id), shape::Shape::Conflict)
+                && (self.provided.contains(&id)
+                    || self.declared_record_presence.contains_key(&id)
+                    || self.ports[id].item_origin == ItemOrigin::Declaration)
+                && *first.get_or_insert(fields.len()) != fields.len()
+        })
+    }
+
+    // §6.5. Competing construction bounds can still form a union.
+    // A shared sequence with an established item must preserve its
+    // fixed heads. Follow the fields of the declared view only.
+    pub(super) fn sequence_conflict(&self, shapes: &shape::Classes) -> bool {
+        let receivers: PortSet = self
+            .operators
+            .iter()
+            .filter_map(|&(id, _, op)| {
+                (op == Arithmetic::Add && shapes.list(id).is_some())
+                    .then(|| shapes.representative(id))
+            })
+            .collect();
+        let established = |item: Id| {
+            let mut left = TREE_LIMIT;
+            self.ports[item].item_origin == ItemOrigin::Declaration
+                || self.pinned_item(item, 0, &mut left, &|_| None).is_some()
+        };
+        let mut todo = Vec::new();
+        if self.lists.len() > 1 && self.conflicting_tuple_widths(shapes) {
+            todo = self.shared_centers(shapes, &established);
+            todo.retain(|&item| established(item));
+        }
+        if !receivers.is_empty() {
+            for (&id, &item) in &self.lists {
+                if receivers.contains(&shapes.representative(id)) && established(item) {
+                    todo.push(item);
+                }
+            }
+        }
+        let mut seen = PortSet::default();
+        while let Some(item) = todo.pop() {
+            if !seen.insert(item) || self.ports[item].top {
+                continue;
+            }
+            if matches!(shapes.head(item), shape::Shape::Conflict) {
+                return true;
+            }
+            if let Some(row) = self.declared_record_presence.get(&item) {
+                todo.extend(
+                    row.written
+                        .keys()
+                        .filter_map(|k| self.declared_field_port(item, k)),
+                );
+            } else if let Some(fields) = self.products.get(&item) {
+                todo.extend(fields.values().copied());
+            }
+            if let Some(&child) = self.lists.get(&item) {
+                todo.push(child);
+            } else if let Some((head, child)) = self.variants.get(&item)
+                && self.option_head(head)
+            {
+                todo.push(*child);
+            }
+        }
+        false
+    }
+
+    // Reopened weak rows own their fields separately from the
+    // structural ports allocated by width alignment.
+    fn declared_field_port(&self, id: Id, key: &Field) -> Option<Id> {
+        self.shared_fields
+            .get(&(id, key.clone()))
+            .or_else(|| self.products.get(&id)?.get(key))
+            .copied()
+    }
+
+    fn pinned_item(
+        &self,
+        id: Id,
+        depth: usize,
+        left: &mut usize,
+        scalar: &impl Fn(Id) -> Option<Base>,
+    ) -> Option<()> {
+        if depth > 128 {
+            return None;
+        }
+        *left = left.checked_sub(1)?;
+        let p = &self.ports[id];
+        if p.top
+            || (p.upper == Some(p.lower) && p.lower != Bound::NEVER)
+            // The invariant representative can be a sibling of the
+            // annotation. Require an actual producer at that bound.
+            || p.upper.is_some_and(|b| scalar(id).map(Bound::scalar) == Some(b))
+            || self.declared_record_presence.contains_key(&id)
+            // An established nominal head is fixed even when its
+            // declaration has no scalar type arguments.
+            || self.variants.get(&id).is_some_and(|(head, _)| {
+                matches!(head.owner, Nominal::Projected(_) | Nominal::Struct { .. })
+            })
+        {
+            Some(())
+        } else if let Some(&item) = self.lists.get(&id) {
+            self.pinned_item(item, depth + 1, left, scalar)
+        } else if let Some((head, item)) = self.variants.get(&id)
+            && self.option_head(head)
+        {
+            self.pinned_item(*item, depth + 1, left, scalar)
+        } else {
+            let fields = self.products.get(&id)?;
+            // Common fields alone do not close a row. In particular,
+            // two disjoint records have no common keys, not an explicit
+            // demand for the empty record. Preserve the source layout.
+            if fields.is_empty()
+                || !product::tuple(fields)
+                    && !self.closed_product(id)
+                    && !self.fixed_record_sources(id)
+            {
+                return None;
+            }
+            for &field in fields.values() {
+                self.pinned_item(field, depth + 1, left, scalar)?;
+            }
+            Some(())
+        }
+    }
+
+    // §4b.1, ArrayVariance.reopen. A fresh mutable binding can keep
+    // an established element type across roots. The source constructor
+    // remains only a lower bound. Never seal a literal's weak variable
+    // just because the initializer has a concrete scalar tag.
+    fn copied_sequence(&self, kind: Container, item: Id) -> Option<Rc<ItemCenter>> {
+        let p = &self.ports[item];
+        let center = if p.top {
+            Rc::new(ItemCenter::Any)
+        } else if let Some(b) = p.upper
+            && b != Bound::NEVER
+            && p.lower == b
+        {
+            Rc::new(ItemCenter::Fixed(b))
+        } else if self.projects_top(item) || self.lists.contains_key(&item) {
+            let mut left = TREE_LIMIT;
+            let pinned = self
+                .pinned_item(
+                    item,
+                    0,
+                    &mut left,
+                    &self.fixed_scalar_reader(std::iter::empty()),
+                )
+                .is_some();
+            if !pinned && !self.has_top {
+                return None;
+            }
+            let center = self.item_center(item)?;
+            if !pinned {
+                center.position()?;
+            }
+            center
+        } else {
+            return None;
+        };
+        Some(Rc::new(ItemCenter::List(kind, center)))
+    }
+
+    // §3c.6, §4b.1, ArrayVariance.copy_iff. A mutable location gets
+    // one instance even for []. Keep an open element coordinate across
+    // statement graphs, just as for an ordinary nonempty literal.
+    pub(in super::super) fn share_cell(
+        &mut self,
+        root: &Node,
+        store: &mut stored::Store,
+        groups: &mut weak::Groups,
+    ) {
+        let Some(i) = self.inferred_cell.take() else {
+            return;
+        };
+        let (_, id) = self.list_constructions[i];
+        let Some(&item) = self.lists.get(&id) else {
+            return;
+        };
+        if Some(id) != self.initializer {
+            return;
+        }
+        let kind = match self.family(id) {
+            Container::List => Container::List,
+            Container::Array | Container::Literal => Container::Literal,
+            _ => return,
+        };
+        if let Some(center) = self.copied_sequence(kind, item) {
+            let (head, _) = self.list_constructions.swap_remove(i);
+            self.top_cells.push((head, center));
+            // Top can have been inferred from a later use of a weak
+            // construction. Choosing its packet layout must not sever
+            // the original element coordinate.
+            if !self.ports[item].top {
+                return;
+            }
+        }
+        self.bind_value(id);
+        if let Some(slot) = self.share_list(id, groups) {
+            store.cell_items.insert(root.clone(), (slot, kind));
+        }
+    }
+
+    pub(in super::super) fn list_join_site(&mut self, site: &Node, id: Id, any: bool) {
+        // A list of options can also need distinct payload layouts,
+        // e.g. just xs and just 0, without any product in the graph.
+        if any || self.lists.len() >= 2 && (!self.products.is_empty() || !self.variants.is_empty())
+        {
+            self.list_constructions.push((site.clone(), id));
+        }
+    }
+
+    // Only a solved invariant center licenses heterogeneous storage.
+    // Seeing an unrelated any elsewhere in the file is insufficient.
+    pub(in super::super) fn take_top_lists(&mut self) -> Vec<(Node, AnyPosition)> {
+        let mut sites = std::mem::take(&mut self.top_lists);
+        if !self.has_top && self.product_bounds.is_empty() {
+            self.list_constructions.clear();
+            return sites;
+        }
+        // A list of lists must re-open the inner list with its own
+        // projection. Stop at the first non-list or opaque item. Use
+        // the column projection depth bound for cyclic or deep graphs.
+        let mut cells = Vec::new();
+        let mut chains = Vec::new();
+        for (node, id) in std::mem::take(&mut self.list_constructions) {
+            if !self.has_top
+                && node.kind() != K::IdentifierPattern
+                && !self.covariant_joins.contains(&id)
+            {
+                continue;
+            }
+            // A binding can inherit any from another location. Only the
+            // solved type warrants an opaque cell, never a runtime tag.
+            if node.kind() == K::IdentifierPattern {
+                if self.ports[id].top {
+                    self.top_cells.push((node, Rc::new(ItemCenter::Any)));
+                    continue;
+                }
+                if self.projects_top(id) {
+                    cells.push((node, id));
+                    continue;
+                }
+            }
+            let Some(item) = self.lists.get(&id).copied() else {
+                continue;
+            };
+            let (item, kinds) = self.list_tail(item);
+            chains.push((node, item, kinds));
+        }
+        let dynamic = if self.has_top {
+            self.top_paths_from(
+                cells
+                    .iter()
+                    .map(|(_, id)| *id)
+                    .chain(chains.iter().map(|(_, item, _)| *item)),
+                true,
+            )
+        } else {
+            PortSet::default()
+        };
+        for (node, id) in cells {
+            if dynamic.contains(&id)
+                && let Some(fields) = self.item_center(id)
+            {
+                self.top_cells.push((node, fields));
+            }
+        }
+        for (node, item, kinds) in chains {
+            // A mutable copy of an unannotated list needs tags too.
+            // Recover those paths from the solved finite alternatives.
+            let mut top = if self.ports[item].top {
+                AnyPosition::Item
+            } else if dynamic.contains(&item)
+                && let Some(fields) = self.top_paths(item, &dynamic)
+            {
+                fields
+            } else if !self.product_bounds.is_empty()
+                && let Some(fields) = self.item_center(item).and_then(|c| c.position())
+            {
+                fields
+            } else {
+                continue;
+            };
+            for kind in kinds.into_iter().rev() {
+                top = AnyPosition::ListElement {
+                    kind,
+                    element: Rc::new(top),
+                };
+            }
+            sites.push((node, top));
+        }
+        sites
+    }
+
     pub fn empty_site(&mut self, id: Id, node: &Node) {
         if self.ports[id].result == ResultKind::Empty {
             self.column_site(node, id, None, None);
@@ -35,16 +1169,17 @@ impl Graph {
 
     // §4.7. Allocate one weak coordinate per unpinned invariant center.
     // A use of an alias reconnects to it through the captured constraints.
-    pub fn share_list(&mut self, id: Id, groups: &mut weak::Groups) {
-        if let Some(&center) = self.lists.get(&id)
-            && self.ports[id].result != ResultKind::Empty
-            && self.ports[center].upper.is_none()
-            && !self.shared.values.values().any(|&i| i == center)
-        {
-            self.shared
-                .values
-                .insert((groups.shared_center(), center), center);
+    pub(super) fn share_list(&mut self, id: Id, groups: &mut weak::Groups) -> Option<stored::Slot> {
+        let center = *self.lists.get(&id)?;
+        if self.ports[id].result == ResultKind::Empty || self.ports[center].upper.is_some() {
+            return None;
         }
+        if let Some((&slot, _)) = self.shared.values.iter().find(|&(_, &i)| i == center) {
+            return Some(slot);
+        }
+        let slot = (groups.shared_center(), center);
+        self.shared.values.insert(slot, center);
+        Some(slot)
     }
 
     pub fn bind_value(&mut self, id: Id) {
@@ -155,35 +1290,83 @@ impl Graph {
         Some(())
     }
 
+    // A concrete first input does not determine a keyed dictionary.
+    // A scheme may retain a closed scalar while the key stays open.
+    pub(super) fn fixed_receiver(&self, lower: Bound, key: Option<&Selector>) -> bool {
+        let Some(selector) = key else { return false };
+        let role = selector.role_id();
+        lower
+            .scalars
+            .sole_atom()
+            .is_some_and(|b| lower == Bound::scalar(b) && self.scalar_methods.has_receiver(b, role))
+    }
+
+    // A matching field was already selected before a dictionary
+    // request was emitted. Neither an open row demand nor a mere
+    // product skeleton is evidence of a concrete receiver.
+    fn missing_element_method(&self, source: Id) -> bool {
+        self.variants
+            .get(&source)
+            .is_some_and(|(head, _)| self.option_head(head) && head.layout.is_none())
+            || self.products.contains_key(&source) && self.known_record_sources(source)
+    }
+
     // §6.2, Qualified.unique_exact. A missing implementation on a
     // closed receiver is an error even if the function is never used.
     // Only a concrete producer can close the demand, never an upper bound.
     pub(super) fn resolve_scalar_elements(&mut self) -> Option<bool> {
-        // A later instantiation cannot replace an Index dictionary with
-        // an unrelated structural field of the same name (§6.4).
+        // A later instantiation cannot replace a selected Index or Fold
+        // dictionary with a field of the same name (§6.4).
         if self.elements.iter().any(|(source, key, _)| {
-            key.is_some()
-                && (self.products.contains_key(source) || self.ports[*source].arrow.is_some())
+            key.as_ref().is_none_or(|k| k.declaration.is_none())
+                && self.missing_element_method(*source)
         }) {
             return Some(false);
         }
-        if self.elements.is_empty() || !self.ports.iter().any(|p| p.lower != Bound::NEVER) {
+        for (source, key, _) in &mut self.elements {
+            let Some(selector) = key else { continue };
+            if self.products.contains_key(source) || self.ports[*source].arrow.is_some() {
+                return Some(false);
+            }
+            // A nominal argument carries its layout. Once its shape is
+            // known, a binary method needs no scalar dispatch site in
+            // the stored interface. Unary sites also own diagnostics.
+            if selector.unary().is_none() && self.variants.contains_key(&selector.port) {
+                selector.member = None;
+            }
+        }
+        if self.elements.is_empty()
+            || self.product_bounds.is_empty() && !self.ports.iter().any(|p| p.lower != Bound::NEVER)
+        {
             return Some(true);
         }
         let inputs = self.element_inputs();
         for (source, key, item) in std::mem::take(&mut self.elements) {
             let mut lower = Bound::default();
             let mut open = false;
+            let check_bounds = !self.product_bounds.is_empty()
+                && key.as_ref().is_none_or(|k| k.declaration.is_none());
+            let mut missing = false;
             visit(
                 source,
                 |i| &self.ports[i].before,
                 |i| {
                     lower = lower.join(self.ports[i].lower);
                     open |= self.ports[i].waiting(inputs.contains(&i));
+                    if check_bounds && let Some(bounds) = self.product_bounds.get(&i) {
+                        missing |= bounds.iter().any(|&id| self.missing_element_method(id));
+                    }
                 },
             );
+            if missing {
+                return Some(false);
+            }
             if key.is_some() {
-                if !open && lower != Bound::NEVER && !lower.scalars.contains(Base::Str) {
+                if !open
+                    && lower != Bound::NEVER
+                    && !lower.scalars.contains(Base::Str)
+                    && !self.fixed_receiver(lower, key.as_ref())
+                {
                     return Some(false);
                 }
                 self.elements.push((source, key, item));
@@ -211,6 +1394,16 @@ impl Graph {
         Some(true)
     }
 
+    pub(in super::super) fn list_center(&self, id: Id) -> Option<Id> {
+        self.lists.get(&id).copied()
+    }
+
+    pub(in super::super) fn pattern_list(&mut self, center: Id) -> Id {
+        let id = self.list(center, false);
+        self.ports[id].explicit_item_reads_only = true;
+        id
+    }
+
     pub fn list(&mut self, center: Id, provided: bool) -> Id {
         let id = self.port();
         self.bind_list(id, center, provided);
@@ -224,16 +1417,23 @@ impl Graph {
     }
 
     pub fn pin_list(&mut self, id: Id, item: Bound, input: bool) {
-        let center = self.literal(item);
-        self.require(center, item);
+        // A declared scalar element supplies an exact type. Like a
+        // scalar field, it can select its operator before a call.
+        let center = self.port();
+        self.annotate(center, item);
         self.ports[center].list_pin = true;
         self.bind_list(id, center, input);
+    }
+
+    pub fn pin_list_annotation(&mut self, d: &Driver<'_>, id: Id, item: Bound, site: &Node) {
+        self.pin_list(id, item, false);
+        self.demand_site(d, self.lists[&id], item, site, OriginKind::TypeAnnotation);
     }
 }
 
 #[derive(Default)]
 pub(super) struct Centers {
-    parent: HashMap<Id, Id>,
+    parent: PortMap<Id>,
 }
 
 impl Centers {
@@ -259,7 +1459,13 @@ impl Centers {
             (Some(&a), Some(&b)) => {
                 let (x, y) = (self.root(a), self.root(b));
                 if x != y {
-                    self.parent.insert(x.max(y), x.min(y));
+                    // §4.3, §4b.1. A closed row supplies the layout of
+                    // the invariant item. An earlier producer can omit
+                    // optional fields or carry hidden ones. Forwarding
+                    // only the presence flags loses their payload ports.
+                    let order = |id| (!g.declared_record_presence.contains_key(&id), id);
+                    let (root, child) = if order(x) < order(y) { (x, y) } else { (y, x) };
+                    self.parent.insert(child, root);
                     // ListFlow.invariant. Upper bounds travel backwards
                     // through both endpoints, even after reopening.
                     let (forward, backward) =
@@ -287,11 +1493,50 @@ impl Centers {
         Some(())
     }
 
-    pub(super) fn finish(mut self, g: &mut Graph) {
-        if !self.parent.is_empty() {
-            for item in g.lists.values_mut() {
-                *item = self.root(*item);
+    pub(super) fn finish(mut self, g: &mut Graph) -> bool {
+        if self.parent.is_empty() {
+            return true;
+        }
+        let mut rows = Vec::new();
+        for item in g.lists.values_mut() {
+            let root = self.root(*item);
+            if root != *item {
+                g.ports[root].item_origin =
+                    g.ports[root].item_origin.max(g.ports[*item].item_origin);
+            }
+            if root != *item && g.declared_record_presence.contains_key(item) {
+                rows.push((*item, root));
+            }
+            *item = root;
+        }
+        // §4b.1. Width applies when constructing each item. Joining two
+        // declared element types must preserve every written key and
+        // its presence, through tuples and nested records alike.
+        let mut seen = HashSet::new();
+        while let Some((from, to)) = rows.pop() {
+            if from == to || !seen.insert((from, to)) {
+                continue;
+            }
+            let Some(row) = g.declared_record_presence.get(&from).cloned() else {
+                continue;
+            };
+            let declared = g
+                .declared_record_presence
+                .entry(to)
+                .or_insert_with(|| row.clone());
+            if !Arc::ptr_eq(declared, &row) && declared.written != row.written {
+                return false;
+            }
+            for key in row.written.keys() {
+                if let (Some(x), Some(y)) = (
+                    g.declared_field_port(from, key),
+                    g.declared_field_port(to, key),
+                ) && g.declared_record_presence.contains_key(&x)
+                {
+                    rows.push((x, y));
+                }
             }
         }
+        true
     }
 }

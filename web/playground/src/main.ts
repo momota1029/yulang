@@ -1,6 +1,7 @@
 import { examples, type Category, type CategoryFilter } from "./examples";
 import { assistance, type Analysis, type Member } from "./assist";
 import { highlight } from "./highlight";
+import { setupOutput } from "./repl";
 import { renderDiagnosticSourceFrame, renderRelatedDiagnostics } from "./diagnostic";
 import type { Response } from "./response";
 import "./style.css";
@@ -18,7 +19,7 @@ type MessageKey =
     | "running"
     | "result"
     | "types"
-    | "typesAria"
+    | "output"
     | "examples"
     | "exampleSearchPlaceholder"
     | "exampleSearchAria"
@@ -40,9 +41,9 @@ const messages: Record<Lang, Record<MessageKey, string>> = {
         stop: "停止",
         spec: "仕様",
         running: "実行中",
-        result: "評価",
+        result: "実行結果",
         types: "型",
-        typesAria: "型推論",
+        output: "出力",
         examples: "例",
         exampleSearchPlaceholder: "例を検索",
         exampleSearchAria: "例を名前で検索",
@@ -65,7 +66,7 @@ const messages: Record<Lang, Record<MessageKey, string>> = {
         running: "Running",
         result: "Eval",
         types: "Types",
-        typesAria: "Type inference",
+        output: "Output",
         examples: "Examples",
         exampleSearchPlaceholder: "Search examples",
         exampleSearchAria: "Search examples by name",
@@ -138,6 +139,7 @@ let activeTheme: ThemeChoice = resolveInitialTheme();
 let worker: Worker | undefined;
 let isRunning = false;
 let latestRun: { output: Response; source: string } | undefined;
+const outputTabs = setupOutput(sourceInput);
 
 const assist = assistance(sourceInput, editorHighlightContent, syncEditorLayout, (revision,memberStart) => {
     try {
@@ -153,6 +155,7 @@ loadExample(0);
 runSource();
 
 sourceInput.addEventListener("input", () => {
+    outputTabs.sourceChanged();
     invalidateRun();
     assist.change();
     scheduleRenderColor();
@@ -182,6 +185,7 @@ function invalidateRun(): void {
 
 function runSource(): void {
     invalidateRun();
+    outputTabs.showResult();
     const source = sourceInput.value;
     renderColor();
     showRunLoading();
@@ -231,9 +235,11 @@ function renderRunOutput(): void {
     }
     if (output.failed !== undefined) {
         result.textContent = output.failed;
+        types.textContent = t("unavailable");
         return;
     }
     if (output.error) {
+        types.textContent = t("unavailable");
         const { start, end, message, hint, related } = output.error;
         result.textContent = output.stdout + message;
         if (start !== null && end !== null) {
@@ -259,7 +265,7 @@ function renderRunOutput(): void {
     types.textContent = output.types.length
         ? output.types.map(([name, ty]) => name + ": " + (ty ?? t("unavailable"))).join("\n")
         : t("noExportedTypes");
-    console.debug("Yulang", {cached: output.cached, replayed: output.replayed, workerMs: output.workerMs});
+    console.debug("Yuami", {cached: output.cached, replayed: output.replayed, workerMs: output.workerMs});
 }
 function setupModes(): void {
     const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>(".modes [role=tab]"));
@@ -273,7 +279,7 @@ function setupModes(): void {
                 option.tabIndex = chosen ? 0 : -1;
                 requireElement<HTMLElement>("#" + option.getAttribute("aria-controls")).hidden = !chosen;
             }
-            document.title = isMark ? "Yumark Playground" : "Yulang Playground";
+            document.title = isMark ? "Yumark Playground" : "Yuami Playground";
             // Keep both editors alive when switching. In particular the first
             // page visit must not fetch the typesetter, fonts or manuscript.
             if (isMark && !preview.hasAttribute("src")) preview.src = "./yumark/index.html";
@@ -345,7 +351,7 @@ function setTheme(choice: ThemeChoice): void {
     try {
         localStorage.setItem("yulang-playground-theme", choice);
     } catch (error) {
-        console.warn("Yulang theme persistence failed", error);
+        console.warn("Yuami theme persistence failed", error);
     }
     applyTheme();
 }
@@ -394,7 +400,7 @@ function setLanguage(lang: Lang): void {
     try {
         localStorage.setItem("yulang-playground-lang", lang);
     } catch (error) {
-        console.warn("Yulang language persistence failed", error);
+        console.warn("Yuami language persistence failed", error);
     }
     applyLanguage();
     renderExamplePicker();
@@ -402,6 +408,7 @@ function setLanguage(lang: Lang): void {
 }
 
 function applyLanguage(): void {
+    outputTabs.language(activeLang);
     document.documentElement.lang = activeLang;
     document.documentElement.dataset.lang = activeLang;
     translatableNodes.forEach((node) => {
@@ -509,6 +516,7 @@ function renderExampleButtons(): void {
 function loadExample(index: number): void {
     activeExampleIndex = index;
     sourceInput.value = examples[index].source;
+    outputTabs.sourceChanged();
     assist.change();
     editorSurface.scrollTop = 0;
     editorSurface.scrollLeft = 0;
@@ -553,7 +561,7 @@ function renderNotRunYet(): void {
     result.removeAttribute("aria-busy");
     types.removeAttribute("aria-busy");
     result.textContent = t("notRunYet");
-    types.textContent = "";
+    types.textContent = t("notRunYet");
 }
 
 function updateRunButton(): void {

@@ -1,6 +1,13 @@
 //! Read operations before any handler or call site. The mark is stable
 //! for the declaration, independent of the position of its first use.
-use super::super::super::{acts, branch::condition, children, expressions::strip};
+use super::super::super::{
+    acts,
+    aliases::{after_path, atomic, has_path},
+    branch::condition,
+    children,
+    expressions::strip,
+    modules::NameMap,
+};
 use super::*;
 use crate::effect::call::Permission;
 
@@ -12,10 +19,19 @@ pub(in super::super) struct Catalog {
     pub(super) errors: errors::Errors,
     names: HashMap<String, (u64, usize)>,
     // Keyed by spelling first so global lookups need no ancestor walk.
-    scoped: HashMap<String, HashMap<Node, (u64, usize)>>,
+    scoped: NameMap<rustc_hash::FxHashMap<Node, (u64, usize)>>,
+    // A manuscript anchor also declares a file-local operation family.
+    references: std::collections::HashSet<u64>,
+    // Declarations of a program of several modules, by the module that
+    // sees them. A child module registers its own under their keys.
+    modules: Rc<EffectNames>,
+    labels: HashMap<u64, String>,
     pub(super) methods: super::methods::Methods,
-    imports: HashMap<String, (Node, u64, usize)>,
+    imports: NameMap<(Node, u64, usize)>,
     operation_exports: HashMap<&'static str, HashMap<String, usize>>,
+    // A library may expose the effect in a signature but keep the
+    // operations implementing its public functions inside the module.
+    local_operations: HashMap<usize, Node>,
     pub(in super::super) lexical_arm_exports: Rc<HashMap<Node, String>>,
     // Host capabilities belong to declaration identities. A local
     // declaration with the same spelling is an ordinary effect.
@@ -26,6 +42,8 @@ pub(in super::super) struct Catalog {
     pub(super) hosts: HashMap<usize, HostOp>,
     pub(super) instances: HashMap<u64, Vec<Node>>,
     by_parent: HashMap<u64, HashMap<String, usize>>,
+    // Shared with inference graphs. Singleton parents need no expansion.
+    pub(in super::super) siblings: Rc<HashMap<u64, Box<[u64]>>>,
     pub(super) ops: Vec<Signature>,
     pub(super) replies: HashMap<usize, Payload>,
     named_replies: Vec<(usize, Node)>,
@@ -154,7 +172,7 @@ impl Catalog {
         base: usize,
         position: Option<usize>,
     ) -> Check<()> {
-        self.declare_in(node, types, base, position, None, false)
+        self.declare_in(node, types, base, position, None, None)
     }
 
     pub(in super::super) fn declare_script_act(
@@ -163,8 +181,13 @@ impl Catalog {
         types: &declarations::Scope,
         base: usize,
         position: Option<usize>,
+        module: Option<(String, &str)>,
     ) -> Check<()> {
-        self.declare_in(node, types, base, position, None, true)
+        self.declare_in(node, types, base, position, None, Some(module))
+    }
+
+    pub(in super::super) fn install_names(&mut self, names: Rc<EffectNames>) {
+        self.modules = names;
     }
 
     pub(in super::super) fn declare_reference(
@@ -179,10 +202,11 @@ impl Catalog {
         if self.names.contains_key(name) {
             return Err(error(site, Cause::Duplicate(name.into())));
         }
-        self.declare_script_act(act, types, base, Some(position))?;
+        self.declare_script_act(act, types, base, Some(position), None)?;
         // The authored file and the instantiated companion see exactly
         // the same family. A sibling file with this spelling has its own.
         let family = self.names.remove(name).unwrap();
+        self.references.insert(family.0);
         let scopes = self.scoped.entry(name.into()).or_default();
         scopes.insert(act.clone(), family);
         if scopes
@@ -192,6 +216,21 @@ impl Catalog {
             return Err(error(site, Cause::Duplicate(name.into())));
         }
         Ok(())
+    }
+
+    /// A local reference can have the spelling of a type in the prelude.
+    /// Resolve its own operations on both the generated companion and the
+    /// authored file, without hiding other members such as result::ok.
+    pub(in super::super) fn reference_operation(
+        &self,
+        owner: &str,
+        member: &str,
+        site: &Node,
+    ) -> bool {
+        !self.references.is_empty()
+            && self.family(owner, site).is_some_and(|(parent, _)| {
+                self.references.contains(&parent) && self.by_parent[&parent].contains_key(member)
+            })
     }
 
     pub(in super::super) fn has_unresolved_replies(&self) -> bool {
@@ -245,7 +284,7 @@ impl Catalog {
         self.return_rows.get(&id).map_or(&[], |row| row.as_ref())
     }
 
-    pub(in super::super) fn host_act(
+    pub(in super::super) fn library_act(
         &mut self,
         node: &Node,
         types: &declarations::Scope,
@@ -255,7 +294,7 @@ impl Catalog {
     ) -> Check<()> {
         let name = identifier(&node.first_child().ok_or_else(|| unsupported(node))?)?;
         let qualified = format!("{path}::{name}");
-        self.declare_in(node, types, base, None, Some((path, attached)), false)?;
+        self.declare_in(node, types, base, None, Some((path, attached)), None)?;
         let (parent, arity) = self
             .names
             .remove(&qualified)
@@ -300,14 +339,21 @@ impl Catalog {
         }
         self.imports.insert(qualified.clone(), entry.clone());
         self.imports.insert(name, entry);
+        if !tokens(node).any(|t| t.text() == "host") {
+            return Ok(());
+        }
         let ops = &self.by_parent[&parent];
-        if qualified == "std::yumark::resource"
-            && ops.len() == 1
-            && let Some(&id) = ops.get("read")
-            && let (Ty::Scalar(Base::Str), Ty::Scalar(Base::Str)) =
-                (self.ops[id].input, self.ops[id].output)
-        {
-            self.hosts.insert(id, HostOp::Resource);
+        if let Some((name, op)) = match qualified.as_str() {
+            "std::yumark::resource" => Some(("read", HostOp::Resource)),
+            "std::window::host::surface" => Some(("exchange", HostOp::Window)),
+            _ => None,
+        } {
+            let text = Ty::Scalar(Base::Str);
+            let &id = ops.get(name).ok_or_else(|| unsupported(node))?;
+            if ops.len() != 1 || (self.ops[id].input, self.ops[id].output) != (text, text) {
+                return Err(unsupported(node));
+            }
+            self.hosts.insert(id, op);
             return Ok(());
         }
         if qualified == "std::yumark::layout" {
@@ -341,7 +387,7 @@ impl Catalog {
         }
         if matches!(
             qualified.as_str(),
-            "std::io::process::process" | "std::io::env::env"
+            "std::io::process::process" | "std::io::env::env" | "std::io::http::http"
         ) && ops.len() == 1
         {
             return Ok(());
@@ -437,8 +483,10 @@ impl Catalog {
         base: usize,
         position: Option<usize>,
         module: Option<(&str, &attached::Catalog)>,
-        script_act: bool,
+        // An act of the program, with its key and path in a child module.
+        script: Option<Option<(String, &str)>>,
     ) -> Check<()> {
+        let script_act = script.is_some();
         let [head, block] = children(node, [K::TypeExpression, K::IndentedStatementBlock])?;
         let mut params = HashMap::new();
         for arg in head.children() {
@@ -456,20 +504,20 @@ impl Catalog {
         }
         let name = identifier(&head)?;
         let key = module.map(|(path, _)| format!("{path}::{name}"));
-        let parent = self.register_in(
-            &head,
-            key.as_deref().unwrap_or(&name),
-            base,
-            params.len(),
-            position.and_then(|_| node.ancestors().find(|n| n.kind() == K::ModDeclaration)),
-        )?;
+        let parent = if let Some((key, path)) = script.flatten() {
+            self.register_child(&head, key, path, base, params.len())?
+        } else {
+            let key = key.as_deref().unwrap_or(&name);
+            self.register(&head, key, base, params.len())?
+        };
         let family = (!params.is_empty()).then(|| {
             Arc::new(rows::Family {
-                name: name.clone(),
+                name: self.label(parent, &name).to_owned(),
                 arity: params.len(),
             })
         });
-        let ordinary_script = script_act && !tokens(node).any(|t| t.text() == "host");
+        let host = tokens(node).any(|t| t.text() == "host");
+        let ordinary_script = script_act && !host;
         let mut entries = HashMap::new();
         for stmt in acts::statements(&block) {
             let binding = one(&stmt, K::BindingStatement)?;
@@ -500,7 +548,7 @@ impl Catalog {
             let [id, ann] = children(&pat, [K::IdentifierPattern, K::PatternTypeAnnotation])?;
             let key = identifier(&id)?;
             let sig = one(&ann, K::TypeExpression)?;
-            let mut parts = sig.children().peekable();
+            let mut parts = after_path(&sig).peekable();
             let arg = parts.next_if(|n| Ty::argument(n) || n.kind() == K::NamedRecordType);
             let arrow = parts
                 .next()
@@ -510,7 +558,12 @@ impl Catalog {
                 return Err(unsupported(&sig));
             }
             let mut locals = HashMap::new();
-            let (input, payload) = if let Some((net::MODULE, attached)) = module
+            let (input, payload) = if let Some((system::HTTP, attached)) = module {
+                (
+                    Ty::Packet(self.ops.len()),
+                    Payload::http(arg.as_ref().ok_or_else(|| unsupported(&sig))?, attached)?,
+                )
+            } else if let Some((net::MODULE, attached)) = module
                 && name == "server"
                 && key == "respond"
             {
@@ -560,7 +613,7 @@ impl Catalog {
                 return Err(unsupported(&sig));
             }
             let result = one(&arrow, K::TypeExpression)?;
-            let mut fields = result.children().peekable();
+            let mut fields = after_path(&result).peekable();
             let return_row = fields.next_if(|n| n.kind() == K::BracketRow);
             let result_arg = fields.next_if(|n| {
                 Ty::argument(n)
@@ -598,7 +651,9 @@ impl Catalog {
                 output
             } else if let Some((net::MODULE, attached)) = module {
                 net::output(&result, attached)?
-            } else if let Some((path @ (system::PROCESS | system::ENV), attached)) = module {
+            } else if let Some((path @ (system::PROCESS | system::ENV | system::HTTP), attached)) =
+                module
+            {
                 system::output(path, &result, attached)?
             } else if let Some((path, attached)) = module
                 && types.path_layout.is_some()
@@ -652,7 +707,9 @@ impl Catalog {
                             && tokens(&result).map(|t| t.kind()).eq([K::Identifier])
                             && result.children().all(|n| n.kind() == K::TypePathTail) =>
                     {
-                        self.named_replies.push((self.ops.len(), result.clone()));
+                        let declared = types.aliases.declared_at(&result);
+                        let declared = declared.unwrap_or_else(|| result.clone());
+                        self.named_replies.push((self.ops.len(), declared));
                         Ty::UnresolvedReply
                     }
                     Err(err) => return Err(err),
@@ -670,6 +727,15 @@ impl Catalog {
             };
             if entries.insert(key.clone(), self.ops.len()).is_some() {
                 return Err(error(&id, Cause::Duplicate(key)));
+            }
+            if module.is_some()
+                && !host
+                && binding
+                    .first_child()
+                    .is_some_and(|header| tokens(&header).any(|t| t.kind() == K::OurKw))
+            {
+                self.local_operations
+                    .insert(self.ops.len(), node.ancestors().last().unwrap());
             }
             self.ops.push(Signature {
                 family: family.clone(),
@@ -690,33 +756,32 @@ impl Catalog {
         base: usize,
         arity: usize,
     ) -> Check<u64> {
-        self.register_in(site, name, base, arity, None)
-    }
-
-    fn register_in(
-        &mut self,
-        site: &Node,
-        name: &str,
-        base: usize,
-        arity: usize,
-        scope: Option<Node>,
-    ) -> Check<u64> {
         if matches!(name, "builtin" | "_") {
             return Err(unsupported(site));
         }
         let parent = (base + self.by_parent.len()) as u64;
-        let entry = (parent, arity);
-        let prior = match scope {
-            Some(owner) => self
-                .scoped
-                .entry(name.to_owned())
-                .or_default()
-                .insert(owner, entry),
-            None => self.names.insert(name.to_owned(), entry),
-        };
+        let prior = self.names.insert(name.to_owned(), (parent, arity));
         if prior.is_some() {
             return Err(error(site, Cause::Duplicate(name.into())));
         }
+        Ok(parent)
+    }
+
+    pub(super) fn register_child(
+        &mut self,
+        site: &Node,
+        key: String,
+        path: &str,
+        base: usize,
+        arity: usize,
+    ) -> Check<u64> {
+        let name = path.rsplit("::").next().unwrap_or(path);
+        if matches!(name, "builtin" | "_") {
+            return Err(unsupported(site));
+        }
+        let parent = (base + self.by_parent.len()) as u64;
+        self.names.insert(key, (parent, arity));
+        self.labels.insert(parent, path.to_owned());
         Ok(parent)
     }
 
@@ -758,22 +823,125 @@ impl Catalog {
         }
     }
 
+    // A compiler-supplied handler must see its own operations without
+    // introducing either short or qualified names in the client.
+    pub(in super::super) fn private_imports(&mut self, module: &Node, path: &str) {
+        for (name, family) in self.names.drain() {
+            for key in [format!("{path}::{name}"), name] {
+                self.scoped
+                    .entry(key)
+                    .or_default()
+                    .insert(module.clone(), family);
+            }
+        }
+    }
+
     // §2.2. Revisited annotations resolve in their declaring module, even
     // when instantiation or dispatch occurs in a different module.
-    fn scoped_family(&self, name: &str, site: &Node) -> Option<(u64, usize)> {
+    fn scoped_family(
+        &self,
+        name: &str,
+        site: &Node,
+        slot: Option<&EffectSlot>,
+    ) -> Option<(u64, usize)> {
+        if let Some(EffectSlot::Known(key)) = slot
+            && let Some(entry) = self.names.get(key)
+        {
+            return Some(*entry);
+        }
         let owners = self.scoped.get(name)?;
         site.ancestors().find_map(|node| owners.get(&node).copied())
     }
 
+    /// The name that identifies an effect wherever it is shown.
+    pub(in super::super) fn label<'a>(&'a self, parent: u64, written: &'a str) -> &'a str {
+        self.labels.get(&parent).map_or(written, String::as_str)
+    }
+
+    pub(super) fn unhandled(&self, id: usize, site: &Node) -> Diagnostic {
+        let mark = &self.ops[id].mark;
+        Diagnostic {
+            operation: self.operation_name(mark.parent, id).map(Into::into),
+            ..error(site, Cause::Unhandled(mark.clone()))
+        }
+    }
+
+    // Only a rejected program needs the way back from an operation to its
+    // name. An import has a short and a long name, so take the short one.
+    fn operation_name(&self, parent: u64, id: usize) -> Option<String> {
+        // Name the public effect, not a private operation that callers
+        // cannot mention in an arm. Keep the module identity for hints.
+        if self.local_operations.contains_key(&id) {
+            return self
+                .imports
+                .iter()
+                .find(|(name, entry)| entry.1 == parent && name.contains("::"))
+                .map(|(name, _)| name.clone());
+        }
+        let own = self.names.iter().filter(|(_, e)| e.0 == parent);
+        let scoped = self
+            .scoped
+            .iter()
+            .filter(|(_, owners)| owners.values().any(|e| e.0 == parent));
+        let imported = self.imports.iter().filter(|(_, e)| e.1 == parent);
+        let names = own
+            .map(|(name, _)| name)
+            .chain(scoped.map(|(name, _)| name))
+            .chain(imported.map(|(name, _)| name));
+        let effect = match self.labels.get(&parent) {
+            Some(path) => path,
+            None => names.min_by_key(|name| (name.len(), *name))?,
+        };
+        let (op, _) = self.by_parent.get(&parent)?.iter().find(|e| *e.1 == id)?;
+        // §3c.2. `last`, `next` and `redo` are written without their act.
+        if self
+            .imports
+            .get("std::control::flow::loop")
+            .is_some_and(|e| e.1 == parent)
+        {
+            return Some(op.clone());
+        }
+        Some(format!("{effect}::{op}"))
+    }
+
+    // Why a name denotes no effect.
+    pub(in super::super) fn unknown_family(&self, name: String, site: &Node) -> Diagnostic {
+        error(
+            site,
+            if self.modules.slot(&name, site) == Some(&EffectSlot::Ambiguous) {
+                Cause::Ambiguous(name)
+            } else {
+                Cause::Unknown(name)
+            },
+        )
+    }
+
     pub(in super::super) fn family(&self, name: &str, site: &Node) -> Option<(u64, usize)> {
-        if let Some(entry) = self.scoped_family(name, site) {
+        self.family_at(name, site, self.modules.slot(name, site))
+    }
+
+    // The same lexical decision controls both the declared key and
+    // whether the unqualified host name is visible as a fallback.
+    fn family_at(
+        &self,
+        name: &str,
+        site: &Node,
+        slot: Option<&EffectSlot>,
+    ) -> Option<(u64, usize)> {
+        if let Some(entry) = self.scoped_family(name, site, slot) {
             return Some(entry);
+        }
+        // A host act of a bundled module has no name in the shared table.
+        let own = |slot: &EffectSlot| matches!(slot, EffectSlot::Known(key) if key == name);
+        if !slot.is_none_or(own) {
+            return None;
         }
         let local = self.names.get(name).copied();
         if local.is_none() {
             match name {
                 "net_err" => return self.names.get(net::ERROR).copied(),
                 "process_err" => return self.names.get(SystemOp::Process.error()).copied(),
+                "http_err" => return self.names.get(SystemOp::Http.error()).copied(),
                 "env_err" => return self.names.get(SystemOp::Environment.error()).copied(),
                 _ => (),
             }
@@ -786,18 +954,22 @@ impl Catalog {
         local
     }
 
+    // An ambiguous name also denotes one, so its use reports that.
+    pub(in super::super) fn names_effect(&self, name: &str, site: &Node) -> bool {
+        let slot = self.modules.slot(name, site);
+        slot.is_some_and(EffectSlot::is_effect) || self.family_at(name, site, slot).is_some()
+    }
+
     pub(super) fn has_operation(&self, parent: u64, key: &str) -> bool {
         self.by_parent[&parent].contains_key(key)
     }
 
-    pub(in super::super) fn arity(&self, name: &str) -> Option<usize> {
-        self.names
-            .get(name)
-            .map(|x| x.1)
-            .or_else(|| self.imports.get(name).map(|x| x.2))
-    }
-
     pub(super) fn members(&mut self, parent: u64, entries: HashMap<String, usize>) {
+        if entries.len() > 1 {
+            let mut keys: Box<[_]> = entries.values().map(|&i| self.ops[i].mark.op).collect();
+            keys.sort_unstable();
+            Rc::make_mut(&mut self.siblings).insert(parent, keys);
+        }
         self.by_parent.insert(parent, entries);
     }
 
@@ -887,11 +1059,20 @@ impl Catalog {
         site: &Node,
     ) -> Check<Option<usize>> {
         let Some((parent, _)) = self.family(owner, site) else {
-            return Ok(None);
+            let issue = self.unknown_family(owner.to_owned(), site);
+            return match issue.cause {
+                Cause::Ambiguous(_) => Err(issue),
+                _ => Ok(None),
+            };
         };
         self.by_parent[&parent]
             .get(label)
             .copied()
+            .filter(|id| {
+                self.local_operations
+                    .get(id)
+                    .is_none_or(|root| site.ancestors().last().as_ref() == Some(root))
+            })
             .map(Some)
             .ok_or_else(|| error(site, Cause::Unknown(label.into())))
     }
@@ -911,16 +1092,16 @@ impl Catalog {
         site: &Node,
     ) -> Option<(rows::Operation, rows::Payload, rows::Payload)> {
         let sig = &self.ops[id];
-        if self.family(owner, site)?.1 != 0
-            && sig.family.is_none()
-            && !self.instances.contains_key(&sig.mark.parent)
-        {
+        let (_, arity) = self.family(owner, site)?;
+        if arity != 0 && sig.family.is_none() && !self.instances.contains_key(&sig.mark.parent) {
             return None;
         }
         // Short names are safe only when lookup reaches the same declaration.
         let short = owner.rsplit("::").next()?;
-        let label = if self
-            .scoped_family(short, site)
+        let label = if let Some(path) = self.labels.get(&sig.mark.parent) {
+            path
+        } else if self
+            .scoped_family(short, site, self.modules.slot(short, site))
             .or_else(|| self.names.get(short).copied())
             .or_else(|| self.family(short, site))
             .is_some_and(|(id, _)| id == sig.mark.parent)
@@ -1045,7 +1226,7 @@ impl Catalog {
             }
             let (parent, arity) = self
                 .family(&name, &eff)
-                .ok_or_else(|| error(&eff, Cause::Unknown(name.clone())))?;
+                .ok_or_else(|| self.unknown_family(name, &eff))?;
             if let Some(instance) = self.instances.get(&parent) {
                 specialization::check(&eff, count, instance)?;
                 ids.push(parent);
@@ -1266,9 +1447,7 @@ impl Ty {
             }
             if tokens(&item).next().is_none() {
                 group = one(&item, K::ParenthesizedTypeGroup).ok()?;
-            } else if item.first_child().is_none()
-                && tokens(&item).map(|t| t.kind()).eq([K::Identifier])
-            {
+            } else if atomic(&item) && tokens(&item).map(|t| t.kind()).eq([K::Identifier]) {
                 return types
                     .aliases
                     .primitive_at(&item, &identifier(&item).ok()?)
@@ -1314,6 +1493,16 @@ impl Ty {
             return Err(unsupported(ty));
         }
         let name = identifier(ty)?;
+        if has_path(ty) {
+            // Only an alias gives a path the meaning of a scalar.
+            return match types.aliases.linked_scalar_name(ty, &name) {
+                Some("unit") => Ok(Ty::Unit),
+                scalar => scalar
+                    .and_then(Base::from_name)
+                    .map(Ty::Scalar)
+                    .ok_or_else(|| unsupported(ty)),
+            };
+        }
         if types.aliases.canonical_at(ty, &name) == "unit" {
             return Ok(Ty::Unit);
         }

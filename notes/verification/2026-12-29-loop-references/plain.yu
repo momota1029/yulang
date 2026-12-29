@@ -1,0 +1,14 @@
+my $total = 2
+for i in 0..<521:
+    &total = $total+i
+say $total
+my run start =
+    my $s = start
+    my sum n =
+        for i in 0..<n:
+            &s = $s+i
+        say $s
+    sum 521
+    sum 523
+run 17
+run 0

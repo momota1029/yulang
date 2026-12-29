@@ -12,6 +12,7 @@ mod columns;
 mod command;
 mod conditions;
 mod contract;
+mod defaults;
 mod derive;
 mod equality;
 mod variants;
@@ -21,7 +22,7 @@ pub(super) mod evidence;
 #[cfg(test)]
 pub(super) mod output_replay;
 mod row_bounds;
-pub(super) use conditions::{Conditions, Need, PremiseKey, Upper};
+pub(super) use conditions::{BindingPremises, Conditions, Need, PremiseKey, Upper};
 pub(super) use contract::{Command, Contract};
 pub(super) use evidence::{InputKey, Output, Row};
 mod fold;
@@ -55,7 +56,10 @@ pub(super) struct Catalog {
     pub kinds: kinds::Registry,
     pub results: result_members::Catalog,
     pub outputs: Option<OutputLayouts>,
+    pub scalar_methods: ScalarMethods,
     pub aliases: super::super::aliases::Aliases,
+    // The structures that types of a program of several modules name.
+    pub annotations: Rc<HashMap<Node, super::super::modules::StructureAnnotation>>,
     roles: HashMap<String, Role>,
     type_roles: TypeRoles,
     pub bodies: Vec<Rc<Body>>,
@@ -65,7 +69,7 @@ pub(super) struct Catalog {
     layout_names: Vec<Arc<str>>,
     pub projected_fields: HashSet<String>,
     // None records a collision, to be diagnosed at the method use.
-    methods: HashMap<String, Option<String>>,
+    methods: super::super::modules::NameMap<Option<String>>,
     fold: bool,
     pub standard_display: bool,
     pub index: bool,
@@ -94,6 +98,7 @@ pub(super) struct Body {
     pub receiver: String,
     pub argument: String,
     pub second: Option<String>,
+    pub receiver_input: bool,
     pub ordinary: Option<Rc<effects::MethodArgument>>,
     pub input: Input,
     pub wrapper: Option<Rc<Command>>,
@@ -114,17 +119,19 @@ pub(super) enum UnaryArgs {
 #[derive(Clone)]
 pub(super) enum PendingInput {
     Index,
-    Key(Node),
+    Key(Node, Option<Base>),
     Argument(Node),
     Pair(Node, Option<Rc<Data>>),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) enum Input {
     Receiver(Base),
+    Record(Arc<[String]>),
     List(Upper),
     Nominal,
     Key(InputKey),
+    ScalarKey(Base, InputKey),
 }
 
 #[derive(Clone)]
@@ -148,6 +155,60 @@ pub(super) struct Dictionary {
     pub needs: Arc<[Need]>,
     pub rows: Arc<[Row]>,
     bodies: HashMap<String, Method>,
+}
+
+// A keyed dictionary on a scalar has no fields or type parameters.
+// Keep its two input identities separate from nominal layout indices.
+#[derive(Clone, Copy)]
+enum Keyed<T> {
+    Record(T),
+    Scalar(Base),
+}
+
+type Entries = HashMap<(u64, InputKey), Option<Dictionary>>;
+
+#[derive(Clone, Default)]
+pub(super) struct ScalarMethods(Option<Rc<HashMap<Base, Entries>>>);
+
+impl ScalarMethods {
+    pub fn enabled(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub fn has_receiver(&self, base: Base, role: u64) -> bool {
+        self.0
+            .as_ref()
+            .and_then(|all| all.get(&base))
+            .is_some_and(|entries| entries.keys().any(|&(id, _)| id == role))
+    }
+
+    fn entries(&mut self, base: Base) -> &mut Entries {
+        Rc::make_mut(self.0.get_or_insert_with(Default::default))
+            .entry(base)
+            .or_default()
+    }
+
+    pub fn dictionary(
+        &self,
+        base: Base,
+        role: u64,
+        key: InputKey,
+    ) -> Result<&Dictionary, Selection> {
+        let entries = self
+            .0
+            .as_ref()
+            .and_then(|all| all.get(&base))
+            .ok_or(Selection::Missing)?;
+        dictionary(entries, role, key)
+    }
+}
+
+fn dictionary(entries: &Entries, role: u64, key: InputKey) -> Result<&Dictionary, Selection> {
+    entries
+        .get(&(role, key))
+        .ok_or(Selection::Missing)?
+        .as_ref()
+        .ok_or(Selection::Ambiguous)
 }
 
 // The same selected entry supplies the associated type to the solver
@@ -176,7 +237,7 @@ pub(super) struct Layout {
     pub(super) repeated: bool,
     // An associated output on the receiver is independent of the key.
     projected: HashMap<u64, Upper>,
-    entries: HashMap<(u64, InputKey), Option<Dictionary>>,
+    entries: Entries,
 }
 
 #[derive(Clone, Debug)]
@@ -186,6 +247,18 @@ pub(super) enum DebugPlan {
 }
 
 impl Layout {
+    // Only a fully column-described shape uses this parameter directly as
+    // the type of a stored field. Other layouts can index parameters below
+    // containers or omit unconstrained formals.
+    pub fn has_direct_value_parameter(&self, slot: usize) -> bool {
+        self.fields.is_some()
+            && self.rows.get(slot) == Some(&false)
+            && self
+                .parameters
+                .get(slot)
+                .is_some_and(|fields| !fields.is_empty())
+    }
+
     pub fn has_list_slots(&self) -> bool {
         !self.list_slots.is_empty()
     }
@@ -203,6 +276,15 @@ impl Layout {
     pub fn invariant_parameter(&self, slot: usize) -> bool {
         self.collection_invariance.get(slot) == Some(&true)
     }
+
+    // The type arguments that determine storage must still be checked
+    // when the module declares no conversions.
+    pub fn has_invariant_arguments(&self) -> bool {
+        self.arity != 0
+            && (self.recursive
+                || (0..self.arity).any(|i| self.invariant_parameter(i) || self.in_list(i)))
+    }
+
     pub fn in_list(&self, slot: usize) -> bool {
         self.list_slots.get(slot).is_some_and(|xs| !xs.is_empty())
     }
@@ -212,11 +294,7 @@ impl Layout {
     }
 
     pub fn dictionary(&self, role: u64, key: InputKey) -> Result<&Dictionary, Selection> {
-        self.entries
-            .get(&(role, key))
-            .ok_or(Selection::Missing)?
-            .as_ref()
-            .ok_or(Selection::Ambiguous)
+        dictionary(&self.entries, role, key)
     }
 }
 
@@ -233,6 +311,8 @@ pub(super) enum Selection {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum ReceiverKey {
     Scalar(Base),
+    // Sorted names. The head binds one parameter per required field.
+    Record(Arc<[String]>),
     List(Upper),
     Nominal(usize, Arc<str>),
 }
@@ -242,6 +322,7 @@ impl ReceiverKey {
         match self {
             Self::Scalar(base) => base.name(),
             Self::List(_) => "list",
+            Self::Record(_) => "record",
             Self::Nominal(_, name) => name,
         }
     }
@@ -332,6 +413,7 @@ struct Role {
     instances: Vec<UnaryInstance>,
     default: Option<Base>,
     methods: HashMap<String, Contract>,
+    defaults: Vec<defaults::Member>,
 }
 
 impl Catalog {
@@ -363,6 +445,7 @@ impl Catalog {
                 instances: Vec::new(),
                 default: None,
                 methods: HashMap::from([("show".into(), show)]),
+                defaults: Vec::new(),
             },
         );
         self.standard_display = true;
@@ -385,6 +468,10 @@ impl Catalog {
     pub fn signature(&self, method: &str) -> Option<(&Arc<Signature>, &Contract)> {
         let role = self.roles.get(self.methods.get(method)?.as_ref()?)?;
         Some((&role.signature, role.methods.get(method)?))
+    }
+
+    pub(super) fn names_role(&self, name: &str) -> bool {
+        self.roles.contains_key(name) || self.type_roles.contains(name)
     }
 
     pub fn needs_document_role(&self) -> bool {
@@ -516,19 +603,33 @@ impl Catalog {
             }
             return self.type_roles.declare(name, outputs);
         }
-        let (pat, _) = members.first().ok_or_else(|| unsupported(&head))?;
-        let annotation = pat
-            .children()
-            .find(|n| n.kind() == K::PatternTypeAnnotation)
-            .ok_or_else(|| unsupported(pat))?;
-        let first = one(&annotation, K::TypeExpression)?;
-        let pos = if projection.is_some() {
-            None
+        if members.is_empty() {
+            return Err(unsupported(&head));
+        }
+        let defaults = if key.is_none() && projection.is_none() {
+            defaults::extract(&owner, &mut members)?
         } else {
-            let value = identifier(&result_type(first)?.1)?;
-            outputs
-                .iter()
-                .position(|t| identifier(t).is_ok_and(|s| s == value))
+            Vec::new()
+        };
+        let is_receiver = |ty: &Node| {
+            key.is_none() && projection.is_none() && acts::variable(ty).as_ref() == Ok(&owner)
+        };
+        let pos = if let Some((pat, _)) = members.first() {
+            let annotation = pat
+                .children()
+                .find(|n| n.kind() == K::PatternTypeAnnotation)
+                .ok_or_else(|| unsupported(pat))?;
+            let result = result_type(one(&annotation, K::TypeExpression)?)?.1;
+            if projection.is_some() || is_receiver(&result) {
+                None
+            } else {
+                let value = identifier(&result)?;
+                outputs
+                    .iter()
+                    .position(|t| identifier(t).is_ok_and(|s| s == value))
+            }
+        } else {
+            None
         };
         if pos.is_none() && key.is_some() && projection.is_none() {
             return Err(unsupported(&head));
@@ -573,7 +674,10 @@ impl Catalog {
             } else {
                 result
             };
-            let value = if let Some((_, variable)) = &projection {
+            let receiver_result = is_receiver(&result);
+            let value = if receiver_result {
+                owner.clone()
+            } else if let Some((_, variable)) = &projection {
                 if wrapper.is_some() || acts::variable(&result)? != *variable {
                     return Err(unsupported(&result));
                 }
@@ -591,12 +695,15 @@ impl Catalog {
             let mut declared = Contract::signature(effects, &sig, &result, &rows)?;
             declared.wrapper = wrapper;
             declared.projected_pair = pair;
-            if key.is_none() && !pair && sig != result {
+            declared.receiver_result = receiver_result;
+            if sig != result && is_receiver(&sig) && one(&sig, K::TypeArrowTail).is_ok() {
+                declared.receiver_input = true;
+            } else if key.is_none() && !pair && sig != result {
                 declared.ordinary = Some(Rc::new(effects::MethodArgument::read(
                     types, effects, &sig,
                 )?));
             }
-            if output.is_none() && projection.is_none() {
+            if output.is_none() && projection.is_none() && !receiver_result {
                 declared.value = Some(
                     self.aliases
                         .primitive_at(&result, &value)
@@ -632,6 +739,7 @@ impl Catalog {
                 instances: Vec::new(),
                 default,
                 methods,
+                defaults,
             },
         );
         Ok(())
@@ -657,6 +765,11 @@ impl Catalog {
         self.methods.contains_key(method)
     }
 
+    pub fn keyed_receiver(&self, value: &Data) -> bool {
+        matches!(value, Data::Record(Some(_), _))
+            || (self.scalar_methods.enabled() && value.upper_tag().is_some())
+    }
+
     #[cfg(test)]
     fn select(
         &self,
@@ -665,7 +778,7 @@ impl Catalog {
         key: &Data,
         site: &Node,
     ) -> Check<(&Method, &Dictionary, u64, InputKey)> {
-        self.select_with(owner, method, key, site, None)
+        self.select_with(Keyed::Record(owner), method, key, site, None)
     }
 
     fn input_key(&self, key: &Data, list: Option<Upper>, site: &Node) -> Check<InputKey> {
@@ -687,7 +800,7 @@ impl Catalog {
 
     fn select_with(
         &self,
-        owner: &str,
+        owner: Keyed<&str>,
         method: &str,
         key: &Data,
         site: &Node,
@@ -726,13 +839,18 @@ impl Catalog {
         };
         let input = self.input_key(key, list, site)?;
         let id = declaration.signature.id;
-        let selected = self
-            .layouts
-            .get(owner)
-            .and_then(|layout| layout.entries.get(&(id, input)))
-            .ok_or_else(|| error(site, Cause::Unknown(role.into())))?
-            .as_ref()
-            .ok_or_else(ambiguous)?;
+        let selected = match owner {
+            Keyed::Record(name) => self
+                .layouts
+                .get(name)
+                .ok_or(Selection::Missing)
+                .and_then(|layout| layout.dictionary(id, input)),
+            Keyed::Scalar(b) => self.scalar_methods.dictionary(b, id, input),
+        }
+        .map_err(|e| match e {
+            Selection::Ambiguous => ambiguous(),
+            _ => error(site, Cause::Unknown(role.into())),
+        })?;
         selected
             .bodies
             .get(method)
@@ -826,7 +944,7 @@ impl Driver<'_> {
             }
             key
         } else {
-            self.bundled.annotation(&name, ty).to_owned()
+            self.annotated_layout(ty, &name).to_owned()
         };
         if parts.peek()?.kind() != K::TypeApplyArgument {
             return None;
@@ -1049,7 +1167,7 @@ fn result_type(aliases: &super::super::aliases::Aliases, ty: &Node) -> Check<Res
 }
 
 fn primitive(aliases: &super::super::aliases::Aliases, ty: &Node) -> Check<Base> {
-    if ty.first_child().is_some() {
+    if !super::super::aliases::atomic(ty) {
         return Err(unsupported(ty));
     }
     aliases

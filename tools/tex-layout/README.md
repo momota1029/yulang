@@ -10,6 +10,434 @@ python3 -B tools/check-yumark-math-draft.py
 
 最後のコマンドは TeX から変換した原稿と、別に書いた Yumark 原稿を一時ディレクトリで組版し、結果を比較する。PDF が異なる場合は Poppler の `pdftoppm` で比較する。
 
+## 同じ原稿から PDF と LaTeX を書き出す
+
+`syntax,pdf` を有効にした CLI で、記事の書き出し先を `.tex` にすると、エディターと同じ
+LaTeX 出力を利用できる。文書の冒頭で `amsart` や `article` を呼んでいる原稿をそのまま使う。
+取り込み元の TeX は別に保管し、出力には別名を指定する。
+
+```sh
+yuami paper.yu -o paper.pdf
+yuami paper.yu -o for-coauthors.tex
+```
+
+TeX 出力には PDF 用のフォントを必要としない。元のプログラムに出力処理がなければファイルは作られない。
+LaTeX に対応していない描画処理だけを呼び出した場合はエラーになる。
+
+## 文書ごとに行分割と改ページを選ぶ
+
+`amsart` は初期値が `layout="tex"`、通常の `article` と `write_japanese` は `layout="yumark"`。
+いずれも `layout` を変えずに `line_breaks` と `page_breaks` を個別に指定できる。
+両方とも `"auto"` で文書の `layout` に従う。個別指定の値は `"tex"` と `"yumark"`。
+次の例では AMS の書式を使い、英文の行分割を TeX 式、改ページを Yumark 式にする。
+
+```text
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+
+amsart(size=11, page_breaks="yumark", emergency_stretch=1.5, manuscript::get())
+...
+
+\title: Notes on intervals
+\author: A. Writer
+
+# Introduction
+
+The first observation applies to every bounded interval.
+```
+
+通常の文書で改ページだけを変える場合は `std::mark::article::*` を読み込み、
+`article(page_breaks="tex", manuscript::get())` と書く。
+文書クラス、用紙、書体、数式番号、定理や証明の構造はそのまま残る。
+
+* TeX 式の英文組みでは、両端揃えの段落で語間の伸縮と連続する行の詰まり具合を評価する。
+  改ページは現在のページで高さ、伸縮する空き、見出し等のペナルティから候補を選ぶ。
+  内蔵の組版処理だけで動き、TeX のインストールや参照 PDF は不要。
+* Yumark 式では、通常の行分割と文書全体の空きを評価する改ページを使う。
+  TeX 式の探索で制約を満たせない場合にも通常の探索を試す。
+  段組み・jsclasses・スライドにはそれぞれ専用の処理がある。
+* どちらも標準では、英単語の自動分綴や複合語のハイフン直後でページを分けない。
+  `hyphen_pages=true` で許可できる。明示した改ページは維持する。
+
+### 語の途中で改ページする強さ
+
+`amsart`、`article`、`jsarticle`、`ltjsarticle` などで共通に指定できる。
+たとえば `jsarticle(broken_penalty=250, manuscript::get())` は
+単語の途中をやや避け、LaTeX には `\brokenpenalty=250` と書き出す。
+指定範囲は −9999〜10000。標準の 10000 は禁止、0 は追加の負担なし、
+負の数はその位置を優先する。数値を指定したときは `hyphen_pages` より優先する。
+
+TeX 式の本文では、その位置にかかる他のペナルティと合算する。
+Yumark 式の一段組は最小ページ数を維持し、100 を一行分の余白の二乗に換算して
+候補を比べる。段組みでは 10000 の禁止を適用する。
+本文内のダッシュや、空白や手動改行の直前のハイフンには適用しない。
+
+### 段落の先頭・末尾を守る
+
+段落のどこでページを分けるかは、行の分割方法と独立に設定できる。
+文書クラスの初期値を使い、変えたい項目だけを書く。
+
+| 位置 | Yumark | LaTeX | `amsart` | `jsarticle`・`ltjsarticle` など | `article` |
+| --- | --- | --- | ---: | ---: | ---: |
+| 1行目の後 | `club_penalty` | `\clubpenalty` | 10000 | 150 | 10000 |
+| 最終行の前 | `widow_penalty` | `\widowpenalty` | 10000 | 150 | 10000 |
+| 別行立て数式の直前にある本文最終行の前 | `display_widow_penalty` | `\displaywidowpenalty` | 50 | 50 | 10000 |
+
+たとえば次の AMS 論文では、英文の行分割は TeX 式、改ページは Yumark 式、
+段落末尾の1行だけを次のページに送る負担は 150 にする。
+
+```text
+amsart(page_breaks="yumark", widow_penalty=150, manuscript::get())
+```
+
+各値は −9999〜10000。直後に別行立て数式がある本文の末尾には `widow_penalty` の代わりに
+`display_widow_penalty` を使う。2行の段落では先頭と末尾の指定を足し、
+語を分割するときは `broken_penalty` も加える。個別の指定または合計が 10000
+以上ならそこでの改ページは禁止される。明示した改ページや一緒に置く指定は優先する。
+LaTeX への書き出しでは、出力先のクラスの初期値と異なる指定をプリアンブルに置く。
+
+| 設定 | `amsart` | `article` |
+| --- | --- | --- |
+| `leading` | 行送りを TeX pt で指定。標準は本文サイズ + 2、上限は 96 | 行送りを PDF ポイントで指定。標準は 17 |
+| `indent` | 段落の字下げを TeX pt の整数で指定。標準は 12、範囲は 0〜120 | 字下げを PDF ポイントで指定。標準は 10 |
+| `ragged_bottom` | `true` でページ下端に余りを残す。標準は `false` | 固定グリッド |
+| `emergency_stretch` | TeX 式の最終調整で行に追加できる伸び。em 単位、標準は 0 | 専用の指定なし |
+
+`amsart(leading=15, indent=0, ragged_bottom=true, manuscript::get())` のように、
+変更した項目だけを指定できる。1 TeX pt は 1/72.27 インチ、1 PDF ポイント（bp）は 1/72 インチ。
+
+### 段落の改行を選ぶ
+
+文書設定には変更した値だけを書く。たとえば、英単語の自動分綴を止め、
+もともと書かれたハイフンでの改行を許す場合は次のように書く。
+
+```text
+amsart(hyphen_penalty=10000, emergency_stretch=2, manuscript::get())
+```
+
+TeX 式で両端をそろえるときは、まず自動分綴なしで段落全体を試す。
+収まらないときは辞書による分綴を加え、必要に応じて `emergency_stretch` を使う。
+最初の試行を省くには `pretolerance=-1`、分綴を使う前に広い語間を許すには
+`pretolerance=5000` と指定する。和文では禁則に従って候補を絞る。
+
+| Yumark | TeX | 初期値 | 範囲 | 役割 |
+| --- | --- | ---: | ---: | --- |
+| `pretolerance` | `\pretolerance` | 100 | -1〜10000 | 分綴なしの許容値。−1 で最初の試行を省略 |
+| `tolerance` | `\tolerance` | 200 | 0〜10000 | 分綴を含む試行での許容値 |
+| `line_penalty` | `\linepenalty` | 10 | -9999〜10000 | 各行で一定の加点 |
+| `hyphen_penalty` | `\hyphenpenalty` | 50 | -9999〜10000 | 辞書による自動分綴 |
+| `explicit_hyphen_penalty` | `\exhyphenpenalty` | 50 | -9999〜10000 | 複合語に書かれたハイフン直後の改行 |
+| `relation_penalty` | `\relpenalty` | 500 | -9999〜10000 | 文中数式の関係記号の直後 |
+| `binary_penalty` | `\binoppenalty` | 700 | -9999〜10000 | 文中数式の二項演算子の直後 |
+| `adjacent_demerits` | `\adjdemerits` | 10000 | -100000000〜100000000 | 隣り合う行の詰まり具合の大きな差 |
+| `double_hyphen_demerits` | `\doublehyphendemerits` | 10000 | -100000000〜100000000 | 連続する分綴 |
+| `final_hyphen_demerits` | `\finalhyphendemerits` | 5000 | -100000000〜100000000 | 段落の最終行にまたがる分綴 |
+
+各行では、語間の過不足を表す badness と `line_penalty` の和を二乗する。
+改行位置のペナルティは正ならその二乗を足し、負なら二乗を引く。10000 でその位置を禁止する。
+連続する行の評価に使う末尾3項目は、値をそのまま加える。
+Yumark 式の欧文にも、自動分綴と明示したハイフンでの改行を禁止する指定が効く。
+単語の途中でページだけを分けたくないときは、`broken_penalty` を使う。
+
+`amsart`、`article`、和文のクラス関数と `breaking` は同じ引数名を使う。
+LaTeX には上の初期値と異なる代入だけが出力される。
+
+### Yumark 式で行数と分綴の優先度を決める
+
+`amsart`、`article(english=true, ...)`、`breaking` には
+`balance=line_balance(...)` を渡せる。次の例は行分けだけに Yumark 式を使う。
+ページは AMS のままで、分綴の直後には改ページしない。
+
+```yu
+amsart(line_breaks="yumark",
+       balance=line_balance(hyphen=4000, consecutive=15000),
+       manuscript::get())
+```
+
+| 引数 | 初期値 | どのときに足すか |
+| --- | ---: | --- |
+| `line` | 100 | 行を一つ作るたび。大きいほど行数の少ない案を優先 |
+| `hyphen` | 100 | 単語を分けて行末にハイフンを補ったとき |
+| `consecutive` | 650 | 直前の行も単語を分けたとき。この行には `hyphen` の代わりに加算 |
+
+いずれも 0〜100000000 の整数。行の詰まり具合に応じたコストと合計して、段落全体で比べる。
+0 も指定できる。必ず自動分綴を止めたい場合は共通の `hyphen_penalty=10000` を使う。
+TeX 式の行分けを選ぶと `balance` は休止し、元の方式に戻せば同じ設定が効く。
+この値は LaTeX に書き出さない。和文クラスの行分けには和文の禁則と文字間隔を使う。
+
+### 連続する分綴に上限を設ける
+
+`amsart(hyphen_limit=2, manuscript::get())` は、英文の本文で分綴が3行続くのを防ぐ。
+自動で補うハイフンと複合語の途中のハイフンを数える。ダッシュや明示的な改行は含まない。
+`article(english=true, ...)` や `breaking` でも指定でき、TeX 式と Yumark 式の両方に効く。
+`jsarticle(hyphen_limit=0, manuscript::get())` なら和文中の英単語を分けずに組む。
+和文の句読点の禁則や段落の送りにはクラスの指定を使う。
+
+上限には 0〜10000 の整数を使い、0 ならどちらの分割も避ける。省略または −1 なら自動。
+分綴直後の改ページが禁止されていると、連続して分けた n 語が n+1 行を同じ紙面に拘束する。
+そこでページに入る本文行数からも上限を計算し、指定があるときは小さい方を使う。
+改ページを許す場合は指定した上限だけが残る。
+`hyphen_limit` は LaTeX に書き出さない。幅の狭い段では長い語がはみ出すことがある。
+
+### 指定した行で改行して行間を加減する
+
+同じ段落の途中で行を変えるには `\newline()` を使う。次の行との間隔も変える場合は
+`\linebreak(2.0)` で 2 pt 広げ、`\linebreak(-1.0)` で 1 pt 詰める。
+`unit` に `pt`（既定）、`bp`、`mm`、`cm`、`in`、`em`、`ex` を指定できる。
+欧文の `ex` は Computer Modern Roman の x の高さから換算する。
+PDF では文字や数式の衝突を避けるため、行間を詰められる量に限りがある。
+
+```yu
+\thanks:
+    North hall\newline()Old contact\linebreak(unit="ex", 0.4)South hall.
+```
+
+この例は1件の謝辞として扱う。LaTeX には `\thanks{...}` の中で
+`\newline` と `\\[0.4ex]` を出力する。本文や謝辞の `textcolor` も保持する。
+
+### 行を収めきれないとき
+
+TeX 式では、最後の試行でも次の改行候補が一つも残らないときに、単語が右端を越える場合がある。
+この最後の判断を `overfull` で選べる。Yumark の組版用なので LaTeX には書き出さない。
+
+| 設定 | TeX 式の段落での動作 |
+| --- | --- |
+| `"auto"` | 既定値。欧文は TeX と同様に最後の候補を残し、和文では原則として全角の半分まで許す |
+| `"tex"` | 通常の和文・欧文段落で、これ以上候補が残らない場合に限り、幅を超えた行を選ぶ |
+| `"reflow"` | 幅を超える候補を使わず、語間の許容値を緩めて段落を組み直す |
+
+幅より長い分割不能な単語やオブジェクトがあるときは、分割位置や版面も調整する。
+自動分綴を許せるなら、`hyphen_penalty` を 10000 未満に下げる方法もある。
+
+### 欧文の行端と字幅を調整する
+
+`amsart(lmodern=true, manuscript::get())` は本文の欧文に Latin Modern の
+字幅、文字の組み合わせごとの詰め、語間の値を使う。数式でも数字や太字の寸法を
+切り替え、和・積分・大きな括弧・分数の横線などには `omxlmex.fd` の指定に従って
+10pt 固定の拡張フォントの寸法を使う。添字の大きさと数式軸は本文サイズに従う。
+設定を省略すると Computer Modern の寸法を使い、拡張フォントも数式のサイズに合わせる。
+TeX に戻すときは `lmodern=true` なら `\usepackage{lmodern}` を出力する。
+字形は内蔵の OpenType フォントを使うため、同じ寸法でも線の形が異なる場合がある。
+この選択は次の行端・字幅の調整と独立している。両方の書体の寸法表を生成するには
+TeX のフォントを用意して `python3 -B tools/tex-layout/metrics.py` を実行する。
+
+和文の `jsarticle` では、本文中の数式と別行の数式で配列の行送りを切り替える。
+標準の本文サイズで `array` と `matrix` は文中 16pt、別行 12pt になる。
+同じ `align` 内では行間に固定の `jot` を使い、前後の空きはページの高さに合わせて伸縮する。
+
+`amsart(microtype=true, manuscript::get())` で、句読点などを行端から少し出す処理と
+欧文の字幅の微調整を有効にする。どちらも既定はオフ。TeX 式の行分割では
+各行の候補を比べる段階からこの余裕を考慮し、決まった行の字幅を千分の一刻みで
+最大 ±2% 調整する。数式の箱と等幅のコードは伸縮させない。
+
+| 有効にする処理 | 設定 | 再出力する LaTeX |
+| --- | --- | --- |
+| 両方 | `microtype=true` | `\usepackage{microtype}` |
+| 行端のみ | `protrusion=true` | `\usepackage[expansion=false]{microtype}` |
+| 字幅のみ | `expansion=true` | `\usepackage[protrusion=false]{microtype}` |
+
+各機能を個別に指定したときはその値が優先される。例えば
+`microtype=true, expansion=false` は行端だけを調整する。
+`line_breaks="yumark"` を選ぶと、ネイティブ出力には Yumark の行分割を使う。
+TeX への書き出しでは組版の設定を維持する。
+任意のフォント用に書かれた設定ファイルや文中での局所的な切り替えには対応しない。
+
+行端の表を再生成するには、pdfLaTeX、Latin Modern と microtype がある環境で
+`python3 -B tools/tex-layout/protrusion.py` を実行する。固定した測定用の原稿を使う。
+通常の組版には TeX を必要としない。
+LaTeX 出力では `\linespread`、`\parindent`、`\brokenpenalty`、`\raggedbottom`、
+`\emergencystretch` などで表現する。行とページの探索方法は Yumark 側の設定で、
+書き出したファイルでは TeX エンジンが改行と改ページを決める。
+
+## 和文の版面と欧文の書体を別々に指定する
+
+`write_japanese` は A4 横書き一段組を使う。`em` は全角1字の幅、`leading` は行送りで、
+単位はどちらも bp。`chars` と `indent` は全角の字数、`lines` は基準行数。
+次の例では版面が 385 × 638 bp、字下げが 22 bp になる。
+
+```text
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+
+write_japanese(
+    running="日英の組版",
+    em=11, chars=35, lines=34, leading=19, indent=2,
+    lmodern=true, english=true, line_breaks="tex",
+    manuscript::get()
+)
+...
+
+\title: 日英の組版
+
+# はじめに
+ここから書き始める。
+
+An increasing sequence of functions converges under these hypotheses.
+```
+
+`lmodern` は欧文の書体、`english` は英語の辞書を使う分綴の有無を決める。
+省略時はいずれも `false`。この例では和文の書体と見出しはそのままに、
+欧文を Latin Modern で組み、改行判定に TeX 式、改ページに Yumark 式を使う。
+再出力する LaTeX は XeLaTeX 用の `article` で、版面と段落設定を引き継ぐ。
+手元だけの書体や分綴の切り替えで、共著者用の LaTeX は変わらない。
+
+## 和文中の英単語を分ける
+
+`jsarticle` と `ltjsarticle` の `emergency_stretch` は英単語を含む和文の最終的な
+行分割にも使う。単位は本文の em。省略時はクラスの標準値を使い、`0` では追加の
+伸びを使わない。調整は折り返しの選択に使い、紙面の語間は実際の空白で配分する。
+分綴のハイフンは該当行だけに描き、ソース位置やコピー時の綴りに含めない。
+
+定理の先頭が番号付きリストなら、定理名、注記と最初の番号を同じ行に置く。
+折り返しはリストの左余白にそろえる。例えば `\enumerate(label="(a)", margin=2)`
+は、斜体の定理で番号も斜体になる。`upright=true` を加えると番号だけ立体に戻る。
+この検査では注記の有無と両方の書体について、元の TeX、直接出力、再出力した
+TeX の各文字の位置を比べる。
+
+```sh
+YUMARK_FONTS=/path/to/fonts YULANG=/path/to/yulang python3 -B tools/check-yumark-jsarticle.py
+```
+
+この検査は upLaTeX、dvipdfmx、mutool を使う。0em と 2em の組で、
+同じ語の分綴、行送りと再出力 TeX の指定を照合する。
+ページ末に分綴が来る場合について、許可、禁止、段落先頭行のペナルティを
+加えると禁止になる境界の前後で、各行の所属ページとベースラインを比べる。
+
+## 著者ごとに柱の略名を指定する
+
+AMS 論文では、著者の人数分だけ `\author` を書く。
+略名は省略できる。次の例では Bob East だけが柱でもそのままの名前になる。
+
+```text
+\author(short="A. West"){Alice West}
+
+\author: Bob East
+
+\author(short="C. Hill"){Carla Hill}
+```
+
+表題の下では三人を一つの段落に組み、最後の氏名の直前に置いた AND は氏名と同じ行に残す。
+偶数ページの柱は A. WEST, BOB EAST, AND C. HILL になる。
+柱とページ番号が重なる場合に限り、内蔵の組版処理は柱の文字を縮める。
+元の 75% でも入らない場合は末尾を省略する。LaTeX へは三つの `\author` を書き出し、
+指定された名前をそのまま渡す。LaTeX 側でも長い柱を避けたい場合は `short` で調整する。
+
+## AMS の引用段落
+
+`quote` はその文書の番号付きリストから測った左右の余白を、
+`quotation` は左右に 36 TeX pt の余白をとる。2 段落目から本文の字下げを使う。
+先頭に置く大きさの指定は引用内の最初の行から行送りにも反映される。
+
+```text
+\quote(size="small"):
+    \code("projects/volume-one/notes/")\newline()\code("circle_study_2026-01-09.tex")
+
+\noindent()
+
+The same argument works for the second interval.
+```
+
+引用直後から同じ段落を続けるときは `\noindent()` を使う。
+LaTeX では `quote`、`quotation` の環境と、局所的な `\small`、`\texttt` に戻る。
+アンダースコアも等幅の字として組めるよう、その場合は T1 の Latin Modern を使う。
+
+## 定理と定義で番号を共有する
+
+同じ節で「Definition 1.1」「Lemma 1.2」「Theorem 1.3」と通し番号を振り、
+参照でもそれぞれの呼び名を使うには、共通の系列名を指定し、別名を持つ側に
+`alias` を付ける。本文の `\Cref:interval;` は「Definition 1.1」を指す。
+
+```text
+my theorem = newtheorem("Theorem", "theorem", "section")
+my definition = newtheorem(style="definition", alias="definition", "Definition", "theorem", "section")
+my lemma = newtheorem(alias="lemma", "Lemma", "theorem", "section")
+```
+
+本文では `\definition(ref="interval"):` の下に字下げして定義を書く。
+`alias` を省くと参照でも系列名を共有する。LaTeX 出力では
+`\newaliascnt` と `\aliascntresetthe` で別名を宣言する。
+
+## 手書きの参考文献をそろえる
+
+`std::mark::print::*` を読み込んだ AMS 論文では、手書きの文献も本文より
+小さい書体で組み、番号を右にそろえる。2行目以降は文献の本文と同じ位置から始まる。
+
+```text
+\reference_list(widest="99", "References"):
+    \bibitem("intervals", "1")A. Writer, Open intervals, 2026.
+
+    \bibitem("maps", "2")B. Writer, Open maps, 2026.
+```
+
+`widest` は番号欄の幅を測るための見本で、この例では2桁分を先に確保する。
+省略すると、文字数が最も多いラベルを使う。LaTeX 出力では
+`\begin{thebibliography}{99}` と `\bibitem` に戻る。
+
+## 引用の注記に数式を書く
+
+`std::mark::bibliography::*` を使う和文・欧文のどちらでも、注記を引用の内側に置ける。
+例えば `\cite[Lemma~4.4]{book}` は `\bib_at("book", "Lemma 4.4")` に変換する。
+`~` に相当する空白は行を分けない。
+`\bib_at("book", "Chapter 3")` は文字列だけの注記に使う。
+分数などを含む注記は次のように書く。
+
+```text
+See \bib_note("book")[Section 3$ frac(1,2) $.20, pp. 143--144].
+```
+
+式を直しても引用先は同じ文献のまま残る。LaTeX に書き出すときは
+`\cite[Section 3$ \frac{1}{2} $.20, pp. 143--144]{book}` のように、
+注記を任意引数に戻す。複数の文献をまとめた引用や未対応の命令を含む注記は別に扱う。
+
+## AMS の行分割と改ページを照合する
+
+同じ内容で独立に組版できる、信頼できる `amsart` の TeX と Yumark を用意する。
+リポジトリのルートで次を実行する。TeX Live、MuPDF の `mutool`、Yumark 用のフォントが必要となる。
+
+```sh
+cargo build --locked -p yu-core --bin yulang --features syntax,layout-trace
+YUMARK_FONTS=/path/to/fonts python3 tools/tex-layout/ams_trace.py paper.tex paper.yu \
+  --yulang target/debug/yulang --out report.json --check --tolerance 1
+python3 -B tools/tex-layout/test_ams_trace.py
+YUMARK_FONTS=/path/to/fonts YULANG=target/debug/yulang python3 -B tools/check-yumark-ams-pagination.py --optical
+```
+
+最後の検査は段落の改ページと基準線を比較する。追加の `--optical` では8〜12 pt の各サイズで、
+題名・著者・柱・ノンブル・見出しを含め、行と英数字の位置が0.5 bp 以内で合うかを検査する。
+さらに上下極限、帰納極限、射影極限を含む4行の整列式を3組並べて、添字と直後の段落の位置も比べる。
+通常配布する Latin Modern の各サイズの書体が必要となる。
+
+`ams_trace.py` は二つの原稿を別々の一時ディレクトリにコピーする。TeX は元のディレクトリも入力の探索先に含め、
+シェル実行を無効にして2回組版する。Yumark には原稿の隣にある PDF や対応表を渡さない。
+通常のビルドでは計測処理を取り除く。計測用ビルドでも `YUMARK_TRACE_AMS=1` のときだけ記録する。
+
+出力先には新しいファイルを指定する。`tex.inputs` で読み込んだクラスや TFM の版をハッシュで照合できる。
+`tex.pages` は出力された箱、伸縮する空きと改ページ候補、`native.rows` は描画した行と字形ごとの幅、
+`native.method` は使われた改ページ処理、`native.candidates` は TeX 式でのページごとの
+候補を収録する。長い原稿では記録が大きくなる。
+座標は PDF ポイント、`tex.settings` の文字列は TeX が報告した単位のまま扱う。
+
+`summary.first_break` は行末やページの最初の違い、`first` は座標も含む最初の違いを示す。
+`--check` は用紙寸法、ページ数、行の英数字列、同じ行の各文字の開始位置を検査する。
+正規化では大文字小文字を区別せず、句読点、空白、数式記号等を除く。図や罫線の比較は含まない。
+行の対応が崩れたときはその行を位置の分母から外し、`matching` と `lines` の差に計上する。
+
+### 和文のページ内の伸縮を調べる
+
+同じ計測用ビルドで、一段組の `jsarticle` などの改ページ候補を調べられる。
+
+```sh
+YUMARK_TRACE_JS=1 target/debug/yulang paper.yu -o paper.pdf 2>layout.log
+```
+
+標準エラーの `YUMARK_JS ` に続く JSON を使う。ページ参照の解決などで複数回組み直した場合は、
+最後の `page-search` 以降を見る。`candidate` は各行までの高さ `total`、その直前の空きの縮み量の上限 `minus`、
+ページでの上限の累計 `shrink` を PDF ポイントで記録する。`cost` は通常の改ページ候補のペナルティと評価値、
+`chosen` は採用した範囲と必要な縮み `need`、縮める割合 `ratio`（負）を示す。
+実際に描いた行の位置は `row` の `x` と `y` で照合する。ログには本文を記録しない。
+
 ## 取り込みと編集
 
 `yumark_canvas --tex-document` は標準入力から JSON を 1 行受け取り、変換結果の `source` と元の範囲を記録した `map` を返す。使い方は [移行の検査](../check-yumark-migration.py) を参照。例えば次の式は、行列のセル、分数の引数、分子内のコンマを別々に保持する。
@@ -33,6 +461,20 @@ bmat(x,arrow(v); 0,frac(a","b,c))
 Beamer の `[label=key]` またはフレームタイトルに隣接する `\label{key}` は、スライド冒頭の `\slide_label("texframe1")` に対応する。`\ref` はフレーム番号、`\pageref` はそのフレームの最初の PDF ページ番号になる。`\pause()` を増減するとページ番号とリンクの行き先が変わる。
 
 フレーム内で変換できた `equation` には出現順に `texeq1` などの名前を付ける。式の先頭・末尾の `\label` と生成名の対応は各フレームの `equations` に残す。後続のフレームへの参照にも対応し、式番号のみ、括弧付き、ページ番号を区別する。重複キーや変換に失敗した式には参照を結び付けない。
+
+### 見出しと文字の大きさ
+
+`\section_title[補足]` は番号なしの見出しを作る。
+`\section_title(toc=true)[補足]` は同じ題を目次にも明示的に追加する。
+目次の表記だけを短くする場合は `\section_title(toc_title="補足")[第1章の補足]` と書く。
+LaTeX への出力では `\section*` と `\addcontentsline{toc}{section}{...}` に分ける。
+`amsart` が番号なしの節を自動で目次に載せる場合、さらに明示的に追加すれば TeX と同様に二つの項目になる。
+
+`amsart(size=11, ...)` の `\small[例]` は 10 ポイント、`\large[例]` は 12 ポイントになる。
+入れ子でも基準はクラスの本文サイズとする。
+`\code("WiWi")` は周囲の大きさに合わせ、等幅の Latin Modern Mono を使う。
+書体一式には `lmmono8-regular.otf`、`lmmono9-regular.otf`、
+`lmmono10-regular.otf`、`lmmono12-regular.otf` を含める。
 
 ## 編集後の LaTeX 出力
 
@@ -60,7 +502,12 @@ jsclasses の見出しは本文や数式のフォントを変えずに拡大す�
 
 ## 寸法表の再生成
 
-`metrics.py` は TeX Live の `kpsewhich` を使って Computer Modern と newtx の TFM を読み、数式と欧文の寸法表を再生成する。newtx の検算には `ntxmi`、`ntxsy`（いずれも本文・7pt・5pt 用）と `ntxmia` が必要になる。通常のビルドには生成済みの表を使う。
+`metrics.py` は TeX Live の `kpsewhich` を使って Computer Modern、Euler Fraktur、RSFS、newtx の TFM を読み、数式と欧文の寸法表を再生成する。newtx の検算には `ntxmi`、`ntxsy`（いずれも本文・7pt・5pt 用）と `ntxmia` が必要になる。通常のビルドには生成済みの表を使う。
+
+TeX 原稿の `cal(X)`、`scr(X)`、`frak(X)` にはそれぞれ別の寸法を使う。
+`scr` は RSFS の 10・7・5 ポイント用の寸法と STIX Two Math の字形を組み合わせる。
+`frak` は Euler Fraktur の寸法と本文の数式フォントを使う。実際の字形は元の TeX と異なる。
+数式中のコンマ、ピリオド、斜線の前後は文字の組み合わせと添字の大きさに応じて調整する。
 
 Beamer の `-newtx` 指定では欧文・ギリシャ文字と一部の記号に newtxmath の寸法を使う。字形は STIX Two Math なので、輪郭や対応外の記号まで同じになるわけではない。STIX Two Math を利用できない場合は通常の数式書体で組む。
 

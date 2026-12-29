@@ -7,12 +7,83 @@ use yu_syntax::SyntaxToken;
 
 mod walk;
 
+// §§2.1, 4.2. Only a direct lambda on an immutable single name is another
+// spelling of the ordinary callable. Never search a computed RHS for one.
+fn named_lambda_body(item: &Node, body: &Node) -> Option<Node> {
+    let lambda = direct_lambda(&single(body).ok()?)?;
+    let header = item.children().find(|n| n.kind() == K::BindingHeader)?;
+    let pattern = one(&header, K::Pattern).ok()?;
+    if !one(&pattern, K::IdentifierPattern).is_ok_and(|head| {
+        plain_identifier(&head).is_some_and(|name| !matches!(name, "_" | "true" | "false"))
+    }) && named_value_annotation(&pattern).is_none()
+    {
+        return None;
+    }
+    // Root parameters have their own declaration check; don't walk their defaults.
+    lambda.last_child()
+}
+
+// The local header is the other spelling of a lambda. Inspect the
+// written formal or result only, never its default expression or body.
+fn local_header_type_names(
+    d: &Driver<'_>,
+    pattern: Node,
+    function: bool,
+) -> (smallvec::SmallVec<[Node; 2]>, bool) {
+    let mut annotations = smallvec::SmallVec::new();
+    if !function {
+        let Some(pattern) = parameter_pattern(pattern) else {
+            return (annotations, false);
+        };
+        if let Some(ty) = value_annotation(&pattern, true) {
+            annotations.push(ty);
+            return (annotations, false);
+        }
+        // Like a local signature, a newly checked tuple must be in the
+        // ordinary body, not within a surrounding parameter pattern.
+        return (d.positional_type_names(&pattern), true);
+    }
+    let mut parts = pattern.children();
+    let Some(head) = parts
+        .next()
+        .filter(|head| head.kind() == K::IdentifierPattern)
+    else {
+        return (annotations, true);
+    };
+    if !plain_identifier(&head).is_some_and(|name| !matches!(name, "_" | "true" | "false"))
+        || parts.clone().any(|part| {
+            !matches!(
+                part.kind(),
+                K::PatternCallTail | K::PatternMlApplicationTail | K::PatternTypeAnnotation
+            )
+        })
+    {
+        return (annotations, true);
+    }
+    for part in parts {
+        if part.kind() == K::PatternTypeAnnotation {
+            annotations.extend(one(&part, K::TypeExpression).ok());
+        } else {
+            annotations.extend(
+                part.children()
+                    .filter(|node| node.kind() == K::Pattern)
+                    .flat_map(|pat| d.written_pattern_type_names(pat)),
+            );
+        }
+    }
+    (annotations, true)
+}
+
 impl Driver<'_> {
-    // §§2.1, 4.2. Resolve written local value and lambda parameter type names even when
-    // the enclosing ordinary function has no demanded specialization.
+    // §§2.1, 3b.7, 4.2. Resolve written local value and callable signature type names
+    // even when the enclosing ordinary function has no demanded specialization.
     // This is name resolution, not a replacement for graph typing.
-    pub(in super::super) fn check_local_written_type_names(&self, item: &Node) -> Check<()> {
-        if item.kind() != K::BindingStatement || !super::super::super::modules::function(item) {
+    pub(in super::super) fn check_local_written_type_names(
+        &self,
+        item: &Node,
+        mut starts: Option<&[rowan::TextSize]>,
+    ) -> Check<()> {
+        if item.kind() != K::BindingStatement {
             return Ok(());
         }
         let ordinary_owner = |node: &Node| {
@@ -36,24 +107,58 @@ impl Driver<'_> {
                     | K::RuleItem
             )
         };
-        if !ordinary_owner(item) || item.ancestors().any(|n| excluded(n.kind())) {
-            return Ok(());
-        }
         let Some(body) = item.children().find(|n| n.kind() == K::BindingBody) else {
             return Ok(());
         };
-        let green = body.green();
-        let mut walk = walk::Walk::new(&body, &green);
-        while let Some(kind) = walk.next() {
+        let start = if super::super::super::modules::function(item) {
+            if !ordinary_owner(item) {
+                return Ok(());
+            }
+            body.clone()
+        } else {
+            // A module's ordinary positional binding has no callable
+            // body to visit. Check its written leaves, not its initializer.
+            if let Some(pattern) = item
+                .children()
+                .find(|n| n.kind() == K::BindingHeader)
+                .and_then(|header| one(&header, K::Pattern).ok())
+                .filter(|pattern| {
+                    pattern
+                        .first_child()
+                        .is_some_and(|head| head.kind() == K::ParenthesizedPattern)
+                })
+                .and_then(parameter_pattern)
+            {
+                let annotations = self.positional_type_names(&pattern);
+                if !annotations.is_empty() {
+                    if !item.ancestors().any(|n| excluded(n.kind())) {
+                        for ty in annotations {
+                            self.check_ordinary_signature_name(&ty)
+                                .map_err(|e| self.locate(&ty, e))?;
+                        }
+                    }
+                    return Ok(());
+                }
+            }
+            let Some(expression) = named_lambda_body(item, &body) else {
+                return Ok(());
+            };
+            expression
+        };
+        if item.ancestors().any(|n| excluded(n.kind())) {
+            return Ok(());
+        }
+        let green = start.green();
+        let mut walk = walk::Walk::new(&start, &green);
+        while let Some(kind) = walk.next_annotated(&mut starts) {
             match kind {
                 k if excluded(k) => walk.skip_subtree(),
-                K::LambdaExpression
-                    if walk
-                        .green()
-                        .children()
-                        .filter_map(|c| c.into_node())
-                        .any(|n| n.kind() == K::Pattern.into()) =>
-                {
+                // Bare names cannot contribute written types. Keep the
+                // complete reader for grouped binders and function tails.
+                K::BindingHeader if walk.pattern_parts().all(|k| k == K::IdentifierPattern) => {
+                    walk.skip_subtree();
+                }
+                K::LambdaExpression if walk.pattern_parts().any(|k| k != K::IdentifierPattern) => {
                     let node = walk.node();
                     // Lambda parameters share the ordinary signature name
                     // resolver. Keep the original pattern and type sites.
@@ -62,8 +167,9 @@ impl Driver<'_> {
                             let lambda::Parameter::Pattern(pat) = parameter else {
                                 return None;
                             };
-                            named_value_annotation(&parameter_pattern(pat)?)
+                            Some(pat)
                         })
+                        .flat_map(|pat| self.written_pattern_type_names(pat))
                         .peekable();
                     // Only examine ancestors when there is an annotation
                     // to resolve. Defaults and nonordinary owners retain
@@ -78,28 +184,50 @@ impl Driver<'_> {
                                     && (n.kind() != K::BindingStatement || ordinary_owner(&n))
                             })
                     {
+                        let mut kinds = kinds::WrittenKinds::default();
                         for ty in annotations {
                             self.check_ordinary_signature_name(&ty)
                                 .map_err(|e| self.locate(&ty, e))?;
+                            kinds.observe(self, &ty);
                         }
+                        kinds.check(self)?;
                     }
                 }
                 K::BindingHeader => {
                     let header = walk.node();
                     if let Some(binding) = header.parent()
                         && binding.kind() == K::BindingStatement
-                        && !super::super::super::modules::function(&binding)
                         && binding.children().any(|n| n.kind() == K::BindingBody)
                         && let Ok(pattern) = one(header, K::Pattern)
-                        && let Some(ty) = named_value_annotation(&pattern)
-                        && binding
-                            .ancestors()
-                            .skip(1)
-                            .filter(|n| n.kind() == K::BindingStatement)
-                            .all(|n| ordinary_owner(&n))
                     {
-                        self.check_ordinary_signature_name(&ty)
-                            .map_err(|e| self.locate(&ty, e))?;
+                        let function = super::super::super::modules::function(&binding);
+                        let (annotations, ordinary_body_only) =
+                            local_header_type_names(self, pattern, function);
+                        if !annotations.is_empty()
+                            && (!ordinary_body_only
+                                || ordinary_owner(&binding)
+                                    && binding.ancestors().skip(1).take_while(|n| n != &body).all(
+                                        |n| !matches!(n.kind(), K::Pattern | K::BindingHeader),
+                                    ))
+                            && binding
+                                .ancestors()
+                                .skip(1)
+                                .filter(|n| n.kind() == K::BindingStatement)
+                                .all(|n| ordinary_owner(&n))
+                        {
+                            let mut kinds = kinds::WrittenKinds::default();
+                            for ty in annotations {
+                                self.check_ordinary_signature_name(&ty)
+                                    .map_err(|e| self.locate(&ty, e))?;
+                                // A simple local value annotation also owns one
+                                // written type, separate from any lambda RHS.
+                                // Do not combine the leaves of a positional binding.
+                                if function || !ordinary_body_only {
+                                    kinds.observe(self, &ty);
+                                }
+                            }
+                            kinds.check(self)?;
+                        }
                     }
                     // A default or parameter does not belong to the
                     // function's ordinary value-initializer body.
@@ -114,15 +242,25 @@ impl Driver<'_> {
     // Some unsupported source graphs can be left without a scheme. An
     // ordinary written value arrow must nevertheless have a checked
     // annotation, including when its enclosing declaration is unused.
-    pub(in super::super) fn require_binding_arrows(&self, item: &Node) -> Check<()> {
+    pub(in super::super) fn require_binding_arrows(
+        &self,
+        item: &Node,
+        mut starts: Option<&[rowan::TextSize]>,
+    ) -> Check<()> {
         let green = item.green();
         let mut walk = walk::Walk::new(item, &green);
-        while let Some(kind) = walk.next() {
+        while let Some(kind) = walk.next_annotated(&mut starts) {
             match kind {
                 K::InlineDocumentExpression
                 | K::BlockDocumentExpression
                 | K::Manuscript
                 | K::RuleItem => walk.skip_subtree(),
+                // named_value_annotation requires a direct type tail.
+                K::BindingHeader
+                    if !walk.pattern_parts().any(|k| k == K::PatternTypeAnnotation) =>
+                {
+                    walk.skip_subtree();
+                }
                 K::BindingHeader => {
                     let header = walk.node();
                     // An act operation or a role method signature has a
@@ -214,6 +352,7 @@ pub(super) struct Reads {
     pub qualified: bool,
     pub recursive: bool,
     pub case_choices: Option<CaseChoices>,
+    pub inline_types: Option<Vec<Node>>,
 }
 
 #[derive(Default)]
@@ -233,9 +372,16 @@ impl CaseChoices {
 }
 
 impl Reads {
-    pub fn scan(&mut self, body: &Node, name: &str, bound: &dyn Fn(&str) -> bool) {
+    pub fn scan(
+        &mut self,
+        link: Option<&Link>,
+        body: &Node,
+        name: &str,
+        bound: &dyn Fn(&str) -> bool,
+    ) {
         let mut scope = Scope {
             reads: self,
+            link,
             name,
             bound,
             until: HashMap::new(),
@@ -269,15 +415,40 @@ impl Reads {
                     walk.skip_subtree();
                 }
                 K::LambdaExpression => scope.lambda(walk.node()),
-                K::Pattern
-                    if walk
-                        .node()
-                        .parent()
-                        .is_some_and(|p| p.kind() == K::LambdaExpression) =>
-                {
+                K::Pattern if walk.parent_kind() == Some(K::LambdaExpression) => {
                     walk.skip_subtree();
                 }
                 K::CaseArm | K::CatchArm => scope.arm(walk.node()),
+                K::TypeAnnotationTail if walk.parent_kind() == Some(K::OperatorChain) => {
+                    if let Some(types) = &mut scope.reads.inline_types {
+                        let tail = walk.node();
+                        // An ordinary expression annotation retains its own lexical
+                        // site, including in a body that will never be specialized.
+                        // Other declaration, document, and default paths have
+                        // their own elaborators; do not change them here.
+                        if tail.ancestors().skip(1).all(|ancestor| {
+                            !matches!(
+                                ancestor.kind(),
+                                K::BindingHeader
+                                    | K::Pattern
+                                    | K::RoleDeclaration
+                                    | K::ImplDeclaration
+                                    | K::ActDeclaration
+                                    | K::StructDeclaration
+                                    | K::CastDeclaration
+                                    | K::DeclarationCompanion
+                                    | K::InlineDocumentExpression
+                                    | K::BlockDocumentExpression
+                                    | K::Manuscript
+                                    | K::RuleItem
+                            )
+                        }) {
+                            if let Ok(ty) = one(tail, K::TypeExpression) {
+                                types.push(ty);
+                            }
+                        }
+                    }
+                }
                 K::PatternAlternationTail | K::PatternAliasTail | K::SymbolPattern => {
                     if let Some(choices) = &mut scope.reads.case_choices {
                         choices.record(walk.node());
@@ -303,7 +474,21 @@ impl Reads {
                 }
                 // §2.4. A local binding can shadow a nullfix operator
                 // from the prelude. Retain that capture for nested bodies.
-                K::IdentifierExpression | K::NullfixOperatorUse | K::PrefixOperatorUse => {
+                K::IdentifierExpression
+                | K::NullfixOperatorUse
+                | K::PrefixOperatorUse
+                | K::InfixOperatorUse => {
+                    // Infix declarations belong to the file root shared by
+                    // this body and all its uses. Only a declared operator
+                    // needs the actual occurrence for lexical lookup.
+                    if kind == K::InfixOperatorUse
+                        && !link.is_some_and(|link| {
+                            walk.word()
+                                .is_some_and(|(word, _)| link.infix(body, word).is_some())
+                        })
+                    {
+                        continue;
+                    }
                     let tail = walk.next_kind();
                     if tail == Some(K::PathTail) {
                         // Qualified paths have their own namespace.
@@ -332,6 +517,7 @@ impl Reads {
 
 struct Scope<'a> {
     reads: &'a mut Reads,
+    link: Option<&'a Link>,
     name: &'a str,
     bound: &'a dyn Fn(&str) -> bool,
     until: HashMap<String, u32>,
@@ -488,7 +674,7 @@ impl Scope<'_> {
         let pc = pat.text_range().start().into();
         self.advance(pc);
         binders::with_defaults(pat, |rhs, earlier| {
-            self.reads.scan(rhs, self.name, &|key| {
+            self.reads.scan(self.link, rhs, self.name, &|key| {
                 earlier.contains(key)
                     || self.until.get(key).is_some_and(|&end| pc < end)
                     || (self.bound)(key)

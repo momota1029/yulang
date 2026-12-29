@@ -1,11 +1,16 @@
 //! Immutable binary boxes. Node numbers are dense and all edges point backwards.
 pub(super) mod array;
 mod article;
+pub(super) mod bookmarks;
+mod footnote;
 pub(super) mod graphic;
 pub(super) mod language;
+pub(super) mod line_gap;
 pub(super) mod list;
+mod math_links;
 mod paper;
 pub(super) mod references;
+pub(super) mod rule;
 pub(super) mod slides;
 pub(super) mod viewport;
 use super::{
@@ -15,10 +20,30 @@ use super::{
     texts::Texts,
 };
 use yu_core::typeset::pdf::mixed::{
-    Alignment, Block, Flex, FontPoints, Glue, Hyperlink, MathBreak, Object, PageSlot, Paragraph,
-    QuarterEm, Spacing,
-    book::{Book, Columns, Heading, PageStyle},
+    Alignment, ArticleSkip, Block, Flex, FontPoints, Glue, Hyperlink, MathBreak, Object, PageSlot,
+    Paragraph, QuarterEm, Spacing,
+    book::{Book, BreakAlgorithm, Columns, Heading, PageStyle},
 };
+
+/// The scene parser only needs bounds for checked slot indices and
+/// work per shaped text run. The HTML reader carries these measurements
+/// without holding any of the original font files.
+pub(super) trait Slots {
+    fn measured(&self, face: usize, slot: usize) -> bool;
+    fn glyph_count(&self, run: usize) -> Option<usize>;
+}
+
+impl Slots for (&[Table], Option<&Texts>) {
+    fn measured(&self, face: usize, slot: usize) -> bool {
+        self.0
+            .get(face)
+            .is_some_and(|table| slot < table.glyphs.len())
+    }
+
+    fn glyph_count(&self, run: usize) -> Option<usize> {
+        Some(self.1?.runs.get(run)?.2.glyphs.len())
+    }
+}
 
 /// Sizes in points nest just like the phrases that introduced them.
 /// Keep the same bounds and scope check in all three export formats.
@@ -73,11 +98,20 @@ pub struct Image {
     panel: Option<usize>,
     pub x: u32,
     pub y: u32,
-    pub width: u32,
-    pub height: u32,
+    pub width: f32,
+    pub height: f32,
 }
 
 impl Image {
+    // Article figures reserve the same fractional rectangle as the
+    // renderer. Round only once, in the vertical list's own units.
+    fn millipoints(&self) -> (u32, u32) {
+        (
+            (self.width * 1000.).round() as u32,
+            (self.height * 1000.).round() as u32,
+        )
+    }
+
     pub fn origin(&self, x: f32, y: f32) -> (f32, f32) {
         if self.panel.is_some() {
             (self.x as f32, self.y as f32)
@@ -109,6 +143,11 @@ enum Item {
         parts: Box<[Part<PlacedLabel>]>,
     },
     Leaf(Mark<'static>),
+    Rule {
+        width: i32,
+        height: i32,
+        lift: i32,
+    },
     Paint(usize, [u8; 3]),
     Shift(Placement),
     Pair(Placement, Placement),
@@ -121,6 +160,7 @@ struct Node {
 
 #[derive(Default)]
 pub struct Scene {
+    pub(super) math_samples: String,
     nodes: Vec<Node>,
     roots: Vec<Placement>,
     pub leaves: usize,
@@ -129,6 +169,11 @@ pub struct Scene {
     pub display_sources: Vec<(std::ops::Range<usize>, Box<str>)>,
     pub book: Option<Book>,
     pub columns: Option<Columns>,
+}
+
+pub(super) fn after_line(spec: &str) -> Option<u32> {
+    let n = spec.strip_prefix("after-line ")?.parse().ok()?;
+    (1..=64000).contains(&n).then_some(n)
 }
 
 pub(super) fn glue(spec: &str) -> Option<Glue> {
@@ -191,7 +236,7 @@ impl Scene {
         let mut scene = Self::default();
         for (i, line) in commands.lines().enumerate() {
             scene
-                .push(line, tables, limit, None)
+                .push(line, &(tables, None), limit)
                 .map_err(|msg| format!("drawing command {}: {msg}", i + 1))?;
         }
         if scene.roots.is_empty() {
@@ -225,17 +270,23 @@ impl Scene {
         texts: &Texts,
         bodies: &[impl AsRef<[u8]>],
     ) -> Result<(Self, Vec<Paragraph>, references::Index<'a>), String> {
-        Self::flow_with_objects(commands, tables, limit, mapping, texts, bodies, |_| {})
+        Self::flow_with_objects(
+            commands,
+            &(tables, Some(texts)),
+            limit,
+            mapping,
+            bodies,
+            |_| {},
+        )
     }
 
     // HTML collects the intact boxes before paragraph wrapping. Keep the
     // validation of command operands, alternatives and budgets in one place.
     pub(super) fn flow_with_objects<'a>(
         commands: &'a str,
-        tables: &[Table],
+        slots: &impl Slots,
         limit: usize,
         mut mapping: Option<(&str, &mut Origins)>,
-        texts: &Texts,
         bodies: &[impl AsRef<[u8]>],
         mut observe: impl FnMut(Object),
     ) -> Result<(Self, Vec<Paragraph>, references::Index<'a>), String> {
@@ -247,10 +298,12 @@ impl Scene {
         } else {
             None
         };
-        let labels = references::Index::read(commands)?;
+        let mut labels = references::Index::read(commands)?;
         let mut tag = None;
         let mut notes = vec![];
+        let mut pending_note: Option<footnote::Pending> = None;
         let mut paragraphs = Vec::<Paragraph>::new();
+        let mut bookmarks = bookmarks::Bookmarks::default();
         let mut open = false;
         let mut link = None;
         let mut lists = list::Lists::default();
@@ -260,7 +313,9 @@ impl Scene {
         let mut slides = slides::Slides::default();
         let beamer = commands.lines().next() == Some("beamer-169");
         let mut spacing = Spacing::default();
-        let mut ink = [0; 3];
+        let mut body_ink = [0; 3];
+        let links = labels.colors;
+        let mut toc_row = None;
         let mut layout = yu_core::typeset::pdf::mixed::japanese::Layout::default();
         let mut callouts = yu_core::typeset::pdf::mixed::callout::Groups::default();
         let mut multicol = yu_core::typeset::pdf::mixed::multicol::Groups::default();
@@ -272,6 +327,8 @@ impl Scene {
         };
         let mut drawing_face = None;
         let mut slide_formats = Vec::new();
+        let mut label_shapers = std::collections::BTreeMap::new();
+        let mut slide_graphics = std::collections::BTreeMap::new();
         let mut stock = std::collections::BTreeMap::new();
         let mut slide_fills = Vec::new();
         let mut block = Block::default();
@@ -280,6 +337,7 @@ impl Scene {
         let mut size = None;
         let mut point_fonts = FontSizes::default();
         let mut display_group = None;
+        let mut slide_jot = None;
         for (i, line) in commands.lines().enumerate() {
             let fail = |msg: &str| format!("flow command {}: {msg}", i + 1);
             if pending_item.is_some() && line != "paragraph" {
@@ -292,6 +350,27 @@ impl Scene {
                 )
             });
             let mut literal = None;
+            let toc = toc_row == Some(paragraphs.len()) && open;
+            let ink = match (links, link.as_ref()) {
+                (Some(colors), Some((_, _, Hyperlink::Web(_)))) => colors.url,
+                (Some(colors), _) if toc => {
+                    if matches!(colors.toc, "all" | "section") {
+                        colors.link
+                    } else {
+                        body_ink
+                    }
+                }
+                (Some(colors), Some(_)) => colors.link,
+                _ => body_ink,
+            };
+            // The AMS manuscript emits LaTeX design names for text and
+            // for math. The same physical em applies to both, including
+            // the 10.95pt design of an 11pt article.
+            let math_size = if article.is_some() && point_fonts.current().is_none() {
+                size.map(article::Article::physical_size)
+            } else {
+                size
+            };
             if i == 0 && (article.is_some() || beamer) {
                 continue;
             } else if let Some(data) = line.strip_prefix("display-source ") {
@@ -300,10 +379,61 @@ impl Scene {
                 }
                 display_group = Some((paragraphs.len(), data));
                 continue;
+            } else if let Some(raw) = line.strip_prefix("slide-align ") {
+                if !beamer || slide_jot.is_some() || display_group.is_none() {
+                    return Err(fail("expected slide alignment"));
+                }
+                slide_jot = Some(
+                    raw.parse::<u32>()
+                        .ok()
+                        .filter(|&v| v <= 72000)
+                        .ok_or_else(|| fail("invalid slide alignment spacing"))?,
+                );
+                continue;
+            } else if let Some(spec) = line.strip_prefix("ams-fields ") {
+                let p = paragraphs
+                    .last_mut()
+                    .filter(|p| article.is_some() && p.display_math)
+                    .ok_or_else(|| fail("alignment fields outside an AMS display"))?;
+                p.article_fields(spec).map_err(fail)?;
             } else if line == "display-end" {
                 let (start, data) = display_group
                     .take()
                     .ok_or_else(|| fail("missing display source"))?;
+                if let Some(jot) = slide_jot.take() {
+                    // One authored display produces one formatted paragraph
+                    // per row. Only the group has its own slide-format tag.
+                    let style = slide_formats
+                        .last()
+                        .copied()
+                        .filter(|(i, _, _)| *i == start);
+                    let mut first = true;
+                    for (i, p) in paragraphs[start..].iter_mut().enumerate() {
+                        if i != 0
+                            && let Some((_, spec, _)) = style
+                        {
+                            slide_formats.push((start + i, spec, false));
+                        }
+                        if p.display_math {
+                            p.slide_alignment(first, jot);
+                            p.block.align = Alignment::Center;
+                        }
+                        first = !p.display_math;
+                    }
+                }
+                // align/gather/multline use normal display skips even
+                // with just one row. An aligned box is a single equation.
+                if article.is_some() && !data.starts_with("<mtable data-split=") {
+                    let mut kind = ArticleSkip::Alignment;
+                    for p in &mut paragraphs[start..] {
+                        if p.display_math {
+                            p.article_skip = kind;
+                            kind = ArticleSkip::AlignmentRow;
+                        } else {
+                            kind = ArticleSkip::Alignment;
+                        }
+                    }
+                }
                 scene
                     .display_sources
                     .push((start..paragraphs.len(), data.into()));
@@ -333,17 +463,61 @@ impl Scene {
                     return Err(fail("invalid hyperlink range or URI"));
                 }
             } else if let Some(role) = line.strip_prefix("article-part ") {
-                article
+                let class = article
                     .as_mut()
-                    .ok_or_else(|| fail("article role outside English article"))?
-                    .part(role);
+                    .ok_or_else(|| fail("article role outside English article"))?;
+                if role == "run-in" {
+                    class.run_in(
+                        paragraphs
+                            .last_mut()
+                            .filter(|_| open)
+                            .ok_or_else(|| fail("run-in heading outside paragraph"))?,
+                    );
+                } else if let Some(spec) = role.strip_prefix("end-abstract ") {
+                    let indent = spec
+                        .parse()
+                        .ok()
+                        .filter(|&n| n <= 120)
+                        .ok_or_else(|| fail("invalid abstract indent"))?;
+                    class.end_abstract(&mut paragraphs, indent);
+                } else if role == "work-gap" {
+                    class.work_gap(
+                        paragraphs
+                            .last_mut()
+                            .filter(|_| open)
+                            .ok_or_else(|| fail("bibliography label outside paragraph"))?,
+                    );
+                } else if let Some(join) = role.strip_prefix("author-join ") {
+                    let p = paragraphs
+                        .last_mut()
+                        .filter(|_| open)
+                        .ok_or_else(|| fail("author separator outside paragraph"))?;
+                    p.set_ink(ink);
+                    literal = Some(class.join_author(p, join, face, size).map_err(fail)?);
+                } else if matches!(role, "label-space" | "label-stop") {
+                    let p = paragraphs
+                        .last_mut()
+                        .filter(|_| open)
+                        .ok_or_else(|| fail("theorem punctuation outside paragraph"))?;
+                    let stop = role == "label-stop";
+                    p.set_ink(ink);
+                    p.article_head_punctuation(stop);
+                    literal = Some(if stop { ". " } else { " " });
+                } else {
+                    class.part(role);
+                }
             } else if let Some(spec) = line.strip_prefix("enter ") {
                 if let Some((source, origins)) = &mut mapping {
                     origins.enter(spec, source).map_err(|e| fail(&e))?;
                 }
-            } else if line == "column-separator" {
+            } else if matches!(line, "column-separator" | "runin-separator") {
                 if let Some((source, origins)) = &mut mapping {
-                    origins.column_separator(source).map_err(|e| fail(&e))?;
+                    let separator = if line == "column-separator" {
+                        " & "
+                    } else {
+                        " "
+                    };
+                    origins.separator(source, separator).map_err(|e| fail(&e))?;
                 }
             } else if line == "leave" {
                 if let Some((_, origins)) = &mut mapping {
@@ -447,7 +621,7 @@ impl Scene {
                 if !beamer {
                     return Err(fail("expected Beamer sheet"));
                 }
-                slide_formats.push((paragraphs.len(), spec));
+                slide_formats.push((paragraphs.len(), spec, true));
             } else if let Some(tag) = line.strip_prefix("layout line ") {
                 // Markers can precede the first painted item in a paragraph.
                 let (index, byte) = if let Some(p) = paragraphs.last().filter(|_| open) {
@@ -468,7 +642,76 @@ impl Scene {
                 callouts.record(paragraphs.len(), spec).map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("layout multicol ") {
                 multicol.record(paragraphs.len(), spec).map_err(fail)?;
+            } else if matches!(line, "layout proof-item" | "layout heading-item") {
+                let index = paragraphs
+                    .len()
+                    .checked_sub(1)
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("heading marker outside list item"))?;
+                layout
+                    .heading_item(index, &mut paragraphs[index])
+                    .map_err(fail)?;
+            } else if matches!(line, "layout description-title" | "layout runin-end") {
+                let index = paragraphs
+                    .len()
+                    .checked_sub(1)
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("inline heading outside paragraph"))?;
+                let end = paragraphs[index].byte_len();
+                if line == "layout runin-end" {
+                    layout.runin_title(index, end);
+                } else {
+                    layout.description_term(index, end);
+                }
+            } else if matches!(line, "layout runin-title" | "layout noindent-title") {
+                // An inline title follows the paragraph start. The older
+                // standalone runin and noindent controls precede it.
+                let index = paragraphs
+                    .len()
+                    .checked_sub(1)
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("run-in title outside a paragraph"))?;
+                let kind = if line == "layout runin-title" {
+                    "runin"
+                } else {
+                    "noindent"
+                };
+                layout.record(index, kind).map_err(fail)?;
+            } else if line.starts_with("layout link-colors ")
+                || line.starts_with("layout ref-name ")
+                || line.starts_with("layout ref-style")
+            {
+                continue;
+            } else if let Some(spec) = line.strip_prefix("layout bookmarks ") {
+                bookmarks.configure(spec).map_err(fail)?;
+            } else if let Some(spec) = line.strip_prefix("layout contents-depth ") {
+                bookmarks.contents(spec).map_err(fail)?;
+            } else if let Some(spec) = line.strip_prefix("layout bookmark ") {
+                bookmarks.standalone(paragraphs.len(), spec).map_err(fail)?;
+            } else if let Some(spec) = line.strip_prefix("layout heading-bookmark ") {
+                let (level, title) = bookmarks::entry(spec).map_err(fail)?;
+                bookmarks.insert(paragraphs.len(), level, title);
+            } else if let Some(spec) = line.strip_prefix("layout inline-bookmark ") {
+                bookmarks.start(&paragraphs, spec).map_err(fail)?;
+            } else if line == "layout end-bookmark" {
+                bookmarks.end(&paragraphs).map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("layout ") {
+                if let Some(class) = spec.strip_prefix("js-v1 class=") {
+                    let depth = if class.starts_with("book ") || class.starts_with("report ") {
+                        "1"
+                    } else {
+                        "2"
+                    };
+                    bookmarks.contents(depth).map_err(fail)?;
+                }
+                if let Some(value) = spec.strip_prefix("local-heading ") {
+                    use yu_core::typeset::pdf::mixed::japanese::imported::heading_style;
+                    let (_, level, _) = heading_style(value).map_err(fail)?;
+                    bookmarks.insert(paragraphs.len(), level as i8, "");
+                }
+                if spec.starts_with("toc ") {
+                    toc_row = Some(paragraphs.len() + 1);
+                }
                 layout.record(paragraphs.len(), spec).map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("paper ") {
                 if scene.book.is_some() {
@@ -476,12 +719,22 @@ impl Scene {
                 }
                 let mut book = paper::read(spec).map_err(fail)?;
                 if let Some(class) = &mut article {
-                    class.set_size(book.settings.size);
+                    class.set_size(book.settings.size, book.settings.leading);
+                    bookmarks.contents("2").map_err(fail)?;
                     book.style = PageStyle::AmsArticle;
                 } else if beamer {
                     book.style = PageStyle::Beamer;
                 }
                 scene.book = Some(book);
+            } else if let Some(value) = line.strip_prefix("bookmark-math ") {
+                bookmarks.formula(&paragraphs, value).map_err(fail)?;
+            } else if let Some(value) = line.strip_prefix("bookmark ") {
+                let index = paragraphs
+                    .len()
+                    .checked_sub(1)
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("bookmark outside paragraph"))?;
+                bookmarks.heading(index, value).map_err(fail)?;
             } else if let Some(title) = line.strip_prefix("running ") {
                 let p = paragraphs
                     .last_mut()
@@ -515,7 +768,7 @@ impl Scene {
                 };
             } else if let Some(rgb) = line.strip_prefix("ink ") {
                 let mut fields = rgb.split_whitespace();
-                for c in &mut ink {
+                for c in &mut body_ink {
                     *c = fields
                         .next()
                         .and_then(|s| s.parse::<u8>().ok())
@@ -559,10 +812,7 @@ impl Scene {
                 }
             } else if let Some(style) = line.strip_prefix("style ") {
                 let mut fields = style.split_whitespace();
-                face = fields
-                    .next()
-                    .and_then(|s| s.parse::<usize>().ok())
-                    .ok_or_else(|| fail("invalid body font"))?;
+                let name = fields.next().ok_or_else(|| fail("missing body font"))?;
                 let pt = fields
                     .next()
                     .and_then(|s| s.parse::<f32>().ok())
@@ -571,7 +821,23 @@ impl Scene {
                 if fields.next().is_some() {
                     return Err(fail("extra style arguments"));
                 }
-                size = Some(point_fonts.current().map_or(pt, |s| s.size));
+                let design = if let Some(note) = pending_note.as_ref()
+                    && pt == 8.
+                {
+                    note.style.design()
+                } else {
+                    pt
+                };
+                let effective = point_fonts.current().map_or(design, |s| s.size);
+                size = Some(effective);
+                face = if name == "mono" {
+                    // Older font bundles and custom body pairs still render
+                    // the literal with their ordinary face.
+                    fonts.mono.map_or(0, |m| m.at(effective))
+                } else {
+                    name.parse::<usize>()
+                        .map_err(|_| fail("invalid body font"))?
+                };
             } else if let Some(text) = line.strip_prefix("intertext ") {
                 let mut p = Paragraph::default();
                 p.set_ink(ink);
@@ -614,6 +880,7 @@ impl Scene {
             } else if line.starts_with("ref-text ")
                 || line.starts_with("slide-anchor ")
                 || line.starts_with("parent-tag ")
+                || line.starts_with("end-tag ")
                 || line.starts_with("parent-anchor ")
                 || line.starts_with("anchor ")
                 || line.starts_with("work-anchor ")
@@ -631,13 +898,21 @@ impl Scene {
                         })
                     })
                     .unwrap_or((420., 650.));
-                let image = graphic::Graphic::parse(spec)
-                    .and_then(|g| g.fit(area))
-                    .map_err(fail)?;
+                let graphic = graphic::Graphic::parse(spec).map_err(fail)?;
+                let image = graphic.fit(area).map_err(fail)?;
+                // Keep the resource in source order. The frame's column
+                // and typography are not known until the layout pass below.
+                if slide_formats
+                    .last()
+                    .is_some_and(|(i, _, _)| *i == paragraphs.len())
+                {
+                    slide_graphics.insert(paragraphs.len(), graphic);
+                }
+                let (width, up) = image.millipoints();
                 let object = Object {
                     id: scene.nodes.len(),
-                    width: image.width * 1000,
-                    up: image.height * 1000,
+                    width,
+                    up,
                     down: 0,
                 };
                 scene.nodes.push(Node {
@@ -678,8 +953,8 @@ impl Scene {
                         panel: Some(panel.id),
                         x: panel.x,
                         y: panel.y,
-                        width: panel.width,
-                        height: panel.height,
+                        width: panel.width as f32,
+                        height: panel.height as f32,
                     }))
                 };
                 // The panel reserves the entire rectangle, including any
@@ -701,8 +976,28 @@ impl Scene {
                     Paragraph::grid(super::panels::grid(spec).map_err(fail)?, face, size)
                 } else {
                     let (w, up, down, leaves, item) = if kind == "drawing" {
+                        let stock_sans = slide_formats.last().is_some_and(|(index, spec, _)| {
+                            *index == paragraphs.len()
+                                && matches!(
+                                    spec.split_whitespace().next(),
+                                    Some("ja" | "ptex-ja" | "medium-ja" | "mincho-ja")
+                                )
+                        });
                         let drawing = Drawing::read(spec, limit - scene.leaves, |label, bounds| {
                             scene.has_drawing_text = true;
+                            // A diagram may be the only text in a column.
+                            // Use the slide's Latin face when its ink fits
+                            // the panel. An explicit face still takes priority.
+                            if stock_sans
+                                && face == 0
+                                && label.text.is_ascii()
+                                && let Some(slot) =
+                                    fonts.sans(label.size as f32 * size.unwrap_or(10.) / 1000.)
+                                && let Ok(shaped) =
+                                    label.shape(bounds, slot, bodies, &mut label_shapers)
+                            {
+                                return Ok(shaped);
+                            }
                             // A theme can select a Japanese face even on a
                             // drawing-only frame. Keep Latin-only labels and
                             // explicit faces. If a fallback symbol is missing
@@ -714,11 +1009,12 @@ impl Scene {
                                 && label.text.chars().any(
                                     |c| matches!(c,'\u{3000}'..='\u{9fff}'|'\u{ff00}'..='\u{ffef}'),
                                 )
-                                && let Ok(shaped) = label.shape(bounds, slot, bodies)
+                                && let Ok(shaped) =
+                                    label.shape(bounds, slot, bodies, &mut label_shapers)
                             {
                                 return Ok(shaped);
                             }
-                            label.shape(bounds, face, bodies)
+                            label.shape(bounds, face, bodies, &mut label_shapers)
                         })
                         .map_err(|message| fail(&message))?;
                         // Only the display object has integer extents. Keep
@@ -767,6 +1063,9 @@ impl Scene {
                 paragraphs.push(p);
                 open = false;
             } else if line == "keep" || line == "whole" {
+                if line == "whole" {
+                    bookmarks.whole(&paragraphs)
+                }
                 let p = paragraphs
                     .last_mut()
                     .ok_or_else(|| fail("no block to keep"))?;
@@ -775,7 +1074,42 @@ impl Scene {
                 } else {
                     p.keep_whole = true;
                 }
+            } else if let Some(mark) = line.strip_prefix("footnote-start ") {
+                if !open || pending_note.is_some() || link.is_some() {
+                    return Err(fail("footnote outside text, nested or in a link"));
+                }
+                let note = footnote::Pending::start(
+                    &mut paragraphs,
+                    mark,
+                    labels.paragraphs + notes.len(),
+                    spacing,
+                    ink,
+                    roman,
+                    article
+                        .as_ref()
+                        .map_or_else(|| layout.footnotes(), |a| a.footnotes()),
+                )
+                .map_err(fail)?;
+                if let (Some((source, origins)), Some((len, start))) = (&mut mapping, before) {
+                    origins
+                        .record(len - 1, start..note.end(), None, source)
+                        .map_err(|e| fail(&e))?;
+                }
+                pending_note = Some(note);
+                continue;
+            } else if line == "footnote-end" {
+                if !open || link.is_some() {
+                    return Err(fail("incomplete footnote body"));
+                }
+                let note = pending_note
+                    .take()
+                    .ok_or_else(|| fail("unmatched footnote end"))?;
+                notes.push(note.close(&mut paragraphs).map_err(fail)?);
+                continue;
             } else if let Some(spec) = line.strip_prefix("bottom ") {
+                if pending_note.is_some() {
+                    return Err(fail("nested footnote"));
+                }
                 let (pt, mark, text) = references::bottom(spec).map_err(fail)?;
                 let owner = paragraphs.len().saturating_sub(1);
                 let p = paragraphs
@@ -795,6 +1129,31 @@ impl Scene {
                 p.set_ink(ink);
                 p.reference(mark, face, Some(pt as f32), labels.paragraphs + notes.len());
                 notes.push(note);
+            } else if let Some(spec) = line.strip_prefix("glue line-gap ") {
+                let gap = line_gap::millipoints(spec, article.is_some(), point_fonts.current())
+                    .ok_or_else(|| fail("invalid line gap"))?;
+                let p = paragraphs
+                    .last_mut()
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("line gap without a break"))?;
+                p.space_after_break(gap).map_err(fail)?;
+            } else if let Some(gap) = line.strip_prefix("glue ").and_then(after_line) {
+                let p = paragraphs
+                    .last_mut()
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("line skip outside paragraph"))?;
+                p.slide_after_line(gap);
+            } else if let Some(spec) = line
+                .strip_prefix("glue ")
+                .filter(|s| s.starts_with("rule "))
+            {
+                let p = paragraphs
+                    .last_mut()
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("rule outside a paragraph"))?;
+                let rule = rule::Rule::read(spec).ok_or_else(|| fail("invalid inline rule"))?;
+                p.set_ink(ink);
+                rule.append(&mut scene, p, limit).map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("glue box ") {
                 let p = paragraphs
                     .last_mut()
@@ -838,9 +1197,12 @@ impl Scene {
                 p.deferred_text(id, sample, location, face, size);
             } else if let Some(spec) = line
                 .strip_prefix("page ")
+                .or_else(|| line.strip_prefix("page-number "))
                 .or_else(|| line.strip_prefix("page-end "))
                 .or_else(|| line.strip_prefix("auto-page-end "))
             {
+                let plain = line.starts_with("page-number ");
+                let inline = plain || line.starts_with("page ");
                 let (sample, name) = spec
                     .split_once('\t')
                     .filter(|(s, _)| !s.is_empty())
@@ -856,30 +1218,49 @@ impl Scene {
                     .last_mut()
                     .filter(|_| open)
                     .ok_or_else(|| fail("page reference outside paragraph"))?;
-                p.set_ink(ink);
+                if let Some(colors) = links
+                    && toc
+                    && !inline
+                {
+                    p.outline_links(
+                        matches!(colors.toc, "section" | "all"),
+                        matches!(colors.toc, "page" | "all"),
+                        body_ink,
+                    );
+                }
+                p.set_ink(match links {
+                    _ if plain => ink,
+                    Some(style) if toc && !matches!(style.toc, "all" | "page") => body_ink,
+                    Some(style) => style.link,
+                    None => ink,
+                });
                 // Beamer's frame number and PDF page number diverge at
                 // the first pause. The complete stream determines both
                 // before layout, so a page slot would display the wrong
                 // (logical) page and leave unnecessary horizontal space.
                 if let Some(first) = target.slide_page {
-                    p.reference(&first.to_string(), face, size, target.paragraph);
+                    if plain {
+                        p.styled_text(&first.to_string(), face, size);
+                    } else {
+                        p.reference(&first.to_string(), face, size, target.paragraph);
+                    }
                 } else {
                     let (face, size) = article
                         .as_ref()
                         .map_or((face, size), |a| a.page_style(face, size));
                     let slot = PageSlot {
                         target: target.paragraph,
-                        sample: if layout.active() && line.starts_with("page ") {
+                        sample: if layout.active() && inline {
                             "8".into()
                         } else {
                             sample.to_owned()
                         },
-                        trailing: !line.starts_with("page "),
+                        trailing: !inline,
                         description: format!("{location}, label {name:?}"),
                     };
-                    if line.starts_with("auto-page-end ")
-                        || layout.active() && line.starts_with("page ")
-                    {
+                    if plain {
+                        p.page_number(slot, face, size, layout.active());
+                    } else if line.starts_with("auto-page-end ") || layout.active() && inline {
                         p.auto_page_reference(slot, face, size);
                     } else {
                         p.page_reference(slot, face, size);
@@ -888,29 +1269,48 @@ impl Scene {
             } else if let Some((op, value)) = line.split_once(' ')
                 && matches!(
                     op,
-                    "ref" | "citation" | "prefix-ref" | "auto-ref" | "number-ref" | "paren-ref"
+                    "ref"
+                        | "citation"
+                        | "prefix-ref"
+                        | "auto-ref"
+                        | "number-ref"
+                        | "plain-number"
+                        | "paren-ref"
+                        | "Cref"
+                        | "cref"
                 )
             {
-                let (text, target) = labels.link(op, value).map_err(|e| fail(&e))?;
-                if op == "ref" {
-                    layout.contents_number(paragraphs.len().saturating_sub(1), &text);
-                }
+                let paragraph = paragraphs.len().saturating_sub(1);
                 let p = paragraphs
                     .last_mut()
                     .filter(|_| open)
                     .ok_or_else(|| fail("reference outside paragraph"))?;
-                p.set_ink(ink);
-                if let Some(class) = &article {
-                    class.text(p, &text, face, size, Some(target.paragraph));
+                let ref_face = if op == "paren-ref" && layout.sans_label() {
+                    9
                 } else {
-                    let mut ref_face = face;
-                    if let Some(color) = layout.link_ink() {
-                        p.set_ink(color);
-                        if op == "paren-ref" && layout.sans_label() {
-                            ref_face = 9;
-                        }
+                    face
+                };
+                for (mut text, target) in labels.parts(op, value).map_err(|e| fail(&e))? {
+                    if op == "ref" {
+                        layout.contents_number(paragraph, &mut text);
                     }
-                    p.reference(&text, ref_face, size, target.paragraph);
+                    let color = match (links, target) {
+                        (_, None) => ink,
+                        (Some(style), Some(to)) if op == "citation" || to.family == "tex-bib" => {
+                            style.cite
+                        }
+                        (Some(_), _) if toc => ink,
+                        (Some(style), _) => style.link,
+                        (None, _) => layout.link_ink().unwrap_or(ink),
+                    };
+                    p.set_ink(color);
+                    if let Some(class) = &article {
+                        class.text(p, &text, face, size, target.map(|to| to.paragraph));
+                    } else if let Some(to) = target {
+                        p.reference(&text, ref_face, size, to.paragraph);
+                    } else {
+                        p.styled_text(&text, ref_face, size);
+                    }
                 }
             } else if let Some(text) = line
                 .strip_prefix("text ")
@@ -988,6 +1388,10 @@ impl Scene {
                             joined.push(rest.len());
                             &kind[4..]
                         }
+                        "join-bin" if line.starts_with("display ") => {
+                            joined.push(rest.len());
+                            "bin"
+                        }
                         _ => kind,
                     };
                     let cut = match kind {
@@ -1005,25 +1409,37 @@ impl Scene {
                 }
                 observe(whole);
                 if line.starts_with("inline ") {
+                    let ams = article.is_some();
+                    let tex_lines = scene
+                        .book
+                        .as_ref()
+                        .and_then(|b| b.breaks)
+                        .is_none_or(|mode| mode.lines == BreakAlgorithm::Tex);
                     let slide_run = slide_formats
                         .last()
-                        .is_some_and(|(i, _)| *i + 1 == paragraphs.len())
+                        .is_some_and(|(i, _, _)| *i + 1 == paragraphs.len())
                         || slides.current().is_some_and(|n| stock.contains_key(&n));
                     let p = paragraphs
                         .last_mut()
                         // A slide may carry only a background color. Its
                         // formulas still have a whole, unbroken alternative.
-                        .filter(|_| open && (layout.active() || beamer))
-                        .ok_or_else(|| fail("inline break outside Japanese paragraph"))?;
+                        .filter(|_| open && (layout.active() || beamer || ams))
+                        .ok_or_else(|| fail("inline break outside a supported paragraph"))?;
                     p.set_ink(ink);
-                    if beamer && !slide_run {
-                        p.styled_object(whole, size);
+                    if beamer && !slide_run
+                        || ams
+                            && (!tex_lines
+                                || p.english.is_none()
+                                || p.block.align != Alignment::Justify)
+                    {
+                        p.styled_object(whole, math_size);
                     } else {
-                        p.spaced_inline(whole, first, rest, size, &joined);
+                        p.spaced_inline(whole, first, rest, math_size, &joined);
                     }
                 } else {
-                    let mut p = Paragraph::breakable_display(whole, first, rest, gap, size)
-                        .map_err(|_| fail("invalid breakable display"))?;
+                    let mut p =
+                        Paragraph::spaced_display(whole, first, rest, gap, math_size, &joined)
+                            .map_err(|_| fail("invalid breakable display"))?;
                     p.block = block;
                     if auto {
                         p.block.align = Alignment::Center;
@@ -1056,7 +1472,7 @@ impl Scene {
                     scene.charge(row.id, limit).map_err(fail)?;
                     rows.push(row);
                 }
-                let mut p = Paragraph::multline(rows, gap, size)
+                let mut p = Paragraph::multline(rows, gap, math_size)
                     .map_err(|_| fail("invalid multline dimensions"))?;
                 p.block.before = block.before;
                 p.set_initial_ink(ink);
@@ -1090,7 +1506,7 @@ impl Scene {
                         p.block.align = Alignment::Center;
                     }
                     p.set_ink(ink);
-                    p.styled_object(obj, size);
+                    p.styled_object(obj, math_size);
                     p.end_label = tag.take();
                     paragraphs.push(p);
                     open = false;
@@ -1100,12 +1516,32 @@ impl Scene {
                         .filter(|_| open)
                         .ok_or_else(|| fail("inline box outside paragraph"))?;
                     p.set_ink(ink);
-                    p.styled_object(obj, size);
+                    p.styled_object(obj, math_size);
                 }
             } else if line.split_whitespace().next() == Some("put") {
                 return Err(fail("absolute placement in flow"));
+            } else if let Some(value) = line
+                .strip_prefix("mlink ")
+                .or_else(|| line.strip_prefix("mjump "))
+            {
+                let (spec, name) = value
+                    .rsplit_once(' ')
+                    .ok_or_else(|| fail("expected a math reference"))?;
+                let target = labels.named(name)?.paragraph;
+                labels
+                    .math
+                    .linked_box(
+                        &mut scene.nodes,
+                        spec,
+                        target,
+                        links.map(|c| c.link),
+                        line.starts_with("mjump ")
+                            .then_some(if roman { 6 } else { 0 }),
+                    )
+                    .map_err(fail)?;
             } else {
-                scene.push(line, tables, limit, Some(texts)).map_err(fail)?;
+                scene.push(line, slots, limit).map_err(fail)?;
+                labels.math.inherit(&scene.nodes);
             }
             if line.starts_with("display ")
                 && let Some(p) = paragraphs.last_mut()
@@ -1128,17 +1564,27 @@ impl Scene {
                 (&mut mapping, before, paragraphs.last())
             {
                 let a = if len == paragraphs.len() { start } else { 0 };
+                let paragraph = if pending_note.is_some() {
+                    labels.paragraphs + notes.len()
+                } else {
+                    paragraphs.len() - 1
+                };
                 origins
-                    .record(paragraphs.len() - 1, a..p.byte_len(), literal, source)
+                    .record(paragraph, a..p.byte_len(), literal, source)
                     .map_err(|e| fail(&e))?;
             }
+        }
+        if pending_note.is_some() {
+            return Err("unclosed footnote".into());
         }
         if link.is_some() {
             return Err("unclosed link".into());
         }
         point_fonts.finish()?;
+        bookmarks.finish(&mut paragraphs)?;
         languages.finish()?;
         slides.finish(paragraphs.len())?;
+        slides.number(&mut paragraphs, fonts);
         if wide.is_some() {
             return Err("unclosed full-width panel".into());
         }
@@ -1186,7 +1632,7 @@ impl Scene {
                 start += frame.len();
             }
         }
-        for (index, spec) in slide_formats {
+        for (index, spec, authored) in slide_formats {
             let previous = index
                 .checked_sub(1)
                 .and_then(|i| paragraphs[i].slide.as_ref()?.panel);
@@ -1194,7 +1640,22 @@ impl Scene {
                 let first = previous != p.slide.as_ref().and_then(|s| s.panel);
                 let sheet = &scene.book.as_ref().ok_or("missing slide sheet")?.settings;
                 p.slide_format_on(spec, fonts, first, (sheet.width, sheet.height))?;
-                scene.slide_tags.push((index, spec.into()));
+                if let Some(graphic) = slide_graphics.remove(&index) {
+                    p.fit_slide_graphic(|id, area| {
+                        let mut image = graphic.fit(area)?;
+                        image.width = image.width.round();
+                        image.height = image.height.round();
+                        let size = (image.width as u32, image.height as u32);
+                        scene.nodes[id].item = Item::Image(Box::new(image));
+                        Ok(size)
+                    })?;
+                }
+                // Flowing frames are exported directly as Beamer source.
+                // Their proof positions must not invalidate the next
+                // ordinary frame's layout tags.
+                if !slides.flowing(index, p) && authored {
+                    scene.slide_tags.push((index, spec.into()));
+                }
             }
         }
         if !stock.is_empty() {
@@ -1210,9 +1671,28 @@ impl Scene {
         {
             scene.columns = book.columns;
         }
+        if let Some(js) = scene
+            .book
+            .as_ref()
+            .and_then(|book| book.composition.as_ref())
+        {
+            js.style_notes(&mut notes, fonts);
+        }
         paragraphs.extend(notes);
+        if scene.book.as_ref().is_some_and(|b| b.lmodern) {
+            if roman
+                && !super::texts::english_article(commands)
+                && super::texts::grid_roman(commands)
+            {
+                article::Fallback::latin(&mut paragraphs, bodies);
+            }
+            for p in &mut paragraphs {
+                p.lmodern = p.article_ink;
+            }
+        }
         if fonts.extra {
-            article::complete_runs(bodies, &mut paragraphs);
+            let body = scene.book.as_ref().map(|book| book.settings.size);
+            article::complete_runs(bodies, &mut paragraphs, body);
         }
         Ok((scene, paragraphs, labels))
     }
@@ -1226,13 +1706,7 @@ impl Scene {
         Ok(())
     }
 
-    fn push(
-        &mut self,
-        line: &str,
-        tables: &[Table],
-        limit: usize,
-        texts: Option<&Texts>,
-    ) -> Result<(), &'static str> {
+    fn push(&mut self, line: &str, slots: &impl Slots, limit: usize) -> Result<(), &'static str> {
         let mut words = line.split_whitespace();
         let op = words.next().ok_or("empty command")?;
         let mut number = || {
@@ -1302,10 +1776,9 @@ impl Scene {
                     } else {
                         1000
                     };
-                    tables
-                        .get(face)
-                        .and_then(|t| t.glyphs.get(slot))
-                        .ok_or("unmeasured glyph")?;
+                    if !slots.measured(face, slot) {
+                        return Err("unmeasured glyph");
+                    }
                     Node {
                         item: Item::Leaf(Mark::Glyph(face, slot, size)),
                         leaves: 1,
@@ -1317,13 +1790,11 @@ impl Scene {
                         .ok()
                         .filter(|n| *n > 0)
                         .ok_or("invalid text size")?;
-                    let (_, _, run) = texts
-                        .and_then(|t| t.runs.get(i))
-                        .ok_or("unmeasured formula text")?;
+                    let count = slots.glyph_count(i).ok_or("unmeasured formula text")?;
                     Node {
                         item: Item::Leaf(Mark::Text(i, size)),
                         // Account for every glyph even if a shared subtree is repeated.
-                        leaves: run.glyphs.len().max(1),
+                        leaves: count.max(1),
                     }
                 }
                 "stroke" => {
@@ -1383,9 +1854,19 @@ impl Scene {
                 Item::Blank => {}
                 Item::Paint(child, color) => stack.push((child, x, y, Some(color))),
                 Item::Leaf(mark) => draw(x as f64, y as f64, mark, ink),
+                Item::Rule {
+                    width,
+                    height,
+                    lift,
+                } => draw(
+                    x as f64,
+                    y as f64 - f64::from(lift) - f64::from(height) / 2.,
+                    Mark::Stroke(width, 0, height),
+                    ink,
+                ),
                 Item::Image(ref image) => {
                     let up = if image.panel.is_none() {
-                        image.height * 1000
+                        image.millipoints().1
                     } else {
                         0
                     };
@@ -1557,6 +2038,35 @@ mod tests {
     }
 
     #[test]
+    fn alignment_fields_are_bounded_by_their_display() {
+        let row = "stroke 1 0 1\ndisplay 0 10 6 4\n";
+        let article = format!("english-article\n{row}ams-fields ");
+        let valid = "2 7 5 4";
+        let (_, blocks) = Scene::flow(&format!("{article}{valid}"), &[], 1).unwrap();
+        assert_eq!(blocks.len(), 1);
+        for dimensions in [
+            "3 8 5 4",
+            "2 7 7 4",
+            "2 7 6 5",
+            "1 1 1",
+            "0 0 0 0 0",
+            "4294967295 4 0 0",
+            "2 7 5 4\nams-fields 2 7 5 4",
+        ] {
+            let bad = format!("{article}{dimensions}");
+            assert!(Scene::flow(&bad, &[], 1).is_err(), "{bad}");
+        }
+        for prefix in [
+            row,
+            "english-article\n",
+            "english-article\nparagraph\ntext a\n",
+        ] {
+            let bad = format!("{prefix}ams-fields {valid}");
+            assert!(Scene::flow(&bad, &[], 1).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn wrapping_checks_both_layouts_but_charges_the_marks_once() {
         let drawing = "stroke 1 0 1\npair 0 0 0 0 4 0\ndisplay wrap 400 ";
         let valid = "1 7 1 1 0 3 1 1 bin 1 0 3 1 1";
@@ -1575,6 +2085,14 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn inline_code_accepts_a_body_pair_without_optional_fonts() {
+        let (_, p) = Scene::flow("paragraph\nstyle mono 11\ntext --flag_i\n", &[], 8).unwrap();
+        assert_eq!(p.len(), 1);
+        assert!(Scene::flow("paragraph\nstyle mono -1\ntext x\n", &[], 8).is_err());
+        assert!(Scene::flow("paragraph\nstyle mono1 9\ntext x\n", &[], 8).is_err());
     }
 
     #[test]
@@ -1614,6 +2132,31 @@ mod tests {
         assert_eq!(points, [(2000., 0.)]);
         let (standalone, _) = Scene::flow("blank\nparagraph\ninline 0 1000 0 0", &[], 1).unwrap();
         standalone.visit_box(0, |_, _, _, _| panic!("a blank has no ink"));
+    }
+
+    #[test]
+    fn inline_marks_attach_to_utf8_offsets_without_splitting_the_sentence() {
+        let src = concat!(
+            "paragraph\ntext 話\nfootnote-start 2\ntext First.\nfootnote-end\n",
+            "text 題\nfootnote-start 7\nweb-url https://example.org/\ntext Second.\nend-link\nfootnote-end\ntext End."
+        );
+        let (_, p) = Scene::flow(src, &[], 8).unwrap();
+        assert_eq!(p.len(), 3);
+        assert_eq!(p[0].plain_text(), "話2題7End.");
+        assert_eq!(p[1].bottom_at, Some((0, "話".len())));
+        assert_eq!(p[2].bottom_at, Some((0, "話2題".len())));
+        assert_eq!(p[2].plain_text(), "7Second.");
+        for invalid in [
+            "footnote-start 1\nparagraph",
+            "paragraph\nfootnote-start 0\nfootnote-end",
+            "paragraph\nfootnote-start 1\ntext note",
+            "paragraph\nfootnote-end",
+            "paragraph\nfootnote-start 1\nparagraph\ntext body\nfootnote-end",
+            "paragraph\nfootnote-start 1\nfootnote-start 2\nfootnote-end\nfootnote-end",
+            "paragraph\nweb-url https://example.org/\nfootnote-start 1\ntext note\nfootnote-end\nend-link",
+        ] {
+            assert!(Scene::flow(invalid, &[], 8).is_err(), "{invalid}");
+        }
     }
 
     #[test]

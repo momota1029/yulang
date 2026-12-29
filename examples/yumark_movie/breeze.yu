@@ -1,0 +1,24 @@
+use std::mark::score::*
+use std::mark::performance::*
+use std::mark::movie::*
+
+my air = decay 0.05: harmonics [0.36,0.02]
+my light = decay 0.05: harmonics [0.36,0.13,0.18,0.06,0.09]
+my chord = adaptive: read_score(root=53,"0,7,16 - - - | - - - -")
+my notes = read_score(root=65,"0 7 12 16 14 7 4 12")
+my swell = curve 8: \t -> 12.0 + 208.0*t*(1.0-t)
+
+my wind = track(division=1,morph 8 air light,chord)
+my moving = pan (ramp 8 (-90) 90): gain swell wind
+my bells = track(division=1,gain=34,"tines",notes)
+my band = tempo (ramp 8 80 140): parallel [moving,bells]
+my song = sequence [band,band]
+
+write_movie(bpm=120,hosts=false,manuscript::get())
+
+...
+
+\scene:
+    \piano_roll(title = "8拍で左から右へ",song)
+
+\conduct(song)

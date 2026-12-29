@@ -93,7 +93,7 @@ impl<'a> Folios<'a> {
     }
 }
 
-fn roman(mut n: usize) -> String {
+pub(in super::super) fn roman(mut n: usize) -> String {
     let mut out = String::new();
     for (value, glyphs) in [
         (1000, "m"),

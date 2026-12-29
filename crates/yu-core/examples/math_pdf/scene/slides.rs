@@ -1,7 +1,14 @@
 //! Frame boundaries are structural. Record paragraph ownership after
 //! parsing each block, including panels that produced several paragraphs.
 use super::Paragraph;
+use std::collections::BTreeMap;
 use yu_core::typeset::pdf::mixed::{Panel, Slide};
+
+struct Breaks {
+    fraction: f32,
+    before: Vec<usize>,
+    previous: Option<usize>,
+}
 
 #[derive(Default)]
 pub(super) struct Slides {
@@ -14,6 +21,9 @@ pub(super) struct Slides {
     panel: Option<Panel>,
     image: bool,
     id: usize,
+    breaks: BTreeMap<usize, Breaks>,
+    counters: BTreeMap<usize, (bool, bool)>,
+    source: std::collections::BTreeSet<usize>,
 }
 
 impl Slides {
@@ -46,7 +56,24 @@ impl Slides {
                 self.title = false;
                 self.step_start = paragraphs.len();
             }
+            _ if line.starts_with("slide-folio ") => {
+                let label = &line["slide-folio ".len()..];
+                let mode = label.strip_suffix("-plain").unwrap_or(label);
+                if !self.open
+                    || !self.title
+                    || !matches!(mode, "frame" | "restart" | "appendix")
+                    || self
+                        .counters
+                        .insert(self.page, (mode == "restart", mode != label))
+                        .is_some()
+                {
+                    return Err("invalid slide numbering");
+                }
+            }
             "slide-pause" => {
+                if self.breaks.contains_key(&self.page) {
+                    return Err("pause and frame breaks cannot share a slide");
+                }
                 if !self.open
                     || self.title
                     || self.panel.is_some()
@@ -57,6 +84,39 @@ impl Slides {
                 self.flush(paragraphs);
                 self.step += 1;
                 self.step_start = paragraphs.len();
+            }
+            "slide-break" if self.open && !self.title && self.panel.is_none() => {
+                let request = self
+                    .breaks
+                    .get_mut(&self.page)
+                    .ok_or("break outside a flowing frame")?;
+                request.before.push(paragraphs.len());
+            }
+            "slide-source" if self.open && !self.title && self.panel.is_none() => {
+                self.source.insert(self.page);
+            }
+            _ if line.starts_with("slide-flow ") => {
+                if !self.open
+                    || self.title
+                    || self.panel.is_some()
+                    || self.step > 0
+                    || self.breaks.contains_key(&self.page)
+                {
+                    return Err("invalid frame break setting");
+                }
+                let fraction = line["slide-flow ".len()..]
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|v| (0.0001..=1.).contains(v))
+                    .ok_or("invalid frame fraction")?;
+                self.breaks.insert(
+                    self.page,
+                    Breaks {
+                        fraction,
+                        before: vec![],
+                        previous: None,
+                    },
+                );
             }
             "slide-end" if self.open && !self.title && self.panel.is_none() => {
                 self.flush(paragraphs);
@@ -132,6 +192,18 @@ impl Slides {
         }
         self.at = paragraphs.len();
     }
+    pub fn number(&self, ps: &mut [Paragraph], fonts: yu_core::typeset::pdf::mixed::SlideFonts) {
+        if self.counters.is_empty() {
+            return;
+        }
+        for p in ps {
+            if let Some(&(restart, plain)) =
+                p.slide.as_ref().and_then(|s| self.counters.get(&s.page))
+            {
+                p.frame_counter(restart, plain, fonts);
+            }
+        }
+    }
     pub fn finish(&self, paragraphs: usize) -> Result<(), String> {
         if self.open {
             return Err("unclosed slide".into());
@@ -140,6 +212,25 @@ impl Slides {
             return Err("content outside a slide".into());
         }
         Ok(())
+    }
+    /// The position of a forced break is a paragraph boundary, even
+    /// when a zero-width label or the heading panel is between them.
+    pub fn flowing(&mut self, i: usize, p: &mut Paragraph) -> bool {
+        let Some(slide) = p.slide.as_ref() else {
+            return false;
+        };
+        if self.source.contains(&slide.page) {
+            return true;
+        }
+        let Some(request) = self.breaks.get_mut(&slide.page) else {
+            return false;
+        };
+        let n = request.before.partition_point(|&start| start <= i);
+        let forced = n > 0 && request.previous.is_some_and(|j| j < request.before[n - 1]);
+        if p.frame_breaks(request.fraction, forced) {
+            request.previous = Some(i);
+        }
+        true
     }
 }
 

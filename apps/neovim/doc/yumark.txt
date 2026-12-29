@@ -29,6 +29,12 @@ COMMANDS                                                   *yumark-commands*
         apply the whole plan or q to cancel. Non-text changes get a prompt.
         Changed or unsaved source files prevent applying an obsolete plan.
 
+:YumarkJump                                                   *:YumarkJump*
+        Go to the corresponding text or command in the synchronized .tex
+        or .yu file, including an input chapter. Requires a Fuzukue server
+        with --tex-sync --positions. Save and sync the pair first. Does
+        not change the files or run the typesetter.
+
 SETUP                                                         *yumark-setup*
 
 Default options and optional mappings >
@@ -39,6 +45,7 @@ Default options and optional mappings >
     })
     vim.keymap.set("n", "<leader>ys", "<Plug>(YumarkSync)")
     vim.keymap.set("n", "<leader>yd", "<Plug>(YumarkSyncPreview)")
+    vim.keymap.set("n", "<leader>yj", "<Plug>(YumarkJump)")
 <
 follow      "update" imports external updates into the local draft.
             "notify" reports changes. "off" disables watching.
@@ -54,10 +61,12 @@ preview_open
 YumarkPreviewUpdated
             |User| event after refreshing the PDF. The data contains path,
             entry, pending (deferred blocks) and raw (unconverted formulas).
+            With a recent server, literal_commands counts TeX commands
+            left in the text. Older servers omit this field.
 YumarkSynced
             |User| event after applying a synchronization.
 
-The optional Yulang language server can be enabled separately >
-    vim.lsp.enable("yulang")
+The optional Yuami language server can be enabled separately >
+    vim.lsp.enable("yuami")
 <
 vim:tw=78:ts=8:noet:ft=help:norl:

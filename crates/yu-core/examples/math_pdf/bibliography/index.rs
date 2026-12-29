@@ -144,6 +144,25 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
+    fn a_formatted_note_points_only_to_its_quoted_key() {
+        let mut index = Index::default();
+        let file = Path::new("main.yu");
+        let call = r#"\bib_note("book-1")[Section 3$ frac(1,2) $.20];"#;
+        let source = format!("📚{call}:");
+        let from = source.find('\\').unwrap();
+        let key = source.find("book-1").unwrap();
+        let command = format!(
+            "enter embed:{from}:{}\ncitation book-1\t\nleave\n",
+            from + call.len()
+        );
+        let err = index.resolve(command, &source, &[]).unwrap_err();
+        assert_eq!(
+            err.location(file, &source, &[]).unwrap().2,
+            key..key + "book-1".len()
+        );
+    }
+
+    #[test]
     fn short_citations_exclude_the_terminator_and_offer_identifier_keys() {
         let mut index = Index::default();
         let file = Path::new("main.yu");

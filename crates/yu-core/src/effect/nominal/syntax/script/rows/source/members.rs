@@ -52,7 +52,7 @@ impl Driver<'_> {
         if !needed {
             return;
         }
-        self.probe(&Env::at(position), |src, now| {
+        self.probe(&Env::at(position), root, |src, now| {
             src.schedule.members_only = true;
             src.expr(root, now)
         });
@@ -225,7 +225,7 @@ fn fits(
     name: &str,
     local: Option<&Ty>,
 ) -> Option<String> {
-    let mut g = Graph::with_casts(d);
+    let mut g = Graph::with_casts(d, site);
     let value = if let Some(ty) = local {
         Instance::default().open(&mut g, ty, true)
     } else {
@@ -287,7 +287,7 @@ fn complete(
         names.extend(methods.methods.keys().map(String::as_str));
     }
     for ((ty, name), method) in d.methods.iter() {
-        if (ty.is_empty() || Some(ty.as_str()) == owner) && method.visible_at(site) {
+        if (ty.is_empty() || Some(ty.as_str()) == owner) && d.method_visible(ty, method, site) {
             names.insert(name.as_str());
         }
     }
@@ -360,7 +360,7 @@ fn check(
     operations: &[Operation],
     name: &str,
 ) -> Option<String> {
-    let mut g = Graph::with_casts(d);
+    let mut g = Graph::with_casts(d, site);
     let value = Instance::default().open(&mut g, shape, true);
     g.instantiated(value);
     let action = g.row();
@@ -398,14 +398,10 @@ fn check(
     {
         return None;
     }
-    // Display may remain a residual on an open function. It has no
-    // fallback on closures or on user structs without their own method.
-    if g.displays.iter().any(|&(id, mode)| {
-        mode == Formatting::Display
-            && (g.is_arrow(id)
-                || g.declared_owner(id)
-                    .is_some_and(|owner| d.attached.display_for(owner).is_none()))
-    }) {
+    if g.displays
+        .iter()
+        .any(|&(id, mode)| mode == Formatting::Display && handler::missing_display(d, &g, id))
+    {
         return None;
     }
     if site.kind() == K::PatternFieldTail {

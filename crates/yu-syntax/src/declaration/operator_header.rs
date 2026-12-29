@@ -308,6 +308,7 @@ pub(crate) fn operator_header_normalized(
     let mut operator_name = None;
     let mut left = None;
     let mut right = None;
+    let mut like = None;
     use HeaderSlot::{DefinitionIntroducer, LeftBindingPower, Name, RightBindingPower};
     let slots: &[HeaderSlot] = match fixity {
         OperatorFixity::Prefix => &[Name, RightBindingPower, DefinitionIntroducer],
@@ -322,10 +323,26 @@ pub(crate) fn operator_header_normalized(
     };
     let mut equals_end = None;
     let mut pending = Some(item);
-    for &slot in slots {
+    let mut slots = slots.iter().copied();
+    while let Some(mut slot) = slots.next() {
         item = pending
             .take()
             .expect("each header slot retains one current Item");
+        // Only the pair of infix powers admits the contextual word 'like'.
+        // Read its argument with exactly the ordinary operator-name scanner.
+        let reference = fixity == OperatorFixity::Infix
+            && slot == LeftBindingPower
+            && !boundary(&item)
+            && !item.leading_view().is_grammar_empty()
+            && item.payload_view().spelling() == Some("like");
+        if reference {
+            slots.next(); // the reference supplies both sides
+            item.emit_remaining(&mut *i.state, SyntaxKind::Identifier);
+            (item, origin, line) = i
+                .token(|lex| Some(next_item(lex, origin, line, fence)))
+                .unwrap();
+            slot = Name;
+        }
         let (next, next_origin, next_line, admitted) =
             required(i.rb(), item, origin, line, fence, slot);
         (item, origin, line) = (next, next_origin, next_line);
@@ -337,11 +354,18 @@ pub(crate) fn operator_header_normalized(
         let text = item.payload_view().spelling().unwrap();
         match slot {
             HeaderSlot::Name => {
-                operator_name = Some(name(text).unwrap().to_owned());
+                let spelling = name(text).unwrap();
+                if reference {
+                    like = Some(BindingPowers::reference(
+                        spelling,
+                        origin - text.len() + 1..origin - 1,
+                    ));
+                } else {
+                    operator_name = Some(spelling.to_owned());
+                }
                 i.state.start_node(SyntaxKind::OperatorName.into());
                 i.state.token(SyntaxKind::LParen.into(), "(");
-                i.state
-                    .token(SyntaxKind::Operator.into(), name(text).unwrap());
+                i.state.token(SyntaxKind::Operator.into(), spelling);
                 i.state.token(SyntaxKind::RParen.into(), ")");
                 i.state.finish_node();
             }
@@ -378,7 +402,10 @@ pub(crate) fn operator_header_normalized(
         let powers = match fixity {
             OperatorFixity::Prefix => BindingPowers::prefix(right?),
             OperatorFixity::Suffix => BindingPowers::suffix(left?),
-            OperatorFixity::Infix => BindingPowers::infix(left?, right?),
+            OperatorFixity::Infix => match like {
+                Some(reference) => reference,
+                None => BindingPowers::infix(left?, right?),
+            },
             OperatorFixity::Nullfix => BindingPowers::nullfix(),
         };
         Some(HeaderOperator::new(

@@ -17,7 +17,7 @@ The direct CST is `IdentifierExpression` with one `Identifier` or `SigilIdentifi
 When LED operator selection applies after an operand, a declared `&` remains an operator candidate rather than starting a sigil identifier.
 A bare sigil or a sigil not adjacent to an identifier is not an identifier primary.
 
-```yulang
+```yuami
 $count
 &count = $count + 1
 last 'outer

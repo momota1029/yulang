@@ -1,0 +1,26 @@
+arg	7330241
+yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::stateful::portable::run::<false>	7165029	97.75%
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::run::<yu_core::effect::nominal::syntax::script::cps::program::machine::execute<false>::{closure#0}>	31419	0.43%
+<yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::stateful::lower::Builder>::path'2	19959	0.27%
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::cell	11838	0.16%
+yu_core::effect::nominal::syntax::script::cps::program::real::lower::loops::prepare::<false>	11488	0.16%
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::local_range	8939	0.12%
+<yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::stateful::lower::Builder>::read	7358	0.10%
+<yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::stateful::lower::Builder>::input	5802	0.08%
+<yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::stateful::Place as core::cmp::PartialEq>::eq	4790	0.07%
+core::ptr::drop_glue::<yu_core::effect::nominal::syntax::script::cps::program::value::V>	4565	0.06%
+<yu_core::effect::nominal::syntax::script::cps::program::machine::batch::Source>::from	3808	0.05%
+<yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::stateful::lower::Builder>::path	3747	0.05%
+checked	9912
+<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::run::<yu_core::effect::nominal::syntax::script::cps::program::machine::execute<false>::{closure#0}>	1091	11.01%
+<yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::lower::Builder>::push	922	9.30%
+<yu_core::effect::nominal::syntax::script::cps::program::real::lower::Builder>::lower	680	6.86%
+<yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::exact::Columns>::step	605	6.10%
+<yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::lower::Builder>::sequence	508	5.13%
+yu_core::effect::nominal::syntax::script::cps::program::real::lower::loops::prepare::<false>	462	4.66%
+_mi_theap_realloc_zero	392	3.95%
+<yu_core::effect::nominal::syntax::script::cps::program::real::lower::Builder>::leave	323	3.26%
+<yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::Kernel>::lower_checked	314	3.17%
+<yu_core::effect::nominal::syntax::script::cps::program::real::lower::Builder>::read	267	2.69%
+<yu_core::effect::nominal::syntax::script::cps::program::machine::lanes::Engine>::aligned	261	2.63%
+<alloc::raw_vec::RawVecInner>::finish_grow	238	2.40%

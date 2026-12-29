@@ -1,4 +1,4 @@
-"""Reproduce the inference essay. Add --koka to run the Koka 3.2.9 cases."""
+"""Check the current examples for the inference essay. Add --koka to run the Koka 3.2.9 cases."""
 
 import argparse
 import os
@@ -29,8 +29,12 @@ def yulang_examples():
           "take: 'a [ask, 'r] -> ['r] ('a | int)", "query: () -> [ask] int",
           "shielded: () -> [ask] int", "handled: () -> int", output="9\n0\n")
     signature = ": (() -> ['e[box]] 'a) -> ['e] ('a | int)"
-    check(source("siblings.yu"), "on_get" + signature, "on_peek" + signature,
-          "hit: () -> int", "miss: () -> [box] int", output="1\n1\n")
+    siblings = source("siblings.yu")
+    box_types = ("on_get" + signature, "on_peek" + signature, "read: () -> [box] int",
+                 "hit: () -> [box] int", "miss: () -> [box] int")
+    check(siblings, *box_types, output="1\n1\n")
+    # Only miss sends get to the outer handler.
+    check(siblings.replace("outer 1", "outer 9"), *box_types, output="1\n9\n")
     state = source("sharing.yu")
     check(state, "work: 'a -> [state('a | 'b & int)] int",
           "ignore_write: any -> int", "read_back: int -> int", output="1\n42\n")
@@ -46,7 +50,7 @@ def yulang_examples():
     check(skip.replace("else: x", "else: f x"),
           "optional: bool -> (('a | 'b) ['e] -> ['e] 'b) -> 'a -> ['e] 'b",
           "run_some: bool -> int", output="0\n0\n0\n")
-    print("Yulang passed (seven programs, one variation and five negative cases).")
+    print("Yulang passed (seven programs, two variations and five negative cases).")
 
 
 def koka_examples(directory):

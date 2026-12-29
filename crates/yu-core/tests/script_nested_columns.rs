@@ -25,6 +25,84 @@ fn run(source: &str) -> Vec<String> {
 }
 
 #[test]
+fn empty_records_keep_one_index_per_row_across_maps_patterns_and_writes() {
+    let src = r"my id x=x
+my xs=[{},{}].map id
+(xs,xs[0],builtin::length xs)
+case xs: [{},..rest] -> rest, [] -> []";
+    assert_eq!(run(src), ["([{}, {}], {}, 2)", "[{}]"]);
+    assert_eq!(run(r"[{},{}].fold []: \a x -> a+[x]"), ["[{}, {}]"]);
+    let src = "my $ys:array (list {})=[[{}],[],[{},{}]]\n&ys[0]=[{},{}]\n$ys";
+    assert_eq!(run(src), ["()", "[[{}, {}], [], [{}, {}]]"]);
+    let src = "my xs:list ({},float)=[({},7),({},8)]\nxs[1]";
+    assert_eq!(run(src), ["({}, 8.0)"]);
+    for src in [
+        "my id x=x\nmy xs=[{},{}].map id\nxs[2]",
+        "my $xs:list {}=[{},{}]\n&xs[2]={}",
+    ] {
+        let err = compile(src).run(&mut Vec::new(), 32).unwrap_err();
+        assert!(
+            matches!(err, RunError::Abort(msg)
+            if &*msg == "index 2 out of bounds for length 2"),
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn a_missing_optional_field_can_be_added_to_initially_empty_records() {
+    let src = "my id x=x
+my $xs:list {x?:any}=[{},{}].map id
+my old = $xs
+&xs[1]={x:(3,4),}
+(old,$xs)";
+    assert_eq!(run(src), ["()", "([{}, {}], [{}, {x: (3, 4)}])"]);
+    let prelude = Prelude::standard().unwrap();
+    for src in [
+        "my xs=[{}]\nmy v:list {x:int}=xs",
+        "my xs:list {}=[{}]\nmy v:list {x?:any}=xs",
+        "my xs:list {x:int}=[{x:3,}]\nmy v:list {}=xs",
+    ] {
+        assert!(prelude.compile_script(src.into()).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn disjoint_rows_keep_their_own_fields_without_a_declared_view() {
+    let source = r#"my id x = x
+my xs = [{x:1,}, {y:2,}, {x:3,y:4}].map id
+my get r = case r: {x=0,y=0} -> (x,y)
+(xs,xs.map get)"#;
+    assert_eq!(
+        run(source),
+        ["([{x: 1}, {y: 2}, {x: 3, y: 4}], [(1, 0), (0, 2), (3, 4)])"]
+    );
+
+    let changed = r#"my id x = x
+my $xs = [{x:1,}, {y:2,}, {x:3,y:4}].map id
+my before = $xs
+&xs[1] = {x:3,y:4}
+(before,$xs)"#;
+    assert_eq!(
+        run(changed),
+        [
+            "()",
+            "([{x: 1}, {y: 2}, {x: 3, y: 4}], [{x: 1}, {x: 3, y: 4}, {x: 3, y: 4}])"
+        ]
+    );
+
+    // A missing leaf cannot supply a representation for a later value.
+    assert_eq!(
+        run("[{x:1,}, {}, {x:(1,true),}]"),
+        ["[{x: 1}, {}, {x: (1, true)}]"]
+    );
+    assert_eq!(
+        run("[{x:1,}, {y:4,}, {x:[7],}]"),
+        ["[{x: 1}, {y: 4}, {x: [7]}]"]
+    );
+}
+
+#[test]
 fn prefixes_are_in_units_of_each_child_including_empty_rows() {
     let src = r#"pub pick(i:int, xs:list (list (list int))) = xs[i]
 my xs = [[[1,2],[],[3]],[],[[4],[5,6]]]
@@ -62,6 +140,22 @@ five[2][0][0]"#;
             "([[[6, 7]]], [4, 5])",
             "[[2, 3], [4]]",
         ]
+    );
+}
+
+#[test]
+fn repeated_named_columns_follow_the_actual_width_of_each_hole() {
+    let src = r#"struct reading {tag: str, samples: list int}
+my take(xs: list (bool, reading, _, reading)) =
+    my (flag, a, payload, b) = xs[0]
+    (flag, a.tag, payload, b.samples)
+my both a b = (take [(true, a, 2, b)], take [(false, b, (3, 4), a)])
+my a = reading {tag: "a", samples: [1, 2]}
+my b = reading {tag: "b", samples: [3]}
+both a b"#;
+    assert_eq!(
+        run(src),
+        [r#"((true, "a", 2, [3]), (false, "b", (3, 4), [1, 2]))"#]
     );
 }
 
@@ -151,7 +245,7 @@ fn anonymous_columns_keep_field_names_scalar_types_and_nominal_boundaries() {
         r#"my a:list {x:int,y:str} = [{x:"str",y:3}]"#,
         r#"my a:list {x:int,y:str} = [{z:"str",x:3}]"#,
         "my a = [{x:1,},{x:2,}]\na[0].missing",
-        "my $a = [{x:1,y:[2]}]\n&a[0] = {x:4,z:[5]}",
+        "my $a:list {x:int,y:list int} = [{x:1,y:[2]}]\n&a[0] = {x:4,z:[5]}",
         "struct row {x:int,y:list int}\nmy a:list row = [{x:4,y:[5]}]",
         "struct row {x:int,y:list int}\nmy a:list {x:int,y:list int} = [row {x:4,y:[5]}]",
     ] {
@@ -184,6 +278,39 @@ $more"#;
             "()",
             "[[], [[1], [2, 3]]]"
         ]
+    );
+}
+
+#[test]
+fn spreading_columns_gives_each_copied_field_a_fresh_element_type() {
+    let start = r#"my x:list (int,int)=[(1,2)]
+my y:list (int,str)=[(3,"s")]
+"#;
+    for expr in ["[..x,..y]", "[..x]+[..y]", "[..[..x],..[..y]]"] {
+        let src = format!("{start}my zs={expr}\n(x,zs,y)");
+        assert_eq!(
+            run(&src),
+            [r#"([(1, 2)], [(1, 2), (3, "s")], [(3, "s")])"#],
+            "{src}"
+        );
+    }
+    let lib = Prelude::standard().unwrap();
+    for expr in ["x+y", "[x,y]"] {
+        let src = format!("{start}{expr}");
+        assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn pinning_or_writing_a_spread_column_leaves_the_source_unchanged() {
+    let source = r#"my x:list {n:int}=[{n:1,}]
+my ys:list {n:float}=[..x]
+my $zs=[..x,..x]
+&zs[0]={n:"second",}
+(x,ys,$zs)"#;
+    assert_eq!(
+        run(source),
+        ["()", r#"([{n: 1}], [{n: 1.0}], [{n: "second"}, {n: 1}])"#]
     );
 }
 

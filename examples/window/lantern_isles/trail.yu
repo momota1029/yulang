@@ -1,0 +1,98 @@
+// The camera and the walking pose are derived from the destination and
+// the distance still to walk. No inputs, sound requests or rules are saved.
+pub struct snapshot {
+    objects:tile_map, turn:int, gems:int, caught:bool, hint:str,
+    remaining:list (int,int), x:int, y:int, dx:int, dy:int, travel:int
+}
+pub ticks_per_tile = 16
+
+my navy = ink 29 38 69
+my slate = ink 61 81 121
+my ice = ink 172 199 230
+my gold = ink 255 204 104
+my mint = ink 117 232 195
+my cream = ink 255 242 208
+
+pub revert = inspector_control(pt 421 399,146,"Z    Revert edits",just true)
+pub resume(p:point) = p.x > 578 and p.y > 396
+
+my controls here end =
+    my back = if here > 0: just(here-1) else: nil
+    my forward = if here < end: just(here+1) else: nil
+    [
+        inspector_control(pt 10 399,88,"R   Back",back),
+        inspector_control(pt 104 399,88,"F   Next",forward)
+    ]
+
+my start = 218
+my finish = 458
+my position i end = start + (finish-start)*i/end
+
+// The ends of the rail are the oldest and latest retained snapshots.
+my nearest(p:point, end:int) =
+    if end == 0 or p.x < start-10 or p.x > finish+10 or p.y < 399 or p.y > 429: nil
+    else:
+        my $index = 0
+        for i in 0..<end:
+            if p.x < position(i+0.5,end): last
+            &index += 1
+        just $index
+
+pub destination(h:history 'a, p:point) = sub:
+    my here = builtin::length h.past
+    my end = here + builtin::length h.future
+    for button in controls here end:
+        case inspector_action_at button p:
+            just i -> return (just i)
+            nil -> ()
+    nearest p end
+
+my ticks(s:snapshot) =
+    my part = if s.travel > 0: ticks_per_tile-s.travel else: 0
+    ticks_per_tile*s.turn+part
+
+my offset_label(now:snapshot, future:list snapshot) = case future:
+    [] -> "Inspector"
+    [.._,latest] ->
+        my delta = ticks(latest)-ticks(now)
+        my sec = std::int::div delta 100
+        my fraction = std::int::mod delta 100
+        if delta == 0: "Earlier"
+        else if fraction < 10: "-%{sec}.0%{fraction} s"
+        else: "-%{sec}.%{fraction} s"
+
+my draw_track here end mouse =
+    for button in controls here end: draw_inspector_button button mouse
+    my x = position here end
+    fill slate: rect(pt start 412,pt finish 416)
+    if here > 0: fill mint: rect(pt start 412,pt x 416)
+    for i in 0..end:
+        my color = if i > here: ice else: mint
+        my at = position i end
+        fill color: rect(pt(at-1,409),pt(at+1,419))
+    case mouse:
+        just p ->
+            case nearest p end:
+                just i -> fill cream: circle(pt(position(i,end),414),5)
+                nil -> ()
+        nil -> ()
+    fill navy: circle(pt x 414,9)
+    fill gold: circle(pt x 414,7)
+    text_at(size=16,ink=cream,pt 519 414,"%{here+1} / %{end+1}")
+
+pub bar(h:history 'a, has_objects:bool, dirty:bool, mouse:opt point) =
+    for x in [20,29]: fill gold: rect(pt x 13,pt(x+5,29))
+    text_at(size=18,ink=gold,align="start",pt 46 21,"PAUSED")
+    text_at(size=16,ink=cream,align="start",pt 145 21,offset_label h.current h.future)
+    my here = builtin::length h.past
+    my end = here + builtin::length h.future
+    if dirty:
+        text_at(size=15,ink=cream,align="start",pt 20 414,"Resume or revert edits to browse the timeline")
+        draw_inspector_button revert mouse
+    else if end > 0: draw_track here end mouse
+    else:
+        my tip = if has_objects: "Click a slime or chest to inspect it" else: "No objects here. Use E to place a slime or chest."
+        text_at(size=15,ink=cream,align="start",pt 20 414,tip)
+    my label = if here < end: "P    Branch" else: "P    Resume"
+    fill mint: rect(pt 579 397,pt 720 432)
+    text_at(size=16,ink=navy,pt 649 414,label)

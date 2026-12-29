@@ -3,7 +3,7 @@
 4 本の測定経路を 3 地点で観測したとする。記録のない位置は 0 とする。
 経路 2、地点 0 の値は 1 と 2 の 2 件あるので、同じ位置に足し込む。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 
 my m = sparse_matrix 4 3 [2,0,0,3,2] [0,2,1,2,0] [1.0,3.0,-4.0,5.0,2.0]
@@ -28,7 +28,7 @@ say: m.block [3,2] [0,2]
 [Matrix の疎行列](https://stat.ethz.ch/R-manual/R-devel/library/Matrix/html/sparseMatrix.html)
 と [SparseArray](https://bioconductor.org/packages/release/bioc/html/SparseArray.html)
 のうち、有限実数の 2 次元行列で背景値がゼロの場合を扱う。
-Yulang 内の位置はすべて **0 始まり**。`compressed_matrix` は列ごとに非ゼロ要素を格納する。
+Yuami 内の位置はすべて **0 始まり**。`compressed_matrix` は列ごとに非ゼロ要素を格納する。
 
 | 入力 | 構築関数 |
 | --- | --- |
@@ -62,8 +62,11 @@ Yulang 内の位置はすべて **0 始まり**。`compressed_matrix` は列ご�
 | 遅延計算、ブロック処理 | `m.delayed_sparse`、`m.map_row_blocks`、`m.fold_row_blocks`、`m.map_col_blocks`、`m.fold_col_blocks` |
 | [分割して計算する SVD と PCA](decomposition.md) | `run_svd(m)`、`run_pca(m)`、[PCAtools 形式](pcatools.md)の `pca_source(m)` |
 
-転置は元の**行数**に比例するポインタを作る。行ごとの集計と `matvec` も転置を使う。
-行数が極端に大きいときは、必要な行を先に絞る。行列積では出力 1 列分の積を集めてから
+`row_sums`、`row_means` と `matvec` は、列を左から走査し、行ごとに和と丸め誤差の
+補正値を持つ。途中で有限値に収まらない場合は、転置して行単位で再計算する。
+作業領域も結果も行数に比例するので、行数が極端に大きいときは必要な行を先に絞る。
+`sparse_add` は各列の二つの行番号列を順に突き合わせ、相殺した位置は残さない。
+行列積では出力 1 列分の積を集めてから
 重複をまとめるので、入力が疎でも出力や途中の項が多くなる場合がある。
 
 ## 非ゼロ要素がある行と列だけを取り出す
@@ -72,7 +75,7 @@ Yulang 内の位置はすべて **0 始まり**。`compressed_matrix` は列ご�
 `nonempty_rows m`、`nonempty_cols m` は片方だけ、`compact_sparse m` は両方の位置と切り出した疎行列を返す。
 同じ座標に加えた値が相殺したときは、その座標を数えない。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 use std::bioc::compact::*
 
@@ -130,7 +133,7 @@ say a.data.realize
 ファイル内だけ **1 始まり**。`matrix_market` は圧縮行列を `real general` の文字列にし、
 `parse_matrix_market` が読み戻す。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 use std::bioc::matrix_market::*
 
@@ -168,7 +171,7 @@ say: (parse_matrix_market text).realize
 0 始まりの行位置・列位置を渡す。選択順と重複を保ち、空の選択も許す。
 ファイル内で同じ位置にある値を入力順に足してから、選択した回数だけ並べる。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 use std::bioc::matrix_market::*
 
@@ -192,7 +195,7 @@ say: m.realize
 `records` は見出しで指定された記録数で、対称成分を補う前の数。`state` は初期値 `z` から
 `step 状態 座標` を順に適用した結果。`fold_matrix_market text z step` は同じ処理を文字列に使う。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 use std::bioc::matrix_market::*
 

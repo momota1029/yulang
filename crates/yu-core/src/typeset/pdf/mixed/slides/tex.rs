@@ -5,7 +5,7 @@ use super::super::{Alignment, Content, Paragraph, Row, Run};
 use std::num::NonZeroU32;
 mod flow;
 mod label;
-pub(in super::super) use label::{append_label, fit_labels};
+pub(in super::super) use label::fit_labels;
 mod stack;
 mod table;
 pub(in super::super) use table::Cell;
@@ -23,9 +23,35 @@ pub struct SlideFonts {
     pub liberation: Option<usize>,
     pub symbols: Option<usize>,
     pub italic: Option<usize>,
+    pub sans_oblique: Option<usize>,
+    pub termes: Option<usize>,
+    pub tiny_roman: Option<usize>,
+    pub footnote_roman: Option<usize>,
+    pub small_bold: Option<usize>,
+    pub script_bold: Option<usize>,
+    pub mono: Option<super::super::Typewriter>,
 }
 #[derive(Clone, Copy, PartialEq)]
+pub(super) enum Heading {
+    First,
+    Next,
+    Common,
+    Roman(usize),
+}
+
+// A template may typeset the title in a real TeX vertical box. Its
+// first ascent and final depth follow the edited glyphs on this page.
+#[derive(Clone, Copy, PartialEq)]
+enum BoxLine {
+    Section,
+    Title,
+    Subtitle,
+}
+
+#[derive(Clone, Copy, PartialEq)]
 pub(in super::super) struct Format {
+    pub(super) heading: Option<Heading>,
+    box_line: Option<BoxLine>,
     pub(in super::super) symbol: bool,
     // A running header or footer belongs to every overlay of the
     // frame, even when the source places it after the final pause.
@@ -43,12 +69,41 @@ pub(in super::super) struct Format {
     flow: Option<flow::Setting>,
 }
 
+fn sans_design(pt: f32) -> usize {
+    if pt < 8.5 {
+        0
+    } else if pt < 9.5 {
+        1
+    } else if pt < 11.5 {
+        2
+    } else if pt <= 15. {
+        3
+    } else {
+        4
+    }
+}
+
+const SANS: [usize; 5] = [14, 9, 10, 8, 11];
+
+impl SlideFonts {
+    /// Use the same optical design as upright Beamer body text.
+    pub fn sans(self, points: f32) -> Option<usize> {
+        self.extra.then(|| SANS[sans_design(points)])
+    }
+}
+
 impl Format {
+    pub(in super::super) fn roman(&self) -> bool {
+        matches!(self.heading, Some(Heading::Roman(_)))
+    }
     pub(in super::super) fn measure(&self) -> Option<u32> {
         self.cell_width.or_else(|| self.flow.as_ref()?.measure())
     }
     pub(in super::super) fn themed(&self) -> bool {
         self.flow.is_some()
+    }
+    pub(in super::super) fn heros(&self) -> bool {
+        self.flow.is_some_and(|f| f.heros)
     }
     pub(in super::super) fn marker_raise(&self) -> f32 {
         self.flow.map_or(1.25, flow::Setting::marker_raise)
@@ -56,6 +111,33 @@ impl Format {
 }
 
 impl Paragraph {
+    // The panel grid has integer edges. Preserve the measured text
+    // width for line breaking, centering, right alignment and \hfill.
+    pub(in super::super) fn slide_width_correction(&self, width: u32, scale: f32) -> f64 {
+        let Some(w) = self.slide_format.and_then(|s| s.measure()) else {
+            return 0.;
+        };
+        let grid =
+            f64::from(width) * f64::from(scale) + f64::from(self.composition.side.unwrap_or(0.));
+        let delta = f64::from(w) * 0.001 - grid;
+        if delta.abs() <= 2.05 && scale > 0. {
+            delta / f64::from(scale)
+        } else {
+            0.
+        }
+    }
+    /// Keep a whole align or gather in the same display, including rows
+    /// without their own tag. A row after intertext starts a new sequence.
+    pub fn slide_alignment(&mut self, first: bool, jot: u32) {
+        self.slide_alignment = Some(super::super::SlideAlignment { first, jot });
+    }
+
+    /// Extra space in PDF millipoints below the current line, independent
+    /// of the line's own ink and its minimum distance to the next baseline.
+    pub fn slide_after_line(&mut self, gap: u32) {
+        self.slide_skips.push((self.byte_len(), gap));
+    }
+
     pub fn slide_format(
         &mut self,
         spec: &str,
@@ -82,7 +164,7 @@ impl Paragraph {
         // Keep the Latin and math face names intact for their own metrics.
         let raw = fields.next().ok_or("missing slide face")?;
         let (japanese, latin) = match raw.split_once('-') {
-            Some((j @ ("mincho" | "medium"), latin)) => (j, latin),
+            Some((j @ ("mincho" | "medium" | "full" | "ptex"), latin)) => (j, latin),
             _ => ("", raw),
         };
         let font = match latin {
@@ -90,6 +172,7 @@ impl Paragraph {
             // The prose and punctuation still use the same Japanese faces.
             "ipa-sansmath" | "ipa-serifmath" | "ipa-newtx" => "ipa",
             "ja-latin-sansmath" | "ja-latin-serifmath" | "ja-latin-newtx" => "ja-latin",
+            "heros-sansmath" | "heros-serifmath" | "heros-newtx" | "heros-termes" => "heros",
             "ja-newtx" => "ja",
             other => other,
         };
@@ -105,11 +188,36 @@ impl Paragraph {
         let baseline = number()?;
         let align = fields.next().unwrap_or("left");
         let name = fields.next().unwrap_or("");
+        let box_line = match name {
+            "boxed-section" => Some(BoxLine::Section),
+            "boxed-title" => Some(BoxLine::Title),
+            "boxed-subtitle" => Some(BoxLine::Subtitle),
+            _ => None,
+        };
+        let heading = match name {
+            "first-title" => Some(Heading::First),
+            "next-title" => Some(Heading::Next),
+            "common-title" => Some(Heading::Common),
+            "roman-title" => Some(Heading::Roman(if !fonts.extra {
+                0
+            } else if font.ends_with("-bold") {
+                7
+            } else if em >= 15500 {
+                11
+            } else if em >= 11500 {
+                8
+            } else {
+                10
+            })),
+            _ => None,
+        };
         let mut width_delta = 0;
         let mut label = None;
         let (zone, flow) = if name == "flow" {
             let mut settings = flow::Setting::read(&mut fields, em, sheet)?;
             settings.cm_sans = matches!(font, "ja" | "ja-bold");
+            settings.heros = matches!(font, "heros" | "bold") && fonts.heros.is_some();
+            settings.title_padding(self);
             (Zone::Fixed, Some(settings))
         } else if name == "label" {
             let w = fields
@@ -128,6 +236,8 @@ impl Paragraph {
                 .and_then(|s| s.parse::<i32>().ok())
                 .filter(|n| n.unsigned_abs() <= 1000)
                 .ok_or("invalid slide measure")?;
+            (Zone::Fixed, None)
+        } else if heading.is_some() || box_line.is_some() {
             (Zone::Fixed, None)
         } else {
             (Zone::read(name)?, None)
@@ -181,7 +291,7 @@ impl Paragraph {
         if !self.display_math {
             let align = if let Some(flow) = flow {
                 match flow.side {
-                    'c' | 'm' => "center",
+                    'c' | 'm' | 'd' => "center",
                     'r' | 'e' => "right",
                     _ => align,
                 }
@@ -196,6 +306,8 @@ impl Paragraph {
         }
         let dx = flow.map_or(dx, |v| v.place(self, dx, sheet));
         let style = Format {
+            heading,
+            box_line,
             running: name == "strip",
             dx,
             baseline: baseline as u32,
@@ -223,6 +335,30 @@ impl Paragraph {
         self.typeset_slide(style, (font, japanese, em, pitch), fonts, first);
         Ok(())
     }
+    /// Fit a standalone image after the frame has selected its column.
+    /// Its dimensions are physical points. The surrounding font controls
+    /// paragraph spacing but must not rescale the image as a math glyph.
+    pub fn fit_slide_graphic(
+        &mut self,
+        fit: impl FnOnce(usize, (f32, f32)) -> Result<(u32, u32), &'static str>,
+    ) -> Result<(), &'static str> {
+        let area = self
+            .slide_format
+            .and_then(|s| s.flow?.picture_area())
+            .ok_or("graphic needs a measured slide body")?;
+        let [run] = self.runs.as_mut_slice() else {
+            return Err("expected a single slide graphic");
+        };
+        let Content::Object(item) = &mut run.content else {
+            return Err("expected an image object");
+        };
+        let (width, height) = fit(item.id, area)?;
+        item.width = width.checked_mul(1000).ok_or("invalid graphic width")?;
+        item.up = height.checked_mul(1000).ok_or("invalid graphic height")?;
+        run.size = Some(1.);
+        Ok(())
+    }
+
     fn typeset_slide(
         &mut self,
         mut style: Format,
@@ -240,11 +376,15 @@ impl Paragraph {
         // and its first item. Preserve byte offsets for the following glue.
         let label = marker.trim_start();
         let label_start = marker.len() - label.len();
-        let bullet = label == "▶";
+        let dot = label == "•";
+        let bullet = label == "▶" || dot;
         let numbered = label
             .strip_suffix('.')
             .is_some_and(|s| s.parse::<u16>().is_ok());
-        let item = (bullet || numbered) && style.label.is_none();
+        let explicit = style
+            .flow
+            .is_some_and(|s| s.explicit_label || s.side == 'v');
+        let item = (bullet || numbered || explicit) && style.label.is_none();
         let marker_len = marker.len();
         let symbol = fonts
             .symbols
@@ -264,8 +404,16 @@ impl Paragraph {
             self.composition.side = Some(style.flow.map_or(2., flow::Setting::indent) * quad);
             self.composition.left_only = true;
         }
-        let hang = if item {
-            let width = if symbol.is_some() {
+        let hang = if style.flow.is_some_and(|f| f.side == 'y') {
+            // natbib sets \bibhang at package load in the normal size.
+            // These paragraphs have no visible label and skip label shaping.
+            self.composition.side = Some(quad);
+            self.composition.left_only = true;
+            quad
+        } else if item {
+            let width = if dot || explicit {
+                pt * 0.5
+            } else if symbol.is_some() {
                 pt * (7. / 9.)
             } else if bullet {
                 5. * PT
@@ -307,15 +455,57 @@ impl Paragraph {
             pt
         };
         self.composition.ink_metrics = true;
-        self.composition.xe = font == "ipa";
-        let ja_scale = if matches!(
-            font,
-            "heros" | "bold" | "ja" | "ja-bold" | "ja-latin" | "ja-latin-bold"
-        ) {
+        // Unscaled xeCJK faces use a full em and quanjiao punctuation,
+        // even when the Latin face matches a LuaTeX-ja slide.
+        self.composition.xe = font == "ipa" || japanese == "full";
+        let ja_scale = if japanese != "full"
+            && matches!(
+                font,
+                "heros" | "bold" | "ja" | "ja-bold" | "ja-latin" | "ja-latin-bold"
+            ) {
             0.962216
         } else {
             1.
         };
+        // Tags and references share the slide's Latin text family.
+        // The tags use its upright face, even with serif math.
+        let latin = |pt: f32, face: usize, bold: bool| {
+            if let Some(slot) = fonts.liberation.filter(|_| style.liberation) {
+                slot + usize::from(bold) + if face == 2 { 2 } else { 0 }
+            } else if let Some(slot) = heros.filter(|_| matches!(font, "heros" | "bold")) {
+                slot + if face == 2 {
+                    3
+                } else if bold {
+                    2
+                } else {
+                    1
+                }
+            } else if extra {
+                if font == "roman" {
+                    if bold { 3 } else { 2 }
+                } else if bold {
+                    7
+                } else {
+                    let design = sans_design(pt);
+                    if let Some(slot) = fonts.sans_oblique.filter(|_| face == 2) {
+                        slot + design
+                    } else {
+                        SANS[design]
+                    }
+                }
+            } else {
+                1
+            }
+        };
+        if self.display_math && self.end_label.is_some() {
+            let color = self
+                .colors
+                .first()
+                .filter(|c| c.0 == 0)
+                .map_or([0; 3], |c| c.1);
+            self.composition.tag = Some((latin(pt, 0, false), pt, color));
+            self.composition.tag_zw = ja_scale;
+        }
         let old = std::mem::take(&mut self.runs);
         let mut index = Vec::with_capacity(old.len());
         for (i, r) in old.iter().enumerate() {
@@ -327,6 +517,9 @@ impl Paragraph {
                 |n| n.size * PT,
             );
             let ja = pt * ja_scale;
+            let mono = fonts.mono.and_then(|m| m.resize(r.face, pt / PT));
+            let bold =
+                matches!(font, "bold" | "sans-bold" | "ja-bold" | "ja-latin-bold") || r.face == 1;
             if !matches!(r.content, Content::Text) {
                 let size = if item && r.start == marker_len && matches!(r.content, Content::Glue(_))
                 {
@@ -341,8 +534,6 @@ impl Paragraph {
                 continue;
             }
             let end = old.get(i + 1).map_or(self.text.len(), |r| r.start);
-            let bold =
-                matches!(font, "bold" | "sans-bold" | "ja-bold" | "ja-latin-bold") || r.face == 1;
             let mut last = None;
             for (offset, c) in self.text[r.start..end].char_indices() {
                 let western = c.is_ascii_graphic()
@@ -352,39 +543,13 @@ impl Paragraph {
                     || super::super::spacing::western(c);
                 let id = if let Some(face) = symbol.filter(|_| r.start + offset == label_start) {
                     face
+                } else if let Some(id) = mono.filter(|_| western) {
+                    id
                 } else if western {
-                    if let Some(slot) = fonts.liberation.filter(|_| style.liberation) {
-                        slot + usize::from(bold) + if r.face == 2 { 2 } else { 0 }
-                    } else if let Some(slot) = heros.filter(|_| matches!(font, "heros" | "bold")) {
-                        slot + if r.face == 2 {
-                            3
-                        } else if bold {
-                            2
-                        } else {
-                            1
-                        }
-                    } else if extra {
-                        if font == "roman" {
-                            if bold { 3 } else { 2 }
-                        } else if bold {
-                            7
-                        } else if pt < 8.5 {
-                            14
-                        } else if pt < 9.5 {
-                            9
-                        } else if pt > 15. {
-                            11
-                        } else if pt >= 11.5 {
-                            8
-                        } else {
-                            10
-                        }
-                    } else {
-                        1
-                    }
-                } else if japanese == "mincho" {
+                    latin(pt, r.face, bold)
+                } else if japanese == "mincho" || (japanese == "ptex" && !bold) {
                     0
-                } else if japanese == "medium" {
+                } else if japanese == "medium" || japanese == "ptex" {
                     1
                 } else if ipa && font == "ipa" {
                     18
@@ -430,10 +595,19 @@ pub(super) fn position(rows: &mut [Row], paragraphs: &[Paragraph]) {
         let p = &paragraphs[rows[start].paragraph];
         if let Some(style) = p.slide_format.filter(|s| s.flow.is_some()) {
             let id = rows[start].paragraph;
+            let first = start;
             let shift = i64::from(style.baseline) - rows[start].baseline as i64;
             while start < rows.len() && rows[start].paragraph == id {
                 let row = &mut rows[start];
-                row.baseline = row.baseline.saturating_add_signed(shift).max(row.up);
+                row.baseline = p
+                    .slide_breaks
+                    .as_ref()
+                    .and_then(|b| b.lines.get(start - first))
+                    .map_or_else(
+                        || row.baseline.saturating_add_signed(shift),
+                        |&(_, baseline)| baseline,
+                    )
+                    .max(row.up);
                 if let Some((x, _)) = &mut row.area {
                     *x += style.dx as f32 * 0.001;
                 }

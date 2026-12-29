@@ -394,6 +394,43 @@ write_article manuscript::get()
     print("Nested headings, embedded chapter, skipped levels, outline indentation and links OK")
 
 
+def check_composed_title(binary, folder):
+    # An outline repeats inline math and links, without replaying the block
+    # renderer or advancing counters. Both display notes must remain unique.
+    source = folder / "title.yu"
+    pdf, html = folder / "title.pdf", folder / "title.html"
+    source.write_text(r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::article::*
+use std::mark::print::*
+
+amsart(manuscript::get())
+
+...
+
+\contents(depth=2, ())
+
+\section_title(numbered=true, ref="area")[Area $x^2$ and \link("https://example.org/area")[bounds]]
+
+$$limits(integral)_0^1 x = 1/2$$
+
+$$overbrace(x+x, text=2 x) = underbrace(2 x, text=x+x)$$
+""")
+    subprocess.run([binary, "--flow", source, pdf, *fonts()], check=True, timeout=60)
+    [page] = PdfReader(pdf).pages
+    text = "".join(page.extract_text().split())
+    assert text.count("1.Area𝑥2andbounds") == 2, text
+    assert all(text.count(symbol) == 1 for symbol in "∫⏞⏟"), text
+    actions = [a.get_object().get("/A") for a in page["/Annots"]]
+    assert [a["/URI"] for a in actions if a] == ["https://example.org/area"] * 2
+
+    subprocess.run([binary, "--html", source, html], check=True, timeout=60)
+    data = html.read_text()
+    assert data.count("<msup><mi>x</mi><mn>2</mn></msup>") == 2
+    assert data.count("movablelimits='true'>∫</mo>") == 1
+
+
 def check_contents(binary, folder):
     source = folder / "contents.yu"
     pdf, cold, html = (folder / name for name in ("contents.pdf", "cold.pdf", "contents.html"))
@@ -525,5 +562,6 @@ if __name__ == "__main__":
             check_statements(opts.binary, folder)
             check_heading_depth(opts.binary, folder)
             check_lists(opts.binary, folder)
+            check_composed_title(opts.binary, folder)
             check_contents(opts.binary, folder)
             check(opts.binary, folder)

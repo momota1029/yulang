@@ -1,0 +1,10 @@
+prepared-direct  0.187 (0.130–0.307) → 0.206 (0.126–0.290)  +10.12%  paired +0.005 ms  shorter 8/16  resampled [-4.48, +43.03]%
+prepared-shift  26.896 (25.258–33.128) → 0.273 (0.220–0.563)  -98.98%  paired -26.667 ms  shorter 16/16  resampled [-99.05, -98.95]%
+prepared-reverse  27.824 (26.655–32.052) → 0.422 (0.332–0.830)  -98.49%  paired -27.387 ms  shorter 16/16  resampled [-98.69, -98.37]%
+prepared-difference  32.881 (31.242–38.362) → 0.352 (0.322–0.468)  -98.93%  paired -32.470 ms  shorter 16/16  resampled [-98.98, -98.91]%
+prepared-ends  34.857 (33.427–41.913) → 0.491 (0.422–0.957)  -98.59%  paired -34.314 ms  shorter 16/16  resampled [-98.71, -98.33]%
+prepared-identity  0.548 (0.375–0.791) → 0.577 (0.374–0.770)  +5.35%  paired +0.078 ms  shorter 6/16  resampled [-3.79, +13.06]%
+prepared-scattered  44.784 (39.827–60.139) → 1.072 (0.739–2.998)  -97.61%  paired -43.812 ms  shorter 16/16  resampled [-98.00, -96.70]%
+prepared-selection  59.508 (53.072–65.911) → 0.906 (0.657–1.283)  -98.48%  paired -58.710 ms  shorter 16/16  resampled [-98.61, -98.36]%
+prepared-neighbors  40.528 (39.466–43.896) → 2.407 (2.276–2.879)  -94.06%  paired -38.043 ms  shorter 16/16  resampled [-94.20, -93.82]%
+prepared-checked  39.369 (35.343–45.542) → 40.441 (35.188–45.177)  +2.72%  paired +0.751 ms  shorter 4/16  resampled [-6.19, +4.84]%

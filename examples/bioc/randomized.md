@@ -4,7 +4,7 @@
 成分数が行数・列数のどちらよりも十分小さく、近似を許せるときに使う。
 既存の [`run_pca` や `run_svd`](decomposition.md) は従来どおり QR 法で計算する。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 use std::bioc::singular::*
 use std::bioc::randomized::*

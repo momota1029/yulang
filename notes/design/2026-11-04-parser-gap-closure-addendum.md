@@ -82,6 +82,14 @@ Decision (2026-12-01, language owner): a bare quoted arm pattern builds a `Strin
 
 ### WP-9 bare-name pattern application (`just x`, `op x, k`)
 
+Decision (2026-12-26, language owner, §9.1). Within an arm, an inline
+parser pattern can be an argument of a bare head, just as for a qualified
+constructor. For example, `x ~"a"` now has an application tail. This
+supersedes the WP-8 recovery example in that position. Only name resolution
+can decide whether `x` names a constructor in scope. Keep the original
+recovery ranges after a non-application head (`1 ~"a"`) and for `~name`.
+Binding and lambda parameters do not gain the arm stop set.
+
 A pattern head that is a bare identifier followed on the same line by an argument is a `PatternMlApplicationTail`, when the arm stop set is active. The parser decides structure only; whether the head is a binding or a variant is name resolution's decision (`spec/03b-patterns.md` §3b.2).
 Not applications: a binding header (`my x y = ...`); a name followed by `as`, `|`, `if`, `where`, `in`, `:` or the arm arrow; a name followed by a newline.
 Pins that change, with this memo as the rationale: `crates/yu-syntax/src/tests/case_like.rs` (`case x: name value -> value` now has an ML tail and no structural fact) and the `"f x"` case under `PATTERN_STOP_ITEM` in `tests/pattern.rs`.

@@ -186,6 +186,13 @@ impl Compiler<'_> {
         if let Some(leaf) = name.strip_prefix("builtin::") {
             let op = match leaf {
                 "length" => Builtin::Length,
+                _ if let Some(op) = Op::column(leaf)
+                    && self
+                        .namespace
+                        .is_some_and(|(link, _)| link.in_bundled_program(site)) =>
+                {
+                    Builtin::Native(op)
+                }
                 _ if self.library.owner.as_deref() == Some("std::text::regex")
                     && let Some(op) = Op::regular(leaf) =>
                 {
@@ -370,7 +377,10 @@ pub(super) fn standard_import(site: &Node, hosts: bool) -> bool {
         .map(|t| t.text().to_string())
         .collect::<Vec<_>>()
         .join("::");
-    supported(&name, hosts)
+    // std::list exports the Index contract. All selections are checked
+    // before lowering and it has no value initializers.
+    name == "std::list"
+        || supported(&name, hosts)
         || name
             .rsplit_once("::")
             .is_some_and(|(prefix, _)| supported(prefix, hosts))

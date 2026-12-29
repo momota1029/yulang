@@ -1,0 +1,80 @@
+// A finite, precomputed companion to the article on coordinates on spheres.
+// The HTML slider selects n = 1 through 60. The same source makes the PDF.
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::drawing::*
+use std::mark::jlreq::{*, figure}
+
+my path = std::text::path::of_bytes:std::text::str::to_bytes "yumark-choice.txt"
+my choice = if std::io::file::is_file path: std::io::file::read_text path else: "n = 9"
+my n = case choice:
+    ~"n = :digits" -> case digits.to_int:
+        just d if d > 0 and d < 61 -> d
+        _ -> builtin::abort "次元は 1 から 60 まで。"
+    _ -> builtin::abort "n = 9 のように次元を指定してください。"
+
+my number (i: int) = "<mn>%{i}</mn>"
+my dimension = math {mathml:number n,}
+// Both numerators are congruent to 6 or -6 modulo n+3.
+my factor = if builtin::int_mod(n+3,6) == 0: 6
+    else if builtin::int_mod(n+3,3) == 0: 3
+    else if builtin::int_mod(n+3,2) == 0: 2
+    else: 1
+my ratio (a: int) =
+    my p = number:builtin::int_div(a,factor)
+    my q = builtin::int_div(n+3,factor)
+    my body = if q == 1: p else: "<mfrac>" + p + number q + "</mfrac>"
+    math {mathml:body,}
+my fourth = ratio:3*(n+1)
+my distance = ratio 6
+
+my curve() =
+    my navy = ink 29 62 91
+    my green = ink 0 115 105
+    my orange = ink 181 78 30
+    my grey = ink 197 209 215
+    my x(i: int) = 2380 + (i-1)*332
+    my y(i: int) = 900 + 22200/(i+3)
+    my dots = (1..<61).fold []: \points i -> points + [pt(x i, y i)]
+    drawing 22900 8150:
+        for i in 0..<4:
+            my at = 900 + 1850*i
+            my label = ["3", "2.5", "2", "1.5"][i]
+            text_at(size=900, ink=navy, align="end", pt(1740, at+310), label)
+            paint pen(width=45, grey):line(pt(x 1, at),pt(x 60, at))
+        for i in 0..<7:
+            my d = [1,10,20,30,40,50,60][i]
+            text_at(size=900, ink=navy, pt(x d, 7750), d.show)
+            paint pen(width=48, grey):line(pt(x d,6450),pt(x d,6690))
+        paint pen(width=96, green):polyline dots
+        paint pen(width=76, dash=140, gap=98, orange):line(pt(x n, y n),pt(x n,6720))
+        paint solid(orange):ellipse(pt(x n,y n),196,196)
+
+write_japanese(em=12, leading=21, chars=36, lines=31, manuscript::get())
+
+...
+
+球面の次元を変えても、一つの座標の分散がいつも$1$になるようにしよう。分散が同じなら、分布の形まで同じだろうか。
+
+単位球面$S^n$から一様に点$X$を選ぶ。座標の二乗和が$1$なので、対称性から$E[X_1^2]=1/(n+1)$となる。そこで$Y=sqrt(n+1)X_1$とおく。平均は$0$、分散は$1$だ。
+
+四乗の平均$M(n)=E[Y^4]$を比べる。$a=E[X_1^4]$、$b=E[X_1^2 X_2^2]$とおく。球面を回転すると、$(X_1+X_2)/sqrt(2)$も$X_1$と同じ分布をもつ。四乗を展開し、符号の対称性で奇数乗の項を消すと、
+
+$$ a = (2a+6b)/4 ⇒ a = 3b $$
+
+一方、座標の二乗和に$X_1^2$を掛けて平均を取れば$a+n b=1/(n+1)$。二式から$a$を求め、$(n+1)^2$倍すると、
+
+$$
+M(n) &= (3(n+1))/(n+3) \
+3-M(n) &= 6/(n+3)
+$$
+
+\figure:kurtosis[次元と四乗の平均（橙が選択値）]{\curve()}
+
+$$
+M(\dimension;) &= \fourth; \
+3-M(\dimension;) &= \distance;
+$$
+
+標準正規分布の密度を$f$とすると$f′(x)=-x f(x)$なので、部分積分により四乗の平均は二乗の平均の$3$倍、つまり$3$になる。球面上でこの値との差が初めて$1/10$以下になるのは、何次元だろう。

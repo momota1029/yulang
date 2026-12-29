@@ -20,6 +20,7 @@ fn main() {
         "src/effect/nominal/syntax/prelude/imports.rs",
         "src/effect/nominal/syntax/case_table.rs",
         "src/effect/nominal/syntax/message.rs",
+        "src/effect/nominal/syntax/message/heredoc.rs",
     ] {
         println!("cargo:rerun-if-changed={path}");
     }

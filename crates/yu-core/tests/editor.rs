@@ -25,6 +25,22 @@ fn display_failure_in_an_unused_body_names_the_receiver() {
 }
 
 #[test]
+fn a_leftover_effect_is_named_at_the_body_that_performs_it() {
+    let source = "act ask:\n    our get: () -> int\nrole R 'a:\n    our a.go: int\n\
+                  struct p {x:int}\nimpl R p:\n    our a.go = ask::get()\nsay 1";
+    let a = analyze(source);
+    let p = &a.files[0].problems[0];
+    assert_eq!(&source[p.range.clone()], "ask::get()");
+    assert!(
+        p.message.contains("UndeclaredEffect(\"ask\")"),
+        "{}",
+        p.message
+    );
+    let fixed = analyze(&source.replace("a.go: int", "a.go: [ask] int"));
+    assert!(fixed.files[0].problems.is_empty());
+}
+
+#[test]
 fn saved_module_inputs_include_absent_candidates_only_for_disk_analysis() {
     let root = std::env::temp_dir().join(format!("yu-unsaved-{}", std::process::id()));
     assert!(!root.exists());
@@ -83,6 +99,27 @@ fn private_type_and_shadowing() {
     assert_eq!(inc.range.start, text.find("inc(").unwrap());
     assert!(inc.ty.as_deref().unwrap().contains("int"));
     assert_eq!(inc.kind, "function");
+}
+
+#[test]
+fn closed_tag_annotations_have_the_same_hover_in_both_spellings() {
+    let text = "pub keep(x: :{some int, ready}) = x
+pub pass(x: :ready | :some int) = keep x
+pub empty(x: :{}) = x";
+    let a = analyze(text);
+    let f = &a.files[0];
+    assert!(
+        f.problems.is_empty(),
+        "{}",
+        serde_json::to_string(&a).unwrap()
+    );
+    let tags = "(:ready | :some int) -> :ready | :some int";
+    for (name, expected) in [("keep", tags), ("pass", tags), ("empty", ":{} -> :{}")] {
+        for (offset, _) in text.match_indices(name) {
+            let id = f.token_at(offset).unwrap().symbol.unwrap();
+            assert_eq!(a.symbols[id].ty.as_deref(), Some(expected), "{name}");
+        }
+    }
 }
 
 #[test]
@@ -262,6 +299,93 @@ my unrelated = 4
     assert!(names("say unknown::", "").is_empty());
     assert!(names("say \"c::", "\"").is_empty());
     assert!(names("// c::", "").is_empty());
+}
+
+#[test]
+fn missing_yumark_body_suggests_indenting_under_its_own_header() {
+    let header = "use std::mark::format::*\nuse std::mark::html::*\n\
+        say ((html {tag:0,}).render (manuscript::get()))\n...\n";
+    let text = format!("{header}\\my part:\n");
+    let a = analyze(&text);
+    let [problem] = a.files[0].problems.as_slice() else {
+        panic!("{}", serde_json::to_string(&a.files[0].problems).unwrap());
+    };
+    assert_eq!(problem.range, text.len()..text.len());
+    assert!(problem.message.contains("expected an indented Yumark body"));
+    assert!(problem.message.contains("\n    \\my part:\n        Text"));
+    let fixed = format!("{text}    Text\n\n\\part");
+    assert!(analyze(&fixed).files[0].problems.is_empty());
+}
+
+#[test]
+fn quoted_yumark_body_and_missing_brace_share_a_location_but_keep_both_messages() {
+    let text = "my d = '{\\proof:\n";
+    let a = analyze(text);
+    let [body, close] = a.files[0].problems.as_slice() else {
+        panic!("{}", serde_json::to_string(&a.files[0].problems).unwrap());
+    };
+    assert_eq!(body.range, text.len()..text.len());
+    assert_eq!(body.range, close.range);
+    assert!(body.message.contains("expected an indented Yumark body"));
+    assert!(body.message.contains("\n    \\proof:\n        Text"));
+    assert!(
+        close.message.contains("closing") || close.message.contains('}'),
+        "{}",
+        close.message
+    );
+}
+
+#[test]
+fn missing_nested_yumark_body_points_past_the_outer_line_break() {
+    for header in [r"\f(2):", r"\my part:", r"[図]:wrap:"] {
+        let text = format!("...\r\n\\outer:\r\n    {header}\r\n次行");
+        let a = analyze(&text);
+        let [problem] = a.files[0].problems.as_slice() else {
+            panic!("{}", serde_json::to_string(&a.files[0].problems).unwrap());
+        };
+        let start = text.find("次行").unwrap();
+        assert_eq!(problem.range, start..start);
+        assert!(
+            problem
+                .message
+                .contains(&format!("\n    {header}\n        Text")),
+            "{}",
+            problem.message
+        );
+    }
+}
+
+#[test]
+fn missing_yumark_body_cannot_use_a_closing_brace_as_its_text() {
+    let a = analyze("my d = '{\\proof:\n    }");
+    let [body] = a.files[0].problems.as_slice() else {
+        panic!("{}", serde_json::to_string(&a.files[0].problems).unwrap());
+    };
+    assert!(body.message.contains("expected an indented Yumark body"));
+    let a = analyze("...\n\\outer:\n    \\wrap{\\proof:\n次行");
+    let [body, close] = a.files[0].problems.as_slice() else {
+        panic!("{}", serde_json::to_string(&a.files[0].problems).unwrap());
+    };
+    assert!(body.message.contains("\n    \\proof:\n        Text"));
+    assert!(!close.message.contains("indented"));
+}
+
+#[test]
+fn yumark_body_hint_does_not_replace_other_missing_syntax() {
+    for text in [
+        "...\n\\title: ",
+        "...\n\\ref:",
+        "...\n\\proof{本文",
+        "...\n> 引用\n: \n次行",
+    ] {
+        let a = analyze(text);
+        let problems = &a.files[0].problems;
+        assert!(!problems.is_empty(), "{text}");
+        assert!(
+            problems.iter().all(|p| !p.message.contains("indented")),
+            "{text}"
+        );
+    }
 }
 
 #[test]
@@ -452,4 +576,64 @@ fn opened_bibliography_has_only_its_own_keys_and_source_ranges() {
     assert!(index.symbols.is_empty());
     assert_eq!(index.files[0].problems.len(), 1);
     assert!(Analysis::attachment(Path::new("not.yu"), "".into()).is_none());
+}
+
+#[test]
+fn an_ambiguous_join_is_a_warning_beside_the_problems() {
+    let source = "struct user_id {raw:int}\ncast(x:user_id): int = x.raw\n\
+                  my c = false\nmy x = if c: 1 else: user_id {raw:7}\nmy y = x\n";
+    let file = &analyze(source).files[0];
+    assert!(file.problems.is_empty());
+    let [warning] = file.warnings.as_slice() else {
+        panic!("{:?}", file.warnings)
+    };
+    assert_eq!(&source[warning.range.clone()], "x");
+    let settled = analyze(&source.replace("my y =", "my y:int ="));
+    assert!(settled.files[0].problems.is_empty());
+    assert!(settled.files[0].warnings.is_empty());
+}
+
+#[test]
+fn infix_like_reports_the_target_in_the_unsaved_defining_file() {
+    let lib = Prelude::standard().unwrap();
+    let entry = Path::new("book/main.yu");
+    let ops = Path::new("book/ops.yu");
+    let code = "use mod ops::(~)\nmy total = 1 ~ 2";
+    for (target, message) in [
+        ("不明", "no visible infix operator"),
+        ("not", "no visible infix operator"),
+        ("~", "cyclic `like` reference"),
+    ] {
+        let source = format!(r"pub infix (~) like ({target}) = \x -> \y -> x + y");
+        let files = HashMap::from([(ops.into(), source.clone().into())]);
+        let checked = lib.analyze(entry, code.into(), Some(&files));
+        assert!(checked.files[0].problems.is_empty());
+        let child = &checked.files[1];
+        assert_eq!(child.path, ops);
+        assert_eq!(child.problems.len(), 1, "{source}");
+        let problem = &child.problems[0];
+        assert_eq!(&source[problem.range.clone()], target);
+        assert_eq!(problem.range.start, source.rfind(target).unwrap());
+        assert!(problem.message.contains(message), "{}", problem.message);
+    }
+}
+
+#[test]
+fn operator_headers_follow_the_unsaved_module_and_do_not_escape_the_project() {
+    let lib = Prelude::standard().unwrap();
+    let path = Path::new("book/main.yu");
+    let ops = Path::new("book/ops.yu");
+    let code = "use mod ops::{(~), keep}\nmy result = 40 ~ 2\nkeep result";
+    let mut files = HashMap::from([(
+        ops.into(),
+        "pub infix (~) 3.0.0 3.0.1 = \\x -> \\y -> x + y\npub keep n = n".into(),
+    )]);
+    let check = |fs| lib.analyze(path, code.into(), Some(fs));
+    let valid = check(&files);
+    assert_eq!(valid.files.len(), 2);
+    assert!(valid.files.iter().all(|f| f.problems.is_empty()));
+    assert!(!valid.depends_on_disk_path(ops));
+    files.insert(ops.into(), "pub keep n = n".into());
+    let missing = lib.analyze(path, code.into(), Some(&files));
+    assert!(!missing.files[0].problems.is_empty());
 }

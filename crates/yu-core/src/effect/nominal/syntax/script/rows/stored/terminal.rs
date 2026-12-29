@@ -2,6 +2,7 @@
 //! Check their uses once, before emitting any of them, if a weak
 //! dictionary needs the result. Never speculate across a binding.
 use super::*;
+use crate::effect::nominal::syntax::modules::Statements;
 
 type Selected = Rc<HashMap<usize, Base>>;
 pub(super) type Selections = HashMap<*const Scheme, Selected>;
@@ -40,8 +41,8 @@ impl Solved {
 pub(super) fn publish(out: &mut Selections, s: *const Scheme, needs: &[Demand], table: &Table) {
     let mut selected = HashMap::new();
     for (slot, (_, query, item)) in needs.iter().enumerate() {
-        if let Some(role) = query.as_ref().and_then(Selector::unary)
-            && let Some(&Some(base)) = table.get(&(role.id, *item))
+        if let Some(selector) = query
+            && let Some(&Some(base)) = table.get(&(selector.role_id(), *item))
         {
             selected.insert(slot, base);
         }
@@ -54,12 +55,11 @@ pub(super) fn publish(out: &mut Selections, s: *const Scheme, needs: &[Demand], 
 }
 
 impl Store {
-    pub(in super::super::super) fn inspection(items: &[Node]) -> Inspection {
-        let first = items
-            .iter()
-            .rposition(|n| {
+    pub(in super::super::super) fn inspection(items: &Statements) -> Inspection {
+        let first = (0..items.len())
+            .rfind(|&i| {
                 !matches!(
-                    n.kind(),
+                    items.kind(i),
                     K::OperatorChain | K::ForStatement | K::PostfixIfExpression
                 )
             })
@@ -71,14 +71,13 @@ impl Store {
         }
     }
 
-    fn needs_dictionary(&self) -> bool {
+    fn needs_dictionary(&self, scalar_keys: bool) -> bool {
         self.uses.iter().any(|s| {
             s.stored.is_some()
                 && s.elements.iter().any(|e| {
-                    e.key
-                        .as_ref()
-                        .and_then(|k| k.declaration.as_deref())
-                        .is_some_and(|r| r.unary.is_some())
+                    e.key.as_ref().is_some_and(|k| {
+                        scalar_keys || k.declaration.as_ref().is_some_and(|r| r.unary.is_some())
+                    })
                 })
         })
     }
@@ -94,9 +93,9 @@ impl Inspection {
     pub(in super::super::super) fn check(
         &mut self,
         d: &mut Driver<'_>,
-        items: &[Node],
+        items: &Statements,
         i: usize,
-        exports: &[(String, exports::Export)],
+        exports: &[(String, exports::Export<'_>)],
         mut revision: Option<&mut Revision<'_>>,
     ) -> Check<()> {
         if i < self.until {
@@ -110,7 +109,11 @@ impl Inspection {
             None => d.check_root(&items[j], Some(j)),
         };
         inspect(d, i)?;
-        if i != self.first || !d.stored.needs_dictionary() {
+        if i != self.first
+            || !d
+                .stored
+                .needs_dictionary(d.attached.scalar_methods.enabled())
+        {
             return Ok(());
         }
         // WeakTail.checks, order. Delay a later check error until all
@@ -125,19 +128,17 @@ impl Inspection {
         }
         let wanted = exports
             .iter()
-            .filter_map(|(_, key)| {
-                match key {
-                    exports::Export::Global(k) => {
-                        d.linked_value(k).and_then(|v| d.stored.original(k, v))
-                    }
-                    exports::Export::Method(f) => f.inferred.get(),
-                }
-                .map(Arc::as_ptr)
-            })
+            .filter_map(|(_, key)| d.export_scheme(key).map(Arc::as_ptr))
             .collect();
         let mut slots = Selections::default();
         if d.stored
-            .solve(&items[i], &wanted, &d.attached, Some(&mut slots))
+            .solve(
+                &items[i],
+                &wanted,
+                &d.attached,
+                &d.effects.catalog,
+                Some(&mut slots),
+            )
             .is_ok()
         {
             d.stored.terminal = Some(Box::new(Solved {
@@ -158,9 +159,10 @@ fn observe(needs: &[Demand], table: &Table, selected: &HashMap<usize, Base>) {
         let owners = needs
             .iter()
             .map(|(_, q, i)| {
-                q.as_ref()
-                    .and_then(Selector::unary)
-                    .map_or_else(|| "none".to_owned(), |r| format!("some ({},{i})", r.id))
+                q.as_ref().map_or_else(
+                    || "none".to_owned(),
+                    |k| format!("some ({},{i})", k.role_id()),
+                )
             })
             .collect::<Vec<_>>()
             .join(",");

@@ -5,7 +5,7 @@
 の行と列の対応を保ちながら、各行列には別々の読み出し元を使える。
 この例では 1 枚目が[疎行列](sparse.md)、2 枚目がその値を読み出すときに 2 倍する[遅延行列](sources.md)になる。
 
-```yulang
+```yuami
 use std::bioc::*
 use std::bioc::delayed::*
 use std::bioc::sparse::*

@@ -1,0 +1,14 @@
+prepared-order-sorted-127  0.634 (0.553–1.005) → 0.027 (0.024–0.038)  -95.75%  paired -0.608 ms  shorter 16/16  resampled [-96.40, -95.47]%
+prepared-order-sorted-8192  5.871 (4.959–8.417) → 0.048 (0.030–0.089)  -99.19%  paired -5.821 ms  shorter 16/16  resampled [-99.21, -99.15]%
+prepared-order-sorted-65536  56.644 (45.440–63.339) → 0.254 (0.162–0.348)  -99.55%  paired -56.443 ms  shorter 16/16  resampled [-99.57, -99.53]%
+prepared-order-late-65536  55.943 (44.089–62.139) → 6.036 (4.593–6.670)  -89.21%  paired -50.118 ms  shorter 16/16  resampled [-89.85, -88.57]%
+prepared-order-ties-65536  68.992 (63.255–80.180) → 53.486 (44.371–59.300)  -22.48%  paired -13.894 ms  shorter 16/16  resampled [-25.30, -17.67]%
+prepared-order-scattered-65536  70.244 (61.920–84.651) → 57.977 (46.873–69.955)  -17.46%  paired -14.158 ms  shorter 16/16  resampled [-28.10, -16.28]%
+prepared-order-down-65536  52.827 (45.174–63.261) → 39.388 (34.698–46.399)  -25.44%  paired -11.216 ms  shorter 16/16  resampled [-30.38, -19.74]%
+prepared-rank-ties-65536  90.832 (81.311–100.561) → 54.531 (49.652–64.699)  -39.97%  paired -35.233 ms  shorter 16/16  resampled [-41.97, -37.96]%
+prepared-rank-scattered-65536  119.181 (103.271–131.621) → 58.195 (50.808–61.711)  -51.17%  paired -61.515 ms  shorter 16/16  resampled [-52.71, -47.73]%
+prepared-rank-sorted-65536  73.039 (64.488–84.152) → 4.008 (3.201–4.825)  -94.51%  paired -69.439 ms  shorter 16/16  resampled [-95.43, -94.44]%
+prepared-rank-same-65536  53.422 (45.097–65.551) → 0.460 (0.323–0.985)  -99.14%  paired -52.654 ms  shorter 16/16  resampled [-99.25, -99.07]%
+prepared-median-sorted-65536  51.238 (43.267–57.269) → 0.284 (0.205–0.552)  -99.45%  paired -50.914 ms  shorter 16/16  resampled [-99.53, -99.36]%
+prepared-median-ties-65536  67.250 (59.695–77.203) → 53.763 (44.887–59.174)  -20.05%  paired -16.090 ms  shorter 16/16  resampled [-23.30, -19.28]%
+prepared-sorted-ties-65536  69.946 (56.282–81.920) → 57.359 (48.060–64.912)  -18.00%  paired -12.153 ms  shorter 16/16  resampled [-24.05, -13.96]%

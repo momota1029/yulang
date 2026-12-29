@@ -69,6 +69,7 @@ impl LineCache {
 struct Local {
     input: Paragraph,
     measure: Measure,
+    division_limit: u32,
     rows: Vec<Row>,
     pieces: usize,
     length: NonZeroU32,
@@ -76,6 +77,11 @@ struct Local {
 
 #[derive(PartialEq)]
 struct Measure {
+    // Page-only settings may change without changing a single line.
+    lines: super::book::BreakAlgorithm,
+    line_settings: super::book::LineSettings,
+    emergency_stretch: f32,
+    microtype: super::book::Microtype,
     columns: u32,
     list_inset: u32,
     size: f32,
@@ -104,6 +110,10 @@ impl Pass<'_> {
         rows: &mut Vec<Row>,
     ) -> Result<(Shaped, NonZeroU32), Error> {
         let measure = Measure {
+            lines: geo.breaks.lines,
+            line_settings: geo.breaks.line_settings,
+            emergency_stretch: geo.breaks.emergency_stretch,
+            microtype: geo.breaks.microtype,
             columns: geo.width.get(),
             list_inset: marker.map_or(0, |m| m.inset),
             size: geo.settings.size,
@@ -112,6 +122,7 @@ impl Pass<'_> {
             descent: geo.descent,
             frame: geo.frame,
         };
+        let division_limit = super::runs::division_limit(p, geo);
         let old = self.old.as_mut_slice();
         let suffix = old
             .len()
@@ -123,16 +134,28 @@ impl Pass<'_> {
             };
             // An edit may have spent more of the global piece budget. On
             // a miss, let the ordinary pass choose the first diagnostic.
-            if !entry
-                .as_ref()
-                .is_some_and(|(e, _)| e.pieces <= *budget && e.measure == measure && e.input == *p)
-            {
+            if !entry.as_ref().is_some_and(|(e, _)| {
+                // The number of selected rows cannot bound competing
+                // paths. In particular, relaxing a cap can make a better,
+                // longer path possible. Each division needs a distinct
+                // interior source boundary, so short inputs can still hit.
+                let limits_match = e.division_limit == division_limit
+                    || e.input.text.len().saturating_sub(1)
+                        <= e.division_limit.min(division_limit) as usize;
+                e.pieces <= *budget && limits_match && e.measure == measure && e.input == *p
+            }) {
                 continue;
             }
             let (local, shaped) = entry.take().unwrap();
             *budget -= local.pieces;
             rows.extend(local.rows.iter().cloned().map(|mut r| {
                 r.paragraph = index;
+                // Bind or release already-shaped word halves according to
+                // this revision. Preserve a paragraph's own keep constraint.
+                if r.divided_word {
+                    r.page_penalty = geo.breaks.broken_penalty;
+                    r.locked = p.keep_whole || r.page_penalty >= 10_000;
+                }
                 r
             }));
             let len = local.length;
@@ -146,6 +169,7 @@ impl Pass<'_> {
         self.next.push(Local {
             input: p.clone(),
             measure,
+            division_limit,
             rows: rows[start..].to_vec(),
             pieces: before - *budget,
             length,

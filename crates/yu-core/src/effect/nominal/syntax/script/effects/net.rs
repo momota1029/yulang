@@ -80,7 +80,7 @@ pub(super) fn handle(owner: &'static str, index: usize) -> Data {
     )
 }
 
-pub(super) fn bytes(index: usize) -> Data {
+pub(in super::super) fn bytes(index: usize) -> Data {
     record(text::BYTES, [("data", Data::Sequence(index))])
 }
 

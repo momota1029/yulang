@@ -128,7 +128,7 @@ say: catch read::sample ask::get:
     read::sample _, k -> k 1"#;
     assert!(
         matches!(Prelude::standard().unwrap().compile_cps_at(src.into(),None),
-Err(Error::Script(d)) if matches!(d.cause,yu_core::effect::nominal::syntax::Cause::InconsistentTypes))
+Err(Error::Script(d)) if d.cause == yu_core::effect::nominal::syntax::Cause::UndeclaredEffect("ask".into()))
     );
 }
 

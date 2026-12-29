@@ -1,0 +1,98 @@
+use std::mark::compose::*
+use std::mark::score::*
+
+my starts(s:score) = s.events.map: \e -> e.start
+my stops(s:score) = s.events.map: \e -> e.stop
+my pitches(s:score) = s.events.map: \e -> e.tones[0].step
+my tones(s:score, i:int) = s.events[i].tones.map: \p -> p.step
+my k = dorian 62
+my motif = degrees k [0,2,4]
+my beat = euclid 5 8
+my bar = pattern motif beat
+
+mod test pitches_in_a_mode:
+    my tonic = tune(root=62,0).hz assert_eq motif.events[0].tones[0].hz
+    my below = [-13,-1,0,11,12] assert_eq pitches(degrees(major 60,[-8,-1,0,6,7]))
+    my pentatonic_octave = [-3,0,9,12] assert_eq pitches(degrees(pentatonic 60,[-1,0,4,5]))
+    my custom =
+        my wholetone = mode {root:60,intervals:[0,2,4,6,8,10]}
+        [-2,12,14] assert_eq pitches(degrees wholetone [-1,6,7])
+    my dorian_fourth = [5,9,12] assert_eq tones(triads(k,[0,3]),1)
+    my minor_fourth = [5,8,12,15] assert_eq tones(sevenths(minor 62,[3]),0)
+    my inversion = [3,7,12] assert_eq tones(voicing(k,[2,4,7],[0]),0)
+
+mod test grids:
+    my sparse = [0,3,6] assert_eq starts(euclid 3 8)
+    my delayed = [0,2,5] assert_eq starts(euclid_at 3 8 2)
+    my rotated = starts(euclid_at 3 8 2) assert_eq starts(euclid_at(3,8,-14))
+    my silent = 0 assert_eq builtin::length(pattern(motif,euclid 0 4).events)
+    my distribution =
+        for n in 1..10:
+            for h in 1..n:
+                my xs = starts(euclid h n)+[n]
+                h+1 assert_eq builtin::length xs
+                for j in 0..<h:
+                    my gap = xs[j+1]-xs[j]
+                    my low = builtin::int_div(n,h)
+                    assert (gap == low or gap == low+1)
+    my gaps =
+        my b = spans [-2,3,1,-2]
+        8 assert_eq b.cells
+        [2,5] assert_eq starts b
+        [5,6] assert_eq stops b
+        [5,8] assert_eq stops(legato b)
+    my held_chords =
+        my chords = read_score(". 0,4,7 - . 2,5,9")
+        my played = pattern chords: spans [-1,2,1,-1,3]
+        [1,3,5] assert_eq starts played
+        [3,4,8] assert_eq stops played
+        [0,4,7] assert_eq tones(played,2)
+    my arpeggio =
+        my played = arp [2,0,1]: read_score("0,4,7 - - - . 5,9,12 - .")
+        [0,1,2,3,5,6] assert_eq starts played
+        [7,0,4,7,12,5] assert_eq pitches played
+        8 assert_eq played.cells
+
+mod test sections:
+    my restart =
+        my looped = times 2 bar
+        [0,3,7,0,3,0,3,7,0,3] assert_eq pitches looped
+    my continue_cycle =
+        my woven = pattern motif: times 2 beat
+        [0,3,7,0,3,7,0,3,7,0] assert_eq pitches woven
+        starts(times 2 bar) assert_eq starts woven
+    my transformed_lengths =
+        my phrase = variations 3 every(2,augment 2) motif
+        [0,1,2,3,5,7,9,10,11] assert_eq starts phrase
+        12 assert_eq phrase.cells
+    my custom_change =
+        my move n part = delay n part
+        [1,4,8] assert_eq starts(variations 3 move: degrees k [0])
+    my exact = [0,4,8] assert_eq starts(fit_cells 12 motif)
+    my fractional_fit =
+        my fitted = fit_cells 12: spans [-2,2,2,-2]
+        [3,6] assert_eq starts fitted
+        [6,9] assert_eq stops fitted
+    my separate_roots =
+        my c = retune 53: degrees (major 60) [0]
+        my d = retune 53: degrees (major 62) [0]
+        my song = chain [c,d]
+        c.events[0].tones[0].hz assert_eq song.events[0].tones[0].hz
+        d.events[0].tones[0].hz assert_eq song.events[1].tones[0].hz
+    my shared_grid = [0,3,6,9] assert_eq starts(fit_cells 12: degrees k [0,2,4,5])
+    my drum_gaps =
+        my hits = chain [rest 1,read_drums "X..",delay 1: read_drums "x."]
+        7 assert_eq hits.cells
+        [1,5] assert_eq starts hits
+        [true,false] assert_eq (hits.events.map: \e -> e.accent)
+    my silence_between_sections =
+        my song = arrange [[motif],[bar,motif],[rest 1],[motif,motif]]
+        [15,15] assert_eq (song.map: \s -> s.cells)
+        [3,4,5,12,13,14] assert_eq starts song[1]
+        [0,1,2,3,5,7,8,10,12,13,14] assert_eq starts song[0]
+    my concert =
+        my harmony = fit_cells 8: triads k [0,3]
+        my song = adaptive_all: arrange [[bar,harmony],[retrograde bar,harmony]]
+        [0,4,8,12] assert_eq starts song[1]
+        // 53 * log2(6/5) rounds to 14 for the minor third.
+        [0,14,31] assert_eq tones(retune(53,triads k [0]),0)

@@ -1,0 +1,36 @@
+use std::mark::compose::*
+use std::mark::score::*
+use std::mark::performance::*
+use std::mark::movie::*
+
+lazy infix (within) like (assert_eq) = \value -> \bounds ->
+    assertion::assert: \() ->
+        my (low,high) = bounds()
+        case value():
+            nil -> false
+            just hz -> not (hz < low or hz > high)
+
+my ii_v_i = [m7 2,dom7 7,maj7 0]
+my beat = spans [4,4,8]
+my soft = decay 0.1: harmonics [0.38,0.02]
+my bright = decay 0.1: harmonics [0.38,0.19,0.26,0.09,0.13]
+my swell = morph 8 soft bright
+
+my band key =
+    my harmony = smooth: pattern (progression key ii_v_i) beat
+    my bottom = pattern (roots key ii_v_i) beat
+    parallel [
+        track(gain=26,pan=-16,swell,harmony),
+        bass bottom,
+        drums: times 2: euclid 3 8,
+        track(gain=58,pan=28,"pluck",arp [0,2,1,3] harmony)
+    ]
+
+my song = sequence [band c, band f, band g, band c]
+write_audio 120
+conduct song
+
+mod test:
+    my length = 32.0 assert_eq beats song
+    my bass_range = highest_hz(roots c ii_v_i) within (195.0,197.0)
+    my silence = nil assert_eq highest_hz(rest 4)

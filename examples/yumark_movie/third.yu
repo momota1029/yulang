@@ -1,0 +1,26 @@
+use std::mark::movie::*
+use std::mark::drawing::ink
+
+// Keep the tonic, articulation and tempo identical in the two takes.
+my phrase n =
+    play(sound = "reed",edo=n,division=2,gain=84,sync=true,"0 4 7 12 | 0,4,7 - - - - - - .")
+
+write_movie(bpm=120, hosts=false, manuscript::get())
+
+...
+
+\stage(ink 16 23 53)
+
+\phrase(12)
+
+\pop(ink=ink(255,207,67),size=74)[ド|ミ|ソ|ド|12平均律]
+
+\hold(6)
+
+\stage(ink 16 23 53)
+
+\phrase(53)
+
+\pop(ink=ink(101,239,207),size=74)[ド|ミ|ソ|ド|53平均律]
+
+\hold(6)

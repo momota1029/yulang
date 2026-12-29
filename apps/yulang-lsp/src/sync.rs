@@ -8,6 +8,7 @@ use super::workspace::Workspace;
 pub(crate) use jobs::Completed;
 use lsp_types::Url;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     env, fs,
     io::Write,
@@ -17,6 +18,7 @@ use std::{
 
 pub const COMMAND: &str = "yumark.syncManuscript";
 pub const PREVIEW: &str = "yumark.previewManuscript";
+pub const JUMP: &str = "yumark.jumpManuscript";
 const TEX: &str = "TeX を採用";
 const YU: &str = "Yumark を採用";
 
@@ -162,7 +164,7 @@ impl Manuscripts {
                 params["capabilities"]["window"]["showDocument"]["support"] == true;
             let mut commands = vec![COMMAND];
             if self.preview.enabled {
-                commands.push(PREVIEW);
+                commands.extend([PREVIEW, JUMP]);
             }
             capabilities["executeCommandProvider"] = json!({"commands":commands});
         }
@@ -201,6 +203,13 @@ impl Manuscripts {
             );
         }
         if method == "textDocument/codeAction" {
+            // Only code actions carry a real cursor. A top-of-file lens
+            // would always navigate from the first character instead.
+            let at = &params["range"]["start"];
+            if self.preview.enabled && at["line"].is_u64() && at["character"].is_u64() {
+                commands.push(json!({"title":"対応箇所へ移動  TeX ↔ Yumark",
+                    "command":JUMP,"arguments":[uri,at]}));
+            }
             return Value::Array(commands);
         }
         let at = json!({"line":0,"character":0});
@@ -231,6 +240,15 @@ impl Manuscripts {
             .unwrap()
             .to_string_lossy()
             .replace('\\', "/");
+        if params["command"] == JUMP {
+            let at = &params["arguments"][1];
+            if !self.preview.enabled || !at["line"].is_u64() || !at["character"].is_u64() {
+                return Some(notice(2, "移動元の文字を選んでください。"));
+            }
+            self.submit(json!({"root":root,"path":relative,"action":"positions",
+                "position":{"line":at["line"],"character":at["character"]}}));
+            return None;
+        }
         if params["command"] == PREVIEW {
             if !self.preview.enabled || !relative.to_ascii_lowercase().ends_with(".tex") {
                 return Some(notice(
@@ -248,6 +266,60 @@ impl Manuscripts {
         self.pending = None;
         self.submit(json!({"root":root,"path":relative,"choices":[]}));
         None
+    }
+
+    fn jump(
+        &mut self,
+        workspace: &Workspace,
+        request: &Value,
+        reply: &Value,
+    ) -> Result<Value, String> {
+        let root = Path::new(request["root"].as_str().ok_or("作業フォルダがありません")?);
+        if reply["status"] != "positions" {
+            return Err("対応箇所への移動に対応した Fuzukue が必要です。".into());
+        }
+        check_buffers(workspace, root, reply)?;
+        let target = &reply["target"];
+        let Some(path) = target["path"].as_str() else {
+            return Ok(notice(
+                2,
+                "この文字に対応する箇所がありません。本文や数式を選んでください。",
+            ));
+        };
+        let opened = request["path"].as_str().ok_or("移動元がありません")?;
+        let inputs = reply["inputs"].as_array().ok_or("移動元を確認できません")?;
+        if !inputs.iter().any(|v| v == path) || !inputs.iter().any(|v| v == opened) {
+            return Err("対応する原稿を確認できません。".into());
+        }
+        let dest = root
+            .join(path)
+            .canonicalize()
+            .map_err(|err| err.to_string())?;
+        if !dest.starts_with(root)
+            || !dest.is_file()
+            || !dest
+                .extension()
+                .is_some_and(|x| x == "yu" || x.eq_ignore_ascii_case("tex"))
+        {
+            return Err("対応する原稿を作業フォルダ内で開けません。".into());
+        }
+        // A checkout can replace an unopened target while the helper runs.
+        for (file, revision) in [
+            (&root.join(opened), &reply["opened_revision"]),
+            (&dest, &target["revision"]),
+        ] {
+            if !fs::read(file)
+                .is_ok_and(|bytes| *revision == format!("{:x}", Sha256::digest(bytes)))
+            {
+                return Err("原稿が変わりました。再読み込みしてから移動してください。".into());
+            }
+        }
+        let uri = Url::from_file_path(dest).map_err(|_| "対応する原稿を開けません。")?;
+        self.next += 1;
+        Ok(
+            json!({"jsonrpc":"2.0","id":format!("yumark-jump-{}",self.next),"method":"window/showDocument",
+            "params":{"uri":uri,"takeFocus":true,"selection":{"start":target["start"],"end":target["end"]}}}),
+        )
     }
 
     fn published(reply: &Value) -> Result<Value, String> {
@@ -324,6 +396,13 @@ impl Manuscripts {
     }
 
     pub fn answer(&mut self, workspace: &Workspace, message: &Value) -> Option<Value> {
+        if message["id"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("yumark-jump-"))
+        {
+            return (message["result"]["success"] != true)
+                .then(|| notice(2, "対応する原稿を開けませんでした。"));
+        }
         if let Some(id) = message["id"].as_str()
             && id.starts_with("yumark-preview-")
         {

@@ -1,0 +1,506 @@
+// Cluster diagnostics on observations in rows. Labels can be any
+// integers. Every cluster-level result follows first occurrence.
+use std::bioc::{*, unique_ids}
+use std::bioc::communities::{*, grouped_graph, groups_for}
+use std::bioc::delayed::{*, checked_value}
+use std::bioc::neighbors::{*, range_fold}
+use std::bioc::sparse::{*, average, check_columns, used}
+use std::stats::{*, accumulate}
+use std::stats::group::{*, grouped_codes}
+use std::stats::numeric::*
+use std::stats::order::{*, stable_order}
+use std::stats::partitions::*
+
+pub role ClusterDiagnostics 'm:
+    pub m.cluster_summary labels = cluster_summary labels m
+    pub m.cluster_rmsd labels = cluster_rmsd labels m
+    pub m.cluster_sums_of_squares labels = cluster_sums_of_squares labels m
+    pub m.approx_silhouette labels = approx_silhouette labels m
+impl ClusterDiagnostics 'm
+
+pub struct cluster_silhouette {
+    cluster:array int, other:array int, width:array float,
+    within:array float, nearest:array float
+} with:
+    pub s.mean_width = mean_width s
+    pub s.cluster_quality purity = cluster_quality s purity
+    pub s.cluster_diagnostics ids purity = cluster_diagnostics ids s purity
+
+pub mean_width(s: cluster_silhouette) = mean s.width
+
+// A common offset such as a clock origin can hide differences smaller
+// than one ulp of the centroid. Keep the shift separate for distances.
+// When the column straddles zero, direct compensated summation is safe.
+our location(xs: array float) =
+    my low = minimum xs
+    my high = maximum xs
+    my base = if low > 0.0: low else if high < 0.0: high else: 0.0
+    my delta = if base == 0.0: mean xs else: mean: xs.map: \x -> x-base
+    {base:base,delta:delta}
+
+my add_square (peak,total) x =
+    my d = magnitude x
+    if not finite d: builtin::abort "bioc: nonfinite cluster distance"
+    if d > peak: (d,1.0+total*square(peak/d))
+    else if d > 0.0: (peak,total+square(d/peak))
+    else: (peak,total)
+
+my distance (peak,total) divisor = checked_value: peak*root(total/divisor)
+
+// Read each observation once for the moments. Only one cluster column
+// and k by p locations are needed in addition to the row indices.
+my geometry(labels: list int, m: delayed_matrix) =
+    if m.rows == 0 or m.cols == 0: builtin::abort "bioc: empty cluster data"
+    my g = groups_for m.rows labels
+    my k = builtin::length g.sizes
+    my members = grouped_codes k g.codes
+    my group c =
+        my ids = members[c]
+        my $squares = (0.0,0.0)
+        my $base:array float = [..(0..<m.cols).map: \_ -> 0.0]
+        my $offset:array float = [..(0..<m.cols).map: \_ -> 0.0]
+        for j in 0..<m.cols:
+            my xs:array float = [..ids.map: \i -> checked_value: m.read i j]
+            my center = location xs
+            &base[j] = center.base
+            &offset[j] = center.delta
+            for x in xs:
+                &squares = add_square $squares (x-center.base-center.delta)
+        {base:$base,offset:$offset,squares:$squares,radius:distance $squares g.sizes[c]}
+    my fits = (0..<k).map group
+    {levels:g.levels,sizes:g.sizes,codes:g.codes,groups:fits}
+
+my rmsds model =
+    (0..<builtin::length model.levels).map: \c ->
+        my size = model.sizes[c]
+        if size == 1: nil else: just: distance model.groups[c].squares (size-1)
+
+-- 群のラベルと件数、重心、標本分散の和の平方根を返す。
+pub cluster_summary labels data =
+    my model = geometry labels data.numeric_view
+    my centers:array (array float) = [..model.groups.map: \fit ->
+        [..(0..<builtin::length fit.base).map: \j -> checked_value: fit.base[j]+fit.offset[j]]]
+    {levels:model.levels,sizes:model.sizes,centers:centers,rmsd:rmsds model}
+
+-- 1 点だけの群の標本分散は定まらないので nil を返す。
+pub cluster_rmsd labels data = rmsds: geometry labels data.numeric_view
+
+pub cluster_sums_of_squares labels data =
+    my model = geometry labels data.numeric_view
+    model.groups.map: \fit ->
+        my (peak,total) = fit.squares
+        checked_value: peak*(peak*total)
+
+// BiocClusters.distance_from_centroid. For each coordinate include
+// the within-group mean square once in the norm. Self counts in the
+// denominator, even for a singleton, as in bluster::approxSilhouette.
+my to_group (row:array float) fit =
+    my start = (fit.radius,1.0)
+    my state = (0..<builtin::length row).fold start: \s j ->
+        add_square s (row[j]-fit.base[j]-fit.offset[j])
+    distance state 1
+
+-- 群間の平均距離を二乗平均平方根で近似する。点どうしの距離表は作らない。
+pub approx_silhouette labels data =
+    my m = data.numeric_view
+    my model = geometry labels m
+    my k = builtin::length model.levels
+    if k < 2: builtin::abort "bioc: need at least two clusters"
+    my $other:array int = [..(0..<m.rows)]
+    my $width:array float = [..(0..<m.rows).map: \_ -> 0.0]
+    my $within:array float = [..(0..<m.rows).map: \_ -> 0.0]
+    my $nearest:array float = [..(0..<m.rows).map: \_ -> 0.0]
+    for i in 0..<m.rows:
+        my row:array float = [..(0..<m.cols).map: \j -> checked_value: m.read i j]
+        my home = model.codes[i]
+        my a = to_group row model.groups[home]
+        my $best = -1
+        my $b = 0.0
+        for c in 0..<k:
+            if c == home: next
+            my d = to_group row model.groups[c]
+            if $best < 0 or d < $b or (d == $b and model.levels[c] < model.levels[$best]):
+                &best = c
+                &b = d
+        &other[i] = model.levels[$best]
+        &within[i] = a
+        &nearest[i] = $b
+        if a > $b: &width[i] = ($b-a)/a
+        else if $b > a: &width[i] = ($b-a)/$b
+    cluster_silhouette {cluster:[..labels],other:$other,width:$width,within:$within,nearest:$nearest}
+
+pub role NeighborhoodPurity 'm:
+    pub m.neighbor_purity k labels = neighbor_purity k labels m
+    pub m.unweighted_purity k labels = unweighted_purity k labels m
+    pub m.neighbor_purity_with weights k labels = neighbor_purity_with weights k labels m
+    pub m.radius_purity radius labels = radius_purity radius labels m
+    pub m.radius_purity_with weights radius labels = radius_purity_with weights radius labels m
+impl NeighborhoodPurity 'm
+
+pub struct purity_result {
+    cluster:array int, purity:array float, maximum:array int,
+    radius:float, counts:array int
+}
+
+// For inverse-size weighting, divide the exact count once per group.
+// Equal shares then stay tied even for different group sizes.
+my balanced g = {weights:g.codes.map(\_ -> 1.0),by_size:true}
+
+my unit_weights g = {weights:g.codes.map(\_ -> 1.0),by_size:false}
+
+my supplied (weights:list float) g =
+    same_length weights g.codes
+    my peak = maximum weights
+    if not (peak > 0.0): builtin::abort "bioc: zero neighborhood weight"
+    my scale w =
+        if w < 0.0: builtin::abort "bioc: negative neighborhood weight"
+        my x = w/peak
+        if w > 0.0 and x == 0.0: builtin::abort "bioc: neighborhood weights span too many orders of magnitude"
+        x
+    {weights:weights.map(scale),by_size:false}
+
+// BiocClusters.vote_total. Start with the query's own contribution.
+// The search visits other points in the closed ball without sorting
+// or materializing all neighborhoods. Reset only the touched slots.
+my neighborhood(ref: neighbor_index, labels: list int, weight, radius: float) =
+    if radius < 0.0 or not finite radius: builtin::abort "bioc: invalid purity radius"
+    my n = builtin::length ref.points
+    my g = groups_for n labels
+    my rules = weight g
+    my weights:array float = [..rules.weights]
+    my k = builtin::length g.sizes
+    my $votes:array float = [..(0..<k).map: \_ -> 0.0]
+    my $errors:array float = [..(0..<k).map: \_ -> 0.0]
+    my $touched:array int = [..(0..<k)]
+    my $seen:array int = [..(0..<k).map: \_ -> -1]
+    my $counts:array int = [..(0..<n)]
+    my $purity:array float = [..(0..<n).map: \_ -> 0.0]
+    my $largest:array int = [..(0..<n)]
+    for i in 0..<n:
+        my $used = 0
+        my vote hits d j =
+            my c = g.codes[j]
+            if not ($seen[c] == i):
+                &touched[$used] = c
+                &used += 1
+                &seen[c] = i
+                &votes[c] = 0.0
+                &errors[c] = 0.0
+            my (s,e) = accumulate ($votes[c],$errors[c]) weights[j]
+            &votes[c] = s
+            &errors[c] = e
+            hits+1
+        my start = vote 0 0.0 i
+        &counts[i] = range_fold ref radius i ref.points[i] start vote
+        my $winner = -1
+        my $state = (0.0,0.0)
+        for t in 0..<$used:
+            my c = $touched[t]
+            my raw = $votes[c]+$errors[c]
+            my w = if rules.by_size: raw/g.sizes[c] else: raw
+            &votes[c] = w
+            &state = accumulate $state w
+            if $winner < 0 or w > $votes[$winner] or (w == $votes[$winner] and g.levels[c] < g.levels[$winner]):
+                &winner = c
+        my (s,e) = $state
+        my total = s+e
+        if total == 0.0: builtin::abort "bioc: zero neighborhood weight"
+        &purity[i] = $votes[g.codes[i]]/total
+        &largest[i] = g.levels[$winner]
+    purity_result {cluster:[..labels],purity:$purity,maximum:$largest,radius:radius,counts:$counts}
+
+my automatic weight k labels data =
+    my ref = data.search_index
+    my radius = median: find_distance k ref
+    neighborhood ref labels weight radius
+
+-- 各点から k 番目に近い点への距離の中央値を半径にする。群の大きさの逆数で重み付けする。
+pub neighbor_purity k labels data = automatic balanced k labels data
+
+pub unweighted_purity k labels data = automatic unit_weights k labels data
+
+pub neighbor_purity_with weights k labels data = automatic (supplied weights) k labels data
+
+-- 半径を直接指定し、境界上の点と自分自身を含めて純度を求める。
+pub radius_purity radius labels data = neighborhood data.search_index labels balanced radius
+
+pub radius_purity_with weights radius labels data =
+    neighborhood data.search_index labels (supplied weights) radius
+
+our check_separation(s: cluster_silhouette, p: purity_result) =
+    my n = same_length s.cluster p.cluster
+    same_length s.cluster s.width
+    same_length p.cluster p.purity
+    same_length p.cluster p.maximum
+    for i in 0..<n:
+        if not (s.cluster[i] == p.cluster[i]): builtin::abort "bioc: different cluster labels"
+        if not finite s.width[i] or magnitude s.width[i] > 1.0: builtin::abort "bioc: invalid silhouette width"
+        probability p.purity[i]
+
+-- 行の ID を保ち、別の群に近い点と近傍で少数派の点を注釈に戻す。
+pub cluster_diagnostics(ids: list str, s: cluster_silhouette, p: purity_result) =
+    check_separation s p
+    my n = same_length (unique_ids ids) s.cluster
+    same_length ids s.other
+    my row i =
+        [ids[i],"%{s.cluster[i]}","%{s.width[i]}","%{s.other[i]}","%{p.purity[i]}","%{p.maximum[i]}"]
+    [["id","cluster","silhouette","other","purity","maximum"]]+(0..<n).map row
+
+-- 幅と純度の平均、幅が負の点と近傍で別の群が優勢な点の件数を群ごとに返す。
+pub cluster_quality(s: cluster_silhouette, p: purity_result) =
+    check_separation s p
+    my groups = cluster_groups s.cluster
+    my members = grouped_codes (builtin::length groups.sizes) groups.codes
+    my average_of xs ids = mean: ids.map: \i -> xs[i]
+    my count f ids = ids.fold 0: \n i -> if f i: n+1 else: n
+    my negative i = s.width[i] < 0.0
+    my different i = not (p.maximum[i] == s.cluster[i])
+    {levels:groups.levels,sizes:groups.sizes,
+     width:members.map(average_of s.width),purity:members.map(average_of p.purity),
+     negative:members.map(count negative),different:members.map(count different)}
+
+pub role ClusterComparisons 'm:
+    pub m.link_clusters alt = link_clusters m alt
+    pub m.link_clusters_by weight alt = link_clusters_by weight m alt
+    pub m.nested_clusters alt = nested_clusters m alt
+    pub m.pairwise_rand alt = pairwise_rand m alt
+    pub m.unadjusted_pairwise_rand alt = unadjusted_pairwise_rand m alt
+    pub m.pairwise_modularity labels = pairwise_modularity labels m
+    pub m.compare_clusterings = compare_clusterings m
+    pub m.compare_clusterings_by score = compare_clusterings_by score m
+impl ClusterComparisons 'm
+
+// Store only occupied intersections. One column for each alternative
+// group, with the reference groups in first-occurrence order.
+our overlap_counts n a b =
+    my rows = builtin::length a.sizes
+    my cols = builtin::length b.sizes
+    sparse_matrix rows cols a.codes b.codes: (0..<n).map: \_ -> 1.0
+
+our intersections(reference: list int, alternative: list int) =
+    my n = same_length reference alternative
+    my a = cluster_groups reference
+    my b = cluster_groups alternative
+    {reference:a,alternative:b,counts:overlap_counts n a b,n:n}
+
+pub link_jaccard common a b = common/(a+b-common)
+pub link_smaller common a b = common/(if a < b: a else: b)
+pub link_larger common a b = common/(if a < b: b else: a)
+
+-- 二つの分割を重ね、各群の共通部分と Jaccard 係数を疎行列で返す。
+pub link_clusters reference alternative = link_clusters_by link_jaccard reference alternative
+
+pub link_clusters_by weight reference alternative =
+    my t = intersections reference alternative
+    my links = overlap_weights weight t.reference t.alternative t.counts
+    {reference:t.reference.levels,alternative:t.alternative.levels,counts:t.counts,weights:links}
+
+our overlap_weights weight a b (m:compressed_matrix) =
+    my $values:array float = [..m.values]
+    for j in 0..<m.cols:
+        for k in m.col_ptr[j]..<m.col_ptr[j+1]:
+            my i = m.row_index[k]
+            my x = weight m.values[k] a.sizes[i] b.sizes[j]
+            if not (finite x and x > 0.0): builtin::abort "bioc: invalid cluster link"
+            &values[k] = x
+    compressed_matrix {rows:m.rows,cols:m.cols,col_ptr:m.col_ptr,
+        row_index:m.row_index,values:$values}
+
+-- 新しい各群のうち、元のどの群が最大の割合を占めるかを調べる。
+pub nested_clusters reference alternative =
+    my t = intersections reference alternative
+    my a = t.reference
+    my b = t.alternative
+    my m = t.counts
+    my $values:array float = [..m.values]
+    my $closest:array int = [..(0..<m.cols)]
+    my $fraction:array float = [..(0..<m.cols).map: \_ -> 0.0]
+    my $score:array float = [..(0..<m.rows).map: \_ -> 0.0]
+    for j in 0..<m.cols:
+        for k in m.col_ptr[j]..<m.col_ptr[j+1]:
+            my i = m.row_index[k]
+            my common = m.values[k]
+            my p = common/b.sizes[j]
+            &values[k] = p
+            &score[i] += p*(common/a.sizes[i])
+            if p > $fraction[j] or (p == $fraction[j] and a.levels[i] < $closest[j]):
+                &fraction[j] = p
+                &closest[j] = a.levels[i]
+    my by_column = compressed_matrix {rows:m.rows,cols:m.cols,col_ptr:m.col_ptr,
+        row_index:m.row_index,values:$values}
+    {reference:a.levels,alternative:b.levels,proportions:sparse_transpose by_column,
+        closest:$closest,fraction:$fraction,ref_score:$score}
+
+// The packed upper triangle holds one count per unordered pair of
+// reference groups. Enumerate co-occurring groups, not point pairs.
+our triangle j = builtin::int_div (j*(j+1)) 2
+my choose_two n = 0.5*n*(n-1)
+
+my same_alternative(m: compressed_matrix) =
+    my $same:array float = [..(0..<triangle m.rows).map: \_ -> 0.0]
+    for col in 0..<m.cols:
+        my lo = m.col_ptr[col]
+        for b in lo..<m.col_ptr[col+1]:
+            my j = m.row_index[b]
+            my right = m.values[b]
+            my offset = triangle j
+            &same[offset+j] += choose_two right
+            for a in lo..<b:
+                &same[offset+m.row_index[a]] += m.values[a]*right
+    $same
+
+my grid n f = (0..<n).map: \i -> (0..<n).map: \j -> f i j
+
+my fraction numerator denominator =
+    if denominator == 0.0: nil else: just: numerator/denominator
+
+// BiocClusters.split_pairs and cross_pairs. On the diagonal agreement
+// means staying together. Between groups it means staying apart.
+my agreement adjusted reference alternative =
+    my t = intersections reference alternative
+    my k = t.counts.rows
+    my same = same_alternative t.counts
+    my sizes = t.reference.sizes
+    my pairs = choose_two t.n
+    my together = sum: t.alternative.sizes.map choose_two
+    my chance = if pairs == 0.0: 0.0 else: together/pairs
+    my entry i j =
+        if i > j: (0.0,0.0)
+        else:
+            my both = same[triangle(j)+i]
+            my count = if i == j: choose_two sizes[i] else: 1.0*sizes[i]*sizes[j]
+            my same_expected = if adjusted: count*chance else: 0.0
+            if i == j: (both-same_expected,count-same_expected)
+            else if adjusted: (same_expected-both,same_expected)
+            else: (count-both,count)
+    my entries = grid k entry
+    my correct:array (array float) = [..entries.map: \row -> [..row.map: \(x,n) -> x]]
+    my total:array (array float) = [..entries.map: \row -> [..row.map: \(x,n) -> n]]
+    my ratios = entries.map: \row -> row.map: \(x,n) -> fraction x n
+    my denominator = sum: total.map sum
+    my index = if denominator == 0.0: 1.0 else: (sum: correct.map sum)/denominator
+    {levels:t.reference.levels,correct:correct,total:total,ratio:ratios,index:index}
+
+-- 調整 Rand 指数の分子と分母を元の群ごと、群の組ごとに分ける。
+pub pairwise_rand reference alternative = agreement true reference alternative
+
+pub unadjusted_pairwise_rand reference alternative = agreement false reference alternative
+
+// Count each undirected edge once. The diagonal of the contracted
+// adjacency contains both orientations of every internal edge.
+-- 群内と群間で、辺の重みの実測値、期待値、モジュラリティへの寄与と比を求める。
+pub pairwise_modularity labels graph =
+    my groups = grouped_graph labels graph
+    my m = groups.matrix
+    my degree:array float = [..sparse_col_sums m]
+    my mass = checked_value: sum degree
+    my expected i j =
+        if i > j or mass == 0.0: 0.0
+        else:
+            my x = (degree[i]/mass)*degree[j]
+            if i == j: 0.5*x else: x
+    my observed i j =
+        if i > j: 0.0
+        else:
+            my x = sparse_value i j m
+            if i == j: 0.5*x else: x
+    my counts = grid m.cols observed
+    my null = grid m.cols expected
+    my values = grid m.cols: \i j ->
+        if mass == 0.0: 0.0 else: 2.0*((counts[i][j]-null[i][j])/mass)
+    my ratios = grid m.cols: \i j -> fraction counts[i][j] null[i][j]
+    {levels:groups.levels,observed:counts,expected:null,values:values,ratio:ratios}
+
+pub role SparseClusterSummaries 'm:
+    pub m.sparse_sum_samples labels = sparse_sum_samples labels m
+    pub m.sparse_sum_features labels = sparse_sum_features labels m
+    pub m.sparse_mean_samples labels = sparse_mean_samples labels m
+    pub m.sparse_mean_features labels = sparse_mean_features labels m
+impl SparseClusterSummaries 'm
+
+// Group either axis without allocating a transpose. For each output
+// column sort its stored contributions by output row, retaining their
+// source order within a cell (BiocClusters.vote_total).
+my collapse_axis(features: bool, means: bool, labels: list int, m: compressed_matrix) =
+    check_columns m.rows m.cols m.col_ptr m.row_index m.values
+    my g = groups_for (if features: m.rows else: m.cols) labels
+    my k = builtin::length g.sizes
+    my n = if features: k else: m.rows
+    my p = if features: m.cols else: k
+    my sources = if features: (0..<p).map: \j -> [j]
+    else: grouped_codes k g.codes
+    my capacity = nnzero m
+    my $ptr:array int = [..(0..p).map: \_ -> 0]
+    my $out:array int = [..(0..<capacity)]
+    my $values:array float = [..(0..<capacity).map: \_ -> 0.0]
+    my $stored = 0
+    for j in 0..<p:
+        my columns = sources[j]
+        my width = columns.fold 0: \s col -> s+m.col_ptr[col+1]-m.col_ptr[col]
+        my $row:array int = [..(0..<width)]
+        my $src:array int = [..(0..<width)]
+        my $at = 0
+        my $ordered = true
+        for col in columns:
+            for h in m.col_ptr[col]..<m.col_ptr[col+1]:
+                my i = m.row_index[h]
+                my id = if features: g.codes[i] else: i
+                if $at > 0 and id < $row[$at-1]: &ordered = false
+                &row[$at] = id
+                &src[$at] = h
+                &at += 1
+        my perm:array int = if $ordered: [..(0..<width)] else: [..stable_order $row]
+        my $lo = 0
+        for _ in 0..<width:
+            if $lo == width: last
+            my i = $row[perm[$lo]]
+            my $end = $lo+1
+            for t in $end..<width:
+                if not ($row[perm[t]] == i): last
+                &end = t+1
+            my size = if features: g.sizes[i] else: g.sizes[j]
+            my value =
+                if $end == $lo+1:
+                    my x = m.values[$src[perm[$lo]]]
+                    if means: x/size else: x
+                else:
+                    my xs = ($lo..<$end).map: \t -> m.values[$src[perm[t]]]
+                    if means: average size xs else: sum xs
+            if not (value == 0.0):
+                &out[$stored] = i
+                &values[$stored] = checked_value value
+                &stored += 1
+            &lo = $end
+        &ptr[j+1] = $stored
+    my result = compressed_matrix {rows:n,cols:p,col_ptr:$ptr,
+        row_index:used $stored $out,values:used $stored $values}
+    {levels:g.levels,sizes:g.sizes,matrix:result}
+
+-- サンプルの群ごとに列を足し、結果も圧縮列形式で返す。
+pub sparse_sum_samples labels data = collapse_axis false false labels data
+pub sparse_sum_features labels data = collapse_axis true false labels data
+
+-- 平均の分母には格納していないゼロも数える。
+pub sparse_mean_samples labels data = collapse_axis false true labels data
+pub sparse_mean_features labels data = collapse_axis true true labels data
+
+-- 同じ観測への複数の分割を、調整 Rand 指数で総当たり比較する。
+pub compare_clusterings partitions = compare_clusterings_by adjusted_rand_score partitions
+
+// Each unordered pair is scored once. Include the actual self-score
+// on the diagonal, so a constant partition also has unit agreement.
+pub compare_clusterings_by score (partitions:list (list int)) =
+    my k = builtin::length partitions
+    partition_width partitions
+    my upper j = (0..j).map: \i -> checked_value: score partitions[i] partitions[j]
+    my columns:array (array float) = [..(0..<k).map: \j -> [..upper j]]
+    grid k: \i j -> if i > j: columns[i][j] else: columns[j][i]
+
+our partition_width(partitions:list (list int)) =
+    my k = builtin::length partitions
+    if k < 1: builtin::abort "bioc: no clusterings"
+    my n = builtin::length partitions[0]
+    if n == 0: builtin::abort "bioc: empty clustering"
+    for labels in partitions:
+        if not (builtin::length labels == n): builtin::abort "bioc: wrong number of cluster labels"
+    n

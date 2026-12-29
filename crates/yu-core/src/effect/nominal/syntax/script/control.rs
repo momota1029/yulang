@@ -15,6 +15,18 @@ pub(super) fn compound(tail: &Node) -> Option<(Infix, u32)> {
     Some((op, tail.text_range().start().into()))
 }
 
+// §3c.6. An intermediate index selects a list element. The final
+// index also admits a string range, with a distinct write contract.
+pub(super) fn assignment_path(tails: &[Node]) -> Option<(&[Node], Option<&Node>)> {
+    let (path, index) = match tails.split_last() {
+        Some((index, path)) if index.kind() == K::IndexTail => (path, Some(index)),
+        _ => (tails, None),
+    };
+    path.iter()
+        .all(|t| matches!(t.kind(), K::FieldTail | K::IndexTail))
+        .then_some((path, index))
+}
+
 // Keep the first arm inline. Only an elsif chain needs a buffer.
 type Arms<T> = std::iter::Chain<std::iter::Once<T>, std::vec::IntoIter<T>>;
 
@@ -89,23 +101,85 @@ impl Prelude {
     }
 }
 
+// An if without elsif has a fixed set of sites. Its conditions, values
+// and jump targets must still be compiled in each caller's environment.
+#[derive(Clone)]
+pub(super) struct SingleArm {
+    condition: Node,
+    body: Node,
+    fallback: Option<Node>,
+}
+
 impl Driver<'_> {
+    fn conditional_arms<T>(
+        &mut self,
+        n: &Node,
+        mut arm: impl FnMut(&mut Self, &Node, &Node) -> Check<T>,
+    ) -> Check<(Arms<T>, Option<Node>)> {
+        if self.depth == 0 || n.text_range().is_empty() {
+            return branches(n, |test, body| arm(self, &test, &body));
+        }
+        if let Some((site, saved)) = self.single_arms.get_key_value(n)
+            // Equal green nodes at the same offset can have different roots.
+            && site.ancestors().last() == n.ancestors().last()
+        {
+            let SingleArm {
+                condition,
+                body,
+                fallback,
+            } = saved.clone();
+            let result = arm(self, &condition, &body)?;
+            return Ok((std::iter::once(result).chain(Vec::new()), fallback));
+        }
+        // Preserve the order of diagnostics even on malformed later arms.
+        // Store only after the original traversal has succeeded.
+        let mut pair = None;
+        let (pending, fallback) = branches(n, |condition, body| {
+            let result = arm(self, &condition, &body)?;
+            pair = Some((condition, body));
+            Ok(result)
+        })?;
+        if pending.size_hint().1 == Some(1)
+            && let Some((condition, body)) = pair
+        {
+            // Keep the original key and its sites together on a root collision.
+            self.single_arms
+                .entry(n.clone())
+                .or_insert_with(|| SingleArm {
+                    condition,
+                    body,
+                    fallback: fallback.clone(),
+                });
+        }
+        Ok((pending, fallback))
+    }
+
     pub(super) fn conditional(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         // Keep a flat sequence even for a long elsif chain. A taken
         // arm skips all the remaining tests and their merge code.
         // Borrow the caller's names for a plain arm. Blocks, closures
         // and with clauses already copy the scope in expr.
-        let (pending, fallback) = branches(n, |condition, body| {
-            let bit = self.condition_expr(env, &condition)?;
-            self.begin_choice(bit, n, |d| d.expr(env, &body))
+        let (pending, fallback) = self.conditional_arms(n, |d, condition, body| {
+            let bit = d.condition_expr(env, condition)?;
+            d.begin_choice(bit, n, |d| d.expr(env, body))
         })?;
-        let (just, mut value) = match fallback {
+        let (just, value) = match fallback {
             Some(other) => (None, self.expr(env, &other)?),
             None => {
                 let [just, nil] = self.lib.option_tags().ok_or_else(|| unsupported(n))?;
                 (Some(just), Data::Symbol(Tag::Enum(nil), None))
             }
         };
+        self.join_conditional(n, pending, just, value)
+    }
+
+    fn join_conditional(
+        &mut self,
+        n: &Node,
+        pending: Arms<(usize, usize, Data)>,
+        just: Option<crate::effect::nominal::Key>,
+        mut value: Data,
+    ) -> Check<Data> {
         // Join a flat reference chain once. Repeated binary closure joins
         // would copy the alternatives of every suffix of the chain.
         if just.is_none()
@@ -222,11 +296,17 @@ impl Driver<'_> {
         {
             return Err(mismatch(&case.subject));
         }
+        // §3b.1. A binding or wildcard can be the only pattern, so
+        // there need not be a list or record pattern to select this path.
+        // Require a known representation. A heterogeneous Choice still
+        // needs a use that checks each of its alternatives separately.
         if case.label.is_none()
-            && matches!(
-                subject,
-                Data::Tuple(_) | Data::Record(None, _) | Data::Range(_) | Data::ListView(_)
-            )
+            && (subject.is_sequence()
+                || subject.callable()
+                || matches!(
+                    subject,
+                    Data::Tuple(_) | Data::Record(..) | Data::Range(_) | Data::ListView(_)
+                ))
         {
             return self.caller_case(env, subject, &case.block, false);
         }
@@ -351,6 +431,7 @@ impl Driver<'_> {
     }
 
     fn symbol_case(&mut self, env: &Env, subject: Data, arms: &Node, site: &Node) -> Check<Data> {
+        use super::super::branch::decision::pattern::Atom;
         let Data::Symbol(label, payload) = subject else {
             return Err(mismatch(site));
         };
@@ -359,14 +440,36 @@ impl Driver<'_> {
         };
         // A structural tag without a payload denotes a tagged Unit. Keep
         // the constructor representation intact until this elimination site.
+        let explicit = payload.is_some();
         let payload = payload.unwrap_or_else(|| Rc::new(Data::unit()));
+        let test_payload = !matches!(&*payload, Data::Tuple(xs) if xs.is_empty())
+            && patterns::tested_payload(arms);
+        let mut projected = Vec::new();
         let mut guarded = Vec::new();
-        for arm in arms.children().filter(|a| a.kind() == K::CaseArm) {
+        let mut residual = None;
+        let mut rows = arms
+            .children()
+            .filter(|a| a.kind() == K::CaseArm)
+            .peekable();
+        while let Some(arm) = rows.next() {
             let (pat, guard, body) = case_arm(&arm)?;
             let pat = super::super::branch::decision::pattern::ungroup(&pat);
             let mut fields = pat.children();
             let tag = fields.next().ok_or_else(|| unsupported(&pat))?;
-            let arg = if tag.kind() == K::IdentifierPattern && identifier(&tag)? == "_" {
+            let arg = if tag.kind() == K::IdentifierPattern {
+                let Atom::Bind(name) = Atom::read(self.types_at(&tag), &tag)? else {
+                    return Err(mismatch(&pat));
+                };
+                if !name.is_empty() {
+                    if rows.peek().is_some() || guard.is_some() {
+                        return Err(unsupported(&pat));
+                    }
+                    let original = Data::Symbol(
+                        Tag::Symbol(label.clone()),
+                        explicit.then(|| payload.clone()),
+                    );
+                    residual = Some((name, original));
+                }
                 None
             } else if tag.kind() != K::SymbolPattern {
                 return Err(unsupported(&pat));
@@ -393,13 +496,26 @@ impl Driver<'_> {
             if fields.next().is_some() {
                 return Err(unsupported(&arm));
             }
-            if let Some(test) = guard {
+            if test_payload {
+                // A tag alone cannot commit an arm with a refutable
+                // argument. A final binder receives the unprojected value.
+                projected.push((arg.unwrap_or(pat), guard, body));
+            } else if let Some(test) = guard {
                 guarded.push((arg, test, body));
             } else {
-                return self.tag_arms(env, Some(payload), guarded, (arg, body), site);
+                return self.tag_arms(env, Some(payload), guarded, (arg, body), residual, site);
             }
         }
-        if guarded.is_empty() {
+        if !projected.is_empty() {
+            self.projected_rows(
+                env,
+                Rc::unwrap_or_clone(payload),
+                arms,
+                false,
+                projected.into_iter().map(Ok),
+                residual,
+            )
+        } else if guarded.is_empty() {
             // No arm admits this tag in the inferred symbol type.
             Err(mismatch(site))
         } else {
@@ -415,6 +531,7 @@ impl Driver<'_> {
         payload: Option<Rc<Data>>,
         guarded: Vec<(Option<Node>, Node, Node)>,
         fallback: (Option<Node>, Node),
+        residual: Option<(String, Data)>,
         site: &Node,
     ) -> Check<Data> {
         let bind = |d: &mut Self, arg: Option<Node>, payload: Option<Rc<Data>>| -> Check<Env> {
@@ -431,7 +548,10 @@ impl Driver<'_> {
             let bit = self.condition_expr(&mut local, &test)?;
             pending.push(self.begin_choice(bit, &test, |d| d.scoped_expr(local, &body))?);
         }
-        let local = bind(self, fallback.0, payload)?;
+        let mut local = bind(self, fallback.0, payload)?;
+        if let Some((name, value)) = residual {
+            local.insert(name, value);
+        }
         let mut value = self.scoped_expr(local, &fallback.1)?;
         for (test, skip, yes) in pending.into_iter().rev() {
             self.patch(skip);
@@ -451,24 +571,34 @@ impl Driver<'_> {
         {
             c.custom_write(tail);
         }
-        let path = between
-            .iter()
-            .filter(|t| t.kind() == K::FieldTail)
-            .map(identifier)
-            .collect::<Check<Vec<_>>>()?;
-        let op = compound(tail);
-        let index = match between {
-            [i] if i.kind() == K::IndexTail => {
-                let key = single(&one(i, K::IndexItem)?)?;
+        use references::Access;
+        let (steps, index_site) = assignment_path(between).ok_or_else(|| unsupported(site))?;
+        let mut path = Vec::with_capacity(steps.len());
+        for step in steps {
+            path.push(if step.kind() == K::IndexTail {
+                let key = single(&one(step, K::IndexItem)?)?;
                 let value = self.expr(env, &key)?;
-                Some(if op.is_some() && !matches!(value, Data::Range(_)) {
-                    self.snapshot(&value, i)?
-                } else {
-                    value
-                })
-            }
-            _ if between.len() == path.len() => None,
-            _ => return Err(unsupported(site)),
+                if matches!(value, Data::Never(_)) {
+                    return Ok(value);
+                }
+                let key = self.scalar_input(value, step).int(step)?;
+                // A later index or the RHS can mutate the index source.
+                Access::Index(Expr::Read(self.slot(key) + 1))
+            } else {
+                Access::Field(identifier(step)?)
+            });
+        }
+        let op = compound(tail);
+        let index = if let Some(i) = index_site {
+            let key = single(&one(i, K::IndexItem)?)?;
+            let value = self.expr(env, &key)?;
+            Some(if op.is_some() && !matches!(value, Data::Range(_)) {
+                self.snapshot(&value, i)?
+            } else {
+                value
+            })
+        } else {
+            None
         };
         // Resolve the location once. The write below still sees the live
         // reference, including changes the RHS made to sibling locations.
@@ -477,17 +607,12 @@ impl Driver<'_> {
             if matches!(old, Data::Never(_)) {
                 return Ok(old);
             }
-            for key in &path {
-                let Data::Record(_, fields) = old else {
-                    return Err(mismatch(site));
-                };
-                old = fields.get(key).cloned().ok_or_else(|| mismatch(site))?;
-            }
-            if let Some(key) = &index {
+            old = self.read_path(old, &path, site)?;
+            if let (Some(key), Some(i)) = (&index, index_site) {
                 old = if let Data::Range(range) = key {
                     self.slice_string(old, (**range).clone(), site)?
                 } else {
-                    self.index_value(env, old, key.clone(), &between[0], &between[0])?
+                    self.index_value(env, old, key.clone(), i, i)?
                 };
             }
             Some((op, old))
@@ -508,28 +633,8 @@ impl Driver<'_> {
         if matches!(new, Data::Never(_)) {
             return Ok(new);
         }
-        if !path.is_empty() {
-            let value = new;
-            // Use the solved site first, then a previously declared cell.
-            // Patch still reads the current value after this RHS evaluation.
-            let base = self
-                .decisions
-                .representations
-                .get(tail)
-                .copied()
-                .or_else(|| self.written_field_center(&target, between));
-            if let Some(capture) = &mut self.cps {
-                capture.assignment(tail, base);
-            }
-            let value = if let Some(base @ (Base::Rat | Base::Float)) = base {
-                self.reference_value(value, base, site)?
-            } else {
-                value
-            };
-            let patch = Data::Patch(Rc::new((path, value)));
-            return self.supply(env, Data::ReferenceRun(Rc::new(target)), patch, site);
-        }
-        if let Some(Data::Range(range)) = index {
+        use references::Change;
+        let change = if let Some(Data::Range(range)) = index {
             let mut range = Rc::unwrap_or_clone(range);
             // Capture the arguments once. Each invocation of run supplies
             // its own current string, including for user-defined references.
@@ -538,23 +643,47 @@ impl Driver<'_> {
             // relocatable registers if the callback crosses a resumption.
             range.start = Expr::Read(self.slot(range.start) + 1);
             range.end = range.end.map(|e| Expr::Read(self.slot(e) + 1));
-            let rewrite = Data::Splice(Rc::new((range, insert)));
-            return self.supply(env, Data::ReferenceRun(Rc::new(target)), rewrite, site);
-        }
-        if let Data::Cell(slot) = target {
-            let index = index
-                .map(|i| self.scalar_input(i, site).int(site))
-                .transpose()?;
-            self.update(&slot, index, new, site)?;
-        } else {
-            if index.is_some() {
-                return Err(unsupported(site));
+            Change::Splice(range, insert)
+        } else if let Some(key) = index {
+            let key = self.scalar_input(key, site).int(site)?;
+            if let Data::Cell(slot) = &target
+                && path.iter().all(|step| matches!(step, Access::Field(_)))
+            {
+                self.update(slot, Some((&path, key)), new, site)?;
+                return Ok(Data::unit());
             }
-            let run = target.reference_run().ok_or_else(|| mismatch(id))?;
-            let result = self.supply(env, run, Data::Replace(Rc::new(new)), site)?;
-            return references::unit(result, site);
-        }
-        Ok(Data::unit())
+            Change::Item(key, new)
+        } else if !path.is_empty() {
+            let value = new;
+            // Use the solved site first, then a previously declared cell.
+            // Patch still reads the current value after this RHS evaluation.
+            let base = self
+                .decisions
+                .representations
+                .get(tail)
+                .copied()
+                .or_else(|| self.written_field_center(&target, steps));
+            if let Some(capture) = &mut self.cps {
+                capture.assignment(tail, base);
+            }
+            let value = if let Some(base @ (Base::Rat | Base::Float)) = base {
+                self.reference_value(value, base, site)?
+            } else {
+                value
+            };
+            Change::Replace(value)
+        } else if let Data::Cell(slot) = target {
+            self.update(&slot, None, new, site)?;
+            return Ok(Data::unit());
+        } else {
+            Change::Replace(new)
+        };
+        let view = match &target {
+            Data::Cell(slot) => slot.column_view(),
+            _ => lists::Completion::Literal,
+        };
+        let patch = Data::Patch(Rc::new(references::Patch { path, change, view }));
+        self.supply(env, Data::ReferenceRun(Rc::new(target)), patch, site)
     }
 }
 
@@ -659,4 +788,48 @@ pub(super) fn boolean_arm_bodies(block: &Node) -> Option<[Node; 2]> {
     }
     let [no, yes] = bits;
     Some([no?, yes?])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_conditionals_keep_their_own_root_and_revisit_the_arm() {
+        let lib = Prelude::standard().unwrap();
+        let mut driver = lib.driver().unwrap();
+        driver.depth = 1;
+        let original = lib.surface("if true { 3 } else { 5 }".into()).unwrap().root;
+        let conditional = original
+            .descendants()
+            .find(|n| n.kind() == K::IfExpression)
+            .unwrap();
+        // Deliberately share a green subtree at the same offset in two roots.
+        let wrap = || {
+            Node::new_root(rowan::GreenNode::new(
+                K::Root.into(),
+                [conditional.green().into_owned().into()],
+            ))
+        };
+        let left = wrap();
+        let right = wrap();
+        assert_ne!(left, right);
+        assert_eq!(left.first_child(), right.first_child());
+        let mut visits = 0;
+        for root in [&left, &left, &right, &left] {
+            let n = root.first_child().unwrap();
+            let (arms, fallback) = driver
+                .conditional_arms(&n, |_, test, body| {
+                    visits += 1;
+                    assert_eq!(test.ancestors().last().as_ref(), Some(root));
+                    assert_eq!(body.ancestors().last().as_ref(), Some(root));
+                    Ok(visits)
+                })
+                .unwrap();
+            assert!(arms.eq([visits]));
+            assert_eq!(fallback.unwrap().ancestors().last().as_ref(), Some(root));
+        }
+        assert_eq!(visits, 4);
+        assert_eq!(driver.single_arms.len(), 1);
+    }
 }

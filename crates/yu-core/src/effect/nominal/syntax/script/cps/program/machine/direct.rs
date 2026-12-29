@@ -3,6 +3,9 @@
 //! current PC still denotes the *unexecuted* instruction. No replay.
 use super::*;
 
+mod branch;
+pub(super) mod integer;
+
 #[derive(Clone, Copy)]
 pub(super) enum Word {
     Int(i64),
@@ -72,11 +75,25 @@ impl Word {
         })
     }
 
-    // Direct windows can hold integer and boolean arithmetic operands.
-    // Read just the payload needed by the operation. In particular an
-    // immediate never has to be materialized in a temporary Word.
     #[inline(always)]
-    fn direct_binary(regs: &[Self], base: usize, x: Src, op: Arithmetic, y: Src) -> Option<Self> {
+    fn operand(regs: &[Self], base: usize, constants: &[V], src: Src) -> Option<Self> {
+        match src {
+            Src::Const(i) => Self::number(&constants[i as usize]),
+            _ => Self::get(regs, base, src),
+        }
+    }
+
+    // Ordinary integer operations need only the payload. In particular
+    // an immediate need not be materialized in a temporary Word.
+    #[inline(always)]
+    fn direct_binary(
+        regs: &[Self],
+        base: usize,
+        constants: &[V],
+        x: Src,
+        op: Arithmetic,
+        y: Src,
+    ) -> Option<Self> {
         let int = |src| match src {
             Src::Small(i) => Some(i64::from(i)),
             Src::Local(i) | Src::Take(i) => match regs[base + i as usize] {
@@ -85,16 +102,33 @@ impl Word {
             },
             _ => None,
         };
-        if let Some(x) = int(x) {
-            return Self::whole(x, op, int(y)?);
-        }
-        if matches!(op, Arithmetic::Eq)
-            && let Self::Bit(a) = Self::get(regs, base, x)?
-            && let Self::Bit(b) = Self::get(regs, base, y)?
+        if let Some(a) = int(x)
+            && let Some(b) = int(y)
         {
-            return Some(Self::Bit(a == b));
+            return Self::whole(a, op, b);
         }
-        None
+        Self::mixed_binary(regs, base, constants, x, op, y)
+    }
+
+    // Keep float conversion and rounding out of the integer dispatch loop.
+    #[inline(never)]
+    fn mixed_binary(
+        regs: &[Self],
+        base: usize,
+        constants: &[V],
+        x: Src,
+        op: Arithmetic,
+        y: Src,
+    ) -> Option<Self> {
+        let a = Self::operand(regs, base, constants, x)?;
+        let b = Self::operand(regs, base, constants, y)?;
+        a.binary(op, b)
+    }
+
+    // A callback may need an activation in the full entry.
+    #[inline(always)]
+    fn can_pass(self, p: &Program, slot: usize) -> bool {
+        !matches!(self, Word::Function(_)) || matches!(p.permissions[slot], Permission::Glob)
     }
 
     pub(super) fn number(v: &V) -> Option<Self> {
@@ -131,14 +165,22 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         for x in &self.regs[self.base..] {
             regs.push(match *x {
                 V::Small(n) => Word::Int(n),
+                V::Float(bits) => Word::Float(bits),
                 V::Bit(b) => Word::Bit(b),
                 V::Unit => Word::Unit,
                 V::Function(id) => Word::Function(id),
                 _ => return Ok(()),
             })
         }
-        let mut base: usize = 0;
-        let mut pc = self.pc;
+        // Observation counts intermediate register windows and all leaf
+        // frames. Keep it on the ordinary one-instruction dispatch.
+        let (mut base, mut pc) = if !TRACE && let [Word::Function(id), Word::Int(arg)] = regs[..] {
+            self.branch(id, arg)?
+        } else {
+            (0, self.pc)
+        };
+        let regs = &mut self.words;
+        let mut warmup = 8;
         let code = &self.p.code;
         if TRACE {
             self.report.direct += 1
@@ -150,7 +192,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
             macro_rules! read {
                 ($src:expr) => {
-                    match Word::get(regs, base, $src) {
+                    match Word::operand(regs, base, &self.constants, $src) {
                         Some(x) => x,
                         None => break,
                     }
@@ -158,10 +200,50 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
             let (dst, value) = match code[pc] {
                 Instr::Binary(dst, op, x, y) => {
-                    let Some(v) = Word::direct_binary(regs, base, x, op, y) else {
+                    let Some(v) = Word::direct_binary(regs, base, &self.constants, x, op, y) else {
                         break;
                     };
                     (dst, v)
+                }
+                Instr::Cast(dst, x, id) => {
+                    let Shape::Number(target) = self.p.conversions[id as usize] else {
+                        break;
+                    };
+                    let Some(value) = read!(x).cast(target) else {
+                        break;
+                    };
+                    (dst, value)
+                }
+                Instr::Widen(dst, x, Src::Minimum(Base::Float), _) => {
+                    let Some(value) = read!(x).cast(Base::Float) else {
+                        break;
+                    };
+                    (dst, value)
+                }
+                Instr::Primitive(dst, Builtin::Native(op), args, depth) => {
+                    // Leave a missing depth allowance, a zero divisor or an
+                    // overflowing quotient to the original instruction.
+                    let Some(kind) = real::IntegerDivision::primitive(op) else {
+                        break;
+                    };
+                    if depth != 0
+                        && self.calls.last().is_some_and(|r| r.root == SCALAR)
+                        && self.depth - self.used < depth as usize
+                    {
+                        break;
+                    }
+                    let &[x, y] = args.slice(self.p) else { break };
+                    let (Word::Int(x), Word::Int(y)) = (read!(x), read!(y)) else {
+                        break;
+                    };
+                    let Some(value) = kind.checked(x, y) else {
+                        break;
+                    };
+                    if TRACE {
+                        self.report.calls += 1;
+                        self.report.primitives += 1;
+                    }
+                    (dst, Word::Int(value))
                 }
                 Instr::Not(dst, x) => {
                     let Word::Bit(b) = read!(x) else { break };
@@ -179,11 +261,23 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
                 Instr::Call {
                     dest,
-                    function: Src::Function(id),
+                    function,
                     args,
                     tail,
                     edge,
                 } => {
+                    // No capturing closure can enter this window. A local
+                    // sibling therefore shares only the bare function slot.
+                    let id = match function {
+                        Src::Function(id) | Src::Peer(id) => id,
+                        Src::Local(0) => {
+                            let Word::Function(id) = regs[base] else {
+                                break;
+                            };
+                            id
+                        }
+                        _ => break,
+                    };
                     let callee = &self.p.functions[id as usize];
                     if edge == Edge::Conditional
                         || args.count as usize != callee.arity
@@ -207,26 +301,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     }
                     let next = if tail { base } else { base + dest as usize };
                     if args.count == 1 {
-                        let x = self.p.operands[args.first as usize];
-                        let arg = read!(x);
-                        regs.truncate(next);
-                        regs.extend([Word::Function(id), arg]);
-                    } else {
-                        let actuals = args.slice(self.p);
-                        let start = regs.len();
-                        regs.push(Word::Function(id));
-                        for &x in actuals {
-                            let Some(arg) = Word::get(regs, base, x) else {
-                                break;
-                            };
-                            regs.push(arg);
-                        }
-                        if regs.len() != start + 1 + actuals.len() {
-                            regs.truncate(start);
+                        // Keep both the unary read and the two-slot write in the dispatch loop.
+                        let x = read!(self.p.operands[args.first as usize]);
+                        if !x.can_pass(self.p, callee.grants) {
                             break;
                         }
-                        regs.copy_within(start.., next);
-                        regs.truncate(next + 1 + actuals.len());
+                        regs.truncate(next);
+                        regs.extend_from_slice(&[Word::Function(id), x]);
+                    } else if !place_arguments(self.p, &self.constants, regs, base, next, id, args)
+                    {
+                        break;
                     }
                     if TRACE {
                         self.report.direct += 1;
@@ -236,6 +320,23 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     self.used += cost;
                     if tail {
                         let frame = self.calls.last_mut().ok_or(Invalid)?;
+                        // A repeated call at this PC preserves its depth and
+                        // root. Try one bounded integer path per direct entry.
+                        if warmup > 0 && cost == 0 && frame.root == root && edge == Edge::Ordinary {
+                            warmup -= 1;
+                            if warmup == 0 {
+                                integer::repeat::<TRACE>(
+                                    self.p,
+                                    callee.pc,
+                                    pc,
+                                    &mut regs[next..],
+                                    self.base + next,
+                                    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+                                    &mut self.lanes,
+                                    self.report,
+                                );
+                            }
+                        }
                         frame.cost += cost;
                         frame.root = root;
                         frame.local = (0, 0);
@@ -288,4 +389,57 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         self.base += base;
         Ok(())
     }
+}
+
+// Snapshot all arguments before overwriting any source. A tail call
+// may permute the entire parameter window. A miss leaves it intact.
+#[inline(never)]
+fn place_arguments(
+    p: &Program,
+    constants: &[V],
+    regs: &mut Vec<Word>,
+    base: usize,
+    next: usize,
+    id: u32,
+    args: Args,
+) -> bool {
+    let grants = p.functions[id as usize].grants;
+    let arg = |regs: &[Word], i: usize| {
+        let x = p.operands[args.first as usize + i];
+        let v = Word::operand(regs, base, constants, x)?;
+        v.can_pass(p, grants + i).then_some(v)
+    };
+    let f = Word::Function(id);
+    match args.count {
+        2 => {
+            let (Some(x), Some(y)) = (arg(regs, 0), arg(regs, 1)) else {
+                return false;
+            };
+            regs.truncate(next);
+            regs.extend_from_slice(&[f, x, y]);
+        }
+        3 => {
+            let (Some(x), Some(y), Some(z)) = (arg(regs, 0), arg(regs, 1), arg(regs, 2)) else {
+                return false;
+            };
+            regs.truncate(next);
+            regs.extend_from_slice(&[f, x, y, z]);
+        }
+        n => {
+            let start = regs.len();
+            regs.push(f);
+            for i in 0..n as usize {
+                let Some(value) = arg(regs, i) else { break };
+                regs.push(value);
+            }
+            if regs.len() != start + 1 + n as usize {
+                regs.truncate(start);
+                return false;
+            }
+            regs.copy_within(start.., next);
+            regs.truncate(next + 1 + n as usize);
+        }
+    }
+
+    true
 }

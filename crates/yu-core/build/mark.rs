@@ -1,7 +1,10 @@
 //! Parse the standard libraries with the bundled prelude. Keep the
 //! source for diagnostics and for callers that supply their own operators.
+#[path = "../src/effect/nominal/syntax/prelude/packed/encode.rs"]
+mod encode;
 #[path = "../src/effect/nominal/syntax/prelude/imports.rs"]
 mod imports;
+use encode::Step;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fmt::Write,
@@ -109,7 +112,11 @@ fn pack(
     if let Some(out) = out {
         let mut image = Image::default();
         image.node(&root, &text);
-        std::fs::write(out.join(format!("{name}.cst")), image.bytes).expect(path);
+        std::fs::write(
+            out.join(format!("{name}.cst")),
+            encode::encode(image.steps, image.seen.len()),
+        )
+        .expect(path);
     }
     root
 }
@@ -118,7 +125,7 @@ fn pack(
 // keys so even a chain of nested expressions takes one visit per edge.
 #[derive(Default)]
 struct Image<'a> {
-    bytes: Vec<u8>,
+    steps: Vec<Step>,
     seen: HashMap<Part<'a>, u32>,
 }
 
@@ -130,12 +137,12 @@ enum Part<'a> {
 
 impl<'a> Image<'a> {
     fn node(&mut self, node: &SyntaxNode, source: &'a str) -> u32 {
-        let mark = self.bytes.len();
+        let mark = self.steps.len();
         let mut children = Vec::new();
         for child in node.children_with_tokens() {
             let id = if let Some(token) = child.as_token() {
                 let text = &source[std::ops::Range::<usize>::from(token.text_range())];
-                self.intern(self.bytes.len(), Part::Token(token.kind() as u16, text))
+                self.intern(self.steps.len(), Part::Token(token.kind() as u16, text))
             } else {
                 self.node(child.as_node().unwrap(), source)
             };
@@ -148,27 +155,23 @@ impl<'a> Image<'a> {
         if let Some(&id) = self.seen.get(&part) {
             // All children of a repeated node were already defined before
             // its first use. Only references can have been emitted since mark.
-            self.bytes.truncate(mark);
-            self.write(0, id, 0x7fff);
+            self.steps.truncate(mark);
+            self.steps.push(Step::Reference(id));
             return id;
         }
-        let (tag, kind, size) = match &part {
-            Part::Token(k, text) => (0x8000, *k, text.len()),
-            Part::Node(k, children) => (0xc000, *k, children.len()),
+        let step = match &part {
+            Part::Token(kind, text) => {
+                assert!(*kind < 1024);
+                Step::Token(*kind, u32::try_from(text.len()).unwrap())
+            }
+            Part::Node(kind, children) => {
+                assert!(*kind < 1024);
+                Step::Node(*kind, u32::try_from(children.len()).unwrap())
+            }
         };
-        assert!(kind < 1024);
         let id = u32::try_from(self.seen.len()).unwrap();
         self.seen.insert(part, id);
-        self.write(tag | (kind << 4), u32::try_from(size).unwrap(), 15);
+        self.steps.push(step);
         id
-    }
-
-    // The largest inline value escapes to a full little-endian u32.
-    fn write(&mut self, prefix: u16, n: u32, limit: u32) {
-        self.bytes
-            .extend((prefix | n.min(limit) as u16).to_le_bytes());
-        if n >= limit {
-            self.bytes.extend(n.to_le_bytes());
-        }
     }
 }

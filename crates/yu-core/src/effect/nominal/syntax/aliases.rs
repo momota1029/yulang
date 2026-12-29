@@ -4,6 +4,7 @@
 use super::{Cause, Diagnostic, K, Node, error, identifier, one, tokens, unsupported};
 use crate::interval::Base;
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     sync::Arc,
 };
@@ -54,6 +55,9 @@ enum Resolved {
 
 #[derive(Clone)]
 struct RecordShape {
+    // A closed list or array of records keeps the entire application
+    // in the same lexical frame as a direct record declaration.
+    kind: K,
     source: rowan::GreenNode,
     range: rowan::TextRange,
     nodes: usize,
@@ -105,7 +109,9 @@ impl Template {
                                 return Err(error(&node, Cause::Unknown(head.text().to_owned())));
                             }
                             K::Identifier if head.text() == "_" => return Err(unsupported(&node)),
-                            K::Identifier => dependencies.push(head.text().to_owned()),
+                            K::Identifier => {
+                                dependencies.push(spelled(&node, head.text()).into_owned());
+                            }
                             _ => (),
                         }
                     }
@@ -149,7 +155,7 @@ fn empty_tuple(ty: &Node) -> bool {
         && one(ty, K::ParenthesizedTypeGroup).is_ok_and(|g| super::acts::empty_call(&g).is_ok())
 }
 
-fn ungroup_source(mut ty: Node) -> Node {
+pub(super) fn ungroup_source(mut ty: Node) -> Node {
     while tokens(&ty).next().is_none()
         && let Ok(group) = one(&ty, K::ParenthesizedTypeGroup)
         && !tokens(&group).any(|t| t.kind() == K::Comma)
@@ -172,12 +178,80 @@ fn record_rhs(ty: Node) -> Option<Node> {
     one(&ty, K::NamedRecordType).ok()
 }
 
+// This is a syntax check only. Column::check_argument resolves the
+// owner in the declaration frame, including the installed option type.
+fn column_argument(ty: &Node) -> Option<Node> {
+    let name = bare_name(ty)?;
+    if !matches!(
+        spelled(ty, &name).as_ref(),
+        "list" | "array" | "opt" | "std::data::opt::opt"
+    ) {
+        return None;
+    }
+    let mut args = after_path(ty);
+    let arg = args.next().filter(|n| n.kind() == K::TypeApplyArgument)?;
+    if args.next().is_some() {
+        return None;
+    }
+    one(&arg, K::TypeExpression).ok()
+}
+
+// An anonymous record at the end of a saturated column type has no
+// nominal constructor for the ordinary template resolver to look up.
+fn column_leaf(mut ty: Node) -> Option<Node> {
+    let mut nested = false;
+    while let Some(arg) = column_argument(&ty) {
+        ty = ungroup_source(arg);
+        nested = true;
+    }
+    nested.then_some(ty)
+}
+
 fn bare_name(ty: &Node) -> Option<String> {
     tokens(ty)
         .map(|t| t.kind())
         .eq([K::Identifier])
         .then(|| identifier(ty).ok())
         .flatten()
+}
+
+/// The name or the path that is all of a written type.
+pub(super) fn written_name(ty: &Node) -> Option<String> {
+    atomic(ty)
+        .then(|| bare_name(ty))
+        .flatten()
+        .map(|name| spelled(ty, &name).into_owned())
+}
+
+/// The parts of a written type that do not belong to its name.
+pub(super) fn after_path(ty: &Node) -> impl Iterator<Item = Node> + use<> {
+    ty.children().filter(|n| n.kind() != K::TypePathTail)
+}
+
+pub(super) fn has_path(ty: &Node) -> bool {
+    ty.children().any(|n| n.kind() == K::TypePathTail)
+}
+
+/// Whether a type is written with nothing after its name or its path.
+pub(super) fn atomic(ty: &Node) -> bool {
+    after_path(ty).next().is_none()
+}
+
+/// The path that starts with a name, or the name itself. Some readers
+/// pass the whole path already.
+fn spelled<'a>(site: &Node, name: &'a str) -> Cow<'a, str> {
+    let mut path = Cow::Borrowed(name);
+    if name.contains("::") {
+        return path;
+    }
+    for tail in site.children().filter(|n| n.kind() == K::TypePathTail) {
+        if let Ok(next) = identifier(&tail) {
+            let path = path.to_mut();
+            path.push_str("::");
+            path.push_str(&next);
+        }
+    }
+    path
 }
 
 fn record_source(group: Node) -> Result<Source, Diagnostic> {
@@ -195,22 +269,19 @@ fn record_source(group: Node) -> Result<Source, Diagnostic> {
             .filter(|n| n.kind() == K::TypeExpression)
             .count();
         depth = depth.max(nesting);
-        if matches!(bare_name(&ty).as_deref(), Some("list" | "array"))
-            && one(&ty, K::TypeApplyArgument).is_ok()
-        {
-            // Visit the scalar element below in its declaring scope.
+        if column_argument(&ty).is_some() {
+            // The declaration checker resolves the constructor. Its
+            // argument still contributes alias edges, including cycles.
             continue;
         }
-        if ty.first_child().is_none()
-            && let Some(name) = bare_name(&ty)
-        {
+        if let Some(name) = written_name(&ty) {
             if builtin(&name).is_none() && name != "range" {
                 names.push((name, nesting));
             }
         } else if tokens(&ty).next().is_some()
             || !matches!(
                 ty.first_child().map(|child| child.kind()),
-                Some(K::NamedRecordType | K::ParenthesizedTypeGroup)
+                Some(K::NamedRecordType | K::ParenthesizedTypeGroup | K::PolymorphicVariantType)
             )
             || ty.children().count() != 1
         {
@@ -219,6 +290,7 @@ fn record_source(group: Node) -> Result<Source, Diagnostic> {
     }
     Ok(Source::Record {
         shape: RecordShape {
+            kind: group.kind(),
             source: group.ancestors().last().unwrap().green().into_owned(),
             range: group.text_range(),
             nodes,
@@ -240,7 +312,7 @@ impl RecordShape {
             rowan::NodeOrToken::Token(token) => token.parent()?,
         };
         node.ancestors()
-            .find(|site| site.kind() == K::NamedRecordType && site.text_range() == self.range)
+            .find(|site| site.kind() == self.kind && site.text_range() == self.range)
     }
 
     fn expand(&mut self, other: &Self, nesting: usize) -> bool {
@@ -250,6 +322,331 @@ impl RecordShape {
         self.depth = self.depth.max(nesting.saturating_add(other.depth));
         self.nodes <= 16_384 && self.depth <= 64
     }
+}
+
+/// The aliases of one module, and the names from other modules that it sees.
+#[derive(Default)]
+pub(super) struct Frame {
+    pub items: Vec<Node>,
+    pub parent: Option<usize>,
+    /// A spelling with no target hides an alias of a module around this one.
+    pub names: HashMap<String, Option<Binding<Target>>>,
+}
+
+/// An alias creates a dependency edge. A nominal declaration already
+/// supplies a name and keeps the identity chosen by the module linker.
+pub(super) enum Binding<T> {
+    Alias(T),
+    Nominal,
+}
+
+/// The module and the name of a declaration.
+pub(super) type Target = (usize, String);
+
+pub(super) struct Linked {
+    pub scopes: Vec<Aliases>,
+    /// Every alias comes after those that it uses.
+    pub templates: Vec<Arc<Template>>,
+    pub records: Vec<Node>,
+}
+
+struct Declared {
+    frame: usize,
+    source: Source,
+    name: String,
+    ty: Node,
+    decl: Node,
+}
+
+/// The aliases and the nominal types that one module declares.
+#[derive(Default)]
+struct Names {
+    aliases: HashMap<String, usize>,
+    nominal: HashSet<String>,
+}
+
+fn declared(frame: usize, decl: Node, records: bool) -> Result<Declared, Diagnostic> {
+    let name = identifier(&decl)?;
+    let mut parts = decl.children().peekable();
+    let params = parts.next_if(|n| n.kind() == K::DeclarationTypeParameterList);
+    let ty = parts
+        .next()
+        .filter(|n| n.kind() == K::TypeExpression && parts.peek().is_none())
+        .ok_or_else(|| unsupported(&decl))?;
+    let rhs = ungroup_source(ty.clone());
+    let source =
+        if records && params.is_none() && column_leaf(rhs.clone()).and_then(record_rhs).is_some() {
+            record_source(rhs)?
+        } else if records
+            && (params.is_some() || rhs.children().any(|n| n.kind() == K::TypeApplyArgument))
+        {
+            Template::read(&decl, params.as_ref(), &ty)?
+        } else if params.is_some() {
+            return Err(unsupported(&decl));
+        } else if empty_tuple(&rhs) {
+            Source::Name("unit".into())
+        } else if let Some(name) = written_name(&rhs) {
+            Source::Name(name)
+        } else if records && let Some(group) = record_rhs(rhs.clone()) {
+            record_source(group)?
+        } else if records && one(&rhs, K::ParenthesizedTypeGroup).is_ok() {
+            Template::read(&decl, None, &ty)?
+        } else {
+            return Err(unsupported(&decl));
+        };
+    if builtin(&name).is_some() {
+        return Err(unsupported(&decl));
+    }
+    Ok(Declared {
+        frame,
+        source,
+        name,
+        ty,
+        decl,
+    })
+}
+
+fn declared_names(
+    index: usize,
+    frame: &Frame,
+    records: bool,
+    edges: &mut Vec<Declared>,
+) -> Result<Names, Diagnostic> {
+    let mut names = Names::default();
+    for decl in frame.items.iter().filter(|n| declaration(n)) {
+        let edge = declared(index, decl.clone(), records)?;
+        if names
+            .aliases
+            .insert(edge.name.clone(), edges.len())
+            .is_some()
+        {
+            return Err(error(decl, Cause::Duplicate(edge.name)));
+        }
+        edges.push(edge);
+    }
+    for decl in frame.items.iter().filter(|n| {
+        matches!(
+            n.kind(),
+            K::EnumDeclaration
+                | K::StructDeclaration
+                | K::ActDeclaration
+                | K::ErrorDeclaration
+                | K::TypeDeclaration
+        ) && !declaration(n)
+    }) {
+        let name = if decl.kind() == K::ActDeclaration {
+            identifier(&decl.first_child().ok_or_else(|| unsupported(decl))?)?
+        } else {
+            identifier(decl)?
+        };
+        if names.aliases.contains_key(&name) {
+            return Err(error(decl, Cause::Duplicate(name)));
+        }
+        if !names.aliases.is_empty() && builtin(&name).is_some() {
+            return Err(unsupported(decl));
+        }
+        names.nominal.insert(name);
+    }
+    Ok(names)
+}
+
+/// Resolve the aliases of every module together, so a declaration can use
+/// one that another module exports. A failure names its module.
+pub(super) fn collect_frames(
+    frames: &[Frame],
+    records: bool,
+) -> Result<Linked, (usize, Diagnostic)> {
+    let mut edges = Vec::new();
+    let mut names = Vec::with_capacity(frames.len());
+    for (index, frame) in frames.iter().enumerate() {
+        names.push(declared_names(index, frame, records, &mut edges).map_err(|e| (index, e))?);
+    }
+    let lookup = |mut frame: usize, name: &str| {
+        loop {
+            if let Some(&edge) = names[frame].aliases.get(name) {
+                return Some(Binding::Alias(edge));
+            }
+            if names[frame].nominal.contains(name) {
+                return Some(Binding::Nominal);
+            }
+            if let Some(target) = frames[frame].names.get(name) {
+                return match target.as_ref()? {
+                    Binding::Alias((frame, name)) => {
+                        names[*frame].aliases.get(name).copied().map(Binding::Alias)
+                    }
+                    Binding::Nominal => Some(Binding::Nominal),
+                };
+            }
+            frame = frames[frame].parent?;
+        }
+    };
+    let find = |frame, name: &str| match lookup(frame, name) {
+        Some(Binding::Alias(index)) => Some(index),
+        _ => None,
+    };
+
+    // A name that no alias declares can be a nominal type. Its own lookup
+    // reads the right-hand side in the scope of the declaration.
+    for index in 0..edges.len() {
+        let edge = &edges[index];
+        if records
+            && let Source::Name(name) = &edge.source
+            && builtin(name).is_none()
+            && find(edge.frame, name).is_none()
+        {
+            let source = Template::read(&edge.decl, None, &edge.ty);
+            edges[index].source = source.map_err(|e| (edges[index].frame, e))?;
+        }
+    }
+
+    let mut users: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut missing = vec![0; edges.len()];
+    let mut todo = Vec::new();
+    for (index, edge) in edges.iter().enumerate() {
+        let mut add = |name: &str, required: bool| match lookup(edge.frame, name) {
+            Some(Binding::Alias(source)) => {
+                users.entry(source).or_default().push(index);
+                missing[index] += 1;
+            }
+            // The field checker verifies the nominal head after
+            // collecting structures in the declaring module.
+            Some(Binding::Nominal) if matches!(edge.source, Source::Record { .. }) => (),
+            _ if required => missing[index] += 1,
+            _ => (),
+        };
+        match &edge.source {
+            Source::Name(name) if builtin(name).is_some() => (),
+            Source::Name(name) => add(name, true),
+            Source::Template(_, dependencies) => {
+                for name in dependencies {
+                    add(name, false);
+                }
+            }
+            Source::Record { depends_on, .. } => {
+                for (name, _) in depends_on {
+                    // An alias named any still participates in ordering
+                    // and cycle checks. Without one, the field checker
+                    // resolves the top type in its declaring scope.
+                    add(name, name != "any");
+                }
+            }
+        }
+        if missing[index] == 0 {
+            todo.push(index);
+        }
+    }
+    // Reject cycles even when they pass through a field and even
+    // when no value annotation refers to the declaration.
+    let mut resolved: Vec<Option<Resolved>> = vec![None; edges.len()];
+    let mut templates = Vec::new();
+    let mut record_sources = Vec::new();
+    while let Some(index) = todo.pop() {
+        let edge = &edges[index];
+        let fail = |e| (edge.frame, e);
+        let source = |name: &str| find(edge.frame, name).and_then(|i| resolved[i].as_ref());
+        // A named record inside a list, array or option is known only
+        // after resolving its alias, including forward references.
+        let structural;
+        let rhs = if let Source::Template(t, _) = &edge.source
+            && t.params.is_empty()
+            && let ty = ungroup_source(edge.ty.clone())
+            && let Some(leaf) = column_leaf(ty.clone())
+            && let Some(name) = written_name(&leaf)
+            && matches!(source(&name), Some(Resolved::Record(_)))
+        {
+            structural = record_source(ty).map_err(fail)?;
+            &structural
+        } else {
+            &edge.source
+        };
+        let value = match rhs {
+            Source::Template(template, _) => {
+                templates.push(template.clone());
+                Resolved::Template(template.clone())
+            }
+            Source::Name(from) => builtin(from)
+                .map(Resolved::Scalar)
+                .unwrap_or_else(|| source(from).unwrap().clone()),
+            Source::Record {
+                shape,
+                depends_on,
+                origin,
+            } => {
+                let mut shape = shape.clone();
+                for (name, nesting) in depends_on {
+                    if let Some(Resolved::Record(child)) = source(name)
+                        && !shape.expand(child, *nesting)
+                    {
+                        return Err(fail(unsupported(&edge.decl)));
+                    }
+                }
+                // Validate this attached shape after its referenced
+                // declarations, so errors never point into a detached copy.
+                record_sources.push(origin.clone());
+                Resolved::Record(shape)
+            }
+        };
+        if let Resolved::Template(t) = &value
+            && !t.params.is_empty()
+            && matches!(edge.source, Source::Name(_))
+        {
+            return Err(fail(error(&edge.decl, Cause::Arity)));
+        }
+        if matches!(value, Resolved::Record(_))
+            && (edge.name == "range"
+                || edge
+                    .decl
+                    .children()
+                    .any(|n| n.kind() == K::DeclarationTypeParameterList))
+        {
+            return Err(fail(unsupported(&edge.decl)));
+        }
+        resolved[index] = Some(value);
+        for child in users.remove(&index).into_iter().flatten() {
+            missing[child] -= 1;
+            if missing[child] == 0 {
+                todo.push(child);
+            }
+        }
+    }
+    if let Some((edge, _)) = edges.iter().zip(&resolved).find(|(_, r)| r.is_none()) {
+        return Err((edge.frame, unsupported(&edge.ty)));
+    }
+
+    let mut scopes: Vec<Aliases> = Vec::with_capacity(frames.len());
+    for (index, frame) in frames.iter().enumerate() {
+        let parent = frame.parent.map(|i| scopes[i].clone());
+        let Names { aliases, nominal } = &names[index];
+        let mut table = HashMap::with_capacity(aliases.len() + frame.names.len());
+        for (name, &edge) in aliases {
+            table.insert(name.clone(), resolved[edge].clone().unwrap());
+        }
+        for name in nominal.iter().chain(frame.names.keys()) {
+            if table.contains_key(name) {
+                continue;
+            }
+            if let Some(edge) = find(index, name) {
+                table.insert(name.clone(), resolved[edge].clone().unwrap());
+            } else if parent.as_ref().is_some_and(|p| p.resolved(name).is_some()) {
+                table.insert(name.clone(), Resolved::Hidden);
+            }
+        }
+        if table.is_empty() {
+            scopes.push(parent.unwrap_or_default());
+            continue;
+        }
+        scopes.push(Aliases(Arc::new(Table {
+            has_records: table.values().any(|r| matches!(r, Resolved::Record(_))),
+            names: table,
+            parent,
+            ..Table::default()
+        })));
+    }
+    Ok(Linked {
+        scopes,
+        templates,
+        records: record_sources,
+    })
 }
 
 impl Aliases {
@@ -262,32 +659,31 @@ impl Aliases {
     }
 
     fn collect_in(root: &Node, records: bool) -> Result<(Self, Vec<Node>), Diagnostic> {
-        Self::collect_nodes(root.children(), records, None, HashSet::new())
-    }
-
-    pub fn collect_linked(
-        root: &Node,
-        parent: Option<&Self>,
-        nominal_imports: HashSet<String>,
-    ) -> Result<(Self, Vec<Node>), Diagnostic> {
-        let items = root.children().filter_map(|node| {
-            if node.kind() == K::Statement {
-                node.first_child()
-            } else {
-                Some(node)
-            }
-        });
-        Self::collect_nodes(items, true, parent, nominal_imports)
+        let frame = Frame {
+            items: root.children().collect(),
+            ..Frame::default()
+        };
+        let mut linked = collect_frames(&[frame], records).map_err(|(_, e)| e)?;
+        let aliases = linked.scopes.pop().unwrap_or_default();
+        if linked.templates.is_empty() {
+            return Ok((aliases, linked.records));
+        }
+        let mut table = Arc::into_inner(aliases.0).expect("a new table");
+        table.templates = linked.templates;
+        Ok((Self(Arc::new(table)), linked.records))
     }
 
     pub fn scoped(
         frames: Vec<(Node, Self)>,
+        templates: Vec<Arc<Template>>,
         locate: impl Fn(&Node, Diagnostic) -> Diagnostic,
     ) -> Result<Self, Diagnostic> {
-        let mut table = Table::default();
+        let mut table = Table {
+            templates,
+            ..Table::default()
+        };
         for (body, aliases) in frames {
             table.has_records |= aliases.has_records();
-            table.templates.extend(aliases.0.templates.iter().cloned());
             let root = body.ancestors().last().unwrap();
             let key = ScopeKey::new(ScopeKey::green_address(&root), &body);
             match table.scopes.entry(key) {
@@ -337,198 +733,6 @@ impl Aliases {
                 _ => return false,
             }
         }
-    }
-
-    fn collect_nodes(
-        items: impl Iterator<Item = Node> + Clone,
-        records: bool,
-        parent: Option<&Self>,
-        mut shadowed: HashSet<String>,
-    ) -> Result<(Self, Vec<Node>), Diagnostic> {
-        let mut names = HashSet::new();
-        let mut edges = Vec::new();
-        for decl in items.clone().filter(declaration) {
-            let name = identifier(&decl)?;
-            let mut parts = decl.children().peekable();
-            let params = parts.next_if(|n| n.kind() == K::DeclarationTypeParameterList);
-            let ty = parts
-                .next()
-                .filter(|n| n.kind() == K::TypeExpression && parts.peek().is_none())
-                .ok_or_else(|| unsupported(&decl))?;
-            let rhs = ungroup_source(ty.clone());
-            let source = if records
-                && (params.is_some() || rhs.children().any(|n| n.kind() == K::TypeApplyArgument))
-            {
-                Template::read(&decl, params.as_ref(), &ty)?
-            } else if params.is_some() {
-                return Err(unsupported(&decl));
-            } else if empty_tuple(&rhs) {
-                Source::Name("unit".into())
-            } else if rhs.first_child().is_none()
-                && let Some(name) = bare_name(&rhs)
-            {
-                Source::Name(name)
-            } else if records && let Some(group) = record_rhs(rhs) {
-                record_source(group)?
-            } else {
-                return Err(unsupported(&decl));
-            };
-            if builtin(&name).is_some() {
-                return Err(unsupported(&decl));
-            }
-            if !names.insert(name.clone()) {
-                return Err(error(&decl, Cause::Duplicate(name)));
-            }
-            edges.push((source, name, ty, decl));
-        }
-        if edges.is_empty() && parent.is_none() {
-            return Ok((Self::default(), Vec::new()));
-        }
-        shadowed.retain(|name| {
-            !names.contains(name) && parent.is_some_and(|p| p.resolved(name).is_some())
-        });
-        for decl in items.filter(|n| {
-            matches!(
-                n.kind(),
-                K::EnumDeclaration | K::StructDeclaration | K::ActDeclaration | K::TypeDeclaration
-            ) && !declaration(n)
-        }) {
-            let name = if decl.kind() == K::ActDeclaration {
-                identifier(&decl.first_child().ok_or_else(|| unsupported(&decl))?)?
-            } else {
-                identifier(&decl)?
-            };
-            if names.contains(&name) {
-                return Err(error(&decl, Cause::Duplicate(name)));
-            }
-            if !edges.is_empty() && builtin(&name).is_some() {
-                return Err(unsupported(&decl));
-            }
-            if parent.is_some_and(|p| p.resolved(&name).is_some()) {
-                shadowed.insert(name);
-            }
-        }
-        if edges.is_empty() && shadowed.is_empty() {
-            return Ok((parent.cloned().unwrap_or_default(), Vec::new()));
-        }
-        let inherited = |name: &str| {
-            if names.contains(name) || shadowed.contains(name) {
-                return None;
-            }
-            parent.and_then(|p| p.resolved(name))
-        };
-
-        let mut users: HashMap<String, Vec<usize>> = HashMap::new();
-        let mut missing = vec![0; edges.len()];
-        let mut todo = Vec::new();
-        for (index, (source, _, _, _)) in edges.iter().enumerate() {
-            let mut add = |name: &String| {
-                users.entry(name.clone()).or_default().push(index);
-                missing[index] += 1;
-            };
-            match source {
-                Source::Name(name) if builtin(name).is_none() && inherited(name).is_none() => {
-                    add(name)
-                }
-                Source::Name(_) => {}
-                Source::Template(_, dependencies) => {
-                    for name in dependencies {
-                        if names.contains(name) {
-                            add(name);
-                        }
-                    }
-                }
-                Source::Record { depends_on, .. } => {
-                    for (name, _) in depends_on {
-                        if inherited(name).is_none() {
-                            add(name);
-                        }
-                    }
-                }
-            }
-            if missing[index] == 0 {
-                todo.push(index);
-            }
-        }
-        // Reject cycles even when they pass through a field and even
-        // when no value annotation refers to the declaration.
-        let mut table = Table {
-            names: HashMap::with_capacity(names.len() + shadowed.len()),
-            parent: parent.cloned(),
-            ..Table::default()
-        };
-        let mut record_sources = Vec::new();
-        while let Some(index) = todo.pop() {
-            let (source, name, _, decl) = &edges[index];
-            let value = match source {
-                Source::Template(template, _) => {
-                    table.templates.push(template.clone());
-                    Resolved::Template(template.clone())
-                }
-                Source::Name(from) => builtin(from).map(Resolved::Scalar).unwrap_or_else(|| {
-                    table
-                        .names
-                        .get(from)
-                        .or_else(|| inherited(from))
-                        .unwrap()
-                        .clone()
-                }),
-                Source::Record {
-                    shape,
-                    depends_on,
-                    origin,
-                } => {
-                    let mut shape = shape.clone();
-                    for (source, nesting) in depends_on {
-                        if let Some(Resolved::Record(child)) =
-                            table.names.get(source).or_else(|| inherited(source))
-                            && !shape.expand(child, *nesting)
-                        {
-                            return Err(unsupported(decl));
-                        }
-                    }
-                    // Validate this attached shape after its referenced
-                    // declarations, so errors never point into a detached copy.
-                    record_sources.push(origin.clone());
-                    Resolved::Record(shape)
-                }
-            };
-            if let Resolved::Template(t) = &value
-                && !t.params.is_empty()
-                && matches!(source, Source::Name(_))
-            {
-                return Err(error(decl, Cause::Arity));
-            }
-            if matches!(value, Resolved::Record(_)) {
-                if name == "range"
-                    || decl
-                        .children()
-                        .any(|n| n.kind() == K::DeclarationTypeParameterList)
-                {
-                    return Err(unsupported(decl));
-                }
-                table.has_records = true;
-            }
-            table.names.insert(name.clone(), value);
-            if let Some(children) = users.remove(name.as_str()) {
-                for child in children {
-                    missing[child] -= 1;
-                    if missing[child] == 0 {
-                        todo.push(child);
-                    }
-                }
-            }
-        }
-        if let Some((_, _, ty, _)) = edges
-            .iter()
-            .find(|(_, alias, _, _)| !table.names.contains_key(alias))
-        {
-            return Err(unsupported(ty));
-        }
-        table
-            .names
-            .extend(shadowed.into_iter().map(|name| (name, Resolved::Hidden)));
-        Ok((Self(Arc::new(table)), record_sources))
     }
 
     fn resolved(&self, name: &str) -> Option<&Resolved> {
@@ -581,7 +785,9 @@ impl Aliases {
         // Alias expansion supplies the resolved scalar to the existing
         // §6 checker; it is not a path resolver or a type application.
         if !tokens(site).map(|t| t.kind()).eq([K::Identifier])
-            || site.children().any(|n| n.kind() != K::BracketRow)
+            || site
+                .children()
+                .any(|n| !matches!(n.kind(), K::BracketRow | K::TypePathTail))
         {
             return None;
         }
@@ -594,14 +800,15 @@ impl Aliases {
         if self.0.scopes.is_empty() || !tokens(sig).map(|t| t.kind()).eq([K::Identifier]) {
             return None;
         }
-        let arrow = one(sig, K::TypeArrowTail).ok()?;
-        if !tokens(&arrow).map(|t| t.kind()).eq([K::Arrow]) {
+        let mut parts = after_path(sig);
+        let arrow = parts.next().filter(|n| n.kind() == K::TypeArrowTail)?;
+        if parts.next().is_some() || !tokens(&arrow).map(|t| t.kind()).eq([K::Arrow]) {
             return None;
         }
         self.linked_scalar_name(sig, &identifier(sig).ok()?)
     }
 
-    fn linked_scalar_name(&self, site: &Node, name: &str) -> Option<&'static str> {
+    pub fn linked_scalar_name(&self, site: &Node, name: &str) -> Option<&'static str> {
         let Resolved::Scalar(name) = self.resolved_at(site, name)? else {
             return None;
         };
@@ -613,7 +820,7 @@ impl Aliases {
     }
 
     pub fn applied_at(&self, site: &Node) -> Option<&Template> {
-        if self.0.templates.is_empty() || site.children().any(|t| t.kind() == K::TypePathTail) {
+        if self.0.templates.is_empty() {
             return None;
         }
         let Resolved::Template(t) = self.resolved_at(site, &identifier(site).ok()?)? else {
@@ -622,11 +829,40 @@ impl Aliases {
         Some(t)
     }
 
+    /// The right-hand side that an alias without parameters stands for. It
+    /// keeps the scope of its declaration.
+    pub fn declared_at(&self, site: &Node) -> Option<Node> {
+        if self.0.templates.is_empty() && !self.has_records() {
+            return None;
+        }
+        match self.resolved_at(site, &identifier(site).ok()?)? {
+            Resolved::Record(s) if s.kind == K::TypeExpression => s.group(),
+            Resolved::Template(t) if t.params.is_empty() => Some(ungroup_source(t.body())),
+            _ => None,
+        }
+    }
+
+    /// The whole name, product or container denoted by an alias.
+    /// An annotation reads its parts in the declaration's scope.
+    pub fn plain_at(&self, ty: &Node) -> Option<Node> {
+        // The effect row belongs to the arrow, outside the result
+        // alias. Never expand a partial or over-applied alias here.
+        if !atomic(ty) && !after_path(ty).map(|n| n.kind()).eq([K::BracketRow]) {
+            return None;
+        }
+        self.declared_at(ty).filter(|declared| {
+            atomic(declared)
+                || tokens(declared).next().is_none()
+                || column_argument(declared).is_some()
+        })
+    }
+
     pub fn contains_at(&self, site: &Node, name: &str) -> bool {
         self.resolved_at(site, name).is_some()
     }
 
     fn resolved_at(&self, site: &Node, name: &str) -> Option<&Resolved> {
+        let name = &*spelled(site, name);
         if self.0.scopes.is_empty() {
             return self.resolved(name);
         }
@@ -641,6 +877,7 @@ impl Aliases {
     // Resolve that scalar atom in its lexical scope without constructing
     // a synthetic node. A hidden/non-scalar name must not become builtin.
     pub fn scalar_endpoint_at(&self, site: &Node, name: &str) -> Result<Option<&'static str>, ()> {
+        let name = &*spelled(site, name);
         let mut table = if self.0.scopes.is_empty() {
             self
         } else {
@@ -663,6 +900,10 @@ impl Aliases {
     }
 
     pub fn primitive_at(&self, site: &Node, name: &str) -> Option<Base> {
+        if has_path(site) {
+            // Only an alias can give a path the meaning of a scalar.
+            return Base::from_name(self.linked_scalar_name(site, name)?);
+        }
         Base::from_name(self.canonical_at(site, name))
     }
 
@@ -676,25 +917,26 @@ impl Aliases {
         }
         let ungrouped;
         let ty = if result_row {
-            one(ty, K::BracketRow).ok()?;
+            if !after_path(ty).map(|n| n.kind()).eq([K::BracketRow]) {
+                return None;
+            }
             ty
         } else {
             ungrouped = ungroup_source(ty.clone());
-            if ungrouped.first_child().is_some() {
-                return None;
-            }
+            written_name(&ungrouped)?;
             &ungrouped
         };
         let Resolved::Record(shape) = self.resolved_at(ty, &bare_name(ty)?)? else {
             return None;
         };
+        if shape.kind != K::NamedRecordType {
+            return None;
+        }
         shape.group()
     }
 
     pub fn unit(&self, ty: &Node) -> bool {
         empty_tuple(ty)
-            || (ty.first_child().is_none()
-                && tokens(ty).map(|t| t.kind()).eq([K::Identifier])
-                && identifier(ty).is_ok_and(|name| self.canonical_at(ty, &name) == "unit"))
+            || written_name(ty).is_some_and(|name| self.canonical_at(ty, &name) == "unit")
     }
 }

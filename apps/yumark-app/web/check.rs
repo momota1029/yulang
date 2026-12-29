@@ -2,8 +2,20 @@
 //! Run with cargo test --release -p yumark-app --test yumark_web -- --ignored.
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "check/bounded.rs"]
+mod bounded;
 #[path = "check/browser.rs"]
 mod browser;
+#[path = "check/embedded.rs"]
+mod embedded;
+#[path = "check/external.rs"]
+mod external;
+#[path = "check/heap.rs"]
+mod heap;
+#[path = "check/input.rs"]
+mod input;
+#[path = "check/lazy.rs"]
+mod lazy;
 #[path = "check/paper.rs"]
 mod paper;
 #[path = "check/server.rs"]
@@ -34,6 +46,19 @@ fn run(command: &mut Command) -> Result<()> {
     Ok(())
 }
 
+#[test]
+#[ignore = "requires Chromium"]
+fn stream_boundaries() -> Result<()> {
+    let mut tab = Browser::launch()?;
+    let source = format!(
+        "(async self => {{ {}\n{}\n }})({{}})",
+        include_str!("worker.js"),
+        include_str!("check/worker.js")
+    );
+    ensure!(tab.eval(&source)? == true);
+    tab.check_errors()
+}
+
 fn interact(tab: &mut Browser, case: &str) -> Result<()> {
     let result = tab
         .eval(&format!("({})({case:?})", include_str!("check/apps.js")))
@@ -43,7 +68,7 @@ fn interact(tab: &mut Browser, case: &str) -> Result<()> {
 }
 
 #[test]
-#[ignore = "requires Chromium, wasm32-unknown-unknown, Wizer and wasm-bindgen"]
+#[ignore = "requires Chromium and either a bundled runtime or the wasm32-unknown-unknown target"]
 fn published_apps() -> Result<()> {
     let output = dir()?;
     let path = |name: &str| output.path().join(format!("{name}.html"));

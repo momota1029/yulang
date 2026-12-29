@@ -28,8 +28,11 @@ fn a_centered_title_balances_both_sides_of_the_final_line() {
         part(4, 900..1200, true),
     ];
     let mut plan = EnglishLines {
+        division_limit: u32::MAX,
+        balance: LineBalance::YUMARK,
         ends: (0..4)
             .map(|_| End {
+                compound: false,
                 dash: None,
                 before: Size::default(),
                 after: Size::default(),
@@ -56,6 +59,7 @@ fn discretionary_width_error_names_the_fragment_that_cannot_fit() {
     ];
     let ends = (0..4)
         .map(|i| End {
+            compound: false,
             dash: (i == 1).then(|| Dash {
                 glyph: Arc::new(glyph(1, 0..0)),
                 width: 3,
@@ -66,6 +70,8 @@ fn discretionary_width_error_names_the_fragment_that_cannot_fit() {
         })
         .collect();
     let plan = EnglishLines {
+        division_limit: u32::MAX,
+        balance: LineBalance::YUMARK,
         ends,
         justify: true,
         centered: false,
@@ -89,6 +95,51 @@ fn discretionary_width_error_names_the_fragment_that_cannot_fit() {
     pieces[2].end_column = 14;
     pieces[3].start_column = 14;
     assert_eq!(failure(&pieces), (2..4, 12));
+}
+
+#[test]
+fn a_formula_in_an_ordinary_list_keeps_its_operator_spaces() {
+    use super::super::super::{MathBreak::Relation, Object};
+    let object = |id, width| Object {
+        id,
+        width,
+        up: 1,
+        down: 0,
+    };
+    let mut p = Paragraph::default();
+    p.spaced_inline(
+        object(0, 1800),
+        object(1, 500),
+        vec![
+            (Relation(200), object(2, 400)),
+            (Relation(200), object(3, 500)),
+        ],
+        None,
+        &[0],
+    );
+    p.text("x");
+    let mut g = Glyphs {
+        items: vec![
+            glyph(0, 0..3),
+            glyph(0, 3..6),
+            glyph(0, 6..9),
+            glyph(1, 9..10),
+        ],
+        ends: vec![500, 900, 1400, 1500],
+        gaps: vec![spacing::Gap::Fixed; 4],
+        ..Glyphs::default()
+    };
+    let mut pieces = vec![
+        part(3, 0..500, false),
+        part(6, 500..900, false),
+        part(9, 900..1400, false),
+        part(10, 1400..1500, true),
+    ];
+    fixed_formula_spaces(&p, &mut g, &mut pieces, |_| 1000.).unwrap();
+    assert_eq!(g.ends, [700, 1300, 1800, 1900]);
+    assert_eq!(pieces.len(), 2);
+    assert_eq!(pieces[0].end_column, 1800);
+    assert_eq!((pieces[1].start_column, pieces[1].end_column), (1800, 1900));
 }
 
 #[test]
@@ -132,6 +183,8 @@ fn discretionary_lines_keep_leading_stretch_after_a_glyphless_break() {
         &[],
         em,
         1000.,
+        BreakPolicy::default(),
+        u32::MAX,
         &mut pieces,
         &mut slots,
         &mut 10,
@@ -168,8 +221,11 @@ fn two_perfect_but_hyphenated_lines_lose_to_a_balanced_paragraph() {
         part(6, 2200..2250, true),
     ];
     let mut plan = EnglishLines {
+        division_limit: u32::MAX,
+        balance: LineBalance::YUMARK,
         ends: (1..=6)
             .map(|i| End {
+                compound: false,
                 dash: (i == 2 || i == 4).then(|| Dash {
                     glyph: Arc::new(glyph(1, 0..0)),
                     width: 100,
@@ -192,9 +248,32 @@ fn two_perfect_but_hyphenated_lines_lose_to_a_balanced_paragraph() {
             .collect::<Vec<_>>()
     };
     assert_eq!(breaks(&plan), [1, 3, 5, 6]);
+    plan.balance.consecutive = 0;
+    assert_eq!(breaks(&plan), [2, 4, 5, 6]);
+    plan.division_limit = 1;
+    assert_eq!(breaks(&plan), [1, 3, 5, 6]);
+    plan.division_limit = 2;
+    assert_eq!(breaks(&plan), [2, 4, 5, 6]);
+    plan.division_limit = u32::MAX;
+    plan.balance = LineBalance::YUMARK;
     // With the second mark gone the first break is attractive again.
     plan.ends[3].dash = None;
     assert_eq!(breaks(&plan), [2, 4, 5, 6]);
+    plan.balance.hyphen = 1000;
+    assert_eq!(breaks(&plan), [1, 3, 5, 6]);
+    // A shorter paragraph can fit in two lines only by paying for
+    // a hyphen. Increasing the line cost makes a third line dearer.
+    let short = [
+        part(1, 0..400, false),
+        part(2, 400..900, false),
+        part(3, 900..1300, false),
+        part(4, 1300..1800, true),
+    ];
+    plan.ends.truncate(4);
+    let count = |p: &EnglishLines| p.wrap(&short, 0, |_| 1000).unwrap().lines.len();
+    assert_eq!(count(&plan), 3);
+    plan.balance.line = 1000;
+    assert_eq!(count(&plan), 2);
 }
 
 #[test]
@@ -206,9 +285,12 @@ fn a_last_line_can_only_shrink_as_far_as_its_spaces_allow() {
         added: 0,
     };
     let plan = EnglishLines {
+        division_limit: u32::MAX,
+        balance: LineBalance::YUMARK,
         ends: [Size::default(), space]
             .into_iter()
             .map(|sum| End {
+                compound: false,
                 dash: None,
                 before: sum,
                 after: sum,

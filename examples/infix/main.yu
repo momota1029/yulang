@@ -1,0 +1,8 @@
+use mod checks::{within, matches, should_match}
+
+my target = 10 within 2
+
+mod test amount:
+    my lower = 8 should_match target
+    my upper = 12 should_match 10 within 2
+    my outside = assert (not (13 matches target))

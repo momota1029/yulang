@@ -5,6 +5,7 @@
 
 use std::ops::Range;
 mod comment;
+mod indent;
 mod list;
 mod math;
 mod quotation;
@@ -188,6 +189,7 @@ where
         at_line_start: true,
         byte_visits: 0,
         limited: false,
+        indented_end: None,
         stop_at_document_close: mode == Mode::BlockDocument,
         manuscript: mode == Mode::Manuscript,
         executable: matches!(
@@ -242,6 +244,9 @@ where
 struct Parser<'source, 'sink, 'operators, S> {
     source: &'source str,
     limited: bool,
+    // An indented document can look at its final line break without
+    // taking that token away from the surrounding document.
+    indented_end: Option<usize>,
     position: usize,
     line: usize,
     column: usize,
@@ -1185,7 +1190,7 @@ where
         match name {
             "my" => {
                 self.sink.start_enter_at(&checkpoint, SyntaxKind::YmMy);
-                self.parse_my_tail(open, line, command_start, false);
+                self.parse_my_tail(open, line, command_start, self.source.len());
                 return;
             }
             "use" => {
@@ -1715,8 +1720,9 @@ where
         open: &mut Vec<OpenBlock>,
         line: PhysicalLine,
         command_start: usize,
-        executable: bool,
+        limit: usize,
     ) {
+        let executable = self.executable;
         self.sink.enter(SyntaxKind::YmMyBindingHead);
         let gap = self.horizontal_end(line.content_end);
         self.emit_horizontal_to(gap);
@@ -1860,12 +1866,17 @@ where
             return;
         }
         if executable {
-            // Document-valued command bodies are confined to doc comments.
-            self.missing(
-                RecoveryOwner::My,
-                RecoverySlot::BodyIntroducer,
-                self.position,
-            );
+            if self.source[self.position..limit].starts_with('{') {
+                self.command_document(RecoveryOwner::My, limit, true);
+            } else if self.indented_opener(self.position, limit) {
+                self.indented_document(RecoveryOwner::My, limit);
+            } else {
+                self.missing(
+                    RecoveryOwner::My,
+                    RecoverySlot::BodyIntroducer,
+                    self.position,
+                );
+            }
             self.sink.exit();
             return;
         }
@@ -2521,7 +2532,7 @@ where
         outer_close: Option<u8>,
         paragraphs: bool,
     ) {
-        self.parse_inline_content(limit, outer_close, paragraphs, false);
+        self.parse_inline_content(limit, outer_close, paragraphs, false, 0);
     }
 
     fn parse_inline_content(
@@ -2530,6 +2541,7 @@ where
         outer_close: Option<u8>,
         paragraphs: bool,
         reference: bool,
+        indent: usize,
     ) {
         let nesting = crate::nesting::Guard::enter();
         if nesting.exhausted() {
@@ -2567,6 +2579,7 @@ where
                             Some(b": " | b":\t")
                         )
                         && colon + 2 <= limit
+                        && !self.indented_opener(colon, limit)
                     {
                         let end = physical_line(content, start).content_end;
                         self.line_command(start, colon, end, outer_close);
@@ -2633,7 +2646,7 @@ where
                     self.emit_horizontal_to(start);
                     self.emit_token(SyntaxKind::YmBackslash, start..start + 1);
                     self.emit_token(SyntaxKind::MyKw, start + 1..start + 3);
-                    self.parse_my_tail(&mut Vec::new(), line, start, true);
+                    self.parse_my_tail(&mut Vec::new(), line, start, limit);
                     continue;
                 }
                 if let Some((kind, len)) = super::judge::line_structure(
@@ -2697,6 +2710,15 @@ where
                         _ => self.emit_token(SyntaxKind::YmText, self.position..start + len),
                     }
                     self.sink.exit();
+                    continue;
+                }
+            }
+            // Structural lines above (lists, headings and definitions)
+            // consume their own indentation, including relative list depth.
+            if indent > 0 && self.at_line_start {
+                let end = self.horizontal_end(limit).min(self.position + indent);
+                if end > self.position {
+                    self.emit_horizontal_to(end);
                     continue;
                 }
             }
@@ -2994,7 +3016,11 @@ where
         if self.source[name..limit].starts_with('[') {
             return Some(SyntaxKind::LBracket);
         }
-        self.source[self.argument_gap(name, limit, true).1..limit]
+        let (gap, start) = self.argument_gap(name, limit, true);
+        if gap == start && self.indented_opener(start, limit) {
+            return Some(SyntaxKind::Colon);
+        }
+        self.source[start..limit]
             .starts_with('{')
             .then_some(SyntaxKind::LBrace)
     }
@@ -3032,6 +3058,11 @@ where
             let (gap, start) = self.argument_gap(self.position, limit, multiline);
             if start == limit {
                 break;
+            }
+            if multiline && gap == start && self.indented_opener(start, limit) {
+                self.emit_horizontal_to(start);
+                self.indented_document(owner, limit);
+                return captioned || count == 1;
             }
             let open = self.source.as_bytes()[start];
             if !matches!(open, b'(' | b'[' | b'{')
@@ -3074,7 +3105,11 @@ where
         self.sink.enter(kind);
         self.emit_token(open, self.position..self.position + 1);
         self.sink.enter(K::YmDoc);
-        self.parse_inline_content(limit, Some(byte), block, !block);
+        if owner == RecoveryOwner::My {
+            // The first character of the definition starts a quotation.
+            self.at_line_start = true;
+        }
+        self.parse_inline_content(limit, Some(byte), block, !block, 0);
         self.sink.exit();
         if self.position < limit && self.source.as_bytes()[self.position] == byte {
             self.emit_token(close, self.position..self.position + 1);
@@ -3105,7 +3140,10 @@ where
             self.emit_token(SyntaxKind::Identifier, self.position..end);
             self.sink.exit();
         }
-        if self.executable && self.position < limit && self.source.as_bytes()[self.position] == b':'
+        if self.executable
+            && self.position < limit
+            && self.source.as_bytes()[self.position] == b':'
+            && !(multiline && self.indented_opener(self.position, limit))
         {
             self.emit_token(SyntaxKind::Colon, self.position..self.position + 1);
             let end = identifier_end(self.source, self.position, limit);
@@ -3423,6 +3461,133 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn manuscript_indented_arguments_keep_labels_blank_lines_and_outer_boundaries() {
+        use SyntaxKind as K;
+        for header in [
+            r"\proof:  ",
+            r"\f(2):",
+            r"\theorem:odd:",
+            r"\figure:result[図]:",
+            r"\m::f:",
+            r"[図]:f:",
+            r"\my compare h:",
+            r"\my d:",
+        ] {
+            let source =
+                format!("{header}\r\n    一段目\r\n\r\n    \\f:\r\n        二段目\r\n\r\n後続");
+            let (events, state) = recorded(&source, Mode::Manuscript);
+            assert_exact_final_state(&source, state);
+            assert_eq!(recoveries(&events), [], "{source}");
+            let mut depth = 0;
+            let mut ends = Vec::new();
+            let mut stack = vec![];
+            let mut end = 0;
+            for event in events {
+                match event {
+                    Event::Enter(k) => stack.push(k),
+                    Event::Exit => {
+                        if stack.pop() == Some(K::BlockDocumentExpression) {
+                            ends.push(end);
+                        }
+                    }
+                    Event::Token(k, range) => {
+                        assert_eq!(range.start, end, "{source}");
+                        end = range.end;
+                        if k == K::YmText && &source[range.clone()] == "二段目" {
+                            depth = stack
+                                .iter()
+                                .filter(|&&k| k == K::BlockDocumentExpression)
+                                .count();
+                        }
+                    }
+                    Event::Recovery(..) => unreachable!(),
+                }
+            }
+            assert_eq!(depth, 2, "{source}");
+            assert_eq!(ends, [source.find("\r\n\r\n後続").unwrap(); 2], "{source}");
+        }
+    }
+
+    #[test]
+    fn nested_final_colon_requires_a_body_but_leaves_the_line_break_outside() {
+        use SyntaxKind as K;
+        for (header, owner) in [
+            (r"\f(2):", RecoveryOwner::InlineReference),
+            (r"\proof:  ", RecoveryOwner::InlineReference),
+            (r"[図]:wrap:", RecoveryOwner::InlineApply),
+            (r"\my part:", RecoveryOwner::My),
+        ] {
+            let source = format!("\\outer:\r\n    {header}\r\n次行");
+            let (events, state) = recorded(&source, Mode::Manuscript);
+            assert_exact_final_state(&source, state);
+            let boundary = source.find("\r\n次行").unwrap();
+            assert_eq!(
+                recoveries(&events),
+                [(
+                    Recovery {
+                        kind: K::Missing,
+                        owner,
+                        slot: RecoverySlot::Body
+                    },
+                    boundary..boundary
+                )],
+                "{header}"
+            );
+            let mut stack = Vec::new();
+            let mut outside = Vec::new();
+            for event in events {
+                match event {
+                    Event::Enter(k) => stack.push(k),
+                    Event::Exit => {
+                        stack.pop();
+                    }
+                    Event::Token(k, r) if r.start >= boundary => {
+                        assert!(!stack.contains(&K::BlockDocumentExpression));
+                        outside.push((k, &source[r]));
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(outside, [(K::Newline, "\r\n"), (K::YmText, "次行")]);
+        }
+    }
+
+    #[test]
+    fn manuscript_colons_distinguish_titles_references_and_missing_indented_bodies() {
+        use SyntaxKind as K;
+        let source = "\\title: 題名\n\\ref:odd\n\\theorem:odd:\n  本文\n\\proof:\n次行";
+        let (events, state) = recorded(source, Mode::Manuscript);
+        assert_exact_final_state(source, state);
+        let next = source.find("次行").unwrap();
+        assert_eq!(
+            recoveries(&events),
+            [(
+                Recovery {
+                    kind: K::Missing,
+                    owner: RecoveryOwner::InlineReference,
+                    slot: RecoverySlot::Body
+                },
+                next..next
+            )]
+        );
+        assert_eq!(
+            kinds(&events)
+                .iter()
+                .filter(|&&k| k == K::YmCommand)
+                .count(),
+            2
+        );
+        assert_eq!(
+            tokens(&events)
+                .iter()
+                .filter(|(k, _)| *k == K::YmText)
+                .map(|(_, r)| &source[r.clone()])
+                .collect::<Vec<_>>(),
+            ["題名", "odd", "odd", "本文", "次行"]
+        );
     }
 
     #[test]

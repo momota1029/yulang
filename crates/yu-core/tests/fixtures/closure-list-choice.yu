@@ -1,0 +1,5 @@
+our pick(b:bool) = if b: [\(x:int) -> x+1] else: 1
+our reverse(b:bool) = if b: 1 else: [\(x:int) -> x+2]
+our captured(n:int,b:bool) = if b: [\(x:int) -> x+n] else: 1
+my latent(n:int,b:bool) = if b {say n; [\(x:int) -> {say 999; x+n}]} else {say 0; 1}
+(pick true, pick false, reverse true, reverse false, captured(7,true), captured(8,false), latent(41,true), latent(7,false))

@@ -2,7 +2,7 @@
 //! face is local to that lookup, so unused alternatives require no glyphs.
 use rustybuzz::ttf_parser::{Face, name_id};
 use std::collections::BTreeSet;
-use yu_core::typeset::pdf::FormulaText;
+use yu_core::typeset::pdf::{FormulaShaper, FormulaText};
 
 #[derive(Default)]
 pub struct Texts {
@@ -13,7 +13,7 @@ pub struct Texts {
 // only makes the optional measurements available to a slide program.
 pub(super) fn slide_math(source: &str) -> bool {
     (source.contains("slide-v1 ") || source.contains("std::mark::beamer::theme"))
-        && (slide_sans(source) || slide_serif(source))
+        && (slide_sans(source) || slide_serif(source) || slide_termes(source))
 }
 
 fn slide_sans(source: &str) -> bool {
@@ -22,6 +22,10 @@ fn slide_sans(source: &str) -> bool {
 
 fn slide_serif(source: &str) -> bool {
     source.contains("-serifmath ") || source.contains("\"serifmath\"")
+}
+
+fn slide_termes(source: &str) -> bool {
+    source.contains("-termes ") || source.contains("\"termes\"")
 }
 
 // luaotfload adds 20 font units to an italic glyph's right overhang,
@@ -47,6 +51,7 @@ impl Texts {
             args,
             strings,
             1000,
+            false,
         )
     }
 
@@ -60,6 +65,49 @@ impl Texts {
         source: &str,
     ) -> Self {
         let slides = args.first().is_some_and(|mode| mode == "--flow") && slide_math(source);
+        if !strings.is_empty()
+            && !slides
+            && !japanese_article(source)
+            && ams_text(source)
+            && faces.get(..7).is_some_and(has_roman)
+        {
+            // Keep the numeric slots for fallback and mixed-language
+            // strings. The optional faces have stable design names even
+            // in a partial installation or an embedded editor.
+            let mut slots = vec![
+                ("0".to_owned(), 0),
+                ("1".to_owned(), 1),
+                ("rm7".to_owned(), 6),
+                ("rm8".to_owned(), 4),
+                ("rm10".to_owned(), 2),
+            ];
+            if let Some(family) = extended_fonts(&faces[7..]) {
+                slots.extend([("rm9".to_owned(), 13), ("rm12".to_owned(), 12)]);
+                if let Some(first) = family.italic {
+                    for (i, size) in [7, 8, 9, 10, 12].into_iter().enumerate() {
+                        slots.push((format!("ti{size}"), first + i));
+                    }
+                }
+                if let Some(slot) = family.tiny_roman {
+                    slots.push(("rm5".to_owned(), slot));
+                }
+                if let Some(slot) = family.footnote_roman {
+                    slots.push(("rm6".to_owned(), slot));
+                }
+                if sans_text(source) {
+                    slots.extend([("2".to_owned(), 2), ("10".to_owned(), 10)]);
+                }
+            }
+            return Self::measure(
+                slots
+                    .into_iter()
+                    .map(|(name, i)| (name, i, faces[i].as_ref())),
+                args,
+                strings,
+                1000,
+                true,
+            );
+        }
         // English articles use numeric body slots in formula literals. A
         // styled change can include punctuation, brackets and operator
         // names. Measure the actual sans face without shaping every literal
@@ -77,6 +125,7 @@ impl Texts {
                 args,
                 strings,
                 1000,
+                false,
             );
         }
         if !slides && (strings.is_empty() || !japanese_article(source)) {
@@ -96,6 +145,7 @@ impl Texts {
                 args,
                 strings,
                 scale,
+                false,
             );
         };
         let mut slots = vec![("0".to_owned(), 0), ("1".to_owned(), 1)];
@@ -132,6 +182,12 @@ impl Texts {
                 slots.push((format!("mi{size}"), start + i));
             }
         }
+        if slides
+            && slide_termes(source)
+            && let Some(start) = extended.termes
+        {
+            slots.push(("miT".to_owned(), start + 1));
+        }
         Self::measure(
             slots
                 .into_iter()
@@ -139,6 +195,7 @@ impl Texts {
             args,
             strings,
             scale,
+            false,
         )
     }
 
@@ -147,6 +204,7 @@ impl Texts {
         args: &mut Vec<String>,
         strings: BTreeSet<String>,
         scale: u16,
+        ams: bool,
     ) -> Self {
         let mut result = Self::default();
         let mut entries = Vec::new();
@@ -167,8 +225,26 @@ impl Texts {
             } else {
                 &strings
             };
+            if values.is_empty() {
+                continue;
+            }
+            let Ok(mut shaper) = FormulaShaper::new(bytes) else {
+                continue;
+            };
+            let optical = ams
+                .then(|| {
+                    name.strip_prefix("rm")
+                        .or_else(|| name.strip_prefix("ti"))?
+                        .parse::<u8>()
+                        .ok()
+                })
+                .flatten();
             for text in values {
-                let Ok(run) = FormulaText::measure(bytes, text) else {
+                let shaped = match optical {
+                    Some(design) => shaper.measure_ams(text, design, name.starts_with("ti")),
+                    None => shaper.measure(text),
+                };
+                let Ok(run) = shaped else {
                     continue;
                 };
                 let key = text
@@ -210,12 +286,99 @@ impl Texts {
     }
 }
 
+// A literal tag is an argument of a document command. It only becomes
+// a math text run if a formula references that equation. Computed strings
+// and identifiers must never be evaluated here.
+pub(super) fn reference_texts<'a>(
+    sources: impl Iterator<Item = &'a str> + Clone,
+    strings: &mut BTreeSet<String>,
+) {
+    // The named argument, when present, is a Boolean. Only measure
+    // literal captions. A computed expression is never run by this scan.
+    for tail in sources.clone().flat_map(|s| s.split(r"\mathlink").skip(1)) {
+        let Some(tail) = tail.trim_start().strip_prefix('(') else {
+            continue;
+        };
+        let mut fields = tail.splitn(5, '"');
+        if let (Some(args), Some(_key), Some(sep), Some(caption), Some(end)) = (
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+        ) && !args.contains(['(', ')', '\n', '\r'])
+            && sep.trim() == ","
+            && end.trim_start().starts_with(')')
+            && !caption.is_empty()
+            && !caption.contains(['\\', '\n', '\r'])
+        {
+            strings.insert(caption.to_owned());
+        }
+    }
+    if !sources
+        .clone()
+        .any(|s| s.contains(r"\eqnum") || s.contains(r"\refnum"))
+    {
+        return;
+    }
+    for tail in sources.flat_map(|s| s.split(r"\tag").skip(1)) {
+        let tail = tail.strip_prefix("_plain").unwrap_or(tail).trim_start();
+        if let Some(tail) = tail.strip_prefix('(')
+            && let Some(tail) = tail.trim_start().strip_prefix('"')
+            && let Some((label, rest)) = tail.split_once('"')
+            && rest.trim_start().starts_with(')')
+            && !label.is_empty()
+            && !label.contains(['\\', '\n', '\r'])
+        {
+            strings.insert(label.to_owned());
+            // \tag{通常B} uses a scaled Japanese body face followed by
+            // the Latin math-size face. Provide the individual fullwidth
+            // glyphs as well as the whole run for other templates.
+            // A text star and a hyphen differ from their math operators.
+            strings.extend(
+                label
+                    .chars()
+                    .filter(|&c| japanese(c) || matches!(c, '*' | '-'))
+                    .map(|c| c.to_string()),
+            );
+        }
+    }
+}
+
+#[test]
+fn measured_reference_tags_are_literal_and_only_needed_inside_math() {
+    let mut strings = BTreeSet::new();
+    let tags = r#"\tag("通常B") \tag_plain( "A&B" ) \tag(variable) \tag("X" + suffix) \tag("A-*")"#;
+    reference_texts([tags].into_iter(), &mut strings);
+    assert!(strings.is_empty());
+    reference_texts([r#"\eqnum("test")"#, tags].into_iter(), &mut strings);
+    assert_eq!(
+        strings,
+        BTreeSet::from([
+            "通常B".to_owned(),
+            "A&B".to_owned(),
+            "A-*".to_owned(),
+            "-".to_owned(),
+            "*".to_owned(),
+            "通".to_owned(),
+            "常".to_owned()
+        ])
+    );
+}
+
 pub(super) fn needs_roman(source: &str) -> bool {
-    source.contains("op(\"") || source.contains("limits(\"")
+    source.contains("op(\"")
+        || source.contains("limits(\"")
+        || source.contains("xrightarrow(")
+        || source.contains("xleftarrow(")
 }
 
 pub(super) fn sans_text(source: &str) -> bool {
     source.contains("sans_serif") || source.contains(r"\tex_sans[")
+}
+
+pub(super) fn ams_text(source: &str) -> bool {
+    source.contains("std::mark::ams::") || source.contains("amsart(")
 }
 
 fn japanese(c: char) -> bool {
@@ -261,6 +424,18 @@ pub(super) fn extra_latin(text: &str) -> bool {
 
 pub(super) fn english_article(commands: &str) -> bool {
     commands.lines().next() == Some("english-article")
+}
+
+// Only the layout field can request Latin Modern. A running head or
+// ordinary text may contain the same word. Do not infer it from language.
+pub(super) fn grid_roman(commands: &str) -> bool {
+    commands
+        .lines()
+        .find_map(|s| s.strip_prefix("paper "))
+        .and_then(|p| p.split_once('\t'))
+        .is_some_and(|(spec, _)| {
+            spec.contains(" grid ") && spec.split_ascii_whitespace().any(|s| s == "lmodern")
+        })
 }
 
 // The order is shared by native publishers, the editor and the Wasm
@@ -313,13 +488,40 @@ pub(super) const ITALIC: [(&str, &str); 5] = [
     ("lmroman12-italic.otf", "LMRoman12-Italic"),
 ];
 // These two fonts are also useful for literal math characters in prose.
-// Append them last so all existing class slots retain their indices.
 const MATH_TEXT: [(&str, &str); 2] = [
     ("latinmodern-math.otf", "LatinModernMath-Regular"),
     ("STIXTwoMath-Regular.otf", "STIXTwoMath-Regular"),
 ];
 const REGULAR: [(&str, &str); 1] = [("HaranoAjiGothic-Regular.otf", "HaranoAjiGothic-Regular")];
-pub(super) const OPTIONAL: [&[(&str, &str)]; 7] = [
+// Append new optional families so older native and Wasm font lists
+// retain every existing slot. Keep each design family in ascending order.
+const MONO: [(&str, &str); 4] = [
+    ("lmmono8-regular.otf", "LMMono8-Regular"),
+    ("lmmono9-regular.otf", "LMMono9-Regular"),
+    ("lmmono10-regular.otf", "LMMono10-Regular"),
+    ("lmmono12-regular.otf", "LMMono12-Regular"),
+];
+const SANS_OBLIQUE: [(&str, &str); 5] = [
+    ("lmsans8-oblique.otf", "LMSans8-Oblique"),
+    ("lmsans9-oblique.otf", "LMSans9-Oblique"),
+    ("lmsans10-oblique.otf", "LMSans10-Oblique"),
+    ("lmsans12-oblique.otf", "LMSans12-Oblique"),
+    ("lmsans17-oblique.otf", "LMSans17-Oblique"),
+];
+const TERMES: [(&str, &str); 2] = [
+    ("texgyretermes-regular.otf", "TeXGyreTermes-Regular"),
+    ("texgyretermes-italic.otf", "TeXGyreTermes-Italic"),
+];
+const TINY_ROMAN: [(&str, &str); 1] = [("lmroman5-regular.otf", "LMRoman5-Regular")];
+const FOOTNOTE_ROMAN: [(&str, &str); 1] = [("lmroman6-regular.otf", "LMRoman6-Regular")];
+const SMALL_BOLD: [(&str, &str); 2] = [
+    ("lmroman8-bold.otf", "LMRoman8-Bold"),
+    ("lmroman9-bold.otf", "LMRoman9-Bold"),
+];
+// Keep the 7pt bold design independent of the 8/9pt family so older
+// bundles still expose both of their original sizes.
+const SCRIPT_BOLD: [(&str, &str); 1] = [("lmroman7-bold.otf", "LMRoman7-Bold")];
+pub(super) const OPTIONAL: [&[(&str, &str)]; 14] = [
     &IPA,
     &SLIDES,
     &LIBERATION,
@@ -327,6 +529,13 @@ pub(super) const OPTIONAL: [&[(&str, &str)]; 7] = [
     &ITALIC,
     &REGULAR,
     &MATH_TEXT,
+    &MONO,
+    &SANS_OBLIQUE,
+    &TERMES,
+    &TINY_ROMAN,
+    &FOOTNOTE_ROMAN,
+    &SMALL_BOLD,
+    &SCRIPT_BOLD,
 ];
 use yu_core::typeset::pdf::mixed::SlideFonts;
 
@@ -343,6 +552,13 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
         italic,
         gothic_regular,
         _math,
+        mono,
+        sans_oblique,
+        termes,
+        tiny_roman,
+        footnote_roman,
+        small_bold,
+        script_bold,
     ] = OPTIONAL.map(|family| {
         let fonts = faces.get(index..index + family.len())?;
         if !matches_family(fonts, family) {
@@ -360,14 +576,41 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
         liberation,
         symbols,
         italic,
+        sans_oblique,
+        termes,
+        tiny_roman,
+        footnote_roman,
+        small_bold,
+        script_bold,
+        mono: mono.map(yu_core::typeset::pdf::mixed::Typewriter),
     })
+}
+
+// Only the 10pt class fits the basic set (cmr10, cmbx10, cmr8, cmr7).
+// Other sizes also need the optical title, author, and folio designs.
+// Only inspect the numeric header, never a running title or a text run.
+fn optical_body(line: &str) -> bool {
+    let Some(header) = line
+        .strip_prefix("paper ")
+        .and_then(|s| s.split('\t').next())
+    else {
+        return false;
+    };
+    matches!(
+        header
+            .split_once(" grid ")
+            .and_then(|(_, v)| v.split_whitespace().next()),
+        Some("8" | "9" | "11" | "12")
+    )
 }
 
 pub(super) fn extended(commands: &str) -> bool {
     let article = english_article(commands);
     commands.lines().any(|s| {
         (article
-            && (s.starts_with("style 2 ")
+            && (optical_body(s)
+                || s.starts_with("mtext ")
+                || s.starts_with("style 2 ")
                 || s.starts_with("style 10 ")
                 || s.starts_with("article-part subject ")
                 || matches!(
@@ -377,6 +620,7 @@ pub(super) fn extended(commands: &str) -> bool {
                         | "article-part email"
                         | "article-part keywords"
                 )))
+            || s.starts_with("style mono ")
             || s.starts_with("layout js-v1 ")
             || s.starts_with("layout slide-v1 ")
             || s.starts_with("layout beamer-v1 ")
@@ -421,6 +665,7 @@ mod tests {
         assert!(!super::slide_math("slide-v1 ipa 11000"));
         assert!(!super::slide_math("slide-v1 ja-latin 10000"));
         assert!(super::slide_math("slide-v1 ja-latin-sansmath 10000"));
+        assert!(super::slide_math("slide-v1 full-heros-termes 10000"));
         assert!(super::slide_math(
             "use std::mark::beamer::theme::*\nbeamer(font=slide_font(math=\"sansmath\"), manuscript::get())"
         ));
@@ -471,12 +716,76 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires YUMARK_FONTS including the Roman optical faces"]
+    fn ams_math_text_resolves_available_optical_sizes_and_tfm_depths() {
+        let dir = std::path::PathBuf::from(std::env::var_os("YUMARK_FONTS").unwrap());
+        let mut faces = vec![Vec::new(), Vec::new()];
+        faces.extend(super::ROMAN.map(|(name, _)| std::fs::read(dir.join(name)).unwrap()));
+        let source = "use std::mark::ams::article::*\namsart(manuscript::get())";
+        let read = |faces: &[Vec<u8>]| {
+            let mut args = vec!["--flow".to_owned(), "symbols".to_owned()];
+            let strings = ["abc".to_owned(), "y".to_owned()].into_iter().collect();
+            let texts = super::Texts::prepare_flow(faces, &mut args, strings, source);
+            assert_eq!(args[1], "--mtext");
+            assert!(args[2].contains("rm10:abc<"));
+            assert!(args[2].contains("rm8:y<"));
+            assert!(texts.runs.iter().all(|(slot, _, _)| *slot < faces.len()));
+            let roman = |s: &str| {
+                &texts
+                    .runs
+                    .iter()
+                    .find(|(slot, text, _)| *slot == 2 && text == s)
+                    .unwrap()
+                    .2
+            };
+            assert_eq!((roman("abc").up, roman("abc").down), (694, 0));
+            assert_eq!(roman("y").down, 194);
+            args.remove(2)
+        };
+        let plain = read(&faces);
+        assert!(!plain.contains("ti8:") && !plain.contains("rm9:"));
+        faces.extend(
+            super::JAPANESE
+                .into_iter()
+                .chain(super::ITALIC)
+                .map(|(name, _)| std::fs::read(dir.join(name)).unwrap()),
+        );
+        let extended = read(&faces);
+        assert!(extended.contains("ti8:y<") && extended.contains("rm9:abc<"));
+    }
+
+    #[test]
     fn only_the_class_header_enables_optional_fonts() {
         assert!(super::english_article(
             "english-article\nlanguage-start en\n"
         ));
         assert!(!super::english_article("language-start en\n"));
         assert!(!super::english_article("paragraph\ntext english-article\n"));
+        assert!(super::extended("paragraph\nstyle mono 10\ntext path\n"));
+        assert!(!super::extended("paragraph\ntext style mono 10\n"));
+        assert!(super::extended("english-article\nmtext 3 700\n"));
+        assert!(!super::extended("paragraph\ntext mtext 3 700\n"));
+        for size in [8, 9, 10, 11, 12] {
+            let paper = format!(
+                "paper 612 792 126 110 126 100 12 1 true false running grid {size} 840 359 582 false\tnone\tfixed grid 9 label\t\t\n"
+            );
+            assert!(!super::extended(&paper));
+            assert_eq!(
+                super::extended(&format!("english-article\n{paper}")),
+                size != 10
+            );
+        }
+    }
+
+    #[test]
+    fn roman_in_a_grid_is_an_independent_paper_setting() {
+        assert!(super::grid_roman(
+            "paper 10 grid 2 breaks tex yumark lmodern\tnone\n"
+        ));
+        assert!(!super::grid_roman(
+            "language-start en\npaper 10 grid 2\tfixed lmodern\ntext lmodern"
+        ));
+        assert!(!super::grid_roman("text paper 10 grid 2 lmodern\tnone"));
     }
 
     #[test]

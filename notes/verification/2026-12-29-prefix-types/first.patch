@@ -1,0 +1,13 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/value/products.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/value/products.rs
+index 1ec595cb8a..2fef0b5fd7 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/value/products.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/value/products.rs
+@@ -232,7 +232,7 @@ impl V {
+             items.drain(..*skip as usize);
+             *skip = 0;
+             items.try_reserve(left_len).map_err(|_| Invalid)?;
+-            if left_len == 1 && left_kind == Elements::Plain {
++            if left_len == 1 {
+                 let v = self.at(0)?;
+                 kind.add(&v, false);
+                 items.push_front(v);

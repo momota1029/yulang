@@ -4,6 +4,7 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) enum Constructor {
+    Top,
     Scalar(Base),
     Unit,
     List,
@@ -15,6 +16,7 @@ pub(in super::super) enum Constructor {
 impl Constructor {
     pub(in super::super) fn name(self, d: &Driver<'_>) -> String {
         match self {
+            Self::Top => "any".into(),
             Self::Unit => "()".into(),
             Self::Scalar(b) => b.name().into(),
             Self::Enum(i) => d.types.enum_name(i).into(),
@@ -26,7 +28,7 @@ impl Constructor {
 
     pub(in super::super) fn arity(self, d: &Driver<'_>) -> usize {
         match self {
-            Self::Unit | Self::Scalar(_) => 0,
+            Self::Top | Self::Unit | Self::Scalar(_) => 0,
             Self::List => 1,
             Self::Tuple(n) => n,
             Self::Enum(i) => d.types.layout(i).0,
@@ -47,6 +49,12 @@ impl Constructor {
         if d.is_list_annotation(ty) {
             return Some(Self::List);
         }
+        if scope.aliases.unit(ty) {
+            return Some(Self::Unit);
+        }
+        if d.qualified_opt_annotation(ty) {
+            return d.lib.exports.owner("opt").map(Self::Enum);
+        }
         for part in ty.children().filter(|p| p.kind() == K::TypePathTail) {
             key.push_str("::");
             key.push_str(&identifier(&part).ok()?);
@@ -54,9 +62,12 @@ impl Constructor {
         if let Some(base) = scope.aliases.primitive_at(ty, &key) {
             return Some(Self::Scalar(base));
         }
-        let name = d.bundled.annotation(&key, ty);
+        let name = d.annotated_layout(ty, &key);
         if let Some(layout) = d.attached.layouts.get(name) {
             return Some(Self::Structure(layout.id));
+        }
+        if key == "any" && scope.top_endpoint(ty) {
+            return Some(Self::Top);
         }
         scope.owner(name).map(Self::Enum)
     }
@@ -169,6 +180,12 @@ impl Term {
     }
 
     pub(in super::super) fn text(&self, d: &Driver<'_>) -> String {
+        if let Head::Known(Constructor::Tuple(n)) = self.head
+            && n == self.args.len()
+        {
+            let parts: Vec<_> = self.args.iter().map(|a| a.text(d)).collect();
+            return format!("({}{})", parts.join(", "), if n == 1 { "," } else { "" });
+        }
         let mut s = match &self.head {
             Head::Param(name) => name.clone(),
             Head::Hole => "_".into(),
@@ -176,7 +193,8 @@ impl Term {
         };
         for a in &self.args {
             s.push(' ');
-            if a.args.is_empty() {
+            let grouped = matches!(a.head, Head::Known(Constructor::Tuple(n)) if n == a.args.len());
+            if a.args.is_empty() || grouped {
                 s.push_str(&a.text(d));
             } else {
                 s.push('(');
@@ -201,6 +219,17 @@ impl Term {
             head: Head::Known(c),
             args,
         }
+    }
+
+    // Transparent aliases may expand to either ordinary value types
+    // or applications whose constructor must be matched across uses.
+    pub(in super::super) fn higher_order(&self, d: &Driver<'_>) -> bool {
+        let higher = match self.head {
+            Head::Param(_) => !self.args.is_empty(),
+            Head::Known(c) => d.attached.kinds.higher.contains_key(&c),
+            Head::Hole => false,
+        };
+        higher || self.args.iter().any(|t| t.higher_order(d))
     }
 
     pub(in super::super) fn concrete(&self) -> bool {

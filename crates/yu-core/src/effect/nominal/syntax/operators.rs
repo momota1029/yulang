@@ -102,7 +102,17 @@ pub(super) fn load(
     header: &Node,
     rhs: &Node,
 ) -> Result<(), Diagnostic> {
-    let mut kinds = tokens(header).map(|t| t.kind());
+    let mut kinds = tokens(header)
+        .filter(|t| !(t.kind() == K::Identifier && t.text() == "like"))
+        .map(|t| t.kind());
+    // The syntax environment has already checked and resolved the powers.
+    // Only the first name binds the operator, even with a 'like' reference.
+    let infix_name = || {
+        header
+            .first_child()
+            .filter(|n| n.kind() == K::OperatorName)
+            .ok_or_else(|| unsupported(header))
+    };
     if kinds.next() != Some(K::PubKw) {
         return Err(unsupported(header));
     }
@@ -195,8 +205,7 @@ pub(super) fn load(
             lazy.insert(true, header, rhs)?;
         }
         (Some(K::LazyKw), Some(K::InfixKw), Some(K::Equals)) if kinds.next().is_none() => {
-            let [name, _, _] =
-                children(header, [K::OperatorName, K::BindingPower, K::BindingPower])?;
+            let name = infix_name()?;
             let symbol = tokens(&name)
                 .find(|t| t.kind() == K::Operator)
                 .ok_or_else(|| unsupported(&name))?;
@@ -208,8 +217,7 @@ pub(super) fn load(
             }
         }
         (Some(K::InfixKw), Some(K::Equals), None) => {
-            let [name, _, _] =
-                children(header, [K::OperatorName, K::BindingPower, K::BindingPower])?;
+            let name = infix_name()?;
             let symbol = tokens(&name)
                 .find(|t| t.kind() == K::Operator)
                 .ok_or_else(|| unsupported(&name))?;

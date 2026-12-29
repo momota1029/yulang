@@ -1,5 +1,6 @@
 //! Keep product layout at specialization time. Runtime slots contain
 //! only the leaves. Record patterns evaluate missing defaults left to right.
+use super::super::aliases::atomic;
 use super::*;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -11,11 +12,18 @@ enum BindingSite {
     MatchProjection,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum AnnotationTarget<'a> {
+    Scalar(Base),
+    Structure(&'a str),
+}
+
+#[derive(Clone, Copy)]
 enum NameSource<'a> {
     // The early path has not yet checked transparent record aliases.
     Bare(&'a Node),
     Named(&'a Node),
-    StandardStr,
+    StandardStr(&'a Node),
 }
 
 // In a type field the lexer includes the optional marker in the
@@ -29,10 +37,38 @@ pub(super) fn field_name(field: &Node) -> Check<(String, bool)> {
     Ok((name, optional))
 }
 
+enum Named {
+    Member(Data),
+    Other(Data),
+}
+
+// The written name covers only a part of the value at its boundary.
+fn annotation_component(ty: &Node) -> bool {
+    ty.ancestors()
+        .skip(1)
+        .take_while(|n| {
+            matches!(
+                n.kind(),
+                K::TypeExpression
+                    | K::ParenthesizedTypeGroup
+                    | K::TypeApplyArgument
+                    | K::NamedRecordType
+                    | K::TypeRecordField
+                    | K::StructField
+                    | K::EnumVariant
+            )
+        })
+        .any(|n| match n.kind() {
+            K::TypeExpression => false,
+            K::ParenthesizedTypeGroup => comma(&n),
+            _ => true,
+        })
+}
+
 // A bare variable in a parameter header is a binder. A callback,
 // computation or applied type has its own annotation to check.
 pub(super) fn parameter_variable(ty: &Node) -> Option<String> {
-    if ty.first_child().is_some() {
+    if !super::super::has_children(ty, []) {
         return None;
     }
     value_variable(ty)
@@ -41,20 +77,20 @@ pub(super) fn parameter_variable(ty: &Node) -> Option<String> {
 // A named value component can be preceded by a single computation row.
 // Only the value name is shared. Each argument keeps its own row (§4.2).
 pub(super) fn value_variable(ty: &Node) -> Option<String> {
-    let mut parts = ty.children().peekable();
-    parts.next_if(|p| p.kind() == K::BracketRow);
-    if parts.next().is_some() || tokens(ty).next()?.kind() != K::SigilIdentifier {
+    let green = ty.green();
+    let mut parts = green.children().filter_map(|c| c.into_node()).peekable();
+    parts.next_if(|p| p.kind() == K::BracketRow.into());
+    if parts.next().is_some() || spellings(&green).next()?.0 != K::SigilIdentifier {
         return None;
     }
     super::super::acts::variable(ty).ok()
 }
 
-fn open_argument(item: &Node) -> Option<Option<String>> {
+pub(super) fn open_argument(item: &Node) -> Option<Option<String>> {
     if let Some(key) = parameter_variable(item) {
         return Some(Some(key));
     }
-    (item.first_child().is_none() && tokens(item).count() == 1 && identifier(item).ok()? == "_")
-        .then_some(None)
+    (super::super::has_children(item, []) && plain_identifier(item)? == "_").then_some(None)
 }
 
 // An annotation may fix a chain of standard containers while leaving
@@ -91,7 +127,12 @@ impl Driver<'_> {
 
     // The declaration fixed all inner demands. Retain the actual
     // representation of each caller's open leaf at specialization.
-    fn checked_collection(&mut self, arg: Data, path: &[Collection], site: &Node) -> Check<Data> {
+    pub(super) fn checked_collection(
+        &mut self,
+        arg: Data,
+        path: &[Collection],
+        site: &Node,
+    ) -> Check<Data> {
         if matches!(arg, Data::Never(_)) {
             return Ok(arg);
         }
@@ -160,14 +201,14 @@ impl Driver<'_> {
                 if self.standard_str_annotation(&component) {
                     return Some(Base::Str);
                 }
-                if component.first_child().is_some()
-                    || !tokens(&component).map(|t| t.kind()).eq([K::Identifier])
+                if !super::super::aliases::atomic(&component)
+                    || !has_tokens(&component, [K::Identifier])
                 {
                     return None;
                 }
                 self.types_at(&component)
                     .aliases
-                    .primitive_at(&component, &identifier(&component).ok()?)
+                    .primitive_at(&component, &identifier_text(&component).ok()?)
             })
             .collect::<Option<Vec<_>>>()?;
         Some(Some((value, bases.into())))
@@ -180,13 +221,13 @@ impl Driver<'_> {
     ) -> Option<(Option<String>, Base)> {
         let (row, value) = self.reference_annotation_arguments(ty, after_result_row)?;
         let key = open_argument(&row)?;
-        if value.first_child().is_some() || !tokens(&value).map(|t| t.kind()).eq([K::Identifier]) {
+        if !super::super::aliases::atomic(&value) || !has_tokens(&value, [K::Identifier]) {
             return None;
         }
         let center = self
             .types_at(&value)
             .aliases
-            .primitive_at(&value, &identifier(&value).ok()?)?;
+            .primitive_at(&value, &identifier_text(&value).ok()?)?;
         Some((key, center))
     }
 
@@ -195,24 +236,38 @@ impl Driver<'_> {
         ty: &Node,
         after_result_row: bool,
     ) -> Option<(Node, Node)> {
+        self.reference_argument_prefix(ty, after_result_row, false)
+    }
+
+    pub(super) fn reference_argument_prefix(
+        &self,
+        ty: &Node,
+        after_result_row: bool,
+        allow_arrow: bool,
+    ) -> Option<(Node, Node)> {
         // Regardless of qualification or an initial effect row, a
         // reference needs exactly these last two arguments. Reject a
         // missing one before repeating the name and import lookups.
-        if !ty
-            .green()
+        let green = ty.green();
+        let mut suffix = green
             .children()
             .rev()
             .filter_map(rowan::NodeOrToken::into_node)
+            .peekable();
+        if allow_arrow {
+            suffix.next_if(|n| n.kind() == K::TypeArrowTail.into());
+        }
+        if !suffix
             .take(2)
             .map(|n| n.kind())
             .eq([K::TypeApplyArgument.into(); 2])
         {
             return None;
         }
-        let name = identifier(ty).ok()?;
+        let name = identifier_text(ty).ok()?;
         let mut parts = ty.children().peekable();
         if after_result_row {
-            if !tokens(ty).map(|token| token.kind()).eq([K::Identifier]) {
+            if !has_tokens(ty, [K::Identifier]) {
                 return None;
             }
             parts.next_if(|part| part.kind() == K::BracketRow)?;
@@ -220,20 +275,48 @@ impl Driver<'_> {
         let imported = self.link.is_some_and(|link| link.reference_annotation(ty));
         if let Some(first) = parts.next_if(|part| part.kind() == K::TypePathTail) {
             let tails = std::iter::from_fn(|| parts.next_if(|part| part.kind() == K::TypePathTail));
-            let (module, last) = linked::member(name, first, tails).ok()?;
+            let (module, last) = linked::member(name.into_owned(), first, tails).ok()?;
             if !imported
                 && (self.link.is_some_and(|link| link.shadows_standard_type(ty))
-                    || !self.lib.reference_export(&module, &identifier(&last).ok()?))
+                    || !self
+                        .lib
+                        .reference_export(&module, &identifier_text(&last).ok()?))
             {
                 return None;
             }
-        } else if !imported && name != "ref" {
-            return None;
+        } else if !imported {
+            if name != "ref" {
+                return None;
+            }
+            // The implicit prelude name loses to a resolved lexical
+            // type declaration, just as its constructor does. A flat
+            // source may lack linked annotation entries; its actual
+            // declaration table is local to the source, not a bundled
+            // library annotation with the same written spelling.
+            let scope = self.types_at(ty);
+            if self.link.is_some_and(|link| {
+                link.applied_structure_annotation(ty).is_some()
+                    || allow_arrow && link.shadows_standard_type(ty)
+                    || link.flat
+                        && matches!(link.source_of(ty), Some(None))
+                        && self.shapes.contains_key("ref")
+            }) || self.bundled.annotation("ref", ty) != "ref"
+                || scope.owner("ref").is_some()
+                || scope.aliases.contains_at(ty, "ref")
+            {
+                return None;
+            }
         }
-        let (Some(row), Some(value), None) = (parts.next(), parts.next(), parts.next()) else {
+        let (Some(row), Some(value)) = (parts.next(), parts.next()) else {
             return None;
         };
-        if row.kind() != K::TypeApplyArgument || value.kind() != K::TypeApplyArgument {
+        if allow_arrow {
+            parts.next_if(|part| part.kind() == K::TypeArrowTail);
+        }
+        if parts.next().is_some()
+            || row.kind() != K::TypeApplyArgument
+            || value.kind() != K::TypeApplyArgument
+        {
             return None;
         }
         let row = one(&row, K::TypeExpression).ok()?;
@@ -243,22 +326,22 @@ impl Driver<'_> {
 }
 
 pub(super) fn comma(n: &Node) -> bool {
-    n.green()
-        .children()
-        .filter_map(|e| e.into_token())
-        .any(|t| {
-            t.text() == ","
-                && !super::super::trivia_kind(
-                    <yu_syntax::YulangLanguage as rowan::Language>::kind_from_raw(t.kind()),
-                )
-        })
+    spellings(&n.green()).any(|(_, word)| word == ",")
 }
 
+// Shape probes do not need parent pointers or source locations. Only
+// construct a cursor for a block that the caller will actually consume.
 pub(in super::super) fn record_literal(n: &Node) -> bool {
-    n.first_child().is_none()
-        || n.children().any(|item| {
-            item.kind() == K::RecordExpressionSpreadItem
-                || item.kind() == K::BlockStatementSeparator && comma(&item)
+    let green = n.green();
+    let mut items = green
+        .children()
+        .filter_map(|child| child.into_node())
+        .peekable();
+    items.peek().is_none()
+        || items.any(|item| {
+            item.kind() == K::RecordExpressionSpreadItem.into()
+                || item.kind() == K::BlockStatementSeparator.into()
+                    && spellings(item).any(|(_, word)| word == ",")
         })
 }
 
@@ -266,18 +349,35 @@ pub(super) fn argument_record(arg: &Node) -> Option<Node> {
     if arg.kind() == K::BracedStatementBlockExpression {
         return Some(arg.clone());
     }
-    if !super::apply::argument_shape(arg, [K::BracedStatementBlockExpression]) {
+    let green = arg.green();
+    let mut children = green.children().filter_map(|child| child.into_node());
+    let block = children.next()?;
+    if block.kind() != K::BracedStatementBlockExpression.into() || children.next().is_some() {
         return None;
     }
-    let block = arg.first_child()?;
     // A colon can also end a call like `scope scale(2,3): ...`. Only
     // recognize the field shorthand when every head matches record_field.
-    let fields = super::super::acts::statements(&block).all(|stmt| {
-        one(&stmt, K::OperatorChain).is_ok_and(|chain| {
-            super::apply::argument_shape(&chain, [K::IdentifierExpression, K::ColonApplicationTail])
-        })
-    });
-    fields.then_some(block)
+    for stmt in block.children().filter_map(|child| child.into_node()) {
+        if stmt.kind() == K::BlockStatementSeparator.into() {
+            continue;
+        }
+        let mut parts = stmt.children().filter_map(|child| child.into_node());
+        let chain = parts.next()?;
+        if chain.kind() != K::OperatorChain.into()
+            || parts.next().is_some()
+            || !chain
+                .children()
+                .filter_map(|child| child.into_node())
+                .map(|node| node.kind())
+                .eq([
+                    K::IdentifierExpression.into(),
+                    K::ColonApplicationTail.into(),
+                ])
+        {
+            return None;
+        }
+    }
+    arg.first_child()
 }
 
 pub(super) type Entry = (Option<String>, Node);
@@ -350,7 +450,7 @@ pub(super) fn projection_entries(tail: &Node) -> Check<Vec<ProjectionEntry>> {
             if site.kind() != K::IdentifierExpression {
                 return Err(unsupported(tail));
             }
-            if !tokens(&site).map(|t| t.kind()).eq([K::Identifier]) {
+            if !has_tokens(&site, [K::Identifier]) {
                 return Err(unsupported(tail));
             }
             let member = identifier(&site)?;
@@ -365,9 +465,8 @@ pub(super) fn projection_entries(tail: &Node) -> Check<Vec<ProjectionEntry>> {
 }
 
 pub(super) fn index(field: &Node) -> Option<usize> {
-    tokens(field)
-        .find(|t| t.kind() == K::Integer)?
-        .text()
+    spellings(&field.green())
+        .find_map(|(kind, word)| (kind == K::Integer).then_some(word))?
         .parse()
         .ok()
 }
@@ -481,7 +580,7 @@ pub(super) fn join(mut parts: std::vec::IntoIter<Expr>) -> Expr {
 pub(super) use crate::recursive::branch::lists::Rendering;
 
 pub(super) fn transparent_type_group(outer: &Node, row_already_checked: bool) -> Option<Node> {
-    if tokens(outer).next().is_some() {
+    if !has_tokens(outer, []) {
         return None;
     }
     let mut parts = outer.children().peekable();
@@ -493,7 +592,7 @@ pub(super) fn transparent_type_group(outer: &Node, row_already_checked: bool) ->
         return None;
     }
     let mut inner = one(&group, K::TypeExpression).ok()?;
-    while tokens(&inner).next().is_none() {
+    while has_tokens(&inner, []) {
         if rows::annotation(&inner).is_some() {
             return None;
         }
@@ -515,7 +614,7 @@ pub(super) fn transparent_type_group(outer: &Node, row_already_checked: bool) ->
 // Match only a directly written named product here; parentheses, arrows,
 // application and all other annotations keep their existing paths.
 pub(super) fn named_record_after_row(ty: &Node) -> Option<Node> {
-    if tokens(ty).next().is_some() {
+    if !has_tokens(ty, []) {
         return None;
     }
     let [_, record] = super::super::children(ty, [K::BracketRow, K::NamedRecordType]).ok()?;
@@ -554,6 +653,14 @@ impl Driver<'_> {
         };
         let mut ty = ty.clone();
         for step in path {
+            if step.kind() == K::IndexTail {
+                let declared = self.declared_column(&ty);
+                let arg = self
+                    .annotation_list_argument(declared.as_ref().unwrap_or(&ty))
+                    .ok()?;
+                ty = lists::ungroup_element(one(&arg, K::TypeExpression).ok()?).ok()?;
+                continue;
+            }
             let key = identifier(step).ok()?;
             let column = record(&ty)?.children().find(|column| {
                 column.kind() == K::TypeRecordField
@@ -679,13 +786,16 @@ impl Driver<'_> {
                 })?;
                 text.require(Base::Str, site)
             }
+            Data::Choice(i) => self.render_choice(*i, site, mode),
             Data::Range(r) => self.render(&self.range_value(r, site)?, site, mode),
             Data::Symbol(..) | Data::ListView(_) => {
                 self.show_constructor(value, site, mode, &mut Vec::new())
             }
-            Data::Columns(cols) => Ok(self.show_columns(cols, mode)),
+            Data::Columns(cols) if cols.shape.renderable(mode) => Ok(self.show_columns(cols, mode)),
+            Data::Columns(_) => Err(unsupported(site)),
             Data::Dense(value) => Ok(self.show_dense(*value, mode)),
             Data::Sequence(i) => Ok(self.list_show(*i, quoted)),
+            Data::Segments(_) => self.render_segments(value, site, mode),
             Data::Pending(i) => {
                 // Layout resolution may still select a scalar. In that case
                 // quote a nested string exactly as for a known scalar.
@@ -696,7 +806,12 @@ impl Driver<'_> {
             Data::Handler(_, Some(_)) => Err(error(site, Cause::Arity)),
             // Root/debug observation must not invoke a closure or inspect
             // its captured values. Keep ordinary Display resolution separate.
-            Data::Function(_) | Data::Lambda(..) | Data::Partial(_) | Data::Closure(_)
+            Data::Function(_)
+            | Data::Lambda(..)
+            | Data::Partial(_)
+            | Data::Closure(_)
+            | Data::ReferenceGet(_)
+            | Data::ReferenceRun(_)
                 if mode == Rendering::Debug =>
             {
                 Ok(text("<closure>"))
@@ -759,12 +874,45 @@ impl Driver<'_> {
             Some(name) => text(&format!("{name} {{ ")),
             None => text("{"),
         }];
-        for (i, label) in labels.into_iter().enumerate() {
-            if i > 0 {
-                parts.push(text(", "));
+        // §7.6. A skipped field contributes neither text nor a comma.
+        // The payload can be uninitialized, including nested list reads
+        // and constructor dispatch, so guard the render steps as well.
+        let mut separator = None;
+        for label in labels {
+            let prefix = text(&format!("{label}: "));
+            let value = match &fields[label] {
+                Data::Optional(pair) => match &pair.0 {
+                    Data::Scalar(_, Expr::Literal(Value::Bit(false))) => continue,
+                    Data::Scalar(_, Expr::Literal(Value::Bit(true))) => &pair.1,
+                    flag => {
+                        let gate = self.unless(flag.clone(), site)?;
+                        let sep = separator.take().unwrap_or_else(|| text(""));
+                        let item = self.render(&pair.1, site, mode)?;
+                        let shown = append(sep.clone(), append(prefix, item));
+                        self.patch(gate);
+                        let Step::Unless { test, .. } = self.steps[gate] else {
+                            unreachable!()
+                        };
+                        let choose = |yes, no| {
+                            Expr::Branch(
+                                Box::new(Expr::Read(test + 1)),
+                                Box::new(yes),
+                                Box::new(no),
+                            )
+                        };
+                        parts.push(choose(shown, text("")));
+                        let next = self.slot(choose(text(", "), sep));
+                        separator = Some(Expr::Read(next + 1));
+                        continue;
+                    }
+                },
+                value => value,
+            };
+            if let Some(sep) = separator.replace(text(", ")) {
+                parts.push(sep);
             }
-            parts.push(text(&format!("{label}: ")));
-            parts.push(self.render(&fields[label], site, mode)?);
+            parts.push(prefix);
+            parts.push(self.render(value, site, mode)?);
         }
         parts.push(text(if name.is_some() && !fields.is_empty() {
             " }"
@@ -952,7 +1100,11 @@ impl Driver<'_> {
                 arg = self.list_input(arg);
                 if !matches!(
                     arg,
-                    Data::Sequence(_) | Data::List(_) | Data::Columns(_) | Data::Never(_)
+                    Data::Sequence(_)
+                        | Data::List(_)
+                        | Data::Segments(_)
+                        | Data::Columns(_)
+                        | Data::Never(_)
                 ) && !(first.kind() == K::ListPattern && matches!(arg, Data::Packed(_)))
                 {
                     return Err(mismatch(site));
@@ -970,11 +1122,8 @@ impl Driver<'_> {
                 // A formal is a demand in the caller's arrow. Bundled
                 // functions need not have a local initializer graph.
                 arg = arg.check_reference(base, site)?;
-            } else if !parameter
-                || first.kind() != K::IdentifierPattern
-                || parameter_variable(&ty).is_none()
-            {
-                arg = self.expect(arg, &ty, site)?;
+            } else {
+                arg = self.expect_in(arg, &ty, site, parameter)?;
             }
         }
         let whole = (!aliases.is_empty()).then(|| arg.clone());
@@ -1106,7 +1255,7 @@ impl Driver<'_> {
         let Some(rhs) = default else {
             return Ok(item.cloned());
         };
-        let output = match item {
+        let mut output = match item {
             None => self.call_body(env, rhs).map(Some),
             Some(Data::Optional(pair)) => match pair.0 {
                 Data::Scalar(_, Expr::Literal(Value::Bit(true))) => Ok(Some(pair.1.clone())),
@@ -1125,7 +1274,10 @@ impl Driver<'_> {
             },
             Some(value) => Ok(Some(value.clone())),
         }?;
-        Ok(output.map(|value| self.at_representation(env, site, value)))
+        if let Some(value) = &mut output {
+            self.apply_representation(env, site, value);
+        }
+        Ok(output)
     }
 
     // Scalar ascription for a case binder. The subject was evaluated
@@ -1142,51 +1294,144 @@ impl Driver<'_> {
         }
     }
 
+    // A transparent alias keeps the meaning of any in its declaration's
+    // scope, even when the caller has a different binding for that name.
+    pub(super) fn denotes_top(&self, ty: &Node) -> bool {
+        let scope = self.types_at(ty);
+        scope.top_annotation(ty)
+            || scope
+                .aliases
+                .plain_at(ty)
+                .is_some_and(|declared| self.types_at(&declared).top_annotation(&declared))
+    }
+
     pub(super) fn expect(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
+        self.expect_in(arg, ty, site, false)
+    }
+
+    // §4.2. The arrow already binds the named leaves of its signature.
+    // Keep that scope through grouping and products, but never introduce
+    // a binder in a value ascription. Fixed siblings still convert.
+    pub(super) fn expect_in(
+        &mut self,
+        arg: Data,
+        ty: &Node,
+        site: &Node,
+        header: bool,
+    ) -> Check<Data> {
         // §4.2. A hole can also be one component of a tuple annotation.
-        let bare = ty.first_child().is_none();
-        if matches!(arg, Data::Never(_))
-            || (bare && tokens(ty).next().is_some_and(|t| t.text() == "_"))
+        if matches!(arg, Data::Never(_)) {
+            return Ok(arg);
+        }
+        // Reuse only the resolved target. The current value and boundary
+        // still decide membership, conversions and diagnostics.
+        let simple = matches!(
+            arg,
+            Data::Scalar(..) | Data::Inferred(..) | Data::Record(Some(_), _)
+        );
+        if simple
+            && self.casts.is_empty()
+            && self.annotations.active
+            && let Some(target) = self.annotations.target(ty)
+        {
+            return self.expect_target(arg, target, ty, site);
+        }
+        let green = ty.green();
+        let bare = green.children().all(|c| c.into_node().is_none());
+        let scope = self.types_at(ty);
+        if (bare && scope.top_annotation(ty))
+            || (header && bare && parameter_variable(ty).is_some())
+            || (bare
+                && spellings(&green)
+                    .next()
+                    .is_some_and(|(_, text)| text == "_"))
         {
             return Ok(arg);
+        }
+        if let Data::Choice(i) = arg {
+            return self.each_member(i, site, |d, v| d.expect_in(v, ty, site, header));
+        }
+        if !self.casts.is_empty()
+            && self.casts.applied(self.boundary(site))
+            && (!bare || arg.nominal().is_none())
+            && !ty.children().any(|n| n.kind() == K::TypeArrowTail)
+            && let Ok(to) = kinds::Term::read(self, ty)
+            && let Some(from) = self.cast_type(&arg, site)
+        {
+            if matches!(
+                to.head,
+                kinds::Head::Known(kinds::Constructor::Structure(_))
+            ) && !to.args.is_empty()
+                && from == to
+                && to.concrete()
+            {
+                self.unconverted(site, annotation_component(ty));
+                return Ok(arg);
+            }
+            if let Some(path) = self.casts.path(self.boundary(site), &from, &to) {
+                return self.run_casts(arg, path, annotation_component(ty), site);
+            }
         }
         // A grouping does not change the value category. Unwrap before
         // choosing the list, variant or reference checks; tuples keep commas.
         if !bare && let Some(inner) = transparent_type_group(ty, false) {
-            return self.expect(arg, &inner, site);
+            return self.expect_in(arg, &inner, site, header);
+        }
+        if header && let Some((path, _)) = self.open_collection(ty) {
+            return self.checked_collection(arg, &path, site);
+        }
+        if let Some(declared) = scope.aliases.plain_at(ty) {
+            // The position of the alias decides how a conversion is
+            // recorded. Its declaration only gives the name.
+            if atomic(&declared)
+                && let Some(owner) = self.declared_structure(&declared)
+                && arg.nominal().is_some_and(|name| name != owner)
+            {
+                return self.convert_named(arg, &owner, annotation_component(ty), site);
+            }
+            return self.expect(arg, &declared, site);
+        }
+        if !bare && let Some(tags) = symbols::annotation(ty) {
+            return self.expect_symbol(arg, &tags, site);
         }
         if self.attached.kinds.annotation(self, ty) {
             self.check_application(&arg, ty, site, &mut HashMap::new())?;
             return Ok(arg);
         }
-        if self.types_at(ty).aliases.linked_scalar_at(ty).is_some() {
+        if scope.aliases.linked_scalar_at(ty).is_some() {
             let arg = self.scalar_input(arg, site);
             return self.expect_named(arg, NameSource::Named(ty), site);
         }
         if let Some(link) = self.link
             && let Some(owner) = link.structure_annotation(ty)
         {
-            return if arg.nominal() == Some(owner) {
-                Ok(arg)
-            } else {
-                Err(mismatch(site))
-            };
+            let target = AnnotationTarget::Structure(owner);
+            if self.depth != 0
+                && simple
+                && bare
+                && self.casts.is_empty()
+                && self.annotations.active
+                && plain_identifier(ty).is_some()
+            {
+                self.annotations.remember(ty, target);
+            }
+            return self.expect_target(arg, target, ty, site);
         }
         // Scalars and nominal records need no layout or tag dispatch.
         // A bare name can still denote a transparent record alias.
-        if bare
-            && matches!(
-                arg,
-                Data::Scalar(..) | Data::Inferred(..) | Data::Record(Some(_), _)
-            )
-        {
+        if bare && simple {
             return self.expect_named(arg, NameSource::Bare(ty), site);
         }
         if self.standard_str_annotation(ty) {
             let arg = self.scalar_input(arg, site);
-            return self.expect_named(arg, NameSource::StandardStr, site);
+            return self.expect_named(arg, NameSource::StandardStr(ty), site);
         }
-        if ty.first_child().is_some() && ty.children().all(|n| n.kind() == K::TypePathTail) {
+        if !bare
+            && green
+                .children()
+                .filter_map(|c| c.into_node())
+                .all(|n| n.kind() == K::TypePathTail.into())
+        {
             let mut parts = ty.children();
             let (module, leaf) = linked::member(identifier(ty)?, parts.next().unwrap(), parts)?;
             let key = format!("{module}::{}", identifier(&leaf)?);
@@ -1222,6 +1467,13 @@ impl Driver<'_> {
         if let Some(closed) = self.attached.closed_structure(ty, self.link) {
             return self.closed_structure(arg, closed, site);
         }
+        if matches!(arg, Data::Record(Some(_), _))
+            && let Some((term, layout)) = self.applied_record_term(ty)
+            && layout.has_invariant_arguments()
+        {
+            self.check_term(&arg, ty, site, &mut HashMap::new(), &term)?;
+            return Ok(arg);
+        }
         if let Some(attached::OpenStructure { name, .. }) = self.open_structure(ty) {
             return if arg.nominal() == Some(&name) {
                 Ok(arg)
@@ -1238,11 +1490,11 @@ impl Driver<'_> {
             .record(ty, false)
             .or_else(|| one(ty, K::NamedRecordType).ok())
         {
-            return self.annotated_record(arg, &group, site);
+            return self.annotated_record(arg, &group, site, header);
         }
         if let Data::Dense(value) = arg {
             if let Ok(group) = one(ty, K::ParenthesizedTypeGroup) {
-                return self.expect_group(Data::Dense(value), &group, site);
+                return self.expect_group(Data::Dense(value), &group, site, header);
             }
             return self.expect_dense(value, ty, site);
         }
@@ -1252,27 +1504,68 @@ impl Driver<'_> {
             self.scalar_input(arg, site)
         };
         self.arrays.annotation(&arg, ty, site, false);
-        if matches!(
-            arg,
-            Data::List(_) | Data::Packed(_) | Data::Sequence(_) | Data::Columns(_)
-        ) && self.is_list_annotation(ty)
+        if self.is_list_annotation(ty)
             && let apply = self.annotation_list_argument(ty)?
             && let Ok(item) = one(&apply, K::TypeExpression)
         {
-            if let Ok(center) = lists::ungroup_element(item.clone())
-                && let Some(owner) = self.closed_enum_annotation(&center)
-            {
-                return self.demand_enum_list(arg, owner, site);
+            if !arg.is_sequence() {
+                return Err(mismatch(site));
+            }
+            if let Ok(center) = lists::ungroup_element(item.clone()) {
+                // Invariance is checked by the two center flows. No
+                // scalar conversion represents the element type any.
+                if self.denotes_top(&center) {
+                    return Ok(arg);
+                }
+                if let Some(tags) = symbols::annotation(&center) {
+                    return self.demand_symbol_list(arg, &tags, site, None);
+                }
+                // A checked application uses the same tag table as a closed
+                // declaration. Do not open or convert a stored payload.
+                if let Some(owner) = self
+                    .closed_enum_annotation(&center)
+                    .or_else(|| self.decisions.enum_lists.get(ty).copied())
+                {
+                    return self.demand_enum_list(arg, owner, site);
+                }
             }
             if let Some((owner, entry)) = self.entry_type(&item) {
                 return self.demand_children(arg, owner, Some(entry), site);
             }
             if let Ok(inner) = lists::ungroup_element(item.clone())
                 && let Ok(name) = identifier(&inner)
-                && let Some(layout) = self.attached.layouts.get(&name)
+                && let Some(layout) = self
+                    .attached
+                    .layouts
+                    .get(self.annotated_layout(&inner, &name))
                 && layout.recursive
             {
                 return self.demand_family_list(arg, TreeFamily::Struct(layout.id), site);
+            }
+            // An any field can occupy a different number of registers
+            // in each element. Check the other fields on each stored row.
+            if let Data::List(xs) = &arg
+                && xs.owner().is_none()
+                && let Some(top) = xs
+                    .top
+                    .clone()
+                    .or_else(|| self.annotated_item_position(&item))
+                && top != rows::AnyPosition::Item
+            {
+                let values = xs
+                    .iter()
+                    .map(|v| self.expect_in(v.clone(), &item, site, header))
+                    .collect::<Check<_>>()?;
+                let mut checked = xs.rebuild(values);
+                checked.top = Some(top);
+                return Ok(Data::List(checked));
+            }
+            if let Data::Segments(parts) = &arg
+                && parts
+                    .first()
+                    .is_some_and(|p| p.top != Some(rows::AnyPosition::Item))
+            {
+                return self.expect_segments(parts.clone(), ty, site, header);
             }
             // A literal [] has no element to supply its product layout.
             // Consult the annotation even for a bare name such as `point`
@@ -1282,14 +1575,21 @@ impl Driver<'_> {
                 || (empty || item.first_child().is_some())
                     && self.annotation_scalar_element(ty).is_err()
             {
-                return self.demand_columns(arg, &item, site);
+                return self.demand_columns(arg, &item, site, header);
+            }
+            // A heterogeneous literal cannot satisfy a fixed scalar
+            // element type, even when it came from a function.
+            if matches!(arg, Data::List(_) | Data::Segments(_))
+                && self.annotation_scalar_element(ty).is_ok()
+            {
+                return Err(mismatch(site));
             }
         }
         if let Data::Sequence(i) = arg {
             return self.demand_list(i, ty, site);
         }
         if let Ok(group) = one(ty, K::ParenthesizedTypeGroup) {
-            return self.expect_group(arg, &group, site);
+            return self.expect_group(arg, &group, site, header);
         }
         if ty.children().next().is_some() {
             return Err(unsupported(ty));
@@ -1305,9 +1605,15 @@ impl Driver<'_> {
         arg.check_reference(base, site)
     }
 
-    pub(super) fn expect_group(&mut self, arg: Data, group: &Node, site: &Node) -> Check<Data> {
+    pub(super) fn expect_group(
+        &mut self,
+        arg: Data,
+        group: &Node,
+        site: &Node,
+        header: bool,
+    ) -> Check<Data> {
         if !comma(group) && group.children().count() == 1 {
-            return self.expect(arg, &single(group)?, site);
+            return self.expect_in(arg, &single(group)?, site, header);
         }
         let Data::Tuple(xs) = arg else {
             return Err(mismatch(site));
@@ -1318,7 +1624,7 @@ impl Driver<'_> {
         let xs = xs
             .iter()
             .zip(group.children())
-            .map(|(x, t)| self.expect(x.clone(), &t, site))
+            .map(|(x, t)| self.expect_in(x.clone(), &t, site, header))
             .collect::<Check<Vec<_>>>()?;
         Ok(Data::Tuple(xs.into()))
     }
@@ -1358,7 +1664,9 @@ impl Driver<'_> {
                         .layout_by_id(*id)
                         .ok_or_else(|| unsupported(site))?;
                     if v.nominal() != Some(owner.as_ref()) {
-                        return Err(mismatch(site));
+                        let owner = owner.to_string();
+                        let converted = self.convert_named(v.clone(), &owner, true, site)?;
+                        Rc::make_mut(&mut fields).insert(field.clone(), converted);
                     }
                 }
                 attached::Upper::Scalar(base) => {
@@ -1374,12 +1682,27 @@ impl Driver<'_> {
     }
 
     // An open return annotation whose row has already passed T3.
-    pub(super) fn checked_result(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
-        if matches!(arg, Data::Never(_)) || identifier(ty).as_deref() == Ok("_") {
+    pub(super) fn checked_result(
+        &mut self,
+        arg: Data,
+        ty: &Node,
+        site: &Node,
+        header: bool,
+    ) -> Check<Data> {
+        if matches!(arg, Data::Never(_))
+            || identifier_text(ty).as_deref() == Ok("_")
+            || self.types_at(ty).top_annotation(ty)
+        {
             return Ok(arg);
         }
+        if let Data::Choice(i) = arg {
+            return self.each_member(i, site, |d, v| d.checked_result(v, ty, site, header));
+        }
         if let Some(inner) = transparent_type_group(ty, true) {
-            return self.expect(arg, &inner, site);
+            return self.expect_in(arg, &inner, site, header);
+        }
+        if let Some(declared) = self.types_at(ty).aliases.plain_at(ty) {
+            return self.expect_in(arg, &declared, site, header);
         }
         if self.types_at(ty).aliases.linked_scalar_at(ty).is_some() {
             let arg = self.scalar_input(arg, site);
@@ -1388,7 +1711,7 @@ impl Driver<'_> {
         if let Some(record) =
             named_record_after_row(ty).or_else(|| self.types_at(ty).aliases.record(ty, true))
         {
-            return self.annotated_record(arg, &record, site);
+            return self.annotated_record(arg, &record, site, header);
         }
         if let Some(base) = self.reference_result_annotation(ty) {
             return self.expect_reference(arg, ty, base, site);
@@ -1404,7 +1727,7 @@ impl Driver<'_> {
         }
         if let Some(group) = ty.children().nth(1) {
             if group.kind() == K::ParenthesizedTypeGroup {
-                return self.expect_group(arg, &group, site);
+                return self.expect_group(arg, &group, site, header);
             }
             return if matches!(&arg, Data::Tuple(xs) if xs.is_empty()) {
                 Ok(arg)
@@ -1416,18 +1739,36 @@ impl Driver<'_> {
         self.expect_named(arg, NameSource::Named(ty), site)
     }
 
+    // §6.5. An expected type sees the members of a union one by one.
+    // A CPS site needs a single static path. This choice is dynamic.
+    pub(super) fn each_member(
+        &mut self,
+        choice: usize,
+        site: &Node,
+        apply: impl FnMut(&mut Self, Data) -> Check<Data>,
+    ) -> Check<Data> {
+        let value = self.dispatch(choice, site, apply)?;
+        if let Some(facts) = &mut self.cps {
+            facts.cast(site, None);
+        }
+        Ok(value)
+    }
+
     fn expect_named(&mut self, arg: Data, source: NameSource<'_>, site: &Node) -> Check<Data> {
+        if let Data::Choice(i) = arg {
+            return self.each_member(i, site, |d, v| d.expect_named(v, source, site));
+        }
         // Keep canonical and bundled names borrowed until a user-defined
         // cast actually needs to reenter the driver.
         let owned;
         let to = match source {
-            NameSource::StandardStr => "str",
+            NameSource::StandardStr(_) => "str",
             NameSource::Bare(ty) | NameSource::Named(ty) => {
                 let aliases = &self.types_at(ty).aliases;
                 if matches!(source, NameSource::Bare(_))
                     && let Some(group) = aliases.record(ty, false)
                 {
-                    return self.annotated_record(arg, &group, site);
+                    return self.annotated_record(arg, &group, site, false);
                 }
                 let name = if let Some(name) = plain_identifier(ty) {
                     name
@@ -1435,51 +1776,267 @@ impl Driver<'_> {
                     owned = identifier(ty)?;
                     &owned
                 };
-                self.bundled.annotation(aliases.canonical_at(ty, name), ty)
+                self.annotated_layout(ty, aliases.canonical_at(ty, name))
             }
         };
-        if to == "range" && matches!(arg, Data::Range(_)) {
+        // A plain identifier cannot be a parameter binder. Record it
+        // only after alias, module and nominal resolution have succeeded.
+        if let NameSource::Bare(ty) = source
+            && self.casts.is_empty()
+            && let Some(base) = Base::from_name(to)
+            && base.name() == to
+            && plain_identifier(ty) == Some(to)
+        {
+            let target = AnnotationTarget::Scalar(base);
+            if self.depth != 0 && self.annotations.active {
+                self.annotations.remember(ty, target);
+            }
+            return self.expect_target(arg, target, ty, site);
+        }
+        let (NameSource::StandardStr(ty) | NameSource::Bare(ty) | NameSource::Named(ty)) = source;
+        if arg.nominal() == Some(to) {
+            self.unconverted(site, annotation_component(ty));
             return Ok(arg);
+        }
+        let to = to.to_owned();
+        self.convert_named(arg, &to, annotation_component(ty), site)
+    }
+
+    fn expect_target(
+        &mut self,
+        arg: Data,
+        target: AnnotationTarget<'_>,
+        ty: &Node,
+        site: &Node,
+    ) -> Check<Data> {
+        let from = arg.nominal();
+        let to = match target {
+            AnnotationTarget::Scalar(base) => base.name(),
+            AnnotationTarget::Structure(_) if from.is_none() => return Err(mismatch(site)),
+            AnnotationTarget::Structure(name) => name,
+        };
+        if from == Some(to) {
+            if !self.casts.is_empty() {
+                self.unconverted(site, annotation_component(ty));
+            }
+            return Ok(arg);
+        }
+        self.convert_named(arg, to, annotation_component(ty), site)
+    }
+
+    /// §6.5. Enter a named type through a visible sequence of declarations.
+    /// A component of a larger expected type shares the site of its
+    /// container, which the CPS compiler must know (`component`).
+    pub(super) fn convert_named(
+        &mut self,
+        arg: Data,
+        to: &str,
+        component: bool,
+        site: &Node,
+    ) -> Check<Data> {
+        self.convert_in(self.boundary(site), arg, to, component, site)
+    }
+
+    /// Convert by the rules of the module that wrote the boundary.
+    pub(super) fn convert_in(
+        &mut self,
+        module: casts::Module,
+        arg: Data,
+        to: &str,
+        component: bool,
+        site: &Node,
+    ) -> Check<Data> {
+        if let Data::Choice(i) = arg {
+            return self.each_member(i, site, |d, v| d.convert_in(module, v, to, component, site));
+        }
+        let arg = match self.enter_named(arg, to, site)? {
+            Named::Member(value) => {
+                self.unconverted(site, component);
+                return Ok(value);
+            }
+            Named::Other(arg) => arg,
+        };
+        let from = self
+            .cast_type(&arg, site)
+            .ok_or_else(|| arg.incompatible(site, to))?;
+        let target = Base::from_name(to)
+            .map(kinds::Constructor::Scalar)
+            .or_else(|| {
+                self.attached
+                    .layouts
+                    .get(to)
+                    .map(|l| kinds::Constructor::Structure(l.id))
+            })
+            .ok_or_else(|| mismatch(site))?;
+        let path = self
+            .casts
+            .path(module, &from, &kinds::Term::known(target))
+            .ok_or_else(|| mismatch(site))?;
+        self.run_casts(arg, path, component, site)
+    }
+
+    pub(super) fn construct_element(
+        &mut self,
+        value: Data,
+        to: &kinds::Term,
+        site: &Node,
+    ) -> Check<Data> {
+        if let Data::Choice(i) = value {
+            return self.each_member(i, site, |d, part| d.construct_element(part, to, site));
+        }
+        let module = self.boundary(site);
+        if let Some(from) = self.cast_type(&value, site)
+            && let Some(path) = self.casts.path(module, &from, to)
+        {
+            return self.run_casts(value, path, false, site);
+        }
+        self.unconverted(site, false);
+        Ok(value)
+    }
+
+    fn run_casts(
+        &mut self,
+        mut value: Data,
+        path: Vec<casts::Step>,
+        component: bool,
+        site: &Node,
+    ) -> Check<Data> {
+        if let Some(facts) = &mut self.cps {
+            facts.cast(site, (!component).then_some(&path));
+        }
+        for casts::Step { rule, target } in path {
+            let mut local = Env::at(rule.position);
+            local.insert(rule.param.clone(), value);
+            let writer = self.writer.take();
+            let result = self.call_body(&mut local, &rule.body);
+            self.writer = writer;
+            value = result?;
+            if let kinds::Head::Known(kinds::Constructor::Scalar(base)) = target.head {
+                let Named::Member(actual) = self.enter_named(value, base.name(), site)? else {
+                    return Err(mismatch(site));
+                };
+                value = actual;
+            } else if !self
+                .cast_type(&value, site)
+                .is_some_and(|actual| target.constrain(&actual, &mut HashMap::new()))
+            {
+                return Err(mismatch(site));
+            }
+        }
+        Ok(value)
+    }
+
+    fn unconverted(&mut self, site: &Node, component: bool) {
+        // A field checked without a cast says nothing about the conversion of
+        // the containing expression, even when both checks share a source node.
+        if !component
+            && !self.casts.is_empty()
+            && let Some(facts) = &mut self.cps
+        {
+            facts.uncast(site);
+        }
+    }
+
+    // A member needs no rule. Numeric widening is subtyping, not a cast.
+    fn enter_named(&mut self, arg: Data, to: &str, site: &Node) -> Check<Named> {
+        if to == "range" && matches!(arg, Data::Range(_)) {
+            return Ok(Named::Member(arg));
         }
         if to == "unit" {
             return if matches!(&arg, Data::Tuple(xs) if xs.is_empty()) {
-                Ok(arg)
+                Ok(Named::Member(arg))
             } else {
                 Err(mismatch(site))
             };
         }
         if let Some(t) = Base::from_name(to) {
             match arg {
-                Data::Inferred(..) => return Ok(self.store(t, arg.require(t, site)?)),
+                Data::Inferred(..) => {
+                    return Ok(Named::Member(self.store(t, arg.require(t, site)?)));
+                }
                 Data::Scalar(b, e) if b.below(t) => {
                     if b == t {
-                        return Ok(Data::Scalar(b, e));
+                        return Ok(Named::Member(Data::Scalar(b, e)));
                     }
-                    return Ok(self.store(t, Expr::Ascribe(Union::atom(t), Box::new(e))));
+                    return Ok(Named::Member(
+                        self.store(t, Expr::Ascribe(Union::atom(t), Box::new(e))),
+                    ));
                 }
                 _ => {}
             }
         }
         if matches!(&arg,Data::Record(Some(name),_) if name==to) {
-            return Ok(arg);
+            return Ok(Named::Member(arg));
         }
-        let from = arg.nominal().ok_or_else(|| arg.incompatible(site, to))?;
-        let (param, body) = self
-            .casts
-            .get(to)
-            .and_then(|rules| rules.get(from))
-            .cloned()
-            .ok_or_else(|| mismatch(site))?;
-        if let Some(facts) = &mut self.cps {
-            facts.cast(site, &body);
-        }
-        let to = to.to_owned();
-        let mut local = Env::default();
-        local.insert(param, arg);
-        let value = self.call_body(&mut local, &body)?;
-        if value.nominal() != Some(&to) {
-            return Err(mismatch(site));
-        }
-        Ok(value)
+        Ok(Named::Other(arg))
     }
+}
+
+#[test]
+fn repeated_annotation_uses_the_layout_of_its_source_root() {
+    let prelude = Prelude::standard().unwrap();
+    let mut driver = prelude.driver().unwrap();
+    driver.depth = 1;
+    let source = prelude.surface("my x: int = 0".into()).unwrap().root;
+    let ty = source
+        .descendants()
+        .find(|n| n.kind() == K::TypeExpression)
+        .unwrap();
+    // Two different source roots share the green annotation and its offset.
+    let wrap = || {
+        Node::new_root(rowan::GreenNode::new(
+            K::Root.into(),
+            [ty.green().into_owned().into()],
+        ))
+    };
+    let (left, right) = (wrap(), wrap());
+    assert_ne!(left, right);
+    let a = left.first_child().unwrap();
+    let b = right.first_child().unwrap();
+    assert_eq!(a, b);
+    driver.bundled.private_layout("m::int".into(), right);
+    let input = || Data::literal(Driver::filler(Base::Int));
+    let original = driver.expect(input(), &b, &b).err().unwrap();
+    let result = driver.with_annotations(|d| {
+        d.expect(input(), &a, &a)?;
+        d.expect(input(), &b, &b)
+    });
+    let issue = result.err().expect("the module has a private layout");
+    assert_eq!(issue.cause, original.cause);
+    assert_eq!(issue.range, original.range);
+    assert!(!driver.annotations.active);
+    assert!(driver.annotations.targets.is_empty());
+}
+
+#[test]
+fn loading_a_module_ends_reuse_without_disabling_the_initializer() {
+    let prelude = Prelude::standard().unwrap();
+    let mut driver = prelude.driver().unwrap();
+    let src = "struct packet {tag: int, data: list (int, int, int)}";
+    let root = prelude.surface(src.into()).unwrap().root;
+    let decl = one(&root, K::StructDeclaration).unwrap();
+    let ty = decl
+        .descendants()
+        .find(|n| n.kind() == K::TypeExpression)
+        .unwrap();
+    driver.declare(&decl).unwrap();
+    driver.depth = 1;
+    let fill = |d: &mut Driver<'_>| -> Check<()> {
+        d.expect(Data::literal(Driver::filler(Base::Int)), &ty, &ty)?;
+        d.empty_record_list("packet".into(), &decl)?;
+        assert!(d.annotations.target(&ty).is_some());
+        assert!(d.annotations.columns.borrow().contains_key("packet"));
+        Ok(())
+    };
+    driver
+        .with_annotations(|d| {
+            fill(d)?;
+            d.load_library("std::text::config")?;
+            assert!(d.annotations.targets.is_empty());
+            assert!(d.annotations.columns.borrow().is_empty());
+            fill(d)
+        })
+        .unwrap();
+    assert!(driver.annotations.targets.is_empty());
+    assert!(driver.annotations.columns.borrow().is_empty());
 }

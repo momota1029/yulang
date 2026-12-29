@@ -281,3 +281,487 @@ say: (0..<521).fold (0,0) step"#;
         );
     }
 }
+
+#[test]
+fn a_skipped_index_can_select_a_real_or_boolean_payload() {
+    let stats = check(
+        r#"my xs = (0..<523).map: \i -> i*0.25-0.5
+my take a i = if xs[i] < 0.25: a+[xs[i]] else: a
+my flipped a i = if xs[i] > 0.0: a else: a+[xs[i]<0.0]
+my nested a i =
+    if xs[i]<1.0:
+        if xs[i]>0.0: a+[xs[i]*2.0] else: a
+    else: a
+my none a i = if xs[i] < -100.0: a+[xs[i]] else: a
+my prior = [5.5,-1.0]
+say: (0..<523).fold prior take
+say prior
+say: (0..<523).fold [] flipped
+say: (0..<523).fold [] nested
+say: (0..<523).fold [] none"#,
+        "[5.5, -1.0, -0.5, -0.25, 0.0]\n[5.5, -1.0]\n[true, true, false]\n[0.5, 1.0, 1.5]\n[]\n",
+    );
+    assert_eq!(stats.reduced, 4 * 523);
+}
+
+#[test]
+fn choosing_the_payload_does_not_skip_checked_operands_or_expose_dead_reads() {
+    let stats = check(
+        r#"my xs = (0..<523).map: \i -> 0.5*i
+my bounds a i = if i<2: a+[xs[i]] else: a
+my exact a i = if i<2: a+[1.0*(i+9223372036854775807)] else: a
+say: (0..<530).fold [] bounds
+say: (0..<523).fold [] exact"#,
+        "[0.0, 0.5]\n[9223372036854775808.0, 9223372036854775808.0]\n",
+    );
+    assert_eq!(stats.reduced, 0);
+}
+
+#[test]
+fn selected_columns_preserve_the_numeric_list_annotation_and_the_previous_result() {
+    let stats = check(
+        r#"my choose (bits:list bool) (xs:list float) (initial:list float) =
+    my take a i = if bits[i]: a+[xs[i]] else: a
+    (0..<521).fold initial take
+my bits = (0..<521).map: \i -> i<3 or i>519
+my xs = (0..<521).map: \i -> 0.5*i
+my prior = [10.25,-3.5]
+my first = choose bits xs prior
+say first
+say: choose bits xs first
+say prior
+say: choose bits xs []"#,
+        "[10.25, -3.5, 0.0, 0.5, 1.0, 260.0]\n[10.25, -3.5, 0.0, 0.5, 1.0, 260.0, 0.0, 0.5, 1.0, 260.0]\n[10.25, -3.5]\n[0.0, 0.5, 1.0, 260.0]\n",
+    );
+    assert_eq!(stats.reduced, 3 * 521);
+    assert_eq!(stats.copied_items, 0);
+}
+
+#[test]
+fn a_list_conversion_in_a_selection_never_elides_a_failed_guard() {
+    let stats = check(
+        r#"my choose (xs:list float) =
+    my take a i = if i<2: a+[xs[i]] else: a
+    (0..<521).fold [31.5] take
+say: choose [2,7]
+my large (xs:list int) =
+    my append a i = if i>518: a+[xs[i]+9223372036854775807] else: a
+    (0..<521).fold [20] append
+say: large: (0..<521).map: \i -> i"#,
+        "[31.5, 2.0, 7.0]\n[20, 9223372036854776326, 9223372036854776327]\n",
+    );
+    assert_eq!(stats.reduced, 0);
+}
+
+#[test]
+fn a_branch_appending_in_reverse_order_can_keep_the_same_list_storage() {
+    let stats = check(
+        r#"my collect (xs:list float) =
+    my first a i = if i<5: a+[xs[std::int::mod(520-i,521)]] else: a
+    my last_ a i = if not (i<5): a else: a+[xs[std::int::mod(520-i,521)]]
+    say: (0..<521).fold [] first
+    say: (0..<521).fold [] last_
+collect: (0..<521).map: \i -> 0.5*i"#,
+        "[260.0, 259.5, 259.0, 258.5, 258.0]\n[260.0, 259.5, 259.0, 258.5, 258.0]\n",
+    );
+    assert_eq!(stats.reduced, 0);
+    assert_eq!(stats.copied_items, 0);
+    assert!(stats.reused_lists >= 8);
+}
+
+#[test]
+fn the_prefix_in_another_owner_is_unchanged_after_a_conditional_append() {
+    check(
+        r#"my build (prior:list float) =
+    my step a i =
+        if i<3:
+            my next = a+[i+0.5]
+            next+[0.25*(builtin::length a)]
+        else: a
+    say: (0..<521).fold prior step
+    say prior
+build [8.5,9.5]"#,
+        "[8.5, 9.5, 0.5, 0.5, 1.5, 1.0, 2.5, 1.5]\n[8.5, 9.5]\n",
+    );
+}
+
+#[test]
+fn a_typed_prefix_is_only_copied_while_it_is_still_shared() {
+    let stats = check(
+        r#"my pick (column:list float) =
+    my add a i = if i<7: a+[column[std::int::mod(520-i,521)]] else: a
+    my initial = (0..<1).map: \i -> column[std::int::mod(520-i,521)]
+    my result = (2..<521).fold initial add
+    say initial
+    say result
+pick: (0..<521).map: \i -> 0.5*i"#,
+        "[260.0]\n[260.0, 259.0, 258.5, 258.0, 257.5, 257.0]\n",
+    );
+    assert_eq!(stats.copied_items, 1);
+    assert!(stats.reused_lists >= 4);
+}
+
+#[test]
+fn a_strict_list_annotation_passes_the_accumulator_on_to_the_body() {
+    let stats = check(
+        r#"my build (column:list float) =
+    my add(a:list float, i:int): list float =
+        if i<8: a+[column[std::int::mod(520-i,521)]] else: a
+    my first = (0..<1).map: \i -> column[520-i]
+    say: (1..<521).fold first add
+    say first
+build: (0..<521).map: \i -> i*0.5"#,
+        "[260.0, 259.5, 259.0, 258.5, 258.0, 257.5, 257.0, 256.5]\n[260.0]\n",
+    );
+    assert_eq!(stats.copied_items, 1);
+    assert!(stats.reused_lists >= 6);
+}
+
+#[test]
+fn a_typed_first_argument_can_select_without_changing_the_shared_prefix() {
+    let stats = check(
+        r#"my build (column:list float) =
+    my add(a:list float, i:int): list float =
+        if i<8: a+[column[520-i]] else: a
+    my first = (0..<1).map: \i -> column[520-i]
+    say: (1..<521).fold first add
+    say first
+build: (0..<521).map: \i -> i*0.5"#,
+        "[260.0, 259.5, 259.0, 258.5, 258.0, 257.5, 257.0, 256.5]\n[260.0]\n",
+    );
+    assert_eq!(stats.reduced, 520);
+    assert_eq!(stats.copied_items, 0);
+}
+
+#[test]
+fn list_casts_leave_the_partial_application_and_other_arguments_intact() {
+    check(
+        r#"my grow(a:list float, b:list float, n:int) =
+    my both = a+[n+0.5]
+    (both,b,a)
+my f = grow [1,2]
+my g = f [4.5]
+say (g 3)
+say (g 6)
+my x = [7.0,8.0]
+say (grow x x 2)
+say x"#,
+        "([1.0, 2.0, 3.5], [4.5], [1.0, 2.0])\n([1.0, 2.0, 6.5], [4.5], [1.0, 2.0])\n([7.0, 8.0, 2.5], [7.0, 8.0], [7.0, 8.0])\n[7.0, 8.0]\n",
+    );
+}
+
+#[test]
+fn resuming_after_a_list_cast_keeps_the_converted_argument_for_each_reply() {
+    let stats = check(
+        r#"act ask:
+    our get: () -> int
+my submit (x:[ask] _) = catch x:
+    ask::get(), k -> k 1 + k 2
+my run (a:list float) =
+    my i = ask::get()
+    my b = a+[0.5*i]
+    b[0]+b[1]
+say: submit: run [2]"#,
+        "5.5\n",
+    );
+    assert_eq!(stats.resumes, 2);
+}
+
+#[test]
+fn shifted_and_reversed_columns_can_share_an_input_without_sharing_positions() {
+    let t = check(
+        r#"my adjacent xs k =
+    (0..<521).fold 0: \s i -> s + xs[k+i] - xs[i]
+my xs = (0..<523).map: \i -> i*i
+say (adjacent xs 1, adjacent xs 2)
+my pair i = xs[522-i] - xs[i+1]
+my ys = (0..<521).map pair
+say (ys[0],ys[260],ys[520])"#,
+        "(271441, 543924)\n(272483, 523, -271437)\n",
+    );
+    assert_eq!(t.reduced, 2 * 521);
+    assert!(t.grouped_steps >= 3 * 521);
+}
+
+#[test]
+fn shifted_views_use_logical_offsets_and_preserve_permutations() {
+    let t = check(
+        r#"my xs = (0..<526).map: \i -> 0.25*i
+case xs:
+    [_,_,..rest] ->
+        my ids = (0..<521).map: \i -> std::int::mod(i*67,521)+1
+        my step s i = s + rest[i-1] - rest[522-i]
+        say: ids.fold 0.0 step
+    _ -> say 0.0"#,
+        "-130.25\n",
+    );
+    assert_eq!(t.reduced, 521);
+}
+
+#[test]
+fn failed_shifted_gathers_replay_the_original_branch_and_first_abort() {
+    let t = check(
+        r#"my xs = (0..<521).map: \i -> i
+my a s i = if i>519: s else: s+xs[i+1]
+my b s i = if i<2: s else: s+xs[i-2]
+my c s i = if i>518: s else: s+xs[518-i]
+say: (0..<521).fold 0 a
+say: (0..<521).fold 0 b
+say: (0..<521).fold 0 c"#,
+        "135460\n134421\n134421\n",
+    );
+    assert_eq!(t.reduced, 0);
+    let lib = Prelude::standard().unwrap();
+    for (index, message) in [
+        ("i+2", "index 521 out of bounds for length 521"),
+        ("519-i", "index -1 out of bounds for length 521"),
+        (
+            "i+9223372036854775807",
+            "index 9223372036854775807 out of bounds for length 521",
+        ),
+    ] {
+        let src =
+            format!("my xs = (0..<521).map: \\i -> i\nsay: (0..<521).map: \\i -> xs[{index}]");
+        let p = lib.compile_cps_program_at(src.into(), None).unwrap();
+        assert_eq!(p.run(64), Err(RuntimeError::Abort(message.into())));
+    }
+}
+
+#[test]
+fn an_index_calculated_from_a_branch_or_the_seed_keeps_per_row_values() {
+    let t = check(
+        r#"my xs = (0..<522).map: \i -> i
+my read s i =
+    my shift = if i>517: 1 else: 0
+    s+xs[i+shift]
+say: (0..<521).fold 0 read"#,
+        "135463\n",
+    );
+    // Lowering duplicates the read into both arms. Each arm has a
+    // checked, constant shift, but the row still chooses the arm.
+    assert_eq!(t.reduced, 521);
+    let t = check(
+        r#"my xs = (0..<522).map: \i -> i
+my step s i = xs[i+std::int::mod(s,2)]
+say: (0..<521).fold 0 step"#,
+        "520\n",
+    );
+    assert_eq!(t.reduced, 0);
+}
+
+#[test]
+fn checked_subscripts_are_kept_for_other_consumers() {
+    let n = 521_i64;
+    let expected = (0..n)
+        .map(|i| (n - i) * (n - i + 17) + if i == n - 1 { n + 17 } else { n - i })
+        .sum::<i64>();
+    let t = check(
+        r#"my run n xs =
+    my add s i =
+        my pos = n-i
+        my j = i+1
+        if j>520: s + xs[pos]*pos + xs[j] else: s + xs[pos]*pos + pos
+    say: (0..<n).fold 0 add
+run 521: (0..<522).map: \i -> i+17"#,
+        &format!("{expected}\n"),
+    );
+    assert_eq!(t.reduced, 521);
+}
+
+#[test]
+fn reverse_selections_group_either_branch_and_preserve_the_initial_list() {
+    let t = check(
+        r#"my collect (xs:list float) =
+    my first a i = if i<5: a+[xs[520-i]] else: a
+    my last_ a i = if not (i<5): a else: a+[xs[520-i]]
+    my initial = (0..<1).map: \i -> xs[520-i]
+    say: (0..<521).fold [] first
+    say: (1..<521).fold initial last_
+    say initial
+collect: (0..<521).map: \i -> 0.5*i"#,
+        "[260.0, 259.5, 259.0, 258.5, 258.0]\n[260.0, 259.5, 259.0, 258.5, 258.0]\n[260.0]\n",
+    );
+    assert_eq!(t.reduced, 521 + 520);
+}
+
+#[test]
+fn integer_batch_still_handles_the_global_and_captured_cell() {
+    let t = check(
+        r#"my $total = 2
+for i in 0..<521:
+    &total = $total+i
+say $total
+my run start =
+    my $s = start
+    my sum n =
+        for i in 0..<n:
+            &s = $s+i
+        say $s
+    sum 521
+    sum 523
+run 17
+run 0"#,
+        "135462\n135477\n271980\n135460\n271963\n",
+    );
+    assert_eq!(t.batch_elements, 521 + 2 * (521 + 523));
+}
+
+#[test]
+fn a_loop_with_a_second_reference_keeps_the_updates_in_order() {
+    let t = check(
+        r#"my $a = 0
+my $b = 3
+for i in 0..<521:
+    &a = $a + $b
+    &b = $b + 1
+say ($a,$b)
+my &alias = &a
+for i in 0..<521:
+    &alias = $a+i
+say ($alias,$a)"#,
+        "(137023, 524)\n(272483, 272483)\n",
+    );
+    assert_eq!(t.checked_steps, 0);
+}
+
+#[test]
+fn a_top_level_update_replays_before_a_late_effect_or_a_wide_integer() {
+    let t = check(
+        r#"my $value = 9223372036854775805
+for i in 0..<521:
+    if i>516: &value = $value + 1
+say $value
+my $total = 0
+for i in 0..<521:
+    if i==519: say $total
+    &total = $total + 1
+say $total"#,
+        "9223372036854775809\n519\n521\n",
+    );
+    assert_eq!(t.checked_steps, 0);
+}
+
+#[test]
+fn a_loop_resolves_the_global_or_captured_cell_at_each_entry() {
+    let t = check(
+        r#"my xs = (0..<524).map: \i -> 0.5*i
+my $total = 2.0
+for i in 0..<521:
+    &total = $total + xs[i+1] - xs[i]
+say $total
+my run start =
+    my $s = start
+    my sum n =
+        for i in 0..<n:
+            &s = $s + xs[i+1] - xs[i]
+        say $s
+    sum 521
+    sum 523
+run 17.0
+run 0.0"#,
+        "262.5\n277.5\n539.0\n260.5\n522.0\n",
+    );
+    assert_eq!(t.checked_steps, 521 + 2 * (521 + 523));
+}
+
+#[test]
+fn extending_a_selection_at_the_front_preserves_the_initial_order() {
+    let t = check(
+        r#"my build (xs:list float) =
+    my prepend(a:list float,i:int):list float =
+        if i<4: [xs[i]]+a else: a
+    my spread(a:list float,i:int):list float =
+        if i<4: [xs[i],..a] else: a
+    my back(a:list float,i:int):list float =
+        if i<4: [..a,xs[i]] else: a
+    my none a i = if i>600: [xs[i]]+a else: a
+    my prior = [100.5,200.5,300.5]
+    say: (0..<521).fold prior prepend
+    say: (0..<521).fold prior spread
+    say: (0..<521).fold prior back
+    say: (0..<521).fold prior none
+    say prior
+build: (0..<521).map: \i -> i+0.5"#,
+        concat!(
+            "[3.5, 2.5, 1.5, 0.5, 100.5, 200.5, 300.5]\n",
+            "[3.5, 2.5, 1.5, 0.5, 100.5, 200.5, 300.5]\n",
+            "[100.5, 200.5, 300.5, 0.5, 1.5, 2.5, 3.5]\n",
+            "[100.5, 200.5, 300.5]\n[100.5, 200.5, 300.5]\n"
+        ),
+    );
+    assert_eq!(t.reduced, 4 * 521);
+}
+
+#[test]
+fn a_selection_cannot_conflate_its_two_ends_or_discard_an_observation() {
+    let t = check(
+        r#"my xs = (0..<521).map: \i -> i
+my both a i =
+    if i<2: [xs[i]]+a else: if i>518: [..a,xs[i]] else: a
+my read a i = if i<2: [builtin::length a,..a] else: a
+say: (0..<521).fold [17,21] both
+say: (0..<521).fold [17,21] read"#,
+        "[1, 0, 17, 21, 519, 520]\n[3, 2, 17, 21]\n",
+    );
+    assert_eq!(t.reduced, 0);
+}
+
+#[test]
+fn prepending_to_a_selected_list_uses_the_source_order_for_aborts() {
+    let t = check(
+        r#"my xs = (0..<521).map: \i -> i<3
+my step a i = if i<4: [xs[i],..a] else: a
+say: (0..<521).fold [] step"#,
+        "[false, true, true, true]\n",
+    );
+    assert_eq!(t.reduced, 521);
+    let lib = Prelude::standard().unwrap();
+    let src = r#"my xs = (0..<521).map: \i -> i
+my step a i = [xs[i+1],..a]
+say: (0..<524).fold [] step"#;
+    let p = lib.compile_cps_program_at(src.into(), None).unwrap();
+    assert_eq!(
+        p.run(64),
+        Err(RuntimeError::Abort(
+            "index 521 out of bounds for length 521".into()
+        ))
+    );
+}
+
+#[test]
+fn counted_steps_keep_large_integers_and_conditional_decrements() {
+    check(
+        r#"my xs = (0..<521).map: \i -> i-260
+my $count = 9223372036854775806
+for i in 0..<521:
+    if xs[i]>0: &count = $count+1
+say $count
+my $total = 53
+for i in 0..<521:
+    if not (0<xs[i]): &total = $total-3
+say $total
+my flags = xs.map: \x -> x<0
+say: flags.fold 4: \a x -> if x: a else: 2+a
+say: xs.fold 2: \a x -> if x>0: a+x else: a"#,
+        "9223372036854776066\n-730\n526\n33932\n",
+    );
+}
+
+#[test]
+fn an_incomplete_permutation_replays_the_first_failed_read() {
+    let lib = Prelude::standard().unwrap();
+    for at in [256, 257, 258, 259, 520] {
+        let src = format!(
+            r#"my xs = (0..<521).map: \i -> i
+my ids = (0..<521).map: \i -> if i=={at}: 789 else: std::int::mod(67*i,521)
+say: ids.map: \i -> xs[i]"#
+        );
+        let p = lib.compile_cps_program_at(src.into(), None).unwrap();
+        assert_eq!(
+            p.run(64),
+            Err(RuntimeError::Abort(
+                "index 789 out of bounds for length 521".into()
+            ))
+        );
+    }
+}

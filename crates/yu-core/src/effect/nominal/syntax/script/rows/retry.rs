@@ -274,7 +274,7 @@ say (v.left 2,v.right 2)"#;
                 .enumerate()
                 .map(|(i, f)| (Rc::as_ptr(f), i))
                 .collect(),
-            edges: Rc::new(vec![Vec::new(); fs.len()]),
+            edges: Rc::new(vec![Candidates::new(); fs.len()]),
             ..Schedule::default()
         };
         for requested in [false, true] {

@@ -1,0 +1,270 @@
+// PAM and CLARA for rows or arbitrary Dissimilarity sources.
+// Public labels are compacted in order of the first observation.
+// A medoid always represents itself, even among coincident points.
+use std::stats::{*, accumulate}
+use std::stats::distance::{*, distance_reader, packed_distances, points}
+use std::stats::numeric::*
+use std::stats::order::{*, stable_order}
+use std::stats::sample::{*, validate}
+
+pub struct medoid_fit {
+    medoids:array int, labels:array int, sizes:array int, distances:array float,
+    objective:float, initial:array int, history:list float, swaps:int
+} with:
+    pub fit.medoid_values values = medoid_values values fit
+
+-- 代表点の行番号で元の ID や測定値を取り出す。
+pub medoid_values(values:list 'a, fit:medoid_fit) =
+    same_length values fit.labels
+    fit.medoids.map: \i -> values[i]
+
+my check_count(n: int, k: int) =
+    if k < 1 or k > n: builtin::abort "stats: invalid medoid count"
+
+my check_selection(n: int, ids: list int) =
+    check_count n: builtin::length ids
+    for i in ids:
+        if i < 0 or not (i < n): builtin::abort "stats: invalid medoid index"
+    my order_ids = stable_order ids
+    for j in 1..<builtin::length ids:
+        if ids[order_ids[j]] == ids[order_ids[j-1]]: builtin::abort "stats: repeated medoid index"
+
+my minimum_of x y = if x < y: x else: y
+
+// Greedily choose the point with the smallest cost after it is added.
+// On a tie in BUILD take the last candidate, as in cluster::pam.
+my build k table =
+    my n = table.n
+    my $nearest:array float = [..(0..<n).map: \_ -> table.peak]
+    my $chosen:array int = [..(0..<k)]
+    my $taken:array bool = [..(0..<n).map: \_ -> false]
+    for c in 0..<k:
+        my $best = 0.0
+        my $winner = -1
+        for j in 0..<n:
+            if $taken[j]: next
+            my $state = (0.0,0.0)
+            for i in 0..<n:
+                my d = minimum_of $nearest[i]: table.at i j
+                &state = accumulate $state (d/table.scale)
+            my (s,e) = $state
+            my total = s+e
+            if $winner < 0 or not (total > $best):
+                &best = total
+                &winner = j
+        &chosen[c] = $winner
+        &taken[$winner] = true
+        for i in 0..<n:
+            &nearest[i] = minimum_of $nearest[i]: table.at i $winner
+    $chosen
+
+// Ties other than the medoid itself go to the lower original row.
+// Save the second distance, including a tie, for the next SWAP.
+my nearest(n: int, centers:array int, read) =
+    my k = builtin::length centers
+    my $owners:array int = [..(0..<n)]
+    my $first:array float = [..(0..<n).map: \_ -> 0.0]
+    my $second:array float = [..(0..<n).map: \_ -> 0.0]
+    for i in 0..<n:
+        my $owner = 0
+        my $low = read i centers[0]
+        my $high = 0.0
+        for c in 1..<k:
+            my j = centers[c]
+            my d = read i j
+            my current = centers[$owner]
+            my prefer = j == i or (not (current == i) and j < current)
+            if d < $low or (d == $low and prefer):
+                &high = $low
+                &low = d
+                &owner = c
+            else if c == 1 or d < $high: &high = d
+        &owners[i] = $owner
+        &first[i] = $low
+        &second[i] = $high
+    {centers:centers,owners:$owners,first:$first,second:$second,objective:mean $first}
+
+my finish current initial history =
+    my n = builtin::length current.owners
+    my k = builtin::length current.centers
+    my $medoids:array int = [..(0..<k)]
+    my $codes:array int = [..(0..<k).map: \_ -> -1]
+    my $labels:array int = [..(0..<n)]
+    my $sizes:array int = [..(0..<k).map: \_ -> 0]
+    my $used = 0
+    for i in 0..<n:
+        my c = current.owners[i]
+        if $codes[c] < 0:
+            &medoids[$used] = current.centers[c]
+            &codes[c] = $used
+            &used += 1
+        my label = $codes[c]
+        &labels[i] = label
+        &sizes[label] += 1
+    medoid_fit {medoids:$medoids,labels:$labels,sizes:$sizes,distances:current.first,
+        objective:current.objective,initial:initial,history:history,swaps:(builtin::length history)-1}
+
+my assign n ids read =
+    my s = nearest n ids read
+    finish s ids [s.objective]
+
+-- 所与の代表点に各観測を割り当てる。代表点以外の点どうしの距離は評価しない。
+pub assign_medoids(ids: list int, space) =
+    my n = space.point_count
+    check_selection n ids
+    assign n [..ids] (distance_reader space)
+
+// For a point at distance d from the incoming candidate, its new cost
+// is min(d,first) unless its owner leaves, then min(d,second). Sum
+// the common cost once per candidate and accumulate only the owner's
+// correction. See Statistics.Clustering.medoid_swap and medoid_total.
+my best_swap table current =
+    my n = table.n
+    my k = builtin::length current.centers
+    my $taken:array bool = [..(0..<n).map: \_ -> false]
+    for i in current.centers: &taken[i] = true
+    my $sums:array float = [..(0..<k).map: \_ -> 0.0]
+    my $corrections:array float = [..(0..<k).map: \_ -> 0.0]
+    my $cost = sum: current.first.map: \x -> x/table.scale
+    my $out = -1
+    my $incoming = -1
+    for j in 0..<n:
+        if $taken[j]: next
+        my $base = (0.0,0.0)
+        for i in 0..<n:
+            my d = table.at i j
+            my keep = minimum_of d current.first[i]
+            my replace = if k == 1: d else: minimum_of d current.second[i]
+            &base = accumulate $base (keep/table.scale)
+            my c = current.owners[i]
+            my change = (replace-keep)/table.scale
+            my (s,e) = accumulate ($sums[c],$corrections[c]) change
+            &sums[c] = s
+            &corrections[c] = e
+        for c in 0..<k:
+            my state = accumulate $base $sums[c]
+            my (s,e) = accumulate state $corrections[c]
+            my value = s+e
+            if value < $cost:
+                &out = c
+                &incoming = j
+                &cost = value
+            &sums[c] = 0.0
+            &corrections[c] = 0.0
+    ($out,$incoming)
+
+my all_medoids(n:int, ids:array int) =
+    my all:array int = [..(0..<n)]
+    medoid_fit {medoids:all,labels:all,sizes:[..(0..<n).map: \_ -> 1],
+        distances:[..(0..<n).map: \_ -> 0.0],objective:0.0,
+        initial:(if builtin::length ids == 0: all else: ids),history:[0.0],swaps:0}
+
+my solve(k:int, ids:array int, n:int, read) =
+    check_count n k
+    if k == n: all_medoids n ids
+    else:
+        my table = packed_distances n read
+        if not table.safe: builtin::abort "stats: medoid distances span too many orders of magnitude"
+        my initial = if builtin::length ids == 0: build k table else: ids
+        my $current = nearest n initial table.at
+        my $history = [$current.objective]
+        // Rescore the entire proposed set. Do not accept a rounded
+        // tie or cycle forever on tiny roundoff changes.
+        for _ in 0..:
+            if $current.objective == 0.0: last
+            my (out,incoming) = best_swap table $current
+            if out < 0: last
+            my $new = $current.centers
+            &new[out] = incoming
+            my proposed = nearest n $new table.at
+            if not (proposed.objective < $current.objective): last
+            &current = proposed
+            &history = $history+[proposed.objective]
+        finish $current initial $history
+
+-- 距離を与えた点から k 個の代表点を選ぶ。初期化後は 1 点ずつ入れ替える。
+pub pam_distances k space = solve k [] space.point_count (distance_reader space)
+
+-- 代表点の初期位置を指定して、入れ替えから始める。
+pub pam_distances_from(ids:list int, space) =
+    my n = space.point_count
+    check_selection n ids
+    solve (builtin::length ids) [..ids] n (distance_reader space)
+
+-- 行どうしのユークリッド距離で代表点を選ぶ。
+pub pam k rows = pam_distances k (points rows)
+pub pam_from(ids:list int, rows) = pam_distances_from ids (points rows)
+
+// A sample is indexed locally during PAM. Score its representatives
+// on all n points, retaining only the best sample and one score per
+// trial. There is no full n by n distance cache here.
+my trials k times choose space =
+    my n = space.point_count
+    check_count n k
+    if times < 1: builtin::abort "stats: expected at least one medoid sample"
+    my read = distance_reader space
+    my evaluate(ids:array int) =
+        my local i j = read ids[i] ids[j]
+        my fit = solve k [] (builtin::length ids) local
+        my centers:array int = [..fit.medoids.map: \i -> ids[i]]
+        my full = if k == n: all_medoids n centers else: assign n centers read
+        {sample:ids,local_fit:fit,fit:full}
+    my $best = evaluate (choose 0 [])
+    my $selected = 0
+    my $scores:array float = [..(0..<times).map: \_ -> $best.fit.objective]
+    for i in 1..<times:
+        my candidate = evaluate (choose i $best.fit.medoids)
+        &scores[i] = candidate.fit.objective
+        if candidate.fit.objective < $best.fit.objective:
+            &best = candidate
+            &selected = i
+    {fit:$best.fit,local_fit:$best.local_fit,sample:$best.sample,selected:$selected,scores:$scores}
+
+-- 位置の列を指定し、各標本で選んだ代表点から全観測の平均距離が最小の組を返す。
+pub clara_distance_samples(k: int, samples:list (list int), space) =
+    my n = space.point_count
+    for ids in samples:
+        check_count (builtin::length ids) k
+        check_selection n ids
+    my choose i _ = [..samples[i]]
+    trials k (builtin::length samples) choose space
+
+pub clara_samples(k: int, samples:list (list int), rows) =
+    clara_distance_samples k samples (points rows)
+
+// The new ranks are drawn without replacement from the complement
+// of the best medoids. Insert the reserved positions in sorted order
+// (Statistics.Clustering.skip_reserved and skip_strict).
+my next_sample(seed:int, width:int, n:int, kept:array int) =
+    my count = builtin::length kept
+    my draw = sample_indices seed (width-count) (n-count)
+    my prior = (stable_order kept).map: \i -> kept[i]
+    my restore rank =
+        my $position = rank
+        for j in prior:
+            if $position < j: last
+            &position += 1
+        $position
+    my indices = prior+(draw.values.map restore)
+    my sorted_ids:array int = [..(stable_order indices).map: \i -> indices[i]]
+    {seed:draw.seed,values:sorted_ids}
+
+-- 最初は非復元抽出し、以降はそれまでの最良の代表点を含めて標本を作る。
+pub clara_distances(seed:int, times:int, width:int, k:int, space) =
+    validate seed times
+    my n = space.point_count
+    if width < k or width > n: builtin::abort "stats: invalid medoid sample size"
+    my $state = seed
+    my choose _ kept =
+        if width == n: [..(0..<n)]
+        else:
+            my batch = next_sample $state width n kept
+            &state = batch.seed
+            batch.values
+    my fixed = width == n or width == k
+    my repetitions = if fixed and times > 0: 1 else: times
+    my best = trials k repetitions choose space
+    my scores:array float = if fixed: [..(0..<times).map: \_ -> best.fit.objective] else: best.scores
+    {seed:$state,fit:best.fit,local_fit:best.local_fit,sample:best.sample,selected:best.selected,scores:scores}
+
+pub clara seed times width k rows = clara_distances seed times width k (points rows)

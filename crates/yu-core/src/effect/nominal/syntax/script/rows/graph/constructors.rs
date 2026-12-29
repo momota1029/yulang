@@ -6,6 +6,15 @@ use super::*;
 use kinds::{Constructor as C, Head as H, Term};
 mod signature;
 
+// A cast needs separate evidence for the producer and the expectation.
+// Only kind reconstruction may use an upper bound to fill an empty slot.
+#[derive(Clone, Copy)]
+enum Read<'a, 'd> {
+    Inferred(&'a Driver<'d>),
+    Supplied(&'a HashSet<Id>),
+    Demand,
+}
+
 #[derive(Debug)]
 pub(in super::super) struct Header {
     pub inputs: Vec<Option<Term>>,
@@ -20,15 +29,36 @@ impl Header {
         }
         // Direct list/option annotations quantify the leaf exactly as an
         // alias expanding to that collection does (§4.7).
-        let mut selected = f.result.as_ref().is_some_and(|ty| {
+        let collection = f.result.as_ref().is_some_and(|ty| {
             !ty.children()
                 .any(|x| matches!(x.kind(), K::TypeArrowTail | K::BracketRow))
                 && d.open_collection(ty)
                     .is_some_and(|(_, name)| name.is_some())
         });
-        if !d.attached.kinds.active && !selected {
+        if !d.attached.kinds.active && !collection {
             return None;
         }
+        // A term has no arrow or effect row. Reading a callback as a
+        // constructor would keep only its input and discard the result.
+        // Let the ordinary signature path share its endpoint binders.
+        let mut selected = collection;
+        let mut has_arrow_or_row = false;
+        let mut higher = false;
+        let mut value = |ty: &Node| {
+            if ty
+                .descendants()
+                .any(|n| matches!(n.kind(), K::TypeArrowTail | K::BracketRow))
+            {
+                has_arrow_or_row = true;
+                return None;
+            }
+            let term = Term::read(d, ty).ok()?;
+            if d.attached.kinds.annotation(d, ty) {
+                selected = true;
+                higher |= term.higher_order(d);
+            }
+            Some(term)
+        };
         let mut args = Vec::new();
         for param in &f.params {
             args.push(match param {
@@ -37,18 +67,12 @@ impl Header {
                     node, effective, ..
                 } => {
                     let bindings::BindingShape { annotation, .. } = effective.open(node)?;
-                    annotation.and_then(|ty| {
-                        selected |= d.attached.kinds.annotation(d, &ty);
-                        Term::read(d, &ty).ok()
-                    })
+                    annotation.as_ref().and_then(&mut value)
                 }
             });
         }
-        let result = f.result.as_ref().and_then(|ty| {
-            selected |= d.attached.kinds.annotation(d, ty);
-            Term::read(d, ty).ok()
-        });
-        if !selected {
+        let result = f.result.as_ref().and_then(value);
+        if !selected || (has_arrow_or_row && !higher) {
             return None;
         }
         let show = args
@@ -120,14 +144,29 @@ impl Graph {
     // Scalar joins are read as a whole, never by picking a producer.
     pub(in super::super) fn constructor_at(&self, d: &Driver<'_>, id: Id) -> Option<Term> {
         let mut left = TREE_LIMIT;
-        self.read_type(d, id, kinds::Budget::new(&mut left))
+        self.read_type(Read::Inferred(d), id, kinds::Budget::new(&mut left))
     }
 
-    fn read_type(&self, d: &Driver<'_>, id: Id, mut fuel: kinds::Budget<'_>) -> Option<Term> {
+    pub(super) fn cast_term(&self, id: Id, supplied: Option<&HashSet<Id>>) -> Option<Term> {
+        let mut left = TREE_LIMIT;
+        let view = supplied.map_or(Read::Demand, Read::Supplied);
+        let ty = self.read_type(view, id, kinds::Budget::new(&mut left))?;
+        ty.concrete().then_some(ty)
+    }
+
+    fn read_type(&self, view: Read<'_, '_>, id: Id, mut fuel: kinds::Budget<'_>) -> Option<Term> {
+        if let Read::Supplied(open) = view
+            && self.has_open_source(id, open)
+        {
+            return None;
+        }
+        if self.ports[id].top {
+            return Some(Term::known(C::Top));
+        }
         if let Some(&item) = self.lists.get(&id) {
             return Some(Term::of(
                 C::List,
-                vec![self.read_type(d, item, fuel.descend()?)?],
+                vec![self.read_type(view, item, fuel.descend()?)?],
             ));
         }
         if let Some((head, child)) = self.variants.get(&id) {
@@ -135,7 +174,7 @@ impl Graph {
                 Nominal::Enum(i) => {
                     return Some(Term::of(
                         C::Enum(i),
-                        vec![self.read_type(d, *child, fuel.descend()?)?],
+                        vec![self.read_type(view, *child, fuel.descend()?)?],
                     ));
                 }
                 Nominal::MultiEnum(i) => C::Enum(i),
@@ -143,7 +182,17 @@ impl Graph {
                 _ => return None,
             };
             let mut params = vec![];
-            for i in 0..c.arity(d) {
+            let description = self.enum_parameters.as_ref().and_then(|all| all.get(&c));
+            let arity = match view {
+                Read::Inferred(d) => c.arity(d),
+                _ if head.layout.is_some() => head.layout.as_ref()?.arity,
+                _ => self
+                    .products
+                    .get(child)?
+                    .len()
+                    .checked_sub(description.map_or(0, |s| s.fields.len()))?,
+            };
+            for i in 0..arity {
                 let Some(&arg) = self.products.get(child)?.get(&Field::Index(i)) else {
                     params.push(Term::hole());
                     continue;
@@ -159,16 +208,16 @@ impl Graph {
                 } else {
                     arg
                 };
-                params.push(self.read_type(d, value, fuel.descend()?)?);
+                params.push(self.read_type(view, value, fuel.descend()?)?);
             }
-            if let Some(spec) = d.attached.kinds.parameters(c) {
+            if let Some(spec) = description {
                 let mut vars = spec.bind(&params);
                 for (index, pattern) in spec.fields.iter().enumerate() {
                     let port = *self
                         .products
                         .get(child)?
                         .get(&Field::Index(params.len() + index))?;
-                    let concrete = self.read_type(d, port, fuel.descend()?)?;
+                    let concrete = self.read_type(view, port, fuel.descend()?)?;
                     if !pattern.constrain(&concrete, &mut vars) {
                         return None;
                     }
@@ -184,7 +233,7 @@ impl Graph {
                 return None;
             }
             let xs = (0..fields.len())
-                .map(|i| self.read_type(d, *fields.get(&Field::Index(i))?, fuel.descend()?))
+                .map(|i| self.read_type(view, *fields.get(&Field::Index(i))?, fuel.descend()?))
                 .collect::<Option<Vec<_>>>()?;
             return Some(Term::of(
                 if xs.is_empty() {
@@ -198,11 +247,17 @@ impl Graph {
         if self.ports[id].arrow.is_some() {
             return None;
         }
-        let lower = self.receiver_bound(id);
-        let b = if lower == Bound::NEVER {
-            self.ports[id].upper.unwrap_or(lower)
-        } else {
-            lower
+        let b = match view {
+            Read::Demand => self.ports[id].upper?,
+            Read::Supplied(_) => self.receiver_bound(id),
+            Read::Inferred(_) => {
+                let lower = self.receiver_bound(id);
+                if lower == Bound::NEVER {
+                    self.ports[id].upper.unwrap_or(lower)
+                } else {
+                    lower
+                }
+            }
         };
         if b == Bound::NEVER {
             return Some(Term::hole());
@@ -291,20 +346,22 @@ impl Graph {
             let term = term.as_ref()?;
             binders.push((name, term));
         }
-        let mut public = HashMap::new();
         let mut body = HashMap::new();
         let mut inputs = Vec::new();
         // Only the type variables are shared. A scalar demand on the public
         // arrow must not be mistaken for evidence supplied by the body.
         let boundary = self.port();
         for (name, ty) in binders {
+            let inside = self.term_port(d, ty, &mut body, true, Some(boundary))?;
+            let mut public = body.clone();
             let mut outside = self.term_port(d, ty, &mut public, false, None)?;
             if matches!(ty.head, H::Param(_)) && inputs.contains(&outside) {
                 // Keep separate actuals until constructor matching, so a
                 // join cannot hide two different applications of one head.
+                let rigid = outside;
                 outside = self.port();
+                self.flow(outside, rigid);
             }
-            let inside = self.term_port(d, ty, &mut body, true, Some(boundary))?;
             if let Some(name) = name
                 && name != "_"
             {
@@ -313,11 +370,16 @@ impl Graph {
             inputs.push(outside);
         }
         let promised = self.term_port(d, result, &mut body, false, Some(boundary))?;
+        let mut public = body.clone();
         let mut root = self.term_port(d, result, &mut public, true, None)?;
         for (i, arg) in inputs.into_iter().rev().enumerate() {
             let latent = if i == 0 { now } else { self.row() };
             root = self.arrow(arg, root, latent);
         }
+        // A group uses this member at one type, so it has no instances.
+        self.quantified
+            .extend(body.into_values().map(|id| (id, Vec::new())));
+        self.signed.insert(root);
         Some((root, promised))
     }
 }
@@ -327,6 +389,40 @@ impl Graph {
         self.applied_fields
             .get_or_insert_default()
             .push((id, site.clone()));
+    }
+
+    pub(in super::super) fn annotate_structure(
+        &mut self,
+        d: &Driver<'_>,
+        id: Id,
+        term: &Term,
+    ) -> Option<()> {
+        let target = self.annotated_term(d, term)?;
+        let (head, item) = self.variants.get(&target)?.clone();
+        self.annotate_variant(id, head, item);
+        Some(())
+    }
+
+    pub(super) fn annotated_term(&mut self, d: &Driver<'_>, term: &Term) -> Option<Id> {
+        self.annotated_component(d, term, &mut HashMap::new())
+    }
+
+    pub(in super::super) fn annotated_component(
+        &mut self,
+        d: &Driver<'_>,
+        term: &Term,
+        vars: &mut HashMap<String, Id>,
+    ) -> Option<Id> {
+        // Like a direct scalar annotation, each fixed leaf both supplies
+        // and demands its written type. Existing binders retain their ports.
+        let start = self.ports.len();
+        let target = self.term_port(d, term, vars, false, None)?;
+        for slot in start..self.ports.len() {
+            if let Some(bound) = self.ports[slot].upper {
+                self.annotate(slot, bound);
+            }
+        }
+        Some(target)
     }
 
     // A concrete field application is checked with the same input and
@@ -371,6 +467,11 @@ impl Graph {
             return None;
         }
         match c {
+            C::Top => {
+                let id = self.port();
+                self.annotate_top(id);
+                Some(id)
+            }
             C::Scalar(_) | C::Unit => {
                 let bound = if let C::Scalar(b) = c {
                     Bound::scalar(b)

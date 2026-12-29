@@ -248,7 +248,7 @@ impl Driver<'_> {
             self.effects.nullary_entries.pop();
             return result;
         }
-        let mut names: Vec<_> = local.names.keys().cloned().collect();
+        let mut names: Vec<_> = local.names.keys().map(str::to_owned).collect();
         names.sort_unstable();
         let mut params = Vec::new();
         let mut products = Vec::new();
@@ -398,8 +398,8 @@ impl Driver<'_> {
                 Data::Restricted(..) if products::same_capture(value, value) => (),
                 Data::Handler(spec, Some(_)) if spec.parameters.unary() && spec.queue.is_none() => {
                 }
-                Data::Abstract(_) if matches!(origin, Origin::Function(f) if f.scheme.is_some()) => {
-                }
+                Data::Abstract(_) if matches!(origin, Origin::Function(f) if f.erased().is_some()) =>
+                    {}
                 _ => transferable = false,
             }
         }
@@ -582,7 +582,7 @@ impl Driver<'_> {
                 if !apply::ordinary_lambda(&wrapper) {
                     return None;
                 }
-                lambda = self.lambda_references.get(&wrapper);
+                lambda = self.lambda_references.get(self.link, &wrapper);
                 (lambda.as_ref(), None)
             }
             K::BindingStatement => {
@@ -1098,13 +1098,13 @@ fn ordinary_locals(
     let mut names = std::collections::BTreeSet::new();
     let mut bindings = Vec::new();
     for stmt in statements.filter(|n| n.kind() != K::BlockStatementSeparator) {
-        let item = match LocalStep::read(&stmt).ok()? {
+        let (item, pat) = match LocalStep::read(&stmt).ok()? {
             LocalStep::Expr(_) => continue,
-            LocalStep::Value(item) => item,
+            LocalStep::Value(item, pat, _) => (item, pat),
             _ => return None,
         };
-        let [head, _] = children(&item, [K::BindingHeader, K::BindingBody]).ok()?;
-        let pattern = one(&one(&head, K::Pattern).ok()?, K::IdentifierPattern).ok()?;
+        let head = pat.parent()?;
+        let pattern = one(&pat, K::IdentifierPattern).ok()?;
         let id = identifier(&pattern).ok()?;
         if !tokens(&head).map(|t| t.kind()).eq([K::MyKw, K::Equals])
             || !tokens(&pattern).map(|t| t.kind()).eq([K::Identifier])

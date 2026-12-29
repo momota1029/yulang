@@ -53,6 +53,23 @@ fn a_root_cannot_run_before_a_transitive_capture_is_available() {
 }
 
 #[test]
+fn an_indexed_call_cannot_read_a_later_initializer() {
+    let setup = "my compute n = n\nmy h x = x + late\nmy id x = x\n";
+    for items in ["[h]", "[id, h]"] {
+        let src = format!("{setup}my fs = {items}\nmy k = (fs[0]) 1\nmy late = compute 3\nsay k");
+        let error = compile(&src).err().expect(&src);
+        assert_eq!(error.cause, Cause::BeforeInitialization("late".into()));
+        assert_eq!(src[error.range].trim(), "late");
+    }
+    for tail in [
+        "my late = compute 3\nmy k = (fs[0]) 1\nsay k",
+        "my k () = (fs[0]) 1\nmy late = compute 3\nsay: k()",
+    ] {
+        assert_eq!(run(&format!("{setup}my fs = [h]\n{tail}")).1, "4\n");
+    }
+}
+
+#[test]
 fn check_and_run_both_validate_unused_definitions_before_any_output() {
     for args in [&["check"][..], &["run", "--print-roots"]] {
         let mut child = Command::new(env!("CARGO_BIN_EXE_yulang"))

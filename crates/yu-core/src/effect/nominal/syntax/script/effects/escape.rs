@@ -39,19 +39,85 @@ impl Driver<'_> {
         no: Data,
         site: &Node,
     ) -> Check<Data> {
+        let tree = self.record_join(&yes, &no, site)?;
+        self.join_packed(branch, yes, no, site, &|d, v| match &tree {
+            Some(tree) => tree.pack(d, v, site),
+            None => d.port(v, site),
+        })
+    }
+
+    // Script union values. The representations differ, so keep the member
+    // the selected branch produced and forget nothing about it.
+    pub(in super::super) fn join_choice(
+        &mut self,
+        branch: usize,
+        yes: Data,
+        no: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        self.join_packed(branch, yes, no, site, &|d, v| d.choice_port(v, site))
+    }
+
+    // An invariant list of any need not have a common physical layout.
+    // Freeze only the selected list, retaining its own column registers.
+    pub(in super::super) fn choose_list(
+        &mut self,
+        branch: usize,
+        yes: Data,
+        no: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        self.join_packed(branch, yes, no, site, &|d, mut value| {
+            let layout = Self::layout_at(None, &mut value, site)?;
+            Ok(Port::Choice(d.pack_value(value, layout)))
+        })
+    }
+
+    pub(in super::super) fn choice_value(&mut self, value: Data, site: &Node) -> Check<Data> {
+        Ok(self.choice_port(value, site)?.data(None))
+    }
+
+    fn choice_port(&mut self, value: Data, site: &Node) -> Check<Port> {
+        if matches!(&value, Data::Tuple(xs) if xs.is_empty()) {
+            return Ok(Port::Choice(self.pack_value(value, Vec::new())));
+        }
+        // Keep a structural list together with all its registers and
+        // captured environments, without calling any of its items.
+        if matches!(value, Data::List(_) | Data::Segments(_)) {
+            let Port::Closure(i) = self.close_value(value, site)? else {
+                return Err(mismatch(site));
+            };
+            return Ok(Port::Choice(i));
+        }
+        let port = self.port(value, site)?;
+        let mut member = match port {
+            // The table of a packed product already names its members.
+            Port::Product(i) | Port::Choice(i) => return Ok(Port::Choice(i)),
+            Port::Scalar(..) | Port::Sequence(_) | Port::Closure(_) | Port::Variant(_) => {
+                port.data(None)
+            }
+            Port::Unit | Port::Pending(_) | Port::Never => return Err(mismatch(site)),
+        };
+        let layout = Self::layout_at(None, &mut member, site)?;
+        Ok(Port::Choice(self.pack_value(member, layout)))
+    }
+
+    fn join_packed(
+        &mut self,
+        branch: usize,
+        yes: Data,
+        no: Data,
+        site: &Node,
+        pack: &dyn Fn(&mut Self, Data) -> Check<Port>,
+    ) -> Check<Data> {
         let Step::Unless { test, .. } = self.steps[branch] else {
             return Err(unsupported(site));
         };
-        let tree = self.record_join(&yes, &no, site)?;
         let gate = self.steps.len();
         self.steps.push(Step::Unless {
             test,
             target: usize::MAX,
         });
-        let pack = |d: &mut Self, v: Data| match &tree {
-            Some(tree) => tree.pack(d, v, site),
-            None => d.port(v, site),
-        };
         let left = pack(self, yes)?;
         let a = self.steps.len();
         self.steps.push(Step::Set {
@@ -83,13 +149,39 @@ impl Driver<'_> {
         producers: Vec<(Option<usize>, Data)>,
         site: &Node,
     ) -> Check<Data> {
+        // An indexed selection can have the same heterogeneous members
+        // as a branch join. Pack all alternatives under the same kind.
+        let choice = producers
+            .first()
+            .is_some_and(|(_, first)| producers.iter().any(|(_, value)| first.needs_choice(value)));
+        self.join_produced(producers, site, choice)
+    }
+
+    pub(in super::super) fn join_produced_choices(
+        &mut self,
+        producers: Vec<(Option<usize>, Data)>,
+        site: &Node,
+    ) -> Check<Data> {
+        self.join_produced(producers, site, true)
+    }
+
+    fn join_produced(
+        &mut self,
+        producers: Vec<(Option<usize>, Data)>,
+        site: &Node,
+        choice: bool,
+    ) -> Check<Data> {
         let mut arms = Vec::with_capacity(producers.len());
         let mut transfers = Vec::with_capacity(producers.len());
         for (incoming, value) in producers {
             if let Some(incoming) = incoming {
                 self.patch(incoming);
             }
-            let arm = self.port(value, site)?;
+            let arm = if choice {
+                self.choice_port(value, site)?
+            } else {
+                self.port(value, site)?
+            };
             let from = arm.slot().ok_or_else(|| mismatch(site))?;
             arms.push(arm);
             let set = self.steps.len();
@@ -110,7 +202,9 @@ impl Driver<'_> {
             *to = slot;
             self.patch(skip);
         }
-        Ok(out.data(None))
+        // Restore a selected product before projecting its fields. Each
+        // field then uses the same join as the corresponding branch arms.
+        self.open_result(out, None, site)
     }
 
     pub(super) fn opaque(&mut self, kind: Kind) -> usize {
@@ -178,6 +272,19 @@ impl Driver<'_> {
             })
         })?;
         Ok(layout)
+    }
+
+    // A host reads a fixed sequence of fields. Two positions may refer
+    // to one register (e.g. a header value also sent as the HTTP body).
+    // Keep both positions. Closing an ordinary continuation still interns
+    // its environment with layout_at.
+    pub(super) fn close_host_packet(&mut self, mut value: Data, site: &Node) -> Check<Port> {
+        let mut layout = Vec::new();
+        relocate_product(Some(self), &mut value, site, &mut |source| {
+            layout.push(source);
+            layout.len() - 1
+        })?;
+        Ok(Port::Variant(self.pack_value(value, layout)))
     }
 
     pub(super) fn close_value(&mut self, mut value: Data, site: &Node) -> Check<Port> {
@@ -305,7 +412,8 @@ impl Driver<'_> {
             if std::mem::discriminant(p) != std::mem::discriminant(first) {
                 return Err(mismatch(site));
             }
-            let (Port::Closure(i) | Port::Variant(i) | Port::Product(i)) = p else {
+            let (Port::Closure(i) | Port::Variant(i) | Port::Product(i) | Port::Choice(i)) = p
+            else {
                 return Err(mismatch(site));
             };
             let variants = self
@@ -345,6 +453,7 @@ impl Driver<'_> {
         Ok(match first {
             Port::Variant(_) => Port::Variant(i),
             Port::Product(_) => Port::Product(i),
+            Port::Choice(_) => Port::Choice(i),
             _ => Port::Closure(i),
         })
     }
@@ -357,6 +466,15 @@ impl Driver<'_> {
         from: usize,
         site: &Node,
         mut apply: impl FnMut(&mut Self, Data) -> Check<Data>,
+    ) -> Check<Data> {
+        self.dispatch_tagged(from, site, |d, _, item| apply(d, item))
+    }
+
+    pub(super) fn dispatch_tagged(
+        &mut self,
+        from: usize,
+        site: &Node,
+        mut apply: impl FnMut(&mut Self, usize, Data) -> Check<Data>,
     ) -> Check<Data> {
         let root = self.effects.origin(from);
         // A recursive enum can refer to its own alternatives. A
@@ -378,7 +496,7 @@ impl Driver<'_> {
         &mut self,
         from: usize,
         site: &Node,
-        apply: &mut dyn FnMut(&mut Self, Data) -> Check<Data>,
+        apply: &mut dyn FnMut(&mut Self, usize, Data) -> Check<Data>,
     ) -> Check<Data> {
         let variants = self
             .effects
@@ -387,8 +505,7 @@ impl Driver<'_> {
             .ok_or_else(|| unsupported(site))?
             .clone();
         let mut arms = Vec::new();
-        let mut outputs = Vec::new();
-        let mut transfers = Vec::new();
+        let mut packed = false;
         for (n, v) in variants.iter().enumerate() {
             let hit = (n + 1 < variants.len())
                 .then(|| self.transfer_cell(Expr::Literal(Value::Bit(false))));
@@ -443,26 +560,24 @@ impl Driver<'_> {
             {
                 Rc::make_mut(cb).installed_at(*owner, from, grant.clone());
             }
-            let value = apply(self, body)?;
-            let value =
-                if value.dispatchable() || matches!(value, Data::Symbol(..) | Data::Variant(..)) {
-                    let port = self.port(value, site)?;
-                    outputs.push(port);
-                    transfers.push(self.steps.len());
-                    self.steps.push(Step::Set {
-                        to: usize::MAX,
-                        from: port.slot().ok_or_else(|| mismatch(site))?,
-                    });
-                    port.data(None)
-                } else {
-                    value
-                };
+            let value = apply(self, v.tag, body)?;
+            // Determine the result family after seeing every live arm.
+            // A choice can absorb a plain value (e.g. the nil fallback
+            // of an option with an opaque payload).
+            if value.dispatchable()
+                || matches!(
+                    value,
+                    Data::Symbol(..) | Data::Variant(..) | Data::Choice(_)
+                )
+            {
+                packed = true;
+            }
             if let Some(test) = test {
                 let skip = self.steps.len();
                 self.steps.push(Step::Jump(usize::MAX));
                 self.patch(test);
                 arms.push((test, skip, value));
-            } else if outputs.is_empty() {
+            } else if !packed {
                 let mut result = value;
                 for (test, skip, value) in arms.into_iter().rev() {
                     self.patch(skip);
@@ -470,28 +585,21 @@ impl Driver<'_> {
                 }
                 return Ok(result);
             } else {
-                // Set within each producing arm. No unselected slot is
-                // read, and no saved payload is evaluated a second time.
-                let live = arms
-                    .iter()
-                    .map(|(_, _, v)| v)
-                    .chain([&value])
-                    .filter(|v| !matches!(v, Data::Never(_)))
-                    .count();
-                if live != outputs.len() {
-                    return Err(mismatch(site));
+                // Fall through from the last constructor. Jump from every
+                // other one to its own packing code without examining any
+                // unselected slot or evaluating the arm again.
+                let mut producers = Vec::with_capacity(arms.len() + 1);
+                if !matches!(value, Data::Never(_)) {
+                    producers.push((None, value));
                 }
-                let out = self.join_closures(&outputs, site)?;
-                for pc in transfers {
-                    let Step::Set { to, .. } = &mut self.steps[pc] else {
-                        unreachable!()
-                    };
-                    *to = out.slot().ok_or_else(|| mismatch(site))?;
+                for (_, skip, v) in arms {
+                    if matches!(v, Data::Never(_)) {
+                        self.patch(skip);
+                    } else {
+                        producers.push((Some(skip), v));
+                    }
                 }
-                for (_, skip, _) in arms {
-                    self.patch(skip);
-                }
-                return Ok(out.data(None));
+                return self.join_produced_closures(producers, site);
             }
         }
         Err(unsupported(site))
@@ -530,10 +638,22 @@ fn relocate_product(
             }
         }
         Data::Numeric(_) => (),
-        Data::Sequence(i) | Data::Pending(i) | Data::Closure(i) | Data::Variant(i, _) => {
-            *i = map(Source::Cell(*i))
-        }
+        Data::Sequence(i)
+        | Data::Pending(i)
+        | Data::Closure(i)
+        | Data::Variant(i, _)
+        | Data::Choice(i) => *i = map(Source::Cell(*i)),
         Data::ListView(xs) => relocate(Rc::make_mut(xs), site, map)?,
+        Data::Segments(xs) => {
+            for part in Rc::make_mut(xs) {
+                part.start = part.start.map(|i| map(Source::Cell(i)));
+                part.end = map(Source::Cell(part.end));
+                match &mut part.source {
+                    lists::Run::List(source) => relocate(source, site, map)?,
+                    lists::Run::Items(slot) => *slot = map(Source::Cell(*slot)),
+                }
+            }
+        }
         Data::Packed(xs) => {
             let xs = Rc::make_mut(xs);
             xs.array = map(Source::Cell(xs.array));
@@ -591,21 +711,34 @@ fn relocate_product(
             relocate(value, site, map)?;
         }
         Data::RuleAction(sequence) => {
-            for (_, parser) in &mut Rc::make_mut(sequence).items {
+            for parser in Rc::make_mut(sequence).parsers_mut() {
                 relocate(parser, site, map)?;
             }
         }
         Data::Range(r) => relocate_range(Rc::make_mut(r), site, map)?,
-        Data::Splice(pair) => {
-            let (r, insert) = Rc::make_mut(pair);
-            relocate_range(r, site, map)?;
-            relocate_expr(insert, site, map)?;
+        Data::Patch(patch) => {
+            let references::Patch { path, change, .. } = Rc::make_mut(patch);
+            for step in path {
+                if let references::Access::Index(key) = step {
+                    relocate_expr(key, site, map)?;
+                }
+            }
+            match change {
+                references::Change::Replace(value) => relocate(value, site, map)?,
+                references::Change::Item(key, value) => {
+                    relocate_expr(key, site, map)?;
+                    relocate(value, site, map)?;
+                }
+                references::Change::Splice(range, insert) => {
+                    relocate_range(range, site, map)?;
+                    relocate_expr(insert, site, map)?;
+                }
+            }
         }
-        Data::Patch(pair) => relocate(&mut Rc::make_mut(pair).1, site, map)?,
         Data::CheckedUpdate(_, value)
         | Data::CheckedRun(_, value)
-        | Data::ReferenceRun(value)
-        | Data::Replace(value) => relocate(Rc::make_mut(value), site, map)?,
+        | Data::ReferenceGet(value)
+        | Data::ReferenceRun(value) => relocate(Rc::make_mut(value), site, map)?,
         Data::SelectedRun(choice) => relocate(&mut Rc::make_mut(choice).callee, site, map)?,
         Data::ReadFirst(_) => (),
         Data::Cell(cell) => relocate_expr(&mut Rc::make_mut(cell).selected, site, map)?,
@@ -677,17 +810,21 @@ fn relocate_env(env: &mut Env, site: &Node, map: &mut impl FnMut(Source) -> usiz
         relocate(data, site, map)?;
     }
     if let Some(peers) = &mut env.peers {
-        relocate_fields(Rc::make_mut(peers), site, map)?;
+        relocate_fields(
+            Rc::make_mut(peers).iter_mut().map(|(k, v)| (k.as_str(), v)),
+            site,
+            map,
+        )?;
     }
-    relocate_fields(&mut env.names, site, map)
+    relocate_fields(env.names.iter_mut(), site, map)
 }
 
-fn relocate_fields(
-    fields: &mut Fields,
+fn relocate_fields<'a>(
+    fields: impl Iterator<Item = (&'a str, &'a mut Data)>,
     site: &Node,
     map: &mut impl FnMut(Source) -> usize,
 ) -> Check<()> {
-    let mut ordered: Vec<_> = fields.iter_mut().collect();
+    let mut ordered: Vec<_> = fields.collect();
     ordered.sort_unstable_by_key(|(name, _)| *name);
     for (_, value) in ordered {
         relocate(value, site, map)?;

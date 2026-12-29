@@ -2,7 +2,7 @@
 
 ## 窓を値として使う　`std::stats::series`
 
-```yulang
+```yuami
 use std::stats::*
 use std::stats::methods::*
 
@@ -45,7 +45,7 @@ say: x.ewm_mean 0.3
 
 ## 季節分解と指数平滑　`std::stats::smoothing`
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [10,15,12,9,10,18,16,12,15,20,17,13]
@@ -82,7 +82,7 @@ say (updated.start, updated.fitted, updated.forecast 4)
 `forecast horizon model` は `Forecaster` の `forecast_at` に 1 から horizon までを渡す。
 次のような自作の予測式も同じ呼び方にできる。
 
-```yulang
+```yuami
 use std::stats::methods::*
 use std::stats::smoothing::*
 

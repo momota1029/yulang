@@ -33,6 +33,7 @@ mod yumark;
 pub use cursor_context::{
     CursorContext, CursorSlot, PartialSigil, Sigil, SigilContext, cursor_context,
 };
+pub use declaration::use_decl::remote_library;
 pub use diagnostics_schema::{
     ExpectedSyntax, GrammarSlot, GrammarSlotRole, SyntaxDiagnosticIdentity, SyntaxDiagnosticKind,
 };
@@ -312,9 +313,24 @@ pub enum OperatorFixity {
 pub struct BindingPowers {
     left: Option<BindingPower>,
     right: Option<BindingPower>,
+    like: Option<(Box<str>, Range<usize>)>,
 }
 
 impl BindingPowers {
+    /// A source-level infix reference. The two sides are available only
+    /// after resolution in the declaring file's syntax environment.
+    pub fn like(&self) -> Option<(&str, &Range<usize>)> {
+        self.like.as_ref().map(|(name, range)| (&**name, range))
+    }
+
+    pub(crate) fn reference(name: &str, range: Range<usize>) -> Self {
+        Self {
+            left: None,
+            right: None,
+            like: Some((name.into(), range)),
+        }
+    }
+
     pub fn left(&self) -> Option<&BindingPower> {
         self.left.as_ref()
     }
@@ -327,6 +343,7 @@ impl BindingPowers {
         Self {
             left: None,
             right: Some(right),
+            like: None,
         }
     }
 
@@ -334,6 +351,7 @@ impl BindingPowers {
         Self {
             left: Some(left),
             right: Some(right),
+            like: None,
         }
     }
 
@@ -341,6 +359,7 @@ impl BindingPowers {
         Self {
             left: Some(left),
             right: None,
+            like: None,
         }
     }
 
@@ -348,6 +367,7 @@ impl BindingPowers {
         Self {
             left: None,
             right: None,
+            like: None,
         }
     }
 }

@@ -1,0 +1,12 @@
+bits.yu "0\n1\n332\n" batch=0 checked=512 local=0 certified=0 reduced=0 grouped=1024 mapped=512 copied=0
+boolean.yu "0\n1\n107999\n" batch=0 checked=512 local=0 certified=0 reduced=0 grouped=1024 mapped=512 copied=0
+down.yu "0\n1\n-34\n" batch=0 checked=512 local=0 certified=0 reduced=0 grouped=1024 mapped=512 copied=0
+each.yu "0\n1\n529\n" batch=512 checked=0 local=0 certified=0 reduced=0 grouped=512 mapped=512 copied=0
+fold.yu "0\n1\n81\n" batch=0 checked=0 local=0 certified=0 reduced=512 grouped=1007 mapped=512 copied=0
+mask.yu "0\n1\n63\n" batch=0 checked=512 local=0 certified=0 reduced=0 grouped=1024 mapped=512 copied=0
+match.yu "0\n1\n24\n" batch=0 checked=512 local=0 certified=0 reduced=0 grouped=1024 mapped=512 copied=0
+minus.yu "0\n1\n-107965\n" batch=0 checked=512 local=0 certified=0 reduced=0 grouped=1024 mapped=512 copied=0
+negative.yu "0\n1\n-757243\n" batch=0 checked=512 local=0 certified=0 reduced=0 grouped=1024 mapped=512 copied=0
+offset.yu "0\n1\n107999\n" batch=0 checked=512 local=0 certified=0 reduced=0 grouped=1024 mapped=512 copied=0
+opposite.yu "0\n1\n654659\n" batch=0 checked=512 local=0 certified=0 reduced=0 grouped=1024 mapped=512 copied=0
+vary.yu "0\n1\n30257\n" batch=0 checked=512 local=0 certified=0 reduced=0 grouped=1024 mapped=512 copied=0

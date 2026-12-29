@@ -2,7 +2,7 @@
 //! compilation and validation. The independently captured machine rows
 //! are read only after preparation. No source operand is taken from them.
 use super::*;
-use crate::recursive::branch::{Binding, Expr, Function, Links};
+use crate::recursive::branch::{Binding, Bindings, Expr, Function, Links};
 
 fn term(e: &Expr) -> String {
     match e {
@@ -25,11 +25,19 @@ fn term(e: &Expr) -> String {
 impl Program {
     pub(in crate::recursive::branch) fn trace_input(
         functions: &[Function],
-        slots: &[Binding],
+        slots: Option<Bindings<'_>>,
         links: &Links,
     ) {
         TRACE.with_borrow_mut(|slot| {
             let Some(t) = slot else { return };
+            let identity;
+            let slots = match slots.unwrap() {
+                Bindings::Table(slots) => slots,
+                Bindings::Identity(len) => {
+                    identity = (0..len).map(Binding::Value).collect::<Vec<_>>();
+                    &identity
+                }
+            };
             assert!(t.input.is_empty() && !slots.is_empty());
             let (entry, defs) = functions.split_first().unwrap();
             let slots = list(slots, |s| match s {

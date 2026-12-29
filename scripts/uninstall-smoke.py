@@ -15,6 +15,7 @@ def check(cli, root):
     env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), LOCALAPPDATA=str(home),
                XDG_CACHE_HOME=str(home), YULANG_CACHE_DIR=str(legacy), YULANG_NO_MODIFY_PATH="1")
     env.pop("YULANG_CACHE", None)
+    env.pop("YUAMI_CACHE", None)
     (legacy / "artifact").write_text("old")
     entry = root / "main.yu"
     entry.write_text("mod data:\n    pub score = 42\nsay: data::score\n")

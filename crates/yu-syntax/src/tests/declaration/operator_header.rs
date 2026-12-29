@@ -7,6 +7,13 @@ fn complete_operator_header_projects_without_reading_its_body() {
     let operators = OperatorTable::empty();
     for (source, fixity, lazy, visibility, end) in [
         (
+            "my lazy infix (returns) like (assert_eq) = body",
+            OperatorFixity::Infix,
+            true,
+            Visibility::Private,
+            "my lazy infix (returns) like (assert_eq) =".len(),
+        ),
+        (
             "infix (<+>) 50 51 = \"body\"",
             OperatorFixity::Infix,
             false,
@@ -65,6 +72,22 @@ fn complete_operator_header_projects_without_reading_its_body() {
 fn structural_safe_points_and_equals_keep_exact_cst_facts_and_body_suffix() {
     use crate::structural_diagnostic::StructuralKind::{ErrorGroup, Missing};
     for (source, owned, pending_text, pending_range, rest, expected) in [
+        (
+            "infix (x) like = body",
+            "infix (x) like =",
+            None,
+            None,
+            " body",
+            vec![(Missing, 14..14)],
+        ),
+        (
+            "infix (x) like\r\nbody + tail",
+            "infix (x) like",
+            Some("body"),
+            Some(114..120),
+            " + tail",
+            vec![(Missing, 14..14), (Missing, 14..14)],
+        ),
         (
             "prefix (!) 128 = body",
             "prefix (!) 128 =",

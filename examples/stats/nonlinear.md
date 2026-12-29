@@ -7,7 +7,7 @@
 関数の第 1 引数にはパラメータのリスト、第 2 引数には説明変数の 1 行が渡る。
 定数項が必要なら関数の中に含める。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my curve b row = b[0]*row[0]/(b[1]+row[0])
@@ -26,7 +26,7 @@ if fit.converged:
 `weighted_nls` と `weighted_nls_gradient` は `limit` の次に正の相対精度 `weights` を取る。
 独立な観測を仮定し、各行の残差分散を `σ² / weight` と置く。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my curve b row = b[0]*row[0]/(b[1]+row[0])

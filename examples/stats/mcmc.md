@@ -7,7 +7,7 @@
 `metropolis seed warmup draws scales target initial` は各座標に独立の正規変数を
 足す対称ランダムウォーク。`scales` は提案の標準偏差で、全要素を正とする。
 
-```yulang
+```yuami
 use std::stats::mcmc::*
 
 my target(x: list float) = -0.5*x[0]*x[0]
@@ -27,7 +27,7 @@ say: shortest_interval 0.9 ((a.trace 0)+(b.trace 0))
 中央値と等裾区間。`shortest_interval level xs` は指定割合以上を含む最短の連続区間を
 返し、幅が同じなら左端を優先する。多峰性の分布では峰の間も含み得る。
 
-```yulang
+```yuami
 use std::stats::mcmc::*
 use std::stats::vectors::*
 use std::stats::methods::*

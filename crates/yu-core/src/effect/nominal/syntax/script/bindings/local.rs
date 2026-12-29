@@ -24,7 +24,9 @@ impl Group {
             {
                 break;
             }
-            let (key, Rhs::Function(value)) = d.declaration(position, &item, None)? else {
+            let (key, Rhs::Function(value)) =
+                d.declaration(position, BindingSyntax::read(&item)?, None)?
+            else {
                 return Err(unsupported(&item));
             };
             // Rebinding starts a new scope for this name.
@@ -41,7 +43,9 @@ impl Group {
     // A look-ahead at a file initializer owns no live definition slots.
     // Reuse lexical lifting to check the references to earlier bindings.
     pub(in super::super) fn preview(d: &Driver<'_>, pos: usize, item: &Node) -> Check<Rc<Self>> {
-        let (name, Rhs::Function(value)) = d.declaration(Some(pos), item, None)? else {
+        let (name, Rhs::Function(value)) =
+            d.declaration(Some(pos), BindingSyntax::read(item)?, None)?
+        else {
             return Err(unsupported(item));
         };
         Self::assemble(

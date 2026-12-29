@@ -1,11 +1,11 @@
-# Yulang Playground
+# Yuami Playground
 
 [WebAssembly 用の入口](../../apps/yu-playground/src/lib.rs)から、CLI と同じ
 `Prelude`、スクリプトの推論器、VM を呼ぶ。編集は画面側で行い、
 解析、コンパイルと実行は Web Worker が担当する。実行中に停止ボタンを押すか
 コードを編集すると、その Worker を終了する。再実行は Ctrl+Enter または ⌘+Enter。
 
-見出しの「Yulang」「Yumark」をクリックするか、見出しにフォーカスして左右キーと
+見出しの「Yuami」「Yumark」をクリックするか、見出しにフォーカスして左右キーと
 Enter で切り替える。両方の編集内容が残り、組版用の Wasm と書体は最初に
 Yumark を選んだときだけ読み込む。エディタのフォント、行間、字下げ幅、構文の配色は
 [共通のスタイル](preview/editor.css)で指定し、Yumark では長い行を画面幅で折り返す。
@@ -38,7 +38,7 @@ Yumark の「紙面編集」をオンにして、本文の文字の左右をク�
 
 ## 言語と配色
 
-画面上部の「日本語」「English」と「自動」「ライト」「ダーク」は Yulang と Yumark で共通。
+画面上部の「日本語」「English」と「自動」「ライト」「ダーク」は Yuami と Yumark で共通。
 「自動」は OS の配色に追従する。Yumark の紙面と PDF はどの配色でも白いまま。
 配色を変えても再組版せず、生成した PDF は引き続き保存できる。
 
@@ -285,8 +285,8 @@ multi-shot 継続による探索を扱う。ブラウザーの例数と移植済
 リポジトリ直下で次を実行する。
 
 ```sh
-cargo build --locked -p yu-core --features syntax --bin yulang
-timeout 45s node web/playground/scripts/originals.mjs "$d/old-js" target/debug/yulang
+cargo build --locked -p yu-core --features syntax --bin yuami
+timeout 45s node web/playground/scripts/originals.mjs "$d/old-js" target/debug/yuami
 ```
 
 - 全 19 例で、画面から読み込むファイルの内容を旧版の文字列と照合する。

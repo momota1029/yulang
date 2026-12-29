@@ -1,6 +1,11 @@
 //! Ordinary script control flow, §5.2–5.5. The argument of a handler
 //! runs inside the delimiter. Its arms and unwrapped continuations do not.
-use super::super::{children, declarations, expressions::strip, one_value_name, value_name};
+use super::super::{
+    children, declarations,
+    expressions::strip,
+    modules::{EffectNames, EffectSlot},
+    one_value_name, value_name,
+};
 use super::*;
 use crate::{
     effect::{Mark, call::Permission},
@@ -28,12 +33,15 @@ pub(super) use errors::ErrorHandler;
 pub(super) use errors::Tag;
 mod escape;
 mod file;
+pub(super) use file::path;
 mod fresh;
 mod graph;
 mod late;
+mod list_cell;
 mod local;
 mod methods;
 mod net;
+pub(super) use net::bytes;
 mod system;
 pub(super) use methods::Receiver;
 pub(super) mod packet;
@@ -82,6 +90,10 @@ pub(super) struct Effects {
     replies: HashMap<usize, reply::Sites>,
     parents: HashMap<usize, Rc<Vec<u64>>>,
     closures: HashMap<usize, Rc<[escape::Alternative]>>,
+    item_cells: HashMap<usize, list_cell::Lifetime>,
+    // Recipe tag -> declaring cell and recipe index. A join preserves
+    // tags, including each packet's original field layout.
+    item_owners: HashMap<usize, (usize, usize)>,
     trees: HashMap<usize, Rc<tail::Tree>>,
     // A data-only recipe is independent of the current captures. A
     // function payload, by contrast, keeps its own protection history.
@@ -165,6 +177,7 @@ enum Port {
     Closure(usize),
     Variant(usize),
     Product(usize),
+    Choice(usize),
     Never,
 }
 
@@ -192,9 +205,16 @@ impl Effects {
     // has had a chance to catch it. Keep its range in the caller's
     // source, just as for immediate diagnostics from imported bodies.
     pub(super) fn locate_sends(&mut self, first: usize, body: &Node, site: &Node) {
-        if first < self.sends.len() && body.ancestors().last() != site.ancestors().last() {
+        if first >= self.sends.len() {
+            return;
+        }
+        let caller = site.ancestors().last();
+        if body.ancestors().last() != caller {
             for send in &mut self.sends[first..] {
-                send.site = site.clone();
+                // A forced argument can already point into the caller.
+                if send.site.ancestors().last() != caller {
+                    send.site = site.clone();
+                }
             }
         }
     }
@@ -207,9 +227,9 @@ impl Effects {
             .any(|&pc| self.parents[&pc].contains(&parent) && env.visible.admits(pc, parent))
     }
 
-    pub fn closed(&self) -> Check<()> {
+    pub(super) fn unhandled(&self) -> Option<(&Node, Diagnostic)> {
         if self.sends.is_empty() {
-            return Ok(());
+            return None;
         }
         // A saved continuation can move its strict suffix under a
         // different handler. Check every published copy at its own PC;
@@ -220,17 +240,10 @@ impl Effects {
             .flat_map(graph::Routes::transferred)
             .copied()
             .collect();
-        if let Some(q) = self
-            .sends
-            .iter()
-            .find(|q| !transferred.contains(&q.pc) && self.catalog.terminal(q.operation).is_none())
-        {
-            return Err(error(
-                &q.site,
-                Cause::Unhandled(self.catalog.ops[q.operation].mark.clone()),
-            ));
-        }
-        Ok(())
+        let q = self.sends.iter().find(|q| {
+            !transferred.contains(&q.pc) && self.catalog.terminal(q.operation).is_none()
+        })?;
+        Some((&q.site, self.catalog.unhandled(q.operation, &q.site)))
     }
 }
 
@@ -299,6 +312,7 @@ impl Driver<'_> {
             Data::Sequence(i) => Ok(Port::Sequence(i)),
             Data::Pending(i) => Ok(Port::Pending(i)),
             Data::Closure(i) => Ok(Port::Closure(i)),
+            Data::Choice(i) => Ok(Port::Choice(i)),
             v @ Data::Restricted(..) if let Some(p) = self.return_alias(&v) => Ok(p),
             Data::Variant(i, None) => Ok(Port::Variant(i)),
             Data::Variant(i, _) if self.data_tree(i).is_some() => Ok(Port::Variant(i)),
@@ -418,10 +432,7 @@ impl Driver<'_> {
             if let Some(&query) = self.effects.catalog.layout.get(&operation) {
                 return self.layout_query(query, arg, site);
             }
-            return Err(error(
-                site,
-                Cause::Unhandled(self.effects.catalog.ops[operation].mark.clone()),
-            ));
+            return Err(self.effects.catalog.unhandled(operation, site));
         }
         if let Some((index, action)) = self.junction_target(env, operation) {
             return self.junction_operation(index, action, arg, site);
@@ -449,7 +460,12 @@ impl Driver<'_> {
         }
         let sig = &self.effects.catalog.ops[operation];
         let (input, output, parent) = (sig.input, sig.output, sig.mark.parent);
-        let arg = sig.payload.cross(env, arg, &mut self.effects.crossings);
+        let arg = sig.payload.cross(
+            env,
+            arg,
+            self.casts.module(site),
+            &mut self.effects.crossings,
+        );
         if let Some(action) = self.effects.testing.get(&operation).cloned()
             && !self.effects.active.iter().any(|id| {
                 self.effects.parents[id].contains(&parent) && env.visible.admits(*id, parent)
@@ -580,6 +596,7 @@ impl Driver<'_> {
                     | HostOp::Hdf5(..)
                     | HostOp::ReadStream(_)
                     | HostOp::System(..)
+                    | HostOp::Window
                     | HostOp::Resource
                     | HostOp::Clock
                     | HostOp::File(..)
@@ -680,6 +697,13 @@ impl Driver<'_> {
                 } else {
                     Port::Variant(to)
                 }
+            }
+            Port::Choice(i) => {
+                let to = self.copy_closure(i, site)?;
+                if wrap {
+                    self.effects.recursive.entry(k.owner).or_default().push(to);
+                }
+                Port::Choice(to)
             }
             Port::Closure(i) => {
                 // Direct tail transfers never inspect this provisional
@@ -823,7 +847,8 @@ impl Port {
         | Self::Pending(i)
         | Self::Closure(i)
         | Self::Variant(i)
-        | Self::Product(i) = self
+        | Self::Product(i)
+        | Self::Choice(i) = self
         {
             Some(i)
         } else {
@@ -843,6 +868,7 @@ impl Port {
             Self::Pending(i) => Data::Pending(i),
             Self::Closure(i) => Data::Closure(i),
             Self::Variant(i) | Self::Product(i) => Data::Variant(i, None),
+            Self::Choice(i) => Data::Choice(i),
             Self::Scalar(i, tag) => match ty {
                 Some(Ty::Handle(_, name)) => net::handle(name, i),
                 Some(Ty::Scalar(b)) => Data::Scalar(b, Expr::Read(i + 1)),

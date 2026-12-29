@@ -1,5 +1,5 @@
 //! Render real markup for the first frame, including all Inbox contents.
-use super::{escape, wasm};
+use super::{Assets, WebMode, escape, script_tag, wasm};
 use anyhow::{Context, Result, ensure};
 use std::{collections::BTreeMap, fs, path::Path};
 use yumark_app::{App, screen::Node};
@@ -7,9 +7,9 @@ use yumark_app::{App, screen::Node};
 pub(super) fn build(
     source: &Path,
     input: &Path,
-    temp: &Path,
-    dir: &Path,
-    mode: &str,
+    assets: Assets<'_>,
+    mode: WebMode,
+    external: bool,
 ) -> Result<String> {
     let text = fs::read_to_string(source)?;
     let app = App::new(&text).map_err(anyhow::Error::msg)?;
@@ -20,7 +20,7 @@ pub(super) fn build(
             .context("expected UTF-8 title")?,
     )?;
     let mut templates = String::new();
-    let (first, state, host) = if mode == "--precompute" {
+    let (first, state, host) = if mode == WebMode::Precompute {
         let pages = app.precompute().map_err(anyhow::Error::msg)?;
         let first = pages.first().context("empty page graph")?;
         let initial = render(&first.screen, Some(&first.next))?;
@@ -36,7 +36,7 @@ pub(super) fn build(
         )
     } else {
         let first = render(app.screen(), None)?;
-        let loader = wasm::loader(&text, &app, temp, dir, mode == "--standalone")?;
+        let loader = wasm::loader(&text, &app, assets, mode, external)?;
         (
             first,
             format!("data-revision=\"{}\"", app.revision()),
@@ -45,18 +45,19 @@ pub(super) fn build(
     };
     let css = include_str!("../../web/screen.css");
     let layout = include_str!("../../web/layout.js");
+    let script = script_tag(external.then_some(assets), format_args!("{layout}\n{host}"))?;
     Ok(format!(
         concat!(
             "<!doctype html><html lang=ja><meta charset=utf-8>",
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">",
             "<title>{0}</title><style>{1}</style>",
             "<noscript><style>body{{padding-bottom:0}}button{{display:none}}.inbox::before{{content:attr(data-title)}}</style></noscript>",
-            "<body><header><h1>{0}</h1><span role=\"status\"></span></header>",
+            "<body><span role=\"status\"></span>",
             "<aside hidden><span role=\"alert\"></span><button id=\"discard\" hidden>入力を戻す</button></aside>",
             "<main><nav aria-label=\"Inbox\" hidden></nav><div id=\"screen\" tabindex=\"-1\" {2}>",
-            "{3}</div></main>{4}<script>{5}\n{6}</script></body></html>",
+            "{3}</div></main>{4}{5}</body></html>",
         ),
-        title, css, state, first, templates, layout, host
+        title, css, state, first, templates, script
     ))
 }
 

@@ -5,7 +5,7 @@
 
 ## `for`
 
-```yulang
+```yuami
 for x in 0..10:
     say x
 ```
@@ -15,7 +15,7 @@ body は関数に落ちる。**`for` 式の値は、常に `()`**。値を返し
 
 ### 範囲は閉区間
 
-```yulang
+```yuami
 for x in 0..10:      // 11 回(0 から 10 まで)
     say x
 
@@ -30,7 +30,7 @@ for x in 0..<10:     // 10 回(0 から 9 まで)
 
 ## `last` / `next` / `redo`
 
-```yulang
+```yuami
 for x in 0..:
     if x == 10: last      // ループを抜ける
 ```
@@ -44,7 +44,7 @@ for x in 0..:
 これらは prelude で定義された名前で、`loop` effect の操作を呼ぶ。`for x in xs: body` は、標準ライブラリの `loop::for_in xs (\x -> body)` に展開される。
 `for_in` が `last` / `next` / `redo` の handler を持つので、`for` の中でだけ効く。使える場所に構文上の制限は無く、handler を作れば自分で捕まえられる。
 
-```yulang
+```yuami
 for x in 0..:
     sub:
         if x == 3: last     // sub は last を捕まえないので、外側の for に届く
@@ -56,7 +56,7 @@ for x in 0..:
 
 ## label
 
-```yulang
+```yuami
 for 'outer x in 0..:
     for y in 0..:
         if y == 3: last 'outer
@@ -72,7 +72,7 @@ for 'outer x in 0..:
 
 ## `sub` と `return`
 
-```yulang
+```yuami
 sub:
     for x in 0..:
         if x == 5: return x
@@ -81,7 +81,7 @@ sub:
 
 `sub:` は、早期 return の範囲を作る。`return value` は、直近の `sub:` から抜ける。値なしの `return` は `()` を返す。
 
-```yulang
+```yuami
 my find_negative xs =
     sub:
         for x in xs:
@@ -92,7 +92,7 @@ my find_negative xs =
 - 関数や lambda に**暗黙の `sub` は無い**。`return` は、それを呼んだ地点を囲んでいる直近の `sub:` が受け取る。
 - 呼ばれた関数の中で `return` しても、呼び出し元の `sub:` の中なら、そこへ抜ける(effect の通常の動作)。囲む `sub:` が全く無ければ、`return` の effect が受け手なしで残り、型に現れる。
 
-```yulang
+```yuami
 my check x = if x < 0: return x      // check の中の return
 
 sub:
@@ -104,7 +104,7 @@ sub:
 
 どの `sub:` に届くかを、名前で決めたいときは、label を付ける。
 
-```yulang
+```yuami
 sub 'done:
     'done.return 42
     0
@@ -117,7 +117,7 @@ sub 'done:
 
 `case 'label value:` と `catch 'label action:` は、arm の集合全体に再帰の名前を付ける。body から `'label.again x` を呼ぶと、同じ arm の集合が `x` に再適用される。
 
-```yulang
+```yuami
 my result = case 'count 3:
     0 -> "done"
     n -> 'count.again (n - 1)      // 再帰。`again 'count (n - 1)` とも書ける
@@ -128,7 +128,7 @@ label は、個々の arm ではなく、arm の集合に属する。
 
 ## 局所の参照: `$x` と `&x`
 
-```yulang
+```yuami
 my incremented =
     my $count = 0
     &count = $count + 1
@@ -139,7 +139,7 @@ my incremented =
 - 参照を作る書き方は 2 つだけ。`my $count = 0`(初期値から新しい参照を作る)と、`my &count = &other`(既にある参照を別名で束縛する)。普通の `my n = 0` は不変の値で、`$n` / `&n` は書けない。
 - 参照は第一級の値で、関数に渡すことも、返すことも自由にできる。
 
-```yulang
+```yuami
 my incr &r = &r = $r + 1       // 参照を引数に取る
 my pick c &a &b = if c: &a else: &b     // 選んだ参照を返す
 ```
@@ -149,7 +149,7 @@ my pick c &a &b = if c: &a else: &b     // 選んだ参照を返す
 `my $a = a; b` は、`&a::run a (\&a -> b)` の形に直される。`&a::run` が handler で、`b` が `&a` を受け取る lambda の本体になる。
 そのため、`&a` を scope の外へ持ち出すと、対応する handler が無いので、変数操作の effect が回収されずに残り、型エラーになる。`&a::run` は利用者が直接呼んでよい。
 
-```yulang
+```yuami
 &a::run 0 (\&a ->
     &a = $a + 1
     $a)
@@ -163,14 +163,14 @@ my pick c &a &b = if c: &a else: &b     // 選んだ参照を返す
 `do` は、**後ろに続く文を継続(lambda)として切り出し、`do` の位置に渡す**印。
 `my 名前 = 式` の右辺に `do` を書くと、`名前` が lambda の引数になり、残りの文が本体になる。
 
-```yulang
+```yuami
 my a = f(g do)
 b
 // 同じ意味:
 f(g \a -> b)
 ```
 
-```yulang
+```yuami
 my x = effectful do
 rest
 // 同じ意味:

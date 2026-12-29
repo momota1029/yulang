@@ -1,0 +1,13 @@
+version	task	instructions
+paired-ir	captured	587407277
+paired-ir	global	574604745
+paired-ir	increment	1796691
+paired-ir	local	564932
+paired-ir	mask	388115674
+paired-ir	two	23406735
+cells-ir	captured	566684
+cells-ir	global	563856
+cells-ir	increment	1796691
+cells-ir	local	564922
+cells-ir	mask	26006771
+cells-ir	two	23406752

@@ -1,15 +1,15 @@
 # はじめに
 
-Yulang は、制御の仕組みをライブラリとして書ける関数型言語です。
+Yuami は、制御の仕組みをライブラリとして書ける関数型言語です。
 早期 return、非決定的な探索、可変な束縛、エラーの送出は、どれも algebraic effect という一つの仕組みの上に乗っています。
 型は推論されるので、注釈はほとんど要りません。
 
 ::: warning プレビュー版
-これは Yulang 0.2.0 のプレビュー版です。処理系は作り直しの途中で、言語の一部はまだ動きません。
+これは Yuami 0.2.0 のプレビュー版です。処理系は作り直しの途中で、言語の一部はまだ動きません。
 このガイドに載せた例は、すべて今の処理系で実行して出力を確かめたものです。
 :::
 
-```yulang
+```yuami
 say: if all [1, 2, 3] < any [4, 5, 6]:
     "found a pair"
 else:
@@ -25,7 +25,7 @@ found a pair
 
 同じ仕組みで、非決定的な探索も書けます。
 
-```yulang
+```yuami
 say: {
     my a = each 1..
     my b = each a<..
@@ -47,7 +47,7 @@ just (3, 4, 5)
 
 いちばん手軽なのは <a href="/" target="_self">Playground</a> です。ブラウザの中で処理系が動きます。
 
-手元で動かすときは、`yulang` コマンドをインストールします。
+手元で動かすときは、`yuami` コマンドをインストールします。
 
 ```sh
 curl -fsSL https://yulang.momota.pw/install.sh | sh
@@ -59,23 +59,23 @@ Windows では PowerShell で次を実行します。
 irm https://yulang.momota.pw/install.ps1 | iex
 ```
 
-`~/.yulang/bin` に入り、`PATH` に追加されます。
+`~/.yuami/bin` に入り、`PATH` に追加されます。すでに `~/.yulang` がある場合は `~/.yulang/bin` を使います。
 ソースからビルドする場合は、リポジトリを取得して
-`cargo build --release --locked -p yu-core --features syntax --bin yulang` を実行します（Rust のツールチェーンが必要です）。
+`cargo build --release --locked -p yu-core --features syntax --bin yuami` を実行します（Rust のツールチェーンが必要です）。
 
-`yulang` で、ファイルを実行したり型を調べたりできます。
+`yuami` で、ファイルを実行したり型を調べたりできます。
 
 ```sh
-yulang run hello.yu            # 実行する
-yulang check --types hello.yu  # 型検査をして、公開した束縛の型を表示する
-yulang test hello.yu           # テストを実行する
+yuami run hello.yu            # 実行する
+yuami check --types hello.yu  # 型検査をして、公開した束縛の型を表示する
+yuami test hello.yu           # テストを実行する
 ```
 
 ## 最初のプログラム
 
 `say` は値を一行で表示します。
 
-```yulang
+```yuami
 say "Hello, World"
 say: 1 + 2
 ```
@@ -91,7 +91,7 @@ Hello, World
 
 `my` で名前を付けます。左辺に引数を並べると関数になります。
 
-```yulang
+```yuami
 my double x = x + x
 my add x y = x + y
 say: double 21
@@ -109,7 +109,7 @@ say: add 1 2
 - `our` — 囲んでいるモジュールの中で見える
 - `pub` — モジュールの外へ公開する
 
-`pub` にした束縛は、`yulang check --types` が推論した型を表示します。
+`pub` にした束縛は、`yuami check --types` が推論した型を表示します。
 たとえば `pub double x = x + x` には、次の型が付きます。
 
 ```text

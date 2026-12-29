@@ -6,6 +6,31 @@ const SOURCES: &str =
     "use std::bioc::delayed::*\nuse std::bioc::sparse::*\nuse std::bioc::scaled::*\n";
 
 #[test]
+fn contiguous_reads_start_at_the_first_selected_row_without_expanding_the_axis() {
+    let src = r#"my n = 9007199254741011
+my m = sparse_columns n 3 [0,1,4,4] [0,4,n-3,n-1] [1.0,8.0,-4.0,7.0]
+m.matrix_region (n-3) 1 3 2
+matrix_region (n-2) 0 2 3 m.delayed_sparse
+my d = delayed 9 8: \i j ->
+    if i < 5 or i > 6 or j < 3 or j > 4: builtin::abort "extra cell"
+    10.0*i+j
+d.matrix_region 5 3 2 2
+(d.matrix_region 9 0 0 8,d.matrix_region 0 8 2 0)
+my wide = delayed 0 n: \i j -> builtin::abort "empty axis"
+(wide.realize,wide.matrix_region 0 0 0 n,wide.map_col_blocks n (\i rows -> builtin::length rows))"#;
+    assert_eq!(
+        roots(&format!("{SOURCES}{src}")),
+        [
+            "[[-4.0, 0.0], [0.0, 0.0], [7.0, 0.0]]",
+            "[[0.0, 0.0, 0.0], [0.0, 7.0, 0.0]]",
+            "[[53.0, 54.0], [63.0, 64.0]]",
+            "([], [[], []])",
+            "([], [], [0])",
+        ]
+    );
+}
+
+#[test]
 fn both_axes_can_fold_into_rows_with_an_unannotated_empty_seed() {
     let src = r#"use std::bioc::delayed::*
 use std::bioc::matrix::*
@@ -149,6 +174,9 @@ fn block_and_scale_errors_are_detected_before_unnecessary_reads() {
     for (source, reason) in [
         (r#"d.fold_col_blocks 0 1 (\s i x -> 2)"#, "block size"),
         (r#"d.map_row_blocks (-1) (\i x -> i)"#, "block size"),
+        ("d.matrix_region 2 0 2 2", "region out of bounds"),
+        ("d.matrix_region 0 3 0 0", "region out of bounds"),
+        ("d.matrix_region 1 0 (-1) 0", "region out of bounds"),
         ("(d.delayed_subset [1] [0,3]).rows", "out of bounds"),
         ("column_scale [0.0] [0.0]", "invalid column scale"),
         (

@@ -30,6 +30,55 @@ say: find_all "x" "abc""#,
 }
 
 #[test]
+fn capture_zero_is_the_match_and_an_empty_group_is_present() {
+    check(
+        r#"use std::text::regex::captures
+say: captures "(a)?()(β)" "zββ"
+say: captures "(a)" "b"
+say: captures "" ""
+say: captures "(?:x)(?<a>α)|b" "xyb"
+say: captures "(?:x)(?<a>α)|b" "xαb"
+say: captures "e(\\p{M})" "e\u{301}"
+case captures "e(\\p{M})" "e\u{301}":
+    result::ok [just whole, just part] -> say (whole == "e\u{301}", part == "\u{301}")
+    _ -> say false"#,
+        concat!(
+            "ok [just \"β\", nil, just \"\", just \"β\"]\n",
+            "ok []\nok [just \"\"]\nok [just \"b\", nil]\n",
+            "ok [just \"xα\", just \"α\"]\n",
+            // §7.6 quotes constructor arguments, including combining marks.
+            "ok [just \"e\\u{301}\", just \"\\u{301}\"]\n(true, true)\n",
+        ),
+    );
+    check(
+        r#"case std::text::regex::captures "(" "abc":
+    result::ok _ -> say false
+    result::err why -> say: why.len > 0"#,
+        "true\n",
+    );
+}
+
+#[test]
+fn capture_interface_is_complete_without_a_concrete_call() {
+    let lib = Prelude::standard().unwrap();
+    let src = "use std::text::regex::captures\npub pick p s = captures p s";
+    for _ in 0..2 {
+        let script = lib.compile_script(src.into()).unwrap();
+        assert_eq!(
+            script.schemes()[0].1.to_string(),
+            "str -> str -> result (list (opt str)) str"
+        );
+    }
+    for src in [
+        r#"say: std::text::regex::captures 4 "x""#,
+        r#"say: std::text::regex::captures "x" true"#,
+        "use std::text::regex::*\nsay: builtin::regex_captures \"x\" \"x\"",
+    ] {
+        assert!(lib.compile_script(src.into()).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn matching_uses_unicode_scalars_inside_grapheme_clusters() {
     check(
         r#"say: std::text::regex::find "e" "e\u{301}"

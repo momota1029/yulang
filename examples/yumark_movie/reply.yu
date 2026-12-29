@@ -1,0 +1,27 @@
+use std::mark::music::*
+use std::mark::score::*
+use std::mark::performance::*
+use std::mark::movie::*
+
+my question() =
+    note 0 2
+    phrase: read_score("9 7")
+    note 14 2
+
+my dialogue = transcribe:
+    question()
+    pause 2
+    replay retrograde: question()
+    pause 2
+
+my player = pan (ramp 8 (-80) 80): track("wood",dialogue)
+my song = reverb 35: echo 2 3 player
+write_audio 110
+conduct song
+
+mod test:
+    my pitches =
+        my steps = dialogue.events.map: \e -> e.tones[0].step
+        [0,9,7,14,14,7,9,0] assert_eq steps
+    my voices = 4 assert_eq builtin::length(parts song)
+    my duration = 11.0 assert_eq beats song

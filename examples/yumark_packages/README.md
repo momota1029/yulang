@@ -83,7 +83,7 @@ DOI があれば DOI を使い、なければ URL を使う。独自の書式関
 リポジトリのルートで、標準書体を使える環境から次のように実行する。
 
 ```sh
-yulang examples/yumark_packages/notes/main.yu -o notes.pdf
+yuami examples/yumark_packages/notes/main.yu -o notes.pdf
 math_pdf --html examples/yumark_packages/notes/main.yu notes.html
 cargo test -p yu-core --features syntax --test yumark_chapters mark:: -- --test-threads=2
 ```

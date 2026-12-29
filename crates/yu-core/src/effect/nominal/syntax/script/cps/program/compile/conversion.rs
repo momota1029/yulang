@@ -1,6 +1,7 @@
 //! Numeric representation follows a fixed annotation. A candidate type
 //! for an unchosen conditional or a default is not a demand.
 use super::*;
+use crate::effect::nominal::syntax::script::{lists, symbols};
 
 impl Compiler<'_> {
     pub(super) fn cast(&mut self, x: Src, ty: Option<Shape>) -> Src {
@@ -104,6 +105,13 @@ impl Compiler<'_> {
                 .filter(|t| matches!(t, Base::Rat | Base::Float))
                 .map(Shape::Number));
         };
+        if group.kind() == K::TypePathTail
+            && let Some(arg) =
+                lists::list_argument(self.lib, self.namespace.map(|(link, _)| link), ty, false)
+        {
+            let item = self.argument_shape(&one(&arg, K::TypeExpression)?, depth + 1)?;
+            return Ok(item.map(|shape| Shape::List(Arc::new(shape))));
+        }
         if group.kind() == K::TypeApplyArgument {
             let Some(name) = plain_identifier(ty) else {
                 return Ok(None);
@@ -129,6 +137,17 @@ impl Compiler<'_> {
         }
         if parts.next().is_some() {
             return Ok(None);
+        }
+        if group.kind() == K::PolymorphicVariantType {
+            let mut shapes = Vec::new();
+            for tag in group.children() {
+                if let Some(payload) = symbols::payload(&tag)?
+                    && let Some(shape) = self.argument_shape(&payload, depth + 1)?
+                {
+                    shapes.push((format!(":{}", identifier(&tag)?).into(), shape));
+                }
+            }
+            return Ok((!shapes.is_empty()).then(|| Shape::Variant(shapes.into())));
         }
         if group.kind() == K::NamedRecordType {
             return self.record_view(&group, depth);
@@ -184,6 +203,58 @@ impl Compiler<'_> {
             Ok(c.call(dst, Src::Up(0), &[x]))
         })?;
         Ok(Some(Shape::Callback(id)))
+    }
+
+    // A list passes the same parameter contract to each element.
+    // Resolve the path to each annotated callback through products and
+    // tags. Nominal data already have their own layout grants.
+    pub(super) fn parameter_grants(&mut self, ty: &Node) -> Check<PayloadGrants> {
+        self.payload_grants(ty, 0)
+    }
+
+    fn payload_grants(&mut self, ty: &Node, depth: usize) -> Check<PayloadGrants> {
+        let link = self.namespace.map(|(link, _)| link);
+        let Some(parameter) = symbols::Parameter::read(self.lib, link, ty) else {
+            return Ok(Box::default());
+        };
+        if depth >= 96 {
+            return Err(unsupported(ty));
+        }
+        let mut grants = Vec::new();
+        let root = parameter.root();
+        for (index, field) in root.children().enumerate() {
+            let (key, payload) = match root.kind() {
+                K::PolymorphicVariantType => {
+                    let Some(payload) = symbols::payload(&field)? else {
+                        continue;
+                    };
+                    let tag = GrantKey::Tag(format!(":{}", identifier(&field)?).into());
+                    if let Some(grant) = self.field_grant(Some(&payload))? {
+                        grants.push((tag, grant));
+                        continue;
+                    }
+                    (tag, payload)
+                }
+                K::NamedRecordType if field.kind() == K::NamedRecordTypeClose => break,
+                K::NamedRecordType => {
+                    let (name, _) =
+                        crate::effect::nominal::syntax::script::product::field_name(&field)?;
+                    (
+                        GrantKey::Field(name.into()),
+                        one(&field, K::TypeExpression)?,
+                    )
+                }
+                K::ParenthesizedTypeGroup => (GrantKey::Index(index), field),
+                _ => return Err(unsupported(root)),
+            };
+            let inner = self.payload_grants(&payload, depth + 1)?;
+            if !inner.is_empty() {
+                let index = self.permission(&[]);
+                self.p.tag_permissions.insert(index, inner);
+                grants.push((key, index));
+            }
+        }
+        Ok(grants.into_boxed_slice())
     }
 
     // Read the row of the field's own codomain. A callback passed

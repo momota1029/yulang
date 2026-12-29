@@ -1,0 +1,96 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::drawing::*
+use std::stats::numeric::root
+mod layout3;
+use layout3::*
+mod shelf;
+mod robot;
+mod scenes;
+mod project;
+
+my read(body:[layout_error] _) = case (layout_error::wrap body):
+    ok value -> value
+    err e -> builtin::abort e.show
+
+// Round once for labels. All measurements and plots keep the full values.
+my mm(x:float) =
+    my raw = (abs3(x)*100+0.5).show
+    my whole = case raw.split_once ".":
+        just (n,_) -> n
+        nil -> raw
+    case whole.to_int:
+        nil -> builtin::abort raw
+        just n ->
+            my q = builtin::int_div(n,100)
+            my r = n-100*q
+            my prefix = if x < 0 and n > 0: "−" else: ""
+            my pad = if r < 10: "0" else: ""
+            prefix+q.show+"."+pad+r.show
+
+my navy = ink 31 45 73
+my teal = ink 0 117 115
+my rose = ink 190 49 83
+my guide = pen(width=42,ink 204 218 221)
+my examples = read: scenes::poses()
+my plate = drawing 40800 20400:
+    my column(ex:scenes::example3,x:float,label:str) =
+        my u = ex.model
+        my foot = read: locate3 u "toy/body/feet"
+        my tie = read: locate3 u scenes::follower
+        fill ink(245,245,241): ellipse(pt(x,15600),4400,340)
+        project::front3(u,pt(x-65*foot.x,15600),65)
+        text_at(ink=navy,size=1100,pt(x,17800),label)
+        text_at(ink=rose,size=930,pt(x,19500),"(%{mm tie.x},  %{mm tie.y},  %{mm tie.z})")
+    column examples[0] 6800 "左向き　１秒"
+    column examples[1] 20400 "正面　０秒"
+    column examples[2] 34000 "右向き　３秒"
+
+// Include the endpoint once for the graph. The clip loops at this instant.
+my keys = read: (0..<(scenes::count+1)).map scenes::measure
+my tie_x(s:scenes::sample3) = s.tie.x-keys[0].tie.x
+my rise(s:scenes::sample3) = s.chin.position.z-keys[0].chin.position.z
+my trace = drawing 40800 21400:
+    my time n = 3800.0 + 35600.0*n/scenes::count
+    my axis y = paint guide: line(pt(time 0,y),pt(time scenes::count,y))
+    for t in 0..<5:
+        my x = time(t*scenes::fps)
+        paint guide: line(pt(x,3000),pt(x,9900))
+        paint guide: line(pt(x,13700),pt(x,18200))
+        text_at(ink=navy,size=920,pt(x,20200),t.show+" 秒")
+    my chart title color y base scale f =
+        my pos(s:scenes::sample3) = pt(time s.index,base-scale*f(s))
+        text_at(align="start",size=1120,ink=color,pt(200,y),title)
+        axis base
+        paint pen(width=128,color): polyline: keys.map pos
+        for i in [1,3]: fill color: circle(pos keys[i*scenes::fps],235)
+    my tick y label = text_at(align="end",ink=navy,size=880,pt(3220,y+265),label)
+    tick 3500 "右 30"
+    tick 6500 "0"
+    tick 9500 "左 30"
+    tick 14200 "2"
+    tick 18200 "0"
+    chart "結び目の左右の移動量  (mm)" rose 1350 6500 100 tie_x
+    chart "あごの支点の上昇量  (mm)" teal 12100 18200 2000 rise
+
+my far = mm: tie_x keys[3*scenes::fps]
+my high = mm: rise keys[scenes::fps]
+my relative = apply3(inverse3(keys[0].chin),keys[0].tie)
+my local = "手前へ %{mm(-relative.y)} mm、上へ %{mm relative.z} mm"
+
+write_japanese(running="立体の向き", manuscript::get())
+
+...
+
+\title: 首をかしげると、リボンはどう動く？
+
+両足を床につけたまま、顔を左右に30度ずつ振る。少し遅れて同じ側に10度かしげる。頭とリボンを一組にして、あごを支点に回した。
+
+\plate;
+
+結び目の位置を右、奥、上の順に mm で示した。正面から左右へ \far; mm ずつ動く。頭から見ると常にあごから \local; にある。
+
+\trace;
+
+頭を傾けると、あごの平らな底面が首に食い込む。首の上に小さな台を置き、底面が台の端に触れるところまで支点を上げた。最も傾いたときの上昇量は \high; mm。

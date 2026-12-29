@@ -1,0 +1,51 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::manifold::*
+use std::bioc::manifold::*
+use std::mark::drawing::*
+use std::bioc::isomap::*
+
+// An arc of length one subtends 25 degrees.
+my radius = 180.0/(25.0*3.141592653589793)
+my n = 48
+my u i = builtin::int_mod i 12
+my v i = builtin::int_div i 12
+my along i = 1.0*u(i)+0.012*u(i)*(11-u(i))
+my height i = 1.19*v(i)+0.015*v(i)*v(i)
+my sample i =
+    my a = (along i)*25.0-45.0
+    [radius*cos_deg(a),radius*sin_deg(a),height i]
+my data = (0..<n).map sample
+my front = data.map: \p -> [p[0],p[2]+0.14*p[1]]
+my flat = (0..<n).map: \i -> [along i,height i]
+my labels = (0..<n).map: \i -> ["1 to 4","5 to 8","9 to 12"][builtin::int_div(u(i),4)]
+my edges = (0..<44).map: \h ->
+    my i = h+builtin::int_div(h,11)
+    (i,i+1)
+my model = data.isomap 5 2
+my opened = model.coordinates
+my ks = [1,2,3,4,5,6,7,8,9,10]
+my a = flat.embedding_sweep ks front
+my b = flat.embedding_sweep ks opened
+my profiles = front.map_tracks "Front view" "Isomap" labels edges opened
+my detail = a.retention_comparison "Front view" "Isomap" b
+
+my hits (s:embedding_report) = s.shared.fold 0: \a b -> a+b
+if not (hits a[3] == 95 and hits b[3] == 158 and hits b[0] == 26):
+    builtin::abort "unexpected sheet neighborhoods"
+
+write_japanese(running="曲面を平面に戻す", lines=44, manuscript::get())
+
+...
+
+\title: 丸めた紙を点の位置から広げる
+\abstract: 紙に 12 点ずつ 4 列の印を付け、円筒に沿って 275 度まで丸めた。手元にあるのは、丸めたあとの 48 点の立体座標だけとする。紙の端どうしが近づいても、元の並びを取り戻せるだろうか。
+
+\figure:paper[左は手前から見た紙、右は 5 近傍で作った Isomap。線は各列の印を順につなぐ]{\profiles;}
+
+\paper;の左図は奥行きの一部を高さに足して、少し傾けて見た様子を描いた。丸、四角、三角は列の端から 4 点ごとに変えた。右図を作るときは記号も線も使わず、近くの点を結んで、そこをたどる最短距離に合うように点を平面に置いた。
+
+\figure:check[紙の上の近い k 点が各図で残った割合。破線は無作為に選んだ場合の期待値]{\detail;}
+
+各点から近い 4 点を選ぶと、調べる相手は延べ 192 点になる。\check;で元の近所に残ったのは、左の見方で 95 点、右の見方で 158 点だった。ただし一番近い相手に限ると、右図でも同じ相手を指したのは 48 点中 26 点にとどまる。

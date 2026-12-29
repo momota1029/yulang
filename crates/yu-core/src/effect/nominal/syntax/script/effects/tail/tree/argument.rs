@@ -62,8 +62,12 @@ impl Argument {
                 }
                 Data::Variant(slot, None)
             }
+            Self::OptionalField(child) => Data::optional(
+                Self::Leaf.tree_template(d, source, choices),
+                child.tree_template(d, source, choices),
+            ),
             Self::Unit => Data::unit(),
-            Self::Leaf | Self::List(_) => {
+            Self::Leaf | Self::List(_) | Self::Bytes | Self::Path | Self::Char => {
                 let mut allocate = || {
                     if let Some(first) = source {
                         let slot = d.pending_transfer(*first, lists::center(&[]));
@@ -74,6 +78,20 @@ impl Argument {
                         d.pending(lists::center(&[]))
                     }
                 };
+                if *self == Self::Char {
+                    return text::character(Data::Pending(allocate()));
+                }
+                if matches!(self, Self::Bytes | Self::Path) {
+                    // A single reconstructed value owns one octet list.
+                    // Only rows of such values need the length column.
+                    let slot = allocate();
+                    d.list_input(Data::Pending(slot));
+                    return if *self == Self::Path {
+                        effects::path(slot)
+                    } else {
+                        effects::bytes(slot)
+                    };
+                }
                 let Self::List(row) = self else {
                     return Data::Pending(allocate());
                 };
@@ -143,6 +161,10 @@ impl Argument {
         match (self, x) {
             (Self::Leaf, x) => cell(x, false)?,
             (Self::Opt(_), x) => cell(x, true)?,
+            (Self::OptionalField(child), Data::Optional(pair)) => {
+                cell(&pair.0, false)?;
+                child.tree_visit(&pair.1, site, cell)?;
+            }
             (Self::Unit, Data::Tuple(xs)) if xs.is_empty() => (),
             (Self::List(row), Data::Sequence(_) | Data::Pending(_)) if **row == Self::Leaf => {
                 cell(x, false)?

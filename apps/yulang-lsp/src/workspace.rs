@@ -17,7 +17,7 @@ pub struct Workspace {
     pub hierarchical_symbols: bool,
     open: BTreeMap<Url, Document>,
     // TeX belongs to the other editor. Its saved state is required for
-    // synchronization, but it never enters the Yulang analyzer.
+    // synchronization, but it never enters the Yuami analyzer.
     tex: BTreeMap<Url, (Arc<str>, i32)>,
     published: BTreeMap<Url, Value>,
     // Keep the exact snapshots used for chapter diagnostics until an edit.
@@ -305,16 +305,19 @@ impl Workspace {
 }
 
 fn problems(file: &yu_core::effect::nominal::syntax::script::editor::File) -> Vec<Value> {
-    let ranges = positions::ranges(&file.text, file.problems.iter().map(|p| &p.range));
-    file.problems
+    let errors = file.problems.iter().map(|p| (&p.range, &p.message, 1));
+    let warnings = file.warnings.iter().map(|w| (&w.range, &w.message, 2));
+    let items: Vec<_> = errors.chain(warnings).collect();
+    let ranges = positions::ranges(&file.text, items.iter().map(|&(range, ..)| range));
+    items
         .iter()
         .zip(ranges)
-        .map(|(problem, range)| {
+        .map(|((_, message, severity), range)| {
             json!({
                 "range": range,
-                "severity": 1,
+                "severity": severity,
                 "source": "yulang",
-                "message": problem.message,
+                "message": message,
             })
         })
         .collect()
@@ -329,4 +332,31 @@ fn publish(uri: &Url, version: Option<i32>, diagnostics: Vec<Value>) -> Value {
         params["version"] = version.into()
     }
     json!({"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":params})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_ambiguous_join_has_the_severity_of_a_warning() {
+        let source = "struct user_id {raw:int}\ncast(x:user_id): int = x.raw\n\
+                      my c = false\nmy x = if c: 1 else: user_id {raw:7}\n";
+        let analyze = |text: String| {
+            let lib = yu_core::effect::nominal::syntax::Prelude::standard().unwrap();
+            problems(
+                &lib.analyze("main.yu".as_ref(), text.into(), Some(&Default::default()))
+                    .files[0],
+            )
+        };
+        let found = analyze(format!("{source}my y = x\n"));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0]["severity"], 2);
+        assert_eq!(
+            found[0]["range"],
+            json!({"start": {"line": 3, "character": 3}, "end": {"line": 3, "character": 4}})
+        );
+        let refused = analyze(format!("{source}my n:str = x\n"));
+        assert_eq!(refused[0]["severity"], 1);
+    }
 }

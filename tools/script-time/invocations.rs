@@ -47,10 +47,19 @@ fn main() {
             // A binary built without the optional backend would also
             // produce the right numbers. Check the observed path in a
             // separate VM after the last timed sample.
-            #[cfg(any(verify_native, column_counts))]
+            #[cfg(any(verify_native, column_counts, list_counts))]
             {
                 let (bytes, report) = program.observe(65_536).unwrap();
                 assert_eq!(bytes, expected);
+                #[cfg(list_counts)]
+                eprintln!(
+                    "{} {} copied_items={} in_place={} closures={}",
+                    path.file_name().unwrap().to_string_lossy(),
+                    args.next().unwrap().to_string_lossy(),
+                    report.copied_items,
+                    report.in_place,
+                    report.closures,
+                );
                 #[cfg(verify_native)]
                 assert!(
                     report.native_steps > 0 && report.native_steps <= report.grouped_steps,
@@ -79,7 +88,7 @@ fn main() {
                         report.rounded_steps,
                     );
                 }
-                #[cfg(not(column_counts))]
+                #[cfg(all(verify_native, not(column_counts)))]
                 eprintln!(
                     "{} observed {} native steps of {} grouped",
                     path.file_name().unwrap().to_string_lossy(),

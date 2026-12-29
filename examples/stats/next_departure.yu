@@ -1,0 +1,18 @@
+// 運行記録を後から調べ、各停留所で次の出発まで何分あったかを求める。
+use std::stats::dataframe::{dataframe, int_column, masked_int_column, str_column}
+use std::stats::frame_groups::*
+
+my stop = str_column "stop" ["A","B","A","B","A","A","B","A","B"]
+my minute = [0,1,4,5,6,7,9,12,13]
+my leaving = [false,false,true,false,false,true,true,false,true]
+my departure = masked_int_column "departure" minute leaving
+my events = dataframe [stop,int_column "minute" minute,departure]
+
+my stops = events.grouped [0]
+my recorded = events.ints 2
+my upcoming = stops.carry_backward recorded
+my wait = upcoming.zip_present (events.ints 1): \after now -> after-now
+my steps = stops.rows_until_present recorded
+my with_wait = events.with_column: wait.as_column "wait_minutes"
+my report = with_wait.with_column: steps.as_column "rows_until"
+print: report.format_delimited ","

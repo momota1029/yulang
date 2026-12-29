@@ -14,7 +14,7 @@ pub enum Outcome {
     Timeout,
 }
 
-// Nominal tags stay inline. An entire immutable list occupies one slot,
+// Common tags stay inline. An entire immutable list occupies one slot,
 // including when it crosses a handler return or a saved stack window.
 #[derive(Clone)]
 enum Slot {
@@ -30,8 +30,46 @@ enum Slot {
 }
 #[derive(Clone)]
 struct Atom {
-    tag: Option<Key>,
+    tag: Option<LiveTag>,
     value: Value,
+}
+
+// Use one word for the two common indices on 64-bit targets. A
+// word-sized discriminant also lets the enclosing Slot distinguish
+// ordinary scalars without inspecting the value's own discriminant.
+// A large owner or tag keeps its original full-width key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[repr(usize)]
+enum LiveTag {
+    Inline { owner: u32, tag: u32 },
+    Wide(std::rc::Rc<Key>),
+}
+
+impl LiveTag {
+    fn new(key: Key) -> Self {
+        match (u32::try_from(key.owner), u32::try_from(key.tag)) {
+            (Ok(owner), Ok(tag)) => Self::Inline { owner, tag },
+            _ => Self::Wide(std::rc::Rc::new(key)),
+        }
+    }
+
+    fn key(&self) -> Key {
+        match self {
+            Self::Inline { owner, tag } => Key {
+                owner: *owner as usize,
+                tag: *tag as usize,
+            },
+            Self::Wide(key) => **key,
+        }
+    }
+}
+
+// Reuse large digit buffers without inlining the allocation path
+// into every scalar transfer.
+#[cfg(feature = "syntax")]
+#[inline(never)]
+fn copy_integer(to: &mut num_bigint::BigInt, from: &num_bigint::BigInt) {
+    to.clone_from(from);
 }
 
 impl Slot {
@@ -40,16 +78,34 @@ impl Slot {
     }
 
     #[cfg(feature = "syntax")]
+    #[inline]
     fn copy_scalar(&mut self, value: &Value) {
-        if let Value::Num(n) = value
-            && let Self::Atom(old) = self
-            && old.tag.is_none()
-            && let Value::Num(x) = &mut old.value
-        {
-            x.clone_from(n);
-        } else {
-            *self = Self::scalar(value.clone());
+        // The old scalar can stay in place only if it carries no tag.
+        // Use the raw floating bits and preserve the source text allocation.
+        let Self::Atom(Atom {
+            tag: None,
+            value: old,
+        }) = self
+        else {
+            return self.replace_scalar(value);
+        };
+        match (old, value) {
+            (Value::Num(x), Value::Num(y)) => copy_integer(x, y),
+            (Value::Bit(x), Value::Bit(y)) => *x = *y,
+            (Value::Float(x), Value::Float(y)) => *x = *y,
+            (Value::Text(x), Value::Text(y)) => {
+                if !std::sync::Arc::ptr_eq(x, y) {
+                    x.clone_from(y);
+                }
+            }
+            _ => self.replace_scalar(value),
         }
+    }
+
+    #[cfg(feature = "syntax")]
+    #[inline(never)]
+    fn replace_scalar(&mut self, value: &Value) {
+        *self = Self::scalar(value.clone());
     }
 
     fn atom(&self) -> Option<&Atom> {
@@ -108,6 +164,8 @@ struct Machine<'a> {
     frames: Vec<Frame<'a>>,
     #[cfg(feature = "syntax")]
     calls: Option<word::Machine<'a>>,
+    #[cfg(feature = "syntax")]
+    text_scratch: String,
 }
 
 impl Executable {
@@ -125,7 +183,7 @@ impl Executable {
         mut emit: impl FnMut(usize, Option<Key>, &Value) -> Option<()>,
     ) -> Option<Exit<Outcome>> {
         let first = self.0.public();
-        self.0.bodies[..first].get(entry)?.entries[v.kind() as usize].as_ref()?;
+        self.0.public_body(entry)?.entries[v.kind() as usize].as_ref()?;
         if depth == 0 {
             return Some(Exit::Return(Outcome::Timeout));
         }
@@ -135,7 +193,7 @@ impl Executable {
             match machine.eval(self, first + slot, Value::Bit(false), depth)? {
                 Exit::Return(Some(value)) => {
                     let atom = value.atom()?;
-                    emit(slot, atom.tag, &atom.value)?;
+                    emit(slot, atom.tag.as_ref().map(LiveTag::key), &atom.value)?;
                     machine.stack.push(value);
                 }
                 Exit::Return(None) => return Some(Exit::Return(Outcome::Timeout)),
@@ -148,7 +206,7 @@ impl Executable {
             Exit::Abort(msg) => return Some(Exit::Abort(msg)),
         };
         let value = value.take()?;
-        let result = if let Some(key) = value.tag {
+        let result = if let Some(key) = value.tag.as_ref().map(LiveTag::key) {
             let layout = self.0.layout(key.owner)?;
             let (variant, port) = layout.variants.get(key.tag)?;
             Outcome::Tagged {
@@ -171,6 +229,8 @@ pub(crate) mod deferred;
 mod select;
 #[cfg(feature = "syntax")]
 mod sum;
+#[cfg(feature = "syntax")]
+mod text;
 #[cfg(feature = "syntax")]
 mod word;
 #[cfg(feature = "syntax")]
@@ -205,10 +265,13 @@ pub(crate) enum Step {
         input: usize,
         result: usize,
         rule: std::sync::Arc<super::recognizer::Rule>,
+        mode: super::recognizer::Mode,
     },
     Eval(usize),
     // Prepared only after validating the original steps.
     Select(Box<select::Selection>),
+    Assign(select::Assignment),
+    Binary(select::Binary),
     Sum(Box<sum::Sum>),
     // Adjacent initializers of a render chunk or a closed scalar call.
     // No intermediate cell is a control target.
@@ -337,13 +400,18 @@ impl Program {
                 input,
                 result,
                 ref rule,
+                mode,
             } => {
                 let text = Some(super::Union::atom(super::Base::Str));
+                let width = rule.width(mode);
                 mask(input) == text
                     && mask(result) == Some(super::Union::atom(super::Base::Bool))
-                    && (1..=rule.names.len()).all(|i| mask(result + i) == text)
+                    && (1..=width).all(|i| mask(result + i) == text)
+                    && (mode == super::recognizer::Mode::Whole
+                        || (mask(result + 1 + width) == Some(super::Union::atom(super::Base::Int))
+                            && mask(result + 2 + width) == text))
             }
-            Step::Select(_) | Step::Sum(_) => false,
+            Step::Select(_) | Step::Assign(_) | Step::Binary(_) | Step::Sum(_) => false,
             Step::Eval(i) => kind(i) == handlers::Kind::Scalar && mask(i).is_some(),
             Step::EvalRange { start, end } => {
                 start < end
@@ -494,7 +562,7 @@ impl Program {
                     }
                 }
                 Step::List(ref op) => {
-                    if op.read_flat(&mut machine.stack, &mut choices)
+                    if op.read_into(&mut machine.stack, &mut choices, &mut walks)?
                         || op.write_range(&mut machine.stack, &mut choices)
                     {
                         continue;
@@ -513,26 +581,52 @@ impl Program {
                     input,
                     result,
                     ref rule,
+                    mode,
                 } => {
                     let Value::Text(text) = machine.stack.get(input)?.atom()?.value.clone() else {
                         return None;
                     };
-                    let captures = rule.whole(&text);
+                    let found = rule.run(&text, mode);
+                    if mode == super::recognizer::Mode::Prefix {
+                        let pos = result + 1 + rule.width(mode);
+                        *choices.destination(&mut machine.stack, pos)? =
+                            Slot::scalar(Value::Num(found.advance.into()));
+                        *choices.destination(&mut machine.stack, pos + 1)? =
+                            Slot::scalar(Value::Text(found.expected.unwrap_or_default()));
+                    }
                     *choices.destination(&mut machine.stack, result)? =
-                        Slot::scalar(Value::Bit(captures.is_some()));
-                    if let Some(fields) = captures {
+                        Slot::scalar(Value::Bit(found.fields.is_some()));
+                    if let Some(fields) = found.fields {
                         for (i, s) in fields.into_iter().enumerate() {
                             *choices.destination(&mut machine.stack, result + 1 + i)? =
                                 Slot::scalar(Value::Text(s.into()));
                         }
                     }
                 }
+                Step::Assign(ref assignment) => {
+                    assignment.execute(&exe.0, &mut machine.stack, &mut choices, &mut publish)?;
+                }
                 Step::Select(ref run) => {
                     pc += run.execute(&exe.0, &mut machine.stack, &mut choices)? - 1;
                 }
-                Step::Eval(_) | Step::Sum(_) | Step::EvalRange { .. } => {
+                Step::Eval(_) | Step::Sum(_) | Step::Binary(_) | Step::EvalRange { .. } => {
                     let range = match *step {
                         Step::Eval(i) => i..i + 1,
+                        Step::Binary(ref binary) => {
+                            let i = binary.to as usize;
+                            if let Some(result) = binary.evaluate(&exe.0, &machine.stack) {
+                                let x = match result {
+                                    Exit::Return(v) => v,
+                                    Exit::Abort(msg) => return Some(Exit::Abort(msg)),
+                                };
+                                publish(Some(i), &x)?;
+                                *choices.destination(&mut machine.stack, i)? = Slot::scalar(x);
+                                continue;
+                            }
+                            // A miss is side-effect free. Preserve the full evaluator
+                            // for a valid operation on tagged operands.
+                            i..i + 1
+                        }
                         Step::Sum(ref plan) => {
                             plan.advance(&mut machine.stack, &mut choices)?;
                             plan.test..plan.test + 1
@@ -543,7 +637,7 @@ impl Program {
                     for i in range {
                         let (body, bias) = match &self.relocation {
                             Some(map) => map.lookup(first + i, &cursor)?,
-                            None => (exe.0.bodies.get(first + i)?.as_ref(), 0),
+                            None => (exe.0.bodies.get(first + i)?, 0),
                         };
                         let x = if let Some(result) = machine.direct(body, bias) {
                             match result {
@@ -637,15 +731,19 @@ impl<'a> Machine<'a> {
     }
 
     #[cfg(feature = "syntax")]
-    fn direct<'s>(&'s self, body: &'s super::image::Body, bias: isize) -> Option<Exit<Value>> {
+    fn direct<'s>(&'s mut self, body: &'s super::image::Body, bias: isize) -> Option<Exit<Value>> {
+        use super::Op;
+        use num_traits::One;
+
         // Straight scalar initializers never read their dummy argument.
         // Each pattern below ends at Return and leaves the operand stack
         // unchanged. A miss has no side effects, including on a dead arm.
         body.entries[super::Base::Bool as usize].as_ref()?;
+        let stack = &self.stack;
         let read = |op: &'s I| match op {
             I::Push(v) => Some(v),
             I::Capture(i) => {
-                let cell = self.stack.get(i.checked_add_signed(bias)?)?.atom()?;
+                let cell = stack.get(i.checked_add_signed(bias)?)?.atom()?;
                 cell.tag.is_none().then_some(&cell.value)
             }
             _ => None,
@@ -660,14 +758,35 @@ impl<'a> Machine<'a> {
             }
             [x, I::Display, I::Return] => match read(x)? {
                 text @ Value::Text(_) => text,
-                value => return Some(Exit::Return(Value::Text(value.to_string().into()))),
+                value => return Some(Exit::Return(value.display_text())),
             },
             [x, I::Format(spec), I::Return] => return Some(Exit::Return(spec.render(read(x)?)?)),
             [x, I::Cast(to), I::Return] => {
                 return Some(Exit::Return(read(x)?.clone().convert(*to)?));
             }
+            [a, b, I::Op(Op::Append), I::Return] => {
+                return text::append(&mut self.text_scratch, read(a)?, read(b)?).map(Exit::Return);
+            }
             [a, b, I::Op(op), I::Return] => {
                 return op.borrowed(read(a)?, read(b)?);
+            }
+            // Half-open ranges use an inclusive cursor test. Over exact
+            // integers, i > end - 1 iff i >= end, including negative ends.
+            [
+                a,
+                b,
+                I::Push(Value::Num(one)),
+                I::Op(Op::Sub),
+                I::Op(Op::Greater),
+                I::Return,
+            ] if one.is_one() => {
+                let (Value::Num(i), Value::Num(end)) = (read(a)?, read(b)?) else {
+                    return None;
+                };
+                return Some(Exit::Return(Value::Bit(i >= end)));
+            }
+            [code @ .., I::Return] if matches!(code.last(), Some(I::Op(Op::Append))) => {
+                return text::join(&mut self.text_scratch, code, read).map(Exit::Return);
             }
             _ => return None,
         };
@@ -705,14 +824,14 @@ impl<'a> Machine<'a> {
                 I::Load(i) => stack.push(stack[base + i].clone()),
                 I::Capture(i) => stack.push(stack[i.checked_add_signed(bias)?].clone()),
                 I::Make { owner, tag } => {
-                    stack.last_mut()?.atom_mut()?.tag = Some(Key {
+                    stack.last_mut()?.atom_mut()?.tag = Some(LiveTag::new(Key {
                         owner: *owner,
                         tag: *tag,
-                    });
+                    }));
                 }
                 I::Invoke(start) | I::Dispatch { start, .. } => {
                     let slot = if let I::Dispatch { owner, count, .. } = instr {
-                        let key = stack.last_mut()?.atom_mut()?.tag.take()?;
+                        let key = stack.last_mut()?.atom_mut()?.tag.take()?.key();
                         if key.owner != *owner || key.tag >= *count {
                             return None;
                         }
@@ -796,7 +915,7 @@ impl<'a> Machine<'a> {
                     let value = stack.pop()?.take()?.value;
                     stack.push(Slot::scalar(match value {
                         Value::Text(_) => value,
-                        _ => Value::Text(value.to_string().into()),
+                        _ => value.display_text(),
                     }));
                 }
                 I::Index(span) | I::CapturedIndex(span) => {

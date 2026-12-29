@@ -193,7 +193,7 @@ pub(super) fn canonical_statement_contents_from_admission_normalized(
     sequence: crate::sequence::SequenceContext,
 ) -> NormalizedExit {
     let indentation = i.statement_indentation(&item, item_origin, baseline);
-    i.with_statement(indentation, |mut i| {
+    i.with_statement(indentation, baseline, |mut i| {
         let expression = matches!(admission.0, StatementKind::Expression | StatementKind::For);
         let checkpoint = i.state.checkpoint();
         let entry = suffix_marker(i.rb());
@@ -1303,7 +1303,11 @@ fn indented_statement_slot_normalized(
             ambient,
             sequence,
         );
-        if member_doc && matches!(exit, NormalizedExit::Complete(Ok(()), _)) {
+        // A document leaves the following newline unread. Scan the
+        // successor here so the surrounding indented block can continue.
+        if matches!(admission.0, StatementKind::DocComment(_))
+            && matches!(exit, NormalizedExit::Complete(Ok(()), _))
+        {
             let origin = advanced_origin(item_origin, entry, i.rb());
             let (item, _, line) = statement_item_normalized(
                 i.rb(),

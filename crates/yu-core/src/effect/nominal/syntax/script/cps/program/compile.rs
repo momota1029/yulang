@@ -19,6 +19,7 @@ mod consume;
 mod control;
 use control::Control;
 mod conversion;
+mod debug_info;
 mod dictionaries;
 mod effects;
 mod equality;
@@ -42,6 +43,7 @@ pub(super) fn script(
     source: Source<'_>,
     facts: &Facts,
     catalog: Option<&Catalog>,
+    debug: Option<&mut debug::Symbols>,
 ) -> Check<Program> {
     // Decide before running any user code. Step supports built-in
     // cursors and projections, never an arbitrary traversal body.
@@ -49,6 +51,7 @@ pub(super) fn script(
         return Err(unsupported(site));
     }
     let mut c = Compiler {
+        debug,
         lib,
         root,
         facts,
@@ -129,6 +132,11 @@ pub(super) fn script(
             *perm = Permission::Glob;
         }
     }
+    // Keep the original return stack, register contents and loop visits
+    // for the source debugger. The raw calls also handle primitives.
+    if c.debug.is_some() {
+        return Ok(c.p);
+    }
     exits::propagate(&mut c.p);
     primitives::select(&mut c.p);
     linear::select(&mut c.p);
@@ -138,6 +146,7 @@ pub(super) fn script(
 }
 
 struct Compiler<'a> {
+    debug: Option<&'a mut debug::Symbols>,
     lib: &'a Prelude,
     root: &'a Node,
     facts: &'a Facts,
@@ -176,6 +185,7 @@ struct Compiler<'a> {
 
 #[derive(Default)]
 struct Scope {
+    point: Option<usize>,
     up: Vec<Src>,
     // The next member inherits the prefix allocated for earlier members.
     siblings: Option<Vec<Src>>,
@@ -232,6 +242,15 @@ impl Compiler<'_> {
             self.views.alias(slot, source);
         }
         let i = self.p.code.len();
+        if let Some(debug) = &mut self.debug
+            && matches!(
+                op,
+                Instr::Call { .. } | Instr::Argument(..) | Instr::Binary(..)
+            )
+            && let Some(point) = self.scopes.last().unwrap().point
+        {
+            debug.callers.insert(i + 1, point);
+        }
         self.p.code.push(op);
         i
     }
@@ -302,6 +321,9 @@ impl Compiler<'_> {
         if name == "_" {
             return;
         }
+        if self.debug.is_some() {
+            self.record_binding(name, binding);
+        }
         self.bound.push(name.into());
         self.names.entry(name.into()).or_default().push(binding);
     }
@@ -311,6 +333,9 @@ impl Compiler<'_> {
     }
 
     fn close(&mut self, old: usize) {
+        if let Some(debug) = &mut self.debug {
+            debug.active.truncate(old);
+        }
         while self.bound.len() > old {
             let name = self.bound.pop().unwrap();
             let entries = self.names.get_mut(&name).unwrap();
@@ -375,7 +400,7 @@ impl Compiler<'_> {
         };
         src = self.capture(src, level);
         if let Src::Function(id) = src {
-            src = self.specialize(id, site);
+            src = self.specialize(src, site);
             if self.dictionaries.required.contains(&id) {
                 if src != Src::Function(id) {
                     return Err(unsupported(site));
@@ -385,6 +410,8 @@ impl Compiler<'_> {
                 // Width evidence leaves the parameter list intact.
                 known = Some(id);
             }
+        } else if !self.p.widths.is_empty() && !matches!(access, Access::Force(_)) {
+            src = self.specialize(src, site);
         }
         if let Access::Force(conversion) = access {
             self.scopes[level].forces += 1;

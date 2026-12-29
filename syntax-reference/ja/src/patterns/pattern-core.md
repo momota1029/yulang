@@ -67,6 +67,8 @@ identifier が binding と variant のどちらを表すかは、parser では�
 
 Authoritative な parser-gap design memo WP-9 は、arm pattern における R280 の qualified-only application rule を置き換える。
 `opt::just x` のような qualified form は、既存の application shape を保つ。
+同一行の `just ~"GET :item"` と `just rule { item = word }` もこの規則に従う。
+内側の `Pattern` は順に `RuleLiteral`、`RuleExpression` を持つ（WP-9、2026-12-26 の決定）。
 
 `(` の後は、parenthesized owner が comma と対応する `)` を所有する。
 外側の close は、消費せず caller へ返す。

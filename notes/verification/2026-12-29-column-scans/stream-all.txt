@@ -1,0 +1,33 @@
+Python 3.14.4 NumPy 2.3.5
+R 4.5.2
+variance.yu candidate grouped=1599932 certified=600000 native=0 streamed=200000 rounded=195200
+variance baseline 0.960 (0.603–1.282) ms
+variance candidate 0.864 (0.647–1.202) ms
+variance NumPy 1.495 (1.172–1.915) ms
+variance NumPy-inplace 1.461 (1.107–1.593) ms
+variance R 1.495 (1.374–3.703) ms
+covariance.yu candidate grouped=2999912 certified=1200000 native=0 streamed=200000 rounded=195584
+covariance baseline 2.106 (1.492–2.759) ms
+covariance candidate 1.642 (1.342–2.282) ms
+covariance NumPy 4.386 (3.487–5.538) ms
+covariance NumPy-inplace 4.400 (3.649–5.755) ms
+covariance R 3.023 (2.674–6.094) ms
+wvar.yu candidate grouped=3849846 certified=1449983 native=0 streamed=500000 rounded=429952
+wvar baseline 2.795 (2.158–4.937) ms
+wvar candidate 2.568 (2.264–4.282) ms
+wvar NumPy 3.043 (1.607–4.312) ms
+wvar NumPy-inplace 1.897 (1.322–3.158) ms
+wvar R 4.039 (3.036–6.031) ms
+weighted.yu candidate grouped=2199915 certified=999983 native=0 streamed=400000 rounded=289024
+weighted baseline 0.959 (0.620–1.141) ms
+weighted candidate 0.954 (0.789–1.087) ms
+weighted NumPy 0.694 (0.576–1.096) ms
+weighted NumPy-inplace 0.845 (0.499–1.059) ms
+weighted R 1.801 (1.591–16.581) ms
+reciprocal.yu candidate grouped=599983 certified=200000 native=0 streamed=200000 rounded=199424
+reciprocal baseline 0.276 (0.193–0.373) ms
+reciprocal candidate 0.273 (0.213–0.410) ms
+reciprocal NumPy 0.296 (0.260–0.437) ms
+reciprocal NumPy-inplace 0.260 (0.218–0.327) ms
+reciprocal R 0.767 (0.702–3.677) ms
+1.675 s wall time

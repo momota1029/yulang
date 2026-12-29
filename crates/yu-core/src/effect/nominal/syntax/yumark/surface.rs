@@ -239,6 +239,12 @@ pub(in super::super) fn definition(n: GreenNode) -> GreenNode {
                 header.extend(it.next().map(|c| c.to_owned()));
                 body.extend(it.map(|c| c.to_owned()));
             }
+            // suspend already turned the braced or indented document
+            // into a lambda. Give it the same RHS as an explicit quote.
+            NodeOrToken::Node(b) if b.kind() == K::LambdaExpression.into() => {
+                body.push(GreenNode::new(K::OperatorChain.into(), [child.to_owned()]).into());
+            }
+            _ if !body.is_empty() => body.push(child.to_owned()),
             _ => header.push(child.to_owned()),
         }
     }
@@ -355,6 +361,27 @@ pub(in super::super) fn emphasis(n: GreenNode) -> GreenNode {
     command(marker, vec![arg(suspend(inline))])
 }
 
+// The closing marker has the same indentation as the opener. Keep one
+// such prefix as trivia per line, including in nested block arguments.
+// Extra spaces and tabs belong to the program. The projected tree still
+// spells the source byte for byte, so diagnostics retain their offsets.
+fn fence_text(value: &str, margin: &str) -> Part {
+    if margin.is_empty() {
+        return text(value);
+    }
+    let mut parts = Vec::new();
+    for line in value.split_inclusive('\n') {
+        let body = if let Some(body) = line.strip_prefix(margin) {
+            parts.push(GreenToken::new(K::Whitespace.into(), margin).into());
+            body
+        } else {
+            line
+        };
+        parts.push(GreenToken::new(K::StringText.into(), body).into());
+    }
+    arg(GreenNode::new(K::StringLiteral.into(), parts))
+}
+
 /// A fenced listing has two literal operands. Retain all delimiter bytes
 /// as trivia so an edit in the following paragraph still has the right
 /// source range. Never reinterpret code, quotes, or escapes as expressions.
@@ -362,13 +389,18 @@ pub(in super::super) fn code_fence(n: GreenNode) -> GreenNode {
     let mut parts = Vec::new();
     let mut has_body = false;
     let mut markers = 0;
-    for part in n.children() {
+    let mut children = n.children().peekable();
+    while let Some(part) = children.next() {
         match part {
             NodeOrToken::Node(info) if info.kind() == K::YmCodeFenceInfo.into() => {
                 parts.push(text(&info.to_string()));
             }
             NodeOrToken::Token(body) if body.kind() == K::YmCodeFenceText.into() => {
-                parts.push(text(body.text()));
+                let margin = match children.peek() {
+                    Some(NodeOrToken::Token(t)) if t.kind() == K::Whitespace.into() => t.text(),
+                    _ => "",
+                };
+                parts.push(fence_text(body.text(), margin));
                 has_body = true;
             }
             NodeOrToken::Token(t) if t.kind() == K::YmFenceMarker.into() => {

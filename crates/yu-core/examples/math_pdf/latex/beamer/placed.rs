@@ -1,9 +1,11 @@
 //! Keep placed Beamer paragraphs as editable text. The editor supplies the
 //! final row origins of the accepted revision, including its column layout.
 //! A font-free export can still use explicit panel baselines from slide-v1.
-use super::super::{SlideLine, inline_body, math};
-use super::{Paper, Rect, Span};
+mod table;
+use super::super::{SlideLine, inline_body, inline_fragment, math};
+use super::{Overlay, Paper, Rect, Span};
 use std::fmt::Write;
+pub(super) use table::write_table;
 
 struct Style {
     face: &'static str,
@@ -52,17 +54,22 @@ impl Style {
         let mut f = span.slide_tag()?.split_ascii_whitespace();
         let raw = f.next()?;
         let mincho = raw.starts_with("mincho-");
+        let full = raw.starts_with("full-");
         let raw = raw
             .strip_prefix("medium-")
             .or_else(|| raw.strip_prefix("mincho-"))
+            .or_else(|| raw.strip_prefix("full-"))
             .unwrap_or(raw);
-        let name = ["-sansmath", "-serifmath", "-newtx"]
+        let name = ["-sansmath", "-serifmath", "-newtx", "-termes"]
             .iter()
             .find_map(|end| raw.strip_suffix(end))
             .unwrap_or(raw);
         let face = match name {
             "ja" | "ja-bold" if mincho => r"\yuMincho",
             "ja-latin" | "ja-latin-bold" if mincho => r"\yuLatinMincho",
+            "ja" | "ja-bold" if full => r"\yuStock",
+            "ja-latin" | "ja-latin-bold" if full => r"\yuLatinFull",
+            "heros" | "bold" if full => r"\yuHeros",
             "ipa" => r"\yuIpa",
             "ja" | "ja-bold" | "heros" | "bold" => r"\yuGothic",
             "ja-latin" | "ja-latin-bold" => r"\yuLatin",
@@ -89,11 +96,14 @@ impl Style {
             _ => return None,
         };
         let flow = f.next() == Some("flow");
-        let heading = flow && matches!(f.clone().nth(8), Some("h" | "H"));
+        let side = f.clone().nth(8);
+        let heading = flow && matches!(side, Some("h" | "H" | "T" | "N"));
         Some(Self {
             face,
             bold: name.ends_with("bold"),
-            em: if heading {
+            em: if heading && side == Some("N") {
+                size(em as usize / 1000)
+            } else if heading {
                 match em {
                     8000 | 9000 => 10.,
                     12000 => 14.4,
@@ -135,17 +145,25 @@ fn styled(out: &mut String, style: &Style, part: &Span, text: &str) {
     let size = style.text_size(part);
     let [r, g, b] = part.slide_style.map_or([0; 3], |v| v.1);
     let weight = if style.bold { r"\bfseries" } else { "" };
-    write!(out,r"{{{}\fontsize{{{size:.3}pt}}{{{size:.3}pt}}\selectfont{weight}\color[RGB]{{{r},{g},{b}}}{text}}}",style.face).unwrap();
+    // \color ends with \ignorespaces. Keep the space that the layout
+    // attributed to the Latin run of a mixed-script heading.
+    let start = if text.starts_with(' ') { "{}" } else { "" };
+    write!(out,r"{{{}\fontsize{{{size:.3}pt}}{{{size:.3}pt}}\selectfont{weight}\color[RGB]{{{r},{g},{b}}}{start}{text}}}",style.face).unwrap();
 }
 
 struct Piece<'a> {
     part: Span<'a>,
+    split_address: bool,
     origin: Option<f32>,
+    rules: Vec<&'static str>,
 }
 
 fn length(part: &Span, line: &SlideLine, start: usize) -> Option<usize> {
     match part.kind {
         "text" if !part.family.starts_with("tex-missing-") => Some(part.text.len()),
+        // The row baselines already include \vadjust, which consumes
+        // neither a glyph nor a placeholder in the measured text.
+        "glue" if super::super::super::scene::after_line(&part.text).is_some() => Some(0),
         "glue" => Some('\u{fffc}'.len_utf8()),
         "inline" => {
             // The line breaker represents one formula with several adjacent
@@ -163,12 +181,16 @@ fn length(part: &Span, line: &SlideLine, start: usize) -> Option<usize> {
             Some(end - start)
         }
         "auto-ref" | "ref" | "prefix-ref" | "page" | "citation" => {
+            // \eqref writes both parentheses, even though the clickable
+            // range starts one byte later and excludes the closing one.
+            let parens = usize::from(part.kind == "auto-ref" && part.family == "tex-paren");
+            let first = start.checked_add(parens)?;
             let i = line
                 .references
-                .binary_search_by_key(&start, |r| r.start)
+                .binary_search_by_key(&first, |r| r.start)
                 .ok()?;
             let length = line.references[i].len();
-            (length != 0).then_some(length)
+            (length != 0).then_some(length + 2 * parens)
         }
         _ => None,
     }
@@ -258,12 +280,34 @@ fn wrapped<'a>(parts: &[Span<'a>], lines: &[SlideLine]) -> Option<Vec<Vec<Piece<
     }
     let mut rows: Vec<Vec<Piece>> = (0..lines.len()).map(|_| Vec::new()).collect();
     let (mut cursor, mut i) = (0usize, 0usize);
+    // Inline style boundaries have no width and consume no bytes in the
+    // measured paragraph. Each positioned piece owns a balanced argument,
+    // even if a UTF-8 run crosses a row or a makebox boundary.
+    let mut rules = Vec::new();
     for part in parts {
+        if part.kind == "inline-rule" {
+            if part.name == "end" {
+                rules.pop()?;
+            } else {
+                rules.push(super::super::text_rule(part.name)?);
+            }
+            continue;
+        }
         let end = cursor.checked_add(length(part, &lines[0], cursor)?)?;
-        // A filename or source excerpt can wrap just like prose. Split
-        // the original UTF-8, then escape each piece in its own typewriter
-        // group. Links and references still move as complete commands.
-        let plain = part.kind == "text" && matches!(part.family, "" | "literal");
+        // A line of a linked caption is still an ordinary text slice.
+        // Keep the complete destination on every slice. Counters, tags and
+        // other generated captions are atomic and cannot be cut this way.
+        let plain = part.kind == "text"
+            && matches!(
+                part.family,
+                "" | "literal"
+                    | "web-url"
+                    | "text-link"
+                    | "tex-italic"
+                    | "tex-emph"
+                    | "tex-strong"
+                    | "tex-sans"
+            );
         let mut at = cursor;
         while at < end {
             if i < lines.len() && lines[i].end <= at {
@@ -308,14 +352,18 @@ fn wrapped<'a>(parts: &[Span<'a>], lines: &[SlideLine]) -> Option<Vec<Vec<Piece<
                 return None;
             };
             rows[i].push(Piece {
+                split_address: part.family == "web-url"
+                    && part.text == part.name
+                    && part.text != section.text,
                 part: section,
                 origin: anchor(line, at),
+                rules: rules.clone(),
             });
             at = b;
         }
         cursor = end;
     }
-    if lines.last()?.end > cursor || rows.iter().any(Vec::is_empty) {
+    if !rules.is_empty() || lines.last()?.end > cursor || rows.iter().any(Vec::is_empty) {
         return None;
     }
     Some(rows)
@@ -326,7 +374,12 @@ fn wrapped<'a>(parts: &[Span<'a>], lines: &[SlideLine]) -> Option<Vec<Vec<Piece<
 // rendered rows and their citations only if the entire panel was accepted.
 // A column layout must be emitted as a unit. When the physical origins
 // are unavailable, leave all the markers intact for the tcolorbox writer.
-pub(super) fn framed(paper: &mut Paper, spans: &[Span], out: &mut String) -> Result<bool, String> {
+pub(super) fn framed(
+    paper: &mut Paper,
+    spans: &[Span],
+    out: &mut String,
+    overlay: &mut Overlay,
+) -> Result<bool, String> {
     let mut depth = 0usize;
     let mut boxed_line = false;
     let mut parts = Vec::with_capacity(spans.len());
@@ -357,16 +410,7 @@ pub(super) fn framed(paper: &mut Paper, spans: &[Span], out: &mut String) -> Res
     if depth != 0 || !boxed_line {
         return Ok(false);
     }
-    let saved = paper.index.clone();
-    let start = out.len();
-    for part in parts.chunk_by(|_, s| s.slide_tag().is_none()) {
-        if !write(paper, part, None, out)? {
-            paper.index = saved;
-            out.truncate(start);
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    write_blocks(paper, &parts, None, out, overlay)
 }
 
 pub(super) fn panel(
@@ -374,24 +418,92 @@ pub(super) fn panel(
     spans: &[Span],
     rect: Rect,
     out: &mut String,
+    overlay: &mut Overlay,
 ) -> Result<bool, String> {
     let blocks = || spans.chunk_by(|_, next| next.slide_tag().is_none());
     if blocks().nth(1).is_none() {
-        return write(paper, spans, Some(rect), out);
+        return write(paper, spans, Some(rect), out, overlay);
     }
     if blocks().any(|block| block[0].lines.is_empty()) {
         return Ok(false);
     }
+    write_blocks(paper, spans, Some(rect), out, overlay)
+}
+
+fn write_blocks(
+    paper: &mut Paper,
+    mut spans: &[Span],
+    panel: Option<Rect>,
+    out: &mut String,
+    overlay: &mut Overlay,
+) -> Result<bool, String> {
     let saved = paper.index.clone();
     let checkpoint = out.len();
-    for block in blocks() {
-        if !write(paper, block, Some(rect), out)? {
-            out.truncate(checkpoint);
-            paper.index = saved;
-            return Ok(false);
+    let count = overlay.displays.len();
+    while !spans.is_empty() {
+        if let Some(n) = write_table(paper, spans, out)? {
+            spans = &spans[n..];
+        } else {
+            let n = spans[1..]
+                .iter()
+                .position(|s| s.slide_tag().is_some())
+                .map_or(spans.len(), |i| i + 1);
+            if !write(paper, &spans[..n], panel, out, overlay)? {
+                out.truncate(checkpoint);
+                overlay.displays.truncate(count);
+                paper.index = saved;
+                return Ok(false);
+            }
+            spans = &spans[n..];
         }
     }
     Ok(true)
+}
+
+// A tabular draws its own rules, but still needs the Beamer block and
+// any outer callout borders behind it. Plain rows keep the entire list.
+fn backdrop(out: &mut String, line: &SlideLine, skip_grid: usize) {
+    let count = line.rules.len().saturating_sub(skip_grid);
+    for layer in line
+        .layer
+        .into_iter()
+        .chain(line.rules.iter().take(count).copied())
+    {
+        let (x, y, w, h) = (layer.x, layer.y, layer.width, layer.height);
+        let [top, bottom] = layer.radii;
+        for (y, h, [r, g, b]) in layer.bands() {
+            writeln!(
+                out,
+                r"\yuBand{{{x:.3}}}{{{y:.4}}}{{{w:.3}}}{{{h:.4}}}{{{r},{g},{b}}}"
+            )
+            .unwrap();
+        }
+        let [r, g, b] = layer.ink;
+        if top > 0. || bottom > 0. {
+            writeln!(out,r"\yuPanelFill{{{x:.3}}}{{{y:.3}}}{{{w:.3}}}{{{h:.3}}}{{{r},{g},{b}}}{{{top:.3}}}{{{bottom:.3}}}").unwrap();
+        } else {
+            writeln!(
+                out,
+                r"\yuBand{{{x:.3}}}{{{y:.3}}}{{{w:.3}}}{{{h:.3}}}{{{r},{g},{b}}}"
+            )
+            .unwrap();
+        }
+    }
+}
+
+fn group_display(head: &Span, lines: &[SlideLine]) -> bool {
+    lines.len() > 1
+        || head.text.trim_start().starts_with("<mtable")
+        || [
+            "<label",
+            "<tag",
+            "<plain-tag",
+            "<numbered",
+            "<notag",
+            "<intertext",
+        ]
+        .iter()
+        .any(|t| head.text.contains(t))
 }
 
 pub(super) fn write(
@@ -399,6 +511,7 @@ pub(super) fn write(
     spans: &[Span],
     panel: Option<Rect>,
     out: &mut String,
+    overlay: &mut Overlay,
 ) -> Result<bool, String> {
     let Some((head, parts)) = spans.split_first() else {
         return Ok(false);
@@ -490,7 +603,8 @@ pub(super) fn write(
     }
     let display = head.kind == "display";
     let drawing = head.kind == "drawing";
-    if display || drawing {
+    let graphic = head.kind == "graphic";
+    if display || drawing || graphic {
         if !parts.is_empty() {
             return Ok(false);
         }
@@ -499,6 +613,7 @@ pub(super) fn write(
             !matches!(
                 p.kind,
                 "text"
+                    | "inline-rule"
                     | "glue"
                     | "inline"
                     | "ref"
@@ -513,12 +628,7 @@ pub(super) fn write(
         return Ok(false);
     }
     // Keep the AMS environment in charge of alignment, tags and references.
-    let group = display
-        && (lines.len() > 1
-            || head.text.trim_start().starts_with("<mtable")
-            || ["<label", "<tag", "<plain-tag", "<notag", "<intertext"]
-                .iter()
-                .any(|t| head.text.contains(t)));
+    let group = display && group_display(head, lines);
     if group && lines[0].display.is_none() {
         return Ok(false);
     }
@@ -526,13 +636,15 @@ pub(super) fn write(
         vec![vec![]]
     } else if let Some(rows) = wrapped(parts, lines) {
         rows
-    } else if lines.len() == 1 {
+    } else if lines.len() == 1 && !parts.iter().any(|p| p.kind == "inline-rule") {
         vec![
             parts
                 .iter()
                 .map(|part| Piece {
                     part: part.clone(),
+                    split_address: false,
                     origin: None,
+                    rules: Vec::new(),
                 })
                 .collect(),
         ]
@@ -540,26 +652,16 @@ pub(super) fn write(
         return Ok(false);
     };
     for (row, line) in rows.iter().zip(lines) {
-        for layer in line.layer.into_iter().chain(line.rules.iter().copied()) {
-            let (x, y, w, h) = (layer.x, layer.y, layer.width, layer.height);
-            let [top, bottom] = layer.radii;
-            for (y, h, [r, g, b]) in layer.bands() {
-                writeln!(
-                    out,
-                    r"\yuBand{{{x:.3}}}{{{y:.4}}}{{{w:.3}}}{{{h:.4}}}{{{r},{g},{b}}}"
-                )
-                .unwrap();
-            }
-            let [r, g, b] = layer.ink;
-            if top > 0. || bottom > 0. {
-                writeln!(out,r"\yuPanelFill{{{x:.3}}}{{{y:.3}}}{{{w:.3}}}{{{h:.3}}}{{{r},{g},{b}}}{{{top:.3}}}{{{bottom:.3}}}").unwrap();
-            } else {
-                writeln!(
-                    out,
-                    r"\yuBand{{{x:.3}}}{{{y:.3}}}{{{w:.3}}}{{{h:.3}}}{{{r},{g},{b}}}"
-                )
-                .unwrap();
-            }
+        backdrop(out, line, 0);
+        if graphic {
+            let image = super::super::super::scene::graphic::Graphic::parse(&head.text)?;
+            let w = line.width.max(0.01);
+            writeln!(
+                out,
+                r"\yuAt{{{:.3}}}{{{:.3}}}{{{w:.3}}}{{l}}{{10}}{{\includegraphics[width={w:.3}bp]{{{}}}}}",
+                line.x, line.baseline + line.depth, image.name
+            ).unwrap();
+            continue;
         }
         if drawing {
             // A drawing inside a table owns one physical cell, and its
@@ -575,23 +677,39 @@ pub(super) fn write(
         }
         if group && let Some([left, top, width]) = line.display {
             let tex = super::super::display::render(&head.text, &mut paper.index)?;
+            let start = out.len();
+            let tex = if overlay.step != 0 {
+                format!("\\uncover<{}->{{%\n{tex}}}%", overlay.step + 1)
+            } else {
+                tex
+            };
             let [r, g, b] = head.slide_style.map_or([0; 3], |v| v.1);
             let size = style.text_size(head);
+            let face = style.face;
             let lead = 1.2 * size;
-            // AMS display environments begin with a full line of leading
-            // even when the native expression is only a few points tall.
-            let top = top.min(line.baseline - lead * (72. / 72.27));
+            // After the empty first line TeX uses either baselineskip
+            // or a 1pt lineskip above a tall first row. amsmath cancels
+            // the initial jot, leaving the remaining rows untouched.
+            let first = line.baseline - lead * (72. / 72.27);
+            let top = if top < first - 0.01 {
+                top - 72. / 72.27
+            } else {
+                first
+            };
             writeln!(
                 out,
                 r"\begin{{textblock*}}{{{width:.3}bp}}({left:.3}bp,{top:.3}bp)
 \linewidth=\hsize\columnwidth=\hsize
-\fontsize{{{size:.3}pt}}{{{lead:.3}pt}}\selectfont\color[RGB]{{{r},{g},{b}}}
+{face}\fontsize{{{size:.3}pt}}{{{lead:.3}pt}}\selectfont\color[RGB]{{{r},{g},{b}}}
 \abovedisplayskip=0pt\abovedisplayshortskip=0pt
 \belowdisplayskip=0pt\belowdisplayshortskip=0pt
 {tex}
 \end{{textblock*}}"
             )
             .unwrap();
+            if overlay.step != 0 {
+                overlay.displays.push(start..out.len());
+            }
             continue;
         }
         let mut body = String::new();
@@ -599,8 +717,28 @@ pub(super) fn write(
             let expr = math::formula(&head.text)?;
             styled(&mut body, &style, head, &format!(r"$\displaystyle {expr}$"));
         }
+        // A section link can have separate boxes for Latin and Japanese
+        // text on the same line. Link the assembled line once so that the
+        // inter-script spaces are clickable as well.
+        let linked_row = row.first().map(|p| p.part.name).filter(|name| {
+            row.len() > 1
+                && row.iter().all(|p| {
+                    p.part.family == "text-link"
+                        && p.part.name == *name
+                        && matches!(p.part.kind, "text" | "inline")
+                })
+        });
         let (mut from, mut offset) = (0, 0.);
-        for (i, Piece { part, origin }) in row.iter().enumerate() {
+        for (
+            i,
+            Piece {
+                part,
+                split_address,
+                origin,
+                rules,
+            },
+        ) in row.iter().enumerate()
+        {
             // Bound the advance, leaving the formula or prose itself intact.
             // In particular XeCJK cannot infer the gap across a color group.
             if let Some(left) = origin.filter(|&x| x > offset)
@@ -609,21 +747,27 @@ pub(super) fn write(
             {
                 let text = body.split_off(from);
                 let width = left - offset;
-                let side = if row[i - 1].part.kind == "page" {
-                    "r"
-                } else {
-                    "l"
-                };
-                write!(body, r"\makebox[{width:.3}bp][{side}]{{{text}}}").unwrap();
+                write!(body, r"\makebox[{width:.3}bp][l]{{{text}}}").unwrap();
                 from = body.len();
                 offset = left;
             }
-            let Some(mut tex) = inline_body(part, &mut paper.index)? else {
+            let unlinked;
+            let part = if linked_row.is_some() {
+                unlinked = super::super::Span {
+                    family: "",
+                    name: "",
+                    ..part.clone()
+                };
+                &unlinked
+            } else {
+                part
+            };
+            let Some(mut tex) = inline_fragment(part, &mut paper.index, *split_address)? else {
                 return Err("missing slide inline".into());
             };
-            if part.kind == "page" {
+            if part.kind == "page" && part.family != "page-number" {
                 // Beamer's pageref prints the number without a link.
-                let name = super::super::key(part.name);
+                let name = paper.index.label_key(part.name);
                 tex = format!(r"\hyperref[{name}]{{\pageref*{{{name}}}}}");
             }
             if part.kind == "text" && part.family.is_empty() && part.text.contains('　') {
@@ -639,8 +783,13 @@ pub(super) fn write(
                     .collect::<Result<Vec<_>, _>>()?
                     .join(quad);
             }
-            if part.kind == "glue" {
+            if !rules.is_empty() && !tex.is_empty() {
+                tex = format!("{}{}{}", rules.concat(), tex, "}".repeat(rules.len()));
+            }
+            if part.kind == "glue" && !part.text.starts_with("rule ") {
                 body.push_str(&tex);
+            } else if part.kind == "text" && part.text.trim() == "•" && i == 0 {
+                styled(&mut body, &style, part, r"$\bullet$");
             } else if part.kind == "text" && part.text.trim() == "▶" && i == 0 {
                 let mut marker = part.clone();
                 if head.stock.is_some() {
@@ -662,6 +811,9 @@ pub(super) fn write(
             }
         }
         if !body.is_empty() {
+            if let Some(key) = linked_row {
+                body = format!(r"\hyperref[{}]{{{body}}}", paper.index.label_key(key));
+            }
             let w = line.width.max(0.01);
             let n = style.text_size(head);
             writeln!(

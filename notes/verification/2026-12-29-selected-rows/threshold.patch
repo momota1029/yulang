@@ -1,0 +1,99 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/compact.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/compact.rs
+index 60802d35a0..7b6f26df31 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/compact.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/compact.rs
+@@ -28,24 +28,54 @@ pub(super) fn run(
+     };
+     let mut tables = [0u8; 256];
+     let mut inputs = SmallVec::<[&[i64]; 3]>::new();
++    let mut threshold = None;
+     let constant = |x: i64| if x == 0 { 0 } else { !0 };
+     for (i, n) in code.nodes.iter().enumerate() {
+         use Expr::*;
+         let bits = |k: Slot| tables[k as usize];
+         tables[i] = match n.op {
+-            Item | Column(_) if n.kind == Kind::Bit => {
++            Item | Column(_) if n.kind == Kind::Bit && threshold.is_none() => {
+                 let var = *VARIABLES.get(inputs.len())?;
+                 inputs.push(slice(n.op)?);
+                 var
+             }
+             Fixed(x) if n.kind == Kind::Bit => constant(x),
+             Capture(k) if n.kind == Kind::Bit => constant(env[k as usize]),
+-            Item | Column(_) | Fixed(_) | Capture(_) => continue,
++            Item | Column(_) | Fixed(_) | Capture(_) if n.kind != Kind::Bit => continue,
+             Not(x) => !bits(x),
+             Choose(c, x, y) if n.kind == Kind::Bit => (bits(c) & bits(x)) | (!bits(c) & bits(y)),
+             Binary(Arithmetic::Eq, x, y) if code.nodes[x as usize].kind == Kind::Bit => {
+                 !(bits(x) ^ bits(y))
+             }
++            Binary(op @ (Arithmetic::Eq | Arithmetic::Less | Arithmetic::Greater), x, y)
++                if threshold.is_none() && inputs.is_empty() =>
++            {
++                // A single comparison supplies one truth-table variable.
++                // Only interchange operands, never negate the comparison:
++                // NaN makes both ordered directions false.
++                let a = &code.nodes[x as usize];
++                let b = &code.nodes[y as usize];
++                if a.kind != b.kind || a.kind == Kind::Bit {
++                    return None;
++                }
++                let literal = |op| match op {
++                    Fixed(x) => Some(x),
++                    Capture(k) => Some(env[k as usize]),
++                    _ => None,
++                };
++                let (op, xs, bound) = if let Some(bound) = literal(b.op) {
++                    (op, slice(a.op)?, bound)
++                } else {
++                    let swapped = match op {
++                        Arithmetic::Less => Arithmetic::Greater,
++                        Arithmetic::Greater => Arithmetic::Less,
++                        _ => op,
++                    };
++                    (swapped, slice(b.op)?, literal(a.op)?)
++                };
++                threshold = Some((a.kind, op, xs, bound));
++                VARIABLES[0]
++            }
+             // A dead guard or arithmetic operation can still fail.
+             _ => return None,
+         };
+@@ -56,7 +86,7 @@ pub(super) fn run(
+         (Axis::Range(lo), Expr::Item) => (None, *lo),
+         _ => (Some(slice(payload)?), 0),
+     };
+-    if inputs.is_empty() {
++    if threshold.is_none() && inputs.is_empty() {
+         return None;
+     }
+     let prefix = out.len();
+@@ -65,6 +95,28 @@ pub(super) fn run(
+     out.resize(end, 0);
+     let dst = &mut out[prefix..];
+     let taken = match inputs.as_slice() {
++        [] => {
++            let (kind, op, xs, limit) = threshold.expect("validated comparison");
++            let mut apply = |test: fn(i64, i64) -> i64| {
++                write(
++                    dst,
++                    values,
++                    first,
++                    truth,
++                    xs.iter().map(|&x| test(x, limit)),
++                )
++            };
++            use Arithmetic::*;
++            match (kind, op) {
++                (Kind::Real, Eq) => apply(|x, y| real_word(Eq, x, y)),
++                (Kind::Real, Less) => apply(|x, y| real_word(Less, x, y)),
++                (Kind::Real, Greater) => apply(|x, y| real_word(Greater, x, y)),
++                (Kind::Int, Eq) => apply(|x, y| i64::from(x == y)),
++                (Kind::Int, Less) => apply(|x, y| i64::from(x < y)),
++                (Kind::Int, Greater) => apply(|x, y| i64::from(x > y)),
++                _ => unreachable!("checked numeric comparison"),
++            }
++        }
+         [a] => write(dst, values, first, truth, a.iter().copied()),
+         [a, b] => write(
+             dst,

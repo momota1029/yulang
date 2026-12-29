@@ -100,7 +100,8 @@ fn two(d: &Driver<'_>, f: &Definition) -> Option<String> {
     }
     let arm = strip(&condition::body(op.arm.body.clone()).ok()?).ok()?;
     let nodes = arm.children().collect::<Vec<_>>();
-    let Group::Binary(Infix::Add, l, r) = condition::parse(d.lib, &nodes, &arm).ok()? else {
+    let Group::Binary(Infix::Add, l, r) = condition::parse_in(d.lib, d.link, &nodes, &arm).ok()?
+    else {
         return None;
     };
     let reply = |g| {
@@ -201,7 +202,10 @@ struct ArmScope<'a, 'lib> {
 impl ArmScope<'_, '_> {
     fn chain(&self, n: &Node, effects: bool) -> Option<String> {
         let ns = strip(n).ok()?.children().collect::<Vec<_>>();
-        self.group(condition::parse(self.d.lib, &ns, n).ok()?, effects)
+        self.group(
+            condition::parse_in(self.d.lib, self.d.link, &ns, n).ok()?,
+            effects,
+        )
     }
 
     fn group(&self, g: Group<'_>, effects: bool) -> Option<String> {

@@ -1,0 +1,15 @@
+// 計器ごとの累積値から、前日からの使用量を求める。
+use std::stats::dataframe::{delimited_frame, str_type, int_type}
+use std::stats::frame_groups::{ascending, arrange_frame, group_frame}
+
+my readings = delimited_frame "," [str_type,int_type,int_type]
+    "meter,day,total\nA,3,109\nB,2,24\nA,1,100\nB,1,20\nA,2,104\nA,4,NA\nB,4,38\nA,5,123\nB,5,40"
+my d = arrange_frame [ascending 1] readings
+my meters = group_frame [0] d
+my days = meters.row_diff 1: d.ints 1
+my used = meters.row_diff 1: d.ints 2
+
+// B の 4 日目の差は 2 日分なので除く。A の 4、5 日目の差は欠損のまま残る。
+my report = d.with_column: used.as_column "used"
+my daily = report.filter_rows: days.matching: \gap -> gap == 1
+print: daily.format_delimited ","

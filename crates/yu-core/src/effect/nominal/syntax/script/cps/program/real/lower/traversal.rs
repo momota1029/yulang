@@ -5,6 +5,8 @@ use super::*;
 pub(in super::super::super) struct Bound<'a> {
     pub plan: Guarded,
     pub values: Vec<&'a V>,
+    pub prefix_base: Option<Base>,
+    pub prepend: bool,
 }
 
 pub(super) struct Context<'a> {
@@ -13,6 +15,8 @@ pub(super) struct Context<'a> {
     pub item: u8,
     pub second: Option<u32>,
     pub select: bool,
+    pub prepend: Option<bool>,
+    pub prefix_base: Option<Base>,
 }
 
 pub(in super::super::super) fn bind<'a, const TRACE: bool>(
@@ -27,6 +31,20 @@ pub(in super::super::super) fn bind<'a, const TRACE: bool>(
     if !strict(f, id) || seeds >= SLOTS {
         return None;
     }
+    // A selected prefix is opaque. Its incoming representation and
+    // every appended item are checked by Engine::aligned, including
+    // the type required by the parameter (SelectedArgument.recheck).
+    let prefix_base = match f.lists.as_slice() {
+        [] => None,
+        [(0, Shape::List(element))] if select => {
+            let Shape::Number(base @ (Base::Int | Base::Float | Base::Bool)) = element.as_ref()
+            else {
+                return None;
+            };
+            Some(*base)
+        }
+        _ => return None,
+    };
     let curried = f.next.is_some();
     if (curried && seeds < 2) || f.arity != 1 + usize::from((select || seeds != 0) && !curried) {
         return None;
@@ -38,6 +56,8 @@ pub(in super::super::super) fn bind<'a, const TRACE: bool>(
         item: seeds as u8,
         second: f.next,
         select,
+        prefix_base,
+        prepend: None,
     });
     if select {
         if seeds != 0 {
@@ -67,11 +87,17 @@ pub(in super::super::super) fn bind<'a, const TRACE: bool>(
             inputs: b.inputs.into_boxed_slice(),
         },
         values: b.borrowed,
+        prefix_base: b.traversal.as_ref()?.prefix_base,
+        prepend: b.traversal.as_ref()?.prepend.unwrap_or(false),
     })
 }
 
 fn strict(f: &Function, id: u32) -> bool {
-    f.strict == Some(id) && f.records == 0 && f.lists.is_empty()
+    f.strict == Some(id) && f.records == 0
+}
+
+fn scalar_parameters(f: &Function, id: u32) -> bool {
+    strict(f, id) && f.lists.is_empty()
 }
 
 impl Builder<'_> {
@@ -79,12 +105,55 @@ impl Builder<'_> {
         self.stack.is_empty() && self.traversal.as_ref().is_some_and(|t| t.select)
     }
 
+    // The original list is opaque. A spread can only stand for
+    // the whole accumulator, and all arms must agree on its side.
+    pub(super) fn list_step(&mut self, product: u32) -> Option<Name> {
+        let Product::List(parts) = &self.p.products[product as usize] else {
+            return None;
+        };
+        let (prefix, item, front) = match *parts.as_slice() {
+            [(x, false)] => return Some(Name::Singleton(self.read(x)?.index()?)),
+            [(xs, true), (x, false)] => (xs, x, false),
+            [(x, false), (xs, true)] => (xs, x, true),
+            _ => return None,
+        };
+        if !matches!(self.read(prefix)?, Name::Prefix) {
+            return None;
+        }
+        let value = self.read(item)?.index()?;
+        self.extend_list(value, front)
+    }
+
+    pub(super) fn extend_list(&mut self, slot: u8, front: bool) -> Option<Name> {
+        let side = &mut self.traversal.as_mut()?.prepend;
+        (*side.get_or_insert(front) == front).then_some(Name::Extended(slot))
+    }
+
+    // The prefix must already have the requested representation.
+    // Engine::aligned checks the result and packs each original word
+    // against it. Only the new value can need widening.
+    pub(super) fn cast_selection(&mut self, input: Name, to: Base) -> Option<Name> {
+        let expected = &mut self.traversal.as_mut()?.prefix_base;
+        if *expected.get_or_insert(to) != to {
+            return None;
+        }
+        match input {
+            Name::Prefix => Some(input),
+            Name::Extended(x) => {
+                let pos = self.slot()?;
+                self.ops.push(Op::Cast(pos, x, to));
+                Some(Name::Extended(pos))
+            }
+            _ => None,
+        }
+    }
+
     // The incoming list is opaque. Only an unchanged prefix or one
-    // appended value can escape. A false bit discards the placeholder.
+    // extra value can escape. A false bit discards the placeholder.
     pub(super) fn selection(&mut self, value: Name) -> Option<Output> {
         let (payload, keep) = match value {
             Name::Prefix => (self.traversal.as_ref()?.item, false),
-            Name::Appended(i) => (i, true),
+            Name::Extended(i) => (i, true),
             _ => return None,
         };
         let mask = self.slot()?;
@@ -103,7 +172,11 @@ impl Builder<'_> {
         };
         let context = self.traversal.as_mut()?;
         let f = self.p.functions.get(id as usize)?;
-        if context.second.take()? != id || !strict(f, id) || f.arity != 1 || f.next.is_some() {
+        if context.second.take()? != id
+            || !scalar_parameters(f, id)
+            || f.arity != 1
+            || f.next.is_some()
+        {
             return None;
         }
         self.locals.clear();
@@ -115,20 +188,43 @@ impl Builder<'_> {
         let f = &self.p.functions[id as usize];
         // The full body must lower within the shared instruction
         // budget. A partial stage can only return a private closure.
-        f.numeric || (self.traversal.is_some() && strict(f, id))
+        f.numeric || (self.traversal.is_some() && scalar_parameters(f, id))
     }
 
     pub(super) fn column(&mut self, source: Src, index: Src) -> Option<Name> {
-        let item = self.traversal.as_ref()?.item;
-        if self.read(index)?.index()? != item {
-            return None;
-        }
+        use inputs::Kind::Column;
+        self.traversal.as_ref()?;
+        let pos = self.read(index)?.index()?;
         let Name::Borrowed(i) = self.read(source)? else {
             return None;
         };
-        let inputs::Kind::Column(slot) = self.inputs[i as usize].kind else {
+        let i = i as usize;
+        let Column(slot, index) = &mut self.inputs[i].kind else {
             return None;
         };
+        if *index.get_or_insert(pos) == pos {
+            return Some(Name::Value(*slot));
+        }
+        // Adjacent differences can use two positions of the same
+        // immutable list. Reuse the input only at the same position.
+        let path = self.inputs[i].path;
+        for input in &self.inputs[i + 1..] {
+            if input.path == path
+                && let Column(slot, Some(at)) = input.kind
+                && at == pos
+            {
+                return Some(Name::Value(slot));
+            }
+        }
+        if self.inputs.len() >= inputs::LIMIT {
+            return None;
+        }
+        let slot = self.slot()?;
+        self.inputs.push(inputs::Input {
+            path,
+            kind: Column(slot, Some(pos)),
+        });
+        self.borrowed.push(self.borrowed[i]);
         Some(Name::Value(slot))
     }
 

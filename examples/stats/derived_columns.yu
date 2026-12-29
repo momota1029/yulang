@@ -1,0 +1,18 @@
+// 在庫の足りる注文だけを出荷する。特価の 0 円はそのまま使う。
+use std::stats::dataframe::{delimited_frame, str_type, int_type, zip_bool, map_int, map_str}
+
+my orders = delimited_frame "," [str_type,int_type,int_type,int_type,int_type]
+    "item,qty,offer,regular,stock\nA,3,120,150,5\nB,1,0,90,2\nC,2,NA,80,4\nD,2,50,60,1\nE,2,40,60,NA\nF,1,NA,NA,4"
+my qty = orders.ints 1
+my price = (orders.ints 2).coalesce: orders.ints 3
+my stock = orders.ints 4
+my ready = zip_bool qty stock: \want have -> not (have < want)
+my value = qty.zip_present price: \n p -> n*p
+
+// 在庫不足なら請求額は 0 円。在庫や出荷品の価格が不明なら空欄にする。
+my zero = map_int qty: \_ -> 0
+my charge = ready.if_else value zero
+my status = map_str ready: \ok -> if ok: "出荷" else: "不足"
+my items = orders.select_columns_at [0]
+my report = (items.with_column: status.as_column "status").with_column: charge.as_column "charge"
+print: report.format_delimited ","

@@ -28,11 +28,20 @@ export function activate(context) {
     context.subscriptions.push({dispose: () => current?.dispose()});
 
     const language = context.extension.packageJSON.contributes.languages[0].id;
-    client = new LanguageClient(language, "Yulang", {command:executable(dir,"yulang-lsp")}, {
+    context.subscriptions.push(vscode.debug.registerDebugConfigurationProvider(language, {
+        resolveDebugConfiguration(_folder, config) {
+            if (config.type || config.request || config.name) return config;
+            const document = vscode.window.activeTextEditor?.document;
+            if (document?.languageId !== language || document.uri.scheme !== "file") return;
+            const [defaults] = context.extension.packageJSON.contributes.debuggers[0].initialConfigurations;
+            return {...defaults, ...config};
+        }
+    }));
+    client = new LanguageClient(language, "Yuami", {command:executable(dir,"yuami-lsp")}, {
         initializationOptions:{manuscriptSync:false},
         documentSelector:[{language,scheme:"file"}, {scheme:"file",pattern:"**/*.bib"}],
     });
-    client.start().catch(e => vscode.window.showErrorMessage("Yulang LSP: " + e.message));
+    client.start().catch(e => vscode.window.showErrorMessage("Yuami LSP: " + e.message));
 }
 
 export async function deactivate() {

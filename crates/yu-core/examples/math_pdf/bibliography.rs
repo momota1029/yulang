@@ -21,6 +21,18 @@ pub(super) trait Observe {
 
 impl Observe for () {}
 
+// Sorting applies only after selecting cited works. The document supplies
+// the fields in priority order, so PDF and TeX can share collation without
+// knowing which bibliography style was used. Equal keys keep first use.
+pub(super) fn sort_field(value: &str) -> String {
+    use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+    value
+        .nfd()
+        .filter(|&c| !is_combining_mark(c) && (c.is_alphanumeric() || c.is_whitespace()))
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 #[derive(Debug)]
 pub(super) struct Error {
     pub message: String,
@@ -70,6 +82,62 @@ pub(super) fn literal(text: &str, span: &Range<usize>, key: &str) -> Option<Rang
     Some(start..start + key.len())
 }
 
+// Keep premeasured inline runs with their work when citation order
+// differs from database order. The single-line record is still needed
+// by the editor's index, including for works that will not be printed.
+fn take_parts(commands: String) -> Result<(String, BTreeMap<String, String>), Error> {
+    let mut parts = BTreeMap::new();
+    if !commands.contains("work-start ") {
+        return Ok((commands, parts));
+    }
+    let mut plain = String::with_capacity(commands.len());
+    // Drawing ids count *all* earlier box definitions, even in an
+    // uncited work. Preserve their order and define them before the
+    // first record that could receive another work's inline boxes.
+    let mut boxes = String::new();
+    let mut first = None;
+    let mut active: Option<(String, String)> = None;
+    for line in commands.lines() {
+        let op = line.split(' ').next().unwrap_or("");
+        if first.is_some()
+            && matches!(
+                op,
+                "blank" | "paint" | "shift" | "pair" | "glyph" | "sized" | "mtext" | "stroke"
+            )
+        {
+            writeln!(boxes, "{line}").unwrap();
+        } else if let Some((key, mut runs)) = active.take() {
+            match op {
+                "end-work" if !runs.is_empty() => {
+                    parts.insert(key, runs);
+                }
+                "ink" | "style" | "text" | "inline" | "web-url" | "end-link" => {
+                    writeln!(runs, "{line}").unwrap();
+                    active = Some((key, runs));
+                }
+                _ => return Err(Error::at(None, format!("invalid bibliography part {op:?}"))),
+            }
+        } else if let Some(record) = line.strip_prefix("work-start ") {
+            let (key, _, _) = item(record).map_err(|msg| Error::at(None, msg))?;
+            first.get_or_insert(plain.len());
+            active = Some((key.to_owned(), String::new()));
+            writeln!(plain, "work {record}").unwrap();
+        } else {
+            if op == "work" {
+                first.get_or_insert(plain.len());
+            }
+            writeln!(plain, "{line}").unwrap();
+        }
+    }
+    if active.is_some() {
+        return Err(Error::at(None, "unclosed bibliography entry"));
+    }
+    if let Some(at) = first {
+        plain.insert_str(at, &boxes);
+    }
+    Ok((plain, parts))
+}
+
 struct Work<'a> {
     text: &'a str,
     index: usize,
@@ -88,16 +156,78 @@ fn item(line: &str) -> Result<(&str, &str, &str), &'static str> {
     }
 }
 
+/// Numeric database entries use the same class heading and hanging
+/// label as a handwritten thebibliography. Read only the class command,
+/// never a similar string in the text of a cited work.
+struct JapaneseList {
+    heading: &'static str,
+    title: &'static str,
+    gap: u32,
+}
+
+impl JapaneseList {
+    fn read(commands: &str) -> Option<Self> {
+        let spec = commands
+            .lines()
+            .find_map(|s| s.strip_prefix("layout js-v1 class="))?;
+        let article = match spec.split_ascii_whitespace().next()? {
+            "article" => true,
+            "book" | "report" => false,
+            _ => return None,
+        };
+        let value = |name: &str| {
+            spec.split_ascii_whitespace()
+                .find_map(|s| s.strip_prefix(name))
+        };
+        let length = |name| {
+            value(name)?
+                .parse::<f64>()
+                .ok()
+                .filter(|v| (3.0..=96.0).contains(v))
+        };
+        // \labelsep = .5zw. Both lengths enter the paragraph in
+        // thousandths of a point, as for reference_section in js.yu.
+        let gap = (500. * length("zw=")?).round();
+        let em = (1000. * length("em=")?).round();
+        let english = value("english=") == Some("true");
+        Some(Self {
+            heading: if article {
+                "section-star"
+            } else {
+                "chapter-star"
+            },
+            title: if !english {
+                "参考文献"
+            } else if article {
+                "References"
+            } else {
+                "Bibliography"
+            },
+            gap: (1000. * gap / em).round() as u32,
+        })
+    }
+
+    fn digits(mark: &str) -> Option<usize> {
+        let text = mark.strip_prefix('[')?.strip_suffix(']')?;
+        ((1..=8).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit()))
+            .then_some(text.len())
+    }
+}
+
 pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<String, Error> {
     if !commands.lines().any(|s| {
         s == "catalogue"
             || s.starts_with("work ")
+            || s.starts_with("work-start ")
             || s.starts_with("citation ")
             || s.starts_with("layout nocite ")
     }) {
         return Ok(commands);
     }
+    let (commands, formatted) = take_parts(commands)?;
     let mut works = BTreeMap::new();
+    let mut marks = Vec::new();
+    let mut sort = BTreeMap::new();
     let mut seen = BTreeSet::new();
     let mut order = Vec::new();
     let mut sites = Vec::new();
@@ -118,9 +248,15 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
                 ));
             }
             catalogue = true;
+        } else if let Some(spec) = command.strip_prefix("work-order ") {
+            let (key, value) = spec
+                .split_once('\t')
+                .ok_or_else(|| Error::at(sites.last().copied(), "invalid work order"))?;
+            sort.insert(key, sort_field(value));
         } else if let Some(spec) = command.strip_prefix("work ") {
             let site = sites.last().copied();
-            let (key, _, text) = item(spec).map_err(|msg| Error::at(site, msg))?;
+            let (key, mark, text) = item(spec).map_err(|msg| Error::at(site, msg))?;
+            marks.push(mark);
             let index = works.len() + 1;
             if let Some(prev) = works.insert(key, Work { text, index, site }) {
                 let location = |n: usize, site: Option<&str>| match site {
@@ -182,20 +318,67 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
         }
     }
 
+    if !sort.is_empty() {
+        order.sort_by_key(|&(key, _, _)| sort.get(key));
+    }
     let mut out = String::with_capacity(commands.len());
+    let ams = super::texts::english_article(&commands) && !order.is_empty();
+    let japanese = JapaneseList::read(&commands).filter(|_| !order.is_empty() && !ams);
+    let label = marks
+        .get(order.len().saturating_sub(1))
+        .copied()
+        .unwrap_or("");
     let mut targets = order.into_iter();
     for command in commands.lines() {
-        if let Some(spec) = command.strip_prefix("work ") {
+        if ams && command == "catalogue" {
+            out.push_str("article-part references\nparagraph\nbookmark 1\ntext References\n");
+        } else if command == "catalogue"
+            && let Some(list) = &japanese
+        {
+            writeln!(
+                out,
+                "layout {}\nparagraph\nbookmark 1\ntext {}",
+                list.heading, list.title
+            )
+            .unwrap();
+        } else if let Some(spec) = command.strip_prefix("work ") {
             if let Some((key, _, _)) = targets.next() {
                 let (_, mark, _) = item(spec).map_err(|msg| Error::at(None, msg))?;
-                writeln!(
-                    out,
-                    "paragraph\nwork-anchor {key}\nheading {mark}\ntext  {}",
-                    works[key].text
-                )
-                .unwrap();
+                let numeric = japanese.as_ref().and_then(|list| {
+                    let widest = JapaneseList::digits(label)?;
+                    let digits = JapaneseList::digits(mark)?;
+                    (digits <= widest).then_some((widest, digits, list.gap))
+                });
+                if ams {
+                    writeln!(out, "article-part work {label}").unwrap();
+                }
+                if let Some((widest, digits, _)) = numeric {
+                    writeln!(out, "layout bib-entry {widest} {digits}").unwrap();
+                }
+                // The reference index reads the mark on the line
+                // immediately following the work's destination.
+                writeln!(out, "paragraph\nwork-anchor {key}\nheading {mark}").unwrap();
+                if ams {
+                    out.push_str("glue 500 0 0 1 0 0 1\n");
+                } else if let Some((_, _, gap)) = numeric {
+                    writeln!(out, "glue {gap} 0 0 1 0 0 1").unwrap();
+                }
+                let fixed_gap = ams || numeric.is_some();
+                if let Some(parts) = formatted.get(key) {
+                    if !fixed_gap {
+                        out.push_str("text  \n");
+                    }
+                    out.push_str(parts);
+                } else if fixed_gap {
+                    writeln!(out, "text {}", works[key].text).unwrap();
+                } else {
+                    writeln!(out, "text  {}", works[key].text).unwrap();
+                }
             }
-        } else if command != "catalogue" && !command.starts_with("layout nocite ") {
+        } else if command != "catalogue"
+            && !command.starts_with("layout nocite ")
+            && !command.starts_with("work-order ")
+        {
             writeln!(out, "{command}").unwrap();
         }
     }
@@ -207,6 +390,57 @@ mod tests {
     use super::*;
 
     #[test]
+    fn japanese_database_lists_use_the_cited_width_and_the_class_heading() {
+        let layout = "layout js-v1 class=article unit=10 em=10 zw=9.25 english=false\n";
+        let mut commands = format!("{layout}layout nocite *\ncatalogue\n");
+        for i in 1..=10 {
+            writeln!(commands, "work k{i}\t[{i}]\tTitle {i}").unwrap();
+        }
+        let shown = resolve(commands.clone(), &mut ()).unwrap();
+        assert!(
+            shown.contains("layout section-star\nparagraph\nbookmark 1\ntext 参考文献\n"),
+            "{shown}"
+        );
+        assert_eq!(shown.matches("layout bib-entry 2 1\n").count(), 9);
+        assert_eq!(shown.matches("layout bib-entry 2 2\n").count(), 1);
+        assert_eq!(
+            shown.matches("glue 463 0 0 1 0 0 1\ntext Title").count(),
+            10
+        );
+        let single = commands.replace("layout nocite *", "citation k9");
+        let shown = resolve(
+            single.replace("article", "book").replace("false", "true"),
+            &mut (),
+        )
+        .unwrap();
+        assert!(shown.contains("layout chapter-star\nparagraph\nbookmark 1\ntext Bibliography\nlayout bib-entry 1 1\nparagraph\nwork-anchor k9\nheading [1]\n"));
+        let empty = resolve(commands.replace("layout nocite *\n", ""), &mut ()).unwrap();
+        assert_eq!(empty, layout);
+    }
+
+    #[test]
+    fn sorted_marks_select_only_the_cited_works_and_keep_notes() {
+        let shown = resolve(
+            concat!(
+                "citation z\tp. 3\nlayout nocite a\ncatalogue\n",
+                "work-order z\tZimmer\nwork z\t[1]\tLast\n",
+                "work-order b\tAardvark\nwork b\t[2]\tUnused\n",
+                "work-order a\tÅngström\nwork a\t[3]\tFirst\n"
+            )
+            .into(),
+            &mut (),
+        )
+        .unwrap();
+        assert_eq!(
+            shown,
+            concat!(
+                "citation z\tp. 3\nparagraph\nwork-anchor a\nheading [1]\ntext  First\n",
+                "paragraph\nwork-anchor z\nheading [2]\ntext  Last\n"
+            )
+        );
+    }
+
+    #[test]
     fn citation_location_is_part_of_the_mark_only() {
         let result = resolve(
             "citation x\tp. 3\ncitation x\tp. 2\ncatalogue\nwork x\t[1]\tOne\n".into(),
@@ -215,6 +449,26 @@ mod tests {
         .unwrap();
         assert_eq!(result.matches("work-anchor x").count(), 1);
         assert!(result.contains("citation x\tp. 3"));
+    }
+
+    #[test]
+    fn put_inline_boxes_before_reordered_works_and_keep_uncited_ids() {
+        let commands = concat!(
+            "citation b\ncitation c\ncatalogue\nwork a\t[1]\tA\n",
+            "work-start hidden\t[2]\tHidden\nglyph 0 0\ninline 0\nend-work\n",
+            "work-start c\t[3]\tC\nsized 1 9 10\ninline 1\nend-work\n",
+            "work-start b\t[4]\tB\npair 0 0 0 1 5 0\ninline 2\nend-work\n",
+            "text next paragraph\n",
+        );
+        let s = resolve(commands.into(), &mut ()).unwrap();
+        assert!(s.contains("glyph 0 0\nsized 1 9 10\npair 0 0 0 1 5 0\nparagraph"));
+        assert!(s.contains("work-anchor b\nheading [1]\ntext  \ninline 2\n"));
+        assert!(s.contains("work-anchor c\nheading [2]\ntext  \ninline 1\ntext next paragraph"));
+        assert!(!s.contains("Hidden") && !s.contains("work-start") && !s.contains("end-work"));
+        for tail in ["text x\n", "end-work\n", "citation b\nend-work\n"] {
+            let broken = format!("catalogue\nwork-start a\t[1]\tA\n{tail}");
+            assert!(resolve(broken, &mut ()).is_err(), "{tail}");
+        }
     }
 
     #[test]

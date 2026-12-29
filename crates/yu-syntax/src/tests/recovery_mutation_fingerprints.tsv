@@ -129,13 +129,15 @@ spec/02-declarations.md:101	36c6d7de10586b93	935502bca71db684
 spec/02-declarations.md:121	508cf5444c263447	04555e960d36d2b0
 spec/02-declarations.md:139	8cb88faf5a08fdb0	286e9debfc9c7d27
 spec/02-declarations.md:146	03dcd8719592824a	6d6bc8104e0d2202
-spec/02-declarations.md:151	bbc9bcb91a7540a0	2ea2bc82f3da3ae0
-spec/02-declarations.md:165	68f853ba5d0fa29f	471d8f5b91f516db
-spec/02-declarations.md:178	eee15a47e13f4cc5	52ee2d7b62dcd9f6
-spec/02-declarations.md:198	abec207577ac75a2	57d6fa6bcda9275d
+spec/02-declarations.md:165	b2764339018fd658	2354137f53c23719
+spec/02-declarations.md:187	68f853ba5d0fa29f	471d8f5b91f516db
+spec/02-declarations.md:200	eee15a47e13f4cc5	52ee2d7b62dcd9f6
+spec/02-declarations.md:223	abec207577ac75a2	57d6fa6bcda9275d
 spec/02-declarations.md:226	2b209eb530c11061	522df75243353635
 spec/02-declarations.md:233	d37e5bf2afa12254	5a8f1e63229ec910
 spec/02-declarations.md:253	3fc5a397a04ba9d5	9d45148c8b9132a0
+spec/02-declarations.md:472	1257b4cd2ed5772a	be0fdfdb591a8411
+spec/02-declarations.md:501	75a864586c9e4638	24c9de3bf945622f
 spec/03-expressions.md:10	1e6ac7819947e9b5	4218bb6e45e62169
 spec/03-expressions.md:27	01f77577a0a18de6	b7c7b7ec2c5d942c
 spec/03-expressions.md:46	28200d430e5f7f00	4890adc1a4d5aad5
@@ -233,6 +235,7 @@ spec/06-roles.md:318	48deb0ce4921219f	4e53b1b300a0f325
 spec/06-roles.md:329	fc31d3a01bda4767	697e699fb5062d9c
 spec/06-roles.md:319	60977930fc9ccbe8	8fc980b68531b4d4
 spec/06-roles.md:340	36be9560450bad09	c4462f8a8bba2971
+spec/06-roles.md:433	ac9de0176d597945	385fac5ccbd0590d
 spec/06-roles.md:348	f910e5e69b5979ac	76f2fa7b19b579cf
 spec/06-roles.md:377	36be6ee40e85ae00	2626eaf816541e40
 spec/06-roles.md:385	97029c11730d32fb	ef2439152efe8b12
@@ -247,6 +250,7 @@ spec/08-errors-std.md:9	e5e36d1c1b0fc269	0c842d795f18e355
 spec/08-errors-std.md:22	a005762d51b66da5	50d1ebf7152629e9
 spec/08-errors-std.md:31	4b5015e82aa4cda3	fb3dd317efc5bf82
 spec/08-errors-std.md:42	41b981048d815e06	d364bd3e2168de66
+spec/08-errors-std.md:112	23e40a88c104c271	f2676f697ab7f918
 spec/08-errors-std.md:247	15bfc9ccf2a004fe	a52bed635acddb11
 spec/09-parser-dsl.md:9	1c9afd2516e7f153	c2980ff714ad53de
 spec/09-parser-dsl.md:20	d9a5b30cca541095	6bd6d35a23936f88

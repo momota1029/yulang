@@ -36,6 +36,8 @@ test.ym
 web/dist/
 web/docs/node_modules/
 web/docs/.vitepress/cache/
+web/reference/.vitepress/cache/
+web/dist-docs/
 
 notes/private/
 diary

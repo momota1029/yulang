@@ -5,6 +5,9 @@ use super::*;
 use project::Boundary;
 use std::collections::BTreeSet;
 
+#[cfg(test)]
+mod report;
+
 #[derive(Clone, Debug)]
 pub(super) struct Limit<T> {
     row: T,
@@ -16,7 +19,7 @@ pub(super) struct Limit<T> {
 pub(in super::super) struct Captures {
     limits: Vec<Limit<Vec<Atom>>>,
     roots: stored::Slots,
-    literal_centers: Box<[Id]>,
+    captured_centers: Box<[Id]>,
     shapes: Vec<(Id, Shape)>,
     values: Vec<(Id, Ty, Option<Bound>)>,
     tails: Vec<(Id, Option<Grant>, Vec<Atom>)>,
@@ -46,7 +49,13 @@ enum Shape {
         fixed: bool,
     },
     Variant(Head, Id),
-    Product(Product<Id>, BTreeSet<Field>, BTreeSet<Field>),
+    Product {
+        fields: Product<Id>,
+        required: BTreeSet<Field>,
+        open_tuple: bool,
+        optional: BTreeSet<Field>,
+        declaration: Option<Arc<defaults::RecordPresence>>,
+    },
 }
 
 impl Ports {
@@ -57,6 +66,35 @@ impl Ports {
         }
         ports.rows.extend(g.shared.tails.values().copied());
         let mut pending: Vec<_> = g.shared.values.values().copied().collect();
+        // In [((1, true), 3)] neither tuple has been demanded. Keep
+        // the inner witness as a lower bound too, so that an append
+        // can introduce (false, 4) before a pattern reads its sibling.
+        let mut literals = PortSet::default();
+        let mut open: Vec<_> = pending
+            .iter()
+            .copied()
+            .filter(|&i| g.ports[i].item_origin == ItemOrigin::Construction)
+            .collect();
+        while let Some(i) = open.pop() {
+            if g.ports[i].item_origin == ItemOrigin::Declaration
+                || g.ports[i].annotated
+                || !literals.insert(i)
+            {
+                continue;
+            }
+            // WeakProducts.View.witness_key. A replacement contributes
+            // values at every field. Neither a record key nor an outer
+            // option or list requires a particular tuple width.
+            if let Some(fields) = g.products.get(&i) {
+                open.extend(fields.values().copied());
+            } else if let Some((head, item)) = g.variants.get(&i)
+                && g.option_head(head)
+            {
+                open.push(*item);
+            } else if let Some(&item) = g.lists.get(&i) {
+                open.push(item);
+            }
+        }
         let mut seen = HashSet::new();
         while let Some(i) = pending.pop() {
             if !seen.insert(i) {
@@ -98,17 +136,24 @@ impl Ports {
                     .filter(|k| g.requires(i, k) || product::tuple(fields))
                     .cloned()
                     .collect();
-                Shape::Product(
-                    Product::clone(fields),
+                Shape::Product {
+                    fields: Product::clone(fields),
+                    open_tuple: product::tuple(fields)
+                        && (g.ports[i].item_origin == ItemOrigin::Construction
+                            || literals.contains(&i))
+                        && !g.required.contains_key(&i),
                     required,
-                    g.optional.get(&i).cloned().unwrap_or_default(),
-                )
+                    optional: g.optional.get(&i).cloned().unwrap_or_default(),
+                    declaration: g.declared_record_presence.get(&i).cloned(),
+                }
             } else {
                 ports.leaves.push(i);
                 continue;
             };
             ports.shapes.push((i, shape));
         }
+        #[cfg(test)]
+        report::capture(g, &ports);
         ports.rows.sort_unstable();
         ports.rows.dedup();
         ports
@@ -275,7 +320,9 @@ impl Graph {
                 Shape::Variant(..) => {
                     self.enum_sites.entry(id).or_insert(true);
                 }
-                Shape::Product(fields, _, optional) => {
+                Shape::Product {
+                    fields, optional, ..
+                } => {
                     self.required
                         .entry(id)
                         .or_default()
@@ -320,8 +367,18 @@ impl Boundary {
             .into_iter()
             .map(|id| {
                 let mut input = self.read(g, id, true);
-                if let Ty::Output(sources, _) = &mut input {
-                    sources.retain(|&v| v != id);
+                // The captured equation x >= x | lower contributes only
+                // lower. Keep the other inputs, including dependencies
+                // inside constructors, but do not reopen a cycle through
+                // the scalar alternative of a mixed union (§4.7, §6.5).
+                let parts = match &mut input {
+                    Ty::Union(parts) => parts.as_mut_slice(),
+                    ty => std::slice::from_mut(ty),
+                };
+                for part in parts {
+                    if let Ty::Output(sources, _) = part {
+                        sources.retain(|&v| v != id);
+                    }
                 }
                 (id, input, g.ports[id].upper)
             })
@@ -355,12 +412,11 @@ impl Boundary {
                 })
             })
             .collect();
-        let centers: PortSet = g
-            .lists
-            .iter()
-            .filter_map(|(&id, &center)| (g.family(id) == Container::Literal).then_some(center))
-            .collect();
-        let literal_centers = g
+        // §4b.1. The element is invariant for both sequence heads.
+        // A list view on a read can already have widened an array's
+        // head, without changing which argument has to be shared.
+        let centers: PortSet = g.lists.values().copied().collect();
+        let captured_centers = g
             .shared
             .values
             .values()
@@ -369,7 +425,7 @@ impl Boundary {
             .collect();
         Box::new(Captures {
             limits,
-            literal_centers,
+            captured_centers,
             roots: g.shared.clone(),
             shapes: ports.shapes,
             repeated,
@@ -404,9 +460,10 @@ impl Captures {
         g.shared
             .demanded
             .extend(self.roots.demanded.iter().copied());
-        // Reopening the same nonempty array twice must preserve its
-        // captured element center. Bare [] still receives fresh slots.
-        for &local in &self.literal_centers {
+        // Reopen the captured element itself. A fresh output port would
+        // keep only its lower bound, losing a declared row's invariant
+        // presence on a list copy. Bare [] still receives fresh slots.
+        for &local in &self.captured_centers {
             instance.lists.insert(local, instance.values[&local]);
         }
         for (&slot, &local) in &self.roots.tails {
@@ -425,7 +482,7 @@ impl Captures {
                     .variants
                     .get(&target)
                     .is_some_and(|(h, _)| h.owner == head.owner),
-                Shape::Product(..) => g.products.contains_key(&target),
+                Shape::Product { .. } => g.products.contains_key(&target),
             };
             if !compatible && !g.leaf(target) {
                 let witness = g.port();
@@ -492,7 +549,16 @@ impl Captures {
                     };
                     instance.bind_child(g, *local, item);
                 }
-                Shape::Product(fields, required, optional) => {
+                Shape::Product {
+                    fields,
+                    required,
+                    open_tuple,
+                    optional,
+                    declaration,
+                } => {
+                    if let Some(row) = declaration {
+                        g.declared_record_presence.insert(target, row.clone());
+                    }
                     let mut items = Product::new();
                     for (key, &local) in fields {
                         let address = (target, key.clone());
@@ -505,6 +571,20 @@ impl Captures {
                         };
                         instance.bind_child(g, local, child);
                         items.insert(key.clone(), child);
+                    }
+                    // A captured literal supplies a tuple. Only a
+                    // consumer can impose that arity on other producers.
+                    // At the module boundary a later use may already
+                    // carry the joint lower bound of an append.
+                    if *open_tuple {
+                        let witness = g.port();
+                        g.product(witness, items, true);
+                        if instance.preserve_boundary {
+                            g.alternative(witness, target);
+                        } else {
+                            g.flow(witness, target);
+                        }
+                        continue;
                     }
                     let demand = g.port();
                     g.product(
@@ -520,7 +600,14 @@ impl Captures {
                         g.optional.insert(demand, optional.clone());
                     }
                     g.flow(target, demand);
+                    g.declared_input(target, demand);
                     let witness = g.port();
+                    // An optional field is a possible value on both sides
+                    // of the reopened row. The witness cannot promise that
+                    // every producer supplies it (§3b.3).
+                    if !optional.is_empty() {
+                        g.optional.insert(witness, optional.clone());
+                    }
                     g.product(witness, items, true);
                     g.flow(witness, target);
                 }

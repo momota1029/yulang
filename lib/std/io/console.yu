@@ -1,6 +1,9 @@
 pub host act out:
     pub write: str -> ()
 
+-- 文字列を末尾に改行を加えずに出力する。
 pub print value = out::write value
+-- 文字列の末尾に改行を加えて出力する。
 pub println value = out::write: value + "\n"
+-- 値を show で文字列に変換し、末尾に改行を加えて出力する。
 pub say value = println value.show

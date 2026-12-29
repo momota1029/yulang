@@ -17,6 +17,11 @@ pub(super) use precision::Promotion;
 #[derive(Default)]
 pub(in super::super) struct Capture {
     facts: Facts,
+    // Sites where a value entered a named type without a conversion.
+    uncast: rustc_hash::FxHashSet<Node>,
+    // Diagnostics still point to the invocation. The conversion is
+    // performed after evaluating the definition, never on its final actual.
+    pub(in super::super) cast_result: Option<(Node, Node)>,
     formulas: std::cell::RefCell<FxHashMap<Node, std::rc::Rc<[math::Part]>>>,
     pub(in super::super) active: Option<usize>,
     pub(in super::super) comparison: precision::Comparison,
@@ -89,7 +94,7 @@ pub(in super::super) struct Facts {
     pub(super) signatures: FxHashMap<Node, Signature>,
     pub(super) selections: FxHashMap<Node, Selection>,
     pub(super) displays: FxHashMap<Node, Selection>,
-    pub(super) casts: FxHashMap<Node, Option<Node>>,
+    pub(super) casts: FxHashMap<Node, Option<Box<[Node]>>>,
     pub(super) types: declarations::Scope,
     pub(super) equal_tags: FxHashMap<String, Node>,
     pub(super) equal_elements: FxHashMap<String, Node>,
@@ -97,7 +102,7 @@ pub(in super::super) struct Facts {
     pub(super) lifts: FxHashMap<Node, Vec<(String, String)>>,
     pub(super) floor_calls: Vec<precision::FloorUse>,
     floors: FxHashMap<(Node, u32), precision::Limits>,
-    pub(super) numeric: FxHashMap<Node, Vec<super::super::rows::arithmetic::Demand>>,
+    pub(super) numeric: FxHashMap<Node, super::super::rows::arithmetic::Plan>,
     pub(super) float_cells: FxHashMap<Node, bool>,
     pub(super) assignments: FxHashMap<Node, Result<Option<Base>, ()>>,
     // A body-backed Fold has no finite projection list for Step.
@@ -105,13 +110,13 @@ pub(in super::super) struct Facts {
     pub(super) traversals: FxHashMap<String, std::rc::Rc<[String]>>,
     pub(super) layouts:
         std::collections::HashMap<String, std::sync::Arc<super::super::attached::Layout>>,
-    pub(super) shapes:
-        std::collections::HashMap<String, std::rc::Rc<super::super::attached::Shape>>,
+    pub(super) shapes: super::super::Shapes,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(in super::super) enum Selection {
     Field,
+    ListIndex,
     ReadReference,
     RunReference,
     Label,
@@ -217,7 +222,7 @@ impl Capture {
         capture.facts.control_names = control_names;
         // Keep the comparison tool and explicit experiment on their
         // own import surface, even when the checker can certify more.
-        if matches!(target, super::Target::Prefer(_)) {
+        if matches!(target, super::Target::Prefer(_) | super::Target::Debug(_)) {
             capture.facts.reference_imports = Some(Default::default());
             capture.local_reads = Some(Default::default());
         }
@@ -413,13 +418,13 @@ impl Capture {
 
     pub(in super::super) fn numeric(
         &mut self,
-        f: &bindings::Definition,
-        s: &super::super::rows::Scheme,
+        body: &Node,
+        plan: &super::super::rows::arithmetic::Plan,
     ) {
         self.facts
             .numeric
-            .entry(f.body.clone())
-            .or_insert_with(|| s.numeric_demands(f));
+            .entry(body.clone())
+            .or_insert_with(|| plan.clone());
     }
 
     pub(in super::super) fn assignment(&mut self, site: &Node, base: Option<Base>) {
@@ -566,13 +571,37 @@ impl Capture {
         }
     }
 
-    pub(in super::super) fn cast(&mut self, site: &Node, body: &Node) {
-        let old = self
-            .facts
-            .casts
-            .entry(site.clone())
-            .or_insert_with(|| Some(body.clone()));
-        if old.as_ref() != Some(body) {
+    // A site holds one conversion of its whole value, applied to every
+    // value which arrives there. None stands for any other combination.
+    fn cast_site(&self, site: &Node) -> Node {
+        match &self.cast_result {
+            Some((call, body)) if call == site => body.clone(),
+            _ => site.clone(),
+        }
+    }
+
+    pub(in super::super) fn cast(
+        &mut self,
+        site: &Node,
+        path: Option<&[super::super::casts::Step]>,
+    ) {
+        let site = self.cast_site(site);
+        let body = path.filter(|_| !self.uncast.contains(&site)).map(|steps| {
+            steps
+                .iter()
+                .map(|step| step.rule.body.clone())
+                .collect::<Box<[_]>>()
+        });
+        let old = self.facts.casts.entry(site).or_insert_with(|| body.clone());
+        if *old != body {
+            *old = None;
+        }
+    }
+
+    pub(in super::super) fn uncast(&mut self, site: &Node) {
+        let site = self.cast_site(site);
+        self.uncast.insert(site.clone());
+        if let Some(old) = self.facts.casts.get_mut(&site) {
             *old = None;
         }
     }
@@ -614,8 +643,9 @@ impl Capture {
                 }
             }
         }
+        facts.companions.extend(d.casts.positions());
         for f in d.globals.names.values().filter_map(Data::row_definition) {
-            if let Some(scheme) = &f.scheme
+            if let Some(scheme) = f.erased()
                 && scheme.args.len() <= 64
             {
                 let mut erased = 0;

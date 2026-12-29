@@ -1,12 +1,15 @@
 //! Emit the HTML structure and validate the MathML before laying out
 //! the collected cells. The author's manuscript executes just once.
 mod drawing;
+mod inputs;
 mod list;
+pub(super) mod reader;
 mod selection;
 mod spacing;
 mod svg;
 use super::scene::{language, references::Index};
 use std::fmt::Write;
+use yu_core::typeset::html::inputs::Controls;
 
 const HEADER: &str = r#"<!doctype html>
 <html lang="ja"><meta charset="utf-8">
@@ -31,7 +34,10 @@ p math[display=inline]{margin-inline:0}
    The browser discards it at either edge of a wrapped line. */
 [data-math-gap]{word-spacing:.25em;line-height:0}
 [data-math-gap]::before{content:' ';white-space:normal;font-size:0;word-spacing:inherit}
-[data-formula]{display:inline-block;position:relative;line-height:0;white-space:nowrap}
+.yu-keep{white-space:nowrap}
+/* A formula starts a new inline formatting context. Only the paragraph
+   takes a first-line indent, never the SVG or its selection overlay. */
+[data-formula]{display:inline-block;position:relative;line-height:0;white-space:nowrap;text-indent:0}
 [data-formula]>svg{display:inline;margin:0;overflow:visible;max-width:none;pointer-events:none;-webkit-user-select:none;user-select:none}
 /* Even an empty MathML box can contribute a minimum width in Firefox. */
 [data-formula]>math{position:absolute;left:0;top:0;display:inline-block;width:0;height:0;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;pointer-events:none;-webkit-user-select:none;user-select:none}
@@ -51,6 +57,8 @@ p math[display=inline]{margin-inline:0}
 math:has(mo.brace,mo[stretchy=true]:first-child){font-family:'STIX Two Math','Asana Math',math}
 mo[form=prefix]{font-family:var(--body,serif);font-style:normal;white-space:pre}
 mtext{font-family:var(--body,serif);white-space:pre}
+/* A relation's line box can cover the center of its upper label. */
+math mtext a{position:relative;z-index:1}
 mtable[columnalign=left]>mtr>mtd{text-align:left}
 mtable[columnalign="right left"]>mtr>mtd:first-child{text-align:right;padding-right:0}
 mtable[columnalign="right left"]>mtr>mtd:last-child{text-align:left;padding-left:0}
@@ -81,6 +89,7 @@ mtable[columnalign="right left"]>mtr>mtd:last-child{text-align:left;padding-left
 <body>
 "#;
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn render(
     layout: &super::Layout,
     source: &str,
@@ -89,33 +98,90 @@ pub(super) fn render(
     render_commands(&layout.commands, source, entry, &layout.files)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn render_commands(
     commands: &str,
     source: &str,
     entry: &std::path::Path,
     files: &[yu_core::effect::nominal::syntax::SourceFile],
 ) -> Result<String, String> {
+    with_images(commands, source, entry, files, None, |cells| {
+        Ok(svg::images(cells))
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn publication(
+    layout: &super::Layout,
+    source: &str,
+    entry: &std::path::Path,
+) -> Result<yu_core::typeset::html::inputs::Publication, String> {
+    let mut controls = Controls::default();
+    let html = with_images(
+        &layout.commands,
+        source,
+        entry,
+        &layout.files,
+        Some(&mut controls),
+        |cells| Ok(svg::images(cells)),
+    )?;
+    Ok(yu_core::typeset::html::inputs::Publication { html, controls })
+}
+
+fn with_images(
+    commands: &str,
+    source: &str,
+    entry: &std::path::Path,
+    files: &[yu_core::effect::nominal::syntax::SourceFile],
+    mut controls: Option<&mut Controls>,
+    images: impl FnOnce(&[svg::Formula<'_>]) -> Result<Vec<Option<String>>, String>,
+) -> Result<String, String> {
     let labels = Index::read(commands)?;
+
     let mut out = HEADER.to_string();
-    let mut formulas = Formulas::default();
+    let mut formulas = Formulas {
+        publishing: controls.is_some(),
+        labels: Some(&labels),
+        ..Default::default()
+    };
     let mut point_fonts = super::scene::FontSizes::default();
     let mut boundary = spacing::Boundary::default();
     let mut open = None;
     let mut lists = list::Tree::default();
     let mut languages = language::Languages::default();
     let mut fill = false;
+    let mut linked = false;
+    let mut local_target = None;
+    let mut previous_link = None;
     let mut aligned = false;
     let mut ink = [0u8; 3];
     let mut font = "serif";
     let mut block = String::new();
     let mut marker = String::new();
     let mut tag = String::new();
-    let mut sites = Vec::new();
+    let mut sites = Vec::<String>::new();
     let mut notes = Vec::new();
+    let mut note_start = None;
+    let mut examples = Vec::new();
     let mut lines = commands.lines().enumerate();
     while let Some((line, cmd)) = lines.next() {
+        let target = cmd.strip_prefix("paper-setting ");
+        let cmd = if let Some(query) = target {
+            examples.push(query);
+            lines.next().ok_or("missing inline paper example")?.1
+        } else {
+            cmd
+        };
         let (op, value) = cmd.split_once(' ').unwrap_or((cmd, ""));
         let fail = || format!("invalid HTML command {} ({op})", line + 1);
+        if linked
+            && !matches!(
+                op,
+                "text" | "inline" | "plain-number" | "newline" | "end-link"
+            )
+        {
+            return Err(fail());
+        }
         let starts_block = matches!(
             op,
             "paragraph"
@@ -129,6 +195,9 @@ fn render_commands(
                 | "graphic"
                 | "grid"
         );
+        if note_start.is_some() && (starts_block || matches!(op, "bottom" | "footnote-start")) {
+            return Err(fail());
+        }
         let breaks_inline = starts_block || matches!(op, "newline" | "glue");
         if fill && breaks_inline {
             out.push_str("</span>");
@@ -145,7 +214,7 @@ fn render_commands(
                 continue;
             }
         }
-        if breaks_inline || op == "bottom" {
+        if breaks_inline || matches!(op, "bottom" | "footnote-start" | "footnote-end") {
             boundary = spacing::Boundary::default();
         }
         let size = formulas.points;
@@ -155,13 +224,28 @@ fn render_commands(
             ink[0], ink[1], ink[2]
         );
         let style = if matches!(op, "display" | "inline")
-            && (value.contains("<mtext>") || value.contains("<mo form="))
+            && (value.contains("<mtext>")
+                || value.contains("<mo form=")
+                || controls.is_some()
+                    && value.contains(inputs::OPEN)
+                    && (value.contains(r"\u003cmtext>") || value.contains(r"\u003cmo form=")))
         {
             format!("{style};--body:{font}")
         } else {
             style
         };
-        let site = sites.last().cloned().unwrap_or_default();
+        let mut site = sites.last().cloned().unwrap_or_default();
+        if let Some(query) = target {
+            if controls.is_none() || !matches!(op, "inline" | "text") {
+                return Err(fail());
+            }
+            write!(
+                site,
+                " data-paper-example='{}'",
+                escape(query).replace('\'', "&#39;")
+            )
+            .unwrap();
+        }
         match op {
             "column-separator" => {}
             "enter" => {
@@ -202,16 +286,23 @@ fn render_commands(
                 } else {
                     format!("{}%", g.percent)
                 };
-                let height = if g.height > 0. {
-                    format!("max-height:{}pt;", g.height)
-                } else {
-                    String::new()
+                use super::scene::graphic::Height;
+                let height = match g.height {
+                    Height::Points(0.) => String::new(),
+                    Height::Points(n) => format!("max-height:{n}pt;"),
+                    Height::TextPercent(n) => format!("max-height:{n}vh;"),
                 };
                 writeln!(out, "<img{site} alt='' src='{}' style='display:block;margin:auto;max-width:100%;width:{width};{height}object-fit:contain'>",escape(g.name)).unwrap();
             }
             "drawing" => {
-                drawing::write(&mut out, value, &site, &style, font)
-                    .map_err(|message| format!("{}: {message}", fail()))?;
+                if let Some(plan) = controls.as_deref_mut()
+                    && value.contains("\t<yu-choices>")
+                {
+                    inputs::layers(plan, &mut out, value, &site, &style, font)
+                } else {
+                    drawing::write(&mut out, value, &site, &style, font)
+                }
+                .map_err(|message| format!("{}: {message}", fail()))?;
             }
             "sketch" => {
                 let graph = super::panels::Sketch::read(value).map_err(|_| fail())?;
@@ -220,6 +311,26 @@ fn render_commands(
                     write!(out, "<line x1='{x}' y1='{y}' x2='{u}' y2='{v}'/>").unwrap();
                 }
                 out.push_str("</svg>");
+            }
+            "footnote-start" if open.is_some() => {
+                let mark = value
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(fail)?;
+                let n = notes.len();
+                write!(out, "<sup id='r{n}'{site}><a href='#n{n}'>{mark}</a></sup>").unwrap();
+                note_start = Some(out.len());
+                write!(
+                    out,
+                    "<p id='n{n}'{site} style='font-size:8pt'><a href='#r{n}'>{mark}</a> "
+                )
+                .unwrap();
+            }
+            "footnote-end" if value.is_empty() => {
+                let start = note_start.take().ok_or_else(fail)?;
+                out.push_str("</p>");
+                notes.push(out.split_off(start));
             }
             "bottom" if open.is_some() => {
                 let (pt, marker, text) =
@@ -296,6 +407,33 @@ fn render_commands(
                 }
                 open = Some(tag);
             }
+            "web-url" if open.is_some() && yu_core::typeset::web_address(value) => {
+                let uri = escape(value).replace('\'', "&#39;");
+                write!(out, "<a href='{uri}'>").unwrap();
+                linked = true;
+            }
+            "text-link" if open.is_some() => {
+                let label = labels.named(value)?;
+                // One caption can cross source sites, styles and inline math.
+                // Preserve those boundaries inside one keyboard stop. SVGs
+                // occupy a slot until finish() and have no bytes in out yet.
+                if previous_link == Some((label.command, out.len(), formulas.cells.len()))
+                    && out.ends_with("</a>")
+                {
+                    out.truncate(out.len() - "</a>".len());
+                } else {
+                    write!(out, "<a href='#p{}'>", label.command).unwrap();
+                }
+                local_target = Some(label.command);
+                linked = true;
+            }
+            "end-link" if linked => {
+                out.push_str("</a>");
+                previous_link = local_target
+                    .take()
+                    .map(|id| (id, out.len(), formulas.cells.len()));
+                linked = false;
+            }
             "ref-text" => {}
             "work-anchor" => marker = format!(" id='p{}'", labels.work(value)?.command),
             "parent-tag" => {}
@@ -306,21 +444,54 @@ fn render_commands(
             "heading" | "text" if open.is_some() => {
                 boundary.text(&mut out, value, size);
                 let el = if op == "heading" { "strong" } else { "span" };
+                formulas.text(&mut out, value, |out, value| {
+                    // Continuations keep the same source site and style. An
+                    // anchor belongs to the first fragment only.
+                    write!(
+                        out,
+                        "<{el}{marker}{site} style='{style};font-family:{font}'>{}</{el}>",
+                        language::encode(
+                            value,
+                            languages.current().map(AsRef::as_ref),
+                            |s| Ok(escape(s)),
+                            "&shy;",
+                            |word, _| format!(
+                                "<span style='hyphens:manual;overflow-wrap:normal'>{word}</span>"
+                            ),
+                        )?
+                    )
+                    .unwrap();
+                    marker.clear();
+                    Ok(())
+                })?;
+            }
+            "glue" if open.is_some() && value.starts_with("line-gap ") => {
+                let gap = super::scene::line_gap::millipoints(
+                    &value["line-gap ".len()..],
+                    false,
+                    point_fonts.current(),
+                )
+                .ok_or_else(fail)?;
                 write!(
                     out,
-                    "<{el}{marker}{site} style='{style};font-family:{font}'>{}</{el}>",
-                    language::encode(
-                        value,
-                        languages.current().map(AsRef::as_ref),
-                        |s| Ok(escape(s)),
-                        "&shy;",
-                        |word, _| format!(
-                            "<span style='hyphens:manual;overflow-wrap:normal'>{word}</span>"
-                        ),
-                    )?
+                    "<span style='display:block;margin-top:{:.3}pt'></span>",
+                    f64::from(gap) / 1000.
                 )
                 .unwrap();
-                marker.clear();
+            }
+            "glue" if open.is_some() && value.starts_with("after-line ") => {
+                let gap = super::scene::after_line(value).ok_or_else(fail)?;
+                write!(
+                    out,
+                    "<span style='display:inline-block;height:calc(1lh + {:.3}pt);vertical-align:top'></span>",
+                    f64::from(gap) / 1000.
+                )
+                .unwrap();
+            }
+            "glue" if open.is_some() && value.starts_with("rule ") => {
+                let rule = super::scene::rule::Rule::read(value).ok_or_else(fail)?;
+                let [r, g, b] = ink;
+                write!(out,"<span style='display:inline-block;width:{}mm;height:{}mm;vertical-align:{}mm;background:rgb({r} {g} {b})'></span>",rule.width,rule.height,rule.raise).unwrap();
             }
             "glue" if open.is_some() => {
                 // The browser owns line wrapping. Preserve natural widths
@@ -343,20 +514,44 @@ fn render_commands(
                 }
             }
             "newline" if open.is_some() => out.push_str("<br>"),
-            "ref" | "named" | "citation" | "prefix-ref" | "auto-ref" if open.is_some() => {
-                let (text, target) = labels.link(op, value)?;
-                boundary.text(&mut out, &text, size);
-                write!(
-                    out,
-                    "<a href='#p{}'{site} style='font-size:{pt}pt'>{}</a>",
-                    target.command,
-                    escape(&text)
-                )
-                .unwrap();
+            "ref" | "named" | "citation" | "prefix-ref" | "auto-ref" | "number-ref"
+            | "plain-number" | "plain-name" | "paren-ref" | "Cref" | "cref"
+                if open.is_some() =>
+            {
+                let parts = if op == "plain-name" {
+                    vec![(labels.link("named", value)?.0, None)]
+                } else {
+                    labels.parts(op, value)?
+                };
+                for (text, target) in parts {
+                    boundary.text(&mut out, &text, size);
+                    if let Some(target) = target {
+                        write!(
+                            out,
+                            "<a href='#p{}'{site} style='font-size:{pt}pt'>{}</a>",
+                            target.command,
+                            escape(&text)
+                        )
+                        .unwrap();
+                    } else {
+                        write!(
+                            out,
+                            "<span{site} style='font-size:{pt}pt'>{}</span>",
+                            escape(&text)
+                        )
+                        .unwrap();
+                    }
+                }
             }
             "inline" if open.is_some() => {
                 boundary.formula(&mut out);
-                formulas.insert(&mut out, value, false, format!("{site} style='{style}'"))?;
+                formulas.insert(
+                    &mut out,
+                    value,
+                    false,
+                    format!("{site} style='{style}'"),
+                    linked,
+                )?;
             }
             "align" if !aligned => {
                 aligned = true;
@@ -449,6 +644,9 @@ fn render_commands(
     if fill {
         out.push_str("</span>");
     }
+    if note_start.is_some() {
+        return Err("unclosed footnote".into());
+    }
     if let Some(tag) = open {
         writeln!(out, "</{tag}>").unwrap();
     }
@@ -457,7 +655,7 @@ fn render_commands(
     }
     point_fonts.finish()?;
     languages.finish()?;
-    if aligned || !sites.is_empty() {
+    if aligned || linked || !sites.is_empty() {
         return Err("unclosed HTML scope".into());
     }
     if !notes.is_empty() {
@@ -468,7 +666,27 @@ fn render_commands(
         out.push_str("</aside>");
     }
     out.push_str("</body></html>\n");
-    Ok(formulas.finish(out, svg::images))
+    let html = if let Some(controls) = controls.as_deref_mut()
+        && formulas
+            .cells
+            .iter()
+            .any(|f| f.content.contains(inputs::OPEN))
+    {
+        inputs::formulas(controls, formulas, out, images)?
+    } else {
+        let rendered = images(&formulas.cells)?;
+        if rendered.len() != formulas.cells.len() {
+            return Err("wrong number of HTML images".into());
+        }
+        formulas.finish(out, |_| rendered)
+    };
+    if let Some(controls) = controls {
+        for query in examples {
+            let values = inputs::check_example(controls, query)?;
+            controls.examples.push(values);
+        }
+    }
+    Ok(html)
 }
 
 fn escape(text: &str) -> String {
@@ -494,18 +712,24 @@ fn pair_style<'a>(rows: impl Iterator<Item = &'a str>) -> String {
 }
 
 struct Formulas<'a> {
+    labels: Option<&'a Index<'a>>,
     face: usize,
     points: u32,
+    publishing: bool,
     cells: Vec<svg::Formula<'a>>,
-    positions: Vec<(usize, String)>,
+    positions: Vec<spacing::Slot>,
+    opening: Option<std::ops::Range<usize>>,
 }
 impl Default for Formulas<'_> {
     fn default() -> Self {
         Self {
+            labels: None,
             face: 0,
             points: 11,
+            publishing: false,
             cells: Vec::new(),
             positions: Vec::new(),
+            opening: None,
         }
     }
 }
@@ -516,13 +740,37 @@ impl<'a> Formulas<'a> {
         content: &'a str,
         display: bool,
         attrs: String,
+        inside_link: bool,
     ) -> Result<(), String> {
-        validate(content)?;
-        if content.is_empty() || content == "<mrow></mrow>" {
+        // With substitutions the complete cells are validated just before
+        // the same batch is sent to the compositor.
+        if !self.publishing || !content.contains(inputs::OPEN) {
+            validate(content)?;
+        }
+        if content.contains("<mtext data-ref='") {
+            // Native MathML keeps each number focusable, including two
+            // different destinations in one script. An SVG of the whole
+            // expression would leave no independent keyboard stops.
+            let labels = self.labels.ok_or("missing reference index")?;
+            let linked = linked_math(content, labels, inside_link)?;
+            let mode = if display { "block" } else { "inline" };
+            write!(
+                out,
+                "<math display='{mode}'{attrs}>{}</math>",
+                accessible_math(&linked)
+            )
+            .unwrap();
+        } else if content.is_empty() || content == "<mrow></mrow>" {
             let mode = if display { "block" } else { "inline" };
             write!(out, "<math display='{mode}'{attrs}>{content}</math>").unwrap();
         } else {
-            self.positions.push((out.len(), attrs));
+            let at = out.len();
+            let group = self
+                .opening
+                .take()
+                .filter(|range| !display && range.end == at)
+                .unwrap_or(at..at);
+            self.positions.push(spacing::Slot { at, attrs, group });
             self.cells.push(svg::Formula {
                 content,
                 display,
@@ -544,25 +792,19 @@ impl<'a> Formulas<'a> {
         let mut out = String::with_capacity(page.len());
         let mut from = 0;
         let images = render(&self.cells);
-        for (((pos, attrs), cell), image) in self.positions.into_iter().zip(self.cells).zip(images)
-        {
-            out.push_str(&page[from..pos]);
-            from = pos;
-            let display = if cell.display {
-                " display='block'"
-            } else {
-                " display='inline'"
-            };
-            let content = accessible_math(cell.content);
-            if let Some(image) = image {
-                write!(
-                    out,
-                    "<span data-formula=''{attrs}>{image}<math{display}>{content}</math></span>"
-                )
-                .unwrap();
-            } else {
-                write!(out, "<math{display}{attrs}>{content}</math>").unwrap();
+        for ((slot, cell), image) in self.positions.into_iter().zip(self.cells).zip(images) {
+            let spacing::Slot { at, attrs, group } = slot;
+            out.push_str(&page[from..group.start]);
+            if !group.is_empty() {
+                out.push_str("<span class='yu-keep'>");
+                out.push_str(&page[group.start..at]);
             }
+            formula_html(&mut out, cell, &attrs, image.as_deref());
+            if !group.is_empty() {
+                out.push_str(&page[at..group.end]);
+                out.push_str("</span>");
+            }
+            from = group.end;
         }
         out.push_str(&page[from..]);
         out
@@ -613,7 +855,82 @@ impl<'a> Formulas<'a> {
             content,
             true,
             format!("{marker}{site}{class} style='{style}'"),
+            false,
         )
+    }
+}
+
+fn linked_math(mut content: &str, labels: &Index<'_>, inside_link: bool) -> Result<String, String> {
+    // Even a publishing cell has to pass validation before it enters
+    // the HTML document. The link destination is a numeric command id.
+    validate(content)?;
+    let mut out = String::new();
+    while let Some((before, rest)) = content.split_once("<mtext data-ref='") {
+        let (kind, rest) = rest.split_once("'>").ok_or("invalid math reference")?;
+        let (name, tail) = rest
+            .split_once("</mtext>")
+            .ok_or("unclosed math reference")?;
+        if matches!(kind, "link" | "link-page") {
+            let (key, caption) = name.split_once(' ').ok_or("missing math link caption")?;
+            if caption.trim().is_empty() || caption.contains('<') {
+                return Err("invalid math link caption".into());
+            }
+            let target = labels.named(key)?;
+            if inside_link {
+                write!(out, "{before}<mtext>{caption}</mtext>").unwrap();
+                content = tail;
+                continue;
+            }
+            // The caption is already escaped MathML text. The browser has
+            // no paper folios and only the caption carries the destination.
+            write!(
+                out,
+                "{before}<mtext><a href='#p{}'>{caption}</a></mtext>",
+                target.command
+            )
+            .unwrap();
+            content = tail;
+            continue;
+        }
+        let op = match kind {
+            "ref" | "ref*" | "text-ref" | "text-ref*" => "number-ref",
+            "eqref" => "paren-ref",
+            _ => return Err("unknown math reference".into()),
+        };
+        let (text, target) = labels.link(op, name)?;
+        if inside_link || kind.ends_with('*') {
+            write!(out, "{before}<mtext>{}</mtext>", escape(&text)).unwrap();
+            content = tail;
+            continue;
+        }
+        write!(
+            out,
+            "{before}<mtext><a href='#p{}'>{}</a></mtext>",
+            target.command,
+            escape(&text)
+        )
+        .unwrap();
+        content = tail;
+    }
+    out.push_str(content);
+    Ok(out)
+}
+
+fn formula_html(out: &mut String, cell: svg::Formula<'_>, attrs: &str, image: Option<&str>) {
+    let display = if cell.display {
+        " display='block'"
+    } else {
+        " display='inline'"
+    };
+    let content = accessible_math(cell.content);
+    if let Some(image) = image {
+        write!(
+            out,
+            "<span data-formula=''{attrs}>{image}<math{display}>{content}</math></span>"
+        )
+        .unwrap();
+    } else {
+        write!(out, "<math{display}{attrs}>{content}</math>").unwrap();
     }
 }
 
@@ -738,6 +1055,13 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mfrac"
                 | "msqrt"
                 | "mtext"
+                | "mtext data-ref='ref'"
+                | "mtext data-ref='ref*'"
+                | "mtext data-ref='text-ref'"
+                | "mtext data-ref='text-ref*'"
+                | "mtext data-ref='link'"
+                | "mtext data-ref='link-page'"
+                | "mtext data-ref='eqref'"
                 | "mtable"
                 | "mtable columnalign='left'"
                 | "mtable columnalign='right left'"
@@ -782,12 +1106,102 @@ fn validate(fragment: &str) -> Result<(), String> {
 }
 
 #[test]
+fn footnote_links_are_reciprocal_and_keep_body_links_inside_the_note() {
+    let render = |s: &str| render_commands(s, "", std::path::Path::new("index.yu"), &[]);
+    let head = "paragraph\ntext Before\nfootnote-start 7\n";
+    let html = render(&format!(
+        "{head}web-url https://example.org/\ntext Text & link\nend-link\nfootnote-end\ntext After"
+    ))
+    .unwrap();
+    assert!(
+        html.contains("<a href='#n0'>7</a>") && html.contains("<a href='#r0'>7</a>"),
+        "{html}"
+    );
+    assert!(
+        html.find("After").unwrap() < html.find("https://example.org/").unwrap(),
+        "{html}"
+    );
+    assert!(html.contains("Text &amp; link"));
+    for invalid in [
+        "text no end",
+        "paragraph\nfootnote-end",
+        "footnote-start 4\nfootnote-end\nfootnote-end",
+    ] {
+        assert!(render(&format!("{head}{invalid}")).is_err());
+    }
+}
+
+#[test]
+fn a_composite_caption_is_one_focus_stop_and_a_plain_folio_has_none() {
+    let commands = concat!(
+        "paragraph\nanchor section here\nheading 1. Here\n",
+        "paragraph\nanchor section there\nheading 2. There\n",
+        "paragraph\nplain-name there\ntext Before\n",
+        "text-link there\ntext 第\nend-link\n",
+        "text-link there\nplain-number here\nend-link\n",
+        "text-link there\ntext 節の補足\nend-link\n",
+        "text-link there\ninline <mtext data-ref='ref'>here</mtext>\nend-link\n",
+        "inline <mi>x</mi>\ntext-link there\ntext Again\nend-link\n",
+    );
+    let html = render_commands(commands, "", std::path::Path::new("index.yu"), &[]).unwrap();
+    assert_eq!(html.matches("<a href='#p5'>").count(), 2, "{html}");
+    assert!(!html.contains("<a href='#p2'>"), "{html}");
+    assert!(html.contains("2. There</span>") && html.contains("<mtext>1</mtext>"));
+    let (_, first) = html.split_once("<a href='#p5'>").unwrap();
+    let (caption, _) = first.split_once("</a>").unwrap();
+    for word in ["第", ">1</span>", "節の補足", "<math"] {
+        assert!(caption.contains(word), "{caption}");
+    }
+}
+
+#[test]
+fn formula_links_point_at_independent_forward_labels_without_copying_markup() {
+    let labels=Index::read("paragraph\nanchor section sec\nheading 1. Proof\nanchor equation later\ntag (10)\ndisplay x\n").unwrap();
+    let link = "<mtext data-ref='ref'>sec</mtext><mo>,</mo><mtext data-ref='eqref'>later</mtext>";
+    assert_eq!(
+        linked_math(link, &labels, false).unwrap(),
+        "<mtext><a href='#p2'>1</a></mtext><mo>,</mo><mtext><a href='#p4'>(10)</a></mtext>"
+    );
+    assert!(linked_math("<mtext data-ref='ref'>missing</mtext>", &labels, false).is_err());
+    assert_eq!(
+        linked_math(
+            "<mtext data-ref='link-page'>later A &amp; B</mtext>",
+            &labels,
+            false
+        )
+        .unwrap(),
+        "<mtext><a href='#p4'>A &amp; B</a></mtext>"
+    );
+    assert!(
+        linked_math(
+            "<mtext data-ref='link'>sec <mi>x</mi></mtext>",
+            &labels,
+            false
+        )
+        .is_err()
+    );
+    assert_eq!(
+        linked_math("<mtext data-ref='text-ref*'>sec</mtext>", &labels, false).unwrap(),
+        "<mtext>1</mtext>"
+    );
+    assert!(
+        linked_math(
+            "<mtext data-ref='ref' href='bad'>sec</mtext>",
+            &labels,
+            false
+        )
+        .is_err()
+    );
+    assert!(linked_math("<mtext data-ref='ref'>sec</mtext><script/>", &labels, false).is_err());
+}
+
+#[test]
 fn only_fixed_empty_math_spaces_cross_into_html() {
     let content = "<mrow><mi>x</mi><mspace width='1em'/><mo>↦</mo><mspace width='2em'/><mi>y</mi><mspace width='0.222222em'/><mspace width='0.277778em'/><mspace width='-0.166667em'/></mrow>";
     let mut cells = Formulas::default();
     let mut page = String::new();
     cells
-        .insert(&mut page, content, false, String::new())
+        .insert(&mut page, content, false, String::new(), false)
         .unwrap();
     let page = cells.finish(page, |_| vec![Some("<svg/>".into())]);
     assert!(page.contains(&format!("<math display='inline'>{content}</math>")));

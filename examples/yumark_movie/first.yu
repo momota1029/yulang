@@ -1,0 +1,19 @@
+use std::mark::movie::*
+
+write_movie(bpm=120, manuscript::get())
+
+...
+
+\card[原稿が、しゃべる？][Yumark で動画を作ろう]
+
+\zunda[この原稿、しゃべるのだ？]
+
+\metan[今あなたが読んだのが、その原稿よ。]
+
+\card[台詞を直したら？][声の長さに合わせて次のカットも動く]
+
+\wipe(1)
+
+\zunda(beats=4)[えっ、じゃあ長めにしゃべってもいいのだ？]
+
+\metan(read = "ユーマークが、次の拍まで待ってくれるわ。")[Yumark が、次の拍まで待ってくれるわ。]

@@ -7,7 +7,7 @@ ADF は単位根があること、KPSS は水準またはトレンドの周り�
 どちらも棄却できない場合には標本の長さや検出力、両方を棄却する場合には構造変化や
 指定したトレンドを点検する。いずれも差分の要否を機械的に決めるものではない。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [0,4,3,5,4,8,10,1,1,1,0,3,1,4,3,8,2,4,7,9,2,1]
@@ -39,7 +39,7 @@ say (b.lag, b.statistic, b.p_lower, b.p_upper)
 `long_run_variance lag xs` は平均を除いた系列の長期分散を Bartlett 窓で推定し、
 ラグ 0 では分母を標本数とした分散を返す。
 
-```yulang
+```yuami
 use std::stats::stationarity::*
 
 my x = [2,5,6,4,7,3,9,6,5,7,9,10,7,12,15,13]

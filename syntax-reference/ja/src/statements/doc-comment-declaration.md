@@ -57,7 +57,7 @@ root-leading doc declarationはheader discoveryを`FirstNonHeader`で止める�
 
 block openerとcloseは、physical line start、opening base column、exact `---`、horizontal suffixだけ、という条件をすべて満たす。
 `---x`、`----`、mid-lineの`---`、opening line上のclose-like text、異なるindentのmarkerはenvelope markerではない。
-`//`と`/* ... */`はordinary Yulang commentのままである。
+`//`と`/* ... */`はordinary Yuami commentのままである。
 
 ## 4. Source-order Rowan schema
 
@@ -116,7 +116,7 @@ Yumark内部のrecoveryは、それぞれのsection、list、quote、fence、inl
 
 ## 6. SourceとCSTの例
 
-```yulang
+```yuami
 -- line *document*
 my value = 1
 ---
@@ -131,7 +131,7 @@ block formではopening newlineがdeclaration内にあり、closing `---`の後�
 
 ### Bindingとmemberのline document
 
-```yulang
+```yuami
 -- leading
 my g x = x -- trailing
 my h x = -- after equals

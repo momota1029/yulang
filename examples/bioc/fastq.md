@@ -11,7 +11,7 @@ RNA-seq、single-cell RNA-seq、single-nucleus RNA-seq、ChIP-seq、Hi-C でも�
 状態、0 始まりの番号、`fastq_record` を順にコールバックへ渡す。
 以下のデータは形式を確かめるために作った短い例である。
 
-```yulang
+```yuami
 use std::bioc::fastq::*
 
 my input = fastq_text "@a/1 note\nAC\n+a/1\n@+\n@a/2\nG\n+\nI\n"
@@ -50,7 +50,7 @@ say: input.fold_fastq 0: \n i r -> n+1
 ブロックの先頭番号と一緒に渡す。最後の端数も渡し、空のブロックは渡さない。
 大きな入力には `fold_fastq` または `fold_fastq_blocks` を使う。
 
-```yulang
+```yuami
 use std::bioc::fastq::*
 
 my text = "@r1 first\r\nA\r\nC\r\n+r1\r\n@\r\n+\r\n@r2\nN\n+\nI\n@r3\nT\n+\n!"
@@ -88,7 +88,7 @@ say: src.fold_fastq_blocks 2 []: \a start block ->
 状態、0 始まりのペア番号、`fastq_pair` を順に渡す。`id` は共通の ID で、
 `first` と `second` は元のタイトルを含む `fastq_record` である。
 
-```yulang
+```yuami
 use std::bioc::fastq::*
 
 my text = "@r/1\nAC\n+\n!@\n@r/2\nNA\n+\n+#\n@item 1:N:0:X\nA\n+\n@\n@item 2:N:0:X\nT\n+\n+"
@@ -113,7 +113,7 @@ Hi-C で両端の位置を持つ[接触表の `.pairs`](pairs.md)は別の形式
 どちらも空なら初期値を返す。左右の件数が違う、同じ位置の ID が違う、
 ラベルがない、または順序が逆の場合は中止する。ID を使った並べ替えや欠落行の補完は行わない。
 
-```yulang
+```yuami
 use std::bioc::fastq::*
 
 my left = fastq_text "@r/1 note\nNN\n+r/1\n!@\n@b 1:N:0:X\nG\n+\n~"
@@ -147,7 +147,7 @@ python3 tools/bioc/to_fastq.py --cli "$cli" reads_R1.fastq.gz interleaved.fastq 
 `print_fastq` は検査したレコードを順に標準出力へ送る。行の折り返しと改行を正規化し、
 タイトル、区切り行の文字、配列、品質を保つ。
 
-```yulang
+```yuami
 use std::bioc::fastq::*
 
 my source = fastq_text "@a/1 desc\nA\nC\n+a/1\n!\n~"
@@ -168,8 +168,8 @@ AC
 も必要になる。実行時に `PATH` 上のツールを使う。
 
 ```sh
-cargo build --release --locked -p yu-core --features read-streams --bin yulang
-cli="${CARGO_TARGET_DIR:-target}/release/yulang"
+cargo build --release --locked -p yu-core --features read-streams --bin yuami
+cli="${CARGO_TARGET_DIR:-target}/release/yuami"
 ```
 
 手元のファイルがない場合は、次の例で 1 ペアを作って変換できる。
@@ -192,7 +192,7 @@ python3 tools/bioc/to_fastq.py --cli "$cli" sample.fastq.gz expanded.fastq
 ```
 
 [変換用のスクリプト](../../tools/bioc/to_fastq.py)が
-[Yulang の変換例](fastq/to_fastq.yu)を起動する。Python 側の依存は標準ライブラリのみ。
+[Yuami の変換例](fastq/to_fastq.yu)を起動する。Python 側の依存は標準ライブラリのみ。
 出力先と同じファイルシステム内で一時ファイルに書き、成功時だけ新しい名前でリンクする。
 既存ファイルを置き換えない。ハードリンクに対応した出力先が必要になる。
 
@@ -212,8 +212,8 @@ python3 tools/bioc/to_fastq.py --cli "$cli" sample.fastq.gz expanded.fastq
 出力先には新しい名前を指定する。その後の引数はそのまま列名になるので重複させない。
 
 ```sh
-cargo build --release --locked -p yu-core --features hdf5,read-streams --bin yulang
-cli="${CARGO_TARGET_DIR:-target}/release/yulang"
+cargo build --release --locked -p yu-core --features hdf5,read-streams --bin yuami
+cli="${CARGO_TARGET_DIR:-target}/release/yuami"
 "$cli" run examples/bioc/fastq/lengths_h5.yu -- lengths.h5 reads.fastq second.fastq.gz archive.sra
 ```
 

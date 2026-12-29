@@ -2,6 +2,9 @@
 //! Forward jumps are patched once, when the enclosing region closes.
 use super::*;
 
+mod locals;
+use locals::Locals;
+
 pub(super) struct Family {
     pub(super) runner: Data,
     operations: [(usize, rows::Operation); 3],
@@ -29,7 +32,7 @@ impl Family {
 #[derive(Clone, Default)]
 pub(super) struct Env {
     pub(super) result_choices: Option<Rc<result_members::Choices>>,
-    pub(super) names: HashMap<String, Data>,
+    pub(super) names: Locals,
     pub(super) representations: Option<Rc<rows::Representations>>,
     pub(super) role_slots: Option<Rc<HashMap<usize, Base>>>,
     pub(super) slot_stamp: Option<Rc<rows::Stamp>>,
@@ -58,15 +61,20 @@ impl Env {
         self.visible.enter(&caller.visible);
     }
     pub fn publish(&mut self, local: Self) {
-        self.names.extend(local.names);
+        if self.names.is_empty() {
+            self.names = local.names;
+        } else {
+            self.names.extend(local.names.into_entries());
+        }
     }
+    #[inline]
     pub fn get(&self, name: &str) -> Option<&Data> {
         self.names
             .get(name)
             .or_else(|| self.peers.as_ref()?.get(name))
     }
     pub fn insert(&mut self, name: String, x: Data) {
-        self.names.insert(name, x);
+        self.names.insert(name.into(), x);
     }
 }
 
@@ -75,6 +83,7 @@ pub(super) struct Region {
     exits: Vec<usize>,
     pub result: Option<Data>,
     pub closed: bool,
+    pub repeats: bool,
 }
 
 // The loop cursor uses inclusive integers. Matching the public enum
@@ -628,6 +637,20 @@ impl Driver<'_> {
                 }
                 return self.close(label, Data::unit(), site);
             }
+            Data::Segments(xs) => (
+                Range {
+                    checked_start: None,
+                    edges: None,
+                    start: Expr::Literal(Value::Num(start.into())),
+                    end: Some(Expr::Binary(
+                        Op::Sub,
+                        Box::new(lists::segments_length(&xs)),
+                        Box::new(Expr::Literal(Value::Num(1.into()))),
+                    )),
+                    bounded: None,
+                },
+                Some(Data::Segments(xs)),
+            ),
             Data::Packed(xs) => (
                 Range {
                     checked_start: None,
@@ -657,6 +680,7 @@ impl Driver<'_> {
             }
             _ => return Err(unsupported(site)),
         };
+        self.labels[label].repeats = true;
         // The range expressions run once. An unbounded range emits no test.
         let first = if sequence.is_none() {
             range.at_offset(start)
@@ -675,6 +699,7 @@ impl Driver<'_> {
         let item = match sequence {
             Some(Data::Sequence(xs)) => self.list_step(xs, index.clone()),
             Some(Data::Packed(xs)) => self.packed_item(&xs, index.clone(), site)?,
+            Some(Data::Segments(xs)) => self.segment_item(&xs, index.clone(), true, site)?,
             Some(Data::Columns(cols)) => {
                 let key = self.slot(index.clone());
                 cols.read(self, key, true, site)?

@@ -64,6 +64,201 @@ fn directly_tagged_nested_positional_payloads() {
 }
 
 #[test]
+fn positional_pattern_type_names_resolve_before_demand() {
+    let library = Prelude::standard().unwrap();
+    for source in [
+        "our p()={my (_:missing_type,x)=(1,2);x}\nsay 3",
+        "our p()={my (u:missing_type,x)=(1,2);x}\nsay: p()",
+        "our p()={my ((u:((missing_type)),x),y)=((1,2),3);x+y}\nsay 3",
+        "our p()={my (_:missing_type,)=(1,);2}\nsay 3",
+        "our p()={my ((u:missing_type,x))=(1,2);x}\nsay 3",
+        "our p()={my (u:missing_type,x:other_missing)=(1,2);x}\nsay 3",
+        r"our p()={my f=\((_:missing_type,x))->x;2}
+say 3",
+        r"our p=\((_:missing_type,x))->x
+say 3",
+        "our p((_:missing_type,x))=x\nsay 3",
+        "our p()={my g((_:missing_type,x))=x;2}\nsay 3",
+        "my (u:missing_type,x)=(1,2)\nsay 3",
+    ] {
+        let issue = library.compile_script(source.into()).err().expect(source);
+        assert_eq!(
+            issue.cause,
+            Cause::Unknown("missing_type".into()),
+            "{source}: {issue:?}"
+        );
+        assert_eq!(&source[issue.range], "missing_type");
+    }
+
+    let source = include_str!("fixtures/positional-type-names.yu");
+    assert_eq!(run(source).1, "42\n42\n41\n2\n2\n");
+    // A known type in ordinary callable tuple formals should not block
+    // a declaration independently of whether the function is demanded.
+    for source in [
+        "our p((u:int,x))=u+x\nsay 3",
+        r"our p=\((_:int,x))->x
+say 3",
+        "our p()={my g((u:int,x))=u+x;2}\nsay 3",
+        r"our p()={my f=\((_:int,x))->x;2}
+say 3",
+    ] {
+        assert_eq!(run(source).1, "3\n", "{source}");
+    }
+    // Resolve a type leaf at its own lexical site.
+    let scoped = "type scalar=bool
+mod m:
+    type scalar=int
+    pub p()={my (u:scalar,x)=(41,1);u+x}
+say: m::p()";
+    assert_eq!(run(scoped).1, "42\n");
+    let bad = "our p()={my (_:int,x)=(true,2);x}\nsay 3";
+    assert_eq!(
+        library.compile_script(bad.into()).err().expect(bad).cause,
+        Cause::InconsistentTypes
+    );
+    let duplicate = "our p()={my (x:int,x)=(1,2);x}\nsay 3";
+    assert_eq!(
+        library
+            .compile_script(duplicate.into())
+            .err()
+            .expect(duplicate)
+            .cause,
+        Cause::Duplicate("x".into())
+    );
+}
+
+#[test]
+fn local_named_function_signatures_resolve_before_demand() {
+    let library = Prelude::standard().unwrap();
+    for source in [
+        "our p()={my g(x:missing_type)=1;2}\nsay 3",
+        "our p()={my g(x:missing_type)=1;g 41}\nsay: p()",
+        "our p()={my g(_:missing_type)=1;2}\nsay 3",
+        "our p()={my g(x:list ((missing_type)))=1;2}\nsay 3",
+        "our p()={my g(_:array missing_type)=1;2}\nsay 3",
+        "our p()={my g():missing_type=1;2}\nsay 3",
+        "our p()={my g():missing_type=1;g()}\nsay: p()",
+        "our p()={my g():((missing_type))=1;2}\nsay 3",
+        r"our p=\()->{my g(x:missing_type)=1;2}
+say 3",
+    ] {
+        let issue = library.compile_script(source.into()).err().expect(source);
+        assert_eq!(
+            issue.cause,
+            Cause::Unknown("missing_type".into()),
+            "{source}: {issue:?}"
+        );
+        assert_eq!(&source[issue.range], "missing_type");
+    }
+    let source = include_str!("fixtures/local-function-type-names.yu");
+    assert_eq!(run(source).1, "42\n42\n41\n2\n");
+    let (_, types) = library.inspect_script(source.into()).unwrap();
+    assert_eq!(
+        types,
+        [
+            ("formal_view".into(), Some("() -> int".into())),
+            ("result_view".into(), Some("() -> int".into())),
+            ("formal_effect".into(), Some("() -> [out] int".into())),
+        ]
+    );
+
+    // Use the lexical alias at the declaration, not its outer namesake.
+    let scoped = "type scalar=bool
+mod m:
+    type scalar=int
+    pub p()={my g(x:scalar)=x+1;g 41}
+say: m::p()";
+    assert_eq!(run(scoped).1, "42\n");
+}
+
+#[test]
+fn discarded_and_grouped_local_annotations_resolve_before_demand() {
+    let library = Prelude::standard().unwrap();
+    for source in [
+        "our p()={my _:missing_type=1;2}\nsay 3",
+        "our p()={my _:missing_type=1;2}\nsay: p()",
+        r"our p()={my f=\(_:missing_type)->1;2}
+say 3",
+        r"our p()={my f=\(_:missing_type)->1;f 41}
+say: p()",
+        r"our p=\()->{my _:((missing_type))=1;2}
+say 3",
+        "our p()={my (_:missing_type)=1;2}\nsay 3",
+        "our p()={my (n:missing_type)=1;2}\nsay 3",
+        r"our p()={my f=\((_:list ((missing_type))))->1;2}
+say 3",
+        // The declaration's root-formal checks already use the same resolver.
+        "our p(_:missing_type)=1\nsay 3",
+        r"our p=\(_:missing_type)->1
+say 3",
+    ] {
+        let issue = library.compile_script(source.into()).err().expect(source);
+        assert_eq!(
+            issue.cause,
+            Cause::Unknown("missing_type".into()),
+            "{source}: {issue:?}"
+        );
+        assert_eq!(&source[issue.range], "missing_type");
+    }
+    let source = include_str!("fixtures/discarded-local-type-names.yu");
+    assert_eq!(run(source).1, "41\n2\n1\n2\n2\n2\n");
+    for source in [
+        "our p()={my _:int=true;2}\nsay 3",
+        r"our p()={my f=\(_:int)->1;f true}
+say: p()",
+    ] {
+        let issue = library.compile_script(source.into()).err().expect(source);
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{source}: {issue:?}");
+    }
+}
+
+#[test]
+fn direct_named_lambda_body_resolves_written_names_before_demand() {
+    let prelude = Prelude::standard().unwrap();
+    for source in [
+        r"our f=\()->{my x:missing_type=1;2}
+say 3",
+        r"our f=\()->{my g=\(x:list ((missing_type)))->1;2}
+say 3",
+        r"our f=\x->\(y:missing_type)->1
+say 3",
+        r"our f:()->int=\()->{my x:missing_type=1;2}
+say 3",
+        // The direct root formal still uses the declaration's signature check.
+        r"our f=\(x:((missing_type)))->1
+say 3",
+    ] {
+        let issue = prelude.compile_script(source.into()).err().expect(source);
+        assert_eq!(issue.cause, Cause::Unknown("missing_type".into()));
+        assert_eq!(&source[issue.range], "missing_type");
+    }
+    // Resolve the type where the lambda is written, not in the caller's module.
+    let scoped = r"type scalar=int
+mod m:
+    type scalar=bool
+    pub f=\()->{my g=\(x:scalar)->x;g true}
+say: m::f()";
+    assert_eq!(run(scoped).1, "true\n");
+    let forward = r"our f=\()->{my g=\(x:later)->x+1;g 41}
+type later=int
+say: f()";
+    assert_eq!(run(forward).1, "42\n");
+    let annotated = r"our f:()->int=\()->{my x:((int))=41;x+1}
+say: f()";
+    assert_eq!(run(annotated).1, "42\n");
+
+    // These are computed or composite values, not the direct-lambda declaration form.
+    for source in [
+        r"our f=if true: \()->{my x:((int))=41;x+1} else: \()->3
+say 3",
+        r"our f=(\()->{my x:((int))=41;x+1},1)
+say 3",
+    ] {
+        assert_eq!(run(source).1, "3\n", "{source}");
+    }
+}
+
+#[test]
 fn local_lambda_annotation_names_resolve_before_demand() {
     let prelude = Prelude::standard().unwrap();
     for ty in [

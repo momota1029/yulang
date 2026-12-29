@@ -10,7 +10,7 @@ mod gather;
 mod loops;
 mod lower;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-mod native;
+pub(super) mod native;
 mod nested;
 mod portable;
 mod stateful;
@@ -216,6 +216,8 @@ pub(super) struct Engine {
     columns: exact::Columns,
     #[cfg(all(feature = "jit", target_pointer_width = "64"))]
     native: native::Cache,
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    pub(super) tails: super::direct::integer::Cache,
 }
 
 pub(super) struct Completed {
@@ -297,7 +299,7 @@ impl Engine {
         } else {
             0
         };
-        self.flat(&code, &grid, &env, scalar(start), output)
+        self.flat(&code, &grid, &env, scalar(start), output, false)
     }
 
     fn flat(
@@ -307,11 +309,21 @@ impl Engine {
         env: &[i64; real::SLOTS],
         start: State,
         mut output: Vec<i64>,
+        prepend: bool,
     ) -> Option<Completed> {
+        // FrontSelection.preserve. Only the private copy of the
+        // initial list changes order. Visit source rows as usual.
+        if prepend {
+            debug_assert!(code.mask().is_some());
+            output.reverse();
+        }
         let series = self.columns.describe(code, grid, env, &output);
         let (acc, route) = self.run(code, grid, env, start, &mut output, series.as_ref())?;
         let result = match code.carried() {
             0 => {
+                if prepend {
+                    output.reverse();
+                }
                 let list = V::packed(code.result().base(), output, None);
                 let _ = self.columns.record(&list, series, code, grid, env);
                 list
@@ -349,6 +361,9 @@ impl Engine {
             && let Some(result) = portable::fields(code, grid, start, &self.columns)
         {
             return Some(result);
+        }
+        if grid.height > 1 && portable::fill_grid(code, grid, env, output).is_some() {
+            return Some((start, Route::Portable));
         }
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
         if let Some(native) = self.native.get(code, grid) {

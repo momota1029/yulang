@@ -224,7 +224,7 @@ fn tokens(ty: &Ty, out: &mut Vec<String>) {
                 tokens(x, out);
             }
         }
-        Ty::Packed(_) | Ty::Union(_) => panic!("outside upper-slot probe {ty:?}"),
+        Ty::Top | Ty::Packed(_) | Ty::Union(_) => panic!("outside upper-slot probe {ty:?}"),
     }
 }
 

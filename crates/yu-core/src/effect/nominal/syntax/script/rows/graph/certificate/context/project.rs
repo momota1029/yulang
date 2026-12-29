@@ -6,7 +6,7 @@ use crate::recursive::branch::{Image, Program, Step, handlers::Op};
 type Key = (u64, u64);
 
 pub(super) fn script(s: &Script, keys: &[Key]) -> (String, String) {
-    let (steps, publish) = (&s.steps, &s.publish);
+    let (steps, publish) = (&s.collector_steps(), &s.publish);
     let Step::Handler(op) = &steps[0] else {
         panic!("missing delimiter")
     };

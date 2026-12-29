@@ -1,0 +1,271 @@
+// Two independent controls: the number of original neighbors contributing
+// attractive forces, and the opening angle of the repulsive quadtree.
+use std::bioc::neighbors::*
+use std::bioc::manifold::{*, knn_width, compressed_links, layout, coordinate_rows}
+use std::bioc::communities::{*, check_graph}
+use std::bioc::sparse::*
+use std::bioc::tsne::{*, tsne_updates, default_plan, ordered_weights}
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::sample::*
+
+pub role BarnesHut 'm:
+    pub m.barnes_hut_forces theta = barnes_hut_forces theta m
+    pub m.bh_probabilities target k = bh_probabilities target k m
+    pub m.bh_probabilities_neighbors target = bh_probabilities_neighbors target m
+    pub m.bh_tsne seed target k theta steps = bh_tsne seed target k theta steps m
+    pub m.bh_tsne_neighbors seed target theta steps = bh_tsne_neighbors seed target theta steps m
+impl BarnesHut 'm
+
+my zeros (n:int):array float = [..(0..<n).map: \_ -> 0.0]
+
+struct cell {lo:int,hi:int,first:int,stop:int,x:float,y:float,width:float}
+my region lo hi = cell {lo:lo,hi:hi,first:0,stop:0,x:0.0,y:0.0,width:0.0}
+
+// A rounded midpoint can coincide with the high endpoint. The low
+// endpoint is still a valid separator for a nonconstant coordinate.
+my halfway a b =
+    my mid = 0.5*a+0.5*b
+    if mid < a or not (mid < b): a else: mid
+
+my bounds (points:array float) (ids:array int) lo hi =
+    my $x = points[2*ids[lo]]
+    my $y = points[2*ids[lo]+1]
+    my $left = $x
+    my $right = $x
+    my $bottom = $y
+    my $top = $y
+    for h in (lo+1)..<hi:
+        my j = 2*ids[h]
+        my x = points[j]
+        my y = points[j+1]
+        if x < $left: &left = x
+        if x > $right: &right = x
+        if y < $bottom: &bottom = y
+        if y > $top: &top = y
+        &x += (x-$x)/(h-lo+1)
+        &y += (y-$y)/(h-lo+1)
+    my w = $right-$left
+    my h = $top-$bottom
+    my size = if w > h: w else: h
+    if not (finite size): builtin::abort "bioc: quadtree extent overflow"
+    {x:$x,y:$y,width:size,horizontal:halfway $left $right,vertical:halfway $bottom $top}
+
+// Partition the permutation into occupied quadrants, top down. Every
+// internal cell has at least two children. Identical points occupy a
+// single leaf. The explicit work list also handles very skewed inputs.
+my quadtree n (points:array float) =
+    my capacity = 2*n-1
+    my $cells:array cell = [..(0..<capacity).map: \_ -> region 0 n]
+    my $ids:array int = [..(0..<n)]
+    my $scratch:array int = [..(0..<n)]
+    my $side:array int = [..(0..<n)]
+    my $count = 1
+    for node in 0..<capacity:
+        if node == $count: last
+        my lo = $cells[node].lo
+        my hi = $cells[node].hi
+        my box = bounds points $ids lo hi
+        my first = $count
+        if box.width > 0.0:
+            my $buckets:array int = [0,0,0,0]
+            for h in lo..<hi:
+                my j = 2*$ids[h]
+                my a = if points[j] > box.horizontal: 1 else: 0
+                my b = if points[j+1] > box.vertical: 2 else: 0
+                &side[h] = a+b
+                &buckets[a+b] += 1
+            my $start = lo
+            for side in 0..<4:
+                my length = $buckets[side]
+                if length == 0: next
+                &cells[$count] = region $start ($start+length)
+                &count += 1
+                &buckets[side] = $start
+                &start += length
+            for h in lo..<hi:
+                my side = $side[h]
+                &scratch[$buckets[side]] = $ids[h]
+                &buckets[side] += 1
+            for h in lo..<hi: &ids[h] = $scratch[h]
+        &cells[node] = cell {lo:lo,hi:hi,first:first,stop:$count,x:box.x,y:box.y,width:box.width}
+    for h in 0..<n: &scratch[$ids[h]] = h
+    {cells:$cells,count:$count,position:$scratch}
+
+// For each point, exclude its own mass even in a leaf with duplicates.
+// Never accept a non-leaf cell containing the point. Accumulate both
+// the Student normalization and the numerator of the repulsive force.
+my repulsion theta n (x:array float) =
+    my tree = quadtree n x
+    my $stack:array int = [..(0..<tree.count)]
+    my $out = zeros (2*n)
+    my $total = 0.0
+    my $terms = 0
+    my angle = theta*theta
+    for i in 0..<n:
+        my rank = tree.position[i]
+        my a = x[2*i]
+        my b = x[2*i+1]
+        my $u = 0.0
+        my $v = 0.0
+        my $z = 0.0
+        my $depth = 1
+        &stack[0] = 0
+        for _ in 0..<tree.count:
+            if $depth == 0: last
+            &depth -= 1
+            my c = tree.cells[$stack[$depth]]
+            my own = not (rank < c.lo) and rank < c.hi
+            my dx = a-c.x
+            my dy = b-c.y
+            my r = dx*dx+dy*dy
+            if not (finite r): builtin::abort "bioc: Barnes-Hut squared distance overflow"
+            if c.width == 0.0 or (not own and c.width*c.width < angle*r):
+                my mass = c.hi-c.lo-(if own: 1 else: 0)
+                if mass == 0: next
+                my w = 1.0/(1.0+r)
+                my weight = mass*w
+                &terms += 1
+                &z += weight
+                &u += weight*w*dx
+                &v += weight*w*dy
+            else:
+                for child in c.first..<c.stop:
+                    &stack[$depth] = child
+                    &depth += 1
+        &total += $z
+        &out[2*i] = $u
+        &out[2*i+1] = $v
+    {normalizer:$total,numerator:$out,cells:tree.count,terms:$terms}
+
+my planar coordinates =
+    my a = layout coordinates
+    if a.n < 2 or not (a.d == 2): builtin::abort "bioc: Barnes-Hut requires at least two 2D points"
+    a
+
+pub barnes_hut_forces (theta:float) coordinates =
+    probability theta
+    my a = planar coordinates
+    my f = repulsion theta a.n a.data
+    my divided:array float = [..f.numerator.map: \x -> x/f.normalizer]
+    {normalizer:f.normalizer,repulsion:coordinate_rows a.n 2 divided,cells:f.cells,terms:f.terms}
+
+pub struct bh_affinities {
+    size:int, neighbors:int, target:float, bandwidths:array (opt float),
+    effective:array float, joint:compressed_matrix
+} with:
+    pub p.bh_tsne_objective theta coordinates = bh_tsne_objective theta coordinates p
+    pub p.bh_tsne_from plan theta steps initial = bh_tsne_from plan theta steps initial p
+    pub p.bh_tsne_seeded plan theta seed steps = bh_tsne_seeded plan theta seed steps p
+    pub p.fit_bh_tsne seed theta steps = fit_bh_tsne seed theta steps p
+    impl Display:
+        pub p.show = "bh_affinities(points=%{p.size}, neighbors=%{p.neighbors})"
+
+pub bh_probabilities_neighbors (target:float) (table:neighbor_result) =
+    my k = knn_width true table
+    my n = table.nsubjects
+    my rows = table.distance.map: \row -> ordered_weights target row
+    my directed = neighbor_result {index:table.index,nsubjects:n,distance:[..rows.map: \p -> p.weights]}
+    my single a = a/(2.0*n)
+    my mutual a b = single (a+b)
+    my joint = compressed_links single mutual directed
+    bh_affinities {size:n,neighbors:k,target:target,joint:joint,
+        bandwidths:[..rows.map: \p -> p.bandwidth],effective:[..rows.map: \p -> p.effective]}
+
+pub bh_probabilities target k data = bh_probabilities_neighbors target: find_knn k data
+
+my validate (theta:float) (p:bh_affinities) =
+    probability theta
+    my g = p.joint
+    if not (g.cols == p.size) or p.size < 2: builtin::abort "bioc: wrong Barnes-Hut point count"
+    check_graph true g
+    if magnitude ((sum g.values)-1.0) > 1.0e-10: builtin::abort "bioc: invalid Barnes-Hut joint mass"
+    for i in 0..<g.cols:
+        for h in g.col_ptr[i]..<g.col_ptr[i+1]:
+            if g.row_index[h] == i: builtin::abort "bioc: Barnes-Hut self probability"
+
+// Attraction visits only the stored graph. The same tree estimate
+// normalizes the repulsion and the reported estimate of the cost.
+my evaluate cost theta (g:compressed_matrix) (x:array float) strength =
+    my n = g.cols
+    my f = repulsion theta n x
+    my normal = if cost: ln f.normalizer else: 0.0
+    my $loss = zeros (if cost: n else: 0)
+    my $gradient = zeros (2*n)
+    for i in 0..<n:
+        my a = x[2*i]
+        my b = x[2*i+1]
+        my $u = 0.0
+        my $v = 0.0
+        for h in g.col_ptr[i]..<g.col_ptr[i+1]:
+            my j = g.row_index[h]
+            my dx = a-x[2*j]
+            my dy = b-x[2*j+1]
+            my w = 1.0/(1.0+(dx*dx+dy*dy))
+            my p = g.values[h]
+            &u += p*w*dx
+            &v += p*w*dy
+            if cost: &loss[i] += p*(ln(p)-ln(w)+normal)
+        &gradient[2*i] = 4.0*(strength*$u-f.numerator[2*i]/f.normalizer)
+        &gradient[2*i+1] = 4.0*(strength*$v-f.numerator[2*i+1]/f.normalizer)
+    {gradient:$gradient,estimated_cost:sum $loss,normalizer:f.normalizer,cells:f.cells,terms:f.terms}
+
+my start_map n coordinates =
+    my a = planar coordinates
+    if not (n == a.n): builtin::abort "bioc: unmatched Barnes-Hut coordinates"
+    a.data
+
+pub bh_tsne_objective theta coordinates (p:bh_affinities) =
+    validate theta p
+    my f = evaluate true theta p.joint (start_map p.size coordinates) 1.0
+    {gradient:coordinate_rows p.size 2 f.gradient,estimated_cost:f.estimated_cost,
+        normalizer:f.normalizer,cells:f.cells,terms:f.terms}
+
+pub struct bh_tsne_fit {
+    coordinates:array (array float), iterations:int, estimated_cost:float,
+    theta:float, terms:int, cells:int, seed:opt int, affinities:bh_affinities,
+    plan:tsne_plan, velocity:array float, gains:array float
+} with:
+    pub f.resume_bh_tsne steps = resume_bh_tsne steps f
+    impl Display:
+        pub f.show = "bh_tsne_fit(points=%{f.affinities.size}, iterations=%{f.iterations})"
+
+my train (p:bh_affinities) plan theta seed start steps data velocity gains =
+    validate theta p
+    my n = p.size
+    my gradient x strength = (evaluate false theta p.joint x strength).gradient
+    my state = tsne_updates plan start steps n 2 data velocity gains gradient
+    my result = evaluate true theta p.joint state.data 1.0
+    bh_tsne_fit {coordinates:coordinate_rows n 2 state.data,iterations:start+steps,
+        estimated_cost:result.estimated_cost,theta:theta,cells:result.cells,terms:result.terms,
+        seed:seed,affinities:p,plan:plan,velocity:state.velocity,gains:state.gains}
+
+my begin plan theta seed steps data (p:bh_affinities) =
+    my gains:array float = [..(0..<(2*p.size)).map: \_ -> 1.0]
+    train p plan theta seed 0 steps data (zeros (2*p.size)) gains
+
+pub bh_tsne_from plan theta steps initial (p:bh_affinities) =
+    begin plan theta nil steps (start_map p.size initial) p
+
+pub bh_tsne_seeded plan theta seed steps (p:bh_affinities) =
+    my draws = rnorm seed (2*p.size)
+    my data:array float = [..draws.values.map: \z -> 0.0001*z]
+    begin plan theta (just draws.seed) steps data p
+
+pub fit_bh_tsne seed theta steps (p:bh_affinities) =
+    bh_tsne_seeded (default_plan steps p.size) theta seed steps p
+
+pub bh_tsne seed target k theta steps data =
+    fit_bh_tsne seed theta steps: bh_probabilities target k data
+
+pub bh_tsne_neighbors seed target theta steps table =
+    fit_bh_tsne seed theta steps: bh_probabilities_neighbors target table
+
+pub resume_bh_tsne steps (f:bh_tsne_fit) =
+    my n = f.affinities.size
+    my data = start_map n f.coordinates
+    if f.iterations < 0 or not (builtin::length f.velocity == 2*n and builtin::length f.gains == 2*n):
+        builtin::abort "bioc: invalid Barnes-Hut state"
+    check_values f.velocity
+    for gain in f.gains: positive gain
+    train f.affinities f.plan f.theta f.seed f.iterations steps data f.velocity f.gains

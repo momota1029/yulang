@@ -13,8 +13,24 @@ pub(super) struct Layout {
     // An explicit sequence field is a checked view of the producer, not
     // a request to expose the producer's more specific container head.
     pub retain_field_view: bool,
+    // Reopen an input row as field demands. Optional reads are not
+    // additional producers of possibly absent fields.
+    pub input: bool,
+    // Only explicit rows at an invariant list boundary supply a
+    // complete field set as part of the parameter's contract.
+    pub declaration: Option<Arc<RecordPresence>>,
     pub spread: Option<Box<product::Spread<Ty>>>,
     pub open: bool,
+}
+
+impl Layout {
+    // Every field is present and no other one can appear.
+    pub(super) fn closed(&self) -> bool {
+        self.optional.is_empty()
+            && self.sources.is_empty()
+            && self.spread.is_none()
+            && !(self.open || self.auto || self.retain_field_view)
+    }
 }
 
 #[derive(Debug)]
@@ -91,6 +107,7 @@ pub(super) struct Pending {
     pub site: Node,
     pub input: Id,
     pub callee: Id,
+    pub block_draws: Vec<source::BlockDraw>,
     pub args: Vec<(Id, Option<Id>, Node)>,
     pub now: Id,
     pub result: Id,
@@ -177,6 +194,7 @@ impl Graph {
         }
         for (value, row, node) in args {
             let callee = f;
+            let value = self.constructor_argument(callee, value, &node);
             f = self.call_from_source(f, value, row, now, site);
             self.argument_site(callee, &node);
         }
@@ -220,9 +238,17 @@ impl Graph {
     }
 
     fn resolve_call(&mut self, call: Pending, insert: bool) {
+        self.enter_module(&call.site);
         let out = self.positions(call.callee, call.args, call.now, insert, &call.site);
         self.plans.push((call.site, insert));
+        self.select_method(call.result, out);
         self.flow(out, call.result);
+        if self.is_block_document(out) {
+            self.mark_block_document(call.result);
+        }
+        for draw in call.block_draws {
+            draw.resolve(self, out);
+        }
     }
 
     pub fn solve(&mut self) -> Option<bool> {
@@ -231,6 +257,7 @@ impl Graph {
         if !self.positions.is_empty() {
             return None;
         }
+        self.literal_alternatives();
         let mut pending = std::mem::take(&mut self.pending_calls);
         if self.products.is_empty() && self.automatic.is_empty() {
             for call in pending {
@@ -244,7 +271,9 @@ impl Graph {
             let mut probe = self.probe();
             if !probe.solve_defaults()? {
                 self.product_error = probe.product_error;
+                self.reference_operator_error = probe.reference_operator_error;
                 self.failed_bound = probe.failed_bound;
+                self.undeclared = probe.undeclared;
                 return Some(false);
             }
             let count = pending.len();
@@ -298,9 +327,12 @@ impl Graph {
         // Width computes the remaining sources of possible absence.
         let mut open = self.snapshot();
         let mut prefix = self.default_prefix();
-        if !open.solve_inner(prefix.clone().as_mut())? {
+        let mut aligned = None;
+        if !open.solve_cut(prefix.clone().as_mut(), &mut aligned)? {
             self.product_error = open.product_error;
+            self.reference_operator_error = open.reference_operator_error;
             self.failed_bound = open.failed_bound;
+            self.undeclared = open.undeclared;
             return Some(false);
         }
         open.defaults
@@ -309,16 +341,6 @@ impl Graph {
             *self = open;
             return Some(true);
         }
-        self.defaults.clear();
-        // {..r, child: s} has lower bound r.child | s. A product
-        // lower alone cannot turn the optional input into a product.
-        let reads = open.default_reads(&self.tuple_reads);
-        for link in &open.defaults {
-            self.include_default(&open, link, &reads);
-        }
-        if open.defaults.iter().any(|d| d.missing.is_some()) {
-            self.template = Some(Box::new(open));
-        }
-        self.solve_inner(prefix.as_mut())
+        self.solve_continuation(open, prefix.as_mut(), aligned)
     }
 }

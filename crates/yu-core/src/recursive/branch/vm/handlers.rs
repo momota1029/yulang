@@ -123,6 +123,7 @@ pub(crate) enum ShapeOp {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HostOp {
     Write,
+    Window,
     Resource,
     Shape(ShapeOp),
     Arguments(ArgSource),
@@ -201,6 +202,7 @@ pub(crate) enum RequestKind<'a> {
     ReadStream(ReadStreamRequest<'a>),
     System(SystemRequest<'a>),
     SystemRaise(SystemOp, &'a str),
+    Window(&'a str),
     Resource(&'a str),
     Shape(ShapeOp, &'a str),
     Arguments(ArgSource),
@@ -246,6 +248,8 @@ pub(crate) enum Response {
     ReadStream(ReadStreamReply),
     #[cfg_attr(target_family = "wasm", expect(dead_code))]
     System(Result<SystemReply, Arc<str>>),
+    #[cfg_attr(target_family = "wasm", expect(dead_code))]
+    Window(Arc<str>),
     Resource(Arc<str>),
     Shape(Arc<str>),
     Arguments(Arguments),
@@ -522,7 +526,7 @@ impl Op {
                                 _ => false,
                             }
                         }
-                        Some(HostOp::Resource | HostOp::Shape(_)) => {
+                        Some(HostOp::Window | HostOp::Resource | HostOp::Shape(_)) => {
                             let text = |i| {
                                 kind(i) == Kind::Scalar
                                     && mask(i) == Some(Union::atom(crate::interval::Base::Str))
@@ -752,6 +756,18 @@ impl Snapshot {
         }
     }
 
+    // A return consumes its frame, but another shot may still share
+    // the saved slice. Only the last owner can exchange it with the callee.
+    fn restore_owned(mut self, cells: &mut [Slot], choices: &mut Choices) {
+        if let Some(data) = Rc::get_mut(&mut self.data) {
+            let span = self.first..self.first + data.len();
+            choices.before_writes(cells, span.clone());
+            cells[span].swap_with_slice(data);
+        } else {
+            self.restore(cells, choices);
+        }
+    }
+
     fn restore(&self, cells: &mut [Slot], choices: &mut Choices) {
         let span = self.first..self.first + self.data.len();
         choices.before_writes(cells, span.clone());
@@ -806,12 +822,7 @@ impl<'a> Runtime<'a> {
     // The caller below the condition can change on a detached resume.
     pub fn alternative(&mut self, test: Range<usize>) -> Option<Alternative> {
         let mut saved = Alternative::default();
-        while self
-            .frames
-            .frames()
-            .next()
-            .is_some_and(|f| test.contains(&f.owner))
-        {
+        while self.frames.top().is_some_and(|f| test.contains(&f.owner)) {
             saved.0 = saved.0.cons(self.frames.cut()?);
         }
         self.resume_alternative(&saved);
@@ -828,19 +839,32 @@ impl<'a> Runtime<'a> {
         self.frames.is_empty()
     }
 
-    // Nonlocal lexical exits also discard bypassed delimiters.
+    #[inline]
+    fn bypasses_top(&self, to: usize, steps: &[Step]) -> Option<bool> {
+        let Some(frame) = self.frames.top() else {
+            return Some(false);
+        };
+        let id = frame.owner;
+        Some(to <= id || to >= table(steps, id)?.after)
+    }
+
+    // Nonlocal lexical exits discard bypassed delimiters. Keep the
+    // stack space for dropping whole frames off the usual branch path.
+    #[inline]
     pub fn jump(&mut self, to: usize, steps: &[Step]) -> Option<()> {
-        if self.empty() {
-            return Some(());
+        if self.bypasses_top(to, steps)? {
+            self.unwind(to, steps)?;
         }
+        Some(())
+    }
+
+    #[inline(never)]
+    fn unwind(&mut self, to: usize, steps: &[Step]) -> Option<()> {
         loop {
-            let Some(id) = self.frames.frames().next().map(|f| f.owner) else {
-                return Some(());
-            };
-            if id < to && to < table(steps, id)?.after {
+            self.frames.pop()?;
+            if !self.bypasses_top(to, steps)? {
                 return Some(());
             }
-            self.frames.pop()?;
         }
     }
 
@@ -985,11 +1009,7 @@ impl<'a> Runtime<'a> {
                 };
                 let tail = *wrap
                     && Op::finishes(steps, next, *owner, *dest)
-                    && self
-                        .frames
-                        .frames()
-                        .next()
-                        .is_some_and(|f| f.owner == *owner);
+                    && self.frames.top().is_some_and(|f| f.owner == *owner);
                 let back = if tail {
                     self.frames.pop()?.back
                 } else {
@@ -1127,8 +1147,7 @@ impl<'a> Runtime<'a> {
                 if frame.back.is_none()
                     && self
                         .frames
-                        .frames()
-                        .next()
+                        .top()
                         .is_some_and(|f| matches!(f.mode, Mode::Boundary(..)))
                 {
                     frame.back = self.frames.pop()?.back;
@@ -1220,18 +1239,20 @@ impl<'a> Runtime<'a> {
                         })?;
                         put(q.reply, answer, cells, choices)?;
                     }
-                    op @ (HostOp::Resource | HostOp::Shape(_)) => {
+                    op @ (HostOp::Window | HostOp::Resource | HostOp::Shape(_)) => {
                         let super::Value::Text(input) = &request.payload.as_ref()?.atom()?.value
                         else {
                             return None;
                         };
-                        let task = if let HostOp::Shape(action) = op {
-                            RequestKind::Shape(action, input)
-                        } else {
-                            RequestKind::Resource(input)
+                        let task = match op {
+                            HostOp::Window => RequestKind::Window(input),
+                            HostOp::Resource => RequestKind::Resource(input),
+                            HostOp::Shape(action) => RequestKind::Shape(action, input),
+                            _ => return None,
                         };
                         let text = match (op, (self.provider)(request.send, task)?) {
-                            (HostOp::Resource, Response::Resource(text))
+                            (HostOp::Window, Response::Window(text))
+                            | (HostOp::Resource, Response::Resource(text))
                             | (HostOp::Shape(_), Response::Shape(text)) => text,
                             _ => return None,
                         };
@@ -1359,15 +1380,62 @@ fn deliver(
             choices.leave()?;
         }
         if let Some((_, parent)) = back.caller {
-            parent.restore(cells, choices);
+            parent.main.restore_owned(cells, choices);
+            if let Some(extra) = parent.extra {
+                extra.restore_owned(cells, choices);
+            }
         }
         if let Some(arm) = back.arm {
-            arm.restore(cells, choices);
+            arm.restore_owned(cells, choices);
         }
         put(back.dest, value, cells, choices)?;
         Some(back.pc)
     } else {
         put(code.out, value, cells, choices)?;
         Some(code.after)
+    }
+}
+
+#[test]
+fn jumps_pop_exactly_the_bypassed_handlers_even_after_restoring_an_alternative() {
+    let code = |after| Code {
+        collect: None,
+        snapshot: true,
+        first: 0,
+        body_end: 0,
+        initial: Box::new([]),
+        limit: 0,
+        extent: 0,
+        value: None,
+        out: None,
+        after,
+        clauses: vec![],
+    };
+    let mut steps: Vec<_> = (0..10).map(Step::Eval).collect();
+    steps[1] = Step::Handler(Box::new(Op::Enter(code(8))));
+    steps[3] = Step::Handler(Box::new(Op::Procedure(code(6))));
+    for restored in [false, true] {
+        for to in 0..steps.len() {
+            let mut provider = |_, _: RequestKind<'_>| None;
+            let mut runtime = Runtime::new(&mut provider);
+            for owner in [1, 3] {
+                runtime.frames.delimiter(Frame {
+                    owner,
+                    mode: Mode::Active(None),
+                    back: None,
+                });
+            }
+            if restored {
+                runtime.alternative(1..4).unwrap();
+            }
+            runtime.jump(to, &steps).unwrap();
+            let owners: Vec<_> = runtime.frames.frames().map(|f| f.owner).collect();
+            let expected: &[usize] = match to {
+                4 | 5 => &[3, 1],
+                2 | 3 | 6 | 7 => &[1],
+                _ => &[],
+            };
+            assert_eq!(owners, expected, "restored={restored}, to={to}");
+        }
     }
 }

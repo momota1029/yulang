@@ -58,6 +58,12 @@ impl Driver<'_> {
     fn argument_contract(&self, ann: &Node) -> Check<(Permission, Argument)> {
         let ty = one(ann, K::TypeExpression)?;
         if let Some(row) = rows::annotation(&ty)
+            && self.types_at(&ty).top_annotation(&ty)
+        {
+            // The body sees top, but forcing still checks the written row.
+            return Ok((self.effects.catalog.permission(&row)?, Argument::Port(None)));
+        }
+        if let Some(row) = rows::annotation(&ty)
             && let Some(group) = row.next_sibling()
             && group.kind() == K::ParenthesizedTypeGroup
             && group.first_child().is_some()
@@ -119,7 +125,7 @@ impl Driver<'_> {
     fn check_argument(&mut self, value: Data, ty: &Argument, site: &Node) -> Check<Data> {
         match ty {
             Argument::Group(group) if !matches!(value, Data::Never(_)) => {
-                self.expect_group(value, group, site)
+                self.expect_group(value, group, site, true)
             }
             Argument::Port(Some(t)) => Ok(self.typed_port(value, *t, site)?.data(Some(*t))),
             _ => Ok(value),

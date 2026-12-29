@@ -1,0 +1,4 @@
+use local/theme/colors::palette as old v1.9.12
+use local/theme/colors::palette as new v1.9.13
+say old
+say new

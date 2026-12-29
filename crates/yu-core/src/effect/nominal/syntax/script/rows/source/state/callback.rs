@@ -154,7 +154,8 @@ fn addition(d: &Driver<'_>, arg: &Node, callback: &str, payload: &str) -> Option
     }
     let body = strip(&single(&lambda).ok()?).ok()?;
     let nodes: Vec<_> = body.children().collect();
-    let Group::Binary(Infix::Add, left, right) = condition::parse(d.lib, &nodes, &body).ok()?
+    let Group::Binary(Infix::Add, left, right) =
+        condition::parse_in(d.lib, d.link, &nodes, &body).ok()?
     else {
         return None;
     };

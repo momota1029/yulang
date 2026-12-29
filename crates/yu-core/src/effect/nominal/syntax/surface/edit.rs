@@ -14,6 +14,15 @@ pub(in super::super) enum Change {
     // Identical source, or a text run with unchanged blank/nonblank status.
     Text(Option<SyntaxToken>),
     Literal,
+    // A locally parsed declaration can change every lexical reference.
+    Declaration {
+        bytes: usize,
+        // Root child ordinals, including the adjacent LF if edited.
+        removed: Range<usize>,
+        added: usize,
+        // Only for a pure insertion with no old occurrence of the new name.
+        fresh: bool,
+    },
     // The new IdentifierExpression. Lexical edges may have changed.
     Reference(Node),
 }
@@ -24,7 +33,17 @@ impl Surface {
         Some(self.compare(old, new)?.surface)
     }
 
+    #[cfg(test)]
     pub(in super::super) fn compare(&self, old: &str, new: &str) -> Option<Update> {
+        self.compare_or(old, new, |_| None)
+    }
+
+    pub(in super::super) fn compare_or(
+        &self,
+        old: &str,
+        new: &str,
+        fallback: impl FnOnce(usize) -> Option<Update>,
+    ) -> Option<Update> {
         u32::try_from(new.len()).ok()?;
         let first = common_prefix(old.as_bytes(), new.as_bytes());
         if first == old.len() && first == new.len() {
@@ -40,6 +59,7 @@ impl Surface {
             let text = new.get(start..)?.strip_suffix(tail)?;
             self.replace(token, text)
         })
+        .or_else(|| fallback(first))
     }
 
     // On a hit, inspect and copy only the old token and its ancestor path.
@@ -230,10 +250,22 @@ impl Surface {
             element = n.green().replace_child(index, element).into();
             index = n.index();
         }
-        let surface = Self {
+        let mut surface = Self {
             root: Node::new_root(element.into_node()?),
             ..self.clone()
         };
+        // The token keeps its kind. A longer or shorter spelling moves
+        // all later annotations, but cannot create a new one.
+        if before.len() != text.len()
+            && let Some(starts) = &mut surface.sites.pattern_type_starts
+        {
+            let first = starts.partition_point(|&at| at < token.text_range().end());
+            if first < starts.len() {
+                for at in &mut std::sync::Arc::make_mut(starts)[first..] {
+                    *at = *at - token.text_range().len() + TextSize::of(text);
+                }
+            }
+        }
         let change = match token.kind() {
             K::Identifier => {
                 let at = TextRange::at(token.text_range().start(), 1.into());

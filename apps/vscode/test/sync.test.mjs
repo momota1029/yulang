@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { findServer, invoke, subscriptions, synchronize, unsaved } from "../src/sync.mjs";
+import { findServer, invoke, jumpToPair, subscriptions, synchronize, unsaved } from "../src/sync.mjs";
 
 const root = resolve("Shared 論文 1");
 const file = join(root, "main.yu");
@@ -70,7 +70,10 @@ test("conflict choices are per hunk, cancellable and tied to the server ticket",
 });
 
 test("directory subscriptions survive replacements, settle a batch once and release closed projects", async t => {
-    const opened = [uri(file), uri(join(root, "main.tex"))];
+    const root = await mkdtemp(join(tmpdir(), "yumark 原稿 "));
+    t.after(() => rm(root, {recursive:true, force:true}));
+    await mkdir(join(root, "chapters"));
+    const opened = [uri(join(root, "main.yu")), uri(join(root, "main.tex"))];
     const watchers = new Map(), checked = [];
     const context = {subscriptions:[]};
     const inert = () => ({ dispose() {} });
@@ -90,7 +93,7 @@ test("directory subscriptions survive replacements, settle a batch once and rele
     class RelativePattern { constructor(dir) { this.dir = dir; } }
     const sub = subscriptions({workspace, window, RelativePattern}, context, (u,mode) => checked.push([basename(u.fsPath),mode]));
     t.after(() => context.subscriptions.forEach(item => item.dispose()));
-    for (const u of opened) sub.track(u, root, ready.inputs);
+    for (const u of opened) await sub.track(u, root, ready.inputs);
     assert.equal(watchers.size, 2);
     await wait(780);
     assert.equal(checked.length, 2);
@@ -105,9 +108,28 @@ test("directory subscriptions survive replacements, settle a batch once and rele
     watcher.change(uri(join(root,"chapters","unrelated.tex")));
     await wait(780);
     assert.deepEqual(checked, [["main.yu","follow"]]);
-    sub.track(opened[0], root, ["main.yu","main.tex"]);
+    const late = ["main.yu", "generated/values/plot.png", "generated/values/rows.inc"];
+    await sub.track(opened[0], root, late);
     assert.equal(watchers.size, 1);
+    await wait(780);
+    checked.length = 0;
+    const child = join(root, "generated");
+    await mkdir(child);
+    watchers.get(root).create(uri(child));
+    await wait(780);
+    assert.deepEqual(checked, [["main.yu","follow"]]);
+    await sub.track(opened[0], root, late);
+    assert.ok(watchers.has(child));
+    await mkdir(join(child, "values"));
+    await sub.track(opened[0], root, late);
+    assert.ok(watchers.has(join(child,"values")));
+    assert.ok(!watchers.has(child));
+    await symlink(child, join(root, "alias"), "junction");
+    await sub.track(opened[0], root, ["main.yu","main.tex","alias/values/plot.png"]);
+    assert.equal(watchers.size, 1);
+    const closing = sub.track(opened[0], root, late);
     sub.close(opened[0]);
+    await closing;
     assert.equal(watchers.size, 0);
 });
 
@@ -121,6 +143,54 @@ test("the helper is resolved from an explicit absolute path or the installed app
     assert.equal(await findServer("", {FUZUKUE_SYNC_SERVER:process.execPath}, home), process.execPath);
     await assert.rejects(findServer("paper-server", {}, home), /絶対パス/);
     await assert.rejects(findServer(join(home, "unknown"), {}, home), /絶対パス/);
+});
+
+test("jump uses the saved pairing and preserves both editor buffers", {skip:!process.env.FUZUKUE_SYNC_SERVER}, async t => {
+    const root=await mkdtemp(join(tmpdir(),"jumper 原稿 "));
+    t.after(()=>rm(root,{recursive:true,force:true}));
+    const tex=join(root,"main.tex"), yu=join(root,"main.yu"), part=join(root,"proof.tex");
+    await writeFile(tex,"\\documentclass{amsart}\n\\begin{document}\n\\input{proof}\n\\end{document}\n");
+    await writeFile(part,"数式のあと Here is a proof.\r\n");
+    const server=process.env.FUZUKUE_SYNC_SERVER;
+    const result=await invoke(server,{action:"sync",root,path:"main.tex"});
+    assert.equal(result.status,"applied");
+    const docs=await Promise.all([yu,part].map(async file=>{
+        const text=await readFile(file,"utf8");
+        return {uri:uri(file),isDirty:false,version:1,getText:()=>text};
+    }));
+    const point=doc=>{
+        const lines=doc.getText().split("\n"), line=lines.findIndex(l=>l.includes("proof."));
+        return {line,character:lines[line].indexOf("proof.")+1,isEqual(p){return p===this;}};
+    };
+    const editors=docs.map((document,i)=>({document,viewColumn:i+1,selection:{
+        start:point(document),active:{line:0,character:0},isEqual(s){return s===this;},
+    }}));
+    const shown=[];
+    const api={
+        window:{activeTextEditor:editors[0],visibleTextEditors:editors,
+            showTextDocument:(d,args)=>shown.push([d,args])},
+        workspace:{isTrusted:true,getConfiguration:()=>({get:()=>server}),
+            getWorkspaceFolder:()=>({uri:uri(root)}),textDocuments:docs,
+            openTextDocument:file=>docs.find(d=>d.uri.fsPath===file)},
+        Range:class{constructor(line,ch){this.line=line;this.ch=ch;}},
+    };
+    for(const i of [0,1]){
+        api.window.activeTextEditor=editors[i];
+        await jumpToPair(api);
+        const [doc,{viewColumn,selection}]=shown.pop(), other=editors[1-i];
+        assert.equal(doc,other.document);
+        assert.equal(viewColumn,other.viewColumn);
+        assert.equal(selection.line,other.selection.start.line);
+        assert.equal(selection.ch,other.selection.start.character);
+    }
+    docs[0].isDirty=true;
+    await assert.rejects(jumpToPair(api), /保存/);
+    docs[0].isDirty=false;
+    const waiting=jumpToPair(api);
+    api.window.activeTextEditor=editors[0];
+    await waiting;
+    assert.equal(shown.length,0);
+    for (const doc of docs) assert.equal(await readFile(doc.uri.fsPath,"utf8"),doc.getText());
 });
 
 test("installed backend imports and applies only the checked revision", {skip:!process.env.FUZUKUE_SYNC_SERVER}, async t => {

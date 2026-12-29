@@ -175,12 +175,40 @@ my horizon(tau: float, times: list float) =
     if t > times[size-1]: builtin::abort "stats: horizon beyond follow-up"
     insertion false t times
 
+// Both a step_curve and a fitted record supply the two columns.
+// The pointwise SurvivalCurve role alone does not supply event times.
+role StepTimes 'c:
+    type column
+    our c.step_times: column
+
+impl StepTimes step_curve:
+    type column = list float
+    our c.step_times = c.times
+
+impl StepTimes ({times:'v,..'r}):
+    type column = 'v
+    our c.step_times = c.times
+
+role StepProbabilities 'c:
+    type column
+    our c.step_probabilities: column
+
+impl StepProbabilities step_curve:
+    type column = list float
+    our c.step_probabilities = c.survival
+
+impl StepProbabilities ({survival:'v,..'r}):
+    type column = 'v
+    our c.step_probabilities = c.survival
+
 pub restricted_mean(tau: float, curve) =
-    my count = horizon tau curve.times
+    my times = curve.step_times
+    my count = horizon tau times
+    my survival = curve.step_probabilities
     my step (prev,area) j =
         my i = count-j-1
-        my t = curve.times[i]
-        (t,area+(prev-t)*curve.survival[i])
+        my t = times[i]
+        (t,area+(prev-t)*survival[i])
     my (start,area) = (0..<count).fold (tau,0.0) step
     start+area
 

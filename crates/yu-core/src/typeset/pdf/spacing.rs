@@ -127,10 +127,14 @@ pub(super) fn western(c: char) -> bool {
             && !matches!(c, 'Ａ'..='Ｚ' | 'ａ'..='ｚ'))
 }
 
+/// Full-width punctuation shared by PDF spacing and inline HTML formulas.
+pub const JAPANESE_OPEN: &str = "「『（［｛〔〈《【〖〘〚";
+pub const JAPANESE_CLOSE: &str = "」』）］｝〕〉》】〗〙〛、。，．";
+
 fn classify(c: char) -> Class {
-    if "「『（［｛〔〈《【〖〘〚".contains(c) {
+    if JAPANESE_OPEN.contains(c) {
         Class::Open
-    } else if "」』）］｝〕〉》】〗〙〛、。，．".contains(c) {
+    } else if JAPANESE_CLOSE.contains(c) {
         Class::Close
     } else if is_letter(c) {
         Class::Letter

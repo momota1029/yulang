@@ -1,0 +1,24 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm/deferred.rs b/crates/yu-core/src/recursive/branch/vm/deferred.rs
+index 6206a5408b..0029bd1bf0 100644
+--- a/crates/yu-core/src/recursive/branch/vm/deferred.rs
++++ b/crates/yu-core/src/recursive/branch/vm/deferred.rs
+@@ -72,6 +72,19 @@ impl Session<'_, '_> {
+             capture, scratch, ..
+         } = self
+         else {
++            // Consuming the document's registers in order releases their
++            // contents and finally the allocation. Untouched registers are
++            // just untagged booleans, with no resources to release. Match
++            // every field so a change of representation needs review.
++            for slot in stack {
++                if let Slot::Atom(super::Atom {
++                    tag: None,
++                    value: Value::Bit(_),
++                }) = slot
++                {
++                    std::mem::forget(slot);
++                }
++            }
+             return Some(Value::Bit(false));
+         };
+         let Step::Defer(body) = steps.get(capture.pc - 1)? else {

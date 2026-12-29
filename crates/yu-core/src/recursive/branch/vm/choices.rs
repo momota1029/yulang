@@ -159,7 +159,10 @@ impl Choices {
     #[inline]
     pub(super) fn before_write(&mut self, cells: &[Slot], i: usize) -> Option<()> {
         self.watch.before_write(cells, i);
-        self.save(i, cells.get(i)?);
+        let old = cells.get(i)?;
+        if !self.pending.is_empty() {
+            self.save(i, old);
+        }
         Some(())
     }
 
@@ -167,10 +170,15 @@ impl Choices {
     // change either live operand. Even a self-copy is a logged write.
     #[inline]
     pub(super) fn transfer(&mut self, cells: &mut [Slot], src: usize, dst: usize) -> Option<()> {
-        let value = cells.get(src)?;
+        cells.get(src)?;
         self.before_write(cells, dst)?;
         if src != dst {
-            cells[dst] = value.clone();
+            let [from, to] = cells.get_disjoint_mut([src, dst]).ok()?;
+            // Only an untagged source may reuse the destination's integer digits.
+            match from {
+                Slot::Atom(a) if a.tag.is_none() => to.copy_scalar(&a.value),
+                _ => *to = from.clone(),
+            }
         }
         Some(())
     }
@@ -234,12 +242,13 @@ impl Choices {
     // The first instruction belongs to a fresh evaluation. In particular,
     // redo can jump to exactly that address. The final Resolve still
     // belongs to the current evaluation.
+    #[inline]
     pub fn jump(&mut self, target: usize) {
-        while self.pending.len() > self.floor()
-            && self
-                .pending
-                .last()
-                .is_some_and(|f| target <= f.start || target > f.end)
+        while self
+            .pending
+            .last()
+            .is_some_and(|f| target <= f.start || target > f.end)
+            && self.pending.len() > self.floor()
         {
             self.pending.pop();
         }

@@ -1,0 +1,505 @@
+// Compare two geometries of the same rows. A point never ranks itself.
+// Smaller row IDs win ties, even if several points are coincident.
+use std::bioc::{*, check_index}
+use std::bioc::neighbors::*
+use std::bioc::sparse::*
+use std::stats::*
+use std::stats::numeric::{*, ratio, finite}
+use std::stats::distance::{*, points, distance_reader, valid_distance}
+use std::stats::order::{*, stable_order}
+use std::stats::multivariate::{*, matrix_dimensions}
+
+pub role EmbeddingDiagnostics 'm:
+    pub m.embedding_quality k display = embedding_quality k display m
+    pub m.embedding_quality_at k ids display = embedding_quality_at k ids display m
+    pub m.embedding_sweep ks display = embedding_sweep ks display m
+    pub m.embedding_sweep_at ks ids display = embedding_sweep_at ks ids display m
+    pub m.embedding_quality_distances k display = embedding_quality_distances k display m
+    pub m.embedding_quality_distances_at k ids display = embedding_quality_distances_at k ids display m
+    pub m.embedding_sweep_distances ks display = embedding_sweep_distances ks display m
+    pub m.embedding_sweep_distances_at ks ids display = embedding_sweep_distances_at ks ids display m
+    pub m.trustworthiness k display = trustworthiness k display m
+    pub m.continuity k display = continuity k display m
+    pub m.neighborhood_changes k id display = neighborhood_changes k id display m
+    pub m.neighborhood_changes_distances k id display = neighborhood_changes_distances k id display m
+    pub m.neighborhood_bounds k relative id display = neighborhood_bounds k relative id display m
+    pub m.neighborhood_bounds_distances k relative id display = neighborhood_bounds_distances k relative id display m
+    pub m.retention_bounds ks relative display = retention_bounds ks relative display m
+    pub m.retention_bounds_at ks relative ids display = retention_bounds_at ks relative ids display m
+    pub m.retention_bounds_distances ks relative display = retention_bounds_distances ks relative display m
+    pub m.retention_bounds_distances_at ks relative ids display = retention_bounds_distances_at ks relative ids display m
+    pub m.neighbor_overlap display = neighbor_overlap display m
+    pub m.find_knn_distances k = find_knn_distances k m
+impl EmbeddingDiagnostics 'm
+
+// Keep range reduction short for large negative arguments. Rare
+// neighbors can still carry subnormal weights.
+our decay x =
+    if x > 745.1332191019411: 0.0
+    else if x > 16.0:
+        my t = exponential (-x/64.0)
+        my eighth = square: square: square t
+        square: square: square eighth
+    else: exponential (-x)
+
+// Iterative layouts update individual coordinates in a flat buffer.
+our layout (rows:list (list float)) =
+    my (n,d) = matrix_dimensions rows
+    my $data:array float = [..(0..<(n*d)).map: \_ -> 0.0]
+    for i in 0..<n:
+        my row = rows[i]
+        for j in 0..<d: &data[i*d+j] = row[j]
+    {n:n,d:d,data:$data}
+
+our coordinate_rows n d (data:array float) =
+    my row i:array float = [..(0..<d).map: \j -> data[i*d+j]]
+    my rows:array (array float) = [..(0..<n).map row]
+    rows
+
+pub struct embedding_report {
+    k:int, ids:array int, subjects:int, shared:array int,
+    intrusions:array int, omissions:array int,
+    local_trustworthiness:array float, local_continuity:array float,
+    trustworthiness:float, continuity:float, retention:float, lcmc:float
+}
+
+// Validate stored neighbor tables too. Projection has a different
+// query set, so the training-row exclusion does not apply there.
+our check_neighbors within ordered (table:neighbor_result) =
+    my n = table.nsubjects
+    my q = builtin::length table.index
+    if n < 1 or not (builtin::length table.distance == q) or (within and not (n == q)):
+        builtin::abort "bioc: inconsistent neighbor dimensions"
+    my $seen:array int = [..(0..<n).map: \_ -> -1]
+    my $size = 0
+    for i in 0..<q:
+        my row = table.index[i]
+        my ds = table.distance[i]
+        my k = builtin::length row
+        if not (k == builtin::length ds): builtin::abort "bioc: unmatched neighbor distances"
+        for p in 0..<k:
+            my id = row[p]
+            check_index id n
+            if within and id == i: builtin::abort "bioc: self in neighbor list"
+            if $seen[id] == i: builtin::abort "bioc: repeated neighbor"
+            &seen[id] = i
+            my d = valid_distance ds[p]
+            if ordered and p > 0 and d < ds[p-1]: builtin::abort "bioc: unsorted neighbors"
+        &size += k
+    {size:$size,subjects:n,queries:q}
+
+our knn_width within (table:neighbor_result) =
+    my shape = check_neighbors within true table
+    if shape.queries == 0: builtin::abort "bioc: empty neighbor table"
+    my k = builtin::length table.index[0]
+    if k == 0: builtin::abort "bioc: empty neighbor list"
+    for row in table.index:
+        if not (builtin::length row == k): builtin::abort "bioc: unequal neighbor counts"
+    k
+
+// Linear in subjects plus the number of listed neighbors, including
+// varying radii. An empty set is contained in every set.
+pub neighbor_overlap (display:neighbor_result) (original:neighbor_result) =
+    my shape = check_neighbors false false original
+    my other = check_neighbors false false display
+    my n = shape.subjects
+    my q = shape.queries
+    if q < 1 or not (other.queries == q and other.subjects == n):
+        builtin::abort "bioc: unmatched neighborhood tables"
+    my $seen:array int = [..(0..<n).map: \_ -> -1]
+    my $counts:array int = [..(0..<q)]
+    for i in 0..<q:
+        for id in original.index[i]: &seen[id] = i
+        my $kept = 0
+        for id in display.index[i]:
+            if $seen[id] == i: &kept += 1
+        &counts[i] = $kept
+    my shared = $counts
+    my fraction i m = if m == 0: 1.0 else: ratio shared[i] m
+    my left i = builtin::length original.index[i]
+    my right i = builtin::length display.index[i]
+    my union_size i = (left i)+(right i)-shared[i]
+    my recall:array float = [..(0..<q).map: \i -> fraction i (left i)]
+    my precision:array float = [..(0..<q).map: \i -> fraction i (right i)]
+    my jaccard:array float = [..(0..<q).map: \i -> fraction i (union_size i)]
+    {shared:shared,recall:recall,precision:precision,jaccard:jaccard,
+        mean_recall:mean recall,mean_precision:mean precision,mean_jaccard:mean jaccard}
+
+// Transpose the neighbor slots once and join directions in each row.
+// A missing link never has a numeric weight, including zero. Input
+// rows have been checked for self links and repeated subjects.
+our symmetric_links single mutual size (table:neighbor_result) =
+    my n = table.nsubjects
+    my $starts:array int = [..(0..<(n+1)).map: \_ -> 0]
+    for row in table.index:
+        for j in row: &starts[j+1] += 1
+    for j in 0..<n: &starts[j+1] += $starts[j]
+    my $cursor = $starts
+    my $from:array int = [..(0..<size)]
+    my $slot:array int = [..(0..<size)]
+    for i in 0..<n:
+        my row = table.index[i]
+        for h in 0..<builtin::length row:
+            my j = row[h]
+            &from[$cursor[j]] = i
+            &slot[$cursor[j]] = h
+            &cursor[j] += 1
+    my $ptr:array int = [..(0..<(n+1))]
+    my $position:array int = [..(0..<n).map: \_ -> -1]
+    my $index:array int = [..(0..<(2*size))]
+    my $values:array float = [..(0..<(2*size)).map: \_ -> 0.0]
+    my $used = 0
+    for i in 0..<n:
+        my row = table.index[i]
+        my weight = table.distance[i]
+        my start = $used
+        for h in 0..<builtin::length row:
+            my j = row[h]
+            &position[j] = $used
+            &index[$used] = j
+            &values[$used] = single weight[h]
+            &used += 1
+        for h in $starts[i]..<$starts[i+1]:
+            my j = $from[h]
+            my opposite = table.distance[j][$slot[h]]
+            my pos = $position[j]
+            if pos < start:
+                &index[$used] = j
+                &values[$used] = single opposite
+                &used += 1
+            else: &values[pos] = mutual weight[pos-start] opposite
+        &ptr[i+1] = $used
+    {n:n,ptr:$ptr,index:$index,values:$values,size:$used}
+
+// Gather each unordered pair once per orientation. Traverse source
+// rows in order to obtain strictly ordered CSC columns without sorting.
+our compressed_links single mutual (directed:neighbor_result) =
+    my n = directed.nsubjects
+    my size = n*(builtin::length directed.index[0])
+    my g = symmetric_links single mutual size directed
+    my $ptr:array int = [..(0..<(n+1)).map: \_ -> 0]
+    for h in 0..<g.size:
+        if g.values[h] > 0.0: &ptr[g.index[h]+1] += 1
+    for i in 0..<n: &ptr[i+1] += $ptr[i]
+    my $cursor = $ptr
+    my $ids:array int = [..(0..<$ptr[n])]
+    my $values:array float = [..(0..<$ptr[n]).map: \_ -> 0.0]
+    for i in 0..<n:
+        for h in g.ptr[i]..<g.ptr[i+1]:
+            if g.values[h] == 0.0: next
+            my j = g.index[h]
+            &ids[$cursor[j]] = i
+            &values[$cursor[j]] = g.values[h]
+            &cursor[j] += 1
+    compressed_matrix {rows:n,cols:n,col_ptr:$ptr,row_index:$ids,values:$values}
+
+my ordered_row n read i =
+    my d j = if i == j: -1.0 else: read i j
+    my ds:array float = [..(0..<n).map d]
+    (stable_order ds,ds)
+
+// Adapt any distance source, including a precomputed table. As in
+// find_knn, cap the width at the number of non-self observations.
+pub find_knn_distances (k:int) space =
+    my n = space.point_count
+    if n < 1: builtin::abort "bioc: empty distance space"
+    if k < 0: builtin::abort "bioc: negative neighbor count"
+    my width = if k < n: k else: n-1
+    my read = distance_reader space
+    my row i =
+        if width == 0: ([],[])
+        else:
+            my (order,ds) = ordered_row n read i
+            my ids:array int = [..(0..<width).map: \j -> order[j+1]]
+            my values:array float = [..ids.map: \j -> ds[j]]
+            (ids,values)
+    my rows = (0..<n).map row
+    neighbor_result {index:[..rows.map: \(x,y) -> x],distance:[..rows.map: \(x,y) -> y],nsubjects:n}
+
+struct ranked_row {order:array int,rank:array int,distance:array float}
+my rank_row n read i =
+    my (order,ds) = ordered_row n read i
+    my $inverse:array int = [..(0..<n)]
+    for j in 0..<n: &inverse[order[j]] = j
+    ranked_row {order:[..order],rank:$inverse,distance:ds}
+
+pub struct neighbor_shift {
+    id:int, original_rank:int, display_rank:int,
+    original_distance:float, display_distance:float
+}
+
+pub struct neighborhood_delta {
+    center:int, k:int, subjects:int,
+    kept:array neighbor_shift, lost:array neighbor_shift, gained:array neighbor_shift
+}
+
+// One sort per space. Retain the union of the two top-k sets, in
+// original order for kept/lost neighbors and display order for gains.
+pub neighborhood_changes_distances (k:int) id display original =
+    my n = original.point_count
+    if not (n == display.point_count): builtin::abort "bioc: unmatched embedding rows"
+    check_index id n
+    if k < 1 or not (k < n): builtin::abort "bioc: need 0 < k < n"
+    my a = rank_row n (distance_reader original) id
+    my b = rank_row n (distance_reader display) id
+    my $kept:array int = [..(0..<k)]
+    my $lost:array int = [..(0..<k)]
+    my $gained:array int = [..(0..<k)]
+    my $count = 0
+    my $added = 0
+    for h in 0..<k:
+        my i = a.order[h+1]
+        my j = b.order[h+1]
+        if b.rank[i] > k: &lost[h-$count] = i
+        else:
+            &kept[$count] = i
+            &count += 1
+        if a.rank[j] > k:
+            &gained[$added] = j
+            &added += 1
+    my change i = neighbor_shift {id:i,original_rank:a.rank[i],display_rank:b.rank[i],
+        original_distance:a.distance[i],display_distance:b.distance[i]}
+    my shifts size (ids:array int):array neighbor_shift =
+        [..(0..<size).map: \t -> change ids[t]]
+    neighborhood_delta {center:id,k:k,subjects:n,kept:shifts $count $kept,
+        lost:shifts (k-$count) $lost,gained:shifts $added $gained}
+
+pub neighborhood_changes k id display original =
+    neighborhood_changes_distances k id (points display) (points original)
+
+struct prefix {shared:int, intrusions:int, omissions:int}
+my empty = prefix {shared:0,intrusions:0,omissions:0}
+
+// Each old outsider loses one rank of penalty. Count an identical
+// newcomer just once, using a strict inequality on one side.
+my advance k a b prior =
+    my outsiders = k-1-prior.shared
+    my left = if a < k: 1 else: 0
+    my right = if b > k: 0 else: 1
+    my lost = if a > k: a-k else: 0
+    my extra = if b > k: b-k else: 0
+    prefix {shared:prior.shared+left+right,intrusions:prior.intrusions-outsiders+extra,
+        omissions:prior.omissions-outsiders+lost}
+
+my report n ids k (scores:array prefix) =
+    my counts:array int = [..scores.map: \s -> s.shared]
+    my extra:array int = [..scores.map: \s -> s.intrusions]
+    my lost:array int = [..scores.map: \s -> s.omissions]
+    my scale = k*(2*n-3*k-1)
+    my value cost = 1.0-ratio (2*cost) scale
+    my trust:array float = [..extra.map value]
+    my cont:array float = [..lost.map value]
+    my kept = mean: counts.map: \count -> ratio count k
+    embedding_report {k:k,ids:ids,subjects:n,shared:counts,intrusions:extra,omissions:lost,
+        local_trustworthiness:trust,local_continuity:cont,trustworthiness:mean trust,
+        continuity:mean cont,retention:kept,lcmc:kept-ratio k (n-1)}
+
+// Rank each geometry once per requested point, regardless of the
+// number or order of k values. Only store requested prefixes.
+pub embedding_sweep_distances_at (ks:list int) (ids:list int) display original =
+    my n = original.point_count
+    if not (n == display.point_count): builtin::abort "bioc: unmatched embedding rows"
+    my q = builtin::length ids
+    my levels = builtin::length ks
+    if levels == 0 or q == 0: builtin::abort "bioc: empty embedding request"
+    for k in ks:
+        if k < 1 or not (2*k < n): builtin::abort "bioc: need 0 < k < n/2"
+    for id in ids: check_index id n
+    my order = stable_order ks
+    my a = distance_reader original
+    my b = distance_reader display
+    my $out:array prefix = [..(0..<(q*levels)).map: \_ -> empty]
+    for i in 0..<q:
+        my x = rank_row n a ids[i]
+        my y = rank_row n b ids[i]
+        my $current = empty
+        my $previous = 0
+        for t in order:
+            my level = ks[t]
+            for k in ($previous+1)..<(level+1):
+                &current = advance k y.rank[x.order[k]] x.rank[y.order[k]] $current
+            &previous = level
+            &out[t*q+i] = $current
+    my results = $out
+    my queries:array int = [..ids]
+    my summary t =
+        my scores:array prefix = [..(0..<q).map: \i -> results[t*q+i]]
+        report n queries ks[t] scores
+    my reports:array embedding_report = [..(0..<levels).map summary]
+    reports
+
+pub embedding_sweep_distances ks display original =
+    embedding_sweep_distances_at ks [..(0..<original.point_count)] display original
+
+pub embedding_quality_distances_at k ids display original =
+    (embedding_sweep_distances_at [k] ids display original)[0]
+
+pub embedding_quality_distances k display original =
+    (embedding_sweep_distances [k] display original)[0]
+
+pub embedding_sweep_at ks ids display original =
+    embedding_sweep_distances_at ks ids (points display) (points original)
+
+pub embedding_sweep ks display original = embedding_sweep_distances ks (points display) (points original)
+pub embedding_quality_at k ids display original = (embedding_sweep_at [k] ids display original)[0]
+pub embedding_quality k display original = (embedding_sweep [k] display original)[0]
+pub trustworthiness k display original = (embedding_quality k display original).trustworthiness
+pub continuity k display original = (embedding_quality k display original).continuity
+
+// A boundary is local to the k-th distance, without chaining adjacent
+// near ties. Its cutoff is measured separately in each geometry.
+pub struct neighbor_boundary {
+    cutoff:float, closer:array int, tied:array int, slots:int
+}
+
+pub struct neighborhood_interval {
+    k:int, center:int, subjects:int, original:neighbor_boundary, display:neighbor_boundary,
+    shared:int, min_shared:int, expected_shared:float, max_shared:int
+}
+
+pub struct retention_interval {
+    k:int, subjects:int, ids:array int, shared:array int, min_shared:array int,
+    expected_shared:array float, max_shared:array int,
+    retention:float, lower:float, expected_retention:float, upper:float
+}
+
+struct limits {inside:int,possible:int}
+struct intersections {both:int,left:int,right:int,joint:int,shared:int}
+struct sweep_state {a:limits,b:limits,hits:intersections,level:int}
+struct overlap_counts {shared:int,low:int,average:float,high:int}
+
+my start_limits = limits {inside:0,possible:0}
+my initial_bounds = sweep_state {a:start_limits,b:start_limits,level:0,
+    hits:intersections {both:0,left:0,right:0,joint:0,shared:0}}
+
+my boundary_factor (relative:float) =
+    if not finite relative or relative < 0.0 or relative > 1.0:
+        builtin::abort "bioc: relative tolerance outside [0,1]"
+    1.0-relative
+
+// All four boundaries are monotone in k. Compare by multiplication
+// so zero distances work and a large upper threshold cannot overflow.
+my extend_limits n k factor (prev:limits) (row:ranked_row) =
+    my center = row.distance[row.order[k]]
+    my lower = factor*center
+    my $lo = prev.inside
+    my $hi = if k > prev.possible: k else: prev.possible
+    for j in (prev.inside+1)..<k:
+        if not (row.distance[row.order[j]] < lower): last
+        &lo = j
+    for j in ($hi+1)..<n:
+        if factor*row.distance[row.order[j]] > center: last
+        &hi = j
+    limits {inside:$lo,possible:$hi}
+
+// Count the two new strips of a rank rectangle. The corner new to
+// both strips is included by the first pass alone.
+my grow_bounds n k factor (x:ranked_row) (y:ranked_row) (prev:sweep_state) =
+    my a = extend_limits n k factor prev.a x
+    my b = extend_limits n k factor prev.b y
+    my extend count u v s t =
+        my $hits = count
+        for j in (u+1)..<(s+1):
+            if not (y.rank[x.order[j]] > t): &hits += 1
+        for j in (v+1)..<(t+1):
+            if not (x.rank[y.order[j]] > u): &hits += 1
+        $hits
+    my old = prev.hits
+    my hits = intersections {
+        both:extend old.both prev.a.inside prev.b.inside a.inside b.inside,
+        left:extend old.left prev.a.possible prev.b.inside a.possible b.inside,
+        right:extend old.right prev.a.inside prev.b.possible a.inside b.possible,
+        joint:extend old.joint prev.a.possible prev.b.possible a.possible b.possible,
+        shared:extend old.shared prev.level prev.level k k}
+    sweep_state {a:a,b:b,hits:hits,level:k}
+
+my overlap_limits (state:sweep_state) =
+    my z = state.hits
+    my p = z.left-z.both
+    my q = z.right-z.both
+    my h = z.joint-z.both-p-q
+    my m = state.a.possible-state.a.inside
+    my n = state.b.possible-state.b.inside
+    my a = state.level-state.a.inside
+    my b = state.level-state.b.inside
+    my smaller (u:int) v = if u < v: u else: v
+    my extra (u:int) = if u > 0: u else: 0
+    // Use outside slots first for the lower bound. For the upper
+    // bound hit the opposite mandatory set before the common pool.
+    my low = extra: extra(a-(m-p-h)) + extra(b-(n-q-h)) - h
+    my matched = smaller a p
+    my other = smaller b q
+    my high = matched+other+smaller h (smaller (a-matched) (b-other))
+    my l = ratio a m
+    my r = ratio b n
+    overlap_counts {shared:z.shared,low:z.both+low,high:z.both+high,
+        average:1.0*z.both+l*p+r*q+(l*r)*h}
+
+my boundary_rows k (bound:limits) (row:ranked_row) =
+    my ids from to:array int = [..(from..<to).map: \j -> row.order[j]]
+    neighbor_boundary {cutoff:row.distance[row.order[k]],closer:ids 1 (bound.inside+1),
+        tied:ids (bound.inside+1) (bound.possible+1),slots:k-bound.inside}
+
+pub neighborhood_bounds_distances (k:int) relative id display original =
+    my n = original.point_count
+    if not (n == display.point_count): builtin::abort "bioc: unmatched embedding rows"
+    check_index id n
+    if k < 1 or not (k < n): builtin::abort "bioc: need 0 < k < n"
+    my factor = boundary_factor relative
+    my x = rank_row n (distance_reader original) id
+    my y = rank_row n (distance_reader display) id
+    my state = grow_bounds n k factor x y initial_bounds
+    my s = overlap_limits state
+    neighborhood_interval {k:k,center:id,subjects:n,
+        original:boundary_rows k state.a x,display:boundary_rows k state.b y,
+        shared:s.shared,min_shared:s.low,max_shared:s.high,expected_shared:s.average}
+
+pub neighborhood_bounds k relative id display original =
+    neighborhood_bounds_distances k relative id (points display) (points original)
+
+pub retention_bounds_distances_at (ks:list int) relative (ids:list int) display original =
+    my n = original.point_count
+    if not (n == display.point_count): builtin::abort "bioc: unmatched embedding rows"
+    my factor = boundary_factor relative
+    my q = builtin::length ids
+    my levels = builtin::length ks
+    if levels == 0 or q == 0: builtin::abort "bioc: empty embedding request"
+    for k in ks:
+        if k < 1 or not (k < n): builtin::abort "bioc: need 0 < k < n"
+    for id in ids: check_index id n
+    my order = stable_order ks
+    my a = distance_reader original
+    my b = distance_reader display
+    my blank = overlap_counts {shared:0,low:0,average:0.0,high:0}
+    my $out:array overlap_counts = [..(0..<(q*levels)).map: \_ -> blank]
+    for i in 0..<q:
+        my x = rank_row n a ids[i]
+        my y = rank_row n b ids[i]
+        my $current = initial_bounds
+        for t in order:
+            &current = grow_bounds n ks[t] factor x y $current
+            &out[t*q+i] = overlap_limits $current
+    my results = $out
+    my queries:array int = [..ids]
+    my summary t =
+        my k = ks[t]
+        my scores:array overlap_counts = [..(0..<q).map: \i -> results[t*q+i]]
+        my shared:array int = [..scores.map: \s -> s.shared]
+        my low:array int = [..scores.map: \s -> s.low]
+        my high:array int = [..scores.map: \s -> s.high]
+        my expected:array float = [..scores.map: \s -> s.average]
+        my average (rows:array int) = mean: rows.map: \c -> ratio c k
+        retention_interval {k:k,ids:queries,subjects:n,shared:shared,min_shared:low,max_shared:high,
+            expected_shared:expected,retention:average shared,lower:average low,
+            upper:average high,expected_retention:mean: expected.map: \v -> v/k}
+    my reports:array retention_interval = [..(0..<levels).map summary]
+    reports
+
+pub retention_bounds_distances ks relative display original =
+    retention_bounds_distances_at ks relative [..(0..<original.point_count)] display original
+
+pub retention_bounds_at ks relative ids display original =
+    retention_bounds_distances_at ks relative ids (points display) (points original)
+
+pub retention_bounds ks relative display original =
+    retention_bounds_distances ks relative (points display) (points original)

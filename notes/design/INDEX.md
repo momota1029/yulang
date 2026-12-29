@@ -2,7 +2,16 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
-- [端末で式と定義を試す](2026-12-26-cli-repl.md) — Draft。入力を残す条件、コンソール出力と式の値の順序、再実行と核の範囲。
+- [ソース位置でレジスタ実行を止める](2026-12-26-debug-adapter.md) — Draft。デバッグ時の停止位置、変数の参照、再開と核の範囲。
+- [端末と Playground で式と定義を試す](2026-12-26-cli-repl.md) — Draft。入力を残す条件、エディタの定義、出力の順序、再実行と核の範囲。
+- [球を動かして、衝突の音を鳴らす](2026-12-26-window-physics.md) — Draft。円の衝突、音声出力、再描画と音の要求順。
+- [描いた絵を表示し、クリックと次のフレームを待つ](2026-12-26-window.md) — Draft。GPUI の窓、入力と再描画の分離、有限のイベント列と核の範囲。
+- [Yumark の原稿から会話動画を出力する](2026-12-26-yumark-movie.md) — Draft。標準ライブラリの命令、紙面と音声の同期、核の範囲。
+- [ファイルから取り込む中置演算子](2026-12-26-imported-infix.md) — Draft。名前の選択と結合力、通常の適用と遅延引数への展開。
+- [ホスト名で指定する配布元](2026-12-26-remote-realms.md) — Authoritative。GitHub と独自の配布元、原稿での指定と版の照合。
+- [ローカルの配布単位と原稿ごとの依存関係](2026-12-26-local-realms.md) — Authoritative。band の境界、版とハッシュの照合、保存時点。
+- [協調実行と並行処理の設計](2026-12-26-structured-tasks.md) — Draft。継続の順序、親子関係、取消し、資源解放、並列計算の提案。
+- [パーサ値と反復の実行](2026-12-26-parser-values.md) — Draft。型と捕捉の対応、最短一致、再試行の効果と核の範囲。
 - [band のルートから始める import](2026-12-24-band-lookup.md) — Draft。現在の band のルートと名前の探索、可視性の検査。
 - [標準のテキスト処理と実行境界](2026-12-24-standard-text-codecs.md) — Draft。JSON の子の順序、数の字面、入出力の検査と核の範囲。
 - [ホスト要求と外部状態の境界](2026-12-24-native-requests.md) — Draft。ネイティブ版の操作、TCP の再開、応答枠の寿命と核の範囲。

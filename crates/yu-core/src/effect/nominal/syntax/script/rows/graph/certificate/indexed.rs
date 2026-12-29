@@ -7,7 +7,7 @@ use crate::recursive::branch::{Step, lists};
 use std::fmt::Write;
 
 fn image(script: &Script) -> Option<String> {
-    let steps = &script.steps;
+    let steps = &script.collector_steps();
     let mut reads = steps.iter().enumerate().filter_map(|(i, step)| {
         if let Step::List(op) = step
             && let lists::Op::Read(xs, key) = op.op

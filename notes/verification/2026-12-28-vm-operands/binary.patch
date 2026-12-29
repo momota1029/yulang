@@ -1,0 +1,160 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm.rs b/crates/yu-core/src/recursive/branch/vm.rs
+index e93d3b1ba4..4c6da9f4be 100644
+--- a/crates/yu-core/src/recursive/branch/vm.rs
++++ b/crates/yu-core/src/recursive/branch/vm.rs
+@@ -34,14 +34,6 @@ struct Atom {
+     value: Value,
+ }
+
+-// Reuse large digit buffers without inlining the allocation path
+-// into every scalar transfer.
+-#[cfg(feature = "syntax")]
+-#[inline(never)]
+-fn copy_integer(to: &mut num_bigint::BigInt, from: &num_bigint::BigInt) {
+-    to.clone_from(from);
+-}
+-
+ impl Slot {
+     fn scalar(value: Value) -> Self {
+         Self::Atom(Atom { tag: None, value })
+@@ -50,26 +42,33 @@ impl Slot {
+     #[cfg(feature = "syntax")]
+     #[inline]
+     fn copy_scalar(&mut self, value: &Value) {
+-        // The old scalar can stay in place only if it carries no tag.
+-        // Use the raw floating bits and preserve the source text allocation.
+-        let Self::Atom(Atom {
++        // Keep the common same-kind updates free of full Slot drops.
++        // Compare text by allocation and copy floats as raw bits.
++        if let Self::Atom(Atom {
+             tag: None,
+             value: old,
+         }) = self
+-        else {
+-            return self.replace_scalar(value);
+-        };
+-        match (old, value) {
+-            (Value::Num(x), Value::Num(y)) => copy_integer(x, y),
+-            (Value::Bit(x), Value::Bit(y)) => *x = *y,
+-            (Value::Float(x), Value::Float(y)) => *x = *y,
+-            (Value::Text(x), Value::Text(y)) => {
+-                if !std::sync::Arc::ptr_eq(x, y) {
+-                    x.clone_from(y);
++        {
++            match (old, value) {
++                (Value::Num(x), Value::Num(y)) => return x.clone_from(y),
++                (Value::Bit(x), Value::Bit(y)) => {
++                    *x = *y;
++                    return;
++                }
++                (Value::Float(x), Value::Float(y)) => {
++                    *x = *y;
++                    return;
++                }
++                (Value::Text(x), Value::Text(y)) => {
++                    if !std::sync::Arc::ptr_eq(x, y) {
++                        x.clone_from(y);
++                    }
++                    return;
+                 }
++                _ => (),
+             }
+-            _ => self.replace_scalar(value),
+         }
++        self.replace_scalar(value);
+     }
+
+     #[cfg(feature = "syntax")]
+diff --git a/crates/yu-core/src/recursive/branch/vm/handlers.rs b/crates/yu-core/src/recursive/branch/vm/handlers.rs
+index fe6ea44614..f1d99e3895 100644
+--- a/crates/yu-core/src/recursive/branch/vm/handlers.rs
++++ b/crates/yu-core/src/recursive/branch/vm/handlers.rs
+@@ -839,33 +839,16 @@ impl<'a> Runtime<'a> {
+         self.frames.is_empty()
+     }
+
+-    #[inline]
+-    fn bypasses_top(&self, to: usize, steps: &[Step]) -> Option<bool> {
+-        let Some(frame) = self.frames.top() else {
+-            return Some(false);
+-        };
+-        let id = frame.owner;
+-        Some(to <= id || to >= table(steps, id)?.after)
+-    }
+-
+-    // Nonlocal lexical exits discard bypassed delimiters. Keep the
+-    // stack space for dropping whole frames off the usual branch path.
+-    #[inline]
++    // Nonlocal lexical exits also discard bypassed delimiters.
+     pub fn jump(&mut self, to: usize, steps: &[Step]) -> Option<()> {
+-        if self.bypasses_top(to, steps)? {
+-            self.unwind(to, steps)?;
+-        }
+-        Some(())
+-    }
+-
+-    #[inline(never)]
+-    fn unwind(&mut self, to: usize, steps: &[Step]) -> Option<()> {
+-        loop {
+-            self.frames.pop()?;
+-            if !self.bypasses_top(to, steps)? {
+-                return Some(());
++        while let Some(frame) = self.frames.top() {
++            let id = frame.owner;
++            if id < to && to < table(steps, id)?.after {
++                break;
+             }
++            self.frames.pop()?;
+         }
++        Some(())
+     }
+
+     fn answer(&self, owner: usize) -> Option<Rc<Capture>> {
+@@ -1395,47 +1378,3 @@ fn deliver(
+         Some(code.after)
+     }
+ }
+-
+-#[test]
+-fn jumps_pop_exactly_the_bypassed_handlers_even_after_restoring_an_alternative() {
+-    let code = |after| Code {
+-        collect: None,
+-        snapshot: true,
+-        first: 0,
+-        body_end: 0,
+-        initial: Box::new([]),
+-        limit: 0,
+-        extent: 0,
+-        value: None,
+-        out: None,
+-        after,
+-        clauses: vec![],
+-    };
+-    let mut steps: Vec<_> = (0..10).map(Step::Eval).collect();
+-    steps[1] = Step::Handler(Box::new(Op::Enter(code(8))));
+-    steps[3] = Step::Handler(Box::new(Op::Procedure(code(6))));
+-    for restored in [false, true] {
+-        for to in 0..steps.len() {
+-            let mut provider = |_, _: RequestKind<'_>| None;
+-            let mut runtime = Runtime::new(&mut provider);
+-            for owner in [1, 3] {
+-                runtime.frames.delimiter(Frame {
+-                    owner,
+-                    mode: Mode::Active(None),
+-                    back: None,
+-                });
+-            }
+-            if restored {
+-                runtime.alternative(1..4).unwrap();
+-            }
+-            runtime.jump(to, &steps).unwrap();
+-            let owners: Vec<_> = runtime.frames.frames().map(|f| f.owner).collect();
+-            let expected: &[usize] = match to {
+-                4 | 5 => &[3, 1],
+-                2 | 3 | 6 | 7 => &[1],
+-                _ => &[],
+-            };
+-            assert_eq!(owners, expected, "restored={restored}, to={to}");
+-        }
+-    }
+-}

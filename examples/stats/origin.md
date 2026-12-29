@@ -6,7 +6,7 @@
 `lm_origin rows y` と `weighted_lm_origin weights rows y` は入力行列をそのまま使い、
 切片を自動で追加しない。`std::stats::methods` の `Fit` から同名のメソッドを使える。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [[1],[2],[3],[4],[5],[6]]

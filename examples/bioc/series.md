@@ -5,7 +5,7 @@
 `m.row_diffs 2` と `row_diffs 2 m` は同じ結果を返す。
 独自の `MatrixSource` は `as_delayed` で遅延行列にして渡す。
 
-```yulang
+```yuami
 use std::bioc::series::*
 my x = [[1.0,3.0,2.0,0.0],[2.0,1.0,2.0,4.0]]
 say: x.row_cumsums
@@ -49,7 +49,7 @@ say: x.row_set_means [[0,1],[1,3],[0,0,1,1]]
 平方数の列で、2 つ先の値との差は 4、8、12 と増える。
 隣接差分を 2 回取ると 2、2、2 なので、2 階差分の標準偏差は 0 になる。
 
-```yulang
+```yuami
 use std::bioc::series::*
 use std::bioc::sparse::*
 my x = [[0.0,1.0,4.0,9.0,16.0]]
@@ -95,16 +95,18 @@ say: (m.sparse_row_diffs 2).col_ptr
 
 ## 値ごとの個数と指定した位置の平均
 
-```yulang
+```yuami
 use std::bioc::series::*
 use std::bioc::delayed::*
 my m = delayed 3 4: \i j -> 10.0*i+j
 say: m.col_set_means [[0,2],[0,1,1,2]]
+say: m.col_set_sums [[0,2],[0,1,1,2]]
 say: m.col_tabulates [0.0,3.0,21.0]
 ```
 
 ```text
 [[10.0, 11.0, 12.0, 13.0], [10.0, 11.0, 12.0, 13.0]]
+[[20.0, 22.0, 24.0, 26.0], [40.0, 44.0, 48.0, 52.0]]
 [[1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0]]
 ```
 
@@ -119,6 +121,8 @@ say: m.col_tabulates [0.0,3.0,21.0]
   遅延行列ではその位置だけを読む。
   [MatrixGenerics の rowAvgsPerColSet と colAvgsPerRowSet](https://www.bioconductor.org/packages/release/bioc/manuals/MatrixGenerics/man/MatrixGenerics.pdf#page=7)
   のうち算術平均の場合に対応する。
+- `row_set_sums` と `col_set_sums` は同じ添字で合計を求める。位置を手で指定する代わりに、
+  [注釈の値でまとめる](annotations.md#注釈の値で測定をまとめる)こともできる。
 
 [数値の照合と制限](../../notes/verification/2026-12-23-bioc-summaries.md)、
 [重み付き集計と選択](summaries.md)も参照。

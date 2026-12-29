@@ -1,0 +1,6 @@
+// 同じ綴りでも標準の参照と利用者の名義型は別の宣言を指す。
+struct ref 'e 'a { own: 'a }
+use std::prelude::ref as rtype
+my actual: ref int str = ref { own: "local" }
+say: actual.own
+{my $buffer = "start"; my r: rtype _ str = &buffer; say: r.get()}

@@ -1,0 +1,260 @@
+// A batch is classified against one immutable snapshot of the centers.
+// The running means and counts then suffice to continue in another call.
+use std::bioc::delayed::{*, checked_value}
+use std::bioc::stability::{*, coordinates}
+use std::stats::{*, accumulate}
+use std::stats::numeric::*
+use std::stats::sample::{*, draw, validate}
+
+pub role MiniBatchClustering 'm:
+    pub m.kmeans_pp seed k = kmeans_pp seed k m
+    pub m.start_minibatch = start_minibatch m
+    pub m.update_minibatch state = update_minibatch state m
+    pub m.minibatch_pass size state = minibatch_pass size state m
+    pub m.train_minibatches seed steps size state = train_minibatches seed steps size state m
+    pub m.minibatch_kmeans seed steps size k = minibatch_kmeans seed steps size k m
+    pub m.minibatch_kmeans_from seed steps size initial =
+        minibatch_kmeans_from seed steps size initial m
+    pub m.predict_centers centers = predict_centers centers m
+    pub m.assign_centers centers = assign_centers centers m
+impl MiniBatchClustering 'm
+
+pub struct minibatch_state {centers:array (array float),counts:array int,steps:int} with:
+    impl Display:
+        pub s.show = "minibatch_state(%{builtin::length s.centers} centers, %{s.steps} steps)"
+
+my zeros(n:int):array int = [..(0..<n).map: \_ -> 0]
+my empty_sums(n:int):array float = [..(0..<n).map: \_ -> 0.0]
+
+our check_data(m:delayed_matrix) =
+    if m.rows < 1 or m.cols < 1: builtin::abort "bioc: empty cluster data"
+    m
+
+our point_row(m:delayed_matrix, i:int):array float =
+    [..(0..<m.cols).map: \j -> checked_value: m.read i j]
+
+our check_centers(p:int, centers:array (array float)) =
+    if builtin::length centers < 1: builtin::abort "bioc: no centers"
+    for row in centers:
+        if not (builtin::length row == p): builtin::abort "bioc: wrong center width"
+        check_values row
+
+// Squared Euclidean distance as scale^2 * ss. Comparing in relative
+// units keeps both tiny and huge distances usable for classification.
+// If subtraction overflows, represent this term as 4 * (half gap)^2.
+our distance_parts(x:array float, y:array float) =
+    my $scale = 0.0
+    my $ss = 0.0
+    for j in 0..<builtin::length x:
+        my raw = magnitude (x[j]-y[j])
+        if raw > 0.0:
+            my (d,w) = if finite raw: (raw,1.0) else: (magnitude(0.5*x[j]-0.5*y[j]),4.0)
+            if d > $scale:
+                &ss = w+$ss*square($scale/d)
+                &scale = d
+            else: &ss += w*square(d/$scale)
+    ($scale,$ss)
+
+our nearer (a,u) (b,v) =
+    if a == b: u < v
+    else if a < b: u*square(a/b) < v
+    else: u < v*square(b/a)
+
+our nearest(centers:array (array float), row:array float) =
+    my $winner = 0
+    my $best = distance_parts row centers[0]
+    for c in 1..<builtin::length centers:
+        my d = distance_parts row centers[c]
+        if nearer d $best:
+            &winner = c
+            &best = d
+    ($winner,$best)
+
+our squared_length (scale,ss) =
+    my d = scale*(scale*ss)
+    if not finite d: builtin::abort "bioc: squared distance overflow"
+    d
+
+-- 各行に最も近い中心の番号を返す。同点では先の中心を選ぶ。
+pub predict_centers centers data =
+    my m = check_data data.numeric_view
+    my points = coordinates centers.numeric_view
+    check_centers m.cols points
+    my label i =
+        my (c,_) = nearest points (point_row m i)
+        c
+    my labels:array int = [..(0..<m.rows).map label]
+    labels
+
+our measure_centers(centers:array (array float), m:delayed_matrix) =
+    check_centers m.cols centers
+    my k = builtin::length centers
+    my $sizes = zeros k
+    my $sums = empty_sums k
+    my $corrections = empty_sums k
+    my $distances = empty_sums m.rows
+    my $labels = zeros m.rows
+    for i in 0..<m.rows:
+        my (c,parts) = nearest centers (point_row m i)
+        my d = squared_length parts
+        &labels[i] = c
+        &distances[i] = d
+        &sizes[c] += 1
+        my (s,e) = accumulate ($sums[c],$corrections[c]) d
+        &sums[c] = s
+        &corrections[c] = e
+    for c in 0..<k: &sums[c] = checked_value ($sums[c]+$corrections[c])
+    {labels:$labels,sizes:$sizes,squared_distances:$distances,withinss:$sums,inertia:checked_value(sum $sums)}
+
+-- 元の行順でラベルと距離の二乗を、中心順で件数と群内平方和を返す。
+pub assign_centers centers data =
+    measure_centers (coordinates centers.numeric_view) (check_data data.numeric_view)
+
+-- 初期中心を未観測の状態として登録する。
+pub start_minibatch initial =
+    my points = coordinates initial.numeric_view
+    minibatch_state {centers:points,counts:zeros(builtin::length points),steps:0}
+
+my checked_state(p:int, state:minibatch_state) =
+    check_centers p state.centers
+    if state.steps < 0 or not (builtin::length state.centers == builtin::length state.counts):
+        builtin::abort "bioc: invalid minibatch state"
+    for count in state.counts:
+        if count < 0: builtin::abort "bioc: negative minibatch count"
+    state
+
+// The label always uses the old centers, even for repeated indices.
+// Only one observation and two sets of centers need be in memory.
+my batch(size:int, pick, state:minibatch_state, m:delayed_matrix) =
+    my $centers = state.centers
+    my $counts = state.counts
+    for t in 0..<size:
+        my x = point_row m (pick t)
+        my (c,_) = nearest state.centers x
+        &counts[c] += 1
+        my rate = 1.0/$counts[c]
+        my $row = $centers[c]
+        for j in 0..<m.cols: &row[j] = interpolate_value $row[j] x[j] rate
+        &centers[c] = $row
+    minibatch_state {centers:$centers,counts:$counts,steps:state.steps+1}
+
+-- 渡した表を一つのバッチとして読み、途中の状態を返す。
+pub update_minibatch state data =
+    my m = check_data data.numeric_view
+    batch m.rows (\i -> i) (checked_state m.cols state) m
+
+my batch_size(size:int) =
+    if size < 1: builtin::abort "bioc: minibatch size must be positive"
+    size
+
+-- 先頭から指定した行数ずつ読み取る。端数も最後のバッチに含める。
+pub minibatch_pass size state data =
+    my width = batch_size size
+    my m = check_data data.numeric_view
+    my $fit = checked_state m.cols state
+    for block in 0..builtin::int_div(m.rows-1,width):
+        my start = block*width
+        my count = if width > m.rows-start: m.rows-start else: width
+        &fit = batch count (\i -> start+i) $fit m
+    $fit
+
+-- 毎回行を復元抽出する。学習に使わない行は読み出さない。
+pub train_minibatches seed (steps:int) size state data =
+    validate seed steps
+    my count = batch_size size
+    my m = check_data data.numeric_view
+    my $fit = checked_state m.cols state
+    my $s = seed
+    my pick _ =
+        my (s,i) = draw $s m.rows
+        &s = s
+        i
+    for _ in 0..<steps: &fit = batch count pick $fit m
+    {seed:$s,state:$fit}
+
+// Choose among unused rows in proportion to the squared distance to
+// the nearest center. Scaling by the common maximum cancels in the CDF.
+my next_row seed remaining (used:array bool) (scales:array float) (sums:array float) =
+    my n = builtin::length used
+    my high = maximum scales
+    if high == 0.0:
+        my (s,rank) = draw seed remaining
+        my $left = rank
+        my $pick = 0
+        for i in 0..<n:
+            if not used[i]:
+                if $left == 0:
+                    &pick = i
+                    last
+                &left -= 1
+        (s,$pick)
+    else:
+        my sample = runif seed 1
+        my w i = sums[i]*square(scales[i]/high)
+        my (total,err) = (0..<n).fold (0.0,0.0): \a i -> accumulate a (w i)
+        my cut = (total+err)*sample.values[0]
+        my $prefix = 0.0
+        my $pick = 0
+        for i in 0..<n:
+            my p = w i
+            if p > 0.0:
+                &pick = i
+                &prefix += p
+                if $prefix > cut: last
+        (sample.seed,$pick)
+
+-- k-means++ で異なる行番号を選ぶ。距離がすべて 0 なら未選択の行から一様に選ぶ。
+pub kmeans_pp seed (k:int) data =
+    validate seed k
+    my m = check_data data.numeric_view
+    if k < 1 or k > m.rows: builtin::abort "bioc: invalid number of centers"
+    my (s,id) = draw seed m.rows
+    my first = point_row m id
+    if k == 1:
+        my ids:array int = [..[id]]
+        my centers:array (array float) = [..[first]]
+        {seed:s,indices:ids,centers:centers}
+    else: more_centers s id first k m
+
+my more_centers s id first k (m:delayed_matrix) =
+    my $state = s
+    my $used:array bool = [..(0..<m.rows).map: \_ -> false]
+    my $scales = empty_sums m.rows
+    my $sums = empty_sums m.rows
+    my $centers:array (array float) = [..(0..<k).map: \_ -> first]
+    my $ids = zeros k
+    &used[id] = true
+    &ids[0] = id
+    for c in 1..<k:
+        my point = $centers[c-1]
+        for i in 0..<m.rows:
+            if not $used[i] and (c == 1 or $scales[i] > 0.0):
+                my (a,b) = distance_parts (point_row m i) point
+                if c == 1 or nearer (a,b) ($scales[i],$sums[i]):
+                    &scales[i] = a
+                    &sums[i] = b
+        my (s,i) = next_row $state (m.rows-c) $used $scales $sums
+        &state = s
+        &used[i] = true
+        &scales[i] = 0.0
+        &ids[c] = i
+        &centers[c] = point_row m i
+    {seed:$state,indices:$ids,centers:$centers}
+
+-- 初期中心を指定し、復元抽出で学習してから全行を一度だけ採点する。
+pub minibatch_kmeans_from seed steps size initial data =
+    if steps < 1: builtin::abort "bioc: need at least one minibatch"
+    my m = check_data data.numeric_view
+    my fit = train_minibatches seed steps (batch_size size) (start_minibatch initial) m
+    my state = fit.state
+    my scores = measure_centers state.centers m
+    {seed:fit.seed,state:state,centers:state.centers,labels:scores.labels,sizes:scores.sizes,
+        withinss:scores.withinss,inertia:scores.inertia}
+
+-- k-means++ で初期化し、続きの乱数で学習する。
+pub minibatch_kmeans seed steps size k data =
+    if steps < 1: builtin::abort "bioc: need at least one minibatch"
+    my count = batch_size size
+    my m = check_data data.numeric_view
+    my start = kmeans_pp seed k m
+    minibatch_kmeans_from start.seed steps count start.centers m

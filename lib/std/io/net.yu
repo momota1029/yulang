@@ -35,7 +35,7 @@ pub host act net:
     pub port: listener -> int
 
 pub host act server:
-    -- The host may resume the same accept continuation for several requests.
+    -- ホストは同じacceptの継続を複数回再開し、リクエストを順に渡せる。
     pub accept: listener -> request
     pub respond: (respond_slot, bytes) -> result unit net_err
 

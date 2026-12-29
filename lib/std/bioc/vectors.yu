@@ -165,8 +165,60 @@ pub decode_runs x =
         if i == x.ends[$slot]: &slot += 1
         x.values[$slot]
 
+// Read both columns on the original receiver. An open record may
+// carry extra fields. Each nominal run type fixes its array elements.
+role RunValues 'c:
+    type column
+    our c.run_values: column
+
+impl RunValues integer_rle:
+    type column = array int
+    our c.run_values = c.values
+
+impl RunValues numeric_rle:
+    type column = array float
+    our c.run_values = c.values
+
+impl RunValues logical_rle:
+    type column = array bool
+    our c.run_values = c.values
+
+impl RunValues label_rle:
+    type column = array str
+    our c.run_values = c.values
+
+impl RunValues ({values:'v,..'r}):
+    type column = 'v
+    our c.run_values = c.values
+
+role RunLengths 'c:
+    type column
+    our c.run_lengths: column
+
+impl RunLengths integer_rle:
+    type column = array int
+    our c.run_lengths = c.lengths
+
+impl RunLengths numeric_rle:
+    type column = array int
+    our c.run_lengths = c.lengths
+
+impl RunLengths logical_rle:
+    type column = array int
+    our c.run_lengths = c.lengths
+
+impl RunLengths label_rle:
+    type column = array int
+    our c.run_lengths = c.lengths
+
+impl RunLengths ({lengths:'v,..'r}):
+    type column = 'v
+    our c.run_lengths = c.lengths
+
 pub fold_runs initial f x =
-    (0..<builtin::length x.values).fold initial: \acc i -> f acc x.values[i] x.lengths[i]
+    my values = x.run_values
+    my lengths = x.run_lengths
+    (0..<builtin::length values).fold initial: \acc i -> f acc values[i] lengths[i]
 
 // Bioc.Intervals.common_fragment. Move one or both cursors on each
 // step. The iteration bound depends on runs, never on decoded length.

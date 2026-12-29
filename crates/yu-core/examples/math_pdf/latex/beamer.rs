@@ -1,23 +1,93 @@
 //! Beamer uses PDF points (bp) for the slide coordinates. Keep inline text,
 //! equations, panels and the label index shared with the article writer.
+mod continuation;
+mod cover;
+pub(super) use continuation::size_command;
 mod exclusion;
 mod layout;
 mod placed;
 use super::{Paper, Span, Tex, panels, take_text};
 use exclusion::Rect;
 pub(super) use layout::Layout;
+use std::borrow::Cow;
 use std::fmt::Write;
+
+// The theme measures a title in its own panel. Keep the editable text
+// in Beamer's \frametitle and paint \insertframetitle at that baseline.
+// A title wrapped across several rows still needs its individual runs.
+fn panel_heading<'a, 'b>(
+    body: &'a [Span<'b>],
+    heading: &mut String,
+    paper: &mut Paper,
+) -> Result<Cow<'a, [Span<'b>]>, String> {
+    let Some(pos) = body
+        .iter()
+        .position(|s| s.kind == "place-start" && s.family == "frame-title")
+    else {
+        return Ok(Cow::Borrowed(body));
+    };
+    let (panel, _) = split(&body[pos + 1..], "place-end")?;
+    let [head, first, ..] = panel else {
+        return Ok(Cow::Borrowed(body));
+    };
+    let items = &panel[1..];
+    if head.kind != "paragraph"
+        || head.slide_tag().is_none()
+        || head.lines.len() > 1
+        || !matches!(first.kind, "text" | "inline")
+        || !items
+            .iter()
+            .all(|s| matches!(s.kind, "text" | "inline" | "glue"))
+    {
+        return Ok(Cow::Borrowed(body));
+    }
+    let mut source = items.to_vec();
+    for part in &mut source {
+        if part.slide_style == first.slide_style {
+            part.slide_style = None;
+        }
+    }
+    let mut spans = source.as_slice();
+    let mut index = paper.index.clone();
+    let title = take_text(&mut spans, &mut index)?;
+    if !spans.is_empty() || title.trim().is_empty() {
+        return Ok(Cow::Borrowed(body));
+    }
+    *heading = title;
+    paper.index = index;
+    let mut result = body.to_vec();
+    let at = pos + 2;
+    result[at].kind = "text";
+    result[at].family = "beamer-title";
+    result.drain(at + 1..at + items.len());
+    Ok(Cow::Owned(result))
+}
 
 pub(super) fn assemble(
     paper: &mut Paper,
     mut spans: &[Span],
     layout: Layout,
 ) -> Result<(), String> {
+    super::manual::slide_entries(spans, &mut paper.index)?;
     while let Some((first, tail)) = spans.split_first() {
         if first.kind != "slide-start" {
             return Err(format!("{} outside a slide", first.kind));
         }
         let (frame, rest) = split(tail, "slide-end")?;
+        if matches!(
+            first.text.trim_end_matches("-plain"),
+            "appendix" | "restart" | "extra"
+        ) {
+            paper.body.push_str("\\appendix\n");
+        }
+        let frame = if let [section, rest @ ..] = frame
+            && section.kind == "slide-section"
+        {
+            cover::section(paper, section)?;
+            rest
+        } else {
+            frame
+        };
         let (mut title, body) = split(frame, "slide-title-end")?;
         let placed_title = title.first().and_then(|s| match s.lines {
             [line] if s.stock.is_some() && line.em > 0. => Some(line),
@@ -26,15 +96,34 @@ pub(super) fn assemble(
         if title.first().is_some_and(|p| p.kind == "paragraph") {
             title = &title[1..];
         }
-        let heading = take_text(&mut title, &mut paper.index)?;
+        let mut heading = take_text(&mut title, &mut paper.index)?;
         if !title.is_empty() {
             return Err("slide title must be one inline paragraph".into());
         }
-        writeln!(
-            paper.body,
-            "\\begin{{frame}}[plain]\n\\frametitle{{{heading}}}"
-        )
-        .unwrap();
+        if let [marker, content @ ..] = body
+            && matches!(marker.kind, "slide-flow" | "slide-source")
+        {
+            continuation::write(paper, layout, marker, &heading, content)?;
+            spans = rest;
+            continue;
+        }
+        let titled = if heading.is_empty() && placed_title.is_none() {
+            panel_heading(body, &mut heading, paper)?
+        } else {
+            Cow::Borrowed(body)
+        };
+        let body = &*titled;
+        paper.body.push_str(
+            if layout.frames.numbered && !first.text.ends_with("-plain") {
+                "\\begin{frame}\n"
+            } else {
+                "\\begin{frame}[plain]\n"
+            },
+        );
+        if layout.frames.flowing {
+            paper.body.push_str("\\setbeamertemplate{frametitle}{}\n");
+        }
+        writeln!(paper.body, "\\frametitle{{{heading}}}").unwrap();
         // The layout adapter may insert a marker before the label.
         // Frame labels belong to the first overlay whatever their position.
         let content;
@@ -77,7 +166,14 @@ pub(super) fn assemble(
         } else {
             body
         };
-        render_frame(paper, body, layout, placed_title, heading.trim().is_empty())?;
+        render_frame(
+            paper,
+            body,
+            layout,
+            placed_title,
+            heading.trim().is_empty(),
+            matches!(titled, Cow::Owned(_)),
+        )?;
         paper.body.push_str(&notes);
         paper.body.push_str("\\null\n\\end{frame}\n");
         spans = rest;
@@ -102,6 +198,7 @@ fn render_frame(
     layout: Layout,
     title: Option<&super::SlideLine>,
     empty_heading: bool,
+    title_panel: bool,
 ) -> Result<(), String> {
     let mut positions = Vec::new();
     let mut flow = String::new();
@@ -152,20 +249,29 @@ fn render_frame(
         let stage = &spans[start..end];
         let mut text = String::new();
         let mut objects = String::new();
+        let mut overlay = Overlay {
+            step: i,
+            displays: Vec::new(),
+        };
         render_step(
             paper,
             stage,
             &mut positions,
             &mut text,
             &mut objects,
+            &mut overlay,
             (i > 0).then_some(&mut running),
             layout,
         )?;
         if text.is_empty() && objects.is_empty() && stage.len() != spans.len() {
             return Err("pause requires content between slide steps".into());
         }
-        append_step(&mut flow, i, &text);
-        append_step(&mut layers, i, &objects);
+        if i > 0 && !text.is_empty() && stage.iter().any(|s| s.kind == "display") {
+            writeln!(flow, "\\uncover<{}->{{%\n{text}}}%", i + 1).unwrap();
+        } else {
+            append_step(&mut flow, i, &text);
+        }
+        overlay.append_layers(&mut layers, &objects);
         if end == spans.len() {
             break;
         }
@@ -174,7 +280,10 @@ fn render_frame(
     let mut layout = layout;
     // A font-free export has panel coordinates but no measured body rows.
     // Respect the head band supplied by the imported frame in this case.
-    if flow.trim().is_empty() && title.is_none() && empty_heading && layers.contains(r"\SlideText{")
+    if flow.trim().is_empty()
+        && title.is_none()
+        && (empty_heading || title_panel)
+        && layers.contains(r"\SlideText{")
     {
         paper.body.push_str(&layers);
         paper.body.push_str(&running);
@@ -202,18 +311,38 @@ fn render_frame(
         writeln!(paper.body, r"\def\yuInset{{{top}bp}}").unwrap();
     }
     exclusion::windows(&positions, &mut paper.body, layout);
-    paper
-        .body
-        .push_str(if title.is_some() || (inset.is_some() && empty_heading) {
+    paper.body.push_str(
+        if title.is_some() || title_panel || (inset.is_some() && empty_heading) {
             "\\yuFont\\setbox\\yuStack=\\vbox{}\n"
         } else {
             "\\yuStart\n"
-        });
+        },
+    );
     paper.body.push_str(&flow);
     paper.body.push_str("\\yuFinish\n\\end{textblock*}\n");
     paper.body.push_str(&layers);
     paper.body.push_str(&running);
     Ok(())
+}
+
+// A display contributes to equation counters and .aux labels even
+// before it is shown. textpos builds an independent box, so put
+// \uncover inside that box. Keep \only for the other measured layers.
+#[derive(Default)]
+struct Overlay {
+    step: usize,
+    displays: Vec<std::ops::Range<usize>>,
+}
+impl Overlay {
+    fn append_layers(&self, out: &mut String, part: &str) {
+        let mut start = 0;
+        for display in &self.displays {
+            append_step(out, self.step, &part[start..display.start]);
+            out.push_str(&part[display.clone()]);
+            start = display.end;
+        }
+        append_step(out, self.step, &part[start..]);
+    }
 }
 
 fn append_step(out: &mut String, step: usize, part: &str) {
@@ -230,6 +359,7 @@ fn render_step(
     positions: &mut Vec<Rect>,
     flow: &mut String,
     layers: &mut String,
+    overlay: &mut Overlay,
     mut running: Option<&mut String>,
     layout: Layout,
 ) -> Result<(), String> {
@@ -259,17 +389,23 @@ fn render_step(
                 continue;
             }
             if framed {
-                if !placed::framed(paper, body, layers)? {
+                if !placed::framed(paper, body, layers, overlay)? {
                     paragraphs(paper, body, flow)?;
                 }
                 break;
             }
+            if let Some(n) = placed::write_table(paper, body, layers)? {
+                body = &body[n..];
+                continue;
+            }
             let n = body
                 .iter()
                 .skip(1)
-                .position(|s| matches!(s.kind, "paragraph" | "display" | "drawing"))
+                .position(|s| matches!(s.kind, "paragraph" | "display" | "drawing" | "graphic"))
                 .map_or(body.len(), |k| k + 1);
-            if first.slide_tag().is_some() && placed::write(paper, &body[..n], None, layers)? {
+            if first.slide_tag().is_some()
+                && placed::write(paper, &body[..n], None, layers, overlay)?
+            {
                 body = &body[n..];
             } else {
                 let next = body[1..]
@@ -347,7 +483,9 @@ fn render_step(
                 continue;
             }
         }
-        if placed::panel(paper, content, rect, out)? {
+        let mut always = Overlay::default();
+        let reveal = if strip { &mut always } else { &mut *overlay };
+        if placed::panel(paper, content, rect, out, reveal)? {
             positions.push(rect);
             spans = rest;
             continue;
@@ -377,11 +515,14 @@ fn render_step(
         } else if content.iter().any(|s| s.kind == "slide-image") {
             return Err("image requires its own placed rectangle".into());
         } else if let [panel] = content
-            && background
             && x == 0
             && y == 0
             && panel.kind == "drawing"
             && let Some(unit) = panel.slide_size.filter(|v| (1..=72).contains(v))
+            && (background
+                || width == layout.page_width
+                    && height == layout.page_height
+                    && panels::covers_sheet(&panel.text, unit, width, height))
         {
             let graphics = panels::render_with_unit(panel.kind, &panel.text, Some(unit))?;
             writeln!(layers, r"\nointerlineskip\hbox{{{graphics}}}").unwrap();
@@ -491,7 +632,8 @@ fn block(paper: &mut Paper, spans: &[Span]) -> Tex {
 }
 
 pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> String {
-    let positioned = body.contains(r"\yuAt{");
+    let tables = body.contains(r"\begin{tabular");
+    let positioned = (tables && !layout.frames.only_flow) || body.contains(r"\yuAt{");
     let labels = body.contains(r"\SlideText{");
     if labels
         && !positioned
@@ -534,11 +676,19 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
     } else {
         String::new()
     };
-    let fonts = if ja {
+    // luaotfload gives sans math letters their italic corrections. XeTeX
+    // uses just the advances, moving entire alignment columns. Use the
+    // original font stack for LuaTeX-ja slides with that face throughout.
+    let lua = ja && positioned && !labels && !layout.frames.flowing && layout.lua_sans();
+    let engine = if lua { "lualatex" } else { engine };
+    let fonts = if lua {
+        include_str!("beamer/placed_lua.tex")
+    } else if ja {
         r"\usepackage{lmodern}
 \usepackage{xeCJK}
 \setCJKmainfont[BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiMincho-Regular.otf}
 \setCJKsansfont[BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiMincho-Regular.otf}
+\setCJKmonofont[BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiGothic-Medium.otf}
 \renewcommand{\figurename}{図}
 \renewcommand{\tablename}{表}"
     } else if positioned
@@ -561,18 +711,57 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
     } else {
         ""
     };
-    let placed = if !positioned {
+    let tables = if tables && !layout.frames.plain_tables {
+        "\\usepackage{array,tabularx}\n"
+    } else {
+        ""
+    };
+    let placed = if !positioned || lua {
         ""
     } else if ja {
         include_str!("beamer/placed.tex")
     } else {
-        r"\let\yuGothic\sffamily\let\yuIpa\sffamily\let\yuLatin\sffamily\let\yuStock\sffamily\let\yuMincho\sffamily\let\yuLatinMincho\sffamily"
+        r"\let\yuGothic\sffamily\let\yuIpa\sffamily\let\yuLatin\sffamily\let\yuStock\sffamily\let\yuMincho\sffamily\let\yuLatinMincho\sffamily\let\yuLatinFull\sffamily\let\yuHeros\sffamily"
+    };
+    let mut setup = layout.setup();
+    let mut macros = include_str!("beamer/layout.tex").to_owned();
+    if layout.frames.only_flow {
+        setup = setup.lines().take(2).collect::<Vec<_>>().join("\n");
+        macros = r"\usepackage{amsmath,amssymb,mathtools,bm}
+\usepackage{graphicx,booktabs,tikz}
+\hypersetup{hidelinks}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{caption}[numbered]"
+            .into();
+    } else if layout.frames.flowing {
+        // Placed titles use \insertframetitle directly. Restore the native
+        // template on flowing frames and scope the suppression to the rest.
+        macros = macros.replace(r"\setbeamertemplate{frametitle}{}", "");
+    }
+    setup.push_str(&layout.frame_setup());
+    // lmodern overrides fontspec's assignment of italic math letters.
+    // Keep XeTeX's CM operators and the selected, unscaled Termes variables.
+    let fonts = if ja && !lua && layout.termes() {
+        fonts
+            .strip_prefix("\\usepackage{lmodern}\n")
+            .unwrap_or(fonts)
+    } else {
+        fonts
+    };
+    let fonts = if ja && layout.frames.flowing {
+        let mut settings = fonts.replace(r"\setCJKsansfont[", r"\setCJKsansfont[Scale=0.962216,");
+        if layout.frames.ptex {
+            settings.push_str("\n\\xeCJKsetup{CJKspace=true,CJKecglue=\\hskip .25em\\relax}");
+        }
+        settings
+    } else {
+        fonts.to_owned()
     };
     format!(
-        "% !TeX program = {engine}\n{}\n{fonts}\n{clip}\n{}\n{placed}\n{helpers}\n{}\n",
-        layout.setup(),
-        include_str!("beamer/layout.tex"),
-        layout.math_setup(ja)
+        "% !TeX program = {engine}\n{}\n{fonts}\n{clip}\n{tables}{}\n{placed}\n{helpers}\n{}\n",
+        setup,
+        macros,
+        layout.math_setup(ja && !lua)
     )
 }
 

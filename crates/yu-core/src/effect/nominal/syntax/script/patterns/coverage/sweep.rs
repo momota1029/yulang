@@ -1,7 +1,9 @@
 //! Fresh.ProductCoverage.Matrix.balance and selected. Sweep inclusive
 //! ranges in a non-final column. Each alternative contributes its own
 //! start and stop. Emit once per boundary, using only the live tails.
-use super::{Atom, Field, Group, Test};
+#[cfg(test)]
+use super::Test;
+use super::{Atom, Field, Group, Matrix};
 use num_bigint::BigInt;
 use std::collections::BTreeMap;
 
@@ -15,17 +17,17 @@ struct Event {
     start: bool,
 }
 
-pub(super) fn split(rows: &[Vec<Test>], group: &Group, key: &[Field], work: &mut Vec<Group>) {
+pub(super) fn split(matrix: &Matrix<'_>, group: &Group, key: &[Field], work: &mut Vec<Group>) {
     let mut active = Counts::new();
     let mut events = Vec::new();
     for &(i, j) in group.iter() {
-        let test = &rows[i][j];
+        let test = &matrix.rows[i][j];
         if test.path != key {
             // No test in this column. Keep the offset for the next one.
             *active.entry(Some((i, j))).or_default() += 1;
             continue;
         }
-        let tail = (j + 1 < rows[i].len()).then_some((i, j + 1));
+        let tail = matrix.next(i, j + 1);
         let Some(pattern) = &test.pattern else {
             *active.entry(tail).or_default() += 1;
             continue;
@@ -96,6 +98,7 @@ mod tests {
             }),
             site: None,
             absent: false,
+            alternatives: None,
         }
     }
 
@@ -124,7 +127,7 @@ mod tests {
                     ];
                     let mut work = Vec::new();
                     split(
-                        &rows,
+                        &Matrix::new(&rows),
                         &Group::from([(0, 0), (1, 0), (2, 0)]),
                         &[Field::Index(0)],
                         &mut work,

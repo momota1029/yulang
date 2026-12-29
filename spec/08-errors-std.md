@@ -5,7 +5,7 @@
 
 ## 8.1 エラーは名指しで捕まえる　〔仮採用〕
 
-```yulang
+```yuami
 my read_text_or_label path = catch read_text path:
     io_err::not_found _, _ -> "(missing)"
     io_err::denied _, _ -> "(denied)"
@@ -26,7 +26,7 @@ my read_text_or_label path = catch read_text path:
 
 ## 8.2 `fail`　〔仮採用〕
 
-```yulang
+```yuami
 my missing path = fail (io_err::not_found path)
 ```
 
@@ -35,7 +35,7 @@ my missing path = fail (io_err::not_found path)
 
 ## 8.3 `wrap`: エラー effect を値に閉じる　〔仮採用〕
 
-```yulang
+```yuami
 my wrapped = io_err::wrap: read_text path
 case wrapped:
     result::ok text -> text
@@ -46,7 +46,7 @@ case wrapped:
 
 ## 8.4 `from` と `up`: エラーを集約する　〔仮採用〕
 
-```yulang
+```yuami
 pub error app_err:
     file from io_err
     parse from parse_err
@@ -93,6 +93,43 @@ my read_and_parse path =
 [文字列モジュール](../lib/std/text/str.yu)の `std::text::str::ref` は、
 文字列参照用の `lines` と `replace_once` を定義する場所に限る。型注釈には使えない。
 文字列参照の型は `ref 'e str` と書く（確定、2026-12-17 の[ユーザー決定](../notes/questions/text-reference-companion.md)）。
+
+標準環境の `char` は書記素一個を表す不透明な型である。
+`std::text::str::index_raw : str -> int -> char` は 0 から数えた添字で一個を取り出す。
+負の添字と末尾以降は `index_range_raw` と同じ範囲外エラーになる。
+[パーサの `item()`](09-parser-dsl.md) も同じ型を返す。文字列には `.to_string` で戻せる。
+〔確定、2026-12-27 のユーザー決定、[§6.2](06-roles.md) と固定版 Y2 の `lib/std/text/str.yu`〕
+
+### `std::control::task` の協調実行　〔確定、2026-12-26〕
+
+出典は 2026-12-26 の設計者の決定と [第5章](05-effects.md) の継続、効果の保護。
+`use std::control::task::*` で使える。以下の `task` はこのモジュールの効果を表す。
+
+| 呼び出し | 戻り値と実行順 |
+| --- | --- |
+| `run: body` | `()` を返す本体の `task` を扱う。空の待ち行列で開始し、全ての仕事が終わると `()` を返す。他の効果は外側に残る。 |
+| `fork()` | 親は `true` を受け取って続行する。同じ継続を子として待ち行列の末尾に置き、順番が来たら `false` を返す。 |
+| `yield()` | 今の仕事の続きを末尾に回し、先頭の仕事を再開する。ほかに仕事がなければそのまま続ける。戻り値は `()`。 |
+
+一つの仕事が本体の末尾に達すると、その仕事が終わる。待つ仕事があれば先頭から再開する。
+`run` の入れ子はそれぞれ別の待ち行列を持つ。処理系による途中の割込みはない。
+
+```yuami
+use std::control::task::*
+
+run:
+    if fork():
+        say "A1"
+        yield()
+        say "A2"
+    else:
+        say "B1"
+        yield()
+        say "B2"
+```
+
+表示順は `A1`、`B1`、`A2`、`B2`。核で扱う順序と実装の範囲は
+[協調実行と並行処理の設計](../notes/design/2026-12-26-structured-tasks.md)を参照。
 
 ### `std::time::clock`　〔確定、Y2 の公開契約〕
 
@@ -233,6 +270,36 @@ Native Socket Startup Slice。[実行境界と核の範囲](../notes/design/2026
 `opt`、失敗は捕捉可能）と [§5 の操作と捕捉](05-effects.md)。
 [実行境界と核の範囲](../notes/design/2026-12-24-native-requests.md)を参照。
 
+### `std::io::http` の送受信　〔確定、2026-12-26〕
+
+出典は 2026-12-24〜26 の設計者の決定、[§5](05-effects.md) と
+[ホスト要求の核](../lean/Yulang/NativeRequests.lean)。以下の `bytes` は
+`std::text::bytes::bytes` を指す。
+
+[HTTP モジュール](../lib/std/io/http.yu) の `get url headers` と
+`post url headers body` は HTTP または HTTPS の一回の要求を行う。
+`url` は `str`、`headers` は `list (str, bytes)`、`body` は `bytes`。
+ヘッダー値に UTF-8 への変換を要求しない。同名のヘッダーを複数扱える。
+応答のヘッダー名は小文字とする。同じ名前の値は到着順に保ち、
+異なる名前どうしの順序は規定しない。
+応答 `std::io::http::response` は `status: int`、`headers: list (str, bytes)`、
+`body: bytes` を持つ。2xx 以外も応答として返す。自動転送は行わない。
+
+`get_with_limits url headers bounds` と `post_with_limits url headers body bounds`
+は末尾に `std::io::http::limits` を取る。指定を省く呼び出しには次の既定値を用いる。
+
+| フィールド | 型 | 既定値 | 対象 |
+| --- | --- | --- | --- |
+| `timeout_ms` | `int` | 30000 | 送受信全体のミリ秒数 |
+| `body_bytes` | `int` | 8388608 | 送信本文と受信本文のそれぞれ |
+| `header_bytes` | `int` | 65536 | 送信ヘッダーと受信ヘッダーのそれぞれ。先頭行と終端を含む |
+
+通信の失敗、不正な要求、上限超過は `http_err::failed str` で捕捉できる。
+`std::io::http::http::exchange` は POST なら真となる真偽値、URL、ヘッダー、本文
+（GET では空）、上表の三つの整数を順に組で取り、`result response http_err` を返す。
+通常のネイティブ実行に限り、利用者のハンドラが扱わなかった操作を実際に送る。
+プレビューと未対応ホストからは送信しない。
+
 ### `std::io::process` の実行　〔確定、2026-12-24〕
 
 `std::io::process::run program args` は実行ファイル名を `str`、引数列を
@@ -256,7 +323,7 @@ Native Socket Startup Slice。[実行境界と核の範囲](../notes/design/2026
 
 [JSON](../lib/std/data/json.yu) は再帰する公開列挙型 `value` を使う。
 
-```yulang
+```yuami
 pub enum value = null | boolean bool | number str | string str
     | array (list value) | object (list (str,value))
 ```
@@ -285,11 +352,14 @@ Unicode 対応の Rust regex 構文を使い、入力の左から検索する。
 | `is_match` | `str -> str -> result bool str` | 一つでも一致があれば `true` |
 | `find` | `str -> str -> result (opt str) str` | 最初の一致を `just` で包む。一致がなければ `nil` |
 | `find_all` | `str -> str -> result (list str) str` | 重ならない一致を出現順に並べた列 |
+| `captures` | `str -> str -> result (list (opt str)) str` | 最初の一致全体を 0 番とし、以後は捕捉番号順。不一致は空の列 |
 | `split` | `str -> str -> result (list str) str` | 各一致の前後に残る断片の列。先頭、途中、末尾の空の断片も含む |
 | `replace_all` | `str -> str -> str -> result str str` | 各一致を第 3 引数に置き換えた文字列。`$1` などもそのまま使う |
 
 一致は書記素の途中で区切られることがある。空の式で `αβ` を検索すると
 `find` は `ok(just "")`、`find_all` は空文字列三つを含む列を返す。
+`captures` は参加しなかった組を `nil`、空文字列に一致した組を `just ""` で表す。
+捕捉の番号と不一致時の値は 2026-12-26 のユーザー決定で確定した。
 
 出典は 2026-12-24 のユーザー決定（Unicode、左優先、文字列での取得、分割、
 リテラル置換、理由つき結果）と Rust regex の[検索と分割](https://docs.rs/regex/latest/regex/struct.Regex.html)、

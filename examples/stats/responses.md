@@ -18,7 +18,7 @@
 
 ### 観測時間をそろえて件数を予測する
 
-```yulang
+```yuami
 use std::stats::methods::*
 use std::stats::glm::*
 
@@ -45,7 +45,7 @@ if fit.converged:
 
 ### 成功数と試行数から確率を推定する
 
-```yulang
+```yuami
 use std::stats::glm::*
 use std::stats::responses::*
 
@@ -64,7 +64,7 @@ if fit.converged:
 
 ### 件数をそのまま使う
 
-```yulang
+```yuami
 use std::stats::glm::*
 use std::stats::responses::*
 
@@ -91,7 +91,7 @@ if fit.converged:
 `std::stats::table` の次の関数にも `DataSelection` のメソッドがある。
 空欄と `NA` は欠測として `present` が偽になる。`required_` で始まる関数は欠測があれば停止する。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my t = [["id","count"],["9007199254740993","0"],["-31","NA"],["8","1.20e2"]]

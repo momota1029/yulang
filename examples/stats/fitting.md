@@ -6,7 +6,7 @@
 
 待ち時間にガンマ分布とワイブル分布を当てはめる。推定した分布はそのまま分位点の計算や乱数生成に使える。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my waits = [0.6,0.9,1.5,2.8,6.5,5.0,4.7]
@@ -65,7 +65,7 @@ exp(−Δ/2) を求め、その和で割る。例の重みは約 0.484 と 0.516
 自作型にも `LikelihoodFit` を実装できる。観測の単位、目的変数、尤度に含める定数をそろえて比較する。
 変換後の尤度を使うときは変数変換の補正が必要になる。
 
-```yulang
+```yuami
 use std::stats::fitting::*
 use std::stats::methods::*
 
@@ -85,7 +85,7 @@ say (m.aic, m.bic, m.aicc)
 `parametric_gof seed repetitions estimate discrepancy xs` は推定済みの分布から元の標本と同数を生成し、
 標本ごとに分布を推定し直してから、ずれを測る。
 
-```yulang
+```yuami
 use std::stats::methods::*
 use std::stats::fitting::*
 use std::stats::gof::*
@@ -113,7 +113,7 @@ say: waits.lilliefors 19 9
 [着信件数の実行例](count_fitting.yu)では同じ長さの時間帯ごとに着信を数える。
 件数の分散が平均より大きいとき、負の二項分布をポアソン分布と比較できる。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my calls = [0,8,4,1,6,1]
@@ -154,7 +154,7 @@ say: b.interval 0.9
 
 ### 成功と失敗の観測単位
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my flags = [true,false,true,true,false]
@@ -172,7 +172,7 @@ c は成功回数を 1 件だけ観測したので、尤度は 10p³(1−p)² �
 
 ### カテゴリの順番
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my routes = ["西","東","西","南"].fit_categorical

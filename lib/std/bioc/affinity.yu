@@ -1,0 +1,236 @@
+// Dense affinity propagation without random perturbations. A similarity
+// S[i][k] measures how well observation k can represent observation i.
+use std::bioc::delayed::{*, checked_value}
+use std::bioc::stability::{*, coordinates}
+use std::bioc::minibatch::{*, distance_parts, squared_length}
+use std::stats::{*, accumulate}
+use std::stats::numeric::*
+use std::stats::order::{*, stable_order}
+use std::stats::group::{*, grouped_codes}
+
+pub role AffinityClustering 'm:
+    pub m.affinity_similarities = affinity_similarities m
+    pub m.affinity_propagation = affinity_propagation m
+    pub m.affinity_quantile q = affinity_quantile q m
+    pub m.affinity_at p = affinity_at p m
+    pub m.affinity_preference q = affinity_preference q m
+    pub m.affinity_from preferences = affinity_from preferences m
+    pub m.affinity_with damping stable limit preferences =
+        affinity_with damping stable limit preferences m
+impl AffinityClustering 'm
+
+pub struct exemplar_partition {
+    exemplars:array int, labels:array int, representatives:array int, sizes:array int,
+    data_score:float, preference_score:float, net_similarity:float
+} with:
+    impl Display:
+        pub x.show = "exemplar_partition(%{builtin::length x.exemplars} groups)"
+
+pub struct affinity_result {
+    converged:bool, iterations:int, preferences:array float, evidence:array float,
+    candidates:array int, fit:opt exemplar_partition
+} with:
+    impl Display:
+        pub x.show = "affinity_result(%{x.iterations} iterations, converged=%{x.converged})"
+
+my zeros(n:int):array float = [..(0..<n).map: \_ -> 0.0]
+my indices(n:int):array int = [..(0..<n).map: \_ -> 0]
+
+-- 各点の組に、ユークリッド距離の二乗に負号を付けた類似度を与える。
+pub affinity_similarities data =
+    my $rows = coordinates data.numeric_view
+    my n = builtin::length $rows
+    for i in 0..<n:
+        my row = $rows[i]
+        my $s = zeros n
+        for j in 0..<i: &s[j] = $rows[j][i]
+        for j in (i+1)..<n:
+            &s[j] = -(squared_length: distance_parts row $rows[j])
+        &rows[i] = $s
+    $rows
+
+my similarities(m:delayed_matrix) =
+    if not (m.rows == m.cols): builtin::abort "bioc: similarity matrix must be square"
+    coordinates m
+
+my quantile_off_diagonal q (s:array (array float)) =
+    probability q
+    my n = builtin::length s
+    if n == 1: 0.0
+    else:
+        my $values = zeros (n*(n-1))
+        my $h = 0
+        for row in 0..<n:
+            for col in 0..<n:
+                if not (row == col):
+                    &values[$h] = s[row][col]
+                    &h += 1
+        quantile q $values
+
+-- 入力は類似度の正方行列。対角を除いた全 n(n−1) 個の分位点を求める。
+pub affinity_preference q data =
+    quantile_off_diagonal q (similarities data.numeric_view)
+
+my classify (s:array (array float)) (centers:array int) =
+    my n = builtin::length s
+    my k = builtin::length centers
+    my $labels = indices n
+    for i in 0..<n:
+        my $best = 0
+        for c in 1..<k:
+            if s[i][centers[c]] > s[i][centers[$best]]: &best = c
+        &labels[i] = $best
+    for c in 0..<k: &labels[centers[c]] = c
+    $labels
+
+// Refine the candidate in each group by its column sum, including
+// the diagonal preference once. Reassign against the refined set.
+my refine (s:array (array float)) (candidates:array int) =
+    my k = builtin::length candidates
+    my initial = classify s candidates
+    my members = grouped_codes k initial
+    my $best = indices k
+    for c in 0..<k:
+        my ids = members[c]
+        my score j = checked_value: sum: ids.map: \i -> s[i][j]
+        my $high = score ids[0]
+        &best[c] = ids[0]
+        for t in 1..<builtin::length ids:
+            my v = score ids[t]
+            if v > $high:
+                &high = v
+                &best[c] = ids[t]
+    my order = stable_order $best
+    my centers:array int = [..order.map: \j -> $best[j]]
+    my labels = classify s centers
+    my refs:array int = [..labels.map: \c -> centers[c]]
+    my $sizes = indices k
+    for c in labels: &sizes[c] += 1
+    my other i = if i == refs[i]: 0.0 else: s[i][refs[i]]
+    my d = checked_value: sum: (0..<builtin::length s).map other
+    my p = checked_value: sum: centers.map: \i -> s[i][i]
+    exemplar_partition {exemplars:centers,labels:labels,representatives:refs,sizes:$sizes,
+        data_score:d,preference_score:p,net_similarity:checked_value(d+p)}
+
+my positive_part(x:float) = if x > 0.0: x else: 0.0
+
+my candidates_of(scores:array float) =
+    my n = builtin::length scores
+    my k = scores.fold 0: \m e -> if e > 0.0: m+1 else: m
+    my $found = indices k
+    my $count = 0
+    for i in 0..<n:
+        if scores[i] > 0.0:
+            &found[$count] = i
+            &count += 1
+    $found
+
+// Two flat message tables. A row needs only its two highest offers.
+// A column needs one sum excluding its diagonal. Each step is quadratic.
+my propagate(damping:float, stable:int, limit:int, s:array (array float)) =
+    my n = builtin::length s
+    my $r = zeros (n*n)
+    my $a = zeros (n*n)
+    my $scores = zeros n
+    my $iterations = 0
+    my $streak = 0
+    my fresh = 1.0-damping
+    for step in 1..limit:
+        my $sent = false
+        for i in 0..<n:
+            my row = s[i]
+            my base = i*n
+            my $first = 0
+            my $high = checked_value (row[0]+$a[base])
+            my $second = $high
+            for j in 1..<n:
+                my v = checked_value (row[j]+$a[base+j])
+                if v > $high:
+                    &first = j
+                    &second = $high
+                    &high = v
+                else if j == 1 or v > $second: &second = v
+            for j in 0..<n:
+                my other = if j == $first: $second else: $high
+                my entry = base+j
+                my gap = row[j]-other
+                my change = if finite gap: fresh*gap else: fresh*row[j]-fresh*other
+                my r = checked_value (damping*$r[entry]+change)
+                &r[entry] = r
+                if not (r == 0.0): &sent = true
+        my $changed = false
+        my $any = false
+        for j in 0..<n:
+            my index = j*n+j
+            my diagonal = $r[index]
+            my $total = (0.0,0.0)
+            for i in 0..<n:
+                if not (i == j): &total = accumulate $total (positive_part $r[i*n+j])
+            my (mass,error) = $total
+            for i in 0..<n:
+                my entry = i*n+j
+                my update = if i == j: mass+error else:
+                    my rest = (mass-positive_part($r[entry]))+error
+                    my v = diagonal+rest
+                    if v < 0.0: v else: 0.0
+                &a[entry] = checked_value (damping*$a[entry]+fresh*update)
+            my score = checked_value (diagonal+$a[index])
+            if not ((score > 0.0) == ($scores[j] > 0.0)): &changed = true
+            if score > 0.0: &any = true
+            &scores[j] = score
+        &iterations = step
+        if not $any: &streak = 0
+        else if $changed: &streak = 1
+        else: &streak += 1
+        if $streak == stable or (step == 1 and not $sent): last
+    {scores:$scores,iterations:$iterations,converged:($streak == stable)}
+
+my controls(damping:float, stable:int, limit:int) =
+    if not (finite damping) or damping < 0.5 or not (damping < 1.0):
+        builtin::abort "bioc: affinity damping outside [0.5,1)"
+    if stable < 1 or limit < 1: builtin::abort "bioc: invalid affinity iteration count"
+
+my solve damping stable limit (preferences:list float) (raw:array (array float)) =
+    my n = builtin::length raw
+    if not (builtin::length preferences == n): builtin::abort "bioc: wrong number of preferences"
+    check_values preferences
+    my prefs:array float = [..preferences]
+    my $s = raw
+    for i in 0..<n:
+        my $row = $s[i]
+        &row[i] = prefs[i]
+        &s[i] = $row
+    if n == 1:
+        my ids:array int = [..[0]]
+        affinity_result {converged:true,iterations:0,preferences:prefs,evidence:zeros 1,
+            candidates:ids,fit:just (refine $s ids)}
+    else:
+        my result = propagate damping stable limit $s
+        my ids = candidates_of result.scores
+        my fit = if builtin::length ids == 0: nil else: just (refine $s ids)
+        affinity_result {converged:result.converged,iterations:result.iterations,
+            preferences:prefs,evidence:result.scores,candidates:ids,fit:fit}
+
+-- 類似度行列と各点の選好度を指定する。候補が空のときは fit が nil になる。
+pub affinity_with damping stable limit preferences data =
+    controls damping stable limit
+    my m = data.numeric_view
+    if not (builtin::length preferences == m.rows): builtin::abort "bioc: wrong number of preferences"
+    check_values preferences
+    solve damping stable limit preferences (similarities m)
+
+pub affinity_from preferences data = affinity_with 0.9 100 1000 preferences data
+
+my common_preference (p:float) (s:array (array float)) =
+    solve 0.9 100 1000 ((0..<builtin::length s).map: \_ -> p) s
+
+-- 座標から類似度を求め、共通の選好度で分割する。
+pub affinity_at p data = common_preference (checked_value p) (affinity_similarities data)
+
+pub affinity_quantile q data =
+    probability q
+    my s = affinity_similarities data
+    common_preference (quantile_off_diagonal q s) s
+
+-- 共通の選好度には、異なる点どうしの類似度の中央値を使う。
+pub affinity_propagation data = affinity_quantile 0.5 data

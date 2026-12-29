@@ -1,0 +1,22 @@
+// 機械別の状態ログ。時刻は記録開始からの分数で、すべての状態が既知。
+use std::stats::dataframe::{dataframe, str_column, int_column}
+use std::stats::frame_groups::group_frame
+
+my machine = str_column "machine" ["A","B","A","B","A","B","A","B","A"]
+my minute = int_column "minute" [0,1,2,3,4,5,6,8,9]
+my state = str_column "state" ["停止","停止","運転","停止","運転","運転","停止","停止","停止"]
+my log = dataframe [machine,minute,state]
+
+// 最初の記録と、直前から状態が変わった行だけを残す。
+my by_machine = group_frame [0] log
+my switched = by_machine.changed 1: log.strings 2
+my starts = log.filter_rows: switched.filled true
+
+// 絞り込み後の表で組み直す。最後の状態の終了時刻は分からない。
+my intervals = group_frame [0] starts
+my following = intervals.lead 1 starts
+my times = starts.ints 1
+my elapsed = (following.ints 1).zip_present times: \finish begin -> finish-begin
+my report = starts.with_column: elapsed.as_column "duration"
+my out = report.with_column: (following.strings 2).as_column "next_state"
+print: out.format_delimited ","

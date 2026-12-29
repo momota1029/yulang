@@ -20,6 +20,28 @@ fn cli(mode: &str, program: &str) -> std::process::Output {
 }
 
 #[test]
+fn missing_yumark_body_points_to_the_colon_and_shows_the_original_header() {
+    let program = "...\r\n[図]:wrap:  \r\n本文";
+    let start = program.find("本文").unwrap();
+    for mode in ["run", "check"] {
+        let output = cli(mode, program);
+        assert!(!output.status.success());
+        let error = String::from_utf8(output.stderr).unwrap();
+        for detail in [
+            &format!("{start}..{start}: expected an indented Yumark body"),
+            "line 2, column 9",
+            "2 | [図]:wrap:",
+            "line 3, column 1",
+            "3 | 本文",
+            "Indent the first nonblank line more than the command line.",
+            "\n    [図]:wrap:\n        Text",
+        ] {
+            assert!(error.contains(detail), "missing {detail:?} in {error}");
+        }
+    }
+}
+
+#[test]
 fn directed_argument_conflicts_reach_both_cli_renderers() {
     for (program, actual, required) in [
         ("my f(p: int -> unit) = p\nf 2", "int", "function"),
@@ -55,9 +77,42 @@ fn directed_argument_conflicts_reach_both_cli_renderers() {
                     "{stderr}"
                 );
             } else {
-                assert!(stderr.contains("run `yulang check`"), "{stderr}");
+                assert!(stderr.contains("run `yuami check`"), "{stderr}");
             }
         }
+    }
+}
+
+#[test]
+fn a_tag_conflict_shows_the_labels_and_the_direct_argument() {
+    for (src, tags) in [
+        ("my f(p:int) = p\nf (:some 2)", "{some}"),
+        (
+            "my f(p:int) = p\nmy g b = if b: :z else: :a 2\nf (g true)",
+            "{a, z}",
+        ),
+    ] {
+        let output = cli("check", src);
+        let err = String::from_utf8(output.stderr).unwrap();
+        let range = format!("{}..{}", src.rfind('(').unwrap(), src.len());
+        assert!(!output.status.success());
+        assert!(
+            err.contains(&format!("type shape `polymorphic variant {tags}`")),
+            "{err}"
+        );
+        assert!(
+            err.contains(&format!("{range}: InconsistentTypes")),
+            "{err}"
+        );
+    }
+    for (ty, tags) in [(":{some int, ready}", "{ready, some}"), (":{}", "{}")] {
+        let output = cli("check", &format!("my f(p: {ty}) = 0\nf 1"));
+        let err = String::from_utf8(output.stderr).unwrap();
+        assert!(!output.status.success());
+        assert!(
+            err.contains(&format!("required shape `polymorphic variant {tags}`")),
+            "{err}"
+        );
     }
 }
 
@@ -76,7 +131,7 @@ fn scalar_field_demands_retain_their_name_and_required_record() {
         assert_eq!(
             String::from_utf8(report.stderr).unwrap(),
             format!(
-                "compile error [yulang.lowering]: source has lowering errors\n  detail: type shape `{actual}` is not compatible with required shape `record {{{field}}}`\n  hint: run `yulang check` to see source ranges before running\n"
+                "compile error [yulang.lowering]: source has lowering errors\n  detail: type shape `{actual}` is not compatible with required shape `record {{{field}}}`\n  hint: run `yuami check` to see source ranges before running\n"
             )
         );
     }
@@ -109,6 +164,23 @@ fn a_missing_display_instance_highlights_the_method_name() {
         .unwrap();
     assert!(ok.status.success());
     assert_eq!(ok.stdout, b"run roots [(7, \"42\")]\n");
+}
+
+#[test]
+fn a_method_error_in_a_child_shows_both_the_file_and_its_source_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("main.yu");
+    std::fs::write(&entry, "mod needs;").unwrap();
+    std::fs::write(dir.path().join("needs.yu"), "my id x=x\nmy shown = id.show").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .arg("run")
+        .arg(entry)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let message = String::from_utf8(out.stderr).unwrap();
+    assert!(message.contains("needs.yu:"), "{message}");
+    assert!(message.contains("2 | my shown = id.show"), "{message}");
 }
 
 #[test]

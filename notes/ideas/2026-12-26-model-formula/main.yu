@@ -1,0 +1,36 @@
+use std::mark::stats::cell_label
+use std::stats::design::*
+use std::stats::group::*
+use std::stats::model::*
+use std::stats::regularized::*
+use mod plants::*
+
+my common = parallel plants
+my varying = separate plants
+my left = common.fit lm
+my right = varying.fit lm
+
+say "y ~ x plus group　%{summary left}"
+say "y ~ x by group　%{summary right}"
+
+mod test sunlight:
+    my close expected actual =
+        my delta = actual - expected
+        if delta < 0.000001 and delta > -0.000001: ()
+        else: expected assert_eq actual
+
+    my expect fit a b =
+        my (x, y) = at_three fit
+        close a x
+        close b y
+
+    my common_slope = [3.0, 1.0] assert_eq common.rows[7]
+    my group_b_at_three_hours = [3.0, 1.0, 3.0] assert_eq varying.rows[7]
+    my parallel_lines = expect left 9.75 9.25
+    my crossing_lines = expect right 9.0 10.0
+    my smaller_interaction =
+        my penalized = varying.fit: ridge 1.0
+        assert (penalized.coefficients[3] < right.coefficients[3])
+    my different_plants =
+        my other = separate {y:[2.0, 3], x:numeric [1.0, 4], group:categorical ["A", "B"]}
+        [4.0, 1.0, 4.0] assert_eq other.rows[1]

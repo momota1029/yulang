@@ -1,14 +1,14 @@
 # Values and functions
 
 This page walks through numbers and strings, lists, tuples and records, functions, patterns, structs, and mutable bindings.
-Every example was run with `yulang run`, and its output is shown below it.
+Every example was run with `yuami run`, and its output is shown below it.
 
 ## Numbers and strings
 
 Dividing integers gives a rational number when the division is not exact.
 Mixing floats and integers gives a float.
 
-```yulang
+```yuami
 say: 7 / 2
 say: 7.0 / 2.0
 say: 1 + 2.5
@@ -23,20 +23,20 @@ say: 1 + 2.5
 Inside a string, `%{...}` embeds the value of an expression.
 `.show` turns a value into a display string, and `.len` returns the number of characters.
 
-```yulang
-my name = "Yulang"
+```yuami
+my name = "Yuami"
 say "hello, %{name}"
 say: "length: " + name.len.show
 ```
 
 ```text
-hello, Yulang
-length: 6
+hello, Yuami
+length: 5
 ```
 
 Strings compare in Unicode code point order.
 
-```yulang
+```yuami
 say: "apple" < "banana"
 say: "b" < "a"
 ```
@@ -50,7 +50,7 @@ false
 
 Lists are written `[...]`, tuples `(...)`, and records `{ name: value }`.
 
-```yulang
+```yuami
 my xs = [1, 2, 3]
 say: xs.map (\x -> x * 10)
 say: xs.fold 0 (\acc x -> acc + x)
@@ -85,7 +85,7 @@ A record is displayed with its fields in name order.
 
 Listing arguments on the left of `my` makes a function. Passing only some of the arguments gives a function that waits for the rest.
 
-```yulang
+```yuami
 my add x y = x + y
 my add1 = add 1
 say: add1 41
@@ -102,7 +102,7 @@ say: fact 10
 A record pattern with defaults for its fields gives named, optional arguments.
 The defaults are evaluated from left to right, and later fields can refer to earlier ones.
 
-```yulang
+```yuami
 my area {width = 1, height = 2} = width * height
 say: area { width: 3 }
 say: area {}
@@ -126,7 +126,7 @@ say: f { a: 10 }
 `case` tries each pattern in order and takes the first arm that matches.
 An arm with `if` is taken only when its condition is true.
 
-```yulang
+```yuami
 my sign n = case n:
     0 -> "zero"
     n if n > 0 -> "positive"
@@ -146,7 +146,7 @@ negative
 A name starting with a colon, such as `:ok`, is a tag that needs no declaration.
 A tag can carry a value, and `case` takes it back out.
 
-```yulang
+```yuami
 my render status = case status:
     :ok msg -> "[ok] " + msg
     :err code -> "[err " + code.show + "]"
@@ -161,7 +161,7 @@ say: [render(:ok "hello"), render(:err 404), render :pending]
 
 When a value may be missing, use `opt`. `opt::just` holds a value, and `opt::nil` holds none.
 
-```yulang
+```yuami
 my next x = case x:
     opt::just v -> v + 1
     opt::nil -> 0
@@ -178,7 +178,7 @@ say: next opt::nil
 A list pattern matches by length. `[x, ..]` matches a list of one or more elements and binds the first.
 Because `[]` and `[x]` alone leave lists of two or more uncovered, finish with `[x, ..]` or `_`.
 
-```yulang
+```yuami
 my describe xs = case xs:
     [] -> "empty"
     [x] -> "one: " + x.show
@@ -200,7 +200,7 @@ starts with 1
 `enum` declares a type whose values are one of several variants.
 A variant can carry several values, or a record.
 
-```yulang
+```yuami
 enum shape:
     circle { r: float }
     rect float float
@@ -224,7 +224,7 @@ say: area (shape::rect 2.0 3.5)
 Writing a method with `our` inside `with:` lets you call it with `.` on values of that type.
 `p` stands for the value the method is called on.
 
-```yulang
+```yuami
 struct point { x: int, y: int } with:
     our p.norm2 = p.x * p.x + p.y * p.y
 
@@ -237,7 +237,7 @@ say: point { x: 3, y: 4 } .norm2
 
 A field can hold a list too. Write the list type as `list int`.
 
-```yulang
+```yuami
 struct bag { name: str, items: list int } with:
     our b.total = b.items.fold 0 (\acc x -> acc + x)
 
@@ -251,7 +251,7 @@ coins: 16
 
 `derives` provides comparison (`Eq`) and display (`Debug`) automatically.
 
-```yulang
+```yuami
 struct point { x: int, y: int } derives Eq, Debug
 
 say: point { x: 1, y: 2 } == point { x: 1, y: 2 }
@@ -270,7 +270,7 @@ point { x: 1, y: 2 }
 Bindings are normally immutable. To make a name writable, declare it with `$`.
 Read it with `$x`, and write it with `&x = value`.
 
-```yulang
+```yuami
 my $total = 0
 for x in [1, 2, 3, 4]:
     &total = $total + x
@@ -283,7 +283,7 @@ say $total
 
 List elements are updated the same way.
 
-```yulang
+```yuami
 my $xs = [2, 3, 4]
 &xs[1] = 6
 say $xs
@@ -295,7 +295,7 @@ say $xs
 
 So are the fields of records and structs.
 
-```yulang
+```yuami
 struct point { x: int, y: int } derives Debug
 
 my $p = point { x: 1, y: 2 }
@@ -315,7 +315,7 @@ Updates are visible in the types, and the binding cannot be used as a mutable va
 `for x in range:` iterates in order. `0..` is an unbounded range starting at 0.
 Inside a block wrapped in `sub:`, `return` leaves the block with a value.
 
-```yulang
+```yuami
 my first_square_over limit = sub:
     for x in 0..:
         if x * x > limit: return x

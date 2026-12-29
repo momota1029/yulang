@@ -14,7 +14,116 @@ struct Scope {
     captures: HashMap<String, Id>,
 }
 
+// Only declarations with their structural paths cross the lift.
+// No solver port, grant or lower bound belongs to both graphs.
+pub(in super::super) enum CaptureOwner {
+    Direct(Head),
+    Sequence(Container, Box<Self>),
+    Fields(Product<Option<Self>>),
+}
+
 impl Graph {
+    // A lifted input retains the outer value's known shape and bounds.
+    // Local indexing and comparisons need that evidence before the
+    // scheme can be opened against the original capture. Leave open
+    // centers fresh here: the application reconnects them invariantly.
+    pub(in super::super) fn capture_input(
+        &mut self,
+        outer: &Graph,
+        mut value: Id,
+        mut input: Id,
+    ) -> Option<(Id, CaptureOwner)> {
+        self.capture_callback(outer, value, input);
+        while outer.list_sites.get(&value) == Some(&true) {
+            let kind = outer.family(value);
+            if kind.numeric() {
+                break;
+            }
+            value = outer.lists[&value];
+            input = self.capture_sequence(input, kind);
+        }
+        let p = &outer.ports[value];
+        if p.annotated || p.list_pin {
+            self.annotate(input, p.lower);
+        } else if let Some(b) = p.closed_number {
+            self.supply(input, Bound::scalar(b));
+            self.ports[input].closed_number = Some(b);
+        } else if p.lower != Bound::NEVER {
+            // A producer alone contributes a lower bound, never a cap.
+            self.supply(input, p.lower);
+        }
+        Some((input, outer.capture_owner(value)?))
+    }
+
+    pub(in super::super) fn has_structures(&self) -> bool {
+        self.variants
+            .values()
+            .any(|(head, _)| matches!(head.owner, Nominal::Projected(_)))
+    }
+
+    // Import only the declaration. Its value and row slots need
+    // fresh ports in the lifted graph. Higher-kinded occurrences
+    // can have extra slots, outside the ordinary parameter product.
+    fn captured_structure(&self, value: Id) -> Option<&Head> {
+        let (head, params) = self.variants.get(&value)?;
+        let layout = head.layout.as_ref()?;
+        (matches!(head.owner, Nominal::Projected(_))
+            && self.products.get(params)?.len() == layout.arity)
+            .then_some(head)
+    }
+
+    pub(in super::super) fn capture_owner(&self, value: Id) -> Option<CaptureOwner> {
+        if self.variants.is_empty() {
+            return None;
+        }
+        let mut left = TREE_LIMIT;
+        self.owner_path(value, &mut left, 0)
+    }
+
+    fn owner_path(&self, value: Id, left: &mut usize, depth: usize) -> Option<CaptureOwner> {
+        if depth > 128 || *left == 0 {
+            return None;
+        }
+        *left -= 1;
+        if let Some(head) = self.captured_structure(value) {
+            return Some(CaptureOwner::Direct(head.clone()));
+        }
+        if let Some(&item) = self.lists.get(&value) {
+            let kind = self.family(value);
+            if !kind.numeric() {
+                let path = self.owner_path(item, left, depth + 1)?;
+                return Some(CaptureOwner::Sequence(kind, Box::new(path)));
+            }
+        }
+        let fields = self.products.get(&value)?;
+        if fields.is_empty() || fields.len() > *left || !self.known_record_sources(value) {
+            return None;
+        }
+        let mut items = Product::new();
+        let mut found = false;
+        for (key, &child) in fields {
+            if *left == 0 {
+                return None;
+            }
+            if self.is_optional(value, key) {
+                continue;
+            }
+            let shape = self.owner_path(child, left, depth + 1);
+            found |= shape.is_some();
+            // Other projections of the same capture still need their
+            // slots, even when only one path leads to a declaration.
+            items.insert(key.clone(), shape);
+        }
+        found.then_some(CaptureOwner::Fields(items))
+    }
+
+    pub(in super::super) fn capture_sequence(&mut self, input: Id, kind: Container) -> Id {
+        let center = self.port();
+        self.bind_list(input, center, true);
+        self.containers.insert(input, kind);
+        center
+    }
+
     pub(in super::super) fn begin_lambda(&mut self) -> bool {
         if self.computations.is_empty() && self.rigid.is_empty() {
             return false;

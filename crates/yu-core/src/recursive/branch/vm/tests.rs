@@ -58,12 +58,30 @@ fn siblings_recover_the_callers_logical_depth_after_a_tail_chain() {
 }
 
 #[cfg(feature = "syntax")]
+fn scalar_body(code: Vec<I>) -> super::super::image::Body {
+    use super::super::{
+        Base, Union,
+        image::{Body, Entry},
+    };
+    Body {
+        code,
+        entries: std::array::from_fn(|i| {
+            (i == Base::Bool as usize).then(|| Entry {
+                returns: Union::ALL,
+                nominal: None,
+                calls: vec![],
+            })
+        })
+        .into(),
+    }
+}
+
+#[cfg(feature = "syntax")]
 #[test]
 fn direct_cells_agree_with_the_stack_machine() {
     use super::super::{
-        Base, Union,
+        Base,
         format::{Format, Kind},
-        image::{Body, Entry},
     };
     let exe = Program::compile(vec![countdown()])
         .unwrap()
@@ -138,19 +156,49 @@ fn direct_cells_agree_with_the_stack_machine() {
             I::Op(Op::Append),
             I::Return,
         ],
+        vec![
+            I::Push(Value::Text("(".into())),
+            I::Capture(3),
+            I::Op(Op::Append),
+            I::Push(Value::Text(", ".into())),
+            capture(),
+            I::Display,
+            I::Op(Op::Append),
+            I::Op(Op::Append),
+            I::Push(Value::Text(", ".into())),
+            I::Push(Value::float(-0.0)),
+            I::Display,
+            I::Op(Op::Append),
+            I::Push(Value::Text(")".into())),
+            I::Op(Op::Append),
+            I::Op(Op::Append),
+            I::Return,
+        ],
+        vec![
+            I::Capture(2),
+            I::Display,
+            I::Capture(3),
+            I::Display,
+            I::Op(Op::Append),
+            I::Push(Value::float(0.1)),
+            I::Display,
+            I::Op(Op::Append),
+            I::Return,
+        ],
+        vec![
+            I::Push(Value::Num(i64::MIN.into())),
+            I::Display,
+            I::Push(Value::Num(i64::MAX.into())),
+            I::Display,
+            I::Op(Op::Append),
+            I::Push(Value::Num(num_bigint::BigInt::from(1) << 127)),
+            I::Display,
+            I::Op(Op::Append),
+            I::Return,
+        ],
     ];
     for code in cases {
-        let body = Body {
-            code,
-            entries: std::array::from_fn(|i| {
-                (i == Base::Bool as usize).then(|| Entry {
-                    returns: Union::ALL,
-                    nominal: None,
-                    calls: vec![],
-                })
-            })
-            .into(),
-        };
+        let body = scalar_body(code);
         for bit in [true, false] {
             for bias in [-1, 0, 1] {
                 let mut machine = Machine::default();
@@ -180,6 +228,122 @@ fn direct_cells_agree_with_the_stack_machine() {
                 assert!(machine.frames.is_empty());
             }
         }
+    }
+}
+
+#[cfg(feature = "syntax")]
+#[test]
+fn direct_range_end_keeps_exact_bounds_and_requires_unit_subtraction() {
+    use num_bigint::BigInt;
+    let test = |n: i32| {
+        scalar_body(vec![
+            I::Capture(1),
+            I::Capture(2),
+            I::Push(Value::Num(n.into())),
+            I::Op(Op::Sub),
+            I::Op(Op::Greater),
+            I::Return,
+        ])
+    };
+    let (unit, other) = (test(1), test(2));
+    let big = BigInt::from(1) << 257usize;
+    for end in [-&big, i64::MIN.into(), 0.into(), i64::MAX.into(), big] {
+        for delta in -1i32..=1 {
+            let i = &end + delta;
+            let expected = i > &end - 1i32;
+            let mut machine = Machine::default();
+            machine.stack.push(Slot::scalar(Value::Num(i)));
+            machine.stack.push(Slot::scalar(Value::Num(end.clone())));
+            assert_eq!(
+                machine.direct(&unit, -1),
+                Some(Exit::Return(Value::Bit(expected)))
+            );
+            assert!(machine.direct(&other, -1).is_none());
+            machine.stack[0] = Slot::scalar(Value::float(0.0));
+            assert!(machine.direct(&unit, -1).is_none());
+        }
+    }
+}
+
+#[cfg(feature = "syntax")]
+#[test]
+fn direct_text_reuses_bounded_scratch_without_changing_earlier_results() {
+    let join = scalar_body(vec![
+        I::Push(Value::Text("猫:".into())),
+        I::Capture(0),
+        I::Display,
+        I::Op(Op::Append),
+        I::Return,
+    ]);
+    let append = scalar_body(vec![
+        I::Capture(0),
+        I::Push(Value::Text("\n".into())),
+        I::Op(Op::Append),
+        I::Return,
+    ]);
+    let mut machine = Machine::default();
+    machine.stack.push(Slot::scalar(Value::float(-0.0)));
+    let Some(Exit::Return(first)) = machine.direct(&join, 0) else {
+        panic!("expected a direct display")
+    };
+    let buffer = machine.text_scratch.as_ptr();
+    machine.stack[0] = Slot::scalar(first.clone());
+    let second = machine.direct(&append, 0);
+    assert_eq!(machine.text_scratch.as_ptr(), buffer);
+
+    let large = "犬".repeat(6000);
+    machine.stack[0] = Slot::scalar(Value::Text(large.as_str().into()));
+    for (body, expected) in [
+        (&join, format!("猫:{large}")),
+        (&append, format!("{large}\n")),
+    ] {
+        assert_eq!(
+            machine.direct(body, 0),
+            Some(Exit::Return(Value::Text(expected.into())))
+        );
+        assert!(machine.text_scratch.capacity() <= 16 * 1024);
+    }
+    assert_eq!(first, Value::Text("猫:-0.0".into()));
+    assert_eq!(second, Some(Exit::Return(Value::Text("猫:-0.0\n".into()))));
+}
+
+#[cfg(feature = "syntax")]
+#[test]
+fn direct_join_rejects_tags_and_non_display_expressions_before_writing() {
+    let mut machine = Machine::default();
+    let tag = Key { owner: 3, tag: 1 };
+    machine.stack.push(Slot::Atom(Atom {
+        tag: Some(LiveTag::new(tag)),
+        value: Value::Text("tagged".into()),
+    }));
+    let text = || I::Push(Value::Text("prefix".into()));
+    for mut code in [
+        vec![text(), I::Capture(0), I::Display],
+        vec![
+            text(),
+            I::Push(Value::Bit(false)),
+            I::Op(Op::Append),
+            text(),
+        ],
+        vec![text(), text(), I::Format(Box::default())],
+        vec![text(), I::Stop, text()],
+        vec![text(), I::Invoke(0), text()],
+        vec![text(), I::Jump(2), text()],
+        vec![text(), I::Op(Op::Append), text(), text()],
+        vec![text(), text(), text()],
+    ] {
+        code.extend([I::Op(Op::Append), I::Return]);
+        assert!(machine.direct(&scalar_body(code), 0).is_none());
+        assert_eq!(machine.stack.len(), 1);
+        assert_eq!(
+            machine.stack[0]
+                .atom()
+                .unwrap()
+                .tag
+                .as_ref()
+                .map(LiveTag::key),
+            Some(tag)
+        );
     }
 }
 
@@ -215,6 +379,19 @@ fn direct_numbers_match_the_owned_operators_including_aliases_and_failures() {
         Op::Real(Arithmetic::Less),
         Op::Real(Arithmetic::Greater),
         Op::Real(Arithmetic::Eq),
+        Op::Eq,
+        Op::Less,
+        Op::Greater,
+        Op::TextEq,
+        Op::TextLess,
+        Op::TextGreater,
+        Op::Append,
+        Op::Rational(Arithmetic::Add),
+        Op::Rational(Arithmetic::Sub),
+        Op::Rational(Arithmetic::Mul),
+        Op::Rational(Arithmetic::Eq),
+        Op::Rational(Arithmetic::Less),
+        Op::Rational(Arithmetic::Greater),
         Op::Rational(Arithmetic::Div),
     ] {
         for x in &values {
@@ -241,10 +418,24 @@ fn transfers_preserve_tags_and_arbitrary_precision_values_across_slot_reuse() {
         Slot::scalar(Value::Num(0.into())),
         Slot::scalar(Value::Num(7.into())),
         Slot::Atom(Atom {
-            tag: Some(tag),
+            tag: Some(LiveTag::new(tag)),
             value: Value::Num((-9).into()),
         }),
+        Slot::scalar(Value::Bit(false)),
+        Slot::scalar(Value::Bit(true)),
+        Slot::scalar(Value::float(-0.0)),
+        Slot::scalar(Value::float(0.0)),
+        Slot::scalar(Value::Float(0x7ff8_0000_0000_0042)),
+        Slot::scalar(Value::Text("別の文".into())),
+        Slot::Atom(Atom {
+            tag: Some(LiveTag::new(tag)),
+            value: Value::Text("原稿".into()),
+        }),
         Slot::scalar(Value::Text("原稿".into())),
+        Slot::scalar(Value::Text("原稿".into())),
+        Slot::scalar(Value::Rat(
+            super::super::Rational::new(5.into(), 7.into()).unwrap(),
+        )),
         Slot::List(lists::List::one(Value::Num(big))),
     ];
     let mut choices = choices::Choices::default();
@@ -257,6 +448,9 @@ fn transfers_preserve_tags_and_arbitrary_precision_values_across_slot_reuse() {
                     (Slot::Atom(a), Slot::Atom(b)) => {
                         assert_eq!(a.tag, b.tag);
                         assert_eq!(a.value, b.value);
+                        if let (Value::Text(x), Value::Text(y)) = (&a.value, &b.value) {
+                            assert!(std::sync::Arc::ptr_eq(x, y));
+                        }
                     }
                     (Slot::List(a), Slot::List(b)) => assert_eq!(a.slice(), b.slice()),
                     _ => panic!("wrong slot variant"),
@@ -264,6 +458,25 @@ fn transfers_preserve_tags_and_arbitrary_precision_values_across_slot_reuse() {
             }
         }
     }
+}
+
+#[cfg(feature = "syntax")]
+#[test]
+fn transfers_restore_wide_integers_after_repeated_counter_writes() {
+    use num_bigint::BigInt;
+    let big = BigInt::from(1) << 513usize;
+    let original = [Value::Num(-&big), Value::Num(big), Value::Bit(true)];
+    let mut cells = original.clone().map(Slot::scalar);
+    let mut choices = choices::Choices::default();
+    choices.offer(0..2, 0, 2, true, 4, Default::default());
+    choices.transfer(&mut cells, 0, 0).unwrap();
+    choices.transfer(&mut cells, 0, 1).unwrap();
+    assert_eq!(cells[1].atom().unwrap().value, original[0]);
+    *choices.destination(&mut cells, 1).unwrap() = Slot::scalar(Value::Num(7.into()));
+    choices.transfer(&mut cells, 1, 0).unwrap();
+    assert_eq!(cells[0].atom().unwrap().value, Value::Num(7.into()));
+    assert!(choices.resolve(2, true, &mut cells).is_none());
+    assert_eq!(cells.map(|x| x.take().unwrap().value), original);
 }
 
 #[cfg(feature = "syntax")]
@@ -406,4 +619,60 @@ fn prelink_validation_follows_transitive_slot_and_range_reads() {
             assert_eq!(pending.link().is_err(), early);
         }
     }
+}
+
+#[cfg(feature = "syntax")]
+#[test]
+fn script_capture_positions_match_explicit_slots_and_bounds() {
+    use super::super::{Binding, Error};
+    for len in [0, 1, 3] {
+        let slots = (0..len).map(Binding::Value).collect::<Vec<_>>();
+        for pos in (0..=len).chain([usize::MAX]) {
+            let functions = vec![
+                Function {
+                    bindings: (0..len)
+                        .map(|i| Expr::Literal(Value::Bit(i == 0)))
+                        .collect(),
+                    body: Expr::Literal(Value::Bit(false)),
+                },
+                Function {
+                    bindings: vec![],
+                    body: Expr::Capture(pos),
+                },
+            ];
+            let explicit =
+                Program::prepare_module(functions.clone(), &slots, Default::default(), None);
+            let script = Program::prepare_script(functions, Default::default(), None);
+            if pos < len {
+                let expected = explicit.unwrap().link().unwrap();
+                let actual = script.unwrap().link().unwrap();
+                assert_eq!(actual.signature(1), expected.signature(1));
+                assert!(actual.signature(1).is_some());
+            } else {
+                let error = script.err().unwrap();
+                assert_eq!(error.error, Error::Unbound(pos));
+                assert_eq!(Some(error), explicit.err());
+            }
+        }
+    }
+}
+
+#[test]
+fn live_tags_preserve_owners_and_boundary_indices() {
+    let last = u32::MAX as usize;
+    for owner in [0, 1, last, last.saturating_add(1), usize::MAX] {
+        for tag in [0, 1, last, last.saturating_add(1), usize::MAX] {
+            let key = Key { owner, tag };
+            let stored = LiveTag::new(key);
+            assert_eq!(stored.key(), key);
+            assert_eq!(stored.clone().key(), key);
+            assert_eq!(
+                matches!(stored, LiveTag::Inline { .. }),
+                owner <= last && tag <= last
+            );
+        }
+    }
+    #[cfg(target_pointer_width = "64")]
+    assert!(size_of::<Atom>() < size_of::<(Option<Key>, Value)>());
+    eprintln!("Slot {} B, Atom {} B", size_of::<Slot>(), size_of::<Atom>());
 }

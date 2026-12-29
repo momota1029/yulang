@@ -3,7 +3,7 @@
 //! The same traversal checks serialized code, without copying the stack.
 use super::{
     Base, Executable, Image, Instruction as I, Union,
-    image::{Body, Entries, KINDS, Layouts, SWITCH},
+    image::{Body, BodyTable, Entries, KINDS, Layouts, SWITCH},
     infer::{Function, Profile},
     mask::Mask,
 };
@@ -19,7 +19,7 @@ pub(super) fn link(
     signatures: &[Profile],
     layouts: Layouts,
     public: usize,
-    mut cache: Option<(&Cache, &mut Cache)>,
+    cache: Option<(&Cache, &mut Cache)>,
 ) -> Result<Executable, super::Diagnostic> {
     let mut check = Check::default();
     check.globals.reserve(signatures.len() - public);
@@ -33,75 +33,132 @@ pub(super) fn link(
         );
     }
     let mut cuts = super::compact::Cuts::default();
-    let bodies = code
-        .into_iter()
-        .zip(rows)
-        .enumerate()
-        .map(|(i, ((code, invocations), row))| {
-            let key = cache
-                .as_ref()
-                .and_then(|_| reuse::Key::read(i, public, signatures, &row, invocations, &code));
-            if let Some((old, next)) = &mut cache
-                && let Some(body) = key.as_ref().and_then(|k| old.get(i, k, &code))
-            {
-                next.reused += 1;
-                next.entries.push(key.map(|key| reuse::Saved {
-                    key,
-                    body: body.clone(),
-                }));
-                return body.clone();
-            }
-            check.has_stop = false;
-            let mut specialize = |a| {
-                let returns = signatures[i].apply(Union::atom(a))?;
-                let mut calls = Vec::with_capacity(invocations);
-                let ty = check
-                    .scan::<false>(&layouts, &code, a, |slot, arg| {
-                        let target = row.calls[slot].target;
-                        calls.push(super::STRIDE * target + arg.unique().unwrap_or(SWITCH));
-                        signatures[target].apply(arg)
-                    })
-                    .expect("resolved call and valid frame for each inferred input");
-                debug_assert!(ty.subset(&returns));
-                Some(returns.entry(calls))
-            };
-            let entries = if i < public {
-                KINDS.map(specialize).into()
-            } else if let Some(lower) = row.fixed {
-                // Fixed::lower has already checked the operand domains
-                // and selected every opcode. There are no calls or stops.
-                // Loading an external image still verifies every body.
-                debug_assert!(row.calls.is_empty() && invocations == 0);
-                debug_assert!(
-                    specialize(Base::Bool).is_some_and(|entry| entry.returns == lower
-                        && entry.nominal.is_none()
-                        && entry.calls.is_empty())
-                );
-                Entries::Boolean(Some(Mask::Scalar(lower).entry(Vec::new())))
-            } else {
-                // Private initializers have exactly one input kind.
-                Entries::Boolean(specialize(Base::Bool))
-            };
-            let mut body = Body { code, entries };
+    let mut recent = super::image::RecentCalls::default();
+    let mut build = |i: usize, code: Vec<I>, invocations: usize, row: Function| {
+        check.has_stop = false;
+        let mut specialize = |a| {
+            let returns = signatures[i].apply(Union::atom(a))?;
+            let mut calls = recent.operands(invocations);
+            let ty = check
+                .scan::<false>(&layouts, &code, a, |slot, arg| {
+                    let target = row.calls[slot].target;
+                    calls.push(super::STRIDE * target + arg.unique().unwrap_or(SWITCH));
+                    signatures[target].apply(arg)
+                })
+                .expect("resolved call and valid frame for each inferred input");
+            debug_assert!(ty.subset(&returns));
+            Some(returns.entry(calls))
+        };
+        let entries = if i < public {
+            KINDS.map(specialize).into()
+        } else if let Some(lower) = row.fixed {
+            // Fixed::lower has already checked the operand domains
+            // and selected every opcode. There are no calls or stops.
+            // Loading an external image still verifies every body.
+            debug_assert!(row.calls.is_empty() && invocations == 0);
+            debug_assert!(
+                specialize(Base::Bool).is_some_and(|entry| entry.returns == lower
+                    && entry.nominal.is_none()
+                    && entry.calls.is_empty())
+            );
+            Entries::scalar(lower)
+        } else {
+            // Private initializers have exactly one input kind.
+            let entry = specialize(Base::Bool);
             if check.has_stop {
-                cuts.prune(&mut body);
+                Entries::boolean(entry)
+            } else {
+                recent.intern(entry)
             }
-            let body = std::sync::Arc::new(body);
-            if let Some((_, next)) = &mut cache {
-                next.generated += 1;
-                next.entries.push(key.map(|key| reuse::Saved {
-                    key,
-                    body: body.clone(),
-                }));
-            }
-            body
-        })
-        .collect();
+        };
+        let mut body = Body { code, entries };
+        if check.has_stop {
+            cuts.prune(&mut body);
+        }
+        body
+    };
+    let inputs = code.into_iter().zip(rows).enumerate();
+    // Only a cache can retain a body beyond the lifetime of its image.
+    let bodies = match cache {
+        None => BodyTable::Owned(
+            inputs
+                .map(|(i, ((code, n), row))| build(i, code, n, row))
+                .collect(),
+        ),
+        Some((old, next)) => BodyTable::Shared(
+            inputs
+                .map(|(i, ((code, n), row))| {
+                    let key = reuse::Key::read(i, public, signatures, &row, n, &code);
+                    let body = if let Some(body) = key.as_ref().and_then(|k| old.get(i, k, &code)) {
+                        next.reused += 1;
+                        body.clone()
+                    } else {
+                        next.generated += 1;
+                        std::sync::Arc::new(build(i, code, n, row))
+                    };
+                    next.entries.push(key.map(|key| reuse::Saved {
+                        key,
+                        body: body.clone(),
+                    }));
+                    body
+                })
+                .collect(),
+        ),
+    };
     let image = Image {
         bodies,
         layouts,
         initializers: signatures.len() - public,
     };
+    publish(image)
+}
+
+// Independent initializers have no call operands to specialize. The
+// inferred raw masks already give the complete Boolean entries. Retain
+// the usual stop pruning and check each final body before publication.
+pub(super) fn scalars(
+    code: Vec<Vec<I>>,
+    returns: &[Union],
+    stops: Vec<usize>,
+) -> Result<Executable, super::Diagnostic> {
+    let mut cuts = super::compact::Cuts::default();
+    let mut stops = stops.into_iter().peekable();
+    debug_assert_eq!(code.len(), returns.len());
+    let mut bodies = Vec::with_capacity(code.len());
+    for (i, code) in code.into_iter().enumerate() {
+        let lower = returns[i];
+        let entries = if i == 0 {
+            KINDS
+                .map(|_| Some(Mask::Scalar(lower).entry(Vec::new())))
+                .into()
+        } else {
+            Entries::scalar(lower)
+        };
+        let mut body = Body { code, entries };
+        if stops.next_if_eq(&i).is_some() {
+            cuts.prune(&mut body);
+        }
+        // RegisterCalls.ordered_leaf. Every private body has one Bool
+        // entry and no calls by construction. Its whole reachable graph
+        // is this body, with i - 1 earlier initializers available.
+        if i > 0 && !super::image::available(&body.code, i - 1) {
+            return Err(super::Diagnostic {
+                function: i,
+                error: super::Error::Inconsistent,
+            });
+        }
+        bodies.push(body);
+    }
+    let image = Image {
+        bodies: BodyTable::Owned(bodies),
+        layouts: Layouts::new(),
+        initializers: returns.len() - 1,
+    };
+    debug_assert!(image.ordered().is_ok());
+    Ok(Executable(image))
+}
+
+fn publish(image: Image) -> Result<Executable, super::Diagnostic> {
     image.ordered().map_err(|e| super::Diagnostic {
         function: e.function,
         error: super::Error::Inconsistent,

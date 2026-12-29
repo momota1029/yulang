@@ -1,0 +1,4 @@
+deferred-131072.yu local=131072 native=0 stops=0 checked=0 grouped=131072 copied=0
+deferred-32768.yu local=32768 native=0 stops=0 checked=0 grouped=32768 copied=0
+packed-131072.yu local=131072 native=131072 stops=0 checked=0 grouped=262127 copied=0
+skipped-131072.yu local=131072 native=0 stops=0 checked=0 grouped=131072 copied=0

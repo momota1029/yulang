@@ -13,6 +13,8 @@ pub(super) struct Pane {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Pair {
     first: usize,
+    pub outer_skip: f32,
+    pub outer_size: u8,
     middle: Option<usize>,
     bounds: Pane,
     left: f32,
@@ -22,52 +24,89 @@ pub(super) struct Pair {
     fixed: bool,
 }
 
-impl Pair {
-    pub fn read(first: usize, text: &str, bounds: Pane) -> Result<Self, &'static str> {
+/// Bounded values shared by layout and LaTeX export. A zero second
+/// width denotes one full-width box, distinct from a pair and its separator.
+#[derive(Clone, Copy)]
+pub struct PaneSpec {
+    pub align: char,
+    pub left: u16,
+    pub right: u16,
+    pub rule: bool,
+    pub fixed: bool,
+}
+
+impl PaneSpec {
+    pub fn read(text: &str, single: bool) -> Result<Self, &'static str> {
         let mut fields = text.split_ascii_whitespace();
         let align = match fields.next() {
             Some("t") => 't',
             Some("c") => 'c',
             Some("b") => 'b',
-            _ => return Err("invalid pair alignment"),
+            _ => return Err("invalid minipage alignment"),
         };
+        if single {
+            if fields.next().is_some() {
+                return Err("invalid minipage alignment");
+            }
+            return Ok(Self {
+                align,
+                left: 10000,
+                right: 0,
+                rule: false,
+                fixed: false,
+            });
+        }
         let mut next = || {
             fields
                 .next()
                 .and_then(|s| s.parse::<u16>().ok())
                 .ok_or("invalid minipage")
         };
-        let a = next()?;
-        let b = next()?;
+        let left = next()?;
+        let right = next()?;
         let rule = next()?;
         let fixed = next()?;
-        if a < 200
-            || b < 200
-            || u32::from(a) + u32::from(b) > 10000
+        if left < 200
+            || right < 200
+            || u32::from(left) + u32::from(right) > 10000
             || rule > 1
             || fixed > 1
             || fields.next().is_some()
         {
             return Err("invalid minipage widths");
         }
-        let left = bounds.width * f32::from(a) / 10000.;
-        let right = bounds.width * f32::from(b) / 10000.;
-        if left < 5. || right < 5. {
-            return Err("minipage too narrow");
-        }
         Ok(Self {
-            first,
-            middle: None,
-            bounds,
+            align,
             left,
             right,
             rule: rule == 1,
             fixed: fixed == 1,
-            align,
+        })
+    }
+}
+
+impl Pair {
+    pub fn read(first: usize, spec: PaneSpec, bounds: Pane) -> Result<Self, &'static str> {
+        let left = bounds.width * f32::from(spec.left) / 10000.;
+        let right = bounds.width * f32::from(spec.right) / 10000.;
+        if left < 5. || spec.right > 0 && right < 5. {
+            return Err("minipage too narrow");
+        }
+        Ok(Self {
+            first,
+            outer_skip: 0.,
+            outer_size: 0,
+            middle: None,
+            bounds,
+            left,
+            right,
+            rule: spec.rule,
+            fixed: spec.fixed,
+            align: spec.align,
         })
     }
     pub fn other(&mut self, index: usize) -> Result<(), &'static str> {
-        if self.middle.replace(index).is_some() {
+        if self.right == 0. || self.middle.replace(index).is_some() {
             return Err("repeated minipage separator");
         }
         Ok(())
@@ -88,9 +127,13 @@ impl Pair {
     pub fn close(
         self,
         end: usize,
+        single: bool,
         blocks: &mut BTreeMap<usize, BlockStyle>,
     ) -> Result<(), &'static str> {
-        let Some(mid) = self.middle else {
+        if single != (self.right == 0.) {
+            return Err("mismatched minipage ending");
+        }
+        let Some(mid) = self.middle.or_else(|| single.then_some(end)) else {
             return Err("expected a second minipage");
         };
         for i in self.first..end {
@@ -104,7 +147,7 @@ impl Pair {
             };
             blocks.entry(i).or_default().pane.get_or_insert(pane);
         }
-        if self.first < mid && mid < end {
+        if self.first < mid && (single || mid < end) {
             blocks
                 .entry(self.first)
                 .or_default()
@@ -166,6 +209,43 @@ fn fit_skips(part: &mut [Row], ps: &[Paragraph], available: u64) {
     }
 }
 impl PageStyle {
+    // chain() joins adjacent baselines, so it cannot see the glue
+    // outside the first and last lines. Include that glue in the box
+    // itself, even when it is the very first thing on a sheet.
+    fn pane_metrics(&self, rows: &[Row], ps: &[Paragraph]) -> (u64, u64) {
+        let (mut up, mut down) = metrics(rows);
+        let top = &rows[0];
+        let first = &ps[top.paragraph];
+        let style = &first.composition;
+        if top.table.as_ref().is_none_or(|t| t.parallel.is_none()) {
+            if style.listing_title.is_some() {
+                up += mp(9. * super::PT);
+            } else if style.listing_line == Some(true) {
+                up += mp(style.parskip);
+                if super::super::callout::listing_rules(first).0 {
+                    // lst@frameInit backs up one pitch minus the height
+                    // of the rule, then adds lineskip and the rule box.
+                    let pitch = first.line_pitch.map_or(0, |n| u64::from(n.get()));
+                    let margin = mp(3.4 * super::PT);
+                    if pitch > margin {
+                        up = (up + 2 * margin + mp(self.line_skip())).saturating_sub(pitch);
+                    } else {
+                        up += margin;
+                    }
+                }
+            }
+        }
+        let bottom = rows.last().unwrap();
+        let last = &ps[bottom.paragraph];
+        if bottom.table.as_ref().is_none_or(|t| t.parallel.is_none())
+            && last.composition.listing_line.is_some()
+        {
+            let rule = super::super::callout::listing_rules(last).1;
+            down += mp((if rule { 9.4 } else { 6. }) * super::PT);
+        }
+        (up, down)
+    }
+
     pub(super) fn pairs(
         &self,
         rows: &mut [Row],
@@ -179,13 +259,16 @@ impl PageStyle {
                 continue;
             }
             for &(pair, end) in &ps[p].composition.pairs {
-                let mid = rows.partition_point(|r| r.paragraph < pair.middle.unwrap());
+                let mid = rows.partition_point(|r| r.paragraph < pair.middle.unwrap_or(end));
                 let end = rows.partition_point(|r| r.paragraph < end);
-                if mid <= first || end <= mid {
+                if mid <= first || (end <= mid && pair.right > 0.) {
                     continue;
                 }
                 let (left, right) = rows[first..end].split_at_mut(mid - first);
-                for part in [&mut *left, &mut *right] {
+                for part in [&mut *left, &mut *right]
+                    .into_iter()
+                    .filter(|rows| !rows.is_empty())
+                {
                     part[0].baseline = 0;
                     self.chain(part, ps, shaped, capacity, false)?;
                 }
@@ -198,8 +281,12 @@ impl PageStyle {
                         continue;
                     }
                 }
-                let (la, ld) = metrics(left);
-                let (ra, rd) = metrics(right);
+                let (la, ld) = self.pane_metrics(left, ps);
+                let (ra, rd) = if right.is_empty() {
+                    (la, ld)
+                } else {
+                    self.pane_metrics(right, ps)
+                };
                 let (delta_l, delta_r) = match pair.align {
                     't' => (0i64, 0i64),
                     'b' => (-(ld as i64), -(rd as i64)),

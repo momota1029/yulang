@@ -112,8 +112,54 @@ pub(super) fn construct(
     }
     let demand = g.port();
     g.product(demand, fields, false);
+    g.invariant_parameters(
+        (0..layout.arity)
+            .filter(|&i| layout.invariant_parameter(i) || layout.recursive)
+            .map(|i| args.slots[i]),
+    );
+    let record = g.constructor_record(record, demand);
+    let record = g.expected(record, demand);
     g.flow(record, demand);
     Some(args.nominal)
+}
+
+// A recursive occurrence refers to the same argument slots, without
+// expanding the children. Its list, option or keyed pair has the same
+// shape whether it belongs to a struct or an enum.
+pub(super) fn child_field(
+    d: &Driver<'_>,
+    g: &mut Graph,
+    ty: attached::ParameterField,
+    child: Id,
+    provided: bool,
+) -> Option<Id> {
+    use attached::ParameterField::*;
+    Some(if let Children(entry) = ty {
+        let item = if let Some(entry) = entry {
+            let key = products::leaf(g, Payload::Scalar(Bound::scalar(entry.base)), provided)?;
+            let [a, b] = entry.pair(key, child);
+            let pair = g.port();
+            g.product(
+                pair,
+                Product::from([(Field::Index(0), a), (Field::Index(1), b)]),
+                provided,
+            );
+            pair
+        } else {
+            child
+        };
+        g.list(item, provided)
+    } else if matches!(ty, Optional) {
+        let [just, _] = d.lib.option_tags()?;
+        g.enumeration(
+            just.owner,
+            d.types.enum_name(just.owner),
+            &[child],
+            provided,
+        )
+    } else {
+        child
+    })
 }
 
 fn field(
@@ -142,6 +188,25 @@ fn field(
         }
         if let Ok(key) = acts::variable(ty) {
             return value(shape.slot(&key)?);
+        }
+        if layout.recursive && layout.arity != 0 {
+            use attached::ParameterField::{Child, Children, Optional};
+            let head = g.declared_head(args.nominal)?;
+            let name = head.name.rsplit("::").next()?;
+            if let Ok(kind @ (Child | Children(_) | Optional)) =
+                d.parameter_field(name, layout.arity, shape, ty)
+            {
+                let head = head.clone();
+                let mut columns = Product::new();
+                for i in 0..layout.arity {
+                    let slot = g.nominal_slot(layout, i, value(i)?, provided);
+                    columns.insert(Field::Index(i), slot);
+                }
+                let tuple = g.port();
+                g.product(tuple, columns, provided);
+                let child = g.variant(head, tuple, provided);
+                return child_field(d, g, kind, child, provided);
+            }
         }
         // A parameter of a stored enum can also occur in a function
         // field. Bind both to the same owner slots, even for a nullary

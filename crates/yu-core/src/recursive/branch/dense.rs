@@ -57,8 +57,15 @@ pub(crate) fn canonical(x: f64) -> f64 {
 #[inline]
 pub(crate) fn dot(xs: &[f64], ys: &[f64]) -> f64 {
     debug_assert_eq!(xs.len(), ys.len());
+    dot_from(xs, ys.iter().copied())
+}
+
+// Packed lists can supply the same binary64 operands without allocating
+// and unpacking a dense vector for every row.
+#[inline]
+pub(crate) fn dot_from(xs: &[f64], ys: impl Iterator<Item = f64>) -> f64 {
     // With only + and *, a NaN propagates until the final write.
-    canonical(xs.iter().zip(ys).fold(0.0, |sum, (&x, &y)| sum + x * y))
+    canonical(xs.iter().zip(ys).fold(0.0, |sum, (&x, y)| sum + x * y))
 }
 
 pub(crate) fn pointwise(op: Linear, xs: &[f64], ys: &[f64]) -> Vec<f64> {
@@ -83,7 +90,41 @@ pub(crate) fn product(out: &mut [f64], a: &[f64], b: &[f64], k: usize, n: usize)
         }
         return;
     }
-    for (row, xs) in out.chunks_exact_mut(n).zip(a.chunks_exact(k)) {
+    // Four independent rows share one scan of the right operand.
+    // Each output still rounds every multiply and add in increasing k.
+    #[cfg(target_arch = "x86_64")]
+    let start = if n >= 8 && k >= 8 && out.len() / n >= 4 && std::is_x86_feature_detected!("avx") {
+        // SAFETY: the CPU supports all instructions emitted in tiles.
+        unsafe { tiles::<false>(out, a, b, k, n) }
+    } else {
+        0
+    };
+    #[cfg(not(target_arch = "x86_64"))]
+    let start = 0;
+    let mut rows = out.chunks_exact_mut(n);
+    let mut left = a.chunks_exact(k);
+    while rows.len() >= 4 {
+        let [r0, r1, r2, r3] = std::array::from_fn(|_| rows.next().unwrap());
+        let [a0, a1, a2, a3] = std::array::from_fn(|_| left.next().unwrap());
+        if start < n {
+            for (i, ys) in b.chunks_exact(n).enumerate() {
+                let (x0, x1, x2, x3) = (a0[i], a1[i], a2[i], a3[i]);
+                for j in start..n {
+                    let v = ys[j];
+                    r0[j] += x0 * v;
+                    r1[j] += x1 * v;
+                    r2[j] += x2 * v;
+                    r3[j] += x3 * v;
+                }
+            }
+        }
+        for row in [r0, r1, r2, r3] {
+            for y in row {
+                *y = canonical(*y);
+            }
+        }
+    }
+    for (row, xs) in rows.zip(left) {
         for (&x, ys) in xs.iter().zip(b.chunks_exact(n)) {
             for (y, &v) in row.iter_mut().zip(ys) {
                 *y += x * v;
@@ -93,6 +134,87 @@ pub(crate) fn product(out: &mut [f64], a: &[f64], b: &[f64], k: usize, n: usize)
             *y = canonical(*y)
         }
     }
+}
+
+// Fill the lower triangle of a zeroed n by n matrix with row dots.
+// The caller checks finiteness before mirroring it. A false return
+// leaves the output untouched for the ordinary rectangular product.
+pub(crate) fn lower_gram(out: &mut [f64], a: &[f64], k: usize, n: usize) -> bool {
+    #[cfg(not(target_arch = "x86_64"))]
+    let _ = (out, a, k, n);
+    #[cfg(target_arch = "x86_64")]
+    if n >= 8 && std::is_x86_feature_detected!("avx") {
+        let full = n / 8 * 8;
+        // SAFETY: the CPU supports the AVX tile kernel. Its only
+        // allocation precedes the first write.
+        if unsafe { tiles::<true>(&mut out[..full * n], a, a, k, n) } == 0 {
+            return false;
+        }
+        for i in full..n {
+            let row = &a[i * k..(i + 1) * k];
+            for (dst, other) in out[i * n..=i * n + i].iter_mut().zip(a.chunks_exact(k)) {
+                *dst = dot(row, other);
+            }
+        }
+        return true;
+    }
+    false
+}
+
+// Four rows by eight columns give eight independent four-double AVX
+// accumulators. Pack a narrow panel once for all row groups to avoid
+// a full row stride between successive loads. Each cell still receives
+// all k terms in order, with a rounding after each multiply and add.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx")]
+fn tiles<const GRAM: bool>(out: &mut [f64], a: &[f64], b: &[f64], k: usize, n: usize) -> usize {
+    const PANEL: usize = 256;
+    let end = n / 8 * 8;
+    let mut panel = Vec::<[f64; 8]>::new();
+    if panel.try_reserve_exact(k.min(PANEL)).is_err() {
+        return 0;
+    }
+    for first in (0..k).step_by(PANEL) {
+        let last = (first + PANEL).min(k);
+        let block = &b[first * n..last * n];
+        for j in (0..end).step_by(8) {
+            panel.clear();
+            let skip = if GRAM {
+                // Pack eight original rows as columns. Skip whole
+                // output tiles above the diagonal.
+                let group = &b[j * k..(j + 8) * k];
+                panel.extend((first..last).map(|i| std::array::from_fn(|r| group[r * k + i])));
+                j
+            } else {
+                panel.extend(
+                    block
+                        .chunks_exact(n)
+                        .map(|ys| *ys[j..].first_chunk::<8>().unwrap()),
+                );
+                0
+            };
+            let mut rows = out[skip * n..].chunks_exact_mut(n);
+            let mut left = a[skip * k..].chunks_exact(k);
+            while rows.len() >= 4 {
+                let y: [&mut [f64; 8]; 4] =
+                    std::array::from_fn(|_| rows.next().unwrap()[j..].first_chunk_mut().unwrap());
+                let x: [&[f64]; 4] = std::array::from_fn(|_| &left.next().unwrap()[first..last]);
+                let mut sums: [[f64; 8]; 4] = std::array::from_fn(|r| *y[r]);
+                for (i, right) in panel.iter().enumerate() {
+                    for r in 0..4 {
+                        let v = x[r][i];
+                        for c in 0..8 {
+                            sums[r][c] += v * right[c];
+                        }
+                    }
+                }
+                for r in 0..4 {
+                    *y[r] = sums[r];
+                }
+            }
+        }
+    }
+    end
 }
 
 // §4b.3. The caller checks p > 0, w >= p and the rectangular shapes.

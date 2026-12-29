@@ -1,0 +1,51 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::manifold::*
+use std::bioc::manifold::*
+use std::mark::drawing::*
+use std::bioc::barnes_hut::*
+use std::bioc::tsne::*
+use std::bioc::procrustes::*
+
+// Sample a slightly corrugated loop in four coordinates.
+my point_at i =
+    my t = 20.0*i+1.0*sin_deg(100.0*i)
+    [cos_deg(t),sin_deg(t),0.31*cos_deg(3*t),0.31*sin_deg(3*t)]
+my x = (0..<18).map point_at
+my ids = ["A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R"]
+my group = (0..<18).map: \i -> ["A to F","G to L","M to R"][builtin::int_div(i,6)]
+my links = (0..<18).map: \i -> (i,builtin::int_mod(i+1,18))
+my p = x.bh_probabilities 3.0 8
+my plan = tsne_options(learning_rate=4,exaggeration=3,18)
+my layout seed = p.bh_tsne_seeded plan 0.5 seed 30
+my run1 = layout 13
+my run2 = layout 29
+my a = run1.coordinates
+my b = run2.coordinates
+my raw = a.map_tracks "Seed 13" "Seed 29" group links b
+my fit = b.procrustes a
+my comparison = fit.procrustes_plot_at ids 0 1
+my later1 = run1.resume_bh_tsne 85
+my later2 = run2.resume_bh_tsne 85
+my later = later2.coordinates.procrustes later1.coordinates
+my close = (a.embedding_quality 2 b).retention
+if not (close == 1.0 and fit.disparity > 0.010 and fit.disparity < 0.0101):
+    builtin::abort "unexpected early alignment"
+if not (later.disparity > 0.00026 and later.disparity < 0.00027):
+    builtin::abort "unexpected resumed alignment"
+
+write_japanese(running="同じ点を二度配置する", lines=44, manuscript::get())
+
+...
+
+\title: 向きの違いを除くと何が残るか
+\abstract: 輪に沿う 18 点を四つの数で表し、Barnes–Hut 法を使った t-SNE で平面に置いた。近傍の表と学習の設定は共通で、初期位置を決める乱数の種だけを 13 と 29 に変えた。
+
+\figure:trial[30 回更新した二つの配置。点の記号は輪に沿って 6 点ずつ変えた]{\raw;}
+
+\trial;で各点から近い 2 点を選ぶと、すべての点で両図の相手が一致した。では、二つの輪はどれだけ重なるだろうか。右図を動かして、軸の向きと全体の倍率をそろえ、対応する 18 組のずれの二乗和が最も小さくなるようにした。
+
+\figure:overlay[基準の白丸と合わせた位置の塗り丸。表はずれの大きい 5 点、橙は最大の L]{\comparison;}
+
+\overlay;で最も離れた L の差は約 0.69、ずれの二乗平均平方根は約 0.43 だった。更新をさらに 85 回続けて合わせ直した。輪の大きさも変わるので、両方の輪の中心と大きさをそろえたときの不一致度で比べると、約 0.010 から約 0.00026 に下がった。

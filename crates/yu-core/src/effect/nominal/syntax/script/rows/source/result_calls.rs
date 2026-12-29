@@ -140,7 +140,7 @@ impl Driver<'_> {
         let signature = &instance.signature;
         let f = &instance.function;
         let expr = &f.body;
-        let mut g = Graph::with_casts(self);
+        let mut g = Graph::with_casts(self, expr);
         let substitutions = signature
             .parameters
             .iter()
@@ -205,6 +205,7 @@ impl Driver<'_> {
                 .or(schedule.missing)
                 .unwrap_or_else(|| unsupported(expr)));
         };
+        g.settle(out);
         g.flow(out, expected);
         if let Some(ty) = &f.result {
             annotate_value(self, &mut g, out, ty, false).ok_or_else(|| unsupported(ty))?;
@@ -216,18 +217,10 @@ impl Driver<'_> {
         let attached::Row::Fixed(allowed) = &signature.effects else {
             return Err(unsupported(expr));
         };
-        if solved != Some(true)
-            || g.selection_error.is_some()
-            || !g.elements.is_empty()
-            || !g.covered(now, &[])
-            || g.visible(now).iter().any(|op| {
-                !allowed
-                    .iter()
-                    .any(|x| (x.parent, x.op) == (op.parent, op.op))
-            })
-        {
-            return Err(mismatch(expr));
+        if solved != Some(true) || methods::unresolved(&g) || !g.covered(now, &[]) {
+            return Err(methods::inconsistent(self, &g, expr));
         }
+        methods::bounded(self, &g, now, allowed, expr)?;
         self.publish_plans(&mut g);
         Ok(())
     }
@@ -273,6 +266,83 @@ impl ResultRequirement {
 // becomes known only at a later use. Reuse the expression constraints
 // in a disposable copy. Never publish future calls, rows or effects.
 impl Graph {
+    // Only the solved ports of this copy can be consulted. The caller
+    // discards all events and plans introduced by subsequent statements.
+    pub(in super::super) fn preview_uses<'s>(
+        &mut self,
+        d: &Driver<'_>,
+        uses: ConstructionUses<'_>,
+        subsequent: impl Iterator<Item = (usize, &'s Node)>,
+    ) -> Option<bool> {
+        self.result_calls = None;
+        let bindings = uses.bindings;
+        let mut params = bindings.clone();
+        let locals = HashMap::new();
+        let mut schedule = Schedule::default();
+        let mut dots = uses.dots.to_vec();
+        let mut outer = Source {
+            marker: None,
+            d,
+            position: None,
+            params: bindings,
+            locals: &locals,
+            g: self,
+            dots: &mut dots,
+            in_arm: false,
+            owner: 0,
+            schedule: &mut schedule,
+        };
+        if let Some(i) = outer.g.inferred_cell.take() {
+            let (head, value) = outer.g.list_constructions[i].clone();
+            let mut now = outer.g.row();
+            outer.reference_binding(&mut params, &head, value, &mut now)?;
+        }
+        for (pos, node) in subsequent {
+            let mut src = outer.scoped(&params);
+            src.position = Some(pos);
+            let now = src.g.row();
+            match node.kind() {
+                K::BindingStatement if !super::super::super::super::modules::function(node) => {
+                    let Some(pat) = node.first_child().and_then(|h| h.first_child()) else {
+                        continue;
+                    };
+                    let Some(body) = node.last_child().and_then(|b| b.first_child()) else {
+                        continue;
+                    };
+                    if let Some(port) = src.initializer(Some(&pat), &body, now) {
+                        let mut bound = HashMap::new();
+                        if let Some(head) = pat.first_child()
+                            && head.kind() == K::IdentifierPattern
+                            && tokens(&head)
+                                .next()
+                                .is_some_and(|t| t.kind() == K::SigilIdentifier)
+                        {
+                            let mut action = now;
+                            src.reference_binding(&mut bound, &head, port, &mut action)?;
+                        } else {
+                            src.declaration_ports(&pat, port, now, &mut bound);
+                        }
+                        params.extend(bound);
+                    }
+                }
+                K::BindingStatement => {
+                    if let Ok(group) = bindings::Group::preview(d, pos, node) {
+                        let mut extended = params.clone();
+                        if src.local_functions(&mut extended, &group).is_some() {
+                            params = extended;
+                        }
+                    }
+                }
+                K::OperatorChain | K::ForStatement | K::PostfixIfExpression => {
+                    src.expr(node, now);
+                }
+                _ => (),
+            }
+        }
+        self.result_calls = None;
+        handler::solve_body(d, &locals, self, dots, &mut schedule)
+    }
+
     pub(super) fn finish_result_initializer(
         &mut self,
         d: &Driver<'_>,
@@ -304,56 +374,18 @@ impl Graph {
             return Ok(());
         }
         let mut preview = self.clone();
-        preview.result_calls = None;
         if let Some((link, i)) = d.link.zip(position) {
-            let mut params = bindings.clone();
-            let locals = HashMap::new();
-            let mut schedule = Schedule::default();
-            let mut dots = Vec::new();
-            for (pos, node) in link.subsequent(i) {
-                let now = preview.row();
-                let mut src = Source {
-                    marker: None,
+            link.without_test_reads(|| {
+                preview.preview_uses(
                     d,
-                    position: Some(pos),
-                    params: &params,
-                    locals: &locals,
-                    g: &mut preview,
-                    dots: &mut dots,
-                    in_arm: false,
-                    owner: 0,
-                    schedule: &mut schedule,
-                };
-                match node.kind() {
-                    K::BindingStatement if !super::super::super::super::modules::function(node) => {
-                        let Some(pat) = node.first_child().and_then(|h| h.first_child()) else {
-                            continue;
-                        };
-                        let Some(body) = node.last_child().and_then(|b| b.first_child()) else {
-                            continue;
-                        };
-                        if let Some(port) = src.initializer(Some(&pat), &body, now) {
-                            let mut bound = HashMap::new();
-                            src.declaration_ports(&pat, port, now, &mut bound);
-                            params.extend(bound);
-                        }
-                    }
-                    K::BindingStatement => {
-                        if let Ok(group) = bindings::Group::preview(d, pos, node) {
-                            let mut extended = params.clone();
-                            if src.local_functions(&mut extended, &group).is_some() {
-                                params = extended;
-                            }
-                        }
-                    }
-                    K::OperatorChain | K::PostfixIfExpression => {
-                        src.expr(node, now);
-                    }
-                    _ => (),
-                }
-            }
-            preview.result_calls = None;
-            let _ = handler::solve_body(d, &locals, &mut preview, dots, &mut schedule);
+                    ConstructionUses {
+                        position: i,
+                        bindings,
+                        dots: &[],
+                    },
+                    link.subsequent(i),
+                )
+            });
         }
         for call in self
             .result_calls
@@ -431,7 +463,7 @@ impl Source<'_, '_> {
         call: &bindings::values::Application,
     ) -> Option<Rc<stored::Local>> {
         let sig = self.bare_member(self.params, call)?.clone();
-        let mut g = Graph::with_casts(self.d);
+        let mut g = Graph::with_casts(self.d, &call.head);
         let mut src = Source {
             marker: None,
             d: self.d,

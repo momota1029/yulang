@@ -1,12 +1,12 @@
 # Yumark から LaTeX を書き出す
 
 [main.yu](main.yu) は数式の前方参照、定理、脚注、文献を含む英文の例。
-リポジトリのルートで次を実行する。Yulang が生成するのは `paper.tex` 一つで、
+リポジトリのルートで次を実行する。Yuami が生成するのは `paper.tex` 一つで、
 その後の二回の組版は LaTeX が相互参照を解決するために行う。
 
 ```sh
-cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang
-target/release/yulang examples/yumark_latex/main.yu -o paper.tex
+cargo build --release --locked -p yu-core --features syntax,pdf --bin yuami
+target/release/yuami examples/yumark_latex/main.yu -o paper.tex
 pdflatex -no-shell-escape -halt-on-error paper.tex
 pdflatex -no-shell-escape -halt-on-error paper.tex
 ```
@@ -30,6 +30,20 @@ write_latex manuscript::get()
 #:start 距離
 辺の長さが $3$ と $4$ なら、斜辺の長さは $sqrt(3^2+4^2)$ となる。
 ```
+
+## 種類と番号を一緒に参照する
+
+`use std::mark::print::*` を加えると、`\Cref:main;` で参照先の種類に応じた名前と
+番号を出せる。英語で文中に置くときは小文字の `\cref:main;` を使う。
+定理と補題が共通のカウンターを使う場合、名前はそのカウンターに従う。
+例えば `\ref_name("theorem", "定理")` で定理の系列を「定理」と呼べる。
+単数と複数で呼び方が異なる場合は `\ref_name("theorem", "result", plural="results")` とする。
+
+`\Cref("second, first, third")` のように複数のラベルを書ける。
+既定では種類ごとに番号を並べ、連続する 3 件以上を範囲で示す。
+本文の前に `\ref_style(sort=false, compress=false)` を置くと入力順のまま列挙する。
+`linked=true` は最初の番号のリンクに名前も含め、`full=true` は `eq.` などの省略をやめる。
+LaTeX に書き出すと `cleveref` の命令になり、リストの全ラベルが入力順に残る。
 
 ## エンジンと提出前の確認
 
@@ -58,7 +72,7 @@ write_latex manuscript::get()
   組版時の個別の引用記号、色、行間、glue の優先度、独自の番号飾りは再現しない。
 - 本文に含まれる TeX の特殊文字はエスケープする。未対応の MathML、
   ページ確定後の再計算を要する `defer`、未解決の名前は診断する。
-  CLI 自身は TeX を実行しない。Yumark の原稿自体は通常の Yulang プログラムとして実行される。
+  CLI 自身は TeX を実行しない。Yumark の原稿自体は通常の Yuami プログラムとして実行される。
   HTML とライブプレビューでは、同じ本文を論文の書式で表示する。
 
 ## エディターから利用する
@@ -97,7 +111,7 @@ fn export(source: &str) -> Result<String, yumark::Problem> {
 ## 検査
 
 ```sh
-python3 tools/census/yumark_latex.py target/release/yulang
+python3 tools/census/yumark_latex.py target/release/yuami
 ```
 
 英文の例と、[和文の二段組みの例](../yumark_journal/main.yu)の書き手を替えた原稿を使う。

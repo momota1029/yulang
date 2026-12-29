@@ -26,6 +26,7 @@ fn a_version_change_or_wrong_entry_never_supplies_code() {
         resolved: path.canonicalize().unwrap(),
         text,
         modules: Vec::new(),
+        searches: Vec::new(),
     };
     let mut body = Buffer(VERSION.to_vec());
     postcard::to_io(&manifest, &mut body).unwrap();

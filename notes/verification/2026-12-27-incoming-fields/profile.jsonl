@@ -1,0 +1,8 @@
+{"task": "graphics", "version": "before", "Graph>::align_products": 95447416, "Graph>::solve": 182562054, "Driver>::solve_with": 396943875, "Prelude>::compile_body": 1086272206, "PROGRAM TOTALS": 1384746693}
+{"task": "graphics", "version": "middle", "Graph>::align_products": 94822791, "Graph>::solve": 181843346, "Driver>::solve_with": 396427262, "Prelude>::compile_body": 1085350616, "PROGRAM TOTALS": 1382417248}
+{"task": "graphics", "version": "fields", "Graph>::align_products": 93594075, "Graph>::solve": 180596250, "Driver>::solve_with": 394868145, "Prelude>::compile_body": 1085227024, "PROGRAM TOTALS": 1382335200}
+{"task": "graphics", "version": "after", "Graph>::align_products": 92350893, "Graph>::solve": 179371090, "Driver>::solve_with": 393702504, "Prelude>::compile_body": 1084479019, "PROGRAM TOTALS": 1381396367}
+{"task": "paths", "version": "before", "Graph>::align_products": 99604891, "Graph>::solve": 190891860, "Driver>::solve_with": 398239425, "Prelude>::compile_body": 1192511969, "PROGRAM TOTALS": 1701790808}
+{"task": "paths", "version": "middle", "Graph>::align_products": 98960658, "Graph>::solve": 190136715, "Driver>::solve_with": 397590953, "Prelude>::compile_body": 1190879659, "PROGRAM TOTALS": 1693981695}
+{"task": "paths", "version": "fields", "Graph>::align_products": 97754079, "Graph>::solve": 188978374, "Driver>::solve_with": 396191245, "Prelude>::compile_body": 1190939975, "PROGRAM TOTALS": 1694124842}
+{"task": "paths", "version": "after", "Graph>::align_products": 96459717, "Graph>::solve": 187650978, "Driver>::solve_with": 394888200, "Prelude>::compile_body": 1189565306, "PROGRAM TOTALS": 1692743658}

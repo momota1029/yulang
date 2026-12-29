@@ -37,6 +37,7 @@ import Yulang.PresenceLayerExpressiveness
 import Yulang.CorePresenceGenerationCore
 import Yulang.CoreInferenceExamples
 import Yulang.VariantsMerged
+import Yulang.VariantsClosed
 import Yulang.Effects
 import Yulang.EffectExamples
 import Yulang.Horn
@@ -229,6 +230,16 @@ import Yulang.PrimitiveMemo
 import Yulang.LineWalk
 import Yulang.IndexedUpdate
 import Yulang.CompoundAndMap
+import Yulang.FoldChoice
+import Yulang.MappedChoice
+import Yulang.MappedColumns
+import Yulang.ColumnOrigins
+import Yulang.ColumnApplications
+import Yulang.ColumnCaptures
+import Yulang.ColumnPaths
+import Yulang.ProductWitness
+import Yulang.FoldBounds
+import Yulang.FoldGraph
 import Yulang.ColumnSum
 import Yulang.FilteredColumns
 import Yulang.RowExpression
@@ -240,6 +251,7 @@ import Yulang.FitReport
 import Yulang.Statistics
 import Yulang.StatisticsMethods
 import Yulang.StatisticsTables
+import Yulang.StatisticsDataFrame
 import Yulang.StatisticsRegression
 import Yulang.StatisticsClassification
 import Yulang.StatisticsEffects
@@ -248,6 +260,10 @@ import Yulang.StatisticsWindows
 import Yulang.StatisticsLaws
 import Yulang.StatisticsBayes
 import Yulang.StatisticsClustering
+import Yulang.StatisticsGap
+import Yulang.StatisticsGower
+import Yulang.StatisticsOrdination
+import Yulang.StatisticsSpectral
 import Yulang.StatisticsResampling
 import Yulang.StatisticsSurvival
 import Yulang.StatisticsCox
@@ -316,8 +332,16 @@ import Yulang.BiocSummaries
 import Yulang.BiocSeries
 import Yulang.BiocMissing
 import Yulang.BiocNeighbors
+import Yulang.BiocClusters
+import Yulang.BiocPrototypes
+import Yulang.BiocMixtures
+import Yulang.BiocWalktrap
+import Yulang.BiocManifold
 import Yulang.ClosedInitializers
 import Yulang.ShapeQueue
+import Yulang.ExpressionSites
+import Yulang.AnnotationReuse
+import Yulang.NameFilter
 import Yulang.ShapeProducts
 import Yulang.FieldStack
 import Yulang.LexicalFrames
@@ -337,6 +361,8 @@ import Yulang.FileModules
 import Yulang.LexicalFiles
 import Yulang.Reexports
 import Yulang.BandImports
+import Yulang.RealmLocks
+import Yulang.RemoteRealms
 import Yulang.OpenedNames
 import Yulang.SiblingModules
 import Yulang.SiblingFiles
@@ -363,6 +389,8 @@ import Yulang.RecursiveTags
 import Yulang.RecursiveProducts
 import Yulang.OrderedTree
 import Yulang.NativeRequests
+import Yulang.WindowTrace
+import Yulang.ImpactTrace
 import Yulang.StandardText
 import Yulang.TypeConstructors
 import Yulang.ListView
@@ -2062,4 +2090,12 @@ import Yulang.FiniteBehaviorKeyGraph
 import Yulang.FiniteBehaviorCheckedRun
 
 import Yulang.ArrayVariance
+import Yulang.SequenceBounds
+import Yulang.SequenceUpdates
+import Yulang.SequenceSources
+import Yulang.BranchInputs
+import Yulang.SequenceCenters
+import Yulang.WeakProducts
+import Yulang.SequenceSlots
+import Yulang.SequenceProbe
 import Yulang.DenseArithmetic

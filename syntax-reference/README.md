@@ -1,6 +1,6 @@
-# Yulang syntax and CST reference
+# Yuami syntax and CST reference
 
-This bilingual reference documents Yulang `syntax-v0` surface syntax and its
+This bilingual reference documents Yuami `syntax-v0` surface syntax and its
 lossless Rowan CST. It is an incremental reference migration: the syntax
 content-model pages provide the complete syntax-v0 placement inventory, while
 detailed construct pages are added or refined in phases.

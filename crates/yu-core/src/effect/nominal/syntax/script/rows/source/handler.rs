@@ -4,7 +4,26 @@ use super::super::super::super::acts;
 use super::super::super::super::branch::decision::pattern::{self, Atom, Pattern};
 use super::*;
 mod fields;
+mod receivers;
 mod roles;
+mod tagged;
+
+enum Values {
+    Catch,
+    Case,
+    Tag { fallback: bool, present: bool },
+}
+
+pub(in super::super) struct ListCase {
+    site: Node,
+    coverage: patterns::Prepared,
+    open: Vec<(Id, Field, u32)>,
+}
+
+struct ArmResult {
+    exit: Option<Key>,
+    covered: bool,
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum Site {
@@ -55,6 +74,7 @@ pub(in super::super) struct Reentry {
     pub latent: Id,
 }
 
+#[derive(Clone)]
 pub(super) struct Dot {
     pub node: Node,
     pub key: Field,
@@ -70,7 +90,7 @@ pub(super) struct Dot {
     pub result: Id,
 }
 
-fn method_input(g: &mut Graph, method: graph::Arrow, arg: &effects::MethodArgument) -> Option<()> {
+fn method_input(g: &mut Graph, method: graph::Arrow, arg: &effects::MethodArgument) -> Option<Id> {
     let demand = products::method_argument(g, arg, false)?;
     // Returning a selected method preserves its own capture
     // boundary. Forwarding an outer parameter must not acquire it.
@@ -79,10 +99,14 @@ fn method_input(g: &mut Graph, method: graph::Arrow, arg: &effects::MethodArgume
         g.grants.insert(cb.latent, grant.clone());
     }
     g.flow(method.input, demand);
-    Some(())
+    Some(demand)
 }
 
-fn method_rows(g: &mut Graph, contract: &attached::Contract, latent: Id) -> Vec<(usize, Id)> {
+pub(super) fn method_rows(
+    g: &mut Graph,
+    contract: &attached::Contract,
+    latent: Id,
+) -> Vec<(usize, Id)> {
     for op in &contract.fixed {
         g.emit(op.clone(), latent);
     }
@@ -97,8 +121,14 @@ fn method_rows(g: &mut Graph, contract: &attached::Contract, latent: Id) -> Vec<
 }
 
 impl Dot {
+    fn apply_fold(&self, g: &mut Graph) {
+        g.fold_method(self.value, self.result);
+        g.include(self.action, self.now);
+    }
+
     fn apply_method(&self, g: &mut Graph, method: Id) {
         let output = g.call(method, self.value, None, self.now);
+        g.select_method(self.result, output);
         g.flow(output, self.result);
         g.include(self.action, self.now);
     }
@@ -107,7 +137,7 @@ impl Dot {
     // the receiver of another pending dot.
     fn share_field_uses(&self, g: &mut Graph) {
         if let Some(uses) = g.field_uses.remove(&self.result) {
-            for site in uses {
+            for site in uses.reads {
                 g.flow(self.result, site);
             }
         }
@@ -143,9 +173,15 @@ impl Dot {
                 let last = g.callable(first.output);
                 projected = Some([first.input, last.input]);
                 (last.output, last.latent)
+            } else if contract.receiver_input {
+                let method = g.callable(self.result);
+                g.flow(method.input, self.value);
+                g.select_formal(self.result, self.value, None);
+                (method.output, method.latent)
             } else if let Some(arg) = &contract.ordinary {
                 let method = g.callable(self.result);
-                method_input(g, method, arg)?;
+                let demand = method_input(g, method, arg)?;
+                g.select_formal(self.result, demand, None);
                 (method.output, method.latent)
             } else {
                 (self.result, self.now)
@@ -153,7 +189,10 @@ impl Dot {
             // A concrete result belongs to the method signature even
             // while the receiver dictionary is still open. Its demand
             // has no associated value to constrain or share.
-            let item = if let Some(value) = contract.value {
+            let item = if contract.receiver_result {
+                g.flow(self.value, result);
+                g.port()
+            } else if let Some(value) = contract.value {
                 g.supply(result, Bound::scalar(value));
                 g.port()
             } else {
@@ -226,6 +265,11 @@ impl Dot {
             && wrapper.is_none()
             && self.node.kind() == K::FieldTail
         {
+            // A keyed method selects on its argument. Retain the same
+            // occurrence when its demand is reopened by another call.
+            if member.is_none() {
+                member = attached::MemberSite::read(&self.node).map(Arc::new);
+            }
             g.direct_input((self.value, key, item), &self.node);
         }
         g.keyed_sites.push(self.node.clone());
@@ -420,16 +464,17 @@ impl<'lib> Source<'_, 'lib> {
                     body,
                 })
                 .collect::<Vec<_>>();
-            let exit = self.value_arms(
+            let checked = self.value_arms(
                 &arms,
                 payload,
                 result,
                 now,
                 self.position,
                 Some(self.params),
-                true,
+                Values::Case,
             )?;
-            self.note_strict_exit(result, n, exit);
+            self.g.list_join_site(n, result, self.d.may_use_any);
+            self.note_strict_exit(result, n, checked.exit);
             return Some(result);
         }
         if let Some([no, yes]) = control::boolean_arms(&case.block) {
@@ -439,11 +484,15 @@ impl<'lib> Source<'_, 'lib> {
             let mut join = None;
             let yes = self.branch(&yes, now, &mut join)?;
             let no = self.branch(&no, now, &mut join)?;
-            return Some(self.g.join_values(yes, no));
+            let result = self.g.join_branch_values(yes, no);
+            self.g.list_join_site(n, result, self.d.may_use_any);
+            return Some(result);
         }
         if lists::pattern::uses_list(&case.block) {
             let value = self.expr(&case.subject, now)?;
             let (result, exit) = self.list_arms(value, &case.block, now)?;
+            self.g
+                .list_join_site(&case.block, result, self.d.may_use_any);
             self.note_strict_exit(result, n, exit);
             return Some(result);
         }
@@ -510,17 +559,26 @@ impl<'lib> Source<'_, 'lib> {
             return Some(result);
         }
         let value = self.expr(&case.subject, now)?;
+        if arms.iter().any(|arm| {
+            arm.pattern
+                .as_ref()
+                .and_then(|pat| pattern::ungroup(pat).first_child())
+                .is_some_and(|head| head.kind() == K::SymbolPattern)
+        }) {
+            return self.symbol_arms(&case.block, arms, value, now);
+        }
         let result = self.g.port();
-        let exit = self.value_arms(
+        let checked = self.value_arms(
             &arms,
             value,
             result,
             now,
             self.position,
             Some(self.params),
-            true,
+            Values::Case,
         )?;
-        self.note_strict_exit(result, n, exit);
+        self.g.list_join_site(n, result, self.d.may_use_any);
+        self.note_strict_exit(result, n, checked.exit);
         Some(result)
     }
 
@@ -539,9 +597,10 @@ impl<'lib> Source<'_, 'lib> {
     fn list_arms(&mut self, value: Id, block: &Node, now: Id) -> Option<(Id, Option<Key>)> {
         use lists::pattern::{Coverage, Plan};
         let item = self.g.port();
-        let demand = self.g.list(item, false);
+        let demand = self.g.pattern_list(item);
         self.g.flow(value, demand);
         let mut coverage = Coverage::default();
+        let mut open = Vec::new();
         let mut result = None;
         let mut join = None;
         let mut exit = None;
@@ -568,7 +627,10 @@ impl<'lib> Source<'_, 'lib> {
                 );
                 let total = self.list_parts(&plan, value, demand, item, &mut frame)?;
                 if guard.is_none() {
-                    coverage.add(plan, total);
+                    if !total && !frame.impossible {
+                        open.append(&mut frame.open);
+                    }
+                    coverage.add(plan, total, (!frame.impossible).then_some(&frame.optional));
                 }
                 if let Some(previous) = &mut joined {
                     self.join_case_choices(previous, frame, &pat)?;
@@ -589,10 +651,18 @@ impl<'lib> Source<'_, 'lib> {
             }
             result = Some(match result {
                 None => current,
-                Some(previous) => self.g.join_values(previous, current),
+                Some(previous) => self.g.join_branch_values(previous, current),
             });
         }
-        if !coverage.full(self.d, block) {
+        if !coverage.lengths.full() && !open.is_empty() {
+            // Indexing and dot selection may not yet have connected
+            // this list's element to its declared record shape.
+            self.g.list_cases.push(Rc::new(ListCase {
+                site: block.clone(),
+                coverage: coverage.matrix(self.d),
+                open,
+            }));
+        } else if !coverage.full(self.d, block) {
             self.schedule.invalid =
                 Some(self.d.locate(block, error(block, Cause::NonExhaustiveCase)));
             return None;
@@ -608,8 +678,9 @@ impl<'lib> Source<'_, 'lib> {
         now: Id,
         position: Option<usize>,
         context: Option<&HashMap<String, Id>>,
-        typed: bool,
-    ) -> Option<Option<Key>> {
+        mode: Values,
+    ) -> Option<ArmResult> {
+        let typed = !matches!(mode, Values::Catch);
         let fixed_arity = self.g.products.get(&value).and_then(|fields| {
             (typed
                 && !fields.is_empty()
@@ -657,7 +728,18 @@ impl<'lib> Source<'_, 'lib> {
             let mut env = context.cloned().unwrap_or_default();
             let tuple_alias = tuple_with_alias(node);
             let record_alias = typed.then(|| self.d.annotated_record_alias(node)).flatten();
-            if let Some(choices) = typed
+            if node.kind() == K::SymbolPattern
+                || (matches!(mode, Values::Tag { .. }) && unit_value_pattern(node))
+            {
+                // An omitted payload and () make the same unit test.
+                // Once an earlier unguarded row has consumed every
+                // value of a known tag, there is no payload left to
+                // constrain. Still check this guard and body below.
+                if !covered || !matches!(mode, Values::Tag { present: true, .. }) {
+                    self.g.require(value, Bound::UNIT);
+                }
+                covered |= arm.guard.is_none();
+            } else if let Some(choices) = typed
                 .then(|| self.d.scalar_tuple_choices(node))
                 .flatten()
                 .filter(|choices| {
@@ -693,7 +775,13 @@ impl<'lib> Source<'_, 'lib> {
                 || record_alias.is_some()
                 || structured_pattern(node)
                 || typed && unit_value_pattern(node)
-                || self.constructor_pattern(node)?.is_some()
+                // In an ordinary case the outer group around a nominal
+                // constructor is not a separate pattern or binder.
+                || if typed && node.first_child().is_some_and(|n| n.kind() == K::ParenthesizedPattern) {
+                    self.constructor_pattern(&pattern::ungroup(node))?.is_some()
+                } else {
+                    self.constructor_pattern(node)?.is_some()
+                }
             {
                 structured = true;
                 // Only the already known positional tuple and plain scalar
@@ -820,14 +908,46 @@ impl<'lib> Source<'_, 'lib> {
             }
             self.g.flow(v, result);
         }
+        if typed && arms.len() > 1 {
+            self.g.note_branch_join(result);
+        }
         if !covered {
             let first = arms.first()?.pattern.as_ref()?;
             let coverage = if structured {
-                candidates.infer(self.d, first, arms.len())
+                candidates
+                    .prepare(self.d, arms.len())
+                    .and_then(|(required, proof)| {
+                        if proof.pending() && !open.is_empty() && matches!(mode, Values::Case) {
+                            self.g.list_cases.push(Rc::new(ListCase {
+                                site: first.clone(),
+                                coverage: proof,
+                                open: open.clone(),
+                            }));
+                        } else {
+                            proof.check(first, &Default::default())?;
+                        }
+                        Ok(required)
+                    })
             } else {
                 pattern::cover(first, patterns.iter().map(|(p, g)| (p, *g)))
                     .map(|()| Default::default())
             };
+            if matches!(mode, Values::Tag { fallback: true, .. }) {
+                // Coverage of this column may not assume a field is
+                // present when a later arm also accepts its absence.
+                let covered = match coverage {
+                    Ok(required) => required.is_empty(),
+                    Err(error) if error.cause == Cause::NonExhaustiveCase => false,
+                    Err(error) => {
+                        self.schedule.invalid = Some(self.d.locate(first, error));
+                        return None;
+                    }
+                };
+                return Some(ArmResult {
+                    exit: None,
+                    covered,
+                });
+            }
             let required = coverage
                 .map_err(|err| {
                     self.schedule.invalid = Some(self.d.locate(first, err));
@@ -839,8 +959,9 @@ impl<'lib> Source<'_, 'lib> {
                 }
             }
         }
-        Some(
-            if typed
+        Some(ArmResult {
+            covered: true,
+            exit: if typed
                 && (!structured || tuple_completion || record_completion)
                 && (final_binder || boolean_completion)
             {
@@ -848,7 +969,7 @@ impl<'lib> Source<'_, 'lib> {
             } else {
                 None
             },
-        )
+        })
     }
 
     fn direct_catch_permission(&self, target: &Node) -> Option<&Permission> {
@@ -985,7 +1106,15 @@ impl<'lib> Source<'_, 'lib> {
         if h.values.is_empty() {
             self.g.flow(value, result);
         } else {
-            self.value_arms(&h.values, value, result, now, position, context, false)?;
+            self.value_arms(
+                &h.values,
+                value,
+                result,
+                now,
+                position,
+                context,
+                Values::Catch,
+            )?;
         }
         let mut handled = Vec::new();
         let mut paths = Vec::new();
@@ -1079,6 +1208,7 @@ impl<'lib> Source<'_, 'lib> {
             // the next alternative, even across a recursive call.
             let bind = |g: &mut Graph, env: &mut HashMap<String, Id>| {
                 reply.map(|reply| {
+                    g.settle(reply);
                     let raw = if payload_port.is_some() || reply_port.is_some() {
                         g.suffix(action, Resume::Arm(clause.key))
                     } else {
@@ -1191,9 +1321,77 @@ pub(super) fn resolve(
 ) -> Option<bool> {
     let valid = solve_body(d, locals, g, dots, schedule)?;
     if valid {
-        exportable(d, g, schedule)?;
+        check_defaults(d, g, schedule)?;
     }
     Some(valid)
+}
+
+// Conflicting lower bounds refute an otherwise unresolved selector.
+// Keep the written dot site even for an unused function.
+fn reject_joined_position(
+    d: &Driver<'_>,
+    g: &Graph,
+    solved: &Graph,
+    dots: &[Dot],
+    schedule: &mut Schedule,
+) -> bool {
+    let mut budget = TREE_LIMIT;
+    for dot in dots {
+        let Field::Index(index) = dot.key else {
+            continue;
+        };
+        if g.field_writes.contains(&dot.result) {
+            continue;
+        }
+        let Some(conflict) = solved.joined_position_conflict(dot.value, index, &mut budget) else {
+            continue;
+        };
+        let mut issue = mismatch(&dot.node);
+        issue.shape = Some(Box::new(ShapeMismatch {
+            actual: match conflict {
+                graph::PositionConflict::ShortTuple(width) => format!(
+                    "tuple with {width} positional field{}",
+                    if width == 1 { "" } else { "s" }
+                ),
+                graph::PositionConflict::NonTuple => "value without positional fields".into(),
+                graph::PositionConflict::MixedArity { shorter, longer } => {
+                    format!("tuples with {shorter} and {longer} positional fields")
+                }
+            },
+            required: if matches!(conflict, graph::PositionConflict::MixedArity { .. }) {
+                format!("a single tuple arity for field .{index}")
+            } else {
+                format!("tuple field .{index}")
+            },
+            related: None,
+        }));
+        schedule
+            .invalid
+            .get_or_insert_with(|| d.locate(&dot.node, issue));
+        return true;
+    }
+    false
+}
+
+pub(super) fn missing_display(d: &Driver<'_>, g: &Graph, id: Id) -> bool {
+    // Display may remain a residual on an open function. It has no
+    // fallback on closures or on user structs without their own method.
+    g.is_arrow(id)
+        || g.declared_owner(id)
+            .is_some_and(|owner| d.attached.display_for(owner).is_none())
+}
+
+fn finish_graph(g: &mut Graph, positions: &[graph::Position<Id>]) -> Option<bool> {
+    for (field, uses) in std::mem::take(&mut g.field_uses) {
+        for target in uses.reads {
+            g.flow(field, target);
+        }
+    }
+    for slot in positions {
+        g.position_input(slot.result);
+    }
+    g.release_methods();
+    g.solve()
 }
 
 pub(super) fn solve_body(
@@ -1203,7 +1401,12 @@ pub(super) fn solve_body(
     mut dots: Vec<Dot>,
     schedule: &mut Schedule,
 ) -> Option<bool> {
+    g.plan_constructions(d, None);
     let mut positions = Vec::new();
+    // The input shortcut commits a graph that has already passed the final solve.
+    let mut finished = false;
+    // No selection of the previous wave could add a member any more.
+    let mut settled = false;
     while !dots.is_empty()
         || !g.pending_infix.is_empty()
         || !positions.is_empty()
@@ -1218,10 +1421,11 @@ pub(super) fn solve_body(
             if g.field_writes.contains(&dot.result) {
                 return true;
             }
-            // No structural field can compete if this component has
-            // no product shape. Avoid cloning the graph just for [].
+            // A known list cannot have a competing structural index
+            // field. Include its element before a sibling product can
+            // impose a shape on the read's result at a join.
             if dot.index.is_some() {
-                if g.products.is_empty()
+                if (g.products.is_empty() || g.list_center(dot.value).is_some())
                     && d.attached
                         .explicit_index()
                         .is_none_or(|(_, c)| c.wrapper.is_none())
@@ -1232,33 +1436,10 @@ pub(super) fn solve_body(
                 }
                 return true;
             }
-            if let Field::Name(name) = &dot.key
-                && !(d.lib.standard_entry && matches!(name.as_str(), "get" | "run" | "update"))
-                && !value_method(d, name, &dot.node)
-                && !d
-                    .interfaces
-                    .as_ref()
-                    .is_some_and(|all| all.has_method(name))
-                && !d.attached.projected_fields.contains(name)
-                && !d.local_library_field(name, &dot.node)
-                && !d.effects.catalog.has_method(name)
+            if let Some(name) = structural_field(d, dot)
+                && !receivers::possible(d, &dot.node, name)
             {
-                // A scalar cannot provide a record field. Retain the missing
-                // member and its source span before solving the projection.
-                let bound = g.receiver_bound(dot.value);
-                if bound.scalars != Union::NEVER {
-                    schedule.invalid.get_or_insert_with(|| {
-                        let scalar = bound
-                            .scalars
-                            .sole_atom()
-                            .filter(|&b| bound == Bound::scalar(b));
-                        d.locate(&dot.node, missing_projection(&dot.node, name, scalar))
-                    });
-                }
-                g.note_strict_binding_field(dot.value, &dot.key, &dot.node);
-                g.note_result_field_view(dot.value, &dot.key, dot.result);
-                g.require_field(dot.value, name.clone(), dot.result);
-                g.include(dot.action, dot.now);
+                demand_field(d, g, dot, name, schedule);
                 return false;
             }
             true
@@ -1276,6 +1457,9 @@ pub(super) fn solve_body(
         }
         if positions.is_empty()
             && g.pending_infix.is_empty()
+            && !dots
+                .iter()
+                .any(|dot| matches!(&dot.key, Field::Name(name) if receivers::possible(d, &dot.node, name)))
             && let Some(signature) = roles::uniform(d, g, &dots, schedule)
         {
             for dot in &dots {
@@ -1292,10 +1476,21 @@ pub(super) fn solve_body(
             }
             break;
         }
+        if positions.is_empty()
+            && g.pending_infix.is_empty()
+            && fields::through_inputs(d, g, &dots, schedule).is_some()
+        {
+            finished = true;
+            break;
+        }
         #[cfg(test)]
         roles::tests::probe(&dots);
         let mut solved = g.probe();
+        let mut formats = false;
         for dot in &dots {
+            if let Field::Name(name) = &dot.key {
+                formats |= Formatting::method(name).is_some();
+            }
             if matches!(dot.key, Field::Index(_)) {
                 solved.tuple_reads.push(dot.value);
                 solved.position_input(dot.result);
@@ -1305,13 +1500,72 @@ pub(super) fn solve_body(
             solved.tuple_reads.push(slot.input);
             solved.position_input(slot.result);
         }
-        if !solved.solve()? {
-            g.product_error = solved.product_error;
-            g.failed_bound = solved.failed_bound;
-            g.selection_error = solved.selection_error;
-            g.order_error = solved.order_error;
-            return Some(false);
+        match solved.solve() {
+            Some(true) => {
+                if reject_joined_position(d, g, &solved, &dots, schedule) {
+                    return None;
+                }
+                if solved.conflicting_position(&positions) {
+                    return Some(false);
+                }
+            }
+            Some(false) => {
+                g.product_error = solved.product_error;
+                g.reference_operator_error = solved.reference_operator_error;
+                g.failed_bound = solved.failed_bound;
+                g.undeclared = solved.undeclared;
+                g.selection_error = solved.selection_error;
+                g.order_error = solved.order_error;
+                return Some(false);
+            }
+            None => {
+                if receivers::select_supplied_lists(d, g, &mut dots, schedule) {
+                    settled = false;
+                    continue;
+                }
+                // Numeric reads can make incompatible alternatives meet as
+                // structural equations before any dot is selected. Only
+                // on this unresolved path, try one independent probe
+                // without imposing the pending positions. Inspect
+                // only supplied alternatives to refute a demand.
+                if (!positions.is_empty()
+                    || dots.iter().any(|dot| {
+                        matches!(dot.key, Field::Index(_)) && !g.field_writes.contains(&dot.result)
+                    }))
+                    && (g.mixed_supplied_tuple_widths() || g.has_tuple_alternative())
+                {
+                    let mut alternatives = g.probe();
+                    for dot in &dots {
+                        if matches!(dot.key, Field::Index(_)) {
+                            alternatives.position_input(dot.result);
+                        }
+                    }
+                    for slot in &positions {
+                        alternatives.position_input(slot.result);
+                    }
+                    if alternatives.solve() == Some(true) {
+                        if reject_joined_position(d, g, &alternatives, &dots, schedule) {
+                            return None;
+                        }
+                        if alternatives.conflicting_position(&positions) {
+                            return Some(false);
+                        }
+                    }
+                }
+                return None;
+            }
         }
+        let wave = receivers::Wave::new(
+            d,
+            g,
+            &solved,
+            &dots,
+            g.pending_infix
+                .iter()
+                .map(|call| call.result)
+                .chain(positions.iter().map(|slot| slot.result)),
+        );
+        let mut waiting = false;
         let mut pending = Vec::new();
         let mut arithmetic = Vec::new();
         let mut folds = Vec::new();
@@ -1346,6 +1600,7 @@ pub(super) fn solve_body(
                 && let Some(method) = d.methods.get(owner, call.op.method()?)
                 && method.visible_at(&call.node)
             {
+                g.enter_module(&call.node);
                 let method = schedule.reference(g, locals, call.owner, method, None)?;
                 let fun = g.call(method, call.left, None, call.now);
                 let output = g.call(fun, call.right, None, call.now);
@@ -1355,11 +1610,57 @@ pub(super) fn solve_body(
                 g.pending_infix.push(call);
             }
         }
-        for dot in dots {
+        // An unresolved collection operation can still bind the element
+        // of its callback or index. Other dots and infix operations can
+        // instead be consumers of the string produced by .show.
+        let wait_for_element = !settled
+            && formats
+            && dots.len() > 1
+            && dots.iter().any(|dot| {
+                dot.index.is_some()
+                    || matches!(&dot.key, Field::Name(name)
+                        if d.attached.fold_method(name) || d.fold_default(name).is_some())
+            });
+        for mut dot in dots {
+            g.enter_module(&dot.node);
             if let Some((method, h)) = schedule.frozen.get(&dot.site) {
-                g.methods.push((dot.node.clone(), *method));
+                g.methods
+                    .push((dot.node.clone(), MethodPlan::Effect(*method)));
                 selected.push((dot, h.clone()));
                 continue;
+            }
+            if let Some(wave) = &wave {
+                match wave.select(d, g, &solved, &dot, settled) {
+                    receivers::Choice::Keep => {
+                        if dot.index.is_none()
+                            && !g.field_writes.contains(&dot.result)
+                            && let Some(name) = structural_field(d, &dot)
+                        {
+                            demand_field(d, g, &dot, name, schedule);
+                            projected = true;
+                            continue;
+                        }
+                    }
+                    receivers::Choice::Wait => {
+                        waiting = true;
+                        pending.push(dot);
+                        continue;
+                    }
+                    receivers::Choice::One(name) => {
+                        let (demand, supply) = receivers::boundary(d, g, &name)?;
+                        let checked = g.expected(dot.value, demand);
+                        g.flow(checked, demand);
+                        g.receiver_sites.push((dot.node.clone(), name.into()));
+                        dot.value = supply;
+                        pending.push(dot);
+                        projected = true;
+                        continue;
+                    }
+                    receivers::Choice::Ambiguous(types) => {
+                        schedule.invalid = Some(receivers::ambiguous(d, &dot, &types));
+                        return None;
+                    }
+                }
             }
             if let Some(items) = solved.products.get(&dot.value)
                 && items.contains_key(&dot.key)
@@ -1422,7 +1723,7 @@ pub(super) fn solve_body(
                     let field = data_fields::project(d, g, dot.value, owner, layout, ty, None)?;
                     if shape.quantified(ty) {
                         if let Some(uses) = g.field_uses.remove(&dot.result) {
-                            for target in uses {
+                            for target in uses.reads {
                                 let opened =
                                     data_fields::project(d, g, dot.value, owner, layout, ty, None)?;
                                 g.flow(opened, target);
@@ -1447,11 +1748,17 @@ pub(super) fn solve_body(
                 && matches!(name.as_str(), "get" | "run" | "update")
                 && solved.is_reference(dot.value)
             {
-                let method = if name == "get" {
-                    g.reference_get(dot.value)
+                let (plan, method) = if name == "get" {
+                    (MethodPlan::ReadReference, g.reference_get(dot.value))
                 } else {
-                    g.reference_update(dot.value)
+                    (MethodPlan::RunReference, g.reference_update(dot.value))
                 };
+                // Even an uncalled body must lower as a reference
+                // operation, not a record projection. Publish only the
+                // selection of a solved graph, as for effect methods.
+                if d.cps.is_some() {
+                    g.methods.push((dot.node.clone(), plan));
+                }
                 g.flow(method, dot.result);
                 g.include(dot.action, dot.now);
                 projected = true;
@@ -1461,6 +1768,20 @@ pub(super) fn solve_body(
                 field.connect(d, g, &dot, write)?;
                 projected = true;
                 continue;
+            }
+            // A closed private representation cannot turn into an open
+            // record demand in an unused function. A method with this
+            // spelling remains eligible under the ordinary dot rules.
+            if let Some(owner) = solved.declared_owner(dot.value)
+                && !d.bundled.visible(owner, &dot.node)
+                && d.shapes
+                    .get(owner)
+                    .is_some_and(|shape| shape.types.contains_key(name))
+                && !value_method(d, name, &dot.node)
+                && !d.effects.catalog.has_method(name)
+            {
+                schedule.invalid = Some(d.locate(&dot.node, mismatch(&dot.node)));
+                return Some(false);
             }
             // Assignment selects storage, never a method. Wait for
             // enclosing projections before demanding a structural field.
@@ -1565,6 +1886,14 @@ pub(super) fn solve_body(
                     return None;
                 }
                 if let Some(role) = formatting_role(d, name) {
+                    if wait_for_element
+                        && solved.declared_owner(dot.value).is_none()
+                        && solved.receiver_bound(dot.value) == Bound::default()
+                    {
+                        pending.push(dot);
+                        waiting = true;
+                        continue;
+                    }
                     g.display_sites.push(dot.node);
                     g.displays.push((dot.value, role));
                     g.supply(dot.result, Bound::scalar(Base::Str));
@@ -1572,7 +1901,7 @@ pub(super) fn solve_body(
                     projected = true;
                     continue;
                 }
-                if let Some(f) = d.methods.get("", name)
+                if let Some(f) = d.open_method(name, &dot.node)
                     && let Some(scheme) = schedule.published(f)
                 {
                     let method = scheme.instantiate(g);
@@ -1589,8 +1918,15 @@ pub(super) fn solve_body(
                 folds.push((dot, default));
                 continue;
             }
-            if !ordinary_method(d, name, &dot.node)
-                && (d.attached.index_method(name) || d.attached.has(name))
+            if (d.attached.index_method(name) || d.attached.has(name))
+                && (!ordinary_method(d, name, &dot.node)
+                    // A method of some other nominal type cannot be a
+                    // candidate for this statically known scalar.
+                    || (d.attached.scalar_methods.enabled()
+                        && solved.receiver_bound(dot.value).scalars.sole_atom().is_some_and(|b| {
+                            let role = d.attached.signature(name).map_or(attached::INDEX, |(r, _)| r.id);
+                            d.attached.scalar_methods.has_receiver(b, role)
+                        })))
             {
                 let signature = if d.attached.index_method(name) {
                     None
@@ -1624,7 +1960,8 @@ pub(super) fn solve_body(
                         Some(d.locate(&dot.node, error(&dot.node, Cause::Ambiguous(name.clone()))));
                     return None;
                 }
-                g.methods.push((dot.node.clone(), method));
+                g.methods
+                    .push((dot.node.clone(), MethodPlan::Effect(method)));
                 schedule.frozen.insert(dot.site, (method, h.clone()));
                 selected.push((dot, h));
             } else {
@@ -1646,24 +1983,62 @@ pub(super) fn solve_body(
                     let callee = scheme.instantiate(g);
                     let output = g.call(callee, dot.value, None, dot.now);
                     g.flow(output, dot.result);
+                    g.include(dot.action, dot.now);
                 } else {
-                    g.fold_method(dot.value, dot.result);
+                    dot.apply_fold(g);
                 }
-                g.include(dot.action, dot.now);
                 projected = true;
             }
             // Unrelated nominal methods must not hide a visible role.
+            // The type of a receiver that another of them computes is not
+            // known before that one has an output.
+            let mut later = Vec::new();
+            if g.has_casts() && arithmetic.len() > 1 {
+                let results = g.reached(arithmetic.iter().map(|(dot, _)| dot.result));
+                later = arithmetic
+                    .extract_if(.., |(dot, _)| solved.has_open_source(dot.value, &results))
+                    .collect();
+                if arithmetic.is_empty() {
+                    arithmetic = std::mem::take(&mut later);
+                }
+            }
+            waiting |= !later.is_empty();
+            pending.extend(later.into_iter().map(|(dot, _)| dot));
+            let calls = if arithmetic.is_empty() {
+                Default::default()
+            } else {
+                g.reference_operator_calls(&solved)
+            };
             for (dot, op) in arithmetic {
                 let method = g.callable(dot.result);
-                let output = g.arithmetic(dot.value, method.input, op.infix(), dot.site.1)?;
+                if g.select_operand(dot.result, dot.value, &solved) {
+                    g.operand_sites.push(dot.node.clone());
+                }
+                let output = g.arithmetic_member(
+                    dot.value,
+                    method.input,
+                    op.infix(),
+                    dot.site.1,
+                    &dot.node,
+                    &solved,
+                    &calls,
+                )?;
                 g.flow(output, method.output);
                 g.include(dot.action, dot.now);
                 projected = true;
             }
             // No other selection can expose another receiver. Generate
             // the same requirements as for the unambiguous operator.
-            projected |= ordinary_infix(d, g)?;
+            if !(waiting && projected) {
+                projected |= ordinary_infix(d, g)?;
+            }
         }
+        if !projected && selected.is_empty() && waiting {
+            settled = true;
+            dots = pending;
+            continue;
+        }
+        settled = false;
         if !projected && selected.is_empty() {
             // A plain value has no receiver computation to supply a
             // competing effect method. An open callback is different:
@@ -1761,16 +2136,22 @@ pub(super) fn solve_body(
         }
         dots = pending;
     }
-    for (field, uses) in std::mem::take(&mut g.field_uses) {
-        for target in uses {
-            g.flow(field, target);
-        }
-    }
-    for slot in &positions {
-        g.position_input(slot.result);
-    }
-    if !g.solve()? {
+    if (!finished && !finish_graph(g, &positions)?)
+        || g.explicit_display
+            .iter()
+            .any(|&id| missing_display(d, g, id))
+    {
         return Some(false);
+    }
+    if !g.list_cases.is_empty() {
+        let inputs = g.record_inputs();
+        for case in std::mem::take(&mut g.list_cases) {
+            let required = g.required_list_fields(&inputs, &case.open);
+            if let Err(e) = case.coverage.check(&case.site, &required) {
+                schedule.invalid = Some(d.locate(&case.site, e));
+                return None;
+            }
+        }
     }
     g.positions = positions;
     if let Err(e) = g.check_applications(d).and_then(|_| g.result_choices(d)) {
@@ -1783,16 +2164,43 @@ pub(super) fn solve_body(
     Some(true)
 }
 
-pub(super) fn exportable(d: &Driver<'_>, g: &Graph, schedule: &mut Schedule) -> Option<()> {
-    // A concrete list supplies its own implementation. An open
-    // requirement needs a visible role to name in the scheme (§6.3).
-    if g.elements
-        .iter()
-        .any(|(_, key, _)| key.as_ref().is_some_and(|k| k.declaration.is_none()))
-        && !d.attached.index_method("index")
-    {
+// No possible competing method determines this projection already.
+fn structural_field<'a>(d: &Driver<'_>, dot: &'a Dot) -> Option<&'a String> {
+    let Field::Name(name) = &dot.key else {
         return None;
+    };
+    (!(d.lib.standard_entry && matches!(name.as_str(), "get" | "run" | "update"))
+        && !value_method(d, name, &dot.node)
+        && !d
+            .interfaces
+            .as_ref()
+            .is_some_and(|all| all.has_method(name))
+        && !d.attached.projected_fields.contains(name)
+        && !d.local_library_field(name, &dot.node)
+        && !d.effects.catalog.has_method(name))
+    .then_some(name)
+}
+
+fn demand_field(d: &Driver<'_>, g: &mut Graph, dot: &Dot, name: &str, schedule: &mut Schedule) {
+    // A scalar cannot provide a record field. Retain the missing
+    // member and its source span before solving the projection.
+    let bound = g.receiver_bound(dot.value);
+    if bound.scalars != Union::NEVER {
+        schedule.invalid.get_or_insert_with(|| {
+            let scalar = bound
+                .scalars
+                .sole_atom()
+                .filter(|&b| bound == Bound::scalar(b));
+            d.locate(&dot.node, missing_projection(&dot.node, name, scalar))
+        });
     }
+    g.note_strict_binding_field(dot.value, &dot.key, &dot.node);
+    g.note_result_field_view(dot.value, &dot.key, dot.result);
+    g.require_field(dot.value, name.into(), dot.result);
+    g.include(dot.action, dot.now);
+}
+
+pub(super) fn check_defaults(d: &Driver<'_>, g: &Graph, schedule: &mut Schedule) -> Option<()> {
     if let Some(field) = g.invalid_binding_default() {
         schedule.invalid = Some(d.locate(field, mismatch(field)));
         return None;
@@ -1855,7 +2263,7 @@ fn written_display_receiver<'a>(g: &'a Graph, dot: &Dot) -> Option<&'a str> {
 }
 
 fn formatting_role(d: &Driver<'_>, name: &str) -> Option<Formatting> {
-    Formatting::method(name).filter(|role| *role == Formatting::Display || d.lib.standard_entry)
+    Formatting::method(name).filter(|role| role.available(d.lib))
 }
 
 fn value_method(d: &Driver<'_>, name: &str, site: &Node) -> bool {
@@ -1876,6 +2284,6 @@ fn ordinary_method(d: &Driver<'_>, name: &str, site: &Node) -> bool {
     d.methods.named(name).any(|(owner, f)| {
         !matches!(owner.as_str(), "str" | "list" | "result" | "opt")
             && (d.interfaces.is_none() || text::opaque(owner).is_none())
-            && f.visible_at(site)
+            && d.method_visible(owner, f, site)
     })
 }

@@ -1,0 +1,5 @@
+use std::stats::matrix::*
+my rows = (0..<96).map: \i -> (0..<96).map: \j ->
+    if i == j: 4.0 else: (i-j)*0.00390625
+my g = tcrossprod rows
+say: g[0][0] + g[7][24] + g[95][95]

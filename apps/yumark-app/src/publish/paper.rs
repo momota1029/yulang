@@ -1,23 +1,30 @@
 //! Publish the actual SVG, MathML, figures and text painted by math_pdf.
 //! Varying a choice cannot change the document outside those cells.
-use super::{escape, pack};
+use super::{Assets, escape, pack, script_tag};
 use anyhow::{Context, Result, ensure};
-use std::{
-    collections::HashSet,
-    env, fs,
-    path::{Path, PathBuf},
-    process::Command,
-};
+use std::{collections::HashSet, path::Path};
 
+mod bounded;
 mod frame;
+mod input;
+mod preset;
+pub(super) use input::editable;
+pub(super) use preset::Inputs;
+mod render;
 use frame::{Frame, Outlines};
+
+pub(super) struct Output<'a> {
+    pub strip: bool,
+    pub scripts: Option<Assets<'a>>,
+    pub data: Option<Assets<'a>>,
+}
 
 pub(super) fn build(
     source: &Path,
-    work: &Path,
+    temp: &Path,
     choices: &[String],
     initial: Option<&str>,
-    strip: bool,
+    output: Output<'_>,
 ) -> Result<String> {
     let start = match initial {
         Some(value) => {
@@ -36,57 +43,23 @@ pub(super) fn build(
             .all(|s| !s.trim().is_empty() && !s.contains('\0') && unique.insert(s)),
         "Expected distinct, nonempty choices."
     );
-    let renderer = env::var_os("MATH_PDF")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            let exe = env::current_exe().unwrap_or_default();
-            exe.parent()
-                .unwrap_or(Path::new("."))
-                .join("examples")
-                .join(format!("math_pdf{}", env::consts::EXE_SUFFIX))
-        })
-        .canonicalize()
-        .context("Build math_pdf with syntax,pdf or set MATH_PDF.")?;
-    let fonts = env::var_os("YUMARK_FONTS")
-        .map(fs::canonicalize)
-        .transpose()?;
-    let render = |i: usize| -> Result<String> {
-        // Labels are data. They are never interpolated into a manuscript.
-        let cwd = work.join(i.to_string());
-        fs::create_dir(&cwd)?;
-        if let Some(choice) = choices.get(i) {
-            fs::write(cwd.join("yumark-choice.txt"), choice)?;
-        }
-        let mut cmd = Command::new(&renderer);
-        cmd.current_dir(&cwd)
-            .arg("--html")
-            .arg(source)
-            .arg("article.html");
-        if let Some(path) = &fonts {
-            cmd.env("YUMARK_FONTS", path);
-        }
-        ensure!(cmd.status()?.success(), "math_pdf failed for choice {i}");
-        Ok(fs::read_to_string(cwd.join("article.html"))?)
-    };
-    let mut outlines = Outlines::default();
-    let mut frames = Vec::new();
-    // Keep memory and parallelism bounded even for long slider ranges.
-    for chunk in (0..choices.len().max(1)).collect::<Vec<_>>().chunks(2) {
-        std::thread::scope(|s| -> Result<()> {
-            let jobs = chunk
-                .iter()
-                .map(|&i| s.spawn(move || render(i)))
-                .collect::<Vec<_>>();
-            for job in jobs {
-                let html = job
-                    .join()
-                    .map_err(|_| anyhow::anyhow!("render thread failed"))??;
-                frames.push(Frame::read(&html, &mut outlines)?);
-            }
-            Ok(())
-        })?;
+    let (mut frames, outlines, controls) = render::frames(source, temp, choices)?;
+    if !controls.slots.is_empty() {
+        ensure!(
+            choices.is_empty() && frames.len() == 1,
+            "Expected one paper with bounded inputs."
+        );
+        return bounded::publish(frames.pop().unwrap(), outlines, controls, output);
     }
-    compose(frames, outlines, choices, start, initial.is_some(), strip)
+    compose(
+        frames,
+        outlines,
+        choices,
+        start,
+        initial.is_some(),
+        output.strip,
+        output.scripts,
+    )
 }
 
 fn compose(
@@ -96,6 +69,7 @@ fn compose(
     start: usize,
     slider: bool,
     strip: bool,
+    scripts: Option<Assets<'_>>,
 ) -> Result<String> {
     ensure!(
         frames.len() == choices.len().max(1) && start < frames.len(),
@@ -105,8 +79,12 @@ fn compose(
     for frame in &frames {
         first.check_layout(frame)?;
     }
-    let indices: Vec<_> = (0..first.cells.len())
-        .filter(|&i| frames.iter().any(|f| f.cells[i] != first.cells[i]))
+    let indices: Vec<_> = (0..first.page.cells.len())
+        .filter(|&i| {
+            frames
+                .iter()
+                .any(|f| f.page.cells[i] != first.page.cells[i])
+        })
         .collect();
     ensure!(
         !indices.is_empty() || frames.len() == 1,
@@ -126,12 +104,12 @@ fn compose(
                 (n != start).then(|| {
                     indices
                         .iter()
-                        .map(|&i| f.cells[i].as_str())
+                        .map(|&i| f.page.cells[i].as_str())
                         .collect::<String>()
                 })
             })
             .collect();
-        let (control, script) = if slider {
+        let (control, templates, js) = if slider {
             let label = escape(&choices[start])?;
             let max = choices.len() - 1;
             let bar = format!(
@@ -141,7 +119,8 @@ fn compose(
             let js = include_str!("../../web/paper/slider.js");
             (
                 bar,
-                format!("<script>(() => {{\nconst data = \"{data}\";\n{js}\n}})();</script>\n"),
+                String::new(),
+                format!("(() => {{\nconst data = \"{data}\";\n{js}\n}})();"),
             )
         } else {
             let mut bar = String::new();
@@ -157,18 +136,15 @@ fn compose(
                 extra.push_str(&format!("<template>{alt}</template>"));
             }
             let js = include_str!("../../web/paper/choices.js");
-            (
-                bar,
-                format!("{extra}<script>(() => {{\n{js}\n}})();</script>\n"),
-            )
+            (bar, extra, format!("(() => {{\n{js}\n}})();"))
         };
         let bar = format!("<nav data-choices aria-label=\"値を選択\" hidden>{control}</nav>\n");
         let first = &mut frames[start];
-        first.controls(index, &bar)?;
+        first.controls(index, &bar, include_str!("../../web/paper/choices.css"))?;
         for i in indices {
-            first.cells[i] = first.cells[i].replacen(' ', " data-choice-cell ", 1);
+            first.page.cells[i] = first.page.cells[i].replacen(' ', " data-choice-cell ", 1);
         }
-        host = script;
+        host = format!("{templates}{}\n", script_tag(scripts, &js)?);
     }
     frames.swap_remove(start).finish(&outlines, &host)
 }
@@ -191,6 +167,7 @@ mod tests {
             0,
             false,
             false,
+            None,
         )
     }
     #[test]
@@ -218,6 +195,7 @@ mod tests {
             1,
             true,
             true,
+            None,
         )
         .unwrap();
         assert!(html.contains("value=\"1\"") && html.contains(">b</span>"));

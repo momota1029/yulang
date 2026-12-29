@@ -21,12 +21,13 @@ struct Lecture {
     before: f64,
     after: f64,
     alone: f64,
-    headings: BTreeMap<&'static str, bool>,
+    headings: BTreeMap<&'static str, (&'static str, u8, bool)>,
+    rules: BTreeMap<&'static str, String>,
     has_mark: bool,
     running: bool,
 }
 
-fn decimal(n: f64) -> String {
+pub(super) fn decimal(n: f64) -> String {
     format!("{n:.5}")
         .trim_end_matches('0')
         .trim_end_matches('.')
@@ -70,10 +71,15 @@ impl Native {
             return None;
         }
         let stock = value("stock")?;
-        if !matches!(
-            stock,
-            "a3" | "a4" | "a5" | "a6" | "b4" | "b5" | "b6" | "letter" | "legal"
-        ) {
+        let class_stock = value("class_stock").unwrap_or(stock);
+        let valid = |name: &str| {
+            matches!(
+                name,
+                "a3" | "a4" | "a5" | "a6" | "b4" | "b5" | "b6" | "letter" | "legal"
+            )
+        };
+        if !valid(class_stock) || !(valid(stock) || matches!(stock, "iso-b4" | "iso-b5" | "iso-b6"))
+        {
             return None;
         }
         let em = length("em")?;
@@ -106,7 +112,7 @@ impl Native {
         if !(0.8..=4.31).contains(&mag) || (!true_paper && (scaled - mag).abs() > 1e-5) {
             return None;
         }
-        write!(options, "{size}pt,{stock}paper").unwrap();
+        write!(options, "{size}pt,{class_stock}paper").unwrap();
         if flag("landscape") {
             options.push_str(",landscape");
         }
@@ -138,6 +144,13 @@ impl Native {
                 _ => "",
             });
         }
+        // At non-unit magnification jsclasses knows the physical paper
+        // size before it divides the dimensions by \mag. Let that special
+        // stand: hyperref's second special uses rounded, scaled lengths.
+        let class_paper = up && true_paper && !flag("geometry") && (mag - 1.).abs() > 1e-5;
+        if class_paper {
+            options.push_str(",papersize");
+        }
         let mut preamble = format!(
             "% !TeX program = {engine}\n\\documentclass[{options}]{{{prefix}{}}}\n",
             class.name(),
@@ -145,11 +158,20 @@ impl Native {
         let mm = |n: f64| decimal(n / (MM * mag));
         let pt = |n: f64| decimal(n / (PT * mag));
         let mut heads = String::new();
-        running::headers(&mut heads, f, leading, true)?;
+        running::headers(&mut heads, f, leading, Some(mag))?;
         let mut geometry = Vec::new();
         if flag("geometry") {
             if true_paper && (mag - 1.).abs() > 1e-5 {
                 geometry.push("truedimen".to_string());
+            }
+            // Preserve the class grid if geometry selects another stock.
+            // jsclasses b5paper is JIS, geometry b5paper is ISO.
+            match stock {
+                "b4" | "b5" | "b6" => geometry.push(format!("{stock}j")),
+                _ if stock.strip_prefix("iso-").unwrap_or(stock) != class_stock => geometry.push(
+                    format!("{}paper", stock.strip_prefix("iso-").unwrap_or(stock)),
+                ),
+                _ => {}
             }
             let left = length("left")?;
             let top = length("top")?;
@@ -167,22 +189,35 @@ impl Native {
                     geometry.push(format!("{edge}={}mm", mm(n)));
                 }
             }
+            if flag("setfooter") {
+                geometry.push(format!("footskip={}mm", mm(length("footskip")?)));
+            }
+            if flag("setheader") && heads.is_empty() {
+                geometry.push(format!("headsep={}mm", mm(length("headsep")?)));
+            }
+        } else {
+            // A running head does not imply a geometry layout. Loading
+            // geometry here would reset the class grid and parse jsclasses'
+            // bare papersize option as a key missing its value.
+            for (name, explicit) in [
+                ("headheight", f.contains_key("headheight")),
+                ("headsep", flag("setheader")),
+                ("footskip", flag("setfooter")),
+            ] {
+                if explicit {
+                    writeln!(
+                        preamble,
+                        r"\setlength{{\{name}}}{{{}pt}}",
+                        pt(length(name)?)
+                    )
+                    .unwrap();
+                }
+            }
         }
-        if flag("setfooter") {
-            geometry.push(format!("footskip={}mm", mm(length("footskip")?)));
+        if !geometry.is_empty() {
+            writeln!(preamble, r"\usepackage[{}]{{geometry}}", geometry.join(",")).unwrap();
         }
-        if flag("setheader") && heads.is_empty() {
-            geometry.push(format!("headsep={}mm", mm(length("headsep")?)));
-        }
-        if !geometry.is_empty() || !heads.is_empty() {
-            let opts = if geometry.is_empty() {
-                String::new()
-            } else {
-                format!("[{}]", geometry.join(","))
-            };
-            writeln!(preamble, r"\usepackage{opts}{{geometry}}").unwrap();
-            preamble.push_str(&heads);
-        }
+        preamble.push_str(&heads);
         if heads.is_empty() && value("numbering") == Some("none") {
             preamble.push_str("\\pagestyle{empty}\n");
         }
@@ -243,6 +278,7 @@ impl Native {
                 after: skip("rule_after"),
                 alone: skip("rule_only"),
                 headings: BTreeMap::new(),
+                rules: BTreeMap::new(),
                 has_mark: false,
                 running: !heads.is_empty(),
             })
@@ -250,6 +286,12 @@ impl Native {
             None
         };
         preamble.push_str("\\usepackage{graphicx,tikz,booktabs}\n");
+        if up {
+            // Match the Japanese faces of the native preview. A system
+            // dvipdfmx map may only reference unembedded printer fonts.
+            // Keep the Latin family and mathematical alphabets independent.
+            preamble.push_str("\\usepackage[haranoaji,noalphabet]{pxchfon}\n");
+        }
         if value("tag") == Some("sans") {
             let ink = value("blueink")
                 .filter(|s| s.len() == 6 && s.bytes().all(|c| c.is_ascii_hexdigit()))
@@ -263,16 +305,48 @@ impl Native {
             )
             .unwrap();
         }
-        if lecture.is_some() {
-            preamble.push_str("\\usepackage[nostruts]{titlesec}\n");
+        if class_paper {
+            preamble.push_str("\\usepackage[hidelinks,setpagesize=false]{hyperref}\n");
+        } else {
+            preamble.push_str("\\usepackage[hidelinks]{hyperref}\n");
         }
-        preamble.push_str("\\usepackage[hidelinks]{hyperref}\n");
         if up {
             preamble.push_str("\\usepackage{pxjahyper}\n");
         }
-        // Allow a further line-breaking pass with the normal character
-        // sizes when long inline math leaves no suitable break.
-        preamble.push_str("\\emergencystretch=2em\n");
+        if let Some(field) = value("broken") {
+            let penalty =
+                yu_core::typeset::pdf::mixed::book::BreakPolicy::parse_broken_penalty(field)?;
+            writeln!(preamble, "\\brokenpenalty={penalty}").unwrap();
+        }
+        if let Some(field) = value("penalties") {
+            use super::super::ParagraphPenalties;
+            super::super::paragraph_penalties(
+                &mut preamble,
+                ParagraphPenalties::parse(field).ok()?,
+                ParagraphPenalties::LATEX,
+            );
+        }
+        if let Some(field) = value("linecosts") {
+            super::super::line_settings(
+                &mut preamble,
+                super::super::LineSettings::parse(field).ok()?,
+            );
+        }
+        // A forced extra pass can make upLaTeX choose an overlong line
+        // next to inline math. Keep jsclasses' normal setting unless the
+        // author opted into an allowance.
+        if let Some(em) = length("emergency") {
+            writeln!(
+                preamble,
+                r"\setlength{{\emergencystretch}}{{{}em}}",
+                decimal(em)
+            )
+            .unwrap();
+        } else if !up {
+            // LuaTeX-ja can have very little stretchable space around
+            // inline code in an otherwise Japanese paragraph.
+            preamble.push_str("\\emergencystretch=3em\n");
+        }
         if class == Class::Article && value("equations") != Some("document")
             || value("equations") == Some("section")
         {
@@ -292,6 +366,9 @@ impl Native {
 }
 
 impl ArticlePage {
+    pub(in super::super) fn compact_bibliography(&self) -> bool {
+        self.class == Class::Article && self.native.as_ref().is_some_and(|n| n.lecture.is_some())
+    }
     // The panel stream gives drawing coordinates in thousandths of
     // the manuscript's design unit. jsclasses can select a different
     // text em and may also magnify the DVI as a whole.
@@ -303,26 +380,42 @@ impl ArticlePage {
         &mut self,
         role: Option<&str>,
         command: &'static str,
-        numbered: bool,
-    ) -> Option<String> {
+        hidden_number: bool,
+    ) -> Option<(&'static str, String, bool)> {
         let lecture = self.native.as_mut()?.lecture.as_mut()?;
         let (role, mark) = role?.split_once(' ').unwrap_or((role?, ""));
-        if !matches!(role, "unit" | "unit-short" | "unit-first")
-            || !matches!(command, "section" | "subsection" | "subsubsection")
-        {
+        if !matches!(role, "unit" | "unit-short" | "unit-first") {
             return None;
         }
-        lecture.headings.entry(command).or_insert(numbered);
-        if !mark.is_empty() && role == "unit" {
+        let (name, level) = match command {
+            "section" if hidden_number => ("lessonhead", 1),
+            "subsection" if hidden_number => ("sublessonhead", 2),
+            "subsubsection" if hidden_number => ("subsublessonhead", 3),
+            "section" if role == "unit-first" => ("firsthead", 1),
+            "section" => ("parthead", 1),
+            "subsection" => ("subparthead", 2),
+            "subsubsection" => ("subsubparthead", 3),
+            _ => return None,
+        };
+        lecture
+            .headings
+            .insert(name, (command, level, hidden_number));
+        let mark = if !mark.is_empty() && matches!(role, "unit" | "unit-short") {
             lecture.has_mark = true;
-            return Some(format!("\\markboth{{{}}}{{}}\n", running::label(mark)?));
-        }
-        Some(String::new())
+            format!("\\markboth{{{}}}{{}}\n", running::label(mark)?)
+        } else {
+            String::new()
+        };
+        Some((name, mark, role == "unit"))
     }
 
-    pub(in super::super) fn lecture_rule(&self, data: &str, after_heading: bool) -> Option<String> {
-        let native = self.native.as_ref()?;
-        let lecture = native.lecture.as_ref()?;
+    pub(in super::super) fn lecture_rule(
+        &mut self,
+        data: &str,
+        after_heading: bool,
+    ) -> Option<String> {
+        let native = self.native.as_mut()?;
+        let lecture = native.lecture.as_mut()?;
         let before = if after_heading {
             lecture.before
         } else {
@@ -330,12 +423,22 @@ impl ArticlePage {
         };
         let rule = super::super::panels::horizontal_rule(data, native.mag as f32, Some(self.width))
             .ok()?;
-        Some(format!(
-            "\\par\\vspace{{{}bp}}{}\\vspace{{{}bp}}\n",
+        let code = format!(
+            "\\par\\vspace{{{}bp}}{}\\vspace{{{}bp}}",
             decimal(before),
             rule.trim().strip_prefix(r"\par")?,
             decimal(lecture.after)
-        ))
+        );
+        let name = if after_heading && lecture.before != lecture.alone {
+            "headruleline"
+        } else {
+            "breakline"
+        };
+        if lecture.rules.entry(name).or_insert_with(|| code.clone()) == &code {
+            Some(format!("\\{name}\n"))
+        } else {
+            Some(format!("{code}\n"))
+        }
     }
 
     pub(in super::super) fn native_preamble(&self, document: &str) -> Option<String> {
@@ -352,15 +455,55 @@ impl ArticlePage {
         }
         if let Some(lecture) = &native.lecture {
             let size = if lecture.large { "LARGE" } else { "Large" };
-            for (cmd, &numbered) in &lecture.headings {
-                let label = if numbered {
-                    format!("\\the{cmd}")
-                } else {
-                    String::new()
-                };
-                let gap = if numbered { "1em" } else { "0pt" };
-                writeln!(out,r"\titleformat{{\{cmd}}}{{\sffamily\gtfamily\bfseries\color[HTML]{{{}}}\{size}}}{{{label}}}{{{gap}}}{{}}
-\titlespacing*{{\{cmd}}}{{0pt}}{{0pt}}{{0pt}}",lecture.color).unwrap();
+            // Only replace the heading of this local bibliography. In
+            // particular, ordinary \section and subsequent lists keep
+            // their class definitions and the running mark is untouched.
+            if document.contains(r"\compactreferences") {
+                writeln!(
+                    out,
+                    r"\usepackage{{etoolbox}}
+\makeatletter
+\newcommand{{\compactreferences}}{{%
+  \patchcmd{{\thebibliography}}{{\section*{{\refname}}}}{{%
+    \par\addvspace{{1.55ex plus .6ex}}\noindent
+    {{\sffamily\bfseries\gtfamily\color[HTML]{{{}}}\refname}}\par\nobreak\vspace{{.2ex}}}}{{}}{{}}%
+  \let\@mkboth\@gobbletwo}}
+\makeatother",
+                    lecture.color
+                )
+                .unwrap();
+            }
+            // Keep section numbers, bookmarks and running marks live without
+            // changing the class's own \section in the same manuscript.
+            if !lecture.headings.is_empty() {
+                out.push_str("\\makeatletter\n");
+                for (&name, &(cmd, level, hidden_number)) in &lecture.headings {
+                    let face = if name == "firsthead" {
+                        ""
+                    } else {
+                        r"\sffamily"
+                    };
+                    if hidden_number {
+                        // The author's heading is unprinted only as to
+                        // its number. The label still names a section.
+                        writeln!(
+                            out,
+                            r"\newcommand{{\{name}}}[1]{{%
+  \par\refstepcounter{{{cmd}}}%
+  \pdfbookmark[{level}]{{#1}}{{lesson-\theH{cmd}}}%
+  {{\normalfont{face}\gtfamily\bfseries\color[HTML]{{{}}}\{size}\noindent #1\par}}}}",
+                            lecture.color
+                        )
+                        .unwrap();
+                        continue;
+                    }
+                    writeln!(out,r"\newcommand{{\{name}}}{{\@startsection{{{cmd}}}{{{level}}}{{\z@}}{{\z@}}{{\z@}}%
+  {{\normalfont{face}\gtfamily\bfseries\color[HTML]{{{}}}\{size}}}}}",lecture.color).unwrap();
+                }
+                out.push_str("\\makeatother\n");
+            }
+            for (name, rule) in &lecture.rules {
+                writeln!(out, r"\newcommand{{\{name}}}{{{rule}}}").unwrap();
             }
             if lecture.has_mark && lecture.running && !out.contains(r"\fancyhead[R]") {
                 out.push_str("\\fancyhead[R]{\\small\\gtfamily\\leftmark}\n");
@@ -368,9 +511,6 @@ impl ArticlePage {
         }
         if document.contains(r"\begin{yuClaim}") {
             out.push_str("\\newcommand{\\yuHeadingFont}{\\headfont}\n");
-        }
-        if self.class == Class::Book && document.contains(r"\begin{abstract}") {
-            out.push_str("\\providecommand{\\abstractname}{Abstract}\n\\newenvironment{abstract}{\\begin{quotation}\\noindent\\textbf{\\abstractname}\\par}{\\end{quotation}}\n");
         }
         Some(out)
     }

@@ -1,0 +1,234 @@
+// The drawing, sound and physics tools used by a typical frame.
+use std::mark::drawing::{
+    *, point, pt, offset, ink, fill, paint, pen, circle, rect, line, polyline, polygon, text_at
+}
+use std::window::{*, tone, play_wav, key_state}
+use std::physics::{*, body, bounds, impact, arena, ball, peg}
+use std::game::timeline::{
+    playback, time_scale, history, timeline, remember, rewind, replay_step, replay_start,
+    seek_snapshot, branch_here
+}
+use std::game::sprites::{sprite, pixels, load_png, sprite_sheet, sprite_at, animation_frame}
+use std::game::tiles::{
+    tile_map, tilemap, tile_code, tile_center, tile_cell, tile_at, replace_tile, tile_rows,
+    tile_entries, tile_region
+}
+pub use point
+pub use pt
+pub use offset
+pub use ink
+pub use fill
+pub use paint
+pub use pen
+pub use circle
+pub use rect
+pub use line
+pub use polyline
+pub use polygon
+pub use text_at
+pub use tone
+pub use play_wav
+pub use key_state
+pub use body
+pub use bounds
+pub use impact
+pub use arena
+pub use ball
+pub use peg
+pub use playback
+pub use time_scale
+pub use history
+pub use timeline
+pub use remember
+pub use rewind
+pub use replay_step
+pub use replay_start
+pub use seek_snapshot
+pub use branch_here
+pub use sprite
+pub use pixels
+pub use load_png
+pub use sprite_sheet
+pub use sprite_at
+pub use animation_frame
+pub use tile_map
+pub use tilemap
+pub use tile_code
+pub use tile_center
+pub use tile_cell
+pub use tile_at
+pub use replace_tile
+pub use tile_rows
+pub use tile_entries
+
+// Opt in once per frame. The native window checks the two source files
+// in the background and publishes a ready revision only on this request.
+pub watch_rules(directory:str) =
+    std::window::host::surface::exchange: "watch_rules " + directory
+
+// Arguments are words. A missing answer leaves the game's own rule in charge.
+pub rule_value(request:str) =
+    my answer = std::window::host::surface::exchange: "rule_value " + request
+    my (ok,value) = builtin::str_decimal answer
+    if ok: just value else: nil
+
+// time_ms is the window clock. dt is the admitted interval in seconds.
+// steps counts whole ticks, including time carried from previous frames.
+pub struct game_frame {
+    width:int, height:int, time_ms:int, dt:float, steps:int,
+    mouse:opt point, click:opt point, keys:key_state
+}
+
+my includes(names:list str, key:str) = case names:
+    [] -> false
+    [name,..rest] -> name == key or includes rest key
+-- 入力を読み取った時点でキーを押し続けているかを調べる。
+pub held(f:game_frame, key:str) = includes f.keys.held key
+-- 前回の読み取りから今回までにキーが押されたかを調べる。
+pub pressed(f:game_frame, key:str) = includes f.keys.pressed key
+-- 前回の読み取りから今回までにキーが離されたかを調べる。
+pub released(f:game_frame, key:str) = includes f.keys.released key
+
+pub background(f:game_frame, color) =
+    fill color: rect(pt 0 0,pt f.width f.height)
+
+// A custom loop can share the same clock without giving up control of
+// input or presentation. Start with zero carry, then pass carry_ms back.
+my tick_ms = 10
+pub step_seconds = tick_ms/1000.0
+pub struct timing {dt:float, steps:int, carry_ms:int}
+-- 経過時間を0～50ミリ秒に収め、前回の端数を足して10ミリ秒の更新回数と次の端数を返す。
+pub frame_timing(elapsed_ms:int, carry_ms:int) =
+    if carry_ms < 0 or not (carry_ms < tick_ms):
+        builtin::abort "game: expected a carry of 0 to 9 milliseconds"
+    my ms = if elapsed_ms < 0: 0 else if elapsed_ms > 50: 50 else: elapsed_ms
+    my budget = carry_ms + ms
+    timing {dt:ms/1000.0, steps:std::int::div budget tick_ms, carry_ms:std::int::mod budget tick_ms}
+
+pub advance_frame(f:game_frame, room:bounds, disks:list body) =
+    advance_steps room step_seconds f.steps disks
+
+// The same test works for a cursor sample and a queued button press.
+-- 点が円の内側にあるかを調べる。円周上の点には false を返す。
+pub inside_disk(p:point, disk:body) =
+    my dx = p.x-disk.center.x
+    my dy = p.y-disk.center.y
+    dx*dx+dy*dy < disk.radius*disk.radius
+
+// Advance the clock before entering the user's drawing so that next
+// skips this picture without charging the same time to another frame.
+-- 指定した大きさの窓を開き、フレームごとに入力と時刻を render に渡してゲーム画面を描く。
+pub game(width:int, height:int, render:game_frame -> [canvas,speaker,loop] _) =
+    window width height:
+        my $previous = -1
+        my $carry = 0
+        for _ in 0..:
+            my now = next_frame()
+            my elapsed = if $previous < 0: 0 else: now-$previous
+            my clock = frame_timing elapsed $carry
+            &previous = now
+            &carry = clock.carry_ms
+            my f = game_frame {width, height, time_ms:now, dt:clock.dt, steps:clock.steps,
+                                mouse:hover(), click:poll_click(), keys:poll_keys()}
+            present: drawing width height: render f
+
+// The center in world coordinates maps to the anchor on the screen.
+pub struct camera {center:point, anchor:point, zoom:float}
+-- 指定したワールド座標を画面の中央に置くカメラを作る。
+pub follow({zoom=1.0}, f:game_frame, center:point) =
+    camera {center, anchor:pt(f.width/2,f.height/2), zoom}
+
+pub scroll(c:camera, dx:float, dy:float) =
+    camera {center:offset c.center dx dy, anchor:c.anchor, zoom:c.zoom}
+
+my magnification(c:camera) =
+    if not (c.zoom > 0 and c.zoom-c.zoom == 0):
+        builtin::abort "camera: expected positive finite zoom"
+    c.zoom
+
+my projection(c:camera) =
+    my k = magnification c
+    matrix(k,0,0,k,c.anchor.x-k*c.center.x,c.anchor.y-k*c.center.y)
+
+-- カメラを通してワールド座標を画面座標に変換する。
+pub on_screen(c:camera, p:point) = transform projection(c) p
+-- クリック位置などの画面座標をワールド座標に戻す。
+pub in_world(c:camera, p:point) =
+    my k = magnification c
+    offset(c.center,(p.x-c.anchor.x)/k,(p.y-c.anchor.y)/k)
+
+pub with_camera(c:camera, body:[canvas] _) = scope projection(c) body
+
+pub draw_map(f:game_frame, cam:camera, grid:tile_map) =
+    my lo = in_world cam: pt 0 0
+    my hi = in_world cam: pt f.width f.height
+    with_camera cam: tile_region grid lo hi
+
+// Capture the fields once when the selection changes. Drawing a paused
+// frame only reads these values, even if a field came from a live rule.
+pub struct inspection {title:str, fields:list (str,str)}
+my header = 48
+my row_height = 28
+pub inspector_height(info:inspection) = header + row_height*builtin::length(info.fields) + 8
+
+-- 左上の位置と幅を指定して、ゲームが選んだ項目と値を二列で描く。
+pub draw_inspector(origin:point, width:float, info:inspection) =
+    my height = inspector_height info
+    my cream = ink 255 242 208
+    my mint = ink 117 232 195
+    my ice = ink 172 199 230
+    my band y h color = fill color: rect(offset origin 0 y,offset(origin,width,y+h))
+    my label(s:str) = (s.split "\t").join " "
+    band 0 height: ink 29 38 69
+    band 0 3 mint
+    text_at(size=18,ink=mint,align="start",offset origin 14 25,label info.title)
+    for i in 0..<builtin::length info.fields:
+        my (name,value) = info.fields[i]
+        my y = header+i*row_height
+        if std::int::mod i 2 == 0: band y row_height: ink 41 55 91
+        text_at(size=14,ink=ice,align="start",offset(origin,14,y+14),label name)
+        text_at(size=14,ink=cream,align="end",offset(origin,width-14,y+14),label value)
+    ()
+
+// A disabled button keeps its place in the row. The caller decides
+// which value a click returns and what to do with it.
+pub struct inspector_button 'a {start:point, finish:point, label:str, action:opt 'a}
+pub inspector_button_height = 30
+
+-- 左上の位置と幅を指定する。操作に nil を渡すとボタンを無効にする。
+pub inspector_control(origin:point, width:float, label:str, action:opt 'a) =
+    if not (width > 0): builtin::abort "inspector: expected positive button width"
+    my finish = offset origin width inspector_button_height
+    inspector_button {start:origin,finish,label,action}
+
+-- ボタンを押したときの値を返す。範囲外や無効なボタンでは nil を返す。
+pub inspector_action_at(button:inspector_button 'a, p:point) =
+    my a = button.start
+    my b = button.finish
+    if not (p.x < a.x or p.y < a.y) and p.x < b.x and p.y < b.y: button.action
+    else: nil
+
+-- ポインタが重なるボタンを強調する。描画だけでは操作を実行しない。
+pub draw_inspector_button(button:inspector_button 'a, mouse:opt point) =
+    my a = button.start
+    my b = button.finish
+    my hover = case mouse:
+        just p -> inspector_action_at button p
+        nil -> nil
+    my mint = ink 117 232 195
+    my (bg,fg) = case button.action:
+        nil -> (ink 41 55 91,ink 127 147 180)
+        just _ -> case hover:
+            just _ -> (mint,ink 29 38 69)
+            nil -> (ink 61 81 121,mint)
+    fill bg: rect a b
+    my center = pt((a.x+b.x)/2,(a.y+b.y)/2)
+    text_at(size=14,ink=fg,center,(button.label.split "\t").join " ")
+
+// The returned scene is passed to the next frame. Use an ordinary enum
+// to give the title, the level and the result different state.
+-- 初期状態からゲームを始め、render が返した状態を次のフレームに渡す。
+pub scenes(width:int, height:int, initial, render:_ -> [canvas,speaker,loop] _) =
+    my $scene = initial
+    game width height: \f ->
+        &scene = render (f,$scene)

@@ -1,0 +1,51 @@
+use std::mark::movie::*
+use std::mark::drawing::*
+use std::mark::plot::*
+
+// Both strokes use exactly the points printed on the page.
+my ocean = ink 10 23 45
+my mint = ink 72 234 209
+my gold = ink 255 179 94
+my white = ink 240 246 255
+my muted = ink 167 191 221
+my grid = pen(width=36, ink 33 54 80)
+my axes_ink = pen(width=55, ink 59 83 112)
+my guide = pen(width=133, ink 65 95 128)
+my curve(t:float) = pt(31000+22500*cos_deg(3*t), 17300-9420*sin_deg(2*t))
+my first = samples 360 0 180 curve
+my second = samples 360 180 360 curve
+
+my sheet = drawing 62000 34000:
+    fill ocean: rect(pt(0,0),pt(62000,34000))
+    text_at(align="start",ink=white,size=2300,pt(4500,3900),"リサージュ曲線")
+    text_at(align="end",ink=muted,size=1400,pt(57500,3900),"Yulang   /   Yumark")
+    for i in 0..12:
+        my x = 8500+3750*i
+        paint grid: line(pt(x,6200),pt(x,28400))
+    for j in 0..6:
+        my y = 7880+3140*j
+        paint grid: line(pt(6000,y),pt(56000,y))
+    paint axes_ink: line(pt(4500,17300),pt(57500,17300))
+    paint axes_ink: line(pt(31000,5800),pt(31000,28800))
+    paint guide: polyline first
+    paint guide: polyline second
+    fill mint: circle(pt(4900,30600),270)
+    text_at(align="start",ink=white,size=1300,pt(5750,30600),"0 - 180°")
+    fill gold: circle(pt(13400,30600),270)
+    text_at(align="start",ink=white,size=1300,pt(14250,30600),"180 - 360°")
+    text_at(align="end",ink=muted,size=1350,pt(57500,30600),"x = cos(3t)       y = sin(2t)")
+
+write_movie(bpm=120,hosts=false,manuscript::get())
+
+...
+
+\scene:
+    \sheet;
+
+\cover()
+
+\trace(ink=mint,width=3,first)
+
+\trace(ink=gold,width=3,second)
+
+\hold(4)

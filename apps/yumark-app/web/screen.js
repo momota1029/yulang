@@ -168,10 +168,25 @@ function stop(message) {
     error(message);
 }
 
+function runtimeFailed() {
+    // Keep the first event and any newer drafts until the user can
+    // fetch both parts. No worker has committed a change yet.
+    error("計算用ファイルを読み込めません。");
+    statusLine.textContent = "未反映";
+    const retry = element("button", "retry", "再試行");
+    retry.onclick = () => {
+        retry.remove();
+        error("");
+        statusLine.textContent = "準備中";
+        loadRuntime();
+    };
+    alertBox.append(retry);
+}
+
 function boot(source, parts) {
-    const url = URL.createObjectURL(new Blob([source], {type: "text/javascript"}));
+    const inline = typeof source === "string";
+    const url = inline ? URL.createObjectURL(new Blob([source], {type: "text/javascript"})) : source.url;
     try {
-        // Classic workers also support a file: page with an opaque origin.
         worker = new Worker(url);
         worker.onerror = event => stop(event.message || "アプリを起動できません。");
         worker.onmessage = receive;
@@ -179,7 +194,7 @@ function boot(source, parts) {
     } catch (e) {
         stop(String(e));
     } finally {
-        URL.revokeObjectURL(url);
+        if (inline) URL.revokeObjectURL(url);
     }
 }
 

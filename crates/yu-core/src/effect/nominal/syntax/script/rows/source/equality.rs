@@ -9,7 +9,7 @@ impl Driver<'_> {
     ) -> Check<Vec<usize>> {
         let shape = self.shapes[owner].clone();
         let layout = self.attached.layouts[owner].clone();
-        let mut g = Graph::with_casts(self);
+        let mut g = Graph::with_casts(self, &body.expr);
         let variables: Vec<_> = (0..layout.arity).map(|_| g.port()).collect();
         let mut fields = Product::new();
         for (name, ty) in &shape.ordered {
@@ -54,7 +54,7 @@ impl Driver<'_> {
                 {
                     continue;
                 }
-                let mut probe = Graph::with_outputs(&self.attached);
+                let mut probe = Graph::with_outputs(&self.attached, &self.effects.catalog);
                 let id = probe.port();
                 if annotate_value(self, &mut probe, id, ty, true).is_none() {
                     continue;
@@ -72,6 +72,7 @@ impl Driver<'_> {
                                 field: field.clone(),
                             },
                             constructor: None,
+                            operation: None,
                             shape: None,
                             origins: None,
                         },
@@ -131,13 +132,13 @@ impl Driver<'_> {
             return Err(err);
         }
         if solved != Some(true)
-            || !g.visible(now).is_empty()
             || !g.leaf(out)
             || g.selection_error.is_some()
             || variables.iter().any(|&v| !g.unconstrained(v))
         {
-            return Err(mismatch(expr));
+            return Err(methods::inconsistent(self, &g, expr));
         }
+        methods::bounded(self, &g, now, &[], expr)?;
         let scheme = g.generalize(root).ok_or_else(|| unsupported(expr))?;
         let mut needs = body.declared.clone();
         if !scheme.elements.is_empty() || !scheme.displays.is_empty() {

@@ -7,7 +7,7 @@ ID は任意の整数でよく、欠けている組み合わせや同じ組み�
 時間差は計算しない。文字データの群なら `factor` の `codes` を使える。
 `PanelAnalysis` のメソッドは `std::stats::methods` から導入する。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my ids = [2,2,2,2,2,3,3,3,4,4,4,4]
@@ -45,7 +45,7 @@ say: m.cluster_table 0.95 ids
   既知の個体と時点が同じ連結成分に属すれば、観測のなかった組でも予測できる。
   未知の ID と異なる成分をまたぐ組は効果の基準を特定できないため拒否する。
 
-```yulang
+```yuami
 use std::stats::panel::*
 
 my groups = [101,101,101,505,505,505]

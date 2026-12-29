@@ -40,13 +40,14 @@ pub(in super::super) fn root_list(pat: &Node) -> Option<Node> {
     None
 }
 
-// Only the list and constructor projections below have the enclosing
-// length/tag gate needed by a nested list. A product's own field
-// patterns still use the ordinary product checker.
+// A nested list is scrutinized only after its enclosing projection
+// succeeds. match_product checks tuple arity or record presence
+// before projecting a list (CasePatterns.pair and .field).
 pub(in super::super) fn projected_list(pat: &Node) -> bool {
-    if !pat
-        .first_child()
-        .is_some_and(|n| n.kind() == K::ListPattern)
+    let Some(head) = pat.first_child() else {
+        return false;
+    };
+    if head.kind() != K::ListPattern && (head.next_sibling().is_none() || root_list(pat).is_none())
     {
         return false;
     }
@@ -54,8 +55,10 @@ pub(in super::super) fn projected_list(pat: &Node) -> bool {
         match node.kind() {
             K::Pattern => (),
             K::ParenthesizedPattern if !product::comma(&node) => (),
-            K::ListPattern
+            K::ParenthesizedPattern
+            | K::ListPattern
             | K::ListPatternSpreadItem
+            | K::RecordPatternField
             | K::PatternCallTail
             | K::PatternMlApplicationTail => return true,
             _ => return false,
@@ -176,7 +179,7 @@ impl Plan {
         Self::from_list(&head, aliases)
     }
 
-    fn from_list(head: &Node, aliases: Vec<(String, Node)>) -> Check<Self> {
+    pub fn from_list(head: &Node, aliases: Vec<(String, Node)>) -> Check<Self> {
         let mut parts = Vec::new();
         let mut spread = None;
         for item in head.children() {
@@ -269,6 +272,7 @@ impl Plan {
         let src = match value {
             Data::List(xs) => return Ok(Expr::Literal(Value::Num(xs.len().into()))),
             Data::Packed(xs) => return Ok(xs.len()),
+            Data::Segments(xs) => return Ok(segments_length(xs)),
             Data::Sequence(i) => *i,
             Data::Columns(cols) => cols[0],
             _ => return Err(mismatch(site)),
@@ -345,6 +349,29 @@ impl Plan {
         let index = match position {
             Projection::Whole => return Ok(value.clone()),
             Projection::Rest | Projection::Half(_) => {
+                if let Data::Segments(xs) = value {
+                    let number = |i: usize| Expr::Literal(Value::Num(i.into()));
+                    let (lo, hi) = if let Projection::Half(right) = position {
+                        let lo = d.slot(number(0));
+                        let hi = d.slot(size.clone());
+                        let mid = d.element(ListOp::Midpoint { lo, hi }, number(0));
+                        if *right {
+                            (mid, size.clone())
+                        } else {
+                            (number(0), mid)
+                        }
+                    } else {
+                        (
+                            number(self.front),
+                            Expr::Binary(
+                                Op::Sub,
+                                Box::new(size.clone()),
+                                Box::new(number(self.back)),
+                            ),
+                        )
+                    };
+                    return Ok(d.segment_window(xs, lo, hi));
+                }
                 let mut trim = |source: usize| {
                     let op = if let Projection::Half(right) = position {
                         ListOp::Half {
@@ -383,6 +410,7 @@ impl Plan {
             ),
         };
         match value {
+            Data::Segments(xs) => d.segment_item(xs, index, true, site),
             Data::Sequence(i) => Ok(d.list_index(*i, index)),
             Data::Columns(cols) => {
                 let key = d.slot(index);
@@ -454,28 +482,32 @@ impl Driver<'_> {
 #[derive(Default)]
 pub(in super::super) struct Coverage {
     pub lengths: LengthSet,
-    partial: Vec<Plan>,
+    // A length mismatch at specialization skips all item projections.
+    // In that case we have no evidence about record presence.
+    partial: Vec<(Plan, Option<patterns::Optional>)>,
 }
 
 impl Coverage {
-    pub fn add(&mut self, plan: Plan, irrefutable_items: bool) {
+    pub fn add(
+        &mut self,
+        plan: Plan,
+        irrefutable_items: bool,
+        optional: Option<&patterns::Optional>,
+    ) {
         if irrefutable_items {
             self.lengths.add(&plan);
         } else {
-            self.partial.push(plan);
+            self.partial.push((plan, optional.cloned()));
         }
     }
 
-    pub fn full(self, d: &Driver<'_>, site: &Node) -> bool {
+    pub fn matrix(&self, d: &Driver<'_>) -> patterns::Prepared {
+        patterns::list_matrix(d, &self.partial, self.lengths.fixed(), self.lengths.open)
+    }
+
+    pub fn full(&self, d: &Driver<'_>, site: &Node) -> bool {
         self.lengths.full()
-            || !self.partial.is_empty()
-                && patterns::list_complete(
-                    d,
-                    site,
-                    &self.partial,
-                    self.lengths.fixed(),
-                    self.lengths.open,
-                )
+            || !self.partial.is_empty() && self.matrix(d).check(site, &Default::default()).is_ok()
     }
 }
 

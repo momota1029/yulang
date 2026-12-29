@@ -76,7 +76,7 @@ pub fn corpus(root: &Path) -> Vec<Case> {
                     }
                     end += 1;
                 }
-                if info == "yulang" {
+                if matches!(info, "yuami" | "yulang") {
                     let case = Case {
                         name: format!("{name}:{}", start + 1),
                         code: format!("{}\n", lines[start..end].join("\n")),

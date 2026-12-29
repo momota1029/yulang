@@ -58,7 +58,7 @@ impl Inputs {
             return Some(Self::Single(base));
         }
         let mut args = Vec::with_capacity(local.names.len());
-        for (name, v) in &local.names {
+        for (name, v) in local.names.iter() {
             let shape = match v {
                 Data::Record(owner, fields) if !v.is_reference() && !fields.is_empty() => {
                     let mut layout = Vec::with_capacity(fields.len());
@@ -73,7 +73,7 @@ impl Inputs {
                 }
                 _ => Argument::Scalar(scalar(v)?.0),
             };
-            args.push((name.clone(), shape));
+            args.push((name.to_owned(), shape));
         }
         args.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         Some(Self::Group(args.into_boxed_slice()))

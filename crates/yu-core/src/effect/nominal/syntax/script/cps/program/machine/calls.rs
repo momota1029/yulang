@@ -347,7 +347,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     job.guard = Some(t);
                 } else {
                     let x = std::mem::replace(&mut self.regs[p], V::Unit);
-                    self.regs[p] = x.protect(t);
+                    self.regs[p] = x.protect(t, &self.p.tag_permissions);
                 }
             }
         }
@@ -390,7 +390,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 usize::from(guard.is_some()),
             );
         }
-        if fun.charged && fun.delayed == 0 {
+        if fun.charged && fun.delayed == 0 && !self.debugging {
             self.direct()?;
         }
         Ok(())

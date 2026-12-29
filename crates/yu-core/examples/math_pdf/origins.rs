@@ -189,16 +189,19 @@ impl Origins {
         self.stack.last().map(|s| s.span.clone())
     }
 
-    /// A tabular row is an inline document, so one literal can span
-    /// multiple cells. Account for the delimiter outside both text runs.
-    pub fn column_separator(&mut self, source: &str) -> Result<(), String> {
+    /// Inline delimiters consume source bytes without adding selectable
+    /// text. Validate them before advancing the next literal's offset.
+    pub fn separator(&mut self, source: &str, separator: &str) -> Result<(), String> {
         if let Some(last) = self.stack.last_mut().filter(|s| self.collect && s.literal) {
             let source = last.file.as_ref().map_or(source, SourceFile::text);
             let input = &source[last.span.start + last.consumed..last.span.end];
-            if !input.starts_with(" & ") {
-                return Err(format!("expected column separator at {:?}", last.span));
+            if !input.starts_with(separator) {
+                return Err(format!(
+                    "expected separator {separator:?} at {:?}",
+                    last.span
+                ));
             }
-            last.consumed += " & ".len();
+            last.consumed += separator.len();
         }
         Ok(())
     }
@@ -348,6 +351,26 @@ impl Origins {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_run_in_separator_advances_only_the_expected_source_space() {
+    let source = r"\paragraph_title[Step] 本文";
+    let start = source.find(" 本").unwrap();
+    let mut sites = Origins::new(true, Vec::new());
+    sites
+        .enter(&format!("text:{start}:{}", source.len()), source)
+        .unwrap();
+    assert!(sites.separator(source, " & ").is_err());
+    sites.separator(source, " ").unwrap();
+    assert!(sites.separator(source, " ").is_err());
+    sites
+        .record(0, 0.."本文".len(), Some("本文"), source)
+        .unwrap();
+    sites.leave().unwrap();
+    let span = sites.runs[0].sites.last().unwrap().span.clone();
+    assert_eq!(&source[span], "本文");
 }
 
 #[cfg(test)]

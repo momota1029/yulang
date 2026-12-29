@@ -13,7 +13,7 @@ write_notes {} manuscript::get()
 
 > 文書値を作るとき、埋め込み式はまだ評価しない。
 > 同じ文書値を二度描画すれば、埋め込みも描画ごとに評価する。
-: [Yumark の仕様「引用と評価」](https://github.com/momota1029/yulang/blob/899307b75631faa18a25b668e754af1c82e89b2e/spec/yumark.md#L5-L8)
+: [Yumark の仕様「引用と評価」](https://github.com/momota1029/yuami/blob/899307b75631faa18a25b668e754af1c82e89b2e/spec/yumark.md#L5-L8)
 
 ## 足し算は何回か
 

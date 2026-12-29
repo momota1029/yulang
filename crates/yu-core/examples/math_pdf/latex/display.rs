@@ -4,18 +4,29 @@ use super::{Index, escape, math};
 use roxmltree::{Document, Node};
 
 pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
+    render_as(xml, index, false)
+}
+
+pub(super) fn render_as(xml: &str, index: &mut Index, in_frame: bool) -> Result<String, String> {
     let doc = Document::parse(xml).map_err(|e| format!("invalid display MathML: {e}"))?;
     let root = doc.root_element();
     if !root.has_tag_name("mtable") {
         let mut row = Row::default();
         let content = row.fragment(xml, root)?;
-        row.cells.push(math::formula(&content)?);
+        row.cells.push(math::display_cell(&content)?);
         row.check(false, false)?;
         if row.aside.is_some() {
             return Err("intertext must be between equation rows".into());
         }
         let body = format!("{}{}", row.cells[0], row.tag(index)?);
-        return Ok(environment("equation", row.numbered(), &body));
+        // A manual tag supplies its own anchor. Starting a numbered
+        // equation first creates a second, unused destination with the
+        // number that the next automatic equation will receive.
+        return Ok(environment(
+            "equation",
+            row.numbered() && row.custom.is_none(),
+            &body,
+        ));
     }
     let split = root.attribute("data-split");
     let long = root.attribute("data-multline");
@@ -32,6 +43,7 @@ pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
         }
     }
     let mut rows = Vec::new();
+    let mut group_number = false;
     let mut after_text = true;
     for tr in elements(root)? {
         if !tr.has_tag_name("mtr") {
@@ -55,13 +67,19 @@ pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
             for n in elements(td)? {
                 content.push_str(&row.fragment(xml, n)?);
             }
-            row.cells.push(math::formula(&content)?);
+            row.cells.push(math::display_cell(&content)?);
             if row.cells.len() == 1
                 && td.next_sibling_element().is_none()
                 && content.contains("<mtext")
             {
                 row.prose = explanation(xml, td);
             }
+        }
+        if split.or(long) == Some("") && row.automatic.take().is_some() {
+            if group_number {
+                return Err("repeated numbered on an equation group".into());
+            }
+            group_number = true;
         }
         row.check(split.is_some() || long.is_some(), parent.is_some())?;
         if row.aside.is_some() && after_text {
@@ -74,7 +92,15 @@ pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
         return Err("expected equation row".into());
     }
     let aligned = rows.iter().any(|r| r.cells.len() > 1);
-    if let Some(name) = split.or(long) {
+    // The Beamer compositor keeps a bare unnumbered multi-row
+    // display in one box. Keep that boundary through \vsplit as well.
+    let boxed = in_frame
+        && parent.is_none()
+        && rows.len() > 1
+        && rows
+            .iter()
+            .all(|r| !r.numbered() && r.hidden.is_none() && r.aside.is_none());
+    if let Some(name) = split.or(long).or(boxed.then_some("")) {
         let label = index.label(name, "equation", "")?;
         let mut body = rows
             .iter()
@@ -87,7 +113,7 @@ pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
             }
             return Ok(environment(
                 "multline",
-                !name.is_empty(),
+                group_number || !name.is_empty(),
                 &format!("{body}{label}"),
             ));
         }
@@ -96,7 +122,7 @@ pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
         }
         return Ok(environment(
             "equation",
-            !name.is_empty(),
+            group_number || !name.is_empty(),
             &format!("{body}{label}"),
         ));
     }
@@ -211,6 +237,7 @@ fn environment(name: &str, numbered: bool, body: &str) -> String {
 struct Row {
     cells: Vec<String>,
     label: Option<String>,
+    automatic: Option<String>,
     custom: Option<String>,
     plain: bool,
     hidden: Option<String>,
@@ -227,6 +254,7 @@ impl Row {
             let name = child.tag_name().name();
             let slot = match name {
                 "label" => &mut self.label,
+                "numbered" => &mut self.automatic,
                 "tag" | "plain-tag" => {
                     self.plain = name == "plain-tag";
                     &mut self.custom
@@ -252,7 +280,7 @@ impl Row {
     }
 
     fn numbered(&self) -> bool {
-        self.label.is_some() || self.custom.is_some()
+        self.label.is_some() || self.automatic.is_some() || self.custom.is_some()
     }
 
     fn check(&self, grouped: bool, branch: bool) -> Result<(), String> {
@@ -260,12 +288,18 @@ impl Row {
             return Err("row label inside a grouped equation".into());
         }
         if (grouped || branch)
-            && (self.custom.is_some() || self.hidden.is_some() || self.aside.is_some())
+            && (self.custom.is_some()
+                || self.automatic.is_some()
+                || self.hidden.is_some()
+                || self.aside.is_some())
         {
             return Err("row directive inside a numbered group".into());
         }
+        if self.automatic.is_some() && self.custom.is_some() {
+            return Err("numbered conflicts with tag".into());
+        }
         if self.hidden.is_some() && self.numbered() {
-            return Err("notag conflicts with tag or label".into());
+            return Err("notag conflicts with numbered, tag or label".into());
         }
         let empty = self.cells.iter().all(|s| s.trim().is_empty());
         if self.aside.is_some() {
@@ -292,13 +326,50 @@ impl Row {
         let mut out = String::new();
         if let Some(tag) = &self.custom {
             let star = if self.plain { "*" } else { "" };
-            out.push_str(&format!("\\tag{star}{{{}}}", escape(tag)?));
+            out.push_str(&format!("\\tag{star}{{{}}}", tag_text(tag)?));
         }
         if let Some(name) = &self.label {
             out.push_str(&index.label(name, "equation", "")?);
         }
         Ok(out)
     }
+}
+
+// Keep the math islands that distinguish a text * from an asterisk
+// operator and a subscript from a series of individually lowered digits.
+// Everything else is ordinary escaped text, never a TeX command.
+fn tag_text(mut text: &str) -> Result<String, String> {
+    let mut out = String::new();
+    while let Some(at) = text.find(|c| matches!(c, '∗' | '₀'..='₉')) {
+        out.push_str(&escape(&text[..at])?);
+        text = &text[at..];
+        let stars = text.starts_with('∗');
+        let end = text
+            .find(|c| {
+                if stars {
+                    c != '∗'
+                } else {
+                    !('₀'..='₉').contains(&c)
+                }
+            })
+            .unwrap_or(text.len());
+        let chars = text[..end].chars();
+        out.push('$');
+        if stars {
+            out.extend(chars.map(|_| '*'));
+        } else {
+            let group = end > '₀'.len_utf8();
+            out.push_str(if group { "_{" } else { "_" });
+            out.extend(chars.map(|c| char::from(b'0' + (u32::from(c) - 0x2080) as u8)));
+            if group {
+                out.push('}');
+            }
+        }
+        out.push('$');
+        text = &text[end..];
+    }
+    out.push_str(&escape(text)?);
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -315,6 +386,32 @@ mod tests {
             xml.push_str("</mtr>");
         }
         format!("{xml}</mtable>")
+    }
+
+    #[test]
+    fn automatic_numbers_use_the_environment_counter_without_labels() {
+        let a = "<mi>a</mi><numbered>1</numbered>";
+        let b = "<mi>b</mi>";
+        let single = format!("<mrow>{a}</mrow>");
+        let tex = |xml: &str| render(xml, &mut Index::default()).unwrap();
+        assert_eq!(tex(&single), "\\begin{equation}\na\n\\end{equation}");
+        let rows = &[&[b][..], &[a][..]];
+        let mixed = tex(&table("", rows));
+        assert!(mixed.contains("\\begin{gather}\nb\\notag"));
+        assert!(!mixed.contains("label"));
+        let split = tex(&table("data-split=''", rows));
+        assert!(split.starts_with(r"\begin{equation}"));
+        assert!(split.contains(r"\begin{gathered}"));
+        assert!(!split.contains("label"));
+        let long = tex(&table("data-multline=''", rows));
+        assert!(long.starts_with(r"\begin{multline}"));
+        for extra in ["<tag>X</tag>", "<notag>1</notag>", "<numbered>1</numbered>"] {
+            let bad = format!("<mrow>{a}{extra}</mrow>");
+            assert!(render(&bad, &mut Index::default()).is_err());
+        }
+        for attr in ["data-split='x'", "data-branches='x'"] {
+            assert!(render(&table(attr, rows), &mut Index::default()).is_err());
+        }
     }
 
     #[test]
@@ -367,11 +464,9 @@ mod tests {
             ("tag", r"\tag{A\&B}\label{p}"),
         ] {
             let xml = row(&format!("<{tag}>A&amp;B</{tag}>"));
-            assert!(
-                render(&xml, &mut Index::default())
-                    .unwrap()
-                    .contains(expected)
-            );
+            let tex = render(&xml, &mut Index::default()).unwrap();
+            assert!(tex.starts_with(r"\begin{equation*}"));
+            assert!(tex.contains(expected));
         }
         for conflict in [
             "<plain-tag>A</plain-tag><tag>B</tag>",
@@ -379,6 +474,20 @@ mod tests {
             "<plain-tag>A</plain-tag><notag>1</notag>",
         ] {
             assert!(render(&row(conflict), &mut Index::default()).is_err());
+        }
+    }
+
+    #[test]
+    fn literal_tags_distinguish_math_stars_and_group_subscript_digits() {
+        for (raw, tex) in [
+            ("*", r"\tag{*}"),
+            ("∗", r"\tag{$*$}"),
+            ("BI₁", r"\tag{BI$_1$}"),
+            ("A&amp;B₀₂#∗∗", r"\tag{A\&B$_{02}$\#$**$}"),
+        ] {
+            let xml = format!("<mrow><mi>x</mi><tag>{raw}</tag></mrow>");
+            let out = render(&xml, &mut Index::default()).unwrap();
+            assert!(out.contains(tex), "{out}");
         }
     }
 

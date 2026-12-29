@@ -1,0 +1,12 @@
+{"task": "paths", "variant": "before", "reach_calls": 67, "reach_ir": 11710365, "residual_calls": 66, "residual_ir": 14684480, "edge_calls": 564839, "edge_ir": 16732271, "build_calls": 268, "build_ir": 35863098}
+{"task": "paths", "variant": "after", "reach_calls": 1, "reach_ir": 1644, "residual_calls": 66, "residual_ir": 7932099, "edge_calls": 345066, "edge_ir": 10329467, "build_calls": 81, "build_ir": 22171534}
+{"task": "graphics", "variant": "before", "reach_calls": 58, "reach_ir": 11525603, "residual_calls": 55, "residual_ir": 14485517, "edge_calls": 553248, "edge_ir": 16517036, "build_calls": 262, "build_ir": 35249626}
+{"task": "graphics", "variant": "after", "residual_calls": 55, "residual_ir": 7587933, "edge_calls": 328497, "edge_ir": 9982826, "build_calls": 65, "build_ir": 21243069, "reach_calls": 3, "reach_ir": 4516}
+{"task": "plain", "variant": "before", "residual_calls": 2, "residual_ir": 314}
+{"task": "plain", "variant": "after"}
+{"task": "forward", "variant": "before", "reach_calls": 1, "reach_ir": 20357, "edge_calls": 1800, "edge_ir": 51694, "build_calls": 2, "build_ir": 106815, "residual_calls": 2, "residual_ir": 21923}
+{"task": "forward", "variant": "after", "build_calls": 1, "build_ir": 54212, "residual_calls": 1, "residual_ir": 21618, "edge_calls": 902, "edge_ir": 25948}
+{"task": "resume", "variant": "before", "edge_calls": 898, "edge_ir": 25753, "build_calls": 1, "build_ir": 52512, "residual_calls": 2, "residual_ir": 21851, "reach_calls": 1, "reach_ir": 20304}
+{"task": "resume", "variant": "after", "edge_calls": 898, "edge_ir": 25753, "build_calls": 1, "build_ir": 52512, "residual_calls": 1, "residual_ir": 21565}
+{"task": "mixedarms", "variant": "before", "build_calls": 2, "build_ir": 109626, "residual_calls": 2, "residual_ir": 31353, "reach_calls": 3, "reach_ir": 21669, "edge_calls": 1812, "edge_ir": 53601}
+{"task": "mixedarms", "variant": "after", "reach_calls": 1, "reach_ir": 246, "edge_calls": 1812, "edge_ir": 53601, "residual_calls": 2, "residual_ir": 31230, "build_calls": 2, "build_ir": 109626}

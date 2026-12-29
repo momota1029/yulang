@@ -28,6 +28,14 @@ pub(in super::super::super) fn prepare<'a, const TRACE: bool>(
     if !(1..=SLOTS).contains(&first) {
         return None;
     }
+    // Only a binding outside this loop can designate one cell for
+    // the entire traversal. Machine::cell still resolves the live
+    // delimiter at entry. No cell address survives this invocation.
+    let invariant = |r| match r {
+        Src::Local(k) => (k as usize) < outer.len(),
+        Src::Global(_) | Src::Up(_) => true,
+        _ => false,
+    };
     // This scan only picks the calling convention to try. Every
     // reachable exit still goes through loop_result.
     let action = p
@@ -37,8 +45,8 @@ pub(in super::super::super) fn prepare<'a, const TRACE: bool>(
         .take(LIMIT)
         .enumerate()
         .find_map(|(i, &op)| match op {
-            Instr::Store(r @ Src::Local(k), _, path)
-                if (k as usize) < outer.len()
+            Instr::Store(r, _, path)
+                if invariant(r)
                     && p.updates[path as usize].is_empty()
                     && matches!(p.code.get(pc + i + 1), Some(Instr::Leave(Src::Unit))) =>
             {
@@ -64,6 +72,8 @@ pub(in super::super::super) fn prepare<'a, const TRACE: bool>(
         item: index,
         second: None,
         select: false,
+        prepend: None,
+        prefix_base: None,
     });
     let code = b.lower(pc)?;
     if code.tuple || code.outputs.len() != 1 {
@@ -77,6 +87,8 @@ pub(in super::super::super) fn prepare<'a, const TRACE: bool>(
                 inputs: b.inputs.into_boxed_slice(),
             },
             values: b.borrowed,
+            prefix_base: None,
+            prepend: false,
         },
     ))
 }

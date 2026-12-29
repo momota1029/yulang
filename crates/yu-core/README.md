@@ -3,10 +3,10 @@
 [Lean で検証した断片](../../lean/Fresh/README.md#再帰関数群の単相化と実行) のうち、
 純粋な再帰関数群とスカラーの呼び出し側を [Definitions::compile](src/recursive.rs) に渡すと、
 Rust で型推論を行い、単相化したプログラムを返す。入力は `Link.Rec.Definitions` と
-`Link.Uses []` に対応する構文木である。Yulang のソースから始める場合は
+`Link.Uses []` に対応する構文木である。Yuami のソースから始める場合は
 [Prelude::compile_scalar](src/effect/nominal/syntax/scalar.rs) を使う。
 
-## Yulang の相互再帰を推論して実行する
+## Yuami の相互再帰を推論して実行する
 
 [章2.1](../../spec/02-declarations.md) の `even` と `odd` を同じ再帰群として推論する。
 次の例は `id` を整数と真偽値に使う。単相化した二つの入口は同じ `id` の本体を共有する。
@@ -69,7 +69,7 @@ cargo run -q --locked -p yu-core --no-default-features --features jit --example 
 定数を渡す単引数呼び出しが書ける。文字列の実行は補間やエスケープのないものに限る。
 関数の本体は上のリスト式である。型注釈の要素型は解決済みの一つの型名に限る。
 
-```yulang
+```yuami
 my e = []
 my a: list int = e
 my b: list str = e
@@ -143,7 +143,7 @@ EOF
 
 ### 別名から構築位置へ型注釈を伝える
 
-```yulang
+```yuami
 my e = []
 my a: list str = e
 my b: list int = e
@@ -177,7 +177,7 @@ previous + ys[0]
 例えば `if b: 1 else: 1.5` の公開型は `float` であり、真の腕で整数値を保持できる。
 `float` を要求する演算や注釈では値を変換する。
 
-```yulang
+```yuami
 my half = 1 / 2
 my add x = half + x
 my q: frac = add 1
@@ -199,7 +199,7 @@ q * 0.5
 
 ### 空リストを返す呼び出しと初期化順
 
-```yulang
+```yuami
 my read i = xs[i]
 my xs = empty 1
 my v = read 0
@@ -221,7 +221,7 @@ v
 
 ### 初期化した値を再帰関数で使う
 
-```yulang
+```yuami
 my down n = if n == 0: x + x else: down (n - 1)
 my x = 20 + 1
 my answer = down 2
@@ -359,7 +359,7 @@ handler VM のステップ数を指定できる。`compile_program` の既定値
 
 ### role の関連型と effect method
 
-```yulang
+```yuami
 role Decode 'a:
     type value
     our a.decode: value
@@ -399,7 +399,7 @@ role 本体の `where 'a: R` で同じ入力を要求するときは、間接的
 
 ### 同じ継続を二度試す
 
-```yulang
+```yuami
 act ask:
     our choose: bool -> int
     our search(x: [ask] _) = catch x:
@@ -449,7 +449,7 @@ EOF
 これらの `if` と真偽値の `case` を扱う。単独の操作には引数や比較式の真偽値を渡せる。
 上の例の最後の式を次の二行に置き換えると、`left` から戻った後の比較が継続に入る。
 
-```yulang
+```yuami
 my check n = (left n) == 0
 (check 2).run.finish
 ```
@@ -514,7 +514,7 @@ handler の命令列、保存前後の値・異常終了・実行上限を比較
 Rust は分岐先の番号を使う。Rust の命令表への変換と外部ファイルの検査は
 形式検証の対象外。上の整数・真偽値用の `ModuleImage` と形式が異なり、こちらは VM で実行する。
 
-## Yulang の enum と case を試す
+## Yuami の enum と case を試す
 
 `syntax` feature を有効にすると [syntax::compile](src/effect/nominal/syntax.rs) が
 `yu-syntax` の構文木から [名前付き enum の推論器](src/effect/nominal.rs) を呼び出す。
@@ -532,7 +532,7 @@ EOF
 `nil` の腕を削ると、入力が `just 42` でも `missing case for opt::nil` となる。
 `case just (\x -> x): nil -> 0, just f -> f 8` の結果は `8` になる。
 
-- [Prelude::load](src/effect/nominal/syntax/prelude.rs) は Yulang で書いた公開宣言を解析し、
+- [Prelude::load](src/effect/nominal/syntax/prelude.rs) は Yuami で書いた公開宣言を解析し、
   同じモジュールを複数の入力で共有できる。標準版はプロセス内で共有する。
   `Prelude::default()` は空の環境を作る。二つの glob が異なる constructor を
   同じ名前で公開する場合、裸の名前を使った位置で初めて曖昧性を報告する（[章2.4](../../spec/02-declarations.md#L172)）。
@@ -554,7 +554,7 @@ EOF
 を使う。通常の `struct` と `type … with:` 内の `struct self` を同じ経路で読み、
 型引数の位置と field 内の行変数を宣言時に決める。
 
-```yulang
+```yuami
 pub type ref 'e 'a with:
     struct self:
         run: ('a -> ['f] 'a) -> ['e, 'f] ()
@@ -579,7 +579,7 @@ struct の型引数、field の結果は型引数または `()`、行は変数�
 nominal 型の名前と型引数、外側の区間制約を受け取る。次の入力では、
 受け手 `&r` の型を `ref 'e 'a` とし、外側で `'a ≤ int` が必要だとする。
 
-```yulang
+```yuami
 &r.run (\v -> v)
 &r.run \_ -> 42
 &r.run(\n -> n)
@@ -642,7 +642,7 @@ EOF
 
 [Scope::specialize](src/effect/nominal/syntax/local.rs) は次のような独自の field も扱う。
 
-```yulang
+```yuami
 my r = ref { run: \f -> { f 42; f 7; () } }
 r.get()
 ```
@@ -653,7 +653,7 @@ r.get()
 `[10, 20][-1]` は異常終了となる。添字には任意精度整数を使う。
 要素とコールバックの引数は非負の十進整数（u64）か真偽値に限る。
 
-[終了結果](src/fatal.rs) はホストが受け取る。Yulang の effect 行には何も加えず、
+[終了結果](src/fatal.rs) はホストが受け取る。Yuami の effect 行には何も加えず、
 `catch` や `wrap` には渡さない。これらの閉じた式ではコンパイル時に経路が決まるため、
 `--image` は異常終了を `{"Abort":"…"}` と出力する。その場合、実行時にホストが
 メッセージを出して終了コード 1 を返す。Cranelift に渡すのは正常なスカラー命令列だけである。
@@ -662,9 +662,9 @@ r.get()
 
 [標準ライブラリの list.yu](../../lib/std/list.yu) に `Index` の宣言と整数添字の実装がある。
 `builtin::list_get` の戻り値は `opt` である。`case` のどちらの腕で値を返すか、
-どのメッセージで異常終了するかを Yulang で指定する。
+どのメッセージで異常終了するかを Yuami で指定する。
 
-```yulang
+```yuami
 impl Index (list 'a) int:
     type value = 'a
     our xs.index i = case builtin::list_get xs i:
@@ -969,7 +969,7 @@ cargo test --locked -p yu-core --test calls
 外部へ転送するときは、まだ試していない枝も同じ再開関数に残す。
 `Logic` には順序を保つ `append` と `bind`、解を交互に取り出す `interleave` と `fair_bind`、
 先頭だけを取る `once`、条件の解を使い直す `ifte` がある。
-[使用例とテスト](tests/logic.rs) と [Yulang の記述例](../../lean/Fresh/Logic.md) を参照。
+[使用例とテスト](tests/logic.rs) と [Yuami の記述例](../../lean/Fresh/Logic.md) を参照。
 
 [Runner::plain](src/effect/arm.rs) は操作をそのまま探索へ渡す。
 `Arms::compile` は許可を親ごとに調べ、規則の全入口をまとめて型検査する。

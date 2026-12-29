@@ -48,8 +48,15 @@ impl Inputs<Id> for Wave<'_> {
         if let Some(answer) = self.graph.assumed_at(input, role, key) {
             return Ok(Found::Given(answer));
         }
-        if !self.graph.leaf(input) || self.atom(input).is_ok() {
+        if !self.graph.leaf(input) {
             return Err(Selection::Missing);
+        }
+        if let Ok(base) = self.atom(input) {
+            return self
+                .graph
+                .scalar_methods
+                .dictionary(base, role, key)
+                .map(Found::Rule);
         }
         Err(Selection::Open)
     }

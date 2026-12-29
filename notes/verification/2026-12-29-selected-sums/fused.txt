@@ -1,0 +1,11 @@
+prepared-take  0.495 (0.449–0.774) → 0.150 (0.122–8.104)  -69.71%  paired -0.343 ms  shorter 127/128  resampled [-70.48, -68.94]%
+prepared-skip  0.503 (0.432–0.815) → 0.172 (0.131–0.610)  -65.80%  paired -0.333 ms  shorter 127/128  resampled [-67.78, -64.07]%
+prepared-right  0.461 (0.420–0.839) → 0.136 (0.118–0.536)  -70.46%  paired -0.322 ms  shorter 127/128  resampled [-70.93, -69.86]%
+prepared-noise  0.468 (0.424–0.932) → 0.377 (0.319–0.520)  -19.44%  paired -0.093 ms  shorter 125/128  resampled [-21.09, -16.86]%
+prepared-dense  0.452 (0.424–0.570) → 0.135 (0.118–0.283)  -70.19%  paired -0.316 ms  shorter 128/128  resampled [-70.86, -69.69]%
+prepared-empty  0.007 (0.004–0.019) → 0.006 (0.004–0.014)  -8.20%  paired -0.000 ms  shorter 76/128  resampled [-12.67, -0.49]%
+prepared-rare  0.444 (0.406–0.813) → 0.130 (0.115–0.252)  -70.84%  paired -0.312 ms  shorter 128/128  resampled [-71.52, -70.08]%
+prepared-alt  0.446 (0.408–0.848) → 0.129 (0.113–0.246)  -71.06%  paired -0.315 ms  shorter 128/128  resampled [-71.77, -69.86]%
+prepared-scale  0.647 (0.587–0.788) → 0.650 (0.527–1.080)  +0.54%  paired +0.006 ms  shorter 56/128  resampled [-1.05, +3.33]%
+prepared-items  0.262 (0.235–0.398) → 0.260 (0.234–0.582)  -0.75%  paired -0.002 ms  shorter 72/128  resampled [-1.98, +0.93]%
+prepared-grow  0.455 (0.410–0.937) → 0.451 (0.410–1.004)  -0.94%  paired -0.001 ms  shorter 66/128  resampled [-2.27, +1.32]%

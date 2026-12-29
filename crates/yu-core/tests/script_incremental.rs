@@ -23,6 +23,29 @@ fn compare(session: &mut Incremental, s: &str) -> (Types, String) {
 }
 
 #[test]
+fn closed_tag_edits_recheck_unused_calls_and_restore_the_public_type() {
+    let mut session = Incremental::default();
+    let source = "pub keep(xs:list (:a | :b int)) = xs\nmy dead () = keep [:b 2]\n7";
+    let (expected, _) = compare(&mut session, source);
+    for replacement in [":{}", "(:a | :a int)", "(:a | :b str)"] {
+        let bad = source.replace("(:a | :b int)", replacement);
+        let batch = Prelude::standard()
+            .unwrap()
+            .inspect_script(bad.clone().into())
+            .err()
+            .expect(&bad);
+        let err = session
+            .inspect_script(bad.clone().into())
+            .err()
+            .expect(&bad);
+        assert_eq!(err, batch, "{bad}");
+        assert_eq!(compare(&mut session, source).0, expected);
+    }
+    let edited = source.replace("(:a | :b int)", "(:{b int, a})");
+    assert_eq!(compare(&mut session, &edited).0, expected);
+}
+
+#[test]
 fn an_edit_cannot_reuse_a_scheme_with_an_overflowing_float_literal() {
     use yu_core::effect::nominal::syntax::Cause;
 
@@ -43,6 +66,37 @@ fn an_edit_cannot_reuse_a_scheme_with_an_overflowing_float_literal() {
     assert_eq!(err.cause, Cause::FloatRange);
     assert_eq!(&overflow[err.range], "1e309");
     compare(&mut session, source);
+}
+
+#[test]
+fn closed_tag_edits_recheck_the_signature_and_the_payload() {
+    use yu_core::effect::nominal::syntax::Cause;
+
+    let mut session = Incremental::default();
+    let good = "our f(x: :{ready, some int}) = case x: :ready -> 0, :some n -> n\nsay: f (:some 3)";
+    assert_eq!(compare(&mut session, good).1, "3\n");
+    let changed = good.replace(":{ready, some int}", ":some int | :ready");
+    assert_eq!(compare(&mut session, &changed).1, "3\n");
+    for (src, cause) in [
+        (
+            changed.replace("| :ready", "| :some"),
+            Cause::Duplicate("some".into()),
+        ),
+        (
+            changed.replace("some 3", "some \"s\""),
+            Cause::InconsistentTypes,
+        ),
+    ] {
+        let local = session.inspect_script(src.clone().into()).err().unwrap();
+        let cold = Prelude::standard()
+            .unwrap()
+            .inspect_script(src.into())
+            .err()
+            .unwrap();
+        assert_eq!(local, cold);
+        assert_eq!(local.cause, cause);
+        assert_eq!(compare(&mut session, &changed).1, "3\n");
+    }
 }
 
 #[test]
@@ -636,4 +690,75 @@ say: read ()"#;
             .inspect_script(keep.replace("'f 'a", "'f 'a 'b").into())
             .is_err()
     );
+}
+
+#[test]
+fn changing_a_later_demand_changes_storage_without_editing_the_producer() {
+    let source = r#"struct user_id {raw:int}
+cast(x:int): user_id = user_id {raw:x+10}
+cast(x:user_id): int = x.raw
+pub xs=[1]
+my alias=xs
+pub ys:list user_id=alias
+my n:int=ys[0]
+say n"#;
+    let mut session = Incremental::default();
+    let (initial, out) = compare(&mut session, source);
+    assert_eq!(out, "11\n");
+    let as_int = source.replace("ys:list user_id", "ys:list int");
+    let (integer, out) = compare(&mut session, &as_int);
+    assert_eq!(out, "1\n");
+    assert_ne!(initial[0], integer[0]);
+    let bad = source.replace("ys:list user_id", "ys:list bool");
+    let batch = Prelude::standard()
+        .unwrap()
+        .inspect_script(bad.clone().into())
+        .err()
+        .unwrap();
+    assert_eq!(session.inspect_script(bad.into()).err().unwrap(), batch);
+    assert_eq!(compare(&mut session, source), (initial, "11\n".into()));
+}
+
+#[test]
+fn changing_a_shared_use_rechecks_which_inputs_need_a_conversion() {
+    let concat = r#"struct user_id {raw:int}
+cast(x:int): user_id = user_id {raw:x+10}
+cast(x:user_id): int = x.raw
+pub a=[1]
+my b=[2]
+my both=a+b
+my fixed:list user_id=b
+my n:int=a[0]
+say n"#;
+    let mut session = Incremental::default();
+    let (shared, out) = compare(&mut session, concat);
+    assert_eq!(out, "11\n");
+    // Reading two inputs in a tuple keeps their element types independent.
+    let pair = concat.replace("a+b", "(a,b)");
+    let (independent, out) = compare(&mut session, &pair);
+    assert_eq!(out, "1\n");
+    assert_ne!(shared, independent);
+    assert_eq!(compare(&mut session, concat), (shared, "11\n".into()));
+}
+
+#[test]
+fn changing_a_role_default_rechecks_the_dictionary_that_inherits_it() {
+    let source = r#"role Eq 'a:
+    our a.eq: 'a -> bool
+    our a.ne b = not (a.eq b)
+impl Eq int:
+    our x.eq y = x == y
+say: (1).ne 2"#;
+    let mut session = Incremental::default();
+    assert_eq!(compare(&mut session, source).1, "true\n");
+    let edited = source.replace("not (a.eq b)", "a.eq b");
+    assert_eq!(compare(&mut session, &edited).1, "false\n");
+    let bad = edited.replace("x == y", "x + y");
+    let batch = Prelude::standard()
+        .unwrap()
+        .inspect_script(bad.clone().into())
+        .err()
+        .unwrap();
+    assert_eq!(session.inspect_script(bad.into()).err().unwrap(), batch);
+    assert_eq!(compare(&mut session, source).1, "true\n");
 }

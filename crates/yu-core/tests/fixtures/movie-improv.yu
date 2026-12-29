@@ -1,0 +1,76 @@
+use std::mark::music::*
+use std::mark::score::*
+use std::mark::improv::*
+
+my solo() =
+    note 0 1
+    for _ in 0..<2:
+        note (choose [2,4,7]) 1
+    pause 1
+
+my steps(p:score) = p.events.map: \e -> e.tones[0].step
+my middle(p:score) = p.events[1].tones[0].step
+my options = all_takes 9: solo()
+my batch = takes 23 4: solo()
+
+// Changing the handler leaves the composition intact.
+my last_option(body:[improvising] _) = catch body:
+    improvising::index n, k -> last_option: k(n-1)
+    result -> result
+
+mod test improvisation:
+    my order =
+        9 assert_eq builtin::length options
+        for i in 0..<9:
+            my left = [2,4,7][builtin::int_div(i,3)]
+            my right = [2,4,7][builtin::int_mod(i,3)]
+            [0,left,right] assert_eq steps options[i]
+            4 assert_eq options[i].cells
+    my branches =
+        my paths = all_takes 3:
+            note 0 1
+            if choose [true,false]:
+                pause 2
+                note (choose [4,7]) 1
+            else: note 9 1
+        [4,4,2] assert_eq (paths.map: \p -> p.cells)
+        [[0,4],[0,7],[0,9]] assert_eq paths.map(steps)
+    my phrases =
+        my chord = read_score(edo=53,". 0,4,7 -")
+        my paths = all_takes 2: phrase: choose [chord,read_score("2")]
+        3 assert_eq paths[0].cells
+        1 assert_eq paths[1].cells
+        chord.events[0].tones[1].hz assert_eq paths[0].events[0].tones[1].hz
+    my repeated_positions =
+        my paths = all_takes 3: note (choose [4,4,0]) 1
+        [[4],[4],[0]] assert_eq paths.map(steps)
+    my no_choice =
+        my paths = all_takes 1: pause 2
+        1 assert_eq builtin::length paths
+        2 assert_eq paths[0].cells
+    my repeatable =
+        my again = takes 23 4: solo()
+        batch.map(steps) assert_eq again.map(steps)
+        steps(batch[0]) assert_eq steps(seeded 23 solo())
+        [[0,4,4],[0,4,7],[0,4,4],[0,4,2]] assert_eq batch.map(steps)
+    my ties = [0,7,2] assert_eq steps(best_by middle options)
+    my score_once =
+        my $calls = 0
+        my rate p =
+            &calls += 1
+            -1.0*middle(p)
+        my winner = best_by rate options
+        9 assert_eq $calls
+        [0,2,2] assert_eq steps winner
+    my another_handler =
+        my part = last_option: transcribe: solo()
+        [0,7,7] assert_eq steps part
+    my nested =
+        my paths = all_takes 2:
+            note (choose [4,7]) 1
+            phrase: seeded 23: solo()
+        [[4,0,4,4],[7,0,4,4]] assert_eq paths.map(steps)
+    my live_take =
+        my p = improvise: solo()
+        4 assert_eq p.cells
+        3 assert_eq builtin::length p.events

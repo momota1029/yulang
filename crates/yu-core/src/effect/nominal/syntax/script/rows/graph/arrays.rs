@@ -4,6 +4,14 @@
 use super::super::super::dense::Function;
 use super::*;
 
+#[derive(Clone)]
+pub(super) struct SequenceCell {
+    id: Id,
+    slot: usize,
+    site: Node,
+    supplied_list: bool,
+}
+
 impl Graph {
     pub(in super::super) fn sequence(&mut self, item: Id, provided: bool, kind: Container) -> Id {
         let id = self.list(item, provided);
@@ -11,7 +19,25 @@ impl Graph {
         id
     }
 
+    // An index requires the sequence interface. It never supplies
+    // a whole list to the location that contains the sequence.
+    pub(in super::super) fn indexed_sequence(&mut self, item: Id) -> Id {
+        let receiver = self.port();
+        self.bind_indexed(receiver, item, false);
+        receiver
+    }
+
+    pub(in super::super) fn bind_indexed(&mut self, id: Id, item: Id, provided: bool) {
+        self.lists.insert(id, item);
+        self.list_sites.insert(id, provided);
+        self.sequence_consumers.insert(id);
+        self.indexed_inputs.entry(id).or_default();
+    }
+
     pub(in super::super) fn set_container(&mut self, id: Id, ty: &Node) {
+        if let Some(&item) = self.lists.get(&id) {
+            self.ports[item].item_origin = ItemOrigin::Declaration;
+        }
         let kind = match identifier(ty).as_deref() {
             Ok("array") => Container::Array,
             Ok("vec") => Container::Vector,
@@ -24,6 +50,43 @@ impl Graph {
     pub(in super::super) fn pin_array(&mut self, id: Id, item: Bound, provided: bool) {
         self.pin_list(id, item, provided);
         self.containers.insert(id, Container::Array);
+    }
+
+    // §4b.1, §6.3. A closed associated output has a fixed element
+    // center and a directional constructor boundary on both sides.
+    pub(in super::super) fn sequence_output(
+        &mut self,
+        kind: Container,
+        base: Base,
+        provided: bool,
+    ) -> Id {
+        let id = self.port();
+        self.pin_list(id, Bound::scalar(base), provided);
+        self.containers.insert(id, kind);
+        id
+    }
+
+    pub(in super::super) fn sequence_cell(&mut self, id: Id, slot: usize, site: &Node) {
+        self.sequence_cells.push(SequenceCell {
+            id,
+            slot,
+            site: site.clone(),
+            supplied_list: false,
+        });
+    }
+
+    pub(in super::super) fn publish_sequence_cells(
+        &mut self,
+        uses: &mut super::super::super::arrays::Uses,
+    ) {
+        for cell in self.sequence_cells.drain(..) {
+            uses.observe(
+                cell.slot,
+                cell.site,
+                cell.supplied_list,
+                self.ports[cell.id].array_required,
+            );
+        }
     }
 
     pub(super) fn family(&self, id: Id) -> Container {
@@ -186,114 +249,203 @@ impl Graph {
         true
     }
 
+    // Centers::finish equates invariant elements, not their containers.
+    // On each indexed component a list producer fixes its successors to
+    // list. An array demand fixes its predecessors to array (§4b.1).
+    // All other receivers stay open, including a singleton in a wrapper.
+    fn indexed_transfers(&mut self, edges: &[(Id, Id)]) {
+        let centers: PortSet = self
+            .indexed_inputs
+            .keys()
+            .filter_map(|id| self.lists.get(id).copied())
+            .collect();
+        self.indexed_inputs.clear();
+        let mut work = Vec::new();
+        for (&id, center) in &self.lists {
+            if centers.contains(center) {
+                self.indexed_inputs.entry(id).or_default();
+                if let Some(&kind @ (Container::List | Container::Array)) = self.containers.get(&id)
+                {
+                    work.push((id, kind));
+                }
+            }
+        }
+        let mut after = PortMap::<ProductLinks>::default();
+        for &(from, to) in edges {
+            if let Some(inputs) = self.indexed_inputs.get_mut(&to) {
+                inputs.push(from);
+                if !work.is_empty() {
+                    after.entry(from).or_default().push(to);
+                }
+            }
+        }
+        while let Some((id, kind)) = work.pop() {
+            let Some(inputs) = self.indexed_inputs.remove(&id) else {
+                continue;
+            };
+            let next = if kind == Container::Array {
+                inputs
+            } else {
+                after.remove(&id).unwrap_or_default()
+            };
+            work.extend(next.into_iter().map(|j| (j, kind)));
+        }
+    }
+
     pub(super) fn resolve_families(&mut self, edges: Vec<(Id, Id)>) -> bool {
+        if !self.indexed_inputs.is_empty() {
+            self.indexed_transfers(&edges);
+        }
         if self.containers.values().all(|k| *k == Container::List) {
             return true;
         }
-        let mut after = PortMap::<Vec<Id>>::default();
-        let mut before = PortMap::<Vec<Id>>::default();
+        use crate::recursive::graph::edges::{Edges, Lists};
+
+        // The ports are fixed once structural expansion has finished.
+        // Keep both directions in one table, with one inline neighbour
+        // per direction. Only forks and joins need an entry in lists.
+        let mut links: Vec<_> = (0..self.ports.len())
+            .map(|_| (Edges::new(), Edges::new()))
+            .collect();
+        let mut lists = Lists::new();
+        for (a, b) in edges {
+            links[a].1.push(&mut lists, b);
+            links[b].0.push(&mut lists, a);
+        }
+        let before = |i: Id| links[i].0.slice(&lists);
+        let after = |i: Id| links[i].1.slice(&lists);
+
         // Numeric heads are unrelated to every other constructor.
         // Equality propagates across both sides of a branch join.
-        let mut numeric = self
+        let mut todo = self
             .containers
             .iter()
             .filter_map(|(&i, k)| k.numeric().then_some(i))
             .collect::<Vec<_>>();
-        for (a, b) in edges {
-            after.entry(a).or_default().push(b);
-            before.entry(b).or_default().push(a);
-        }
-        while let Some(i) = numeric.pop() {
+        while let Some(i) = todo.pop() {
             let k = self.containers[&i];
-            for &j in before.get(&i).into_iter().chain(after.get(&i)).flatten() {
+            for &j in before(i).iter().chain(after(i)) {
                 match self.containers.insert(j, k) {
                     Some(old) if old != k => return false,
-                    None => numeric.push(j),
+                    None => todo.push(j),
                     _ => (),
                 }
             }
         }
-        // A literal contributes a lower bound. Reopening its head
-        // during handler routing must not manufacture an array demand.
-        let mut required = self.containers.clone();
-        required.retain(|_, k| *k != Container::Literal);
+        // Preserve the original heads until the final compatibility
+        // check. In particular, a literal supplies a lower bound but
+        // never requires an array from an upstream parameter.
+        #[derive(Default, Clone, Copy)]
+        struct Bounds {
+            fixed: Option<Container>,
+            required: Option<Container>,
+            resolved: Option<Container>,
+            // A list *producer*, as distinct from the default List
+            // interface of an open reader on a reference back edge.
+            supplied_list: bool,
+        }
+        let mut bounds = vec![Bounds::default(); self.ports.len()];
+        for (&id, &kind) in &self.containers {
+            let b = &mut bounds[id];
+            b.resolved = Some(kind);
+            b.supplied_list = kind == Container::List;
+            if kind != Container::Literal {
+                b.fixed = Some(kind);
+                b.required = Some(kind);
+                todo.push(id);
+            }
+        }
         for &source in &self.sequence_consumers {
-            if required.entry(source).or_insert(Container::List).numeric() {
-                return false;
+            let b = &mut bounds[source];
+            match b.required {
+                Some(k) if k.numeric() => return false,
+                Some(_) => (),
+                None => {
+                    b.required = Some(Container::List);
+                    todo.push(source);
+                }
             }
         }
         // A negative occurrence with no lower bound inherits the
         // narrowest requested interface, independently of worklist order.
-        let mut todo = required.keys().copied().collect::<Vec<_>>();
         while let Some(b) = todo.pop() {
-            let need = required[&b].head();
-            for &a in before.get(&b).into_iter().flatten() {
-                if let Some(&old) = required.get(&a) {
+            let need = bounds[b].required.unwrap().head();
+            for &a in before(b) {
+                let entry = &mut bounds[a];
+                if let Some(old) = entry.required {
                     if need.accepts(old) {
                         continue;
                     }
-                    if self
-                        .containers
-                        .get(&a)
-                        .is_some_and(|k| *k != Container::Literal)
-                        || !old.accepts(need)
-                    {
+                    if entry.fixed.is_some() || !old.accepts(need) {
                         return false;
                     }
                 }
-                required.insert(a, need);
+                entry.required = Some(need);
                 todo.push(a);
             }
         }
-        let mut resolved = self.containers.clone();
         // An open parameter joined with a literal must still accept lists.
         // Only an actual downstream requirement can narrow that parameter.
+        todo.extend(self.containers.keys().copied());
         for a in self.ports.iter().filter_map(|p| p.arrow.map(|a| a.input)) {
-            if self.sequence_consumers.contains(&a)
-                || (after.contains_key(&a)
-                    && (!before.contains_key(&a) || required.get(&a) == Some(&Container::List)))
+            let entry = &mut bounds[a];
+            if entry.resolved.is_none()
+                && (self.sequence_consumers.contains(&a)
+                    || (!after(a).is_empty()
+                        && (before(a).is_empty() || entry.required == Some(Container::List))))
             {
-                resolved
-                    .entry(a)
-                    .or_insert_with(|| required.get(&a).copied().unwrap_or(Container::List));
+                entry.resolved = Some(entry.required.unwrap_or(Container::List));
+                todo.push(a);
             }
         }
-        let mut todo = resolved.keys().copied().collect::<Vec<_>>();
         while let Some(a) = todo.pop() {
-            let src = resolved[&a];
-            for &b in after.get(&a).into_iter().flatten() {
-                if let Some(&required) = self.containers.get(&b)
-                    && required != Container::Literal
-                {
+            let src = bounds[a].resolved.unwrap();
+            let supplied = bounds[a].supplied_list;
+            for &b in after(a) {
+                let entry = &mut bounds[b];
+                if let Some(required) = entry.fixed {
                     if !required.accepts(src) {
                         return false;
                     }
                     continue;
                 }
-                let joined = match resolved.get(&b).copied() {
+                // A later producer can make an existing list demand
+                // into a lower bound without changing its resolved head.
+                let new_list = supplied && !entry.supplied_list;
+                entry.supplied_list |= supplied;
+                entry.resolved = Some(match entry.resolved {
                     None => src,
                     Some(old) => {
                         let Some(joined) = old.join(src) else {
                             return false;
                         };
-                        if joined == old {
+                        if joined == old && !new_list {
                             continue;
                         }
                         joined
                     }
-                };
-                if resolved.insert(b, joined) != Some(joined) {
-                    todo.push(b)
+                });
+                todo.push(b);
+            }
+        }
+        for (port, b) in self.ports.iter_mut().zip(&mut bounds) {
+            if let Some(need) = b.required {
+                port.array_required = need == Container::Array;
+                if !need.accepts(*b.resolved.get_or_insert(need)) {
+                    return false;
                 }
             }
         }
-        for (a, need) in required {
-            self.ports[a].array_required = need == Container::Array;
-            if !need.accepts(*resolved.entry(a).or_insert(need)) {
-                return false;
+        for cell in &mut self.sequence_cells {
+            cell.supplied_list = bounds[cell.id].supplied_list;
+        }
+        for (id, b) in bounds.into_iter().enumerate() {
+            if b.fixed.is_none()
+                && let Some(k) = b.resolved
+            {
+                self.containers.insert(id, k);
             }
         }
-        self.containers = resolved;
         true
     }
 }
@@ -343,5 +495,26 @@ fn only_a_consumer_can_require_the_array_head() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn numeric_heads_cross_joins_in_both_directions_but_reject_sequence_consumers() {
+    for kind in [Container::Vector, Container::Matrix] {
+        let mut graph = Graph::default();
+        for _ in 0..6 {
+            graph.port();
+        }
+        graph.containers.insert(0, kind);
+        let edges = vec![(0, 1), (2, 1), (2, 3), (2, 4), (0, 1), (4, 2)];
+        let mut receiver = graph.clone();
+        receiver.sequence_consumers.insert(3);
+        assert!(!receiver.resolve_families(edges.clone()));
+        assert!(graph.resolve_families(edges));
+        for i in 0..5 {
+            assert_eq!(graph.containers.get(&i), Some(&kind));
+            assert!(!graph.ports[i].array_required);
+        }
+        assert!(!graph.containers.contains_key(&5));
     }
 }

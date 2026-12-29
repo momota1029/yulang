@@ -22,6 +22,9 @@ pub(super) struct Routes {
     // producers must keep both, even when its visible key is unique.
     outgoing: HashMap<Id, Vec<(usize, bool)>>,
     incoming: HashMap<Id, Vec<usize>>,
+    // The parent remains in the row, but the arm already answered
+    // this operation. Its payload must not flow to an outer listener.
+    pub(super) caught: HashSet<(Id, Key)>,
     suffixes: HashMap<Id, Resume>,
 }
 
@@ -100,7 +103,8 @@ impl Graph {
                 .or_default()
                 .push(i);
         }
-        let empty = self.empty_suffixes(&family.suffixes);
+        let mut empty = self.empty_suffixes(&family.suffixes);
+        empty.extend(family.caught.iter().copied());
         let mut live = HashSet::new();
         for (i, (source, q)) in family.requests.iter().enumerate() {
             seen.clear();

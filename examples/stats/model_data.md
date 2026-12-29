@@ -7,7 +7,7 @@
 `model_frame` への引数は、応答の列番号、数値列のリスト、カテゴリ列のリスト、表の順。
 メソッドで呼ぶ場合は表をレシーバにする。
 
-```yulang
+```yuami
 use std::stats::methods::*
 use std::stats::model::*
 use std::stats::prediction::*
@@ -54,7 +54,7 @@ say: pred.values.restore_column 3 pred.indices
 観測された水準数を受け取る関数で対比を指定する。切片と合わせてフルランクになる `k` 行 `k−1` 列の
 行列を返す。[対比の種類と積の作り方](design.md)も参照。
 
-```yulang
+```yuami
 use std::stats::methods::*
 use std::stats::design::*
 

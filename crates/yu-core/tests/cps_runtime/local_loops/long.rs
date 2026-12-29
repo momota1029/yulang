@@ -3,6 +3,16 @@
 use super::*;
 
 fn run(src: &str, expected: &str, committed: usize, stopped: usize) -> Report {
+    with_native(src, expected, committed, stopped, committed)
+}
+
+fn with_native(
+    src: &str,
+    expected: &str,
+    committed: usize,
+    stopped: usize,
+    compiled: usize,
+) -> Report {
     let p = Prelude::standard()
         .unwrap()
         .compile_cps_program_at(src.into(), None)
@@ -16,7 +26,7 @@ fn run(src: &str, expected: &str, committed: usize, stopped: usize) -> Report {
         "{src}"
     );
     let native = cfg!(all(feature = "jit", target_pointer_width = "64"));
-    assert_eq!(stats.local_native_steps, if native { committed } else { 0 });
+    assert_eq!(stats.local_native_steps, if native { compiled } else { 0 });
     stats
 }
 
@@ -97,11 +107,24 @@ fn invalid_addresses_and_zero_divisors_leave_the_original_failure() {
             "&a[i] = $a[32999-i]",
             "index -1 out of bounds for length 35000",
         ),
+        (
+            "&a[i] = $b[i]",
+            "index 33007 out of bounds for length 33007",
+        ),
+        (
+            "&b[i] = $a[i]",
+            "index 33007 out of bounds for length 33007",
+        ),
+        (
+            "&a[i] = $b[33006-i]",
+            "index -1 out of bounds for length 33007",
+        ),
         ("&a[i] = builtin::int_div 40 (33000-i)", "division by zero"),
         ("&a[i] = builtin::int_mod 40 (33000-i)", "division by zero"),
     ] {
         let src = format!(
             r#"my $a = (0..<35000).map: \i -> i*i
+my $b = (0..<33007).map: \i -> 2*i
 say "before"
 for i in 0..<35000:
     {op}
@@ -159,4 +182,118 @@ say $s"#,
         4194304,
         1,
     );
+}
+
+#[test]
+fn indexed_columns_rebind_lengths_and_borrow_distinct_readers() {
+    let src = r#"my choose(keys:list float, ids:list int, n:int) =
+    my $out = (0..<n).map: \i -> i*i+3
+    my snapshot = $out
+    for i in 0..<n:
+        my j = ids[i]
+        if keys[j] < keys[i]: &out[i] = j
+        else: &out[i] = i
+    say: ($out[0], $out[1], $out[n-1], snapshot[0], snapshot[n-1])
+my go n =
+    my keys = (0..n).map: \i -> 1.0*std::int::mod(i,2)
+    my ids = (0..<(n+5)).map: \i -> n-1-i
+    choose(keys, ids, n)
+go 32768
+go 40000"#;
+    run(
+        src,
+        "(0, 32766, 0, 3, 1073676292)\n(0, 39998, 0, 3, 1599920004)\n",
+        32768 + 40000,
+        0,
+    );
+}
+
+#[test]
+fn first_range_store_keeps_the_snapshot_and_the_prefix_counters() {
+    let src = r#"my $out:array int = [..(3..<35003)]
+my saved = $out
+my $n = 0
+for i in 7..<35007:
+    &out[i-7] = builtin::int_mod i 4
+    &n = $n + 1
+say: ($n, $out[0], $out[34999], saved[0], saved[34999])"#;
+    let stats = with_native(src, "(35000, 3, 2, 3, 35002)\n", 35000, 0, 34999);
+    assert_eq!(stats.primitives, 35000);
+}
+
+#[test]
+fn first_iteration_can_skip_a_range_store_or_stop_before_it() {
+    for (cut, committed, native) in [(0, 0, 0), (1, 1, 0), (33001, 33001, 0)] {
+        let src = format!(
+            r#"my $out:array int = [..(3..<35003)]
+my $n = 0
+for i in 0..<35000:
+    if i == {cut}: last
+    &n = $n + 1
+    if i > 0: &out[i] = i-2
+say: ($n, $out[0], $out[33000], $out[33001])"#
+        );
+        let v = if cut > 33000 { 32998 } else { 33003 };
+        with_native(
+            &src,
+            &format!("({cut}, 3, {v}, 33004)\n"),
+            committed,
+            1,
+            native,
+        );
+    }
+}
+
+#[test]
+fn both_comparison_orders_keep_signed_zero_and_unordered_keys() {
+    // Each group of 20 has eight positive, eight negative, three
+    // signed zero and one unordered quotient (0/0). Compare against
+    // the zero in row two so both operands are packed column reads.
+    let src = r#"my test(xs:list float) =
+    my $score = 0
+    for i in 0..<32780:
+        my x = xs[i]
+        my y = xs[2]
+        my value =
+            if x > y: 1
+            else if x == y: 2
+            else if x < y: 4
+            else: 8
+        &score = $score+value
+    say $score
+my xs = (0..<32780).map: \i -> (1.0*(builtin::int_mod i 5)-2.0)/(1.0*(builtin::int_mod i 4)-1.0)
+test xs"#;
+    check(&src.replace("32780", "20"), "54\n");
+    run(src, "88506\n", 32780, 0);
+}
+
+#[test]
+fn adjacent_branches_keep_the_comparison_and_its_negation_on_both_arms() {
+    let src = r#"my $a = false
+my $b = true
+my $count = 0
+for i in -17000..<18000:
+    my neg = i < 0
+    my nonneg = not neg
+    if nonneg:
+        &a = neg
+        &b = nonneg
+        &count = $count + 1
+    else:
+        &a = nonneg
+        &b = neg
+    if $a == $b: &count = $count - 3
+say: ($a, $b, $count)"#;
+    run(src, "(false, true, 18000)\n", 35000, 0);
+}
+
+#[test]
+fn discarded_conditional_result_preserves_the_store_on_every_match() {
+    let src = r#"my $out:array int = [..(0..<32768)]
+my $start = 0
+for i in 0..<32768:
+    if builtin::int_mod i 7 == 3: &start = i
+    &out[i] = $start
+say: ($out[2], $out[3], $out[9], $out[10], $out[32767], $start)"#;
+    with_native(src, "(0, 3, 3, 10, 32763, 32763)\n", 32768, 0, 32767);
 }

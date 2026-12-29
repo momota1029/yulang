@@ -4,6 +4,9 @@
 use super::*;
 use real::{inputs, traversal};
 
+mod offset;
+use offset::Offset;
+
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(in super::super) fn carry_fields(
         &mut self,
@@ -107,11 +110,16 @@ impl Engine {
         if matches!(grid.cols, Axis::Values(Cow::Owned(_))) {
             budget = budget.checked_sub(len)?;
         }
+        const {
+            assert!(inputs::LIMIT <= u32::BITS as usize);
+        }
+        let mut backwards = 0u32;
+        let mut checked = 0u64;
         let mut words = [Word::Unit; real::SLOTS];
         for (input, &v) in bound.plan.inputs.iter().zip(&bound.values) {
             match input.kind {
                 inputs::Kind::Value(k) => words[k as usize] = Word::number(v)?,
-                inputs::Kind::Column(k) if item == Kind::Int => {
+                inputs::Kind::Column(k, index) if item == Kind::Int => {
                     // Prove the progression once for all aligned reads.
                     if grid.columns.is_empty()
                         && let Axis::Values(xs) = &grid.cols
@@ -119,11 +127,20 @@ impl Engine {
                     {
                         grid.cols = Axis::Range(first);
                     }
-                    let (first, xs) = align(v, &grid.cols, len, &mut budget)?;
+                    let offset = Offset::resolve(bound, initial.len() as u8, index)?;
+                    let (first, xs, reverse) = align(v, &grid.cols, offset, len, &mut budget)?;
+                    if reverse {
+                        backwards |= 1 << grid.columns.len();
+                    }
+                    if let Some(pos) = index
+                        && pos as usize != initial.len()
+                    {
+                        checked |= 1 << pos;
+                    }
                     words[k as usize] = first;
                     grid.columns.push(xs);
                 }
-                inputs::Kind::Column(_) => return None,
+                inputs::Kind::Column(..) => return None,
                 _ => (),
             }
         }
@@ -134,8 +151,41 @@ impl Engine {
             *start.get_mut(i)? = kind.pack(v)?;
             seeds.push(kind);
         }
-        let code = Kernel::lower_fields(&bound.plan, &words, &seeds, item, None)?;
+        let skip = offset::unused(&bound.plan.code, checked);
+        let code = Kernel::lower_checked(&bound.plan, &words, &seeds, item, None, skip)?;
+        // A list cast in the step must preserve every earlier item,
+        // including any already appended by another arm (PrefixCast).
+        if bound
+            .prefix_base
+            .is_some_and(|base| code.result().base() != base)
+        {
+            return None;
+        }
         let env = code.arguments(&words)?;
+        if backwards != 0 {
+            // A borrowed backwards slice is still in storage order.
+            // Neither native execution nor exact column descriptions
+            // may see it until its logical order has been restored.
+            if prefix.is_none()
+                && let Some(data) = portable::facing(&code, &grid, backwards)
+            {
+                return Some(Completed {
+                    result: V::packed(Base::Float, data, None),
+                    route: Route::Portable,
+                    calls: code.counts.0.checked_mul(len)?,
+                    tails: code.counts.1.checked_mul(len)?,
+                });
+            }
+            for (i, xs) in grid.columns.iter_mut().enumerate() {
+                if backwards & (1 << i) != 0 {
+                    budget = budget.checked_sub(len)?;
+                    let mut data = Vec::new();
+                    data.try_reserve_exact(len).ok()?;
+                    data.extend(xs.iter().rev().copied());
+                    *xs = Cow::Owned(data);
+                }
+            }
+        }
         // A projection is already materialized by the gather. Do not
         // elide a branch guard or checked arithmetic with an unused
         // result, even when the returned value is a bare column.
@@ -203,7 +253,7 @@ impl Engine {
                 }
             }
         }
-        self.flat(&code, &grid, &env, start, out)
+        self.flat(&code, &grid, &env, start, out, bound.prepend)
     }
 }
 
@@ -225,9 +275,10 @@ fn consecutive(xs: &[i64]) -> Option<i64> {
 fn align<'a>(
     column: &'a V,
     indices: &Axis,
+    offset: Offset,
     n: usize,
     budget: &mut usize,
-) -> Option<(Word, Cow<'a, [i64]>)> {
+) -> Option<(Word, Cow<'a, [i64]>, bool)> {
     let (source, len) = Source::from(column)?;
     // Source::word requires a proven in-bounds index. In particular
     // never use a signed-to-unsigned cast to subslice a packed row.
@@ -236,15 +287,29 @@ fn align<'a>(
             Axis::Range(lo) => lo.checked_add(i as i64)?,
             Axis::Values(xs) => *xs.get(i)?,
         };
-        let k = usize::try_from(x).ok()?;
+        let k = offset.position(x)?;
         (k < len).then_some(k)
     };
     let start = index(0)?;
     let sample = source.word(start)?;
-    if matches!(indices, Axis::Range(_))
+    if let Axis::Range(lo) = indices
         && let Source::Words(xs) | Source::Bits(xs) | Source::Reals(xs) = source
     {
-        return Some((sample, Cow::Borrowed(xs.get(start..start.checked_add(n)?)?)));
+        // ShiftedIndices.forward and backward. The checked slice
+        // contains every position, including on an offset view.
+        lo.checked_add(i64::try_from(n.checked_sub(1)?).ok()?)?;
+        return match offset {
+            Offset::Forward(_) => Some((
+                sample,
+                Cow::Borrowed(xs.get(start..start.checked_add(n)?)?),
+                false,
+            )),
+            Offset::Backward(_) => {
+                let end = start.checked_add(1)?;
+                let slice = xs.get(end.checked_sub(n)?..end)?;
+                Some((sample, Cow::Borrowed(slice), true))
+            }
+        };
     }
     *budget = budget.checked_sub(n)?;
     let kind = Kind::of(sample)?;
@@ -253,15 +318,24 @@ fn align<'a>(
     if let Axis::Values(ids) = indices
         && let Source::Words(xs) | Source::Bits(xs) | Source::Reals(xs) = source
     {
-        for &i in ids.get(..n)? {
-            data.push(*xs.get(usize::try_from(i).ok()?)?);
-        }
+        let ids = ids.get(..n)?;
+        match offset {
+            Offset::Forward(0) => gather(&mut data, ids, |i| {
+                xs.get(usize::try_from(i).ok()?).copied()
+            }),
+            Offset::Forward(delta) => gather(&mut data, ids, |i| {
+                xs.get(Offset::Forward(delta).position(i)?).copied()
+            }),
+            Offset::Backward(pivot) => gather(&mut data, ids, |i| {
+                xs.get(Offset::Backward(pivot).position(i)?).copied()
+            }),
+        }?;
     } else {
         for i in 0..n {
             data.push(kind.pack(source.word(index(i)?)?)?);
         }
     }
-    Some((sample, Cow::Owned(data)))
+    Some((sample, Cow::Owned(data), false))
 }
 
 #[test]
@@ -276,4 +350,57 @@ fn matching_endpoints_do_not_imply_contiguous_indices() {
     }
     assert_eq!(consecutive(&[i64::MAX, i64::MIN]), None);
     assert_eq!(consecutive(&[]), None);
+}
+
+// Keep input order and check each translated index, including
+// duplicates. A failed read discards the entire local result.
+fn gather(data: &mut Vec<i64>, ids: &[i64], read: impl Fn(i64) -> Option<i64>) -> Option<()> {
+    let (groups, rest) = ids.as_chunks::<4>();
+
+    let start = data.len();
+    let slots = data.spare_capacity_mut().get_mut(..ids.len())?;
+    let (blocks, tail) = slots.as_chunks_mut::<4>();
+    for (block, &[a, b, c, d]) in blocks.iter_mut().zip(groups) {
+        block.write_copy_of_slice(&[read(a)?, read(b)?, read(c)?, read(d)?]);
+    }
+    for (out, &i) in tail.iter_mut().zip(rest) {
+        out.write(read(i)?);
+    }
+    // SAFETY: ids and slots have the same length. Both complete
+    // groups and the remainder are initialized before committing.
+    // A failed read above leaves the original length unchanged.
+    unsafe { data.set_len(start + ids.len()) };
+    Some(())
+}
+
+#[test]
+fn grouped_index_reads_check_every_position_and_remainder() {
+    let input = [0, -11, i64::MAX, i64::MIN, 4, 55, 6];
+    let read = |i| input.get(usize::try_from(i).ok()?).copied();
+    assert_eq!(gather(&mut Vec::new(), &[0], read), None);
+    for len in 0..=32 {
+        let mut indices = (0..len).map(|i| (3 * i % 7) as i64).collect::<Vec<_>>();
+        let mut data = vec![42];
+        data.reserve_exact(len);
+        assert_eq!(gather(&mut data, &indices, read), Some(()));
+        assert_eq!(data[0], 42);
+        assert_eq!(
+            data[1..],
+            indices
+                .iter()
+                .map(|&i| input[i as usize])
+                .collect::<Vec<_>>()
+        );
+        for at in 0..len {
+            let initial = indices[at];
+            for bad in [-1, 7, i64::MAX, i64::MIN] {
+                indices[at] = bad;
+                let mut out = vec![99];
+                out.reserve_exact(len);
+                assert_eq!(gather(&mut out, &indices, read), None);
+                assert_eq!(out, [99]);
+            }
+            indices[at] = initial;
+        }
+    }
 }

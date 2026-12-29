@@ -41,6 +41,9 @@ pub(in super::super) struct Store {
     pub(in super::super) constant_hits: usize,
     bindings: HashMap<usize, Arc<Scheme>>,
     pub(in super::super) values: HashMap<String, Arc<Scheme>>,
+    // A top-level mutable sequence shares only its invariant argument
+    // with the initializer. Reads of that location reopen this slot.
+    pub(super) cell_items: rustc_hash::FxHashMap<Node, (Slot, Container)>,
     // The next unvisited root of the linked cell layout pass.
     pub(super) cells_until: usize,
     pending: Option<(Node, Vec<String>, Arc<Scheme>)>,
@@ -50,6 +53,7 @@ pub(in super::super) struct Store {
     uses: Vec<Arc<Scheme>>,
     resolved: HashMap<*const Scheme, Arc<Scheme>>,
     terminal: Option<Box<terminal::Solved>>,
+    index_visible: bool,
 }
 
 impl Data {
@@ -188,7 +192,9 @@ impl Store {
         site: &Node,
         public: &exports::Public,
         catalog: &attached::Catalog,
+        effects: &effects::Catalog,
     ) -> Check<()> {
+        self.index_visible = catalog.index_method("index");
         if self.uses.is_empty() {
             return Ok(());
         }
@@ -204,13 +210,13 @@ impl Store {
             }
             self.resolved.clear();
             let mut latest = terminal::Selections::default();
-            self.solve(site, &wanted, catalog, Some(&mut latest))?;
+            self.solve(site, &wanted, catalog, effects, Some(&mut latest))?;
             if !early.agrees(&latest) {
                 return Err(inconsistent(site));
             }
             return Ok(());
         }
-        self.solve(site, &wanted, catalog, None)
+        self.solve(site, &wanted, catalog, effects, None)
     }
 
     fn solve(
@@ -218,9 +224,10 @@ impl Store {
         site: &Node,
         wanted: &HashSet<*const Scheme>,
         catalog: &attached::Catalog,
+        effects: &effects::Catalog,
         selections: Option<&mut terminal::Selections>,
     ) -> Check<()> {
-        let mut g = Graph::with_outputs(catalog);
+        let mut g = Graph::with_outputs(catalog, effects);
         let mut slots = Vec::new();
         let mut exports = Vec::new();
         let mut weak_ops = Vec::new();
@@ -268,13 +275,17 @@ impl Store {
             }
             if let Some(owner) = s.stored {
                 weak_ops.extend_from_slice(&g.operators[ops..]);
-                let mut unary = g.elements[elements..]
+                let inputs: Vec<_> = g.elements[elements..]
                     .iter()
-                    .filter_map(|(_, key, item)| Some(((key.as_ref()?.unary()?.id, *item), None)))
-                    .peekable();
-                if unary.peek().is_some() {
+                    .filter_map(|(source, key, item)| {
+                        let selector = key.as_ref()?;
+                        g.weak_input(*source, selector)?;
+                        Some(((selector.role_id(), *item), None))
+                    })
+                    .collect();
+                if !inputs.is_empty() {
                     let table = g.weak_unary.get_or_insert_default();
-                    table.keys.extend(unary);
+                    table.keys.extend(inputs);
                     table.declared(&s.ty, owner, &g.shared);
                 }
                 if selections.is_some() && !s.elements.is_empty() {
@@ -365,6 +376,17 @@ impl Store {
         } else {
             s
         };
+        // §6.3. Local callers can still supply a list and solve the
+        // associated item and its dependent roles. Only a remaining
+        // Index requirement needs the role to be visible in the interface.
+        if !self.index_visible
+            && public
+                .elements
+                .iter()
+                .any(|e| e.key.as_ref().is_some_and(|k| k.declaration.is_none()))
+        {
+            return None;
+        }
         // §7 has no notation for an unresolved ordinal. A use of a
         // weak binding may already have fixed the width at module end.
         if matches!(public.template.as_deref(), Some(Template::Positions(_))) {
@@ -383,7 +405,7 @@ pub(super) fn inconsistent(site: &Node) -> Diagnostic {
 
 // IDs are local to a scheme. Pairing one with the runtime's binding key
 // distinguishes two evaluations of the same partial application.
-type Slot = (usize, Id);
+pub(super) type Slot = (usize, Id);
 
 #[derive(Debug, Default, Clone)]
 pub(super) struct Slots {

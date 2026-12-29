@@ -1,0 +1,664 @@
+use std::game::*
+use std::io::file::file_kind
+mod rules;
+mod pieces;
+mod inspector;
+mod trail;
+use trail::{snapshot,ticks_per_tile}
+use inspector::{decision,panel,change}
+use inspector::change::*
+
+// Eight pieces of terrain, three walking frames and one lantern.
+my art = sprite_sheet 16 16: load_png "examples/window/isles.png"
+my walk = [art[9],art[8],art[10],art[8]]
+my legend = [
+    ("g",art[0]), (",",art[1]), ("T",art[2]), ("~",art[3]),
+    ("+",art[4]), ("=",art[5]), ("#",art[6]), ("o",art[7])
+]
+my land = tilemap legend [
+    "~~~~~~~~~~~~~~~~~~~~~~~",
+    "~~o~~~~~~o~~~~~~~~~~o~~",
+    "~~~TT,ggTTg~~~~~TTTgg~~",
+    "~~Tggg#g,gT~~~gTgg,g#~~",
+    "~~g,=gTggTg~~oTg#gggT~~",
+    "~~Tg=gT,ggT~~~g,gTg,g~~",
+    "~~gg=======+++=====gT~~",
+    "~~Tg,gTg#gg~~~TggT=gT~~",
+    "~oTTgggg,gT~~~g,gg=g#~~",
+    "~~g,T#gTTg~~~~gTggg,g~~",
+    "~~~gTggTg~~~~~~TTggT~~~",
+    "~~~~~~~o~~~~o~~~~~~~~o~",
+    "~~~~~~~~~~~~~~~~~~~~~~~"
+]
+
+my lights = [(4,4),(10,6),(18,8)]
+my walkable key = key == "g" or key == "," or key == "=" or key == "+"
+my passable grid x y = case tile_code grid x y:
+    nil -> false
+    just key -> walkable key
+
+// E is a right-facing slime, C a chest. Left-facing slimes and open
+// chests only exist during play. Both maps use the same camera.
+struct level {ground:tile_map, objects:tile_map}
+my pieces_key = [
+    ("E",pieces::slime), ("C",pieces::chest), ("L",pieces::slime), ("O",pieces::opened)
+]
+my clear_rows = (0..<land.rows).map: \_ -> ".".repeat land.columns
+my empty_layer = tilemap pieces_key clear_rows
+my original = level {ground:land,objects:empty_layer}
+my fixed x y =
+    my $found = x == 6 and y == 6
+    for light in lights:
+        my (col,row) = light
+        if x == col and y == row: &found = true
+    $found
+my available grid x y = passable grid x y and not fixed x y
+my empty_at layer x y = case tile_code layer x y:
+    just "." -> true
+    _ -> false
+
+// Run with -- edit [file] or -- play file. Add --watch to try new rules
+// while keeping the current walk and the editor history.
+my (options,watching) = case args::get():
+    [..args,"--watch"] -> (args,true)
+    args -> (args,false)
+my $revision = ""
+my rule request = if watching: rule_value request else: nil
+
+my reward gems = case rule "chest %{gems}":
+    just n -> n
+    nil -> rules::open_chest gems
+
+my contact gems = case rule "enemy %{gems}":
+    just n -> if n < 0: nil else: just n
+    nil -> rules::meet_enemy gems
+
+my direction turn dx free =
+    if watching:
+        my left = free(-1)
+        my right = free 1
+        case rule_value "patrol %{turn} %{dx} %{left} %{right}":
+            just move -> move
+            nil -> rules::patrol turn dx free
+    else: rules::patrol turn dx free
+
+my start_editing = case options:
+    ["edit",.._] -> true
+    _ -> false
+my name = case options:
+    [] -> "lantern_isles.map"
+    ["edit"] -> "lantern_isles.map"
+    ["edit",file] -> file
+    ["play",file] -> file
+    _ -> builtin::abort "use -- edit [file] or -- play file, optionally followed by --watch"
+my path = std::text::path::of_bytes: std::text::str::to_bytes name
+
+// An empty string marks a new file. Refuse to overwrite invalid input.
+my read_map() = case (std::io::file::meta path).kind:
+    file_kind::missing -> just ""
+    file_kind::file ->
+        case std::io::file::file::load path:
+            result::ok text -> if text == "": nil else: just text
+            result::err _ -> nil
+    _ -> nil
+
+my initial = case read_map():
+    nil -> builtin::abort: "Cannot read island map: " + name
+    just text -> text
+
+// str_lines retains line endings and a final empty row after a newline.
+my rows text =
+    my lines = case builtin::str_lines text:
+        [..data,""] -> data
+        data -> data
+    lines.map: \row -> builtin::str_trim_end row
+
+my layer palette lines =
+    my grid = tilemap palette lines
+    if not (grid.columns == land.columns and grid.rows == land.rows):
+        builtin::abort "Expected a map with 23 columns and 13 rows"
+    grid
+
+my marker = "\n[objects]\n"
+my load_island() =
+    if initial == "":
+        if not start_editing and builtin::length options > 0: builtin::abort: "No map: " + name
+        original
+    else:
+        my lines = rows initial
+        my body = lines.join "\n"
+        my (ground,objects) = case body.split_once marker:
+            nil -> (layer legend lines,empty_layer)
+            just (a,b) -> (layer(legend,a.split "\n"),layer(pieces_key,b.split "\n"))
+        for place in [(6,6)] + lights:
+            my (col,row) = place
+            if not passable ground col row: builtin::abort "Start and lanterns need walkable tiles"
+        for entry in tile_entries objects:
+            my (x,y,key) = entry
+            if not (key == "C" or key == "E"): builtin::abort "Expected E or C in the object layer"
+            if not available ground x y: builtin::abort "Object needs a free, walkable tile"
+        level {ground,objects}
+
+my encode(map:level) =
+    my terrain = tile_rows(map.ground).join "\n"
+    my objects = tile_rows(map.objects).join "\n"
+    if objects == clear_rows.join "\n": terrain + "\n"
+    else: terrain + marker + objects + "\n"
+
+my $editing = start_editing
+my $history = timeline 100: load_island()
+my island() = $history.current.ground
+my $brush = 2
+my $grid_lines = false
+my $conflict = false
+my $notice = if initial == "": "New map" else: "Loaded"
+my $disk = initial
+my $saved = encode $history.current
+
+my changed() =
+    &notice = if encode($history.current) == $saved:
+        if $disk == "": "New map" else: "Saved"
+    else: "Unsaved"
+
+// Check the last version we read before replacing the file.
+my save() = case read_map():
+    just last_text if last_text == $disk ->
+        my text = encode $history.current
+        case std::io::file::file::store (path,text):
+            result::ok _ ->
+                &disk = text
+                &saved = text
+                &conflict = false
+                &notice = "Saved"
+            result::err _ -> &notice = "Save failed"
+    _ -> &conflict = true
+
+my record map =
+    &history = remember $history map
+    changed()
+
+my object_keys = ["E","C","."]
+my put_tile x y =
+    my ground = island()
+    my objects = $history.current.objects
+    if $brush < 8:
+        my (key,_) = legend[$brush]
+        case tile_code ground x y:
+            just old if not (old == key) ->
+                if not walkable key and (fixed x y or not empty_at objects x y):
+                    &notice = "Keep walkable"
+                else: record: level {ground:replace_tile ground x y key,objects}
+                ()
+            _ -> ()
+    else:
+        my key = object_keys[$brush-8]
+        case tile_code objects x y:
+            just old if not (old == key) ->
+                if not (key == ".") and not available ground x y:
+                    &notice = "Choose open land"
+                else: record: level {ground,objects:replace_tile objects x y key}
+                ()
+            _ -> ()
+
+// Play on a copy. Saving, undoing and editing always use the design.
+my $live = $history.current.objects
+my $turn = 0
+my $gems = 0
+my $caught = false
+my $hint = ""
+my $adventure = builtin::length(tile_entries $live) > 0
+my $remaining = lights
+my $x = 6
+my $y = 6
+my $dx = 0
+my $dy = 0
+my $travel = 0
+my $paused = false
+my $panels:list panel = []
+my $dirty = false
+my $seen = ""
+
+// Keep the walk separate from the map editor, the current rules and the window.
+my capture() = snapshot {
+    objects:$live, turn:$turn, gems:$gems, caught:$caught, hint:$hint,
+    remaining:$remaining, x:$x, y:$y, dx:$dx, dy:$dy, travel:$travel
+}
+my new_trail() = timeline 33: capture()
+my $trail = new_trail()
+
+my restore(s:snapshot) =
+    &live = s.objects
+    &turn = s.turn
+    &gems = s.gems
+    &caught = s.caught
+    &hint = s.hint
+    &remaining = s.remaining
+    &x = s.x
+    &y = s.y
+    &dx = s.dx
+    &dy = s.dy
+    &travel = s.travel
+
+// Check the destination once, then move one pixel per 10 ms tick.
+my step vx vy =
+    if passable(island(),$x+vx,$y+vy):
+        &x += vx
+        &y += vy
+        &dx = vx
+        &dy = vy
+        &travel = ticks_per_tile
+
+my collect() =
+    my $keep:list (int,int) = []
+    for light in $remaining:
+        my (col,row) = light
+        if col == $x and row == $y: tone(840,120)
+        else: &keep += [light]
+    &remaining = $keep
+
+// Take the same turns on a copy for play and inspection. Stop at a
+// selected slime only after earlier slimes have reserved their tiles.
+my patrol(layer:tile_map, turn:int, target:opt (int,int)) = sub:
+    my $next_layer = layer
+    for entry in tile_entries layer:
+        my (x,y,key) = entry
+        if key == "E" or key == "L":
+            my free d = available(island(),x+d,y) and empty_at($next_layer,x+d,y)
+            my pinned = x == $x and y == $y
+            my dx = if key == "E": 1 else: -1
+            my proposed = if pinned: 0 else: direction turn dx free
+            my move = if proposed == 0 or not free proposed: 0 else: proposed
+            case target:
+                just (col,row) if col == x and row == y ->
+                    my plan = decision {dx,left:free(-1),right:free 1,move,pinned}
+                    return ($next_layer,just plan)
+                _ -> ()
+            if not (move == 0):
+                &next_layer = replace_tile $next_layer x y "."
+                &next_layer = replace_tile($next_layer,x+move,y,if move > 0: "E" else: "L")
+    ($next_layer,nil)
+
+my encounter() =
+    &hint = ""
+    case tile_code $live $x $y:
+        just "C" ->
+            &gems = reward $gems
+            &live = replace_tile $live $x $y "O"
+            &hint = "Treasure found!"
+            tone(1120,100)
+        just key if key == "E" or key == "L" ->
+            case contact $gems:
+                nil ->
+                    &caught = true
+                    tone(140,210)
+                just left ->
+                    &gems = left
+                    &live = replace_tile $live $x $y "."
+                    &hint = "Slime defeated!"
+                    tone(480,90)
+        _ -> ()
+
+my down f key = pressed f key or held f key
+my pause() =
+    // An unfinished step is also a destination when browsing forward.
+    if not $paused and not ($travel == $trail.current.travel):
+        &trail = remember $trail: capture()
+    &paused = true
+
+my leave_pause() =
+    &paused = false
+    &panels = []
+    &dirty = false
+
+my resume() =
+    &trail = if $dirty: remember $trail: capture()
+    else: branch_here $trail
+    leave_pause()
+
+my seek index =
+    my previous = builtin::length $trail.past
+    &trail = seek_snapshot $trail index
+    if not (previous == builtin::length $trail.past):
+        &panels = []
+        restore $trail.current
+    ()
+
+my restart() =
+    leave_pause()
+    &live = $history.current.objects
+    &adventure = builtin::length(tile_entries $live) > 0
+    &turn = 0
+    &gems = 0
+    &hint = ""
+    &caught = false
+    &x = 6
+    &y = 6
+    &dx = 0
+    &dy = 0
+    &travel = 0
+    &remaining = lights
+    &trail = new_trail()
+
+my update(f:game_frame) =
+    if pressed f "space": restart()
+    else if not $caught:
+        if $travel > 0:
+            &travel = if $travel > f.steps: $travel-f.steps else: 0
+            if $travel == 0:
+                collect()
+                &turn += 1
+                if $adventure:
+                    my (moved,_) = patrol $live $turn nil
+                    &live = moved
+                    encounter()
+                // Commit before a held key can choose the next direction.
+                &trail = remember $trail: capture()
+        if not $caught and $travel == 0 and builtin::length $remaining > 0:
+            if down f "left": step(-1,0)
+            else if down f "right": step 1 0
+            else if down f "up": step(0,-1)
+            else if down f "down": step 0 1
+
+// Stop scrolling as soon as the edge of the island map comes into view.
+my zoom = 3.0
+my focus_axis pos screen world =
+    my margin = screen/(2*zoom)
+    if 2*margin > world: world/2
+    else if pos < margin: margin
+    else if pos > world-margin: world-margin
+    else: pos
+my navy = ink 29 38 69
+my cream = ink 255 242 208
+my gold = ink 255 204 104
+
+my revision_badge x y =
+    my color = if $revision.starts_with "Error": ink 255 131 115
+    else if $revision.starts_with "Live": ink 117 232 195
+    else: gold
+    text_at(size=14,ink=color,pt x y,$revision)
+
+my view(f:game_frame) =
+    my island = island()
+    my hero = offset(tile_center(island,$x,$y),0-$dx*$travel,0-$dy*$travel)
+    my cx = focus_axis hero.x f.width: island.columns*island.tile_width
+    my cy = focus_axis hero.y f.height: island.rows*island.tile_height
+    (hero,follow(zoom=zoom,f,pt cx cy))
+
+my inspect_at(cam:camera, x:int, y:int) =
+    my card key image move info = [inspector::card cam $live x y key image move info]
+    case tile_code $live x y:
+        just key if key == "E" or key == "L" ->
+            my turn = $turn+1
+            my (_,choice) = patrol $live turn: just (x,y)
+            case choice:
+                just plan ->
+                    my info = inspector::slime x y turn plan $gems: contact $gems
+                    card key pieces::slime plan.move info
+                nil -> []
+        just "C" -> card "C" pieces::chest 0: inspector::chest x y false $gems: reward $gems
+        just "O" -> card "O" pieces::opened 0: inspector::chest x y true $gems $gems
+        _ -> []
+
+// Use the last displayed camera, including any unfinished walking frame.
+my pick(f:game_frame, p:point) =
+    my (_,cam) = view f
+    case tile_cell($live,in_world cam p):
+        just (x,y) -> &panels = inspect_at cam x y
+        nil -> &panels = []
+    if builtin::length $panels > 0: pause()
+    ()
+
+my refresh(f:game_frame, item:panel) =
+    my (_,cam) = view f
+    &panels = inspect_at cam item.x item.y
+
+my revert_edits f =
+    if $dirty:
+        restore $trail.current
+        &dirty = false
+        for item in $panels: refresh f item
+    ()
+
+// Only touch this run. Setting a chest's lid never triggers an encounter.
+my apply_edit(f:game_frame, item:panel, action:change) =
+    &dirty = true
+    case action:
+        set_piece key -> &live = replace_tile $live item.x item.y key
+        change_gems delta -> &gems += delta
+    refresh f item
+
+my click_panel(f:game_frame, item:panel, p:point) =
+    for button in inspector::buttons item $gems:
+        case inspector_action_at button p:
+            just action -> apply_edit f item action
+            nil -> ()
+    ()
+
+my controls(f:game_frame) =
+    my was_paused = $paused
+    if pressed f "p":
+        if $paused: resume()
+        else: pause()
+    else if $paused and pressed f "z": revert_edits f
+    else if not $dirty and pressed f "r":
+        pause()
+        seek(builtin::length($trail.past)-1)
+    else if $paused and not $dirty and pressed f "f":
+        seek(builtin::length($trail.past)+1)
+    else:
+        case f.click:
+            just p if $paused and trail::resume p -> resume()
+            just p if $dirty and p.y > 396 ->
+                case inspector_action_at trail::revert p:
+                    just _ -> revert_edits f
+                    nil -> ()
+            just p if $paused and p.y > 396 ->
+                case trail::destination $trail p:
+                    just index -> seek index
+                    nil -> ()
+            just p if not (p.y < 42) and p.y < 396 ->
+                case $panels:
+                    [item] if inspector::covers item p -> click_panel f item p
+                    _ -> pick f p
+            _ -> ()
+    if not was_paused and not $paused: update f
+
+my play(f:game_frame) =
+    controls f
+    my island = island()
+    my (hero,cam) = view f
+    draw_map f cam island
+    if $adventure: draw_map f cam $live
+    with_camera cam:
+        for light in $remaining:
+            my (x,y) = light
+            sprite_at(tile_center(island,x,y),art[11])
+        my frame = if $travel == 0: art[8] else: animation_frame(10*(ticks_per_tile-$travel),40,walk)
+        sprite_at(hero,frame)
+
+    if $paused:
+        for item in $panels: inspector::draw item $gems f.mouse
+        ()
+    my score = 3-builtin::length $remaining
+    fill navy: rect(pt 0 0,pt 720 42)
+    fill navy: rect(pt 0 396,pt 720 432)
+    if not $paused: text_at(size=20,ink=cream,align="start",pt 20 21,"LANTERN ISLES")
+    text_at(size=18,ink=gold,align="end",pt 698 21,"LIGHTS   %{score} / 3")
+    if $adventure:
+        sprite_at(zoom=2,pt 306 21,pieces::gem)
+        text_at(size=16,ink=cream,align="start",pt 324 21,"GEMS   %{$gems}")
+    if watching: revision_badge 492 21
+    if $paused:
+        trail::bar $trail $adventure $dirty f.mouse
+    else if $caught:
+        text_at(size=18,ink=gold,pt 360 414,"Caught!       R   Rewind       Space   Retry       E   Edit")
+    else if score == 3:
+        text_at(size=18,ink=gold,pt 360 414,"All three lanterns lit!       R   Rewind       Space   Play again")
+    else if $adventure:
+        my tip = if $hint == "": "Find gems to defeat slimes" else: $hint
+        text_at(size=15,ink=cream,pt 360 414,"Arrows   Walk     %{tip}     R   Rewind     P   Inspect     E   Edit     Space   Reset")
+    else:
+        text_at(size=16,ink=cream,pt 360 414,"Arrows   Walk      Find three lanterns      R   Rewind      E   Edit      Space   Reset")
+
+// The whole 23 by 13 map fits at 22 screen pixels per tile.
+my board = camera {center:pt 184 104,anchor:pt 271 207,zoom:1.375}
+my cell p = tile_cell(island(),in_world board p)
+my labels = ["Grass","Flowers","Tree","Water","Bridge","Path","Rock","Lilies"]
+my piece_x i = 18 + i*119
+my piece_names = ["9   Slime","0   Chest","X   Erase"]
+my tools = ["Undo  Z","Redo  Y","Save  S","Play  E"]
+my tool_x i = 354 + i*88
+my brush_x i = 540 + std::int::mod(i,2)*84
+my brush_y i = 64 + std::int::div(i,2)*73
+my inside(p:point, x:float, y:float, w:float, h:float) =
+    not (p.x < x or p.y < y) and p.x < x+w and p.y < y+h
+
+my command i =
+    if i == 0:
+        &history = rewind $history
+        changed()
+    else if i == 1:
+        &history = replay_step $history
+        changed()
+    else if i == 2: save()
+    else:
+        restart()
+        &editing = false
+
+my choose p = case cell p:
+    just (x,y) -> put_tile x y
+    nil ->
+        for i in 0..<8:
+            if inside(p,brush_x i,brush_y i,78,67): &brush = i
+        for i in 0..<3:
+            if inside(p,piece_x i,358,112,31): &brush = i+8
+        for i in 0..<4:
+            if inside(p,tool_x i,12,82,34): command i
+        ()
+
+my edit(f:game_frame) =
+    for i in 0..<8:
+        if pressed(f,(i+1).show): &brush = i
+    if pressed f "9": &brush = 8
+    if pressed f "0": &brush = 9
+    if pressed f "x": &brush = 10
+    if pressed f "g": &grid_lines = not $grid_lines
+    if pressed f "z": command 0
+    else if pressed f "y": command 1
+    else if pressed f "s": command 2
+    else if pressed f "r":
+        if not (encode($history.current) == encode original):
+            record original
+    else:
+        case f.click:
+            just p -> choose p
+            nil ->
+                case f.mouse:
+                    just p if held f "space" ->
+                        case cell p:
+                            just (x,y) -> put_tile x y
+                            nil -> ()
+                    _ -> ()
+
+my dusk = ink 41 55 91
+my slate = ink 61 81 121
+my ice = ink 172 199 230
+my mint = ink 117 232 195
+my box color x y w h = fill color: rect(pt x y,pt(x+w,y+h))
+my label color size x y s = text_at(size=size,ink=color,align="start",pt x y,s)
+my centered color size x y s = text_at(size=size,ink=color,pt x y,s)
+my frame_at x y w h color =
+    paint pen(width=2,color): rect(pt x y,pt(x+w,y+h))
+
+my paint_board(f:game_frame) =
+    my grid = island()
+    draw_map f board grid
+    draw_map f board $history.current.objects
+    with_camera board:
+        for light in lights:
+            my (col,row) = light
+            sprite_at(tile_center(grid,col,row),art[11])
+        sprite_at(tile_center(grid,6,6),art[8])
+    if $grid_lines:
+        my rule = pen(width=1,ink 43 85 98)
+        for i in 1..<23: paint rule: line(pt(18+22*i,64),pt(18+22*i,350))
+        for i in 1..<13: paint rule: line(pt(18,64+22*i),pt(524,64+22*i))
+    frame_at 17 63 508 288 slate
+    case f.mouse:
+        nil -> ()
+        just p ->
+            case cell p:
+                nil -> ()
+                just (col,row) ->
+                    my center = on_screen board: tile_center grid col row
+                    frame_at(center.x-11,center.y-11,22,22,navy)
+                    frame_at(center.x-10,center.y-10,20,20,gold)
+                    label gold 14 496 374 "%{col}, %{row}"
+                    ()
+            ()
+
+my filename = case name.split "/":
+    [.._,part] -> part
+    _ -> name
+my name_length = builtin::str_len filename
+my caption = if name_length > 22:
+    "..." + builtin::str_index_range_raw(filename,name_length-19,name_length)
+else: filename
+
+my paint_editor(f:game_frame) =
+    background f navy
+    box dusk 0 0 720 56
+    label cream 20 18 28 "ISLAND EDITOR"
+    label gold 15 185 28: if $conflict: "File changed" else: $notice
+    for i in 0..<4:
+        my x = tool_x i
+        box(if i == 3: mint else: slate,x,12,82,34)
+        centered(if i == 3: navy else: cream,14,x+41,29,tools[i])
+    paint_board f
+    for i in 0..<8:
+        my x = brush_x i
+        my y = brush_y i
+        my color = if i == $brush: gold else: ice
+        box dusk x y 78 67
+        if i == $brush: frame_at(x+1,y+1,76,65,gold)
+        label(color,12,x+7,y+13,(i+1).show)
+        sprite_at(zoom=2,pt(x+40,y+23),art[i])
+        centered(color,14,x+39,y+53,labels[i])
+    for i in 0..<3:
+        my x = piece_x i
+        my selected = $brush == i+8
+        box dusk x 358 112 31
+        if selected: frame_at(x+1,359,110,29,gold)
+        if i == 0: sprite_at(zoom=1.5,pt(x+18,373),pieces::slime)
+        else if i == 1: sprite_at(zoom=1.5,pt(x+18,373),pieces::chest)
+        else:
+            my cross = pen(width=3,ice)
+            paint cross: line(pt(x+12,367),pt(x+24,379))
+            paint cross: line(pt(x+24,367),pt(x+12,379))
+        label(if selected: gold else: cream,15,x+36,374,piece_names[i])
+    if watching: revision_badge 418 374
+    label ice 14 542 374 "G   Toggle grid"
+    box dusk 0 394 720 38
+    label ice 14 18 413 caption
+    centered cream 14 385 413 "Click   Paint     Hold Space   Brush"
+    text_at(size=14,ink=ice,align="end",pt 702 413,"R   Restore original")
+
+my check_rules(f:game_frame) =
+    if watching:
+        &revision = watch_rules "examples/window/lantern_isles"
+        // Checking and Error can still refer to the same active rules.
+        case $revision.split " ":
+            [_,version] if not (version == $seen) ->
+                &seen = version
+                for item in $panels: refresh f item
+            _ -> ()
+    ()
+
+game 720 432: \f ->
+    check_rules f
+    if pressed f "e":
+        &editing = not $editing
+        restart()
+    else if $editing: edit f
+    if $editing: paint_editor f
+    else: play f

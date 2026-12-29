@@ -1,0 +1,15 @@
+version	task	instructions
+resolve-ir	bits	759342
+resolve-ir	down	149168
+resolve-ir	each	2085009
+resolve-ir	false	149963
+resolve-ir	fold	207038
+resolve-ir	mask	149111
+resolve-ir	match	148146
+resolve-ir	vary	3859445
+resolve-delta-ir	grow	3468637
+resolve-delta-ir	items	4119652
+resolve-delta-ir	right	4306031
+resolve-delta-ir	scale	4431322
+resolve-delta-ir	skip	3476104
+resolve-delta-ir	take	4106859

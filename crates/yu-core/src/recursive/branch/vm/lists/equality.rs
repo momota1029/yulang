@@ -135,6 +135,7 @@ impl List {
                     x @ (Node::One(_)
                     | Node::Ints(_)
                     | Node::Floats(_)
+                    | Node::Fields(_)
                     | Node::Lines(_)
                     | Node::Leaf(_)) => {
                         return Some(x);
@@ -160,6 +161,7 @@ impl Node {
             Node::Leaf(items) => items.as_ref(),
             Node::Ints(xs) => xs.view(),
             Node::Floats(xs) => xs.view(),
+            Node::Fields(xs) => xs.values(),
             Node::Lines(xs) => xs.values(),
             Node::Link { .. } => unreachable!("only leaves are visited"),
         }

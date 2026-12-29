@@ -1,0 +1,20 @@
+// 受付ごとに、到着人数とその時間に応対できる人数から待ち人数を求める。
+use std::stats::dataframe::{dataframe, int_column, str_column}
+use std::stats::frame_groups::group_frame
+
+my desk = str_column "desk" ["A","B","A","B","A","B","A","B"]
+my arrivals = int_column "arrivals" [2,5,5,0,1,4,0,2]
+my capacity = int_column "capacity" [4,3,2,1,2,2,4,1]
+my d = dataframe [desk,arrivals,capacity]
+
+// 余った応対枠は次の時間に持ち越さない。各受付は待ち人数 0 から始まる。
+my delta = (d.ints 1).zip_present (d.ints 2): \n slots -> n-slots
+my update waiting change =
+    my n = waiting+change
+    if n < 0: 0 else: n
+my desks = group_frame [0] d
+my waiting = desks.scan_present delta 0 update
+my peak = desks.running_max waiting
+my report = d.with_column: waiting.as_column "waiting"
+my out = report.with_column: peak.as_column "peak"
+print: out.format_delimited ","

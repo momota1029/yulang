@@ -9,11 +9,23 @@ pub struct single_cell_experiment {
     alternatives:array summarized_experiment
 } with:
     pub s.as_experiment = s.main
+    our s.attach_annotations rows cols = with_main (s.main.attach_annotations rows cols) s
+    pub s.with_row_data table = with_main (s.main.with_row_data table) s
+    pub s.with_col_data table = with_main (s.main.with_col_data table) s
+    pub s.take_features ids = select_main_features ids s
+    pub s.take_samples ids = select_cells ids s
+    pub s.subset_experiment rows cols = subset_cells rows cols s
+    pub s.align_features ids = align_features ids s
+    pub s.align_samples ids = align_samples ids s
     pub s.reduced_dim_at index = reduced_dim_at index s
     pub s.add_reduced_dim ids values = add_reduced_dim ids values s
+    pub s.with_reduced_dim_at index ids values = with_reduced_dim_at index ids values s
+    pub s.select_reduced_dims indices = select_reduced_dims indices s
     pub s.add_pca fit = add_pca fit s
     pub s.alt_exp_at index = alt_exp_at index s
     pub s.add_alt_exp e = add_alt_exp e s
+    pub s.with_alt_exp_at index e = with_alt_exp_at index e s
+    pub s.select_alt_exps indices = select_alt_exps indices s
     pub s.swap_alt_exp index = swap_alt_exp index s
     pub s.select_cells ids = select_cells ids s
     pub s.select_main_features ids = select_main_features ids s
@@ -22,16 +34,32 @@ pub struct single_cell_experiment {
 pub single_cell(main: summarized_experiment) =
     single_cell_experiment {main:main, reductions:[], alternatives:[]}
 
+my with_main main (s:single_cell_experiment) =
+    single_cell_experiment {main:main, reductions:s.reductions, alternatives:s.alternatives}
+
 pub reduced_dim_at(index: int, s: single_cell_experiment): array (list float) =
     check_index index: builtin::length s.reductions
     [..s.reductions[index]]
 
-pub add_reduced_dim(ids: list str, values: list (list float), s: single_cell_experiment) =
+my align_coordinates(ids: list str, values: list (list float), s: single_cell_experiment) =
     my (n,_) = matrix_dimensions values
     if not (n == builtin::length ids): builtin::abort "bioc: wrong coordinate count"
     my index = permutation_to (col_ids s) ids
-    my aligned = assay_array: gather index values
+    assay_array: gather index values
+
+pub add_reduced_dim ids values (s:single_cell_experiment) =
+    my aligned = align_coordinates ids values s
     single_cell_experiment {main:s.main, reductions:[..s.reductions,aligned],
+        alternatives:s.alternatives}
+
+pub with_reduced_dim_at index ids values (s:single_cell_experiment) =
+    check_index index: builtin::length s.reductions
+    my $dims = s.reductions
+    &dims[index] = align_coordinates ids values s
+    single_cell_experiment {main:s.main, reductions:$dims, alternatives:s.alternatives}
+
+pub select_reduced_dims(indices: list int, s: single_cell_experiment) =
+    single_cell_experiment {main:s.main, reductions:[..gather indices s.reductions],
         alternatives:s.alternatives}
 
 pub add_pca fit s = add_reduced_dim fit.yvars fit.rotated s
@@ -44,6 +72,16 @@ pub add_alt_exp(e: summarized_experiment, s: single_cell_experiment) =
     my aligned = align_samples (col_ids s) e
     single_cell_experiment {main:s.main, reductions:s.reductions,
         alternatives:[..s.alternatives,aligned]}
+
+pub with_alt_exp_at(index: int, e: summarized_experiment, s: single_cell_experiment) =
+    check_index index: builtin::length s.alternatives
+    my $alts = s.alternatives
+    &alts[index] = align_samples (col_ids s) e
+    single_cell_experiment {main:s.main, reductions:s.reductions, alternatives:$alts}
+
+pub select_alt_exps(indices: list int, s: single_cell_experiment) =
+    single_cell_experiment {main:s.main, reductions:s.reductions,
+        alternatives:[..gather indices s.alternatives]}
 
 // Preserve the original main annotations by swapping the whole object.
 pub swap_alt_exp(index: int, s: single_cell_experiment) =
@@ -60,7 +98,6 @@ pub select_cells(ids: list int, s: single_cell_experiment) =
     single_cell_experiment {main:main, reductions:[..reduced], alternatives:[..others]}
 
 pub select_main_features(ids: list int, s: single_cell_experiment) =
-    single_cell_experiment {main:take_features ids s.main, reductions:s.reductions,
-        alternatives:s.alternatives}
+    with_main (take_features ids s.main) s
 
 pub subset_cells rows cols s = select_cells cols: select_main_features rows s

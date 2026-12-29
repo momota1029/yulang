@@ -5,7 +5,7 @@
 [欠測を含む実行例](kalman.yu)。観測値が時点ごとに 1 個ある線形ガウスモデルを扱う。
 初期分布は最初の観測の直前に指定する。分散は既知として与え、学習しない。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [1,2,3,5,4,6]
@@ -26,7 +26,7 @@ say: trend.forecast_interval 0.95 3
   観測誤差の分散 `noise` を指定する。過程雑音の共分散は B Bᵀ。
   初期共分散 `prior` は正定値、観測誤差の分散は正とする。
 
-```yulang
+```yuami
 use std::stats::kalman::*
 use std::stats::methods::*
 

@@ -47,6 +47,30 @@ local function run()
   wait(function() return #results == 1 end)
   assert(vim.fs.basename(api.nvim_buf_get_name(0)) == draft)
   local manuscript = api.nvim_get_current_buf()
+  local function jump_to(name)
+    vim.cmd.YumarkJump()
+    wait(function() return vim.fs.basename(api.nvim_buf_get_name(0)) == name end)
+    assert(vim.fn.expand("<cword>") == "proof")
+    assert(not vim.bo.modified)
+  end
+  assert(fn.search([[Here is the \zsproof]], "w") > 0)
+  jump_to("proof.tex")
+  jump_to(draft)
+  assert(api.nvim_get_current_buf() == manuscript and #results == 1)
+  local section_buf = fn.bufnr(section)
+  local prior = api.nvim_buf_get_lines(section_buf, 0, -1, false)
+  local function changed_target(modified, reason)
+    api.nvim_buf_set_lines(section_buf, 0, -1, false, { "another revision" })
+    vim.bo[section_buf].modified = modified
+    local before = #messages
+    vim.cmd.YumarkJump()
+    wait(function() return #messages > before end)
+    assert(messages[#messages]:find(reason) and api.nvim_get_current_buf() == manuscript)
+    api.nvim_buf_set_lines(section_buf, 0, -1, false, prior)
+    vim.bo[section_buf].modified = false
+  end
+  changed_target(true, "保存")
+  changed_target(false, "再読み込み")
   local function lines() return table.concat(api.nvim_buf_get_lines(manuscript, 0, -1, false), "\n") end
   vim.cmd("%s/short/clear/")
   vim.cmd.write()
@@ -94,6 +118,20 @@ local function run()
   vim.cmd.YumarkSync()
   wait(function() return #results == 6 end)
   assert(text(tex):find("small") and text(draft):find("small"))
+  -- A collaborator sent the paper first and checked in the generated
+  -- source and its two enclosing directories in separate operations.
+  sync.setup({ root = root })
+  edit(tex, "This is a small paragraph.", "This is a small paragraph.\n\\input{generated/data/table}")
+  wait(function() return #results == 7 end)
+  assert(results[7].mode == "follow")
+  fn.mkdir("generated")
+  vim.wait(1250)
+  fn.mkdir("generated/data")
+  vim.wait(1250)
+  fn.writefile({ "The generated data arrived." }, "generated/data/table.tex")
+  wait(function() return #results == 8 end)
+  assert(results[8].mode == "follow" and lines():find("generated data arrived"))
+  assert(text(tex):find([[\input{generated/data/table}]], 1, true))
   print("Neovim: creation, diff cancel/apply, external changes, on-save, unsaved buffer, conflict cancel/choice OK")
 end
 

@@ -12,7 +12,7 @@ use std::{collections::HashMap, sync::Arc};
 mod expression;
 mod handlers;
 mod program;
-pub use program::{Report, RuntimeError};
+pub use program::{DebugFrame, DebugProgram, DebugStop, DebugValue, Report, RuntimeError};
 
 /// An immutable checked program. Only the compiler and its private
 /// local cache can construct the inner instruction tables.
@@ -87,6 +87,19 @@ impl Prelude {
         Ok((script.expect("comparison image"), program))
     }
 
+    /// Compile a fresh image with statement locations and live variable names.
+    pub fn compile_debug_at(
+        &self,
+        text: Arc<str>,
+        file: &std::path::Path,
+    ) -> Result<DebugProgram, Error> {
+        let mut result = None;
+        self.cps_root(text, Some(file), Some(Target::Debug(&mut result)))?;
+        result
+            .expect("debug image selection")
+            .map_err(Error::OutsideSubset)
+    }
+
     /// Run all source checks, then lower directly. No need to prepare
     /// a separate interpreter, its call plans, or its exported types.
     pub fn compile_cps_program_at(
@@ -94,11 +107,12 @@ impl Prelude {
         text: Arc<str>,
         file: Option<&std::path::Path>,
     ) -> Result<Program, Error> {
-        let mut result = None;
-        self.cps_root(text, file, Some(Target::Execute(&mut result)))?;
-        result
-            .expect("register selection")
-            .map_err(Error::OutsideSubset)
+        self.compile_cps_with_lock(
+            text,
+            file,
+            #[cfg(not(target_family = "wasm"))]
+            None,
+        )
     }
 
     fn cps_root(
@@ -107,10 +121,63 @@ impl Prelude {
         file: Option<&std::path::Path>,
         target: Option<Target<'_>>,
     ) -> Result<(Option<Script>, Node), Error> {
-        let surface = self.surface(text.clone()).map_err(Error::Script)?;
+        self.cps_root_with_lock(
+            text,
+            file,
+            target,
+            #[cfg(not(target_family = "wasm"))]
+            None,
+        )
+    }
+
+    #[doc(hidden)]
+    pub fn compile_cps_with_lock(
+        &self,
+        text: Arc<str>,
+        file: Option<&std::path::Path>,
+        #[cfg(not(target_family = "wasm"))] lock: Option<&mut super::super::realm::Lock>,
+    ) -> Result<Program, Error> {
+        let mut result = None;
+        self.cps_root_with_lock(
+            text,
+            file,
+            Some(Target::Execute(&mut result)),
+            #[cfg(not(target_family = "wasm"))]
+            lock,
+        )?;
+        result
+            .expect("register selection")
+            .map_err(Error::OutsideSubset)
+    }
+
+    fn cps_root_with_lock(
+        &self,
+        text: Arc<str>,
+        file: Option<&std::path::Path>,
+        target: Option<Target<'_>>,
+        #[cfg(not(target_family = "wasm"))] lock: Option<&mut super::super::realm::Lock>,
+    ) -> Result<(Option<Script>, Node), Error> {
+        #[cfg(not(target_family = "wasm"))]
+        let mut lock = lock;
+        let surface = self
+            .surface_for_lock(
+                text.clone(),
+                file,
+                #[cfg(not(target_family = "wasm"))]
+                lock.as_deref_mut(),
+            )
+            .map_err(Error::Script)?;
         let root = surface.root.clone();
         let link = self
-            .link_script(&surface, file, false, None, None)
+            .link_with_lock(
+                &surface,
+                file,
+                false,
+                None,
+                None,
+                #[cfg(not(target_family = "wasm"))]
+                lock,
+            )
             .map_err(Error::Script)?;
         let entry = Entry::new(file, Some(&text));
         let inspection = target.map(super::Inspection::Cps);
@@ -127,6 +194,7 @@ pub(super) enum Target<'a> {
     Compare(&'a mut Option<Check<Program>>),
     Execute(&'a mut Option<Check<Program>>),
     Prefer(&'a mut Option<Program>),
+    Debug(&'a mut Option<Check<DebugProgram>>),
 }
 
 // Only source identity is available to the lowerer. A read of a
@@ -218,6 +286,16 @@ impl Target<'_> {
                 };
                 *out = Some(Program::compile(lib, root, strict, &facts, None));
                 compare
+            }
+            Self::Debug(out) => {
+                *out = Some(DebugProgram::compile(
+                    lib,
+                    root,
+                    source,
+                    &facts,
+                    catalog.host_catalog(),
+                ));
+                false
             }
             Self::Prefer(out) => {
                 *out = Program::compile(lib, root, source, &facts, catalog.host_catalog()).ok();

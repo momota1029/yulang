@@ -6,7 +6,7 @@ effect と handler の意味は章5 に回す。
 
 ## 3c.1 `for`　〔閉区間は確定、他は仮採用〕
 
-```yulang
+```yuami
 for x in 0..10:
     say x
 ```
@@ -15,7 +15,7 @@ for x in 0..10:
 - `for` 式の値は常に `()`（確定, 2026-11-04）。`last` は値を取らない。値を返したいときは `sub:` と `return` で包む。
 - **`0..10` は閉区間**（11 回反復する）。半開区間は `0..<10`。意図した仕様（確定, 2026-11-04）。
 
-```yulang
+```yuami
 for x in 0..<10:     // 10 回
     say x
 ```
@@ -30,7 +30,7 @@ for x in 0..<10:     // 10 回
 
 ## 3c.2 `last` / `next` / `redo`　〔確定〕
 
-```yulang
+```yuami
 for x in 0..:
     if x == 10: last      // ループを抜ける
 ```
@@ -46,7 +46,7 @@ for x in 0..:
   `for` は自分用の handler を持っているので `for` の中で効くだけ。`sub:` は `return` だけを捕まえ、`last` / `next` / `redo` は**捕まえない**。
   （確定, 2026-11-04）
 
-```yulang
+```yuami
 for x in 0..:
     sub:
         if x == 3: last     // sub は last を捕まえないので、外側の for に届く
@@ -55,7 +55,7 @@ for x in 0..:
 
 ## 3c.3 label　〔操作の形は確定〕
 
-```yulang
+```yuami
 for 'outer x in 0..:
     for y in 0..:
         if y == 3: last 'outer
@@ -86,7 +86,7 @@ label を「渡す形」と「渡さない形」を、特別な型や複製さ�
 
 ## 3c.4 `sub` と `return`　〔仮採用〕
 
-```yulang
+```yuami
 sub:
     for x in 0..:
         if x == 5: return x
@@ -97,7 +97,7 @@ sub:
 - `return` は effect の操作で、関数や lambda に暗黙の `sub` はない（確定, 2026-11-04）。`return` は、実行時にそれを呼んだ地点を囲んでいる直近の `sub:` が受け取る。
   呼ばれた関数の中で `return` しても、呼び出し元の `sub:` の中ならそこへ抜ける。囲む `sub:` が全くなければ、`return` の effect が受け手なしで残り、型に現れる（章5）。
 
-```yulang
+```yuami
 my find_negative xs =
     sub:
         for x in xs:
@@ -108,7 +108,7 @@ my find_negative xs =
 - 呼ばれた関数の中の `return` が、呼び出し元の `sub:` に届くのは意図した動き（確定, 2026-11-04）。effect の通常の動作で、直近の handler が受け取る。
   これを驚きにしないのが衛生性（hygiene）の役割で、どの `sub:` に届くかは名前や label の束縛で決まる。ライブラリの作者は label 付き（`sub 'done:` と `'done.return`）で閉じられる。
 
-```yulang
+```yuami
 my check x = if x < 0: return x      // check の中の return
 
 sub:
@@ -118,7 +118,7 @@ sub:
 
 - label 付きの `sub` もある。`'done.return 42` と `return 'done 42` のどちらでも書ける（3c.3）。
 
-```yulang
+```yuami
 sub 'done:
     'done.return 42
     0
@@ -132,7 +132,7 @@ sub 'done:
 
 `case 'label value:` と `catch 'label action:` は、arm の集合全体に再帰の名前を付ける。body から label の操作 `'label.again` を呼ぶと、同じ arm 集合が引数に再適用される。
 
-```yulang
+```yuami
 my result = case 'count 3:
     0 -> "done"
     n -> 'count.again (n - 1)      // 再帰。`again 'count (n - 1)` とも書ける
@@ -163,7 +163,7 @@ my result = case 'count 3:
 `y` は 2 のままになる。各項目はその場所で参照できる必須項目に限り、代入する値は
 構築時と同じ項目の型で検査する。メソッド名や非公開の内部表現には代入できない。
 
-```yulang
+```yuami
 my incremented =
     my $count = 0
     &count = $count + 1
@@ -175,7 +175,7 @@ my incremented =
 - `my $count = 0` は局所の可変な参照を作る。`$count` は読み出し、`&count = value` は更新。
 - 参照は第一級の値で、関数に渡すことも、関数から返すことも自由にできる（確定, 2026-11-04）。scope の中で複数の変数から 1 つを選んで返す、といった処理を書けるようにするため。
 
-```yulang
+```yuami
 my incr &r = &r = $r + 1       // 参照を引数に取る
 my pick c &a &b = if c: &a else: &b     // 選んだ参照を返す
 ```
@@ -184,8 +184,12 @@ my pick c &a &b = if c: &a else: &b     // 選んだ参照を返す
   したがって、`&a` を scope の外へ持ち出しても、対応する handler がないので、変数操作の effect が global に出てきて回収されず、型エラーになる。参照専用の「脱出検査」があるわけではなく、ふつうの未処理の effect として現れる。
   `&a` を `&a::run` とペアにして外へ出せば、クロージャに近い操作ができる。
 - `&a::run` は利用者が直接呼んでよい（確定, 2026-11-04）。`my $a = ...` は糖衣で、同じことを手で書ける。
+- 初期値と関数を渡す直接呼び出しでは、新しい参照を関数に渡す。
+  `my read &r = $r + 1` に対して `&a::run 7 read` も
+  `&a::run 7 (\&r -> $r + 1)` も `8` を返す。関数の引数名は
+  handler の名前と異なってよい。〔確定、2026-12-26 のユーザー決定〕
 
-```yulang
+```yuami
 &a::run 0 (\&a ->
     &a = $a + 1
     $a)
@@ -202,14 +206,14 @@ my pick c &a &b = if c: &a else: &b     // 選んだ参照を返す
 `do` は、**後ろに続く文を継続（lambda）として切り出し、`do` の位置に渡す**印（確定, 2026-11-04）。
 `my 名前 = 式` の右辺に `do` を書くと、`名前` が lambda の引数になり、残りの文が本体になる。
 
-```yulang
+```yuami
 my a = f(g do)
 b
 // 同じ意味:
 f(g \a -> b)
 ```
 
-```yulang
+```yuami
 my x = effectful do
 rest
 // 同じ意味:

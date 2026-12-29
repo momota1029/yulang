@@ -1,15 +1,15 @@
 # Getting started
 
-Yulang is a functional language in which control mechanisms are written as libraries.
+Yuami is a functional language in which control mechanisms are written as libraries.
 Early return, nondeterministic search, mutable bindings, and raising errors all sit on one mechanism: algebraic effects.
 Types are inferred, so annotations are rarely needed.
 
 ::: warning Preview
-This is a preview of Yulang 0.2.0. The implementation is being rebuilt, and parts of the language do not work yet.
+This is a preview of Yuami 0.2.0. The implementation is being rebuilt, and parts of the language do not work yet.
 Every example in this guide was run on the current implementation, and its output was checked.
 :::
 
-```yulang
+```yuami
 say: if all [1, 2, 3] < any [4, 5, 6]:
     "found a pair"
 else:
@@ -25,7 +25,7 @@ There is no loop and no helper function. `all` and `any` are ordinary values, an
 
 The same mechanism expresses nondeterministic search.
 
-```yulang
+```yuami
 say: {
     my a = each 1..
     my b = each a<..
@@ -47,7 +47,7 @@ The code reads straight from top to bottom, while branching and backtracking run
 
 The easiest way is the <a href="/" target="_self">Playground</a>, which runs the implementation in your browser.
 
-To run it locally, install the `yulang` command.
+To run it locally, install the `yuami` command.
 
 ```sh
 curl -fsSL https://yulang.momota.pw/install.sh | sh
@@ -59,23 +59,23 @@ On Windows, run this in PowerShell.
 irm https://yulang.momota.pw/install.ps1 | iex
 ```
 
-It is installed under `~/.yulang/bin` and added to `PATH`.
+The installer adds `~/.yuami/bin` to `PATH`. If you already have `~/.yulang`, it uses `~/.yulang/bin`.
 To build it from source instead, get the repository and run
-`cargo build --release --locked -p yu-core --features syntax --bin yulang` (you need a Rust toolchain).
+`cargo build --release --locked -p yu-core --features syntax --bin yuami` (you need a Rust toolchain).
 
-`yulang` runs files and reports types.
+`yuami` runs files and reports types.
 
 ```sh
-yulang run hello.yu            # run a program
-yulang check --types hello.yu  # type-check and print the types of public bindings
-yulang test hello.yu           # run tests
+yuami run hello.yu            # run a program
+yuami check --types hello.yu  # type-check and print the types of public bindings
+yuami test hello.yu           # run tests
 ```
 
 ## A first program
 
 `say` prints a value on one line.
 
-```yulang
+```yuami
 say "Hello, World"
 say: 1 + 2
 ```
@@ -91,7 +91,7 @@ The `:` in `say: 1 + 2` passes everything on its right as the argument. It means
 
 `my` gives a name to a value. Listing arguments on the left-hand side makes a function.
 
-```yulang
+```yuami
 my double x = x + x
 my add x y = x + y
 say: double 21
@@ -109,7 +109,7 @@ The keyword before a binding decides where its name is visible.
 - `our` — inside the enclosing module
 - `pub` — exported out of the module
 
-For `pub` bindings, `yulang check --types` prints the inferred type.
+For `pub` bindings, `yuami check --types` prints the inferred type.
 For example, `pub double x = x + x` gets this type:
 
 ```text

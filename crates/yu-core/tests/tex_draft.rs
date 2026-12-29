@@ -79,9 +79,9 @@ a^2+b^2=c^2
 "#;
     let draft = request(tex, Some(0)).convert().unwrap();
     let yu = draft["source"].as_str().unwrap();
-    assert!(yu.contains(r"\theorem:thm_result{"));
+    assert!(yu.contains("\\theorem:thm_result:\n    （A result） If "));
     assert!(yu.contains(r"\ref:thm_result;"));
-    assert!(yu.contains(r"\proof{"));
+    assert!(yu.contains("\\proof:\n    Direct.\n\n"));
     assert!(yu.contains("$$:eq_identity"));
     assert!(yu.contains(r#"\bib("article")"#));
     assert!(!yu.contains("%{"));
@@ -97,6 +97,80 @@ a^2+b^2=c^2
         .unwrap()
         .unwrap_or_else(|e| panic!("{e}\n{yu}"));
     assert!(result.contains("Introduction"));
+    assert!(result.contains(r"\ref{thm_result}"), "{result}");
+    assert!(result.contains(r"\label{thm_result}"), "{result}");
+    assert!(result.contains("Direct."), "{result}");
+}
+
+#[test]
+fn proof_wraps_do_not_turn_source_indents_into_word_spaces() {
+    for end in ["\n", "\r\n"] {
+        let tex = concat!(
+            "\\begin{document}\n\\section{Result}\n\\begin{proof}\n",
+            "  First $x$.  \n\t  Equality holds\n    for $y$.\n",
+            "  A  pair~of\\ words. To% editorial\n    gether.\n",
+            "\\end{proof}\n\\end{document}"
+        )
+        .replace('\n', end);
+        let draft = request(&tex, None).convert_document().unwrap();
+        let yu = draft["source"].as_str().unwrap();
+        assert!(
+            yu.contains("\\proof:\n    First $ x $. Equality holds for $ y $."),
+            "{yu}"
+        );
+        assert!(yu.contains("A  pair\u{a0}of\u{a0}words. Together."), "{yu}");
+        yu_core::yumark::tex_map::verify(&draft["map"], &tex, yu).unwrap();
+    }
+}
+
+#[test]
+fn indented_statements_keep_their_formula_and_macro_ranges() {
+    let tex = r"\newcommand{\A}{x}
+\begin{document}
+\section{Test}
+\begin{lemma}[原文]
+\label{lem:first}
+最初の $\A$。
+\begin{equation}
+\A=2
+\end{equation}
+最後の $\A$。
+\end{lemma}
+\begin{proof}
+% No visible text
+\end{proof}
+\begin{proof}Same line.\end{proof}
+Next paragraph.
+\end{document}"
+        .replace('\n', "\r\n");
+    let d = request(&tex, None).convert_document().unwrap();
+    let yu = d["source"].as_str().unwrap();
+    let expected = r"\lemma:lem_first:
+    （原文） 最初の $ \A; $。
+
+    $$
+        \A;=2 \numbered
+    $$
+
+    最後の $ \A; $。
+
+\proof{}
+
+\proof{
+Same line.
+}
+
+Next paragraph.";
+    assert!(yu.contains(expected), "{yu}");
+    let formulas = d["map"]["math"]["formulas"].as_array().unwrap();
+    assert_eq!(formulas.len(), 3);
+    for f in formulas {
+        let usage = &f["uses"][0];
+        let start = usage["yu_start"].as_u64().unwrap() as usize;
+        let end = usage["yu_end"].as_u64().unwrap() as usize;
+        assert_eq!(&yu[start..end], "A");
+    }
+    yu_core::yumark::tex_map::verify(&d["map"], &tex, yu).unwrap();
 }
 
 #[test]
@@ -328,6 +402,30 @@ See \ref{a}.
 }
 
 #[test]
+fn unlabelled_slide_equations_advance_without_consuming_a_label() {
+    let tex = r"\documentclass{beamer}
+\begin{document}
+\begin{frame}{Proof}
+\begin{equation}a=1\end{equation}
+\begin{equation}\label{eq:item}b=2\end{equation}
+See \eqref{eq:item}.
+\end{frame}
+\end{document}";
+    let d = request(tex, None).convert_document().unwrap();
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains(r"a=1 \numbered"), "{yu}");
+    assert!(yu.contains("$$:eq_item\n"), "{yu}");
+    assert!(yu.contains(r"\paren_ref:eq_item;"));
+    assert_eq!(
+        d["map"]["items"][0]["equations"],
+        serde_json::json!([
+            {"label":"eq:item", "target":"eq_item"}
+        ])
+    );
+    yu_core::yumark::tex_map::verify(&d["map"], tex, yu).unwrap();
+}
+
+#[test]
 fn beamer_equations_have_independent_forward_links_and_byte_ranges() {
     let tex = r"\documentclass{beamer}
 \begin{document}
@@ -344,8 +442,8 @@ See \ref{intro} and \eqref{eq:first}.
     let d = request(tex, None).convert_document().unwrap();
     let yu = d["source"].as_str().unwrap();
     for s in [
-        "$$:eq_first\nx=2",
-        "$$:eq_later\ny=2",
+        "$$:eq_first\n    x=2",
+        "$$:eq_later\n    y=2",
         r"\paren_ref:eq_later;",
         r"\number_ref:eq_later;",
         r"\page_ref:eq_later;",

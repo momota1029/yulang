@@ -1,0 +1,13 @@
+version	task	instructions
+only-ir	local	30294712
+only-ir	neighbors	30293049
+only-ir	pairs	4373371
+only-ir	product	30491005
+only-ir	reverse	30092500
+only-ir	single	310593
+paired-ir	local	564932
+paired-ir	neighbors	563262
+paired-ir	pairs	4373220
+paired-ir	product	560443
+paired-ir	reverse	962723
+paired-ir	single	310592

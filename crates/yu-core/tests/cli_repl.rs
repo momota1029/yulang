@@ -35,6 +35,14 @@ fn bindings_and_roots_survive_across_inputs_without_reprinting_output() {
 }
 
 #[test]
+fn a_list_fallback_can_be_replayed_after_a_match_and_a_miss() {
+    let out =
+        repl("pub f(xs:list int)=case xs: [x,..rs] | [..rs,x]->rs,_->[]\nf []\nf [1,2]\nf []\n");
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    assert_eq!(out.stdout, b"[]\n[2]\n[]\n");
+}
+
+#[test]
 fn type_queries_are_local_and_never_run_the_expression() {
     let out = repl("my x = 41\n:type x + 1\n:type say x\nx");
     assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
@@ -142,7 +150,7 @@ fn help_and_arguments_are_handled_before_reading_input() {
             .unwrap()
     };
     let out = run(&["--help"]);
-    assert!(String::from_utf8_lossy(&out.stdout).contains("yulang repl"));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("yuami repl"));
     let out = run(&["repl", "--help"]);
     assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains(":type"));
     let out = run(&["repl", "--host", "native"]);
@@ -213,4 +221,17 @@ say 2
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("changes earlier results"));
     assert_eq!(out.stdout, b"1\n2\n");
+}
+
+#[test]
+fn warnings_stay_on_stderr_and_are_reported_only_once() {
+    let out = repl(
+        ":{\nstruct user_id {raw:int}\ncast(x:user_id): int = x.raw\nmy c = false\nmy x = if c: 1 else: user_id {raw:7}\nmy n:int = x\nmy y = x\nn.say\n:}\nn\n",
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"7\n7\n");
+    assert_eq!(
+        out.stderr,
+        b"warning: `y` can be int or user_id, and no use expects one of them\n"
+    );
 }

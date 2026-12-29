@@ -1,0 +1,16 @@
+use std::mark::movie::*
+use std::mark::drawing::ink
+
+write_movie(bpm=120, hosts=false, manuscript::get())
+
+...
+
+\stage(ink 23 42 179)
+
+\ripple(ink=ink(138,255,224),width=6,145)
+
+\burst(ink=ink(255,212,96),rays=16,125)
+
+\pop(size=96)[音|に|合|わ|せ|て]
+
+\rhythm(division=3,"X.x x.x X.. x..")

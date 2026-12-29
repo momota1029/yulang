@@ -117,7 +117,7 @@ impl Driver<'_> {
         for (ids, _, _) in &groups {
             for &id in ids {
                 let body = &self.attached.bodies[id];
-                for token in bindings::free_references(&body.expr) {
+                for token in bindings::free_references(self.link, &body.expr) {
                     if token.text() != body.receiver
                         && token.text() != body.argument
                         && body.second.as_deref() != Some(token.text())

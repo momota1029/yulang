@@ -76,7 +76,7 @@ impl Paragraph {
             .ok_or(error)?
             .as_bytes()[0];
         let japanese = match args.clone().next() {
-            Some("mincho" | "medium") => args.next().unwrap(),
+            Some("mincho" | "medium" | "ptex") => args.next().unwrap(),
             _ => "",
         };
         // Empty columns need no rows but must still have valid dimensions.
@@ -152,6 +152,8 @@ impl Paragraph {
                 lead,
             };
             let style = Format {
+                heading: None,
+                box_line: None,
                 running: false,
                 dx: 0,
                 baseline: 0,

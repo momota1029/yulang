@@ -1,24 +1,46 @@
 {
   "name": "yulang-yumark",
-  "displayName": "Yulang and Yumark",
-  "description": "Edit Yulang and typeset Yumark manuscripts with a live Canvas preview and PDF export.",
-  "version": "0.3.18",
+  "displayName": "Yuami and Yumark",
+  "description": "Edit Yuami and typeset Yumark manuscripts with a live Canvas preview and PDF export.",
+  "version": "0.3.25",
   "publisher": "momota1029",
   "license": "MIT",
-  "repository": { "type": "git", "url": "https://github.com/momota1029/yulang", "directory": "apps/vscode" },
+  "repository": { "type": "git", "url": "https://github.com/momota1029/yuami", "directory": "apps/vscode" },
   "engines": { "vscode": "^1.90.0" },
-  "categories": ["Programming Languages", "Visualization"],
+  "categories": ["Programming Languages", "Visualization", "Debuggers"],
   "extensionKind": ["workspace"],
   "capabilities": { "untrustedWorkspaces": { "supported": false }, "virtualWorkspaces": { "supported": false } },
   "main": "./dist/extension.cjs",
-  "activationEvents": ["onLanguage:latex", "onLanguage:tex", "onLanguage:yulang-yumark"],
+  "activationEvents": ["onLanguage:latex", "onLanguage:tex", "onLanguage:yulang-yumark", "onDebugResolve:yulang-yumark"],
   "contributes": {
-    "languages": [{ "id": "yulang-yumark", "aliases": ["Yulang and Yumark", "Yulang", "Yumark"], "extensions": [".yu"], "configuration": "./language-configuration.json" }],
+    "languages": [{ "id": "yulang-yumark", "aliases": ["Yuami and Yumark", "Yuami", "Yumark", "Yulang"], "extensions": [".yu"], "configuration": "./language-configuration.json" }],
+    "breakpoints": [{ "language": "yulang-yumark" }],
+    "debuggers": [{
+      "type": "yulang-yumark",
+      "label": "Yuami",
+      "languages": ["yulang-yumark"],
+      "program": "./dist/yuami-dap",
+      "windows": { "program": "./dist/yuami-dap.exe" },
+      "configurationAttributes": {
+        "launch": {
+          "required": ["program"],
+          "properties": {
+            "program": { "type": "string", "description": "Saved Yuami entry file.", "default": "${file}" },
+            "args": { "type": "array", "items": { "type": "string" }, "description": "Arguments passed to the program.", "default": [] },
+            "stopOnEntry": { "type": "boolean", "description": "Stop before the first executable statement.", "default": false }
+          }
+        }
+      },
+      "initialConfigurations": [{
+        "type": "yulang-yumark", "request": "launch", "name": "Yuami: Current file", "program": "${file}"
+      }]
+    }],
     "commands": [
       { "command": "yumark.preview", "title": "Yumark: Open Live Preview", "icon": "$(open-preview)" },
       { "command": "yumark.reveal", "title": "Yumark: Show Cursor in Preview", "icon": "$(go-to-file)" },
       { "command": "yumark.export", "title": "Yumark: Export PDF" },
       { "command": "yumark.sync", "title": "TeX ↔ Yumark を同期", "icon": "$(sync)" },
+      { "command": "yumark.jumpToPair", "title": "TeX ↔ Yumark の対応箇所へ移動", "icon": "$(go-to-file)" },
       { "command": "yumark.syncPreview", "title": "TeX ↔ Yumark の同期差分を確認", "icon": "$(diff)" }
     ],
     "menus": {
@@ -28,7 +50,11 @@
         { "command": "yumark.sync", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i", "group": "navigation@1" },
         { "command": "yumark.syncPreview", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i", "group": "1_yumark" }
       ],
+      "editor/context": [
+        { "command": "yumark.jumpToPair", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i", "group": "navigation@5" }
+      ],
       "commandPalette": [
+        { "command": "yumark.jumpToPair", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i" },
         { "command": "yumark.sync", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i" },
         { "command": "yumark.syncPreview", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i" },
         { "command": "yumark.preview", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i" },

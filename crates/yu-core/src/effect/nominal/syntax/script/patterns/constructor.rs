@@ -85,7 +85,7 @@ impl Driver<'_> {
         let types = self.types_at(&head);
         let tag = if let Some((owner, leaf)) = path {
             let variant = identifier(&leaf)?;
-            if let Some(id) = types.owner(&owner) {
+            if let Some(id) = types.family(&owner, &head)? {
                 Tag::Enum(
                     types
                         .constructor(id, &variant)
@@ -162,7 +162,7 @@ impl Driver<'_> {
                 bindings: BTreeMap::new(),
                 total: false,
                 optional,
-                missing: matches!(fields[1], Data::Never(_)),
+                refuted: matches!(fields[1], Data::Never(_)).then_some(Refuted::Unavailable),
             };
             if let Data::Record(_, values) = &fields[1] {
                 found
@@ -191,7 +191,7 @@ impl Driver<'_> {
                     bindings: BTreeMap::from([(name, payload.as_ref().clone())]),
                     total: true,
                     optional: vec![],
-                    missing: false,
+                    refuted: None,
                 });
             }
             return self.match_pattern(env, payload, arg);
@@ -201,7 +201,7 @@ impl Driver<'_> {
             bindings: BTreeMap::new(),
             total: matched,
             optional: vec![],
-            missing: !matched,
+            refuted: (!matched).then_some(Refuted::Unavailable),
         })
     }
 }

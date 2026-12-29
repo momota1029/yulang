@@ -1,5 +1,5 @@
 //! Entry and bundled preambles may open executable standard modules.
-//! Use normal declaration slots and glob resolution for their values.
+//! Use normal declaration slots and import resolution for their values.
 use super::*;
 
 pub(super) fn request(item: &Node) -> Option<ScriptModule> {
@@ -10,9 +10,10 @@ pub(super) fn request(item: &Node) -> Option<ScriptModule> {
 }
 
 impl imports::Request {
-    // Exclusions filter the opened bindings, not the module dependency.
+    // §2.4. The path determines the dependency. The import pass then
+    // selects individual names, aliases or a (possibly filtered) glob.
     pub(super) fn program(&self) -> Option<ScriptModule> {
-        if self.glob.is_none() || self.names.first()?.as_str() != "std" {
+        if self.route.is_some() || self.names.first()?.as_str() != "std" {
             return None;
         }
         ScriptModule::resolve(&self.names.join("::"))
@@ -30,6 +31,30 @@ impl At<'_> {
 }
 
 impl Link {
+    // §2.4, §6.4. Loading a caller also registers its universal role
+    // defaults. In a bundled body only the defining program, its glob
+    // imports and the prelude can supply such a method.
+    pub(in super::super) fn bundled_default_visible(&self, site: &Node, body: &Node) -> bool {
+        if self.program_roots.is_empty() {
+            return true;
+        }
+        let Some(&reader) = site
+            .ancestors()
+            .last()
+            .and_then(|root| self.program_roots.get(&root))
+        else {
+            return true;
+        };
+        let Some(origin) = self.header_owner(body) else {
+            return true;
+        };
+        reader == origin
+            || self
+                .cast_imports
+                .iter()
+                .any(|i| i.owner == reader && i.from == origin)
+    }
+
     pub(in super::super) fn in_typeset(&self, site: &Node) -> bool {
         self.programs.get(&ScriptModule::Typeset).is_some_and(|id| {
             site.ancestors()
@@ -86,7 +111,9 @@ impl Loader<'_> {
         self.link.program_roots.insert(root.clone(), id);
         let sites = Sites {
             control_names: program.control_names,
-            annotated_scalar_patterns: program.annotated_scalar_patterns,
+            needs_pattern_checks: program.needs_pattern_checks,
+            pattern_type_starts: program.pattern_type_starts.clone(),
+            parser_actions: program.parser_actions,
             ..Default::default()
         };
         self.collect(None, &root, None, &sites)

@@ -217,7 +217,8 @@ export function openPreview(dir, root, column, onClose) {
             rendered = id;
             info = JSON.parse(reply.info);
             frameId = undefined;
-            post({kind:"book",revision:id,info,pending:projection?.pending,raw:projection?.raw});
+            post({kind:"book",revision:id,info,pending:projection?.pending,raw:projection?.raw,
+                literalCommands:projection?.literalCommands});
             if (follow) {
                 const {editor,automatic} = follow;
                 follow = undefined;

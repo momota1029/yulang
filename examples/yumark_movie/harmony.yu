@@ -1,0 +1,36 @@
+use std::mark::compose::*
+use std::mark::movie::*
+
+my ii_v_i = [m7 2,dom7 7,maj7 0]
+my pulse = spans [4,4,8]
+my raw = pattern (progression c ii_v_i) pulse
+my close = smooth raw
+my up = smooth: pattern (progression f ii_v_i) pulse
+
+my fifths t = stack t [t+7,t+14]
+my open_end = [m7 2,dom7 7,fifths]
+my picking = arp [0,2,1,2]: smooth: pattern (progression f open_end) pulse
+
+write_movie(bpm=120,hosts=false,manuscript::get())
+
+...
+
+\scene:
+    \piano_roll(title = "C　根音から積む",raw)
+
+\perform(sound = "keys",gain=64,raw)
+
+\scene:
+    \piano_roll(title = "C　近い転回形へ",close)
+
+\perform(sound = "keys",gain=64,close)
+
+\scene:
+    \piano_roll(title = "F　進行を5半音上へ",up)
+
+\perform(sound = "keys",gain=64,up)
+
+\scene:
+    \piano_roll(title = "F　最後は五度を重ねる",picking)
+
+\perform(sound = "pluck",gain=76,picking)

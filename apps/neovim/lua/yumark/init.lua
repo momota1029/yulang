@@ -162,6 +162,68 @@ function M.preview()
   require("yumark.pdf").start(config)
 end
 
+function M.jump()
+  local buf, win = api.nvim_get_current_buf(), api.nvim_get_current_win()
+  local request, server = backend.target(buf, config), backend.server(config)
+  local function warn(msg) note(msg, vim.log.levels.WARN) end
+  if not request then return warn("同期した .tex または .yu を開いてください。") end
+  if not server then return warn("Fuzukue の同期機能が見つかりません。") end
+  if vim.bo[buf].modified then return warn("移動元の原稿を先に保存してください。") end
+  local at, tick = api.nvim_win_get_cursor(win), api.nvim_buf_get_changedtick(buf)
+  request.action = "positions"
+  request.position = { line = at[1] - 1, character = at[2], encoding = "utf-8" }
+  backend.call(server, request, function(reply, err)
+    if api.nvim_get_current_win() ~= win or api.nvim_get_current_buf() ~= buf
+      or api.nvim_buf_get_changedtick(buf) ~= tick or not vim.deep_equal(at, api.nvim_win_get_cursor(win)) then return end
+    if err then return warn(err) end
+    if reply.status ~= "positions" then return warn("対応箇所への移動に対応した Fuzukue が必要です。") end
+    local target = reply.target
+    if type(target) ~= "table" then return warn("本文や数式の対応がある文字を選んでください。") end
+    local root = request.root
+    local buffers = backend.buffers(root, { inputs = reply.inputs, files = {} }, false)
+    for other, name in pairs(buffers) do
+      if vim.bo[other].modified then return warn("先に保存してください。" .. name) end
+    end
+    local to = vim.fs.joinpath(root, target.path)
+    local base, file = vim.uv.fs_realpath(root), vim.uv.fs_realpath(to)
+    if not base or not file or not vim.fs.relpath(base, file) or not vim.tbl_contains(reply.inputs, target.path)
+      or not (file:lower():match("%.tex$") or file:lower():match("%.yu$")) then
+      return warn("対応する原稿を作業フォルダ内で開けません。")
+    end
+    local function matches(name, relative, hash)
+      local ok, lines = pcall(vim.fn.readfile, name, "b")
+      if not ok or vim.fn.sha256(table.concat(lines, "\n")) ~= hash then return false end
+      -- A buffer can be unmodified yet still contain a version from
+      -- before a checkout. Compare text as displayed (no BOM or CRLF).
+      for other, path in pairs(buffers) do
+        if path == relative then
+          local disk = table.concat(lines, "\n"):gsub("^\239\187\191", ""):gsub("\r\n", "\n"):gsub("\n$", "")
+          local text = table.concat(api.nvim_buf_get_lines(other, 0, -1, false), "\n")
+          if disk ~= text then return false end
+        end
+      end
+      return true
+    end
+    if not matches(api.nvim_buf_get_name(buf), request.path, reply.opened_revision)
+      or not matches(file, target.path, target.revision) then
+      return warn("原稿が変わりました。再読み込みしてから移動してください。")
+    end
+    local existing = -1
+    for other, name in pairs(buffers) do
+      if name == target.path then existing = vim.fn.bufwinid(other); break end
+    end
+    if existing ~= -1 then
+      api.nvim_set_current_win(existing)
+    else
+      vim.cmd({ cmd = "edit", args = { to } })
+    end
+    if backend.key(api.nvim_buf_get_name(0)) == backend.key(file) then
+      api.nvim_win_set_cursor(0, { target.start.line + 1, target.start.character })
+      vim.cmd("silent! normal! zv")
+    end
+  end)
+end
+
 function M.setup(options)
   require("yumark.pdf").stop()
   M.configured = true

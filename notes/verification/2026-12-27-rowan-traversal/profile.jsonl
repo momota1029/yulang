@@ -1,0 +1,6 @@
+{"task": "graphics", "version": "before", "cursors": 377886, "all64": 440671, "total": 1514794328, "compile_body": 1218812267, "solve_with": 514838616, "propagate": 44187551, "node_new": 34787458}
+{"task": "graphics", "version": "syntax", "cursors": 347792, "all64": 410440, "total": 1501448902, "compile_body": 1201043221, "solve_with": 512236813, "propagate": 44227873, "node_new": 32406340}
+{"task": "graphics", "version": "after", "cursors": 347792, "all64": 409725, "total": 1486186866, "compile_body": 1190006000, "solve_with": 503127833, "propagate": 35475617, "node_new": 32477994}
+{"task": "paths", "version": "before", "cursors": 374752, "all64": 454979, "total": 1850014513, "compile_body": 1352014398, "solve_with": 542873726, "propagate": 48464329, "node_new": 34861670}
+{"task": "paths", "version": "syntax", "cursors": 348573, "all64": 428660, "total": 1844875668, "compile_body": 1334903929, "solve_with": 539836986, "propagate": 48477759, "node_new": 32268862}
+{"task": "paths", "version": "after", "cursors": 348573, "all64": 427773, "total": 1823713935, "compile_body": 1322786521, "solve_with": 530132497, "propagate": 39250941, "node_new": 32278928}

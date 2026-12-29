@@ -29,6 +29,7 @@ from check_concentrated import concentrated_quantiles, integrated
 from check_count_fitting import count_fits, precise_count_fits, r_count_fits
 from check_covariance import correlations, hotelling, shrinkage
 from check_cox import cox_lung, cox_r, matrices, phreg
+from check_dataframe import verify as verify_dataframe
 from check_design import design_matrices, r_design
 from check_discriminant import discriminants, mass_iris, regularized_discriminants
 from check_distributions import (
@@ -108,6 +109,7 @@ from check_windows import scales, smoothing, windows
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
+    parser.add_argument("--write-yu", type=Path, help="save generated inputs for Wasm or JIT replay")
     parser.add_argument("--r", action="store_true", help="Also compare with Rscript")
     parser.add_argument(
         "--r-packages",
@@ -133,9 +135,10 @@ def main():
     args = parser.parse_args()
     if args.r_packages:
         args.r = True
-    suite = Suite(args.binary.resolve())
+    suite = Suite(args.binary.resolve(), args.write_yu)
     summaries(suite)
     design_matrices(suite)
+    suite.count += verify_dataframe(suite.binary, args.write_yu)
     frame_matrices(suite)
     discrete_frames(suite)
     label_frames(suite)
@@ -298,13 +301,19 @@ def main():
 
 
 class Suite:
-    def __init__(self, binary):
+    def __init__(self, binary, write_yu=None):
         self.binary = binary
         self.count = 0
+        self.write_yu = write_yu
+        if write_yu is not None:
+            write_yu.mkdir(parents=True, exist_ok=True)
 
     def run(self, modules, setup, cases, *, atol=2e-12, rtol=2e-10):
         imports = "".join(f"use std::stats{path}::*\n" for path in modules)
         program = imports + setup + "\n" + "".join(f"say: {expr}\n" for expr, _ in cases)
+        if self.write_yu is not None:
+            path = self.write_yu / f"stats_compare_{self.count:06}.yu"
+            path.write_text(program, encoding="utf-8")
         result = subprocess.run(
             [self.binary, "run"],
             input=program,

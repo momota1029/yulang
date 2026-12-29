@@ -18,7 +18,7 @@
 [一般化と値制限](04-types.md) は関数値にも適用する。
 一つの配列を `list` 引数に渡しても、その配列の別の使用箇所には `array` の情報が残る。
 
-```yulang
+```yuami
 my xs = [1, 2]
 my ys: list int = xs
 my zs: array int = xs
@@ -43,7 +43,7 @@ my joined: list int = ys + zs
 `mat []` は 0 行 0 列、`mat [[], []]` は 2 行 0 列。
 行の長さが揃わない構築と寸法の合わない演算は実行時に異常終了する。
 
-```yulang
+```yuami
 my a = mat [[1, 2], [3, 4]]
 my x = vec [5, 6]
 a * x                 // vec [17, 39]
@@ -57,7 +57,7 @@ a * a                 // mat [[7, 10], [15, 22]]
 
 `qr_update` は `dot` と同じく組込みの純粋な関数である。
 
-```yulang
+```yuami
 qr_update : list (list float) -> list (list float) -> list (list float)
 ```
 
@@ -80,7 +80,7 @@ a = x[i]、b = y[i] に対して次の順に binary64 で計算する。
    x[j] = c×X + s×Y、y[j] = c×Y − s×X とする。積をそれぞれ丸めてから加減する。
    x は状態の同じ行に残り、更新した y を次の組に渡す。
 
-```yulang
+```yuami
 my r = [[3.0, 6.0, -3.0]]
 qr_update r [[4.0, 8.0, -4.0]]  // [[5.0, 10.0, -5.0]]
 qr_update r []                  // [[3.0, 6.0, -3.0]]

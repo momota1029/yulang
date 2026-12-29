@@ -56,10 +56,12 @@ pub(super) fn run(
     }
     total(code)?;
     if code.fold {
-        let (op, reverse, scans::Input::Direct(x)) = code.update(0, code.outputs[0])? else {
-            return None;
+        let result = code.outputs[0];
+        acc[0] = if let Some((op, reverse, scans::Input::Direct(x))) = code.update(0, result) {
+            term(code, grid, x)?.run(op, reverse, acc[0])?
+        } else {
+            successive(code, grid, result, acc[0])?
         };
-        acc[0] = term(code, grid, x)?.run(op, reverse, acc[0])?;
         return Some(acc);
     }
     let Expr::Binary(op, x, y) = code.nodes[code.outputs[0] as usize].op else {
@@ -86,6 +88,78 @@ pub(super) fn run(
     }
     Some(acc)
 }
+
+// A row can update the seed twice. Keep both source operand
+// orders, even when the new running value is on the right.
+fn successive(code: &Kernel, grid: &Grid, out: Slot, seed: i64) -> Option<i64> {
+    let Expr::Binary(op, x, y) = code.nodes[out as usize].op else {
+        return None;
+    };
+    let (mid, last, reverse) = if code.nodes[x as usize].uses.seed {
+        (x, y, false)
+    } else {
+        (y, x, true)
+    };
+    let (inner, flip, scans::Input::Direct(first)) = code.update(0, mid)? else {
+        return None;
+    };
+    ordered::Real::Updates {
+        inner,
+        flip,
+        first: column(code, grid, first)?,
+        last: column(code, grid, last)?,
+    }
+    .run(op, reverse, seed)
+}
+
+// Zip the actual logical operands without first materializing a
+// reversed column (FacingColumns.pair). Preserve left/right order.
+pub(in super::super) fn facing(code: &Kernel, grid: &Grid, backwards: u32) -> Option<Vec<i64>> {
+    if code.fold || code.mask().is_some() || code.result() != Kind::Real || grid.height != 1 {
+        return None;
+    }
+    let Expr::Binary(op, x, y) = code.nodes[code.outputs[0] as usize].op else {
+        return None;
+    };
+    let read = |i: Slot| {
+        let Expr::Column(k) = code.nodes[i as usize].op else {
+            return None;
+        };
+        Some((column(code, grid, i)?, backwards & (1 << k) != 0))
+    };
+    let (left, a) = read(x)?;
+    let (right, b) = read(y)?;
+    total(code)?;
+    let mut out = Vec::new();
+    out.try_reserve_exact(grid.width).ok()?;
+    let n = grid.width;
+    #[cfg(target_arch = "x86_64")]
+    if n >= WIDTH && std::is_x86_feature_detected!("avx2") {
+        // SAFETY: the current CPU supports AVX2.
+        unsafe {
+            match (a, b) {
+                (true, false) => opposite::run::<true, false>(op, left, right, &mut out),
+                (false, true) => opposite::run::<false, true>(op, left, right, &mut out),
+                (true, true) => opposite::run::<true, true>(op, left, right, &mut out),
+                (false, false) => (),
+            }
+        }
+    }
+    // The full operands are checked by column. Use the same word
+    // operation for a short tail, or for every row without AVX2.
+    for i in out.len()..n {
+        let j = n - 1 - i;
+        out.push(real_word(
+            op,
+            left[if a { j } else { i }],
+            right[if b { j } else { i }],
+        ));
+    }
+    Some(out)
+}
+
+#[cfg(target_arch = "x86_64")]
+mod opposite;
 
 enum Input<'a> {
     One(i64),

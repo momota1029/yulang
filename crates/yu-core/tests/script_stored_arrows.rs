@@ -51,15 +51,17 @@ catch read d:
 fn mismatches_are_rejected_in_the_definition_even_if_nothing_calls_it() {
     let lib = Prelude::standard().unwrap();
     let unused = PROGRAM.split("our load").next().unwrap();
-    for annotation in ["() -> [] node", "() -> [ask] str", "() -> [ask] other"] {
+    for (annotation, cause) in [
+        ("() -> [] node", Cause::UndeclaredEffect("ask".into())),
+        ("() -> [ask] str", Cause::InconsistentTypes),
+        ("() -> [ask] other", Cause::InconsistentTypes),
+    ] {
         let src = format!(
             "struct other {{ tag:str, body:str }}\n{}",
             unused.replace("() -> [ask] node", annotation)
         );
-        assert!(
-            matches!(lib.inspect_script(src.into()), Err(e) if matches!(e.cause, Cause::InconsistentTypes)),
-            "{annotation}"
-        );
+        let issue = lib.inspect_script(src.into()).err().unwrap();
+        assert_eq!(issue.cause, cause, "{annotation}");
     }
     let pure = PROGRAM.replace("our load (d:doc)", "our load (d:doc): [] node");
     assert!(

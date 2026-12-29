@@ -1,6 +1,6 @@
 name: deploy web site
 
-# Builds the Yulang 0.2.0-preview playground and guide into web/dist and deploys it to
+# Builds the Yuami 0.2.0-preview playground and guide into web/dist and deploys it to
 # GitHub Pages (yulang.momota.pw) whenever main moves, or by hand.
 on:
   push:
@@ -114,6 +114,11 @@ jobs:
           test -f web/dist/index.html
           test -f web/dist/guide/index.html
           test -f web/dist/ja/guide/index.html
+          for edition in reference ja/reference; do
+            test -f "web/dist/$edition/index.html"
+            test -s "web/dist/$edition/lookup.json"
+            test -s "web/dist/$edition/alternate.json"
+          done
           test -f web/dist/CNAME
           test -f web/dist/install.sh
           test -f web/dist/install.ps1

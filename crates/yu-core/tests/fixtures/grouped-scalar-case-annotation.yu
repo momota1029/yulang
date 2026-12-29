@@ -1,0 +1,24 @@
+type scalar=float
+our pick(n:int) = case n:
+    x:((scalar)) -> x
+say: pick 41
+
+say: case {say 1;41}:
+    x:((float)) if {say x;false} -> 0
+    raw -> raw+1
+
+say: case (41,true):
+    (x:((float)),b:((bool))) as whole -> (x,whole)
+
+say: case {x:41,y:true}:
+    {x:(a:((float)))} as whole -> (a,whole.x,whole.y)
+
+say: case (:pt 41):
+    :pt (x:((float))) -> x
+    :pt raw -> {say 99;raw}
+
+say: case (:pt ((41,true),2)):
+    :pt (((x:((float))),y),z) -> (x,y,z)
+
+say: case (:pt {a:41,b:true}):
+    :pt {a:(x:((float))),b:y} -> (x,y)

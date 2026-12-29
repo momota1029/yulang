@@ -446,6 +446,8 @@ my d = step_survival t p
     compare("rows3", "crossprod tcrossprod")
     compare("rows3", "weighted_crossprod", "[3,1,2]")
     compare("a", "cholesky inverse_spd logdet_spd")
+    compare("a", "symmetric_eigen", apply=".axes")
+    compare("a", "symmetric_eigenvalues")
     compare("a", "factor_spd", apply=".solve [1,2,4]")
     compare("rows3", "mahalanobis", "[0,1] [[3,1],[1,2]]")
     batches.append(
@@ -868,6 +870,68 @@ my space = rows.pairwise_distances.precomputed
     batches.append((setup, checks))
 
     checks = []
+    compare("x", "gap_log_w", "2 [0,0,1,1]")
+    compare("x", "gap_log_curve", "1 2 assign")
+    compare("x", "gap_box", apply=".lower")
+    compare("x", "gap_pca_box", apply=".axes")
+    compare("x", "gap_from_samples", "2 2 assign [a,b]", apply=".gaps")
+    compare("x", "gap_original", "31 2 1 2 assign", apply=".expected")
+    compare("x", "gap_statistic", "31 2 2 2 assign", apply=".simulations")
+    setup = """
+my x = [[0.0,2.0],[0.5,1.0],[8.0,3.0],[7.0,4.0]]
+my assign k rows = (pam k rows).labels
+my a = (gap_sample 1 x.gap_box).values
+my b = (gap_sample 9 x.gap_pca_box).values
+"""
+    batches.append((setup, checks))
+
+    checks = []
+    compare("survey", "gower", apply=".gower_condensed")
+    compare("survey", "gower_at", "[2,0]", apply=".gower_matrix")
+    compare("survey", "gower_by", "terms", apply=".gower_details 0 1")
+    setup = """
+use std::stats::dataframe::*
+my survey = dataframe [int_column "age" [5,7,4],bool_column "y" [true,false,false],
+    str_column "size" ["M","S","L"]]
+my terms = [gower_ordered 2 ["S","M","L"],gower_symmetric 1]
+"""
+    batches.append((setup, checks))
+
+    checks = []
+    compare("rows", "pam", "2", apply=".medoids")
+    compare("rows", "pam_from", "[0,1]", apply=".history")
+    compare("space", "assign_medoids", "[0,1]", apply=".distances")
+    compare("space", "pam_distances", "2", apply=".labels")
+    compare("size", "indexed_distances", after="between", apply=".condensed_distances")
+    compare("space", "pcoa", "2", apply=".coordinates")
+    compare("space", "pcoa_lingoes", "2", apply=".correction")
+    compare("space", "weighted_pcoa", "[2,1,3,5,4,6] 2", apply=".stress")
+    compare("space", "weighted_pcoa_lingoes", "[2,1,3,5,4,6] 2", apply=".eigenvalues")
+    compare("rows", "pcoa_rows", "2", apply=".positive_goodness")
+    compare("space", "farthest_landmarks", "4 3", apply=".nearest")
+    compare("space", "landmark_pcoa", "[2,5,1,3] 2", apply=".fit.coordinates")
+    compare("space", "landmark_pcoa_lingoes", "[2,5,1,3] 2", apply=".fit.correction")
+    compare("space", "weighted_landmark_pcoa", "[2,1,3,5] [2,5,1,3] 2", apply=".fit.stress")
+    compare("space", "weighted_landmark_pcoa_lingoes", "[2,1,3,5] [2,5,1,3] 2", apply=".fit.eigenvalues")
+    compare("space", "pam_distances_from", "[3,5]", apply=".swaps")
+    compare("rows", "clara", "174 3 4 2", apply=".fit.labels")
+    compare("rows", "clara_samples", "2 samples", apply=".scores")
+    compare("space", "clara_distances", "174 3 4 2", apply=".sample")
+    compare("space", "clara_distance_samples", "2 samples", apply=".fit.medoids")
+    compare("rows", "diana", apply=".linkage_matrix")
+    compare("rows", "diana_groups", "3")
+    compare("space", "diana_distances", apply=".leaf_heights")
+    compare("space", "diana_distance_groups", "3")
+    setup = """
+my rows = [[0.0,1],[0.3,2],[1.0,1],[6.0,3],[8.0,2],[9.0,0]]
+my space = rows.with_metric manhattan
+my size = builtin::length rows
+my between i j = manhattan rows[i] rows[j]
+my samples = [[0,1,3,4],[1,2,4,5]]
+"""
+    batches.append((setup, checks))
+
+    checks = []
     compare("rows", "breusch_pagan breusch_pagan_normal white_test", after="e")
     compare("e", "arch_lm", "3 1")
     compare("e", "arch_test", "2")
@@ -1173,7 +1237,7 @@ def run(binary, program, checks, destination=None):
 
 def verify(binary, write_yu=None):
     source = METHODS.read_text(encoding="utf-8")
-    declarations = re.findall(r"^    pub \w+\.(\w+)[^:\n]* =", source, re.MULTILINE)
+    declarations = re.findall(r"^    pub \w+\.(\w+)[^\n]* =", source, re.MULTILINE)
     expected = set(declarations)
     batches = cases()
     tested = {name for _, checks in batches for name, _, _ in checks}

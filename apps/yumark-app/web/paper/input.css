@@ -1,0 +1,25 @@
+[data-paper-input] { margin:0 0 .85em; font:inherit; line-height:1.55 }
+[data-paper-input]:not([hidden]) { display:flex; flex-wrap:wrap; gap:.45em 1.1em; align-items:baseline }
+[data-paper-input] label { max-width:100%; overflow-wrap:anywhere }
+[data-paper-input] label span { margin-inline-end:.65em }
+[data-paper-input] :is(input,textarea) {
+    font:inherit; font-variant-numeric:tabular-nums; color:inherit; background:transparent;
+    border:0; border-bottom:1px solid currentColor; border-radius:0; max-width:100%;
+    padding:.05em 0; box-sizing:border-box
+}
+[data-paper-input] [data-text] { width:100%; min-width:0 }
+[data-paper-input] textarea {
+    display:block; width:100%; resize:vertical; margin:.2em 0;
+    font-family:ui-monospace,monospace; line-height:1.55; font-size:.9em
+}
+[data-paper-input] button {
+    border:0; background:transparent; font:inherit; cursor:pointer; padding:0;
+    color:#006b68; text-decoration:underline; text-underline-offset:.22em
+}
+[data-paper-input] [data-open] { float:right; font-size:.88em; line-height:1.75 }
+[data-paper-input] button:not([hidden])+button { margin-inline-start:1em }
+[data-paper-input] [role=status] { color:#893626; overflow-wrap:anywhere; white-space:pre-wrap }
+[data-paper-input] [role=status]:not(:empty) { display:block }
+[data-paper-input] [data-actions] { width:100%; min-height:1.6em; font-size:.88em }
+[data-paper-input] [data-wait] { color:inherit }
+@media print { [data-paper-input]:not([hidden]) { display:none } }

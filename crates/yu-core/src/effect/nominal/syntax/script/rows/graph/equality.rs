@@ -3,7 +3,7 @@
 use super::*;
 
 impl Graph {
-    pub(super) fn option_head(&self, head: &Head) -> bool {
+    pub(in super::super) fn option_head(&self, head: &Head) -> bool {
         matches!(head.owner, Nominal::Enum(id) if self.option_owner == Some(id))
     }
 

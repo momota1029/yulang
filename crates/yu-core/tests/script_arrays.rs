@@ -44,6 +44,43 @@ fn types(source: &str, want: &[(&str, &str)]) {
 }
 
 #[test]
+fn writing_an_array_does_not_require_an_array_from_the_caller() {
+    for item in ["any", "int"] {
+        for kind in ["list", "array"] {
+            let setup = format!("my $p:{{v:{kind} {item},n:int}}={{v:[7],n:1,}}");
+            for body in [
+                "&r.v=[]".to_string(),
+                format!("{{my a:array {item}=[]; &r.v=a}}"),
+            ] {
+                let src = format!("{setup}\nmy clear &r = {body}\nclear &p\n$p");
+                assert_eq!(roots(&src), ["()", "{n: 1, v: []}"]);
+            }
+        }
+        let src = format!(
+            "my $p:{{v:list {item},n:int}}={{v:[7],n:1,}}
+my f &r = {{my a:array {item} = $r.v; &r.v=[]}}
+f &p"
+        );
+        rejects(&[&src]);
+    }
+}
+
+#[test]
+fn an_updater_cannot_store_a_list_view_in_an_array_field() {
+    for item in ["int", "any"] {
+        for items in ["[]", "[1]"] {
+            let src = format!(
+                "my $p:{{v:array {item},n:int}}={{v:[7],n:1,}}
+my f &r = {{my a:list {item}={items}; &r.v=a}}
+f &p
+$p"
+            );
+            rejects(&[&src]);
+        }
+    }
+}
+
+#[test]
 fn two_open_positions_and_a_generalized_empty_element() {
     types(
         "our xs=[1,2,3]\nour empty=[]",
@@ -345,6 +382,112 @@ fn constructors_can_be_shadowed_and_math_is_separate_from_sequences() {
 }
 
 #[test]
+fn an_any_cell_keeps_its_declared_array_head_across_reads() {
+    assert_eq!(
+        roots(
+            "our take (a:array any)=a[1]
+our read (p:list any)=p[0]
+my $xs:array any=[7,(8,9)]
+(read $xs,take $xs)
+&xs[1]=true
+take $xs"
+        ),
+        ["(7, (8, 9))", "()", "true"]
+    );
+    assert_eq!(
+        roots(
+            "type bag = array any
+our take (p:array any)=p[0]
+my $xs:bag=[]
+&xs=[(1,2),true]
+take $xs"
+        ),
+        ["()", "(1, 2)"]
+    );
+    rejects(&[
+        "our take (a:array any)=a[1]\nmy $xs:list any=[7,(8,9)]\ntake $xs",
+        "our take (a:array int)=a[0]\nmy $xs:array any=[7,8]\ntake $xs",
+        "our take (a:array any)=a[0]\nmy $xs:array int=[7,8]\ntake $xs",
+        "our take (a:list any)=a[0]\nmy $xs:array int=[7,8]\ntake $xs",
+    ]);
+}
+
+#[test]
+fn copied_cells_keep_the_element_type_and_the_array_lower_bound() {
+    for (item, values, replacement, expected) in [
+        ("int", "[7,8]", "9", "9"),
+        ("any", "[7,(8,9)]", "true", "true"),
+        ("(any,int)", "[(7,8),(false,9)]", "((1,2),3)", "((1, 2), 3)"),
+        ("(list any)", "[[7],[(8,9)]]", "[false]", "[false]"),
+    ] {
+        let setup = format!(
+            "our take (q:array {item})=q[0]
+my $a:array {item}={values}
+my $xs = $a"
+        );
+        let store = format!(
+            "{setup}
+my v:list {item} = $xs
+my put &p = &p[0]={replacement}
+put &xs
+my $ys = $xs
+take $ys"
+        );
+        assert_eq!(roots(&store), ["()", expected]);
+        let append = "&xs=$xs+$xs";
+        assert_eq!(
+            roots(&format!("{setup}\n{append}\nbuiltin::length $xs")),
+            ["()", "4"]
+        );
+        rejects(&[
+            &format!("{setup}\n{append}\ntake $xs"),
+            &format!("{setup}\ntake $xs\n{append}"),
+            &format!("{setup}\nmy $ys = $xs\n{append}\ntake $ys"),
+            &format!("{setup}\nmy put &p = &p=$p+$p\nput &xs\ntake $xs"),
+        ]);
+    }
+    rejects(&[
+        "our take (a:list any)=a[0]\nmy a:list int=[7]\nmy $p=a\ntake $p",
+        "our take (a:list int)=a[0]\nmy a:list any=[7]\nmy $p=a\ntake $p",
+        "our take (a:array any)=a[0]\nmy a:list any=[7]\nmy $p=a\ntake $p",
+    ]);
+}
+
+#[test]
+fn spreading_a_packet_list_builds_a_fresh_array() {
+    assert_eq!(
+        roots(
+            "our take (q:array any)=q[1]
+my $a:list any=[7,(8,9)]
+my $xs = [..($a)]
+&a=$a+$a
+take $xs
+builtin::length $xs"
+        ),
+        ["()", "(8, 9)", "2"]
+    );
+}
+
+#[test]
+fn copying_optional_items_keeps_the_presence_flags_and_the_declared_width() {
+    for kind in ["array", "list"] {
+        let setup = format!(
+            "my $a:{kind} {{x?:any}}=[{{x:7,}},{{}}]
+my $xs = $a
+my $ys = $xs"
+        );
+        for read in [r"$ys.map: \x -> x", r"$ys.fold []: \a x -> a+[x]"] {
+            assert_eq!(roots(&format!("{setup}\n{read}")), ["[{x: 7}, {}]"]);
+        }
+        rejects(&[
+            &format!("{setup}\nmy w:list {{x:any}} = $ys"),
+            &format!("{setup}\nmy w:list {{x?:any,y?:int}} = $ys"),
+            &format!("{setup}\nmy v = $ys\nmy w:list {{x?:any,y?:int}} = v"),
+        ]);
+    }
+}
+
+#[test]
 fn demands_on_a_mutable_array_check_every_write() {
     assert_eq!(
         roots("my f(x:array int)=x\nmy $xs=[1,2]\n&xs[0]=3\nf $xs"),
@@ -388,6 +531,74 @@ fn branch_and_reference_transfers_preserve_dense_shape_and_element_type() {
         roots("my $v=vec [1,2]\n&v=$v + vec [2,3]\n$v"),
         ["()", "vec [3, 5]"]
     );
+}
+
+#[test]
+fn nested_index_writes_retain_the_receivers_constructor_across_calls() {
+    for kind in ["list", "array"] {
+        let src = format!(
+            "my $p:{{v:array ({kind} int),n:int}}={{v:[[1,2]],n:3,}}
+my put &r x = &r.v[0][1]=x
+my relay &r x = put &r x
+relay &p 7
+$p.v"
+        );
+        assert_eq!(roots(&src), ["()", "[[1, 7]]"]);
+        rejects(&[&src.replace("&p 7", "&p false")]);
+    }
+
+    let src = "use std::list::*
+my take(a:array int)=a
+my put &r = {&r[0][0]=5; $r[0]}
+my relay &r = put &r
+my $p:list (array int)=[[1,2]]
+take (relay &p)";
+    assert_eq!(roots(src), ["[5, 2]"]);
+    rejects(&[&src.replace("list (array int)", "list (list int)")]);
+}
+
+#[test]
+fn a_read_only_list_view_does_not_constrain_the_original_row() {
+    let src = "use std::list::*
+my view(xs:list int)=xs
+my row(xs:array int)=xs
+my use_row &r = {&r[0][0]=3; view $r[0]}
+my $p:list (array int)=[[1,2]]
+use_row &p
+row $p[0]";
+    assert_eq!(roots(src), ["[3, 2]", "[3, 2]"]);
+    rejects(&[&src.replace("use_row &p\nrow $p[0]", "row (use_row &p)")]);
+}
+
+#[test]
+fn whole_rows_flow_only_from_array_to_list_after_indexing() {
+    for (write, expected) in [
+        ("&a[0][1]=1", "[[8, 2]]"),
+        ("&b[0][1]=1", "[[8, 1]]"),
+        ("&a[0][1]=1; &b[0][1]=1", "[[8, 1]]"),
+    ] {
+        let src = format!(
+            "use std::list::*
+my $p:list (list int)=[[1,2]]
+my $q:list (array int)=[[8,2]]
+my put &a &b = {{{write}; &a[0] = $b[0]}}
+my relay &a &b = put &a &b
+relay &p &q
+$p"
+        );
+        assert_eq!(roots(&src), ["()", expected], "{src}");
+        rejects(&[&src.replace("relay &p &q", "relay &q &p")]);
+    }
+
+    let src = "my xs:list int=[6,7]
+my $p:{v:list (array int)}={v:[[1,2]],}
+my put &r x = {&r.v[0][1]=3; &r.v[0]=x}
+put &p xs";
+    rejects(&[
+        src,
+        "my xs:list int=[1]\nmy $p:list (array int)=[[2]]\n&p[0]=xs",
+    ]);
+    assert_eq!(roots(&src.replace("xs:list", "xs:array")), ["()"]);
 }
 
 #[test]

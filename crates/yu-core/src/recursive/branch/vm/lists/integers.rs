@@ -79,7 +79,7 @@ impl List {
         for leaf in self.leaves() {
             match leaf {
                 Node::Ints(xs) => out.extend_from_slice(xs),
-                Node::Lines(_) | Node::Floats(_) => return None,
+                Node::Lines(_) | Node::Fields(_) | Node::Floats(_) => return None,
                 _ => {
                     for item in leaf.chunk() {
                         out.push(word(item)?);

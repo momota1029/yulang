@@ -7,7 +7,7 @@
 
 `std::stats::methods` の `Classification` と `Evaluation` を使う例。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my rows = [[1],[2],[3],[7],[8],[9]]
@@ -43,7 +43,7 @@ say (actual.classification_report (fit.predict test)).cells
 `Classifier` はラベルの個数 `nclasses` と列番号から名前を求める `class_name` を要求する role。
 外部で得たスコアも `class_levels` と `decode_predictions` で同じ順に読める。
 
-```yulang
+```yuami
 use std::stats::learners::*
 
 struct scorer {names:list str} with:
@@ -74,7 +74,7 @@ say: decode_predictions model [[4,1],[2,3],[0,0]]
 
 ## 二値のしきい値と校正　`std::stats::metrics`
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my y = [0,1,0,1,1,0]
@@ -103,5 +103,5 @@ Fβ または Youden 指数を最大にするしきい値と指標値を返す�
 
 ```sh
 Rscript --vanilla -e 'write.csv(datasets::iris,"iris.csv",row.names=FALSE)'
-target/release/yulang run examples/stats/iris.yu -- iris.csv
+target/release/yuami run examples/stats/iris.yu -- iris.csv
 ```

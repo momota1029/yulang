@@ -1,0 +1,6 @@
+prepared-deferred-32768  0.702 (0.519–0.974) → 0.367 (0.258–0.542)  -47.72%  paired -0.327 ms  shorter 24/24  resampled [-54.32, -38.30]%
+prepared-deferred-131072  1.491 (1.345–2.554) → 0.529 (0.451–0.703)  -64.52%  paired -0.976 ms  shorter 24/24  resampled [-66.04, -62.61]%
+prepared-packed-131072  0.891 (0.734–1.179) → 0.919 (0.720–1.235)  +3.12%  paired -0.028 ms  shorter 13/24  resampled [-9.18, +17.03]%
+prepared-skipped-131072  2.226 (1.945–3.080) → 2.271 (1.984–4.250)  +2.05%  paired +0.063 ms  shorter 11/24  resampled [-6.88, +12.17]%
+prepared-arg-65536  16.908 (15.227–20.214) → 13.329 (11.674–17.292)  -21.17%  paired -3.721 ms  shorter 22/24  resampled [-26.46, -16.61]%
+prepared-positions-65536  41.038 (36.107–51.389) → 38.228 (33.076–45.426)  -6.85%  paired -2.463 ms  shorter 18/24  resampled [-10.72, -1.11]%

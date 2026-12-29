@@ -94,7 +94,7 @@ my articles = catch references short "virtual.bib":
 従来の `bibliography [work …]` と `bibliography_with mark format books` も利用できる。
 文献一覧は一原稿に一つ。標準の読み手は UTF-8 のファイルを対象とし、項目内の改行や
 タブを空白に置き換える。BibTeX の読み取りには biblatex を使い、書式は
-[標準の Yulang 関数](../../lib/std/yumark/typeset.yu)で定める。
+[標準の Yuami 関数](../../lib/std/yumark/typeset.yu)で定める。
 外部の TeX コマンドや .bst ファイルは実行しない。
 
 ## 検査

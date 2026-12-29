@@ -1,5 +1,5 @@
 // Windows use the original row order. Only complete windows are returned.
-use std::stats::numeric::*
+use std::stats::numeric::{*, unit, units, ratio}
 use std::stats::*
 use std::stats::sliding::{*, moving_mean, moving_sd}
 
@@ -30,6 +30,76 @@ my prefix_values seed step emit (xs:list float): list float =
         &out[i] = emit next
         &state = next
     $out
+
+// One accumulator per group, visited in source order. The output always
+// has the input length. Missing rows neither invoke step nor reset the
+// state (Statistics.DataFrame.scan_prefix and scan_row).
+our masked_prefix (count,key) seed step emit pad c =
+    my xs = c.values
+    my mask = c.present
+    my n = same_length xs mask
+    my $states = [..((0..<count).map: \_ -> seed)]
+    my $out = [..((0..<n).map: \_ -> pad)]
+    for i in 0..<n:
+        if mask[i]:
+            my k = key i
+            my updated = step $states[k] xs[i]
+            &states[k] = updated
+            &out[i] = emit updated
+    $out
+
+// Counts include an output on missing rows, even before the first value.
+our prefix_counts (count,key) (mask: array bool) =
+    my n = builtin::length mask
+    my $counts:array int = [..((0..<count).map: \_ -> 0)]
+    my $out:array int = [..((0..<n).map: \_ -> 0)]
+    for i in 0..<n:
+        my k = key i
+        if mask[i]: &counts[k] += 1
+        &out[i] = $counts[k]
+    $out
+
+our prefix_extreme groups low pad check c =
+    my step (seen,prev) x =
+        check x
+        my take = if low: x < prev else: x > prev
+        (true,if not seen or take: x else: prev)
+    masked_prefix groups (false,pad) step (\(_,x) -> x) pad c
+
+our prefix_integer_mean groups c =
+    my step (s,n) x = (s+x,n+1)
+    my emit (s,n) =
+        my m = ratio s n
+        if not finite m: builtin::abort "stats: non-finite running mean"
+        m
+    masked_prefix groups (0,0) step emit 0.0 c
+
+our check_observation(x: float) =
+    if not finite x: builtin::abort "stats: expected finite values"
+
+our prefix_float_sum groups c =
+    my step state x =
+        check_observation x
+        accumulate state x
+    my emit (s,e) =
+        if not finite(s+e): builtin::abort "stats: non-finite running sum"
+        s+e
+    masked_prefix groups (0.0,0.0) step emit 0.0 c
+
+// A finite mean can have an overflowing numerator. Only the affected
+// group switches from a compensated sum to integer multiples of 2^-1074.
+our prefix_float_mean groups c =
+    my step (s,e,n,wide,total) x =
+        check_observation x
+        if wide: (0.0,0.0,n+1,true,total+units(x))
+        else:
+            my (t,u) = accumulate (s,e) x
+            if finite(t+u): (t,u,n+1,false,0)
+            else: (0.0,0.0,n+1,true,units(s)+units(e)+units(x))
+    my emit (s,e,n,wide,total) =
+        if wide: ratio total (unit*n)
+        else: (s+e)/n
+    masked_prefix groups (0.0,0.0,0,false,0) step emit 0.0 c
 
 pub cumsum(xs: list float) =
     check_values xs

@@ -3,6 +3,32 @@
 //! from the check that rejected the program.
 use super::{Cause, Diagnostic, K, Node, unsupported};
 
+// §5.3.
+const ONE_REQUEST: &str = "If a `catch` already covers it, its arm must also handle what runs after `k`, because a handler receives one request.";
+
+// §3c. The language handles these operations with its own forms.
+fn outside(name: &str) -> Option<String> {
+    Some(match name {
+        "return" => "`return` leaves the nearest `sub:` that is still running, and there is none here. Give the function a `sub:` body, as in `my f x = sub: return x`.".into(),
+        "last" | "next" | "redo" => format!(
+            "`{name}` acts on the nearest `for` that is still running, and there is none here. Use it in the body of a `for`, or in a function that such a body calls."
+        ),
+        _ => return None,
+    })
+}
+
+fn indented_example(header: &str, body: &str) -> String {
+    let mut example = String::new();
+    let mut indent = "";
+    for line in header.lines() {
+        indent = &line[..line.len() - line.trim_start_matches([' ', '\t']).len()];
+        example.push_str("    ");
+        example.push_str(line);
+        example.push('\n');
+    }
+    format!("{example}    {indent}    {body}")
+}
+
 impl Diagnostic {
     /// The named constructor is known at both the declaration check and
     /// the point where a generic console operation selects Display.
@@ -13,10 +39,75 @@ impl Diagnostic {
         }
     }
 
+    /// The cause as a client shows it. A mark counts declarations, so
+    /// its numbers mean nothing outside the compiler.
+    pub fn summary(&self) -> String {
+        match (&self.cause, &self.operation) {
+            (Cause::ModuleLoad(problem), _) => match problem.as_ref() {
+                #[cfg(not(target_family = "wasm"))]
+                super::ModuleError::Realm(why) => why.to_string(),
+                super::ModuleError::RemoteNeedsFile(library) => format!(
+                    "remote library {library} needs a file on disk. Save the source and run 'yuami fetch FILE' with the native CLI"
+                ),
+                super::ModuleError::MissingBand(path) => {
+                    format!("band source not found: {}", path.display())
+                }
+                super::ModuleError::BandConflict(path) => format!(
+                    "{} cannot be both a child module and a band root",
+                    path.display()
+                ),
+                _ => format!("{:?}", self.cause),
+            },
+            (Cause::UnknownInfix(name), _) => {
+                format!("no visible infix operator named `{name}` for `like`")
+            }
+            (Cause::CyclicInfixReference(name), _) => {
+                format!("cyclic `like` reference to `{name}`")
+            }
+            (Cause::ShallowStringLine { actual, expected }, _) => {
+                format!("string line indented by {actual}, expected at least {expected}")
+            }
+            (Cause::MissingYumarkBody { .. }, _) => {
+                "expected an indented Yumark body after `:`".into()
+            }
+            (Cause::Unhandled(_), Some(name)) => format!("Unhandled({name:?})"),
+            (cause, _) => format!("{cause:?}"),
+        }
+    }
+
+    /// The typesetting preview and export each present a single message.
+    pub fn yumark_body_message(&self, english: bool) -> Option<String> {
+        let Cause::MissingYumarkBody { header, .. } = &self.cause else {
+            return None;
+        };
+        if english {
+            Some(format!("{}\n{}", self.summary(), self.unsupported_hint()?))
+        } else {
+            Some(format!(
+                "「:」の後に本文が必要です。空行を除く最初の行を、コマンドの行より深く字下げしてください。\n{}",
+                indented_example(header, "本文")
+            ))
+        }
+    }
+
     /// Shared by the CLI, editor and preview. No parsing or formatting
     /// work is needed on the successful compilation path.
     pub fn unsupported_hint(&self) -> Option<String> {
         let form = match &self.cause {
+            Cause::UnknownInfix(_) => return Some(
+                "Declare or import an infix operator, or give both binding powers explicitly.".into()),
+            Cause::CyclicInfixReference(_) => return Some(
+                "Give one operator in the cycle explicit binding powers or refer to an infix outside the cycle.".into()),
+            Cause::ShallowStringLine { .. } => return Some(
+                "Indent each nonblank line at least as far as the closing quotes, or move the closing quotes to the left.".into()),
+            Cause::RefutableParameter => return Some(
+                "This pattern can fail. Use a case expression with an arm for the remaining values.".into()),
+            Cause::MissingYumarkBody { header, .. } => {
+                return Some(format!(
+                    "Indent the first nonblank line more than the command line.\n{}",
+                    indented_example(header, "Text")
+                ));
+            }
             Cause::InconsistentKinds {
                 expected,
                 actual,
@@ -36,11 +127,40 @@ impl Diagnostic {
                     "A receiver-free member needs at least one argument. Use `our {member}: () -> 'a` and call it with `()`."
                 ));
             }
+            Cause::Ambiguous(member) if self.shape.is_some() => {
+                let types = &self.shape.as_ref()?.actual;
+                return Some(format!(
+                    "The receiver is a union, and each of `{types}` has its own `{member}`. Bind the receiver with an annotation to choose one, as in `my x: int = value`."
+                ));
+            }
             Cause::MissingImpl { method, receiver } if method.contains("::") => {
                 return Some(format!(
                     "No implementation of `{method}` matches result parameter `{receiver}`. Check the result type and the available implementations."
                 ));
             }
+            Cause::Unhandled(_) => {
+                let name = self.operation.as_ref()?;
+                if name.as_ref() == "std::control::task::task" {
+                    return Some("The task effect needs a running scheduler. Wrap the computation in `std::control::task::run:` so that `fork()` and `yield()` have a queue.".into());
+                }
+                if !name.contains("::") {
+                    return outside(name);
+                }
+                return Some(format!(
+                    "No handler receives this `{name}`. Wrap the computation in a `catch` with an arm for `{name}`. {ONE_REQUEST}"
+                ));
+            }
+            Cause::UndeclaredEffect(name) if name == "return" => {
+                return Some(
+                    "A function here can still perform `return`, but its declared type does not allow it. Give the function a `sub:` body, as in `my f x = sub: return x`.".into(),
+                );
+            }
+            Cause::UndeclaredEffect(name) => {
+                return Some(format!(
+                    "A function here can still perform `{name}`, but its declared type does not allow it. Handle it inside the function, or declare `[{name}]` before the result type. A method takes its row from the role, or from a `type` of the implementation. {ONE_REQUEST}"
+                ));
+            }
+            Cause::UnhandledLabel(name) => return outside(name),
             Cause::Unsupported(form) => form,
             _ => return None,
         };

@@ -1,0 +1,244 @@
+// Positions in mm. X goes right, Y goes back, Z goes up.
+// Keep the parent's coordinate system even when a child sticks out.
+pub error layout_error:
+    empty_group
+    bad_name str
+    bad_size str
+    bad_color str
+    bad_gap float
+    bad_position str
+    bad_direction str
+    parallel str
+    reversal str
+    unreachable_length str
+    missing str
+    duplicate str
+    occupied_group str
+
+mod rigid;
+pub use rigid::*
+
+// lo and hi enclose the oriented block in assembly coordinates.
+// size is measured along the block's own axes and never grows on rotation.
+pub struct part3 {
+    name:str, lo:point3, hi:point3, color:(int,int,int), size:point3, axes:basis3
+}
+pub struct anchor3 {name:str, frame:frame3}
+pub struct link3 {target:str, origin:str}
+pub struct assembly {
+    lo:point3, hi:point3, parts:list part3, anchors:list anchor3, links:list link3
+}
+
+my zero = xyz 0 0 0
+pub size3(u:assembly) = minus3 u.hi u.lo
+pub center3(p:part3) = plus3 p.lo: times3 0.5: minus3 p.hi p.lo
+
+my smaller(a:float, b:float) = if a < b: a else: b
+my larger(a:float, b:float) = if a > b: a else: b
+my each_axis(f, a:point3, b:point3) = xyz(f a.x b.x, f a.y b.y, f a.z b.z)
+my finite(x:float) = x-x == 0
+my positive(p:point3) = p.x > 0 and p.y > 0 and p.z > 0
+my segment(name:str) =
+    if name.trim == "" or name.contains "/": fail layout_error::bad_name name
+
+pub box3(name:str, color:(int,int,int), w:float, d:float, h:float) =
+    segment name
+    my hi = xyz w d h
+    if not (finite3 hi and positive hi): fail layout_error::bad_size name
+    my (r,g,b) = color
+    for value in [r,g,b]:
+        if value < 0 or value > 255: fail layout_error::bad_color name
+    my part = part3 {name, lo:zero, hi, color, size:hi, axes:world3}
+    assembly {lo:zero, hi, parts:[part], anchors:[], links:[]}
+
+pub shift3(delta:point3, u:assembly) =
+    my parts = u.parts.map: \p ->
+        my lo = plus3 delta p.lo
+        my hi = plus3 delta p.hi
+        if not (finite3 lo and finite3 hi and positive(minus3 hi lo)):
+            fail layout_error::bad_position p.name
+        part3 {name:p.name, lo, hi, color:p.color, size:p.size, axes:p.axes}
+    my anchors = u.anchors.map: \pin ->
+        my position = plus3 delta pin.frame.position
+        if not finite3 position: fail layout_error::bad_position pin.name
+        anchor3 {name:pin.name, frame:frame3 {position,axes:pin.frame.axes}}
+    assembly {lo:plus3 delta u.lo, hi:plus3 delta u.hi, parts, anchors, links:u.links}
+
+// Prefix the paths of an entire instance, including its attachment points.
+pub named3(name:str, u:assembly) =
+    segment name
+    my path leaf = name + "/" + leaf
+    my parts = u.parts.map: \p ->
+        part3 {name:path p.name, lo:p.lo, hi:p.hi, color:p.color, size:p.size, axes:p.axes}
+    my anchors = u.anchors.map: \a -> anchor3 {name:path a.name, frame:a.frame}
+    my links = u.links.map: \j -> link3 {target:path j.target, origin:path j.origin}
+    assembly {lo:u.lo, hi:u.hi, parts, anchors, links}
+
+pub group3(items:list assembly) =
+    if builtin::length items == 0: fail layout_error::empty_group
+    my $lo = items[0].lo
+    my $hi = items[0].hi
+    my $parts = []
+    my $anchors = []
+    my $links = []
+    for u in items:
+        &lo = each_axis smaller $lo u.lo
+        &hi = each_axis larger $hi u.hi
+        &parts = $parts + u.parts
+        &anchors = $anchors + u.anchors
+        &links = $links + u.links
+    if not finite3(minus3 $hi $lo): fail layout_error::bad_size "group"
+    assembly {lo:$lo, hi:$hi, parts:$parts, anchors:$anchors, links:$links}
+
+// Align the minimum corner on all three axes before advancing the cursor.
+my flow3(gap:float, items:list assembly, advance) =
+    if gap < 0 or not finite gap: fail layout_error::bad_gap gap
+    my $placed = []
+    my $cursor = zero
+    for item in items:
+        my u = shift3(minus3 $cursor item.lo, item)
+        &placed = $placed + [u]
+        &cursor = advance u.hi
+    group3 $placed
+
+pub row3 gap items = flow3 gap items: \p -> xyz(p.x+gap,0,0)
+pub depth3 gap items = flow3 gap items: \p -> xyz(0,p.y+gap,0)
+pub stack3 gap items = flow3 gap items: \p -> xyz(0,0,p.z+gap)
+
+// Pins may sit outside the measured box. They never add empty space.
+pub socket3(name:str, frame:frame3, u:assembly) =
+    segment name
+    if not finite3 frame.position: fail layout_error::bad_position name
+    if not orthonormal3 frame.axes: fail layout_error::bad_direction name
+    my anchors = u.anchors + [anchor3 {name,frame}]
+    assembly {lo:u.lo, hi:u.hi, parts:u.parts, anchors, links:u.links}
+
+pub pin3 name position u = socket3 name (at3 position) u
+
+pub frame_at3(u:assembly, name:str) =
+    my $matches = []
+    for a in u.anchors:
+        if a.name == name: &matches = $matches + [a.frame]
+    if builtin::length $matches == 0: fail layout_error::missing name
+    if builtin::length $matches > 1: fail layout_error::duplicate name
+    $matches[0]
+
+pub locate3 u name = (frame_at3 u name).position
+
+my rotated_box(f:frame3,p:part3) =
+    my center = apply3 f: center3 p
+    my axes = combine3 f.axes p.axes
+    // Project the original three half edges, never a prior bounding box.
+    my span(axis:point3,n:float) = times3(n/2,xyz(abs3 axis.x,abs3 axis.y,abs3 axis.z))
+    my xy = plus3(span axes.right p.size.x,span axes.back p.size.y)
+    my half = plus3 xy: span axes.up p.size.z
+    my lo = minus3 center half
+    my hi = plus3 center half
+    if not (finite3 lo and finite3 hi and positive(minus3 hi lo)):
+        fail layout_error::bad_position p.name
+    part3 {name:p.name,lo,hi,size:p.size,color:p.color,axes}
+
+my reorient(f:frame3,u:assembly) =
+    my parts = u.parts.map: rotated_box f
+    my anchors = u.anchors.map: \a ->
+        my frame = compose3 f a.frame
+        if not finite3 frame.position: fail layout_error::bad_position a.name
+        anchor3 {name:a.name,frame}
+    my $lo = parts[0].lo
+    my $hi = parts[0].hi
+    for p in parts:
+        &lo = each_axis smaller $lo p.lo
+        &hi = each_axis larger $hi p.hi
+    if not finite3(minus3 $hi $lo): fail layout_error::bad_size "group"
+    assembly {lo:$lo,hi:$hi,parts,anchors,links:u.links}
+
+pub move3(f:frame3,u:assembly) =
+    if not orthonormal3 f.axes: fail layout_error::bad_direction "move3"
+    if same_axes3 f.axes world3: shift3 f.position u
+    else: reorient f u
+
+pub attach3 parent target child origin =
+    my f = align3(frame_at3 parent target,frame_at3 child origin)
+    my u = group3 [parent, move3 f child]
+    // Keep the relation so that exporters need not guess a pivot from pin order.
+    my links = u.links + [link3 {target,origin}]
+    assembly {lo:u.lo, hi:u.hi, parts:u.parts, anchors:u.anchors, links}
+
+// Check paths once at the output boundary, after instances have been named.
+pub check_paths3(names:list str) =
+    my prefixes = names.map: \key -> key + "/"
+    for i in 0..<builtin::length(names):
+        if names[i].trim == "": fail layout_error::bad_name names[i]
+        for j in 0..<i:
+            if names[i] == names[j]: fail layout_error::duplicate names[i]
+            if names[i].starts_with prefixes[j]: fail layout_error::occupied_group names[j]
+            if names[j].starts_with prefixes[i]: fail layout_error::occupied_group names[i]
+
+pub check_names3(u:assembly) =
+    check_paths3: u.parts.map(\p -> p.name) + u.anchors.map(\a -> a.name)
+
+pub struct clash3 {a:str, b:str, overlap:point3}
+
+// Half the length of a block's projection onto a given direction.
+my radius(p:part3,axis:point3) =
+    my r = p.size.x*abs3(dot3 p.axes.right axis)
+    my b = p.size.y*abs3(dot3 p.axes.back axis)
+    my h = p.size.z*abs3(dot3 p.axes.up axis)
+    (r+b+h)/2
+
+// Furthest coordinate along the axis. Pins do not contribute.
+pub support3(u:assembly,axis:point3) =
+    my end p = dot3(center3 p,axis)+radius p axis
+    my $top = end u.parts[0]
+    for p in u.parts: &top = larger $top: end p
+    $top
+
+my eps = 0.0000001
+pub axes3(t:basis3) = [t.right,t.back,t.up]
+
+// Scale the contact tolerance with the length of the unnormalised axis.
+pub separates3(a:part3,b:part3,axis:point3) =
+    my n2 = dot3 axis axis
+    if n2 < 1.0e-24: false
+    else:
+        my delta = minus3(center3 b,center3 a)
+        my margin = radius a axis + radius b axis - abs3(dot3 delta axis)
+        not (margin > 0 and margin*margin > eps*eps*n2)
+
+// A separating plane can be normal to a face or to a pair of edges.
+// The same plane establishes depth order in an orthographic projection.
+pub separator3(a:part3,b:part3) =
+    my left = axes3 a.axes
+    my right = axes3 b.axes
+    my $found:opt point3 = nil
+    for axis in left+right:
+        if separates3 a b axis:
+            &found = just axis
+            last
+    for x in left:
+        case $found:
+            just _ -> last
+            nil -> ()
+        for y in right:
+            my edge = cross3 x y
+            if separates3 a b edge:
+                &found = just edge
+                last
+    $found
+
+// Reject disjoint bounds first. overlap measures the bounding boxes,
+// while the decision to report the pair uses the oriented blocks.
+pub clashes3(u:assembly) =
+    my $hits = []
+    for i in 0..<builtin::length(u.parts):
+        my b = u.parts[i]
+        for j in 0..<i:
+            my a = u.parts[j]
+            my lo = each_axis larger a.lo b.lo
+            my hi = each_axis smaller a.hi b.hi
+            my overlap = minus3 hi lo
+            if overlap.x > eps and overlap.y > eps and overlap.z > eps:
+                case separator3 a b:
+                    just _ -> ()
+                    nil -> &hits = $hits + [clash3 {a:a.name, b:b.name, overlap}]
+    $hits

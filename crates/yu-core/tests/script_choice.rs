@@ -16,6 +16,77 @@ fn run(src: &str) -> (Vec<String>, String) {
 }
 
 #[test]
+fn a_constructor_dispatch_can_join_an_opaque_payload_with_a_plain_fallback() {
+    let src = "my $x:any = (7,true)
+my f b =
+    my q = if b: just 7 else: nil
+    case q:
+        just n -> {say n; $x}
+        nil -> {say 0; 4}
+(f true,f false)";
+    let (roots, out) = run(src);
+    assert_eq!(roots, ["((7, true), 4)"]);
+    assert_eq!(out, "7\n0\n");
+    assert!(compile(&format!("{src}\nf true + 1")).is_err());
+
+    let src = "my xs:list any = [(7,true),false]
+my f b =
+    my q = if b: just 7 else: nil
+    case q: just _ -> xs[0], nil -> just 4
+(f true,f false)";
+    assert_eq!(run(src).0, ["((7, true), opt::just 4)"]);
+}
+
+#[test]
+fn annotated_list_rest_preserves_coverage_and_binding_paths() {
+    for (source, cause) in [
+        (
+            "pub f(xs:list int)=case xs: [rs,..rs:list int]->0,_->1\n42",
+            Cause::Duplicate("rs".into()),
+        ),
+        (
+            "pub f(xs:list int)=case xs: [x,..rs:list int] | [..other:list int,x] ->x,_->0\n42",
+            Cause::AlternativeBindings,
+        ),
+        (
+            "pub f(xs:list int)=case xs: [x,..rs:list int]->rs\n42",
+            Cause::NonExhaustiveCase,
+        ),
+        (
+            "pub f(xs:list int)=case xs: [..rs:list int] if true ->rs\n42",
+            Cause::NonExhaustiveCase,
+        ),
+    ] {
+        let issue = compile(source).err().expect(source);
+        assert_eq!(issue.cause, cause, "{source}");
+    }
+}
+
+#[test]
+fn annotated_list_rest_respects_structure_names_in_scope() {
+    for src in [
+        "struct int {b:bool}\ncase [1]: [..rs:list int]->rs",
+        "mod m:\n    struct str {n:int}\n    pub f()=case [\"a\"]: [..rs:list str]->rs\nm::f()",
+        "mod m:\n    struct list 'a {v:'a}\n    pub f()=case [1]: [..rs:list int]->rs\nm::f()",
+    ] {
+        let issue = compile(src).err().expect(src);
+        assert_eq!(
+            issue.cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::TypeExpression),
+            "{src}"
+        );
+    }
+    assert_eq!(
+        run("type count=int\ncase [1]: [..rs:list count]->rs").0,
+        ["[1]"]
+    );
+    assert_eq!(
+        run("struct str {n:int}\ncase [\"a\"]: [..rs:list std::text::str::str]->rs").0,
+        ["[\"a\"]"]
+    );
+}
+
+#[test]
 fn a_guard_observes_the_first_success_only() {
     let src = "case ({say 9;1},2): (x,_) | (_,x) if {say x; x == 2} -> x, _ -> 0";
     let (roots, out) = run(src);
@@ -180,6 +251,9 @@ fn list_choice_names_are_checked_without_invoking_the_function() {
         ("[..tail, (y | z)]", "[6,7]"),
         ("[..(y | z)]", "[6,7]"),
         ("[((y | z), _)]", "[(7,0)]"),
+        ("([(y | z)], _)", "([7],0)"),
+        ("(_, ([..(y | z)], _))", "(0,([7],8))"),
+        ("{xs:([(y | z)], _)}", "{xs:([7],0)}"),
     ] {
         let body = format!("pub f x = case x:\n    {arm} -> 1\n    _ -> 9");
         let start = body.find("y | z").unwrap();
@@ -205,14 +279,159 @@ f([1,2])"#;
     let (roots, stdout) = run(source);
     assert_eq!(roots, ["5", "4", "4"]);
     assert_eq!(stdout, "5\n-1\n");
+}
 
-    let nested = "pub f x = case x:\n    ([(y | z)], _) -> 1\n    _ -> 9\nf(([7],0))";
-    let issue = compile(nested).err().unwrap();
-    assert_eq!(
-        issue.cause,
-        Cause::Unsupported(yu_syntax::SyntaxKind::ListPattern)
+#[test]
+fn projected_list_choices_use_the_first_match_and_one_guard() {
+    let (roots, output) = run(r#"our pick(p:(list int,int))=case p:
+    (([x,..rs] | [..rs,x]),k) if {say (x,rs); x==k} -> 10+x
+    _ -> 0
+pick ([2,3],3)
+pick ([],7)
+pick ([2,3],2)
+case ([7], 0): ([(x | x)], k) -> x+k, _ -> 0
+case ([2,3], 4): (([x] | [x,..]) as xs, y) -> (x,xs,y), _ -> (0,[],0)"#);
+    assert_eq!(roots, ["0", "0", "12", "7", "(2, [2, 3], 4)"]);
+    assert_eq!(output, "(2, [3])\n(2, [3])\n");
+
+    for src in [
+        "pub f x=case x: {xs:[(y | z)]} -> 1, _ -> 9\n0",
+        "pub f x=case x: (([x] | []), _) -> 1, _ -> 9\n0",
+    ] {
+        assert_eq!(
+            compile(src).err().unwrap().cause,
+            Cause::AlternativeBindings,
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn a_known_empty_projection_does_not_erase_other_widths_from_coverage() {
+    let (roots, output) = run(r#"our f p=case p:
+    (([] | [true,..]), true) -> 1
+    ([false,..], true) -> {say "false head"; 0}
+    (_, false) -> 2
+f ([],true)
+f ([],false)
+f ([false],true)
+case {xs:[],ok:true}:
+    {xs:[],ok:true} -> 3
+    {xs:[_,..],ok:true} -> 4
+    {xs:_,ok:false} -> 5
+case [[]]: [[],..] -> 6, [[_,..],..] -> 7, [] -> 8"#);
+    assert_eq!(roots, ["1", "2", "0", "3", "6"]);
+    assert_eq!(output, "false head\n");
+
+    for src in [
+        "case ([],true): ([],true) -> 1, ([true,..],true) -> 2, (_,false) -> 0",
+        "case ([],true): ([],_) -> 1, ([_,..],_) if true -> 2",
+        "case ([],true): ([],_) -> 1, ([{x},..],_) -> 2",
+        "case ([],{}): ([],_) -> 1, ([_,..],{x}) -> 2",
+    ] {
+        assert_eq!(
+            compile(src).err().unwrap().cause,
+            Cause::NonExhaustiveCase,
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn projected_list_coverage_keeps_lengths_fields_and_siblings_together() {
+    let (roots, _) = run(
+        r#"our f (r:{xs:list {w:int},n:int})=case r: {xs:([{w:_},..] | []),n} -> n
+f {xs:[{w:12,}],n:3}
+case ([false],true): (([true,..] | [false,..]),x) -> x, ([],_) -> false
+case {xs:[2,4],k:3}: {xs:([x] | [x,..]),k} -> x+k, {xs:[],k} -> k"#,
     );
-    assert_eq!(&nested[issue.range], "[(y | z)]");
+    assert_eq!(roots, ["3", "true", "5"]);
+    for src in [
+        "our f (r:{xs:list {w?:int},n:int})=case r: {xs:([{w:_},..] | []),n} -> n",
+        "our f (r:(list {w?:int},int))=case r: (([{w:_},..] | [_,_,..]),n) -> 1, ([],n) -> 2",
+        "our f p=case p: (([] | [true,..]),true) -> 1, (([] | [false,..]),false) -> 2",
+        "our f p=case p: (([] | [_,..]),_) if true -> 1",
+    ] {
+        assert_eq!(
+            compile(src).err().unwrap().cause,
+            Cause::NonExhaustiveCase,
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn independent_list_choices_share_the_remaining_tuple_columns() {
+    let input = ["[2]"; 32].join(",");
+    let pattern = ["([] | [_,..])"; 32].join(",");
+    let src = format!("case ({input}): ({pattern}) -> 42");
+    assert_eq!(run(&src).0, ["42"]);
+}
+
+#[test]
+fn list_patterns_in_record_fields_respect_presence_length_and_guards() {
+    let src = r#"our take(r:{xs?:list int}) = case r:
+    {xs:[x,..] = {say "default"; [4]}} -> x
+    _ -> 0
+(take {xs:[2,3],},take {xs:[],},take {})
+case {xs:[2,3],}: {xs:[a,b]} if a>3 -> b, {xs:[a,..]} -> a, _ -> 0
+case {xs:[2],}: {xs:[a,b],q:t={say a;a+b}} -> t, _ -> 0
+case {xs:[2,3],}: {xs:[x,..ys] as all} -> (x,ys,all), _ -> (0,[],[])"#;
+    let (roots, output) = run(src);
+    assert_eq!(roots, ["(2, 0, 4)", "2", "0", "(2, [3], [2, 3])"]);
+    assert_eq!(output, "default\n");
+    for bad in [
+        "our f (r:{xs:int}) = case r: {xs:[x,..]} -> x, _ -> 0",
+        "our f (r:{xs:list int}) = case r: {xs:[x,..]} -> if x: 1 else: 0, _ -> 0",
+        "our f (r:{xs:list int}) = case r: {xs:[x,..]} -> x",
+    ] {
+        assert!(compile(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn list_coverage_uses_required_fields_after_index_and_field_selection() {
+    let src = r#"our pick(p:list {items:list {ok:bool,n:int}}) =
+    case p[0].items:
+        [] -> 0
+        [{ok:true,n},..] -> n
+        [{ok:false,n},..] -> -1
+pick [{items:[],}]
+pick [{items:[{ok:true,n:8}],}]
+pick [{items:[{ok:false,n:9}],}]"#;
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [(
+            "pick".into(),
+            Some("list {items: list {n: int, ok: bool}} -> int".into())
+        )]
+    );
+    assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), ["0", "8", "-1"]);
+    assert_eq!(run("case [{n:3,}]: [] -> 0, [..,{n}] -> n").0, ["3"]);
+    let write = r#"my $p:list {y:list {n:any,w:int}}=[{y:[],}]
+{&p[0].y=[{n:true,w:7}]; case $p[0].y: [] -> 0, [{w,.._},..] -> w}"#;
+    assert_eq!(run(write).0, ["7"]);
+}
+
+#[test]
+fn a_list_arm_cannot_assume_field_presence_or_a_successful_guard() {
+    for src in [
+        "our f (xs:list {w?:int})=case xs: [] -> 0, [{w},..] -> w",
+        "our f xs=case xs: [] -> 0, [{w},..] -> w",
+        "our f (p:{xs:array {w?:bool}})=case p.xs: [] -> true, [..,{w}] -> w",
+        "our f (xs:list {w:bool})=case xs: [] -> 0, [{w:true},..] if true -> 1, [{w:false},..] -> 2",
+        "our f (xs:list {w:bool})=case xs: [] -> 0, [{w:true},..] -> 1, [..,{w:false}] -> 2",
+    ] {
+        assert_eq!(
+            compile(src).err().unwrap().cause,
+            Cause::NonExhaustiveCase,
+            "{src}"
+        );
+    }
 }
 
 #[test]
@@ -235,6 +454,38 @@ pick [-1,2]"#;
     let (roots, stdout) = run(source);
     assert_eq!(roots, ["(1, 2)", "(9, 0)", "[]", "[7, 8, 8, 8]", "[-1, 2]"]);
     assert_eq!(stdout, "[1, 2]\n[9]\n7\n-1\n");
+}
+
+#[test]
+fn list_alternatives_do_not_read_uninitialized_rest_bindings_on_total_miss() {
+    let source = r#"pub f(xs:list int)=case xs:
+    [x,..rs] | [..rs,x] if {say rs;false} -> 9
+    _ -> 7
+f [3,4,5]
+f []
+f [3]
+f []"#;
+    let (roots, stdout) = run(source);
+    assert_eq!(roots, ["7", "7", "7", "7"]);
+    assert_eq!(stdout, "[4, 5]\n[]\n");
+
+    for (source, cause) in [
+        (
+            "pub f(xs:list int)=case xs: [x,..rs] | [..other,x]->x,_->0\n42",
+            Cause::AlternativeBindings,
+        ),
+        (
+            "pub f(xs:list int)=case xs: [x,..rs] | [..rs,x]->rs\n42",
+            Cause::NonExhaustiveCase,
+        ),
+        (
+            "pub f(xs:list int)=case xs: []->0,[x,..rs] | [..rs,x] if true ->x\n42",
+            Cause::NonExhaustiveCase,
+        ),
+    ] {
+        let issue = compile(source).err().expect(source);
+        assert_eq!(issue.cause, cause, "{source}");
+    }
 }
 
 #[test]
@@ -492,18 +743,33 @@ f({b:10,})"#;
 }
 
 #[test]
-fn ordinary_choice_checks_do_not_change_qualified_nominal_patterns() {
+fn qualified_constructors_match_payload_choices_and_keep_their_bindings() {
     let regular =
         "pub f x = case x:\n    opt::just y -> y\n    opt::nil -> 9\n(f(opt::just 5), f(opt::nil))";
     assert_eq!(run(regular).0, ["(5, 9)"]);
-    let nested =
-        "pub f x = case x:\n    opt::just ((y, 0) | (0, y)) -> y\n    _ -> 9\nf(opt::just (0, 5))";
-    let issue = compile(nested).err().unwrap();
-    assert_eq!(
-        issue.cause,
-        Cause::Unsupported(yu_syntax::SyntaxKind::Pattern)
-    );
-    assert_eq!(&nested[issue.range], "(y, 0) | (0, y)");
+    let nested = "pub f x = case x:
+    opt::just ((y, 0) | (0, y)) -> y
+    _ -> 9
+(f(opt::just (0, 5)), f(opt::just (4, 0)), f(opt::just (3, 2)), f opt::nil)";
+    assert_eq!(run(nested).0, ["(5, 4, 9, 9)"]);
+    let bad = nested.replace("(0, y)", "(0, z)");
+    let issue = compile(&bad).err().expect(&bad);
+    assert_eq!(issue.cause, Cause::AlternativeBindings);
+    assert_eq!(&bad[issue.range], "(y, 0) | (0, z)");
+    let incomplete = nested.replace("_ -> 9", "opt::nil -> 9");
+    let issue = compile(&incomplete).err().expect(&incomplete);
+    assert_eq!(issue.cause, Cause::NonExhaustiveCase);
+}
+
+#[test]
+fn a_constructor_commits_its_first_payload_choice_before_the_guard() {
+    let src = "my f x = case x:
+    opt::just ((y, _) | (_, y)) if {say y; y > 3} -> y
+    _ -> 9
+(f(opt::just (1, 5)), f(opt::just (4, 2)), f opt::nil)";
+    let (roots, out) = run(src);
+    assert_eq!(roots, ["(9, 4, 9)"]);
+    assert_eq!(out, "1\n4\n");
 }
 
 #[test]

@@ -1,4 +1,6 @@
-use std::mark::typeset::*
+use std::mark::typeset::{*, line_balance}
+
+pub use line_balance
 
 // A horizontal text frame. Stock and margins are PDF points.
 // em and leading are whole points, ascent is in thousandths of an em.
@@ -77,7 +79,7 @@ pub list_item(info: {depth:int, kind:str, number:int, first:bool}, body: _ -> [t
 // A display or a second paragraph can interrupt a Markdown list. Keep
 // one editable sequence and count its own items, including after edits.
 our list_group(label: str, start: int, margin: float, spacing: float, compact: bool, around: float, d: _ -> [typography] rows) =
-    if not (label == any ["bullet","decimal","ams","(i)","(I)","(a)","(A)","(1)","1.","1)","a.","A."]):
+    if not (label == any ["bullet","description","decimal","ams","(i)","(I)","(a)","(A)","(1)","1.","1)","a.","A."]):
         builtin::abort "unsupported list label"
     if start < 1 or start > 100000 or margin < 0.0 or margin > 50.0 or spacing < (-1.0) or spacing > 50.0:
         builtin::abort "invalid list settings"
@@ -90,17 +92,34 @@ our list_group(label: str, start: int, margin: float, spacing: float, compact: b
     for p in body.items:
         if is_list_item p.kind and not (p.target.family == "sequence"):
             my kind = if $n == start: "list-start" else: "list-item"
-            my marker = if label == "bullet": "-" else: ($n).show
+            my marker = if label == "bullet" or label == "description": "-" else: ($n).show
             my target = cite "sequence" label
             &parts = $parts + [span {font:p.font,kind:kind,content:"0 "+marker,target:target}]
             &n = $n+1
         else: &parts = $parts + [p]
     if $n == start: builtin::abort "empty list"
     rows {items:$parts + [edge "end"],}
-pub numbered_list({label = "decimal", start=1, margin=0.0, spacing=(-1.0), compact=false, around=(-1.0)}, d: _ -> [typography] rows) =
-    list_group label start margin spacing compact around d
+pub numbered_list({label = "decimal", start=1, margin=0.0, spacing=(-1.0), compact=false, around=(-1.0), upright=false}, d: _ -> [typography] rows) =
+    my body = list_group label start margin spacing compact around d
+    if not upright: body
+    else: case body.items:
+        [p,..rest] -> rows {items:[span {font:p.font,kind:p.kind,content:"upright",target:p.target}]+rest,}
+        _ -> body
 pub bullet_list({margin=0.0, spacing=(-1.0), compact=false, around=(-1.0)}, d: _ -> [typography] rows) =
     list_group "bullet" 1 margin spacing compact around d
+pub description_list({margin=0.0, spacing=(-1.0), compact=false, around=(-1.0)}, d: _ -> [typography] rows) =
+    list_group "description" 1 margin spacing compact around d
+// A term belongs to the item and may contain a formula. An item without
+// a term has the same margin and vertical spacing, with no marker.
+pub term(d: _ -> [typography] phrase) =
+    my title = d(paper {site:"",})
+    if editor_latex:
+        my edge kind = span {font:standard,kind,content:"",target:cite "" ""}
+        phrase {items:[edge "term-start"] + title.items + [edge "term-end"],}
+    else:
+        my end = span {font:standard,kind:"statement-end",content:"",target:cite "layout" "description-title"}
+        my gap = span {font:current(),kind:"glue",content:"1000 0 0 1 0 0 1",target:cite "runin-gap" ""}
+        phrase {items:(with_body(title,1)).items + [end,gap],}
 pub note text = bottom_text note_size "＊" text
 // An empty sample leaves the width to the print layout.
 pub contents {page_number_sample = "", depth = 0} () =
@@ -109,32 +128,112 @@ pub contents {page_number_sample = "", depth = 0} () =
     else: outline page_number_sample
 my base = body_style layout indent
 my page_defaults = just:with_style setup() base
-my grid_info(g:article_grid) =
-    if editor_latex: (grid_width g).show+" "+(grid_height g).show
+my grid_info(g:article_grid, s:style, penalty:int) =
+    if editor_latex:
+        my area = (grid_width g).show+" "+(grid_height g).show
+        area+" "+g.leading.show+" "+s.size.show+" "+s.paragraph.indent.show+" "+penalty.show
     else: ""
 our write_article_with_equations continuous manuscript =
-    grid_output "pdf" output_path() manuscript base article_block page_defaults layout.leading continuous false "" (grid_info layout)
+    grid_output "pdf" output_path() manuscript base article_block page_defaults layout.leading continuous false "" (grid_info layout base 10000) (1.0 * grid_width layout)
 pub write_article manuscript =
     write_article_with_equations false manuscript
-my rich_heading depth {ref = "", numbered = false} (d: _ -> [typography] phrase) =
+my rich_heading depth {ref = "", numbered = false, toc = false, toc_title = ""} (d: _ -> [typography] phrase) =
     my head = heading depth ref ""
-    composed_heading(head,numbered,d(paper {site:"",}))
+    composed_heading(head,numbered,toc,toc_title,d(paper {site:"",}))
 pub section_title = rich_heading 1
 pub subsection_title = rich_heading 2
 pub subsubsection_title = rich_heading 3
 
+// The class supplies the gap and any punctuation. A TeX export keeps
+// the author's title, including emphasis, inline math and the star.
+our runin_source name numbered short (title: phrase) =
+    if not numbered and not (short == ""): builtin::abort "a starred paragraph cannot take a short title"
+    my command = if numbered: name else: name+"*"
+    my begin = span {font:standard,kind:"runin-start",content:short,target:cite "layout" command}
+    my end = span {font:standard,kind:"runin-end",content:"",target:cite "" ""}
+    phrase {items:[begin]+title.items+[end],}
+
+// amsart's \@addpunct inspects the final character of the heading,
+// including the last text run inside emphasis or a source boundary.
+my runin_stop(title: phrase) =
+    my $dot = false
+    for p in title.items:
+        if p.kind == "inline": &dot = true
+        else if p.kind == "text":
+            my end = builtin::str_len p.content
+            if end > 0:
+                &dot = not (builtin::str_index_range_raw(p.content,end-1,end) == any [".","?","!",":",";",",","。","？","！"])
+    if $dot: ((paper {site:"",}).render_inline ".").items else: []
+
+our article_runin ams name {numbered = true, toc_title = ""} (d: _ -> [typography] phrase) =
+    my title = d(paper {site:"",})
+    if editor_latex: runin_source name numbered toc_title title
+    else:
+        my start = span {font:standard,kind:"statement-end",content:"",target:cite "runin-title" name}
+        my body = if ams: title.items + runin_stop title else: (with_body(title,1)).items
+        my width = if ams: "333" else: "1000"
+        my gap = span {font:current(),kind:"glue",content:width+" 0 0 1 0 0 1",target:cite "runin-gap" ""}
+        phrase {items:[start]+body+[gap],}
+pub paragraph_title = article_runin false "paragraph"
+pub subparagraph_title = article_runin false "subparagraph"
+
 // A simple manuscript has centered folios and no running title. Keep the
 // text grid here, so an author can change the measure in one place.
-pub article({chars=42,lines=38,leading=17,left = "none",right = "none",position = "center",size=10,indent=10,english=false}, manuscript) =
+pub article({
+    chars=42, lines=38, leading=17, left = "none", right = "none", position = "center",
+    size=10, indent=10, english=false, equations = "section", lmodern=false,
+    layout = "yumark", line_breaks = "auto", page_breaks = "auto", hyphen_pages=false,
+    broken_penalty = if hyphen_pages: 0 else: 10000,
+    pretolerance=100, tolerance=200, line_penalty=10,
+    hyphen_penalty=50, explicit_hyphen_penalty=50, relation_penalty=500,
+    binary_penalty=700, adjacent_demerits=10000, double_hyphen_demerits=10000,
+    final_hyphen_demerits=5000, overfull = "auto", balance=line_balance {}, hyphen_limit = -1,
+    club_penalty=10000, widow_penalty=10000, display_widow_penalty=10000
+}, manuscript) =
+    if not (equations == "document" or equations == "section"): builtin::abort "article equations must be document or section"
     my grid = a4(leading=leading, lines=lines, chars, 1)
     my style = change base {size:size,paragraph:para {align:"auto",indent:indent,before:0},english:english}
-    my pages() = page_setup(area=measure_grid grid,left=left,right=right,position=position,stock grid {})
-    grid_output "pdf" output_path() manuscript style article_block (just:with_style pages() style) leading false false "" (grid_info grid)
+    my policy = breaking(
+        line_breaks=line_breaks, page_breaks=page_breaks, broken_penalty=broken_penalty,
+        pretolerance=pretolerance, tolerance=tolerance,
+        line_penalty=line_penalty, hyphen_penalty=hyphen_penalty,
+        explicit_hyphen_penalty=explicit_hyphen_penalty, relation_penalty=relation_penalty,
+        binary_penalty=binary_penalty, adjacent_demerits=adjacent_demerits,
+        double_hyphen_demerits=double_hyphen_demerits, final_hyphen_demerits=final_hyphen_demerits,
+        overfull=overfull, balance=balance, hyphen_limit=hyphen_limit, lmodern=lmodern,
+        club_penalty=club_penalty, widow_penalty=widow_penalty, display_widow_penalty=display_widow_penalty, layout
+    )
+    grid_article(output_path(), manuscript, grid, style, policy, left, right, position, false, equations == "document")
+
+// The grid and the print style use different units in the two templates.
+// Share the resolved page setup and its LaTeX record, not their defaults.
+our grid_article(path, manuscript, grid:article_grid, style:style, policy:break_policy, left, right, position, hide, continuous) =
+    my pages() = page_setup(area=measure_grid grid,breaks=just policy,left=left,right=right,position=position,hide_head=hide,stock grid {})
+    my info = if editor_latex: (grid_info grid style policy.broken_penalty) + policy.penalties else: ""
+    grid_output "pdf" path manuscript style article_block (just:with_style pages() style) grid.leading continuous false "" info (1.0 * grid_width grid)
+
+// A float and its caption share a scope. Keep the placement for the
+// document exporter. Print layouts still use their own page builder.
+our paragraph_group(tag: str, body: rows) =
+    my begin = span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("group " + tag)}
+    my finish = span {font:standard,kind:"statement-end",content:"",target:cite "layout" "endgroup"}
+    rows {items:[begin] + body.items + [finish],}
+our float_block japanese kind {place = "", centered = true, wide = false} (d: _ -> [typography] rows) =
+    my body = fragment d
+    if editor_latex:
+        my name = if wide: kind + "*" else: kind
+        my align = if centered: "centered" else: "plain"
+        paragraph_group(name + " " + align + " " + place, body)
+    else if japanese:
+        my mode = if centered: "centered" else: "float"
+        paragraph_group((if place == "H": "here "+mode else: mode), body)
+    else: body
+pub figure_block = float_block false "figure"
+pub table_block = float_block false "table"
 
 // The label belongs to the caption. Inserting a figure or moving a table
 // therefore updates forward references independently of theorem numbering.
-my float_caption kind name {ref = ""} (d: _ -> [typography] rows) =
-    my body = caption_body(fragment d)
+my labelled_caption kind name ref (body:rows) =
     my head = span {font:current(),kind:"heading",content:name,target:cite ("texdoc-"+kind) ref}
     my sep = (paper {site:"",}).render_inline ": "
     case body.items:
@@ -144,6 +243,10 @@ my float_caption kind name {ref = ""} (d: _ -> [typography] rows) =
                 rows {items:[start,head] + rest,}
             else: rows {items:[p,head] + sep.items + rest,}
         _ -> body
+my float_caption kind name {ref = "", numbered = true} (d: _ -> [typography] rows) =
+    my body = caption_body(fragment d)
+    if not numbered: plain_caption(kind, false, ref, body)
+    else: labelled_caption kind name ref body
 pub figcaption = float_caption "figure" "Figure "
 pub tablecaption = float_caption "table" "Table "
 
@@ -152,12 +255,18 @@ pub tablecaption = float_caption "table" "Table "
 
 my words s = (paper {site:"",}).render_inline s
 my flag = span {font:standard,kind:"statement-end",content:"",target:cite "heading-option" "title"}
+// The space before a note and the full stop after it belong to the
+// heading's face. Web and plain text readers keep the same words.
+my note_space = span {font:standard,kind:"text",content:" ",target:cite "heading-option" "space"}
+my head_stop = span {font:standard,kind:"text",content:". ",target:cite "heading-option" "stop"}
 pub theorem_note(d: _ -> [typography] phrase) =
     my title = if current().english: with_body(d(paper {site:"",}), 0) else: d(paper {site:"",})
-    my opening = if current().english: with_body(words " (", 0) else: words " ("
-    my closing = if current().english: with_body(words "). ", 0) else: words "). "
     if editor_latex: latex_note title
-    else: phrase {items:[flag] + opening.items + title.items + closing.items,}
+    else if current().english:
+        my opening = with_body(words "(", 0)
+        my closing = with_body(words ")", 0)
+        phrase {items:[flag,note_space] + opening.items + title.items + closing.items + [head_stop],}
+    else: phrase {items:[flag] + (words " (").items + title.items + (words "). ").items,}
 my has_title parts =
     my $open = true
     my $found = false
@@ -166,17 +275,20 @@ my has_title parts =
             &found = p.target.family == "heading-option" and p.target.name == "title"
             &open = false
     $found
-pub newtheorem {style = "plain"} caption series within {ref = "",title = ""} (d: _ -> [typography] rows) =
+pub newtheorem {style = "plain", alias = ""} caption series within {ref = "",title = ""} (d: _ -> [typography] rows) =
     my prefix = if within == "section": "texsec-" else if within == "chapter": "texchap-" else if within == "unnumbered": "texstar-" else if within == "Alph": "texalpha-" else: "texdoc-"
     my name = if within == "unnumbered": caption else: caption+" "
     my ams = current().english
     my body = if ams and style == "plain": with_body(fragment d, 2) else: fragment d
     my face = if ams: change current() {fonts:single(if style == "remark": 2 else: 1),} else: current()
-    my head = span {font:face,kind:"heading",content:name,target:cite (prefix+series) ref}
-    my suffix = (words (if title == "": ". " else: " ("+title+"). ")).items
+    my family = statement_family (prefix+series) alias
+    my head = span {font:face,kind:"heading",content:name,target:cite family ref}
+    my suffix = if not ams: (words (if title == "": ". " else: " ("+title+"). ")).items
+        else if title == "": [head_stop]
+        else: [note_space] + (words: "("+title+")").items + [head_stop]
     my end = span {font:standard,kind:"statement-end",content:"",target:cite "" ""}
     my intro = span {font:current(),kind:"paragraph",content:"",target:cite "" ""}
-    if editor_latex: latex_statement (prefix+series) caption ref style title body
+    if editor_latex: latex_statement family caption ref style title body
     else: case body.items:
         [p,..rest] ->
             my after = if has_title rest: rest else: suffix + rest

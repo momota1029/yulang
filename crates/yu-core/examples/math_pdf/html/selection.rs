@@ -69,6 +69,13 @@ fn accent(base: &str, mark: &str) -> String {
         "→" | "⃗" => ("vec", '\u{20d7}'),
         "˙" | "̇" => ("dot", '\u{307}'),
         "¨" | "̈" => ("ddot", '\u{308}'),
+        "\u{30c}" => ("check", '\u{30c}'),
+        "\u{301}" => ("acute", '\u{301}'),
+        "\u{300}" => ("grave", '\u{300}'),
+        "\u{20db}" => ("dddot", '\u{20db}'),
+        "\u{20dc}" => ("ddddot", '\u{20dc}'),
+        "\u{306}" => ("breve", '\u{306}'),
+        "\u{30a}" => ("ring", '\u{30a}'),
         _ => return format!("overset({mark},{base})"),
     };
     if base.chars().count() == 1 {

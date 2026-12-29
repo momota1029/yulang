@@ -1,23 +1,24 @@
 //! Draw the immutable math boxes used by the PDF painter. No PDF conversion,
 //! browser font dependency or second execution of the author's program.
+mod glyphs;
+pub(super) mod paper;
 use super::super::{
     fonts,
     measure::{self, Table},
     outline::Path,
-    scene::{Mark, Scene},
+    scene::{Mark, Scene, Slots},
     texts::Texts,
 };
+use glyphs::{Faces, Glyphs, Key};
 use rustybuzz::ttf_parser::{Face, GlyphId};
 use std::{
-    collections::{BTreeSet, HashSet},
+    collections::{BTreeSet, HashMap},
     fmt::Write,
     fs,
 };
-use yu_core::effect::nominal::syntax::{
-    Prelude,
-    script::{Host, Script},
-};
+use yu_core::effect::nominal::syntax::{Prelude, script::Script};
 
+#[derive(Clone, Copy)]
 pub(super) struct Formula<'a> {
     pub content: &'a str,
     pub display: bool,
@@ -44,6 +45,7 @@ struct Renderer {
     table: Table,
     texts: Texts,
     args: Vec<String>,
+    metrics: Vec<i32>,
 }
 
 impl Renderer {
@@ -75,7 +77,7 @@ impl Renderer {
             table.install_script(bytes);
         }
         let mut args = vec!["--flow".into(), symbols];
-        args.extend(table.values().map(|n| n.to_string()));
+        let metrics = table.values().collect();
         let bodies = if literals.is_empty() {
             Vec::new()
         } else {
@@ -93,14 +95,29 @@ impl Renderer {
             table,
             texts,
             args,
+            metrics,
         })
     }
 
     fn commands(
         cells: &[Formula<'_>],
         args: &[String],
+        metrics: &[i32],
         bodies: &[Result<Vec<u8>, String>],
     ) -> Result<Vec<u8>, String> {
+        for cell in cells {
+            if cell.literals().next().is_some() {
+                bodies
+                    .get(cell.face)
+                    .ok_or_else(|| format!("unknown body font {}", cell.face))?
+                    .as_ref()
+                    .map_err(Clone::clone)?;
+            }
+        }
+        Self::layout(cells, args, metrics)
+    }
+
+    fn layout(cells: &[Formula<'_>], args: &[String], metrics: &[i32]) -> Result<Vec<u8>, String> {
         // Share the checked standard program between edits. Only a fixed
         // in-memory resource can be read, even for untrusted formula text.
         thread_local! {
@@ -111,12 +128,6 @@ impl Renderer {
         }
         let mut input = String::new();
         for cell in cells {
-            if cell.literals().next().is_some() {
-                let font = bodies
-                    .get(cell.face)
-                    .ok_or_else(|| format!("unknown body font {}", cell.face))?;
-                font.as_ref().map_err(Clone::clone)?;
-            }
             if !input.is_empty() {
                 input.push('\n');
             }
@@ -135,13 +146,20 @@ impl Renderer {
         CELLS.with(|checked| {
             let script = checked.as_ref().map_err(Clone::clone)?;
             script
-                .run_with_resources(&mut commands, 65_536, Host::Preview, args, |key| {
-                    if key == "cells" {
-                        Ok(input.as_str().into())
-                    } else {
-                        Err(format!("unexpected resource {key}"))
-                    }
-                })
+                .run_preview_with_metrics(
+                    &mut commands,
+                    65_536,
+                    args,
+                    metrics,
+                    |key| {
+                        if key == "cells" {
+                            Ok(input.as_str().into())
+                        } else {
+                            Err(format!("unexpected resource {key}"))
+                        }
+                    },
+                    |_, _, _| {},
+                )
                 .map_err(|e| format!("{e:?}"))?;
             Ok::<_, String>(())
         })?;
@@ -149,105 +167,117 @@ impl Renderer {
     }
 
     fn compose(&self, start: usize, cells: &[Formula<'_>]) -> Result<Vec<String>, String> {
-        let commands = Self::commands(cells, &self.args, &self.bodies)?;
-        let mut objects = Vec::with_capacity(cells.len());
-        let (scene, _, _) = Scene::flow_with_objects(
-            std::str::from_utf8(&commands).map_err(|e| e.to_string())?,
-            std::slice::from_ref(&self.table),
-            1_000_000,
-            None,
-            &self.texts,
-            &[] as &[&[u8]],
-            |object| objects.push(object),
-        )?;
-        if objects.len() != cells.len() {
-            return Err("wrong number of SVG formulas".into());
-        }
-        let mut faces = vec![Face::parse(&self.math, 0).ok()];
-        faces.extend(
-            self.bodies
-                .iter()
-                .map(|font| Face::parse(font.as_ref().ok()?, 0).ok()),
-        );
-        let script_face = faces.len();
-        if let Some(face) = &self.table.script {
-            faces.push(Face::parse(face.data.as_ref(), 0).ok());
-        }
-        let mut out = Vec::with_capacity(cells.len());
-        for (object, cell) in objects.into_iter().zip(cells) {
-            let mut image = Image {
-                index: start + out.len(),
-                ..Image::default()
-            };
-            scene.visit_box(object.id, |x, y, mark, ink| {
-                if let Some([r,g,b]) = ink {
-                    write!(image.marks, "<g color='rgb({r},{g},{b})' fill='currentColor'>").unwrap();
-                }
-                let (x, y) = (x as f32, y as f32);
-                match mark {
-                    Mark::Path(_) | Mark::Label(_) | Mark::Image(_) | Mark::Rectangle(..) => unreachable!("formula boxes have no drawings"),
-                    Mark::Glyph(_, slot, size) => {
-                        image.glyph(&faces, if self.table.script_at(slot).is_some(){script_face}else{0}, self.table.glyphs[slot].id, size, x, y);
-                    }
-                    Mark::Text(i, size) => {
-                        let (face, _, run) = &self.texts.runs[i];
-                        let mut pen = x;
-                        for g in &run.glyphs {
-                            let id = g.glyph_id.to_u32() as u16;
-                            let gx = pen + g.x_offset * f32::from(size);
-                            let gy = y - g.y_offset * f32::from(size);
-                            image.glyph(&faces, face + 1, id, size, gx, gy);
-                            pen += g.x_advance * f32::from(size);
-                        }
-                    }
-                    Mark::Stroke(dx, dy, w) => {
-                        write!(image.marks, "<path stroke='currentColor' stroke-width='{w}' d='M{x} {y}l{dx} {dy}'/>").unwrap();
-                    }
-                }
-                if ink.is_some() { image.marks.push_str("</g>"); }
-            });
-            let mut selected = super::selection::label(cell.content, object.up, object.down)?;
-            selected.push_str(&image.finish(object.width, object.up, object.down)?);
-            out.push(selected);
-        }
-        Ok(out)
+        let commands = Self::commands(cells, &self.args, &self.metrics, &self.bodies)?;
+        let tables = std::slice::from_ref(&self.table);
+        paint(
+            cells,
+            &commands,
+            &(tables, Some(&self.texts)),
+            &Faces::new(self),
+            |i| start + i,
+            |_| {},
+        )
     }
+}
+
+// The original formula index, including any unchanged cells, owns its
+// local SVG ids. Filtering a batch must not renumber subsequent outlines.
+fn paint(
+    cells: &[Formula<'_>],
+    commands: &[u8],
+    slots: &impl Slots,
+    faces: &impl Glyphs,
+    index: impl Fn(usize) -> usize,
+    mut painted: impl FnMut(&Image),
+) -> Result<Vec<String>, String> {
+    let mut objects = Vec::with_capacity(cells.len());
+    let (scene, _, _) = Scene::flow_with_objects(
+        std::str::from_utf8(commands).map_err(|e| e.to_string())?,
+        slots,
+        1_000_000,
+        None,
+        &[] as &[&[u8]],
+        |object| objects.push(object),
+    )?;
+    if objects.len() != cells.len() {
+        return Err("wrong number of SVG formulas".into());
+    }
+    let mut out = Vec::with_capacity(cells.len());
+    for (object, cell) in objects.into_iter().zip(cells) {
+        let mut image = Image {
+            index: index(out.len()),
+            ..Image::default()
+        };
+        scene.visit_box(object.id, |x, y, mark, ink| {
+            if let Some([r, g, b]) = ink {
+                write!(
+                    image.marks,
+                    "<g color='rgb({r},{g},{b})' fill='currentColor'>"
+                )
+                .unwrap();
+            }
+            let (x, y) = (x as f32, y as f32);
+            match mark {
+                Mark::Path(_) | Mark::Label(_) | Mark::Image(_) | Mark::Rectangle(..) => {
+                    unreachable!("formula boxes have no drawings")
+                }
+                Mark::Glyph(_, slot, size) => image.glyph(faces, faces.symbol(slot), size, x, y),
+                Mark::Text(i, size) => {
+                    let mut pen = x;
+                    for g in faces.text(i) {
+                        let gx = pen + g.dx * f32::from(size);
+                        let gy = y - g.dy * f32::from(size);
+                        image.glyph(faces, g.key, size, gx, gy);
+                        pen += g.advance * f32::from(size);
+                    }
+                }
+                Mark::Stroke(dx, dy, w) => {
+                    write!(
+                        image.marks,
+                        "<path stroke='currentColor' stroke-width='{w}' d='M{x} {y}l{dx} {dy}'/>"
+                    )
+                    .unwrap();
+                }
+            }
+            if ink.is_some() {
+                image.marks.push_str("</g>");
+            }
+        });
+        painted(&image);
+        let mut selected = super::selection::label(cell.content, object.up, object.down)?;
+        selected.push_str(&image.finish(object.width, object.up, object.down)?);
+        out.push(selected);
+    }
+    Ok(out)
 }
 
 #[derive(Default)]
 struct Image {
     index: usize,
-    used: HashSet<(usize, u16)>,
+    used: HashMap<Key, u16>,
     defs: String,
     marks: String,
     missing: Option<u16>,
 }
 impl Image {
-    fn glyph(
-        &mut self,
-        faces: &[Option<Face<'_>>],
-        slot: usize,
-        id: u16,
-        size: u16,
-        x: f32,
-        y: f32,
-    ) {
-        let face = faces[slot].as_ref().expect("measured font");
+    fn glyph(&mut self, faces: &impl Glyphs, (slot, id): Key, size: u16, x: f32, y: f32) {
         let key = format!("yu-{}-{slot}-{id}", self.index);
-        if self.used.insert((slot, id)) {
-            let mut path = Path(String::new());
-            let glyph = GlyphId(id);
-            if face.outline_glyph(glyph, &mut path).is_none() {
-                // Spaces in shaped text can have an advance but no ink.
-                if slot == 0 || face.glyph_bounding_box(glyph).is_some() {
+        let em = match self.used.entry((slot, id)) {
+            std::collections::hash_map::Entry::Occupied(e) => *e.get(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                let Ok((em, path)) = faces.outline((slot, id)) else {
                     self.missing = Some(id);
+                    return;
+                };
+                if path.is_empty() {
+                    return;
                 }
-                self.used.remove(&(slot, id));
-                return;
+                write!(self.defs, "<path id='{key}' d='{path}'/>").unwrap();
+                e.insert(em);
+                em
             }
-            write!(self.defs, "<path id='{key}' d='{}'/>", path.0).unwrap();
-        }
-        let scale = f32::from(size) / f32::from(face.units_per_em());
+        };
+        let scale = f32::from(size) / f32::from(em);
         write!(
             self.marks,
             "<use href='#{key}' transform='translate({x} {y}) scale({scale} -{scale})'/>"
@@ -333,12 +363,13 @@ fn fixed_program_keeps_each_formula_face_and_point_size() {
                 formulas.face = face;
                 formulas.points = points;
                 formulas
-                    .insert(&mut page, content, display, String::new())
+                    .insert(&mut page, content, display, String::new(), false)
                     .unwrap();
             }
             let commands = Renderer::commands(
                 &formulas.cells,
                 &["--html".into()],
+                &[],
                 &[Ok(vec![]), Ok(vec![])],
             )
             .unwrap();
@@ -381,14 +412,17 @@ fn math_spaces_scale_with_script_style_and_keep_their_advance_without_ink() {
                 face: 0,
                 points: 12,
             });
-            let commands = Renderer::commands(&cells, &args, &[]).unwrap();
+            let commands = Renderer::commands(&cells, &args, &[], &[]).unwrap();
+            assert_eq!(
+                commands,
+                Renderer::commands(&cells, &args[..2], &metrics, &[]).unwrap()
+            );
             let mut objects = vec![];
             let (scene, _, _) = Scene::flow_with_objects(
                 std::str::from_utf8(&commands).unwrap(),
-                &[],
+                &(&[] as &[Table], Some(&Texts::default())),
                 5,
                 None,
-                &Texts::default(),
                 &[] as &[&[u8]],
                 |object| objects.push(object),
             )
@@ -443,7 +477,7 @@ fn nested_highlights_restore_the_outer_weight_then_the_surrounding_math() {
                 points: 10,
             };
             let lines =
-                String::from_utf8(Renderer::commands(&[cell], &args, &[]).unwrap()).unwrap();
+                String::from_utf8(Renderer::commands(&[cell], &args, &[], &[]).unwrap()).unwrap();
             let slots: Vec<_> = lines
                 .lines()
                 .filter_map(|s| s.strip_prefix("sized 0 "))

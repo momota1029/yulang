@@ -21,7 +21,7 @@ impl Driver<'_> {
         value
     }
 
-    fn collection_element(&self, value: &Data) -> Option<Upper> {
+    fn collection_element(&mut self, value: &Data, site: &Node) -> Option<Upper> {
         let Data::Record(Some(name), fields) = value else {
             return None;
         };
@@ -32,15 +32,19 @@ impl Driver<'_> {
         let [field] = layout.list_slots.first()?.as_slice() else {
             return None;
         };
-        self.list_element_key(fields.get(field)?)
+        self.list_element_key(fields.get(field)?, site)
     }
 
-    fn list_element_key(&self, value: &Data) -> Option<Upper> {
+    fn list_element_key(&mut self, value: &Data, site: &Node) -> Option<Upper> {
         match value {
-            Data::Sequence(i) => self
-                .fixed_list(*i)
-                .or_else(|| self.list_tag(*i))
-                .map(Upper::Scalar),
+            Data::Sequence(i) => {
+                let base = self.fixed_list(*i).or_else(|| self.list_tag(*i))?;
+                // A homogeneous builder is evidence for a candidate, not
+                // proof that all aliases share its tag. Check the selected
+                // key against every write, even for a constant method.
+                self.pin_list(*i, base, site).ok()?;
+                Some(Upper::Scalar(base))
+            }
             Data::Columns(cols) if let lists::RowShape::Record(Some(name), _) = &cols.shape => {
                 Some(Upper::Nominal(self.attached.layouts.get(name)?.id))
             }
@@ -63,6 +67,9 @@ impl Driver<'_> {
         {
             return self.draw_manuscript(env, value, position, site);
         }
+        if let Some(instance) = &env.representations {
+            instance.apply_method_argument(site, &mut key);
+        }
         key = self.fixed_input(site, key);
         let mut current = value;
         let mut delegate: Option<Rc<Delegate>> = None;
@@ -74,12 +81,18 @@ impl Driver<'_> {
         let mut pending = Vec::new();
         loop {
             let mut result = loop {
-                let Data::Record(Some(owner), fields) = &current else {
-                    return Err(mismatch(site));
+                let (owner, fields) = match &current {
+                    Data::Record(Some(owner), fields) => {
+                        (Keyed::Record(owner.as_str()), Some(fields))
+                    }
+                    _ => (
+                        Keyed::Scalar(current.upper_tag().ok_or_else(|| mismatch(site))?),
+                        None,
+                    ),
                 };
                 let label = delegate.as_ref().map_or(method, |d| &d.method);
                 key = key.represented();
-                let tag = self.collection_element(&key);
+                let tag = self.collection_element(&key, site);
                 let (entry, rule, role, base) =
                     self.attached.select_with(owner, label, &key, site, tag)?;
                 let child = if let Some(facts) = &mut self.cps {
@@ -122,7 +135,9 @@ impl Driver<'_> {
                     None
                 };
                 let body = match entry {
-                    Method::Field(field) => break fields[field].clone(),
+                    Method::Field(field) => {
+                        break fields.ok_or_else(|| mismatch(site))?[field].clone();
+                    }
                     Method::Computed(id) => self.attached.bodies[*id].clone(),
                 };
                 if let Some(cmd) = command {
@@ -135,6 +150,7 @@ impl Driver<'_> {
                 let height = answer.map(|a| a.height);
                 let reenter = match self.check_method_body(&body)? {
                     Calls::Delegate(plan) => {
+                        let fields = fields.ok_or_else(|| mismatch(site))?;
                         if let Some(field) = &plan.key_field {
                             key = fields.get(field).ok_or_else(|| unsupported(site))?.clone();
                         }
@@ -147,6 +163,7 @@ impl Driver<'_> {
                         continue;
                     }
                     Calls::Combine(plan) => {
+                        let fields = fields.ok_or_else(|| mismatch(site))?;
                         let right = fields
                             .get(&plan.right.field)
                             .ok_or_else(|| unsupported(site))?
@@ -257,6 +274,28 @@ impl Driver<'_> {
         text.require(Base::Str, site)
     }
 
+    fn unary_receiver(&mut self, value: &Data, site: &Node) -> Option<ReceiverKey> {
+        Some(match value {
+            Data::Record(Some(owner), _) => {
+                ReceiverKey::Nominal(self.attached.layouts.get(owner)?.id, owner.as_str().into())
+            }
+            Data::Record(None, fields) => {
+                let mut names: Vec<_> = fields
+                    .iter()
+                    .filter_map(|(key, value)| {
+                        (!matches!(value, Data::Optional(_))).then_some(key.clone())
+                    })
+                    .collect();
+                names.sort_unstable();
+                ReceiverKey::Record(names.into())
+            }
+            Data::Sequence(_) | Data::Columns(_) => {
+                ReceiverKey::List(self.list_element_key(value, site)?)
+            }
+            _ => ReceiverKey::Scalar(value.upper_tag()?),
+        })
+    }
+
     fn selected_unary(
         &mut self,
         scope: apply::CallScope<'_>,
@@ -267,22 +306,15 @@ impl Driver<'_> {
         call_end: &Node,
     ) -> Check<Data> {
         let env = scope.body;
-        let value = self.fixed_input(site, value);
-        let input = match &value {
-            Data::Record(Some(owner), _) => {
-                let layout = self
-                    .attached
-                    .layouts
-                    .get(owner)
-                    .ok_or_else(|| mismatch(site))?;
-                ReceiverKey::Nominal(layout.id, owner.as_str().into())
+        let value = match value {
+            Data::Sequence(i) if let Some(base) = self.list_receiver_base(env, site) => {
+                Data::Sequence(self.pin_list(i, base, site)?)
             }
-            Data::Sequence(_) | Data::Columns(_) => ReceiverKey::List(
-                self.list_element_key(&value)
-                    .ok_or_else(|| mismatch(site))?,
-            ),
-            _ => ReceiverKey::Scalar(value.upper_tag().ok_or_else(|| mismatch(site))?),
+            value => self.fixed_input(site, value),
         };
+        let input = self
+            .unary_receiver(&value, site)
+            .ok_or_else(|| mismatch(site))?;
         let instance = signature.unary_instance(&input).map_err(|err| {
             if let Some(member) = MemberSite::read(site) {
                 signature.unary_error(&input, &member, err, site)
@@ -342,7 +374,43 @@ impl Driver<'_> {
                     }
                 }
             }
-            UnaryArgs::None if body.second.is_none() && body.ordinary.is_none() => (),
+            UnaryArgs::None
+                if body.second.is_none() && body.ordinary.is_none() && !body.receiver_input =>
+            {
+                ()
+            }
+            UnaryArgs::One(value) if body.receiver_input => {
+                let value = match (&input, value) {
+                    (ReceiverKey::List(element), Data::Sequence(i))
+                        if self.known_empty(i) && self.fixed_list(i).is_none() =>
+                    {
+                        match element {
+                            Upper::Scalar(b) => Data::Sequence(self.pin_list(i, *b, call_end)?),
+                            Upper::Nominal(id) => {
+                                let (name, _) = self
+                                    .attached
+                                    .layout_by_id(*id)
+                                    .ok_or_else(|| mismatch(call_end))?;
+                                self.empty_record_list(name.to_string(), call_end)?
+                            }
+                        }
+                    }
+                    (ReceiverKey::Nominal(_, name), v) if !self.casts.is_empty() => self
+                        .enter_inferred(v, &rows::Expected::Name(name.clone()), false, call_end)?,
+                    (_, v) => v,
+                };
+                // Even an ignored argument must have the selected receiver
+                // type. The specialized script can see a closed input where
+                // the generic method retained a dictionary demand.
+                if !matches!(value, Data::Never(_))
+                    && self.unary_receiver(&value, call_end).as_ref() != Some(&input)
+                {
+                    return Err(mismatch(call_end));
+                }
+                if body.argument != "_" {
+                    local.insert(body.argument.clone(), value);
+                }
+            }
             UnaryArgs::One(value) => {
                 let input = body.ordinary.as_ref().ok_or_else(|| unsupported(site))?;
                 let arg = input.bind(self, scope.argument, value, call_end)?;
@@ -383,6 +451,30 @@ impl Driver<'_> {
     }
 
     fn member_value(&mut self, body: &Body, result: Data, site: &Node) -> Check<Data> {
+        if let Output::Sequence(kind, base) = body.output {
+            if matches!(result, Data::Never(_)) {
+                return Ok(result);
+            }
+            let Data::Sequence(i) = self.list_input(result) else {
+                return Err(mismatch(site));
+            };
+            let slot = self.pin_list(i, base, site)?;
+            // A list view cannot remove array capabilities from any
+            // other use of the receiver's field (§4b.1).
+            let slot = if kind == arrays::Container::List {
+                let view = self.copy_list(slot);
+                self.pin_list(view, base, site)?
+            } else {
+                slot
+            };
+            self.arrays.observe(
+                slot,
+                site.clone(),
+                kind == arrays::Container::List,
+                kind == arrays::Container::Array,
+            );
+            return Ok(Data::Sequence(slot));
+        }
         let Output::Direct(Column::Fixed(target)) = body.output else {
             return Ok(result);
         };
@@ -427,7 +519,7 @@ enum Pending {
 impl Catalog {
     pub(in super::super) fn delegate(
         &self,
-        lib: &Prelude,
+        d: &Driver<'_>,
         body: &Body,
         sites: &[Node],
     ) -> Option<Calls> {
@@ -443,7 +535,8 @@ impl Catalog {
         if sites.len() != 2 || !body.declared.is_empty() || !body.projected.is_empty() {
             return None;
         }
-        let Group::Binary(op, a, b) = condition::parse(lib, &ns, &body.expr).ok()? else {
+        let Group::Binary(op, a, b) = condition::parse_in(d.lib, d.link, &ns, &body.expr).ok()?
+        else {
             return None;
         };
         match (op, body.output) {

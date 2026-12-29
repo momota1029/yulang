@@ -16,6 +16,24 @@ pub struct SyntaxDiagnostic {
 }
 
 impl SyntaxDiagnostic {
+    pub(crate) fn invalid_infix_reference(
+        identity: SyntaxDiagnosticIdentity,
+        name: &str,
+        primary: Range<usize>,
+        failure: crate::operator_compilation::ReferenceFailure,
+    ) -> Self {
+        use crate::operator_compilation::ReferenceFailure;
+        let cause = match failure {
+            ReferenceFailure::Missing => SyntaxDiagnosticCause::UnknownInfix(name.into()),
+            ReferenceFailure::Cycle => SyntaxDiagnosticCause::CyclicInfixReference(name.into()),
+        };
+        Self {
+            identity,
+            primary,
+            cause,
+        }
+    }
+
     pub(crate) fn structural(occurrence: StructuralDiagnostic) -> Self {
         Self {
             identity: occurrence.identity(),
@@ -60,6 +78,8 @@ impl SyntaxDiagnostic {
 pub enum SyntaxDiagnosticCause {
     Structural(StructuralDiagnostic),
     ConflictingOperatorFixity(OperatorConflictDiagnostic),
+    UnknownInfix(Box<str>),
+    CyclicInfixReference(Box<str>),
 }
 
 /// One rejected operator capability and the already-accepted conflicting site.

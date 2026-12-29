@@ -1,4 +1,4 @@
--- A local, one-request helper shared with VS Code and the Yulang LSP.
+-- A local, one-request helper shared with VS Code and the Yuami LSP.
 local M = {}
 local api, uv = vim.api, vim.uv
 local windows = vim.fn.has("win32") == 1
@@ -42,6 +42,12 @@ function M.target(buf, config)
     or (vim.fs.relpath(cwd, file) and cwd) or vim.fs.dirname(file)
   root = vim.fs.abspath(root)
   local path = vim.fs.relpath(root, file)
+  -- :cd can resolve a symlink in the workspace before Neovim gives us
+  -- the absolute buffer name (including /var -> /private/var on macOS).
+  if not path then
+    local base, name = uv.fs_realpath(root), uv.fs_realpath(file)
+    if base and name then root, path = base, vim.fs.relpath(base, name) end
+  end
   if path then return { root = root, path = path:gsub("\\", "/") } end
 end
 

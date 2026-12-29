@@ -4,6 +4,7 @@ use std::mark::typeset::*
 my control name = rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "layout" name}],}
 pub newpage() = control "next"
 pub clearpage() = control "clear"
+pub noindent() = control "noindent"
 pub thispagestyle name = control ("thispage " + name)
 my millipoints(x: float) =
     my $lo = 0

@@ -1,15 +1,45 @@
 //! Optional bottom material belongs to one body line. Prefix sums keep
 //! the cost of testing a page independent of the number of attachments.
-use super::book::{Book, PageStyle};
+use super::book::{Book, BreakAlgorithm, PageStyle, ParagraphPenalties};
 use super::{Error, NonZeroU32, Paragraph, Row, pagination, runs::Shaped, typeset};
 use std::ops::Range;
 pub(super) mod ams;
+pub(super) mod tex;
 
 #[derive(Clone, Copy)]
 pub(super) struct Metrics {
     pub height: NonZeroU32,
     pub leading: NonZeroU32,
     pub gap: u32,
+}
+
+// Each line pays at most one club and one widow cost. A displayed
+// equation substitutes its own widow cost. Keep prohibitions binding
+// even if another register favours this particular boundary.
+pub(super) fn paragraph_costs(
+    rows: &mut [Row],
+    costs: ParagraphPenalties,
+    display: impl Fn(usize) -> bool,
+) {
+    for at in 1..rows.len() {
+        let p = rows[at].paragraph;
+        if rows[at - 1].paragraph != p || rows[at].locked || rows[at].table.is_some() {
+            continue;
+        }
+        let club = if at == 1 || rows[at - 2].paragraph != p {
+            costs.club
+        } else {
+            0
+        };
+        let widow = match rows.get(at + 1) {
+            Some(next) if next.paragraph == p => 0,
+            Some(next) if display(next.paragraph) => costs.display_widow,
+            _ => costs.widow,
+        };
+        let row = &mut rows[at];
+        row.page_penalty += club + widow;
+        row.locked = club >= 10_000 || widow >= 10_000 || row.page_penalty >= 10_000;
+    }
 }
 
 pub(super) fn place(
@@ -35,18 +65,16 @@ pub(super) fn place(
     if body == 0 || paragraphs[body - 1].keep_next {
         return Err(typeset::Error::NoPagination.into());
     }
+    // Table preparation has already measured the complete box. Each cell
+    // starts a paragraph, but only an unlocked row boundary is a page cut
+    // (longtable or a tabular taller than the page).
     for i in 1..body {
         let first = &mut rows[ranges[i].start];
         first.locked = (paragraphs[i - 1].keep_next && !paragraphs[i].composition.starts_page())
-            || (first.locked
-                && first
-                    .table
-                    .as_ref()
-                    .is_some_and(|t| t.long || book.composition.is_none()));
+            || (first.locked && first.table.is_some());
     }
     let n = ranges[body - 1].end;
     let mut attached = vec![Vec::new(); if n == rows.len() { 0 } else { n }];
-    let mut previous_credit_depth = 0;
     for i in body..paragraphs.len() {
         let (parent, byte) = paragraphs[i].bottom_at.ok_or(Error::Geometry)?;
         if parent >= body {
@@ -65,30 +93,55 @@ pub(super) fn place(
         }
         let prior = rows[r].extra;
         let part = &mut rows[ranges[i].clone()];
-        chain(part, height, leading, gap)?;
+        let marked = note_style(&paragraphs[i]);
+        chain(
+            part,
+            height,
+            leading,
+            if marked.is_some() { 0 } else { gap },
+        )?;
         let first = &part[0];
         let last = part.last().ok_or(Error::Geometry)?;
         let mut space = first.before.max(u64::from(gap));
         let mut depth = last.down;
-        if let Some(initial) = paragraphs[i].article_note {
-            // 7pt before the rule, 11pt below it, then one footnote
-            // baseline per credit. A tall formula still clears its neighbour.
-            let skip = if initial { 18_330u64 } else { 9_963 };
-            space = space.max(skip.saturating_sub(previous_credit_depth + first.up));
-            depth = depth.max(1_550);
-            previous_credit_depth = depth;
+        if let Some(style) = marked {
+            let (up, down) = style.insertion_strut(part.len() == 1);
+            space = up.saturating_sub(first.up);
+            depth = depth.max(down);
         }
         let extent = space + first.up + last.baseline + depth;
         let shift = prior + space + first.up;
         rows[r].extra = rows[r].extra.checked_add(extent).ok_or(Error::Overflow)?;
+        if let Some(style) = marked {
+            rows[r].note_rule = (
+                u32::try_from(r + 1).map_err(|_| Error::Overflow)?,
+                style.skip(),
+            );
+        }
         attached[r].push((i, shift));
+    }
+    if !attached.is_empty() {
+        let mut last = (0, 0);
+        for row in &mut rows[..n] {
+            if row.note_rule.0 != 0 {
+                last = row.note_rule
+            }
+            row.note_rule = last;
+        }
     }
     let mut glue = ams::Skips::default();
     if paragraphs[..body].iter().any(|p| p.multicol.is_some()) {
         super::multicol::compose(&mut rows[..n], paragraphs, shaped, metrics, book)?;
     }
+    let policy = book.policy();
     let regions = if let Some(style) = &book.composition {
-        style.paginate(&mut rows[..n], paragraphs, shaped, height)?
+        style.paginate(
+            &mut rows[..n],
+            paragraphs,
+            shaped,
+            height,
+            policy.paragraphs.unwrap_or(ParagraphPenalties::LATEX),
+        )?
     } else if let Some(c) = columns {
         let front = ranges.get(c.start).map_or(n, |r| r.start);
         let space = u64::from(c.before) * 1000;
@@ -106,10 +159,47 @@ pub(super) fn place(
             .map(|(i, _)| ranges[i].start)
             .collect();
         if book.style == PageStyle::AmsArticle {
-            display_skips(paragraphs, shaped, ranges, &mut rows[..n], body, leading);
-            glue = ams::Skips::measure(paragraphs, &mut rows[..n], leading);
+            let displays = display_skips(paragraphs, shaped, ranges, &mut rows[..n], body, leading);
+            let class_pitch = super::tex_pitch((book.settings.size.round() as u64 + 2) * 1000);
+            glue = ams::Skips::measure(paragraphs, &mut rows[..n], leading, class_pitch, &displays);
         }
-        let layout = with_starts(&mut rows[..n], lengths, metrics, book.style, &starts, &glue)?;
+        let requests: Vec<_> = paragraphs[..body]
+            .iter()
+            .enumerate()
+            .skip(1)
+            .filter(|(i, p)| p.composition.need_lines != 0 && !rows[ranges[*i].start].locked)
+            .map(|(i, p)| {
+                (
+                    ranges[i].start,
+                    u64::from(p.composition.need_lines) * u64::from(leading.get()),
+                )
+            })
+            .collect();
+        let edges = policy.paragraphs.unwrap_or_else(|| {
+            if book.style == PageStyle::AmsArticle && policy.pages == BreakAlgorithm::Tex {
+                ParagraphPenalties::AMS
+            } else {
+                ParagraphPenalties::PAIRS
+            }
+        });
+        paragraph_costs(&mut rows[..n], edges, |i| {
+            paragraphs[i].display_math && !paragraphs[i].composition.starts_page()
+        });
+        let layout = with_starts(
+            &mut rows[..n],
+            lengths,
+            metrics,
+            book.style,
+            &starts,
+            &requests,
+            &glue,
+            (policy.pages == BreakAlgorithm::Tex).then_some(paragraphs),
+            if edges == ParagraphPenalties::PAIRS {
+                pagination::Fragments::Pairs
+            } else {
+                pagination::Fragments::Priced
+            },
+        )?;
         let mut end = 0;
         layout
             .lines
@@ -153,7 +243,7 @@ pub(super) fn place(
             .checked_add(u32::try_from(b - a).map_err(|_| Error::Overflow)?)
             .ok_or(Error::Overflow)?;
         let base = rows[a].baseline;
-        let mut y = region.top + top_skip(&rows[a], book.style, leading);
+        let mut y = region.top + top_skip(&rows[a], book.style);
         if let Some(h) = rows[a].table.as_ref().and_then(|t| t.repeat) {
             // top_line reserved this height when choosing the page break.
             // Duplicate the placed header rows, reusing their shaped text
@@ -175,10 +265,50 @@ pub(super) fn place(
                 y = y.checked_add(h.height).ok_or(Error::Overflow)?;
             }
         }
+        let forced = b == n || paragraphs[rows[b].paragraph].composition.starts_page();
+        let final_note = if !attached.is_empty() && region.bottom == u64::from(height.get()) {
+            attached[a..b]
+                .iter()
+                .rev()
+                .find_map(|v| v.last())
+                .and_then(|&(i, _)| note_style(&paragraphs[i]))
+        } else {
+            None
+        };
+        let margin = (book.bottom.max(0.) * 1000.) as u64;
+        let depth = final_note
+            .map_or(0, |style| style.final_depth())
+            .min(margin);
+        let ragged = book.policy().ragged_bottom;
         if !glue.is_empty() {
-            let forced = b == n || paragraphs[rows[b].paragraph].composition.starts_page();
-            let bottom = region.bottom - (rows[b - 1].extra - prefix(rows, a));
-            glue.fit(&mut rows[a..b], a, bottom - y, forced);
+            let bottom = region.bottom - insertion(rows, a, &rows[b - 1]);
+            let mut room = bottom - y + tex::allowed_depth(&rows[b - 1], book.style);
+            if let Some(style) = final_note {
+                // \skip\footins contributes 11pt of the total stretch.
+                // Let it take its share between the last line and the
+                // rule, without stretching the lines of a footnote.
+                let used = rows[b - 1].baseline - base + rows[b - 1].down;
+                let (plus, minus) = glue.flex(a, b);
+                let available = (bottom - y + depth).saturating_sub(style.rule_height());
+                room = if available > used {
+                    used + (available - used) * plus / (plus + super::tex_pitch(11_000))
+                } else {
+                    available.max(used.saturating_sub(minus))
+                };
+            }
+            // Ragged pages absorb positive slack at the bottom after
+            // selecting the same cut. They still shrink an overfull list.
+            // At the final \vfil TeX moves the previous depth into
+            // page_total. If that makes the eject overfull even after
+            // shrink, the chosen break is *before* the fill glue. The
+            // natural skips on this page must then share the remainder.
+            let before_fill = b == n
+                && book.style == PageStyle::AmsArticle
+                && policy.pages == BreakAlgorithm::Tex
+                && final_note.is_none()
+                && rows[b - 1].table.is_none()
+                && rows[b - 1].baseline - base + rows[b - 1].down > bottom - y + glue.flex(a, b).1;
+            glue.fit(&mut rows[a..b], a, room, (forced && !before_fill) || ragged);
         }
         for row in &mut rows[a..b] {
             row.baseline = y + (row.baseline - base);
@@ -205,7 +335,26 @@ pub(super) fn place(
             out.extend_from_slice(&rows[a..b]);
         }
         if !attached.is_empty() {
-            let top = region.bottom - (rows[b - 1].extra - prefix(rows, a));
+            let last = &rows[b - 1];
+            let mut top = region.bottom + depth - (last.extra - prefix(rows, a));
+            if let Some(style) = final_note
+                && book.style == PageStyle::AmsArticle
+            {
+                let natural =
+                    last.baseline + last.down + u64::from(style.skip()) + style.rule_height();
+                // \raggedbottom puts the fill below the insertion. At a
+                // forced break \vfil already absorbs it above the notes.
+                if ragged && !forced {
+                    top = top.min(natural);
+                }
+                if policy.pages == BreakAlgorithm::Tex {
+                    // The page builder charged the insertion but not its
+                    // rule. Once shrink is exhausted, TeX preserves the
+                    // minimum gap and lets the output box run long. Do
+                    // not move the notes outside the physical sheet.
+                    top = top.max(natural.min(top + margin.saturating_sub(depth)));
+                }
+            }
             for (r, notes) in attached.iter().enumerate().take(b).skip(a) {
                 let offset = top + (prefix(rows, r) - prefix(rows, a));
                 for &(i, shift) in notes {
@@ -227,9 +376,18 @@ pub(super) fn place(
     Ok(counts)
 }
 
-fn top_skip(row: &Row, style: PageStyle, leading: NonZeroU32) -> u64 {
+fn note_style(p: &Paragraph) -> Option<super::footnotes::Style> {
+    p.marks
+        .as_ref()
+        .and_then(|m| m.body)
+        .or_else(|| p.article_note.map(|_| super::footnotes::Style::ams(10)))
+}
+
+fn top_skip(row: &Row, style: PageStyle) -> u64 {
     if style == PageStyle::AmsArticle {
-        row.up.max(7 * u64::from(leading.get()) / 10)
+        // amsart's \normaltopskip is fixed even if the author changes
+        // the body size or leading. A taller box supplies its own ascent.
+        row.up.max(super::tex_pitch(10_000))
     } else {
         row.up
     }
@@ -237,8 +395,9 @@ fn top_skip(row: &Row, style: PageStyle, leading: NonZeroU32) -> u64 {
 
 // amsart's medium skip is half the big skip (.7 baselines). TeX
 // permits a short skip when the preceding line plus two quads ends
-// before the formula starts. The inter-row jot of an alignment has
-// already been included by the math layout.
+// before the formula starts. A left-hand label and a top-level AMS
+// alignment both force normal skips. Neighbouring displays contribute
+// both their below and above skips, rows within one alignment only jot.
 fn display_skips(
     paragraphs: &[Paragraph],
     shaped: &[Shaped],
@@ -246,30 +405,95 @@ fn display_skips(
     rows: &mut [Row],
     body: usize,
     leading: NonZeroU32,
-) {
-    let medium = u64::from(leading.get()) * 7 / 20;
+) -> Vec<u8> {
+    let mut below = 0;
+    // Count the skips at each boundary. In amsart the short skips
+    // have different natural lengths but the same stretch as a full
+    // skip. A zero-length short skip and an omitted skip differ.
+    let mut skips = vec![0; body];
     for i in 0..body {
-        if !paragraphs[i].display_math {
+        let p = &paragraphs[i];
+        if !p.display_math {
+            below = 0;
             continue;
         }
+        // The abstract box uses the display skips and jot of \Small.
+        let leading = if p.article_summary {
+            p.line_pitch.unwrap_or(leading)
+        } else {
+            leading
+        };
+        let medium = u64::from(leading.get()) * 7 / 20;
         let start = ranges[i].start;
         let after_display = i > 0 && paragraphs[i - 1].display_math;
-        let aligned =
-            i + 1 < body && paragraphs[i + 1].display_math && rows[ranges[i + 1].start].before > 0;
-        let short = !aligned
-            && i > 0
-            && !after_display
-            && !paragraphs[i - 1].keep_next
-            && rows[start - 1].table.is_none()
-            && shaped[i - 1].edges[1] + 2. <= shaped[i].edges[0];
-        if !short && !(after_display && rows[start].before > 0) {
-            rows[start].before = rows[start].before.max(medium);
+        let continued = after_display && p.article_skip == super::ArticleSkip::AlignmentRow;
+        // TeX omits the display skip on the side occupied by a detached
+        // number. That extra baseline stays inside the indivisible row.
+        let offset = if p.ams_equation() {
+            shaped[i].tag_offset
+        } else {
+            0.
+        };
+        let extra = (offset.abs() * 1000.).round() as u32;
+        if offset != 0. {
+            let line = if offset < 0. { start } else { ranges[i].end };
+            if let Some(r) = rows.get_mut(line) {
+                r.pitch = NonZeroU32::new(r.pitch.unwrap_or(leading).get().saturating_add(extra));
+            }
         }
-        if i + 1 < body && !paragraphs[i + 1].display_math {
+        let short = !matches!(
+            p.article_skip,
+            super::ArticleSkip::Alignment | super::ArticleSkip::AlignmentRow
+        ) && !p.left_label
+            && i > 0
+            && (!paragraphs[i - 1].keep_next || p.article_summary)
+            && rows[start - 1].table.is_none()
+            && (after_display || shaped[i - 1].edges[1] + 2. <= shaped[i].edges[0]);
+        if continued {
+            rows[start].before = u64::from(leading.get()) / 4;
+        } else {
+            let natural = below + if short || offset < 0. { 0 } else { medium };
+            if rows[start].before <= natural {
+                rows[start].before = natural;
+                skips[i] = u8::from(below != 0) + u8::from(offset >= 0.);
+            }
+        }
+        // A multline is one tall object based on its last row. Set its
+        // pitch from the first row. amsmath opens that row by jot too.
+        if let Some((_, rise)) = p.multline.first()
+            && let Some(size) = p.runs.first().and_then(|run| run.size)
+        {
+            let offset = (*rise as f32 * size).round() as u32;
+            rows[start].pitch = NonZeroU32::new(leading.get().saturating_add(offset));
+            rows[start].before += u64::from(leading.get()) / 4;
+        }
+        below = if offset > 0. {
+            0
+        } else if short {
+            medium / 2
+        } else {
+            medium
+        };
+        if i + 1 < body
+            && !paragraphs[i + 1].display_math
+            && (!p.article_summary || paragraphs[i + 1].article_summary)
+        {
             let after = &mut rows[ranges[i + 1].start];
-            after.before = after.before.max(if short { medium / 2 } else { medium });
+            if below != 0 && after.before <= below {
+                after.before = below;
+                skips[i + 1] = 1;
+            }
         }
     }
+    skips
+}
+
+// A rule and \skip\footins belong to the first marked note of a
+// column. Test the last mark's row to charge this only once, even
+// when the page builder considers a different starting line.
+pub(super) fn insertion(rows: &[Row], i: usize, last: &Row) -> u64 {
+    let (at, skip) = last.note_rule;
+    last.extra - prefix(rows, i) + if at as usize > i { u64::from(skip) } else { 0 }
 }
 
 pub(super) fn prefix(rows: &[Row], i: usize) -> u64 {
@@ -338,7 +562,10 @@ pub(super) fn pages(
         },
         style,
         &[],
+        &[],
         &ams::Skips::default(),
+        None,
+        pagination::Fragments::Pairs,
     )
 }
 
@@ -350,7 +577,10 @@ fn with_starts(
     metrics: Metrics,
     style: PageStyle,
     starts: &[usize],
+    requests: &[(usize, u64)],
     glue: &ams::Skips,
+    tex_paragraphs: Option<&[Paragraph]>,
+    fragments: pagination::Fragments,
 ) -> Result<pagination::Layout, Error> {
     let Metrics {
         height,
@@ -362,6 +592,27 @@ fn with_starts(
     for row in rows.iter_mut() {
         total = total.checked_add(row.extra).ok_or(Error::Overflow)?;
         row.extra = total;
+    }
+    // The page-local search never drops a row when an attachment, a
+    // keep group or a later locked boundary makes its choice impossible.
+    // Retry the same unmodified list with the constrained suffix search.
+    let tables = rows.iter().any(|r| r.table.is_some());
+    if let Some(ps) = tex_paragraphs
+        && let Some(layout) = tex::paginate(
+            rows,
+            ps,
+            u64::from(height.get()),
+            style,
+            starts,
+            requests,
+            glue,
+        )
+    {
+        return Ok(layout);
+    }
+    #[cfg(feature = "layout-trace")]
+    if style == PageStyle::AmsArticle && super::layout_trace::enabled() {
+        super::layout_trace::record(serde_json::json!({"kind":"page-search","method":"yumark"}));
     }
     // Each page starts a fresh baseline chain. Subtraction cancels the
     // distance across the cut, including any clearance for tall boxes.
@@ -380,11 +631,37 @@ fn with_starts(
             .as_ref()
             .and_then(|cell| cell.repeat)
             .map_or(0, |h| h.height);
-        let used = top_skip(a, style, leading)
-            + (b.baseline - a.baseline)
-            + b.down
-            + (b.extra - prefix(rows, i))
-            + repeat;
+        let height_to = |b: &Row| {
+            let depth = if glue.is_empty() {
+                0
+            } else {
+                tex::allowed_depth(b, style)
+            };
+            top_skip(a, style)
+                + (b.baseline - a.baseline)
+                + (b.down - depth)
+                + insertion(rows, i, b)
+                + repeat
+        };
+        let used = height_to(b);
+        // Only a reservation strictly inside this candidate can rule it
+        // out. The requested block may always begin a fresh page. Honor a
+        // conditional cut at the end like an explicit one in the cost model.
+        let mut forced = next == Some(j);
+        if !requests.is_empty() {
+            let first = requests.partition_point(|&(at, _)| at <= i);
+            for &(at, room) in &requests[first..] {
+                if at > j {
+                    break;
+                }
+                if height_to(&rows[at - 1]).saturating_add(room) > u64::from(height.get()) {
+                    if at < j {
+                        return u64::MAX;
+                    }
+                    forced = true;
+                }
+            }
+        }
         // An AMS article ends with infinitely stretchable vertical space.
         // This absorbs the last page's slack only after the actual text
         // and its footnotes have been measured. Never hide an overflow.
@@ -394,15 +671,29 @@ fn with_starts(
                 j,
                 used,
                 u64::from(height.get()),
-                next == Some(j) || j == rows.len(),
+                forced || j == rows.len(),
             )
-        } else if next == Some(j) || style == PageStyle::AmsArticle && j == rows.len() {
+        } else if forced || style == PageStyle::AmsArticle && j == rows.len() {
             used.max(u64::from(height.get()))
         } else {
             used
         }
     };
-    if rows.iter().any(|r| r.table.is_some()) {
+    // The native search compares page count first and squared slack
+    // second. A penalty of 100 costs one line's squared pitch. Offset
+    // negative rewards equally on every page of a candidate layout.
+    let min_penalty = rows
+        .iter()
+        .map(|r| r.page_penalty)
+        .min()
+        .unwrap_or(0)
+        .min(0);
+    let price = |j: usize| {
+        let p = rows.get(j).map_or(0, |r| r.page_penalty);
+        let weight = (i64::from(p) - i64::from(min_penalty)) as u128;
+        (weight * u128::from(leading.get()).pow(2) / 100).min(u128::from(u64::MAX)) as u64
+    };
+    if tables {
         // Count a diagram or a table row only once. Otherwise an
         // arbitrarily wide row could exceed the page's line limit even
         // though its height fits. Preserve all prose widow/orphan rules.
@@ -429,9 +720,15 @@ fn with_starts(
         }
         boundaries.push(rows.len());
         let limit = u32::try_from(limit).map_err(|_| Error::Overflow)?;
-        let mut layout = pagination::paginate_by(height, &groups, rows.len(), limit, |i, j| {
-            used(boundaries[i], boundaries[j])
-        })
+        let mut layout = pagination::paginate_by(
+            height,
+            &groups,
+            rows.len(),
+            limit,
+            fragments,
+            |i, j| used(boundaries[i], boundaries[j]),
+            |j| price(boundaries[j]),
+        )
         .map_err(typeset::Error::Resource)?
         .ok_or(typeset::Error::NoPagination)?;
         let mut start = 0;
@@ -448,7 +745,91 @@ fn with_starts(
         .filter_map(|row| row.pitch)
         .fold(leading, NonZeroU32::min);
     let max_rows = (height.get() / shortest).saturating_add(1);
-    pagination::paginate_by(height, lengths, rows.len(), max_rows, used)
-        .map_err(typeset::Error::Resource)?
-        .ok_or(typeset::Error::NoPagination.into())
+    pagination::paginate_by(
+        height,
+        lengths,
+        rows.len(),
+        max_rows,
+        fragments,
+        used,
+        price,
+    )
+    .map_err(typeset::Error::Resource)?
+    .ok_or(typeset::Error::NoPagination.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{n, row};
+    use super::*;
+
+    #[test]
+    fn paragraph_and_word_penalties_add_at_the_same_cut() {
+        let mut rows = vec![row(80, 20); 7];
+        for (line, p) in rows.iter_mut().zip([0, 0, 1, 1, 1, 2, 3]) {
+            line.paragraph = p;
+        }
+        rows[1].page_penalty = 9_700;
+        rows[3].page_penalty = 9_849;
+        paragraph_costs(&mut rows, ParagraphPenalties::LATEX, |p| p == 2);
+        // Two lines pay both costs plus the cost of a split word.
+        assert_eq!(rows[1].page_penalty, 10_000);
+        assert!(rows[1].locked);
+        assert_eq!(rows[3].page_penalty, 9_999);
+        assert!(!rows[3].locked);
+        assert_eq!(rows[4].page_penalty, 50);
+        assert_eq!(rows[5].page_penalty, 0);
+        assert_eq!(rows[6].page_penalty, 0);
+    }
+
+    #[test]
+    fn both_page_searches_can_release_a_single_widow_or_club_line() {
+        for use_tex in [false, true] {
+            for club in [false, true] {
+                let ps: [Paragraph; 4] = std::array::from_fn(|_| Paragraph::default());
+                let split = |costs| {
+                    let mut rows = vec![row(80, 20); 6];
+                    let ids = if club {
+                        [0, 1, 2, 2, 2, 3]
+                    } else {
+                        [0, 1, 1, 1, 2, 3]
+                    };
+                    let lengths = if club {
+                        [n(1), n(1), n(3), n(1)]
+                    } else {
+                        [n(1), n(3), n(1), n(1)]
+                    };
+                    for (line, id) in rows.iter_mut().zip(ids) {
+                        line.paragraph = id;
+                    }
+                    paragraph_costs(&mut rows, costs, |_| false);
+                    with_starts(
+                        &mut rows,
+                        &lengths,
+                        Metrics {
+                            height: n(300),
+                            leading: n(100),
+                            gap: 0,
+                        },
+                        PageStyle::Standard,
+                        &[],
+                        &[],
+                        &ams::Skips::default(),
+                        use_tex.then_some(ps.as_slice()),
+                        pagination::Fragments::Priced,
+                    )
+                    .unwrap()
+                    .lines
+                };
+                let mut costs = ParagraphPenalties::PAIRS;
+                assert_eq!(split(costs).len(), 3);
+                if club {
+                    costs.club = 150;
+                } else {
+                    costs.widow = 150;
+                }
+                assert_eq!(split(costs), [3, 3]);
+            }
+        }
+    }
 }

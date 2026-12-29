@@ -42,7 +42,7 @@ impl Table {
         }
         let em = i32::from(face.units_per_em());
         let scale = |v: i32| thousandths(v, em);
-        let mut letters = Vec::with_capacity(26);
+        let mut letters = Vec::with_capacity(26 * 4);
         for symbol in yu_core::typeset::alphabet::SCRIPT.chars() {
             let Some(id) = face.glyph_index(symbol).filter(|id| id.0 != 0) else {
                 return false;
@@ -67,6 +67,17 @@ impl Table {
                 ],
                 ink: edges,
             });
+        }
+        // Keep the native STIX advances first. TeX manuscripts use the
+        // same outlines with the three RSFS optical designs from ursfs.fd.
+        // The primary font's script letters model \mathcal, not \mathscr.
+        for design in super::tex_metrics::SCRIPT {
+            for (i, dimensions) in design.into_iter().enumerate() {
+                letters.push(Glyph {
+                    dimensions,
+                    ..letters[i]
+                });
+            }
         }
         let start = self.glyphs.len();
         let stacks = self.extra[self.extra.len() - 4] as usize - self.constants.len();
@@ -126,7 +137,19 @@ fn companion_designs_use_their_own_slots_and_preserve_the_primary_metrics() {
     assert_eq!(values[19] as usize, values.len());
     assert_eq!(values[bank..bank + 31], original[bank..bank + 31]);
     let first = values[bank - 1] as usize;
-    assert!(first >= primary + 26);
+    assert!(first >= primary + 26 * 4);
+    for (i, correction) in [229, 211, 188].into_iter().enumerate() {
+        let a = table.glyphs[primary + 26 * (i + 1)];
+        assert_eq!(a.symbol, '𝒜');
+        assert_eq!(a.id, table.glyphs[primary].id);
+        assert_eq!(a.dimensions[3], correction);
+    }
+    let x = table.glyphs[..primary]
+        .iter()
+        .position(|g| g.symbol == '𝔛')
+        .unwrap();
+    let bank = values[tex + 1 + x] as usize;
+    assert_eq!(values[bank + 3 + 5 * 4], 719);
     assert!(table.script_at(x).is_none());
     assert!(table.script_at(first).is_some());
     for (i, width) in [492, 618, 693].into_iter().enumerate() {

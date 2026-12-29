@@ -1,5 +1,7 @@
 //! Private input codec for std::mark. Neither citation order nor the printed
 //! form belongs here. The VM passes one immutable string per source entry.
+mod details;
+pub(super) mod parts;
 use biblatex::{Bibliography, ChunksExt, Date, DateValue, Person, RawBibliography, RawChunk};
 use std::{
     collections::{HashMap, HashSet},
@@ -77,6 +79,7 @@ fn row(
     key: &str,
     kind: &str,
     authors: Vec<String>,
+    persons: &[Person],
     author_span: impl FnOnce() -> Option<Range<usize>>,
     get: impl Fn(&str) -> Result<Option<String>, Error>,
 ) -> Result<String, Error> {
@@ -101,6 +104,14 @@ fn row(
     for field in FIELDS {
         record.push(get(field)?.map_or_else(|| "\n".to_owned(), |s| line(&s)));
     }
+    // Keep the lossless display fields above, including unnormalized TOML
+    // authors. A style may additionally need the source's name components,
+    // protected title case, and fields specific to a kind of publication.
+    details::append(&mut record, persons);
+    for name in details::EXTRA {
+        record.push(line(&get(name)?.unwrap_or_default()));
+    }
+    record.push(get("edition")?.map_or_else(String::new, |s| line(&s).to_ascii_lowercase()));
     Ok(record.join("\t"))
 }
 
@@ -159,16 +170,30 @@ fn tables(source: &str) -> Result<Vec<String>, Error> {
                     );
                 }
             }
+            let persons: Vec<_> = authors
+                .iter()
+                .map(|name| {
+                    Person::parse(&[biblatex::Spanned::detached(biblatex::Chunk::Normal(
+                        name.clone(),
+                    ))])
+                })
+                .collect();
             row(
                 key,
                 kind,
                 authors,
+                &persons,
                 || names.map(Spanned::span),
-                |name| match table.get(name) {
+                |name| match table.get(if name == "sentence-title" {
+                    "title"
+                } else {
+                    name
+                }) {
                     None => Ok(None),
                     Some(v) => match v.get_ref() {
                         Value::String(s) => Ok(Some(s.clone())),
                         Value::Integer(n) => Ok(Some(n.to_string())),
+                        _ if details::EXTRA.contains(&name) => Ok(None),
                         _ => Err(invalid(name, v)),
                     },
                 },
@@ -195,24 +220,34 @@ fn bib(source: &str) -> Result<Vec<String>, Error> {
         .filter(|(_, kind)| kind != "xdata")
         .map(|(item, kind)| {
             let field = item.get("author");
-            let authors = match field {
+            let persons = match field {
                 Some(names) => names
                     .parse::<Vec<Person>>()
-                    .map_err(|e| Error::at(format!("author for {:?}: {e}", item.key), e.span))?
-                    .into_iter()
-                    .map(|person| person.to_string())
-                    .collect(),
+                    .map_err(|e| Error::at(format!("author for {:?}: {e}", item.key), e.span))?,
                 None => vec![],
+            };
+            let authors = persons.iter().map(ToString::to_string).collect();
+            let editors = if persons.is_empty() {
+                item.get("editor")
+                    .and_then(|cs| cs.parse::<Vec<Person>>().ok())
+            } else {
+                None
             };
             row(
                 &item.key,
                 &kind,
                 authors,
+                editors.as_deref().unwrap_or(&persons),
                 || field.map(ChunksExt::span),
                 |name| {
+                    if name == "sentence-title" {
+                        return Ok(item.get("title").map(|cs| details::sentence(source, cs)));
+                    }
                     let chunks = item.get(name).or_else(|| match name {
                         "journal" => item.get("journaltitle"),
                         "number" => item.get("issue"),
+                        "school" => item.get("institution"),
+                        "address" => item.get("location"),
                         _ => None,
                     });
                     // A year inherited through crossref can arrive as a date.
@@ -226,7 +261,7 @@ fn bib(source: &str) -> Result<Vec<String>, Error> {
                     {
                         return Ok(Some(date.year.to_string()));
                     }
-                    Ok(chunks.map(|cs| cs.format_verbatim()))
+                    Ok(chunks.map(|cs| parts::field(source, cs)))
                 },
             )
         })

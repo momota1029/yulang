@@ -62,7 +62,10 @@ impl Source<'_, '_> {
             *args = rest;
             self.actual(&single(arg).ok()?, now)?
         };
-        if layout.fields.is_none() && layout.arity == 0 && !layout.arrows {
+        if (layout.fields.is_none() || text::opaque(name).is_some())
+            && layout.arity == 0
+            && !layout.arrows
+        {
             return products::construct_closed(self.d, self.g, name, record);
         }
         if layout.nested() {
@@ -182,7 +185,7 @@ impl Source<'_, '_> {
             );
         }
         let name = catalog.error_owner(id).to_owned();
-        let (parent, arity) = catalog.family(&name, &parts[0])?;
+        let (parent, arity) = catalog.error_head(&name)?;
         if arity > 1 {
             return None;
         }
@@ -290,36 +293,7 @@ impl Source<'_, '_> {
                         items,
                         provided,
                     );
-                    if let Children(entry) = ty {
-                        let item = if let Some(entry) = entry {
-                            let key = products::leaf(
-                                self.g,
-                                Payload::Scalar(Bound::scalar(entry.base)),
-                                provided,
-                            )?;
-                            let [a, b] = entry.pair(key, child);
-                            let pair = self.g.port();
-                            self.g.product(
-                                pair,
-                                Product::from([(Field::Index(0), a), (Field::Index(1), b)]),
-                                provided,
-                            );
-                            pair
-                        } else {
-                            child
-                        };
-                        self.g.list(item, provided)
-                    } else if matches!(ty, Optional) {
-                        let [just, _] = self.d.lib.option_tags()?;
-                        self.g.enumeration(
-                            just.owner,
-                            self.d.types.enum_name(just.owner),
-                            &[child],
-                            provided,
-                        )
-                    } else {
-                        child
-                    }
+                    data_fields::child_field(self.d, self.g, *ty, child, provided)?
                 }
                 Scalar(b) => products::leaf(self.g, Payload::Scalar(Bound::scalar(b)), provided)?,
             };
@@ -349,6 +323,7 @@ impl Source<'_, '_> {
         let types = &self.d.types;
         let (arity, layout) = types.layout(key.owner);
         let items = self.enum_slots(key.owner, arity);
+        self.g.constructor_parameters(key.owner, &items[..arity]);
         let out =
             if self.d.lib.standard_entry && self.d.lib.exports.owner("range") == Some(key.owner) {
                 self.g.literal(Bound::RANGE)
@@ -437,17 +412,19 @@ pub(super) fn unary_annotation(d: &Driver<'_>, ty: &Node) -> Option<(Head, Node)
             args.next()?;
         }
     }
+    let owner = if qualified_opt {
+        d.lib.exports.owner("opt")?
+    } else {
+        let (owner, length) = d.annotated_enum(ty)?;
+        for _ in 0..length {
+            args.next()?;
+        }
+        owner
+    };
     let arg = args.next().filter(|p| p.kind() == K::TypeApplyArgument)?;
     if args.next().is_some() {
         return None;
     }
-    let (name, owner) = if qualified_opt {
-        ("opt".to_owned(), d.lib.exports.owner("opt")?)
-    } else {
-        let name = identifier(ty).ok()?;
-        let owner = d.types_at(ty).owner(&name)?;
-        (name, owner)
-    };
     if d.types.layout(owner).0 != 1 {
         return None;
     }
@@ -473,7 +450,7 @@ pub(super) fn unary_annotation(d: &Driver<'_>, ty: &Node) -> Option<(Head, Node)
         Head {
             owner: Nominal::Enum(owner),
             layout: None,
-            name: name.into(),
+            name: d.types.enum_name(owner).into(),
         },
         item,
     ))

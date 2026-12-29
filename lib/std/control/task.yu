@@ -1,0 +1,30 @@
+// §8.5. The queue consists entirely of resumptions of signal.
+// Only the current parent receives true. Every saved job resumes
+// with false, including a job that yielded and ignores the result.
+pub act task:
+    our signal: bool -> bool
+    our finish: () -> never
+
+pub fork() = task::signal true
+
+pub yield() =
+    task::signal false
+    ()
+
+pub run (start: [task] ()) = schedule:
+    start
+    task::finish ()
+
+my schedule (start: [task] _) = dispatch(start, []) with:
+    our dispatch(action: [task] _, queue) = catch action:
+        task::signal forked, k -> case queue:
+            [] ->
+                if forked: dispatch(k true, queue + [k])
+                else: dispatch(k false, queue)
+            [job, ..rest] ->
+                if forked: dispatch(k true, queue + [k])
+                else: dispatch(job false, rest + [k])
+        task::finish (), _ -> case queue:
+            [] -> ()
+            [job, ..rest] -> dispatch(job false, rest)
+        v -> v

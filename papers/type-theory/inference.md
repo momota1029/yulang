@@ -1,12 +1,13 @@
 # 『Yulang は何を推論するのか』の再現手順と根拠
 
-[日本語 PDF](yulang-inference-ja.pdf) · [Yumark 原稿](inference-ja.yu) · [比較実験](check_inference.py) · [Lean 証明](Twice.lean)
+[初版 PDF](yulang-inference-ja.pdf) · [改訂版の Yumark 原稿](inference-ja.yu) · [現行の比較実験](check_inference.py) · [Lean 証明](Twice.lean)
 
 ## 比較の読み方
 
-対象は [Yulang 0.2.0-preview の `f9a739a794`](https://github.com/momota1029/yulang/tree/f9a739a794484df19a510b9877ce399a5becd923)
+初版 PDF の比較対象は [Yulang 0.2.0-preview の `f9a739a794`](https://github.com/momota1029/yulang/tree/f9a739a794484df19a510b9877ce399a5becd923)
 と [Koka 3.2.9](https://github.com/koka-lang/koka/releases/tag/v3.2.9)。
-掲載した版の Yulang に本稿と作例を追加した。固定したコミットだけを取得する場合は、本稿を含む `papers/type-theory/` を同じ場所に置く。
+改訂版では、関数を引数に渡すときの[行の扱い](../../spec/05-effects.md)に合わせて、13ページの実験と17ページの説明を更新した。
+初版の型を調べるには[初版の再現手順](#初版の実験を再現する)を使う。
 処理系の観測、仕様での扱い、核の定理を区別する。以下のページ番号は表紙の次から数える。
 
 - 1～4ページは、注釈なしで定義した `twice` に、同じ定数関数と文字列の初期値を渡す。
@@ -18,18 +19,20 @@
 - 11～12ページは書き込みを捨てる場合と保存する場合を比べる。
   Koka 側でも型引数を二つに分けると、同じ本体で入力型の差が出る。
   共有の意味を型引数一つの宣言に込めたい場合は、Koka の一引数版にも意義がある。
+- 13ページで `read` が求める操作は `box::get` だけである。関数を渡した先で親 `box` を行から消すには、
+  `get` と `peek` の両方を捕まえる必要がある。`on_get` も `on_peek` も片方だけを扱うので、どちらを通しても `[box]` が残る。
+  実行時に `get` に答えるのは、`hit` では `on_get`、`miss` では外側の `outer` である。
 - 14～17ページはそれぞれ前提の異なる核を扱う。18ページは最初の式に戻り、呼び出し回数と分岐を変える。
   掲載した成功例は記述量の最小性や言語全体の表現力の順序を保証しない。
 
 ## 推論型と実行を照合する
 
-リポジトリのルートから実行する。PDF には [Yumark 用の書体](README.md#yumark-で-pdf-を組む) が必要となる。
+現行の作例はリポジトリのルートから次の手順で照合する。[改訂版の組版](README.md#yumark-で-pdf-を組む)は別に行う。
 
 ```sh
-cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang
+cargo build --release --locked -p yu-core --features syntax --bin yulang
 export YULANG="$PWD/target/release/yulang"
 cd papers/type-theory
-python3 press.py inference
 python3 check_inference.py --koka
 ```
 
@@ -45,7 +48,7 @@ Koka の照合には Linux x86-64 用の公式配布版を使った。
 | 5 | [step.yu](examples/step.yu) | `Add`、`Display` と出力行が残る。実行すると 3、4、5 が順に出る。`demo().label` は拒否される。 |
 | 8～10 | [routing.yu](examples/routing.yu)、[route.kk](examples/route.kk) | 計算の行を高階関数の入力と出力にどう記録するかを調べる。外側が答えると 9、内側なら 0。 |
 | 11～12 | [sharing.yu](examples/sharing.yu)、[storagecase.kk](examples/storagecase.kk)、[splitcase.kk](examples/splitcase.kk) | Yulang で文字列を書き捨てると 1。読み返す場合、整数 42 は通り、文字列は拒否。Koka の二引数版も同じ。一引数版は書き捨てにも整数が要る。 |
-| 13 | [siblings.yu](examples/siblings.yu) | `on_get` と `on_peek` の表示は同じ。`hit` は行が空で、`miss` は `box` が残る。実行時は残った操作を外で扱う。 |
+| 13 | [siblings.yu](examples/siblings.yu) | `hit` と `miss` はともに `() -> [box] int`。出力は順に 1、1。両方の `outer 1` を `outer 9` に変えると、型は同じまま 1、9 になる。 |
 | 16 | [partial.yu](examples/partial.yu) | `keep 1` を `keep (0+1)` に置き換えると、二つの使用箇所が要求する型が衝突する。 |
 | 18 | [skip.yu](examples/skip.yu) | `thrice` は `twice` と同じ型。`run_some` の結果は `int \| str`。`run_some true` を整数と明記すると失敗する。 |
 
@@ -54,6 +57,23 @@ Koka の照合には Linux x86-64 用の公式配布版を使った。
 
 拒否例は検査中にメモリー上で組み立てる。掲載したプログラムを直接実行すると、成功する側の結果が得られる。
 Koka の型出力には `--showtypesigs` を使う。拒否例は `-l` で検査し、型不一致と、推論された型・要求された型の組を照合する。
+
+## 初版の実験を再現する
+
+初版 PDF の13ページでは `hit: () -> int`、`miss: () -> [box] int` と推論された。
+処理系を固定した時点にはまだ本稿がないため、[初版の原稿・作例・検査スクリプト](https://github.com/momota1029/yulang/tree/22b87fe6860c16a4df2990d4d83f8c50dfb3a83b/papers/type-theory)を組み合わせる。
+両方のコミットを含むリポジトリのルートで、別のディレクトリーに取り出す。
+
+```sh
+first=$(mktemp -d)
+git archive f9a739a794 | tar -x -C "$first"
+git archive 22b87fe686 papers/type-theory | tar -x -C "$first"
+(
+  cd "$first"
+  cargo build --release --locked -p yu-core --features syntax --bin yulang
+  YULANG="$PWD/target/release/yulang" python3 papers/type-theory/check_inference.py
+)
+```
 
 ## Lean で検査する範囲
 

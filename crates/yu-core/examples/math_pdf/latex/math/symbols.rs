@@ -5,6 +5,22 @@ pub(super) fn token(n: Element<'_>, text: &str) -> Tex {
         return Err("empty MathML token".into());
     }
     if n.has_tag_name("mo") && text == ":" {
+        // In a set comprehension TeX's plain colon has relation spacing.
+        // fixed(...) adds a single mrow inside the paired delimiters.
+        let braced = |row: Element<'_>| {
+            row.has_tag_name("mrow")
+                && row
+                    .first_element_child()
+                    .is_some_and(|v| v.has_tag_name("mo") && v.text() == Some("{"))
+                && row
+                    .last_element_child()
+                    .is_some_and(|v| v.has_tag_name("mo") && v.text() == Some("}"))
+        };
+        if n.parent_element().is_some_and(|row| {
+            braced(row) || row.has_tag_name("mrow") && row.parent_element().is_some_and(braced)
+        }) {
+            return Ok(":".into());
+        }
         // \colon has explicit skips even in a subscript. Leave index
         // ranges like U_{1:k} to TeX's compact script spacing.
         for child in n.ancestors() {
@@ -31,6 +47,9 @@ pub(super) fn token(n: Element<'_>, text: &str) -> Tex {
         } else {
             ""
         };
+        if star == "*" && matches!(text, "lim inf" | "lim sup" | "inj lim" | "proj lim") {
+            return Ok(format!("\\{}", text.replace(' ', "")));
+        }
         if text.bytes().all(|b| b.is_ascii_alphabetic()) {
             let standard = if star.is_empty() {
                 matches!(
@@ -96,20 +115,46 @@ pub(super) fn token(n: Element<'_>, text: &str) -> Tex {
     symbol(first)
 }
 
+// A multi-letter alphabet call has its own row of single-character
+// identifiers. A Greek command, separator or change of face ends the
+// match. Never combine neighbouring TeX commands after rendering.
+pub(super) fn alphabet(items: &[Element<'_>]) -> Option<String> {
+    fn letter(n: Element<'_>) -> Option<(&'static str, char)> {
+        if !n.has_tag_name("mi") {
+            return None;
+        }
+        let mut chars = n.text()?.chars();
+        let c = chars.next()?;
+        if chars.next().is_some() {
+            return None;
+        }
+        if n.attribute("mathvariant") == Some("script") {
+            return c.is_ascii_uppercase().then_some(("mathscr", c));
+        }
+        if c.is_ascii() {
+            return None;
+        }
+        let (family, base) = yu_core::typeset::alphabet::unstyled(c)?;
+        base.is_ascii_alphanumeric().then_some((family, base))
+    }
+
+    let (first, rest) = items.split_first()?;
+    let (name, c) = letter(*first)?;
+    let mut value = format!("\\{name}{{{c}");
+    for &item in rest {
+        let (other, c) = letter(item)?;
+        if name != other {
+            return None;
+        }
+        value.push(c);
+    }
+    value.push('}');
+    Some(value)
+}
+
 pub(super) fn symbol(c: char) -> Tex {
     if c.is_ascii_alphanumeric() || "+-=()[].,;:!?/<>|*".contains(c) {
         return Ok(c.to_string());
-    }
-    for (letters, start, style) in [
-        ("𝐴𝐵𝐶𝐷𝐸𝐹𝐺𝐻𝐼𝐽𝐾𝐿𝑀𝑁𝑂𝑃𝑄𝑅𝑆𝑇𝑈𝑉𝑊𝑋𝑌𝑍", b'A', "mathit"),
-        ("𝑎𝑏𝑐𝑑𝑒𝑓𝑔ℎ𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧", b'a', "mathit"),
-        ("𝒜ℬ𝒞𝒟ℰℱ𝒢ℋℐ𝒥𝒦ℒℳ𝒩𝒪𝒫𝒬ℛ𝒮𝒯𝒰𝒱𝒲𝒳𝒴𝒵", b'A', "mathcal"),
-        ("𝔸𝔹ℂ𝔻𝔼𝔽𝔾ℍ𝕀𝕁𝕂𝕃𝕄ℕ𝕆ℙℚℝ𝕊𝕋𝕌𝕍𝕎𝕏𝕐ℤ", b'A', "mathbb"),
-        ("𝖠𝖡𝖢𝖣𝖤𝖥𝖦𝖧𝖨𝖩𝖪𝖫𝖬𝖭𝖮𝖯𝖰𝖱𝖲𝖳𝖴𝖵𝖶𝖷𝖸𝖹", b'A', "mathsf"),
-    ] {
-        if let Some(i) = letters.chars().position(|ch| ch == c) {
-            return Ok(format!("\\{style}{{{}}}", char::from(start + i as u8)));
-        }
     }
     if let Some(i) = "𝛼𝛽𝛾𝛿𝜀𝜁𝜂𝜃𝜄𝜅𝜆𝜇𝜈𝜉𝜊𝜋𝜌𝜍𝜎𝜏𝜐𝜑𝜒𝜓𝜔𝜕𝜖𝜗𝜙𝜚𝜛"
         .chars()

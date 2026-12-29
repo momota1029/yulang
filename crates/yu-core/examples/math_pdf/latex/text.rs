@@ -1,8 +1,17 @@
 use super::{Tex, math};
 use std::fmt::Write;
 pub(super) fn escape(text: &str) -> Tex {
+    encode(text, false)
+}
+
+pub(super) fn heading(text: &str) -> Tex {
+    encode(text, true)
+}
+
+fn encode(text: &str, heading: bool) -> Tex {
     let mut out = String::new();
     for c in text.chars() {
+        let start = out.len();
         match c {
             '\\' => out.push_str(r"\textbackslash{}"),
             '{' | '}' | '$' | '%' | '#' | '&' | '_' => {
@@ -25,6 +34,10 @@ pub(super) fn escape(text: &str) -> Tex {
             '│' => out.push_str(r"\makebox[1em]{\rule[-.2em]{.04em}{1em}}"),
             '–' => out.push_str("--"),
             '—' => out.push_str("---"),
+            '“' => out.push_str("``"),
+            '”' => out.push_str("''"),
+            '‘' => out.push_str(r"\textquoteleft{}"),
+            '’' => out.push_str(r"\textquoteright{}"),
             '―' => out.push_str(r"\textemdash{}"),
             '−' => out.push_str(r"\ensuremath{-}"),
             '°' => out.push_str(r"\ensuremath{^\circ}"),
@@ -53,6 +66,12 @@ pub(super) fn escape(text: &str) -> Tex {
             }
             _ => out.push(c),
         }
+        // The author typed a single Unicode symbol. Use the math font
+        // for ink and keep the original scalar for the PDF outline.
+        if heading && out[start..].starts_with(r"\ensuremath{") {
+            out.insert_str(start, r"\texorpdfstring{");
+            write!(out, "}}{{{c}}}").unwrap();
+        }
     }
     Ok(out)
 }
@@ -65,14 +84,24 @@ pub(super) fn code(text: &str) -> Tex {
     // identifiers. Keep the underlying token intact for other editors.
     // A run of reference names in a paragraph (e.g. thm:main-result,
     // lem:second-case) can overflow even when each name is quite short.
-    if ((text.len() >= 24 && text.contains(['/', '_', '.']))
-        || (text.len() >= 14 && text.contains(':') && !text.starts_with(':')))
-        && text
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"./_:-".contains(&c))
-    {
-        return Ok(format!(r"\nolinkurl{{{text}}}"));
+    // A source citation often appends a line range after the path.
+    // Keep that space out of \nolinkurl, which would eat it.
+    use yu_core::typeset::pdf::mixed::Typewriter;
+    if Typewriter::private_identifier(text) || Typewriter::hyphenated_path(text) {
+        return Ok(format!(r"\texttt{{{}}}", escape(text)?));
     }
+    if let Some(first) = Typewriter::identifier(text) {
+        let tail = &text[first.len()..];
+        let mut out = format!(r"\nolinkurl{{{first}}}");
+        if !tail.is_empty() {
+            out.push_str(&typewriter(tail)?);
+        }
+        return Ok(out);
+    }
+    typewriter(text)
+}
+
+pub(super) fn typewriter(text: &str) -> Tex {
     let mut out = String::from(r"\texttt{");
     for word in text.split_inclusive(char::is_whitespace) {
         let long = word.len() >= 32 && word.is_ascii();
@@ -101,15 +130,61 @@ pub(super) fn code(text: &str) -> Tex {
 }
 
 #[test]
+fn private_names_remain_single_tokens_but_paths_can_wrap() {
+    assert_eq!(
+        code("_analyze_sample_covariance_matrix").unwrap(),
+        r"\texttt{\_analyze\_sample\_covariance\_matrix}"
+    );
+    assert!(
+        code("_suite/submodule/driver.rs")
+            .unwrap()
+            .starts_with(r"\nolinkurl{")
+    );
+    assert!(
+        code(&format!("_{}", "long_".repeat(16)))
+            .unwrap()
+            .starts_with(r"\nolinkurl{")
+    );
+}
+
+#[test]
 fn code_may_wrap_without_changing_the_text() {
+    let folder = "books/lecture-notes/week-one/outline";
+    assert_eq!(code(folder).unwrap(), format!(r"\texttt{{{folder}}}"));
+    for path in [
+        "papers/long--title/notes",
+        "papers/short-title/section_notes",
+        "papers/thisdirectoryhasmorethanthirtytwoletters-title/notes",
+    ] {
+        assert_eq!(code(path).unwrap(), format!(r"\nolinkurl{{{path}}}"));
+    }
     let path = "papers/a--b/section_12/results.tex";
     assert_eq!(code(path).unwrap(), format!(r"\nolinkurl{{{path}}}"));
+    assert_eq!(
+        code(&format!("{path} (11--23)")).unwrap(),
+        format!(r"\nolinkurl{{{path}}}\texttt{{ (11-{{}}-23)}}")
+    );
+    assert_eq!(
+        code("metric_estimation").unwrap(),
+        r"\nolinkurl{metric_estimation}"
+    );
+    assert!(
+        code(&format!("{path} % {{rest}}"))
+            .unwrap()
+            .ends_with(r"\texttt{ \% \{rest\}}")
+    );
     assert_eq!(
         code("lem:measurement-transfer").unwrap(),
         r"\nolinkurl{lem:measurement-transfer}"
     );
     assert_eq!(code("thm:main").unwrap(), r"\texttt{thm:main}");
+    assert_eq!(
+        code("vectors[:,1:m+1]").unwrap(),
+        r"\nolinkurl{vectors[:,1:m+1]}"
+    );
+    assert_eq!(code("v[i,j]").unwrap(), r"\texttt{v[i,j]}");
     for unsafe_path in [
+        r"long_name[i,\bad]",
         r"papers/a--b/unsafe}.tex\oops",
         "papers/a--b/not%a-comment.tex",
     ] {
@@ -125,12 +200,20 @@ fn code_may_wrap_without_changing_the_text() {
     );
 }
 
-// Reserve a disjoint spelling for labels containing punctuation or
-// non-ASCII text. Keep ordinary source names legible for editing.
+// Keep citation keys independent of the spelling restored for labels.
 pub(super) fn key(s: &str) -> String {
+    identifier(s, b":-._")
+}
+
+pub(super) fn label_key(s: &str) -> String {
+    identifier(s, b":-._/=")
+}
+
+// Reserve a disjoint spelling for other punctuation and non-ASCII text.
+fn identifier(s: &str, punctuation: &[u8]) -> String {
     if !s.starts_with("yu:")
         && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b":-._".contains(&b))
+            .all(|b| b.is_ascii_alphanumeric() || punctuation.contains(&b))
     {
         return s.into();
     }

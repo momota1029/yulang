@@ -1,10 +1,10 @@
 import type { LanguageRegistration } from "vitepress";
 
 const grammar: LanguageRegistration = {
-  name: "yulang",
+  name: "yuami",
   scopeName: "source.yulang",
   fileTypes: ["yu"],
-  aliases: ["yulang-fragment"],
+  aliases: ["yuami-fragment", "yulang", "yulang-fragment"],
   patterns: [
     { include: "#comment" },
     { include: "#string" },

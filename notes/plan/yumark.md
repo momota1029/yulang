@@ -7,6 +7,93 @@ Status: Draft
 
 [論文の執筆から公開まで](2026-12-19-writing-tools.md)に、文献、実行速度、Playground の PDF、編集支援をまたぐ検査をまとめる。
 
+## 一つの式から本文と図を作る〔試作と相談〕
+
+書き手が `\compare(2)` と一行置くと、日照 2 時間以上の株を選び、平均の差を述べる段落と
+その根拠を示す図が続く。[どちらの株が重い？](../../examples/yumark_statistics/sunlight/main.yu)では
+[列をレコードにした試作](../ideas/2026-12-23-statistical-expressions.md)の 8 株を、日照時間ごとに対にして使う。
+[実行手順と二通りの書き方](../../examples/yumark_statistics/README.md#日照時間を選んで本文と図を一緒に変える)を参照。
+
+### 二つの書き方を残す理由
+
+- **段落と図をまとめて繰り返す。** `\compare(2)` は原稿で定義した関数の呼び出し。
+  描くたびに `sample` を一度呼び、得たレコードを本文と作図に渡す。
+- **文章の流れに合わせて配置する。** `\my data = sample 2;` と束縛し、文中に `\summary(data)`、
+  別の段落に `\weights(plants, data)` と書く。間に解釈を挟める。
+  [文書内の定義](../../spec/yumark.md#文書内の定義と作図方針確定)は描画ごとに評価する。
+
+[集計](../../examples/yumark_statistics/sunlight/plants.yu)では一つの真偽値列で A と B の両方を選ぶ。
+下限が 1 時間なら各群 3 株で平均はともに 7 g。4 時間なら両群とも空になる。
+この作例は `mean` の前に `fail sample_err::empty cutoff` で下限を伝え、
+`sample_err::wrap` で結果を受け取る。平均が等しいときは同じ高さの棒を描き、
+空なら元の株を灰色で残して「該当なし」と表示する。
+[エラー宣言](../../spec/05-effects.md)で作る `wrap` の対象はこの作例のエラーである。
+[標準の `mean`](../../lib/std/stats.yu) が空の標本で呼び出す `builtin::abort` は捕捉できない。
+
+「4 時間以上」は有効な条件なので、平均が出せなくても次の段落に進む。
+一方、ボタンの指定が「強い日差し」なら、原稿の作成者に入力と記入例「2 時間以上」を示して組版を止める。
+条件を読み取れなかったときに「該当なし」と報告すると、読み手がデータの性質だと取り違えてしまう。
+
+### 字下げで文書を作り、置いたところで描く〔2026-12-26 のユーザー決定〕
+
+[8 株の原稿](../../examples/yumark_statistics/sunlight/main.yu)では、一段落と一枚の図を
+関数の本文にまとめる。行末の `:` と字下げで、[波括弧と同じ文書](../../spec/yumark.md#字下げで渡す文書確定実行用の文書)を書ける。
+
+```yulang
+\my compare cutoff:
+    \my data = sample cutoff;
+    \my label = cutoff.show;
+    日照 \label; 時間以上。\summary(data)。
+
+    \weights(plants, data)
+
+\compare(hours)
+```
+
+`\my d = compare 2;` は文書値を束縛する。この時点では集計しない。
+空行で区切った二段落にそれぞれ `\d` と書けば、[周囲の描画先で二度描く](../design/yumark-typesetting.md#文書を返す局所関数2026-12-26)。
+一度描くごとに `sample 2` を一度呼ぶ。その段落の「A が 8.0 g、B が 8.5 g」と
+下に続く図は同じ集計結果を使う。
+
+[LaTeX の取り込み](../../crates/yu-core/src/yumark/tex_draft.rs)でも、定理や証明の本文が
+次の行から始まるときは `\theorem:odd:` や `\proof:` の下に本文を字下げする。
+同じ行から始まる場合と空の文書には波括弧を使う。
+[往復の検査](../../crates/yu-core/tests/tex_draft.rs)では、参照先、数式とマクロの原稿位置、
+LaTeX に書き出したときの本文を調べる。
+
+### 字下げを忘れた原稿の診断
+
+実行用の原稿で `\my compare h:` の次に字下げした本文がないとき、
+`yulang check` と `yulang run` は、行末の `:` と本文を入れる改行直後の位置を示す。
+エディタでも同じ位置に診断を置く。修正例には書き手のコマンド名と引数を残す。
+
+```yulang
+\my compare h:
+    Text
+```
+
+本文の最初の空でない行を、コマンドの行より深く字下げする。例の 4 字は固定の幅ではない。
+[CLI の検査](../../crates/yu-core/tests/script_shape_diagnostics.rs)と
+[編集中の検査](../../crates/yu-core/tests/editor.rs)を参照。
+
+### 次に比べる案〔未決〕
+
+1. **同じ定義を別のデータで試す。** [停止距離の原稿](../../examples/yumark_statistics/main.yu)でも、
+   時速 14 マイルで 4 件、25 マイルで 1 件、5 マイルで 0 件の説明と図をそれぞれ一つの式から出せるかを見る。
+2. **列の式を短くする。** [8 株の原稿](../ideas/2026-12-26-model-formula/paper.yu)では
+   `y ~ x plus group` と `y ~ x by group` を比べ、日照 3 時間で推定した重さの順が入れ替わる様子を描く。
+   [実行例とテスト](../ideas/2026-12-26-model-formula/main.yu)では同じ値に `lm` と `ridge` を適用する。
+3. **エラーから書き直せるようにする。** 0 件は本文と図で表す。条件の読み違いなら入力箇所と記入例を示す。
+   空の標本を集計関数自身がどう伝えるか、どの段で回復するかは未決。
+4. **テストを例として読めるようにする。** [日照の作例](../../examples/yumark_statistics/sunlight/plants.yu)では
+   `mod test sunlight:` に `expect` と `expect_empty` を置く。引数を取る補助関数は件数に含めず、
+   五つの値の束縛で、図に残す組と本文の集計結果を検査する（[仕様 §2.3](../../spec/02-declarations.md)）。
+   次に停止距離の三条件を同じ形で書き、失敗時にどの条件と値を見直すか読み取れるかを比べる。
+
+核では既存の束縛、関数適用、エラーの操作とハンドラ、[段落の描画辞書](../design/yumark-typesetting.md#段落列からの辞書要求と実行)
+を組み合わせる。新しい計算規則は導入しない。作例のテストが扱うのは五つの入力での集計結果であり、
+[統合設計の健全性](../design/2026-12-15-unified-inference.md#6-健全性の目標と照合)や組版全体の証明には含めない。
+
 ## 二段組みの論文と紙面上の編集〔2026-12-19〕
 
 和文と英文で各 8〜12 ページを目安に、既存の研究原稿を手元で移植する。
@@ -40,6 +127,13 @@ pdfLaTeX で、[二段組みの和文例](../../examples/yumark_journal/README.m
 [表・定理・複数の文献を使う原稿](../../examples/yumark_packages/README.md)を用意した。
 編集操作、出力形式ごとの検査、数式の比較、残る制約は
 [作図と編集の検証記録](../verification/2026-12-19-yumark-graphics.md)にまとめた。
+
+## 立体を組み、紙面と動画で使う〔2026-12-28、試作〕
+
+[立体組版の計画](2026-12-28-yumark-layout3.md)では、部品の寸法と取り付け点から配置を求める。
+[本棚とリボンの作例](../../examples/yumark_layout3/README.md)は、同じ関数の結果を正面図と Blender の立体に使う。
+[首をかしげる作例](../../examples/yumark_layout3/poses.yu)では、コマ番号から頭の向きを決め、結び目の動きを紙面のグラフと 4 秒のアニメーションで照合する。
+[前髪の作例](../../examples/yumark_layout3/hair.md)では、頭の曲面に一束ずつ根元を置き、中心線に沿って断面を運ぶ。幅、束数、長さの変更を紙面で比べ、Blender と GLB から断面の頂点と根元の向きを読み戻す。
 
 ## 数学論文を一編組んで比較する〔2026-12-19〕
 

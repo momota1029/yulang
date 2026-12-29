@@ -1,0 +1,210 @@
+// Real symmetric eigensystems. Work on the strict upper triangle with
+// the diagonal separate. Each row of axes is one eigenvector.
+use std::stats::{*, accumulate}
+use std::stats::matrix::{*, inner}
+use std::stats::multivariate::{*, matrix_dimensions}
+use std::stats::numeric::{*, units, unit, ratio}
+use std::stats::order::{*, stable_order}
+
+pub struct eigen_system {
+    values:array float, axes:array (array float), sweeps:int
+} with:
+    pub e.reconstruct_symmetric = reconstruct_symmetric e
+    pub e.eigen_transform f = eigen_transform f e
+    pub e.eigen_rank tolerance = eigen_rank tolerance e
+    pub e.eigen_solve tolerance b = eigen_solve tolerance b e
+
+// Equivalent to |b| > eps*sqrt(|a| |d|), without the product or
+// two square roots per pivot. The smaller scale can be exactly zero.
+my active(a:float, b:float, d:float) =
+    my x = magnitude a
+    my y = magnitude d
+    my z = magnitude b
+    my large = 2.220446049250313e-16*(if x > y: x else: y)
+    if z == 0.0: false
+    else if z > large: true
+    else:
+        my small = 2.220446049250313e-16*(if x > y: y else: x)
+        small < z*(z/large)
+
+// Solve t*(a-d)+(1-t*t)*b = 0 with |t| <= 1. Normalize first so
+// neither (d-a)^2 nor the sum in the denominator can overflow.
+my tangent(a:float, b:float, d:float) =
+    if a == d: 1.0
+    else:
+        my delta = if finite (d-a): 0.5*(d-a) else: 0.5*d-0.5*a
+        my h = magnitude delta
+        my scale = if h > magnitude b: h else: magnitude b
+        my r = h/scale
+        my u = b/scale
+        my t = u/(r+root(r*r+u*u))
+        if d < a: -t else: t
+
+my finish(values:array float, vectors:array float, sweeps:int, scale:float) =
+    my n = builtin::length values
+    my ids = stable_order: values.map: \x -> -x
+    my result = ids.map: \j -> values[j]*scale
+    check_values result
+    // Fix the sign of the first entry attaining the largest magnitude.
+    my axis j:array float =
+        my start = j*n
+        my pick m i =
+            if magnitude vectors[start+i] > magnitude m: vectors[start+i] else: m
+        my pivot = (0..<n).fold 0.0 pick
+        my sign = if pivot < 0.0: -1.0 else: 1.0
+        [..((0..<n).map: \i -> sign*vectors[start+i])]
+    my axes:array (array float) =
+        if builtin::length vectors == 0: []
+        else: [..ids.map(axis)]
+    eigen_system {values:[..result],axes:axes,sweeps:sweeps}
+
+my decompose(vectors:bool, rows:list (list float)) =
+    my (n,p) = matrix_dimensions rows
+    if not (n == p): builtin::abort "stats: expected a square symmetric matrix"
+    my $peak = 0.0
+    for i in 0..<n:
+        my row = rows[i]
+        for j in i..<n:
+            if not (row[j] == rows[j][i]): builtin::abort "stats: expected a symmetric matrix"
+            if magnitude row[j] > $peak: &peak = magnitude row[j]
+    // Lift a uniformly subnormal table. Leave unrelated ordinary and
+    // tiny diagonal blocks in their own units.
+    my scale = if $peak > 0.0 and $peak < 1.0e-250: $peak else: 1.0
+    my $diag:array float = [..((0..<n).map: \i -> rows[i][i]/scale)]
+    my bases:array int = [..((0..<n).map: \i -> (builtin::int_div (i*(2*n-i-1)) 2)-i-1)]
+    my len = builtin::int_div (n*(n-1)) 2
+    my $a:array float = [..((0..<len).map: \_ -> 0.0)]
+    for i in 0..<n:
+        for j in (i+1)..<n: &a[bases[i]+j] = rows[i][j]/scale
+    my size = if vectors: n*n else: 0
+    my $v:array float = [..((0..<size).map: \_ -> 0.0)]
+    if vectors:
+        for i in 0..<n: &v[i*n+i] = 1.0
+    my $done = false
+    my $sweeps = 0
+    for sweep in 0..<100:
+        my $changed = false
+        for i in 0..<n:
+            my first = bases[i]
+            for j in (i+1)..<n:
+                my b = $a[first+j]
+                if b == 0.0: next
+                my x = $diag[i]
+                my y = $diag[j]
+                if not (active x b y): next
+                my t = tangent x b y
+                my c = 1.0/root(1.0+t*t)
+                my s = c*t
+                my second = bases[j]
+                &diag[i] = x-t*b
+                &diag[j] = y+t*b
+                &a[first+j] = 0.0
+                for h in 0..<n:
+                    if h == i or h == j: next
+                    my left = if h < i: bases[h]+i else: first+h
+                    my right = if h < j: bases[h]+j else: second+h
+                    my u = $a[left]
+                    my w = $a[right]
+                    &a[left] = c*u-s*w
+                    &a[right] = s*u+c*w
+                if vectors:
+                    my start = i*n
+                    my other = j*n
+                    for h in 0..<n:
+                        my u = $v[start+h]
+                        my w = $v[other+h]
+                        &v[start+h] = c*u-s*w
+                        &v[other+h] = s*u+c*w
+                &changed = true
+        if not $changed:
+            &done = true
+            last
+        check_values $diag
+        &sweeps = sweep+1
+    if not $done: builtin::abort "stats: symmetric eigensolver did not converge"
+    finish $diag $v $sweeps scale
+
+pub symmetric_eigen rows = decompose true rows
+pub symmetric_eigenvalues rows = (decompose false rows).values
+
+my check_system(e:eigen_system) =
+    my n = same_length e.values e.axes
+    if n == 0: builtin::abort "stats: empty eigensystem"
+    check_values e.values
+    for axis in e.axes:
+        same_length e.values axis
+        check_values axis
+    n
+
+my extreme(x:float) =
+    my a = magnitude x
+    a > 1.0e250 or (a > 0.0 and a < 1.0e-250)
+
+// For extreme spectra several individually unrepresentable products
+// can have a representable sum. Round the complete cell just once.
+my exact_cell(i:int, j:int, e:eigen_system, values:list float) =
+    my term a h =
+        my u = e.axes[h]
+        if u[i] == 0.0 or u[j] == 0.0: a
+        else: a+(units u[i])*(units u[j])*(units values[h])
+    ratio ((0..<builtin::length values).fold 0 term) (unit*unit*unit)
+
+// Evaluate a scalar function once on each eigenvalue. Multiply the
+// two components together first so both triangles agree bit for bit.
+pub eigen_transform f (e:eigen_system) =
+    my n = check_system e
+    my values = e.values.map f
+    check_values values
+    my wide = values.fold false (\ok x -> ok or extreme x)
+    my cell i j =
+        my term a h =
+            my u = e.axes[h]
+            accumulate a: u[i]*u[j]*values[h]
+        my (v,c) = (0..<n).fold (0.0,0.0) term
+        if wide and (not finite (v+c) or magnitude(v+c) < 1.0e-250): exact_cell i j e values
+        else: v+c
+    my row i:array float =
+        my xs = (0..<n).map: \j -> cell i j
+        check_values xs
+        [..xs]
+    my out:array (array float) = [..((0..<n).map row)]
+    out
+
+pub reconstruct_symmetric e = eigen_transform (\x -> x) e
+
+my retained(tolerance:float, e:eigen_system) =
+    if not finite tolerance or tolerance < 0.0: builtin::abort "stats: invalid spectral tolerance"
+    my peak = maximum: e.values.map magnitude
+    my keep x = magnitude x > 0.0 and (tolerance == 0.0 or magnitude(x)/peak > tolerance)
+    e.values.map keep
+
+pub eigen_rank tolerance (e:eigen_system) =
+    check_system e
+    my mask = retained tolerance e
+    mask.fold 0 (\count ok -> if ok: count+1 else: count)
+
+my exact_coefficient(v:list float, b:list float, eigenvalue:float) =
+    my term a i = a+(units v[i])*(units b[i])
+    ratio ((0..<builtin::length b).fold 0 term) (unit*(units eigenvalue))
+
+// Least-squares solution with all discarded coordinates set to zero.
+pub eigen_solve tolerance (b:list float) (e:eigen_system) =
+    my n = check_system e
+    same_length e.values b
+    check_values b
+    my mask = retained tolerance e
+    my wide = b.fold false (\ok x -> ok or extreme x)
+    my coeff h =
+        my value = e.values[h]
+        if not mask[h]: 0.0
+        else if wide: exact_coefficient e.axes[h] b value
+        else: (inner e.axes[h] b)/value
+    my coefficients = (0..<n).map coeff
+    check_values coefficients
+    my cell j =
+        my term a h = accumulate a: coefficients[h]*e.axes[h][j]
+        my (s,c) = (0..<n).fold (0.0,0.0) term
+        s+c
+    my result = (0..<n).map cell
+    check_values result
+    result

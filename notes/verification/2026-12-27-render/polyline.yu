@@ -1,0 +1,9 @@
+use std::mark::drawing::*
+use std::mark::plot::*
+
+my lissajous(t: float) = pt(31000+22500*cos_deg(3*t), 17300-9420*sin_deg(2*t))
+my points = samples 2048 0 360 lissajous
+my picture = drawing 62000 34000:
+    draw: polyline points
+    draw: arc(pt(8000,8000), 4000, -20, 280)
+say picture.contents

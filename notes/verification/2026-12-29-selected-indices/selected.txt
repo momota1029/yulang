@@ -1,0 +1,12 @@
+prepared-vary  0.227 (0.206–0.361) → 0.059 (0.042–0.380)  -74.21%  paired -0.165 ms  shorter 127/128  resampled [-75.36, -72.79]%
+prepared-offset  0.228 (0.207–0.573) → 0.059 (0.044–0.115)  -74.13%  paired -0.168 ms  shorter 128/128  resampled [-75.37, -72.34]%
+prepared-opposite  0.277 (0.240–0.392) → 0.068 (0.051–0.251)  -75.28%  paired -0.208 ms  shorter 128/128  resampled [-76.99, -73.38]%
+prepared-minus  0.245 (0.218–0.436) → 0.067 (0.047–0.277)  -72.82%  paired -0.177 ms  shorter 127/128  resampled [-73.95, -71.22]%
+prepared-negative  0.266 (0.218–0.512) → 0.073 (0.047–0.141)  -72.50%  paired -0.183 ms  shorter 128/128  resampled [-73.37, -69.10]%
+prepared-boolean  0.221 (0.193–0.407) → 0.118 (0.097–0.201)  -46.75%  paired -0.105 ms  shorter 128/128  resampled [-48.46, -45.62]%
+prepared-mask  0.056 (0.041–0.161) → 0.055 (0.039–0.144)  -1.89%  paired -0.001 ms  shorter 68/128  resampled [-6.29, +5.12]%
+prepared-down  0.059 (0.031–0.122) → 0.057 (0.036–0.160)  -2.11%  paired +0.000 ms  shorter 61/128  resampled [-5.96, +4.27]%
+prepared-fold  0.060 (0.040–0.357) → 0.063 (0.043–1.127)  +6.07%  paired +0.002 ms  shorter 54/128  resampled [+0.49, +13.43]%
+prepared-match  0.039 (0.027–0.094) → 0.039 (0.028–0.085)  -2.09%  paired -0.000 ms  shorter 66/128  resampled [-5.79, +3.20]%
+prepared-bits  0.059 (0.042–0.144) → 0.057 (0.042–0.122)  -2.59%  paired -0.002 ms  shorter 74/128  resampled [-8.13, +4.27]%
+prepared-each  0.116 (0.109–0.169) → 0.120 (0.108–0.555)  +3.15%  paired +0.003 ms  shorter 45/128  resampled [+2.17, +3.58]%

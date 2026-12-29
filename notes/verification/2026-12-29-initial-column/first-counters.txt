@@ -1,0 +1,10 @@
+deferred-131072.yu local=131072 native=131071 stops=0 checked=0 grouped=131072 copied=0
+deferred-32768.yu local=32768 native=32767 stops=0 checked=0 grouped=32768 copied=0
+packed-131072.yu local=131072 native=131072 stops=0 checked=0 grouped=262127 copied=0
+skipped-131072.yu local=131072 native=0 stops=0 checked=0 grouped=131072 copied=0
+arg.yu local=1048576 native=983039 stops=0 checked=65536 grouped=131072 copied=10
+arrange.yu local=1048576 native=983039 stops=0 checked=65536 grouped=196608 copied=10
+center.yu local=1048576 native=983039 stops=0 checked=65536 grouped=196608 copied=10
+positions.yu local=1114240 native=1015890 stops=1 checked=65536 grouped=196591 copied=10
+current.yu local=72768 native=72768 stops=0 checked=0 grouped=218280 copied=0
+lazy.yu local=72768 native=72766 stops=0 checked=0 grouped=145530 copied=0

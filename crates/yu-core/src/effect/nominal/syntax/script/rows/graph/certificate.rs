@@ -32,6 +32,17 @@ mod shared;
 pub(super) mod stages;
 mod state;
 
+impl crate::effect::nominal::syntax::script::Script {
+    fn collector_steps(&self) -> Vec<crate::recursive::branch::Step> {
+        use crate::effect::nominal::syntax::script::Event;
+        self.code
+            .replay_assignments(&self.steps, |i| {
+                matches!(self.publish.get(i), Some(Event::Private))
+            })
+            .expect("prepared assignments must match the executable image")
+    }
+}
+
 impl Graph {
     fn report_edges(&self) -> Vec<(Id, Id, &[Key])> {
         let mut rows = Vec::new();

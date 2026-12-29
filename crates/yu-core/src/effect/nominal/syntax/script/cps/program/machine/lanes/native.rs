@@ -9,7 +9,7 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{FuncId, Linkage, Module, default_libcall_names};
 
-pub(super) mod emit;
+pub(in super::super) mod emit;
 
 #[derive(Default)]
 pub(super) struct Cache(Vec<Entry>);
@@ -183,13 +183,15 @@ impl Executable {
 
 // The module owns the code and all the memory used by its entry point.
 // Neither traversal nor local-loop sites expose an entry to the VM.
-pub(super) struct Function {
+pub(in super::super) struct Function {
     module: Option<JITModule>,
     id: FuncId,
 }
 
 impl Function {
-    pub(super) fn new(compile: impl FnOnce(&mut JITModule) -> Option<FuncId>) -> Option<Self> {
+    pub(in super::super) fn new(
+        compile: impl FnOnce(&mut JITModule) -> Option<FuncId>,
+    ) -> Option<Self> {
         let builder = JITBuilder::with_flags(
             &[("opt_level", "speed"), ("enable_verifier", "true")],
             default_libcall_names(),
@@ -207,7 +209,7 @@ impl Function {
         })
     }
 
-    pub(super) fn pointer(&self) -> Option<*const u8> {
+    pub(in super::super) fn pointer(&self) -> Option<*const u8> {
         Some(self.module.as_ref()?.get_finalized_function(self.id))
     }
 }

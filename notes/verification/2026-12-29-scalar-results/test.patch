@@ -1,0 +1,57 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm/tests.rs b/crates/yu-core/src/recursive/branch/vm/tests.rs
+index 25e170ff7c..3994ffa25b 100644
+--- a/crates/yu-core/src/recursive/branch/vm/tests.rs
++++ b/crates/yu-core/src/recursive/branch/vm/tests.rs
+@@ -676,3 +676,52 @@ fn live_tags_preserve_owners_and_boundary_indices() {
+     assert!(size_of::<Atom>() < size_of::<(Option<Key>, Value)>());
+     eprintln!("Slot {} B, Atom {} B", size_of::<Slot>(), size_of::<Atom>());
+ }
++
++#[cfg(feature = "syntax")]
++#[test]
++fn result_writes_replace_tags_and_restore_the_exact_prior_payload() {
++    let values = [
++        Value::float(-0.0),
++        Value::float(0.0),
++        Value::Float(0x7ff8_0000_0000_0042),
++        Value::Float(0xfff8_0000_0000_0077),
++        Value::Bit(true),
++        Value::Bit(false),
++        Value::Text("座標".into()),
++        Value::Num(num_bigint::BigInt::from(1) << 300usize),
++        Value::Rat(super::super::Rational::new(1.into(), 3.into()).unwrap()),
++    ];
++    let tag = LiveTag::new(Key {
++        owner: usize::MAX,
++        tag: usize::MAX,
++    });
++    for original in &values {
++        for prior_tag in [None, Some(tag.clone())] {
++            let prior = Atom {
++                tag: prior_tag,
++                value: original.clone(),
++            };
++            for first in &values {
++                let mut cells = [Slot::Atom(prior.clone()), Slot::scalar(Value::Bit(false))];
++                let mut choices = choices::Choices::default();
++                choices.offer(0..2, 0, 1, true, 4, Default::default());
++                for next in std::iter::once(first).chain(&values) {
++                    choices
++                        .destination(&mut cells, 0)
++                        .unwrap()
++                        .store_result(next.clone());
++                    let live = cells[0].atom().unwrap();
++                    assert!(live.tag.is_none());
++                    assert_eq!(&live.value, next);
++                }
++                assert!(choices.resolve(2, true, &mut cells).is_none());
++                let restored = cells[0].atom().unwrap();
++                assert_eq!(restored.tag, prior.tag);
++                assert_eq!(restored.value, prior.value);
++            }
++        }
++    }
++    let mut cell = Slot::List(lists::List::one(Value::Bit(true)));
++    cell.store_result(Value::float(-0.0));
++    assert_eq!(cell.take().unwrap().value, Value::float(-0.0));
++}

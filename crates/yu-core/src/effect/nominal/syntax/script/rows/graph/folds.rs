@@ -1,6 +1,9 @@
 //! §6.3. Project the associated output of Fold or Index. Include
 //! transitive sharing through those outputs. See Fresh.RoleDemand.order.
 use super::*;
+
+#[cfg(test)]
+mod report;
 use crate::method::demand::{Bounds, Demand, origin_groups};
 
 impl Graph {
@@ -85,13 +88,23 @@ impl Graph {
     // both reach the next call. The receiver is evaluated before the
     // seed, and only supplying the callback invokes either stage.
     pub(in super::super) fn fold_method(&mut self, source: Id, result: Id) {
+        #[cfg(test)]
+        let before = report::begin(self, source);
         let item = self.fold_item(source);
+        // Expose a known item before decomposing the step. Keep the
+        // deferred lookup as well, for instance selection and sharing.
+        if let Some(&center) = self.lists.get(&source) {
+            self.flow(center, item);
+        }
         let seed = self.callable(result);
         let step = self.callable(seed.output);
         let first = self.callable(step.input);
         let last = self.callable(first.output);
         self.flow(seed.input, step.output);
         self.flow(last.output, step.output);
+        // FoldBounds.fits_iff. Both the seed and the callback result
+        // supply lower bounds before the domain or a use constrains it.
+        self.note_branch_join(step.output);
         self.flow(step.output, first.input);
         self.flow(item, last.input);
         // The receiver and seed are outside the loop. The final
@@ -99,6 +112,10 @@ impl Graph {
         self.repeated.insert(step.latent);
         self.include(first.latent, step.latent);
         self.include(last.latent, step.latent);
+        #[cfg(test)]
+        if let Some(before) = before {
+            before.finish(self, source, result, item);
+        }
     }
 }
 
@@ -265,6 +282,7 @@ pub(super) fn group(
                 (None, b) => upper = Some(b.clone()),
                 (Some(ItemBound::Scalar(a)), ItemBound::Scalar(b)) => *a = a.meet(*b),
                 (Some(ItemBound::Nominal(a)), ItemBound::Nominal(b)) if a.owner == b.owner => (),
+                (Some(ItemBound::Views(a)), ItemBound::Views(b)) => a.extend(b.iter().cloned()),
                 _ => return None,
             }
         }

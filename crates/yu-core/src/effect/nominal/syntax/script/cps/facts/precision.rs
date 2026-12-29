@@ -29,7 +29,7 @@ pub(super) struct Uses {
     // Exact calls need no such conversion in isolation. Revisit them
     // only if another instantiation uses the same source operation.
     checked: Vec<(Site, Option<usize>, Limits)>,
-    pending: Vec<(Site, Option<usize>, [Input; 2])>,
+    pending: Vec<(Site, Option<usize>, [Input; 2], Option<Base>)>,
     collections: Vec<(Site, Option<usize>, Option<[Input; 2]>)>,
 }
 
@@ -127,7 +127,9 @@ impl Capture {
                 .checked
                 .push((key(), self.active, Limits::new(actual, required)));
         } else if let (Some(a), Some(b)) = (Input::from_data(left), Input::from_data(right)) {
-            self.uses.pending.push((key(), self.active, [a, b]));
+            self.uses
+                .pending
+                .push((key(), self.active, [a, b], selected));
         }
     }
 }
@@ -156,9 +158,12 @@ impl Uses {
             self.checked
                 .push((site, visit, Limits::new(Base::Int, required)));
         }
-        for (site, visit, [left, right]) in self.pending {
+        for (site, visit, [left, right], selected) in self.pending {
             if let (Some((a, x)), Some((b, y))) = (left.resolve(mask), right.resolve(mask)) {
-                let range = Limits::new(larger(a, b), larger(x, y));
+                // Deferred inputs still participate in the shared demand.
+                let actual = larger(x, y);
+                let required = selected.map_or(actual, |w| larger(actual, w));
+                let range = Limits::new(larger(a, b), required);
                 sites.entry(site.clone()).or_insert(Limits {
                     floor: Base::Int,
                     ceiling: Base::Float,

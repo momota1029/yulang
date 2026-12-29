@@ -34,19 +34,19 @@ struct Targets {
 }
 
 impl Targets {
-    fn assign(&mut self, key: Option<&str>, prefix: &str) -> String {
+    fn assign(&mut self, key: &str, prefix: &str) -> String {
         // A label declares a handle in the file's scope. Bare names like
         // "result", "label" or "theorem" would shadow imported bindings.
-        let name = key
-            .filter(|key| {
-                !key.is_empty()
-                    && key.len() <= 64
-                    && key
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"_-:.".contains(&b))
-            })
-            .map(|key| key.replace([':', '-', '.'], "_"))
-            .unwrap_or_else(|| "item".to_owned());
+        let name = if !key.is_empty()
+            && key.len() <= 64
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_-:.".contains(&b))
+        {
+            key.replace([':', '-', '.'], "_")
+        } else {
+            "item".to_owned()
+        };
         let base = match name.split_once('_') {
             Some((
                 "eq" | "fig" | "tab" | "tbl" | "thm" | "sec" | "def" | "lem" | "prop" | "rem"
@@ -122,19 +122,13 @@ pub(super) fn render(
         ..Renderer::default()
     };
     let mut render = renderer();
-    let equations: Vec<_> = blocks
-        .iter_mut()
-        .map(|b| {
-            if slides || b.kind != "equation" {
-                return None;
-            }
-            let translated = render.catalog.equation(b.text);
-            b.numbered = translated.is_ok();
-            Some(translated)
-        })
-        .collect();
     let mut targets = Targets::default();
     for block in &mut blocks {
+        // Reserve names before translating even the first display. This
+        // also permits two valid equations to refer to each other.
+        if !slides && block.kind == "equation" {
+            block.numbered = true;
+        }
         let frame = slides && slides::is_frame(block);
         if frame {
             block.label = slides::frame_label(block);
@@ -146,11 +140,11 @@ pub(super) fn render(
                 .and_modify(|v| *v = None)
                 .or_insert_with(|| {
                     if frame {
-                        Some(targets.assign(Some(key), "frm"))
+                        Some(targets.assign(key, "frm"))
                     } else {
                         (!slides && block.numbered).then(|| {
                             let kind = match block.statement.unwrap_or(block.kind) {
-                                "equation" => "eq",
+                                "equation" | "subequations" => "eq",
                                 "theorem" => "thm",
                                 "definition" => "def",
                                 "lemma" => "lem",
@@ -161,12 +155,22 @@ pub(super) fn render(
                                 _ if block.level > 0 => "sec",
                                 _ => "ref",
                             };
-                            targets.assign(Some(key), kind)
+                            targets.assign(key, kind)
                         })
                     }
                 });
         }
+        if !slides {
+            for key in block.branches.iter().filter_map(|r| r.key) {
+                render
+                    .labels
+                    .entry(key)
+                    .and_modify(|v| *v = None)
+                    .or_insert_with(|| Some(targets.assign(key, "eq")));
+            }
+        }
     }
+    let equations = render.prepare_equations(&mut blocks);
     if slides && tex.contains(r"\begin{equation}") {
         // The frame scanner already knows what was quoted, commented out
         // or kept literal. Only actual successful displays may own links.
@@ -184,20 +188,20 @@ pub(super) fn render(
             let Some(display) = math::delimited(raw) else {
                 continue;
             };
-            let (label, _) = slides::equation_label(display.inner);
-            let id = targets.assign(label, "eq");
-            if let Some(key) = label {
-                render
-                    .labels
-                    .entry(key)
-                    .and_modify(|v| *v = None)
-                    .or_insert_with(|| f.reason.is_none().then(|| id.clone()));
-            }
+            // An unlabelled equation already advances the native counter
+            // through \numbered. Do not invent a public name for it.
+            let (Some(key), _) = slides::equation_label(display.inner) else {
+                continue;
+            };
+            let id = targets.assign(key, "eq");
+            render
+                .labels
+                .entry(key)
+                .and_modify(|v| *v = None)
+                .or_insert_with(|| f.reason.is_none().then(|| id.clone()));
             if f.reason.is_none() {
-                if let Some(key) = label {
-                    render.equation_keys.insert(key);
-                }
-                render.slide_equations.insert(f.span.start, (label, id));
+                render.equation_keys.insert(key);
+                render.slide_equations.insert(f.span.start, (key, id));
             }
         }
     }
@@ -229,6 +233,19 @@ pub(super) fn render(
             if !anchors.is_empty() {
                 item["equations"] = json!(anchors);
             }
+        }
+        if !slides && !block.branches.is_empty() {
+            let anchors: Vec<_> = block
+                .branches
+                .iter()
+                .enumerate()
+                .filter_map(|(i, row)| {
+                    let key = row.key?;
+                    let id = render.labels[key].as_ref()?;
+                    Some(json!({"label":key, "target":id, "row":i}))
+                })
+                .collect();
+            item["equations"] = json!(anchors);
         }
         if let Some(k) = block.label {
             item["label"] = json!(k);
@@ -296,6 +313,8 @@ pub(super) fn render(
     Ok(json!({"source":source,"map":map}))
 }
 
+type Labels<'a> = BTreeMap<&'a str, Option<String>>;
+
 #[derive(Default)]
 struct Renderer<'a> {
     tex: &'a str,
@@ -304,10 +323,10 @@ struct Renderer<'a> {
     style: beamer::Style,
     item: usize,
     formulas: Vec<Formula>,
-    labels: BTreeMap<&'a str, Option<String>>,
+    labels: Labels<'a>,
     presentation: bool,
     equation_keys: BTreeSet<&'a str>,
-    slide_equations: BTreeMap<usize, (Option<&'a str>, String)>,
+    slide_equations: BTreeMap<usize, (&'a str, String)>,
     keys: BTreeSet<String>,
     unresolved: BTreeSet<String>,
     review: BTreeSet<&'static str>,
@@ -315,6 +334,58 @@ struct Renderer<'a> {
 }
 
 impl Renderer<'_> {
+    // A display that remains literal cannot own a live link. Withdraw
+    // its provisional handle and all transitive dependents, visiting
+    // each directed edge at most once. Do not discard a valid cycle.
+    fn prepare_equations(
+        &mut self,
+        blocks: &mut [scan::Block<'_>],
+    ) -> Vec<Option<Result<formula::Translation, String>>> {
+        let mut dependents = BTreeMap::<String, Vec<usize>>::new();
+        let mut failed = Vec::new();
+        let mut results: Vec<_> = blocks
+            .iter()
+            .enumerate()
+            .map(|(i, b)| {
+                if self.presentation {
+                    return None;
+                }
+                let result = match b.kind {
+                    "equation" => self.catalog.equation(b.text, &self.labels),
+                    "subequations" => self.catalog.branches(b.text, &b.branches, &self.labels),
+                    _ => return None,
+                };
+                if let Ok(body) = &result {
+                    for label in &body.references {
+                        dependents.entry(label.clone()).or_default().push(i);
+                    }
+                } else {
+                    failed.push(i);
+                }
+                Some(result)
+            })
+            .collect();
+        while let Some(i) = failed.pop() {
+            blocks[i].numbered = false;
+            let keys = blocks[i]
+                .label
+                .into_iter()
+                .chain(blocks[i].branches.iter().filter_map(|r| r.key));
+            for key in keys {
+                let Some(id) = self.labels.get_mut(key).and_then(Option::take) else {
+                    continue;
+                };
+                for j in dependents.remove(&id).unwrap_or_default() {
+                    if matches!(results[j], Some(Ok(_))) {
+                        results[j] = Some(Err(format!("unresolved formula reference: {id}")));
+                        failed.push(j);
+                    }
+                }
+            }
+        }
+        results
+    }
+
     fn block(
         &mut self,
         out: &mut String,
@@ -345,8 +416,9 @@ impl Renderer<'_> {
                 self.inline(out, extra);
             }
         } else if let Some(name) = b.statement {
-            if b.numbered || name == "proof" {
-                out.push_str(&format!("\\{name}{id}{{\n"));
+            let argument = b.numbered || name == "proof";
+            if argument {
+                out.push_str(&format!("\\{name}{id}"));
             } else {
                 // The draft uses the Japanese article class. A starred
                 // statement must not advance its next numbered neighbour.
@@ -362,18 +434,26 @@ impl Renderer<'_> {
                     _ => unreachable!("known statement"),
                 });
             }
+            let indented = argument && b.body_on_next_line;
+            if argument && !indented {
+                out.push_str("{\n");
+            }
+            let start = out.len();
+            let first = self.formulas.len();
             if let Some(title) = b.title {
                 out.push('（');
                 self.inline(out, title);
                 out.push_str("） ");
             }
             self.inline(out, b.text);
-            if b.numbered || name == "proof" {
+            if indented {
+                indent_argument(out, start, &mut self.formulas[first..]);
+            } else if argument {
                 out.push_str("\n}");
             }
         } else if b.kind == "align*" {
             let raw = b.original.trim();
-            let result = self.catalog.alignment(raw, "align*");
+            let result = self.catalog.alignment(raw, "align*", &self.labels);
             self.write_formula(
                 out,
                 math::Delimited {
@@ -390,7 +470,11 @@ impl Renderer<'_> {
                 math::Delimited {
                     raw: b.original.trim(),
                     inner: b.text,
-                    kind: "equation",
+                    kind: if b.branches.is_empty() {
+                        "equation"
+                    } else {
+                        "subequations"
+                    },
                 },
                 result,
                 &id,
@@ -407,6 +491,58 @@ impl Renderer<'_> {
             self.literal(out, b.original);
         } else {
             self.literal_with_math(out, b.original, "unsupported block");
+        }
+    }
+}
+
+// TeX displays can introduce several lines in the middle of a statement.
+// Each mapped endpoint follows its line, including macro names inside a display.
+fn indent_argument(out: &mut String, start: usize, formulas: &mut [Formula]) {
+    let body = out.split_off(start);
+    let mut from = start;
+    let mut lines = Vec::new();
+    let mut gap = false;
+    let mut display = false;
+    for line in body.split('\n') {
+        // Inline rendering has folded TeX line ends to ordinary spaces.
+        // Keep explicit non-breaking spaces and the gaps around displays.
+        let text = line.trim_start_matches(' ');
+        let begin = from + line.len() - text.len();
+        from += line.len() + 1;
+        if text.is_empty() {
+            gap = true;
+            continue;
+        }
+        if lines.is_empty() {
+            out.push(':');
+        } else if gap {
+            out.push('\n');
+        }
+        gap = false;
+        out.push_str("\n    ");
+        if display && text != "$$" {
+            out.push_str("    ");
+        } else if text == "$$" || text.starts_with("$$:") {
+            display = !display;
+        }
+        lines.push((begin, out.len()));
+        out.push_str(text.trim_end_matches(' '));
+    }
+    if lines.is_empty() {
+        // A comment-only argument still supplies one empty document.
+        out.push_str("{}");
+        return;
+    }
+    let position = |at| {
+        let (before, after) = lines[lines.partition_point(|&(begin, _)| begin <= at) - 1];
+        after + (at - before)
+    };
+    for formula in formulas {
+        for span in
+            std::iter::once(&mut formula.span).chain(formula.uses.iter_mut().map(|u| &mut u.span))
+        {
+            span.yu_start = position(span.yu_start);
+            span.yu_end = position(span.yu_end);
         }
     }
 }

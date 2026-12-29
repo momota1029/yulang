@@ -1,16 +1,19 @@
-# 注釈のある行列を Yulang で扱う
+# 注釈のある行列を Yuami で扱う
 
 `std::bioc` は [Bioconductor](https://bioconductor.org/) のデータ構造と計算のうち、
 行列・注釈・観測の対応、主成分分析、整数区間などを扱う。以下の例では架空の地点と測定器を使う。
-Yulang の実行例は標準ライブラリを使う。[HDF5](hdf5.md) の実ファイルを
+Yuami の実行例は標準ライブラリを使う。[HDF5](hdf5.md) の実ファイルを
 直接開く例ではネイティブ版の `hdf5` 機能を有効にする。独立した変換ツールは
 Rust 版と h5py・NumPy を使う Python 版から選べる。
 R のオブジェクトや S4 の継承関係は移植しない。
 
+R の関数名や分割の設定名から探すには [MatrixGenerics](matrix-generics.md)、
+[PCAtools](pcatools.md)、[bluster](bluster.md) の索引を参照。
+
 実験と PCAtools では **行が特徴量、列がサンプル**。行・列・測定行列の位置は 0 から数える。
 以下は地点 `c` と `a` をこの順に取り、各測定値と地点の注釈を一緒に表示する例。
 
-```yulang
+```yuami
 use std::bioc::*
 use std::bioc::matrix::*
 
@@ -37,6 +40,7 @@ R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応�
 | 目的 | モジュール | 実行例 |
 | --- | --- | --- |
 | 同じ行・列を持つ複数の行列、注釈の整列 | `std::bioc` | [experiments.yu](experiments.yu) |
+| ID での部分選択、別表の注釈を追加、同じ地点の反復観測 | `std::bioc` ほか | [手引き](annotations.md)、[annotations.yu](annotations.yu) |
 | 疎行列・遅延行列を注釈とまとめて選択、結合 | `std::bioc::views` | [手引き](views.md)、[views.yu](views.yu) |
 | 次元削減の座標、別の特徴量を持つ行列 | `std::bioc::single_cell` | [experiments.yu](experiments.yu) |
 | 測定ごとに列が異なる場合の対応、反復測定 | `std::bioc::multi_assay` | [multi_assay.yu](multi_assay.yu) |
@@ -57,18 +61,39 @@ R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応�
 | PCAtools 形式の特徴量ファイル、行 ID による予測 | `std::bioc::pcatools_file` | [手引き](files.md#特徴量が行のファイル)、[files/feature_pca.yu](files/feature_pca.yu) |
 | PCAtools 形式の PCA、成分数の選択、後続サンプルの射影 | `std::bioc::pcatools` | [手引き](pcatools.md)、[pcatools.yu](pcatools.yu) |
 | 点・主成分得点の最近傍、半径内の点、相互近傍 | `std::bioc::neighbors` | [手引き](neighbors.md)、[新しい地点の照合](neighbors.yu) |
+| 地図に残った近傍、離れた点・近づいた点の順位、同順位による一致率の幅 | `std::bioc::manifold` | [近傍の保存を調べる](manifold.md) |
+| 同じ行を使う地図、近傍の入れ替わり、順位と一致率の図 | `std::mark::manifold` | [地図を左右に並べて読む](maps.md) |
+| 回転・反転と縮尺、目印の重み、対応を入れ替える検定 | `std::bioc::procrustes` | [二つの配置を重ねる](procrustes.md) |
+| 道沿いの距離と経路、Isomap、代表点の自動選択と追加点の投影 | `std::bioc::isomap` | [曲がった道を展開する](isomap.md) |
+| t-SNE、近傍の確率と勾配、座標の初期値と途中からの再開 | `std::bioc::tsne` | [t-SNE で近所を描く](tsne.md) |
+| 2 次元 t-SNE の疎な近傍と四分木による近似 | `std::bioc::barnes_hut` | [Barnes–Hut 法](tsne.md#遠い点をまとめる) |
+| UMAP の重み付きグラフ、スペクトル初期配置と追加点の投影 | `std::bioc::umap` | [UMAP の近さを調べて配置する](umap.md) |
 | 近傍グラフ・共有近傍グラフの疎な隣接行列 | `std::bioc::graphs` | [手引き](neighbors.md#近傍をグラフにする) |
+| 近傍を数歩たどったときの到達確率、隣り合う群の結合 | `std::bioc::walktrap` | [Walktrap](walktrap.md) |
+| グラフの分割、群の境目と対応の比較、群別集計 | `std::bioc::communities`、`std::bioc::bluster` | [手引き](clusters.md)、[6 地点の集計](clusters.yu) |
+| 混合表の距離と主座標、距離の再現誤差 | `std::stats::gower`、`std::stats::ordination` | [Gower 距離](../stats/gower.md)、[主座標分析](../stats/ordination.md)、[図書館の図](../yumark_statistics/ordination.yu) |
+| 大きな表で代表点だけを使い、他の点への投影を確かめる | `std::stats::distance`、`std::stats::ordination` | [行番号による距離](../stats/clustering.md#自作の距離を渡す)、[代表点](../stats/ordination.md#代表点で軸を決め必要な行だけを投影する)、[展示室の図](../yumark_statistics/landmarks.yu) |
+| 群数の候補と参照分布の比較 | `std::stats::gap`、`std::mark::clusters` | [Gap 統計量](../stats/gap.md)、[週末の利用者数](../yumark_statistics/gap.yu) |
+| 条件を変えた分割と、行を引き直したときの安定性 | `std::bioc::stability` | [手引き](stability.md)、[Ward 法での比較](stability.yu) |
+| 複数の分割に共通する群、投票と重心の再分割 | `std::bioc::ensemble` | [手引き](ensemble.md)、[8 地点の比較](ensemble.yu) |
+| 両軸の並べ替え、樹形図、値付きヒートマップ | `std::bioc::ensemble`、`std::mark::clusters` | [手引き](heatmaps.md)、[9 地点の増減](../yumark_statistics/clustered_matrix.yu) |
+| k-means++、データを分けて中心を更新するミニバッチ k-means | `std::bioc::minibatch` | [手引き](minibatch.md)、[CSV を読みながら学習する](files/minibatch.yu) |
+| 群の数を指定せず、各群を代表する観測を探す | `std::bioc::affinity` | [アフィニティ伝播](affinity.md) |
+| 似た観測の配置、区画ごとの件数・成分・隣接距離 | `std::bioc::som`、`std::mark::clusters` | [自己組織化マップ](som.md)、[自転車の増減](../yumark_statistics/som.yu) |
+| 件数の内訳で分け、群ごとの確率を新しい行に返す | `std::bioc::dmm` | [ディリクレ多項分布の混合モデル](dmm.md) |
+| 主成分上のグラフ、シルエット幅と近傍純度、異なる分割の対応を示す帯 | `std::mark::clusters` | [通行量から地点を分ける](../yumark_statistics/README.md#通行量から地点を分ける) |
 | 寄与率、得点と負荷量、相関の作図 | `std::mark::pcatools` | [YuMark 原稿](../yumark_statistics/pcatools.yu) |
+| 群の囲み線、複数の主成分で比べる負荷量とその二乗の内訳 | `std::mark::pcatools` | [手引き](pcatools.md#同じ項目を複数の軸で比べる)、[部屋の響き](../yumark_statistics/pcatools_profile.yu) |
 | 区間の重なり、被覆、連長圧縮 | `std::bioc::ranges`、`std::bioc::vectors` | [ranges.yu](ranges.yu) |
 | 連続する測定値・ラベルの圧縮、マスクでの選択と集計 | `std::bioc::vectors` | [手引き](vectors.md) |
 
 リポジトリのルートから実行する。
 
 ```sh
-cargo build --locked --release -p yu-core --features syntax --bin yulang
+cargo build --locked --release -p yu-core --features syntax --bin yuami
 out=${CARGO_TARGET_DIR:-target}
 for src in examples/bioc/*.yu; do
-  "$out/release/yulang" run "$src"
+  "$out/release/yuami" run "$src"
 done
 ```
 
@@ -96,7 +121,7 @@ done
 `kept` は解析に残した特徴量の個数を表す。同じ要約を文字列として使うときは
 `m.show`、`fit.show` を使う。得点は `fit.rotated`、負荷量は `fit.loadings` から取り出せる。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 use std::bioc::pcatools::*
 my m = sparsify [[1.0,2.0],[0.0,5.0]]
@@ -132,7 +157,7 @@ ID は空文字と重複を認めず、`"01"` と `"1"` は異なる。文字列
 [既存の統計関数](../stats/README.md)に渡せる。要素型が不変である点は
 [配列の仕様](../../spec/04b-arrays.md)を参照。`+` で連結した結果を再び配列にするには `[..xs]` を使う。
 
-```yulang
+```yuami
 use std::bioc::*
 use std::stats::multivariate::*
 
@@ -149,7 +174,8 @@ say xs[0]
   `row_ids`、`col_ids`、`assay_at`、`assay_array_at`、`experiment_size` は
   主たる実験を `as_experiment` で公開する型に `Assays` が提供する。
 - `with_row_data` と `with_col_data` は ID の集合が等しいことを確かめ、現在の順序へ整列する。
-  `add_assay`、`with_assay_at`、`select_assays` は行・列の順序を保つ。測定行列は最低 1 枚必要。
+- 既存の注釈に列を足すには [`annotate_features` と `annotate_samples`](annotations.md) を使う。
+- `add_assay`、`with_assay_at`、`select_assays` は行・列の順序を保つ。測定行列は最低 1 枚必要。
 - `e.subset_experiment rows cols` は全行列と両方の注釈を同時に切り出す。
   片方なら `take_features` と `take_samples` を使う。空の選択でも他方の軸の注釈は残る。
   実験内で ID が重複する選択は拒む。全 ID の並べ替えには `align_features` と `align_samples` を使う。
@@ -175,7 +201,7 @@ say xs[0]
 の `sampleMap` に当たる対応を、実験ごとに「この観測列は対象表の何行目か」で持つ。
 [例](multi_assay.yu)では地点が対象、各測定器の記録が観測列。地点 Q は一方で 2 回、もう一方で 1 回現れる。
 
-```yulang
+```yuami
 use std::bioc::*
 use std::bioc::multi_assay::*
 
@@ -233,7 +259,7 @@ say: common.experiment_at(0).assay_at 0
 `matrix_block rows cols source` は指定部分、`realize_matrix source` は全体を計算する。
 位置を指定するブロックでは同じ列を何度でも選べる。
 
-```yulang
+```yuami
 use std::bioc::matrix::*
 use std::bioc::delayed::*
 
@@ -256,7 +282,7 @@ say: m.fold_row_blocks 2 [] step
 この例では `flatten` がブロックの境界を 1 段だけ外すので、空の行は残る。
 `&next[0]` で先頭のブロックを差し替えても、元の `batches` はそのまま使える。
 
-```yulang
+```yuami
 my flatten blocks = blocks.fold []: \rows block -> rows+block
 my batches: list (list (list int)) = [[[3,4]],[],[[5],[],[6,7]]]
 say: batches[2][2][0]
@@ -281,7 +307,7 @@ say batches
 `range_ends` は開始位置 + 幅 − 1。`take_ranges` と `shift_ranges` で選択と平行移動ができる。
 座標そのものは任意の整数。区間番号と圧縮列内の位置は 0 から数える。
 
-```yulang
+```yuami
 use std::bioc::ranges::*
 use std::bioc::vectors::*
 
@@ -323,6 +349,13 @@ R・Python との照合、k-d 木と全探索の速度、HDF5 の変換、処理
 [一連の実行例](files.md#欠損のある地点を主成分得点で照合する)では、列の順序が違う
 2 枚の表から、各地点の観測数と最も近い基準点までの距離を出力する。
 
+[圧縮列・注釈・主成分の検査](../../notes/verification/2026-12-26-bioc-matrix-pca.md)に、
+公開名の数え方、R と比較した入力、囲み線に同じ頂点が繰り返し現れる場合の違いをまとめた。
+[群の分割と比較の検査](../../notes/verification/2026-12-27-bioc-clusters.md)には、
+近傍の境界、グラフの分割や混合モデルで R と違いが出た例、主座標の投影誤差と
+[実行手順](../../notes/verification/2026-12-27-bioc-clusters.md#最終版の検査)を記した。
+[ガイドの検査](../../tools/bioc/check_guide.py)では、公開名がそろっているかを調べ、
+掲載したコードを実行して出力例と照合する。
 [メソッドの検査](../../tools/bioc/check_methods.py)では同じ入力に対し、
 メソッドでの呼び出しと関数での呼び出し、または小さな表から直接求めた結果を比較する。
 配列・疎行列・遅延行列の同名メソッド、任意の `MatrixSource` で使える既定の実装、
@@ -330,7 +363,8 @@ R・Python との照合、k-d 木と全探索の速度、HDF5 の変換、処理
 
 ```sh
 out=${CARGO_TARGET_DIR:-target}
-python3 -B tools/bioc/check_methods.py "$out/release/yulang"
+python3 -B tools/bioc/check_guide.py "$out/release/yuami"
+python3 -B tools/bioc/check_methods.py "$out/release/yuami"
 ```
 
 `compressed_matrix` と `pca_result` の要約には各型の `impl Display` を使う。

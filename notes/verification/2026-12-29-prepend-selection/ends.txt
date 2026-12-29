@@ -1,0 +1,8 @@
+prepared-front  119.520 (91.037–157.760) → 0.748 (0.521–1.446)  -99.37%  paired -118.563 ms  shorter 32/32  resampled [-99.46, -99.28]%
+prepared-spread  115.087 (93.302–154.634) → 0.674 (0.497–1.411)  -99.41%  paired -114.171 ms  shorter 32/32  resampled [-99.49, -99.32]%
+prepared-back  103.507 (91.138–115.366) → 0.027 (0.019–0.045)  -99.97%  paired -103.487 ms  shorter 32/32  resampled [-99.98, -99.97]%
+prepared-append  0.520 (0.441–0.833) → 0.527 (0.429–0.803)  +1.19%  paired -0.009 ms  shorter 18/32  resampled [-13.48, +9.96]%
+prepared-empty  108.144 (90.336–130.752) → 0.735 (0.509–1.253)  -99.32%  paired -107.582 ms  shorter 32/32  resampled [-99.45, -99.26]%
+prepared-none  69.892 (58.757–84.287) → 0.473 (0.338–1.093)  -99.32%  paired -69.431 ms  shorter 32/32  resampled [-99.38, -99.29]%
+prepared-offset  108.552 (88.320–152.669) → 0.985 (0.621–1.954)  -99.09%  paired -107.428 ms  shorter 32/32  resampled [-99.23, -99.00]%
+prepared-bit  84.690 (69.225–111.554) → 0.702 (0.502–1.162)  -99.17%  paired -83.968 ms  shorter 32/32  resampled [-99.31, -99.09]%

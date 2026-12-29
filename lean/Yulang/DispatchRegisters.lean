@@ -53,6 +53,17 @@ def recover (t : Tag) (selected : Option Base) : Tag :=
 
 theorem unchanged (t : Tag) : t.recover none = t := rfl
 
+/-- A known maximal bound cannot change, even when the selected key came
+from a more local specialization. An untagged value still needs lookup. -/
+theorem recover_maximal (t : Tag) (selected : Option Base)
+    (closed : t.key = some .bool ∨ t.key = some .str ∨ t.key = some .float) :
+    t.recover selected = t := by
+  cases selected with
+  | none => rfl
+  | some target =>
+    unfold recover
+    rcases closed with h | h | h <;> rw [h] <;> cases target <;> rfl
+
 theorem selected {t : Tag} {b : Base} (le : ∀ a, t.key = some a → a.below b) :
     (t.recover (some b)).key = some b := by
   simp only [recover]
@@ -72,6 +83,28 @@ theorem preserved {α} {v : Item α} {t : Tag} {b : Base}
   · split
     · exact ok
     · exact init
+
+/-- Indexing a homogeneous pack keeps its common key. The tags need
+not agree on eager vs lazy conversion. A single candidate key without
+evidence for every member is insufficient. -/
+theorem read_pack {α} {xs : List (Item α × Tag)} {b : Base}
+    (all : ∀ p ∈ xs, p.2.Holds p.1 ∧ p.2.key = some b)
+    (i : Nat) (ok : i < xs.length) :
+    (upper (some b)).Holds (xs[i].1) := by
+  obtain ⟨holds, equal⟩ := all xs[i] (List.getElem_mem ok)
+  generalize xs[i] = p at *
+  rcases p with ⟨v, t⟩
+  cases t with
+  | exact k =>
+    have h : v.kind = k := holds
+    have eq : k = b := Option.some.inj equal
+    change v.kind.below b
+    rw [h, eq]
+    exact Base.refl _
+  | upper key =>
+    have eq : key = some b := equal
+    subst key
+    exact holds
 
 def prepare (fixed : Bool) (t : Tag) := if fixed then t else upper none
 

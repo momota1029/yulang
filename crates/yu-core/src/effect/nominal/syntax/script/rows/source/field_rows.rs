@@ -44,7 +44,7 @@ impl Driver<'_> {
             return false;
         }
         let examine = || {
-            self.probe(&Env::default(), |s, _| {
+            self.probe(&Env::default(), site, |s, _| {
                 let mut id = s.stored_closure(value, site)?;
                 let required = s.g.row();
                 for bound in targets {
@@ -162,7 +162,7 @@ impl Source<'_, '_> {
                 }
                 Data::Partial(p) => (&p.local, p.target().references.as_slice()),
                 Data::Lambda(env, n, _) => {
-                    lambda = self.d.lambda_references.get(n);
+                    lambda = self.d.lambda_references.get(self.d.link, n);
                     (env.as_ref(), lambda.as_ref())
                 }
                 _ => return None,

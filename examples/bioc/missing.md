@@ -10,7 +10,7 @@
 `x` の平均は (0 + 6 + 3) / 3 = 3 になる。
 最後の行は、各列の観測値の平均でその列の欠損だけを埋める例。
 
-```yulang
+```yuami
 use std::stats::table::*
 use std::bioc::missing::*
 use std::bioc::delayed::*
@@ -55,7 +55,7 @@ say: (v.fill_masked_cols v.col_observed_means).realize
 | `a.with_missing rows cols` | 長さの等しい行番号と列番号の列。対応する位置を欠損とする。同じ座標の重複は 1 件 |
 | `a.with_missing_pattern pattern` | 同じ形の圧縮列。非ゼロ位置を欠損とする。値の符号や大きさは問わない |
 
-```yulang
+```yuami
 use std::bioc::missing::*
 use std::bioc::sparse::*
 use std::bioc::delayed::*
@@ -91,7 +91,7 @@ say: (m.fill_masked (-1.0)).realize
 `masked_transpose` は値と欠損位置を一緒に転置する。
 次の例の読み手は対角位置で停止するが、欠損位置を除く集計と変換は最後まで進む。
 
-```yulang
+```yuami
 use std::stats::*
 use std::stats::missing::*
 use std::bioc::delayed::*
@@ -159,7 +159,7 @@ say: block.masked_columns.col_observed_means
 各結果は `std::stats::missing` と共通の列で、`present` が真の位置だけ
 `values` を使う。`observed` で計算できた値だけを取り出せる。
 
-```yulang
+```yuami
 use std::stats::*
 use std::stats::missing::*
 use std::bioc::delayed::*
@@ -207,7 +207,7 @@ say: (m.row_observed_ranks.fill_masked (-1.0)).realize
 各位置の値が欠損ならその位置の重みも飛ばす。次の例では 2 列目の 100 は欠損で、
 最初と 3 列目の 0 はどちらも観測値。平均は (1×0 + 2×0 + 5×10) / (1+2+5) になる。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 use std::bioc::missing::*
 
@@ -252,7 +252,7 @@ say: x.row_observed_frequency_medians [1,99,3,4]
 観測値を一行または一列ずつ並べ替える。欠損位置の値は読み出さない。
 次の例では 9 を除外し、残る二つの 0 に重み 1 と 3 を対応させる。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 use std::bioc::missing::*
 use std::stats::weights::*

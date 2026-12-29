@@ -10,6 +10,7 @@ struct Choice {
     cost: u128,
     lines: usize,
     next: Reverse<usize>,
+    divisions: u32,
 }
 
 impl EnglishLines {
@@ -53,6 +54,7 @@ impl EnglishLines {
             cost: 0,
             lines: 0,
             next: Reverse(n),
+            divisions: 0,
         }); 2];
         let start = |i: usize| if i == 0 { 0 } else { pieces[i - 1].end };
         let mut fail = None;
@@ -82,23 +84,32 @@ impl EnglishLines {
                     break;
                 }
                 fits |= min <= room;
+                let divided = dash.is_some() || self.ends[j - 1].compound;
                 if min <= room
-                    && let Some(tail) = best[j][usize::from(dash.is_some())]
+                    && let Some(tail) = best[j][usize::from(divided)]
                 {
-                    let cost = 100 + self.badness(room, natural, shrink, stretch, last.hard);
+                    let divisions = if divided { tail.divisions + 1 } else { 0 };
+                    let cost = u128::from(self.balance.line)
+                        + self.badness(room, natural, shrink, stretch, last.hard);
                     for (prev, cell) in best[i].iter_mut().enumerate() {
-                        let penalty = if dash.is_none() {
+                        // In the second state one split precedes this
+                        // suffix, so at least one slot is already taken.
+                        if divided && divisions + prev as u32 > self.division_limit {
+                            continue;
+                        }
+                        let penalty = if !divided {
                             0
                         } else if prev == 0 {
-                            100
+                            self.balance.hyphen
                         } else {
-                            650
+                            self.balance.consecutive
                         };
                         let choice = Choice {
                             detached: tail.detached + usize::from(self.ends[i].keep),
-                            cost: tail.cost + cost + penalty,
+                            cost: tail.cost + cost + u128::from(penalty),
                             lines: tail.lines + 1,
                             next: Reverse(j),
+                            divisions,
                         };
                         if cell.is_none_or(|old| choice < old) {
                             *cell = Some(choice);
@@ -113,7 +124,7 @@ impl EnglishLines {
             }
         }
         let Some(first) = best[0][0] else {
-            let i = fail.ok_or(Error::Geometry)?;
+            let i = fail.ok_or(typeset::Error::NoPagination)?;
             let (columns, _) = self.minimum(pieces, i, i + 1);
             return Err(typeset::Error::TooWide {
                 paragraph,
@@ -135,7 +146,7 @@ impl EnglishLines {
                     .try_into()
                     .map_err(|_| Error::Overflow)?,
             });
-            prev = usize::from(self.ends[j - 1].dash.is_some());
+            prev = usize::from(self.ends[j - 1].dash.is_some() || self.ends[j - 1].compound);
             i = j;
         }
         Ok(typeset::Paragraph {

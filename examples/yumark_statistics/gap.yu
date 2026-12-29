@@ -1,0 +1,33 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::clusters::*
+use std::stats::gap::*
+use std::stats::cluster::*
+my visits = [[12.0,15],[15.0,13],[24.0,26],[29.0,32],
+             [39.0,35],[43.0,48],[56.0,56],[60.0,64],
+             [72.0,74],[77.0,80],[88.0,83],[96.0,98]]
+my split k x = (hclust_ward x).cut k
+my raw = gap_original 37 20 2 6 split visits
+my rotated = gap_statistic 37 20 2 6 split visits
+
+my reference = visits.gap_reference_plot 37 0 1
+my original_plot = raw.gap_plot
+my rotated_plot = rotated.gap_plot_at rotated.selected.first_se
+
+write_japanese(running="週末の利用者数", lines=45, manuscript::get())
+
+...
+
+\title: 比べる相手で群数はどう変わるか
+\abstract: 架空の図書館 12 館で土曜と日曜の利用者数を比べた。両日ともおおむね同じ人数が訪れる。利用規模の違いだけで群が分かれるのか、二通りの参照標本で調べた。
+
+\figure:comparison[横軸は土曜、縦軸は日曜の人数。青緑は観測、橙の輪は比較用に作った最初の標本]{\reference;}
+
+\comparison;の左は両日の範囲から独立に人数を選んだ。右は主成分の方向に沿って選び、土日の人数が一緒に増える傾向を残した。
+
+\figure:rawgap[土日を別々に選んだ場合の Gap。縦線は誤差の幅、橙は最初の山を基準に選んだ群数]{\original_plot;}
+
+\figure:rotgap[主成分の方向に沿って選んだ場合。群数を増やしても最初の値を上回らない]{\rotated_plot;}
+
+Ward 法で 1〜6 群を試し、各条件で 20 標本と比べた。\rawgap;では 2 群、\rotgap;では 1 群を選ぶ。土日の相関を考慮すると、大小二群に区切る根拠は弱い。

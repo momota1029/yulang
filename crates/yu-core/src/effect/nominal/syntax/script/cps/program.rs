@@ -13,6 +13,9 @@ mod builtin;
 use builtin::Builtin;
 mod columns;
 mod compile;
+mod debug;
+pub use debug::DebugProgram;
+pub use machine::{DebugFrame, DebugStop, DebugValue};
 #[cfg(not(target_family = "wasm"))]
 mod image;
 mod linear;
@@ -44,6 +47,9 @@ pub(super) struct Program {
     globals: usize,
     parents: Vec<u64>,
     permissions: Vec<Permission>,
+    // The same structural label can have a different grant at every
+    // parameter. Entries are indexed by that parameter's permission.
+    tag_permissions: TagPermissions,
     handlers: Vec<Handler>,
     operands: Vec<Src>,
     formats: Vec<Format>,
@@ -59,6 +65,17 @@ pub(super) struct Program {
     projections: Vec<Projection>,
 }
 
+#[derive(Clone)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
+enum GrantKey {
+    Tag(Arc<str>),
+    Field(Arc<str>),
+    Index(usize),
+}
+
+type PayloadGrants = Box<[(GrantKey, usize)]>;
+type TagPermissions = rustc_hash::FxHashMap<usize, PayloadGrants>;
+
 impl super::Program {
     pub(super) fn compile(
         lib: &Prelude,
@@ -67,7 +84,7 @@ impl super::Program {
         facts: &Facts,
         catalog: Option<&Catalog>,
     ) -> Check<Self> {
-        compile::script(lib, root, source, facts, catalog).map(Self)
+        compile::script(lib, root, source, facts, catalog, None).map(Self)
     }
 
     /// Execute from a fresh root without evaluating a reference Script.
@@ -317,6 +334,8 @@ enum Depth {
 struct Function {
     pc: usize,
     arity: usize,
+    // Captures precede the numeric slots supplied at a use site.
+    lexical: usize,
     delayed: u64,
     records: u64,
     charged: bool,
@@ -503,6 +522,7 @@ enum Instr {
     Binary(u32, Arithmetic, Src, Src),
     Not(u32, Src),
     Closure(u32, u32, Args),
+    SelectWidths(u32, Src, Args),
     Sibling(u32, Src, u32),
     Argument(u32, Src, Src, bool),
     Primitive(u32, Builtin, Args, u32),

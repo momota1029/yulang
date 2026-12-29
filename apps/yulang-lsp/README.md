@@ -1,14 +1,14 @@
-# Yulang 言語サーバー
+# Yuami 言語サーバー
 
 リポジトリ直下で `cargo build --locked --release -p yulang-lsp` を実行する。
-エディターの LSP クライアントに `target/release/yulang-lsp` の絶対パスを指定し、
+エディターの LSP クライアントに `target/release/yuami-lsp` の絶対パスを指定し、
 `.yu` のファイルに割り当てる。引数は不要。標準入出力の JSON-RPC を使う。
 
 通常の CLI と検査結果を共有する場合は、同じビルドの実行ファイルを使う。
 配布アーカイブには両方が入っている。ソースから両方を用意する場合は次のようにする。
 
 ```sh
-cargo build --release --locked -p yu-core -p yulang-lsp --features yu-core/syntax,yu-core/pdf --bin yulang --bin yulang-lsp
+cargo build --release --locked -p yu-core -p yulang-lsp --features yu-core/syntax,yu-core/pdf --bin yuami --bin yuami-lsp
 ```
 
 保存済みのプログラムを開いたときと保存したときに、実行前の検査で得た命令を
@@ -70,6 +70,16 @@ cargo build --release --locked -p yu-core -p yulang-lsp --features yu-core/synta
 入力途中には構文木から得られた情報だけを表示できる場合がある。
 ワークスペース全体の索引とリネームは含まない。
 
+## TeX と Yumark の同じ箇所を開く
+
+Zed など `window/showDocument` を使えるクライアントでは、保存して同期した
+`.tex` や `.yu` の本文・数式にカーソルを置き、コードアクションから
+［対応箇所へ移動  TeX ↔ Yumark］を選ぶ。分割した章も親原稿と同じフォルダを
+作業ルートとして開いておく。移動には `--tex-sync --positions` に対応した
+Fuzukue の `fuzukue-v3-server` が必要。ファイル冒頭のレンズにはカーソル位置が
+渡らないため、この操作はコードアクションにだけ表示する。
+未保存の変更や外部更新を検出した場合は、再読込や同期を済ませてから再実行する。
+
 ## 参照と文献の検索
 
 `textDocument/references` は開いている原稿と解析済みの依存先にある、同じ宣言を指す
@@ -95,7 +105,7 @@ cargo build --release --locked -p yu-core -p yulang-lsp --features yu-core/synta
 ```sh
 cargo test --locked -p yulang-lsp
 cargo build --locked --release -p yulang-lsp
-python3 -B tools/census/yulang_lsp.py "${CARGO_TARGET_DIR:-target}/release/yulang-lsp" --formulas
+python3 -B tools/census/yulang_lsp.py "${CARGO_TARGET_DIR:-target}/release/yuami-lsp" --formulas
 ```
 
 最後の検査は実プロセスを起動し、和文・補助平面の文字・CRLF を含む文の部分編集、
@@ -113,12 +123,12 @@ Ctrl+N と Ctrl+Y で補完候補を選んで確定する。通常モードの K
 F12 で定義へ移動する。Shift+F12 で参照一覧を開く。
 
 ```lua
-local server = "/path/to/yulang/target/release/yulang-lsp"
+local server = "/path/to/yulang/target/release/yuami-lsp"
 vim.api.nvim_create_autocmd({"BufRead", "BufNewFile"}, {
   pattern = {"*.yu", "refs.bib", "refs.toml"},
   callback = function(ev)
     if ev.file:match("%.yu$") then vim.bo[ev.buf].filetype = "yulang" end
-    local id = vim.lsp.start({name = "yulang-lsp", cmd = {server}, root_dir = vim.fn.getcwd()})
+    local id = vim.lsp.start({name = "yuami-lsp", cmd = {server}, root_dir = vim.fn.getcwd()})
     if not id then return end
     vim.bo[ev.buf].completeopt = "menuone,noselect"
     vim.lsp.completion.enable(true, id, ev.buf)
@@ -137,5 +147,5 @@ Neovim と Python の pynvim があれば、個人の設定やプラグインを
 検査は一時ディレクトリの複製で行う。
 
 ```sh
-python3 -B tools/census/yulang_nvim.py "${CARGO_TARGET_DIR:-target}/release/yulang-lsp"
+python3 -B tools/census/yulang_nvim.py "${CARGO_TARGET_DIR:-target}/release/yuami-lsp"
 ```

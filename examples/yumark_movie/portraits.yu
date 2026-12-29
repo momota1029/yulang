@@ -1,0 +1,33 @@
+use std::mark::movie::*
+use std::mark::drawing::*
+
+my title n =
+    drawing 62000 34000:
+        fill (ink 16 23 53): rect(pt(0,0),pt(62000,34000))
+        text_at(ink=ink(101,239,207),size=2900,pt(31000,7300),"Yumark")
+        text_at(ink=ink(255,247,222),size=3420,pt(31000,15400),n)
+        text_at(ink=ink(255,207,67),size=1370,pt(31000,23700),"VOICEVOX:四国めたん　 VOICEVOX:ずんだもん")
+
+write_movie(bpm=120, manuscript::get())
+
+...
+
+\portrait(talk = "poses/pen-talk.png",blink = "poses/pen-blink.png",shikoku_metan,"poses/pen-idle.png")
+
+\portrait(talk = "poses/bunny-talk.png",blink = "poses/bunny-blink.png",zundamon,"poses/bunny-idle.png")
+
+\scene{
+    \title("PNG で口パク")
+}
+
+\cover()
+
+\play(edo=53,gain=30,"0 4 7 12 . 9 7 . 2 4 - .")
+
+\metan(beats=6)[話すと、口が開くよ。]
+
+\cover()
+
+\play(edo=53,gain=31,"7 11 14 12 . 7 4 . 0,4,7 - - .")
+
+\zunda(beats=6)[ぼくは、まばたきもできるよ！]

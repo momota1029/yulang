@@ -34,7 +34,7 @@ impl Op {
                 Self::Advance
             }
             step if lists::is_length_read(step) => Self::ListLength,
-            Step::Sum(_) if prepared => Self::Advance,
+            Step::Sum(_) | Step::Assign(_) | Step::Binary(_) if prepared => Self::Advance,
             Step::Select(batch) if prepared => {
                 if let Some((test, first, fields)) = batch.replay_list_fields() {
                     Self::ListSelectBatch(test, first, fields)

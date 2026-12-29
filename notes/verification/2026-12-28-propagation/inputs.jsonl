@@ -1,0 +1,3 @@
+{"task": "graphics", "partitions": 376, "full_scans": 0, "ports": 51766, "used": 9497, "edges": 18965, "upstream": 8723, "operators": 2982, "comparisons": 30, "divisions": 28}
+{"task": "paths", "partitions": 372, "full_scans": 0, "ports": 52705, "used": 9805, "edges": 19477, "upstream": 9031, "operators": 3007, "comparisons": 30, "divisions": 6}
+{"task": "poly", "partitions": 33, "full_scans": 32, "ports": 2438, "used": 2371, "edges": 3107, "upstream": 3074, "operators": 1537, "comparisons": 0, "divisions": 0}

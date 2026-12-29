@@ -17,6 +17,29 @@ enum Storage {
     Row(Rc<Vec<i64>>, usize, usize),
 }
 
+impl Sequence {
+    // A dense value can keep a whole immutable vector or rectangle.
+    // Prefixes and single rows could retain much larger backing stores.
+    pub(super) fn full_floats(&self) -> Option<&[f64]> {
+        let Self::Packed(Packed {
+            base: Base::Float,
+            storage,
+        }) = self
+        else {
+            return None;
+        };
+        let words = match storage {
+            Storage::Vector(words) => words,
+            Storage::Rows(words, _) => words.as_ref(),
+            Storage::Row(..) => return None,
+        };
+        if words.capacity() > 2 * words.len() {
+            return None;
+        }
+        dense::float_slice(words)
+    }
+}
+
 impl V {
     // Rc::make_mut detaches existing readers, including weak references
     // used to certify an immutable column. A matrix row has its own owner
@@ -55,18 +78,21 @@ impl V {
         Self::List(0, Rc::new(Sequence::Packed(Packed { base, storage })))
     }
 
-    pub(super) fn real_rows(&self) -> Option<(usize, &[i64])> {
+    pub(in super::super) fn real_rows(&self) -> Option<(usize, &[i64])> {
         let Self::List(skip, sequence) = self else {
             return None;
         };
         let Sequence::Packed(Packed {
             base: Base::Float,
             storage: Storage::Rows(data, width),
-        }) = &**sequence
+        }) = sequence.storage()
         else {
             return None;
         };
-        Some((width.get(), &data[*skip as usize * width.get()..]))
+        // Prefix bounds and offsets count rows, not scalar slots.
+        let width = width.get();
+        let rows = *skip as usize * width..sequence.len() * width;
+        Some((width, data.get(rows)?))
     }
 }
 

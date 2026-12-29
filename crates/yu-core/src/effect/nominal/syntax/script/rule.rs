@@ -2,20 +2,20 @@
 //! and its specializations. Pure string recognition has fixed VM slots.
 //! General parsers return a value through the ordinary parse handler.
 use super::*;
-use crate::recursive::branch::recognizer::{Atom, Item, Repeat, Rule};
+use crate::recursive::branch::recognizer::{Atom, Item, Mode, Repeat, Rule};
 use std::collections::HashSet;
 
 pub(super) type Part = (Piece, Option<String>, Repeat);
 
 pub(super) enum Piece {
     Primitive(Atom),
-    Call(String, Node),
-    Group(Sequence<Part>),
+    Call(String, Node, Option<Arc<Rule>>),
+    Group(Choices),
 }
 
 pub(super) enum Plan {
     Static(Arc<Rule>),
-    Action(Sequence<Part>),
+    Action(Choices),
 }
 
 #[derive(Clone)]
@@ -24,18 +24,21 @@ pub(super) struct Sequence<T> {
     output: Output,
 }
 
-pub(super) type Action = Sequence<(Option<String>, Data)>;
+pub(super) use action::Action;
+pub(super) type Choices = Vec<Sequence<Part>>;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Output {
     Unit,
     Single(usize),
+    Tuple(Vec<usize>),
     Record,
 }
 
 pub(super) enum Captures<T> {
     Unit,
     Single(T),
+    Tuple(Vec<T>),
     Record(Vec<(String, T)>),
 }
 
@@ -46,6 +49,16 @@ impl Output {
         match self {
             Self::Unit => Captures::Unit,
             Self::Single(index) => Captures::Single(slots.swap_remove(index).1),
+            Self::Tuple(indices) => {
+                let mut positions = indices.into_iter().peekable();
+                Captures::Tuple(
+                    slots
+                        .into_iter()
+                        .enumerate()
+                        .filter_map(|(i, (_, v))| positions.next_if_eq(&i).map(|_| v))
+                        .collect(),
+                )
+            }
             Self::Record => Captures::Record(
                 slots
                     .into_iter()
@@ -59,7 +72,9 @@ impl Output {
 mod action;
 
 impl Driver<'_> {
-    pub(super) fn load_parse(&mut self) -> Check<()> {
+    pub(super) fn load_parse(&mut self, open: bool) -> Check<()> {
+        const PATH: &str = "std::text::parse";
+        self.load_library(text::STRINGS)?;
         let module = self.lib.bundled(super::super::prelude::Module::Parse)?;
         let mut items = module.children();
         let act = items
@@ -69,14 +84,20 @@ impl Driver<'_> {
         self.effects
             .catalog
             .declare(&act, &self.types, self.lib.exports.acts.len(), None)?;
-        self.effects
-            .catalog
-            .publish_imports(&module, "std::text::parse");
+        if open {
+            self.effects.catalog.publish_imports(&module, PATH);
+        } else {
+            self.effects.catalog.private_imports(&module, PATH);
+        }
         self.link_companions()?;
         let mut items = items.peekable();
         while let Some(decl) =
             items.next_if(|n| matches!(n.kind(), K::StructDeclaration | K::TypeDeclaration))
         {
+            if !open {
+                self.bundled_structure(PATH, &module, &decl, false)?;
+                continue;
+            }
             self.declare(&decl)?;
             if decl.kind() == K::TypeDeclaration {
                 self.bundled
@@ -94,20 +115,63 @@ impl Driver<'_> {
             .collect::<Vec<_>>();
         methods.sort_by_key(|f| f.body.text_range().start());
         self.infer_library(&methods, None)?;
-        self.load_functions(items, "std::text::parse", &self.lib.schemes().parse)
+        // The private repetition helpers use range loops even when
+        // there are no loops in the importing source.
+        if self.loops.is_none() {
+            self.load_flow()?;
+        }
+        let schemes = self.lib.schemes();
+        let cache = if open {
+            &schemes.parse
+        } else {
+            &schemes.parse_private
+        };
+        self.load_functions(items, PATH, cache, open)
+    }
+
+    pub(super) fn parse_scope(&self, site: &Node) -> Check<&Node> {
+        self.bundled
+            .loaded
+            .get("std::text::parse")
+            .ok_or_else(|| unsupported(site))
     }
 
     pub(super) fn rule(&mut self, env: &Env, node: &Node) -> Check<Data> {
-        match self.resolve_rule(node, &|name, site| self.lookup_value(env, name, site))? {
+        match self.resolve_rule(node, &|name, site| {
+            self.parser_reference(name, site, self.lookup_value(env, name, site)?)
+        })? {
             Plan::Static(rule) => Ok(Data::Parser(rule)),
             Plan::Action(parts) => self.parser_action(env, parts, node),
+        }
+    }
+
+    pub(super) fn parser_reference(
+        &self,
+        key: &str,
+        node: &Node,
+        value: Option<Data>,
+    ) -> Check<Piece> {
+        match value {
+            Some(Data::Parser(p)) => Ok(Piece::Primitive(Atom::Rule(p))),
+            Some(Data::Function(f)) if matches!(self.bundled.qualified("std::text::parse","word"),Some(Data::Function(word)) if Rc::ptr_eq(word,&f)) => {
+                Ok(Piece::Primitive(Atom::Word))
+            }
+            Some(Data::Callback(f)) => Ok(Piece::Call(
+                key.to_owned(),
+                node.clone(),
+                f.pure_recognizer(),
+            )),
+            Some(value) if value.callable() => Ok(Piece::Call(key.to_owned(), node.clone(), None)),
+            Some(_) => Err(mismatch(node)),
+            None if key == "word" => Ok(Piece::Primitive(Atom::Word)),
+            None => Err(error(node, Cause::Unknown(key.into()))),
         }
     }
 
     pub(super) fn resolve_rule(
         &self,
         node: &Node,
-        lookup: &impl Fn(&str, &Node) -> Check<Option<Data>>,
+        lookup: &impl Fn(&str, &Node) -> Check<Piece>,
     ) -> Check<Plan> {
         let mut paths = Vec::new();
         match node.kind() {
@@ -143,8 +207,9 @@ impl Driver<'_> {
                         }
                         K::RuleLiteralInterpolation => {
                             let block = t.into_node().ok_or_else(|| unsupported(node))?;
-                            let item = one(&one(&block, K::RuleSequence)?, K::RuleItem)?;
-                            parts.push(self.rule_item(lookup, &item)?);
+                            for item in one(&block, K::RuleSequence)?.children() {
+                                parts.push(self.rule_item(lookup, &item)?);
+                            }
                         }
                         _ => return Err(unsupported(node)),
                     }
@@ -166,23 +231,30 @@ impl Driver<'_> {
             }
             _ => return Err(unsupported(node)),
         }
-        if paths
-            .iter()
-            .flatten()
-            .any(|(piece, _, _)| !matches!(piece, Piece::Primitive(_)))
-        {
-            let [parts] = paths.try_into().map_err(|_: Vec<_>| unsupported(node))?;
-            let sequence = Sequence::new(parts, node, node.kind() == K::RuleLiteral)?;
-            return Ok(Plan::Action(sequence));
+        // A pattern only observes named captures. For a parser value
+        // a long sequence with no names also returns positional values.
+        let positional = node.kind() == K::RuleExpression
+            && !node.parent().is_some_and(|p| p.kind() == K::Pattern);
+        let actions = paths.iter().any(|parts| {
+            let keep = positional && parts.iter().all(|(_, name, _)| name.is_none());
+            parts.iter().any(|(piece, name, repeat)| match piece {
+                Piece::Primitive(Atom::Word) => *repeat != Repeat::One && (name.is_some() || keep),
+                Piece::Group(_) => true,
+                Piece::Call(_, _, pure) => pure.is_none() || name.is_some() || keep,
+                Piece::Primitive(Atom::Rule(_)) => name.is_some() || keep,
+                Piece::Primitive(Atom::Token(_)) => name.is_some(),
+                _ => false,
+            })
+        });
+        if actions {
+            return Ok(Plan::Action(choices(paths, node, !positional)?));
         }
-        layout(paths, node).map(Arc::new).map(Plan::Static)
+        layout(paths, node, positional)
+            .map(Arc::new)
+            .map(Plan::Static)
     }
 
-    fn rule_item(
-        &self,
-        lookup: &impl Fn(&str, &Node) -> Check<Option<Data>>,
-        node: &Node,
-    ) -> Check<Part> {
+    fn rule_item(&self, lookup: &impl Fn(&str, &Node) -> Check<Piece>, node: &Node) -> Check<Part> {
         if node.kind() != K::RuleItem {
             return Err(unsupported(node));
         }
@@ -190,13 +262,7 @@ impl Driver<'_> {
         if let Some(capture) = parts.next_if(|n| n.kind() == K::RuleCapture) {
             let inner = one(&capture, K::RuleItem)?;
             let (atom, save, repeat) = self.rule_item(lookup, &inner)?;
-            // Repeated captures and embedded string recognizers still
-            // need their own list, option or record layouts.
-            if save.is_some()
-                || repeat != Repeat::One
-                || matches!(atom, Piece::Primitive(Atom::Rule(_) | Atom::Token(_)))
-                || parts.next().is_some()
-            {
+            if save.is_some() || parts.next().is_some() {
                 return Err(unsupported(node));
             }
             return Ok((atom, Some(identifier(node)?), repeat));
@@ -204,26 +270,23 @@ impl Driver<'_> {
         let atom = if let Some(n) = parts.next_if(|n| n.kind() == K::StringLiteral) {
             token(&n)?.0
         } else if let Some(group) = parts.next_if(|n| n.kind() == K::RuleAlternation) {
-            let sequence = one(&group, K::RuleSequence)?;
-            let items = sequence
-                .children()
-                .map(|item| self.rule_item(lookup, &item))
-                .collect::<Check<_>>()?;
-            Piece::Group(Sequence::new(items, node, false)?)
+            let mut paths = Vec::new();
+            for seq in group.children() {
+                if seq.kind() != K::RuleSequence {
+                    return Err(unsupported(&seq));
+                }
+                paths.push(
+                    seq.children()
+                        .map(|item| self.rule_item(lookup, &item))
+                        .collect::<Check<_>>()?,
+                );
+            }
+            Piece::Group(choices(paths, node, false)?)
         } else {
             let name = tokens(node).next().ok_or_else(|| unsupported(node))?;
             match name.text() {
                 ".." => Piece::Primitive(Atom::Rest),
-                key => match lookup(key, node)? {
-                    Some(Data::Parser(p)) => Piece::Primitive(Atom::Rule(p)),
-                    Some(Data::Function(f)) if matches!(self.bundled.qualified("std::text::parse","word"),Some(Data::Function(word)) if Rc::ptr_eq(word,&f)) => {
-                        Piece::Primitive(Atom::Word)
-                    }
-                    Some(value) if value.callable() => Piece::Call(key.to_owned(), node.clone()),
-                    Some(_) => return Err(mismatch(node)),
-                    None if key == "word" => Piece::Primitive(Atom::Word),
-                    None => return Err(error(node, Cause::Unknown(key.into()))),
-                },
+                key => lookup(key, node)?,
             }
         };
         let repeat = if let Some(q) = parts.next_if(|n| n.kind() == K::RuleQuantifier) {
@@ -231,6 +294,8 @@ impl Driver<'_> {
                 Some("*") => Repeat::Many,
                 Some("+") => Repeat::Some,
                 Some("?") => Repeat::Optional,
+                Some("*?") => Repeat::LazyMany,
+                Some("+?") => Repeat::LazySome,
                 _ => return Err(unsupported(&q)),
             }
         } else {
@@ -242,35 +307,98 @@ impl Driver<'_> {
         Ok((atom, None, repeat))
     }
 
-    // Allocate the output types in the scalar graph. Match writes the
-    // result and captures directly, before the guard or body runs.
-    pub(super) fn recognize(
-        &mut self,
-        input: usize,
-        rule: Arc<Rule>,
-    ) -> (Data, Vec<(String, Data)>) {
-        let mut captures = Vec::new();
+    // Both interpretations use the same checked capture slots. Only
+    // parser values ask for unnamed results and the parse cursor.
+    fn recognition(&mut self, input: usize, rule: Arc<Rule>, mode: Mode) -> (Data, Vec<Data>) {
         let result = self.cells.len();
-        self.cells.push(Expr::Literal(Value::Bit(false)));
-        self.publish.push(Event::Private);
-        for name in &rule.names {
-            self.cells.push(Expr::Literal(Value::Text("".into())));
+        let mut allocate = |value| {
+            self.cells.push(Expr::Literal(value));
             self.publish.push(Event::Private);
-            // An enclosing disjunction may merge bindings before
-            // checking the combined gate. A miss wrote no captures.
+            Expr::Read(self.cells.len())
+        };
+        let hit = allocate(Value::Bit(false));
+        let mut captures = Vec::new();
+        for _ in 0..rule.width(mode) {
+            let field = allocate(Value::Text("".into()));
+            // A disjunction may merge bindings before its combined
+            // gate is checked. A failing alternative writes no values.
             let value = Expr::Branch(
-                Box::new(Expr::Read(result + 1)),
-                Box::new(Expr::Read(self.cells.len())),
+                Box::new(hit.clone()),
+                Box::new(field),
                 Box::new(Expr::Literal(Value::Text("".into()))),
             );
-            captures.push((name.clone(), Data::Scalar(Base::Str, value)));
+            captures.push(Data::Scalar(Base::Str, value));
+        }
+        if mode == Mode::Prefix {
+            allocate(Value::Num(0.into()));
+            allocate(Value::Text("".into()));
         }
         self.steps.push(Step::Match {
             input,
             result,
             rule,
+            mode,
         });
-        (Data::Scalar(Base::Bool, Expr::Read(result + 1)), captures)
+        (Data::Scalar(Base::Bool, hit), captures)
+    }
+
+    pub(super) fn recognize(
+        &mut self,
+        input: usize,
+        rule: Arc<Rule>,
+    ) -> (Data, Vec<(String, Data)>) {
+        let (hit, values) = self.recognition(input, rule.clone(), Mode::Whole);
+        (hit, rule.names.iter().cloned().zip(values).collect())
+    }
+
+    // §9.4. Enter through the active parse handler, including a
+    // user-supplied parser calling this one at a nonzero position.
+    pub(super) fn parse_static(&mut self, env: &Env, rule: Arc<Rule>, site: &Node) -> Check<Data> {
+        let op = |name| {
+            self.effects
+                .catalog
+                .operation("std::text::parse::parse", name, self.parse_scope(site)?)?
+                .ok_or_else(|| unsupported(site))
+        };
+        let (source, advance, expected) = (op("source")?, op("advance")?, op("expected")?);
+        let text = self
+            .perform(env, source, Data::unit(), site)?
+            .require(Base::Str, site)?;
+        let input = self.slot(text);
+        let (hit, values) = self.recognition(input, rule.clone(), Mode::Prefix);
+        let count = Data::Scalar(Base::Int, Expr::Read(self.cells.len() - 1));
+        let label = Data::Scalar(Base::Str, Expr::Read(self.cells.len()));
+        self.perform(env, advance, count, site)?;
+        let reject = self.unless(hit, site)?;
+        let success = self.steps.len();
+        self.steps.push(Step::Jump(usize::MAX));
+        self.patch(reject);
+        self.perform(env, expected, label, site)?;
+        self.patch(success);
+        Ok(static_result(&rule, values).data())
+    }
+}
+
+pub(super) fn static_result<T>(rule: &Rule, mut values: Vec<T>) -> Captures<T> {
+    if !rule.names.is_empty() {
+        Captures::Record(rule.names.iter().cloned().zip(values).collect())
+    } else {
+        match values.len() {
+            0 => Captures::Unit,
+            1 => Captures::Single(values.pop().unwrap()),
+            _ => Captures::Tuple(values),
+        }
+    }
+}
+
+impl Captures<Data> {
+    fn data(self) -> Data {
+        match self {
+            Self::Unit => Data::unit(),
+            Self::Single(value) => value,
+            Self::Tuple(xs) => Data::Tuple(xs.into()),
+            Self::Record(fields) => Data::Record(None, Rc::new(fields.into_iter().collect())),
+        }
     }
 }
 
@@ -279,41 +407,53 @@ fn token(node: &Node) -> Check<Part> {
     Ok((Piece::Primitive(Atom::Token(text)), None, Repeat::One))
 }
 
+fn choices(paths: Vec<Vec<Part>>, site: &Node, discard: bool) -> Check<Choices> {
+    if paths.is_empty() {
+        return Err(unsupported(site));
+    }
+    let mut keys = None;
+    paths
+        .into_iter()
+        .map(|path| {
+            let seq = Sequence::new(path, site, discard)?;
+            let mut names: Vec<_> = seq.items.iter().filter_map(|(_, k, _)| k.clone()).collect();
+            names.sort();
+            if keys.as_ref().is_some_and(|prior| prior != &names) {
+                return Err(error(site, Cause::AlternativeBindings));
+            }
+            keys = Some(names);
+            Ok(seq)
+        })
+        .collect()
+}
+
 impl Sequence<Part> {
     // Y2 lower_rule_sequence. A group can return a single value, ()
     // or a record of named captures. Short interpolation discards
     // unnamed results (§9.2).
-    fn new(items: Vec<Part>, site: &Node, discard: bool) -> Check<Self> {
+    fn new(mut items: Vec<Part>, site: &Node, discard: bool) -> Check<Self> {
         let mut names = HashSet::new();
         let mut output = Output::Unit;
-        for (i, (piece, name, repeat)) in items.iter().enumerate() {
-            if *repeat != Repeat::One
-                || matches!(piece, Piece::Primitive(Atom::Rest)) && i + 1 != items.len()
-            {
-                return Err(unsupported(site));
+        let count = items.len();
+        for (i, (piece, name, repeat)) in items.iter_mut().enumerate() {
+            if let Piece::Primitive(atom) = piece {
+                *repeat = quantifier(atom, *repeat, i + 1 == count, site)?;
             }
             if let Some(name) = name {
-                if !names.insert(name) {
+                if !names.insert(name.as_str()) {
                     return Err(error(site, Cause::Duplicate(name.clone())));
-                }
-                if matches!(output, Output::Single(_)) {
-                    return Err(unsupported(site));
                 }
                 output = Output::Record;
             } else if !discard
-                && !matches!(
-                    piece,
-                    Piece::Primitive(Atom::Token(_) | Atom::Rest)
-                        | Piece::Group(Sequence {
-                            output: Output::Unit,
-                            ..
-                        })
-                )
+                && !matches!(piece, Piece::Primitive(Atom::Token(_) | Atom::Rest))
+                && !matches!(piece, Piece::Group(group) if group.iter().all(|s| matches!(s.output, Output::Unit)))
             {
-                if !matches!(output, Output::Unit) {
-                    return Err(unsupported(site));
+                match &mut output {
+                    Output::Unit => output = Output::Single(i),
+                    Output::Single(j) => output = Output::Tuple(vec![*j, i]),
+                    Output::Tuple(values) => values.push(i),
+                    Output::Record => {}
                 }
-                output = Output::Single(i);
             }
         }
         Ok(Self { items, output })
@@ -321,11 +461,11 @@ impl Sequence<Part> {
 
     pub(super) fn lower<T>(
         self,
-        mut lower: impl FnMut(Piece) -> Check<T>,
+        mut lower: impl FnMut(Piece, Repeat) -> Check<T>,
     ) -> Check<Sequence<(Option<String>, T)>> {
         let mut items = Vec::new();
-        for (piece, name, _) in self.items {
-            items.push((name, lower(piece)?));
+        for (piece, name, repeat) in self.items {
+            items.push((name, lower(piece, repeat)?));
         }
         Ok(Sequence {
             items,
@@ -340,21 +480,34 @@ impl<T> Sequence<(Option<String>, T)> {
     }
 }
 
-fn layout(paths: Vec<Vec<Part>>, site: &Node) -> Check<Rule> {
+fn quantifier(atom: &Atom, repeat: Repeat, last: bool, site: &Node) -> Check<Repeat> {
+    if !matches!(atom, Atom::Rest) {
+        return Ok(repeat);
+    }
+    if repeat != Repeat::One {
+        return Err(unsupported(site));
+    }
+    Ok(if last { Repeat::One } else { Repeat::Span })
+}
+
+fn layout(paths: Vec<Vec<Part>>, site: &Node, keep_positional: bool) -> Check<Rule> {
     let mut names = Vec::new();
     let mut keys = HashMap::new();
     let mut alternatives = Vec::new();
+    let mut positional = None;
     for parts in paths {
+        let keep_values = keep_positional && parts.iter().all(|(_, name, _)| name.is_none());
+        let mut count = 0;
         let mut seen = HashSet::new();
         let mut seq = Vec::new();
         let n = parts.len();
         for (i, (piece, name, repeat)) in parts.into_iter().enumerate() {
-            let Piece::Primitive(atom) = piece else {
-                return Err(unsupported(site));
+            let atom = match piece {
+                Piece::Primitive(atom) => atom,
+                Piece::Call(_, _, Some(pure)) => Atom::Rule(pure),
+                _ => return Err(unsupported(site)),
             };
-            if matches!(atom, Atom::Rest) && (i + 1 != n || repeat != Repeat::One) {
-                return Err(unsupported(site));
-            }
+            let repeat = quantifier(&atom, repeat, i + 1 == n, site)?;
             let save = if let Some(name) = name {
                 let id = if let Some(&id) = keys.get(&name) {
                     id
@@ -370,6 +523,10 @@ fn layout(paths: Vec<Vec<Part>>, site: &Node) -> Check<Rule> {
                     return Err(error(site, Cause::Duplicate(name)));
                 }
                 Some(id)
+            } else if keep_values && matches!(atom, Atom::Word) {
+                debug_assert!(repeat == Repeat::One);
+                count += 1;
+                Some(count - 1)
             } else {
                 None
             };
@@ -378,6 +535,12 @@ fn layout(paths: Vec<Vec<Part>>, site: &Node) -> Check<Rule> {
         if seen.len() != names.len() {
             return Err(unsupported(site));
         }
+        if positional
+            .replace(count)
+            .is_some_and(|prior| prior != count)
+        {
+            return Err(mismatch(site));
+        }
         alternatives.push(seq);
     }
     if alternatives.is_empty() {
@@ -385,6 +548,7 @@ fn layout(paths: Vec<Vec<Part>>, site: &Node) -> Check<Rule> {
     }
     Ok(Rule {
         names,
+        positional: positional.unwrap_or_default(),
         alternatives,
     })
 }

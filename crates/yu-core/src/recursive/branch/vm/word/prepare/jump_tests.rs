@@ -1,7 +1,6 @@
 use super::*;
 use crate::fatal::Exit;
 use crate::recursive::branch::{Expr, Function, Outcome, Value, vm::word::Machine};
-use std::sync::Arc;
 
 #[test]
 fn check_jump_pair_reads_first_operand_from_original_stack_slot() {
@@ -25,7 +24,7 @@ fn check_jump_pair_reads_first_operand_from_original_stack_slot() {
             14
         };
         code.push(I::Return);
-        Arc::get_mut(&mut image.bodies[0]).unwrap().code = code;
+        image.bodies.get_mut(0).unwrap().code = code;
         let exe = image.link().unwrap();
         assert_eq!(
             exe.run(0, Value::Bit(false), 1),

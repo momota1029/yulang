@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+"""Check mixed Japanese and English lines against upLaTeX, without a guide.
+
+Needs upLaTeX, dvipdfmx and mutool. Set YULANG to the binary to test
+and YUMARK_FONTS to the directory containing the preview fonts.
+"""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
+import unicodedata
+import xml.etree.ElementTree as ET
+
+TEXT = ("例127。ある条件のもとでこの空間のhomeomorphismとdiffeomorphismを"
+        "区別できる。以下に具体例を挙げる。")
+
+TEX = r"""\documentclass[uplatex,dvipdfmx,10pt,a4paper]{jsarticle}
+\usepackage[left=25mm,right=102mm,top=25mm,bottom=25mm]{geometry}
+\setlength{\emergencystretch}{@em}
+\begin{document}
+BODY
+\end{document}
+"""
+
+YU = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(margin=25, width=83, emergency_stretch=@, manuscript::get())
+...
+BODY
+"""
+
+
+HEAD_LIST_TEX = r"""\documentclass[uplatex,dvipdfmx,11pt]{jsarticle}
+\usepackage{amsmath,amsthm,enumitem}
+\newtheorem{lemma}{Lemma}
+\setlist[enumerate]{leftmargin=2em,itemsep=0.25em,topsep=0.4em}
+\begin{document}
+上の結果を用いる。
+\begin{lemma}[最小性と支配]\label{min}
+\begin{enumerate}[label=(\alph*)]
+\item 可分距離空間の間の写像について，次の関係が成り立つ。このことから両方の下限は達成される。
+\item 二番目の場合も同様である。
+\end{enumerate}
+\end{lemma}
+直後の文章と次の補題。
+\begin{lemma}
+\begin{enumerate}[label=(\alph*)]
+\item この場合にも成立する。
+\item 証明は同様である。
+\end{enumerate}
+\end{lemma}
+最後の文章。
+\end{document}
+"""
+
+HEAD_LIST_YU = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+my lemma = newtheorem("Lemma", "lemma", "document")
+jsarticle(size=11, manuscript::get())
+...
+
+上の結果を用いる。
+
+\lemma(ref="min"):
+    \theorem_note[最小性と支配]
+
+    \enumerate(label="(a)", spacing=0.25, margin=2, around=0.4):
+        1. 可分距離空間の間の写像について，次の関係が成り立つ。このことから両方の下限は達成される。
+
+        2. 二番目の場合も同様である。
+
+直後の文章と次の補題。
+
+\lemma:
+    \enumerate(label="(a)", spacing=0.25, margin=2, around=0.4):
+        1. この場合にも成立する。
+
+        2. 証明は同様である。
+
+最後の文章。
+"""
+
+
+def run(root, *args):
+    p = subprocess.run(args, cwd=root, capture_output=True, timeout=90)
+    if p.returncode:
+        raise RuntimeError(f"{args} failed\n{(p.stdout + p.stderr)[-1600:].decode(errors='replace')}")
+    return p.stdout
+
+
+def rows(root, pdf):
+    text = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+    items = []
+    for page, group in enumerate(ET.fromstring(text).iter("page")):
+        for ch in group.iter("char"):
+            x, y = float(ch.get("x")), float(ch.get("y"))
+            glyph = unicodedata.normalize("NFKC", ch.get("c"))
+            if not glyph.isspace() and y < 770:
+                items.append((page, y, x, glyph))
+    result = []
+    # MuPDF can assign the final letter of an expanded ligature the
+    # same x as the next glyph. Preserve their order on a coordinate tie.
+    for page, y, x, ch in sorted(items, key=lambda item: item[:3]):
+        if not result or page != result[-1][0] or y - result[-1][1] > 0.3:
+            result.append((page, y, []))
+        result[-1][2].append((x, ch))
+    return [(page, y, "".join(ch for _, ch in sorted(chars, key=lambda item: item[0])))
+            for page, y, chars in result]
+
+
+def typeset(root, tool, manuscript, original):
+    source = root / "article.yu"
+    source.write_text(manuscript, encoding="utf8")
+    run(root, tool, source.name, "-o", "native.pdf")
+    run(root, tool, source.name, "-o", "export.tex")
+    exported = (root / "export.tex").read_text(encoding="utf8")
+    # Build the comparison document from an independent source. Use a
+    # different stem and start each case without a PDF or source map.
+    (root / "original.tex").write_text(original, encoding="utf8")
+    run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "original.tex")
+    run(root, "dvipdfmx", "-q", "original.dvi")
+    tex = rows(root, "original.pdf")
+    yu = rows(root, "native.pdf")
+    if len(tex) != len(yu):
+        raise ValueError((tex, yu))
+    for (p, y, t), (q, z, s) in zip(tex, yu):
+        # The automatic dash is drawn separately in Yumark so that
+        # selecting both halves of a word preserves the original spelling.
+        if p != q or abs(y - z) > 0.12 or t.removesuffix("-") != s:
+            raise ValueError((tex, yu))
+    return tex, yu, exported
+
+
+def compare(root, tool, em):
+    tex, yu, exported = typeset(root, tool, YU.replace("@", str(em)).replace("BODY", TEXT),
+                               TEX.replace("@", str(em)).replace("BODY", TEXT))
+    assignment = r"\setlength{\emergencystretch}{" + str(em) + "em}"
+    if assignment not in exported:
+        raise ValueError(f"missing {assignment} in {exported}")
+    if len(yu) != 3 or "".join(row[2] for row in yu) != TEXT:
+        raise ValueError("hyphenation changed the source text")
+    return tex[0][2]
+
+
+def check_division_limit(root, tool):
+    # The English dictionary may divide homeomorphism in mixed prose.
+    # Zero disallows that break even with a generous emergency pass.
+    source = YU.replace("@", "2").replace("BODY", TEXT)
+    source = source.replace("width=83,", "width=83, hyphen_limit=0,")
+    original = TEX.replace("@", "2").replace("BODY", TEXT)
+    original = original.replace(r"\begin{document}", "\\hyphenpenalty=10000\n\\begin{document}")
+    _, yu, exported = typeset(root, tool, source, original)
+    if not any("homeomorphism" in s for _, _, s in yu) or r"\hyphenpenalty" in exported:
+        raise ValueError((yu, exported))
+
+
+def check_pages(root, tool, setting, penalty, first_page, lead=8, club=150, widow=150):
+    # The last paragraph begins with a divided word. With eight preceding
+    # lines, the club penalty of 150 makes 9850 the exact threshold. With
+    # seven, the widow penalty can move another line to the second page.
+    body = "\n\n".join([f"第{i}段落。" for i in range(1, lead + 1)] + [TEXT])
+    if club != 150:
+        setting += f" club_penalty={club},"
+    if widow != 150:
+        setting += f" widow_penalty={widow},"
+    source = YU.replace("@", "2").replace("BODY", body)
+    source = source.replace("width=83,", f'width=83, height=50.2, folio="none", {setting}')
+    original = TEX.replace("@", "2").replace("BODY", body).replace("bottom=25mm", "height=50.2mm")
+    original = original.replace(r"\begin{document}", rf"""\brokenpenalty={penalty}
+\clubpenalty={club}\widowpenalty={widow}
+\begin{{document}}
+\pagestyle{{empty}}""")
+    tex, yu, exported = typeset(root, tool, source, original)
+    for cmd, value in (("clubpenalty", club), ("widowpenalty", widow)):
+        if (rf"\{cmd}={value}" in exported) != (value != 150):
+            raise ValueError((setting, cmd, exported))
+    if (len(yu) != lead + 3 or [p for p, _, _ in yu] != [0]*first_page + [1]*(lead + 3-first_page)
+            or not tex[lead][2].endswith("homeomor-") or not tex[lead+1][2].startswith("phism")
+            or "".join(s for _, _, s in yu) != body.replace("\n", "")
+            or rf"\brokenpenalty={penalty}" not in exported):
+        raise ValueError((setting, tex, yu, exported))
+
+
+def check_heading_list(root, tool, upright):
+    tex, yu = HEAD_LIST_TEX, HEAD_LIST_YU
+    label = r"(\alph*)"
+    if upright:
+        label = r"\textup{" + label + "}"
+        tex = tex.replace(r"(\alph*)", label)
+        yu = yu.replace('label="(a)"', 'label="(a)", upright=true')
+    rows_tex, _, export = typeset(root, tool, yu, tex)
+    if len(rows_tex) != 8 or export.count("label=" + label + ",") != 2:
+        raise ValueError((rows_tex, export))
+    if r"\begin{lemma}[最小性と支配]\label{min}" not in export:
+        raise ValueError(export)
+    run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+    run(root, "dvipdfmx", "-q", "export.dvi")
+
+    def positions(pdf):
+        source = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return sorted((float(c.get("y")), float(c.get("x")), c.get("c"))
+                      for c in ET.fromstring(source).iter("char")
+                      if not c.get("c").isspace() and float(c.get("y")) < 770)
+
+    expected = positions("original.pdf")
+    for pdf in ("native.pdf", "export.pdf"):
+        actual = positions(pdf)
+        if len(actual) != len(expected):
+            raise ValueError((pdf, len(expected), len(actual)))
+        for (y, x, c), (v, u, d) in zip(expected, actual):
+            if c != d or abs(y - v) > 0.03 or abs(x - u) > 0.12:
+                raise ValueError((pdf, (x, y, c), (u, v, d)))
+
+
+def check_display_page(root, tool, height, first):
+    # In jsclasses a section's initial null box preserves its flexible
+    # skip on a new page. The second display has zero short skip above
+    # it, but the first still contributes its flexible skip below.
+    tail = "\n\n".join(["第一の条件。", "第二の条件。", "第三の条件。", "最後の条件。", "別の頁。"])
+    tex = TEX.replace("@", "0").replace("bottom=25mm", f"height={height}mm")
+    tex = tex.replace("BODY", r"""\pagestyle{empty}
+\section{高さを調べる}
+同じ関係を用いる。
+\[x=y\]
+\[y=z\]
+""" + tail)
+    yu = YU.replace("@", "0").replace("width=83,", f'width=83, height={height}, folio="none",')
+    yu = yu.replace("BODY", """# 高さを調べる
+
+同じ関係を用いる。
+
+$$ x=y $$
+
+$$ y=z $$
+
+""" + tail)
+    a, b, _ = typeset(root, tool, yu, tex)
+    if sum(p == 0 for p, _, _ in a) != first or max(abs(y - z) for (_, y, _), (_, z, _) in zip(a, b)) > 0.03:
+        raise ValueError((height, a, b))
+
+
+def check_arrays(root, tool, inline):
+    # jsclasses keeps its 16pt text pitch inside inline math, but uses
+    # 12pt in everydisplay. The same array has different row heights.
+    tex = TEX.replace("@", "0").replace(
+        r"\begin{document}", r"\usepackage{amsmath}\begin{document}\pagestyle{empty}")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    original, manuscript = [], []
+    for example, formula in [
+        (r"\begin{array}{c|c}1&2\\\hline 3&4\\5&6\\7&8\end{array}",
+         'array("c|c"; 1 & 2; hline; 3 & 4; 5 & 6; 7 & 8)'),
+        (r"\begin{aligned}a&=1\\b&=2\\c&=3\end{aligned}",
+         "aligned(a & = 1; b & = 2; c & = 3)"),
+        (r"\begin{matrix}1&2\\3&4\\5&6\end{matrix}", "matrix(1,2;3,4;5,6)"),
+    ]:
+        if inline:
+            original.append("結果は$" + example + "$と表せる。")
+            manuscript.append("結果は$ " + formula + " $と表せる。")
+        else:
+            original.append("次を計算する。\n\\[" + example + "\\]\nこれでよい。")
+            manuscript.append("次を計算する。\n\n$$ " + formula + " $$\n\nこれでよい。")
+    typeset(root, tool, yu.replace("BODY", "\n\n".join(manuscript)),
+            tex.replace("BODY", "\n\n".join(original)))
+
+
+def check_overlined_set(root, tool):
+    # A rule over a set with a wide accent changes the required delimiter
+    # size. The colon separating the condition is a relation, unlike f: X → Y.
+    before, after = "次で定義する。", "これでよい。"
+    inner = r"A,\overline{\{\widehat x|_D:x\in E\}}^{\mathrm{op}}"
+    source = 'A,overline(lr(brace.l widehat(x)|_D:x in E brace.r))^("op")'
+    tex = HEAD_LIST_TEX.split("上の結果")[0]
+    yu = HEAD_LIST_YU.split("上の結果")[0]
+    for raw, formula in [(r"\left(" + inner + r"\right)", f"({source})"),
+                         ("(" + inner + ")", f"fixed(({source}))")]:
+        tex += before + "\n\\[B=" + raw + "\\]\n" + after + "\n\n"
+        yu += before + "\n\n$$ B=" + formula + " $$\n\n" + after + "\n\n"
+    (root / "original.tex").write_text(tex + "\\end{document}\n", encoding="utf8")
+    (root / "article.yu").write_text(yu, encoding="utf8")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+    run(root, tool, "article.yu", "-o", "export.tex")
+    exported = (root / "export.tex").read_text(encoding="utf8")
+    if exported.count(r"\left(") != 1 or exported.count(r"\right)") != 1 or r"\colon" in exported:
+        raise ValueError(exported)
+    for name in ("original", "export"):
+        run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", name + ".tex")
+        run(root, "dvipdfmx", "-q", name + ".dvi")
+
+    def markers(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name + ".pdf")
+        return [(c, float(ch.get("x")), float(ch.get("y")))
+                for ch in ET.fromstring(xml).iter("char")
+                if (c := unicodedata.normalize("NFKC", ch.get("c"))) in ("次", "B", "こ")]
+    ref = markers("original")
+    if len(ref) != 6 or ref[4][1] - ref[1][1] < 2 or ref[2][2] - ref[0][2] < ref[5][2] - ref[3][2] + 1:
+        raise ValueError(ref)
+    for name in ("native", "export"):
+        other = markers(name)
+        if len(other) != len(ref) or any(a != b or abs(x-u) > .13 or abs(y-v) > .13
+                                        for (a, x, y), (b, u, v) in zip(ref, other)):
+            raise ValueError((name, ref, other))
+
+
+def check_japanese_grid(root, tool):
+    # Use the same imports as the ordinary Fuzukue manuscript. The
+    # author sets indent in full-width characters and leading in bp.
+    source = r"""use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+write_japanese(running="図と式", em=11, chars=35, leading=19, lines=34, indent=2,
+               broken_penalty=250, line_penalty=20, widow_penalty=500,
+               OPTIONS manuscript::get())
+...
+和文の途中にLatinと数字12を置く。
+
+An increasing sequence of functions.
+"""
+    exports = []
+    for modern, options in [(False, ""), (True, 'lmodern=true, page_breaks="tex",'),
+                            (True, 'english=true, lmodern=true, balance=line_balance(hyphen=5000),')]:
+        (root / "article.yu").write_text(source.replace("OPTIONS", options), encoding="utf8")
+        for name in ("article.pdf", "returned.tex"):
+            run(root, tool, "article.yu", "-o", name)
+        exports.append((root / "returned.tex").read_text(encoding="utf8"))
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", "article.pdf")
+        fonts = {ch.get("c"): f.get("name") for f in ET.fromstring(xml).iter("font")
+                 for ch in f.iter("char")}
+        latin = "LMRoman" if modern else "HaranoAji"
+        if ("HaranoAji" not in fonts["和"] or any(latin not in fonts[c] for c in "LA")):
+            raise ValueError((options, fonts))
+    if len(set(exports)) != 1:
+        raise ValueError("local grid choices changed the exported TeX")
+    for marker in ("textwidth=385bp,textheight=638bp", r"\setlength{\parindent}{22bp}",
+                   r"\linepenalty=20", r"\brokenpenalty=250", r"\widowpenalty=500"):
+        if marker not in exports[0]:
+            raise ValueError(("missing grid setting", marker))
+    print("Japanese grid, independent Latin faces and TeX settings OK")
+
+
+def main():
+    tool = shutil.which(os.environ.get("YULANG", "yulang"))
+    if not tool:
+        raise ValueError("set YULANG to the Yuami executable")
+    first = []
+    for em in (0, 2):
+        with TemporaryDirectory() as folder:
+            first.append(compare(Path(folder), str(Path(tool).resolve()), em))
+    if not first[0].endswith("homeomorphism") or not first[1].endswith("homeomor-"):
+        raise ValueError(f"expected a different break at 2em, saw {first}")
+    with TemporaryDirectory() as folder:
+        check_division_limit(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_japanese_grid(Path(folder), str(Path(tool).resolve()))
+    for setting, cost, count in [("", 10000, 8), ("hyphen_pages=true,", 0, 9),
+                                 ("broken_penalty=9849,", 9849, 9),
+                                 ("broken_penalty=9850,", 9850, 8)]:
+        with TemporaryDirectory() as folder:
+            check_pages(Path(folder), str(Path(tool).resolve()), setting, cost, count)
+    for lead, club, widow, penalty, count in [(8, 10000, 150, 0, 8), (8, 0, 150, 9850, 9),
+                                               (7, 150, 10000, 0, 8), (7, 0, 0, 0, 9)]:
+        with TemporaryDirectory() as folder:
+            check_pages(Path(folder), str(Path(tool).resolve()), f"broken_penalty={penalty},",
+                        penalty, count, lead, club, widow)
+    for upright in (False, True):
+        with TemporaryDirectory() as folder:
+            check_heading_list(Path(folder), str(Path(tool).resolve()), upright)
+    for height, first in [(54, 7), (59, 8), (62, 8)]:
+        with TemporaryDirectory() as folder:
+            check_display_page(Path(folder), str(Path(tool).resolve()), height, first)
+    for inline in (False, True):
+        with TemporaryDirectory() as folder:
+            check_arrays(Path(folder), str(Path(tool).resolve()), inline)
+    with TemporaryDirectory() as folder:
+        check_overlined_set(Path(folder), str(Path(tool).resolve()))
+    print("jsarticle mixed lines, page breaks, theorem lists, displays, arrays and fences OK")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,6 +1,6 @@
 //! The CST keeps an operator chain flat. Group the Boolean conditions
 //! of both ordinary expressions and handler arms using imported fixities.
-use super::super::{SyntaxToken, operators::Infix, tokens, trivia_kind};
+use super::super::{modules::Link, operators::Infix, trivia_kind};
 use super::{Diagnostic, K, Node, Prelude, unsupported};
 use rowan::Direction::{self, Next, Prev};
 
@@ -68,8 +68,29 @@ pub(in super::super) enum Tree<Nodes, Op> {
     Not(Box<Self>),
     Negate(Op, Box<Self>),
     Lazy(Op, Box<Self>, Option<Box<Self>>),
+    Declared {
+        op: Op,
+        lazy: bool,
+        left: Box<Self>,
+        right: Box<Self>,
+    },
     Projection(Op, Box<Self>),
     Binary(Infix, Box<Self>, Box<Self>),
+}
+
+impl<'a> Group<'a> {
+    /// The first operand, which belongs to the same source as the rest.
+    pub fn first(&self) -> Option<&'a Node> {
+        match self {
+            Self::Operand(nodes) => nodes.first(),
+            Self::Not(a)
+            | Self::Negate(_, a)
+            | Self::Lazy(_, a, _)
+            | Self::Declared { left: a, .. }
+            | Self::Projection(_, a)
+            | Self::Binary(_, a, _) => a.first(),
+        }
+    }
 }
 
 // A pipe can outlive the operator chain only in a partial application.
@@ -82,6 +103,17 @@ impl<N, P> Tree<N, P> {
             Self::Not(a) => Tree::Not(child(a)),
             Self::Negate(p, a) => Tree::Negate(op(p), child(a)),
             Self::Lazy(p, a, b) => Tree::Lazy(op(p), child(a), b.as_deref().map(child)),
+            Self::Declared {
+                op: p,
+                lazy,
+                left,
+                right,
+            } => Tree::Declared {
+                op: op(p),
+                lazy: *lazy,
+                left: child(left),
+                right: child(right),
+            },
             Self::Projection(p, a) => Tree::Projection(op(p), child(a)),
             Self::Binary(f, a, b) => Tree::Binary(*f, child(a), child(b)),
         }
@@ -98,7 +130,7 @@ impl<N: AsRef<[Node]>, P: std::borrow::Borrow<Node>> Tree<N, P> {
     pub(in super::super) fn first_node(&self) -> &Node {
         match self {
             Self::Operand(nodes) => &nodes.as_ref()[0],
-            Self::Lazy(_, a, Some(_)) => a.first_node(),
+            Self::Lazy(_, a, Some(_)) | Self::Declared { left: a, .. } => a.first_node(),
             Self::Negate(node, _) | Self::Lazy(node, _, None) | Self::Projection(node, _) => {
                 node.borrow()
             }
@@ -124,14 +156,24 @@ struct Power<'a> {
     declared: &'a [i8],
 }
 
+// Keep the raw child index (including trivia and nodes) for the two
+// neighbour queries. No separate token cursor is needed for grouping.
+fn operator(green: &rowan::GreenNodeData) -> Option<(usize, &str)> {
+    use rowan::Language;
+    green.children().enumerate().find_map(|(index, child)| {
+        let token = child.into_token()?;
+        let kind = yu_syntax::YulangLanguage::kind_from_raw(token.kind());
+        (!trivia_kind(kind)).then(|| (index, token.text()))
+    })
+}
+
 // Follow the same edge as Rowan's prev_token / next_token. Use the
 // parents we already hold, then inspect the neighbouring green subtree
 // without opening a cursor for each level of the operand. An empty edge
 // has no token, even if there are more siblings beyond it.
-fn adjacent(token: &SyntaxToken, direction: Direction) -> bool {
+fn adjacent(site: &Node, mut index: usize, direction: Direction) -> bool {
     use rowan::{Language, NodeOrToken};
-    let mut index = token.index();
-    for parent in token.parent_ancestors() {
+    for parent in site.ancestors() {
         let green = parent.green();
         let mut edge = match direction {
             Next => green.children().nth(index + 1),
@@ -174,8 +216,17 @@ pub(in super::super) fn parse<'a>(
     ns: &'a [Node],
     site: &Node,
 ) -> Result<Group<'a>, Diagnostic> {
+    parse_in(lib, None, ns, site)
+}
+
+pub(in super::super) fn parse_in<'a>(
+    lib: &Prelude,
+    link: Option<&Link>,
+    ns: &'a [Node],
+    site: &Node,
+) -> Result<Group<'a>, Diagnostic> {
     let mut rest = ns;
-    let g = group(lib, &mut rest, None, site)?;
+    let g = group(lib, link, &mut rest, None, site)?;
     if let Some(n) = rest.first() {
         return Err(unsupported(n));
     }
@@ -184,6 +235,7 @@ pub(in super::super) fn parse<'a>(
 
 fn group<'a>(
     lib: &Prelude,
+    link: Option<&Link>,
     rest: &mut &'a [Node],
     min: Option<Power<'_>>,
     site: &Node,
@@ -191,31 +243,29 @@ fn group<'a>(
     let Some((head, tail)) = rest.split_first() else {
         return Err(unsupported(site));
     };
-    let mut lhs = if head.kind() == K::PrefixOperatorUse
-        && let Some(t) = tokens(head).next()
-        && (lib.not.contains(t.text())
-            || lib.lazy.prefix(t.text())
-            || lib.projections.contains_key(t.text())
-            || lib.is_negation(t.text()))
+    let prefix = (head.kind() == K::PrefixOperatorUse).then(|| head.green());
+    let mut lhs = if let Some((index, text)) = prefix.as_deref().and_then(operator)
+        && (lib.not.contains(text)
+            || lib.lazy.prefix(text)
+            || lib.projections.contains_key(text)
+            || lib.is_negation(text))
     {
         let table = lib.syntax.operators();
-        let op = table
-            .definition(t.text())
-            .ok_or_else(|| unsupported(head))?;
+        let op = table.definition(text).ok_or_else(|| unsupported(head))?;
         let right = op
             .prefix_right_binding_power()
             .ok_or_else(|| unsupported(head))?;
         *rest = tail;
         let right = Power {
-            tight: adjacent(&t, Next),
+            tight: adjacent(head, index, Next),
             declared: right,
         };
-        let argument = Box::new(group(lib, rest, Some(right), head)?);
-        if lib.lazy.prefix(t.text()) {
+        let argument = Box::new(group(lib, link, rest, Some(right), head)?);
+        if lib.lazy.prefix(text) {
             Group::Lazy(head, argument, None)
-        } else if lib.projections.contains_key(t.text()) {
+        } else if lib.projections.contains_key(text) {
             Group::Projection(head, argument)
-        } else if lib.not.contains(t.text()) {
+        } else if lib.not.contains(text) {
             Group::Not(argument)
         } else {
             Group::Negate(head, argument)
@@ -233,15 +283,27 @@ fn group<'a>(
         Group::Operand(atom)
     };
     while let Some((site, tail)) = rest.split_first() {
-        let token = tokens(site).next().ok_or_else(|| unsupported(site))?;
-        let table = lib.syntax.operators();
-        let def = table
-            .definition(token.text())
-            .ok_or_else(|| unsupported(site))?;
-        let (left, right) = def
-            .infix_binding_powers()
-            .ok_or_else(|| unsupported(site))?;
-        let tight = adjacent(&token, Prev) && adjacent(&token, Next);
+        let green = site.green();
+        let (index, text) = operator(&green).ok_or_else(|| unsupported(site))?;
+        let declared = link.and_then(|link| link.infix(site, text));
+        let table;
+        let def;
+        let (left, right) = if let Some(op) = declared {
+            let powers = op.binding_power();
+            (
+                powers.left().ok_or_else(|| unsupported(site))?.components(),
+                powers
+                    .right()
+                    .ok_or_else(|| unsupported(site))?
+                    .components(),
+            )
+        } else {
+            table = lib.syntax.operators();
+            def = table.definition(text).ok_or_else(|| unsupported(site))?;
+            def.infix_binding_powers()
+                .ok_or_else(|| unsupported(site))?
+        };
+        let tight = adjacent(site, index, Prev) && adjacent(site, index, Next);
         let left = Power {
             tight,
             declared: left,
@@ -254,8 +316,15 @@ fn group<'a>(
             break;
         }
         *rest = tail;
-        let rhs = group(lib, rest, Some(right), site)?;
-        lhs = if lib.lazy.infix(token.text()) {
+        let rhs = group(lib, link, rest, Some(right), site)?;
+        lhs = if let Some(op) = declared {
+            Group::Declared {
+                op: site,
+                lazy: op.is_lazy(),
+                left: Box::new(lhs),
+                right: Box::new(rhs),
+            }
+        } else if lib.lazy.infix(text) {
             Group::Lazy(site, Box::new(lhs), Some(Box::new(rhs)))
         } else {
             Group::Binary(lib.binary_operator(site)?, Box::new(lhs), Box::new(rhs))
@@ -271,13 +340,24 @@ mod tests {
     #[test]
     fn operator_neighbours_match_rowan_across_trivia_nesting_and_empty_edges() {
         let check = |root: &Node| {
+            for site in root.descendants() {
+                let token = super::super::super::tokens(&site).next();
+                assert_eq!(
+                    operator(&site.green()),
+                    token.as_ref().map(|t| (t.index(), t.text()))
+                );
+            }
             for t in root
                 .descendants_with_tokens()
                 .filter_map(rowan::NodeOrToken::into_token)
             {
                 for (dir, neighbour) in [(Prev, t.prev_token()), (Next, t.next_token())] {
                     let tight = neighbour.is_some_and(|n| !trivia_kind(n.kind()));
-                    assert_eq!(adjacent(&t, dir), tight, "{t:?} {dir:?}");
+                    assert_eq!(
+                        adjacent(&t.parent().unwrap(), t.index(), dir),
+                        tight,
+                        "{t:?} {dir:?}"
+                    );
                 }
             }
         };

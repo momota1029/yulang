@@ -149,8 +149,9 @@ fn inputs(params: &Parameters, doc: &Node, p: &Paragraph) -> Option<(Key, Vec<(P
 
 // Keep the same postorder tree, including every typography read and
 // every join. A return site snapshots the result before the next leaf
-// can overwrite it. Neither a nested quotation nor another paragraph
-// may share the caller's receiver, control flow or handler context.
+// can overwrite it. Only siblings in one unscoped block sequence share
+// a receiver and handler context. Nested quotations and local definitions
+// start new bodies, even if their dictionary types happen to match.
 #[derive(Default)]
 pub(in super::super) struct InlineBodies {
     bodies: [Option<Inline>; 3],
@@ -165,6 +166,25 @@ struct Inline {
 }
 
 impl InlineBodies {
+    pub(in super::super) fn for_blocks(
+        d: &Driver<'_>,
+        owner: Option<&str>,
+        ps: &[Paragraph],
+    ) -> Option<Self> {
+        if ps.len() < 2 {
+            return None;
+        }
+        let count = ps
+            .iter()
+            .filter_map(|p| match p {
+                Paragraph::Inline(xs) => Some(xs.len()),
+                Paragraph::Standalone(_) => None,
+            })
+            .take(6)
+            .sum();
+        Self::for_run(d, owner, "render_inline", count)
+    }
+
     pub(in super::super) fn for_run(
         d: &Driver<'_>,
         owner: Option<&str>,

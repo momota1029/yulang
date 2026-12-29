@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { preview } from "vite";
+import { checkRepl } from "./repl.mjs";
 
 const server = await preview({preview: {host: "127.0.0.1", port: 0}});
 let browser;
@@ -30,7 +31,7 @@ try {
     assert.ok((await result.textContent()).startsWith(tour));
     const firstTour = await result.textContent();
     const again = page.waitForEvent("console", message =>
-        message.type() === "debug" && message.text().startsWith("Yulang "));
+        message.type() === "debug" && message.text().startsWith("Yuami "));
     await button.click();
     await ready();
     const timings = await (await again).args()[1].jsonValue();
@@ -85,6 +86,7 @@ try {
         "[E, F, G]",
         "[[5.0, 3.0], [0.0, 1.0], [-1.0, 0.0]]",
     ].join("\n"));
+    assert.equal(await page.locator("#types").textContent(), "(表示できる公開型なし)");
     await page.locator("#example-search").fill("名前付き");
     assert.equal(await examples.count(), 1);
     await examples.first().click();
@@ -109,6 +111,58 @@ try {
     assert.deepEqual(await result.locator(".diagnostic-related .diagnostic-source-gutter").allTextContents(), ["2", "2"]);
     await page.locator('[data-language-choice="en"]').click();
     assert.deepEqual(await origins.allTextContents(), ["Expected int", "Actual bool"]);
+    // The ordinary checker rejects a missing member before a dormant
+    // function is invoked. The source range is the established family site.
+    const operation = "act ask:\n    our get: () -> int\nour f()=ask::get()\nsay 1";
+    await source.fill(operation);
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.textContent(), "1");
+    assert.equal(await page.locator("#types").textContent(), "f: () -> [ask] int");
+    await source.fill(operation.replace("get()", "missing()"));
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), true);
+    assert.match(await result.textContent(), /Unknown\("missing"\)/);
+    assert.equal(await result.locator(".diagnostic-source-range").textContent(), "ask");
+    await source.fill(operation);
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.textContent(), "1");
+    // An unused declaration still has written field types. Repairing
+    // its type name restores the ordinary image and its output.
+    const field = "// 日本語 🦋\nstruct s {x:list int}\nsay 1";
+    await source.fill(field);
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.textContent(), "1");
+    await source.fill(field.replace("list int", "list missing"));
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), true);
+    assert.match(await result.textContent(), /Unknown\("missing"\)/);
+    assert.equal(await result.locator(".diagnostic-source-range").textContent(), "missing");
+    await source.fill(field);
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.textContent(), "1");
+    // A type alias may be used in annotations, but never creates a
+    // constructor namespace, even in an unused function.
+    const alias = "enum e:\n    c\ntype te=e\nour f()=e::c\nsay 1";
+    await source.fill(alias);
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.textContent(), "1");
+    await source.fill(alias.replace("e::c", "te::c"));
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), true);
+    assert.match(await result.textContent(), /Unknown\("te"\)/);
+    assert.equal(await result.locator(".diagnostic-source-range").textContent(), "te");
+    await source.fill(alias);
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.textContent(), "1");
     await page.locator('[data-language-choice="ja"]').click();
     // The member's declaration order is visible in both the type pane
     // and the evaluation; indexed access is not a type-argument lookup.
@@ -138,6 +192,39 @@ single(7).1`);
     await ready();
     assert.equal(await result.evaluate(e => e.classList.contains("is-error")), true);
     assert.equal(await result.locator(".diagnostic-source-range").textContent(), ".1");
+    // Both list alternatives miss on the empty input. The fallback
+    // must run without reading the skipped rest projections.
+    const listAlternatives = "pub f(xs:list int)=case xs: [1,..rs] | [..rs,2]->rs,_->[]\nsay: f []";
+    await source.fill(listAlternatives);
+    await button.click();
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), false);
+    assert.equal(await result.textContent(), "[]");
+    await source.fill(listAlternatives.replace("say: f []", "say: f [1,3]"));
+    await button.click();
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), false);
+    assert.equal(await result.textContent(), "[3]");
+    await source.fill(listAlternatives);
+    await button.click();
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), false);
+    assert.equal(await result.textContent(), "[]");
+    // A rest annotation requires the original invariant element type.
+    const listRest = "pub f(xs:list int)=case xs: [..rs:list int]->rs\nsay: f [3,4]";
+    await source.fill(listRest);
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.textContent(), "[3, 4]");
+    await source.fill("pub f(xs:list int)=case xs: [..rs:list float]->rs\nsay 3");
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), true);
+    assert.match(await result.textContent(), /InconsistentTypes|type mismatch/);
+    await source.fill(listRest);
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.textContent(), "[3, 4]");
     // Both standard paths denote the installed prelude reference.
     await source.fill(`pub read (r: std::control::var::ref _ str) = r.get()
 read (ref {run: \\f -> {f "wasm"; ()}})`);
@@ -284,8 +371,9 @@ go(3, \() -> 7)`);
     assert.equal(await editor.locator(".issue").count(),0);
     assert.equal(await page.locator("#inspection.problem").count(),0);
     assert.doesNotMatch(await result.textContent(), /42|3$/);
+    await checkRepl(page, ready);
     assert.deepEqual(errors, []);
-    console.log(count, "examples, language, search, diagnostics, cancellation, rerun, semantic tokens, jump and completion passed");
+    console.log(count, "examples, language, search, diagnostics, cancellation, rerun, semantic tokens, jump, completion and REPL passed");
 } finally {
     await browser?.close();
     await server.close();

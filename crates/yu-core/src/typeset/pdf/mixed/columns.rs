@@ -51,7 +51,7 @@ impl<'a> Lines<'a> {
     fn used(&self, i: usize, j: usize) -> u64 {
         let a = &self.rows[i];
         let b = &self.rows[j - 1];
-        a.up + (b.baseline - a.baseline) + b.down + (b.extra - prefix(self.rows, i))
+        a.up + (b.baseline - a.baseline) + b.down + super::cuts::insertion(self.rows, i, b)
     }
 
     fn cuts(&self, i: usize, capacity: u64) -> impl Iterator<Item = usize> + '_ {

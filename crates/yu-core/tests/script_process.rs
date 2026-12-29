@@ -159,3 +159,19 @@ our execute program argv = std::io::process::process::exec (program,argv)
         assert!(lib.compile_script(bad.into()).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn the_public_output_import_has_the_same_type_in_a_constructor_and_an_annotation() {
+    for source in [
+        r#"use std::io::process::output as info
+my text = std::text::str::to_bytes "ok"
+my read (v:info) = v.stdout.to_utf8_lossy
+say: read (info {code:just 0, stdout:text, stderr:text})"#,
+        r#"use std::io::process::*
+my text = std::text::str::to_bytes "ok"
+my read (v:output) = v.stdout.to_utf8_lossy
+say: read (output {code:just 0, stdout:text, stderr:text})"#,
+    ] {
+        assert_eq!(run(source, Host::Preview), "ok\n");
+    }
+}

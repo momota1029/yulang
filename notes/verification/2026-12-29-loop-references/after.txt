@@ -1,0 +1,7 @@
+plain.yu "135462\n135477\n271980\n135460\n271963\n" batch=2609 checked=0 local=0 certified=0 reduced=0 grouped=0 mapped=0 copied=0
+captured.yu "0\n1\n261.5\n" batch=0 checked=523 local=0 certified=0 reduced=0 grouped=1048 mapped=525 copied=0
+global.yu "0\n1\n261.5\n" batch=0 checked=523 local=0 certified=0 reduced=0 grouped=1048 mapped=525 copied=0
+increment.yu "0\n1\n136503\n" batch=523 checked=0 local=0 certified=0 reduced=0 grouped=525 mapped=525 copied=0
+local.yu "0\n1\n261.5\n" batch=0 checked=523 local=0 certified=0 reduced=0 grouped=1048 mapped=525 copied=0
+mask.yu "0\n1\n74\n" batch=0 checked=523 local=0 certified=0 reduced=0 grouped=1048 mapped=525 copied=0
+two.yu "0\n1\n137026\n" batch=0 checked=0 local=523 certified=0 reduced=0 grouped=525 mapped=525 copied=0

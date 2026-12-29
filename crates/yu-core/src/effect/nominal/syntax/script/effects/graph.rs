@@ -2,12 +2,16 @@
 //! call can run the action suffix, value arms and operation arms again.
 //! Keep return addresses separate from the normal fall-through edge.
 use super::*;
+mod edges;
+use edges::Edges;
 mod origin;
 pub(super) use origin::Origin;
 mod reinstall;
 pub(super) use reinstall::{Reinstall, Suffix};
 mod order;
+mod suspension;
 pub(super) use order::Before;
+use rustc_hash::FxHashMap;
 use std::collections::HashSet;
 
 #[derive(Default)]
@@ -56,7 +60,7 @@ impl Routes {
         let ops: HashSet<_> = clauses.iter().map(|c| c.operation).collect();
         let hit = |q: &Occurrence| ops.contains(&q.operation) && !q.hidden.contains(&owner);
         let escapes = |q: &Occurrence| !covered.contains(&q.operation) || q.hidden.contains(&owner);
-        // Graph::action sorted by PC. Test only sites where an
+        // The action is sorted by PC. Test only sites where an
         // escaping event and a possible interception coexist.
         for site in action.chunk_by(|a, b| a.pc == b.pc) {
             if !site.iter().any(hit) {
@@ -84,14 +88,14 @@ impl Routes {
     }
 }
 
-// Ordinary instructions fall through to a single successor. Keep that
-// edge in the row itself. Preserve order and duplicates at branches.
-type Successors = smallvec::SmallVec<[usize; 1]>;
+// With SmallVec's union storage both arms of an Unless fit in the
+// same space as one successor. Larger switches spill in written order.
+type Successors = smallvec::SmallVec<[usize; 2]>;
 
 pub(super) struct Graph {
     owner: usize,
     end: usize,
-    edges: Vec<Successors>,
+    edges: Edges,
     // A slice at this PC can reach the arm iff the child row still
     // contains the triggering slot. Fresh entrants use ordinary edges.
     gates: HashMap<usize, Vec<(usize, usize)>>,
@@ -105,106 +109,50 @@ impl Graph {
         let g = Self {
             owner: 0,
             end: edges.len(),
-            edges: edges.into_iter().map(Successors::from_vec).collect(),
+            edges: Edges::rows(edges.into_iter().map(Successors::from_vec).collect()),
             gates: HashMap::new(),
             suspended: HashSet::new(),
         };
         Origin::publish(Rc::new(g), sends);
     }
 
-    pub fn action(
-        owner: usize,
-        steps: &[Step],
-        action: &mut [Occurrence],
-        routes: &HashMap<usize, Routes>,
-    ) -> Self {
-        if action.is_empty() {
-            return Self {
-                owner,
-                end: steps.len(),
-                edges: Vec::new(),
-                gates: HashMap::new(),
-                suspended: HashSet::new(),
-            };
-        }
-        action.sort_by_key(|q| q.pc);
-        Self::build(owner, steps, routes)
-    }
-
-    fn reach(&self, todo: Vec<usize>) -> Vec<bool> {
-        self.reach_until(todo, |_| false)
-    }
-
-    fn reach_until(&self, mut todo: Vec<usize>, stop: impl Fn(usize) -> bool) -> Vec<bool> {
+    fn reach(&self, mut todo: Vec<usize>) -> Vec<bool> {
         let mut live = vec![false; self.edges.len()];
-        while let Some(i) = todo.pop() {
-            if !std::mem::replace(&mut live[i], true) && !stop(i) {
-                todo.extend(&self.edges[i]);
-            }
-        }
+        self.walk(&mut live, &mut todo, None);
         live
     }
 
-    // A total interception transfers control to an arm. The strict
-    // suffix is already published at each bare resume site, even if
-    // the continuation escapes. Keep the original occurrence in the
-    // conservative effect row, but do not infer a sequence from that
-    // PC to its own resumption. Reinstalls may reenter the action, and
-    // summarized calls and guarded arms can fall through.
-    pub fn record_suspended(
-        &self,
-        steps: &[Step],
-        action: &[Occurrence],
-        covered: &HashSet<usize>,
-        routes: &mut Routes,
-    ) {
-        if action.len() < 2 || covered.is_empty() || self.edges.len() < 2 {
-            return;
-        }
-        let mut cuts = HashSet::new();
-        for q in action.iter() {
-            if q.pc < self.end
-                && covered.contains(&q.operation)
-                && !q.hidden.contains(&self.owner)
-                && matches!(&steps[q.pc], Step::Handler(op) if matches!(op.as_ref(),
-                    Control::Perform(send) if send.operation == q.operation))
-            {
-                cuts.insert(q.pc - self.owner);
+    fn walk(&self, live: &mut [bool], todo: &mut Vec<usize>, stop: Option<usize>) -> bool {
+        while let Some(mut i) = todo.pop() {
+            while !std::mem::replace(&mut live[i], true) {
+                if Some(i) == stop {
+                    return true;
+                }
+                // Follow the last successor directly, in the same LIFO
+                // order as pushing the whole row then popping it.
+                let Some((&next, rest)) = self.edges[i].split_last() else {
+                    break;
+                };
+                if !rest.is_empty() {
+                    todo.extend_from_slice(rest);
+                }
+                i = next;
             }
         }
-        if cuts.is_empty()
-            || steps[self.end..].iter().any(|step| {
-                matches!(step, Step::Handler(op) if matches!(op.as_ref(),
-                Control::Resume { owner, wrap: true, .. } if *owner == self.owner))
-            })
-        {
-            return;
-        }
-        let direct = self.reach_until(vec![1], |i| cuts.contains(&i));
-        let original = self.reach(vec![1]);
-        for q in action {
-            if q.pc >= self.end {
-                continue;
-            }
-            let index = q.pc - self.owner;
-            if direct[index] && cuts.contains(&index) {
-                routes.pending.insert(q.operation);
-            } else if original[index] && !direct[index] {
-                routes.suspended.push(q.pc);
-            }
-        }
+        false
     }
 
     pub(super) fn build(owner: usize, steps: &[Step], routes: &HashMap<usize, Routes>) -> Self {
         let mut g = Self {
             owner,
             end: steps.len(),
-            edges: vec![Successors::new(); steps.len() - owner],
+            edges: Edges::new(steps.len() - owner),
             gates: HashMap::new(),
             suspended: HashSet::new(),
         };
-        let mut returns = HashMap::new();
-        let mut entries = HashMap::new();
+        // Only compiler-assigned PCs and operation indices are keys here.
+        let mut returns = FxHashMap::default();
+        let mut entries = FxHashMap::default();
         for (pc, step) in steps.iter().enumerate().skip(owner + 1) {
             match step {
                 Step::Defer(body) => {
@@ -246,7 +194,7 @@ impl Graph {
                     Control::Finish { owner: id, .. } if *id < owner => continue,
                     Control::Finish { owner: id, .. } => {
                         if let Some(&ret) = returns.get(id) {
-                            g.edges[pc - owner].push(ret);
+                            g.edges.push(pc - owner, ret);
                             continue;
                         }
                         // A transparent function boundary has just
@@ -261,13 +209,9 @@ impl Graph {
         // A path from another instruction reaches the entrance.
         // A strict suffix starting at this PC starts past that entrance.
         if !entries.is_empty() {
-            for edge in g.edges.iter_mut().flatten() {
-                if let Some(&entry) = entries.get(edge) {
-                    *edge = entry;
-                }
-            }
+            g.edges.redirect(&entries);
             for (pc, entry) in entries {
-                g.edges[entry].push(pc);
+                g.edges.push(entry, pc);
             }
         }
         g
@@ -275,14 +219,8 @@ impl Graph {
 
     fn edge(&mut self, from: usize, to: usize) {
         if self.owner < to && to < self.end {
-            self.edges[from - self.owner].push(to - self.owner);
+            self.edges.push(from - self.owner, to - self.owner);
         }
-    }
-
-    fn vertex(&mut self) -> usize {
-        let i = self.edges.len();
-        self.edges.push(Successors::new());
-        i
     }
 
     // Factor fan-out through one vertex per (owner, operation, direction),
@@ -291,15 +229,15 @@ impl Graph {
         &mut self,
         routes: &Routes,
         h: &Code,
-        entries: &mut HashMap<usize, usize>,
+        entries: &mut FxHashMap<usize, usize>,
         steps: &[Step],
     ) -> usize {
-        let mut hubs = HashMap::new();
+        let mut hubs = FxHashMap::default();
         for arm in &h.clauses {
             let (handle, _) = *hubs
                 .entry(arm.operation)
-                .or_insert_with(|| (self.vertex(), self.vertex()));
-            self.edges[handle].push(arm.entry - self.owner);
+                .or_insert_with(|| (self.edges.vertex(), self.edges.vertex()));
+            self.edges.push(handle, arm.entry - self.owner);
         }
         for site in &routes.intercepted {
             let (handle, resume) = hubs[&site.op];
@@ -308,50 +246,118 @@ impl Graph {
                 if let Some(slot) = site.slot {
                     self.gates.entry(site.pc).or_default().push((slot, handle));
                 }
-                *entries.entry(pc).or_insert_with(|| self.vertex())
+                *entries.entry(pc).or_insert_with(|| self.edges.vertex())
             } else {
                 pc
             };
-            self.edges[from].push(handle);
+            self.edges.push(from, handle);
             // A wrapped call may continue *inside* the procedure.
-            self.edges[resume].push(if site.packed {
-                pc
-            } else {
-                successor(site.pc, &steps[site.pc]) - self.owner
-            });
+            self.edges.push(
+                resume,
+                if site.packed {
+                    pc
+                } else {
+                    successor(site.pc, &steps[site.pc]) - self.owner
+                },
+            );
         }
-        let ret = self.vertex();
+        let ret = self.edges.vertex();
         if h.after < self.end {
-            self.edges[ret].push(h.after - self.owner);
+            self.edges.push(ret, h.after - self.owner);
         }
         for &(call, op) in &routes.wraps {
             let (_, resume) = hubs[&op];
-            self.edges[call - self.owner].push(resume);
-            self.edges[ret].push(successor(call, &steps[call]) - self.owner);
+            self.edges.push(call - self.owner, resume);
+            self.edges
+                .push(ret, successor(call, &steps[call]) - self.owner);
         }
         ret
     }
+}
+
+// Keep the last traversal local to this series of queries. Published
+// origins share the immutable graph, never the scratch state.
+pub(super) struct Residuals {
+    graph: Rc<Graph>,
+    root: Option<usize>,
+    live: Vec<bool>,
+}
+
+impl Residuals {
+    fn new(graph: Graph) -> Self {
+        Self {
+            graph: Rc::new(graph),
+            root: None,
+            live: Vec::new(),
+        }
+    }
+
+    pub fn action(
+        owner: usize,
+        steps: &[Step],
+        action: &mut [Occurrence],
+        routes: &HashMap<usize, Routes>,
+    ) -> Self {
+        if action.is_empty() {
+            return Self::new(Graph {
+                owner,
+                end: steps.len(),
+                edges: Edges::default(),
+                gates: HashMap::new(),
+                suspended: HashSet::new(),
+            });
+        }
+        action.sort_by_key(|q| q.pc);
+        Self::new(Graph::build(owner, steps, routes))
+    }
+
+    // FiniteReachability.closure_reuse. If every start is in the old
+    // closure we can only visit a subset of it. Reaching the previous
+    // root proves the reverse inclusion. Simply sharing a vertex, e.g.
+    // a common exit of two branches, is insufficient.
+    fn visit(&mut self, starts: &[usize]) {
+        let stop = self.root.filter(|_| starts.iter().all(|&s| self.live[s]));
+        let mut live = vec![false; self.graph.edges.len()];
+        let mut todo = Vec::new();
+        let mut trees = 0;
+        for &start in starts.iter().rev() {
+            if !live[start] {
+                trees += 1;
+                todo.push(start);
+                if self.graph.walk(&mut live, &mut todo, stop) {
+                    return;
+                }
+            }
+        }
+        // Keep a witness only when one start reached all the others.
+        self.root = starts.last().copied().filter(|_| trees == 1);
+        self.live = live;
+    }
 
     // ScriptSuffix.exact. Start strictly after each intercepted request.
-    // Share this traversal across all arms of a given operation.
+    // Recompute the cuts for this operation even on a reachability hit.
     pub fn residual(
-        self: &Rc<Self>,
+        &mut self,
         action: &[Occurrence],
         id: usize,
         handler: usize,
     ) -> Rc<[Occurrence]> {
-        let intercepted: HashSet<_> = action
-            .iter()
-            .filter(|q| {
-                q.operation == id && !q.hidden.contains(&handler) && !self.suspended.contains(&q.pc)
-            })
-            .map(|q| q.pc)
-            .collect();
+        let mut intercepted = HashSet::new();
+        let mut starts = Vec::new();
+        for q in action {
+            if q.operation == id
+                && !q.hidden.contains(&handler)
+                && !self.graph.suspended.contains(&q.pc)
+                && intercepted.insert(q.pc)
+            {
+                starts.extend_from_slice(&self.graph.edges[q.pc - self.graph.owner]);
+            }
+        }
         if intercepted.is_empty() {
             return Rc::from([]);
         }
-        let live = self.successors(intercepted.iter().copied());
-        Origin::suffix(self, action, id, handler, &intercepted, &live)
+        self.visit(&starts);
+        Origin::suffix(&self.graph, action, id, handler, &intercepted, &self.live)
     }
 }
 
@@ -366,4 +372,18 @@ fn successor(pc: usize, step: &Step) -> usize {
         return block.end;
     }
     pc + 1
+}
+
+#[test]
+fn binary_successors_stay_inline_and_spill_in_order() {
+    assert_eq!(
+        size_of::<Successors>(),
+        size_of::<smallvec::SmallVec<[usize; 1]>>()
+    );
+    let mut row = Successors::new();
+    row.push(4);
+    row.push(4);
+    assert!(!row.spilled());
+    row.push(1);
+    assert_eq!(row.as_slice(), [4, 4, 1]);
 }

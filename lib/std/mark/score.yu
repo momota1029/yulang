@@ -1,0 +1,288 @@
+// Offsets use semitones unless steps=true. Time is in cells, with an exclusive stop.
+use std::stats::numeric::{ln, exponential, magnitude}
+use std::stats::order::{stable_order}
+
+pub struct pitch {step:int, hz:float}
+pub struct attack {start:int, stop:int, tones:list pitch, accent:bool}
+pub struct score {cells:int, events:list attack}
+
+// Target ratios relative to the tonic. Round the ratio, not the 12-EDO pitch.
+my ratios = [1.0,16.0/15,9.0/8,6.0/5,5.0/4,4.0/3,45.0/32,3.0/2,8.0/5,5.0/3,9.0/5,15.0/8]
+my octave_log = ln 2.0
+my positions = ratios.map: \r -> ln r / octave_log
+
+my nearest(x:float, limit:int) =
+    my $lo = 0
+    my $hi = limit
+    // At most 1201 candidates. Round a midpoint toward the even step.
+    for _ in 0..<11:
+        if $lo == $hi: last
+        my i = builtin::int_div($lo+$hi,2)
+        if x > i+0.5 or (x == i+0.5 and builtin::int_mod(i,2) == 1):
+            &lo = i+1
+        else: &hi = i
+    $lo
+
+my check_hz(hz:float) =
+    if not (hz > 0.0) or hz < 16.0 or hz > 16000.0:
+        builtin::abort "Note outside 16..16000 Hz"
+
+// Fold octaves and inversions together. The same targets cover 3:2
+// and 4:3, 5:4 and 8:5, 6:5 and 5:3, plus unisons and octaves.
+my targets = [0.0,positions[3],positions[4],positions[5]]
+
+-- 調律後の2音が簡単な周波数比にどれだけ近いかを返す。最も近い比から25セントずれると0.5になる。
+pub ratio_fit(a:pitch, b:pitch) =
+    check_hz a.hz
+    check_hz b.hz
+    my ratio = if a.hz > b.hz: a.hz/b.hz else: b.hz/a.hz
+    my octaves = ln(ratio)/octave_log
+    my folded = magnitude: octaves-nearest(octaves,10)
+    my distance = targets.fold folded: \best target ->
+        my error = magnitude: folded-target
+        if error < best: error else: best
+    my deviation = distance*1200.0/25
+    1.0/(1.0+deviation*deviation)
+
+my resolve(root:int, edo:int, steps:bool) =
+    if root < 0 or root > 127 or edo < 1 or edo > 1200:
+        builtin::abort "play requires root 0..127 and edo 1..1200"
+    my note(offset:int) =
+        my step =
+            if steps: offset
+            else:
+                my degree = builtin::int_mod(builtin::int_mod(offset,12)+12,12)
+                my octave = builtin::int_div(offset-degree,12)
+                octave*edo + nearest(positions[degree]*edo, edo)
+        if step < -12*edo or step > 12*edo: builtin::abort "Pitch offset exceeds 12 octaves"
+        my octaves = (root-69)/12.0 + 1.0*step/edo
+        my hz = 440.0 * exponential(octaves*octave_log)
+        check_hz hz
+        pitch {step, hz}
+    note
+
+pub tune({root=60, edo=12, steps=false}, offset:int) =
+    my note = resolve root edo steps
+    note offset
+
+pub melody({root=60, edo=12, steps=false}, offsets:list int) =
+    my note = resolve root edo steps
+    my n = builtin::length offsets
+    if n == 0: builtin::abort "movie: empty score"
+    my events = (0..<n).map: \i ->
+        attack {start:i, stop:i+1, tones:[note offsets[i]], accent:false}
+    score {cells:n, events}
+
+// A bar line separates cells even without adjacent spaces.
+my tokens(line:str, drums:bool) =
+    my $out:list str = []
+    my $word = ""
+    for i in 0..<line.len:
+        my c = std::text::str::index_range_raw line i (i+1)
+        if c == "|" or c.trim == "":
+            if not ($word == ""):
+                &out += [$word]
+                &word = ""
+        else if drums: &out += [c]
+        else: &word += c
+    if not ($word == ""): &out += [$word]
+    if builtin::length $out == 0: builtin::abort "movie: empty score"
+    $out
+
+my offset(cell:str, token:str) =
+    my invalid() = builtin::abort "Invalid play cell '%{cell}'. Use 0,4,7 or . or a trailing -"
+    if token.starts_with "+": invalid()
+    case token.to_int:
+        just n -> n
+        nil -> invalid()
+
+-- 半音の番号や和音を並べた文字列を譜面に変換する。ピリオドは休符、直前の音を伸ばすにはハイフンを使う。
+pub read_score({root=60, edo=12, steps=false}, line:str) =
+    my note = resolve root edo steps
+    score_grid line: \_ cell ->
+        (cell.split ",").map: \s -> note: offset cell s
+
+our score_tokens line = tokens line false
+
+// Numeric notes and named chords share the same rests and tied cells.
+our score_grid(line:str, tones_at) =
+    my cells = score_tokens line
+    my n = builtin::length cells
+    my $events:list attack = []
+    my $stop = 0
+    for i in 0..<n:
+        if i < $stop or cells[i] == ".": next
+        my tones = tones_at i cells[i]
+        &stop = i+1
+        for j in i+1..<n:
+            if not (cells[j] == "-"): last
+            &stop += 1
+        &events += [attack {start:i, stop:$stop, tones, accent:false}]
+    score {cells:n, events:$events}
+
+-- 打楽器の譜面を読む。x は通常の打音、X は強い打音、ピリオドは休符を表す。
+pub read_drums(line:str) =
+    my cells = tokens line true
+    my n = builtin::length cells
+    my $events:list attack = []
+    for i in 0..<n:
+        my c = cells[i]
+        if c == ".": next
+        if not (c == "x" or c == "X"):
+            builtin::abort "rhythm needs x, X or . cells, optionally separated by spaces or |"
+        &events += [attack {start:i, stop:i+1, tones:[], accent:c == "X"}]
+    score {cells:n, events:$events}
+
+// Reflect the half-open intervals, including the silence at either end.
+pub retrograde(part:score) =
+    my n = builtin::length part.events
+    my events = (0..<n).map: \i ->
+        my e = part.events[n-1-i]
+        attack {start:part.cells-e.stop, stop:part.cells-e.start, tones:e.tones, accent:e.accent}
+    score {cells:part.cells, events}
+
+// Each voice has its own clock. The transform also moves the final boundary.
+my retime(part:score, at) =
+    my cells = at part.cells
+    my events = part.events.map: \e ->
+        attack {start:at e.start, stop:at e.stop, tones:e.tones, accent:e.accent}
+    score {cells, events}
+
+pub augment(factor:int, part:score) =
+    if factor < 1: builtin::abort "augment needs a positive factor"
+    retime part: \i -> i*factor
+
+pub diminish(factor:int, part:score) =
+    if factor < 1: builtin::abort "diminish needs a positive factor"
+    retime part: \i ->
+        if not (builtin::int_mod(i,factor) == 0):
+            builtin::abort "diminish: cell %{i} is not divisible by %{factor}. Use a finer grid or increase division in perform"
+        builtin::int_div(i,factor)
+
+// Keep the voices separate for independent timbres, panning and drawing.
+pub canon(voices:int, gap:int, part:score) =
+    if voices < 1 or gap < 0: builtin::abort "canon needs at least one voice and a nonnegative gap in cells"
+    (0..<voices).map: \v ->
+        retime part: \i -> i+v*gap
+
+pub retune(edo:int, part:score) =
+    my note = resolve(source_root part,edo,false)
+    my events = part.events.map: \e ->
+        with_tones e: e.tones.map: \p -> note p.step
+    score {cells:part.cells,events}
+
+pub adaptive(part:score) = adaptive_all([part])[0]
+
+// Sweep only the attack times, even for scores with long rests. Equal
+// pitches and octave doublings share a correction until the last release.
+pub adaptive_all(parts:list score) =
+    my events = parts.fold []: \xs p -> xs+p.events
+    my roots = parts.fold []: \xs p ->
+        my root = source_root p
+        xs+(p.events.map: \_ -> root)
+    my order = stable_order: events.map: \e -> e.start
+    my $out:array attack = [..events]
+    my $until = [..((0..<12).map: \_ -> -1)]
+    my $shift = (0..<12).map: \_ -> 0.0
+    my $end = 0
+    for start in 0..<builtin::length order:
+        if start < $end: next
+        my t = events[order[start]].start
+        my before = $until
+        my $low = -1
+        for j in start..<builtin::length order:
+            my i = order[j]
+            my e = events[i]
+            if e.start > t: last
+            &end = j+1
+            for p in e.tones:
+                my key = roots[i]+p.step
+                my c = pitch_class key
+                if $low < 0 or key < $low: &low = key
+                if e.stop > $until[c]: &until[c] = e.stop
+        if $low < 0: next
+        my held = before.fold false: \any stop -> any or stop > t
+        my bass = pitch_class $low
+        if not held: &shift[bass] = 0.0
+        my $fixed:list int = []
+        my $free:list int = []
+        for c in 0..<12:
+            if before[c] > t or (not held and c == bass): &fixed += [c]
+            else if $until[c] > t: &free += [c]
+        &shift = balance $fixed $free $shift
+        for j in start..<$end:
+            my i = order[j]
+            my e = events[i]
+            my tones = e.tones.map: \p ->
+                adjusted p $shift[pitch_class(roots[i]+p.step)]
+            &out[i] = with_tones e tones
+    my $offset = 0
+    parts.map: \part ->
+        my changed = part.events.map: \_ ->
+            my i = $offset
+            &offset += 1
+            $out[i]
+        score {cells:part.cells,events:changed}
+
+// Read the original MIDI tonic once, even when the first attack is a chord
+// below it. A silent or percussion-only score needs no pitch reference.
+our source_root(part:score) =
+    my $root = 60
+    my $seen = false
+    for e in part.events:
+        for p in e.tones:
+            check_hz p.hz
+            my midi = 69+12*ln(p.hz/440.0)/octave_log
+            if not $seen:
+                &root = nearest(midi-p.step,127)
+                &seen = true
+            my error = midi-($root+p.step)
+            if error < -0.00000001 or error > 0.00000001:
+                builtin::abort "Expected a 12-EDO score. Apply tuning to the original score"
+    $root
+
+my with_tones(e:attack, tones:list pitch) =
+    attack {start:e.start,stop:e.stop,tones,accent:e.accent}
+
+// Work in octaves above or below 12-EDO. Reversing an interval negates
+// its correction. A tritone has no preferred direction.
+my interval_shift(a:int, b:int) =
+    my d = builtin::int_mod(b-a+12,12)
+    if d == 6: 0.0
+    else if d < 6: positions[d]-d/12.0
+    else: (12-d)/12.0-positions[12-d]
+
+// Least squares over pairs of sounding pitch classes. Each fixed class
+// suggests a shift to each free class. Free/free targets cancel in the
+// mean, so the entire chord can be solved together in two passes.
+my balance(fixed:list int, free:list int, shift:list float) =
+    if builtin::length free == 0: shift
+    else:
+        my n = builtin::length free
+        my h = builtin::length fixed
+        my votes = free.map: \i ->
+            fixed.fold 0.0: \s j -> s+shift[j]+interval_shift(j,i)
+        my total = (votes.fold 0.0: \s x -> s+x)/h
+        my $out:array float = [..shift]
+        for k in 0..<n:
+            my i = free[k]
+            my internal = free.fold 0.0: \s j -> s+interval_shift(j,i)
+            &out[i] = (votes[k]+total+internal)/(h+n)
+        my result:list float = $out
+        result
+
+my pitch_class key = builtin::int_mod(key,12)
+my adjusted(p:pitch, delta:float) =
+    if delta == 0.0: p
+    else:
+        my hz = p.hz*exponential(delta*octave_log)
+        check_hz hz
+        pitch {step:p.step,hz}
+
+// Keep the actual tuned pitch. A rest or drum part has no highest note.
+-- 譜面の最高音の周波数を just で包む。音高のある音がなければ nil を返す。
+pub highest_hz(part:score) =
+    my higher best (p:pitch) = case best:
+        nil -> just p.hz
+        just hz -> if p.hz > hz: just p.hz else: best
+    part.events.fold nil: \best e -> e.tones.fold best higher

@@ -56,10 +56,11 @@ impl Session {
         let members = Members::inspect(&pending.surface.root);
         let target = cps::Target::Prefer(&mut image);
         let link = Some(pending.link);
+        let entry = Entry::new(Some(path), Some(text));
         let compiled = lib.compile_body(
             pending.surface,
             &link,
-            &Entry::new(Some(path), Some(text)),
+            &entry,
             false,
             Some(Inspection::Editor(None, &members, Some(target))),
             None,
@@ -68,7 +69,9 @@ impl Session {
         if compiled.is_err() {
             return false;
         }
-        if let (Some(link), Some(image)) = (link, image) {
+        if entry.warnings.borrow().is_empty()
+            && let (Some(link), Some(image)) = (link, image)
+        {
             let _ = request.publish(&link, &image);
         }
         true

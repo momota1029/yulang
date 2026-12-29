@@ -4,7 +4,8 @@ use super::super::native::{Function, address, emit};
 use super::*;
 use cranelift_codegen::ir::{
     AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, UserFuncName, Value as Reg,
-    condcodes::IntCC, types::I64,
+    condcodes::IntCC,
+    types::{F64, I64},
 };
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_jit::JITModule;
@@ -22,7 +23,7 @@ impl Site {
         &mut self,
         plan: &Plan,
         window: &mut Window,
-        mut memory: Memory<'_>,
+        memory: &mut Memory<'_>,
         report: &mut Report,
     ) -> usize {
         // An open interval often ends at the first item. Charge only
@@ -33,50 +34,82 @@ impl Site {
             self.attempted = true;
             self.compiled = Executable::new::<TRACE>(plan);
         }
-        if let Some(code) = &self.compiled
-            && let Some(n) = code.run(window, &mut memory)
-        {
-            if TRACE {
-                report.local_native_steps += n;
+        let mut start = 0;
+        if let Some(code) = &self.compiled {
+            // FirstColumn.tail: only a committed write may turn a
+            // deferred range into a slice. Never replay this item,
+            // even if the chosen arm did not write or a reader is lazy.
+            if window.len > 1
+                && memory
+                    .iter()
+                    .any(|c| matches!(c, memory::Column::Range { owner: Some(_), .. }))
+            {
+                if portable::run::<TRACE>(plan, window, memory, 0..1) == 0 {
+                    return 0;
+                }
+                start = 1;
             }
-            return n;
+            if let Some(n) = code.run(window, memory, start) {
+                if TRACE {
+                    report.local_native_steps += n;
+                }
+                return start + n;
+            }
         }
-        let n = portable::run::<TRACE>(plan, window, memory);
+        let n = portable::run::<TRACE>(plan, window, memory, start..window.len);
         self.seen = self.seen.saturating_add(n);
         n
     }
 }
 
-type Entry = unsafe extern "C" fn(*mut i64, i64, usize, *mut i64, usize) -> usize;
+// A call owns this table only for the lifetime of its borrowed columns.
+// Keep lengths next to their bases; no address is part of the compiled site.
+#[repr(C)]
+struct Buffer {
+    data: *mut i64,
+    len: usize,
+}
+
+type Entry = unsafe extern "C" fn(*mut i64, i64, usize, *const Buffer) -> usize;
 
 struct Executable {
     function: Function,
-    writes: bool,
+    writes: SmallVec<[bool; MAX_ARRAYS]>,
 }
 
 impl Executable {
     fn new<const TRACE: bool>(plan: &Plan) -> Option<Self> {
-        let writes = plan.exits.iter().any(|e| e.indexed.is_some());
+        let writes = plan.vectors.iter().map(|v| v.written).collect();
         let function = Function::new(|module| compile::<TRACE>(module, plan))?;
         Some(Self { function, writes })
     }
 
-    fn run(&self, window: &mut Window, memory: &mut Memory<'_>) -> Option<usize> {
-        let (xs, len) = match memory {
-            Memory::Read(xs) if !self.writes => (xs.as_ptr().cast_mut(), xs.len()),
-            Memory::Write(xs) => (xs.as_mut_ptr(), xs.len()),
-            _ => return None,
-        };
+    fn run(&self, window: &mut Window, memory: &mut Memory<'_>, start: usize) -> Option<usize> {
+        if memory.len() != self.writes.len() {
+            return None;
+        }
+        let mut buffers = SmallVec::<[Buffer; MAX_ARRAYS]>::new();
+        for (column, &written) in memory.iter_mut().zip(&self.writes) {
+            let (data, len) = match column {
+                memory::Column::Read(xs) if !written => (xs.as_ptr().cast_mut(), xs.len()),
+                memory::Column::Write(xs) => (xs.as_mut_ptr(), xs.len()),
+                // Keep a lazy range virtual until a successful store.
+                _ => return None,
+            };
+            buffers.push(Buffer { data, len });
+        }
+        // start is an existing item, bounded by Window::new.
+        let first = window.first.checked_add(i64::try_from(start).ok()?)?;
+        let len = window.len.checked_sub(start)?;
         let ptr = self.function.pointer()?;
-        // SAFETY: compile emits five 64-bit arguments and a 64-bit
-        // prefix length. Every static bank offset is checked at build
-        // time. Every data address is dominated by an unsigned test
-        // against the length of this live slice. The generated code
-        // has no store to a Read slice, including on a failed path.
-        // No reference or code pointer escapes this synchronous call.
+        // SAFETY: compile emits four 64-bit arguments and a 64-bit
+        // prefix length. It checks all bank and table offsets and emits
+        // stores only for writable entries. Each element access checks
+        // its index against the length of the same live slice. Column
+        // binding excluded aliases and detached snapshots. The code
+        // borrows the table only for this synchronous call.
         let entry = unsafe { std::mem::transmute::<*const u8, Entry>(ptr) };
-        let done = unsafe { entry(window.slots.as_mut_ptr(), window.first, window.len, xs, len) };
-        Some(done)
+        Some(unsafe { entry(window.slots.as_mut_ptr(), first, len, buffers.as_ptr()) })
     }
 }
 
@@ -87,7 +120,7 @@ fn compile<const TRACE: bool>(module: &mut JITModule, plan: &Plan) -> Option<Fun
     }
     let mut ctx = module.make_context();
     let sig = &mut ctx.func.signature;
-    sig.params.extend([I64; 5].map(AbiParam::new));
+    sig.params.extend([I64; 4].map(AbiParam::new));
     sig.returns.push(AbiParam::new(I64));
     let id = module
         .declare_function("yu_local", Linkage::Local, sig)
@@ -101,7 +134,20 @@ fn compile<const TRACE: bool>(module: &mut JITModule, plan: &Plan) -> Option<Fun
     let done = f.create_block();
     f.append_block_params_for_function_params(entry);
     f.switch_to_block(entry);
-    let [bank, first, count, data, len] = *f.block_params(entry).first_chunk::<5>()?;
+    let [bank, first, count, table] = *f.block_params(entry).first_chunk::<4>()?;
+    let mut columns = SmallVec::<[ColumnRegs; MAX_ARRAYS]>::new();
+    for (id, v) in plan.vectors.iter().enumerate() {
+        let base = id.checked_mul(size_of::<Buffer>())?;
+        let mut field = |offset| {
+            let at = i32::try_from(base.checked_add(offset)?).ok()?;
+            Some(f.ins().load(I64, MemFlagsData::new(), table, at))
+        };
+        columns.push(ColumnRegs {
+            data: field(std::mem::offset_of!(Buffer, data))?,
+            len: field(std::mem::offset_of!(Buffer, len))?,
+            written: v.written,
+        });
+    }
     let zero = f.ins().iconst(I64, 0);
     let mut slots = [None; real::SLOTS];
     let mut carried = vec![];
@@ -122,7 +168,10 @@ fn compile<const TRACE: bool>(module: &mut JITModule, plan: &Plan) -> Option<Fun
     }
     if TRACE {
         carried.push(PRIMITIVES);
-        args.push(zero.into());
+        let calls = f
+            .ins()
+            .load(I64, MemFlagsData::new(), bank, 8 * i32::from(PRIMITIVES));
+        args.push(calls.into());
     }
     let pos = f.append_block_param(head, I64);
     for &slot in &carried {
@@ -138,8 +187,7 @@ fn compile<const TRACE: bool>(module: &mut JITModule, plan: &Plan) -> Option<Fun
         head,
         done,
         pos,
-        data,
-        len,
+        columns: &columns,
         carried: &carried,
     };
     loop_body.emit(&mut f, plan, slots)?;
@@ -163,22 +211,48 @@ fn compile<const TRACE: bool>(module: &mut JITModule, plan: &Plan) -> Option<Fun
 
 type Registers = [Option<Reg>; real::SLOTS];
 
+fn split(
+    f: &mut FunctionBuilder,
+    pending: &mut Vec<(usize, Block, Registers)>,
+    target: u16,
+    bit: Reg,
+    slots: Registers,
+) {
+    let yes = f.create_block();
+    let no = f.create_block();
+    let take = f.ins().icmp_imm_s(IntCC::NotEqual, bit, 0);
+    f.ins().brif(take, yes, &[], no, &[]);
+    pending.push((target as usize, no, slots));
+    f.switch_to_block(yes);
+}
+
+struct ColumnRegs {
+    data: Reg,
+    len: Reg,
+    written: bool,
+}
+
 struct Body<'a> {
     head: Block,
     done: Block,
     pos: Reg,
-    data: Reg,
-    len: Reg,
+    columns: &'a [ColumnRegs],
     carried: &'a [Slot],
 }
 
 impl Body<'_> {
-    fn checked(&self, f: &mut FunctionBuilder, index: Reg) -> Reg {
+    fn checked(&self, f: &mut FunctionBuilder, id: Slot, index: Reg, write: bool) -> Option<Reg> {
+        let column = self.columns.get(id as usize)?;
+        if write && !column.written {
+            return None;
+        }
+        // LoopBinding.checked. Negative i64 indices also fail this
+        // unsigned comparison, since a live slice fits in isize bytes.
         let bad = f
             .ins()
-            .icmp(IntCC::UnsignedGreaterThanOrEqual, index, self.len);
+            .icmp(IntCC::UnsignedGreaterThanOrEqual, index, column.len);
         emit::reject(f, self.done, bad);
-        address(f, self.data, index)
+        Some(address(f, column.data, index))
     }
 
     // Lowering lays out each branch as two closed subtrees. The
@@ -195,18 +269,36 @@ impl Body<'_> {
                     slots[dst as usize] = Some(emit::divide(f, self.done, op, reg(x)?, reg(y)?));
                 }
                 Op::Not(dst, x) => slots[dst as usize] = Some(f.ins().bxor_imm_u(reg(x)?, 1)),
-                Op::Lookup(dst, i) => {
-                    let at = self.checked(f, reg(i)?);
+                Op::Compare(c, skip) => {
+                    let (x, y) = (reg(c.x)?, reg(c.y)?);
+                    let op = match c.test {
+                        Predicate::WordEqual | Predicate::RealEqual => Arithmetic::Eq,
+                        Predicate::WordLess | Predicate::RealLess => Arithmetic::Less,
+                    };
+                    let mut bit = match c.test {
+                        Predicate::RealEqual | Predicate::RealLess => {
+                            let a = f.ins().bitcast(F64, MemFlagsData::new(), x);
+                            let b = f.ins().bitcast(F64, MemFlagsData::new(), y);
+                            emit::float(f, op, a, b, false)
+                        }
+                        Predicate::WordEqual | Predicate::WordLess => {
+                            emit::integer(f, self.done, op, x, y)?
+                        }
+                    };
+                    slots[c.dst as usize] = Some(bit);
+                    if let Some(dst) = c.inverse {
+                        bit = f.ins().bxor_imm_u(bit, 1);
+                        slots[dst.get() as usize] = Some(bit);
+                    }
+                    if skip != 0 {
+                        split(f, &mut pending, skip, bit, slots);
+                    }
+                }
+                Op::Lookup(dst, id, i) => {
+                    let at = self.checked(f, id, reg(i)?, false)?;
                     slots[dst as usize] = Some(f.ins().load(I64, MemFlagsData::new(), at, 0));
                 }
-                Op::Unless(c, target) => {
-                    let yes = f.create_block();
-                    let no = f.create_block();
-                    let take = f.ins().icmp_imm_s(IntCC::NotEqual, reg(c)?, 0);
-                    f.ins().brif(take, yes, &[], no, &[]);
-                    pending.push((target as usize, no, slots));
-                    f.switch_to_block(yes);
-                }
+                Op::Unless(c, target) => split(f, &mut pending, target, reg(c)?, slots),
                 Op::Commit(_) | Op::Stop => {
                     if let Op::Commit(i) = op {
                         self.commit(f, &slots, plan.exits.get(i as usize)?)?;
@@ -244,8 +336,8 @@ impl Body<'_> {
             };
             args.push(value.into());
         }
-        if let Some((i, x)) = exit.indexed {
-            let at = self.checked(f, slots[i as usize]?);
+        if let Some((id, i, x)) = exit.indexed {
+            let at = self.checked(f, id, slots[i as usize]?, true)?;
             // No guard or effect can intervene between this store and
             // the publication of the next iteration's scalar values.
             f.ins()

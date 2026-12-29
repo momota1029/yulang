@@ -6,7 +6,7 @@
 このリストは、集計表の列順と予測確率の列順を決める。順序モデルでは同時に低い順を表す。
 番号の大小や観測順には依存しない。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my levels = [20,-7,310]
@@ -52,7 +52,7 @@ if m.converged:
 
 ### 予測と評価
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my levels = [4,-1,8]
@@ -81,7 +81,7 @@ say: m.marginal_effects x
 説明変数と応答の両方がそろった行を選ぶ。この例では B、A、C の順に現れ、ID は 0、1、2 となる。
 説明変数の値がない行にしか現れない Z は水準に加えない。
 
-```yulang
+```yuami
 use std::stats::methods::*
 use std::stats::categorical::*
 

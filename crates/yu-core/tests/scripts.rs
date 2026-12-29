@@ -46,7 +46,7 @@ example!(
 example!(
     play_console,
     "examples/playground/console",
-    "hello from Yulang\n3\n"
+    "hello from Yuami\n3\n"
 );
 example!(
     play_data_methods,
@@ -63,7 +63,7 @@ example!(
     "web/playground/examples/yulang2-named-defaults",
     "1\n9\n12\n"
 );
-example!(play_types, "examples/playground/types", "(42, Yulang)\n");
+example!(play_types, "examples/playground/types", "(42, Yuami)\n");
 
 #[test]
 fn playground_errors_reach_type_checking() {

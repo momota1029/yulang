@@ -9,9 +9,12 @@ use value::{Partial, Transport, V};
 mod batch;
 mod bounds;
 mod calls;
+mod debug;
+pub use debug::{DebugFrame, DebugStop, DebugValue};
 mod direct;
 mod evidence;
 mod lanes;
+mod lines;
 mod numbers;
 mod numeric;
 mod products;
@@ -82,6 +85,7 @@ pub(super) struct Packet {
 }
 
 struct Machine<'a, const TRACE: bool> {
+    debugging: bool,
     invocation: Option<&'a mut dyn terminal::Provider>,
     p: &'a Program,
     report: &'a mut Report,
@@ -116,10 +120,22 @@ pub(super) fn execute<'a, const TRACE: bool>(
     report: &'a mut Report,
     invocation: Option<&'a mut dyn terminal::Provider>,
 ) -> Run<Vec<u8>> {
+    execute_with::<TRACE>(p, depth, report, invocation, false, |_| true)
+}
+
+fn execute_with<'a, const TRACE: bool>(
+    p: &'a Program,
+    depth: usize,
+    report: &'a mut Report,
+    invocation: Option<&'a mut dyn terminal::Provider>,
+    debugging: bool,
+    visit: impl FnMut(&Machine<'a, TRACE>) -> bool,
+) -> Run<Vec<u8>> {
     if depth == 0 {
         return Err(RuntimeError::Depth);
     }
     let mut m = Machine::<TRACE> {
+        debugging,
         p,
         report,
         globals: vec![None; p.globals],
@@ -145,11 +161,11 @@ pub(super) fn execute<'a, const TRACE: bool>(
         activation: 0,
         boundaries: 0,
     };
-    m.run()?;
+    m.run(visit)?;
     Ok(m.output.into_bytes())
 }
 
-impl<const TRACE: bool> Machine<'_, TRACE> {
+impl<'a, const TRACE: bool> Machine<'a, TRACE> {
     #[inline(always)]
     fn read(&self, src: Src) -> Run<V> {
         self.read_at(self.base, src)
@@ -237,23 +253,33 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             && left.len()? > 0
             && right.len()? > 0
         {
-            if Rc::strong_count(items) == 1
+            // copied_items measures the left input. When the right
+            // deque grows, its storage survives and the prefix moves.
+            let prepend = left.len()? < right.len()?
+                && matches!(right, V::List(_, xs)
+                    if Rc::strong_count(xs) == 1 && Rc::weak_count(xs) == 0
+                        && matches!(&**xs, value::Sequence::Flat(..)));
+            let append = !prepend
+                && Rc::strong_count(items) == 1
+                && Rc::weak_count(items) == 0
                 && matches!(
                     &**items,
                     value::Sequence::Flat(..) | value::Sequence::One(..)
-                )
-            {
-                self.report.reused_lists += 1;
-            } else {
+                );
+            self.report.reused_lists += usize::from(prepend || append);
+            if !append {
                 self.report.copied_items += left.len()?;
             }
         }
         Ok(())
     }
 
-    fn run(&mut self) -> Run<()> {
+    fn run(&mut self, mut visit: impl FnMut(&Self) -> bool) -> Run<()> {
         use Instr::*;
         loop {
+            if !visit(self) {
+                return Ok(());
+            }
             if TRACE {
                 self.report.max_marks = self.report.max_marks.max(self.marks.len());
                 self.report.max_registers = self.report.max_registers.max(self.regs.len());
@@ -292,8 +318,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     let text = self.read(x)?;
                     if let Some(captures) = self.p.rules[rule as usize].whole(text.text()?) {
                         self.write(dst, V::Bit(true));
-                        self.regs
-                            .extend(captures.into_iter().map(|s| V::pack(Value::Text(s.into()))));
+                        self.regs.extend(captures.into_iter().map(V::capture));
                     } else {
                         self.write(dst, V::Bit(false))
                     }
@@ -307,7 +332,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         self.write(dst, v.expand());
                         continue;
                     }
-                    let mut right = self.read(y)?;
+                    let mut right = self.consume(y)?;
                     let mut left = self.consume(x)?;
                     if matches!(op, Arithmetic::Eq)
                         && let Some(id) = self.comparison(&mut left, &mut right)
@@ -361,6 +386,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         ),
                     );
                 }
+                SelectWidths(dst, source, slots) => {
+                    let mut callee = self.read(source)?;
+                    callee.select_widths(self.p, self.gather(slots)?)?;
+                    if TRACE {
+                        self.report.closures += 1;
+                    }
+                    self.write(dst, callee);
+                }
                 Sibling(dst, leader, id) => {
                     self.write(dst, self.read(leader)?.sibling(id)?);
                 }
@@ -401,7 +434,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     tail,
                     edge,
                 } => {
-                    if let Src::Function(id) = function
+                    // A register can hold the same closed function as a
+                    // literal call target. Closures and transported functions
+                    // still enter via call.
+                    let callee = self.read(function)?;
+                    if let V::Function(id) = callee
                         && edge == Edge::Ordinary
                         && let f = &self.p.functions[id as usize]
                         && let Some(target) = f.strict
@@ -441,7 +478,6 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         }
                         continue;
                     }
-                    let callee = self.read(function)?;
                     self.call(dest, callee, args, CallMode { tail, edge })?;
                 }
                 Return(x) => {
@@ -520,7 +556,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
                 Cast(dst, x, ty) => {
                     let x = self
-                        .read(x)?
+                        .consume(x)?
                         .widen(Some(&self.p.conversions[ty as usize]))?;
                     self.write(dst, x);
                 }

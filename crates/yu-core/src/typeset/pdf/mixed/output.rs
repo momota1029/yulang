@@ -4,6 +4,10 @@ use super::*;
 
 pub trait BookTarget {
     type Output;
+    /// Physical ranges after the final line breaks, including overlays.
+    fn slide_pages(&mut self, _pages: &[std::ops::Range<usize>]) {}
+    /// Hierarchy with destinations expressed in physical pages.
+    fn bookmarks(&mut self, _outline: krilla::outline::Outline) {}
     fn prepare(&mut self, _fonts: &[Data]) -> Result<(), Error> {
         Ok(())
     }
@@ -55,6 +59,37 @@ pub struct SlideLayer {
     pub transition: Option<[u8; 3]>,
 }
 
+/// One entry per source paragraph. Consecutive entries can share a cell.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SlideCell {
+    pub row: usize,
+    pub column: usize,
+    pub span: usize,
+    pub side: Option<Alignment>,
+    pub stack: bool,
+    pub before: japanese::imported::Rule,
+    pub after: japanese::imported::Rule,
+    /// Trailing strokes in the first line's rules that belong to the
+    /// grid, following any outer callout borders.
+    pub grid_strokes: usize,
+    pub gap: f32,
+    pub space_after: f32,
+}
+
+/// The complete table at its final origin, in physical PDF points. This
+/// preserves the validated layout even when the first cell wraps or stacks.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SlideTable {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub em: f32,
+    pub leading: f32,
+    pub spec: japanese::imported::Spec,
+    pub columns: Vec<japanese::imported::Col>,
+    pub cells: Vec<SlideCell>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct SlideLine {
     pub x: f32,
@@ -75,6 +110,8 @@ pub struct SlideLine {
     /// Extra object boundaries inside a single inline formula, once per paragraph.
     pub inline_cuts: Vec<usize>,
     pub layer: Option<SlideLayer>,
+    /// Present on the first physical line of the whole table only.
+    pub table: Option<Box<SlideTable>>,
     /// Tabular strokes laid out on the same grid as the editable cells.
     pub rules: Vec<SlideLayer>,
     pub marker_raise: f32,
@@ -106,6 +143,22 @@ pub trait Page {
         size: f32,
         ink: [u8; 3],
     );
+    /// The glyph advances and run origin already include the line's
+    /// expansion. Scale only the ink horizontally, in thousandths. A
+    /// consumer interested only in text positions can ignore this.
+    #[allow(clippy::too_many_arguments)]
+    fn expanded_text(
+        &mut self,
+        at: Point,
+        items: &[KrillaGlyph],
+        face: usize,
+        text: &str,
+        size: f32,
+        ink: [u8; 3],
+        _expansion: i8,
+    ) {
+        self.text(at, items, face, text, size, ink);
+    }
     fn rule(&mut self, x: f32, y: f32, width: f32, height: f32, ink: [u8; 3]) -> Result<(), Error>;
     fn object(&mut self, id: usize, x: f32, y: f32, size: f32, ink: [u8; 3]);
     fn web_link(&mut self, _rect: Rect, _uri: &str) {}
@@ -120,6 +173,10 @@ pub(super) struct Pdf<F> {
 
 impl<F: FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3])> BookTarget for Pdf<F> {
     type Output = Vec<u8>;
+
+    fn bookmarks(&mut self, outline: krilla::outline::Outline) {
+        self.pdf.set_outline(outline);
+    }
 
     fn prepare(&mut self, data: &[Data]) -> Result<(), Error> {
         self.fonts = data
@@ -142,6 +199,7 @@ impl<F: FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3])> BookTarget for P
         let mut surface = page.surface();
         paint(&mut PdfPage {
             surface: &mut surface,
+            unscaled: Vec::new(),
             fonts: &self.fonts,
             annotations: &mut annotations,
             object: &mut self.object,
@@ -161,6 +219,7 @@ impl<F: FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3])> BookTarget for P
 
 pub(in super::super) struct PdfPage<'a, 'p> {
     pub surface: &'a mut Surface<'p>,
+    pub unscaled: Vec<KrillaGlyph>,
     pub fonts: &'a [Font],
     pub annotations: &'a mut Vec<Annotation>,
     pub object: &'a mut dyn FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3]),
@@ -229,12 +288,46 @@ impl Page for PdfPage<'_, '_> {
         size: f32,
         ink: [u8; 3],
     ) {
+        self.expanded_text(at, items, face, text, size, ink, 0);
+    }
+    fn expanded_text(
+        &mut self,
+        at: Point,
+        items: &[KrillaGlyph],
+        face: usize,
+        text: &str,
+        size: f32,
+        ink: [u8; 3],
+        expansion: i8,
+    ) {
         self.surface.set_stroke(None);
         if ink == [0; 3] {
             self.surface.set_fill(Some(Fill::default()));
         } else {
             draw::color(self.surface, ink);
         }
+        let items = if expansion != 0 {
+            let scale = 1. + f32::from(expansion) / 1000.;
+            // The PDF transform also scales the current point. Undo that
+            // part for the advances, retaining the original text ranges.
+            self.surface
+                .push_transform(&krilla::geom::Transform::from_row(
+                    scale,
+                    0.,
+                    0.,
+                    1.,
+                    at.x * (1. - scale),
+                    0.,
+                ));
+            self.unscaled.clear();
+            self.unscaled.extend_from_slice(items);
+            for g in &mut self.unscaled {
+                g.x_advance /= scale;
+            }
+            &self.unscaled[..]
+        } else {
+            items
+        };
         self.surface.draw_glyphs(
             at,
             items,
@@ -243,6 +336,9 @@ impl Page for PdfPage<'_, '_> {
             size,
             text.is_empty(),
         );
+        if expansion != 0 {
+            self.surface.pop();
+        }
     }
     fn rule(&mut self, x: f32, y: f32, width: f32, height: f32, ink: [u8; 3]) -> Result<(), Error> {
         draw::rule(self.surface, x, y, width, height, ink)

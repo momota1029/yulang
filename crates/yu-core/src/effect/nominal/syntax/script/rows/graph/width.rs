@@ -21,7 +21,7 @@ impl Width {
         let seeds = g.products.len().saturating_sub(g.provided.len());
         g.required.reserve(seeds.saturating_sub(g.required.len()));
         for (&i, fields) in &g.products {
-            if !g.provided.contains(&i) {
+            if !g.provided.contains(&i) && !g.ports[i].top_skeleton {
                 g.required
                     .insert(i, Required::new(fields, g.optional.get(&i)));
             }
@@ -44,13 +44,14 @@ impl Width {
             if shape.len() > TREE_LIMIT.saturating_sub(expanded.len()) {
                 return None;
             }
-            let items = shape
-                .iter()
-                .map(|(key, &child)| {
-                    expanded.push(child);
-                    (key.clone(), g.port())
-                })
-                .collect();
+            // The skeleton is already ordered. Preserve its tree and
+            // remap only the children, in the same order as expanded.
+            // Each endpoint still owns independent directional ports.
+            let mut items = shape.clone();
+            for child in items.values_mut() {
+                expanded.push(*child);
+                *child = g.port();
+            }
             g.product(id, items, false);
         }
         self.before.entry(to).or_default().push(from);
@@ -64,11 +65,23 @@ impl Width {
         // Products.linked. Do not send effects from a sibling or from
         // a field hidden by a wider record to this requirement.
         let supplied = &g.products[&from];
+        // Materialized children usually have the same ordered layout.
+        // Consume matching positions without a tree search. A width
+        // difference still requires matching by key, not by position.
+        let mut positions = supplied.iter();
         for (key, &b) in target {
-            if let Some(&a) = supplied.get(key) {
+            let source = positions
+                .next()
+                .filter(|(name, _)| *name == key)
+                .map(|(_, port)| port)
+                .or_else(|| supplied.get(key));
+            if let Some(&a) = source {
                 if a != b {
-                    g.pending.push_back((a, b));
-                    if g.field_writes.contains(&b) {
+                    // Like Graph::flow, T ≤ any needs no shape equation.
+                    if !g.ports[b].top {
+                        g.pending.push_back((a, b));
+                    }
+                    if g.field_writes.contains(&b) && !g.ports[a].top {
                         g.pending.push_back((b, a));
                     }
                 }
@@ -96,7 +109,9 @@ impl Width {
         let mut todo: Vec<_> = g
             .list_sites
             .iter()
-            .filter_map(|(&list, &provided)| (!provided).then_some(list))
+            .filter_map(|(&list, &provided)| {
+                (!provided && !g.ports[list].explicit_item_reads_only).then_some(list)
+            })
             .collect();
         while let Some(id) = todo.pop() {
             if !seen.insert(id) {
@@ -128,6 +143,45 @@ impl Width {
                 todo.extend_from_slice(items);
             }
         }
+    }
+
+    // §3c.6. Keep fields that an unannotated mutable sequence can
+    // store on some rows but not all rows. A declared view already
+    // fixes its keys. Tuple positions can never be absent.
+    fn mutable_fields(&self, g: &Graph) -> PortSet {
+        let mut records = PortSet::default();
+        if self.absent.is_empty() || g.reference_centers.is_empty() {
+            return records;
+        }
+        let mut pending: Vec<_> = g
+            .reference_centers
+            .iter()
+            .filter(|site| site.node.kind() == K::IdentifierPattern)
+            .filter_map(|site| g.lists.get(&site.input).copied())
+            .collect();
+        let mut seen = PortSet::default();
+        while let Some(i) = pending.pop() {
+            if !seen.insert(i)
+                || g.declared_record_presence.contains_key(&i)
+                || g.sealed_record_views.contains(&i)
+                || g.ports[i].top
+            {
+                continue;
+            }
+            if let Some(&child) = g.lists.get(&i) {
+                pending.push(child);
+            } else if let Some((head, child)) = g.variants.get(&i) {
+                if g.option_head(head) {
+                    pending.push(*child);
+                }
+            } else if let Some(fields) = g.products.get(&i) {
+                if !product::tuple(fields) && !g.provided.contains(&i) {
+                    records.insert(i);
+                }
+                pending.extend(fields.values().copied());
+            }
+        }
+        records
     }
 
     pub(super) fn finish(mut self, g: &mut Graph) -> bool {
@@ -170,6 +224,7 @@ impl Width {
         }
         // FieldStack.equivalent. Drain one field before the next seed.
         for (start, keys) in demands.into_iter().rev() {
+            let singleton = keys.singleton();
             for k in keys.iter() {
                 ports.push(start);
                 while let Some(id) = ports.pop() {
@@ -177,7 +232,13 @@ impl Width {
                         continue;
                     }
                     for &p in self.before.get(&id).into_iter().flatten() {
-                        if g.required.entry(p).or_default().insert(k.clone()) {
+                        // The preceding reachability pass installed every
+                        // predecessor, including empty record demands.
+                        let required = g.required.get_mut(&p).unwrap();
+                        if singleton && required.is_empty() {
+                            *required = keys.clone();
+                            ports.push(p);
+                        } else if required.insert(k.clone()) {
                             ports.push(p);
                         }
                     }
@@ -218,7 +279,7 @@ impl Width {
         }
         // Products.guaranteed. An input only guarantees the fields of
         // its public contract, even if another branch provides more.
-        let mut inputs = HashSet::new();
+        let mut inputs = PortSet::default();
         g.mark_interface(g.members.iter().copied(), |id, pos| {
             if !pos && let Some(fields) = g.products.get(&id) {
                 if !g.defaults.is_empty() || !g.optional.is_empty() || !g.spreads.is_empty() {
@@ -245,26 +306,49 @@ impl Width {
                 || (g.provided.contains(&id) && !g.spreads.contains_key(&id))
             {
                 forwarded.extend(keys.iter().map(|key| (id, key.clone())));
+            } else if let Some(row) = g.declared_record_presence.get(&id) {
+                // A reopened cell can be the only source of a row. Its
+                // written optional keys still supply presence flags even
+                // with no literal producer in this graph.
+                forwarded.extend(
+                    keys.iter()
+                        .filter(|key| row.written.get(*key) == Some(&false))
+                        .map(|key| (id, key.clone())),
+                );
             }
         }
-        for (start, k) in forwarded.into_iter().rev() {
-            ports.push(start);
-            while let Some(id) = ports.pop() {
-                for &p in self.after.get(&id).into_iter().flatten() {
-                    if !g.requires(p, &k)
-                        && g.products[&p].contains_key(&k)
-                        && g.optional.entry(p).or_default().insert(k.clone())
-                    {
-                        ports.push(p);
+        // The preceding backward pass can already have marked an
+        // intermediate row. It still has to forward presence to other
+        // readers, e.g. when a list element initializes a new cell.
+        if !forwarded.is_empty() {
+            let mut seen = visits::Visits::new(g.ports.len());
+            for (start, k) in forwarded.iter().rev() {
+                let mut first = seen.for_key(k);
+                ports.push(*start);
+                while let Some(id) = ports.pop() {
+                    if !first(id) {
+                        continue;
+                    }
+                    for &p in self.after.get(&id).into_iter().flatten() {
+                        if !g.requires(p, k) && g.products[&p].contains_key(k) {
+                            g.optional.entry(p).or_default().insert(k.clone());
+                            ports.push(p);
+                        }
                     }
                 }
             }
         }
-        let mut seen = HashSet::new();
+        let mutable = self.mutable_fields(g);
+        let mut seen = visits::Visits::new(if self.absent.is_empty() {
+            0
+        } else {
+            g.ports.len()
+        });
         for (start, k) in self.absent.iter().rev() {
+            let mut first = seen.for_key(k);
             ports.push(*start);
             while let Some(id) = ports.pop() {
-                if !seen.insert((id, k)) {
+                if !first(id) {
                     continue;
                 }
                 if g.requires(id, k) {
@@ -274,7 +358,11 @@ impl Width {
                     && let Some(fields) = g.products.get_mut(&id)
                     && fields.contains_key(k)
                 {
-                    fields.edit().remove(k);
+                    if mutable.contains(&id) {
+                        g.optional.entry(id).or_default().insert(k.clone());
+                    } else {
+                        fields.edit().remove(k);
+                    }
                 }
                 for &p in self.after.get(&id).into_iter().flatten() {
                     if g.products[&p].contains_key(k) {
@@ -302,12 +390,12 @@ impl Width {
     fn origins(
         &self,
         g: &Graph,
-        inputs: &HashSet<Id>,
+        inputs: &PortSet,
         keys: &[(Id, Field)],
     ) -> Option<Vec<(Id, Field)>> {
         let mut open = Vec::new();
         for (id, k) in keys {
-            let mut seen = HashSet::new();
+            let mut seen = PortSet::default();
             let mut work = vec![*id];
             while let Some(i) = work.pop() {
                 if !seen.insert(i) || g.requires(i, k) {
@@ -336,6 +424,37 @@ impl Width {
 }
 
 impl Graph {
+    // Width alignment gives us the fields common to every producer.
+    // An open row can still acquire other keys after later uses.
+    // Stop at a written contract even if its caller supplies more keys.
+    pub(super) fn known_record_sources(&self, source: Id) -> bool {
+        if self.closed_product(source) {
+            return true;
+        }
+        let fixed = |i| self.declared_record_presence.contains_key(&i);
+        let mut witnessed = false;
+        let mut open = false;
+        visit(
+            source,
+            |i| {
+                if fixed(i) {
+                    &[]
+                } else {
+                    self.product_inputs
+                        .get(&i)
+                        .map_or(&[], ProductLinks::as_slice)
+                }
+            },
+            |i| {
+                witnessed |= fixed(i) || self.provided.contains(&i);
+                open |= self.open_records.contains(&i)
+                    || self.spreads.contains_key(&i)
+                    || (!fixed(i) && self.sealed_record_views.contains(&i));
+            },
+        );
+        witnessed && !open
+    }
+
     pub(super) fn record_result_view(&self, id: Id) -> Option<Arc<defaults::RecordResultView>> {
         if let Some(view) = self.opened_result_view(id) {
             return Some(view.clone());
@@ -450,18 +569,40 @@ impl Graph {
         }
     }
 
-    // §3b.3. Examine the solved RHS, not the optional pattern demand:
-    // optionality from that demand can flow back to intermediate ports.
-    pub(in super::super) fn invalid_binding_default(&self) -> Option<&Node> {
-        if self.binding_defaults.is_empty() {
-            return None;
-        }
+    pub(in super::super) fn record_inputs(&self) -> HashSet<Id> {
         let mut inputs = HashSet::new();
         self.mark_interface(self.members.iter().copied(), |id, pos| {
             if !pos && self.products.contains_key(&id) {
                 inputs.insert(id);
             }
         });
+        inputs
+    }
+
+    // §3b.4. A list arm cannot make a field required just to prove
+    // exhaustiveness. Read the solved sources of its optional demand.
+    pub(in super::super) fn required_list_fields(
+        &self,
+        inputs: &HashSet<Id>,
+        open: &[(Id, Field, u32)],
+    ) -> HashSet<u32> {
+        let no_lambda = HashMap::new();
+        let no_strict = HashSet::new();
+        open.iter()
+            .filter_map(|(id, key, site)| {
+                self.binding_field_required(*id, key, inputs, &no_lambda, &no_strict)
+                    .then_some(*site)
+            })
+            .collect()
+    }
+
+    // §3b.3. Examine the solved RHS, not the optional pattern demand:
+    // optionality from that demand can flow back to intermediate ports.
+    pub(in super::super) fn invalid_binding_default(&self) -> Option<&Node> {
+        if self.binding_defaults.is_empty() {
+            return None;
+        }
+        let inputs = self.record_inputs();
         let mut checked = HashMap::new();
         let no_lambda = HashMap::new();
         let no_strict = HashSet::new();
@@ -693,6 +834,35 @@ impl Graph {
         self.spreads.get(&id).is_some_and(|s| !s.fixed.contains(k))
     }
 
+    // A closed type fixes both the set of fields and their presence.
+    // A tuple carries the nested types without demanding named fields.
+    pub(in super::super) fn record_presence(&mut self, id: Id, fields: &Product<Id>) {
+        let written = fields
+            .keys()
+            .map(|key| {
+                let required = matches!(key, Field::Name(_)) && !self.is_optional(id, key);
+                (key.clone(), required)
+            })
+            .collect();
+        self.declared_record_presence
+            .insert(id, Arc::new(defaults::RecordPresence { written }));
+    }
+
+    // §4b.1. A declared list element both supplies and requires
+    // its written fields even if a caller only forwards the list.
+    pub(in super::super) fn invariant_record(
+        &mut self,
+        id: Id,
+        declaration: &Arc<defaults::RecordPresence>,
+    ) {
+        self.declared_record_presence
+            .insert(id, declaration.clone());
+        self.required.insert(
+            id,
+            Required::new(&self.products[&id], self.optional.get(&id)),
+        );
+    }
+
     // §4.7b. Relate product and arrow bounds even when the undirected shape
     // equations fail before align_products can visit their children.
     // Each new structured origin meets every outgoing edge, and a newly
@@ -711,9 +881,21 @@ impl Graph {
                 .iter()
                 .filter_map(|(&i, &provided)| provided.then_some((i, i))),
         );
-        // No list can contribute a child edge without a list demand.
-        // Seed only the actual producers, without probing every port.
-        let has_list_demand = self.list_sites.values().any(|&provided| !provided);
+        // A failed alignment may precede resolve_elements, or interrupt
+        // it after it identified a sequence receiver. Propagate producers
+        // reaching that receiver through its built-in read in either case.
+        let mut reads = PortMap::<ProductLinks>::default();
+        for (source, key, item) in &self.elements {
+            if key.as_ref().is_none_or(|k| k.declaration.is_none()) {
+                if let Some(&center) = self.lists.get(source) {
+                    after[center].push(*item);
+                }
+                reads.entry(*source).or_default().push(*item);
+            }
+        }
+        let has_list_demand = !reads.is_empty()
+            || !self.sequence_consumers.is_empty()
+            || self.list_sites.values().any(|&provided| !provided);
         if has_list_demand {
             work.extend(
                 self.list_sites
@@ -749,19 +931,32 @@ impl Graph {
             // A list value reaching a list requirement also supplies
             // the elements. A common shape alone is insufficient, e.g.
             // two branches of an unrelated union may differ in owner.
-            if has_list_demand
-                && self.list_sites.get(&i) == Some(&false)
-                && self.list_sites.get(&origin) == Some(&true)
-            {
-                connect(self.lists[&origin], self.lists[&i]);
+            if has_list_demand && self.list_sites.get(&origin) == Some(&true) {
+                let source = self.lists[&origin];
+                if let Some(items) = reads.get(&i) {
+                    for &item in items {
+                        connect(source, item);
+                    }
+                }
+                if (self.list_sites.get(&i) == Some(&false) || self.sequence_consumers.contains(&i))
+                    && let Some(&target) = self.lists.get(&i)
+                {
+                    connect(source, target);
+                    // Only a write supplies an element in the reverse
+                    // direction (§4b.1).
+                    if self.indexed_inputs.contains_key(&i) {
+                        connect(target, source);
+                    }
+                }
             }
-            // Projected structs carry an argument product; references
-            // carry an arrow with the same center in both positions.
-            // Diagnose child constraints only at a directed use of that head.
+            // A projected struct carries an argument product, a reference
+            // carries an arrow and an option carries its possible value.
+            // Diagnose children only at a directed use of that same head.
             if self.enum_sites.get(&i) == Some(&false)
                 && let (Some((lower, args)), Some((upper, expected))) =
                     (self.variants.get(&origin), self.variants.get(&i))
-                && matches!(lower.owner, Nominal::Projected(_) | Nominal::Reference)
+                && (matches!(lower.owner, Nominal::Projected(_) | Nominal::Reference)
+                    || self.option_head(lower))
                 && lower.owner == upper.owner
             {
                 connect(*args, *expected);
@@ -782,7 +977,12 @@ impl Graph {
                     {
                         #[cfg(test)]
                         linked.push((source, target));
-                        connect(source, target);
+                        if !self.ports[target].top {
+                            connect(source, target);
+                        }
+                        if self.field_writes.contains(&target) && !self.ports[source].top {
+                            connect(target, source);
+                        }
                     }
                 }
                 #[cfg(test)]
@@ -811,6 +1011,62 @@ impl Graph {
             after[s].push(t);
         }
         self.propagate_structured_demands(&mut after);
+        self.product_conflict_after(&after, None)
+    }
+
+    // A failed dictionary probe has not aligned declared fields yet.
+    // It may certify a conflict caused by restoring list append, not an
+    // unrelated collision between a field read and a nominal skeleton.
+    pub(super) fn append_product_conflict(
+        &self,
+        carriers: &[Option<Arithmetic>],
+    ) -> Option<ProductError> {
+        let mut after = vec![vec![]; self.ports.len()];
+        for &(s, t) in &self.pending {
+            after[s].push(t);
+        }
+        self.propagate_structured_demands(&mut after);
+        let mut lists = PortSet::default();
+        let mut queue: Vec<_> = self
+            .list_sites
+            .iter()
+            .filter_map(|(&i, &p)| p.then_some(i))
+            .collect();
+        while let Some(i) = queue.pop() {
+            if lists.insert(i) {
+                queue.extend(after[i].iter().copied());
+            }
+        }
+        let append_input =
+            |s: Id, t: Id| carriers[t] == Some(Arithmetic::Add) && lists.contains(&s);
+        if !self.pending.iter().any(|&(s, t)| append_input(s, t)) {
+            return None;
+        }
+        let mut cut = vec![vec![]; self.ports.len()];
+        for &(s, t) in &self.pending {
+            if !append_input(s, t) {
+                cut[s].push(t);
+            }
+        }
+        self.propagate_structured_demands(&mut cut);
+        let mut restored = HashSet::new();
+        for (s, targets) in after.iter().enumerate() {
+            let kept: HashSet<_> = cut[s].iter().copied().collect();
+            restored.extend(
+                targets
+                    .iter()
+                    .filter(|t| !kept.contains(*t))
+                    .map(|&t| (s, t)),
+            );
+        }
+        self.product_conflict_after(&after, Some(&restored))
+    }
+
+    fn product_conflict_after(
+        &self,
+        after: &[Vec<Id>],
+        restored: Option<&HashSet<(Id, Id)>>,
+    ) -> Option<ProductError> {
         #[derive(Clone, Copy, Eq, PartialEq, Hash)]
         enum Shape {
             Scalar,
@@ -828,41 +1084,54 @@ impl Graph {
             }
         };
         // Retain the supplying port for diagnostics. Reachability is still
-        // keyed only by shape and destination.
-        let mut work: Vec<_> = self.provided.iter().map(|&i| (i, shape(i), i)).collect();
+        // keyed by shape, destination and use of a restored append edge.
+        // A tuple parameter supplies a fixed arity even before the
+        // first call. Keep open record demands out of this seed set.
+        let direct = restored.is_none();
+        let mut work: Vec<_> = self
+            .provided
+            .iter()
+            .chain(
+                self.declared_record_presence
+                    .keys()
+                    .filter(|&&i| self.item_product(i).is_some_and(product::tuple)),
+            )
+            .map(|&i| (i, shape(i), i, direct))
+            .collect();
         work.extend(self.enum_sites.iter().filter_map(|(&i, &provided)| {
-            provided.then_some((i, Shape::Enum(self.variants[&i].0.owner), i))
+            provided.then_some((i, Shape::Enum(self.variants[&i].0.owner), i, direct))
         }));
         // Only actual list producers supply evidence. Alignment also
         // materializes list ports on e.g. a mixed union's scalar arm.
         work.extend(
             self.list_sites
                 .iter()
-                .filter_map(|(&i, &provided)| provided.then_some((i, Shape::List, i))),
+                .filter_map(|(&i, &provided)| provided.then_some((i, Shape::List, i, direct))),
         );
         work.extend(
             self.ports
                 .iter()
                 .enumerate()
                 .filter(|(_, p)| p.lower != Bound::default())
-                .map(|(i, _)| (i, Shape::Scalar, i)),
+                .map(|(i, _)| (i, Shape::Scalar, i, direct)),
         );
         // Multiple witnesses of one shape can reach a demand. Pick their
         // representative by port order, independently of hash iteration.
-        work.sort_unstable_by_key(|&(_, _, origin)| origin);
+        work.sort_unstable_by_key(|&(_, _, origin, _)| origin);
         let mut conflict = None;
         let mut seen = HashSet::new();
-        while let Some((i, actual, origin)) = work.pop() {
-            if !seen.insert((i, actual)) {
+        while let Some((i, actual, origin, relevant)) = work.pop() {
+            if !seen.insert((i, actual, relevant)) {
                 continue;
             }
             let p = &self.ports[i];
-            if p.needs_arrow
-                || (self.enum_sites.get(&i) == Some(&false)
-                    && actual != Shape::Enum(self.variants[&i].0.owner))
-                || (actual != Shape::List && self.list_sites.get(&i) == Some(&false))
-                || (actual != Shape::Scalar && p.upper.is_some())
-                || (self.required.contains_key(&i) && actual != shape(i))
+            if relevant
+                && (p.needs_arrow
+                    || (self.enum_sites.get(&i) == Some(&false)
+                        && actual != Shape::Enum(self.variants[&i].0.owner))
+                    || (actual != Shape::List && self.list_sites.get(&i) == Some(&false))
+                    || (actual != Shape::Scalar && p.upper.is_some())
+                    || (self.required.contains_key(&i) && actual != shape(i)))
             {
                 // Only a directed tuple-to-tuple demand establishes arity.
                 // A union of different shapes alone is not a contradiction.
@@ -878,7 +1147,7 @@ impl Graph {
                 } else if self.enum_sites.get(&i) == Some(&false)
                     && actual != Shape::Enum(self.variants[&i].0.owner)
                 {
-                    Some(self.variants[&i].0.name.to_string())
+                    Some(self.variant_name(i))
                 } else if actual != Shape::List && self.list_sites.get(&i) == Some(&false) {
                     Some("list".to_string())
                 } else if actual != Shape::Scalar
@@ -891,7 +1160,7 @@ impl Graph {
                 let supplied = match actual {
                     Shape::Tuple(_) | Shape::Record => self.product_name(origin),
                     Shape::List => "list".to_owned(),
-                    Shape::Enum(_) => self.variants[&origin].0.name.to_string(),
+                    Shape::Enum(_) => self.variant_name(origin),
                     Shape::Scalar => self.ports[origin].lower.to_string(),
                 };
                 let detail = required.filter(|name| *name != supplied).map(|required| {
@@ -903,12 +1172,20 @@ impl Graph {
                 });
                 conflict = Some(match (conflict, detail) {
                     (None, Some(pair)) => {
-                        let callee = if p.needs_arrow && origin == i {
-                            self.origins.expressions.get(&origin).cloned()
+                        let witness = if p.needs_arrow && origin == i {
+                            self.dispatch
+                                .producer(origin)
+                                .cloned()
+                                .map(ShapeWitness::Callee)
+                        } else if actual == Shape::Enum(Nominal::Symbols) {
+                            // A tag formerly reached Data::incompatible
+                            // at the argument itself. Preserve that source
+                            // range when the row graph catches it earlier.
+                            self.direct_argument(origin, i).map(ShapeWitness::Argument)
                         } else {
                             None
                         };
-                        ProductError::Shape(pair, callee)
+                        ProductError::Shape(pair, witness)
                     }
                     (Some(ProductError::Shape(prev, _)), Some(pair)) if prev == pair => {
                         ProductError::Shape(prev, None)
@@ -916,9 +1193,32 @@ impl Graph {
                     _ => ProductError::Type,
                 });
             }
-            work.extend(after[i].iter().map(|&next| (next, actual, origin)));
+            work.extend(after[i].iter().map(|&next| {
+                (
+                    next,
+                    actual,
+                    origin,
+                    relevant || restored.is_some_and(|r| r.contains(&(i, next))),
+                )
+            }));
         }
         conflict
+    }
+
+    // The shape graph uses a private nominal head for all structural
+    // tags. A diagnostic must describe the actual set at this endpoint.
+    fn variant_name(&self, port: Id) -> String {
+        let (head, payload) = &self.variants[&port];
+        if head.owner != Nominal::Symbols {
+            return head.name.to_string();
+        }
+        match self
+            .arrow_input(*payload)
+            .and_then(|id| self.products.get(&id))
+        {
+            Some(fields) => format!("polymorphic variant {{{}}}", Self::field_names(fields)),
+            None => "polymorphic variant".to_owned(),
+        }
     }
 
     fn product_name(&self, port: Id) -> String {
@@ -926,14 +1226,18 @@ impl Graph {
         if product::tuple(fields) {
             return format!("tuple({})", fields.len());
         }
-        let keys = fields
+        format!("record {{{}}}", Self::field_names(fields))
+    }
+
+    fn field_names(fields: &Product<Id>) -> String {
+        fields
             .keys()
             .filter_map(|field| match field {
                 Field::Name(name) => Some(name.as_str()),
                 Field::Index(_) => None,
             })
-            .collect::<Vec<_>>();
-        format!("record {{{}}}", keys.join(", "))
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
     pub(super) fn requires(&self, id: Id, key: &Field) -> bool {
@@ -950,5 +1254,64 @@ impl Graph {
 
     pub(super) fn exposes(&self, id: Id, key: &Field) -> bool {
         self.requires(id, key) || self.is_optional(id, key)
+    }
+}
+
+#[test]
+fn field_alignment_matches_lookup_across_widths_and_writes() {
+    // All pairs of subsets, including equal lengths with different keys.
+    // Gaps can shift a field in either direction and later cancel out.
+    for supplied in 0..64 {
+        for demanded in 0..64 {
+            let mut g = Graph::default();
+            let from = g.port();
+            let to = g.port();
+            let mut left = Product::new();
+            let mut right = Product::new();
+            for (i, name) in ["a", "ab", "b", "c", "d", "幅"].iter().enumerate() {
+                let key = Field::Name((*name).into());
+                if supplied & (1 << i) != 0 {
+                    let id = g.port();
+                    if i == 1 {
+                        g.annotate_top(id);
+                    }
+                    left.insert(key.clone(), id);
+                }
+                if demanded & (1 << i) != 0 {
+                    let id = g.port();
+                    if i == 3 {
+                        g.annotate_top(id);
+                    }
+                    if i % 2 == 1 {
+                        g.field_writes.insert(id);
+                    }
+                    right.insert(key, id);
+                }
+            }
+            let mut expected = VecDeque::new();
+            let mut absent = Vec::new();
+            for (key, &b) in &right {
+                if let Some(&a) = left.get(key) {
+                    if !g.ports[b].top {
+                        expected.push_back((a, b));
+                    }
+                    if g.field_writes.contains(&b) && !g.ports[a].top {
+                        expected.push_back((b, a));
+                    }
+                } else {
+                    absent.push((to, key.clone()));
+                }
+            }
+            g.product(from, left, true);
+            g.product(to, right, false);
+            let mut width = Width::new(&mut g);
+            let mut expanded = ExpandedPorts::new();
+            width
+                .align(&mut g, from, to, &Product::new(), &mut expanded)
+                .unwrap();
+            assert!(expanded.is_empty());
+            assert_eq!(g.pending, expected);
+            assert_eq!(width.absent, absent);
+        }
     }
 }

@@ -1,6 +1,18 @@
 use super::{RunError, close, execute, roots};
 
 #[test]
+fn a_callers_default_cannot_replace_a_field_in_a_bundled_function() {
+    let source = r#"use std::stats::missing::*
+pub role Collision 'x:
+    pub x.present = 17
+impl Collision 'x
+pub visible x = x.present
+visible true
+observed {present:[true,false,true], values:[1,2,3]}"#;
+    assert_eq!(roots(source), ["17", "[1, 3]"]);
+}
+
+#[test]
 fn sources_can_stream_or_materialize_without_losing_element_type() {
     let source = r#"use std::stats::methods::*
 struct readings {data:list int, bias:float} with:

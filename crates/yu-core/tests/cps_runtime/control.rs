@@ -267,6 +267,29 @@ say ([].fold input (\rest x -> rest + [x]))"#,
 }
 
 #[test]
+fn reverse_folds_keep_the_seed_and_live_suffixes() {
+    let report = check(
+        r#"my fixed = [3,4]
+my xs = (0..<1000).fold [7,8,9] (\acc _ -> fixed + acc)
+say: (builtin::length xs, xs[0], xs[1999], xs[2000], fixed)"#,
+        "(2003, 3, 4, 7, [3, 4])\n",
+    );
+    assert!(report.reused_lists > 900);
+    assert_eq!(report.copied_items, 2000);
+    check(
+        r#"my seed = [7, 8, 9]
+my ys = (0..<1000).fold seed (\acc i -> [i] + acc)
+say: (builtin::length ys, ys[0], ys[999], ys[1000], seed)
+my twice xs = xs + xs
+my pair xs = ([1, 2] + xs, xs)
+say: twice seed
+say: pair seed
+say: [4, 2].fold seed (\acc i -> [i, i+1] + acc)"#,
+        "(1003, 999, 0, 7, [7, 8, 9])\n[7, 8, 9, 7, 8, 9]\n([1, 2, 7, 8, 9], [7, 8, 9])\n[2, 3, 4, 5, 7, 8, 9]\n",
+    );
+}
+
+#[test]
 fn a_fold_accumulator_can_suspend_before_the_first_replacement() {
     let t = check(
         r#"act coin:
@@ -278,6 +301,16 @@ my step acc =
     \x -> acc+[x+n]
 say:both:[7].fold [1] step"#,
         "[1, 9, 1, 10]\n",
+    );
+    assert_eq!(t.resumes, 2);
+    let t = check(
+        r#"act coin:
+    our toss: () -> bool
+my both(x: [coin] _) = catch x:
+    coin::toss(), k -> both(k true) + both(k false)
+my step acc x = [if coin::toss(): x else: x+1] + acc
+say: both: [7].fold [1,2,3] step"#,
+        "[7, 1, 2, 3, 8, 1, 2, 3]\n",
     );
     assert_eq!(t.resumes, 2);
 }
@@ -734,4 +767,41 @@ fn a_cooperative_queue_runs_to_the_end_after_one_task_finishes() {
             say "C2""#,
     );
     check(&three, "A1\nB1\nC1\nA2\nB2\nC2\nA3\n");
+}
+
+#[test]
+fn a_spread_retains_every_piece_and_an_aliased_seed() {
+    check(
+        r#"my step(a:list float, i:int):list float =
+    if i>0: [0.5,..a,i+0.5,i+1.5] else: a
+my initial = [6.5,7.5]
+my xs = (0..<4).fold initial step
+say initial
+say xs
+my twice a = [..a,13,..a,17]
+say: twice [1,2,3]
+say: twice []
+say: [..(5..<8),10,11,12]"#,
+        concat!(
+            "[6.5, 7.5]\n",
+            "[0.5, 0.5, 0.5, 6.5, 7.5, 1.5, 2.5, 2.5, 3.5, 3.5, 4.5]\n",
+            "[1, 2, 3, 13, 1, 2, 3, 17]\n[13, 17]\n[5, 6, 7, 10, 11, 12]\n"
+        ),
+    );
+}
+
+#[test]
+fn a_spread_can_follow_a_pattern_and_precede_an_effect() {
+    check(
+        r#"my more xs = case xs: [_,..rest] -> [..rest,8,9,10], [] -> [11]
+my first = [4,5,6]
+say: more first
+say first
+say: more []
+my add a i =
+    say i
+    [..a, i]
+say: (1..<5).fold [0] add"#,
+        "[5, 6, 8, 9, 10]\n[4, 5, 6]\n[11]\n1\n2\n3\n4\n[0, 1, 2, 3, 4]\n",
+    );
 }

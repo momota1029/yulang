@@ -1,0 +1,8 @@
+our named()={my (u:int,x)=(41,1);u+x}
+our nested()={my ((u:int,x),y)=((40,1),1);u+x+y}
+our discarded()={my (_:int,x)=({say 41;1},2);x}
+our singleton()={my (_:int,)=(1,);2}
+say: named()
+say: nested()
+say: discarded()
+say: singleton()

@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Compare natural page breaks and baselines in 10 pt amsart and native Yumark.
+"""Compare natural page breaks and baselines in amsart and native Yumark.
 
 Requires pdflatex, mutool, and a yulang installation with Latin Modern fonts.
 Set YULANG to test a particular executable and YUMARK_FONTS for its fonts.
 """
+import argparse
 from collections import Counter
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import xml.etree.ElementTree as ET
 
 
@@ -89,15 +92,865 @@ def measure(root, filename, labels):
     return len(pages), found
 
 
-def check(root, yulang, count):
+def limits(index):
+    # Short rows with repeated operators make accumulated script and jot
+    # errors visible well before a page boundary.
+    tex = r"""We can write each of the following limits.
+\begin{align}
+  a &= \liminf_{n\to m} x_n \notag \\
+    &= \limsup_{n\to m} x_n, \label{aID}\\
+  B &= \injlim_{i} A_i \notag \\
+    &= \projlim_{i} C_i. \label{bID}
+\end{align}
+All the other terms agree.
+
+"""
+    yu = r"""We can write each of the following limits.
+
+\align:
+    $$
+        a & =limits("lim inf")_(n -> m) x_n
+    $$
+    $$:aID
+        & =limits("lim sup")_(n -> m) x_n,
+    $$
+    $$
+        B & =limits("inj lim")_i A_i
+    $$
+    $$:bID
+        & =limits("proj lim")_i C_i.
+    $$
+
+All the other terms agree.
+
+"""
+    return tex.replace("ID", str(index)), yu.replace("ID", str(index))
+
+
+def manual_list(tex, yu, explicit):
+    # TeX reserves the width of its sample, even when all labels are
+    # shorter. Also exercise automatic measurement across 9 -> 10.
+    width, count = ("99", 4) if explicit else ("12", 12)
+    tex += "We close with several reference entries.\n\n"
+    yu = "use std::mark::print::*\n" + yu + "We close with several reference entries.\n\n"
+    tex += "\\begin{thebibliography}{" + width + "}\n"
+    option = 'widest="' + width + '", ' if explicit else ''
+    yu += "\\reference_list(" + option + "\"References\"):\n"
+    for i in range(1, count+1):
+        text = (f"A. Writer, A construction of finite covers for a family of compact intervals "
+                f"and a simple application to open maps, Notes on Real Analysis {i} (2026), 27--32.")
+        tex += f"\\bibitem{{a{i}}}" + text + "\n"
+        yu += f'    \\bibitem("a{i}", "{i}")' + text + "\n\n"
+    return tex + "\\end{thebibliography}\n", yu
+
+
+def abstract_math(tex, yu, variant):
+    raw = r"We study an affine section of the cone. The induced metric $d$ satisfies"
+    body = "where the first term records the change in direction. This representation also controls convergence along rays and separates the two components."
+    display = r"d(x,y)=D(x,y)+\frac{1}{2}|\log(1-x^2)-\log(1-y^2)|,"
+    formula = 'd(x,y)=D(x,y)+frac(1,2)|op("log")(1-x^2)-op("log")(1-y^2)|,'
+    if variant == "short":
+        raw, display, formula = "We have", "x^2=y^2,", "x^2=y^2,"
+    if variant == "end":
+        body = ""
+    if variant == "wide":
+        tex = tex.replace(r"\begin{document}", r"""\setlength{\normalparindent}{19pt}
+\setlength{\parindent}{\normalparindent}
+\begin{document}""")
+        yu = yu.replace("amsart(", "amsart(indent=19, ")
+        raw += " the triangle inequality."
+        display = formula = ""
+    left, right = raw, raw.replace("$d$", "$ d $")
+    if display:
+        left += "\n\\[\n" + display + "\n\\]\n"
+        right += "\n\n    $$ " + formula + " $$\n\n    "
+    else:
+        left += "\n\n"
+        right += "\n\n    "
+    left += body
+    right += body
+    tex = tex.replace("We describe a map between two intervals.",left)
+    yu = yu.replace("abstract: We describe a map between two intervals.","abstract:\n    "+right)
+    for _ in range(2):
+        para = "The lines after the abstract use the full measure of the article. Their placement should be independent of the number of paragraphs in the summary.\n\n"
+        tex +=para
+        yu +=para
+    return tex,yu
+
+
+def line_costs(tex, yu, option):
+    tex_option, yu_option = {
+        "off": ("", ""),
+        "hyphen": (r"\hyphenpenalty=10000", "hyphen_penalty=10000"),
+        "literal": (r"\exhyphenpenalty=10000", "explicit_hyphen_penalty=10000"),
+        "sloppy": (r"\sloppy", "tolerance=9999, emergency_stretch=3"),
+        "initial": (r"\pretolerance=5000", "pretolerance=5000"),
+        "negative": (r"\pretolerance=-1\tolerance=1500\hyphenpenalty=-40", "pretolerance=-1, tolerance=1500, hyphen_penalty=-40"),
+        "adjacent": (r"\pretolerance=-1\tolerance=500\adjdemerits=0\doublehyphendemerits=100000\finalhyphendemerits=100000", "pretolerance=-1, tolerance=500, adjacent_demerits=0, double_hyphen_demerits=100000, final_hyphen_demerits=100000"),
+    }[option]
+    if tex_option:
+        tex = tex.replace(r"\begin{document}", tex_option + "\n" + r"\begin{document}")
+        yu = yu.replace("amsart(", "amsart(" + yu_option + ", ")
+    for para in [
+        "The continuous representation of this sequence of approximations gives a compactification of a family of distributions. ",
+        "If finite-dimensional approximations converge, then the self-adjoint operators on the finite-dimensional subspace admit a unique continuous extension. ",
+        "Many characterizations of convergence depend on the neighborhood of a compact set and on the concentration of the distribution near its boundary. ",
+        "A measure-preserving self-map takes a well-defined kernel to a non-negative kernel and induces a one-to-one correspondence between the fixed points. ",
+        "Consider a complete metric space with a finite measure and a sequence of continuous functions with disjoint supports. ",
+        "The following consequence of the representation theorem will be useful for the classification of all these examples. ",
+    ]:
+        tex += para * 3 + "\n\n"
+        yu += para * 3 + "\n\n"
+    return tex, yu
+
+
+def runin_sections(tex, yu):
+    # A subheading with a continuation is the start of a justified
+    # paragraph. A ragged setting changes both the spacing and the breaks.
+    body = ("Consider a finite collection of open intervals in the real line. "
+            "For every point in their union we can find a smaller interval "
+            "whose closure is a compact subset of one of the original intervals. "
+            "Choose one such interval and denote its left endpoint by a letter.")
+    for title in ("An interval", "The open cover", "Disjoint families"):
+        tex += "\\subsection{" + title + "}\n" + body + "\n\n"
+        yu += "## " + title + "\n\n" + body + "\n\n"
+    return tex, yu
+
+
+def definition_signs(tex, yu, lmodern):
+    tex = tex.replace(r"\begin{document}", (r"\usepackage[T1]{fontenc}\usepackage{lmodern}" if lmodern else "") +
+                      r"\usepackage{mathtools}\newcommand{\norm}[1]{\lVert#1\rVert}\begin{document}")
+    if lmodern:
+        yu = yu.replace("amsart(", "amsart(lmodern=true, ")
+    for i in range(1, 7):
+        tex += (rf"Let $a_{i}\coloneqq b_{i}$ and $c_{i}\eqqcolon d_{i}$ be two given numbers. "
+                rf"Write $X_{{a\coloneqq b}}$ for the interval they determine." + "\n\n")
+        yu += (f"Let $ a_{i}:=b_{i} $ and $ c_{i}=:d_{i} $ be two given numbers. "
+               "Write $ X_(a:=b) $ for the interval they determine.\n\n")
+    # Short delimiter rows and an equivalent user function must expose
+    # the same elastic binary-operator spaces to the line breaker.
+    yu = yu.replace("amsart(", "my norm arg = '$lr(|| \\arg; ||)$\namsart(")
+    for term, value in [(r"\norm{X_i-Y_i}_2", "norm(X_i-Y_i)_2"),
+                        (r"\norm{X_i-Y_i}_2", "lr(|| X_i-Y_i ||)_2"),
+                        (r"\lvert X_i-Y_i\rvert_2", "abs(X_i-Y_i)_2")]:
+        prefix = "Suppose the map from the real line to this normed space is continuous. Then "
+        suffix = " is independent of the index and the triangle inequality gives an upper bound."
+        tex += prefix + r"$d_i\coloneqq " + term + "$" + suffix + "\n\n"
+        yu += prefix + "$ d_i:=" + value + " $" + suffix + "\n\n"
+    return tex, yu
+
+
+def extension_formulas(tex, yu, lmodern):
+    # Omitting title matter isolates the size of the math boxes. At 12pt
+    # these examples cross a page, so short display skips also stretch.
+    tex = tex[:tex.index(r"\title")]
+    yu = yu[:yu.index(r"\title:")]
+    if lmodern:
+        tex += "\\usepackage[T1]{fontenc}\n\\usepackage{lmodern}\n"
+        yu = yu.replace("amsart(size=", "amsart(lmodern=true, size=")
+    tex += "\\usepackage{amsmath,amssymb}\n\\begin{document}\n"
+    formulas = [
+        (r"\sum_{i=1}^n x_i", "sum_(i=1)^n x_i"),
+        (r"\bigcup_{m\geq 1}A_m", "union.big_(m >= 1) A_m"),
+        (r"\overline{\bigcup_{m\geq 1}\mathcal P(\Gamma^m)}^{\,\square}.",
+         "overline(union.big_(m >= 1)cal(P)(Gamma^m))^(thin square.stroked)."),
+        (r"\prod_{i=1}^n i", "product_(i=1)^n i"),
+        (r"\bigcap_{m=1}^n X_m", "inter.big_(m=1)^n X_m"),
+        (r"\int_0^1 f(t)\,dt", "integral_0^1 f(t) thin d t"),
+        (r"\frac{1}{2}", "frac(1,2)"),
+        (r"\overline{X}+\underline{Y}", "overline(X)+underline(Y)"),
+        (r"\left(\frac{a}{b}\right)", "lr((frac(a,b)))"),
+        (r"\sqrt{X^2+Y^2}", "sqrt(X^2+Y^2)"),
+        (r"\sqrt{x}+\sqrt{y}", "sqrt(x)+sqrt(y)"),
+        (r"\sqrt{a^2+b^2}", "sqrt(a^2+b^2)"),
+        (r"\sqrt{\frac{a+b}{c}}", "sqrt(frac(a+b,c))"),
+        (r"\frac{1+\frac{3}{4}}{2+\sqrt{x}}", "frac(1+frac(3,4),2+sqrt(x))"),
+        (r"\overline{a_i}^2+\mathbb R+\mathfrak a+\Gamma", "overline(a_i)^2+bb(R)+frak(a)+Gamma"),
+    ]
+    for i, (original, native) in enumerate(formulas, 1):
+        tex += f"Example {i}.\n\\[{original}\\]\n"
+        yu += f"Example {i}.\n\n$$ {native} $$\n\n"
+    return tex + "Last example.\n", yu + "Last example.\n"
+
+
+def inline_formulas(tex):
+    # A nonbreaking space stretches with the line. The last expression
+    # needs a break after an operator at some of the five optical sizes.
+    text = (
+        "Section~2 describes the scales used below. Let $ x+y=z $ and $ a+b=c $ "
+        "be the endpoints of our intervals. The map $ f:A@B $ and the map "
+        "$ g:B@C $ have the same range. We obtain a limit by alternating "
+        "these arrows at regular intervals.\n\n"
+        "Whenever $ x+y=z $ we take the value $ z $ to be the new left side "
+        "of a longer interval. For each $ k=1,2,3 $ the width is still bounded "
+        "by $ t=1+a+b+c+d+e+f+g+h+i+j+k+l+m+n+o+p+q+r $.\n\n"
+        # A centered dot can be a placeholder. The last two expressions
+        # have a binary operator followed by punctuation or a relation.
+        "Compare $ f(X;-DOT) $ and $ g(X;DOT) $ with $ x DOT y $.\n\n"
+        "Let $ a+ $ denote the end. Compare $ (a+,b) $ and $ a+=b $ here.\n\n"
+        # The two sets are ordinary braces. The list is long enough to
+        # break inside |f-g| in text style. The fraction stays indivisible.
+        "The distance between the two maps can be written as $ DISTANCE $ "
+        "for every pair of functions on this space.\n\n"
+        "The sets $ POWER $ and $ TALL $ have distinct boundaries.\n\n"
+        "Take $ PAIRS $ and $ DUAL $ in the product.\n")
+    for key, original, native in [
+            ("DISTANCE", r"\inf\{\varepsilon\geq0\mid\pi(\{|f-g|>\varepsilon\})\leq\varepsilon\}",
+             'limits("inf")lr(brace.l epsilon >= 0 mid pi (lr(brace.l |f-g|>epsilon brace.r)) <= epsilon brace.r)'),
+            ("POWER", r"\{x\mid |x-a|\leq b^{q+1}\}", "lr(brace.l x mid abs(x-a) <= b^(q+1) brace.r)"),
+            ("PAIRS", r"A_i=\{(s,i)\mid s\geq r_i\}", "A_i=lr(brace.l (s,i) mid s >= r_i brace.r)"),
+            ("DUAL", r"B=\{(x,y)\mid x<y^2\}", "B=lr(brace.l (x,y) mid x<y^2 brace.r)"),
+            ("TALL", r"\left\{x\mid x>\frac{1}{2}\right\}", "lr(brace.l x mid x > frac(1,2) brace.r)")]:
+        text = text.replace(key, original if tex else native)
+    if tex:
+        return text.replace(":", "\\colon ").replace("@", "\\to ").replace("DOT", "\\cdot ")
+    return text.replace("@", " arrow.r ").replace("~", "\u00a0").replace("DOT", "dot")
+
+
+def theorem_article(tex, yu, size, rich):
+    # The same natural skip can have very different stretch and shrink.
+    # Repeat the sequence across sheets to exercise the chosen page break.
+    setup = "\\newtheorem{theorem}{Theorem}\n"
+    if rich:
+        setup += "\\linespread{1.25}\n"
+        yu = yu.replace("manuscript::get()", f"leading={(size + 2) * 1.25}, manuscript::get()")
+    tex = tex.replace("\\begin{document}", setup + "\\begin{document}")
+    yu = "use std::mark::ams::theorem::*\n" + yu.replace(
+        "amsart(size=", 'my theorem = newtheorem("Theorem", "theorem", "document")\namsart(size=')
+    source = r"""A statement below.
+
+\begin{theorem}
+The conclusion holds.
+\end{theorem}
+\subsection{Intervals}
+The bounds are sharp.
+
+\begin{theorem}
+The reverse inequality holds.
+\end{theorem}
+\begin{proof}
+This follows by taking limits.
+\end{proof}
+Both terms are positive.
+
+\begin{proof}
+The second proof is short.
+\end{proof}
+\subsection{Limits}
+Again the reasoning applies.
+
+"""
+    native = r"""A statement below.
+
+\theorem: The conclusion holds.
+
+## Intervals
+
+The bounds are sharp.
+
+\theorem: The reverse inequality holds.
+
+\proof: This follows by taking limits.
+
+Both terms are positive.
+
+\proof: The second proof is short.
+
+## Limits
+
+Again the reasoning applies.
+
+"""
+    if not rich:
+        return tex + source * 14, yu + native * 14
+    source = source.replace("\\begin{theorem}\nThe conclusion", "\\begin{theorem}[Main case]\nThe conclusion")
+    source = source.replace("\\begin{theorem}\nThe reverse", "\\begin{theorem}[Bound $ x+y $]\nThe reverse")
+    source = source.replace("\\begin{proof}", "\\begin{proof}[Proof of the bound.]", 1)
+    native = native.replace("\\theorem: The conclusion", '\\theorem(title="Main case"):\n    The conclusion')
+    native = native.replace("\\theorem: The reverse", "\\theorem:\n    \\theorem_note[Bound $ x+y $]The reverse")
+    native = native.replace("\\proof: This", "\\proof:\n    \\proof_heading[Proof of the bound.]This")
+    return tex + source, yu + native
+
+
+def list_article(tex, yu, custom):
+    # Class defaults measure (13) once in the upright text face. An
+    # explicit em is local to the list, including the theorem's italics.
+    options = r"\newtheorem{result}{Result}" + "\n"
+    if custom:
+        options += r"""\usepackage{enumitem}
+\setlist[enumerate]{leftmargin=2em,itemsep=0.25em,topsep=0.25em}
+"""
+    tex = tex.replace(r"\begin{document}", options + r"\begin{document}")
+    yu = "use std::mark::ams::theorem::*\n" + yu.replace(
+        "amsart(", 'my result = newtheorem("Result", "result", "document")\namsart(')
+    body = (
+        "The first value is positive and the second one is negative. These inequalities "
+        "are stable under taking limits whenever all the maps are continuous.",
+        "On every interval the value lies in the same range.",
+        "There is a unique local minimum.",
+        "The inequality holds for all $ x+y=z $ in the interval, and is strict at the two endpoints.",
+    )
+    for italic in (False, True):
+        indent = "    " if italic else ""
+        if italic:
+            tex += "\\begin{result}\n"
+            yu += "\\result:\n"
+        intro = "Each function satisfies all the following conditions."
+        tex += intro + "\n" + r"\begin{enumerate}"
+        yu += indent + intro + "\n\n" + indent + r"\enumerate"
+        if custom:
+            tex += r"[label=\textup{(\roman*)}]"
+            yu += '(spacing=0.25, label="(i)", margin=2, around=0.25)'
+        tex += "\n"
+        yu += ":\n"
+        for i, item in enumerate(body, 1):
+            tex += "\\item " + item + "\n"
+            yu += f"{indent}    {i}. {item}\n\n"
+        if not (custom or italic):
+            # The last item ends both lists. Check label (a), the
+            # accumulated margin and the space after the outer list.
+            tex += "\\begin{enumerate}\n"
+            yu += "    \\enumerate:\n"
+            for i, item in enumerate(("Use the upper bound.", "Repeat for the lower bound."), 1):
+                tex += "\\item " + item + "\n"
+                yu += f"        {i}. {item}\n\n"
+            tex += "\\end{enumerate}\n"
+        tex += "\\end{enumerate}\n"
+        if italic:
+            tex += "\\end{result}\n"
+        ending = "\nThis argument is independent of the choice of interval.\n\n"
+        tex += ending
+        yu += ending
+    return tex, yu
+
+
+def optical_spacing(tex, yu, mode, lmodern):
+    # Long lines exercise expansion in both directions. A sentence
+    # boundary and the pair Tw distinguish Latin Modern from CM.
+    options = {"microtype": "", "protrusion": "[expansion=false]",
+               "expansion": "[protrusion=false]"}
+    package = r"\usepackage" + options[mode] + "{microtype}\n"
+    if lmodern:
+        package = "\\usepackage[T1]{fontenc}\n\\usepackage{lmodern}\n" + package
+        yu = yu.replace("amsart(", "amsart(lmodern=true, ")
+    tex = tex.replace(r"\title", package + r"\title")
+    yu = yu.replace("amsart(", f"amsart({mode}=true, ")
+    paragraphs = ["""A sequence of continuous maps may retain a remarkable property. Under
+a sufficiently small change of the initial data, the associated family of
+distributions can become difficult to distinguish. We approximate each
+space by a finite collection of intervals and apply the construction
+again. This procedure gives an explicit estimate for the relative error.""",
+"""The following theorem gives a general framework for approximation
+and convergence of probability measures. The calculation of the second
+moment is elementary, but it requires some care at the boundary. In this
+example the measure is supported on a compact subset of the real line.
+For another application, consider a collection of smaller intervals on
+which the functions take their largest values.""",
+"""We first choose a partition and compare the images. All estimates are
+uniform, including the one at the right endpoint of the interval. Two
+consecutive terms differ by at most the length of the corresponding arc.
+A suitable value of the constant is independent of the endpoints, and the
+exceptional set can be chosen to have arbitrarily small measure."""]
+    body = "\n\n".join(" ".join(p.split()) for p in paragraphs) + "\n"
+    return tex + body, yu + body
+
+
+def coauthors(tex, yu):
+    # The last 'and' stays with its name. A marked affiliation belongs
+    # only to the title block. Short forms share a single running head.
+    names = [
+        ("A. M. Zimmerman", "Alexandra Marie Zimmerman"),
+        ("F. Koizumi", "Francesca Koizumi"),
+        ("N. Castillo", "Noah Castillo"),
+        ("M. Washington", "Miriam Washington"),
+    ]
+    declarations = [rf"\author[{short}]{{{name}$^{{{i}}}$}}"
+                    for i, (short, name) in enumerate(names, 1)]
+    fields = [rf'\author(short="{short}"){{{name}$ ""^{i} $}}'
+              for i, (short, name) in enumerate(names, 1)]
+    tex = tex.replace(r"\author{Temi Narita}", "\n".join(declarations))
+    yu = yu.replace(r"\author: Temi Narita", "\n\n".join(fields))
+    tail = "\n\nA second page shows the running names.\n"
+    tex += "This concludes the first observation.\n\n" + r"\newpage" + tail
+    yu += "This concludes the first observation.\n\n" + r"\newpage()" + tail
+    return tex, "use std::mark::print::*\n" + yu
+
+
+def quotes(tex, yu):
+    # Match a standalone quote, both forms of multiparagraph indentation,
+    # and a local font size selected before the first line of the list.
+    tex = tex.replace(r"\begin{document}", r"""\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\begin{document}""")
+    yu = "use std::mark::print::*\n" + yu
+    first = ("The first value is positive and the second one is negative. "
+             "These inequalities are stable under taking limits whenever all of the maps are continuous.")
+    tex += r"""Every term in this sequence is positive.
+
+\begin{quote}
+FIRST
+
+Every function is bounded on this interval.
+\end{quote}
+
+Every interval has finite measure.
+
+\begin{quotation}
+The authors use these conditions throughout this proof.
+
+We now turn to the case of a larger family.
+\end{quotation}
+
+This completes the argument.
+
+\begin{quote}\small\ttfamily
+projects/volume-one/notes/\\
+circle\_study\_2026-01-09.tex
+\end{quote}
+Every interval has finite measure.
+""".replace("FIRST", first)
+    yu += r"""Every term in this sequence is positive.
+
+\quote:
+    FIRST
+
+    Every function is bounded on this interval.
+
+Every interval has finite measure.
+
+\quotation:
+    The authors use these conditions throughout this proof.
+
+    We now turn to the case of a larger family.
+
+This completes the argument.
+
+\quote(size="small"):
+    \code("projects/volume-one/notes/")\newline()\code("circle_study_2026-01-09.tex")
+
+\noindent()
+
+Every interval has finite measure.
+""".replace("FIRST", first)
+    return tex, yu
+
+
+def literal_conditions(tex, yu):
+    # Reuse the exact words in upright and italic prose. Only \text
+    # should change face. The operator and both axes stay in math style.
+    tex = tex.replace("\\begin{document}", "\\newtheorem{theorem}{Theorem}\n\\begin{document}")
+    yu = "use std::mark::ams::theorem::*\nuse std::mark::ams::math::{*, align}\n" + yu.replace(
+        "amsart(size=", 'my theorem = newtheorem("Theorem", "theorem", "document")\namsart(size=')
+    original = r"""For example, we have
+\begin{align*}
+    x &= \inf_{\substack{i \subset R\\i\text{ is a finite interval}}} y_i,\\
+    x &= \inf_{\substack{n>0\\a_n\text{ is bounded}}} b_n, \\
+    y &= \text{the value of } x.
+\end{align*}
+This is always finite.
+"""
+    native = r"""For example, we have
+
+\align:
+    $$
+        x & =limits("inf")_(substack(i subset R; i" is a finite interval"))y_i,
+    $$
+    $$
+        x & =limits("inf")_(substack(n>0; a_n" is bounded")) b_n,
+    $$
+    $$
+        y & = "the value of "x.
+    $$
+
+This is always finite.
+"""
+    tex += original + "\n\\begin{theorem}\n" + original + "\\end{theorem}\n"
+    yu += native + "\n\\theorem:\n" + textwrap.indent(native, "    ")
+    return tex, yu
+
+
+def wide_alignments(tex, yu, size, right):
+    # Leave just enough room to shift the entire alignment in the
+    # first example. In the second, the first number needs its own
+    # baseline. The middle row has no tag, and the last is taller.
+    if right:
+        tex = tex.replace(f"{size}pt]", f"{size}pt,reqno]")
+        yu = yu.replace("amsart(", 'amsart(tags="right", ')
+    yu = "use std::mark::ams::math::{*, align}\n" + yu
+    wide = {8: 78, 9: 72, 10: 67, 11: 60, 12: 54}[size]
+    for i, n in enumerate((wide - 3, wide)):
+        digits = ("1234567890" * 8)[:n]
+        tex += r"""Here is our result.
+\begin{align}
+  x & = DIGITS\label{firstID}\\
+    & = y,\notag\\
+  a & = \frac{1}{2}.\label{lastID}
+\end{align}
+All the terms agree.
+
+""".replace("DIGITS", digits).replace("ID", str(i))
+        yu += r"""Here is our result.
+
+\align:
+    $$:firstID
+        x & = DIGITS
+    $$
+    $$
+        & = y,
+    $$
+    $$:lastID
+        a & = frac(1,2).
+    $$
+
+All the terms agree.
+
+""".replace("DIGITS", digits).replace("ID", str(i))
+    # Plain equations go through TeX's display rules. Shift a narrower
+    # row without wrapping it, then put a wider one's number above or
+    # below. Also try a sum whose binary spaces can shrink.
+    for i, n in enumerate((wide - 3, wide, wide - 5)):
+        digits = ("1234567890" * 8)[:n]
+        if i == 2:
+            digits = digits[:9] + " + " + digits[9:]
+        tex += r"""In particular,
+\begin{equation}
+  x = DIGITS\label{plainID}
+\end{equation}
+All the terms agree.
+
+""".replace("DIGITS", digits).replace("ID", str(i))
+        yu += r"""In particular,
+
+$$:plainID
+    x = DIGITS
+$$
+
+All the terms agree.
+
+""".replace("DIGITS", digits).replace("ID", str(i))
+    return tex, yu
+
+
+def check_tags(root, yulang, size):
+    # Two-digit subscripts must have one scriptspace in the display,
+    # prose and inline math. Text after each reference measures its width.
+    tex = r"""\documentclass[SIZEpt]{amsart}
+\usepackage[hidelinks]{hyperref}
+\begin{document}
+See $\eqref{star}$ now, $\eqref{bi}$ here and \eqref{bi} again.
+\begin{equation*}x=0\tag{$*$}\label{star}\end{equation*}
+\begin{equation*}y=1\tag{BI$_{12}$}\label{bi}\end{equation*}
+\begin{equation*}x=y\tag*{A-*}\label{text}\end{equation*}
+See $\ref{text}$ again.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::print::*
+use std::mark::ams::article::*
+amsart(size=SIZE, manuscript::get())
+...
+
+See $ \eqnum("star") $ now, $ \eqnum("bi") $ here and \paren_ref:bi; again.
+
+$$ x = 0 \label("star") \tag("∗") $$
+
+$$ y = 1 \label("bi") \tag("BI₁₂") $$
+
+$$ x = y \label("text") \tag_plain("A-*") $$
+
+See $ \refnum("text") $ again.
+"""
+    (root / "ref.tex").write_text(tex.replace("SIZE", str(size)), encoding="utf8")
+    (root / "article.yu").write_text(yu.replace("SIZE", str(size)), encoding="utf8")
+    for output in ("article.pdf", "returned.tex"):
+        run(root, yulang, "article.yu", "-o", output)
+    for source in ("ref.tex", "returned.tex"):
+        for _ in range(2):
+            run(root, "pdflatex", "-no-shell-escape", "-interaction=batchmode", "-halt-on-error", source)
+    trace = runpy.run_path(str(Path(__file__).with_name("tex-layout") / "ams_trace.py"))
+    rows = trace["pdf_rows"]
+    for name in ("article.pdf", "returned.pdf"):
+        result = trace["compare"](rows(root / "ref.pdf"), rows(root / name), .5)
+        if result["first"] or result["compared"] < 45:
+            raise SystemExit(f"{size} pt equation tags in {name}: {result}")
+        print(f"{size} pt tags in {name}, maximum difference {result['maximum']:.3f} bp")
+
+
+def check_credits(root, yulang, size, *, revised=False):
+    # \thanks is set at footnotesize, the body at small. Verify the
+    # locally resolved lengths, the first page boundary and both colors.
+    tex = r"""\documentclass[SIZEpt]{amsart}
+\usepackage{xcolor}
+\title{Notes on intervals}
+\author{Temi Narita}
+\thanks{\textcolor{red}{North hall\\Old contact}\\[1em]\textcolor{blue}{South hall\\New contact}.}
+\begin{document}
+\maketitle
+\section{Introduction}
+{\small Main statement.\\[0.4ex]Next statement.}
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::print::*
+my red = textcolor(255, 0, 0)
+my blue = textcolor(0, 0, 255)
+amsart(size=SIZE, manuscript::get())
+...
+
+\title: Notes on intervals
+
+\author: Temi Narita
+
+\thanks:
+    \red[North hall\newline()Old contact]\linebreak(unit="em", 1.0)\blue[South hall\newline()New contact].
+
+# Introduction
+
+\small[Main statement.\linebreak(unit="ex", 0.4)Next statement.]
+"""
+    if revised:
+        # latexdiff stores the small title and new address in the preamble.
+        # Check the advances inside both spans, including the last letter.
+        tex = tex.replace(r"\title{Notes", r"\title{\textcolor[RGB]{255,0,0}{{\scriptsize Prior}} Notes")
+        yu = yu.replace(r"\title: Notes", r"\title: \red[\scriptsize[Prior]] Notes")
+        tex = tex.replace(r"South hall\\New contact", r"\textsf{South hall}\\\textsf{New contact}")
+        yu = yu.replace(r"\blue[South hall\newline()New contact]",
+                        r"\blue[\sans_serif[South hall]]\newline()\blue[\sans_serif[New contact]]")
+    (root / "ref.tex").write_text(tex.replace("SIZE", str(size)), encoding="utf8")
+    (root / "article.yu").write_text(yu.replace("SIZE", str(size)), encoding="utf8")
+    for output in ("article.pdf", "returned.tex"):
+        run(root, yulang, "article.yu", "-o", output)
+    for source in ("ref.tex", "returned.tex"):
+        run(root, "pdflatex", "-no-shell-escape", "-interaction=batchmode", "-halt-on-error", source)
+
+    def positions(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name)
+        pages = ET.fromstring(xml).findall("page")
+        if len(pages) != 1:
+            raise ValueError((name, len(pages)))
+        chars = list(pages[0].iter("char"))
+        text = "".join(ch.get("c") for ch in chars)
+        result = []
+        for word in ("Main", "Next", "North", "Old", "South", "New"):
+            ch = chars[text.index(word)]
+            result.append((ch.get("color"), float(ch.get("x")), float(ch.get("y"))))
+        if revised:
+            for word in ("PRIOR", "South", "New"):
+                start = text.index(word)
+                for ch in chars[start:start + len(word)]:
+                    result.append((ch.get("color"), float(ch.get("x")), float(ch.get("y"))))
+        return result
+
+    ref = positions("ref.pdf")
+    for name in ("article.pdf", "returned.pdf"):
+        got = positions(name)
+        if any(a != b or max(abs(x-u), abs(y-v)) > .08
+               for (a, x, y), (b, u, v) in zip(ref, got)):
+            raise ValueError((size, name, ref, got))
+    print(f"{size} pt colored credits and local line spacing (revised={revised}) OK")
+
+
+def credit_rule(root, name):
+    # This fixture has exactly one drawing. pdfTeX strokes a line and
+    # Yumark fills a rectangle, so compare their physical centre lines.
+    data = run(root, "mutool", "draw", "-q", "-F", "trace", "-o", "-", name, "1")
+    paths = [p for p in ET.fromstring(data).iter() if p.tag in ("stroke_path", "fill_path")]
+    if len(paths) != 1:
+        raise ValueError((name, "expected one footnote rule", len(paths)))
+    path = paths[0]
+    a, b, c, d, e, f = map(float, path.get("transform").split())
+    points = [(float(p.get("x")), float(p.get("y"))) for p in path
+              if p.tag in ("moveto", "lineto")]
+    xs = [a*x + c*y + e for x, y in points]
+    ys = [b*x + d*y + f for x, y in points]
+    thickness = (abs(d) * float(path.get("linewidth")) if path.tag == "stroke_path"
+                 else max(ys) - min(ys))
+    return min(xs), max(xs), (min(ys) + max(ys)) / 2, thickness
+
+
+def proof_marks(root, file):
+    xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", file)
+    return [(i, float(ch.get("x")), float(ch.get("y")))
+            for i, page in enumerate(ET.fromstring(xml).findall("page"))
+            for ch in page.iter("char") if ch.get("c") == "□"]
+
+
+def check(root, yulang, count, *, sections=False, custom=False, optical=None, operators=False,
+          inline=False, statements=False, rich=False, lists=False, wide=False, literals=False,
+          multiline=False, quoted=False, authors=False, spacing=None, lmodern=False,
+          no_abstract=False, extensions=False, runin=False, manual=False, relations=False,
+          paragraph=None, abstract=None, credit=0):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
-    body = "\n\n".join(labels) + "\n"
-    (root / "ref.tex").write_text(TEX + body + "\\end{document}\n", encoding="utf-8")
-    (root / "article.yu").write_text(YUMARK + body, encoding="utf-8")
+    tex, yu = TEX, YUMARK
+    if optical:
+        tex = tex.replace("10pt", f"{optical}pt")
+        yu = yu.replace("std::mark::ams::*", "std::mark::ams::article::*").replace(
+            "write_article manuscript::get()", f"amsart(size={optical}, manuscript::get())")
+    if credit:
+        # The rule is absent from the page builder's goal. It is inserted
+        # by the output routine and can overflow after the cut is fixed.
+        notes = [f"Row {i} of the author credits." for i in range(1, credit + 1)]
+        tex = tex.replace(r"\begin{document}", "\\thanks{" + r"\\".join(notes) + "}\n\\begin{document}")
+        yu = "use std::mark::print::*\n" + yu.replace(
+            r"\abstract:", "\\thanks:\n    " + r"\newline()".join(notes) + "\n\n\\abstract:")
+    if no_abstract:
+        # The title's last trivlist contributes flexible glue only when
+        # the article has no abstract. A second heading splits that glue.
+        start = tex.index(r"\begin{abstract}")
+        tex = tex[:start] + tex[tex.index(r"\maketitle"):]
+        yu = yu[:yu.index(r"\abstract:")] + "\n" + yu[yu.index("# Introduction"):]
+        if rich:
+            tex = tex.replace(r"\author{Temi Narita}", r"\date{10 October 2026.}")
+            yu = yu.replace(r"\author: Temi Narita", r"\date: 10 October 2026.")
+    if operators:
+        yu = "use std::mark::ams::math::{*, align}\n" + yu
+    if extensions:
+        tex, yu = extension_formulas(tex, yu, lmodern)
+    if relations:
+        tex, yu = definition_signs(tex, yu, lmodern)
+    if paragraph:
+        tex, yu = line_costs(tex, yu, paragraph)
+    if abstract:
+        tex, yu = abstract_math(tex, yu, abstract)
+    if runin:
+        tex, yu = runin_sections(tex, yu)
+    if manual:
+        tex, yu = manual_list(tex, yu, rich)
+    if inline:
+        yu = "use std::mark::ams::math::{*, align}\n" + yu
+        tex += inline_formulas(True)
+        yu += inline_formulas(False)
+    if statements:
+        tex, yu = theorem_article(tex, yu, optical, rich)
+    if lists:
+        tex, yu = list_article(tex, yu, rich)
+    if wide:
+        tex, yu = wide_alignments(tex, yu, optical, rich)
+    if literals:
+        tex, yu = literal_conditions(tex, yu)
+    if quoted:
+        tex, yu = quotes(tex, yu)
+    if authors:
+        tex, yu = coauthors(tex, yu)
+    if spacing:
+        tex, yu = optical_spacing(tex, yu, spacing, lmodern)
+    if multiline:
+        # Importers may retain blank lines in a scoped declaration. An
+        # explicit line break in the same role should behave identically.
+        tex = tex.replace(r"\title{Notes on intervals}",
+                          r"\title[Intervals]{Notes on intervals\\A second line}")
+        tex = tex.replace(r"\author{Temi Narita}",
+                          r"\author[Narita]{Temi Narita\\Research Institute}")
+        yu = "use std::mark::print::*\n" + yu.replace(r"\title: Notes on intervals", r"""\title(short="Intervals"):
+    Notes on intervals
+
+    A second line
+""")
+        yu = yu.replace(r"\author: Temi Narita",
+                        r'\author(short="Narita"){Temi Narita\newline()Research Institute}')
+    if custom:
+        tex = tex.replace(r"\begin{document}", r"""\linespread{1.25}
+\setlength{\normalparindent}{0pt}
+\setlength{\parindent}{\normalparindent}
+\setlength{\emergencystretch}{1.5em}
+\raggedbottom
+\begin{document}""")
+        yu = yu.replace("std::mark::ams::*", "std::mark::ams::article::*").replace(
+            "write_article manuscript::get()",
+            'amsart(layout="yumark", page_breaks="tex", leading=15, indent=0, '
+            'ragged_bottom=true, emergency_stretch=1.5, manuscript::get())')
+    for number, label in enumerate(labels):
+        if operators:
+            formula, source = limits(number)
+            tex += formula
+            yu += source
+            continue
+        if sections and number and number % (13 if optical else 40) == 0:
+            tex += "\\section{Auxiliary section " + str(number) + "}\n"
+            yu += "# Auxiliary section " + str(number) + "\n\n"
+        tex += label + "\n\n"
+        yu += label + "\n\n"
+    (root / "ref.tex").write_text(tex + "\\end{document}\n", encoding="utf-8")
+    (root / "article.yu").write_text(yu, encoding="utf-8")
     run(root, "pdflatex", "-no-shell-escape", "-interaction=batchmode",
         "-halt-on-error", "ref.tex")
     run(root, yulang, "article.yu", "-o", "article.pdf")
+    if optical:
+        # Include small caps, bold titles, running heads and page numbers.
+        trace = runpy.run_path(str(Path(__file__).with_name("tex-layout") / "ams_trace.py"))
+        rows = trace["pdf_rows"]
+        summary = trace["compare"](rows(root / "ref.pdf"), rows(root / "article.pdf"), 0.5)
+        if statements:
+            marks = proof_marks(root, "ref.pdf")
+            actual = proof_marks(root, "article.pdf")
+            if (len(marks) != (2 if rich else 28) or len(marks) != len(actual)
+                    or any(i != j or max(abs(x - u), abs(y - v)) > .5
+                           for (i, x, y), (j, u, v) in zip(marks, actual))):
+                raise SystemExit(f"{optical} pt proof end marks differ: {marks} vs {actual}")
+        expected = (310 if rich else 3000) if statements else (350 if operators or inline else 6000)
+        if lists:
+            expected = 700
+        if wide:
+            expected = 480
+        if literals:
+            expected = 270
+        if no_abstract:
+            expected = 3500
+        if extensions:
+            expected = 190
+        if credit:
+            expected = 2400
+            log = (root / "ref.log").read_text(errors="replace")
+            if (r"Overfull \vbox" in log) != (credit == 3 and optical in (10, 11)):
+                raise SystemExit(f"{optical} pt did not exercise the expected credit placement")
+            ref = credit_rule(root, "ref.pdf")
+            got = credit_rule(root, "article.pdf")
+            if max(abs(x-y) for x, y in zip(ref, got)) > .08:
+                raise SystemExit(f"{optical} pt footnote rule differs: {ref} vs {got}")
+        if multiline or quoted or authors or spacing or runin or manual or relations or paragraph or abstract:
+            if abstract:
+                expected = 350
+            elif paragraph:
+                expected = 2050
+            elif relations:
+                expected = 820
+            elif manual:
+                expected = 600 if rich else 1500
+            else:
+                expected = 750 if runin else 990 if spacing else 475 if quoted else 250 if authors else 100
+            run(root, yulang, "article.yu", "-o", "returned.tex")
+            if manual:
+                source = (root / "returned.tex").read_text(encoding="utf8")
+                width = "99" if rich else "12"
+                if r"\begin{thebibliography}{" + width + "}" not in source:
+                    raise SystemExit("lost the bibliography label width")
+            if lmodern:
+                source = (root / "returned.tex").read_text(encoding="utf8")
+                if source.count(r"\usepackage{lmodern}") != 1:
+                    raise SystemExit("missing or duplicated Latin Modern in returned article")
+            if authors:
+                source = (root / "returned.tex").read_text(encoding="utf8")
+                if source.count(r"\author[") != 4 or r"\text{}" in source:
+                    raise SystemExit("Expected four authors with short forms")
+            if quoted:
+                source = (root / "returned.tex").read_text(encoding="utf8")
+                for marker in (r"\begin{quotation}", r"\begin{quote}", r"\small", r"\noindent"):
+                    if marker not in source:
+                        raise SystemExit(f"missing {marker} in the returned article")
+            run(root, "pdflatex", "-no-shell-escape", "-interaction=batchmode",
+                "-halt-on-error", "returned.tex")
+            exported = trace["compare"](rows(root / "ref.pdf"), rows(root / "returned.pdf"), .5)
+            if exported["first"] or exported["compared"] < expected:
+                raise SystemExit(f"{optical} pt exported article differs: {exported}")
+        if summary["first"] or summary["compared"] < expected:
+            raise SystemExit(f"{optical} pt comparison failed: {summary}")
+        print(f"{optical} pt, {summary['matching']} lines, {summary['compared']} letters "
+              f"and digits, max difference {summary['maximum']:.3f} bp")
+        return
     pages, expected = measure(root, "ref.pdf", labels)
     actual_pages, actual = measure(root, "article.pdf", labels)
     if pages < 3:
@@ -121,6 +974,10 @@ def check(root, yulang, count):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--optical", action="store_true",
+                        help="also check letter and digit positions for all five class sizes")
+    args = parser.parse_args()
     executable = os.getenv("YULANG", "yulang")
     path = shutil.which(executable)
     if path is None:
@@ -129,3 +986,74 @@ if __name__ == "__main__":
     for count in (163, 103):
         with tempfile.TemporaryDirectory() as tmp:
             check(Path(tmp), Path(path).resolve(), count)
+    # Stretchable skips distinguish page-local selection from a global
+    # balance. Overriding only the page algorithm must honor the same cuts.
+    for custom in (False, True):
+        with tempfile.TemporaryDirectory() as tmp:
+            check(Path(tmp), Path(path).resolve(), 181, sections=True, custom=custom)
+    if args.optical:
+        for size in range(8, 13):
+            with tempfile.TemporaryDirectory() as tmp:
+                check_tags(Path(tmp), Path(path).resolve(), size)
+        for size, lines in [(10, 1), (10, 3), (11, 3), (12, 3)]:
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 63, credit=lines, optical=size)
+        for size in (10, 11, 12):
+            with tempfile.TemporaryDirectory() as tmp:
+                check_credits(Path(tmp), Path(path).resolve(), size)
+        with tempfile.TemporaryDirectory() as tmp:
+            check_credits(Path(tmp), Path(path).resolve(), 10, revised=True)
+        for mode in ("long", "short", "wide", "end"):
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 0, abstract=mode, optical=10)
+        # The negative penalty splits INTERVALS between R and V. The
+        # TeX width of that kern pair changes when the dash is selected.
+        for mode in ("sloppy", "initial", "adjacent", "negative", "hyphen", "literal"):
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 0, paragraph=mode, optical=10)
+        # The last baseline fits, but adding its depth at the final fill
+        # overflows the target height by 0.58pt. Stretch the section skip.
+        with tempfile.TemporaryDirectory() as tmp:
+            check(Path(tmp), Path(path).resolve(), 0, paragraph="hyphen", optical=11)
+        for size in range(8, 13):
+            for mode in ("microtype", "expansion", "protrusion"):
+                for lmodern in (False, True):
+                    with tempfile.TemporaryDirectory() as tmp:
+                        check(Path(tmp), Path(path).resolve(), 0, spacing=mode,
+                              optical=size, lmodern=lmodern)
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 1, multiline=True, optical=size)
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 0, runin=True, optical=size)
+            for sample in (False, True):
+                with tempfile.TemporaryDirectory() as tmp:
+                    check(Path(tmp), Path(path).resolve(), 0, manual=True, rich=sample, optical=size)
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 0, quoted=True, optical=size)
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 0, authors=True, optical=size)
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 173, sections=True, optical=size)
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 100, sections=True, optical=size,
+                      no_abstract=True, rich=size in (9, 11))
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 3, operators=True, optical=size)
+            for lmodern in (False, True):
+                with tempfile.TemporaryDirectory() as tmp:
+                    check(Path(tmp), Path(path).resolve(), 0, extensions=True,
+                          optical=size, lmodern=lmodern)
+                with tempfile.TemporaryDirectory() as tmp:
+                    check(Path(tmp), Path(path).resolve(), 0, relations=True,
+                          optical=size, lmodern=lmodern)
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 0, inline=True, optical=size)
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 0, literals=True, optical=size)
+            for rich in (False, True):
+                with tempfile.TemporaryDirectory() as tmp:
+                    check(Path(tmp), Path(path).resolve(), 0, statements=True, rich=rich, optical=size)
+                with tempfile.TemporaryDirectory() as tmp:
+                    check(Path(tmp), Path(path).resolve(), 0, lists=True, rich=rich, optical=size)
+                with tempfile.TemporaryDirectory() as tmp:
+                    check(Path(tmp), Path(path).resolve(), 0, wide=True, rich=rich, optical=size)

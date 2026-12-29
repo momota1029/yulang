@@ -1,8 +1,8 @@
 //! §2.3. Compile all test bindings once, then enter the checked image
-//! separately for each binding and its resolved initializer dependencies.
-use super::super::{modules, source_span};
+//! separately for each value and its resolved initializer dependencies.
+use super::super::{SourceFile, modules, source_line};
 use super::*;
-use std::path::Path;
+use std::{fmt::Write, path::Path};
 
 pub struct TestSuite {
     script: Script,
@@ -12,7 +12,8 @@ pub struct TestSuite {
 pub struct TestBinding {
     pub name: String,
     position: usize,
-    declaration: Node,
+    source: SourceFile,
+    range: std::ops::Range<usize>,
 }
 
 impl Prelude {
@@ -21,7 +22,7 @@ impl Prelude {
     pub fn compile_tests_at(&self, text: Arc<str>, file: Option<&Path>) -> Check<TestSuite> {
         let mut plan = Plan::default();
         let script = self.compile_reporting(
-            self.surface(text.clone())?,
+            self.surface_at(text.clone(), file, None)?,
             Entry::new(file, Some(&text)),
             true,
             None,
@@ -33,6 +34,10 @@ impl Prelude {
 }
 
 impl TestSuite {
+    pub fn warnings(&self) -> &[Warning] {
+        self.script.warnings()
+    }
+
     pub fn run(
         mut self,
         depth: usize,
@@ -42,7 +47,7 @@ impl TestSuite {
         let mut pending = Vec::new();
         let mut reached = Vec::new();
         for case in &self.plan.cases {
-            // Function headers and literal bindings need no initialization.
+            // A literal value needs no initialization.
             // Reaching a function from a computation still pulls in the
             // values captured by its body, including recursive groups.
             if self.plan.gates[case.position].is_none() {
@@ -76,14 +81,42 @@ impl TestSuite {
 }
 
 impl TestBinding {
+    /// The test declaration, not a guess about which subexpression failed.
+    /// Keep the captured revision even if the file has changed since compilation.
     pub fn excerpt(&self) -> String {
-        let file = self.declaration.ancestors().last().unwrap();
-        let range = self.declaration.text_range();
-        source_span(
-            &file.text().to_string(),
-            usize::from(range.start()),
-            usize::from(range.end()),
-        )
+        let text = self.source.text();
+        let first = source_line(text, self.range.start);
+        let number = first.number;
+        let column = first.indent + 1;
+        let mut out = if self.source.as_os_str().is_empty() {
+            format!("    --> line {number}, column {column}")
+        } else {
+            format!("    --> {}:{number}:{column}", self.source.display())
+        };
+        let body = text[first.start..self.range.end].trim_end();
+        let count = body.lines().count();
+        let width = (number + count - 1).to_string().len();
+        for (i, line) in body.lines().enumerate() {
+            if count > 8 && i >= 3 && i < count - 4 {
+                if i == 3 {
+                    write!(out, "\n    {:width$} | ...", "").unwrap();
+                }
+                continue;
+            }
+            write!(out, "\n    {:width$} | {line}", number + i).unwrap();
+        }
+        if count == 1 {
+            let underline = body.chars().count().saturating_sub(first.indent).max(1);
+            write!(
+                out,
+                "\n    {:width$} | {}{}",
+                "",
+                " ".repeat(first.indent),
+                "^".repeat(underline)
+            )
+            .unwrap();
+        }
+        out
     }
 }
 
@@ -107,14 +140,18 @@ impl Plan {
         steps[block.start] = Step::Jump(block.end);
     }
 
-    pub fn finish(&mut self, link: &modules::Link) {
+    pub fn finish(&mut self, link: &modules::Link, entry: &Entry<'_>) {
         self.cases = link
             .test_cases()
             .into_iter()
             .map(|(position, name, declaration)| TestBinding {
                 name,
                 position,
-                declaration,
+                source: link
+                    .source_of(&declaration)
+                    .flatten()
+                    .unwrap_or_else(|| entry.source(&declaration)),
+                range: declaration.text_range().into(),
             })
             .collect();
         self.edges = link.test_edges();

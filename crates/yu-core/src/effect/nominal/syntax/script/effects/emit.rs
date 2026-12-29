@@ -147,12 +147,8 @@ impl Driver<'_> {
         self.note_late_operations(owner, &spec, start);
         self.effects.active.pop();
         let mut action = self.effects.sends.split_off(start);
-        let graph = Rc::new(graph::Graph::action(
-            owner,
-            &self.steps,
-            &mut action,
-            &self.effects.routes,
-        ));
+        let mut reinstall =
+            graph::Reinstall::new(&spec, owner, &self.steps, &mut action, &self.effects.routes);
         self.effects.route(owner, &action, &spec);
         let body_end = self.cells.len();
         let (state, initial) = self.arm_parameters(&mut local, &spec, owner, site)?;
@@ -197,8 +193,7 @@ impl Driver<'_> {
         // also connect every recursive result to the complete output.
         let mut wrapped = self.join_arms(&results, site)?;
         let arm_start = self.effects.sends.len();
-        let reinstall = graph::Reinstall::new(
-            &spec,
+        reinstall.publish_returns(
             yield_pc,
             &self.steps,
             &self.effects.routes,
@@ -277,7 +272,7 @@ impl Driver<'_> {
             let continuation = if k != "_" {
                 let suffix = suffixes
                     .entry(*id)
-                    .or_insert_with(|| reinstall.suffix(&graph, &action, *id))
+                    .or_insert_with(|| reinstall.suffix(&action, *id))
                     .clone();
                 Some((
                     k.as_str(),
@@ -324,15 +319,15 @@ impl Driver<'_> {
                 covered.insert(*id);
             }
             if let Some(entry) = &spec.queue
-                && k == "_"
                 && let catalog::Body::User(body) = &arm.body
+                && let Some(split) = self.queue_split(&env, body, k == "_")
             {
                 if !miss.is_empty() || !total {
                     return Err(unsupported(body));
                 }
                 let operation = entry.operation;
                 let reply = self.effects.catalog.ops[operation].output;
-                let suffix = reinstall.suffix(&graph, &action, operation);
+                let suffix = reinstall.suffix(&action, operation);
                 let saved = Resumption {
                     source: None,
                     spec: spec.clone(),
@@ -346,7 +341,7 @@ impl Driver<'_> {
                     state: state.clone(),
                     forward_tail: None,
                 };
-                self.split_shots(&env, body, saved, &mut results)?;
+                self.split_shots(&env, split, saved, &mut results)?;
                 continue;
             }
             let value = match &arm.body {
@@ -466,7 +461,7 @@ impl Driver<'_> {
             routes.wraps.clear();
             self.effects.sends.drain(arm_start..arm_end);
         }
-        graph.record_suspended(&self.steps, &action, &covered, routes);
+        reinstall.record_suspended(&self.steps, &action, &covered, routes);
         // A guarded or partial arm still has a forwarding path.
         self.effects.sends.extend(
             action
@@ -489,7 +484,12 @@ impl Driver<'_> {
                 Ok(result)
             }
             Some(ty) if identifier(ty).ok().as_deref() != Some("_") => {
-                self.expect(result, ty, site)
+                let body = spec.definition.as_ref().map_or(ty, |f| &f.body);
+                let header = spec
+                    .definition
+                    .as_ref()
+                    .is_some_and(|f| f.inferred.get().is_some());
+                self.writes(ty, site, body, |d| d.expect_in(result, ty, site, header))
             }
             _ => Ok(result),
         }

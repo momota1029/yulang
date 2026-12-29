@@ -6,8 +6,12 @@ mod parameters;
 pub(in super::super) use parameters::ParameterField;
 
 impl Driver<'_> {
-    pub(in super::super) fn declare_variants(&mut self, node: &Node) -> Check<()> {
-        let name = identifier(node)?;
+    // The name of the family qualifies the layouts of its alternatives.
+    pub(in super::super) fn declare_variants(&mut self, node: &Node, name: String) -> Check<()> {
+        let family = |d: &Self| {
+            let owner = d.types_at(node).owner(&identifier(node)?);
+            owner.ok_or_else(|| unsupported(node))
+        };
         if node
             .children()
             .any(|n| n.kind() == K::DeclarationTypeParameterList)
@@ -16,8 +20,7 @@ impl Driver<'_> {
                 return Err(unsupported(&clause));
             }
             if node.kind() == K::EnumDeclaration {
-                let owner = self.types.owner(&name).ok_or_else(|| unsupported(node))?;
-                self.declare_products(owner, &name, node)?;
+                self.declare_products(family(self)?, &name, node)?;
             }
             return Ok(());
         }
@@ -31,7 +34,7 @@ impl Driver<'_> {
         for variant in node.children().filter(|n| n.kind() == K::EnumVariant) {
             let label = identifier(&variant)?;
             let tag = if enumeration {
-                let owner = self.types.owner(&name).ok_or_else(|| unsupported(node))?;
+                let owner = family(self)?;
                 Tag::Enum(
                     self.types
                         .constructor(owner, &label)
@@ -41,12 +44,27 @@ impl Driver<'_> {
                 Tag::Error(
                     self.effects
                         .catalog
-                        .operation(&name, &label, node)?
+                        .error_variant(&name, &label)
                         .ok_or_else(|| unsupported(&variant))?,
                 )
             };
             let key = format!("{name}::{label}");
             let shape = Rc::new(Shape::read_as(self, &variant, &variant)?);
+            // A closed enum declaration has written payload types even
+            // when no constructor is used. Resolve their ordinary names
+            // at the original field nodes, before installing the shape.
+            // Parameterized enum payloads and errors use their own checks.
+            if enumeration {
+                // The positional surface may represent an applied type
+                // as several separate payload nodes (e.g. c list t).
+                // Keep checking their names, but do not infer saturation
+                // from these root nodes. Named fields and actual nested
+                // type positions do not have this ambiguity.
+                self.check_ordinary_signature_names(
+                    shape.ordered.iter().filter_map(|(_, ty)| ty.as_ref()),
+                    !shape.positional,
+                )?;
+            }
             self.attached.register_shape(&key, &shape);
             self.attached.derive(&key, &shape, node)?;
             self.shapes.insert(key.clone(), shape);
@@ -83,6 +101,8 @@ impl Driver<'_> {
         let [head, tail, args @ ..] = nodes else {
             return None;
         };
+        let length = args.iter().take_while(|n| n.kind() == K::PathTail).count();
+        let (path, args) = args.split_at(length);
         if head.kind() != K::IdentifierExpression
             || tail.kind() != K::PathTail
             || !args.iter().all(|n| {
@@ -95,7 +115,10 @@ impl Driver<'_> {
             return None;
         }
         let owner = identifier(head).ok()?;
-        let layout = self.attached.sums.get(&owner)?;
+        let (owner, label) = linked::member(owner, tail.clone(), path.iter().cloned()).ok()?;
+        let catalog = &self.effects.catalog;
+        let owner = catalog.error_family(&owner, head)?;
+        let layout = self.attached.sums.get(owner)?;
         if !match member {
             "eq" => layout.equality.is_some(),
             "debug" => layout.debug.is_some(),
@@ -103,12 +126,7 @@ impl Driver<'_> {
         } {
             return None;
         }
-        let tag = Tag::Error(
-            self.effects
-                .catalog
-                .operation(&owner, &identifier(tail).ok()?, head)
-                .ok()??,
-        );
+        let tag = Tag::Error(catalog.error_variant(owner, &identifier(&label).ok()?)?);
         self.attached.variants.get(&tag)?;
         Some((tag, args.to_vec()))
     }
@@ -269,7 +287,10 @@ impl Driver<'_> {
             .get(key)
             .cloned()
             .ok_or_else(|| mismatch(site))?;
-        if self.tag_name(&left, site)?.0 != self.tag_name(&right, site)?.0 {
+        // Enums of two modules can have the same name.
+        if self.tag_name(&left, site)?.0 != self.tag_name(&right, site)?.0
+            || matches!((&left, &right), (Tag::Enum(l), Tag::Enum(r)) if l.owner != r.owner)
+        {
             return Err(mismatch(site));
         }
         if left != right {

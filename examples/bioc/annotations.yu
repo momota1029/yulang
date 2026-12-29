@@ -1,0 +1,26 @@
+use std::bioc::*
+use std::bioc::single_cell::*
+use std::bioc::multi_assay::*
+
+// The two ID columns may have different names. "01" and "1" are distinct.
+my x = summarized ["rate","gain"] ["01","1","3"] [[1,3,5],[2,4,8]]
+my units = [["key","unit"],["gain","dB"],["rate","Hz"]]
+my zones = [["site","zone"],["3","east"],["01","east"],["1","west"]]
+my e = (x.annotate_features units).annotate_samples zones
+say e.feature_annotations
+say e.sample_annotations
+say: (e.sample_groups_at 1).indices
+
+// Reduced coordinates label observations on their rows.
+my coords = [[30,31],[10,11],[20,21]]
+my s = (single_cell e).add_reduced_dim ["3","01","1"] coords
+my sub = s.subset_ids ["gain"] ["3","01"]
+say: sub.assay_at 0
+say: sub.reduced_dim_at 0
+
+// The first and last readings refer to the same site.
+my readings = summarized ["rate"] ["r1","r2","r3"] [[4,6,8]]
+my m = multi_assay [["site"],["01"],["1"],["3"]] [readings] [[1,0,1]]
+my chosen = (m.annotate_primaries zones).select_primary_ids ["3","1"]
+say chosen.primary_counts
+say: (chosen.annotated_experiment_at 0).sample_annotations

@@ -16,32 +16,38 @@ impl Prelude {
             types: super::super::declarations::Scope::child(self.exports.clone()),
             library: Default::default(),
             link: None,
+            may_use_any: false,
             selections: None,
             entry: None,
             cells: Default::default(),
             publish: Vec::new(),
             globals: Env::default(),
+            deferred: None,
             missed_slot: Default::default(),
             with_plans: Default::default(),
             decisions: Default::default(),
             parameters: Default::default(),
+            annotations: Default::default(),
             scalar_calls: Default::default(),
             records: Default::default(),
             record_arms: Default::default(),
             tagged_product_annotations: Default::default(),
             chains: Default::default(),
+            single_arms: Default::default(),
             strings: Default::default(),
             statements: Default::default(),
             lambda_references: Default::default(),
             evidence: None,
             render_code: None,
-            shapes: HashMap::new(),
+            shapes: Shapes::default(),
             attached: attached::Catalog::default(),
             methods: bindings::Methods::default(),
             bundled: Default::default(),
             casts: Default::default(),
+            writer: None,
+            uses: Vec::new(),
             depth: 0,
-            region: Rc::new(()),
+            region: None,
             next_cell: 0,
             cell_planning: None,
             weak: Default::default(),
@@ -206,6 +212,7 @@ impl Driver<'_> {
             && self.decisions.method_plans.is_empty()
             && self.decisions.representations.is_empty()
             && self.decisions.representation_calls.is_empty()
+            && self.decisions.fixed_roles.is_empty()
             && self.decisions.keyed_plans.is_empty()
             && self.methods.values().all(frozen)
             && self.globals.names.values().all(|value| match value {
@@ -231,7 +238,7 @@ fn standard_prefix_is_reused_without_caller_state() {
     for name in ["say", "any", "each"] {
         assert!(Rc::ptr_eq(&def(&first, name), &def(&second, name)));
     }
-    second.globals.names.clear();
+    second.globals.names = Default::default();
     second.methods = Default::default();
     let third = p.script_driver(|_| false).unwrap();
     assert_eq!(first.globals.names.len(), third.globals.names.len());

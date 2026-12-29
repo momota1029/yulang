@@ -1,0 +1,13 @@
+use std::window::*
+use std::mark::drawing::*
+
+// Both shots start at the same click. No native window or clock is needed.
+my aim() =
+    my p = click()
+    if p.x < 320: "left" else: "right"
+
+my try_both(body: [pointer] _) = catch body:
+    pointer::read _, k -> [k (120,180), k (520,180)]
+    result -> [result]
+
+say: try_both: aim()

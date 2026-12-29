@@ -13,6 +13,38 @@ mod prose;
 use fragment::Fragment;
 use path::Visit;
 
+// Only the suspended block quote consumes the surrounding format.
+// Preserve any effect wrappers when applying the original value.
+fn block_document(effects: &effects::Effects, value: &Data) -> bool {
+    // Conditional branches may have distinct code and frozen environments.
+    // Inspect only the alternatives, never execute an unselected branch.
+    let mut pending: smallvec::SmallVec<[&Data; 2]> = smallvec::smallvec![value];
+    let mut seen = std::collections::HashSet::new();
+    let mut found = false;
+    while let Some(value) = pending.pop() {
+        match value {
+            Data::Restricted(_, inner) => pending.push(inner.as_ref()),
+            Data::Callback(cb) => pending.push(&cb.callee),
+            Data::Closure(slot) if seen.insert(*slot) => {
+                let Some(bodies) = effects.closure_bodies(*slot) else {
+                    return false;
+                };
+                pending.extend(bodies);
+            }
+            Data::Closure(_) => (),
+            Data::Lambda(_, lambda, 0)
+                if lambda
+                    .last_child()
+                    .is_some_and(|body| body.kind() == K::BlockDocumentExpression) =>
+            {
+                found = true
+            }
+            _ => return false,
+        }
+    }
+    found
+}
+
 // A sibling group contains only list items. Group by marker kind in
 // the grammar, and use the first explicit number plus the sibling index.
 // A quoted document inside an item has its own independent numbering.
@@ -55,7 +87,35 @@ pub struct PrintJob<'a> {
     pub documents: &'a mut Vec<(String, String)>,
 }
 
+/// Native compositors can append decimal metrics without making one
+/// String per word. A stream exposes the same suffix to both sources.
+/// Job options never affect the manuscript's own program arguments.
+#[doc(hidden)]
+pub enum PrintInputs<'a> {
+    Stream(&'a [String], &'a [i32]),
+    Documents(PrintJob<'a>, &'a [i32]),
+}
+
 impl Script {
+    /// Supply compositor options without changing the manuscript's arguments.
+    #[doc(hidden)]
+    pub fn run_with_print_options(
+        &self,
+        out: &mut impl io::Write,
+        depth: usize,
+        args: &[String],
+        resource: impl FnMut(&str) -> Result<Arc<str>, String>,
+        options: &[String],
+    ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
+        self.run_with_print_inputs(
+            out,
+            depth,
+            args,
+            resource,
+            PrintInputs::Stream(options, &[]),
+        )
+    }
+
     /// Collect print jobs independently of console output and program arguments.
     #[doc(hidden)]
     pub fn run_with_print_job(
@@ -66,6 +126,18 @@ impl Script {
         resource: impl FnMut(&str) -> Result<Arc<str>, String>,
         job: PrintJob<'_>,
     ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
+        self.run_with_print_inputs(out, depth, args, resource, PrintInputs::Documents(job, &[]))
+    }
+
+    #[doc(hidden)]
+    pub fn run_with_print_inputs(
+        &self,
+        out: &mut impl io::Write,
+        depth: usize,
+        args: &[String],
+        resource: impl FnMut(&str) -> Result<Arc<str>, String>,
+        inputs: PrintInputs<'_>,
+    ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
         self.execute(
             out,
             depth,
@@ -73,7 +145,7 @@ impl Script {
             args,
             resource,
             |_, _, _| {},
-            Some(job),
+            inputs,
         )
     }
 
@@ -88,7 +160,15 @@ impl Script {
         report: impl FnOnce(&str, &Arc<str>, std::ops::Range<usize>),
         job: PrintJob<'_>,
     ) -> Result<(), RunError> {
-        self.execute(out, depth, Host::Preview, &[], resource, report, Some(job))?;
+        self.execute(
+            out,
+            depth,
+            Host::Preview,
+            &[],
+            resource,
+            report,
+            PrintInputs::Documents(job, &[]),
+        )?;
         Ok(())
     }
 }
@@ -122,7 +202,7 @@ impl Prelude {
     ) -> Result<Script, Diagnostic> {
         let mut lib = self.clone();
         lib.render_site = Some((format, field));
-        let surface = lib.surface(text.clone())?;
+        let surface = lib.surface_at(text.clone(), Some(file), None)?;
         let link = lib.link_script(&surface, Some(file), false, None, None)?;
         math_literals(&surface.root, link.as_ref(), &mut literal);
         lib.compile_linked(
@@ -358,7 +438,7 @@ impl Driver<'_> {
             .as_ref()
             .and_then(|c| c.path(self, &format, n));
         if let Some(path) = path {
-            return self.draw_run(env, n, &format, Drawing::Splice(path));
+            return self.draw_run(env, n, &format, Drawing::Splice(path), None);
         }
         match yumark::plan(n)? {
             yumark::Plan::Scoped(steps) => {
@@ -378,6 +458,7 @@ impl Driver<'_> {
                             n,
                             &format,
                             Drawing::Full(p.into()),
+                            None,
                         )?),
                     }
                 }
@@ -386,7 +467,7 @@ impl Driver<'_> {
                 }
                 self.pack_blocks(env, n, format.value, items)
             }
-            yumark::Plan::Single(plan) => self.draw_run(env, n, &format, Drawing::Full(plan)),
+            yumark::Plan::Single(plan) => self.draw_run(env, n, &format, Drawing::Full(plan), None),
             yumark::Plan::Blocks(ps) => self.draw_blocks(env, n, format, ps),
         }
     }
@@ -402,8 +483,12 @@ impl Driver<'_> {
             return self.draw_segments(env, n, format, ps, &gaps);
         }
         let mut items = Vec::with_capacity(ps.len());
+        let mut shared = document::InlineBodies::for_blocks(self, format.owner(), &ps);
         for p in ps {
-            items.push(self.draw_run(env, n, &format, Drawing::Full(p.into()))?);
+            items.push(self.draw_run(env, n, &format, Drawing::Full(p.into()), shared.as_mut())?);
+        }
+        if let Some(bodies) = shared {
+            bodies.finish(self);
         }
         self.pack_blocks(env, n, format.value, items)
     }
@@ -488,6 +573,7 @@ impl Driver<'_> {
         n: &Node,
         format: &Format,
         drawing: Drawing,
+        shared: Option<&mut document::InlineBodies>,
     ) -> Check<Data> {
         let (method, count, paragraph) = match &drawing {
             Drawing::Splice(p) => (
@@ -519,7 +605,14 @@ impl Driver<'_> {
             }
             c.start(self, format, n, count)
         });
-        let mut bodies = document::InlineBodies::for_run(self, format.owner(), method, count);
+        let mut local = if shared.is_none() {
+            document::InlineBodies::for_run(self, format.owner(), method, count)
+        } else {
+            None
+        };
+        let mut bodies = shared
+            .filter(|_| method == "render_inline")
+            .or(local.as_mut());
         let mut visit = |event: Visit<'_>| {
             let step = match event {
                 Visit::Step(step) => step,
@@ -638,7 +731,7 @@ impl Driver<'_> {
                 yumark::fold_inline(&plan.leaves, |step| visit(Visit::Step(step)))
             }
         };
-        if let Some(bodies) = bodies {
+        if let Some(bodies) = local {
             bodies.finish(self);
         }
         self.render_code = cache;
@@ -660,6 +753,11 @@ impl Driver<'_> {
         site: &Node,
         marker: impl FnOnce(&Self) -> Expr,
     ) -> Check<Data> {
+        // A standalone document produces a block directly. Rendering its
+        // result again would add a second paragraph or escape it twice.
+        if method == "render_block" && block_document(&self.effects, &key) {
+            return self.supply(env, key, format.value.clone(), site);
+        }
         let mut receiver = None;
         if let Some((owner, slot)) = self.lib.render_site
             && let Data::Record(Some(id), fields) = &format.value

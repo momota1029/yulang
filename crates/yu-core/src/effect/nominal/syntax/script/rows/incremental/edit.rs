@@ -45,7 +45,10 @@ impl Incremental {
             .checked_add(insert.len())
             .and_then(|n| u32::try_from(n).ok())
             .ok_or(EditError::TooLarge)?;
-        if let Some(update) = surface.splice(range.clone(), insert) {
+        if let Some(update) = surface
+            .splice(range.clone(), insert)
+            .or_else(|| self.previous.declaration(surface, range.clone(), insert))
+        {
             return self
                 .compile(None, Some(update), true, true)
                 .map_err(EditError::Compile);

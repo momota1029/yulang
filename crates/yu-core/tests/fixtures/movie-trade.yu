@@ -1,0 +1,83 @@
+use std::mark::music::*
+use std::mark::score::*
+use std::mark::improv::*
+use std::mark::performance::*
+use std::mark::compose::{chain}
+
+my opening = read_score("0")
+my steps(p:score) = p.events.map: \e -> e.tones[0].step
+my up(amount:int, heard:score) = note (steps(heard)[0]+amount) 1
+my left heard = up (choose [1,2]) heard
+my right heard = up (choose [5,7]) heard
+my played = turns 23: trade 3 left right opening
+my copy heard = phrase heard
+my delay_one heard =
+    pause 1
+    phrase heard
+
+mod test trading:
+    my single_round =
+        my unused heard = builtin::abort "the opening already belongs to the first player"
+        my parts = turns 1: trade 1 unused copy opening
+        [[0],[0]] assert_eq parts.map(steps)
+    my previous_only =
+        my parts = turns 1: trade 2 (up 10) (up 1) opening
+        [[0],[1],[11],[12]] assert_eq parts.map(steps)
+    my shared_seed =
+        [[0],[5],[7],[14],[16],[23]] assert_eq played.map(steps)
+        my again = turns 23: trade 3 left right opening
+        played.map(steps) assert_eq again.map(steps)
+        steps(chain played) assert_eq steps(seeded 23: trade 3 left right opening)
+    my branching =
+        my paths = all_takes 8: trade 2 left right opening
+        [[0,5,6,11],[0,5,6,13],[0,5,7,12],[0,5,7,14],
+         [0,7,8,13],[0,7,8,15],[0,7,9,14],[0,7,9,16]] assert_eq paths.map(steps)
+    my local_time =
+        my parts = turns 1: trade 2 delay_one delay_one opening
+        [1,2,3,4] assert_eq (parts.map: \s -> s.cells)
+        [0,1,2,3] assert_eq (parts.map: \s -> s.events[0].start)
+        10 assert_eq chain(parts).cells
+    my whole_reply =
+        my two part =
+            phrase part
+            note 7 2
+            pause 1
+        my parts = turns 1: trade 2 copy two opening
+        [[0],[0,7],[0,7],[0,7,7]] assert_eq parts.map(steps)
+        [1,4,4,7] assert_eq (parts.map: \s -> s.cells)
+    my tuned =
+        my held = read_score(edo=53,". 0,4,7 -")
+        my parts = turns 1: trade 2 copy copy held
+        for part in parts:
+            3 assert_eq part.cells
+            1 assert_eq part.events[0].start
+            3 assert_eq part.events[0].stop
+            held.events[0].tones[1].hz assert_eq part.events[0].tones[1].hz
+    my silence =
+        my quiet(part:score) = pause: part.cells+1
+        my parts = turns 23: trade 2 copy quiet opening
+        [1,2,2,3] assert_eq (parts.map: \s -> s.cells)
+        0 assert_eq builtin::length parts[2].events
+    my once =
+        my $calls = 0
+        my answer heard =
+            &calls += 1
+            phrase heard
+        my parts = turns 3: trade 3 answer answer opening
+        5 assert_eq $calls
+        6 assert_eq builtin::length parts
+    my musicians =
+        my high p = mark "A": track(division=2,"keys",p)
+        my low p = mark "B": track(division=3,"bass",p)
+        my song = alternate high low played
+        6 assert_eq song.division
+        15 assert_eq song.cells
+        [0,3,5,8,10,13] assert_eq (song.tracks.map: \v -> v.start)
+        ["A","B","A","B","A","B"] assert_eq (song.marks.map: \m -> m.name)
+        [0,3,5,8,10,13] assert_eq (song.marks.map: \m -> m.start)
+    my separate_voices =
+        my beat _ = phrase: read_drums "X."
+        my parts = turns 1: trade 1 copy beat opening
+        my song = alternate keys drums parts
+        3 assert_eq song.cells
+        true assert_eq song.tracks[1].part.events[0].accent

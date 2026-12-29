@@ -38,7 +38,14 @@ fn storage_and_selection_do_not_invoke_the_callback() {
 
 #[test]
 fn unused_constructor_checks_latent_row_and_nominal_result() {
-    for body in ["other::number 1", "node::number (bad::get())", "1"] {
+    for (body, cause) in [
+        ("other::number 1", Cause::InconsistentTypes),
+        (
+            "node::number (bad::get())",
+            Cause::UndeclaredEffect("bad".into()),
+        ),
+        ("1", Cause::InconsistentTypes),
+    ] {
         let src = format!(
             "enum other = number int\nact bad:\n    our get: () -> int\n{}1",
             NODE.replace("node::number (ask::get())", body)
@@ -48,7 +55,7 @@ fn unused_constructor_checks_latent_row_and_nominal_result() {
             .inspect_script(src.clone().into())
             .err()
             .unwrap();
-        assert_eq!(issue.cause, Cause::InconsistentTypes, "{src}");
+        assert_eq!(issue.cause, cause, "{src}");
         assert_eq!(&src[issue.range], "node::inject make");
     }
 }

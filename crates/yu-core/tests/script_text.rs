@@ -1013,3 +1013,86 @@ my second = " 犬や猫 ".trim.starts_with
 (first "猫", second "猫", first "犬", second "犬")"#;
     assert_eq!(run(source).0, ["(true, false, false, true)"]);
 }
+
+#[test]
+fn mapped_byte_pairs_use_octet_lengths_and_keep_duplicate_names() {
+    let source = r#"my pairs = ["", "天", "ab"].map: \s -> ("x", std::text::str::to_bytes s)
+say: pairs.map: \(k,v) -> (k, v.len, v.to_utf8_lossy)
+say: pairs.fold 0: \n (_,v) -> n + v.len
+my empty = (0..<0).map(\i -> ("y", std::text::str::to_bytes "empty"))
+say: builtin::length empty
+say: pairs.map: \(_,v) -> (v.concat v).len"#;
+    assert_eq!(
+        run(source).1,
+        "[(x, 0, ), (x, 3, 天), (x, 2, ab)]\n5\n0\n[0, 6, 4]\n"
+    );
+}
+
+#[test]
+fn a_path_read_from_a_column_keeps_its_companion_and_its_privacy() {
+    let source = r#"my paths = ["", "天", "ab"].map: \s -> std::text::path::of_bytes: std::text::str::to_bytes s
+say: paths[1].show
+say: paths.map: \p -> (p.show, p.to_bytes.len)
+say: paths.fold "": \s p -> s + p.show
+say: result::ok paths"#;
+    assert_eq!(
+        run(source).1,
+        "天\n[(, 0), (天, 3), (ab, 2)]\n天ab\nok [\"\", \"天\", \"ab\"]\n"
+    );
+    for expr in [
+        r#"say: paths[1].raw"#,
+        r#"say: paths.map: \p -> p.raw"#,
+        r#"say: paths.map: \p -> p.to_bytes.data"#,
+        r#"say: paths.map: \p -> p.to_bytes"#,
+    ] {
+        let prefix = source.lines().next().unwrap();
+        assert!(compile(&format!("{prefix}\n{expr}")).is_err(), "{expr}");
+    }
+}
+
+#[test]
+fn indexing_and_parsing_share_the_opaque_grapheme_type() {
+    let src = r#"use std::text::parse::*
+pub letter (c:char) = c.to_string
+my get = std::text::str::index_raw "が👩‍🚀"
+say: letter (get 0)
+say: letter (get 1)
+say: read_prefix "🍒!" (\() -> letter (parse::item()))"#;
+    assert_eq!(run(src).1, "が\n👩‍🚀\nok {rest: \"!\", value: \"🍒\"}\n");
+    for index in ["(-1)", "1", "9223372036854775808"] {
+        let src = format!("say: (std::text::str::index_raw \"が\" {index}).to_string");
+        assert!(
+            matches!(
+                compile(&src).unwrap().run(&mut vec![], 32),
+                Err(RunError::Abort(_))
+            ),
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn grapheme_columns_preserve_identity_and_keep_their_contents_private() {
+    let src = r#"pub take(s:str, i:int):char = std::text::str::index_raw s i
+my xs:list char = [0,1].map (take "が👩‍🚀")
+say xs[0].to_string
+say xs[1].to_string
+say: xs.map (\c -> c.to_string)"#;
+    assert_eq!(run(src).1, "が\n👩‍🚀\n[が, 👩‍🚀]\n");
+    let src = r#"struct char {value:int}
+my a:char = char {value:1}
+my b = std::text::str::index_raw "a" 0
+say (a.value,b.to_string)"#;
+    assert_eq!(run(src).1, "(1, a)\n");
+    for bad in [
+        r#"my f () = char {text:"ab",}"#,
+        r#"my f(c:char) = c.text"#,
+        r#"my a:char = "abc""#,
+        r#"struct char {text:str}
+my a:char = std::text::str::index_raw "a" 0"#,
+        r#"my xs:list char = ["a"]"#,
+        r#"my xs:list str = [std::text::str::index_raw "abc" 0]"#,
+    ] {
+        assert!(compile(bad).is_err(), "{bad}");
+    }
+}

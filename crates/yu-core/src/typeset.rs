@@ -9,10 +9,30 @@ use unicode_width::UnicodeWidthStr;
 #[doc(hidden)]
 pub mod alphabet;
 pub mod deferred;
+#[cfg(feature = "syntax")]
+pub mod html;
 mod joint;
 mod policy;
+#[cfg(feature = "syntax")]
+pub(crate) mod tex_symbols;
 pub use policy::Policy;
 use policy::Weighted;
+
+#[cfg(any(feature = "syntax", feature = "pdf"))]
+#[doc(hidden)]
+pub fn web_address(address: &str) -> bool {
+    // Keep HTML links, PDF actions and TeX output on the same input subset.
+    // URI fragments are allowed (http::Uri itself discards them).
+    address.len() <= 4096
+        && address
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._~:/?#[]@!$&'()*+,;=%".contains(&b))
+        && address.parse::<http::Uri>().is_ok_and(|u| {
+            matches!(u.scheme_str(), Some("https" | "http"))
+                && u.host().is_some_and(|h| !h.is_empty())
+                && u.authority().is_some_and(|a| !a.as_str().contains('@'))
+        })
+}
 
 #[derive(Clone, Copy)]
 enum Mode<'a> {

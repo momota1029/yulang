@@ -76,7 +76,7 @@ enum Name {
     Fields(Args),
     Prefix,
     Singleton(u8),
-    Appended(u8),
+    Extended(u8),
     Borrowed(u8),
     Width,
     Empty,
@@ -175,15 +175,9 @@ impl<'a> Builder<'a> {
             if let Instr::Build(dst, product) = op
                 && self.selecting()
             {
-                let Product::List(parts) = &self.p.products[product as usize] else {
-                    return None;
-                };
-                let &[(x, false)] = parts.as_slice() else {
-                    return None;
-                };
-                let value = self.read(x)?.index()?;
+                let value = self.list_step(product)?;
                 self.locals.truncate(self.base + dst as usize);
-                self.locals.push(Name::Singleton(value));
+                self.locals.push(value);
                 pc += 1;
                 continue;
             }
@@ -245,11 +239,16 @@ impl<'a> Builder<'a> {
                 }
                 Instr::Binary(dst, op, x, y) => {
                     let (left, right) = (self.read(x)?, self.read(y)?);
-                    if let (Name::Prefix, Arithmetic::Add, Name::Singleton(slot)) =
-                        (left, op, right)
+                    if op == Arithmetic::Add
+                        && let Some((slot, front)) = match (left, right) {
+                            (Name::Prefix, Name::Singleton(x)) => Some((x, false)),
+                            (Name::Singleton(x), Name::Prefix) => Some((x, true)),
+                            _ => None,
+                        }
                     {
+                        let value = self.extend_list(slot, front)?;
                         self.locals.truncate(self.base + dst as usize);
-                        self.locals.push(Name::Appended(slot));
+                        self.locals.push(value);
                         pc += 1;
                         continue;
                     }
@@ -307,6 +306,12 @@ impl<'a> Builder<'a> {
                 Instr::Cast(dst, x, id) => {
                     let input = self.read(x)?;
                     match &self.p.conversions[id as usize] {
+                        Shape::List(item) if self.selecting() => {
+                            let Shape::Number(base) = item.as_ref() else {
+                                return None;
+                            };
+                            (dst, self.cast_selection(input, *base)?)
+                        }
                         Shape::Number(base) if self.up.is_some() => {
                             let pos = self.slot()?;
                             self.ops.push(Op::Cast(pos, input.index()?, *base));
@@ -361,6 +366,19 @@ impl<'a> Builder<'a> {
                         _ => return None,
                     };
                     (dst, Name::Value(result))
+                }
+                // All operands in this plan are already floats. As with
+                // Widen, the dictionary is dead but the captures are live.
+                Instr::SelectWidths(dst, f, slots) if self.up.is_none() => {
+                    let env @ Name::Environment(..) = self.read(f)? else {
+                        return None;
+                    };
+                    for &src in slots.slice(self.p) {
+                        if !matches!(self.read(src)?, Name::Width | Name::Empty) {
+                            return None;
+                        }
+                    }
+                    (dst, env)
                 }
                 Instr::Closure(dst, id, inputs) if self.eligible(id) => {
                     if self.captures.len() + inputs.count as usize > LIMIT {

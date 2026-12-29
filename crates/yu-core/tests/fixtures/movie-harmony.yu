@@ -1,0 +1,87 @@
+use std::mark::compose::*
+use std::mark::score::*
+
+my pitches(s:score) = s.events.map: \e -> e.tones.map: \p -> p.step
+my offsets(s:score) = pitches(s)[0]
+my ii_v_i = [m7 2,dom7 7,maj7 0]
+my in_c = progression c ii_v_i
+my in_f = progression f ii_v_i
+my fifths t = stack t [t+7,t+14]
+
+mod test functions:
+    my semitones = [7,11,14,17] assert_eq chord_tones(dom7 7 0)
+    my same_as_names = pitches(chords "Dm7 G7 Cmaj7") assert_eq pitches in_c
+    my applied = pitches(in_f) assert_eq (ii_v_i.map: \build -> chord_tones(build 5))
+    my transposed = [[7,10,14,17],[12,16,19,22],[5,9,12,16]] assert_eq pitches in_f
+    my keep_octave = [18,22,25,28] assert_eq offsets(progression b [dom7 7])
+    my below = [-2,2,5] assert_eq offsets(progression c [maj(-2)])
+    my custom =
+        my part = progression f [m7 2,dom7 7,fifths]
+        [5,12,19] assert_eq pitches(part)[2]
+        3 assert_eq part.cells
+    my shape = chord_tones(fifths 5) assert_eq offsets(progression f [chord_shape [7,14] 0])
+    my sharp = pitches(chord "F#7") assert_eq pitches(progression tonic::f_sharp [dom7 0])
+    my flat = pitches(chord "Bb") assert_eq pitches(progression tonic::b_flat [maj 0])
+    my one_tone = [5] assert_eq offsets(progression f [chord_shape [] 0])
+    my transform =
+        my transpose build t = build(t+12)
+        my raised = [transpose (m7 2),transpose (dom7 7),transpose (maj7 0)]
+        pitches(progression c raised) assert_eq [[14,17,21,24],[19,23,26,29],[12,16,19,23]]
+
+mod test symbols:
+    my plain = [0,4,7] assert_eq offsets(chord "C")
+    my sevenths =
+        [[0,3,6,10],[0,3,6,9],[0,4,7,10],[0,4,7,11]] assert_eq pitches(chords "Cm7b5 Cdim7 C7 CM7")
+    my extensions =
+        [[0,4,7,14],[0,4,7,10,14],[0,4,7,11,14],[0,3,7,10,14]] assert_eq pitches(chords "Cadd9 C9 Cmaj9 Cm9")
+    my triads = [[0,3,7],[0,3,6],[0,4,8],[0,2,7],[0,5,7]] assert_eq pitches(chords "Cm Cdim Caug Csus2 Csus4")
+    my sixths = [[0,4,7,9],[0,3,7,9]] assert_eq pitches(chords "C6 Cm6")
+    my accidentals = pitches(chords "F# Ebm7b5/Gb") assert_eq pitches(chords "F♯ E♭m7♭5/F♯")
+    my named_bass = [11,14,17,19] assert_eq offsets(chord "G7/B")
+    my external_bass = [-10,0,4,7] assert_eq offsets(chord "C/D")
+    my ninth = [[0,4,7,14],[2,4,7,12]] assert_eq pitches(chords "Cadd9/C Cadd9/D")
+    my grid =
+        my line = chords ". Dm7 -|G7 .|Cmaj7 - - ."
+        9 assert_eq line.cells
+        [1,3,5] assert_eq (line.events.map: \e -> e.start)
+        [3,4,8] assert_eq (line.events.map: \e -> e.stop)
+        pitches(in_c) assert_eq pitches line
+
+mod test leading:
+    my connected = [[2,5,9,12],[2,5,7,11],[0,4,7,11]] assert_eq pitches(smooth in_c)
+    my movement =
+        my travel(s:score) =
+            my rows = pitches s
+            my $total = 0
+            for i in 1..2:
+                for j in 0..<4:
+                    my d = rows[i][j]-rows[i-1][j]
+                    &total += if d < 0: 0-d else: d
+            $total
+        48 assert_eq travel in_c
+        6 assert_eq travel(smooth in_c)
+    my pinned = [-3,0,5] assert_eq pitches(smooth "C F/A")[1]
+    my free = [0,5,9] assert_eq pitches(smooth(chords "C F/A"))[1]
+    // In 12 equal slots, adding B below C costs 3+8+3=14.
+    // Adding it above G would cost 4+6+12=22.
+    my mixed = [[0,4,7],[-1,0,4,7]] assert_eq pitches(smooth "C Cmaj7")
+    my rhythm =
+        my part = smooth: pattern in_c: read_drums ".X.x...X"
+        8 assert_eq part.cells
+        [1,3,7] assert_eq (part.events.map: \e -> e.start)
+        [true,false,true] assert_eq (part.events.map: \e -> e.accent)
+        pitches(smooth "Dm7 - . G7 Cmaj7") assert_eq pitches part
+    my single = [[12],[0]] assert_eq pitches(smooth: read_score("12 0"))
+    my duplicates =
+        my doubled = smooth: read_score("0,4,7,12 0,4,7,12")
+        [0,4,7,12] assert_eq pitches(doubled)[1]
+    my non_c =
+        my part = smooth: read_score(root=62,"0,4,7 5,9,12")
+        tune(root=62,0).hz assert_eq part.events[1].tones[0].hz
+    my silent = 3 assert_eq (smooth ". . .").cells
+    my revoice_before_tuning =
+        [0,17,31] assert_eq offsets(retune 53: smooth "C F")
+        pitches(smooth in_f) assert_eq pitches(adaptive: smooth in_f)
+    my pick =
+        my picked = arp [0,2,1,3]: augment 4: smooth in_c
+        [2,9,5,12,2,7,5,11,0,7,4,11] assert_eq (picked.events.map: \e -> e.tones[0].step)

@@ -30,8 +30,8 @@ mod retry;
 use requirements::Requirements;
 pub(super) use retry::LinkedWaits;
 mod library;
+pub(super) use incremental::{Deferred, Evidence, Revision};
 pub use incremental::{EditError, Incremental, InferenceStats};
-pub(super) use incremental::{Evidence, Revision};
 pub(super) use library::LibraryCache;
 pub(in super::super) use library::LibrarySchemes;
 mod nominal;
@@ -50,29 +50,129 @@ pub(super) use stored::Store;
 
 pub(super) use graph::{ColumnPlan, PortableColumns};
 
+// Which part of the solved list element needs tagged storage.
+// Only Item permits arbitrary values. A finite join must retain its
+// alternatives when the location is opened by a later statement.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum AnyPosition {
+    Item,
+    // A mapper may have a known choice of layouts and an open
+    // payload type. Only a closed choice can reopen a type center.
+    Alternatives(Option<Rc<[ItemCenter]>>),
+    OptionPayload {
+        owner: usize,
+        payload: Rc<Self>,
+    },
+    ProductFields {
+        paths: Rc<[AnyPath]>,
+        layout: ProductLayout,
+    },
+    ListElement {
+        kind: Container,
+        element: Rc<Self>,
+    },
+}
+
+// A known arrangement of slots may still contain uninstantiated
+// mapper inputs. Only a solved layout can be used as type evidence.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum ProductLayout {
+    Solved(Rc<ItemCenter>),
+    Open(Rc<ItemCenter<lists::RowShape>>),
+    Unknown,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct AnyPath {
+    // A missing key may stop a projection only at an optional field.
+    pub keys: Vec<(Field, bool)>,
+    // Reopen the selected field at its own list or option boundary.
+    pub position: AnyPosition,
+}
+
+impl AnyPosition {
+    // A computed product already has fixed sibling slots. A write
+    // can add a tagged alternative without widening those slots.
+    pub(super) fn keeps_product_slots(&self, plan: &Self) -> bool {
+        matches!(
+            self,
+            Self::ProductFields {
+                layout: ProductLayout::Solved(_),
+                ..
+            }
+        ) && matches!(plan, Self::ProductFields { paths, .. }
+                if paths.iter().any(|p| matches!(p.position, Self::Alternatives(_))))
+    }
+
+    pub(super) fn whole_item(&self) -> bool {
+        matches!(self, Self::Item | Self::Alternatives(_))
+    }
+
+    pub(super) fn closed(&self) -> bool {
+        match self {
+            Self::Item => true,
+            Self::Alternatives(parts) => parts.is_some(),
+            Self::OptionPayload { payload, .. } => payload.closed(),
+            Self::ProductFields { layout, .. } => matches!(layout, ProductLayout::Solved(_)),
+            Self::ListElement { element, .. } => element.closed(),
+        }
+    }
+}
+
+// The closed part of a structural list's element type can cross
+// declaration graphs. Never retain a graph port or reopen a weak
+// variable as a fresh type at every write.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum ItemCenter<L = Bound> {
+    Any,
+    Union(Rc<[Self]>),
+    Opt(usize, Rc<Self>),
+    Fixed(L),
+    List(Container, Rc<Self>),
+    Product(Product<Self>, std::collections::BTreeSet<Field>),
+}
+
+// Layouts and solved bounds share a tree, but a layout can never
+// supply a type to bind_item. This holds at nested list boundaries too.
+pub(super) trait ItemLeaf: Sized {
+    fn shape(&self) -> Option<lists::RowShape>;
+    fn opaque(parts: Option<&Rc<[ItemCenter<Self>]>>) -> AnyPosition;
+    fn product(center: Rc<ItemCenter<Self>>) -> ProductLayout;
+}
+
 // Site decisions of the source solver. They belong to this image's
 // declaration roots and to the corresponding immutable schemes.
 #[derive(Clone, Default)]
 pub(super) struct Decisions {
+    pub(super) construction_casts: rustc_hash::FxHashMap<Node, Rc<kinds::Term>>,
     pub(super) result_members: rustc_hash::FxHashMap<Node, Rc<result_members::Choices>>,
     pub(super) local_groups: rustc_hash::FxHashMap<Node, Rc<bindings::Group>>,
     pub(super) call_plans: rustc_hash::FxHashMap<Node, bool>,
     pub(super) field_checks: rustc_hash::FxHashSet<Node>,
     pub(super) reference_checks: rustc_hash::FxHashSet<Node>,
+    pub(super) enum_lists: rustc_hash::FxHashMap<Node, usize>,
+    pub(super) top_lists: rustc_hash::FxHashMap<Node, AnyPosition>,
+    pub(super) top_cells: rustc_hash::FxHashMap<Node, Rc<ItemCenter>>,
     pub(super) binding_arrows: rustc_hash::FxHashSet<Node>,
     pub(super) float_cells: rustc_hash::FxHashMap<Node, bool>,
     pub(super) column_plans: rustc_hash::FxHashMap<Node, ColumnPlan>,
     pub(super) buffered_plans: rustc_hash::FxHashMap<Node, bool>,
     pub(super) method_plans: rustc_hash::FxHashMap<Node, usize>,
     pub(super) representations: rustc_hash::FxHashMap<Node, Base>,
+    pub(super) fixed_roles: rustc_hash::FxHashMap<Node, Rc<HashMap<usize, Base>>>,
     pub(super) representation_calls: rustc_hash::FxHashMap<Node, Received>,
     pub(super) display_plans: rustc_hash::FxHashSet<Node>,
     pub(super) keyed_plans: rustc_hash::FxHashSet<Node>,
+    // Methods whose receiver type is the expected type of the operand.
+    pub(super) operand_plans: rustc_hash::FxHashSet<Node>,
+    // The type a receiver of several types enters at each method.
+    pub(super) receiver_plans: rustc_hash::FxHashMap<Node, Arc<str>>,
     pub(super) reference_keys: std::cell::RefCell<HashMap<Node, u64>>,
+    pub(super) numbers: rustc_hash::FxHashMap<Node, arithmetic::Plan>,
     lambdas: HashMap<Node, Arc<graph::representations::Bindings>>,
 }
 
-const TREE_LIMIT: usize = 4096;
+pub(super) const TREE_LIMIT: usize = 4096;
 
 #[derive(Debug)]
 pub(super) struct FreshCallback {
@@ -112,6 +212,15 @@ pub(super) enum Formatting {
     Debug,
 }
 
+// A written premise may have no corresponding method site. Carry
+// its origin through generalization so a closed call still checks it.
+#[derive(Debug)]
+struct FormatRequirement {
+    receiver: Ty,
+    role: Formatting,
+    explicit: bool,
+}
+
 impl Formatting {
     pub(super) fn method(name: &str) -> Option<Self> {
         match name {
@@ -119,6 +228,14 @@ impl Formatting {
             "debug" => Some(Self::Debug),
             _ => None,
         }
+    }
+    pub(super) fn named(name: &str, lib: &Prelude) -> Option<Self> {
+        [Self::Display, Self::Debug]
+            .into_iter()
+            .find(|mode| mode.role() == name && mode.available(lib))
+    }
+    pub(super) fn available(self, lib: &Prelude) -> bool {
+        self == Self::Display || lib.standard_entry
     }
     pub(super) fn role(self) -> &'static str {
         match self {
@@ -135,6 +252,8 @@ pub struct Scheme {
     constructor_demands: Option<Arc<[Vec<(kinds::Term, Ty)>]>>,
     demands: Box<[(Id, graph::DemandSite)]>,
     pub(super) error_lifts: Box<[(usize, usize)]>,
+    // A quantified variable of the written signature crosses an operation.
+    pub(super) live_variables: bool,
     pure_rows: Vec<Vec<Atom>>,
     #[cfg(test)]
     collector_report: Option<Box<str>>,
@@ -185,7 +304,7 @@ pub struct Scheme {
     ty: Ty,
     value_record_presence: Option<Arc<defaults::RecordResultView>>,
     elements: Requirements,
-    displays: Vec<(Ty, Formatting)>,
+    displays: Vec<FormatRequirement>,
     arithmetic: Vec<Requirement>,
     dispatch: Option<Box<graph::representations::Bindings>>,
     forwarding: Option<Box<graph::representations::Links>>,
@@ -235,6 +354,9 @@ struct Element {
 enum ItemBound {
     Scalar(Bound),
     Nominal(Box<Head>),
+    // Structural demands on one associated output form an
+    // intersection, even when each occurrence observes different fields.
+    Views(smallvec::SmallVec<[Arc<Ty>; 1]>),
 }
 
 #[derive(Debug, Default)]
@@ -304,6 +426,10 @@ impl SelectionError {
 }
 
 impl Selector {
+    fn role_id(&self) -> u64 {
+        self.declaration.as_ref().map_or(attached::INDEX, |r| r.id)
+    }
+
     fn unary(&self) -> Option<&attached::Signature> {
         self.declaration.as_deref().filter(|r| r.unary.is_some())
     }
@@ -332,16 +458,97 @@ impl Requirement {
     }
 }
 
+// §4b.1. A declaration fixes an invariant center even when a
+// literal also contributes. This order is independent of the choice
+// of representative and of the list/array lower bound.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum ItemOrigin {
+    #[default]
+    Unknown,
+    Construction,
+    Declaration,
+}
+
+#[derive(Debug)]
+enum ListHead {
+    Known(Container, ItemOrigin),
+    Indexed { site: Id, sources: Box<[Id]> },
+}
+
 #[derive(Debug)]
 enum Ty {
+    // A positive top is a producer. In negative position an unrestricted
+    // input remains Input(_, None), with no dependency in the result.
+    Top,
     Input(Id, Option<Bound>),
     Output(Vec<Id>, Bound),
     Union(Vec<Ty>),
-    List(Id, Box<Ty>, Option<Bound>, Container),
+    List(Id, Box<Ty>, Option<Bound>, ListHead),
     Enum(Head, Box<Ty>),
     Packed(graph::Packed),
     Arrow(Arc<Ty>, Arc<ArrowRows>, Arc<Ty>),
     Product(Product<Ty>, Box<Layout>),
+}
+
+/// The conversions an inferred input can require (§6.5). Everything
+/// polymorphic or invariant is absent.
+pub(super) enum Expected {
+    Name(Arc<str>),
+    Product(std::collections::BTreeMap<String, Expected>),
+    Arrow(Box<Expected>, Box<Expected>),
+    Any,
+}
+
+impl Expected {
+    fn read(ty: &Ty, input: bool) -> Self {
+        match ty {
+            Ty::Input(_, Some(b)) if input => Self::scalar(*b),
+            Ty::Output(vars, b) if !input && vars.is_empty() => Self::scalar(*b),
+            Ty::Enum(head, _) if head.layout.as_ref().is_some_and(|l| l.arity == 0) => {
+                Self::Name(head.name.clone())
+            }
+            Ty::Product(fields, _) => Self::Product(
+                fields
+                    .iter()
+                    .map(|(k, v)| {
+                        let key = match k {
+                            Field::Index(i) => i.to_string(),
+                            Field::Name(name) => name.clone(),
+                        };
+                        (key, Self::read(v, input))
+                    })
+                    .collect(),
+            ),
+            Ty::Arrow(a, _, b) => Self::Arrow(
+                Box::new(Self::read(a, !input)),
+                Box::new(Self::read(b, input)),
+            ),
+            _ => Self::Any,
+        }
+    }
+
+    fn scalar(b: Bound) -> Self {
+        match b.scalars.sole_atom() {
+            Some(atom) if b == Bound::scalar(atom) => Self::Name(atom.name().into()),
+            _ => Self::Any,
+        }
+    }
+}
+
+impl Scheme {
+    pub(super) fn expected_input(&self, index: usize) -> Option<Expected> {
+        let mut ty = &self.ty;
+        for _ in 0..index {
+            let Ty::Arrow(_, _, result) = ty else {
+                return None;
+            };
+            ty = result;
+        }
+        let Ty::Arrow(input, ..) = ty else {
+            return None;
+        };
+        Some(Expected::read(input, true))
+    }
 }
 
 // §4. A bare payload parameter and a projected Fold item are both
@@ -355,12 +562,16 @@ enum Nominal {
     Projected(usize),
     Opaque(&'static str),
     Reference,
+    // §4.5 closed structural variants, distinct from a nominal enum.
+    Symbols,
 }
 
 impl Nominal {
     fn projected(name: &str, id: usize) -> Self {
         if name == text::REF_LINES {
             Self::Opaque(text::REF_LINES)
+        } else if let Some(key) = text::opaque(name) {
+            Self::Opaque(key)
         } else {
             Self::Projected(id)
         }
@@ -374,6 +585,18 @@ struct Head {
     layout: Option<Arc<attached::Layout>>,
 }
 
+impl Head {
+    // List parameters constrain each supplied payload, including when
+    // the enclosing reader is generalized and opened again.
+    fn list_input_payload(&self) -> bool {
+        matches!(self.owner, Nominal::Enum(_) | Nominal::MultiEnum(_))
+            || self
+                .layout
+                .as_ref()
+                .is_some_and(|layout| layout.has_invariant_arguments())
+    }
+}
+
 // Independent causes of repetition. Resuming twice can repeat a
 // suffix, but another arm visit requires another captured request.
 #[derive(Debug)]
@@ -384,6 +607,8 @@ struct Replay {
 
 #[derive(Debug)]
 struct ArrowRows {
+    // Preserve a block quote returned by a generalized document function.
+    block_document: bool,
     // The written result view is independent of forwarding from its
     // producers. This is evidence for checking defaults, not a row.
     output_record_presence: Option<Arc<defaults::RecordResultView>>,
@@ -474,6 +699,9 @@ pub(super) struct Callback {
 pub(super) struct Grant {
     pub permission: Permission,
     pub names: Vec<String>,
+    // A lifted lexical capture reconnects an existing input. It does
+    // not introduce a new function argument at the point of capture.
+    pub captured: bool,
     // All declared operations, including those absent from the arms.
     // A computation can advertise a residual only after removing all.
     pub keys: Box<[Key]>,
@@ -484,6 +712,7 @@ impl Default for Grant {
         Self {
             permission: Permission::Hidden,
             names: vec![],
+            captured: false,
             keys: Box::default(),
         }
     }
@@ -515,6 +744,7 @@ pub(super) struct Bound {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Payload {
+    Top,
     Scalar(Bound),
     List(Bound),
     Packet(usize),
@@ -668,8 +898,18 @@ impl Scheme {
             }
             current = result;
         }
+        fn scalar_union_member(ty: &Ty) -> bool {
+            match ty {
+                Ty::Input(..) | Ty::Output(..) => true,
+                Ty::Union(parts) => parts.iter().all(scalar_union_member),
+                _ => false,
+            }
+        }
         match current {
-            Ty::Input(..) | Ty::Output(..) | Ty::Union(..) => Some(PureResult::Scalar),
+            Ty::Input(..) | Ty::Output(..) => Some(PureResult::Scalar),
+            Ty::Union(parts) if parts.iter().all(|part| scalar_union_member(part)) => {
+                Some(PureResult::Scalar)
+            }
             Ty::Packed(t) if t.head().layout.as_ref()?.arity == 0 => {
                 Some(PureResult::ClosedNominal)
             }
@@ -677,15 +917,34 @@ impl Scheme {
         }
     }
 
-    pub(super) fn optional_at(&self, index: usize) -> bool {
+    fn after_inputs(&self, count: usize) -> Option<&Ty> {
         let mut current = &self.ty;
-        for _ in 0..index {
+        for _ in 0..count {
             let Ty::Arrow(_, _, rest) = current else {
-                return false;
+                return None;
             };
             current = rest;
         }
-        matches!(current,Ty::Arrow(input,_,_) if matches!(&**input,Ty::Product(_,layout) if layout.auto))
+        Some(current)
+    }
+
+    // §3.3, §5.5. A concrete non-arrow result cannot accept a
+    // shifted positional argument as a computation. An open output
+    // alone can still become a returned handler.
+    pub(super) fn non_callable_result(&self, arity: usize) -> bool {
+        fn known(ty: &Ty) -> bool {
+            match ty {
+                Ty::Output(_, b) => *b != Bound::NEVER,
+                Ty::Union(parts) => parts.iter().all(known),
+                Ty::Product(..) | Ty::List(..) | Ty::Enum(..) | Ty::Packed(_) => true,
+                Ty::Top | Ty::Input(..) | Ty::Arrow(..) => false,
+            }
+        }
+        self.after_inputs(arity).is_some_and(known)
+    }
+
+    pub(super) fn optional_at(&self, index: usize) -> bool {
+        matches!(self.after_inputs(index), Some(Ty::Arrow(input,_,_)) if matches!(&**input,Ty::Product(_,layout) if layout.auto))
     }
 
     // A recursive specialization has one dictionary per solved demand.
@@ -847,6 +1106,12 @@ impl Scheme {
             let element = instance.value(g, demand.item);
             match &demand.upper {
                 Some(ItemBound::Scalar(b)) => g.require(element, *b),
+                Some(ItemBound::Views(views)) => {
+                    for view in views {
+                        let required = instance.open(g, view, false);
+                        g.flow(element, required);
+                    }
+                }
                 Some(ItemBound::Nominal(head)) => {
                     let args = g.port();
                     g.product(args, Product::new(), false);
@@ -859,9 +1124,9 @@ impl Scheme {
         }
         #[cfg(test)]
         stored::replay::opened(g, site, first_slot);
-        for (receiver, role) in &self.displays {
-            let id = instance.open(g, receiver, true);
-            g.displays.push((id, *role));
+        for demand in &self.displays {
+            let id = instance.open(g, &demand.receiver, true);
+            g.request_format(id, demand.role, demand.explicit);
         }
         let root = match self.template.as_deref() {
             Some(t) => t.instantiate(g, &mut instance, &self.ty),
@@ -932,6 +1197,7 @@ struct Instance<'a> {
     stored: Option<usize>,
     values: HashMap<Id, Id>,
     lists: HashMap<Id, Id>,
+    indexed: HashMap<Id, Id>,
     tails: HashMap<Id, Id>,
     records: HashMap<Id, Id>,
     preserve_boundary: bool,
@@ -970,6 +1236,9 @@ impl Instance<'_> {
                         g.opened.insert(latent, grant.clone());
                     }
                     let r = self.tail(g, *i);
+                    if !grant.captured {
+                        g.callback_rows.insert(r);
+                    }
                     // A weak binding can project the shared tail itself
                     // when the module is closed, across several uses.
                     if self.stored.is_some() {
@@ -979,6 +1248,7 @@ impl Instance<'_> {
                 }
                 Atom::Return(i, view, removed, plan) => {
                     let r = self.tail(g, *i);
+                    let callback = g.callback_rows.contains(&r);
                     let mut r = r;
                     for (source, cut) in suffixes {
                         if source == i {
@@ -995,10 +1265,16 @@ impl Instance<'_> {
                         g.repeated.insert(repeated);
                         r = repeated;
                     }
+                    if callback && (many || !suffixes.is_empty()) {
+                        g.callback_rows.insert(r);
+                    }
                     if let Some(plan) = plan {
                         chains.connect(self, g, plan, r, latent);
                     } else if !removed.is_empty() {
-                        g.residual(r, removed.clone(), latent);
+                        let cut = g.residual(r, removed.clone(), latent);
+                        if callback {
+                            g.callback_rows.insert(cut);
+                        }
                     } else if *view == Transport::Forward {
                         g.forward(r, latent);
                     } else {
@@ -1025,6 +1301,80 @@ impl Instance<'_> {
         joined
     }
 
+    // A positive record view can reopen just the original parameter.
+    // The negative view restores each required field, but may omit the
+    // incoming lower bounds of the write. Reconnect them to the very
+    // same storage. Read-only fields keep their ordinary width edges.
+    fn reference_writes(&mut self, g: &mut Graph, write: &Ty, read: &Ty) -> bool {
+        match (write, read) {
+            (Ty::Product(w, _), Ty::Product(r, layout)) => {
+                let mut changed = false;
+                for (key, ty) in w {
+                    if let Some(view) = r.get(key) {
+                        changed |= self.reference_writes(g, ty, view);
+                    }
+                }
+                if changed && let Some(&record) = self.records.get(&layout.id) {
+                    g.field_writes.insert(record);
+                }
+                changed
+            }
+            (Ty::List(id, row, ..), Ty::List(_, view, ..)) => {
+                // A named record reopens its parameter above, so
+                // reconnect writes to the named fields themselves.
+                // Tuple and sequence rows also supply a complete row.
+                let record =
+                    matches!(row.as_ref(), Ty::Product(fields, _) if !product::tuple(fields));
+                if !record
+                    && matches!(row.as_ref(), Ty::Product(..) | Ty::List(..))
+                    && let Some(&to) = self.lists.get(id)
+                {
+                    let src = self.open(g, row, true);
+                    g.flow(src, to);
+                }
+                if record || matches!(row.as_ref(), Ty::List(..)) {
+                    self.reference_writes(g, row, view);
+                }
+                // List flow already relates the two item centers.
+                false
+            }
+            (Ty::Output(vars, lower), Ty::Input(i, _))
+                if *lower != Bound::NEVER || vars.iter().any(|x| x != i) =>
+            {
+                let to = self.value(g, *i);
+                g.field_writes.insert(to);
+                g.note_branch_join(to);
+                // The read of this same location already supplies itself.
+                // Routing it back through a join would impose the shape
+                // of a new source before a caller can supply any.
+                for &source in vars {
+                    let from = self.value(g, source);
+                    g.flow(from, to);
+                }
+                if *lower != Bound::NEVER {
+                    let from = g.literal(*lower);
+                    g.flow(from, to);
+                }
+                true
+            }
+            (Ty::Union(parts), Ty::Input(i, _)) => {
+                let to = self.value(g, *i);
+                g.field_writes.insert(to);
+                g.note_branch_join(to);
+                for part in parts {
+                    if matches!(part, Ty::Output(..)) {
+                        self.reference_writes(g, part, read);
+                    } else {
+                        let src = self.open(g, part, true);
+                        g.alternative(src, to);
+                    }
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn open(&mut self, g: &mut Graph, ty: &Ty, pos: bool) -> Id {
         match ty {
             Ty::Packed(t) => t.open(g, pos),
@@ -1038,17 +1388,62 @@ impl Instance<'_> {
                 } else {
                     self.open(g, item, pos)
                 };
+                if !pos
+                    && head.owner == Nominal::Reference
+                    && let Ty::Arrow(write, _, read) = item.as_ref()
+                    && matches!(read.as_ref(), Ty::List(..) | Ty::Product(..))
+                {
+                    self.reference_writes(g, write, read);
+                }
+                // A positive just contributes a payload lower bound,
+                // just like its source constructor. A sibling just
+                // may supply a product of a different width.
+                let value =
+                    if pos && g.option_head(head) && matches!(item.as_ref(), Ty::Product(..)) {
+                        let payload = g.port();
+                        g.alternative(value, payload);
+                        payload
+                    } else {
+                        value
+                    };
                 g.variant(head.clone(), value, pos)
             }
             Ty::List(i, item, upper, kind) => {
                 let center = if let Some(&id) = self.lists.get(i) {
+                    // The same center may first occur in the domain and
+                    // then in the result. Its negative view limits tags,
+                    // but cannot supply untouched alternatives on return.
+                    if matches!(&**item, Ty::List(..))
+                        || !pos
+                            && matches!(&**item, Ty::Product(fields, layout) if layout.input && !product::tuple(fields))
+                        || pos
+                            && matches!(&**item, Ty::Enum(head, _) if head.owner == Nominal::Symbols)
+                    {
+                        let view = self.open(g, item, pos);
+                        if pos {
+                            g.flow(view, id);
+                        } else {
+                            g.flow(id, view);
+                        }
+                    }
                     id
                 } else {
-                    // Preserve the negative view of each tuple component
-                    // through further generalizations of this reader.
-                    let tuple_input =
-                        !pos && matches!(&**item, Ty::Product(fields, _) if product::tuple(fields));
-                    let id = self.open(g, item, !tuple_input);
+                    // Keep the input view on nested collections, tuples and
+                    // parameterized tags across a second generalization.
+                    let structured_input = !pos
+                        && (matches!(&**item, Ty::List(..))
+                            || matches!(&**item, Ty::Enum(h, _) if h.list_input_payload())
+                            || matches!(&**item, Ty::Product(fields, layout) if product::tuple(fields) || layout.input));
+                    let id = self.open(g, item, !structured_input);
+                    // A write can contribute a product directly or through
+                    // a second input. Settle the destination's any slots
+                    // before aligning its fields with either alternative.
+                    if matches!(item.as_ref(), Ty::Union(parts)
+                        if parts.iter().any(|part| matches!(part, Ty::Product(..))))
+                        || matches!(item.as_ref(), Ty::Output(vars, _) if vars.len() > 1)
+                    {
+                        g.note_branch_join(id);
+                    }
                     // A projected list can expose its own invariant center
                     // again (e.g. list a -> opt a). Reconnect that variable
                     // in both directions, without reversing lower bounds
@@ -1062,17 +1457,31 @@ impl Instance<'_> {
                     if let Some(b) = upper {
                         g.require(id, *b);
                     }
+                    // §4b.1, §6.5. A constructed item (even a single
+                    // callback result) supplies a lower bound. Settle the
+                    // caller's any demand before joining structural inputs.
+                    let id = if pos
+                        && matches!(kind, ListHead::Known(_, ItemOrigin::Construction))
+                        && matches!(item.as_ref(), Ty::Product(..) | Ty::List(..))
+                    {
+                        let center = g.literal_center();
+                        g.flow(id, center);
+                        center
+                    } else {
+                        id
+                    };
                     self.lists.insert(*i, id);
                     id
                 };
                 // A list center supplies values to every reader. At
-                // a negative occurrence its fixed enum owner is also
-                // required of the caller, including an unused call.
+                // a negative occurrence its fixed enum owner or closed
+                // tag set also constrains the caller, even in dead code.
                 let fixed = match item.as_ref() {
                     Ty::Packed(_) => true,
                     Ty::Enum(head, args) => {
-                        matches!(head.owner, Nominal::MultiEnum(_))
-                            && matches!(args.as_ref(), Ty::Product(fields, _) if fields.is_empty())
+                        head.owner == Nominal::Symbols
+                            || (matches!(head.owner, Nominal::MultiEnum(_))
+                                && matches!(args.as_ref(), Ty::Product(fields, _) if fields.is_empty()))
                     }
                     _ => false,
                 };
@@ -1080,15 +1489,36 @@ impl Instance<'_> {
                     let required = self.open(g, item, false);
                     g.flow(center, required);
                 }
-                g.sequence(center, pos, *kind)
+                match kind {
+                    ListHead::Known(kind, origin) => {
+                        let fresh = pos
+                            && !matches!(item.as_ref(), Ty::Output(vars, _) if vars.contains(i));
+                        g.reopen_item(center, *origin, fresh);
+                        g.sequence(center, pos, *kind)
+                    }
+                    ListHead::Indexed { site, sources } => {
+                        let id = *self.indexed.entry(*site).or_insert_with(|| g.port());
+                        g.bind_indexed(id, center, pos);
+                        for &source in sources {
+                            let from = *self.indexed.entry(source).or_insert_with(|| g.port());
+                            g.flow(from, id);
+                        }
+                        id
+                    }
+                }
             }
             Ty::Union(parts) => {
                 let result = g.port();
+                // Opening the alternatives of a published scheme
+                // must also restore their common join site.
+                if pos && parts.len() > 1 {
+                    g.note_branch_join(result);
+                }
                 for part in parts {
                     let lower = self.open(g, part, true);
-                    if matches!(part, Ty::List(..)) {
-                        g.structure_bound(result, lower);
-                    } else if matches!(part, Ty::Product(..)) {
+                    if matches!(part, Ty::List(..) | Ty::Product(..)) {
+                        // The caller may already demand a fixed shape.
+                        // Only a still-open output can defer this bound.
                         g.alternative(lower, result);
                     } else {
                         g.flow(lower, result);
@@ -1101,7 +1531,7 @@ impl Instance<'_> {
                 if pos && layout.retain_field_view {
                     g.sealed_record_views.insert(id);
                 }
-                if pos && !layout.sources.is_empty() {
+                if pos && layout.declaration.is_none() && !layout.sources.is_empty() {
                     if layout.retain_field_view {
                         if !layout.optional.is_empty() {
                             g.optional.insert(id, layout.optional.clone());
@@ -1111,6 +1541,12 @@ impl Instance<'_> {
                             .map(|(key, ty)| (key.clone(), self.open(g, ty, true)))
                             .collect();
                         g.product(id, view, false);
+                    }
+                    // Reopening a positive record reconstructs the join
+                    // of its original producers. Resolve any-valued
+                    // fields before aligning the other producers again.
+                    if layout.sources.len() > 1 {
+                        g.note_branch_join(id);
                     }
                     for src in &layout.sources {
                         let item = match src {
@@ -1138,9 +1574,23 @@ impl Instance<'_> {
                 }
                 let items = fields
                     .iter()
-                    .map(|(k, v)| (k.clone(), self.open(g, v, pos)))
+                    .map(|(k, v)| {
+                        let field = self.open(g, v, pos);
+                        if layout.declaration.is_some()
+                            && let Ty::Output(vars, b) = v
+                            && vars.is_empty()
+                            && *b != Bound::NEVER
+                        {
+                            g.annotate(field, *b);
+                        }
+                        (k.clone(), field)
+                    })
                     .collect();
-                g.product(id, items, pos);
+                g.product(id, items, pos || layout.declaration.is_some());
+                if let Some(declaration) = &layout.declaration {
+                    g.invariant_record(id, declaration);
+                    return id;
+                }
                 if pos {
                     return id;
                 }
@@ -1149,6 +1599,7 @@ impl Instance<'_> {
                 } else {
                     let actual = *self.records.entry(layout.id).or_insert_with(|| g.port());
                     g.flow(actual, id);
+                    g.declared_input(actual, id);
                     if layout.auto {
                         g.automatic.insert(actual);
                     }
@@ -1176,6 +1627,11 @@ impl Instance<'_> {
                 }
                 actual
             }
+            Ty::Top => {
+                let id = g.port();
+                g.annotate_top(id);
+                id
+            }
             Ty::Input(i, upper) => {
                 let id = self.value(g, *i);
                 if let Some(b) = upper {
@@ -1185,6 +1641,11 @@ impl Instance<'_> {
             }
             Ty::Output(inputs, lower) => {
                 let id = g.literal(*lower);
+                // Reopening a polymorphic join must not turn one
+                // positive argument into a demand on the others.
+                if inputs.len() > 1 && *lower == Bound::NEVER {
+                    g.note_branch_join(id);
+                }
                 for i in inputs {
                     // The projection exposes both the derived carrier and
                     // its lower bounds. The carrier already receives the
@@ -1215,6 +1676,7 @@ impl Instance<'_> {
                 if row.named_input {
                     let occurrence = g.port();
                     g.bind_named_value(occurrence, input);
+                    g.declared_input(occurrence, input);
                     input = occurrence;
                 }
                 let output = self.open(g, cod, pos);
@@ -1266,6 +1728,9 @@ impl Instance<'_> {
                     }
                 }
                 let id = g.arrow(input, output, latent);
+                if row.block_document {
+                    g.mark_block_document(id);
+                }
                 if !pos {
                     g.callable(id);
                 }
@@ -1335,22 +1800,17 @@ impl Driver<'_> {
             .enumerate()
             .map(|(i, f)| (Rc::as_ptr(f), i))
             .collect();
-        let resolve = || {
-            group
-                .iter()
-                .map(|f| {
-                    self.declaration_reads(f)
-                        .filter_map(|(_, value)| {
-                            let target = value?.row_definition()?;
-                            ids.get(&Rc::as_ptr(target)).copied()
-                        })
-                        .collect()
+        let resolve = |i: usize| -> Candidates {
+            self.declaration_reads(&group[i])
+                .filter_map(|(_, value)| {
+                    let target = value?.row_definition()?;
+                    ids.get(&Rc::as_ptr(target)).copied()
                 })
                 .collect()
         };
         schedule.edges = match revision.as_deref_mut() {
             Some(rev) => rev.references(group.len(), resolve),
-            None => Rc::new(resolve()),
+            None => Rc::new((0..group.len()).map(resolve).collect()),
         };
         schedule.ids = ids;
         let suspend = revision.is_none() && schedule.preview.is_none() && self.suspendable();
@@ -1360,9 +1820,21 @@ impl Driver<'_> {
         };
         let mut suspended = retry::Suspensions::new(linked_waits);
         let mut buffers = graph::Buffers::default();
+        // Only the first pass sees the lexical graph. A retry must
+        // partition again after method selection has added dependencies.
+        let mut initial = revision.as_deref().and_then(Revision::initial_order);
         loop {
             schedule.changed = false;
-            for component in partition(&schedule.edges, std::iter::empty()).members {
+            let saved = initial.take();
+            let fresh;
+            let order = match &saved {
+                Some(order) => order.as_slice(),
+                None => {
+                    fresh = partition(&schedule.edges, std::iter::empty()).members;
+                    &fresh
+                }
+            };
+            for component in order {
                 if schedule.scheme(&group[component[0]]).is_some() {
                     continue;
                 }
@@ -1384,13 +1856,13 @@ impl Driver<'_> {
                 schedule.requested = false;
                 if suspend
                     && schedule.frozen.is_empty()
-                    && suspended.waiting(&component, group, schedule)
+                    && suspended.waiting(component, group, schedule)
                 {
                     continue;
                 }
                 let mut pending = None;
                 if let Some(rev) = revision.as_deref_mut() {
-                    if rev.restore(&component, group, schedule, &mut pending) {
+                    if rev.restore(component, group, schedule, &mut pending) {
                         continue;
                     }
                     schedule.observed = Some(Vec::new());
@@ -1419,7 +1891,7 @@ impl Driver<'_> {
                 {
                     // An uninitialized slot cannot change during this
                     // solve, but it can change before the next cut.
-                    suspended.record(&component, group, schedule, self.missed_slot.get());
+                    suspended.record(component, group, schedule, self.missed_slot.get());
                 }
                 if let Some(rev) = revision.as_deref_mut()
                     && before == Some(self.plan_count())
@@ -1427,7 +1899,7 @@ impl Driver<'_> {
                     && schedule.missing.is_none()
                     && schedule.invalid.is_none()
                 {
-                    rev.record(pending, &component, group, schedule);
+                    rev.record(pending, component, group, schedule);
                 }
                 if let Some(e) = schedule.invalid.take() {
                     return Err(e);
@@ -1458,6 +1930,10 @@ impl Driver<'_> {
     }
 }
 
+// Most declarations have zero, one or two local reads. Keep those targets
+// inline, including when an edit has to renumber a whole graph.
+type Candidates = smallvec::SmallVec<[usize; 2]>;
+
 // Only an unresolved component can gain an edge. Reading an unsolved
 // target always suspends the caller, so a published component cannot
 // depend on any suspended definition. Each retry adds a new edge.
@@ -1476,7 +1952,7 @@ struct Schedule {
     requested: bool,
     observed: Option<Vec<usize>>,
     ids: HashMap<*const Definition, usize>,
-    edges: Rc<Vec<Vec<usize>>>,
+    edges: Rc<Vec<Candidates>>,
     changed: bool,
     // Two linked files may have a method at the same byte offset.
     frozen: HashMap<(usize, u32), (usize, Handler)>,

@@ -1,40 +1,40 @@
-# Yulang のスクリプト
+# Yuami のスクリプト
 
 リポジトリ直下で実行する。
 
 ```sh
-cargo build --locked -p yu-core --features syntax --bin yulang
-target/debug/yulang run -e 'say: 40 + 2'
-printf '%s\n' 'say: 40 + 2' | target/debug/yulang run
-target/debug/yulang run examples/showcase.yu
-target/debug/yulang run --print-roots examples/05_undet_all.yu
-target/debug/yulang run --print-roots examples/06_undet_once.yu
-target/debug/yulang run examples/09_optional_record_args.yu
-target/debug/yulang run --print-roots examples/10_effect_handler.yu
-target/debug/yulang run examples/07_junction.yu
-target/debug/yulang run examples/11_attached_impl.yu
-target/debug/yulang run examples/effect-hygiene/01_higher_order_inference.yu
-target/debug/yulang run --print-roots examples/effect-hygiene/02_local_sub_handler.yu
-target/debug/yulang run examples/playground/tour.yu
-target/debug/yulang run examples/playground/string-match.yu
-target/debug/yulang run examples/playground/config.yu
-target/debug/yulang run examples/playground/nondet-list.yu
-target/debug/yulang run examples/playground/nondet-once.yu
-target/debug/yulang run examples/playground/nondet-queue.yu
-target/debug/yulang run examples/playground/list-update.yu
-target/debug/yulang run examples/playground/all-paths.yu
-target/debug/yulang run examples/playground/step-search.yu
-target/debug/yulang run examples/playground/msplit.yu
-target/debug/yulang run examples/playground/interleave.yu
-target/debug/yulang run examples/playground/fair-bind.yu
-target/debug/yulang run examples/playground/recursive-lists.yu
-target/debug/yulang run examples/playground/list-ports.yu
-target/debug/yulang run examples/playground/interval-choice.yu
-target/debug/yulang run examples/playground/local-echo.yu
-target/debug/yulang run examples/playground/error-wrap.yu
-target/debug/yulang run examples/playground/record-choice.yu
-target/debug/yulang run examples/playground/polymorphic-depth.yu
-target/debug/yulang run web/playground/examples/yulang2-button.yu
+cargo build --locked -p yu-core --features syntax --bin yuami
+target/debug/yuami run -e 'say: 40 + 2'
+printf '%s\n' 'say: 40 + 2' | target/debug/yuami run
+target/debug/yuami run examples/showcase.yu
+target/debug/yuami run --print-roots examples/05_undet_all.yu
+target/debug/yuami run --print-roots examples/06_undet_once.yu
+target/debug/yuami run examples/09_optional_record_args.yu
+target/debug/yuami run --print-roots examples/10_effect_handler.yu
+target/debug/yuami run examples/07_junction.yu
+target/debug/yuami run examples/11_attached_impl.yu
+target/debug/yuami run examples/effect-hygiene/01_higher_order_inference.yu
+target/debug/yuami run --print-roots examples/effect-hygiene/02_local_sub_handler.yu
+target/debug/yuami run examples/playground/tour.yu
+target/debug/yuami run examples/playground/string-match.yu
+target/debug/yuami run examples/playground/config.yu
+target/debug/yuami run examples/playground/nondet-list.yu
+target/debug/yuami run examples/playground/nondet-once.yu
+target/debug/yuami run examples/playground/nondet-queue.yu
+target/debug/yuami run examples/playground/list-update.yu
+target/debug/yuami run examples/playground/all-paths.yu
+target/debug/yuami run examples/playground/step-search.yu
+target/debug/yuami run examples/playground/msplit.yu
+target/debug/yuami run examples/playground/interleave.yu
+target/debug/yuami run examples/playground/fair-bind.yu
+target/debug/yuami run examples/playground/recursive-lists.yu
+target/debug/yuami run examples/playground/list-ports.yu
+target/debug/yuami run examples/playground/interval-choice.yu
+target/debug/yuami run examples/playground/local-echo.yu
+target/debug/yuami run examples/playground/error-wrap.yu
+target/debug/yuami run examples/playground/record-choice.yu
+target/debug/yuami run examples/playground/polymorphic-depth.yu
+target/debug/yuami run web/playground/examples/yulang2-button.yu
 cargo test --locked -p yu-core --features syntax --test scripts --test junction --test script_blocks --test attached_impl --test script_apply --test script_order --test script_patterns --test script_surface --test script_modules --test script_rule --test script_choice --test script_weak --test script_aliases --test script_handlers --test script_lists --test script_escape --test script_msplit --test script_tail --test script_fair --test script_bind --test script_layout --test script_list_ports --test script_families --test script_echo --test script_errors --test script_packets --test script_poly --test script_suffix
 ```
 
@@ -46,11 +46,20 @@ cargo test --locked -p yu-core --features syntax --test scripts --test junction 
 `run --print-roots` でトップレベルの各式の結果も表示できる。
 `check` は同じコード生成までを行い、ホストへの出力を実行しない。
 
+## ローカルライブラリを原稿ごとに固定する
+
+[版の選択と更新の作例](realm-band-cache/README.md) では、同じ補助ファイルを使う
+2 本の原稿のうち片方だけに版を固定する。新しい版を登録した後、出力の違いと
+`yuami lock --update` による切り替えを確かめられる。
+
+[GitHub と自分の HTTPS サーバーでの配布](realm-band-cache/remote.md) では、
+同じ 2 版から静的サイトを作る手順と、`fetch` と `lock --update` の違いを説明する。
+
 ## 統計ライブラリでデータを分析する
 
 ```sh
-target/debug/yulang run examples/stats/overview.yu
-target/debug/yulang run examples/stats/fit.yu
+target/debug/yuami run examples/stats/overview.yu
+target/debug/yuami run examples/stats/fit.yu
 ```
 
 [統計ライブラリの使い方と関数一覧](stats/README.md)に、欠損のある表を使った群別集計、
@@ -64,7 +73,7 @@ target/debug/yulang run examples/stats/fit.yu
 ## 直交する説明変数で回帰係数を求める
 
 ```sh
-target/debug/yulang run examples/14_orthogonal_regression.yu
+target/debug/yuami run examples/14_orthogonal_regression.yu
 ```
 
 [16 行の例](14_orthogonal_regression.yu) は、切片、説明変数 `u`、`v` の順に
@@ -83,7 +92,7 @@ vec [2/1, 3/1, -1/1]
 ## 分割した表からグループごとの平均と分散を求める
 
 ```sh
-target/debug/yulang run examples/15_grouped_moments.yu
+target/debug/yuami run examples/15_grouped_moments.yu
 ```
 
 [グループ集計の例](15_grouped_moments.yu) は、回帰の例から `u` と応答の 2 列を取り出し、
@@ -106,8 +115,8 @@ target/debug/yulang run examples/15_grouped_moments.yu
 ## ファイルの整数 2 列からグループ別の件数と合計を求める
 
 ```sh
-target/debug/yulang run examples/16_grouped_file.yu
-target/debug/yulang run examples/16_grouped_file.yu -- examples/grouped-input.csv
+target/debug/yuami run examples/16_grouped_file.yu
+target/debug/yuami run examples/16_grouped_file.yu -- examples/grouped-input.csv
 ```
 
 [ファイル集計の例](16_grouped_file.yu) は `std::io::file::fold_lines` で
@@ -129,8 +138,8 @@ target/debug/yulang run examples/16_grouped_file.yu -- examples/grouped-input.cs
 ## 二つのファイルで重回帰と二値分類を学習・評価する
 
 ```sh
-target/debug/yulang run examples/21_streaming_fit.yu
-target/debug/yulang run examples/21_streaming_fit.yu -- examples/fit-train.csv examples/fit-test.csv
+target/debug/yuami run examples/21_streaming_fit.yu
+target/debug/yuami run examples/21_streaming_fit.yu -- examples/fit-train.csv examples/fit-test.csv
 ```
 
 [例 21](21_streaming_fit.yu) は[訓練用の 16 行](fit-train.csv)だけで二つのモデルを学習し、
@@ -164,10 +173,10 @@ QR 分解を更新し、ロジスティック回帰は反復ごとに同じ訓�
 ## ファイルの列数に合わせて二つのモデルを学習する
 
 ```sh
-target/release/yulang run examples/22_variable_fit.yu
-target/release/yulang run examples/22_variable_fit.yu -- examples/fit-train.csv examples/fit-test.csv
-target/release/yulang run examples/22_variable_fit.yu -- examples/fit-train.csv examples/fit-test.csv --reread
-target/release/yulang run examples/22_variable_fit.yu -- --group-split examples/fit-groups.csv --drop-missing
+target/release/yuami run examples/22_variable_fit.yu
+target/release/yuami run examples/22_variable_fit.yu -- examples/fit-train.csv examples/fit-test.csv
+target/release/yuami run examples/22_variable_fit.yu -- examples/fit-train.csv examples/fit-test.csv --reread
+target/release/yuami run examples/22_variable_fit.yu -- --group-split examples/fit-groups.csv --drop-missing
 ```
 
 [例 22](22_variable_fit.yu) は見出しや引用符のないカンマ区切りの表で、右端の 2 列を
@@ -214,9 +223,9 @@ ID だけで訓練と評価を決めてから、欠損行を処理する。分�
 ### 係数の信頼区間と p 値を調べる
 
 ```sh
-target/release/yulang run examples/22_variable_fit.yu -- --report
-target/release/yulang run examples/22_variable_fit.yu -- train.csv test.csv --report
-target/release/yulang run examples/22_variable_fit.yu -- --group-split examples/fit-groups.csv --drop-missing --report
+target/release/yuami run examples/22_variable_fit.yu -- --report
+target/release/yuami run examples/22_variable_fit.yu -- train.csv test.csv --report
+target/release/yuami run examples/22_variable_fit.yu -- --group-split examples/fit-groups.csv --drop-missing --report
 ```
 
 `--report` を付けると、切片を 0 番、説明変数を左から 1 番以降として、
@@ -241,8 +250,8 @@ target/release/yulang run examples/22_variable_fit.yu -- --group-split examples/
 それらも求める場合は `--profile` を使う。この指定には `--firth` と `--report` が含まれる。
 
 ```sh
-target/release/yulang run examples/22_variable_fit.yu -- --profile
-target/release/yulang run examples/22_variable_fit.yu -- train.csv test.csv --profile
+target/release/yuami run examples/22_variable_fit.yu -- --profile
+target/release/yuami run examples/22_variable_fit.yu -- train.csv test.csv --profile
 ```
 
 元の単位の係数を一つ固定し、他の係数を推定し直す。罰則付き尤度比から、対数オッズの
@@ -254,7 +263,7 @@ target/release/yulang run examples/22_variable_fit.yu -- train.csv test.csv --pr
 ### 同じ患者の反復測定をまとめて標準誤差を求める
 
 ```sh
-target/release/yulang run examples/22_variable_fit.yu -- --group-split examples/fit-groups.csv --drop-missing --cluster
+target/release/yuami run examples/22_variable_fit.yu -- --group-split examples/fit-groups.csv --drop-missing --cluster
 ```
 
 同じ患者の行を片側にまとめても、患者内の相関は残る。`--cluster` は分割に使った ID ごとに
@@ -326,10 +335,11 @@ QR 分解を更新する。初回は線形回帰とロジスティック回帰�
 ## ファイルを読み、集計と編集を試す
 
 ```sh
-target/debug/yulang run examples/config-file-text/config_read.yu
-target/debug/yulang run examples/config-file-text/log_stats.yu
-target/debug/yulang run examples/config-file-text/slowest.yu -- examples/config-file-text/access.txt
-target/debug/yulang run examples/config-file-text/file_edit.yu
+target/debug/yuami run examples/config-file-text/config_read.yu
+target/debug/yuami run examples/config-file-text/log_stats.yu
+target/debug/yuami run examples/config-file-text/slowest.yu -- examples/config-file-text/access.txt
+target/debug/yuami run examples/config-file-text/errors.yu -- examples/config-file-text/events.txt
+target/debug/yuami run examples/config-file-text/file_edit.yu
 ```
 
 - [設定の読み取り](config-file-text/config_read.yu)はコメントと空行を除き、
@@ -343,6 +353,15 @@ target/debug/yulang run examples/config-file-text/file_edit.yu
   末尾は LF、CRLF、改行なしを認め、最大値が同じなら先に出た名前を残す。
   見本では `requests=3 total=120ms peak=72ms /api/orders` になる。
   [画面で下限を変える例](../apps/yumark-app/examples/latency.yu)もある。
+- [集計だけを配る紙面](config-file-text/latency/README.md)は複数のログを一度ずつ読み、
+  0〜100 ms の各下限で残る件数と合計を求める。表から PDF と、下限を動かせる HTML を組む。
+- [エラー行の抽出](config-file-text/errors.yu)は
+  `~"{stamp = ..}|{level = ..}|{message = ..}"` で時刻、種別、本文を取り出す。
+  [見本](config-file-text/events.txt)では種別が `ERROR` の 2 行を表示する。
+  本文にある `|` は残り、`INFO` の本文に `ERROR` があっても数えない。
+- [応答時間とエラーの記録](config-file-text/report.yu)は二つのファイルを 1 行ずつ読み、
+  件数、合計時間、最長の応答、最初のエラーを HTML に出力する。
+  ログの本文は HTML のテキストとしてエスケープする。
 - [ファイル編集](config-file-text/file_edit.yu)は実行のたびに
   `examples/config-file-text/todo.txt.tmp` を上書きする。
   元の `todo.txt` をコピーし、各行の最初の `todo:` を `done:` に置き換える。
@@ -356,7 +375,7 @@ target/debug/yulang run examples/config-file-text/file_edit.yu
 HTML の戻り値は `html_node`、Markdown は `str` になる。
 
 ```sh
-target/debug/yulang run --host native --print-roots examples/yumark_effectful_injection_capstone.yu
+target/debug/yuami run --host native --print-roots examples/yumark_effectful_injection_capstone.yu
 ```
 
 ## 一つの引用を HTML と印刷用の段落列に描く
@@ -365,8 +384,8 @@ target/debug/yulang run --host native --print-roots examples/yumark_effectful_in
 エスケープし、`layout()` は組版に渡す前の文字列を段落ごとに保存する。
 
 ```sh
-target/debug/yulang check --types-full examples/yumark_blocks.yu
-target/debug/yulang run examples/yumark_blocks.yu
+target/debug/yuami check --types-full examples/yumark_blocks.yu
+target/debug/yuami run examples/yumark_blocks.yu
 ```
 
 ```text
@@ -384,16 +403,46 @@ target/debug/yulang run examples/yumark_blocks.yu
 数式だけを置いた段落、本文を分ける別行式、二行の等号を揃えた式をブラウザで見比べられる。
 
 ```sh
-target/debug/yulang run examples/yumark_math.yu > /tmp/yumark-math.html
+target/debug/yuami run examples/yumark_math.yu > /tmp/yumark-math.html
 ```
 
 ## 図形・接続・グラフを組版する
 
-[一つの波から花を描く](yumark_graphics/README.md)は、同じ Yulang の関数から
+[一つの波から花を描く](yumark_graphics/README.md)は、同じ Yuami の関数から
 極座標の花と直交座標のグラフを描き、計算の手順を図で示す。
 `std::mark::drawing`、`diagram`、`plot` を使った一ファイルの例で、
 PDF、HTML、ライブプレビューに同じ原稿を使える。
 [定理・表・文献の使い分け](yumark_packages/README.md)も参照。
+
+## 描いた絵をクリックする
+
+[`std::game` で最初のゲームを書く](window/README.md#最初のゲームを書く)。
+[TAP](window/tap.yu) はフレームごとの入力、物理、当たり判定、効果音を一つのファイルで扱う。
+[NIGHT POST](window/night_post.yu) はキーボードで飛行機を操り、失敗したところまで巻き戻して遊び直せる。
+スプライト、カメラ、シーンと時間の扱いは[作例の解説](window/README.md#夜の空を飛ぶ)を参照。
+[STARFIELD](window/starfield.yu) は[一枚の PNG](window/star.png)を使い回し、クリックで星を結んで星座を描く。
+[LANTERN ISLES](window/lantern_isles.yu) は[スプライトシートとタイルマップ](window/README.md#一枚の絵から島を作る)で二つの島を描き、歩いて三つの灯りを集める。
+E で[島のマップエディタ](window/README.md#島のマップエディタ)を開き、地形を塗り替えてその場で遊べる。
+[スライムと宝箱の振る舞いを書く](window/README.md#スライムと宝箱の振る舞いを書く)では、宝箱の報酬を変えて同じ道を歩き直す。
+[`--watch` で遊びながらルールを書き換える](window/README.md#遊びながらルールを書き換える)と、歩いている途中でスライムの倒し方を変えられる。
+[スライムの次の一手を調べる](window/README.md#スライムの次の一手を調べる)には、敵をクリックして巡回先と接触後の宝石数を見る。
+[値を変えて続きを遊ぶ](window/README.md#値を変えて続きを遊ぶ)では、停止中に宝箱の開閉や宝石数を変更して同じ道を試す。
+[戦闘の前まで巻き戻す](window/README.md#戦闘の前まで巻き戻す)では、倒したスライムの一歩手前に戻り、ルールを変えてもう一度戦う。
+[GPUI の窓で遊ぶ PAPER BEAT](window/README.md) では、点を押すと線の色が変わる。
+[CHIMES](window/chimes.yu) では、二つの予測軌道を比べながら球を落として五つのピンを鳴らす。
+重力と反発を計算し、衝突の速さと位置から音量と左右のバランスを決める。
+[最小例](window/follow.yu) と、[一つの入力待ちから左右の両方を試す例](window/replay.yu) もある。
+[同じ盤面から投げ分ける例](window/futures.yu) では、当たったピン、球の位置、音の履歴を窓を開かずに比べられる。
+
+## 図と台詞から動画を作る
+
+[組版言語で、作曲。](yumark_movie/README.md) は Yuami の数列を図と旋律の両方に使う 44 秒の動画。
+[完成版を見る](yumark_movie/previews/paperbeat.mp4?raw=true) · [原稿を読む](yumark_movie/paperbeat.yu) · [12 平均律と 53 平均律を聴き比べる](yumark_movie/previews/third.mp4?raw=true)
+
+[音に合わせて文字と図を動かす](yumark_movie/beats.md)では、曲から発音位置を拾う場面と三連符を指定する場面を一つの原稿に書く。
+
+[星を一筆で描く](yumark_movie/stars.yu)では、点を結ぶ順序を Yuami で計算する。
+紙面の星と動画で動くペンが同じ座標を使う。ずんだもんが数字を読むたびに次の頂点に着く。
 
 ## SVG を返す描画関数を自分で書く
 
@@ -402,10 +451,10 @@ PDF、HTML、ライブプレビューに同じ原稿を使える。
 単独の段落では幅 480、高さ 360 の SVG になる。前後に本文を添えると行内用の大きさになる。
 
 ```sh
-cargo build --locked -p yu-core --features syntax --bin yulang
+cargo build --locked -p yu-core --features syntax --bin yuami
 out=${CARGO_TARGET_DIR:-target}
-"$out/debug/yulang" run examples/yumark_drawing.yu > "$out/square.svg"
-python3 -B tools/census/yumark_drawing.py "$out/debug/yulang"
+"$out/debug/yuami" run examples/yumark_drawing.yu > "$out/square.svg"
+python3 -B tools/census/yumark_drawing.py "$out/debug/yuami"
 ```
 
 この例では中心間の距離が 62 以上の水平または垂直な矢印を描ける。
@@ -418,13 +467,13 @@ python3 -B tools/census/yumark_drawing.py "$out/debug/yulang"
 両方の描画に必要な辞書を検査した後、選んだ方だけを実行する。
 
 ```sh
-cargo build --locked -p yu-core --features syntax --bin yulang
+cargo build --locked -p yu-core --features syntax --bin yuami
 cargo build --locked -p yu-core --features pdf --example typeset
 out=${CARGO_TARGET_DIR:-target}
 src=examples/yumark_cli.yu
-"$out/debug/yulang" check --types-full "$src"
-"$out/debug/yulang" run "$src" -- --format html > "$out/book.html"
-"$out/debug/yulang" run "$src" -- --format paper > "$out/book.flow"
+"$out/debug/yuami" check --types-full "$src"
+"$out/debug/yuami" run "$src" -- --format html > "$out/book.html"
+"$out/debug/yuami" run "$src" -- --format paper > "$out/book.flow"
 FONT=/usr/share/fonts/opentype/ipaexfont-mincho/ipaexm.ttf
 "$out/debug/examples/typeset" --pdf "$FONT" examples/yumark_window.json "$out/book.pdf" --ordered-map "$src" < "$out/book.flow" > "$out/book.json"
 ```
@@ -435,15 +484,15 @@ HTML では本文の `<` と `&` をエスケープする。印刷用には各�
 ## Yumark の原稿を A5 の PDF に組む
 
 [十三行をどこで切るか](yumark_paper.yu)は、二つの改ページ案の余白費用を
-Yulang の式で計算し、その結果を本文に埋め込む。次の例はリポジトリ直下で実行する。
+Yuami の式で計算し、その結果を本文に埋め込む。次の例はリポジトリ直下で実行する。
 `FONT` に IPAex 明朝のファイルを指定する。
 
 ```sh
 FONT=/usr/share/fonts/opentype/ipaexfont-mincho/ipaexm.ttf
-cargo build --locked -p yu-core --features syntax --bin yulang
+cargo build --locked -p yu-core --features syntax --bin yuami
 cargo build --locked -p yu-core --features pdf --example typeset
 out=${CARGO_TARGET_DIR:-target}
-"$out/debug/yulang" run examples/yumark_paper.yu --host native > "$out/paper.flow"
+"$out/debug/yuami" run examples/yumark_paper.yu --host native > "$out/paper.flow"
 "$out/debug/examples/typeset" --pdf "$FONT" examples/yumark_paper.json "$out/paper.pdf" < "$out/paper.flow"
 ```
 
@@ -488,7 +537,7 @@ print(json.dumps(p))' > "$out/japanese.json"
 [紙面設定](yumark_window.json)は用紙、余白、文字サイズなどを指定する。
 
 ```sh
-"$out/debug/yulang" run examples/yumark_window.yu --host native > "$out/window.flow"
+"$out/debug/yuami" run examples/yumark_window.yu --host native > "$out/window.flow"
 "$out/debug/examples/typeset" --pdf "$FONT" examples/yumark_window.json "$out/window.pdf" < "$out/window.flow"
 ```
 
@@ -497,13 +546,13 @@ print(json.dumps(p))' > "$out/japanese.json"
 
 ## 行内の木を二つの形式に描く
 
-[行内列の実験](yumark_inline_tree.yu) は通常の Yulang の関数と role で
+[行内列の実験](yumark_inline_tree.yu) は通常の Yuami の関数と role で
 [枝の描画](../spec/yumark.md#行内列の木と枝の描画確定)を試す。HTML 側は文字列、印刷側は整数で
 描画結果を模擬する。引用式や組版エンジンは使わない。
 
 ```sh
-target/debug/yulang check --types-full examples/yumark_inline_tree.yu
-target/debug/yulang run examples/yumark_inline_tree.yu
+target/debug/yuami check --types-full examples/yumark_inline_tree.yu
+target/debug/yuami run examples/yumark_inline_tree.yu
 ```
 
 `ready` の後で数式を作る `ask` が走る。HTML 側では `log`、`read` に続き、
@@ -513,7 +562,7 @@ target/debug/yulang run examples/yumark_inline_tree.yu
 ## 局所の handler が残す行を調べる
 
 ```sh
-target/debug/yulang check --types examples/effect-hygiene/02_local_sub_handler.yu
+target/debug/yuami check --types examples/effect-hygiene/02_local_sub_handler.yu
 ```
 
 [局所の sub](effect-hygiene/02_local_sub_handler.yu) は同じ `sub::return` を
@@ -526,7 +575,7 @@ target/debug/yulang check --types examples/effect-hygiene/02_local_sub_handler.y
 残りの行と引数の関数の行を外へ返す。
 
 ```sh
-target/debug/yulang check --types examples/effect-hygiene/03_data_position_private_tail.yu
+target/debug/yuami check --types examples/effect-hygiene/03_data_position_private_tail.yu
 ```
 
 ```text
@@ -543,7 +592,7 @@ box.handle: box('e, 'a) -> ('a -> ['e1] 'a) -> ['e, 'e1] ()
 二つの関数を合成する `compose` の定義を渡す。
 
 ```sh
-printf '%s\n' 'our apply f x = f x' 'our compose f g x = f (g x)' 'our twice f x = f (f x)' | target/debug/yulang check --types -
+printf '%s\n' 'our apply f x = f x' 'our compose f g x = f (g x)' 'our twice f x = f (f x)' | target/debug/yuami check --types -
 ```
 
 ```text
@@ -565,7 +614,7 @@ twice: (('a | 'b) ['e] -> ['e] 'b) -> 'a -> ['e] 'b
 
 同じ `compose` と `source` でも、計算引数がどの戻り値に届くかで結果が変わる。
 
-```yulang
+```yuami
 act ask:
     our get: () -> int
 our compose f g x = f (g x)
@@ -582,7 +631,7 @@ our eager x = compose strict source x    // any -> [ask] int
 `strict` は通常の値引数を取るので、値を使わなくても引数の計算が先に実行される。
 いずれの場合も、受け手自身の効果は引数の経路から独立に残る。
 
-```yulang
+```yuami
 our compose(f, g: _ -> [_] _, x: [_] _) = f g(x)
 // ('a ['e] -> ['d] 'b) -> ('c ['r] -> ['e[_]] 'a) -> 'c ['r[_]] -> ['d] 'b
 ```
@@ -591,7 +640,7 @@ our compose(f, g: _ -> [_] _, x: [_] _) = f g(x)
 `g` と `x` の `[_]` は全ての親を許可するので、[§7.3](../spec/07-display.md) の
 規則で戻りは `['d]` になる。`g` が捕捉した操作は `f` に届かず、両方が通した操作は外に届く。
 
-```yulang
+```yuami
 act ask:
     our get: () -> int
 my read x = ask::get()
@@ -626,7 +675,7 @@ our local x = expose stop read x
 算術の role は [std::num](../lib/std/num.yu) で宣言する。次の例では
 二回の再開が返す値に同じ `Add` が必要になる。
 
-```yulang
+```yuami
 act ask:
     our get: () -> int
 our h(x: [ask] _) = catch x:
@@ -652,7 +701,7 @@ our twice x = x + x
 
 タプルと匿名レコードでは、要素ごとに関数の潜在行を保持する。
 
-```yulang
+```yuami
 our call r x = r.run x
 our pair ((f,g)) x = f (g x)
 ```
@@ -671,7 +720,7 @@ our pair ((f,g)) x = f (g x)
 省略可能な field の[既定値と名前つき引数](../crates/yu-core/tests/script_rows/defaults.rs)
 では、関数の型に既定値の型と effect を含める。
 
-```yulang
+```yuami
 act ask:
     our get: () -> int
 our pick {x=ask::get()} y = x
@@ -698,7 +747,7 @@ our explicit () = relay(2, x=true)
 
 型がまだ分からないレコードも[展開](../crates/yu-core/tests/script_rows/spreads.rs)できる。
 
-```yulang
+```yuami
 our with_port r = {..r, port: 8080}
 our supplied () = (with_port {port: true,}).port
 our missing () = (with_port {}).port
@@ -719,7 +768,7 @@ our extra () = (with_port {other: "ok",}).other
 
 既定値自体がレコードでも、同名の field が持つ値は別の型でよい。
 
-```yulang
+```yuami
 our merge r s = {..r, child: {..s}}
 our read r s = (merge r s).child.x
 our overridden () = (merge {child: true,} {}).child
@@ -735,7 +784,7 @@ our overridden () = (merge {child: true,} {}).child
 
 同じ値を優先しても、式とパターンでは評価する範囲が異なる。
 
-```yulang
+```yuami
 act ask:
     our get: () -> int
 our get {width=ask::get()} = width
@@ -763,7 +812,7 @@ catch q(): ask::get(), k -> k 99
 
 省略可能な field は引数に直接注釈できる。
 
-```yulang
+```yuami
 our pick (r: {width?: int}) = case r:
     {width} -> width
     {} -> 0
@@ -787,12 +836,12 @@ pick {width: 3,}
 `branch` と `reject` の親は同じなので、`nondet::list` が一つに決まる。
 結果は `[5, 6, 7, 6, 7, 8, 7, 8, 9]` となる。重複を残し、左の選択を先に固定する。
 分岐で継続を二度再開する順序、失敗時の空リスト、成功時の単一要素リストは
-すべて Yulang の handler 本体で定める。
+すべて Yuami の handler 本体で定める。
 
 入力がまだ決まっていない関数でも、`each` の `for` が要求する
 [`Fold` と要素型の関係](../spec/03c-control.md)を型に残す。
 
-```yulang
+```yuami
 our pick xs = each xs
 // 'a -> [nondet] 'b where 'a: Fold(item = 'b)
 our results xs = (each xs).list
@@ -816,7 +865,7 @@ from_list()
 標準 prelude は [`std::data::fold`](../lib/std/data/fold.yu) の role を開く。
 `.fold` と `for` は同じ実装を選ぶ。次の例では右、左、右の順に要素を渡す。
 
-```yulang
+```yuami
 struct duo 'a { left: 'a, right: 'a } with:
     impl Fold:
         type item = 'a
@@ -850,7 +899,7 @@ say: (0..<3).map: \i -> i*i       // [0, 1, 4]
 次の例では最初の要素を4回やり直し、4番目の要素で走査を終える。
 最後の `$count` はラムダの外で読み、結果は `8` になる。
 
-```yulang
+```yuami
 my go () =
     my $count = 0
     loop::for_in (1..5): \x ->
@@ -881,7 +930,7 @@ go()
 
 ## guard を持つ handler の型
 
-```yulang
+```yuami
 act ask:
     our choose: bool -> int
 act log:
@@ -919,7 +968,7 @@ shallow: bool -> [ask] int
 
 再帰する handler では、腕からの呼び出しを同じ再帰グループの計算引数と戻り値に結ぶ。
 
-```yulang
+```yuami
 act ask:
     our get: () -> int
 our once (x:[ask] _) = catch x:
@@ -940,7 +989,7 @@ b()
 同じ区別は、再開した二つの計算の結果を連結する handler にも適用する。
 次の三つは呼び出し例がなくても型が決まる。
 
-```yulang
+```yuami
 act nd:
     our branch: () -> bool
     our reject: () -> never
@@ -974,7 +1023,7 @@ effect method、組と必須フィールドのレコードを渡す操作も扱�
 
 ### 操作の引数と通常終了のレコードパターン
 
-```yulang
+```yuami
 act q:
     our take: {flag: bool, opt?: int} -> int
 act log:
@@ -1001,7 +1050,7 @@ catch (test {flag:true,opt:7}): log::emit(), k -> 0
 
 通常終了の網羅性では、フィールドがない場合も一つの入力として調べる。
 
-```yulang
+```yuami
 our pick r = catch r:
     {a:true = true} -> 1
     {a:false} -> 0
@@ -1018,7 +1067,7 @@ pick {a:false,}
 既定値にはレコードや組も書ける。親があればその中の値を調べる。
 親がなければ、各腕は自分の既定値を使い、兄弟のフィールドは元の入力から読む。
 
-```yulang
+```yuami
 act q:
     our ask: () -> int
 our pick r = catch r:
@@ -1038,7 +1087,7 @@ catch (pick {child:{flag:false,n:7},}): q::ask(), k -> 0
 入力の型が未確定なら、全ての腕が既定値なしで読むフィールドだけを必須にする。
 例えば次の `pick` は `{x?: 'a, y?: 'b} -> ('a | 'b | int)` になる。
 
-```yulang
+```yuami
 our pick r = case r:
     {x} -> x
     {y} -> y
@@ -1077,7 +1126,7 @@ guard なしの `{child:{flag} = {flag:true,}}` があれば、親があって�
 [Lean の定理](../lean/Fresh/ScriptFieldHandler.lean)は型の付いた式から
 既定値・guard・腕・再開の行を集め、実行で外に出る要求をその推論結果で抑える。
 
-```yulang
+```yuami
 act q:
     our take: {child?: {x?: int}} -> int
 act ask:
@@ -1096,7 +1145,7 @@ catch (pick true): ask::get(), k -> k 2 + k 4
 [入れ子のテスト](../crates/yu-core/tests/script_rows/nested.rs)と
 [Lean の定理と実行例](../lean/Fresh/ScriptNestedFields.lean)を参照。
 
-```yulang
+```yuami
 act q:
     our take: {child?: {x?:int}} -> int
 our test r = catch q::take r:
@@ -1117,15 +1166,15 @@ catch (test {child:{x:3,},}): q::take _, k -> 0
 ## ユーザー定義の shallow handler
 
 ```sh
-target/debug/yulang run web/playground/examples/yulang2-effects.yu
-{ cat web/playground/examples/repeated-choice.yu; printf '\nmain\n'; } | target/debug/yulang run --print-roots -
+target/debug/yuami run web/playground/examples/yulang2-effects.yu
+{ cat web/playground/examples/repeated-choice.yu; printf '\nmain\n'; } | target/debug/yuami run --print-roots -
 ```
 
 前者は `42` を表示する。後者では同じ継続を `true`、`false` の順に再開し、
 変数 `main` を最後に読み出すと `23` になる。次の例は二つの要求にそれぞれ
 `1` と `2` を返す全経路をたどり、`11 + 12 + 21 + 22` の合計 `66` を表示する。
 
-```yulang
+```yuami
 act ask:
     our get: () -> int
 my h (a:[ask] _) = catch a:
@@ -1146,7 +1195,7 @@ say (h (ask::get() * 10 + ask::get()))
 次の例で `next_value` が受け取る継続 `j` には、`k` に応答を渡して
 元の足し算を続けるところまでが含まれる。
 
-```yulang
+```yuami
 act ask:
     our get: () -> int
     our next_value: () -> int
@@ -1176,7 +1225,7 @@ h (ask::get() + ask::get())
 `'a -> [out] () where 'a: Display`、`main` の型は `() -> str` になる。
 `main ()` は改行を含む文字列 `"42\n"` を返し、標準出力には何も書かない。
 
-```yulang
+```yuami
 our log x=say x
 my listen (a:[out] _) = catch a:
     out::write s,k -> s
@@ -1202,7 +1251,7 @@ main ()
 次の例では `get` に応答するたびに、二つの関数を捕捉した値ごと入れ替える。
 最初の `run` は順に `5+1` と `5+2` で再開する。式全体の値は `(607, 809)` になる。
 
-```yulang
+```yuami
 act ask:
     our get: () -> int
 my h(f,g,x:[ask] _)=catch x:
@@ -1216,7 +1265,7 @@ our run a b=h((\x -> x+a),(\x -> x+b),ask::get()*100+ask::get())
 除いて捕捉できる。片方だけに許可を付けた場合、関数がどちらの引数を通ったかで
 その後の捕捉が変わる。
 
-```yulang
+```yuami
 act ask:
     our get: () -> int
     our more: () -> int
@@ -1240,7 +1289,7 @@ outer (run ())
 再設置のたびに、現在の関数とほかの引数を捕捉した新しいラムダも渡せる。
 次の例では、応答に使うのは現在の `f` で、新しい関数が使われるのは次の要求からとなる。
 
-```yulang
+```yuami
 act ask:
     our get: () -> int
 my one ()=1
@@ -1264,7 +1313,7 @@ run 4
 異なる。最後の要求を処理した後で通常終了の腕から `f` を呼ぶと、最初の
 関数が返す `1` に、受け取った `4`、`5`、`6` が順に付く。
 
-```yulang
+```yuami
 act feed:
     our push: int -> int
 my one ()=1
@@ -1285,7 +1334,7 @@ run 4
 次の例では一度目の `get` を `19`、二度目を `20` で再開する。返された関数に
 最後の引数 `3` を渡すと `42` になる。
 
-```yulang
+```yuami
 act ask:
     our get: () -> int
 my h(n:int,a:[ask] _) = catch a: ask::get(), k -> h(n+1,k n)
@@ -1297,7 +1346,7 @@ h(19,({my x=ask::get(); my y=ask::get(); \v -> x+y+v}),3)
 `\x -> 15+x` を返す。外側の腕がこれを `7` に適用し、最後に呼び出し元が
 `3` を渡すため、結果は `25` になる。
 
-```yulang
+```yuami
 act ask:
     our get: () -> int
 my h (a:[ask] _) = catch a:
@@ -1312,7 +1361,7 @@ run()
 呼び出すこともできる。上の例の `get` の腕を次のように替えると、結果は
 `(4 + 4) + 3 + 1 + 1 = 13` になる。
 
-```yulang
+```yuami
     ask::get(), k -> {my f=h(k 4); \x -> f x + 1}
 ```
 
@@ -1327,7 +1376,7 @@ run()
 その束縛を使って `h` を設置し直す。`h ((k) 1)` や `h {k 1}` も同じ扱いになる。
 再開した後に計算を続ける `h (k 1 + 2)` も、引数の計算全体を包む。
 
-```yulang
+```yuami
 act ask:
     our get: () -> int
 our h (a:[ask] _) = catch a:
@@ -1350,7 +1399,7 @@ h (ask::get() + ask::get())
 計算引数を先に渡すと、handler 本体の行は最後の矢印に現れる。
 次の `h` は `'a [ask, 'r] -> int -> ['r] ('a, int)` と推論される。
 
-```yulang
+```yuami
 act ask:
     our get: () -> int
 our h(x: [ask] _, n: int) = catch x:
@@ -1384,7 +1433,7 @@ start 4
 戻り値の型を共有する。局所関数の呼び出しで再び handler が設置され、
 保護された要求と別の親の要求は呼び出し元へ届く。
 
-```yulang
+```yuami
 our first (x:[nondet] _) = x.once
 // 'a [nondet, 'r] -> ['r] opt 'a
 our front (xs:[nondet] _) = (each xs).once
@@ -1422,7 +1471,7 @@ read []
 
 ### case の判定対象、ガード、本体から操作を送る
 
-```yulang
+```yuami
 act ask:
     our get: () -> int
 my both(a:[ask] _) = catch a:
@@ -1530,7 +1579,7 @@ say (wrap 42)
 [23_cooperative.yu](23_cooperative.yu) は次のコマンドで実行する。
 
 ```sh
-target/debug/yulang run examples/23_cooperative.yu
+target/debug/yuami run examples/23_cooperative.yu
 ```
 
 `task::split ()` を受け取ると、ハンドラーは継続を列の末尾に残し、
@@ -1576,7 +1625,7 @@ target/debug/yulang run examples/23_cooperative.yu
 
 呼び出しを一つも書かずに次の定義を `check --types` に渡せる。
 
-```yulang
+```yuami
 act relay:
     our echo: 'a -> 'a
 our send x = relay::echo x
@@ -1601,7 +1650,7 @@ h: 'a [relay, 'r] -> ['r] 'a
 次の例では、`put` の腕で同じ継続を二度再開する。最初は書き込んだ値を、
 次は以前の値を持つ handler を設置する。後続の `get` がそれぞれの状態を読む。
 
-```yulang
+```yuami
 act state 'a:
     our put: 'a -> ()
     our get: () -> 'a
@@ -1637,7 +1686,7 @@ run: 'a -> 'b -> list ('a | 'b)
 
 ### 分岐と繰り返しで応答の型が変わる例
 
-```yulang
+```yuami
 act channel 'a:
     our ask: () -> 'a
 my inner n (a:[channel _] _) = catch a: channel::ask(),k -> k n
@@ -1655,7 +1704,7 @@ our run n x b=outer x (inner n (work b))
 
 `else` の本体を次の二行にすると、二度目の要求は外側に届く。
 
-```yulang
+```yuami
 else:
     channel::ask()
     channel::ask()
@@ -1670,7 +1719,7 @@ else:
 
 ### ユーザー定義の handler が再開する範囲
 
-```yulang
+```yuami
 act channel 'a:
     our ask: () -> 'a
 act choice:
@@ -1706,7 +1755,7 @@ Yulang2 軽量版ではどちらも外側に届いて `14` になる違いを
 `ask` は一回で済む。上の `channel`、`choice`、`inner`、`outer` を使って
 次のように書ける。
 
-```yulang
+```yuami
 my handle (a:[choice] _) = catch a:
     choice::pick(),k -> {my y:int=channel::ask();y + handle(k true) + handle(k false)}
 our one ()=handle({my x=choice::pick();1})
@@ -1731,7 +1780,7 @@ outer(inner(two()))
 一つの要求に対して、実行する腕の本体は高々一つだが、そこに至るまでに
 複数の guard を評価することがある。どの腕も選ばれなければ、要求を外へ転送する。
 
-```yulang
+```yuami
 act channel 'a:
     our ask: () -> 'a
 my inner(a:[channel _] _) = catch a: channel::ask(),k -> k 1
@@ -1760,7 +1809,7 @@ more(run())
 
 ### 条件の途中から計算をやり直すとき
 
-```yulang
+```yuami
 act channel 'a:
     our ask: () -> 'a
 my inner(a:[channel _] _) = catch a: channel::ask(),k -> k 1
@@ -1783,7 +1832,7 @@ run ()
 
 ### fold の初期値と二つの応答
 
-```yulang
+```yuami
 act channel 'a:
     our ask: () -> 'a
 my inner n (a:[channel _] _) = catch a: channel::ask(),k -> k n
@@ -1901,7 +1950,7 @@ our go x=at [x] 0
 [§4.6](../spec/04-types.md#L214) の `type meters = int` は `int` の別名を作る。
 次の例は `43` を返す。
 
-```yulang
+```yuami
 type meters = int
 my d: meters = 42
 d + 1
@@ -1918,7 +1967,7 @@ d + 1
 使う場所ごとに型を決められる。次の `id2` は計算の結果なので、呼び出し間で
 引数と結果の型を共有する。
 
-```yulang
+```yuami
 my id2 = (\f -> f) (\x -> x)
 id2 true
 id2 1
@@ -1935,7 +1984,7 @@ id2 1
 同じ値とその別名は一組の弱い型変数と行を共有する。例えば次の `saved` は
 呼び出しが一つもないときに `'_a [ask, 'r] -> ['r] '_a` となる。
 
-```yulang
+```yuami
 act ask:
     our get: () -> int
 my h(n:int,x:[ask] _) = catch x: ask::get(), k -> h(n,k n)
@@ -1964,7 +2013,7 @@ our saved = h 1
 
 普通の関数と handler を選ぶ場合は、普通の関数を通る経路で入力の行全体が残る。
 
-```yulang
+```yuami
 act a:
     our get: () -> int
 act sel:
@@ -1998,14 +2047,14 @@ both (outside (g ()))
 単独の `use`、別名、一括の `use` を扱う。子からは親の `my` が見える。
 親から子を通して見える値は `our` と `pub` に限られる。
 
-```yulang
+```yuami
 mod util:
     pub apply f x = f x
 use util::apply as invoke
 our relay f x = invoke f x
 ```
 
-`yulang check --types` は `util::apply` と `relay` の両方に
+`yuami check --types` は `util::apply` と `relay` の両方に
 `('a -> ['e] 'b) -> 'a -> ['e] 'b` を表示する。
 `invoke` は同じ宣言の別名なので、呼び出すたびに `util::apply` の行を具体化する。
 複数のモジュールにまたがる相互再帰も、依存関係に従ってまとめて推論する。
@@ -2015,8 +2064,8 @@ our relay f x = invoke f x
 別ファイルに置いた子モジュールでも使える。下記の `Pick` がその例である。
 [行と公開型のテスト](../crates/yu-core/tests/script_rows/modules.rs) に使用例がある。
 
-`yulang run FILE` と `yulang check FILE` ではテストモジュールを飛ばす。
-`yulang test FILE` は名前付きと無名のテストモジュールの束縛を一件ずつ実行する。
+`yuami run FILE` と `yuami check FILE` ではテストモジュールを飛ばす。
+`yuami test FILE` は名前付きと無名のテストモジュールの束縛を一件ずつ実行する。
 各回に必要な初期化だけを宣言順に一度ずつ実行し、標準出力を個別に記録する。
 [テスト用のライブラリ](../lib/std/testing.yu) の `assert` が失敗すると、
 そのテストの名前と出力を標準エラーに表示して次のテストに進む。
@@ -2026,7 +2075,7 @@ our relay f x = invoke f x
 子モジュールの `struct` は公開された構成子を修飾名や別名で呼び出せる。
 次の `secret` は `with:` の内側でのみメソッドとして見える。
 
-```yulang
+```yuami
 pub mod owner:
     pub struct point { x: int } with:
         my p.secret = p.x
@@ -2074,7 +2123,7 @@ pub mod owner:
 `std::text::config::load` はパスを文字列で受け取り、ファイルを読んでから解析する。
 
 ```sh
-target/debug/yulang run --print-roots -e 'my c = std::text::config::parse "[db]\nport=8\nport=9"
+target/debug/yuami run --print-roots -e 'my c = std::text::config::parse "[db]\nport=8\nport=9"
 c.sections.map (\s -> (s.name, s.entries))'
 ```
 
@@ -2092,7 +2141,7 @@ c.sections.map (\s -> (s.name, s.entries))'
 ## モックサーバーの再開
 
 ```sh
-target/debug/yulang run --host mock-server --print-roots -e '{
+target/debug/yuami run --host mock-server --print-roots -e '{
     my req = net::serve 8080
     req.respond req.payload
     req.payload.to_utf8_lossy
@@ -2160,7 +2209,7 @@ playground のうち既にパーサーの検証対象になっていたソース
 [§3.3](../spec/03-expressions.md#L104) の関数と構造体の method は、
 引数を一つずつ適用できる。次の例は `2`、`5`、`10` を順に表示する。
 
-```yulang
+```yuami
 my f {x = 0} y = x + y
 say: f(2)
 say: f(2, x = 3)
@@ -2195,7 +2244,7 @@ say: g 1
 [標準ライブラリ](../lib/std/control/junction.yu) で定義する。
 `07_junction.yu` は次の条件を評価し、`1` を表示する。
 
-```yulang
+```yuami
 if all [1, 2, 3] < any [2, 3, 4]: 1 else: 0
 ```
 
@@ -2209,7 +2258,7 @@ if all [1, 2, 3] < any [2, 3, 4]: 1 else: 0
 自動捕捉にもライブラリの handler を使う。腕のパターンやガードが外れた後の
 転送と、裸の継続を再開した先の要求も外側の条件に届く。
 
-```yulang
+```yuami
 our f x = case x:
     b if b == any [2, 3] -> 1
     _ -> 2
@@ -2223,7 +2272,7 @@ guard は評価しない。照合対象や選ばれた本体の `junction`、呼
 [回帰テスト](../crates/yu-core/tests/script_rows/arm_conditions.rs) では、
 guard の中で `k (any [false,true])` が二度再開しても本体を一度だけ実行することを検査する。
 
-```yulang
+```yuami
 our choose xs = if any xs == 2: 7 else: 8
 // 'a -> int where 'a: Fold(item = ('b & float))
 our test (x:[junction] bool) = 7 if x
@@ -2245,7 +2294,7 @@ if via(): 7 else: 8
 
 受け手だけで選ぶ role では、各メソッドに具体的な primitive の戻り型を指定できる。
 
-```yulang
+```yuami
 role Measure 'a:
     our a.score: int
     our a.active: bool
@@ -2258,7 +2307,7 @@ measure 2
 
 `measure` は `'a -> (int, bool) where 'a: Measure` になり、最後の式は `(4, true)` を返す。
 `impl` がないときは受け手の型、同じ受け手に候補が複数あるときは各宣言の位置を
-`yulang run` が表示する。具体的な戻り型のメソッドと関連型を返すメソッドを
+`yuami run` が表示する。具体的な戻り型のメソッドと関連型を返すメソッドを
 一つの role に混在させる場合は未対応。
 
 [§6.2](../spec/06-roles.md#L45) の `with:` に置く `impl` では、外側の構造体が
@@ -2270,7 +2319,7 @@ role の第1引数になる。`11_attached_impl.yu` の `p.pick 0` と `p.pick t
 宣言に次のコードを続けると、`methods::at` は二つの入力と関連型の関係を
 公開型に残す。`left` と `right` は同じ関数を別々のキーで使う。
 
-```yulang
+```yuami
 mod methods:
     pub at x k = x.pick k
 use methods::at
@@ -2296,7 +2345,7 @@ right: any -> bool
 次の例で整数のキーを渡すと、`pick` は右の値を返す。
 真偽値のキーを渡すと、どちらを返すかを `ask::get` で問い合わせる。
 
-```yulang
+```yuami
 act ask:
     our get: () -> bool
 role Pick 'container 'key:
@@ -2342,7 +2391,7 @@ run: int ['r[ask]] -> ['r] int
 [§6.3](../spec/06-roles.md) の `impl` の `where` では、受け手の型引数に
 別の辞書を要求できる。次の `wrapper` は中身の辞書から値の型と行を受け取る。
 
-```yulang
+```yuami
 act ask:
     our get: () -> int
 role Pick 'c 'k:
@@ -2427,7 +2476,7 @@ our at x k=(keyed {key:k,inner:x}).pick 1
 `catch` の各腕が同じ構造体を返す場合も、結果をそのまま method の受け手にできる。
 上の `inner` と `keyed` を使うと、次のように書ける。
 
-```yulang
+```yuami
 my choose (z:[ask] _) = catch z:
     ask::get(), k -> keyed {key:5,inner:inner {x:7}}
     x -> keyed {key:x,inner:inner {x:x}}
@@ -2447,7 +2496,7 @@ catch read (): ask::get(), k -> k 4 + k 5
 同じ辞書の method から自分自身や別の method を呼び出せる。次の例では
 再帰の底で `ask::get()` を一度だけ呼ぶ。
 
-```yulang
+```yuami
 act ask:
     our get: () -> int
 role Step 'c 'k:
@@ -2476,7 +2525,7 @@ catch work 5: ask::get(), k -> k 4 + k 5
 `sub` と整数範囲の `for` に対応する。次の例では `'done.return` が両方の
 ループを抜け、`say` が `(2, 1)` を表示する。
 
-```yulang
+```yuami
 say: sub 'done:
     for 'outer i in 1..5:
         for j in 1..5:
@@ -2494,7 +2543,7 @@ say: sub 'done:
 変換する。次の例の `'count.again` は、同じ集合に新しい引数を渡す。
 `again 'count (n - 1)` とも書ける。再帰呼び出しが戻ってから加算し、55 を表示する。
 
-```yulang
+```yuami
 my total = case 'count 10:
     0 -> 0
     n -> n + 'count.again (n - 1)
@@ -2511,7 +2560,7 @@ say total
 左右は同じ名前の集合を束縛し、最初に一致した側の値で一度だけガードを評価する。
 次の例では左側が一致して `x = 1` となり、ガードが偽なので次の腕の `0` を返す。
 
-```yulang
+```yuami
 case (1, 2):
     (x, _) | (_, x) if x == 2 -> x
     _ -> 0
@@ -2526,7 +2575,7 @@ case (1, 2):
 スカラー関数は通常の推論器に渡せる。未使用の関数もこの範囲では検査する。
 たとえば次の二つの関数は一つの強連結成分になり、実行時に互いを呼び出す。
 
-```yulang
+```yuami
 my even n = if n == 0: true else: odd (n - 1)
 my odd n = if n == 0: false else: even (n - 1)
 say: even 10000

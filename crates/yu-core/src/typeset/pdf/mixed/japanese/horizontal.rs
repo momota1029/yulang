@@ -1,12 +1,15 @@
-//! Horizontal JFM composition for mixed Japanese and Latin paragraphs.
+//! TeX paragraph composition for AMS, mixed Japanese and Latin paragraphs.
 //!
 //! upjisr-h/uprml-h use half-width punctuation with inter-character
 //! glue, not the font's optional proportional kerning. In particular
 //! type 2 (comma) can shrink before a letter; type 4 (full stop) cannot.
 //! Keep the shared shaper's clusters and legal break points.
+mod identifiers;
+mod optical;
 pub(super) mod optimum;
 
-use super::super::{Glyphs, spacing::western, typeset};
+use super::super::book::{LineSettings, Overfull};
+use super::super::{Glyphs, Hyphenation, KrillaGlyph, glue::english, spacing::western, typeset};
 use super::{Alignment, Content, Paragraph};
 use std::ops::{Add, Sub};
 use typeset::{Line, Piece};
@@ -22,6 +25,7 @@ enum Kind {
     Dash,
     Half,
     Latin,
+    NoteMark,
     Space,
     Object,
     Other,
@@ -34,7 +38,7 @@ pub(super) fn xspace(c: char, before: bool) -> bool {
     match c {
         '(' | '[' | '`' => before,
         ')' | ']' | '\'' | ',' | '.' | ':' | ';' => !before,
-        '+' | '%' => true,
+        '+' | '%' | '§' => true,
         _ => western(c),
     }
 }
@@ -191,7 +195,7 @@ fn boundary(
         stretch: 0.,
     };
     Some(match (left, right) {
-        (Latin | Object, Open) => jfm(0.5),
+        (Latin | Object, Open) if !lua => jfm(0.5),
         (Latin | Object, Mid) | (Mid, Latin | Object) => jfm(0.25),
         (_, Open) if after_skip && !lua => jfm(0.5),
         (_, Mid) if after_skip && !lua => jfm(0.25),
@@ -279,10 +283,51 @@ fn accumulate(metrics: &mut [Metric]) {
     }
 }
 
+#[derive(Default)]
 struct Boundary {
     trim: f64,
     visible: usize,
     end: usize,
+    byte: usize,
+    visible_byte: usize,
+    hard: bool,
+    hyphenated: bool,
+    dash: Option<english::Dash>,
+}
+
+// Merge the dictionary's ordered byte offsets with the line ends
+// already supplied by the text and math shapers. A discretionary
+// hyphen has no source bytes. It is painted only at a selected cut.
+fn add_discretionaries(
+    points: &mut Vec<Boundary>,
+    cuts: Vec<(usize, usize, english::Dash)>,
+    split_kern: impl Fn(usize) -> f64,
+) {
+    if cuts.is_empty() {
+        return;
+    }
+    let mut out = Vec::with_capacity(points.len() + cuts.len());
+    let mut cuts = cuts.into_iter().peekable();
+    let mut start = 0;
+    for point in points.drain(..) {
+        while let Some((byte, at, dash)) = cuts.next_if(|&(byte, _, _)| byte < point.byte) {
+            if byte > start && byte < point.visible_byte {
+                out.push(Boundary {
+                    end: at,
+                    visible: at,
+                    trim: -f64::from(dash.width) - split_kern(at),
+                    byte,
+                    visible_byte: byte,
+                    hard: false,
+                    hyphenated: true,
+                    dash: Some(dash),
+                });
+            }
+        }
+        start = point.byte;
+        out.push(point);
+    }
+    *points = out;
 }
 
 #[derive(Clone, Copy)]
@@ -293,17 +338,47 @@ struct Choice {
     columns: u32,
 }
 
+#[derive(Clone, Copy)]
+struct Pass {
+    tolerance: f64,
+    extra: f64,
+    overhang: f64,
+    add_hyphens: bool,
+}
+
+// TeX subtracts the square of a negative penalty. A forbidden cut
+// must never win by trading against a still larger demerit elsewhere.
+fn break_cost(penalty: i32) -> f64 {
+    if penalty >= 10_000 {
+        f64::INFINITY
+    } else {
+        f64::from(penalty) * f64::from(penalty.abs())
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn choose(
     points: &[Boundary],
-    pieces: &[Piece],
     metrics: &[Metric],
+    optics: &optical::Optics,
     first: u32,
     width: u32,
     correction: f64,
     p: &Paragraph,
+    pass: Pass,
+    settings: LineSettings,
+    division_limit: u32,
+    checks: &mut usize,
 ) -> Option<Vec<Choice>> {
     let justify = p.block.align == Alignment::Justify;
-    let ragged = p.slide_format.is_some() && !justify;
+    // Paragraph columns with explicit left, right or center alignment
+    // use infinite margin stretch too. A short line costs less than
+    // splitting an inline formula at a relation to fill that margin.
+    let ragged = (p.slide_format.is_some()
+        || p.composition.cell.is_some()
+        || p.composition.hanging
+        || p.article_ink)
+        && !justify;
     let n = points.len() - 1;
     let mut choices = vec![
         Choice {
@@ -315,35 +390,96 @@ fn choose(
         n + 1
     ];
     choices[n].cost = 0.;
-    // Bound work even for very wide pages and zero-width material.
-    let mut checks = 2_000_000usize;
     // For ragged text a single suffix cost per breakpoint is enough.
     // Justification needs the prefix cost of each feasible line fitness.
     let mut paths = justify.then(|| optimum::Paths::new(n + 1));
+    let mut reachable = 0;
     for index in 0..n {
         let i = if justify { index } else { n - index - 1 };
-        let parents = paths.as_ref().map(|p| p.parents(i));
+        let parents = paths.as_ref().map(|p| p.parents(i, settings.adjacent));
         if parents.is_some_and(|p| !p[0].0.is_finite()) {
             continue;
         }
+        let divided = paths
+            .as_ref()
+            .and_then(|paths| paths.divided_parents(i, settings.adjacent, division_limit));
         let a = points[i].end;
         let room = f64::from(if i == 0 { first } else { width });
         let available = (room + correction).max(1.);
         let left = metrics.get(a)?;
         let start = left.sum - left.after;
         for j in i + 1..=n {
-            checks = checks.checked_sub(1)?;
+            *checks = checks.checked_sub(1)?;
             let b = points[j].visible;
             if a >= b {
+                continue;
+            }
+            let split = points[j].dash.is_some()
+                || points[j].hyphenated
+                    && super::super::runs::continues_word(&p.text, points[j].byte);
+            let prior = if split { divided.or(parents) } else { parents };
+            if prior.is_some_and(|p| !p[0].0.is_finite()) {
+                continue;
+            }
+            // TeX does not even try an infinite penalty. In particular
+            // it cannot be selected as the last active break below.
+            if !points[j].hard
+                && j < n
+                && !points[j].hyphenated
+                && metrics
+                    .get(points[j].end)
+                    .is_some_and(|m| m.penalty.is_infinite())
+            {
                 continue;
             }
             let mut total = metrics[b - 1].sum - start;
             total.width -= points[j].trim;
             let slack = available - total.width;
-            if slack + total.shrink < -0.001 {
+            let slack = optics
+                .line(a, &points[j])
+                .map_or(slack, |m| m.shortfall(slack));
+            let overflow = -slack - total.shrink;
+            if overflow > 0.001 {
+                // WEB "Prepare to deactivate node r". The last possible
+                // start is lost if its first overfull end is discarded.
+                // Do not charge *any* additional cost (including fitness).
+                if justify
+                    && i == reachable
+                    && overflow <= pass.overhang
+                    && (points[j].dash.is_none()
+                        || p.composition.enabled
+                        || pass.overhang.is_infinite())
+                {
+                    let (cost, previous) = paths.as_ref()?.eligible(
+                        i,
+                        0,
+                        if split { division_limit } else { u32::MAX },
+                    )[0];
+                    if cost.is_finite() {
+                        paths.as_mut()?.extend(
+                            i,
+                            0,
+                            previous,
+                            split,
+                            Choice {
+                                cost,
+                                next: j,
+                                ratio: -1.,
+                                columns: room as u32,
+                            },
+                        );
+                        reachable = j;
+                        break;
+                    }
+                }
+                // When a word continues, the hyphen is absent. The
+                // following opportunity might still fit without it.
+                if points[j].dash.is_some() {
+                    continue;
+                }
                 break;
             }
-            let hard = pieces[j - 1].hard;
+            let hard = points[j].hard;
             let ratio = if slack < -0.001 {
                 slack / total.shrink
             } else if hard || j == n || !justify {
@@ -359,25 +495,51 @@ fn choose(
             let badness = if hard && slack >= 0. {
                 0.
             } else if ragged {
-                // Beamer uses raggedright (rightskip has infinite stretch).
+                // A ragged margin can absorb all positive slack.
                 // Short lines have no badness. Squeezing punctuation into
                 // the margin still incurs TeX's ordinary shrink demerits.
                 optimum::badness((-ratio).max(0.))
             } else if !justify {
                 1000. * (slack / available).max(0.)
+            } else if pass.extra > 0. && slack > 0.001 && j < n {
+                // Only the search gets extra stretch. The output uses
+                // the selected line's real interword glue.
+                optimum::badness(slack / (total.stretch + pass.extra))
             } else if slack > 0.001 && total.stretch <= 0.001 {
                 10_000.
             } else {
                 optimum::badness(ratio)
             };
+            if badness > pass.tolerance {
+                if hard {
+                    break;
+                }
+                continue;
+            }
             // A line short of a long object must not turn into a stack of
             // separate glyphs merely because single-glyph lines have no glue.
             let ratio = ratio.min(2.5);
             let fit = optimum::fitness(ratio, badness);
-            let (prior, previous) = parents.map_or((choices[j].cost, 0), |p| p[fit]);
-            let mut cost = (10. + badness).powi(2) + prior;
-            if !hard && let Some(next) = metrics.get(points[j].end) {
+            let (prior, previous) = prior.map_or((choices[j].cost, 0), |p| p[fit]);
+            // WEB section "Compute the demerits". Saturate the base
+            // square before adding break and consecutive-line costs.
+            let mut cost = (f64::from(settings.line) + badness).powi(2).min(1e8) + prior;
+            if points[j].hyphenated {
+                cost += break_cost(if points[j].dash.is_some() {
+                    settings.hyphen
+                } else {
+                    settings.explicit_hyphen
+                });
+                if points[i].hyphenated {
+                    cost += f64::from(settings.double_hyphen);
+                }
+            } else if !hard && let Some(next) = metrics.get(points[j].end) {
                 cost += next.penalty;
+            }
+            // LaTeX zeroes finalhyphendemerits in centering and both
+            // ragged declarations. Title and author are centered lists.
+            if j == n && points[i].hyphenated && !ragged {
+                cost += f64::from(settings.final_hyphen);
             }
             if !hard && b == a + 1 && slack > 0.5 * available {
                 cost += 1e8;
@@ -410,8 +572,13 @@ fn choose(
                 columns: total.at(ratio).round().clamp(0., room) as u32,
             };
             if let Some(paths) = &mut paths {
-                paths.consider(i, fit, previous, line());
-            } else if cost < choices[i].cost || ragged && cost == choices[i].cost {
+                paths.extend(i, fit, previous, split, line());
+                if cost.is_finite() {
+                    reachable = reachable.max(j);
+                }
+            } else if cost.is_finite()
+                && (cost < choices[i].cost || ragged && cost == choices[i].cost)
+            {
                 choices[i] = line();
             }
             if hard {
@@ -425,25 +592,45 @@ fn choose(
     choices[0].cost.is_finite().then_some(choices)
 }
 
-/// Return None before changing any glyph in the generic typesetter if this
-/// paragraph needs discretionary hyphenation, stretch orders or a grid.
+/// Return None before changing any glyph if a paragraph needs another
+/// stretch order, a grid or a break that cannot be represented here.
 #[allow(clippy::too_many_arguments)]
 pub(in super::super) fn layout(
     p: &Paragraph,
     shapers: &[Shaper<'_, '_>],
     g: &mut Glyphs,
     owners: &[usize],
+    links: &mut [super::super::runs::Link],
+    hyphens: &mut Vec<(usize, std::sync::Arc<KrillaGlyph>)>,
     em: impl Fn(usize) -> f64,
     pieces: &[Piece],
     first: u32,
     width: u32,
     scale: f32,
+    emergency_stretch: f32,
+    settings: LineSettings,
+    microtype: super::super::book::Microtype,
+    division_limit: u32,
+    adjustments: &mut Vec<(f32, i8)>,
 ) -> Option<typeset::Paragraph> {
+    // The caller also selects this search for a plain article with
+    // TeX line breaks. Keep its own body font and paragraph style.
+    let tex_paragraph = p.article_ink || (!p.composition.enabled && p.slide.is_none());
+    // jsclasses can interleave English and Japanese without whitespace.
+    // Keep the same search even for a purely English paragraph with an
+    // explicit zero value of \emergencystretch. Tables, listings and
+    // presentation frames keep their own wrapping rules.
+    let japanese_text = p.composition.enabled
+        && !p.composition.xe
+        && p.slide.is_none()
+        && p.composition.role == super::Role::Body
+        && p.composition.cell.is_none()
+        && p.composition.listing_line.is_none();
     if pieces.is_empty()
         || first == 0
         || g.items.len() > 100_000
         || g.items.len() != owners.len()
-        || p.text.is_ascii()
+        || !tex_paragraph && !japanese_text && p.text.is_ascii()
     {
         return None;
     }
@@ -476,7 +663,11 @@ pub(in super::super) fn layout(
     let mut metrics = Vec::with_capacity(g.items.len());
     let mut prev = Other;
     let mut sum = SpaceBox::default();
-    let mut any = false;
+    // A Latin-only bibliography item still has a hanging label. In a
+    // ragged list, a full word can move to the next line without paying
+    // justification or discretionary hyphenation costs.
+    let mut any = p.composition.term_end.is_some()
+        || p.composition.hanging && p.block.align != Alignment::Justify;
     let mut fills = vec![];
     let item_start = p
         .slide_format
@@ -489,12 +680,20 @@ pub(in super::super) fn layout(
         let class = match run.content {
             Content::Text => {
                 let text = &p.text[item.text_range.clone()];
-                let k = if xe_slide && matches!(text, "：" | "；" | "！" | "？") {
+                let k = if p
+                    .marks
+                    .as_ref()
+                    .is_some_and(|m| m.japanese(item.text_range.start).is_some())
+                {
+                    NoteMark
+                } else if xe_slide && matches!(text, "：" | "；" | "！" | "？") {
                     // xeCJK quanjiao keeps the left bearing and only
                     // releases positive excess on the right. A centred
                     // colon thus cannot help fit one more glyph.
                     Close
-                } else if p.composition.xe && text == "§" {
+                } else if (p.composition.xe || p.composition.lua_skip.is_some()) && text == "§"
+                    || article && run.face >= 2 && super::super::latin::is_mark(text)
+                {
                     Latin
                 } else if article && matches!(text, "！" | "？" | "‼" | "⁇" | "⁈" | "⁉") {
                     Terminal
@@ -503,6 +702,11 @@ pub(in super::super) fn layout(
                 } else {
                     kind(text)
                 };
+                if p.article_ink && k.japanese() {
+                    // AMS uses the original glyph bearings. Japanese
+                    // intercharacter spacing needs a configured JFM.
+                    return None;
+                }
                 any |= k.japanese();
                 after.width = unit
                     * match k {
@@ -515,17 +719,44 @@ pub(in super::super) fn layout(
                 {
                     // \numberline is a fixed box, not a space after
                     // the digits. The title starts at the same tab stop.
-                    after.width = (f64::from(line.width / scale) - sum.width).max(0.);
+                    after.width = if line.part {
+                        // A part entry has a literal \hspace{1zw} after
+                        // its label, not a fixed-width \numberline.
+                        f64::from(line.width / scale)
+                    } else {
+                        (f64::from(line.width / scale) - sum.width).max(0.)
+                    };
                     any = true;
                 }
                 // A single endline immediately following a display may
                 // arrive as ASCII whitespace. TeX ignores it in vertical mode.
-                if k == Space && text == " " {
-                    if i == 0 {
+                // A TeX ~ inserts a penalty and ordinary interword glue.
+                // No break is allowed there, but justification still
+                // stretches or shrinks it. Like an explicit control space
+                // it does not take on the preceding sentence factor.
+                let tied = tex_paragraph && text == "\u{a0}";
+                if k == Space && (text == " " || tied) && !p.article_title {
+                    if p.article_head_space == Some(item.text_range.start) {
+                        // amsthm's headsep is 5pt plus 1pt minus 1pt,
+                        // independent of the body size and sentence factor.
+                        let pt = (72. / 72.27) / f64::from(scale);
+                        after.width = 5. * pt;
+                        // The proof label uses a fixed \labelsep.
+                        if p.article_skip != super::super::ArticleSkip::Proof {
+                            after.stretch = pt;
+                            after.shrink = pt;
+                        }
+                    } else if i == 0 && !tied {
                         after.width = 0.;
-                    } else if let Some([stretch, shrink, _]) =
-                        super::super::latin::space(p, run.face, &p.text[..item.text_range.start])
-                    {
+                    } else if let Some([stretch, shrink, _]) = super::super::latin::space(
+                        p,
+                        run.face,
+                        if tied {
+                            ""
+                        } else {
+                            &p.text[..item.text_range.start]
+                        },
+                    ) {
                         after.stretch = unit * stretch;
                         after.shrink = unit * shrink;
                     } else {
@@ -543,6 +774,32 @@ pub(in super::super) fn layout(
                     return None;
                 }
                 after.width = f64::from(glue.width) * unit * 0.001;
+                // The abstract starts with a fixed label. microtype's
+                // list patch protrudes the first word into the label
+                // separator, leaving the label itself at its own origin.
+                if microtype.protrusion
+                    && p.article_skip == super::super::ArticleSkip::Abstract
+                    && k == 0
+                    && let Some(next) = g.items.get(i + 1)
+                    && let Some(run) = p.runs.get(owners[i + 1])
+                    && run.content == Content::Text
+                    && let Some(face) = super::super::latin::metric_face(p, run.face)
+                {
+                    let em = em(i + 1);
+                    let text = &p.text[next.text_range.clone()];
+                    let [left, ..] =
+                        super::super::latin::protrusion(face, text, em * f64::from(scale));
+                    after.width = (after.width - em * f64::from(left) / 10_000.).max(0.);
+                }
+                if let Some((end, sep)) = p.composition.term_end
+                    && end == item.text_range.start
+                    && let Some(item) = &p.composition.item
+                {
+                    // jsclasses uses a left-aligned label box. Its natural
+                    // width wins when it is wider than the hanging margin.
+                    after.width =
+                        (f64::from(item.left / scale) - sum.width).max(f64::from(sep / scale));
+                }
                 Other
             }
             Content::Object(obj) => {
@@ -567,9 +824,24 @@ pub(in super::super) fn layout(
         } else {
             None
         };
-        let mut penalty = 0.;
+        // The break before amsthm's end-of-proof box has penalty 9999.
+        // Its stretch and the following rule box are a single suffix.
+        // Cutting between them would put a detached square at the left.
+        let mut penalty = match run.content {
+            Content::Glue(k) if p.glues[k].keep => {
+                if i > 0
+                    && matches!(p.runs[owners[i - 1]].content,
+                    Content::Glue(n) if p.glues[n].keep && p.glues[n].stretch.limit.is_none())
+                {
+                    f64::INFINITY
+                } else {
+                    9_999. * 9_999.
+                }
+            }
+            _ => 0.,
+        };
         let after_label = class == Open && item_start == Some(item.text_range.start);
-        let before = if after_label && p.composition.xe {
+        let mut before = if after_label && p.composition.xe {
             // xeCJK removes the opening mark's actual left bearing at a
             // paragraph boundary. IPAex's corner and round brackets have
             // different bearings, even though both are full-width.
@@ -600,11 +872,11 @@ pub(in super::super) fn layout(
             use super::super::MathBreak::*;
             let w = f64::from(cut.space()) * unit / 1000.;
             let (stretch, shrink, cost) = match cut {
-                Relation(_) => (w, 0., 500.),
-                Binary(_) => (w * 0.5, w, 700.),
-                Wide(_) => (0., 0., 0.),
+                Relation(_) => (w, 0., settings.relation),
+                Binary(_) => (w * 0.5, w, settings.binary),
+                Wide(_) => (0., 0., 0),
             };
-            penalty = cost * cost;
+            penalty = break_cost(cost);
             SpaceBox {
                 width: w,
                 stretch,
@@ -652,6 +924,8 @@ pub(in super::super) fn layout(
             let w = unit
                 * if p.slide_format.is_some_and(|s| s.liberation) {
                     569. / 2048.
+                } else if p.slide_format.is_some_and(|s| s.heros()) {
+                    0.278
                 } else if unit * f64::from(scale) >= 11.5 {
                     0.326
                 } else {
@@ -691,7 +965,13 @@ pub(in super::super) fn layout(
             } else {
                 (prev, class)
             };
-            let before_skip = matches!(run.content, Content::Glue(_)) || right == Space;
+            // amsthm inserts an empty box before its nonbreaking fill.
+            // The preceding punctuation is at the end of that text run,
+            // with no extra JFM half-space before the fill.
+            let before_skip = match run.content {
+                Content::Glue(k) => !(p.glues[k].keep && p.glues[k].stretch.limit.is_none()),
+                _ => right == Space,
+            };
             let after_skip = i > 0
                 && (matches!(p.runs[owners[i - 1]].content, Content::Glue(_)) || left == Space);
             if article
@@ -708,20 +988,36 @@ pub(in super::super) fn layout(
                 boundary
             } else if luaja {
                 right.luatexja(left, zw, 72. / 72.27 / f64::from(scale))
-            } else if let Some(body) = p.composition.lua_skip
-                && left.japanese()
-                && right.japanese()
-            {
+            } else if let Some(body) = p.composition.lua_skip {
                 let mut glue = right.before(left, zw, quad);
                 let body = f64::from(body / scale);
-                // ltjsclasses splits stretch before a full stop and
-                // shrink after it. The glyph itself is half a square.
-                if left == Dot && matches!(right, Ja | Open | Dash | Half) {
-                    glue.shrink = zw * 0.5;
-                    glue.stretch = body * 0.1;
-                } else if glue.width == 0. && (run.points.is_some() || right == Dot) {
-                    glue.stretch = if right == Dot { 0. } else { body * 0.1 };
-                    glue.shrink = body * 0.01;
+                // In LuaTeX-ja's ujis metric the half-em bearing can
+                // shrink all the way to zero. It also inherits the
+                // paragraph's kanjiskip stretch, even next to Latin text
+                // and inline math. A real space is handled by boundary.
+                match (left, right) {
+                    (Dot | Close, Ja | Open | Dash | Half | Latin | Object)
+                    | (Ja | Half | Dash | Latin | Object, Open) => {
+                        glue.width = zw * 0.5;
+                        glue.shrink = glue.width;
+                        glue.stretch = body * 0.1;
+                    }
+                    (Mid, Mid) => glue.shrink = glue.width,
+                    (_, Close | Dot) | (Open, _)
+                        if left.japanese() && right.japanese() && glue.width == 0. =>
+                    {
+                        glue.stretch = 0.;
+                        glue.shrink = body * 0.01;
+                    }
+                    _ if left.japanese()
+                        && right.japanese()
+                        && glue.width == 0.
+                        && run.points.is_some() =>
+                    {
+                        glue.stretch = body * 0.1;
+                        glue.shrink = body * 0.01;
+                    }
+                    _ => {}
                 }
                 glue
             } else if xe_slide && matches!(right, Ja | Half | Dash) {
@@ -738,6 +1034,14 @@ pub(in super::super) fn layout(
                 right.before(left, zw, quad)
             }
         };
+        // The leading theorem and its list label form one natural-width
+        // box. Only the text that follows participates in justification.
+        if item.text_range.start < p.composition.inline_label_end {
+            before.stretch = 0.;
+            before.shrink = 0.;
+            after.stretch = 0.;
+            after.shrink = 0.;
+        }
         sum = sum + before + after;
         metrics.push(Metric {
             class,
@@ -749,7 +1053,7 @@ pub(in super::super) fn layout(
         });
         prev = class;
     }
-    if !any && p.inline_cuts.is_empty() {
+    if !any && p.inline_cuts.is_empty() && !tex_paragraph && !japanese_text {
         return None;
     }
     if p.composition.tabs.is_some()
@@ -789,12 +1093,38 @@ pub(in super::super) fn layout(
             }
         }
     }
-    let mut points = vec![Boundary {
-        end: 0,
-        visible: 0,
-        trim: 0.,
-    }];
+    let mut points = Vec::with_capacity(pieces.len() + 1);
+    points.push(Boundary::default());
     for piece in pieces {
+        if !piece.hard && piece.end < p.composition.inline_label_end {
+            continue;
+        }
+        // amsart's \author@andify prefers the comma before the final
+        // name (penalty -2) to the other separators (-1), and ties AND
+        // to the next name. Keep the actual source and copied spaces.
+        if !piece.hard && !p.article_joins.is_empty() {
+            let pos = p.article_joins.partition_point(|s| s.end < piece.end);
+            if let Some(join) = p.article_joins.get(pos).filter(|r| r.start < piece.end) {
+                if piece.end == join.end && join.len() > 2 {
+                    continue;
+                }
+                if piece.end == join.start + 2
+                    && let Some(next) = metrics.get_mut(g.boundary(piece.end)?)
+                {
+                    next.penalty = if join.len() == 2 { -1. } else { -4. };
+                }
+            }
+        }
+        // U+FFFC admits breaks on both sides. In "$1$-Lipschitz"
+        // the legal discretionary follows the printed hyphen. Keep
+        // math-internal cuts and hard breaks in their original places.
+        if tex_paragraph
+            && !piece.hard
+            && p.text[..piece.end].ends_with('\u{fffc}')
+            && p.text[piece.end..].starts_with(['-', '‐'])
+        {
+            continue;
+        }
         let visible = g.boundary(piece.visible)?;
         // xeCJK cancels the space to the right of a full-width mark
         // exactly at a line break. Inside the line it keeps that glue.
@@ -818,35 +1148,182 @@ pub(in super::super) fn layout(
             visible,
             end: g.boundary(piece.end)?,
             trim,
+            byte: piece.end,
+            visible_byte: piece.visible,
+            hard: piece.hard,
+            // The printed mark is already present. An automatic split
+            // instead has a Dash carrying the width of the inserted ink.
+            hyphenated: article
+                && (!any || japanese_text)
+                && !piece.hard
+                && piece.visible == piece.end
+                && p.text[..piece.end].ends_with(['-', '‐']),
+            dash: None,
         });
+    }
+    if article {
+        identifiers::extend(p, g, &mut points, &mut metrics, scale);
     }
     // Both margins and the sheet's outer width were rounded down for
     // the integral placement grid. Use the original measure for breaks.
-    let correction = p.slide_format.and_then(|s| s.measure()).map_or(0., |w| {
-        let actual = f64::from(w) * 0.001;
-        let grid =
-            f64::from(width) * f64::from(scale) + f64::from(p.composition.side.unwrap_or(0.));
-        let delta = actual - grid;
-        if delta.abs() <= 2.05 {
-            delta / f64::from(scale)
-        } else {
-            0.
+    let correction = p.slide_width_correction(width, scale);
+    // The byline begins with centring glue. The abstract's label is
+    // boxed. Neither exposes a character at the first left margin.
+    let inset = first < width
+        || p.article_title
+        || matches!(
+            p.article_skip,
+            super::super::ArticleSkip::Author | super::super::ArticleSkip::Abstract
+        );
+    let optics = optical::Optics::new(microtype, p, g, owners, &metrics, &em, scale, inset);
+    // LaTeX first tries a paragraph at pretolerance, then at tolerance.
+    // Paying a relation penalty can be necessary to stay in the first
+    // pass. A loose line from a later pass must not beat that solution.
+    // Keep a shared budget for very wide pages and zero-width material.
+    let mut checks = 2_000_000usize;
+    let ordinary = |tolerance| Pass {
+        tolerance,
+        extra: 0.,
+        overhang: 0.,
+        add_hyphens: false,
+    };
+    let justify = article && p.block.align == Alignment::Justify;
+    let stretch = if tex_paragraph {
+        emergency_stretch
+    } else {
+        p.composition.emergency_stretch
+    };
+    let extra = f64::from(stretch / scale);
+    let overhang = match settings.overfull {
+        Overfull::Reflow => 0.,
+        Overfull::Tex if tex_paragraph || japanese_text => f64::INFINITY,
+        Overfull::Auto if tex_paragraph => f64::INFINITY,
+        _ if japanese_text => quad * 0.5,
+        _ => extra / 6.,
+    };
+    // AMS front matter has stretchable side skips. It still uses
+    // discretionaries when the author disables the first pass.
+    let search = justify || p.article_title || p.article_skip == super::super::ArticleSkip::Author;
+    let passes = [
+        (search && settings.pretolerance >= 0)
+            .then_some(ordinary(f64::from(settings.pretolerance))),
+        // Only the last finite-tolerance pass may force a line.
+        search.then_some(Pass {
+            overhang: if extra == 0. { overhang } else { 0. },
+            add_hyphens: division_limit > 0 && settings.hyphen < 10_000,
+            ..ordinary(f64::from(settings.tolerance))
+        }),
+        (justify && (!any || japanese_text) && extra > 0.).then_some(Pass {
+            tolerance: f64::from(settings.tolerance),
+            add_hyphens: false,
+            extra,
+            overhang,
+        }),
+        Some(ordinary(f64::INFINITY)),
+    ];
+    let choices = passes.into_iter().flatten().find_map(|pass| {
+        if pass.add_hyphens
+            && (!any && (extra > 0. || tex_paragraph) || japanese_text)
+            && checks > 0
+        {
+            let default = Hyphenation::default();
+            let patterns = match &p.english {
+                Some(lang) => lang.hyphenation.as_ref(),
+                None => Some(&default),
+            };
+            if let Some(patterns) = patterns {
+                // The class has already uppercased its title. Recover
+                // the pattern input without changing glyph byte offsets.
+                let folded;
+                let words =
+                    if p.article_title || p.article_skip == super::super::ArticleSkip::Author {
+                        folded = p.text.to_ascii_lowercase();
+                        &folded
+                    } else {
+                        &p.text
+                    };
+                let cuts = english::discretionary_points(
+                    patterns, p, words, g, owners, shapers, &em, checks,
+                );
+                checks = checks.saturating_sub(cuts.len());
+                add_discretionaries(&mut points, cuts, |at| {
+                    if owners[at - 1] != owners[at] {
+                        return 0.;
+                    }
+                    let cluster = |i: usize| &p.text[g.items[i].text_range.clone()];
+                    let slot = p.runs[owners[at]].face;
+                    em(at - 1)
+                        * super::super::latin::split_kern(p, slot, cluster(at - 1), cluster(at))
+                });
+            }
         }
-    });
-    let choices = choose(&points, pieces, &metrics, first, width, correction, p)?;
+        choose(
+            &points,
+            &metrics,
+            &optics,
+            first,
+            width,
+            correction,
+            p,
+            pass,
+            settings,
+            division_limit,
+            &mut checks,
+        )
+    })?;
     let mut lines = Vec::new();
     let mut pos = 0.;
     let mut i = 0;
-    while i < pieces.len() {
+    let mut ends = links.iter_mut().peekable();
+    while i + 1 < points.len() {
         let Choice {
             next,
             ratio,
             columns,
             ..
         } = choices[i];
-        let part = &pieces[next - 1];
-        let start = if i == 0 { 0 } else { pieces[i - 1].end };
+        let part = &points[next];
+        let start = points[i].byte;
         let room = if i == 0 { first } else { width };
+        let (ratio, columns, expansion) = if let Some(line) = optics.line(points[i].end, part) {
+            let a = points[i].end;
+            let mut total = metrics[part.visible - 1].sum - (metrics[a].sum - metrics[a].after);
+            total.width -= part.trim;
+            let fill = part.hard || next + 1 == points.len() || !justify;
+            let (left, amount, glue, used) = line.pack(total, f64::from(room) + correction, fill);
+            adjustments.push((left, amount));
+            (glue, used.round().clamp(0., f64::from(room)) as u32, amount)
+        } else {
+            (ratio, columns, 0)
+        };
+        #[cfg(feature = "layout-trace")]
+        if p.article_ink && super::super::layout_trace::enabled() {
+            let a = points[i].end;
+            let b = part.visible;
+            let total = metrics[b - 1].sum - (metrics[a].sum - metrics[a].after);
+            let bp = |v: f64| v * f64::from(scale);
+            // One entry per shaped cluster. A discretionary hyphen
+            // contributes to the width only at the selected boundary.
+            let clusters: Vec<_> = (a..b)
+                .map(|k| {
+                    let m = &metrics[k];
+                    let advance = m.after + if k > a { m.before } else { SpaceBox::default() };
+                    (
+                        g.items[k].text_range.start,
+                        bp(advance.width),
+                        bp(advance.stretch),
+                        bp(advance.shrink),
+                    )
+                })
+                .collect();
+            super::super::layout_trace::record(serde_json::json!({
+                "kind": "break", "start": a, "end": b,
+                "natural": bp(total.width - part.trim), "target": bp(f64::from(room) + correction),
+                "stretch": bp(total.stretch), "shrink": bp(total.shrink),
+                "ratio": ratio, "hyphenated": part.hyphenated, "clusters": clusters,
+                "expansion": expansion, "protrusion": adjustments.last().map_or(0., |m| bp(f64::from(m.0))),
+            }));
+        }
         let first_fill = fills.partition_point(|&k| k < points[i].end);
         let after = fills.partition_point(|&k| k < points[next].visible);
         if first_fill < after {
@@ -855,24 +1332,40 @@ pub(in super::super) fn layout(
             let delta = p
                 .slide_format
                 .map_or(0., |s| f64::from(s.width_delta) * 0.001 / f64::from(scale));
-            let add = (f64::from(room - columns) + delta).max(0.) / (after - first_fill) as f64;
+            let add = (f64::from(room - columns) + delta + correction).max(0.)
+                / (after - first_fill) as f64;
             for &k in &fills[first_fill..after] {
                 metrics[k].after.width += add;
             }
         }
         let columns = if first_fill < after { room } else { columns };
+        if let Some(dash) = &part.dash {
+            hyphens.push((part.visible, dash.glyph.clone()));
+        }
         lines.push(Line {
-            source: start..part.end,
-            visible_end: part.visible,
+            source: start..part.byte,
+            visible_end: part.visible_byte,
             columns,
         });
         for k in points[i].end..points[next].end {
             let m = &metrics[k];
-            let mut advance = m.after.at(ratio);
+            let mut advance = m.after.at(ratio) + optics.extra(k, expansion);
             if k + 1 < points[next].visible {
-                advance += metrics[k + 1].before.at(ratio);
-            } else if k + 1 == points[next].visible {
-                advance -= points[next].trim;
+                let gap = metrics[k + 1].before.at(ratio);
+                if gap > 0. && ends.peek().is_some() {
+                    while let Some(link) = ends.next_if(|link| link.glyphs.end <= k + 1) {
+                        if link.glyphs.end == k + 1 {
+                            let edge = (pos + advance.max(0.)).round() as u64;
+                            link.trailing = ((pos + (advance + gap).max(0.)).round() as u64)
+                                .saturating_sub(edge);
+                        }
+                    }
+                }
+                advance += gap;
+            } else if k + 1 == part.visible {
+                // The mark itself is drawn after this glyph. Retain
+                // only its pair adjustment in the advance to its origin.
+                advance -= part.trim + part.dash.as_ref().map_or(0., |d| f64::from(d.width));
             }
             pos += advance.max(0.);
             let x = pos.round() as u64;
@@ -934,7 +1427,10 @@ where
                 0.
             };
             let mut width = body - indent;
-            if let Some(label) = p.end_label.as_deref() {
+            if let Some(label) = p.end_label.as_deref()
+                && p.ams_fields().is_none()
+                && !p.ams_equation()
+            {
                 let (_, advance) =
                     p.composition
                         .display_label(label, shapers, g.settings.size, units)?;
@@ -945,7 +1441,7 @@ where
                 && object.width as f32 * pt / 1000. / units > width - 0.001
             {
                 let limit = if let Some(eq) = p.equation.as_ref() {
-                    eq.max_em(body - indent, width) * units
+                    eq.max_em(body - indent, width, p.elastic_display()) * units
                 } else {
                     (width - 0.02) * units * 1000. / object.width as f32
                 };

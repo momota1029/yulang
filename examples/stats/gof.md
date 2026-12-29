@@ -8,7 +8,7 @@
 分布には [`ContinuousLaw`](README.md) を実装した値を渡す。
 次の例では母分布が事前に指定されている。
 
-```yulang
+```yuami
 use std::stats::laws::*
 use std::stats::methods::*
 
@@ -42,7 +42,7 @@ say: x.cdf_distances law
 
 ### 作図用の座標
 
-```yulang
+```yuami
 use std::stats::methods::*
 use std::stats::laws::*
 use std::stats::gof::*
@@ -66,7 +66,7 @@ say: x.qq_samples (ppoints 4) [1,4,6,9]
 
 ## 平均と分散が未知の場合の正規性検定　`std::stats::normality`
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [1,3,4,2,5,9,5,4,2,1]

@@ -5,6 +5,8 @@
 use super::*;
 
 mod binders;
+#[cfg(test)]
+mod origins;
 mod spreads;
 #[cfg(test)]
 mod structural;
@@ -16,7 +18,7 @@ impl Graph {
         let mut values: Vec<_> = self
             .ports
             .iter()
-            .map(|p| p.lower != Bound::default())
+            .map(|p| p.top || p.lower != Bound::default())
             .collect();
         let mut tails = vec![false; self.rows.len()];
         self.family_roots(|i| values[i] = true);
@@ -164,13 +166,79 @@ impl Graph {
     // Retain the function parameters feeding these occurrences, but do
     // not publish unrelated obligations as part of a member's type.
     pub(in super::super) fn selection_types(&self, ports: &[Id]) -> Option<Vec<Ty>> {
+        let env = self.selection_boundary(ports, None)?;
+        Some(ports.iter().map(|&id| env.read(self, id, true)).collect())
+    }
+
+    // A closure-local free parameter may occur only in the result
+    // of a mapper, not on any exported arrow. Keep its dependency
+    // across calls without generalizing a concrete item again.
+    pub(super) fn selection_reply(
+        &self,
+        input: Id,
+        output: Id,
+        inputs: columns::SelectionInputs,
+    ) -> Option<(Ty, Option<Id>)> {
+        let free = self.leaf(input) && self.receiver_bound(self.value_root(input)) == Bound::NEVER;
+        let mut env = self.selection_boundary(&[output], free.then_some(input))?;
+        // A structural projection may already be supplied through the
+        // item or another input. Only name a missing source. Check all
+        // original sources before installing any of the new labels.
+        let free_paths: Vec<_> = inputs
+            .labels
+            .iter()
+            .filter_map(|(&id, &var)| {
+                let mut provided = false;
+                env.walk.borrow_mut().values(self, id, |p| {
+                    provided |= env.values.contains_key(&p) || self.ports[p].lower != Bound::NEVER;
+                });
+                (!provided).then_some((id, var))
+            })
+            .collect();
+        for (id, var) in free_paths {
+            env.values.insert(id, vec![var]);
+            #[cfg(test)]
+            env.sources.insert(id, vec![id]);
+        }
+        // ColumnCaptures.paths_iff. At a lexical boundary use the
+        // binding available in the closure. Earlier inputs to that
+        // binding can be absent, even when other paths still use them.
+        let mut stops = inputs.captures;
+        stops.retain(|p| !env.values.contains_key(p));
+        if !stops.is_empty() {
+            for &id in &stops {
+                env.values.insert(id, vec![id]);
+                #[cfg(test)]
+                env.sources.insert(id, vec![id]);
+            }
+            env.captures = Some(Box::new(stops));
+        }
+        #[cfg(test)]
+        {
+            env.mapper = true;
+        }
+        let variable = if free && let Ty::Input(i, _) = env.read(self, input, false) {
+            Some(i)
+        } else {
+            None
+        };
+        Some((env.read(self, output, true), variable))
+    }
+
+    fn selection_boundary(&self, ports: &[Id], input: Option<Id>) -> Option<Boundary> {
         let mut env = Boundary::default();
         let mut left = self.projection_budget();
-        for &root in self.members.iter().chain(ports) {
+        for &root in &self.members {
             env.scan(self, root, true, &mut left, 0)?;
         }
+        if let Some(input) = input {
+            env.scan(self, input, false, &mut left, 0)?;
+        }
+        for &port in ports {
+            env.scan(self, port, true, &mut left, 0)?;
+        }
         env.correlate(self);
-        Some(ports.iter().map(|&id| env.read(self, id, true)).collect())
+        Some(env)
     }
 
     pub(in super::super) fn argument_demand(&self, port: Id) -> Option<Ty> {
@@ -203,6 +271,17 @@ impl Graph {
         let mut env = Boundary::new(self, root);
         let mut left = self.projection_budget();
         env.scan(self, root, true, &mut left, 0)?;
+        // A list can have a different representative after appending.
+        // Replay every product lower bound at the original weak slot,
+        // even if the caller discards the expression result.
+        if !self.product_bounds.is_empty() {
+            for i in 0..env.shared.leaves.len() {
+                let id = env.shared.leaves[i];
+                if !env.alternatives.contains_key(&id) {
+                    env.scan(self, id, true, &mut left, 0)?;
+                }
+            }
+        }
         for slot in &self.positions {
             env.scan(self, slot.result, false, &mut left, 0)?;
         }
@@ -315,6 +394,7 @@ impl Graph {
             // Do not intern it by the outer arrow alone.
             result_requirements: self.result_calls.is_some().then(|| pending.into()),
             error_lifts: Box::default(),
+            live_variables: false,
             pure_rows: self
                 .pure_rows
                 .iter()
@@ -430,13 +510,17 @@ pub(super) struct Boundary {
     pub(super) shared: shared::Ports,
     counts: std::cell::OnceCell<families::count::Projection>,
     records: HashSet<Id>,
+    indexed: PortSet,
     origins: HashMap<Id, Vec<Id>>,
     spread_scans: spreads::Scans,
     alternatives: HashMap<Id, Vec<Id>>,
+    captures: Option<Box<PortSet>>,
     values: HashMap<Id, Vec<Id>>,
     // Keep source slots in lockstep. folds::group may rename stored IDs.
     #[cfg(test)]
     sources: HashMap<Id, Vec<Id>>,
+    #[cfg(test)]
+    mapper: bool,
     #[cfg(test)]
     reading: structural::Recorder,
     pub(super) tails: HashMap<Id, Vec<Id>>,
@@ -466,10 +550,10 @@ impl Boundary {
 
     // A receiver may depend on an associated item or the result of
     // division. Project it after those variables have been introduced.
-    fn displays(&mut self, g: &Graph, left: &mut usize) -> Option<Vec<(Ty, Formatting)>> {
+    fn displays(&mut self, g: &Graph, left: &mut usize) -> Option<Vec<FormatRequirement>> {
         fn open(t: &Ty) -> bool {
             match t {
-                Ty::Packed(_) => false,
+                Ty::Top | Ty::Packed(_) => false,
                 Ty::Output(ids, _) => !ids.is_empty(),
                 Ty::List(_, item, _, _) | Ty::Enum(_, item) => open(item),
                 Ty::Union(parts) => parts.iter().any(open),
@@ -479,9 +563,10 @@ impl Boundary {
         }
         // A function with many independent receivers should not scan
         // all earlier demands at each use. Keep source order separately.
-        let mut seen = HashMap::<(Formatting, Vec<Id>), Vec<Bound>>::new();
-        let mut demands = Vec::new();
+        let mut seen = HashMap::<(Formatting, Vec<Id>), Vec<(Bound, usize)>>::new();
+        let mut demands = Vec::<FormatRequirement>::new();
         for &(id, role) in &g.displays {
+            let explicit = role == Formatting::Display && g.explicit_display.contains(&id);
             self.scan(g, id, true, left, 0)?;
             let receiver = self.read(g, id, true);
             if !open(&receiver) {
@@ -491,12 +576,17 @@ impl Boundary {
                 && g.displays.len() > 1
             {
                 let bounds = seen.entry((role, ids.clone())).or_default();
-                if bounds.contains(b) {
+                if let Some(&(_, index)) = bounds.iter().find(|(bound, _)| bound == b) {
+                    demands[index].explicit |= explicit;
                     continue;
                 }
-                bounds.push(*b);
+                bounds.push((*b, demands.len()));
             }
-            demands.push((receiver, role));
+            demands.push(FormatRequirement {
+                receiver,
+                role,
+                explicit,
+            });
         }
         Some(demands)
     }
@@ -635,6 +725,15 @@ impl Boundary {
         }
         let requests = || (0..len).map(|i| &g.elements[keep.map_or(i, |indices| indices[i])]);
         for &(_, _, item) in requests() {
+            if g.indexed_inputs.contains_key(&item)
+                || g.products.contains_key(&item) && g.required.contains_key(&item)
+            {
+                // An unresolved Index or Fold can supply a whole row.
+                // Keep its relation to the indexed receiver in the
+                // signature until the caller supplies the actual source.
+                self.scan(g, item, false, left, 0)?;
+                continue;
+            }
             if !g.leaf(item) {
                 // A sibling producer can supply the shape of a union.
                 // Only a downstream demand supplies an upper bound.
@@ -671,7 +770,9 @@ impl Boundary {
                 let Ty::Output(inputs, lower) = self.read(g, source, true) else {
                     return None;
                 };
-                if inputs.is_empty() || (lower != Bound::NEVER && key.is_none()) {
+                if (inputs.is_empty() && !g.fixed_receiver(lower, key.as_ref()))
+                    || (lower != Bound::NEVER && key.is_none())
+                {
                     return None;
                 }
                 (inputs, lower)
@@ -723,6 +824,10 @@ impl Boundary {
                 item,
                 upper: if g.leaf(item) {
                     g.ports[item].upper.map(ItemBound::Scalar)
+                } else if self.indexed.contains(&item) || g.products.contains_key(&item) {
+                    Some(ItemBound::Views(smallvec::smallvec![Arc::new(
+                        self.read(g, item, false)
+                    )]))
                 } else {
                     let (head, _) = g.variants.get(&item)?;
                     if key.is_none()
@@ -844,6 +949,9 @@ impl Boundary {
                 self.scan(g, *item, pos, left, depth + 1)?;
             }
         } else if let Some(&item) = g.lists.get(&i) {
+            if g.indexed_inputs.contains_key(&i) {
+                self.indexed.insert(i);
+            }
             // A fixed element type contributes its lower bound, never
             // a free parameter in the result of concatenation.
             if pos || g.ports[item].upper != Some(g.ports[item].lower) {
@@ -1015,16 +1123,35 @@ impl Boundary {
         let mut lower = Bound::default();
         #[cfg(test)]
         let mut visited = Vec::new();
-        self.walk.borrow_mut().values(g, g.value_root(i), |k| {
+        let add = |k: Id| {
             #[cfg(test)]
             visited.push(k);
             if let Some(ids) = self.values.get(&k) {
                 vars.extend_from_slice(ids);
             }
             lower = lower.join(g.ports[k].lower);
-        });
+        };
+        if let Some(stops) = &self.captures {
+            visit(
+                g.value_root(i),
+                |p| {
+                    if stops.contains(&p) {
+                        &[]
+                    } else {
+                        &g.ports[p].before
+                    }
+                },
+                add,
+            );
+        } else {
+            self.walk.borrow_mut().values(g, g.value_root(i), add);
+        }
         vars.sort();
         vars.dedup();
+        #[cfg(test)]
+        if self.mapper {
+            origins::capture(g, i, &self.values, self.captures.as_deref(), &vars, lower);
+        }
         #[cfg(test)]
         if let Some(query) = routes::observations::scc::scalar(
             g,
@@ -1110,8 +1237,31 @@ impl Boundary {
             self.reading.returned(self, g, i, pos, &ty);
             return ty;
         }
+        self.read_open(g, i, pos)
+    }
+
+    // The members of a join, exposing the parameters of a constructor that
+    // several of them share. A closed block has no slots to join.
+    fn read_member(&self, g: &Graph, ids: &[Id], i: Id) -> Ty {
+        let head = |id: &Id| g.variants.get(id).map(|(head, _)| head);
+        if head(&i).is_some_and(|x| {
+            joins::by_slot(x)
+                && ids
+                    .iter()
+                    .any(|j| *j != i && head(j).is_some_and(|y| x.owner == y.owner))
+        }) {
+            #[cfg(test)]
+            self.reading.enter(g);
+            return self.read_open(g, i, true);
+        }
+        self.read(g, i, true)
+    }
+
+    fn read_open(&self, g: &Graph, i: Id, pos: bool) -> Ty {
         let p = &g.ports[i];
-        let ty = if let Some(a) = p.arrow {
+        let ty = if pos && p.top {
+            Ty::Top
+        } else if let Some(a) = p.arrow {
             let mut arguments = Box::default();
             let result = if pos {
                 if let Some(&action) = g.computations.get(&a.input) {
@@ -1148,6 +1298,7 @@ impl Boundary {
             Ty::Arrow(
                 Arc::new(self.read(g, a.input, !pos)),
                 Arc::new(ArrowRows {
+                    block_document: pos && g.is_block_document(i),
                     output_record_presence: if pos {
                         g.record_result_view(a.output)
                     } else {
@@ -1186,24 +1337,57 @@ impl Boundary {
             Ty::Enum(head.clone(), Box::new(payload))
         } else if let Some(&center) = g.lists.get(&i) {
             let upper = g.ports[center].upper;
-            // An input annotated list (opt 'a) has an input at the
-            // payload too. Exporting it as a fresh covariant output
-            // would leave 'a disconnected when the caller supplies x.
-            let input_option = !pos
+            // A list input demands the arguments of its declared element
+            // type. Exporting these as outputs would allow a call to
+            // supply the right family with the wrong payload type.
+            let input_variant = !pos
                 && g.enum_sites.get(&center) == Some(&false)
-                && g.variants
-                    .get(&center)
-                    .is_some_and(|(head, _)| g.option_head(head));
-            // Each component of an input tuple is also an independent
-            // argument. Export its input identity, so that reopening
-            // list (a, b) -> t a b keeps both links to the result.
-            let input_tuple = !pos
+                && g.variants.get(&center).is_some_and(|(head, _)| {
+                    head.owner == Nominal::Symbols || head.list_input_payload()
+                });
+            // Each projected component is an independent input. A
+            // pattern may test an optional field of a required row.
+            // A declared record, on the other hand, fixes the complete
+            // invariant row including its presence and width.
+            let input_product = !pos
                 && g.required.contains_key(&center)
-                && !g.provided.contains(&center)
-                && g.products
-                    .get(&center)
-                    .is_some_and(|fields| product::tuple(fields));
-            let mut item = self.read(g, center, !(input_option || input_tuple));
+                && (!g.provided.contains(&center)
+                    || g.declared_record_presence.contains_key(&center));
+            // An inner list still has the polarity of the outer reader.
+            let nested_input = !pos && g.lists.contains_key(&center);
+            let mut item = self.read(g, center, !(input_variant || input_product || nested_input));
+            // Carry declared presence through either side of the list
+            // boundary. A negative row also supplies fixed fields, including
+            // top and scalar components inside tuples. A positive literal
+            // can have a projected product without a corresponding row.
+            if matches!(item, Ty::Product(..))
+                && (!pos || g.declared_record_presence.contains_key(&center))
+            {
+                let mut work = vec![(center, &mut item)];
+                while let Some((port, ty)) = work.pop() {
+                    let p = &g.ports[port];
+                    if !pos && p.top {
+                        *ty = Ty::Top;
+                    } else if !pos
+                        && p.annotated
+                        && p.lower != Bound::NEVER
+                        && p.upper == Some(p.lower)
+                    {
+                        *ty = Ty::Output(Vec::new(), p.lower);
+                    } else if let Ty::List(inner, child, ..) = ty {
+                        // A list field can itself carry a declared row.
+                        work.push((*inner, child));
+                    } else if let Ty::Product(fields, layout) = ty {
+                        layout.declaration = g.declared_record_presence.get(&port).cloned();
+                        for (key, field) in fields {
+                            if let Some(child) = g.products.get(&port).and_then(|row| row.get(key))
+                            {
+                                work.push((*child, field));
+                            }
+                        }
+                    }
+                }
+            }
             if let Ty::Output(vars, lower) = &mut item {
                 if upper == Some(*lower) {
                     vars.clear();
@@ -1213,7 +1397,49 @@ impl Boundary {
                     vars.push(center);
                 }
             }
-            Ty::List(center, Box::new(item), upper, g.family(i))
+            // An array producer (including []) may reach a parameter
+            // through a write. Only a downstream array demand can require
+            // that head from the caller. Preserve the lower bound when
+            // reopening an otherwise unconstrained input (§4b.1).
+            let kind = if self.indexed.contains(&i) {
+                // Retain only transfers visible in this signature. Two
+                // receivers can share an element center without sharing
+                // the head of the sequence containing that element.
+                let mut sources = Vec::new();
+                visit(
+                    i,
+                    |j| g.indexed_inputs.get(&j).map_or(&[], ProductLinks::as_slice),
+                    |j| {
+                        if i != j && self.indexed.contains(&j) {
+                            sources.push(j);
+                        }
+                    },
+                );
+                ListHead::Indexed {
+                    site: i,
+                    sources: sources.into_boxed_slice(),
+                }
+            } else {
+                let kind = match g.family(i) {
+                    // In [[], xs], [] supplies an array lower bound to
+                    // the literal's element. Reopening an indexed write
+                    // must not turn the element into an array demand.
+                    Container::Array
+                        if (!pos || g.ports[i].literal_center) && !g.ports[i].array_required =>
+                    {
+                        Container::Literal
+                    }
+                    kind => kind,
+                };
+                let origin = if upper.is_some() || g.declared_record_presence.contains_key(&center)
+                {
+                    ItemOrigin::Declaration
+                } else {
+                    g.ports[center].item_origin
+                };
+                ListHead::Known(kind, origin)
+            };
+            Ty::List(center, Box::new(item), upper, kind)
         } else if let Some(fields) = g.products.get(&i) {
             let retain_field_view = pos
                 && g.declared_record_presence.contains_key(&i)
@@ -1237,6 +1463,8 @@ impl Boundary {
                     id: i,
                     enum_parameters: None,
                     retain_field_view,
+                    input: !pos,
+                    declaration: None,
                     open: g.open_records.contains(&i),
                     spread: g.spreads.get(&i).filter(|_| pos).map(|s| {
                         Box::new(product::Spread {
@@ -1268,7 +1496,7 @@ impl Boundary {
                 if !vars.is_empty() || lower != Bound::default() {
                     parts.push(Ty::Output(vars, lower));
                 }
-                parts.extend(ids.iter().map(|&id| self.read(g, id, true)));
+                parts.extend(ids.iter().map(|&id| self.read_member(g, ids, id)));
                 Ty::join(parts)
             } else {
                 Ty::Output(vars, lower)

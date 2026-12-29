@@ -119,10 +119,15 @@ mod columns;
 mod equality;
 mod items;
 mod packed;
+mod segments;
 pub(super) use items::{Entry, Items};
 pub(super) use packed::Packed;
+pub(super) use segments::{Run, Segment, length as segments_length};
 pub(super) mod pattern;
-pub(super) use columns::{Columns, shape as row_shape};
+pub(super) use columns::{
+    Columns, Completion, RecordLayout, has_optional_field, has_record_view, opaque_shape,
+    shape as row_shape,
+};
 
 // A monomorphic operation has already fixed the element representation.
 // A builder can instead select it once, before its first use (§6.5).
@@ -130,6 +135,9 @@ pub(super) use columns::{Columns, shape as row_shape};
 pub(super) enum Writer {
     Fixed(Base),
     Build(usize),
+    // The widening copy at an immutable list binding preserves length.
+    // Other aliases include update slots, such as a fold accumulator.
+    View(usize),
     // An immutable result known to have length zero. It still owns
     // its builder and retains a single element center.
     EmptyBuild(usize),
@@ -138,10 +146,19 @@ pub(super) enum Writer {
     Empty,
 }
 
+impl Writer {
+    pub(super) fn builder(self) -> Option<usize> {
+        match self {
+            Self::Build(pc) | Self::View(pc) | Self::EmptyBuild(pc) => Some(pc),
+            Self::Empty | Self::Fixed(_) => None,
+        }
+    }
+}
+
 pub(super) fn ungroup_element(item: Node) -> Check<Node> {
     let mut arg = item;
     while let Ok(group) = one(&arg, K::ParenthesizedTypeGroup) {
-        if product::comma(&group) {
+        if group.first_child().is_none() || product::comma(&group) {
             break;
         }
         arg = one(&group, K::TypeExpression)?;
@@ -154,7 +171,7 @@ pub(super) fn element_type(
     ty: &Node,
     apply: &Node,
 ) -> Check<Base> {
-    if !tokens(ty).map(|t| t.kind()).eq([K::Identifier]) || identifier(ty)? != "list" {
+    if !has_tokens(ty, [K::Identifier]) || identifier(ty)? != "list" {
         return Err(mismatch(ty));
     }
     let item = ungroup_element(one(apply, K::TypeExpression)?)?;
@@ -162,7 +179,7 @@ pub(super) fn element_type(
 }
 
 pub(super) fn scalar_element(types: &super::super::declarations::Scope, arg: &Node) -> Check<Base> {
-    if arg.first_child().is_some() || !tokens(arg).map(|t| t.kind()).eq([K::Identifier]) {
+    if !super::super::aliases::atomic(arg) || !has_tokens(arg, [K::Identifier]) {
         return Err(unsupported(arg));
     }
     types
@@ -171,38 +188,97 @@ pub(super) fn scalar_element(types: &super::super::declarations::Scope, arg: &No
         .ok_or_else(|| unsupported(arg))
 }
 
-impl Driver<'_> {
-    // Resolve only the installed declaration; a lexical std module
-    // always takes precedence, even when it has the same path.
-    pub(super) fn is_list_annotation(&self, ty: &Node) -> bool {
-        self.list_head(ty, false)
+// Resolve only the installed declaration. A lexical std takes precedence,
+// including while lowering the checked source to CPS.
+fn list_head(
+    lib: &Prelude,
+    link: Option<&super::super::modules::Link>,
+    ty: &Node,
+    numeric: bool,
+) -> bool {
+    let green = ty.green();
+    let Some(name) = identifier_token(&green, ty.kind()) else {
+        return false;
+    };
+    if name == "list"
+        || lib.standard_entry && (name == "array" || numeric && matches!(name, "vec" | "mat"))
+    {
+        return has_tokens(ty, [K::Identifier]);
     }
+    name == "std" && linked::standard_type_path(lib, link, ty, ["data", "list", "list"], true)
+}
 
-    fn list_head(&self, ty: &Node, numeric: bool) -> bool {
-        let green = ty.green();
-        let Some(name) = identifier_token(&green, ty.kind()) else {
-            return false;
-        };
-        if name == "list"
-            || self.lib.standard_entry
-                && (name == "array" || numeric && matches!(name, "vec" | "mat"))
-        {
-            return tokens(ty).map(|t| t.kind()).eq([K::Identifier]);
-        }
-        name == "std" && self.standard_type_path(ty, ["data", "list", "list"], true)
+pub(super) fn list_argument(
+    lib: &Prelude,
+    link: Option<&super::super::modules::Link>,
+    ty: &Node,
+    numeric: bool,
+) -> Option<Node> {
+    if !list_head(lib, link, ty, numeric) {
+        return None;
+    }
+    let mut parts = ty.children().peekable();
+    parts.next_if(|p| p.kind() == K::BracketRow);
+    while parts.next_if(|p| p.kind() == K::TypePathTail).is_some() {}
+    match (parts.next(), parts.next()) {
+        (Some(arg), None) if arg.kind() == K::TypeApplyArgument => Some(arg),
+        _ => None,
+    }
+}
+
+impl Driver<'_> {
+    pub(super) fn is_list_annotation(&self, ty: &Node) -> bool {
+        list_head(self.lib, self.link, ty, false)
     }
 
     pub(super) fn annotation_list_argument(&self, ty: &Node) -> Check<Node> {
-        if !self.list_head(ty, true) {
-            return Err(unsupported(ty));
+        list_argument(self.lib, self.link, ty, true).ok_or_else(|| unsupported(ty))
+    }
+
+    // Resolve a parameterless list, array or option alias in the
+    // declaration's scope before reading the item or the payload.
+    pub(super) fn declared_column(&self, ty: &Node) -> Option<Node> {
+        if !super::super::aliases::atomic(ty) {
+            return None;
         }
-        let mut parts = ty.children().peekable();
-        parts.next_if(|p| p.kind() == K::BracketRow);
-        while parts.next_if(|p| p.kind() == K::TypePathTail).is_some() {}
-        match (parts.next(), parts.next()) {
-            (Some(arg), None) if arg.kind() == K::TypeApplyArgument => Ok(arg),
-            _ => Err(unsupported(ty)),
+        let declared = self.types_at(ty).aliases.declared_at(ty)?;
+        if list_argument(self.lib, self.link, &declared, false).is_none() {
+            self.option_column_argument(&declared)?;
         }
+        Some(declared)
+    }
+
+    pub(super) fn top_list_annotation(&self, ty: &Node) -> bool {
+        self.is_list_annotation(ty)
+            && self
+                .annotation_list_argument(ty)
+                .and_then(|arg| one(&arg, K::TypeExpression))
+                .and_then(ungroup_element)
+                .is_ok_and(|item| self.denotes_top(&item))
+    }
+
+    pub(super) fn structural_list_annotation(&self, ty: &Node) -> bool {
+        let Some(arg) = list_argument(self.lib, self.link, ty, false) else {
+            return false;
+        };
+        let Ok(item) = one(&arg, K::TypeExpression).and_then(ungroup_element) else {
+            return false;
+        };
+        let aliases = &self.types_at(&item).aliases;
+        self.denotes_top(&item)
+            || aliases.unit(&item)
+            // A nested list has a full element annotation, not a scalar tag.
+            || self.is_list_annotation(&item)
+            || self.declared_column(&item).is_some()
+            || self.closed_record_owner(&item).is_some()
+            || self.option_column_argument(&item).is_some()
+            || aliases.record(&item, false).is_some()
+            || aliases
+                .plain_at(&item)
+                .as_ref()
+                .unwrap_or(&item)
+                .children()
+                .any(|n| matches!(n.kind(), K::NamedRecordType | K::ParenthesizedTypeGroup))
     }
 
     pub(super) fn annotation_scalar_element(&self, ty: &Node) -> Check<Base> {
@@ -220,9 +296,7 @@ impl Driver<'_> {
 
     pub(super) fn view_input(&mut self, xs: Data, site: &Node) -> Check<Data> {
         match self.list_input(xs) {
-            value @ (Data::List(_) | Data::Packed(_) | Data::Columns(_) | Data::Sequence(_)) => {
-                Ok(value)
-            }
+            value if value.is_sequence() => Ok(value),
             _ => Err(mismatch(site)),
         }
     }
@@ -274,7 +348,7 @@ impl Driver<'_> {
                     merge(tag(*a), tag(*b))
                 }
                 ListOp::Concat(ids) => ids.iter().copied().map(tag).fold(None, merge),
-                ListOp::Lengths(_) => Some(Base::Int),
+                ListOp::Lengths(_) | ListOp::FieldPresence { .. } => Some(Base::Int),
                 _ => None,
             }
         } else {
@@ -317,7 +391,8 @@ impl Driver<'_> {
             }
             let spread = self.expr(env, &one(&item, K::OperatorChain)?)?;
             let part = match self.list_input(spread) {
-                seq @ (Data::Sequence(_) | Data::Columns(_)) => seq,
+                seq @ (Data::Sequence(_) | Data::Columns(_) | Data::Segments(_)) => seq,
+                Data::List(items) if items.owner().is_none() => Data::List(items),
                 Data::Range(range) => {
                     let flow::Range {
                         start,
@@ -348,11 +423,22 @@ impl Driver<'_> {
         // has the same invariant element type as in the input.
         let mut flatten = |i| self.emit_list(ListOp::Flatten(i), Expr::Read(i + 1));
         match result {
+            Data::List(items) => Ok(Data::List(items.rebuild(items.to_vec()))),
+            Data::Segments(mut parts) => {
+                // A spread constructs a fresh outer array even with
+                // just one boxed source. Start its length provenance
+                // here, as Flatten does for scalar and product columns.
+                if let Some(last) = Rc::make_mut(&mut parts).last_mut() {
+                    let end = self.push(Expr::Read(last.end + 1), Event::Private);
+                    last.end = self.slot(end);
+                }
+                Ok(Data::Segments(parts))
+            }
             Data::Sequence(i) => Ok(Data::Sequence(flatten(i))),
             Data::Columns(cols) => {
+                // ArrayVariance.append_bounds_iff. Each column is a
+                // fresh builder. The source supplies lower bounds only.
                 let slots: Rc<[usize]> = cols.iter().copied().map(flatten).collect();
-                self.list_links
-                    .extend(cols.iter().copied().zip(slots.iter().copied()));
                 Ok(Data::Columns(Columns {
                     shape: cols.shape,
                     slots,
@@ -362,7 +448,7 @@ impl Driver<'_> {
         }
     }
 
-    fn literal_part(&mut self, mut pending: Vec<Data>, site: &Node) -> Check<Data> {
+    pub(super) fn literal_part(&mut self, mut pending: Vec<Data>, site: &Node) -> Check<Data> {
         if let Some(cols) = self.pack_columns(&mut pending, site)? {
             return Ok(Data::Columns(cols));
         }
@@ -372,7 +458,10 @@ impl Driver<'_> {
                 Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_) | Data::Never(_)
             )
         }) {
-            return Ok(Data::List(Items::new(pending, None)));
+            return Ok(Data::List(Items::literal(
+                pending,
+                self.decisions.top_lists.get(site).cloned(),
+            )));
         }
         self.pack(pending, site).map(Data::Sequence)
     }
@@ -382,39 +471,33 @@ impl Driver<'_> {
             return Ok(right);
         };
         self.align_columns(&mut left, &mut right);
+        // §6.5. Both scalar and product spreads construct a fresh
+        // literal. Only the public + links its operands to the result.
+        let mut append = |a, b| self.emit_list(ListOp::Append(a, b), center(&[a, b]));
         match (left, right) {
-            (Data::Sequence(a), Data::Sequence(b)) => {
-                // A scalar spread builds a new literal with its own parameter.
-                Ok(Data::Sequence(
-                    self.emit_list(ListOp::Append(a, b), center(&[a, b])),
-                ))
-            }
+            (Data::Sequence(a), Data::Sequence(b)) => Ok(Data::Sequence(append(a, b))),
             (Data::Columns(a), Data::Columns(b)) if a.shape == b.shape => {
                 let slots = a
                     .iter()
                     .zip(b.iter())
-                    .map(|(&x, &y)| self.append_list(x, y))
+                    .map(|(&x, &y)| append(x, y))
                     .collect();
                 Ok(Data::Columns(Columns {
                     shape: a.shape,
                     slots,
                 }))
             }
-            _ => Err(mismatch(site)),
+            (a, b) => self.append_items(&a, &b, site),
         }
     }
 
     pub(super) fn pack(&mut self, items: Vec<Data>, site: &Node) -> Check<usize> {
         // Retain the representation of a homogeneous literal for the
         // same dictionary dispatch as a list with a pinned center.
-        let tag = if !self.attached.list_keys {
-            None
-        } else {
-            items
-                .first()
-                .and_then(Data::upper_tag)
-                .filter(|t| items.iter().all(|x| x.upper_tag() == Some(*t)))
-        };
+        let tag = items
+            .first()
+            .and_then(Data::upper_tag)
+            .filter(|t| items.iter().all(|x| x.upper_tag() == Some(*t)));
         let ids = items
             .into_iter()
             .map(|v| match v {
@@ -450,7 +533,9 @@ impl Driver<'_> {
     // on a later iteration. Such a slot cannot inherit this fact.
     fn empty_result(&self, op: &ListOp) -> bool {
         match op {
-            ListOp::Half { source: i, .. } | ListOp::Trim { source: i, .. } => self.known_empty(*i),
+            ListOp::FieldPresence { source: i, .. }
+            | ListOp::Half { source: i, .. }
+            | ListOp::Trim { source: i, .. } => self.known_empty(*i),
             ListOp::Append(a, b) | ListOp::Select { yes: a, no: b, .. } => {
                 self.known_empty(*a) && self.known_empty(*b)
             }
@@ -478,13 +563,36 @@ impl Driver<'_> {
         matches!(self.list_writer(i), Some(Writer::Empty))
     }
 
+    pub(super) fn mark_list_view(&mut self, value: &Data) {
+        let Some(first) = arrays::Uses::sequence_register(value) else {
+            return;
+        };
+        if let Event::List {
+            writer: Some(w), ..
+        } = &mut self.publish[first]
+            && let Writer::Build(pc) = *w
+        {
+            *w = Writer::View(pc);
+        }
+    }
+
     pub(super) fn bind_list(&mut self, i: usize, body: &Node) -> Data {
         let literal = super::super::expressions::strip(body)
             .and_then(|chain| single(&chain))
             .is_ok_and(|n| matches!(n.kind(), K::ListExpression | K::IdentifierExpression));
         // Bare [] and its aliases remain schemes. An application returning
         // an empty list has its own single weak center (§4.7).
-        if self.list_writer(i).is_none() || (!literal && self.general_empty(i)) {
+        if !literal && self.general_empty(i) {
+            // The new binding is monomorphic, but it still has length
+            // zero. Set the fact here, before any subsequent allocation
+            // of mutable slots by copy_list.
+            let pc = self.steps.len();
+            let to = self.copy_list(i);
+            if let Event::List { writer, .. } = &mut self.publish[to] {
+                *writer = Some(Writer::EmptyBuild(pc));
+            }
+            Data::Sequence(to)
+        } else if self.list_writer(i).is_none() {
             Data::Sequence(self.copy_list(i))
         } else {
             Data::Sequence(i)
@@ -503,7 +611,7 @@ impl Driver<'_> {
         match self.list_writer(i)? {
             Writer::Empty => None,
             Writer::Fixed(base) => Some(base),
-            Writer::Build(pc) | Writer::EmptyBuild(pc) => {
+            Writer::View(pc) | Writer::Build(pc) | Writer::EmptyBuild(pc) => {
                 let Step::List(writer) = &self.steps[pc] else {
                     unreachable!("list writer")
                 };
@@ -525,7 +633,7 @@ impl Driver<'_> {
             i = self.emit_list(ListOp::Alias(i), Expr::Read(i + 1));
             self.list_links.push((from, i));
         }
-        let Some(Writer::Build(pc) | Writer::EmptyBuild(pc)) = self.list_writer(i) else {
+        let Some(pc) = self.list_writer(i).and_then(Writer::builder) else {
             unreachable!("unconstrained list builder")
         };
         self.list_roots.push((i, target));
@@ -578,15 +686,22 @@ impl Driver<'_> {
         site: &Node,
         arg: &Node,
     ) -> Check<Data> {
-        if matches!(&value, Data::Record(Some(_), _))
+        if self.attached.keyed_receiver(&value)
             && (self.attached.index_method("index") || self.attached.explicit_index().is_some())
         {
             return self.call_dictionary(env, value, "index", key, site, site);
         }
-        let source = self.list_input(value);
         let index = self.scalar_input(key, arg).int(arg)?;
-        match source {
+        self.read_item(value, index, site)
+    }
+
+    // A nonterminal writable index uses the same physical list
+    // representation and checked offsets as an ordinary subscript.
+    pub(super) fn read_item(&mut self, value: Data, index: Expr, site: &Node) -> Check<Data> {
+        match self.list_input(value) {
             Data::Sequence(xs) => Ok(self.list_index(xs, index)),
+            Data::List(items) => self.index_items(&items, index, site),
+            Data::Segments(parts) => self.segment_item(&parts, index, false, site),
             Data::Packed(xs) => {
                 let key = self.slot(index);
                 let op = ListOp::CheckedOffset {
@@ -605,11 +720,32 @@ impl Driver<'_> {
         }
     }
 
+    // DispatchRegisters.Tag.read_pack. Every element of a homogeneous
+    // literal supplied the same key. A candidate used to pin an entire
+    // list (notably after Replace or Concat) is not evidence for a read.
+    fn element_key(&self, mut xs: usize) -> Option<Base> {
+        loop {
+            if let Some(fixed) = self.fixed_list(xs) {
+                return Some(fixed);
+            }
+            let writer = self.list_writer(xs)?;
+            let Step::List(step) = &self.steps[writer.builder()?] else {
+                return None;
+            };
+            match &step.op {
+                ListOp::Pack(_) => return self.list_tag(xs),
+                ListOp::Texts(_) => return Some(Base::Str),
+                ListOp::Alias(src) if matches!(writer, Writer::View(_)) && *src < xs => xs = *src,
+                _ => return None,
+            }
+        }
+    }
+
     pub(super) fn list_index(&mut self, xs: usize, key: Expr) -> Data {
         let key = self.slot(key);
         Data::Inferred(
             self.element(ListOp::Read(xs, key), Expr::Read(xs + 1)),
-            None,
+            self.element_key(xs),
         )
     }
 
@@ -617,7 +753,7 @@ impl Driver<'_> {
         let key = self.slot(key);
         Data::Inferred(
             self.element(ListOp::Walk(xs, key), Expr::Read(xs + 1)),
-            None,
+            self.element_key(xs),
         )
     }
 
@@ -647,6 +783,15 @@ impl Driver<'_> {
     // An unpinned literal [] can be instantiated independently at
     // each use. Never expand a computed list that happens to be empty.
     pub(super) fn align_columns(&mut self, a: &mut Data, b: &mut Data) {
+        self.align_selected_columns(a, b, None);
+    }
+
+    pub(super) fn align_selected_columns(
+        &mut self,
+        a: &mut Data,
+        b: &mut Data,
+        branch: Option<usize>,
+    ) {
         match (&mut *a, &mut *b) {
             (Data::Sequence(i), Data::Columns(xs)) if self.general_empty(*i) => {
                 *a = self.empty_columns(xs.shape.clone());
@@ -655,7 +800,7 @@ impl Driver<'_> {
                 *b = self.empty_columns(xs.shape.clone());
             }
             (Data::Columns(x), Data::Columns(y)) if x.shape != y.shape => {
-                let _ = Columns::align(self, x, y);
+                let _ = Columns::align(self, x, y, branch);
             }
             _ => (),
         }
@@ -698,6 +843,7 @@ impl Driver<'_> {
         let e = self.scalar_input(v, site).scalar(site)?.1;
         let item = self.slot(e);
         let index = self.slot(key);
+        self.weak.replacements.push((item, source));
         self.steps.push(Step::List(Box::new(Instruction {
             to: source,
             cast: None,
@@ -705,6 +851,7 @@ impl Driver<'_> {
                 source,
                 index,
                 item,
+                widen: None,
             },
         })));
         Ok(())

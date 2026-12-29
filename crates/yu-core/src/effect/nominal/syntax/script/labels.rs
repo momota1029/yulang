@@ -145,6 +145,16 @@ pub(super) fn receiver(rest: &[Node]) -> Check<(Option<String>, Receiver, usize)
 }
 
 impl Driver<'_> {
+    /// §3c.4. The act of an exit has no name in a row.
+    pub(super) fn undeclared(&self, op: &rows::Operation) -> Cause {
+        let exit = |m: &Mark| (m.parent, m.op) == (op.parent, op.op);
+        let exits = &self.lib.escapes.operations;
+        Cause::UndeclaredEffect(match exits.iter().find(|(_, m)| exit(m)) {
+            Some((name, _)) => name.clone(),
+            None => op.name.to_string(),
+        })
+    }
+
     pub(super) fn return_to(
         &mut self,
         id: usize,
@@ -153,7 +163,7 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         if self.labels[id].closed {
-            return Err(error(site, Cause::Unhandled(mark.clone())));
+            return Err(self.lib.escapes.unhandled(mark, site));
         }
         self.leave(Some(id), v, site)
     }

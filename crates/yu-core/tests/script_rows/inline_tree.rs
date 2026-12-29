@@ -115,10 +115,11 @@ fn missing_leaf_is_required_at_use_and_declared_rows_bound_both_kinds_of_body() 
         "ready\nask\nlog\nread\n(43|C)\n(A|(43|C))\n(A|(43|C))\n",
     );
     reject(&incomplete, Cause::Unknown("RenderInline".into()));
-    for declared in ["type effects = [log]", "type effects = [joined]"] {
+    for effect in ["log", "joined"] {
+        let declared = format!("type effects = [{effect}]");
         reject(
-            &DOC.replace(declared, "type effects = []"),
-            Cause::InconsistentTypes,
+            &DOC.replace(&declared, "type effects = []"),
+            Cause::UndeclaredEffect(effect.into()),
         );
     }
 }

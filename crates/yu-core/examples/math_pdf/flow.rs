@@ -29,6 +29,7 @@ pub(super) struct Layout<'a> {
 pub(super) fn for_formula_text(bodies: &mut Vec<Vec<u8>>, source: &str) {
     if bodies.len() == 2
         && (super::texts::slide_math(source)
+            || super::texts::ams_text(source)
             || super::texts::sans_text(source)
             || super::texts::japanese_article(source)
                 && (source.contains(r"\tex_italic[")
@@ -56,6 +57,7 @@ pub(super) fn flow_pdf(
     // entries. Only a two-face set has the extension slots available.
     if bodies.len() == 2
         && (super::texts::english_article(&layout.commands)
+            || super::texts::grid_roman(&layout.commands)
             || super::texts::extended(&layout.commands)
             || super::texts::extra_latin(&layout.commands))
         && let Some(roman) = super::fonts::roman(None)
@@ -162,6 +164,7 @@ pub(super) fn flow_pdf(
     if invalid {
         return Err("invalid line segment".into());
     }
+    scene.math_samples = labels.math_samples();
     Ok((scene, bytes))
 }
 

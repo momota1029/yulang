@@ -1,0 +1,207 @@
+//! ParametricCasts. Each rule is checked before any query.
+use super::*;
+
+const BOX: &str = "struct box 'a {value:'a}";
+const UNBOX: &str = "cast(x: box 'a): 'a = x.value";
+const PAIR: &str = "struct pair 'a 'b {first:'a, second:'b}";
+const SAME: &str = "cast(x: pair 'a 'a): 'a = x.first";
+
+fn reject(src: &str, cause: Cause) {
+    let err = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .err()
+        .unwrap_or_else(|| panic!("accepted {src}"));
+    assert_eq!(err.cause, cause, "{src}");
+}
+
+#[test]
+fn abstract_bodies_are_pure_and_uniform_and_target_occurrences_are_bounded() {
+    check(&format!("{UNBOX}\n{BOX}"), &[], &[]);
+    for rule in [
+        "cast(x: 'a): box 'a = box {value:x}",
+        "cast(x: pair 'a 'b): pair 'a 'a = pair {first:x.first, second:x.first}",
+        "cast(x: pair 'a 'b): 'z = x.first",
+        "cast(x: pair 'a 'b): 'a = x.second",
+        "cast(x: box 'a): 'a = 1",
+        "cast(x: box 'a): 'a = x",
+        "cast(x: box 'a): 'a = {say 1; x.value}",
+    ] {
+        reject(&format!("{BOX}\n{PAIR}\n{rule}"), Cause::InconsistentTypes);
+    }
+}
+
+#[test]
+fn simultaneous_direct_overlap_is_rejected_even_without_a_use() {
+    let inner = "cast(x: box int): int = x.value";
+    for rule in [
+        inner.to_owned(),
+        UNBOX.replace("'a", "'b"),
+        "type packed 't = box 't\ncast(x: packed int): int = x.value".into(),
+    ] {
+        for pair in [format!("{rule}\n{UNBOX}"), format!("{UNBOX}\n{rule}")] {
+            reject(&format!("{BOX}\n{pair}"), Cause::InvalidConstruction);
+        }
+    }
+    reject(
+        &format!("{PAIR}\n{SAME}\ncast(x: pair int 'a): int = x.first"),
+        Cause::InvalidConstruction,
+    );
+    // Repeated variables must agree. The last case would need t = list t.
+    for rules in [
+        format!("{BOX}\n{UNBOX}\ncast(x: box int): str = \"x\""),
+        format!("{PAIR}\n{SAME}\ncast(x: pair int str): int = x.first"),
+        format!("{PAIR}\n{SAME}\ncast(x: pair 'a (list 'a)): 'a = x.first"),
+    ] {
+        check(&rules, &[], &[]);
+    }
+}
+
+const CYCLE: &str = "struct packet 'a {inner:'a}
+cast(x: box 'a): packet 'a = packet {inner:x.value}
+cast(x: packet 'a): box 'a = box {value:x.inner}";
+
+#[test]
+fn use_ground_instances_on_both_sides_of_an_application() {
+    let src = format!(
+        r#"{BOX}
+{UNBOX}
+our identity (x:box str): str = x
+my inc (x:int) = x+1
+my f v = box {{value:v}}
+my once:int = f 1
+my twice:int = box {{value:box {{value:2}}}}
+my still_box:box int = box {{value:box {{value:3}}}}
+(once,twice,still_box.value,inc (f 3),identity (f "ok"))"#
+    );
+    check(
+        &src,
+        &[("identity", "box str -> str")],
+        &[r#"(1, 2, 3, 4, "ok")"#],
+    );
+    reject(
+        &format!("{BOX}\n{UNBOX}\nmy bad:int = box {{value:false}}"),
+        Cause::InconsistentTypes,
+    );
+}
+
+#[test]
+fn direct_instances_win_and_cycles_do_not_hide_success_or_failure() {
+    let src = format!("{BOX}\n{CYCLE}");
+    check(
+        &format!("{src}\nmy y:packet int = box {{value:3}}\ny.inner"),
+        &[],
+        &["3"],
+    );
+    reject(
+        &format!("{src}\nmy y:str = box {{value:3}}"),
+        Cause::InconsistentTypes,
+    );
+    let chain = format!("{src}\ncast(x: packet 'a): 'a = x.inner");
+    let query = "my y:int = box {value:44}\ny";
+    check(&format!("{chain}\n{query}"), &[], &["44"]);
+    for direct in [
+        format!("{chain}\ncast(x: box int): int = 57"),
+        format!("{BOX}\ncast(x: box int): int = 57\n{CYCLE}\ncast(x: packet 'a): 'a = x.inner"),
+    ] {
+        check(&format!("{direct}\n{query}"), &[], &["57"]);
+    }
+}
+
+#[test]
+fn fixed_rules_can_grow_and_have_no_arbitrary_chain_cutoff() {
+    let mut src = String::new();
+    for i in 0..=40 {
+        src += &format!("struct item{i} {{value:int}}\n");
+    }
+    for i in 0..40 {
+        let j = i + 1;
+        src += &format!("cast(x: item{i}): item{j} = item{j} {{value:x.value+1}}\n");
+    }
+    src += "my n:item40 = item0 {value:2}\nn.value";
+    check(&src, &[], &["42"]);
+    check(
+        &format!("{BOX}\ncast(x:int): box int = box {{value:x+1}}\nmy y:box int = 2\ny.value"),
+        &[],
+        &["3"],
+    );
+}
+
+#[test]
+fn check_the_entire_closed_source_even_in_an_unused_function() {
+    let declarations = format!("{BOX}\n{UNBOX}\nmy take (n:int) = n");
+    for arg in ["box bool", "box (box bool)"] {
+        for body in ["x", "take x"] {
+            reject(
+                &format!("{declarations}\nour bad (x:{arg}): int = {body}"),
+                Cause::InconsistentTypes,
+            );
+        }
+    }
+    check(
+        &format!(
+            "{declarations}\nmy good (x:box (box int)): int = x\ngood (box {{value:box {{value:3}}}})"
+        ),
+        &[],
+        &["3"],
+    );
+}
+
+#[test]
+fn a_parameter_target_preserves_structural_and_union_boundaries() {
+    let declarations = format!("{BOX}\n{UNBOX}\n{RULES}\nmy u = user_id {{raw:8}}");
+    let pair = "my f b = if b: (u,0) else: (u,1)\nmy p:(int,int) = f false\np";
+    check(&format!("{declarations}\n{pair}"), &[], &["(8, 1)"]);
+    let branches =
+        "my f b = if b: u else: box {value:7}\nmy a:int = f true\nmy b:int = f false\n(a,b)";
+    check(&format!("{declarations}\n{branches}"), &[], &["(8, 7)"]);
+    reject(
+        &format!(
+            "{declarations}\n{}",
+            branches.replace("value:7", "value:false")
+        ),
+        Cause::InconsistentTypes,
+    );
+    for (target, value, expected) in [
+        ("list int", "[1,2]", "[1, 2]"),
+        ("(int,int)", "(3,4)", "(3, 4)"),
+    ] {
+        check(
+            &format!("{declarations}\nmy x:{target} = box {{value:{value}}}\nx"),
+            &[],
+            &[expected],
+        );
+    }
+}
+
+#[test]
+fn imported_instances_use_the_writers_scope() {
+    let ids = "mod ids:
+    our struct box 'a {value:'a}
+    our cast(x:box 'a): 'a = x.value
+    our f (x:box int): int = x";
+    let body = "my v = box {value:7}\nmy q:int = v\n(q,f v)";
+    let types = &[("ids::f", "ids::box int -> int")];
+    check(
+        &format!("{ids}\nuse ids::*\nuse ids::*\n{body}"),
+        types,
+        &["(7, 7)"],
+    );
+    let own = "cast(x:box int): int = 5";
+    check(
+        &format!("{ids}\nuse ids::{{box,f}}\n{own}\n{body}"),
+        types,
+        &["(5, 7)"],
+    );
+    reject(
+        &format!("{ids}\nuse ids::{{box,f}}\n{body}"),
+        Cause::InconsistentTypes,
+    );
+    let duplicate = format!("{ids}\nuse ids::*\n{own}");
+    let err = Prelude::standard()
+        .unwrap()
+        .inspect_script(duplicate.into())
+        .err()
+        .unwrap();
+    assert!(matches!(err.cause, Cause::Ambiguous(_)));
+}

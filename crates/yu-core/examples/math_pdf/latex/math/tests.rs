@@ -1,6 +1,21 @@
 use super::formula;
 
 #[test]
+fn affiliation_numbers_have_no_spurious_text_atom() {
+    let mark = "<msup><mtext/><mn>1</mn></msup>";
+    assert_eq!(formula(mark).unwrap(), "^{1}");
+    assert!(
+        formula(&format!("<mi>x</mi>{mark}"))
+            .unwrap()
+            .ends_with("{}^{1}")
+    );
+    assert_eq!(
+        formula("<msup><mtext>A</mtext><mn>2</mn></msup>").unwrap(),
+        r"\text{A}^{2}"
+    );
+}
+
+#[test]
 fn all_measured_symbols_have_a_tex_spelling() {
     for c in super::super::super::measure::SYMBOLS.chars() {
         let xml = match c {
@@ -22,6 +37,16 @@ fn all_measured_symbols_have_a_tex_spelling() {
 fn a_mapping_colon_is_distinct_from_a_set_condition_or_an_index_range() {
     let map = "<mi>f</mi><mo>:</mo><mi>X</mi><mo>→</mo><mi>Y</mi>";
     assert_eq!(formula(map).unwrap(), r"f \colon X \to Y");
+    let body = "<mi>x</mi><mo>:</mo><mi>x</mi><mo>∈</mo><mi>S</mi>";
+    for set in [
+        format!("<mrow><mo>{{</mo>{body}<mo>}}</mo></mrow>"),
+        format!(
+            "<mrow><mo stretchy='false'>{{</mo><mrow>{body}</mrow><mo stretchy='false'>}}</mo></mrow>"
+        ),
+    ] {
+        let source = formula(&set).unwrap();
+        assert!(source.contains(r"x : x \in S"), "{source}");
+    }
     let range = "<mrow><mn>1</mn><mo>:</mo><mi>k</mi></mrow>";
     let sub = format!("<msub><mi>U</mi>{range}</msub>");
     assert_eq!(formula(&sub).unwrap(), "U_{1 : k}");
@@ -107,6 +132,31 @@ fn ordinary_fences_allow_line_breaks_and_terminate_control_words() {
 }
 
 #[test]
+fn separate_absolute_values_and_ordinary_accents_can_break_at_relations() {
+    let row = "<mo>|</mo><mi>x</mi><mo>|</mo><mo>≤</mo><msqrt><mi>n</mi></msqrt><mo>|</mo><mi>y</mi><mo>|</mo>";
+    assert_eq!(
+        formula(row).unwrap(),
+        r"\lvert x\rvert \leq \sqrt{n} \lvert y\rvert"
+    );
+    assert_eq!(
+        formula(&row.replace('|', "‖")).unwrap(),
+        r"\lVert x\rVert \leq \sqrt{n} \lVert y\rVert"
+    );
+    let root = "<msqrt><mi>n</mi></msqrt>";
+    assert_eq!(
+        formula(&row.replace("<mi>x</mi>", root)).unwrap(),
+        r"\left| \sqrt{n} \right| \leq \sqrt{n} \lvert y\rvert"
+    );
+    let accent = "<mover accent='true'><mi>x</mi><mo stretchy='false'>\u{304}</mo></mover>";
+    assert_eq!(
+        formula(&format!("<mo>(</mo><mi>x</mi><mo>−</mo>{accent}<mo>)</mo>")).unwrap(),
+        r"(x - \bar{x})"
+    );
+    let nested = "<mo>|</mo><mi>x</mi><mo>+</mo><mo>|</mo><mi>y</mi><mo>|</mo><mo>|</mo>";
+    assert_eq!(formula(nested).unwrap(), r"\lvert x + | y |\rvert");
+}
+
+#[test]
 fn scripts_attach_to_ordinary_delimiters_without_reboxing_the_content() {
     let inner = "<msub><mi>T</mi><mi>i</mi></msub><mi>f</mi>";
     let render = |base: &str| {
@@ -134,7 +184,7 @@ fn half_open_intervals_keep_both_fences() {
     for (left, right) in [("[", ")"), ("(", "]")] {
         let row =
             format!("<mrow><mo>{left}</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>{right}</mo></mrow>");
-        assert_eq!(formula(&row).unwrap(), format!(r"{left}0 , 1{right}"));
+        assert_eq!(formula(&row).unwrap(), format!(r"{left}0, 1{right}"));
     }
 }
 
@@ -199,6 +249,44 @@ fn accents_and_notes_use_tex_argument_order() {
     assert_eq!(
         formula("<mover accent='false'><mo>=</mo><mi>i</mi></mover>").unwrap(),
         r"\overset{i}{=}"
+    );
+}
+
+#[test]
+fn display_tables_break_between_rows_without_splitting_inline_math() {
+    let table = concat!(
+        "<mtable columnalign='left'>",
+        "<mtr><mtd><mi>a</mi></mtd></mtr>",
+        "<mtr><mtd><mi>b</mi></mtd></mtr>",
+        "</mtable>"
+    );
+    let cases = format!("<mo>{{</mo>{table}");
+    assert_eq!(
+        super::display_cell(&cases).unwrap(),
+        r"\begin{cases}
+{a} \\
+{b}
+\end{cases}"
+    );
+    assert_eq!(
+        formula(&cases).unwrap(),
+        r"\begin{cases}{a} \\ {b}\end{cases}"
+    );
+    let matrix = format!(
+        "<mo>(</mo>{}<mo>)</mo>",
+        table.replace(" columnalign='left'", "")
+    );
+    assert_eq!(
+        super::display_cell(&matrix).unwrap(),
+        r"\begin{pmatrix}
+{a} \\
+{b}
+\end{pmatrix}"
+    );
+    let subscript = table.replace("'left'", "'center' scriptlevel='1'");
+    assert_eq!(
+        super::display_cell(&subscript).unwrap(),
+        r"\substack{{a} \\ {b}}"
     );
 }
 
@@ -303,4 +391,51 @@ fn stack_annotations_preserve_math_color_and_zero_width() {
     ] {
         assert!(formula_for(invalid).is_err());
     }
+}
+
+#[test]
+fn alphabet_calls_keep_their_own_argument_boundaries() {
+    // cal(DM) and cal(D) cal(M) have different row nesting.
+    let dm = "<mi>𝒟</mi><mi>ℳ</mi>";
+    let word = format!("<mrow>{dm}</mrow>");
+    assert_eq!(
+        formula(&format!("<mrow>{word}</mrow>")).unwrap(),
+        r"\mathcal{DM}"
+    );
+    assert_eq!(formula(&word).unwrap(), r"\mathcal{D} \mathcal{M}");
+    let fraction = format!("<mfrac><mrow>{word}</mrow>{word}</mfrac>");
+    assert_eq!(
+        formula(&fraction).unwrap(),
+        r"\frac{\mathcal{DM}}{\mathcal{D} \mathcal{M}}"
+    );
+    let sub = format!("<msub>{word}<mn>2</mn></msub>");
+    assert_eq!(formula(&sub).unwrap(), r"{\mathcal{DM}}_{2}");
+    let grouped = format!("<mrow><mo>(</mo>{word}<mo>)</mo></mrow>");
+    assert_eq!(formula(&grouped).unwrap(), r"(\mathcal{D} \mathcal{M})");
+}
+
+#[test]
+fn grouped_math_alphabets_share_only_a_single_latin_face() {
+    for (letters, name) in [
+        ("𝖢𝗈𝗏", r"\mathsf{Cov}"),
+        ("𝔰𝔬", r"\mathfrak{so}"),
+        ("ℂ𝔻", r"\mathbb{CD}"),
+        ("𝙰𝟸", r"\mathtt{A2}"),
+        ("𝐇𝐞𝐥𝐥𝐨", r"\mathbf{Hello}"),
+        ("𝐵ℎ", r"\mathit{Bh}"),
+        ("𝒜𝖡", r"\mathcal{A} \mathsf{B}"),
+        ("𝜶𝜷", r"\boldsymbol{\alpha} \boldsymbol{\beta}"),
+    ] {
+        let letters = letters
+            .chars()
+            .map(|c| format!("<mi>{c}</mi>"))
+            .collect::<String>();
+        let xml = format!("<mrow><mrow>{letters}</mrow></mrow>");
+        assert_eq!(super::display_cell(&xml).unwrap(), name);
+    }
+    let scr = "<mi mathvariant='script'>A</mi><mi mathvariant='script'>B</mi>";
+    let xml = format!("<mrow><mrow>{scr}</mrow></mrow>");
+    assert_eq!(formula(&xml).unwrap(), r"\mathscr{AB}");
+    assert!(formula(&xml.replace(">A<", ">a<")).is_err());
+    assert!(formula(&xml.replace(">A<", ">AB<")).is_err());
 }

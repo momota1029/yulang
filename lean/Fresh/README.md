@@ -1690,6 +1690,26 @@ region は保護と解除の対を明示した箇所であり、内側で発生�
 [章5.1a](../../spec/05-effects.md) と [章10.3.1](../../spec/10-inference-core.md) の
 2026-12-12 の決定を扱う。検証例は [Fresh.Effect.OpenTests](Audit.lean) にある。
 
+### 関数を渡した先で親が残る条件
+
+2026-12-26 のユーザー決定（[章5.5](../../spec/05-effects.md)、[章7.3](../../spec/07-display.md)）に従い、
+[Callback.expand](ScriptCallbackParents.lean) は、通常の関数引数の潜在行にある各出現を
+同じ親の全宣言操作に広げる。どの操作にも元の出現と同じ符号付き重みを与える。
+直接の計算引数や局所の要求はそのまま扱う。
+
+- `projected` は、広げた行から操作ごとに引いた結果と、元の行から全操作が除去対象の親だけを
+  引いた結果で、残る親と重みの組が一致することを示す。重みが一つでも 0 でない出現は残る。
+- `graph_projected` はこの同値を [Filtered.summary_exact](ScriptRowPermissions.lean) の
+  各経路の残余に適用する。`upper` は、関数引数の出現が宣言済みであれば、元のグラフで
+  必ず結果に届く出現が、入力を広げても必ず届くことを示す。
+- [siblings.yu](../../papers/type-theory/examples/siblings.yu) に対応する `Examples.siblings` では、
+  `get` だけを要求する関数を渡すと、`get` と `peek` の片方を捕捉しても `box` が残る。
+  両方を捕捉すると消える。`Examples.outer_weight` では外側の保護が残り、両方の腕があっても
+  行に残る。実行時には、要求が可視で、操作とパターンが合う腕を選ぶ。
+
+この断片では、全操作の宣言表と関数引数の位置を入力とする。ソースからの抽出と Rust 実装との
+対応は検証の範囲に含めていない。
+
 ### まだ未知の型引数を一つにまとめる
 
 `ref_update` に書き込みと読み出しがあり、書き込みで `'a` と `'d` の値を送り、

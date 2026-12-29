@@ -157,7 +157,7 @@ impl<A> Scope<'_, A> {
                 .iter()
                 .flat_map(|(names, _)| names)
                 .any(|x| x == "again")
-            && !self.names.contains_key("again")
+            && !self.has_name("again")
             && self
                 .external
                 .as_ref()
@@ -284,6 +284,7 @@ impl Prelude {
             read_action: super::condition::scalar_block,
             order: None,
             names: HashMap::new(),
+            functions: None,
             locals: Vec::new(),
             labels: Vec::new(),
             external: Some(Caller { read, handles_atom }),

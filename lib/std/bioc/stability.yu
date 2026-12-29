@@ -1,0 +1,181 @@
+// Resample the rows and the reference labels with exactly the same
+// indices. A clustering function takes the selected rows in draw order.
+use std::bioc::{*, check_index}
+use std::bioc::communities::{*, groups_for}
+use std::bioc::bluster::{*, triangle}
+use std::bioc::delayed::{*, checked_value}
+use std::stats::*
+use std::stats::partitions::*
+use std::stats::sample::{*, draw, draw_sequence, validate}
+
+pub role ClusterStability 'm:
+    pub m.cluster_sweep settings fit = cluster_sweep settings fit m
+    pub m.cluster_stability (alternatives:list (list int)) = cluster_stability m alternatives
+    pub m.cluster_stability_by compare reduce (alternatives:list (list int)) =
+        cluster_stability_by compare reduce m alternatives
+    pub m.resampled_stability (draws:list (list int)) labels fit = resampled_stability draws labels fit m
+    pub m.resampled_stability_by compare reduce (draws:list (list int)) labels fit =
+        resampled_stability_by compare reduce draws labels fit m
+    pub m.bootstrap_stability seed times labels fit = bootstrap_stability seed times labels fit m
+    pub m.bootstrap_stability_by compare reduce seed times labels fit =
+        bootstrap_stability_by compare reduce seed times labels fit m
+    pub m.bootstrap_agreement seed times labels fit = bootstrap_agreement seed times labels fit m
+    pub m.bootstrap_agreement_by score seed times labels fit =
+        bootstrap_agreement_by score seed times labels fit m
+impl ClusterStability 'm
+
+pub struct stability_summary {
+    levels:array int, sizes:array int, ratio:list (list (opt float)),
+    counts:array (array int), scores:array float, index:float
+}
+
+my check_repeats(times: int) =
+    if times < 1: builtin::abort "bioc: expected at least one replicate"
+
+our coordinates(m: delayed_matrix) =
+    if m.rows == 0 or m.cols == 0: builtin::abort "bioc: empty cluster data"
+    my row(i: int):array float = [..(0..<m.cols).map: \j -> checked_value: m.read i j]
+    my rows:array (array float) = [..(0..<m.rows).map row]
+    rows
+
+our assignments(n: int, labels: list int): array int =
+    if not (builtin::length labels == n): builtin::abort "bioc: wrong number of cluster labels"
+    [..labels]
+
+-- 同じ座標に対して複数の設定で分割を求める。設定の順と元の行順を保つ。
+pub cluster_sweep settings fit data =
+    if builtin::length settings == 0: builtin::abort "bioc: no cluster settings"
+    my x = coordinates data.numeric_view
+    my apply setting = assignments (builtin::length x): fit setting x
+    my parts = settings.map apply
+    my count labels = builtin::length (cluster_groups labels).levels
+    {settings:settings,partitions:parts,counts:parts.map count}
+
+-- n 行から復元抽出で n 個の位置を選ぶ。続きは seed から引ける。
+pub bootstrap_indices(seed: int, n: int) =
+    validate seed n
+    if n < 1: builtin::abort "bioc: empty cluster data"
+    my step state _ = draw state n
+    draw_sequence seed n step
+
+// BiocClusters.packed_swap, packed_bound, packed_unique. Assign a
+// contiguous run to each unordered pair in the original partition.
+my slot i j = if i > j: triangle(i)+j else: triangle(j)+i
+
+my summarize compare reduce times groups sample =
+    check_repeats times
+    my k = builtin::length groups.sizes
+    my width = triangle k
+    my $counts:array int = [..(0..<width).map: \_ -> 0]
+    my $values:array float = [..(0..<(width*times)).map: \_ -> 0.0]
+    my $scores:array float = [..(0..<times).map: \_ -> 0.0]
+    my $seen:array int = [..(0..<k).map: \_ -> -1]
+    for rep in 0..<times:
+        my (codes,labels) = sample rep
+        my pairs = compare codes labels
+        &scores[rep] = checked_value pairs.index
+        // A missing reference group has no entry in this replicate.
+        // Local levels carry the original compact codes, even on a
+        // later draw in which the order of first occurrence changes.
+        my $used = 0
+        for code in codes:
+            if not ($seen[code] == rep):
+                &seen[code] = rep
+                &used += 1
+        my n = builtin::length pairs.levels
+        if not (n == $used and n == builtin::length pairs.ratio):
+            builtin::abort "bioc: invalid cluster comparison size"
+        for j in 0..<n:
+            my b = pairs.levels[j]
+            check_index b k
+            if not ($seen[b] == rep): builtin::abort "bioc: invalid cluster comparison labels"
+            &seen[b] = -1
+            if not (builtin::length pairs.ratio[j] == n):
+                builtin::abort "bioc: invalid cluster comparison size"
+            for i in 0..j:
+                case pairs.ratio[i][j]:
+                    nil -> ()
+                    just value ->
+                        my cell = slot pairs.levels[i] b
+                        my at = $counts[cell]
+                        &values[cell*times+at] = checked_value value
+                        &counts[cell] = at+1
+    my counts:array (array int) = [..(0..<k).map: \i ->
+        [..(0..<k).map: \j -> if i > j: 0 else: $counts[slot(i,j)]]]
+    my entry i j =
+        my n = counts[i][j]
+        if n == 0: nil
+        else:
+            my start = slot(i,j)*times
+            just: checked_value: reduce: (0..<n).map: \t -> $values[start+t]
+    my ratio = (0..<k).map: \i -> (0..<k).map: \j -> entry i j
+    stability_summary {levels:groups.levels,sizes:groups.sizes,ratio:ratio,
+        counts:counts,scores:$scores,index:checked_value(reduce $scores)}
+
+-- 同じ全観測を何度か分割したときの一致度を群の組ごとにまとめる。
+pub cluster_stability reference (alternatives:list (list int)) =
+    cluster_stability_by pairwise_rand median reference alternatives
+
+pub cluster_stability_by compare reduce reference (alternatives:list (list int)) =
+    my g = cluster_groups reference
+    my sample i = (g.codes,assignments (builtin::length reference) alternatives[i])
+    summarize compare reduce (builtin::length alternatives) g sample
+
+// BiocClusters.sample_at. Duplicate rows are distinct observations in
+// the resampled matrix. Reuse the original row arrays for every draw.
+my picked rows codes fit (ids:list int) =
+    my n = builtin::length ids
+    if n == 0: builtin::abort "bioc: empty cluster sample"
+    my x:array (array float) = [..ids.map: \i -> rows[i]]
+    my a:array int = [..ids.map: \i -> codes[i]]
+    (a,assignments n (fit x))
+
+-- 指定した行位置の列ごとに分割を求め、選んだ元の群との一致度を返す。
+pub resampled_stability (draws:list (list int)) labels fit data =
+    resampled_stability_by pairwise_rand median draws labels fit data
+
+pub resampled_stability_by compare reduce (draws:list (list int)) labels fit data =
+    my m = data.numeric_view
+    my g = groups_for m.rows labels
+    my times = builtin::length draws
+    check_repeats times
+    for ids in draws:
+        if builtin::length ids == 0: builtin::abort "bioc: empty cluster sample"
+        for i in ids: check_index i m.rows
+    my rows = coordinates m
+    my sample i = picked rows g.codes fit draws[i]
+    summarize compare reduce times g sample
+
+-- 復元抽出、再分割、群ごとの調整 Rand 指数の集計を行う。
+pub bootstrap_stability seed times labels fit data =
+    bootstrap_stability_by pairwise_rand median seed times labels fit data
+
+pub bootstrap_stability_by compare reduce seed times labels fit data =
+    validate seed times
+    check_repeats times
+    my m = data.numeric_view
+    my g = groups_for m.rows labels
+    my rows = coordinates m
+    my $state = seed
+    my sample _ =
+        my batch = bootstrap_indices $state m.rows
+        &state = batch.seed
+        picked rows g.codes fit batch.values
+    my summary = summarize compare reduce times g sample
+    {seed:$state,summary:summary}
+
+-- 全体の指数だけを求める。群の組ごとの領域を使わない。
+pub bootstrap_agreement seed times labels fit data =
+    bootstrap_agreement_by adjusted_rand_score seed times labels fit data
+
+pub bootstrap_agreement_by score seed times labels fit data =
+    validate seed times
+    check_repeats times
+    my m = data.numeric_view
+    my original = assignments m.rows labels
+    my rows = coordinates m
+    my step state _ =
+        my batch = bootstrap_indices state m.rows
+        my (reference,alternative) = picked rows original fit batch.values
+        (batch.seed,checked_value: score reference alternative)
+    draw_sequence seed times step

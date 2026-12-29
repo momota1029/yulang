@@ -1,0 +1,48 @@
+use std::game::*
+
+// Click to add a star. All of them share the same small RGBA image.
+my star = load_png "examples/window/star.png"
+my limit = 64
+my night = ink 15 20 47
+my sky = ink 131 172 233
+my wire = pen(width=2,ink 67 99 165)
+my dust = [pt 45 87,pt 130 266,pt 210 65,pt 368 269,pt 440 185,pt 513 78,
+           pt 598 259,pt 327 160,pt 133 109,pt 592 121,pt 225 243,pt 70 285]
+my start = [pt 80 205, pt 180 155, pt 282 227, pt 394 130, pt 532 166]
+my $stars = start
+my new_place(p:point) = case $stars:
+    [.._,q] -> not (p.x == q.x and p.y == q.y)
+    [] -> true
+
+game 640 360: \f ->
+    case f.click:
+        nil -> ()
+        just p ->
+            if builtin::length $stars < limit and new_place p:
+                &stars = $stars + [p]
+                tone(650,80)
+            ()
+    if pressed f "z":
+        case $stars:
+            [..keep,_] -> &stars = keep
+            [] -> ()
+    if pressed f "space": &stars = start
+    my n = builtin::length $stars
+    my preview = case f.mouse:
+        nil -> nil
+        just p -> if n < limit and new_place p: just p else: nil
+    my chain = case preview:
+        nil -> $stars
+        just p -> $stars + [p]
+    background f night
+    text_at(size=22,ink=sky,align="start",pt 24 31,"STARFIELD")
+    text_at(size=16,ink=sky,align="end",pt 616 31,"%{n} / %{limit}")
+    text_at(size=16,ink=sky,align="start",pt 24 330,"Click   Add star       Z   Undo       Space   Reset")
+    for p in dust: fill ink(69,84,143): rect(p,offset p 2 2)
+    if builtin::length chain > 1: paint wire: polyline chain
+    for p in $stars: sprite_at(zoom=2,p,star)
+    case preview:
+        nil -> ()
+        just p ->
+            sprite_at(zoom=3,angle=f.time_ms/20,p,star)
+            ()

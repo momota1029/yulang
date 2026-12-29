@@ -9,10 +9,10 @@ use std::{num::NonZeroU32, ops::Range};
 mod draw;
 pub mod mixed;
 mod shape;
-pub use shape::FormulaText;
+pub use shape::{FormulaShaper, FormulaText};
 mod spacing;
 pub(crate) mod words;
-pub use spacing::is_letter as is_japanese_letter;
+pub use spacing::{JAPANESE_CLOSE, JAPANESE_OPEN, is_letter as is_japanese_letter};
 
 /// Dimensions in PDF points. Margins are symmetric on each axis.
 #[derive(Debug, Clone, Deserialize)]
@@ -280,6 +280,7 @@ pub fn render_with_positions(
 
 struct Geometry<'a> {
     settings: &'a Settings,
+    breaks: mixed::book::BreakPolicy,
     width: NonZeroU32,
     rows: NonZeroU32,
     height: u64,
@@ -349,6 +350,7 @@ impl<'a> Geometry<'a> {
         }
         Ok(Self {
             settings: s,
+            breaks: mixed::book::BreakPolicy::default(),
             height: (available * 1000.).floor() as u64,
             width: NonZeroU32::new(units as u32).ok_or(Error::Geometry)?,
             rows: NonZeroU32::new(count as u32).ok_or(Error::Geometry)?,

@@ -35,27 +35,27 @@ YumarkInline := Text | Group | Link | Image | Apply | Reference
 
 `[...]`はinline group、`[label](destination)`はlink、`![label](destination)`はimageである。
 `*...*`と`**...**`はemphasisとstrongであり、longest-firstで選ぶ。
-inline applyとreferenceはdocument argumentまたはYulang argumentを持てる。
+inline applyとreferenceはdocument argumentまたはYuami argumentを持てる。
 line-doc modeはblock starterを無効にし、最初のphysical newlineで終わる。
 
 ## 4. Raw fence
 
 triple-backtick openerはmarker、info、opening newline、raw text、recovered closeを持つ`YmCodeFence`を作る。
-raw bodyではYumark inline grammarもYulang grammarも動かない。
+raw bodyではYumark inline grammarもYuami grammarも動かない。
 closeはopener columnにあるexact triple backtickだけである。
 
-infoの最初のatomがexact `yulang`のfenceは、後続のparsed-Yulang amendmentが選ぶ特別なformである。
-そのbodyをcanonical Yulang adapterへ収束させる処理はO6 gateへdeferされており、Gate 6はbody factを捏造しない。
+フェンスの言語指定の先頭語が`yuami`または旧名の`yulang`と完全に一致するとき、同じ言語を選ぶ。
+そのbodyをcanonical Yuami adapterへ収束させる処理はO6 gateへdeferされており、Gate 6はbody factを捏造しない。
 
 ## 5. Commands、`do`、`\if`、`\my`、`\use`
 
-general commandはbackslashとnameで始まり、Yulang argumentとdocument argumentをソース順に持てる。
-immediate document argument、`do`、local body、またはYulang argument後のdocument/bodyがpromotion formを決める。
+general commandはbackslashとnameで始まり、Yuami argumentとdocument argumentをソース順に持てる。
+immediate document argument、`do`、local body、またはYuami argument後のdocument/bodyがpromotion formを決める。
 local bodyはbraced documentまたはstrictly indented documentである。
 `do` captureはinitiating commandの`YmDoCapture`となり、後続のsibling blocksをソース順に所有する。
 
 `\if`は`YmIf`、0個以上の`YmElsif`、任意の`YmElse`を持つ`YmIfChain`を作る。
-conditionは`YmIfCondition`または`YmElsifCondition`の中のcanonical Yulang expressionである。
+conditionは`YmIfCondition`または`YmElsifCondition`の中のcanonical Yuami expressionである。
 各branch bodyはlocal Yumark documentであり、branch boundaryはinner bodyにconsumeされない。
 
 `\my`はbareまたはparenthesized headを持つ。
@@ -63,11 +63,11 @@ headは`YmMyBindingHead`内のcanonical `Pattern`である。
 bodyはinline expression、indented expression、braced document、indented documentのいずれか一つである。
 `\use`はparenthesizedまたはsemicolonで終わるbare formを持ち、canonical `UseTree`を所有する。
 
-## 6. Embedded Yulangの所有権
+## 6. Embedded Yuamiの所有権
 
-Yumarkはcanonical Yulangを次のclosed adapter homeだけに置く。
+Yumarkはcanonical Yuamiを次のclosed adapter homeだけに置く。
 
-| Yumark owner | canonical Yulang child |
+| Yumark owner | canonical Yuami child |
 | --- | --- |
 | `YmYulangArgs` | command/reference call arguments |
 | `YmInlineApplyArgs` | inline-apply arguments |
@@ -76,8 +76,8 @@ Yumarkはcanonical Yulangを次のclosed adapter homeだけに置く。
 | `YmUse` | `UseTree` |
 | `YmIfCondition`, `YmElsifCondition` | condition `OperatorChain` |
 
-embedded Yulangは新しいpublic `Root`、`Statement`、declaration dispatchを開かない。
-raw fence、`YmDocArg`、plain textではYulang parserを起動しない。
+embedded Yuamiは新しいpublic `Root`、`Statement`、declaration dispatchを開かない。
+raw fence、`YmDocArg`、plain textではYuami parserを起動しない。
 delimiterはYumark wrapperが一度だけ所有し、canonical childは同じcloseのMissingを重複させない。
 
 ## 7. Source-order Rowan schema
@@ -123,7 +123,7 @@ safe stopはnewline、active close、block-doc close、quote boundary、list sib
 
 ## 9. 例と構成
 
-````yulang
+````yuami
 ---
 # Section
 - first
@@ -146,7 +146,7 @@ raw *not emphasis*
 それぞれ`]`と`}`で閉じる。
 引用の途中で改行してもよい。
 閉じ記号がないときは入力の末尾で診断する。
-コマンドに渡すYulangの引数の中では、引数の文法に従って区切りを読む。
+コマンドに渡すYuamiの引数の中では、引数の文法に従って区切りを読む。
 未対応のコードフェンスは文書内で診断する。
 フェンス内の文字で引用が閉じることはない。
 型の位置では`'[ask]`は引き続き効果行を表す。
@@ -212,7 +212,7 @@ ListMarker := '- ' | [0-9]+ '. '
 
 次の抜粋では、継続行と子項目を同じ幅だけ字下げしている。
 
-```yulang
+```yuami
 3. $x$を測る。
   単位も記録する。
   - 長さはメートルで表す。
@@ -223,13 +223,64 @@ ListMarker := '- ' | [0-9]+ '. '
 子項目の`info`は`{depth:2,kind:"-",number:1,first:false}`になる。
 末尾の項目は親と同じ階層に戻るので、`1.`と書いても`number`は4になる。
 
+### 字下げした文書と局所定義
+
+ブロック引用と末尾原稿では、コマンドに渡す最後の`{本文}`を、行末の`:`と字下げで書ける。
+本文の最初の行はコマンドの行より深く字下げする。
+その幅を本文の基準とし、基準の字下げは本文の文字に含めない。
+空行は段落を区切る。
+空行を除き、字下げが基準より浅くなった行から外側の文書に戻る。
+入れ子の末尾でも、行末の`:`の後には字下げした本文が必要になる。
+次の抜粋で`本文`を省くと、`\f(2):`の本文がないという診断が出る。
+
+```yuami
+\outer:
+    \f(2):
+        本文
+外側の段落
+```
+
+左列の表記では、次の行から`本文`を字下げする。
+
+| 行末までの表記 | 波括弧を使う表記 |
+| --- | --- |
+| `[題]:f:` | `[題]:f{本文}` |
+| `\proof:` | `\proof{本文}` |
+| `\theorem(ref="odd"):` | `\theorem(ref="odd"){本文}` |
+| `\theorem:odd:` | `\theorem:odd{本文}` |
+| `\figure:plot[題]:` | `\figure:plot[題]{本文}` |
+
+末尾原稿の直下では、表の最後の2例がそれぞれ`odd`と`plot`を参照値として宣言する。
+`\title: Name`は同じ行の文書を、`\ref:name`は文字列`"name"`を渡す。
+
+`\my d { … }`と`\my compare h { … }`では、波括弧で囲んだ部分がブロック引用になる。
+`\my d:`と`\my compare h:`の後で改行し、本文を字下げしてもよい。
+次の抜粋では、`compare`が返した文書値を2回使う。
+
+```yuami
+\my compare h:
+    \my data = sample h;
+    \summary(data)。
+
+\my d = compare 2;
+\d
+
+\d
+```
+
+`compare 2`は`sample 2`の評価を保留した文書値を返す。
+`\d`だけの段落は周囲の描画先でその文書を描くので、`sample 2`は段落ごとに1回ずつ呼ばれる。
+`\compare(2)`だけの段落でも、返された文書値を周囲の描画先で描く。
+
 ### コマンドと参照
 
 ```text
 CommandLine   := Indent '\' Identifier ':' Horizontal+ BlockOnLine
 NameArgument  := '\' Identifier ':' Identifier ';'?
 PostfixCall   := '[' InlineDocument ']:' Identifier
-                 ('[' InlineDocument ']' | '{' BlockDocument '}' | '(' CallArguments ')')
+                 ('[' InlineDocument ']' | '{' BlockDocument '}' | '(' CallArguments ')'
+                 | IndentedArgument)
+IndentedArgument := ':' Horizontal* LineBreak IndentedBlockDocument
 ```
 
 `CommandLine`はブロック文書の行頭で認識する。
@@ -266,11 +317,34 @@ ltjsarticle(size=11, margin=23, manuscript::get())
 \proof{二乗は常に非負である。}
 ```
 
+本文の脚注には `\footnote[原論文の $ x_i $ を参照。]` を使う。
+`\footnote(number=7)[補足]` はこの注だけを 7 にし、次の自動番号は進めない。
+本文の番号がある行に合わせて、脚注をページまたは段の下に配置する。
+注の中に強調、数式、参照、リンクを書ける。注は一つの段落内に収め、入れ子にしない。
+TeX には `\footnote{…}` または `\footnote[7]{…}` を出力する。
+
+`\need_lines(4)` は次の段落や見出しの前で残り4行分を目安に改ページを調整する。
+`\need_lines(exact=true, 4)` は空きが足りなければ改ページする。
+TeX出力ではそれぞれ `\needspace` と `\Needspace` に対応し、`fill=true` で `\Needspace*` を選べる。
+行数は1から1024までの整数を指定する。片面の和文クラスでは `\titlepage:` の次のページを本文の1ページ目と数える。
+
 `\graphic(width=80, "chart.png")` は原稿と同じディレクトリの図を段幅の80%以内で配置する。
 ネイティブ版ではPNGとJPEGのほか、1ページのPDFも使える。
 `points` と `height` はPDFポイントで指定する。
+`\graphic(height_percent=84, "chart.pdf")` は図の高さを本文領域の84%以内に収める。
+用紙や余白を変更すると高さの上限も変わる。
+正の `height_percent` は `height` より優先する。HTMLでは表示領域の高さを基準にする。
 図は縦横比を保つ。
 キャプションは `\figcaption(ref="chart"){図の説明}` と書く。
+和文の図表を「図1: 説明」のように本文サイズで組むときは、クラスに
+`ltjsarticle(captions="colon", manuscript::get())` と指定する。
+既定の `captions="class"` は和文クラスの小さな文字と全角の空きを使う。
+番号を付けない図には `\figcaption(numbered=false){説明}` と書く。
+
+和文クラスの柱には `left_head` と `right_head` で文字列を置く。
+左右を本文と同じ大きさにするには `head_size="normal"` を指定する。
+既定値は `"small"`。片側だけ変える場合は `left_head_size` または
+`right_head_size` に `"normal"` または `"small"` を指定する。
 
 `std::mark::print` の `\small[注記]` は文書の基本サイズに従う。
 `\fontsize(8.5)[注記]` は8.5ポイントを指定する。段落全体を
@@ -305,11 +379,54 @@ ltjsarticle(size=11, margin=23, manuscript::get())
 `std::mark::js` で数式索引の書式を `my entry = formula_entry(limit=0.5)` と定義できる。
 本文に `\entry[加法][$ x+y $][第一]` と書くと、式の幅が行幅の半分を超えたときだけ次の行に送る。
 
+和文クラスの `\minipage:` は段幅いっぱいに、見出し、コードやその解説をひとまとまりにして置く。
+PDF で一段に収まらない場合は途中で改ページできる。TeX では `minipage` 環境になる。
+左右の幅を決めて並べる場合は `\minipages(widths=(0.45, 0.5), divider=true){左}{右}` と書く。
+`\description:` の項目に `- \term[$ F_i $] 写像の族` と書くと、用語と説明を分けて組む。
+用語を省いた項目の説明も同じ位置から始まる。
+
+`std::mark::print` の `\bookmarks(numbered=true, depth=3, open=2)` は PDF のしおりに
+節番号を付け、深さ 3 までを収録し、最初は 2 まで開く。
+`\subsection_title(bookmark=2, bookmark_title="概要")[研究計画の概要]` のように
+本文の見出しとしおりの題名を分けられる。番号のない見出しを繰り返すときは、本文の前で
+`my topichead = heading_style(above=1.6, below=0.5, keep=4, "topichead")` と定義して
+`\topichead(level=2, ref="topic:a")[対象]` と書く。上下の空きは ex 単位、
+`keep` は見出しの前に確保したい行数。TeX では共通の書式を一度だけ定義する。
+
+本文の行を増やさずに案内を置くときは、移動先の直前に `\bookmark("読み方")` と書く。
+階層を指定する例は `\bookmark(level=2, "実装の比較")`。同じ段落を指す項目は記述順に並ぶ。
+和文クラスの `\paragraph_title` と `\subparagraph_title` はそれぞれ深さ 4 と 5 で、
+番号付きの見出しはしおりの収録範囲に応じて現れる。
+段落見出しと本文の間にラベルや字の大きさの指定を挟んでも、本文は見出しの横から始まる。
+
+抜粋の節番号を引き継ぐときは、見出しの前に `\set_counter("section", 3)` と書く。
+続く `#` から第 4 節が始まる。`\add_counter("section", -1)` は現在の値を 1 戻す。
+対象は `part`、`chapter`、`section`、`subsection`、`subsubsection`、
+`equation`、`figure`、`table`。親見出しを進めると子の番号は最初に戻る。
+たとえば `\set_counter("figure", 25)` の次の図は「図26」になる。
+図表を章ごとに数える場合はキャプションに `chapter=true` を付ける。
+
+同じ段落内の明示改行は `前の行\newline()次の行` と書く。ソースを読みやすくするための
+通常の折り返しと区別でき、TeX に戻すと `\newline` になる。
+
 実行用文書では、情報文字列の先頭が `listing` のフェンスをコードとして組む。
 本文のドル記号やバックスラッシュはそのまま印字する。`first=12` を指定すると
-12 行目から行番号を付ける。
+12 行目から行番号を付ける。本文の前に `my codecaption = listing_caption("コード")`
+と定義すると、コードの題名と参照先を次のように書ける。題名が付いたコードだけに
+掲載順の番号が付く。本文中では `\number_ref:price;` からその番号を参照できる。
+フェンスの `first=12` に続けて `numbers=tiny` で小さな行番号、`sep=5pt` で番号との間隔、
+`indent=2em` でコードの左余白を指定できる。枠の `frame=single` は四辺を閉じる。
+前後に分けて掲載する場合、前半に `frame=tlr`、後半に `frame=blr` と書くと、
+つなぎ目の横線を省ける。ブロック内ではフェンスと一緒に字下げし、
+コード固有の空白とタブをその内側に置く。
+掲載時に空行を詰めるには、フェンスに `emptylines=0` と書く。
+`emptylines=1` は連続する空行を 1 行まで表示する。`emptylines=*1` はさらに
+省いた行も行番号に数える。いずれも編集するコードと再出力 TeX の空行は保つ。
 
 ````text
+\codecaption(ref="price"):
+    価格の表示
+
 ```listing python first=12
 price = "$7"
 ```

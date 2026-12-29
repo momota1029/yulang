@@ -38,7 +38,8 @@ impl<'a> Frame<'a> {
             Src::Small(i) => Some(Binding::Int(i.into())),
             Src::Const(i) => Some(Binding::Data(self.constants.get(i as usize)?)),
             Src::Up(i) => Some(Binding::Data(self.captures.get(i as usize)?)),
-            Src::Local(i) if i != 0 => self.locals.get(i as usize - 1).copied(),
+            // A last use reads the same value before releasing the slot.
+            Src::Local(i) | Src::Take(i) if i != 0 => self.locals.get(i as usize - 1).copied(),
             _ => None,
         }
     }

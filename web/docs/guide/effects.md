@@ -1,12 +1,12 @@
 # Effects
 
-Yulang's control mechanisms are built on algebraic effects.
+Yuami's control mechanisms are built on algebraic effects.
 `act` declares **operations**, and code that uses an operation calls it like an ordinary function.
 What the operation does is decided by an enclosing `catch`.
 
 ## Declaring and receiving an operation
 
-```yulang
+```yuami
 act console:
     our read: () -> int
 
@@ -40,7 +40,7 @@ A handler may call the continuation `k` as many times as it likes. If it never c
 
 In the next example, each call to `coin` resumes with both `true` and `false`, and all results are collected.
 
-```yulang
+```yuami
 act flip:
     our coin: () -> bool
 
@@ -64,7 +64,7 @@ Each of the three `coin` calls splits in two, so eight results appear.
 A handler can also carry its own state when it resumes.
 The `listen` handler below collects the strings sent with `out::say` and returns them together with the result of the computation.
 
-```yulang
+```yuami
 pub act out:
     pub say: str -> ()
 
@@ -92,9 +92,9 @@ say log
 ## Effects in types
 
 Which operations a function may raise shows up in its type.
-`yulang check --types` prints the types of `pub` bindings.
+`yuami check --types` prints the types of `pub` bindings.
 
-```yulang
+```yuami
 act console:
     our read: () -> int
 
@@ -128,7 +128,7 @@ Because `console` is removed, it does not appear in the type of `answer`.
 
 Writing a named type variable instead of `_` states in the annotation that the computation's value and the result have the same type.
 
-```yulang
+```yuami
 act console:
     our read: () -> int
 
@@ -152,7 +152,7 @@ The standard library provides a nondeterminism effect built on the same idea as 
 `each` chooses one value from a list or a range, and `guard` discards choices that fail a condition.
 `.list` collects the results of every choice, and `.once` returns only the first one, wrapped in `opt`.
 
-```yulang
+```yuami
 say: (each [1, 2, 3] + each [10, 20]).list
 
 say: {
@@ -173,7 +173,7 @@ just 8
 
 `error` declares a kind of error. Errors also flow as effects, and `catch` catches them by name.
 
-```yulang
+```yuami
 error fs_err:
     not_found str
     denied str
@@ -207,7 +207,7 @@ The error arms do not call the continuation, so the computation ends where the e
 
 `E::wrap` closes an error effect into a `result` value.
 
-```yulang
+```yuami
 error fs_err:
     not_found str
 

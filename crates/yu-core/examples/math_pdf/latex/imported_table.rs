@@ -7,7 +7,7 @@ use yu_core::typeset::pdf::mixed::{
     japanese::imported::{self, Rule},
 };
 
-fn rule(value: Rule) -> &'static str {
+pub(super) fn rule(value: Rule) -> &'static str {
     match value {
         Rule::Top => r"\toprule",
         Rule::Middle => r"\midrule",
@@ -36,6 +36,68 @@ pub(super) fn before_longtable(body: &mut String, index: &Index) {
             r"\ifhmode\vrule height0pt depth{depth:.6}em width0pt\relax\fi"
         )
         .unwrap();
+    }
+}
+
+// Keep one editable command per column layout. Repeating box widths in
+// every row makes corrections to a lecture's index unnecessarily noisy.
+#[derive(Default)]
+pub(super) struct IndexRows(std::collections::BTreeMap<[u16; 3], String>);
+
+impl IndexRows {
+    pub(super) fn write(
+        &mut self,
+        settings: &str,
+        spans: &mut &[Span],
+        index: &mut Index,
+        out: &mut String,
+    ) -> Result<(), String> {
+        let tabs = imported::index_columns(settings)?;
+        let mut suffix = self.0.len();
+        let command = self.0.entry(tabs).or_insert_with(|| {
+            let mut name = String::from("indexrow");
+            while suffix > 0 {
+                suffix -= 1;
+                name.push(char::from(b'A' + (suffix % 26) as u8));
+                suffix /= 26;
+            }
+            name
+        });
+        super::start_line(out);
+        write!(out, r"\{command}").unwrap();
+        for n in 0..4 {
+            if n > 0 {
+                let (_, rest) = spans
+                    .split_first()
+                    .filter(|(s, _)| signal(s) == Some("index-cell"))
+                    .ok_or("missing index row field")?;
+                *spans = rest;
+            }
+            write!(out, "{{{}}}", take_text(spans, index)?).unwrap();
+        }
+        out.push('\n');
+        Ok(())
+    }
+
+    pub(super) fn declare(&self, out: &mut String) {
+        for (&tabs, command) in &self.0 {
+            let [page, symbol, tail] = tabs.map(|n| f64::from(n) / 1000.);
+            writeln!(out, r"\newcommand{{\{command}}}[4]{{\par\noindent%").unwrap();
+            if page > 0. {
+                writeln!(out, r"  \makebox[{page}\linewidth][l]{{#1}}%").unwrap();
+                writeln!(out, r"  \makebox[{symbol}\linewidth][l]{{#2}}%").unwrap();
+                out.push_str("  #3\\hfill #4\\par}\n");
+            } else {
+                writeln!(out, r"  \makebox[{symbol}\linewidth][l]{{#1}}%").unwrap();
+                out.push_str(r"  #2\hfill #3\quad ");
+                if tail > 0. {
+                    write!(out, r"\makebox[{tail}em][r]{{#4}}").unwrap();
+                } else {
+                    out.push_str("#4");
+                }
+                out.push_str("\\par}\n");
+            }
+        }
     }
 }
 
@@ -79,22 +141,25 @@ pub(super) fn formula(settings: &str, spans: &mut &[Span], index: &mut Index) ->
     ))
 }
 
-pub(super) fn render(
-    settings: &str,
-    spans: &mut &[Span],
-    index: &mut Index,
-    (em, leading): (f32, f32),
-    caption: Option<(&str, &str, &str)>,
-) -> Tex {
-    let (spec, columns) = imported::table(settings)?;
-    // Measured columns, stroke and padding are physical PDF lengths.
-    // jsclasses applies TeX's magnification to every unqualified bp.
-    // Fonts already come from the pre-magnification em passed above.
-    let mag = index.metrics.and_then(|m| m.native_mag).unwrap_or(1.);
-    let flexible = columns.iter().any(|c| c.flexible);
-    if flexible && spec.long.is_some() {
-        return Err("X columns need a single tabularx".into());
-    }
+pub(super) fn column_spec(
+    spec: imported::Spec,
+    columns: &[imported::Col],
+    mag: f32,
+) -> Result<(String, f32), String> {
+    columns_for(spec, columns, mag, None, false)
+}
+
+fn columns_for(
+    spec: imported::Spec,
+    columns: &[imported::Col],
+    mag: f32,
+    ratios: Option<&str>,
+    plain_tabular: bool,
+) -> Result<(String, f32), String> {
+    // The common LaTeX case needs only tabcolsep and perhaps @{} at
+    // the edges. Keep explicit glue for overlapping vertical strokes.
+    let plain = spec.bars == 0 || spec.advance || plain_tabular;
+    let padding = if plain { spec.gap / 2. } else { 0. };
     let mut preamble = String::new();
     for i in 0..=columns.len() {
         let space = |n: f32| format!("@{{\\hspace{{{:.5}bp}}}}", n / mag);
@@ -107,7 +172,27 @@ pub(super) fn render(
         };
         // The array package reserves stroke width; ordinary tabular
         // overlaps the gutter instead. Divide the correction equally.
-        if spec.bars & (1 << i) != 0 {
+        let bar = spec.bars & (1 << i) != 0;
+        if plain {
+            let edge = i == 0 || i == columns.len();
+            let custom = edge && (l + r - padding).abs() > 0.0001;
+            let outer = if !custom {
+                String::new()
+            } else if l + r == 0. {
+                String::from("@{}")
+            } else {
+                space(l + r)
+            };
+            if i != 0 {
+                preamble.push_str(&outer);
+            }
+            if bar {
+                preamble.push('|');
+            }
+            if i == 0 {
+                preamble.push_str(&outer);
+            }
+        } else if bar {
             let inset = if spec.advance { 0. } else { spec.stroke * 0.5 };
             write!(preamble, "{}|{}", space(l - inset), space(r - inset)).unwrap();
         } else {
@@ -123,7 +208,18 @@ pub(super) fn render(
                     Alignment::Justify => "",
                 });
                 if let Some(width) = col.width {
-                    write!(preamble, "p{{{:.4}bp}}", width / mag).unwrap();
+                    // The spec has been validated by the table reader. Use
+                    // numeric values only; never splice column text into TeX.
+                    let relative = ratios
+                        .and_then(|list| list.split(',').nth(i))
+                        .and_then(|raw| raw.trim_matches('|').rsplit(':').next()?.strip_suffix('%'))
+                        .and_then(|n| n.parse::<f64>().ok())
+                        .filter(|n| n.is_finite() && *n > 0.);
+                    if let Some(n) = relative {
+                        write!(preamble, "p{{{}\\linewidth}}", n / 100.).unwrap();
+                    } else {
+                        write!(preamble, "p{{{:.4}bp}}", width / mag).unwrap();
+                    }
                 } else {
                     preamble.push('X');
                 }
@@ -137,30 +233,127 @@ pub(super) fn render(
             }
         }
     }
-    let (size, pitch) = imported::dimensions(spec.size, em, leading);
-    let size = size * spec.scale;
-    let mut out = format!(
-        r"
-\par\begingroup
-\linespread{{1}}\fontsize{{{size:.5}bp}}{{{:.5}bp}}\selectfont
-\setlength{{\tabcolsep}}{{0pt}}
-\renewcommand{{\arraystretch}}{{{:.4}}}
-\setlength{{\arrayrulewidth}}{{{:.4}bp}}
-",
-        pitch * spec.scale,
-        spec.stretch,
-        spec.stroke / mag
-    );
-    if let Some(align) = spec.long {
-        // jsclasses scales the 12pt bigskip with the body font. The
-        // generated class uses the corresponding physical BP values.
-        let skip = 1.2 * em;
+    Ok((preamble, padding / mag))
+}
+
+pub(super) enum Placement<'a> {
+    Body,
+    AfterRunIn,
+    Centered,
+    Slide {
+        base: u16,
+        current: u16,
+        plain: bool,
+        centered: bool,
+    },
+    LongCaption(&'a str, &'a str, &'a str),
+}
+
+pub(super) fn render(
+    settings: &str,
+    spans: &mut &[Span],
+    index: &mut Index,
+    (em, leading): (f32, f32),
+    ams: bool,
+    placement: Placement<'_>,
+) -> Tex {
+    let (spec, columns) = imported::table(settings)?;
+    // Measured columns, stroke and padding are physical PDF lengths.
+    // jsclasses applies TeX's magnification to every unqualified bp.
+    // Fonts already come from the pre-magnification em passed above.
+    let mag = index.metrics.and_then(|m| m.native_mag).unwrap_or(1.);
+    let flexible = columns.iter().any(|c| c.flexible);
+    if flexible && spec.long.is_some() {
+        return Err("X columns need a single tabularx".into());
+    }
+    let slide = matches!(placement, Placement::Slide { .. });
+    let ratios = if slide && spec.scale == 1. {
+        settings.split_whitespace().find(|s| s.contains('%'))
+    } else {
+        None
+    };
+    let plain_tabular = matches!(placement, Placement::Slide { plain: true, .. });
+    let (preamble, padding) = columns_for(spec, &columns, mag, ratios, plain_tabular)?;
+    // \paragraph delays its title until the next horizontal material.
+    // A full-width box would put both on the same line. A center
+    // environment gives a centered table its own paragraph and group.
+    let center = match placement {
+        Placement::Slide { centered, .. } => centered || spec.centered,
+        Placement::AfterRunIn | Placement::Centered => spec.centered && spec.long.is_none(),
+        _ => false,
+    };
+    let mut out = String::from(if center {
+        "\n\\begin{center}\n"
+    } else if matches!(placement, Placement::AfterRunIn) {
+        "\\leavevmode\\par\n\\begingroup\n"
+    } else {
+        "\n\\par\\begingroup\n"
+    });
+    let boxed = !center && spec.centered && spec.width != 100;
+    let native = slide || ams || index.metrics.is_some_and(|m| m.native_mag.is_some());
+    if let Placement::Slide { base, current, .. } = placement
+        && spec.scale == 1.
+    {
+        if u16::from(spec.size) != current {
+            writeln!(
+                out,
+                "{}",
+                super::beamer::size_command(u16::from(spec.size), base)
+            )
+            .unwrap();
+        }
+    } else if native
+        && spec.scale == 1.
+        && let Some(name) = super::article::size_command(spec.size)
+    {
+        writeln!(out, "\\{name}").unwrap();
+    } else {
+        let (size, pitch) = imported::dimensions(spec.size, em, leading);
         writeln!(
             out,
-            r"\setlength{{\LTpre}}{{{skip:.5}bp}}\setlength{{\LTpost}}{{\LTpre}}"
+            r"\linespread{{1}}\fontsize{{{:.5}bp}}{{{:.5}bp}}\selectfont",
+            size * spec.scale,
+            pitch * spec.scale,
         )
         .unwrap();
-        if let Some((name, _, _)) = caption {
+    }
+    // Let the class supply ordinary tabcolsep and rule defaults. Lengths
+    // in the measured table are rounded to one thousandth of a PDF point.
+    let pt = 72. / 72.27;
+    let default_padding = if ams { 5. } else { 6. };
+    if !native || (padding - default_padding * pt).abs() > 0.001 {
+        writeln!(out, r"\setlength{{\tabcolsep}}{{{padding:.5}bp}}").unwrap();
+    }
+    if slide && spec.stretch != 1. {
+        writeln!(out, r"\renewcommand{{\arraystretch}}{{{}}}", spec.stretch).unwrap();
+    } else if !native || spec.stretch != 1. {
+        writeln!(
+            out,
+            r"\renewcommand{{\arraystretch}}{{{:.4}}}",
+            spec.stretch
+        )
+        .unwrap();
+    }
+    if !native || (spec.stroke / mag - 0.4 * pt).abs() > 0.001 {
+        writeln!(
+            out,
+            r"\setlength{{\arrayrulewidth}}{{{:.4}bp}}",
+            spec.stroke / mag
+        )
+        .unwrap();
+    }
+    if let Some(align) = spec.long {
+        // A native Japanese class already supplies the correct
+        // \bigskipamount, including its stretch and shrink components.
+        if index.metrics.is_none_or(|m| m.native_mag.is_none()) {
+            let skip = 1.2 * em;
+            writeln!(
+                out,
+                r"\setlength{{\LTpre}}{{{skip:.5}bp}}\setlength{{\LTpost}}{{\LTpre}}"
+            )
+            .unwrap();
+        }
+        if let Placement::LongCaption(name, _, _) = placement {
             writeln!(out, r"\renewcommand{{\tablename}}{{{name}}}").unwrap();
             if name.ends_with(super::japanese_letter)
                 && let Some(depth) = index.metrics.and_then(|m| m.js_depth())
@@ -175,20 +368,30 @@ pub(super) fn render(
             }
         }
         writeln!(out, r"\begin{{longtable}}[{align}]{{{preamble}}}").unwrap();
-        if let Some((_, text, label)) = caption {
+        if let Placement::LongCaption(_, text, label) = placement {
             writeln!(out, r"\caption{{{text}}}{label}\\").unwrap();
         }
     } else {
-        if caption.is_some() {
+        if matches!(placement, Placement::LongCaption(..)) {
             return Err("longtable caption before ordinary tabular".into());
         }
-        out.push_str(r"\noindent");
+        if !center {
+            out.push_str(r"\noindent");
+        }
         if flexible {
             writeln!(out, "\\begin{{tabularx}}{{\\linewidth}}{{{preamble}}}").unwrap();
-        } else if spec.centered {
-            out.push_str(r"\makebox[\linewidth][c]{");
-        }
-        if !flexible {
+        } else {
+            if boxed {
+                out.push_str("\\makebox[\\linewidth][c]{%\n");
+            }
+            if spec.width != 0 {
+                let fraction = if spec.width == 100 {
+                    String::new()
+                } else {
+                    format!("0.{:02}", spec.width)
+                };
+                writeln!(out, r"\resizebox{{{fraction}\linewidth}}{{!}}{{%").unwrap();
+            }
             writeln!(out, "\\begin{{tabular}}{{{preamble}}}").unwrap();
         }
     }
@@ -211,6 +414,10 @@ pub(super) fn render(
         let mut cells: Vec<Vec<String>> = vec![];
         let cell = |span: &Span| match signal(span)? {
             "cell" => Some(None),
+            "cell auto" if slide && span.level == 1 => Some(None),
+            "cell auto:stack" | "cell center:stack" if slide && span.level == 1 => Some(Some('c')),
+            "cell left:stack" if slide && span.level == 1 => Some(Some('l')),
+            "cell right:stack" if slide && span.level == 1 => Some(Some('r')),
             "cell stack left" => Some(Some('l')),
             "cell stack center" => Some(Some('c')),
             "cell stack right" => Some(Some('r')),
@@ -251,8 +458,10 @@ pub(super) fn render(
         if cells.len() != columns.len() || cells.iter().any(Vec::is_empty) {
             return Err("edited table row has a different column count".into());
         }
-        out.push_str(rule(Rule::read(before)?));
-        out.push('\n');
+        let before = Rule::read(before)?;
+        if before != Rule::None {
+            writeln!(out, "{}", rule(before)).unwrap();
+        }
         for (i, lines) in cells.iter().enumerate() {
             if i > 0 {
                 out.push_str(" & ");
@@ -261,19 +470,36 @@ pub(super) fn render(
                 write!(out, "\\shortstack[{side}]{{{}}}", lines.join(r" \\ ")).unwrap();
             } else if lines.len() > 1 && columns[i].width.is_none() && !columns[i].flexible {
                 write!(out, "\\shortstack{{{}}}", lines.join(r" \\ ")).unwrap();
+            } else if native
+                && lines.len() == 1
+                && !lines[0].starts_with('[')
+                && !lines[0].is_empty()
+            {
+                out.push_str(&lines[0]);
             } else {
                 write!(out, "{{{}}}", lines.join(r"\par ")).unwrap();
             }
         }
-        let (after, gap) = Rule::after(after)?;
+        let (after, gap, space_after) = Rule::spacing(after)?;
         out.push_str(r" \\");
         if gap != 0. {
             write!(out, "[{:.5}bp]", gap * spec.scale / mag).unwrap();
         }
-        writeln!(out, "{}", rule(after)).unwrap();
+        out.push('\n');
+        if after != Rule::None {
+            writeln!(out, "{}", rule(after)).unwrap();
+        }
+        if space_after != 0. {
+            writeln!(
+                out,
+                r"\addlinespace[{:.5}bp]",
+                space_after * spec.scale / mag
+            )
+            .unwrap();
+        }
         rows += 1;
         if rows == spec.head {
-            if caption.is_some() {
+            if matches!(placement, Placement::LongCaption(..)) {
                 let head = out[header_start..].to_owned();
                 out.push_str("\\endfirsthead\n");
                 out.push_str(&head);
@@ -290,17 +516,95 @@ pub(super) fn render(
         out.push_str(r"\end{tabularx}");
     } else {
         out.push_str(r"\end{tabular}");
-        if spec.centered {
-            out.push('}');
+        if spec.width != 0 {
+            out.push_str("%\n}");
+        }
+        if boxed {
+            out.push_str("%\n}");
         }
     }
-    out.push_str("\\par\\endgroup\n");
+    if center {
+        out.push_str("\n\\end{center}\n");
+    } else {
+        out.push_str("\\par\\endgroup\n");
+    }
     Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::export;
+
+    #[test]
+    fn table_after_a_run_in_heading_starts_below_the_title() {
+        let heading = concat!(
+            "paragraph 1 \n\n|\nrunin-start 1 layout\nparagraph\n|Summary\n",
+            "text 1 \n\n|Values\nrunin-end 1 \n\n|\n",
+        );
+        let table = concat!(
+            "statement-end 1 layout\ntable 10 1 4000 8000 4000 l,r\n|\n",
+            "statement-end 1 layout\nrow none none\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|One\nparagraph 1 \n\n|\ntext 1 \n\n|Two\n",
+            "statement-end 1 layout\nendtable\n|\n",
+        );
+        let centered = export(&format!("{heading}{table}")).unwrap();
+        let (_, rest) = centered.split_once(r"\paragraph[Summary]{Values}").unwrap();
+        assert!(rest.trim_start().starts_with(r"\begin{center}"), "{rest}");
+        assert!(!rest.contains(r"\makebox"));
+        assert!(rest.contains("\\end{tabular}\n\\end{center}"));
+
+        let left = table.replace("table 10 1", "table 10 0");
+        let bare = export(&format!("{heading}{left}")).unwrap();
+        assert!(bare.contains(r"\leavevmode\par"), "{bare}");
+        assert!(!bare.contains(r"\begin{center}"));
+        let with_body = export(&format!("{heading}text 1 \n\n|First.\n{table}")).unwrap();
+        assert!(!with_body.contains(r"\begin{center}"));
+        assert!(!with_body.contains(r"\leavevmode"));
+        assert!(with_body.contains(r"\makebox[\linewidth][c]"));
+        let last = export(heading).unwrap();
+        assert!(last.contains("\\paragraph[Summary]{Values}\n\\leavevmode"));
+    }
+
+    #[test]
+    fn resized_table_keeps_editable_columns_and_blank_cells() {
+        let input = concat!(
+            "statement-end 1 layout\ntable measured 400 1 10 1 4 4 4 0.4 1 1 grid l,r width-100\n|\n",
+            "statement-end 1 layout\nrow line none\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|One\nparagraph 1 \n\n|\ntext 1 \n\n|Two\n",
+            "statement-end 1 layout\nrow none line\n|\n",
+            "paragraph 1 \n\n|\nparagraph 1 \n\n|\ntext 1 \n\n|3.40\n",
+            "statement-end 1 layout\nendtable\n|\n",
+        );
+        let tex = export(input).unwrap();
+        let body = tex.split_once(r"\begin{document}").unwrap().1;
+        assert!(body.contains(r"\resizebox{\linewidth}{!}{%"));
+        assert!(!body.contains(r"\makebox"));
+        assert!(body.contains(r"\begin{tabular}{lr}"));
+        assert!(body.contains(r"{} & {3.40}"));
+        assert!(
+            !body
+                .split_once(r"\begin{tabular}")
+                .unwrap()
+                .1
+                .split_once(r"\end{tabular}")
+                .unwrap()
+                .0
+                .contains("\n\n")
+        );
+        let narrow = export(&input.replace("width-100", "width-85")).unwrap();
+        assert!(narrow.contains(r"\makebox[\linewidth][c]"));
+        assert!(narrow.contains(r"\resizebox{0.85\linewidth}{!}{%"));
+        for bad in [
+            "width-101",
+            "width-0",
+            "width-5 width-10",
+            "width-80 long-c",
+        ] {
+            assert!(export(&input.replace("width-100", bad)).is_err());
+        }
+        assert!(export(&input.replace("l,r", "l,X")).is_err());
+    }
+
     #[test]
     fn formula_only_lines_stay_inside_their_explicit_cell() {
         let input = concat!(
@@ -316,6 +620,23 @@ mod tests {
             tex.contains(r"\shortstack{$\displaystyle x$ \\ $\displaystyle y$} & {Right}"),
             "{tex}"
         );
+    }
+
+    #[test]
+    fn fixed_width_columns_load_array_without_a_flexible_column() {
+        let input = concat!(
+            "statement-end 1 layout\ntable measured 400 1 10 0 4 4 4 0.4 1 1 grid l:30%,r:80bp\n|\n",
+            "statement-end 1 layout\nrow line line\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Left\nparagraph 1 \n\n|\ntext 1 \n\n|Right\n",
+            "statement-end 1 layout\nendtable\n|\n",
+        );
+        let tex = export(input).unwrap();
+        let (packages, body) = tex.split_once(r"\begin{document}").unwrap();
+        assert!(body.contains(r"\begin{tabular}"));
+        assert!(body.contains(r">{\raggedright\arraybackslash}p{120.0000bp}"));
+        assert!(body.contains(r">{\raggedleft\arraybackslash}p{80.0000bp}"));
+        assert_eq!(packages.matches(r"\usepackage{array}").count(), 1);
+        assert!(!packages.contains(r"\usepackage{tabularx}"));
     }
 
     #[test]

@@ -119,7 +119,7 @@ theorem vm{i} : {observer} (run (program table{i}) {depth} 0 (7,{n})) = some {an
             depth = n + 1
         )
         .unwrap();
-        let (steps, publish) = (&script.steps, &script.publish);
+        let (steps, publish) = (&script.collector_steps(), &script.publish);
         let mut count = 0;
         for (pc, step) in steps.iter().enumerate() {
             let (first, limit, args) = match step {

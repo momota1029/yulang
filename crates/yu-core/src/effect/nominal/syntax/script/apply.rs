@@ -131,7 +131,14 @@ impl Driver<'_> {
             }
             if optional {
                 let (_, first) = args.next().ok_or_else(|| unsupported(tail))?;
-                let deferred = callee.computation(1).is_some() || callee.param(1).is_none();
+                let deferred = match callee.param(1) {
+                    Some(next) => next.computation.is_some(),
+                    None => !callee.definition().is_some_and(|(def, start)| {
+                        def.inferred
+                            .get()
+                            .is_some_and(|s| s.non_callable_result(start + 1))
+                    }),
+                };
                 let record = if plan == Some(true) {
                     Some(false)
                 } else {
@@ -260,12 +267,13 @@ impl Driver<'_> {
             return self.invoke_targets(slot, env, &f, tail, effects::Invocation::Single(node));
         }
         let arg = if matches!(f, Data::Symbol(Tag::Err, None)) {
-            self.error_constructor(env, &node, None)?.protected(env)
+            self.error_constructor(env, &node, None)
+                .map(|v| v.protected(env))
         } else if let Some(ann) = f.computation(0) {
-            self.defer_argument(env, node, &ann)?
+            self.defer_argument(env, node, &ann)
         } else {
-            self.argument_value(env, node)?
-        };
+            self.argument_value(env, node)
+        }?;
         self.supply(env, f, arg, tail)
     }
 
@@ -402,7 +410,11 @@ impl Driver<'_> {
             return Ok(Data::Lambda(Rc::new(local), lambda, index + 1));
         }
         let body = lambda.last_child().ok_or_else(|| unsupported(&lambda))?;
-        self.with_call(&body, |d| {
+        self.activate_numbers(&body, &mut local);
+        // A lambda may come from another file (including a lazy operator).
+        // Unhandled operations are diagnosed after this call has returned.
+        let first = self.effects.pending();
+        let value = self.with_call(&body, |d| {
             if lambda.kind() == K::ForStatement
                 && let Some(binder) = lambda.first_child().filter(|n| n.kind() == K::ForLabel)
             {
@@ -410,8 +422,9 @@ impl Driver<'_> {
             } else {
                 d.scoped_expr(local, &body)
             }
-        })
-        .map(release)
+        })?;
+        self.effects.locate_sends(first, &body, site);
+        Ok(release(value))
     }
 
     fn supply_action(
@@ -423,9 +436,17 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let env = scope.body;
         match callee {
+            Data::Parser(rule) => {
+                check_unit(&arg, site)?;
+                self.parse_static(env, rule, site)
+            }
             Data::RuleAction(sequence) => {
                 check_unit(&arg, site)?;
                 self.parse_sequence(env, &sequence, site)
+            }
+            Data::ReferenceGet(reference) => {
+                check_unit(&arg, site)?;
+                self.read_reference(env, &reference, site)
             }
             Data::ReferenceRun(reference) => self.run_reference(scope, &reference, arg, site),
             Data::SelectedRun(choice) => {
@@ -446,48 +467,9 @@ impl Driver<'_> {
                 }
                 self.leave(Some(id), arg, site)
             }
-            Data::Replace(value) => Ok(Rc::unwrap_or_clone(value)),
-            Data::Patch(pair) => {
-                // Rebuild the current value at each invocation of run.
-                // A missing field cannot turn into an insertion.
-                let (path, value) = Rc::unwrap_or_clone(pair);
-                let mut record = arg;
-                let mut at = &mut record;
-                let mut value = value;
-                let mut path = path.into_iter().peekable();
-                while let Some(key) = path.next() {
-                    let Data::Record(owner, fields) = at else {
-                        return Err(mismatch(site));
-                    };
-                    if let Some(owner) = owner {
-                        let shape = self
-                            .shapes
-                            .get(owner)
-                            .filter(|s| !s.positional && self.bundled.visible(owner, site))
-                            .ok_or_else(|| mismatch(site))?
-                            .clone();
-                        if path.peek().is_none() {
-                            let (_, ty) = shape
-                                .ordered
-                                .iter()
-                                .find(|(label, _)| label == &key)
-                                .ok_or_else(|| mismatch(site))?;
-                            value = self.checked_field(value, ty.as_ref(), site, &shape)?;
-                        }
-                    }
-                    at = Rc::make_mut(fields)
-                        .get_mut(&key)
-                        .ok_or_else(|| mismatch(site))?;
-                    if matches!(at, Data::Optional(_)) {
-                        return Err(mismatch(site));
-                    }
-                }
-                *at = value;
-                Ok(record)
-            }
-            Data::Splice(pair) => {
-                let (range, insert) = Rc::unwrap_or_clone(pair);
-                self.splice_string(arg, range, insert, site)
+            Data::Patch(patch) => {
+                let patch = Rc::unwrap_or_clone(patch);
+                self.apply_patch(arg, &patch.path, patch.change, patch.view, site)
             }
             Data::Operation(id, ..) => self.perform(env, id, arg, site),
             Data::Resume(k) => self.resume(env, &k, arg, None, site),
@@ -505,7 +487,9 @@ impl Driver<'_> {
                 let value = Rc::unwrap_or_clone(xs);
                 match input {
                     attached::PendingInput::Index => self.index_value(env, value, arg, site, site),
-                    attached::PendingInput::Key(method) => {
+                    attached::PendingInput::Key(method, base) => {
+                        let mut arg = arg;
+                        arg.recover_representation(|| base);
                         self.call_dictionary(env, value, &identifier(&method)?, arg, &method, site)
                     }
                     attached::PendingInput::Pair(method, None) => Ok(Data::Keyed(
@@ -531,16 +515,19 @@ impl Driver<'_> {
                 }
             }
             Data::Numeric(f) => self.numeric(f, arg, site),
-            Data::Arithmetic(op, left, evidence) => self.source_binary(
-                (Rc::unwrap_or_clone(left), arg),
-                op.infix(),
-                site,
-                evidence.selected,
-                (
-                    &evidence.origin,
-                    evidence.origin.text_range().start().into(),
-                ),
-            ),
+            Data::Arithmetic(op, left, evidence) => {
+                let arg = self.operand(&left, arg, &evidence.origin, site)?;
+                self.source_binary(
+                    (Rc::unwrap_or_clone(left), arg),
+                    op.infix(),
+                    site,
+                    evidence.selected,
+                    (
+                        &evidence.origin,
+                        evidence.origin.text_range().start().into(),
+                    ),
+                )
+            }
             Data::Thunk(closure, group, origin) => {
                 check_unit(&arg, site)?;
                 let mut local = Rc::unwrap_or_clone(closure);
@@ -610,13 +597,10 @@ impl Driver<'_> {
         }
         // GroupedDispatch.Route.capture_at. A higher-order argument can
         // already carry the choice made at its original lookup site.
-        if part.next == 0
-            && part.local.role_slots.is_none()
-            && let Some(caller) = &env.representations
-        {
+        if part.next == 0 && part.local.role_slots.is_none() {
             // This call chooses dictionaries independently of the payload
             // held in the argument. Retain the choice across partial calls.
-            part.local.role_slots = caller.for_call(site);
+            part.local.role_slots = self.role_choices(env, site);
         }
         let f = &part.def;
         if let Some(entry) = f.entry
@@ -643,6 +627,29 @@ impl Driver<'_> {
         }
         let entered = self.effects.crossings;
         let release = part.local.visible.returning_to(&env.visible, entered);
+        self.bind_supplied(scope, &mut part, arg, site)?;
+        let f = &part.def;
+        part.local
+            .visible
+            .enter_parameters(entered, self.effects.crossings);
+        part.next += 1;
+        if part.next < f.params.len() {
+            part.bound_at.bind(self, site);
+            return Ok(Data::Partial(Rc::new(part)));
+        }
+        self.finish(f, part.local, part.bound_at, site).map(release)
+    }
+
+    // Parameter matching may itself drive inference. Let its working
+    // storage go before compiling the next function body.
+    fn bind_supplied(
+        &mut self,
+        scope: CallScope<'_>,
+        part: &mut Partial,
+        arg: Data,
+        site: &Node,
+    ) -> Check<()> {
+        let f = &part.def;
         let param = f
             .params
             .get(part.next)
@@ -659,27 +666,31 @@ impl Driver<'_> {
         match param {
             Param::Unit => check_unit(&arg, site)?,
             Param::Pattern { .. }
-                if f.scheme
-                    .as_ref()
+                if f.erased()
                     .is_some_and(|s| s.args[part.next].live().is_none()) =>
             {
-                let s = f.scheme.as_ref().unwrap();
+                let s = f.erased().unwrap();
                 let value = self.hidden_callback(scope.argument, arg);
                 part.local.insert(s.args[part.next].name.clone(), value);
             }
-            Param::Pattern { node, .. } => {
+            Param::Pattern {
+                node, effective, ..
+            } => {
+                let arg = if !self.casts.is_empty()
+                    && effective.open(node).is_none_or(|p| p.annotation.is_none())
+                    && let Some(expected) = f
+                        .inferred
+                        .get()
+                        .and_then(|scheme| scheme.expected_input(part.next))
+                {
+                    self.enter_inferred(arg, &expected, false, site)?
+                } else {
+                    arg
+                };
                 self.parameter(&mut part.local, scope.argument, node, arg, site)?
             }
         }
-        part.local
-            .visible
-            .enter_parameters(entered, self.effects.crossings);
-        part.next += 1;
-        if part.next < f.params.len() {
-            part.bound_at.bind(self, site);
-            return Ok(Data::Partial(Rc::new(part)));
-        }
-        self.finish(f, part.local, part.bound_at, site).map(release)
+        Ok(())
     }
 
     pub(super) fn receiver(
@@ -714,25 +725,15 @@ impl Driver<'_> {
         bound_at: BoundAt,
         site: &Node,
     ) -> Check<Data> {
-        if let Some(s) = &f.scheme {
+        if let Some(s) = f.erased() {
             return self.abstract_body(s, f, local, bound_at, site);
         }
         let pending = match self.scalar_call(f, &mut local) {
             scalar_calls::Action::Reuse(result) => return Ok(result),
             scalar_calls::Action::Compile(pending) => pending,
         };
-        if let Some(s) = f.inferred.get() {
-            s.specialize_operators(f, &mut local);
-            if let Some(capture) = &mut self.cps
-                && local
-                    .numeric
-                    .as_ref()
-                    .is_some_and(|n| !n.operations.is_empty() || !n.calls.is_empty())
-            {
-                capture.numeric(f, s);
-            }
-            s.specialize_dispatch(f, &mut local);
-        } else if let Some(s) = f.lifted.get() {
+        self.function_numbers(f, &mut local);
+        if let Some(s) = f.inferred.get().or_else(|| f.lifted.get()) {
             s.specialize_dispatch(f, &mut local);
         }
         let first = self.effects.pending();
@@ -761,16 +762,28 @@ impl Driver<'_> {
         .map_err(|mut diagnostic| {
             // Only an error relative to the imported body moves to the call.
             // A callback may already have located it in a user document.
-            if diagnostic.source.is_none() && f.body.ancestors().last() != site.ancestors().last() {
+            // An implementation keeps the place of its own body.
+            if diagnostic.source.is_none()
+                && !matches!(diagnostic.cause, Cause::UndeclaredEffect(_))
+                && f.body.ancestors().last() != site.ancestors().last()
+            {
                 diagnostic.range = site.text_range().into();
             }
             diagnostic
         })?;
         self.effects.locate_sends(first, &f.body, site);
-        let result = match &f.result {
+        let result = self.check_return(f, site, first, v)?;
+        Ok(match pending {
+            Some(start) => start.finish(self, f, result),
+            None => result,
+        })
+    }
+
+    fn check_return(&mut self, f: &Definition, site: &Node, first: usize, v: Data) -> Check<Data> {
+        match &f.result {
             Some(t) if f.inferred.get().is_some() && product::value_variable(t).is_some() => Ok(v),
             Some(t) if f.inferred.get().is_some() && rows::annotation(t).is_some() => {
-                self.checked_result(v, t, site)
+                self.writes(t, site, &f.body, |d| d.checked_result(v, t, site, true))
             }
             Some(t)
                 if f.receiver.is_some()
@@ -779,15 +792,13 @@ impl Driver<'_> {
                 if self.effects.pending() > first {
                     return Err(mismatch(t));
                 }
-                self.checked_result(v, t, site)
+                self.writes(t, site, &f.body, |d| d.checked_result(v, t, site, false))
             }
-            Some(t) => self.expect(v, t, site),
+            Some(t) => self.writes(t, site, &f.body, |d| {
+                d.expect_in(v, t, site, f.inferred.get().is_some())
+            }),
             None => Ok(v),
-        }?;
-        Ok(match pending {
-            Some(start) => start.finish(self, f, result),
-            None => result,
-        })
+        }
     }
 
     pub(super) fn argument(
@@ -800,7 +811,7 @@ impl Driver<'_> {
             return Err(error(site, Cause::Arity));
         };
         *rest = tail;
-        if node.kind() == K::CallTail && node.children().next().is_none() {
+        if node.kind() == K::CallTail && argument_shape(node, []) {
             return Ok(Data::unit());
         }
         if !matches!(
@@ -891,6 +902,9 @@ impl Partial {
             Data::Function(f) => {
                 let mut part = Self::new(f.clone());
                 part.local.names.clone_from(&captured.names);
+                // Recursive peers share the component's incoming slots.
+                // They are created before activating any member's body.
+                part.local.numeric.clone_from(&captured.numeric);
                 part.local.visible.capture_scopes(captured);
                 part.group = group;
                 Data::Partial(Rc::new(part))
@@ -960,18 +974,23 @@ impl Partial {
 
 impl Env {
     pub(super) fn local_at(&self, d: &Driver<'_>, name: &str, site: &Node) -> Option<Data> {
-        let mut value = self.get(name)?.clone();
+        Some(self.selected_local(d, self.get(name)?, site))
+    }
+
+    pub(super) fn selected_local(&self, d: &Driver<'_>, local: &Data, site: &Node) -> Data {
+        let mut value = local.clone();
         if let Some(choices) = d.result_choices(self, site) {
             value.attach_results(choices);
         }
-        if let Some(roles) = self
-            .representations
+        let roles = d.role_choices(self, site);
+        let arithmetic = self
+            .numeric
             .as_ref()
-            .and_then(|caller| caller.for_call(site))
-        {
-            value.attach_selection(None, None, Some(roles));
+            .and_then(|m| m.calls.get(&u32::from(site.text_range().start())));
+        if arithmetic.is_some() || roles.is_some() {
+            value.attach_selection(arithmetic.cloned(), None, roles);
         }
-        Some(value)
+        value
     }
 }
 
@@ -1003,8 +1022,20 @@ impl Data {
     ) {
         let part = match self.owned_callee() {
             Self::Partial(p) => Rc::make_mut(p),
+            Self::Keyed(_, attached::PendingInput::Key(_, key)) => {
+                if let Some(base) = roles.as_ref().and_then(|slots| slots.get(&0)) {
+                    *key = Some(*base);
+                }
+                return;
+            }
             Self::Lambda(env, ..) => {
-                Rc::make_mut(env).role_slots = roles;
+                let local = Rc::make_mut(env);
+                if roles.is_some() {
+                    local.role_slots = roles;
+                }
+                if arithmetic.is_some() {
+                    local.numeric = arithmetic;
+                }
                 return;
             }
             _ => return,
@@ -1204,13 +1235,7 @@ fn named_argument(arg: &Node) -> Check<Option<(String, Node)>> {
 // Most arguments are positional. Inspect the green children without
 // allocating cursors or constructing diagnostics for failed probes.
 // Like Node::children, ignore all tokens, including punctuation.
-pub(super) fn argument_shape<const N: usize>(arg: &Node, shape: [K; N]) -> bool {
-    arg.green()
-        .children()
-        .filter_map(|child| child.into_node())
-        .map(|node| node.kind())
-        .eq(shape.map(Into::into))
-}
+pub(super) use super::super::has_children as argument_shape;
 
 pub(super) fn named_parts(arg: &Node) -> Option<(Node, Node)> {
     if !argument_shape(arg, [K::IdentifierExpression, K::AssignmentTail]) {

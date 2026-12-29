@@ -54,9 +54,134 @@ pub scatter({radius=100.0, color=axis_ink}, g, points: list point) =
 // Different curves may share the same domain without sharing a pen.
 pub samples(n: int, lo: float, hi: float, f: float -> point) =
     if n < 1: builtin::abort "plot needs a positive sample count"
-    nondet::list:
-        my i = each 0..n
+    (0..n).map: \i ->
         my t = if i == n: hi else: lo+(hi-lo)*i/n
         f t
 pub graph(g: plane, n: int, f: float -> float) =
     series g: samples n g.low.x g.high.x: \x -> pt x f(x)
+
+// Sampling and display limits are distinct. Extra space at an axis
+// end must not evaluate f outside its domain or stretch a shorter curve.
+pub graph_on(g: plane, lo: float, hi: float, n: int, f: float -> float) =
+    if lo < g.low.x or hi > g.high.x or not (lo < hi):
+        builtin::abort "plot domain must increase within the horizontal axis"
+    series g: samples n lo hi: \x -> pt x f(x)
+
+// Framed axes keep their physical data rectangle when a tick label or
+// caption changes. Margins belong to the drawing, not to the data scale.
+my larger(a: float, b: float) = if a > b: a else: b
+my caption_width(s: str) =
+    my n = builtin::str_len s
+    if n > 256: builtin::abort "plot label too long"
+    my $span = 0.0
+    for i in 0..<n:
+        my c = builtin::str_index_range_raw s i (i+1)
+        my includes set =
+            my (found,_,_) = builtin::str_partition set c
+            found
+        my width =
+            if includes "0123456789": 560.0
+            else if includes " .,:!il": 360.0
+            else if includes "abcdefghjknopqrstuvxyz-/": 660.0
+            else: 1050.0
+        &span = $span+width
+    $span
+
+pub struct plot_scale {lo:float, hi:float, label:str, ticks:list (float,str)}
+pub plot_axis({label = ""}, lo, hi, ticks) = plot_scale {lo, hi, label, ticks}
+pub numeric_axis({label = ""}, lo, hi, values: list float) =
+    my tick(x: float) =
+        my (found,whole,rest) = builtin::str_partition x.show ".0"
+        my caption = if found and rest == "": whole else: x.show
+        (x, caption)
+    plot_axis(label=label, lo, hi, values.map tick)
+
+-- 枠内の幅・高さと本文の文字サイズを PDF ポイントで指定する。最後の関数は枠内に曲線や凡例を描く。
+pub framed_plot(
+    {width=210.0, height=120.0, em=10.0, grid=nil},
+    horizontal: plot_scale, vertical: plot_scale, body: plane -> [canvas] ()
+) =
+    my low = pt horizontal.lo vertical.lo
+    my high = pt horizontal.hi vertical.hi
+    my xs = horizontal.ticks
+    my ys = vertical.ticks
+    my xlabel = horizontal.label
+    my ylabel = vertical.label
+    if not (em > 0 and width > 0 and height > 0): builtin::abort "plot needs positive dimensions"
+    if not (low.x < high.x and low.y < high.y): builtin::abort "plot needs increasing data bounds"
+    my w = 1000*width/em
+    my h = 1000*height/em
+    my pt_size = 1000.0*72.0/(72.27*em)
+    my vertical_title = not (ylabel == "") and not (caption_width(ylabel) > h)
+    my $left = if vertical_title: 1900.0 else: 700.0
+    my $right = 700.0
+    for (x,caption) in xs:
+        if x < low.x or x > high.x: builtin::abort "horizontal tick outside plot"
+        my p = project_axis x low.x high.x 0 w
+        my half = caption_width(caption)/2
+        &left = larger($left, half-p)
+        &right = larger($right, half+p-w)
+    for (y,caption) in ys:
+        if y < low.y or y > high.y: builtin::abort "vertical tick outside plot"
+        my pad = if vertical_title: 2010.0 else: 360.0
+        &left = larger($left, pad+caption_width(caption))
+    my extra = (caption_width(xlabel)-w)/2
+    my x0 = larger $left extra
+    my y0 = if vertical_title or ylabel == "": 700.0 else: 1420.0
+    my x1 = x0+w
+    my y1 = y0+h
+    my above = if vertical_title: 0.0 else: caption_width(ylabel)
+    my right = larger(larger $right extra, above-w)
+    my bottom = if xlabel == "": 1350.0 else: 2950.0
+    my frame = plot_area(pt(x0,y0), pt(x1,y1), low, high)
+    my tick = pen(width=0.2*pt_size, ink 128 128 128)
+    my length = 0.15*72.27*pt_size/2.54
+    drawing(x1+right, y1+bottom, {
+        case grid:
+            nil -> ()
+            just color ->
+                my numbers ticks = ticks.map: \(value,_) -> value
+                grid_lines(tool=pen(width=0.2*pt_size, color), frame, numbers xs, numbers ys)
+        paint pen(width=0.4*pt_size, ink 0 0 0): rect(pt(x0,y0), pt(x1,y1))
+        for (x,caption) in xs:
+            my p = at_data frame x low.y
+            my q = at_data frame x high.y
+            paint tick: line(p, offset(p,0,-length))
+            paint tick: line(q, offset q 0 length)
+            if not (caption == ""): text_at(size=990, offset(p,0,735), caption)
+        for (y,caption) in ys:
+            my p = at_data frame low.x y
+            my q = at_data frame high.x y
+            paint tick: line(p, offset p length 0)
+            paint tick: line(q, offset(q,-length,0))
+            if not (caption == ""): text_at(align = "end", size=990, offset(p,-330,0), caption)
+        if not (xlabel == ""): text_at(pt((x0+x1)/2,y1+bottom-525), xlabel)
+        if vertical_title: text_at(turn=-90, pt(600,(y0+y1)/2), ylabel)
+        else if not (ylabel == ""): text_at(align = "start", pt(x0,560), ylabel)
+        body frame
+    })
+
+pub struct plot_key {tool:brush, radius:float, title:str}
+pub line_key tool title = plot_key {tool, radius:0.0, title}
+pub dot_key color radius title = plot_key {tool:solid color, radius, title}
+
+-- at は枠の左下を (0,0)、右上を (1,1) とした凡例の位置。左寄せでは左上、右寄せでは右上を指定する。
+pub plot_legend({at=pt(0.98,0.98), left=false, size=800.0}, g: plane, keys: list plot_key) =
+    my count = builtin::length keys
+    if count == 0 or not (size > 0): builtin::abort "plot legend needs labels and a positive size"
+    my $span = 0.0
+    for key in keys: &span = larger $span caption_width(key.title)
+    my w = 2900+size*$span/1000
+    my step = size+280
+    my h = 250+count*step
+    my x = g.origin.x+(g.corner.x-g.origin.x)*at.x-(if left: 0 else: w)
+    my y = g.origin.y+(g.corner.y-g.origin.y)*at.y
+    if x < g.origin.x or y < g.corner.y or x+w > g.corner.x or y+h > g.origin.y:
+        builtin::abort "legend outside plot"
+    fill ink(255,255,255): rect(pt(x,y), pt(x+w,y+h))
+    for i in 0..<count:
+        my key = keys[i]
+        my p = pt(x,y+125+step*(i+0.5))
+        if key.radius > 0: paint key.tool: circle(offset(p,1200,0), key.radius)
+        else: paint key.tool: line(offset(p,240,0), offset(p,2100,0))
+        text_at(align = "start", size=size, offset(p,2500,0), key.title)

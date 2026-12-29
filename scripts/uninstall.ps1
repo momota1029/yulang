@@ -1,12 +1,14 @@
 param(
-    [string]$Prefix = $env:YULANG_INSTALL_DIR,
+    [string]$Prefix = $(if ($env:YUAMI_INSTALL_DIR) { $env:YUAMI_INSTALL_DIR } else { $env:YULANG_INSTALL_DIR }),
     [switch]$All,
     [switch]$PurgeCache,
     [switch]$NoModifyPath
 )
 
 if ([string]::IsNullOrWhiteSpace($Prefix)) {
-    $Prefix = Join-Path $HOME ".yulang"
+    $Prefix = Join-Path $HOME ".yuami"
+    $legacy = Join-Path $HOME ".yulang"
+    if (Test-Path -LiteralPath $legacy -PathType Container) { $Prefix = $legacy }
 }
 if ([string]::IsNullOrWhiteSpace($Prefix)) {
     Write-Error "uninstall.ps1: empty prefix"
@@ -40,7 +42,8 @@ function ConvertTo-YulangPathEntry {
 
 function Remove-YulangUserPath {
     param([string]$Entry)
-    if ($NoModifyPath -or $env:YULANG_NO_MODIFY_PATH -eq "1") {
+    $skipPath = if ($env:YUAMI_NO_MODIFY_PATH) { $env:YUAMI_NO_MODIFY_PATH } else { $env:YULANG_NO_MODIFY_PATH }
+    if ($NoModifyPath -or $skipPath -eq "1") {
         return
     }
 
@@ -124,10 +127,10 @@ if ($All) {
     Remove-YulangPath $Prefix
 } else {
     $binDir = Join-Path $Prefix "bin"
-    Remove-YulangPath (Join-Path $binDir "yulang")
-    Remove-YulangPath (Join-Path $binDir "yulang.exe")
-    Remove-YulangPath (Join-Path $binDir "yulang-lsp")
-    Remove-YulangPath (Join-Path $binDir "yulang-lsp.exe")
+    foreach ($name in @("yuami", "yuami-lsp", "yuami-dap", "yulang", "yulang-lsp", "yulang-dap", "yumark-app", "math_pdf")) {
+        Remove-YulangPath (Join-Path $binDir $name)
+        Remove-YulangPath (Join-Path $binDir "$name.exe")
+    }
 
     $libDir = Join-Path $Prefix "lib"
     if (Test-Path -LiteralPath $libDir) {
@@ -145,6 +148,6 @@ if ($PurgeCache) {
     Remove-YulangCheckedCache
 }
 
-Write-Output "Uninstalled yulang from $Prefix"
+Write-Output "Uninstalled Yuami from $Prefix"
 $pathEntry = Join-Path $Prefix "bin"
 Remove-YulangUserPath $pathEntry

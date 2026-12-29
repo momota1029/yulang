@@ -1,0 +1,6 @@
+fill-index  0.069 (0.054–0.083) → 0.446 (0.362–0.552)  +542.94%  paired +0.379 ms  shorter 0/16  resampled [+513.44, +621.74]%
+fill-indirect  0.060 (0.047–0.082) → 0.793 (0.712–1.082)  +1212.81%  paired +0.733 ms  shorter 0/16  resampled [+1112.97, +1288.83]%
+fill-multiply  0.063 (0.049–0.092) → 0.504 (0.398–0.728)  +699.50%  paired +0.434 ms  shorter 0/16  resampled [+620.13, +941.82]%
+rank-index  0.655 (0.517–0.853) → 1.019 (0.731–1.218)  +55.52%  paired +0.339 ms  shorter 0/16  resampled [+43.94, +65.43]%
+rank-indirect  0.560 (0.505–0.765) → 1.198 (1.072–1.722)  +114.00%  paired +0.646 ms  shorter 0/16  resampled [+104.88, +120.98]%
+rank-multiply  0.774 (0.604–1.015) → 1.114 (0.805–1.439)  +43.89%  paired +0.318 ms  shorter 0/16  resampled [+34.49, +54.21]%

@@ -109,7 +109,7 @@ impl Source<'_, '_> {
             None => (values.next()?.0, None),
         };
         for (v, arm_exit) in values {
-            result = self.g.join_values(v, result);
+            result = self.g.join_branch_values(v, result);
             if exit != arm_exit {
                 exit = None;
             }
@@ -117,6 +117,7 @@ impl Source<'_, '_> {
             events::join(self.g);
         }
         if let Some(other) = &fallback {
+            self.g.list_join_site(n, result, self.d.may_use_any);
             if known_tests {
                 if let Some(producer) = callable.or_else(|| self.g.source_closure(other)) {
                     self.g.record_source_closure(n, &producer);

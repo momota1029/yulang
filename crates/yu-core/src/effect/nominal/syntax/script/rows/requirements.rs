@@ -144,6 +144,7 @@ impl Scheme {
             elements,
             demands: Box::default(),
             error_lifts: Box::default(),
+            live_variables: false,
             pure_rows: Vec::new(),
             callback_sources: Box::default(),
             fresh_callbacks: Box::default(),

@@ -10,6 +10,13 @@ pub(in super::super) struct Position<T, Input = T> {
     pub result: T,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(in super::super) enum PositionConflict {
+    ShortTuple(usize),
+    MixedArity { shorter: usize, longer: usize },
+    NonTuple,
+}
+
 impl Graph {
     // §4.7. A local prefix is checked before its remaining formal is
     // supplied. Uses reopen its scheme at fresh ports. Only this private
@@ -39,7 +46,7 @@ impl Graph {
             }
         }
         if !hidden.is_empty() {
-            for p in &self.ports {
+            for p in self.ports.iter() {
                 for from in &p.before {
                     hidden.remove(from);
                 }
@@ -66,9 +73,134 @@ impl Graph {
     }
 
     pub(in super::super) fn unknown_tuple(&self, input: Id) -> bool {
-        self.free_leaf(input)
-            && !self.ports[input].annotated
-            && self.receiver_bound(input) == Bound::NEVER
+        self.unconstrained(input) && !self.ports[input].annotated
+    }
+
+    fn supplied_tuple_width(&self, input: Id, budget: &mut usize) -> Option<usize> {
+        let fields = self
+            .item_product(input)
+            .filter(|fields| product::tuple(fields))?;
+        *budget = budget.checked_sub(fields.len())?;
+        (0..fields.len())
+            .all(|i| fields.contains_key(&Field::Index(i)))
+            .then_some(fields.len())
+    }
+
+    // A reopened union need not have a marked source-level branch join.
+    // A product lower bound may also meet a scalar on an ordinary edge.
+    pub(in super::super) fn has_tuple_alternative(&self) -> bool {
+        // The tuple can reach the constructor through a call,
+        // an index or a spread. Only the subsequent independent
+        // probe can establish that it reaches this receiver.
+        !self.products.is_empty()
+            && self
+                .pending
+                .iter()
+                .any(|&(_, to)| self.constructor_center(to) || self.covariant_joins.contains(&to))
+            || self.defaults.iter().any(|d| {
+                !d.thunk
+                    && d.missing.is_none()
+                    && self.item_product(d.from).is_some_and(product::tuple)
+            })
+    }
+
+    pub(in super::super) fn mixed_supplied_tuple_widths(&self) -> bool {
+        let mut width = None;
+        for fields in self
+            .provided
+            .iter()
+            .chain(self.declared_record_presence.keys())
+            .filter_map(|&id| self.item_product(id))
+            .filter(|fields| product::tuple(fields))
+        {
+            if width.is_some_and(|n| n != fields.len()) {
+                return true;
+            }
+            width = Some(fields.len());
+        }
+        false
+    }
+
+    // §4.7b, DefaultTuple.no_project_of_length_ne. Even a field
+    // present on both alternatives requires a single tuple arity.
+    // Inspect only the receiver's supplied lower bounds. A sibling or
+    // a product created by another demand provides no width witness.
+    pub(in super::super) fn joined_position_conflict(
+        &self,
+        input: Id,
+        index: usize,
+        budget: &mut usize,
+    ) -> Option<PositionConflict> {
+        if self.product_bounds.is_empty() || !self.free_leaf(input) {
+            return None;
+        }
+        let mut seen = HashSet::new();
+        let mut work = vec![(input, false)];
+        let (mut shortest, mut longest) = (usize::MAX, 0);
+        let mut non_tuple = false;
+        while let Some((port, alternative)) = work.pop() {
+            *budget = budget.checked_sub(1)?;
+            if !seen.insert((port, alternative)) {
+                continue;
+            }
+            // A projected field of a spread may be a demand port.
+            // Follow its incoming product edges to the actual producer.
+            if alternative && let Some(inputs) = self.product_inputs.get(&port) {
+                if inputs.len() > budget.saturating_sub(work.len()) {
+                    return None;
+                }
+                work.extend(inputs.iter().map(|&i| (i, true)));
+            }
+            if alternative && let Some(width) = self.supplied_tuple_width(port, budget) {
+                shortest = shortest.min(width);
+                longest = longest.max(width);
+                if shortest < longest && index >= shortest {
+                    return Some(PositionConflict::ShortTuple(shortest));
+                }
+            }
+            // A supplied list or named row rules out projection even
+            // when no other arm offers a tuple. Do not count a list
+            // shape materialized solely for a consumer.
+            if alternative
+                && (self.list_sites.get(&port) == Some(&true)
+                    || self.lists.get(&port).is_some_and(|&item| {
+                        self.ports[item].item_origin != ItemOrigin::Unknown
+                            || self.ports[item].list_pin
+                    })
+                    || self
+                        .products
+                        .get(&port)
+                        .is_some_and(|row| !product::tuple(row) && self.known_record_sources(port)))
+            {
+                return Some(PositionConflict::NonTuple);
+            }
+            non_tuple |= self.ports[port].lower != Bound::NEVER;
+            if non_tuple && shortest != usize::MAX {
+                return Some(PositionConflict::NonTuple);
+            }
+            let before = &self.ports[port].before;
+            let bounds = self.product_bounds.get(&port).into_iter().flatten();
+            let count = before.len() + self.product_bounds.get(&port).map_or(0, |xs| xs.len());
+            if count > budget.saturating_sub(work.len()) {
+                return None;
+            }
+            work.extend(before.iter().map(|&i| (i, alternative)));
+            work.extend(bounds.map(|&i| (i, true)));
+        }
+        (shortest < longest).then_some(PositionConflict::MixedArity {
+            shorter: shortest,
+            longer: longest,
+        })
+    }
+
+    // Reopening a polymorphic position at a call site imposes the
+    // same obligation as a written selector on the supplied value.
+    pub(in super::super) fn conflicting_position(&self, positions: &[Position<Id>]) -> bool {
+        let mut left = TREE_LIMIT;
+        positions.iter().any(|slot| {
+            self.joined_position_conflict(slot.input, slot.index, &mut left)
+                .is_some()
+        })
     }
 
     // The selected port may itself be a callback with a latent row.
@@ -210,5 +342,100 @@ impl Position<Id> {
                 log.insert(format!("{check} (some {ports:?}) = false"));
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tuple(g: &mut Graph, width: usize, supplied: bool) -> Id {
+        let fields = (0..width)
+            .map(|i| (Field::Index(i), g.literal(Bound::scalar(Base::Int))))
+            .collect();
+        let id = g.port();
+        g.product(id, fields, supplied);
+        id
+    }
+
+    #[test]
+    fn reopened_tuples_must_have_a_common_arity_even_for_the_first_position() {
+        let mut g = Graph::default();
+        let short = tuple(&mut g, 1, true);
+        let long = tuple(&mut g, 2, true);
+        let out = g.port();
+        g.alternative(short, out);
+        g.alternative(long, out);
+        let alias = g.port();
+        g.flow(out, alias);
+        assert!(g.mixed_supplied_tuple_widths());
+        assert_eq!(g.solve(), Some(true));
+        let mut budget = TREE_LIMIT;
+        assert_eq!(
+            g.joined_position_conflict(out, 1, &mut budget),
+            Some(PositionConflict::ShortTuple(1))
+        );
+        assert_eq!(
+            g.joined_position_conflict(alias, 1, &mut budget),
+            Some(PositionConflict::ShortTuple(1))
+        );
+        assert_eq!(
+            g.joined_position_conflict(alias, 0, &mut budget),
+            Some(PositionConflict::MixedArity {
+                shorter: 1,
+                longer: 2
+            })
+        );
+    }
+
+    #[test]
+    fn a_scalar_must_reach_the_same_receiver_as_a_supplied_tuple() {
+        let mut g = Graph::default();
+        let row = tuple(&mut g, 2, true);
+        let scalar = g.literal(Bound::scalar(Base::Bool));
+        let with_scalar = g.port();
+        let without_scalar = g.port();
+        g.alternative(row, with_scalar);
+        g.alternative(row, without_scalar);
+        g.flow(scalar, with_scalar);
+        assert!(g.has_tuple_alternative());
+        assert_eq!(g.solve(), Some(true));
+        let mut budget = TREE_LIMIT;
+        assert_eq!(
+            g.joined_position_conflict(with_scalar, 0, &mut budget),
+            Some(PositionConflict::NonTuple)
+        );
+        assert_eq!(
+            g.joined_position_conflict(without_scalar, 0, &mut budget),
+            None
+        );
+    }
+
+    #[test]
+    fn position_witnesses_must_be_supplied_and_reach_the_receiver() {
+        let mut g = Graph::default();
+        let short = tuple(&mut g, 1, true);
+        let long = tuple(&mut g, 2, true);
+        let demanded = tuple(&mut g, 1, false);
+        let same = tuple(&mut g, 2, true);
+        let union = g.port();
+        g.product_bounds.insert(union, vec![short, long]);
+        let unrelated = g.port();
+        let only_demand = g.port();
+        g.product_bounds.insert(only_demand, vec![demanded, long]);
+        let homogeneous = g.port();
+        g.product_bounds.insert(homogeneous, vec![long, same]);
+        let list = g.list(union, true);
+        for (id, index) in [
+            (unrelated, 1),
+            (only_demand, 1),
+            (homogeneous, 2),
+            (list, 1),
+        ] {
+            let mut budget = TREE_LIMIT;
+            assert_eq!(g.joined_position_conflict(id, index, &mut budget), None);
+        }
+        let mut budget = 0;
+        assert_eq!(g.joined_position_conflict(union, 1, &mut budget), None);
     }
 }

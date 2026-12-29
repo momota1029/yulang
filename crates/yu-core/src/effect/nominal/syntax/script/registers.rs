@@ -8,10 +8,94 @@ mod observations;
 
 // DispatchRegisters.Tag. An upper bound is enough for dictionary selection.
 // Only an exact representation can be used without a conversion.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ScalarTag {
     Exact(Base),
     Upper(Option<Base>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Write {
+    Assign,
+    ProjectedCell,
+    Join,
+    Packet,
+}
+
+// Runtime shapes a join can tell apart. A join within one family keeps its
+// own shared representation; different families keep the selected member.
+#[derive(PartialEq, Eq)]
+enum Family<'a> {
+    Scalar,
+    Nominal(&'a str),
+    Record,
+    Enum,
+    Tuple(usize),
+    List,
+    Function,
+    Choice,
+}
+
+impl Data {
+    // DispatchRegisters.Tag.{recover_maximal,unchanged}. The selection
+    // is a pure table read. Only missing or widenable tags need it.
+    #[inline]
+    pub(super) fn recover_representation(&mut self, select: impl FnOnce() -> Option<Base>) {
+        match self {
+            Self::Scalar(b, _) | Self::Inferred(_, Some(b)) => match b {
+                Base::Bool | Base::Str | Base::Float => return,
+                Base::Int | Base::Rat => (),
+            },
+            Self::Inferred(_, None) => (),
+            _ => return,
+        }
+        if let Some(key) = select() {
+            self.apply_scalar_key(key);
+        }
+    }
+
+    // Keep the move of the payload out of the common lookup miss.
+    #[inline(never)]
+    fn apply_scalar_key(&mut self, key: Base) {
+        let tag = self.scalar_tag();
+        let next = tag.recover(Some(key));
+        if next != tag
+            && let Self::Scalar(_, expr) | Self::Inferred(expr, _) = self
+        {
+            *self = next.data(std::mem::replace(expr, Expr::Read(0)));
+        }
+    }
+
+    pub(super) fn needs_choice(&self, other: &Self) -> bool {
+        matches!((self.family(), other.family()), (Some(a), Some(b)) if a != b || a == Family::Choice)
+    }
+
+    // None for a value whose shape is still open or which has its own rule
+    // at a join, such as a reference or an optional field.
+    fn family(&self) -> Option<Family<'_>> {
+        Some(match self {
+            Self::Choice(_) => Family::Choice,
+            Self::Scalar(..) | Self::Inferred(..) => Family::Scalar,
+            v if v.is_reference() => return None,
+            Self::Record(Some(owner), _) => Family::Nominal(owner),
+            Self::Range(_) => Family::Nominal("range"),
+            Self::Record(None, _) => Family::Record,
+            Self::Symbol(..) | Self::Variant(..) => Family::Enum,
+            Self::Tuple(xs) => Family::Tuple(xs.len()),
+            Self::List(_)
+            | Self::Segments(_)
+            | Self::ListView(_)
+            | Self::Packed(_)
+            | Self::Sequence(_)
+            | Self::Dense(_)
+            | Self::Columns(_) => Family::List,
+            Self::Restricted(_, value) if !matches!(value.family(), Some(Family::Function)) => {
+                return None;
+            }
+            v if v.dispatchable() => Family::Function,
+            _ => return None,
+        })
+    }
 }
 
 impl ScalarTag {
@@ -172,12 +256,29 @@ impl Driver<'_> {
         if let Some(xs) = self.gather_children(&yes, &no, Some(branch), site)? {
             return Ok(xs);
         }
-        self.align_columns(&mut yes, &mut no);
+        self.align_selected_columns(&mut yes, &mut no, Some(branch));
         if matches!(yes, Data::Record(Some(_), _) | Data::Variant(..))
             && let Some(id) = self.tree_record_id(&yes)
             && self.tree_record_id(&no) == Some(id)
         {
             return self.join_boxed(branch, yes, no, site);
+        }
+        if yes.is_sequence()
+            && no.is_sequence()
+            // The solved any may be an entire item, a field of it,
+            // or the element of a nested list. Keep that projection
+            // when selection has to preserve different list layouts.
+            && (matches!(yes, Data::Segments(_)) || matches!(no, Data::Segments(_))
+                || matches!(&yes, Data::List(xs) if xs.owner().is_none())
+                || matches!(&no, Data::List(xs) if xs.owner().is_none())
+                || self.decisions.top_lists.contains_key(site))
+            && !matches!((&yes, &no), (Data::Sequence(_), Data::Sequence(_)))
+            && !matches!((&yes, &no), (Data::Columns(a), Data::Columns(b)) if a.shape == b.shape)
+        {
+            return self.select_segments(branch, yes, no, site);
+        }
+        if yes.needs_choice(&no) {
+            return self.join_choice(branch, yes, no, site);
         }
         match (yes, no) {
             (Data::Never(_), x) | (x, Data::Never(_)) => Ok(x),
@@ -220,9 +321,18 @@ impl Driver<'_> {
                 self.weak.ties.extend([(data, a.data), (data, b.data)]);
                 Ok(Data::Dense(dense::Operand { data, rows }))
             }
+            // An open element can have a column layout on only one
+            // branch. Select its segments before reading the join.
+            (x @ Data::Columns(_), y @ Data::Sequence(_))
+            | (x @ Data::Sequence(_), y @ Data::Columns(_)) => {
+                self.select_segments(branch, x, y, site)
+            }
             (Data::Columns(a), Data::Columns(b)) => {
                 if a.shape != b.shape {
-                    return Err(mismatch(site));
+                    // Optional fields can have different payload layouts
+                    // in the two arms. Keep each set of columns together,
+                    // just as for an indexed selection of nested lists.
+                    return self.select_segments(branch, Data::Columns(a), Data::Columns(b), site);
                 }
                 let Step::Unless { test, .. } = self.steps[branch] else {
                     unreachable!()
@@ -337,6 +447,16 @@ impl Driver<'_> {
         self.snapshot_with(v, site, &mut Self::declare_choice)
     }
 
+    pub(super) fn snapshot_accumulator(&mut self, v: &Data, site: &Node) -> Check<Data> {
+        // FoldChoice.tagged_private. Only the private fold accumulator
+        // may allocate a packet from an already captured choice here.
+        // Ordinary references still need their own storage decision.
+        self.snapshot_with(v, site, &mut |d, field, site| match field {
+            Data::Choice(_) => d.any_cell(field.clone(), site),
+            _ => d.declare_choice(field, site),
+        })
+    }
+
     fn snapshot_with(
         &mut self,
         v: &Data,
@@ -344,7 +464,7 @@ impl Driver<'_> {
         choice: &mut impl FnMut(&mut Self, &Data, &Node) -> Check<Data>,
     ) -> Check<Data> {
         match v {
-            Data::Symbol(..) | Data::Variant(..) => choice(self, v, site),
+            Data::Symbol(..) | Data::Variant(..) | Data::Choice(_) => choice(self, v, site),
             Data::Packed(xs) => self.freeze_window(xs, site),
             // An unchanged function field is part of the static
             // environment. A different capture or protection is not
@@ -354,6 +474,13 @@ impl Driver<'_> {
             | Data::Lambda(..)
             | Data::Callback(_)
             | Data::Label(_) => Ok(v.clone()),
+            Data::Optional(pair) => {
+                let flag = self.snapshot_with(&pair.0, site, choice)?;
+                let gate = self.unless(flag.clone(), site)?;
+                let payload = self.snapshot_with(&pair.1, site, choice)?;
+                self.patch(gate);
+                Ok(Data::optional(flag, payload))
+            }
             Data::Record(owner, fields) => {
                 // Use the same stable order for snapshots and writes, even
                 // across aliases with independently constructed field maps.
@@ -398,27 +525,72 @@ impl Driver<'_> {
     }
 
     pub(super) fn write(&mut self, target: &Data, value: Data, site: &Node) -> Check<()> {
-        self.write_value(target, value, site, false)
+        self.write_value(target, value, site, Write::Assign)
+    }
+
+    // The target is the storage of a solved product or any location.
+    // Only its dynamic fields accept a new representation on each write.
+    pub(super) fn write_projected_cell(
+        &mut self,
+        target: &Data,
+        value: Data,
+        site: &Node,
+    ) -> Check<()> {
+        self.write_value(target, value, site, Write::ProjectedCell)
     }
 
     // Back edges and constructor captures constrain the same scalar
     // center on every path, including inside a tuple or record.
     pub(super) fn write_joined(&mut self, target: &Data, value: Data, site: &Node) -> Check<()> {
-        self.write_value(target, value, site, true)
+        self.write_value(target, value, site, Write::Join)
     }
 
-    fn write_value(&mut self, target: &Data, value: Data, site: &Node, join: bool) -> Check<()> {
+    // Fields of a packet for any are private transfer slots. Two lists
+    // sharing a representation need not have the same element type.
+    pub(super) fn write_packet(&mut self, target: &Data, value: Data, site: &Node) -> Check<()> {
+        self.write_value(target, value, site, Write::Packet)
+    }
+
+    // NestedColumns.optional_packet_update. Absence updates only the
+    // bit. The previous payload is inaccessible until a present write.
+    pub(super) fn write_optional_field(
+        &mut self,
+        slot: &(Data, Data),
+        value: Option<&Data>,
+        site: &Node,
+        write: impl FnOnce(&mut Self, &Data, &Data) -> Check<()>,
+    ) -> Check<()> {
+        let (flag, payload) = match value {
+            Some(Data::Optional(p)) => (p.0.clone(), Some(&p.1)),
+            _ => (Data::literal(Value::Bit(value.is_some())), value),
+        };
+        self.write_packet(&slot.0, flag.clone(), site)?;
+        if let Some(payload) = payload {
+            let gate = self.unless(flag, site)?;
+            write(self, &slot.1, payload)?;
+            self.patch(gate);
+        }
+        Ok(())
+    }
+
+    fn write_value(&mut self, target: &Data, value: Data, site: &Node, mode: Write) -> Check<()> {
         match (target, value) {
             (
                 Data::Inferred(Expr::Read(i), _),
                 v @ (Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_)),
-            ) if join => {
+            ) if matches!(mode, Write::Join | Write::Packet) => {
                 // A polymorphic reply can still be awaiting its layout.
                 // Include it in the back edge before checking Step::Set.
                 let (_, e) = self.scalar_input(v, site).scalar(site)?;
                 let from = self.slot(e);
                 self.exit_flow(from, i - 1);
                 self.steps.push(Step::Set { to: i - 1, from });
+            }
+            (Data::Choice(to), v) if matches!(mode, Write::ProjectedCell | Write::Join) => {
+                self.write_any_cell(*to, v, site)?
+            }
+            (Data::Segments(parts), v) if mode == Write::ProjectedCell => {
+                self.write_boxed_list(parts, None, v, site)?
             }
             (Data::Variant(to, _), v) => self.assign_choice(*to, v, site)?,
             (Data::Packed(xs), v) => self.write_window(xs, &v, site)?,
@@ -443,11 +615,26 @@ impl Driver<'_> {
                 let empty = self.empty_columns(to.shape.clone());
                 self.write(target, empty, site)?;
             }
+            (Data::Columns(to), Data::List(items))
+                if items.owner().is_none()
+                    && (lists::has_optional_field(&to.shape)
+                        || mode == Write::ProjectedCell && lists::has_record_view(&to.shape)) =>
+            {
+                let from = self.pack_as(&to.shape, &mut items.to_vec(), site)?;
+                self.write_value(target, Data::Columns(from), site, mode)?;
+            }
             (Data::Columns(to), Data::Columns(mut from)) => {
-                from.complete(self, &to.shape)
-                    .ok_or_else(|| mismatch(site))?;
+                if mode == Write::ProjectedCell
+                    && to.shape != from.shape
+                    && lists::has_record_view(&to.shape)
+                {
+                    from = self.column_view(Data::Columns(from), &to.shape, site)?;
+                } else {
+                    from.complete(self, &to.shape)
+                        .ok_or_else(|| mismatch(site))?;
+                }
                 for (&to, &from) in to.iter().zip(from.iter()) {
-                    self.write(&Data::Sequence(to), Data::Sequence(from), site)?;
+                    self.write_value(&Data::Sequence(to), Data::Sequence(from), site, mode)?;
                 }
             }
             (Data::Dense(to), Data::Dense(from)) => {
@@ -461,7 +648,11 @@ impl Driver<'_> {
                 self.write(&Data::Sequence(to.data), Data::Sequence(from.data), site)?;
             }
             (Data::Sequence(to), Data::Sequence(from)) => {
-                self.weak.ties.push((*to, from));
+                if mode == Write::Packet {
+                    self.packet_list_flow(from, *to);
+                } else {
+                    self.weak.ties.push((*to, from));
+                }
                 self.steps.push(Step::Set { to: *to, from });
             }
             (Data::Function(x), Data::Function(y)) if Rc::ptr_eq(x, &y) => (),
@@ -481,20 +672,31 @@ impl Driver<'_> {
                 self.steps.push(Step::Set { to: i - 1, from });
             }
             (Data::Record(owner, xs), Data::Record(other, ys))
-                if *owner == other && xs.len() == ys.len() =>
+                if *owner == other
+                    && (xs.len() == ys.len()
+                        || owner.is_none() && ys.keys().all(|k| xs.contains_key(k))) =>
             {
                 let mut items: Vec<_> = xs.iter().collect();
                 items.sort_unstable_by_key(|(name, _)| *name);
                 for (key, dest) in items {
-                    let v = ys.get(key).ok_or_else(|| mismatch(site))?;
-                    self.write_value(dest, v.clone(), site, join)?;
+                    if let Data::Optional(pair) = dest {
+                        self.write_optional_field(
+                            pair,
+                            ys.get(key),
+                            site,
+                            |d, target, payload| d.write_value(target, payload.clone(), site, mode),
+                        )?;
+                    } else {
+                        let v = ys.get(key).ok_or_else(|| mismatch(site))?;
+                        self.write_value(dest, v.clone(), site, mode)?;
+                    }
                 }
             }
             (Data::List(_), src @ Data::List(_)) | (Data::Tuple(_), src @ Data::Tuple(_))
                 if target.elements().len() == src.elements().len() =>
             {
                 for (dst, v) in target.elements().iter().zip(src.elements()) {
-                    self.write_value(dst, v.clone(), site, join)?
+                    self.write_value(dst, v.clone(), site, mode)?
                 }
             }
             _ => return Err(mismatch(site)),

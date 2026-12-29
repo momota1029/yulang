@@ -1,0 +1,11 @@
+median-sorted-65536.yu local=0 native=0 stops=0 checked=131071 grouped=262143 copied=10
+order-down-65536.yu local=1048576 native=983039 stops=1 checked=65536 grouped=131055 copied=10
+order-late-65536.yu local=0 native=0 stops=0 checked=131070 grouped=131070 copied=10
+order-same-65536.yu local=0 native=0 stops=0 checked=131071 grouped=196590 copied=10
+order-scattered-65536.yu local=1048576 native=983039 stops=0 checked=65593 grouped=131129 copied=10
+order-sorted-127.yu local=0 native=0 stops=0 checked=127 grouped=127 copied=10
+order-sorted-65536.yu local=0 native=0 stops=0 checked=131071 grouped=196607 copied=10
+order-sorted-8192.yu local=0 native=0 stops=0 checked=16383 grouped=24575 copied=10
+order-ties-65536.yu local=1048576 native=983039 stops=0 checked=65537 grouped=131073 copied=10
+rank-same-65536.yu local=131071 native=0 stops=1 checked=131071 grouped=262109 copied=10
+sorted-sorted-65536.yu local=0 native=0 stops=0 checked=131071 grouped=262143 copied=10

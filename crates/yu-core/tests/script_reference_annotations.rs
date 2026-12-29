@@ -3,6 +3,317 @@
 use yu_core::effect::nominal::syntax::{Cause, Prelude};
 
 #[test]
+fn an_any_location_keeps_reads_opaque_and_writes_independent_of_the_initial_shape() {
+    let lib = Prelude::standard().unwrap();
+    let run = |src: &str| {
+        lib.compile_script(src.into())
+            .unwrap_or_else(|e| panic!("{src}: {e:?}"))
+            .run(&mut Vec::new(), 256)
+            .unwrap()
+    };
+
+    let src = "type hidden=any
+my $x:hidden=7
+my old = $x
+my $y = $x
+my &alias = &x
+&alias = (1,true)
+&y = [7,8]
+old
+$x
+$y
+&x = false
+$x";
+    assert_eq!(
+        run(src),
+        ["()", "()", "7", "(1, true)", "[7, 8]", "()", "false"]
+    );
+
+    let src = "my $x:any=7
+my old = $x
+for i in 0..2: &x=[$x]
+old
+$x";
+    assert_eq!(run(src), ["()", "7", "[[[7]]]"]);
+    assert_eq!(
+        run("my $x:any=7\nfor i in 0..2: &x=($x,i)\n$x"),
+        ["()", "(((7, 0), 1), 2)"]
+    );
+    assert_eq!(run("type any=int\nmy $x:any=7\n&x=2\n$x+1"), ["()", "3"]);
+
+    for src in [
+        "my $x:any=7\n&x=3\n$x+1",
+        "my $x:any=7\nmy $y = $x\n$y+1",
+        "my $x:any=7\nmy $n:int=0\n&n = $x",
+        "my $x:any=7\n&x += 1",
+        "my $x:any=[1,2]\n&x[0]=7",
+        "my $x:any=(1,2)\n$x.0",
+    ] {
+        assert_eq!(
+            lib.compile_script(src.into()).err().expect(src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn mutable_products_preserve_dynamic_fields_through_copies_and_patterns() {
+    let lib = Prelude::standard().unwrap();
+    let run = |src: &str| {
+        lib.compile_script(src.into())
+            .unwrap_or_else(|e| panic!("{src}: {e:?}"))
+            .run(&mut Vec::new(), 256)
+            .unwrap()
+    };
+
+    let src = "my $p:(any,int)=(7,1)
+my (old,n) = $p
+my $q = $p
+my &alias = &p
+&alias=((1,true),2)
+&q=([7,8],3)
+old
+n+1
+$p
+$q
+case $p: (x,k) -> (x,k+1)";
+    assert_eq!(
+        run(src),
+        [
+            "()",
+            "()",
+            "7",
+            "2",
+            "((1, true), 2)",
+            "([7, 8], 3)",
+            "((1, true), 3)"
+        ]
+    );
+
+    let src = "type row={v:any,n:int}
+my $p:row={v:7,n:1,}
+my saved = $p
+for i in 0..2: {
+    &p.v = ($p.v,i)
+    &p.n += 1
+}
+saved
+$p
+case $p: {v,n} -> (v,n+1)";
+    assert_eq!(
+        run(src),
+        [
+            "()",
+            "{n: 1, v: 7}",
+            "{n: 4, v: (((7, 0), 1), 2)}",
+            "((((7, 0), 1), 2), 5)"
+        ]
+    );
+
+    let src = "our mk(x:any)=(x,1)
+my $p=mk 7
+for i in 0..1: &p=(($p.0,i),$p.1+1)
+$p";
+    assert_eq!(run(src), ["()", "(((7, 0), 1), 3)"]);
+
+    let src = "my $p:((any,int),bool)=((7,1),true)
+for i in 0..1: &p=((($p.0.0,i),$p.0.1+1),false)
+$p";
+    assert_eq!(run(src), ["()", "((((7, 0), 1), 3), false)"]);
+}
+
+#[test]
+fn option_cells_allocate_the_declared_payload_before_the_first_just() {
+    let lib = Prelude::standard().unwrap();
+    let run = |src: &str| {
+        lib.compile_script(src.into())
+            .unwrap_or_else(|e| panic!("{src}: {e:?}"))
+            .run(&mut Vec::new(), 256)
+            .unwrap()
+    };
+    let src = "my set &p = &p = just {k:4,x:9}
+my $x:opt {k?:int}=nil
+my &alias = &x
+set &alias
+my old = $x
+&x=just {}
+my next = $x
+&x=nil
+(old,next,$x)";
+    assert_eq!(
+        run(src),
+        [
+            "()",
+            "()",
+            "()",
+            "(opt::just {k: 4}, opt::just {}, opt::nil)"
+        ]
+    );
+
+    let src = "my $r:(opt (list int),float)=(nil,5)
+my old = $r
+&r=(just [4,5],8)
+(old,$r)";
+    assert_eq!(
+        run(src),
+        ["()", "((opt::nil, 5.0), (opt::just [4, 5], 8.0))"]
+    );
+
+    let src = "my $r:opt {n:int}=nil
+for i in 1..3:
+    my prev = case $r: just v -> v.n, nil -> 0
+    &r=just {n:prev+i,other:0}
+$r";
+    assert_eq!(run(src), ["()", "opt::just {n: 6}"]);
+
+    let src = "my $x:opt (opt {k:int})=just nil
+&x = just (just {k:4,x:8})
+$x";
+    assert_eq!(run(src), ["()", "opt::just(opt::just {k: 4})"]);
+
+    let src = "my $r:{k:opt {x:int},n:float}={k:nil,n:7}
+my old = $r
+&r.k=just {x:4,y:8}
+&r.n+=1
+(old,$r)";
+    assert_eq!(
+        run(src),
+        [
+            "()",
+            "()",
+            "({k: opt::nil, n: 7.0}, {k: opt::just {x: 4}, n: 8.0})"
+        ]
+    );
+
+    let src = "enum level = low | high
+my $r:(opt (list int),level)=(just [7],level::low)
+&r=(just [8],level::high)
+$r";
+    assert_eq!(run(src), ["()", "(opt::just [8], level::high)"]);
+}
+
+#[test]
+fn option_cell_writes_check_the_constructor_and_declared_payload() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my $r:opt (int)=nil\n&r=just true",
+        "my $r:opt int=nil\n&r=4",
+        "my $x:opt {k:int}=nil\n&x=just {k:false,x:6}",
+        "my $x:opt {k:int}=just {k:3,}\n&x=just {x:6,}",
+    ] {
+        let issue = lib.compile_script(src.into()).err().expect(src);
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{src}: {issue:?}");
+    }
+}
+
+#[test]
+fn optional_fields_of_a_cell_keep_snapshots_and_fixed_components() {
+    let lib = Prelude::standard().unwrap();
+    let run = |src: &str| {
+        lib.compile_script(src.into())
+            .unwrap_or_else(|e| panic!("{src}: {e:?}"))
+            .run(&mut Vec::new(), 256)
+            .unwrap()
+    };
+    let src = "my $r:{x?:int}={}
+my before = $r
+&r={x:5,}
+my mid = $r
+&r={}
+(before,mid,$r)";
+    assert_eq!(run(src), ["()", "()", "({}, {x: 5}, {})"]);
+    let src = r#"my $r:{k:int,x?:(any,int)}={k:1,}
+my old = $r
+&r={k:2,x:("abc",3)}
+my save = $r
+&r={k:3,}
+&r={k:4,x:((2,4),7)}
+(old,save,$r)
+case $r: {k,x=(false,0)} -> k+x.1"#;
+    assert_eq!(
+        run(src),
+        [
+            "()",
+            "()",
+            "()",
+            r#"({k: 1}, {k: 2, x: ("abc", 3)}, {k: 4, x: ((2, 4), 7)})"#,
+            "11"
+        ]
+    );
+    for src in [
+        r#"my $r:{k:int,x?:(any,int)}={k:1,}
+&r={k:2,x:("a",true)}"#,
+        "my $r:{k:int,x?:(any,int)}={k:1,}
+&r={k:2,x:(3,7)}
+case $r: {x=(false,0)} -> x.0+1",
+    ] {
+        assert_eq!(
+            lib.compile_script(src.into()).err().expect(src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn writes_use_the_declared_type_of_each_mutable_field() {
+    let lib = Prelude::standard().unwrap();
+    let run = |src: &str| {
+        lib.compile_script(src.into())
+            .unwrap_or_else(|e| panic!("{src}: {e:?}"))
+            .run(&mut Vec::new(), 256)
+            .unwrap()
+    };
+
+    let src = "my $p:{v:list any,n:int}={v:[7],n:1,}
+my saved = $p
+&p.v = [(1,true),false]
+$p.v[0]
+$p.n+1
+saved.v[0]";
+    assert_eq!(run(src), ["()", "(1, true)", "2", "7"]);
+
+    let src = "my $p:{v:any,n:list int}={v:7,n:[1],}
+&p.v = (1,true)
+&p.n = [4,5]
+$p
+$p.n[1]+1";
+    assert_eq!(run(src), ["()", "()", "{n: [4, 5], v: (1, true)}", "6"]);
+
+    let src = "my $p:{v:any,n:float}={v:7,n:1,}
+&p={v:true,n:2,}
+$p";
+    assert_eq!(run(src), ["()", "{n: 2.0, v: true}"]);
+}
+
+#[test]
+fn mutable_products_keep_any_opaque_and_sibling_fields_constrained() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my $p:(any,int)=(7,1)\n$p.0+1",
+        "my $p:(any,int)=(7,1)\nmy (x,n) = $p\nx+1",
+        "my $p:(any,int)=(7,1)\ncase $p: (x,n) -> x+1",
+        "my $p:(any,int)=(7,1)\n&p=(true,false)\n$p",
+        "my $p:{v:any,n:int}={v:7,n:1,}\ncase $p: {v:x,n} -> x+1",
+        "my $p:{v:any,n:int}={v:7,n:1,}\nmy pass x=x\n(pass $p).v+1",
+        "my $p:{v:any,n:int} = {v:7,n:1,}\n&p.n = true\n$p",
+        "my $p:{v:any,n:int} = {v:7,n:1,}\n&p.v += 1\n$p",
+        "my $p:{v:any,n:list int}={v:7,n:[1],}\n&p.n = 2\n$p",
+        "my $p:{v:any,n:list int}={v:7,n:[1],}\n&p = {v:true,n:2,}\n$p",
+        "my $p:{v:list any,n:int}={v:[7],n:1,}\nmy a:list int=[2,3]\n&p.v=a",
+        "my $p:{v:list any,n:int}={v:[7],n:1,}\n&p.v=[(2,3),true]\ncase $p: {v,n} -> v[0]+1",
+        "my $p:(list any,int)=([7],1)\nmy a:list int=[2,3]\n&p=(a,2)",
+    ] {
+        assert_eq!(
+            lib.compile_script(src.into()).err().expect(src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
 fn custom_reference_annotations_constrain_all_callback_arguments() {
     let lib = Prelude::standard().unwrap();
     for source in [
@@ -343,6 +654,68 @@ my actual: foreign::ref _ str = &s
 actual.get()
 "#;
     assert!(lib.compile_script(unrelated.into()).is_err());
+}
+
+#[test]
+fn bare_reference_annotations_respect_lexical_type_identity() {
+    let lib = Prelude::standard().unwrap();
+    for scope in [
+        "struct ref 'e 'a { own: 'a }",
+        "mod foreign:\n    pub struct ref 'e 'a { own: 'a }\nuse foreign::ref",
+        "mod foreign:\n    pub struct ref 'e 'a { own: 'a }\nuse foreign::*",
+        "mod foreign:\n    pub struct box 'e 'a { own: 'a }\nuse foreign::box as ref",
+    ] {
+        let good = format!("{scope}\nmy actual: ref int str = ref {{own: \"local\"}}\nactual.own");
+        let (script, _) = lib.inspect_script(good.clone().into()).unwrap();
+        assert_eq!(script.run(&mut vec![], 100).unwrap(), [r#""local""#]);
+        for (head, import) in [
+            ("std::prelude::ref", ""),
+            ("std::control::var::ref", ""),
+            ("rtype", "\nuse std::prelude::ref as rtype"),
+        ] {
+            let standard = format!(
+                "{scope}{import}\n{{my $buffer = \"start\"; my r: {head} _ str = &buffer; r.get()}}"
+            );
+            let (script, _) = lib.inspect_script(standard.into()).unwrap();
+            assert_eq!(script.run(&mut vec![], 100).unwrap(), [r#""start""#]);
+        }
+    }
+    // Neither a value/effect nor an unimported sibling declares this type name.
+    for scope in [
+        "my ref = 1",
+        "act ref:\n    our get: () -> int",
+        "mod foreign:\n    pub struct ref 'e 'a { own: 'a }",
+    ] {
+        let standard =
+            format!("{scope}\n{{my $s = \"x\"; my actual: ref _ str = &s; actual.get()}}");
+        let (script, _) = lib.inspect_script(standard.into()).unwrap();
+        assert_eq!(script.run(&mut vec![], 100).unwrap(), [r#""x""#]);
+    }
+    // A caller's name must not reinterpret a bundled library's annotation.
+    let bundled = r#"struct ref 'e 'a { own: 'a }
+my $doc = "one\ntwo"
+my lines = std::text::str::line_view &doc
+say ($doc)"#;
+    let mut stdout = Vec::new();
+    lib.compile_script(bundled.into())
+        .unwrap()
+        .run(&mut stdout, 100)
+        .unwrap();
+    assert_eq!(stdout, b"one\ntwo\n");
+    for scope in [
+        "struct ref 'e 'a { own: 'a }",
+        "mod foreign:\n    pub struct ref 'e 'a { own: 'a }\nuse foreign::ref",
+        "mod foreign:\n    pub struct ref 'e 'a { own: 'a }\nuse foreign::*",
+        "mod foreign:\n    pub struct box 'e 'a { own: 'a }\nuse foreign::box as ref",
+        "type ref = int",
+        "enum ref 'e 'a = own 'a",
+    ] {
+        for result in ["actual.get()", "say 3"] {
+            let bad = format!("{scope}\nmy $s = \"x\"\nmy actual: ref _ str = &s\n{result}");
+            assert!(lib.inspect_script(bad.clone().into()).is_err(), "{bad}");
+            assert!(lib.compile_script(bad.clone().into()).is_err(), "{bad}");
+        }
+    }
 }
 
 #[test]

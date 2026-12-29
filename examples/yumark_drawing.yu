@@ -1,5 +1,5 @@
 // Run this file and save stdout as a standalone SVG. The last paragraph
-// is an ordinary Yumark call with a Yulang block as its only argument.
+// is an ordinary Yumark call with a Yuami block as its only argument.
 // This example handles horizontal and vertical arrows between equal circles.
 role Format 'f:
     type inline

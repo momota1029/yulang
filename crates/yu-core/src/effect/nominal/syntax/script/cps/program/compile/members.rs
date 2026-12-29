@@ -13,6 +13,7 @@ pub(super) struct Members {
     pub(super) empty: FxHashMap<u32, usize>,
     arithmetic: FxHashMap<crate::effect::nominal::syntax::script::Arithmetic, u32>,
     keys: FxHashMap<String, u32>,
+    list_index: Option<u32>,
     applied: FxHashSet<Node>,
     displayed: FxHashSet<Node>,
 }
@@ -26,8 +27,10 @@ impl Members {
                 return Err(unsupported(site));
             }
         }
-        for site in facts.casts.keys() {
-            if !self.applied.contains(site) && site.ancestors().last().as_ref() == Some(root) {
+        for (site, body) in &facts.casts {
+            if body.is_none()
+                || !self.applied.contains(site) && site.ancestors().last().as_ref() == Some(root)
+            {
                 return Err(unsupported(site));
             }
         }
@@ -208,7 +211,7 @@ impl<'a> Compiler<'a> {
             Selection::Method(body) => Some(body),
             _ => None,
         }));
-        bodies.extend(facts.casts.values().flatten());
+        bodies.extend(facts.casts.values().flatten().flatten());
         bodies.extend(facts.methods.values().flat_map(|m| m.calls.values()));
         // Derived bodies are checked syntax trees with their own root.
         // Their individual comparisons can select more Eq members.
@@ -327,14 +330,18 @@ impl<'a> Compiler<'a> {
         let Some(body) = self.facts.casts.get(site) else {
             return Ok(x);
         };
-        let id = body
-            .as_ref()
-            .and_then(|n| self.members.entries.get(n))
-            .copied()
-            .ok_or_else(|| unsupported(site))?;
+        let mut value = x;
+        for step in body.as_deref().ok_or_else(|| unsupported(site))? {
+            let id = *self
+                .members
+                .entries
+                .get(step)
+                .ok_or_else(|| unsupported(site))?;
+            self.dependency(id);
+            value = self.call(dst, Src::Function(id), &[value]);
+        }
         self.members.applied.insert(site.clone());
-        self.dependency(id);
-        Ok(self.call(dst, Src::Function(id), &[x]))
+        Ok(value)
     }
 
     pub(super) fn operator(&self, site: &Node, pos: u32) -> Check<Option<u32>> {
@@ -369,14 +376,28 @@ impl<'a> Compiler<'a> {
                 return Ok(Some((value, count)));
             }
             Some(Selection::Mixed | Selection::Effect(_)) => return Err(unsupported(site)),
+            Some(Selection::ListIndex) => {
+                if let Some(entry) = self.members.list_index {
+                    entry
+                } else {
+                    let params = [Param::transparent(), Param::transparent()];
+                    let entry = self.reserve(&params);
+                    self.function_code(entry, &params, None, None, d, |c| {
+                        let dst = c.top;
+                        Ok(c.produce(dst, Instr::Index(dst, Src::Local(1), Src::Local(2))))
+                    })?;
+                    self.members.list_index = Some(entry);
+                    entry
+                }
+            }
             Some(Selection::ReadReference) => {
-                if !args
+                if args
                     .first()
                     .is_some_and(|n| n.kind() == K::CallTail && acts::empty_call(n).is_ok())
                 {
-                    return Err(unsupported(site));
+                    return Ok(Some((self.reference_read(dst, x, site)?, 1)));
                 }
-                return Ok(Some((self.reference_read(dst, x, site)?, 1)));
+                self.reference_get()?
             }
             Some(Selection::RunReference) => self.reference_run()?,
             Some(Selection::Arithmetic(op)) => {

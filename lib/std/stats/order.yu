@@ -4,11 +4,22 @@ use std::stats::numeric::{*, unit, units, ratio}
 // aligned columns all use the same ordering, even for repeated values.
 pub order(xs: list float) =
     check_values xs
-    stable_order xs
+    // With finite keys, no adjacent inversion means the original
+    // indices are already stable. Stop at the first inversion.
+    my n = builtin::length xs
+    my $prefix = n
+    for i in 1..<n:
+        if xs[i] < xs[i-1]:
+            &prefix = i
+            last
+    if $prefix == n: [..(0..<n)]
+    else: merge_from $prefix xs
 
 // Compare in the source type to preserve exact integer coordinates.
 // On ties the left index wins.
-our stable_order xs =
+our stable_order xs = merge_from 0 xs
+
+my merge_from prefix xs =
     my n = builtin::length xs
     // A merge writes exactly n indices. Reuse two indexed buffers so
     // no pass repeatedly copies the already merged prefix.
@@ -17,10 +28,15 @@ our stable_order xs =
     my $width = 1
     for _ in 0..<n:
         if not ($width < n): last
-        my $left = 0
-        my $i = 0
-        my $j = $width
-        for k in 0..<n:
+        // Both buffers still hold the original indices in the
+        // complete pairs of runs before the first inversion. The
+        // skipped prefix only shrinks as the span doubles.
+        my span = 2*$width
+        my base = if prefix < span: 0 else: builtin::int_div(prefix,span)*span
+        my $left = base
+        my $i = base
+        my $j = base+$width
+        for k in base..<n:
             my mid = $left+$width
             my end = mid+$width
             my take_left =
@@ -109,6 +125,7 @@ our r_quick_order xs =
             else: &work = [lower,upper]+rest
     $ids
 
+-- 数値を昇順に並べた列を返す。重複する値も残す。
 pub sorted(xs: list float) = (order xs).map: \i -> xs[i]
 
 my nonempty(xs: list float) =
@@ -174,11 +191,14 @@ our quantile_at(p: float, n: int, at) =
 our quantile_sorted(p: float, xs: list float) =
     quantile_at p (nonempty xs) (\i -> xs[i])
 
+-- 確率 p に対応する分位点を線形補間で求める。p は 0 から 1 の範囲で指定する。
 pub quantile p xs = quantile_sorted p: sorted xs
+-- 数値列を一度だけ並べ替え、確率の列 ps と同じ順に分位点を返す。
 pub quantiles(ps: list float, xs: list float) =
     my values = sorted xs
     ps.map: \p -> quantile_sorted p values
 
+-- 空でない列の中央値を返す。件数が偶数なら、昇順に並べた中央の 2 個の平均を返す。
 pub median xs = quantile 0.5 xs
 pub iqr xs =
     my values = sorted xs
@@ -203,14 +223,29 @@ pub rank(xs: list float) = (twice_ranks xs).map: \r -> 0.5*r
 our twice_ranks(xs: list float) =
     my ids = order xs
     my n = builtin::length ids
-    my $out = ids
-    my $start = 0
-    for i in 0..<n:
-        if i+1 == n or not (xs[ids[i]] == xs[ids[i+1]]):
-            my value = 2+$start+i
-            for j in $start..i: &out[ids[j]] = value
-            &start = i+1
-    $out
+    // Finite sorted endpoints can agree only for a single run.
+    if n > 0 and xs[ids[0]] == xs[ids[n-1]]:
+        my value = n+1
+        (0..<n).map: \_ -> value
+    else:
+        my $out = ids
+        // Store each run's first position at its original index. The
+        // reverse pass adds its last position there. A permutation visits
+        // every output cell exactly once per pass, even across ties.
+        my $start = 0
+        for i in 0..<n:
+            my k = ids[i]
+            &start = if i > 0 and not (xs[k] == xs[ids[i-1]]): i else: $start
+            &out[k] = $start
+        // Finishing the first item of a run exposes the preceding end.
+        my $end = n-1
+        for i in 0..<n:
+            my j = n-1-i
+            my k = ids[j]
+            my first = $out[k]
+            &out[k] = 2+first+$end
+            &end = if j == first: j-1 else: $end
+        $out
 
 pub frequencies(xs: list float) =
     my values = sorted xs

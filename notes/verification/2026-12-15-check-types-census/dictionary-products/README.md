@@ -53,7 +53,13 @@ Rust の公開型検査は期待文字列との照合で、例について `Inst
 `run --print-roots --host native` に成功し、公開型の欠落はない。
 ファイル編集例では出力先を含むディレクトリを一時領域に複製した。Wasm は今回未計測。
 
-[固定 610 件](outcomes.csv) は型検査成功 312、実行成功 296、実行失敗 16。
+以下の集計と時間は 2026-12-17 の実測値である。[固定 610 件の表](outcomes.csv)では、
+2026-12-26 に `spec/06-roles__L505.yu` の期待値だけを更新した。
+抜粋には [§6.5](../../../../spec/06-roles.md) の変換元 `path_err` の宣言がないため、
+宣言位置で `Unknown("path_err")` となる。更新前のこの入力の推論時間は 27,557 ns、
+実行時間は 4,165 ns であった。検査で止まる入力のため、更新後の両欄は空欄とした。
+
+当時の固定 610 件は型検査成功 312、実行成功 296、実行失敗 16。
 型検査失敗 298 の内訳は Unknown 127、InconsistentTypes 57、Syntax 43、Unsupported 39、
 UnboundRoleRow 8、Arity 4、BeforeInitialization 4、Unhandled 3、UnknownDeriveField、
 AmbiguousImpl、NonExhaustiveCase、UnresolvedMethod、MissingImpl 各 2、Ambiguous、

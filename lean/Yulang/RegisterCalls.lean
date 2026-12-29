@@ -1092,6 +1092,19 @@ theorem stage_input (here rest : List α) (i : Nat) :
   · exact List.getElem?_append_left (by omega)
   · exact List.getElem?_append_right (by omega)
 
+-- Each opening replaces just the dictionary suffix of a closure.
+-- A capture and a demand can have the same index in their own lists.
+theorem local_width_slots (captures old fresh : List α) (slot : Nat) :
+    let env := (captures ++ old).take captures.length ++ fresh
+    (∀ i, i < captures.length → env[i]? = captures[i]?) ∧
+      env[captures.length + slot]? = fresh[slot]? := by
+  dsimp only
+  rw [List.take_left]
+  constructor
+  · exact fun i h => List.getElem?_append_left h
+  · rw [List.getElem?_append_right (by omega)]
+    simp
+
 -- The chain int ≤ rat ≤ float can be indexed by natural numbers.
 -- Replacing a prefix of the demand with a single witness at the
 -- call boundary commutes with all remaining joins.
@@ -1396,6 +1409,21 @@ theorem ordered_subset {n : Nat} (raw linked : Adj n) (site : Fin n)
     ∀ v, Reach linked [site] v → after v ≤ ready := by
   intro v path
   exact Nat.le_trans (reads v) (safe v (path.mono (fun _ h => h) edges))
+
+-- A private initializer without callees has exactly one reachable
+-- body. Its capture check may be done at publication of that body.
+open FiniteReachability in
+theorem ordered_leaf {n : Nat} (deps : Adj n) (site : Fin n) (need : Fin n → Nat)
+    (ready : Nat) (leaf : deps site = []) :
+    (∀ v, Reach deps [site] v → need v ≤ ready) ↔ need site ≤ ready := by
+  constructor
+  · exact fun safe => safe site (.seed (by simp))
+  · intro bound v path
+    have same : v = site := by
+      induction path with
+      | seed h => simpa using h
+      | step _ h ih => simp [ih, leaf] at h
+    exact same ▸ bound
 
 -- Select an image before running it. The observation includes the
 -- committed outputs, any runtime failure and a later diagnostic.

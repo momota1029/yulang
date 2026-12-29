@@ -21,6 +21,140 @@ fn text(part: &Span<'_>, value: &str) -> bool {
     part.kind == "text" && part.text == value
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Style {
+    Labels,
+    AuthorYear,
+    AuthorYearSquare,
+}
+
+impl Style {
+    fn parse(name: &str) -> Option<Self> {
+        match name {
+            "beamer" => Some(Self::Labels),
+            "author-year" => Some(Self::AuthorYear),
+            "author-year-square" => Some(Self::AuthorYearSquare),
+            _ => None,
+        }
+    }
+
+    pub(super) fn preamble(self) -> &'static str {
+        match self {
+            Self::Labels => "",
+            Self::AuthorYear => "\n\\usepackage[round]{natbib}\n",
+            Self::AuthorYearSquare => {
+                "\n\\usepackage[round]{natbib}\n\\bibpunct{[}{]}{,}{a}{}{,}\n"
+            }
+        }
+    }
+}
+
+/// Collect the whole presentation before writing a frame. A citation
+/// generally precedes the frame with its bibliography.
+pub(super) fn slide_entries(spans: &[Span], index: &mut Index) -> Result<(), String> {
+    let mut active = false;
+    for part in spans {
+        match part.kind {
+            "references-start" => {
+                let next = Style::parse(part.family);
+                active = next.is_some();
+                if active {
+                    if index.beamer_cites.is_some() && index.beamer_cites != next {
+                        return Err("conflicting Beamer citation styles".into());
+                    }
+                    index.beamer_cites = next;
+                }
+            }
+            "references-end" => active = false,
+            _ if active && entry(part) => {
+                index.beamer_bib.insert(part.name.to_owned());
+            }
+            _ => (),
+        }
+    }
+    Ok(())
+}
+
+/// Collapse a complete bracketed group emitted by citation(s). A bare
+/// bibref, rich locator or unregistered key keeps its inline spelling.
+pub(super) fn slide_citation(
+    first: &Span,
+    rest: &mut &[Span],
+    index: &Index,
+) -> Result<Option<String>, String> {
+    let natbib = matches!(
+        index.beamer_cites,
+        Some(Style::AuthorYear | Style::AuthorYearSquare)
+    );
+    if natbib
+        && first.kind == "ref"
+        && first.family == "tex-bib"
+        && index.beamer_bib.contains(first.name)
+    {
+        let key = id(first.name);
+        return Ok(match first.text.as_ref() {
+            "author" => Some(format!("\\citeauthor{{{key}}}")),
+            "byline" => Some(format!("[\\citeauthor{{{key}}}]")),
+            "year" => Some(format!("\\citeyear{{{key}}}")),
+            _ => None,
+        });
+    }
+    if index.beamer_bib.is_empty() || !text(first, "[") {
+        return Ok(None);
+    }
+    let command = if natbib && first.family == "citep" {
+        "citep"
+    } else {
+        "cite"
+    };
+    let mut names = Vec::new();
+    let mut cursor = *rest;
+    while let [target, after, tail @ ..] = cursor {
+        if target.kind != "ref"
+            || target.family != "tex-bib"
+            || !index.beamer_bib.contains(target.name)
+        {
+            return Ok(None);
+        }
+        names.push(id(target.name));
+        if text(after, "]") {
+            *rest = tail;
+            return Ok(Some(format!("\\{command}{{{}}}", names.join(","))));
+        }
+        // The inline reader may coalesce the comma with its locator.
+        if after.kind != "text" {
+            break;
+        }
+        let Some(suffix) = after.text.strip_prefix(',') else {
+            break;
+        };
+        if suffix.trim().is_empty() && tail.first().is_some_and(|s| s.family == "tex-bib") {
+            cursor = tail;
+            continue;
+        }
+        if suffix.contains(['[', ']', '\n']) {
+            break;
+        }
+        let mut note = suffix.to_owned();
+        for (i, p) in tail.iter().take(24).enumerate() {
+            if text(p, "]") && !note.is_empty() {
+                let locator = escape(note.trim())?;
+                *rest = &tail[i + 1..];
+                return Ok(Some(format!(
+                    "\\{command}[{locator}]{{{}}}",
+                    names.join(",")
+                )));
+            }
+            if p.kind != "text" || p.text.contains(['[', ']', '\n']) {
+                break;
+            }
+            note.push_str(&p.text);
+        }
+        break;
+    }
+    Ok(None)
+}
+
 impl List {
     pub(super) fn collect(spans: &[Span], index: &mut Index) -> Result<Self, String> {
         let mut inside = false;
@@ -72,6 +206,27 @@ impl List {
                     "refname"
                 };
                 writeln!(out, "\n\\begingroup").unwrap();
+                if let Some(style) = Style::parse(part.family) {
+                    let sample = if part.text.is_empty() {
+                        &widest.text
+                    } else {
+                        &part.text
+                    };
+                    let gap = part
+                        .name
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|v| (0.0..=12.).contains(v))
+                        .ok_or("invalid bibliography item separation")?;
+                    if style == Style::Labels {
+                        writeln!(out, r"\setbeamertemplate{{bibliography item}}[text]").unwrap();
+                    }
+                    writeln!(out, r"\begin{{thebibliography}}{{{}}}", escape(sample)?).unwrap();
+                    if gap > 0. {
+                        writeln!(out, r"\setlength{{\itemsep}}{{{gap}ex}}").unwrap();
+                    }
+                    return Ok(true);
+                }
                 if !part.text.is_empty() {
                     writeln!(
                         out,
@@ -80,12 +235,58 @@ impl List {
                     )
                     .unwrap();
                 }
-                writeln!(
-                    out,
-                    r"\begin{{thebibliography}}{{{}}}",
-                    escape(&widest.text)?
-                )
-                .unwrap();
+                let mut itemsep = None;
+                if matches!(part.family, "compact-references" | "named-references") {
+                    let (gap, name) = part
+                        .name
+                        .split_once(' ')
+                        .ok_or("missing bibliography label")?;
+                    itemsep = Some(
+                        gap.parse::<f32>()
+                            .ok()
+                            .filter(|n| (0.0..=72.).contains(n))
+                            .ok_or("invalid bibliography item separation")?,
+                    );
+                    if !name.is_empty() {
+                        let label = index.label(name, "section", "")?;
+                        writeln!(out, r"\phantomsection{label}").unwrap();
+                        writeln!(
+                            out,
+                            r"\pdfbookmark[1]{{{}}}{{nav-{}}}",
+                            super::text::heading(&part.text)?,
+                            index.label_key(name)
+                        )
+                        .unwrap();
+                    }
+                    if part.family == "compact-references"
+                        && page.is_some_and(|p| p.compact_bibliography())
+                    {
+                        out.push_str("\\compactreferences\n");
+                    }
+                }
+                let (alignment, sample) = if part.family == "bibliography" {
+                    match part.name.split_once('\t') {
+                        Some((_, s)) if s.is_empty() || s.contains('\t') => {
+                            return Err("invalid bibliography sample".into());
+                        }
+                        Some(pair) => pair,
+                        None => (part.name, widest.text.as_str()),
+                    }
+                } else {
+                    ("auto", widest.text.as_str())
+                };
+                writeln!(out, r"\begin{{thebibliography}}{{{}}}", escape(sample)?).unwrap();
+                if let Some(n) = itemsep {
+                    writeln!(out, r"\setlength{{\itemsep}}{{{n}pt}}").unwrap();
+                }
+                if alignment != "auto" {
+                    out.push_str(match alignment {
+                        "left" => "\\raggedright\n",
+                        "right" => "\\raggedleft\n",
+                        "center" => "\\centering\n",
+                        _ => return Err("invalid bibliography alignment".into()),
+                    });
+                }
                 return Ok(true);
             }
             "references-end" => {
@@ -124,8 +325,21 @@ impl List {
             *rest = tail;
             return Ok(true);
         }
-        // Only consume a complete, bracketed list of known keys. Other
-        // punctuation, locators and standalone bibrefs stay inline.
+        Ok(false)
+    }
+
+    /// Run in the inline writer, including theorem and proof titles and
+    /// other nested text. Never turn a bare reference into a citation.
+    pub(super) fn citation(
+        part: &Span,
+        rest: &mut &[Span],
+        index: &mut Index,
+    ) -> Result<Option<String>, String> {
+        if index.manual.is_empty() || !text(part, "[") {
+            return Ok(None);
+        }
+        // Only consume a complete, bracketed list of known keys. Keep
+        // its optional locator (including inline math) on the live cite.
         let mut names = Vec::new();
         let mut cursor = *rest;
         while let [target, after, tail @ ..] = cursor {
@@ -137,22 +351,63 @@ impl List {
             }
             names.push(id(target.name));
             if text(after, "]") {
-                write!(out, r"\cite{{{}}}", names.join(",")).unwrap();
                 *rest = tail;
-                return Ok(true);
+                return Ok(Some(format!(r"\cite{{{}}}", names.join(","))));
             }
-            if !text(after, ", ") {
-                break;
+            if text(after, ", ") && tail.first().is_some_and(|s| s.kind == "ref") {
+                cursor = tail;
+                continue;
             }
-            cursor = tail;
+            if after.kind == "text"
+                && let Some(prefix) = after.text.strip_prefix(", ")
+            {
+                let count = tail
+                    .iter()
+                    .take_while(|s| matches!(s.kind, "text" | "inline" | "glue") && !text(s, "]"))
+                    .count();
+                if tail.get(count).is_some_and(|s| text(s, "]")) {
+                    let mut note = escape(prefix)?;
+                    note.push_str(&super::take_text(&mut &tail[..count], index)?);
+                    if !note.is_empty() {
+                        if note.contains(']') {
+                            note = format!("{{{note}}}");
+                        }
+                        *rest = &tail[count + 1..];
+                        return Ok(Some(format!(r"\cite[{note}]{{{}}}", names.join(","))));
+                    }
+                }
+            }
+            break;
         }
-        Ok(false)
+        Ok(None)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::export;
+    #[test]
+    fn a_locator_inside_a_theorem_note_keeps_its_key_when_the_list_moves() {
+        let body = concat!(
+            "theorem-start 1 texsec-theorem\ndef\n|Definition\n",
+            "theorem-info 1 definition\n\n|\nnote-start 1 \n\n|\n",
+            "text 1 \n\n|[\nref 1 tex-bib\nbib-Book\n|\n",
+            "text 1 \n\n|, Definition\u{a0}2.8\ntext 1 \n\n|]\nnote-end 1 \n\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|First interval.\ntheorem-end 1 \n\n|\n",
+            "references-start 1 \n\n|References\nparagraph 1 \n\n|\n",
+            "text 1 \n\n|[\ncaption 1 tex-bib\nbib-Book\n|11\ntext 1 \n\n|] \ntext 1 \n\n|Book.\n",
+            "references-end 1 \n\n|\n"
+        );
+        for source in [body.to_owned(), body.replace("|11\n", "|4\n")] {
+            let tex = export(&source).unwrap();
+            assert!(
+                tex.contains(r"\begin{definition}[{\cite[Definition~2.8]{Book}}]"),
+                "{tex}"
+            );
+            assert!(!tex.contains(r"\hyperlink{cite."), "{tex}");
+        }
+    }
+
     #[test]
     fn the_class_numbers_and_links_an_ordered_list() {
         let input = concat!(
@@ -167,6 +422,50 @@ mod tests {
         assert!(out.contains(r"\begin{thebibliography}{A\&B}"));
         assert!(out.contains(r"\bibitem{other}"));
         assert!(out.contains(r"\bibitem[A\&B]{first}"));
+        let width = |option: &str| {
+            let source = input.replacen(
+                "references-start 1 \n\n|",
+                &format!("references-start 1 bibliography\n{option}\n|"),
+                1,
+            );
+            export(&source)
+        };
+        let numbered = width("auto\t99").unwrap();
+        assert!(numbered.contains(r"\begin{thebibliography}{99}"));
+        assert!(
+            width("right\tA&B")
+                .unwrap()
+                .contains("\\begin{thebibliography}{A\\&B}\n  \\raggedleft\n")
+        );
+        for bad in ["auto\t", "left\t9\t9", "invalid\t99"] {
+            assert!(width(bad).is_err(), "{bad}");
+        }
+        let located = input.replacen(
+            "bib-other\n|\ntext 1 \n\n|]\n",
+            "bib-other\n|\ntext 1 \n\n|, 補題[2]\ntext 1 \n\n|]\n",
+            1,
+        );
+        let out = export(&located).unwrap();
+        assert!(out.contains(r"\cite[{補題[2]}]{first,other}"), "{out}");
+        for (align, command) in [
+            ("left", r"\raggedright"),
+            ("right", r"\raggedleft"),
+            ("center", r"\centering"),
+        ] {
+            let aligned = input.replacen(
+                "references-start 1 \n\n|",
+                &format!("references-start 1 bibliography\n{align}\n|"),
+                1,
+            );
+            let out = export(&aligned).unwrap();
+            assert!(
+                out.contains(&format!(
+                    "\\begin{{thebibliography}}{{A\\&B}}\n  {command}\n"
+                )),
+                "{out}"
+            );
+            assert!(export(&aligned.replace(&format!("\n{align}\n"), "\nother\n")).is_err());
+        }
         let listed = export(&input.replacen(
             "references-start 1 ",
             "list-start 1 \n\n|0 -\ntext 1 \n\n|Example\nreferences-start 1 ",

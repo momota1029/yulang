@@ -52,6 +52,8 @@ pub struct File {
     #[serde(skip)]
     pub headings: Vec<Heading>,
     pub problems: Vec<Problem>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<super::Warning>,
     /// Selected type at the identifier following a dot, keyed by UTF-8 offset.
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     pub selections: HashMap<usize, String>,
@@ -116,7 +118,7 @@ impl Prelude {
     /// discovery, type inference or execution is needed for local names.
     pub fn editor_tokens(&self, text: Arc<str>) -> Vec<Token> {
         let mut index = Analysis::default();
-        let _ = index.parse(self, Path::new(""), text);
+        let _ = index.parse(self, Path::new(""), text, None, None);
         index.files.remove(0).tokens
     }
 
@@ -144,7 +146,7 @@ impl Prelude {
         sources: Option<&HashMap<PathBuf, Arc<str>>>,
         previous: Option<&session::Revision>,
     ) -> Result<(syntax::surface::Surface, Option<Link>), Diagnostic> {
-        let mut surface = reader.index.parse(self, path, text)?;
+        let mut surface = reader.index.parse(self, path, text, sources, None)?;
         if let Some(old) = previous {
             old.share_bindings(&mut surface);
         }
@@ -230,10 +232,14 @@ impl Prelude {
             );
             members.publish(&mut reader.index);
             compiled.map_err(|e| entry.publish(e))?;
+            let warnings = entry.warnings.take();
             #[cfg(not(target_family = "wasm"))]
-            if let (Some(request), Some(link), Some(image)) = (request, link.as_ref(), image) {
+            if warnings.is_empty()
+                && let (Some(request), Some(link), Some(image)) = (request, link.as_ref(), image)
+            {
                 let _ = request.publish(link, &image);
             }
+            reader.index.files[0].warnings = warnings;
             if let Some(session) = &mut session {
                 reader.commit(session, link.is_some());
                 session.headers = headers;
@@ -262,9 +268,11 @@ impl syntax::modules::ChildParser for Analysis {
         lib: &Prelude,
         id: usize,
         file: &syntax::SourceFile,
+        sources: Option<&syntax::modules::Sources>,
+        input: syntax::modules::infix::ChildInput<'_, '_>,
     ) -> Result<syntax::surface::Surface, Diagnostic> {
         debug_assert_eq!(self.files.len(), id + 1);
-        let surface = self.parse(lib, file, file.0.1.clone())?;
+        let surface = self.parse(lib, file, file.0.1.clone(), sources, Some((input, file)))?;
         syntax::binders::exports(&surface.root)?;
         Ok(surface)
     }
@@ -287,18 +295,43 @@ impl Analysis {
         lib: &Prelude,
         path: &Path,
         text: Arc<str>,
+        sources: Option<&syntax::modules::Sources>,
+        prepared: Option<(
+            syntax::modules::infix::ChildInput<'_, '_>,
+            &syntax::SourceFile,
+        )>,
     ) -> Result<syntax::surface::Surface, Diagnostic> {
-        let header = Arc::new(scan_header(text.clone()));
-        let parsed = parse_file(text.clone(), header, lib.syntax.clone());
+        // Even a failed import has a file, tokens, and a place for a diagnostic.
+        let observe = |p: &Path| {
+            self.disk_candidates.insert(p.to_owned());
+        };
+        let discovered = match prepared {
+            Some((input, file)) => input.parse(lib, file, sources, observe),
+            None => lib.script_syntax(text.clone(), Some(path), sources, observe),
+        };
+        let (parsed, infixes) = match discovered {
+            Ok((file, ops)) => (file, Ok(ops)),
+            Err(error) => {
+                let header = Arc::new(scan_header(text.clone()));
+                (
+                    parse_file(text.clone(), header, lib.syntax.clone()),
+                    Err(error),
+                )
+            }
+        };
         let root = Node::new_root(parsed.green().clone());
         let mut problems = Vec::new();
-        let surface = syntax::syntax_issues(&parsed).and_then(|issues| {
+        let surface = infixes.and_then(|infixes| {
+            let issues = syntax::syntax_issues(&parsed)?;
             if let Some(first) = issues.first() {
-                let error = syntax::syntax_error(first.primary().clone());
-                problems = issues.iter().map(problems::describe).collect();
+                let error = syntax::syntax_issue_error(first, &text);
+                problems = issues
+                    .iter()
+                    .map(|issue| problems::describe(issue, &text))
+                    .collect();
                 return Err(error);
             }
-            syntax::surface::project(&parsed)
+            syntax::modules::infix::project(&parsed, infixes)
         });
         let id = self.files.len();
         if id == 0 {
@@ -315,9 +348,18 @@ impl Analysis {
             tokens,
             headings,
             problems,
+            warnings: Vec::new(),
             citations,
             selections: HashMap::new(),
         });
+        // Resolving a borrowed power can fail before the linker visits its
+        // defining file. Index that revision so its error has the right owner.
+        if let Err(issue) = &surface
+            && let Some(child) = &issue.source
+            && !self.files.iter().any(|f| f.path == **child)
+        {
+            let _ = self.parse(lib, child, child.0.1.clone(), sources, None);
+        }
         surface
     }
 }

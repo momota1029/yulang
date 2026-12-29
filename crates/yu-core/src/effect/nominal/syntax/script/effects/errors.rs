@@ -30,18 +30,26 @@ impl Tag {
 #[derive(Clone, Default)]
 pub(super) struct Errors {
     variants: HashMap<usize, Variant>,
+    // By the name that identifies the family: the path in a child
+    // module. A written name first goes through the effect names.
     families: HashMap<String, Family>,
+    owners: HashMap<u64, String>,
     links: Vec<usize>,
 }
 
 #[derive(Clone)]
 struct Variant {
     owner: String,
+    // Shown before the label. A declaration of a child module shows its own
+    // name, like the constructors of an enum.
+    name: String,
     label: String,
 }
 
 #[derive(Clone)]
 struct Family {
+    parent: u64,
+    arity: usize,
     direct: Vec<usize>,
     imports: Vec<(usize, usize)>,
 }
@@ -67,16 +75,9 @@ impl Catalog {
         site: &Node,
         types: &declarations::Scope,
         base: usize,
-    ) -> Check<()> {
-        self.error_decl_in(site, types, base, identifier(site)?)
-    }
-
-    pub(in super::super) fn error_decl_in(
-        &mut self,
-        site: &Node,
-        types: &declarations::Scope,
-        base: usize,
         owner: String,
+        // The key in a child module.
+        key: Option<String>,
     ) -> Check<()> {
         let mut items = site.children().peekable();
         let params = items
@@ -84,7 +85,16 @@ impl Catalog {
             .map(|n| parameters(&n))
             .transpose()?
             .unwrap_or_default();
-        let parent = self.register(site, &owner, base, params.len())?;
+        let (parent, name) = match key {
+            Some(key) => (
+                self.register_child(site, key, &owner, base, params.len())?,
+                identifier(site)?,
+            ),
+            None => (
+                self.register(site, &owner, base, params.len())?,
+                owner.clone(),
+            ),
+        };
         let mut entries = HashMap::new();
         let mut direct = Vec::new();
         for item in items.filter(|n| n.kind() != K::DerivesClause) {
@@ -106,6 +116,7 @@ impl Catalog {
                 id,
                 Variant {
                     owner: owner.clone(),
+                    name: name.clone(),
                     label,
                 },
             );
@@ -126,9 +137,12 @@ impl Catalog {
         if direct.is_empty() {
             return Err(unsupported(site));
         }
+        self.errors.owners.insert(parent, owner.clone());
         self.errors.families.insert(
-            owner.clone(),
+            owner,
             Family {
+                parent,
+                arity: params.len(),
                 direct,
                 imports: Vec::new(),
             },
@@ -140,24 +154,43 @@ impl Catalog {
     // Resolve only direct from edges, after collecting all declarations.
     pub(in super::super) fn link_errors(&mut self) -> Check<()> {
         let mut seen = std::collections::HashSet::new();
-        for &via in &self.errors.links {
-            let v = &self.errors.variants[&via];
+        for via in self.errors.links.clone() {
             let Payload::From(name, site) = &self.ops[via].payload else {
                 unreachable!()
             };
-            if !seen.insert((&v.owner, name)) {
-                return Err(error(site, Cause::Ambiguous(name.clone())));
+            let (name, site) = (name.clone(), site.clone());
+            let Some(source) = self.error_family(&name, &site).map(str::to_owned) else {
+                return Err(self.unknown_family(name, &site));
+            };
+            let owner = self.errors.variants[&via].owner.clone();
+            if !seen.insert((owner.clone(), source.clone())) {
+                return Err(error(&site, Cause::Ambiguous(name)));
             }
-            let source = self
-                .errors
-                .families
-                .get(name)
-                .ok_or_else(|| error(site, Cause::Unknown(name.clone())))?;
-            let ids = source.direct.clone();
-            let target = self.errors.families.get_mut(&v.owner).unwrap();
+            let ids = self.errors.families[&source].direct.clone();
+            let target = self.errors.families.get_mut(&owner).unwrap();
             target.imports.extend(ids.into_iter().map(|id| (id, via)));
+            // The payload now holds the identity, not the spelling.
+            self.ops[via].payload = Payload::From(source, site);
         }
         Ok(())
+    }
+
+    /// The error that a written name denotes.
+    pub(in super::super) fn error_family(&self, name: &str, site: &Node) -> Option<&str> {
+        let (parent, _) = self.family(name, site)?;
+        Some(self.errors.owners.get(&parent)?)
+    }
+
+    /// The identity and the number of parameters of an error.
+    pub(in super::super) fn error_head(&self, owner: &str) -> Option<(u64, usize)> {
+        let family = self.errors.families.get(owner)?;
+        Some((family.parent, family.arity))
+    }
+
+    pub(in super::super) fn error_variant(&self, owner: &str, label: &str) -> Option<usize> {
+        let family = self.errors.families.get(owner)?;
+        let mut ids = family.direct.iter().copied();
+        ids.find(|id| self.errors.variants[id].label == label)
     }
 
     pub(in super::super) fn error_names(&self, links: &[(usize, usize)]) -> Vec<(String, String)> {
@@ -175,8 +208,7 @@ impl Catalog {
     }
 
     pub(in super::super) fn error_parent(&self, name: &str) -> Option<u64> {
-        let id = *self.errors.families.get(name)?.direct.first()?;
-        Some(self.ops[id].mark.parent)
+        Some(self.errors.families.get(name)?.parent)
     }
 
     pub(in super::super) fn throws(&self, name: &str) -> Option<Vec<rows::Operation>> {
@@ -184,9 +216,9 @@ impl Catalog {
         Some(family.direct.iter().map(|&id| self.error_op(id)).collect())
     }
 
-    pub(in super::super) fn helper(&self, name: &str, method: &str) -> Option<Data> {
+    pub(in super::super) fn helper(&self, name: &str, method: &str, site: &Node) -> Option<Data> {
         Some(Data::Handler(
-            self.error_handler(name, method)?.template(),
+            self.error_handler(name, method, site)?.template(),
             None,
         ))
     }
@@ -229,9 +261,11 @@ impl Catalog {
 
     pub(in super::super) fn error_handler<'a>(
         &'a self,
-        name: &'a str,
+        name: &str,
         method: &str,
+        site: &Node,
     ) -> Option<ErrorHandler<'a>> {
+        let name = self.error_family(name, site)?;
         let f = self.errors.families.get(name)?;
         let wrap = match method {
             "wrap" => true,
@@ -319,10 +353,10 @@ impl Payload {
         let fields: Vec<_> = item.children().collect();
         if tokens(item).any(|t| t.kind() == K::FromKw) {
             let ty = one(item, K::TypeExpression)?;
-            if ty.first_child().is_some() {
+            let (name, 0) = Catalog::row_name(&ty)? else {
                 return Err(unsupported(&ty));
-            }
-            return Ok((Self::From(identifier(&ty)?, ty), Ty::Packet(id)));
+            };
+            return Ok((Self::From(name, ty), Ty::Packet(id)));
         }
         if fields.first().is_some_and(|f| f.kind() == K::StructField) {
             return Ok((Self::record(fields, K::StructField, types)?, Ty::Packet(id)));

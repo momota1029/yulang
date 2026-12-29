@@ -8,7 +8,11 @@ impl Data {
     pub(in super::super) fn is_sequence(&self) -> bool {
         matches!(
             self,
-            Self::List(_) | Self::Packed(_) | Self::Sequence(_) | Self::Columns(_)
+            Self::List(_)
+                | Self::Segments(_)
+                | Self::Packed(_)
+                | Self::Sequence(_)
+                | Self::Columns(_)
         )
     }
 }

@@ -17,7 +17,7 @@ LabelIdentifier := "'" ! Identifier
 operandの後でLED演算子を選択するとき、宣言済みの`&`はsigil identifierを開始せず、演算子candidateのままになる。
 単独のsigilとidentifierに隣接しないsigilはidentifier primaryではない。
 
-```yulang
+```yuami
 $count
 &count = $count + 1
 last 'outer

@@ -33,7 +33,7 @@ type Ink = [u8; 3];
 enum Draw {
     Turn(Point, f32),
     Path(Point, Box<mixed::DiagramPath>),
-    Text(Point, Range<usize>, usize, Range<usize>, f32, Ink),
+    Text(Point, Range<usize>, usize, Range<usize>, f32, Ink, i8),
     Rule(f32, f32, f32, f32, Ink),
     Object(usize, f32, f32, f32, Ink),
     Link(Rect, usize, Point),
@@ -42,6 +42,8 @@ enum Draw {
 
 #[derive(Default)]
 pub struct Pages {
+    pub outline: Option<krilla::outline::Outline>,
+    pub slide_pages: Vec<Range<usize>>,
     pub display_sizes: std::collections::BTreeMap<usize, f32>,
     pub slide_lines: std::collections::BTreeMap<usize, Vec<mixed::SlideLine>>,
     starts: Vec<(Settings, usize)>,
@@ -90,6 +92,9 @@ impl Pages {
         fonts: &[Data],
     ) -> Result<Vec<u8>, Error> {
         target.prepare(fonts)?;
+        if let Some(outline) = &self.outline {
+            target.bookmarks(outline.clone());
+        }
         for (i, (settings, start)) in self.starts.iter().enumerate() {
             let end = self.starts.get(i + 1).map_or(self.commands.len(), |p| p.1);
             target.page(i, settings, |page| {
@@ -97,14 +102,16 @@ impl Pages {
                     match *draw {
                         Draw::Turn(at, angle) => page.rotate_row(at, angle),
                         Draw::Path(at, ref path) => page.diagram_path(at, path)?,
-                        Draw::Text(at, ref glyphs, face, ref text, size, ink) => page.text(
-                            at,
-                            &self.glyphs[glyphs.clone()],
-                            face,
-                            &self.source[text.clone()],
-                            size,
-                            ink,
-                        ),
+                        Draw::Text(at, ref glyphs, face, ref text, size, ink, expansion) => page
+                            .expanded_text(
+                                at,
+                                &self.glyphs[glyphs.clone()],
+                                face,
+                                &self.source[text.clone()],
+                                size,
+                                ink,
+                                expansion,
+                            ),
                         Draw::Rule(x, y, w, h, ink) => page.rule(x, y, w, h, ink)?,
                         Draw::Object(id, x, y, size, ink) => page.object(id, x, y, size, ink),
                         Draw::Link(rect, to, point) => page.link(rect, to, point),
@@ -135,6 +142,18 @@ impl Page for Pages {
         size: f32,
         ink: Ink,
     ) {
+        self.expanded_text(at, items, face, text, size, ink, 0)
+    }
+    fn expanded_text(
+        &mut self,
+        at: Point,
+        items: &[KrillaGlyph],
+        face: usize,
+        text: &str,
+        size: f32,
+        ink: Ink,
+        expansion: i8,
+    ) {
         let glyphs = self.glyphs.len();
         let bytes = self.source.len();
         self.glyphs.extend_from_slice(items);
@@ -146,6 +165,7 @@ impl Page for Pages {
             bytes..self.source.len(),
             size,
             ink,
+            expansion,
         ));
     }
     fn rule(&mut self, x: f32, y: f32, w: f32, h: f32, ink: Ink) -> Result<(), Error> {

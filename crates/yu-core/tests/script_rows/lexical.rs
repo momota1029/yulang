@@ -38,6 +38,199 @@ fn local_schemes_reconnect_captures_in_either_order() {
 }
 
 #[test]
+fn local_readers_keep_the_captured_sequence_and_share_its_element() {
+    let source = r#"our both (xs:list 'a) = {my at i=xs[i]; (at 0,at 1)}
+our reader (xs:array str) = {my at i=xs[i]; at}
+our nested (xs:list (list _)) = {my at i j=xs[i][j]; at 0 1}
+our local x = {my xs=[x]; my at i=xs[i]; at 0}
+(both [1,2], both [true,false], reader ["a","b"] 1)
+(nested [[1,2],[3,4]], local true)"#;
+    check(
+        source,
+        &[
+            ("both", "list 'a -> ('a, 'a)"),
+            ("reader", "array str -> int -> str"),
+            ("nested", "list (list 'a) -> 'a"),
+            ("local", "'a -> 'a"),
+        ],
+    );
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 128).unwrap(),
+        [r#"((1, 2), (true, false), "b")"#, "(2, true)"]
+    );
+}
+
+#[test]
+fn capturing_a_projected_structure_keeps_its_owner_before_indexing() {
+    let src = "struct H {n:list int}
+struct M {h:H}
+our f (m:M) =
+    my h=m.h
+    my g()=h.n[0]
+    g()
+f (M {h:H {n:[7]}})";
+    check(src, &[("f", "M -> int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 64).unwrap(), ["7"]);
+    let unused = src.replace("g()\nf ", "7\nf ").replace("n[0]", "n[false]");
+    let error = Prelude::standard()
+        .unwrap()
+        .compile_script(unused.into())
+        .err()
+        .unwrap();
+    assert_eq!(error.cause, Cause::InconsistentTypes);
+}
+
+#[test]
+fn lifted_paths_to_declared_structures_keep_their_container_and_tuple_width() {
+    let lib = Prelude::standard().unwrap();
+    for (annotation, value, path, rendered) in [
+        ("list H", "[v]", "[0]", "list (H)"),
+        ("(H,int)", "(v,2)", ".0", "(H, int)"),
+        (
+            "list {x:H,y:int}",
+            "[{x:v,y:2}]",
+            "[0].x",
+            "list {x: H, y: int}",
+        ),
+        (
+            "array {x:list (int,H)}",
+            "[{x:[(2,v)],}]",
+            "[0].x[0].1",
+            "array {x: list (int, H)}",
+        ),
+        (
+            "{slot:H,extra?:int}",
+            "{slot:v,}",
+            ".slot",
+            "{extra?: int, slot: H}",
+        ),
+    ] {
+        let src = format!(
+            "struct H {{n:list int}}
+struct Other {{n:list int}}
+type outer={{h:{annotation}}}
+pub f(m:outer)=
+    my h=m.h
+    my g()=h{path}.n[0]
+    my k()=g()
+    k()
+my v=H {{n:[7],}}
+f {{h:{value},}}"
+        );
+        let expected = format!("{{h: {rendered}}} -> int");
+        check(&src, &[("f", &expected)]);
+        assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["7"]);
+        let wrong = src.replace("v=H ", "v=Other ");
+        assert!(lib.compile_script(wrong.into()).is_err(), "{src}");
+        let unused = src
+            .replace(".n[0]", ".n[false]")
+            .replace("    k()\n", "    7\n");
+        let issue = lib.compile_script(unused.into()).err().expect(&src);
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{src}");
+    }
+}
+
+#[test]
+fn lifted_nominal_paths_leave_sibling_fields_available() {
+    let src = r#"struct G {v:int}
+my measure(g:G,d:array float)={graph:g,degree:d,mass:1.0}
+pub best(r:float,g:G)=
+    my a=measure g [1.0,2.0]
+    my gain i j w=w/a.mass-r*(a.degree[i]/a.mass)*(a.degree[j]/a.mass)
+    gain 0 1 7.0
+best 2.0 (G {v:8})"#;
+    check(src, &[("best", "float -> G -> float")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["3.0"]);
+}
+
+#[test]
+fn lifted_sibling_fields_keep_their_presence_and_element_constraints() {
+    let src = r#"struct G {v:int}
+type container={inner:{g:G,mass:int,deg:list int,opt?:int}}
+pub f(s:container)=
+    my a=s.inner
+    my get()=case a: {opt:x} -> x, _ -> a.mass
+    my g()=(a.g.v,get(),a.deg[0])
+    g()
+my v=G {v:7,}
+f {inner:{g:v,mass:9,deg:[4]},}
+f {inner:{g:v,mass:19,deg:[14],opt:5},}"#;
+    check(
+        src,
+        &[(
+            "f",
+            "{inner: {deg: list int, g: G, mass: int, opt?: int}} -> (int, int, int)",
+        )],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["(7, 9, 4)", "(7, 5, 14)"]
+    );
+    let lib = Prelude::standard().unwrap();
+    for invalid in ["a.opt", "a.absent", "a.deg[false]"] {
+        let wrong = src.replace("a.deg[0]", invalid);
+        let issue = lib.compile_script(wrong.into()).err().expect(invalid);
+        assert_eq!(issue.cause, Cause::InconsistentTypes);
+    }
+}
+
+#[test]
+fn lifted_field_slots_reconnect_to_each_enclosing_instantiation() {
+    let src = r#"struct H 'a {n:list 'a}
+struct M 'a {h:H 'a}
+my id x=x
+our read (m:M 'a) =
+    my h=id m.h
+    my g i=h.n[i]
+    g
+(read (M {h:H {n:[7]}}) 0, read (M {h:H {n:[true]}}) 0)"#;
+    for source in [src.to_owned(), src.replace("g i=", r"g=\i -> ")] {
+        check(&source, &[("read", "M 'a -> int -> 'a")]);
+        assert_eq!(
+            compile(&source).run(&mut Vec::new(), 64).unwrap(),
+            ["(7, true)"]
+        );
+    }
+}
+
+#[test]
+fn a_local_fold_step_can_index_its_captured_lists_before_any_call() {
+    check(
+        "pub shifted (x:list float) (v:list float) (step:float) =
+    my plus acc i = acc + [x[i]+step*v[i]]
+    (0..<builtin::length x).fold [] plus",
+        &[("shifted", "list float -> list float -> float -> list float")],
+    );
+}
+
+#[test]
+fn a_comparison_in_a_local_function_sees_the_captured_domain() {
+    check(
+        r#"our limit (x:str) = {my above y = x < y; above}
+our under (xs:list float) = {my below n = n < xs[0]; below}
+our from_value () = {my x=1; my above y = x < y; above}"#,
+        &[
+            ("limit", "str -> str -> bool"),
+            ("under", "list float -> float -> bool"),
+            ("from_value", "() -> float -> bool"),
+        ],
+    );
+}
+
+#[test]
+fn captured_inputs_still_check_indices_elements_and_comparison_operands() {
+    let prelude = Prelude::standard().unwrap();
+    for source in [
+        "our bad (xs:list int) = {my at i=xs[i]; at false}",
+        "our bad (xs:list int) = {my at i=xs[i]; if at 0: 2 else: 3}",
+        "our bad (s:str) = {my less x = s < x; less 42}",
+    ] {
+        let err = prelude.compile_script(source.into()).err().unwrap();
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{source}");
+    }
+}
+
+#[test]
 fn mutual_recursion_and_escaping_functions_retain_their_environment() {
     let source = "our f x = {my g n = if n == 0: x else: h (n-1); my h n = if n == 0: x else: g (n-1); h 1000}
 f 8";

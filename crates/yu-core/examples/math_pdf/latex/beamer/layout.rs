@@ -1,14 +1,19 @@
 //! The absolute placements use integer PDF points. Keep the full physical
 //! paper dimensions in TeX and round down only for integer placement bounds.
+mod frames;
 #[derive(Clone, Copy, PartialEq)]
 enum MathFace {
     Sans,
+    LuaSans,
     Serif,
+    Termes,
+    Professional,
     NewTx,
 }
 
 #[derive(Clone, Copy)]
 pub(in super::super) struct Layout {
+    pub(super) frames: frames::Style,
     pub(super) page_width: u16,
     pub(super) page_height: u16,
     pub(super) left: u16,
@@ -23,6 +28,7 @@ pub(in super::super) struct Layout {
 }
 impl Layout {
     pub(in super::super) const SLIDES: Self = Self {
+        frames: frames::Style::PLAIN,
         page_width: 720,
         page_height: 405,
         left: 32,
@@ -74,6 +80,7 @@ impl Layout {
             return Err("invalid Beamer body size".into());
         }
         let layout = Self {
+            frames: frames::Style::PLAIN,
             page_width: stock.map_or(453, |s| s.0 as u16),
             page_height: stock.map_or(255, |s| s.1 as u16),
             stock,
@@ -99,6 +106,9 @@ impl Layout {
     pub(super) fn width(self) -> u16 {
         self.page_width - self.left - self.right
     }
+    pub(super) fn body_size(self) -> u16 {
+        self.beamer.map_or(18, |b| b.0)
+    }
 
     pub(super) fn sheet(self) -> (f32, f32) {
         match self.stock {
@@ -112,6 +122,7 @@ impl Layout {
         // The stock slide compositor uses Computer Modern for variables.
         // A mixed document may explicitly request a sans-serif math face.
         let mut choice = None;
+        let mut fallback = None;
         for span in spans.iter().filter(|s| s.family == "layout") {
             let face = if span.name.starts_with("beamer-v1 ") {
                 MathFace::Serif
@@ -120,13 +131,27 @@ impl Layout {
                 .strip_prefix("slide-v1 ")
                 .and_then(|s| s.split_ascii_whitespace().next())
             {
+                let name = name.strip_prefix("ptex-").unwrap_or(name);
                 match name.rsplit_once('-') {
+                    Some(("medium-ja-latin" | "medium-ja-latin-bold", "sansmath")) => {
+                        MathFace::LuaSans
+                    }
                     Some((_, "sansmath")) => MathFace::Sans,
                     Some((_, "serifmath")) => MathFace::Serif,
+                    Some((_, "termes")) => MathFace::Termes,
                     Some((_, "newtx")) => MathFace::NewTx,
                     // The stock theme uses the flowing compositor for
                     // tables. Its text is sans, its formulae are still CM.
-                    _ if matches!(name, "sans" | "sans-bold") => MathFace::Serif,
+                    _ if matches!(name, "sans" | "sans-bold" | "ja" | "ja-bold") => MathFace::Serif,
+                    // Native IPA/Latin slides without a math override
+                    // use the math font's own letters. Beamer otherwise
+                    // replaces them by sans letters from the text face.
+                    _ if matches!(name, "ipa" | "ja-latin" | "ja-latin-bold") => {
+                        // Headers and footers can omit the suffix even
+                        // when the body chose an explicit math family.
+                        fallback = Some(MathFace::Professional);
+                        continue;
+                    }
                     _ => continue,
                 }
             } else {
@@ -137,18 +162,33 @@ impl Layout {
             }
             choice = Some(face);
         }
-        self.math = choice;
+        self.math = choice.or(fallback);
+    }
+
+    pub(super) fn lua_sans(self) -> bool {
+        self.math == Some(MathFace::LuaSans)
+    }
+
+    pub(super) fn termes(self) -> bool {
+        self.math == Some(MathFace::Termes)
     }
 
     pub(super) fn math_setup(self, xelatex: bool) -> &'static str {
         match self.math {
-            Some(MathFace::Serif) => r"\usefonttheme[onlymath]{serif}",
+            Some(MathFace::Termes) if xelatex => {
+                r"\IfFontExistsTF{texgyretermes-regular.otf}
+  {\setmainfont[BoldFont=texgyretermes-bold.otf,ItalicFont=texgyretermes-italic.otf,
+    BoldItalicFont=texgyretermes-bolditalic.otf]{texgyretermes-regular.otf}}{}
+\usefonttheme[onlymath]{serif}"
+            }
+            Some(MathFace::Serif | MathFace::Termes) => r"\usefonttheme[onlymath]{serif}",
+            Some(MathFace::Professional) => r"\usefonttheme{professionalfonts}",
             Some(MathFace::NewTx) => {
                 r"\IfFileExists{newtxmath.sty}{\usefonttheme{professionalfonts}\usepackage{newtxmath}}{}"
             }
             // Match the native sans-serif variables while preserving the
             // math font for operators, accents, delimiters and scripts.
-            Some(MathFace::Sans) if xelatex => {
+            Some(MathFace::Sans | MathFace::LuaSans) if xelatex => {
                 r"\IfFileExists{unicode-math.sty}{%
   \usefonttheme{professionalfonts}
   \usepackage{unicode-math}
@@ -178,7 +218,7 @@ impl Layout {
                 }
                 _ => String::from("paperwidth=160mm,paperheight=90mm"),
             };
-            let class_size = body.clamp(10, 12);
+            let class_size = body.clamp(if self.frames.only_flow { 8 } else { 10 }, 12);
             let text = if body == class_size {
                 String::from(r"\normalsize")
             } else {

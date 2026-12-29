@@ -82,6 +82,80 @@ fn partial_values_generalize_but_computed_arguments_stay_shared() {
 const PARTIAL_IDENTITY: &str = "my keep x y = y\n";
 
 #[test]
+fn a_module_path_names_one_value_on_either_side_of_a_partial_application() {
+    let src = r#"mod outer:
+    pub mod ops:
+        pub keep x y = y
+        pub one = 1
+error key_err:
+    missing str
+use outer::ops::keep
+"#;
+    for rhs in [
+        "outer::ops::keep 1",
+        "(outer::ops::keep) 1",
+        "outer::ops::keep(outer::ops::one)",
+        "outer::ops::keep: 1",
+        "outer::ops::keep (outer::ops::keep 1)",
+        "keep outer::ops::one",
+        "keep key_err::wrap",
+        "outer::ops::keep key_err::wrap",
+    ] {
+        let body = "if p true: p 41 + 1 else: 0";
+        assert_eq!(run(&format!("{src}my p = {rhs}\n{body}")), ["42"]);
+        assert_eq!(
+            run(&format!(
+                "{src}my check() =\n    my p = {rhs}\n    {body}\ncheck()"
+            )),
+            ["42"]
+        );
+    }
+}
+
+#[test]
+fn qualified_calls_keep_computations_and_captured_weak_inputs_shared() {
+    let src = r#"mod ops:
+    pub id x = x
+    pub keep x y = y
+    pub apply f x = f x
+    pub defaulted {n = 0} y = y
+    pub shared = keep (0+1)
+error key_err:
+    missing str
+"#;
+    for rhs in [
+        "ops::keep (0+1)",
+        "ops::keep (key_err::wrap: 1)",
+        "ops::id ops::id",
+        "ops::defaulted {}",
+        "ops::shared",
+        "ops::apply ops::shared",
+    ] {
+        conflict(&format!("{src}my p = {rhs}\nif p true: p 41 + 1 else: 0"));
+    }
+}
+
+#[test]
+fn local_aliases_preserve_the_type_published_by_the_module() {
+    let src = r#"mod ops:
+    pub id x = x
+    pub only_int: int -> int = id
+    pub pair() = (id, ())
+    pub shared = pair().0
+"#;
+    for (name, body) in [
+        ("only_int", "p true"),
+        ("shared", "if p true: p 41 + 1 else: 0"),
+    ] {
+        let source = format!("{src}my check() =\n    my p = ops::{name}\n    {body}\ncheck()");
+        let error = compile(&source)
+            .err()
+            .expect("the binding keeps its constraints");
+        assert_eq!(error.cause, Cause::InconsistentTypes, "{source}");
+    }
+}
+
+#[test]
 fn computed_product_projections_do_not_quantify_weak_callbacks_again() {
     let use_twice = "if p true: p 41+1 else: 0";
     for binding in [
@@ -370,6 +444,129 @@ fn empty_rows_contribute_an_array_lower_bound_to_the_shared_element() {
         conflict(&format!("my r={rows}\n{a}\n{b}"));
         conflict(&format!("my r={rows}\n{b}\n{a}"));
     }
+}
+
+#[test]
+fn writing_nested_literal_reopens_empty_rows_as_lower_bounds() {
+    for rows in ["[[]]", "[[], [7]]", "[[7], []]"] {
+        for inner in ["list", "array"] {
+            let src = format!(
+                "my put &p= &p[0]={rows}
+my $xs:list (list ({inner} int))=[[[1],[2]]]
+{{put &xs; $xs}}"
+            );
+            assert_eq!(run(&src), [format!("[{rows}]")]);
+        }
+    }
+    let src = "my put &p= {my row:list (array int)=[[],[7]]; &p[0]=row}
+my $xs:list (list (list int))=[[[1]]]
+{put &xs; $xs}";
+    assert_eq!(compile(src).err().unwrap().cause, Cause::InconsistentTypes);
+}
+
+#[test]
+fn declared_list_elements_keep_presence_under_aliases_and_products() {
+    conflict("my xs:list {x?:int}=[{}]\nmy ys:list {x:int}=xs");
+    conflict("my xs:array {x:int}=[{x:3,}]\nmy ys:list {x?:int}=xs");
+    conflict(
+        "my xs:list ({x:int},bool)=[({x:3,},true)]
+my ys:list ({x?:int},bool)=xs",
+    );
+    conflict(
+        "my $r:list {x:int,y?:bool}=[]
+my xs:list {x:int}=[{x:3,y:true}]
+{&r=xs; $r}",
+    );
+    let src = "our make():list {v:{x?:int},}=[{v:{x:3,},}]
+my ys:list {v:{y?:int},}=make()";
+    assert_eq!(compile(src).err().unwrap().cause, Cause::InconsistentTypes);
+
+    // Construction can still hide extra fields. Reopening does not
+    // infer a mandatory field from the one present row.
+    let src = "my xs:array {x?:int}=[{x:3,y:true}]
+my ys:list {x?:int}=xs
+case ys[0]: {x=0} -> x";
+    assert_eq!(run(src), ["3"]);
+}
+
+#[test]
+fn inferred_aliases_keep_the_invariant_presence_of_a_list_item() {
+    for a in ["a", "$a"] {
+        let src = format!("my {a}:list {{x:any}}=[{{x:7,}}]\nmy ys = {a}");
+        conflict(&format!("{src}\nmy w:list {{x?:any}}=ys"));
+        conflict(&format!("{src}\nmy w:list {{x:any,y?:int}}=ys"));
+        assert_eq!(
+            run(&format!("{src}\nmy w:list {{x:any}}=ys\nw[0]")),
+            ["{x: 7}"]
+        );
+    }
+}
+
+#[test]
+fn an_empty_call_keeps_its_length_when_its_element_is_solved_later() {
+    let src = "my empty () = []\nmy x = empty()\nmy y:list (int,int) = x\ny";
+    assert_eq!(run(src), ["[]"]);
+    let src = "my empty () = []\nmy $xs:list (int,float) = empty()\n&xs=[(7,1)]\n$xs";
+    assert_eq!(run(src), ["()", "[(7, 1.0)]"]);
+}
+
+#[test]
+fn an_inferred_cell_reuses_the_later_dynamic_field_through_a_mapped_constructor() {
+    for init in ["[(7,8)].map id", "get()"] {
+        let src = format!(
+            "my id x=x
+my get()=[(7,8)].map id
+my $xs = {init}
+my old:list (any,int) = $xs
+&xs[0]=((1,true),9)
+(old,$xs)"
+        );
+        assert_eq!(run(&src), ["()", "([(7, 8)], [((1, true), 9)])"]);
+        assert!(compile(&src.replace("any,int", "int,int")).is_err());
+        if init == "get()" {
+            assert!(compile(&src.replace("get()=", "get():list (int,int)=")).is_err());
+        }
+    }
+}
+
+#[test]
+fn a_forwarded_row_uses_the_optional_field_layout_of_the_invariant_type() {
+    let src = "my id x=x
+my get()=[{k:7,}].map id
+my $xs=get()
+my old:list {k:int,x?:any} = $xs
+&xs[0]={k:9,x:(2,true)}
+(old,$xs)";
+    assert_eq!(run(src), ["()", "([{k: 7}], [{k: 9, x: (2, true)}])"]);
+    assert!(compile(&src.replace("get()=", "get():list {k:int}=")).is_err());
+    assert!(compile(&src.replace("k:9", "k:false")).is_err());
+}
+
+#[test]
+fn a_mutable_sequence_has_one_weak_element_even_when_initially_empty() {
+    for init in ["[]", "[7,8]", "[7]+[8]"] {
+        let src = format!("my $a = {init}\nmy &alias = &a\nmy $p = $alias");
+        let fixed = "my q:list int = $a";
+        for read in ["$a", "$alias", "$p"] {
+            let opaque = format!("my v:list any = {read}");
+            conflict(&format!("{src}\n{fixed}\n{opaque}"));
+            conflict(&format!("{src}\n{opaque}\n{fixed}"));
+        }
+    }
+    let src =
+        "my empty=[]\nmy $a=empty\nmy $b=empty\nmy q:list int = $a\nmy v:list any = $b\n(q,v)";
+    assert_eq!(run(src), ["([], [])"]);
+}
+
+#[test]
+fn a_list_view_cannot_relax_the_invariant_head_of_a_weak_row() {
+    let src = "my $a = [[7]]";
+    let array = "my q:list (array int) = $a";
+    let list = "my v:list (list int) = $a";
+    conflict(&format!("{src}\n{array}\n{list}"));
+    conflict(&format!("{src}\n{list}\n{array}"));
+    assert_eq!(run(&format!("{src}\n{list}\nv")), ["[[7]]"]);
+    assert_eq!(run(&format!("{src}\n{array}\nq")), ["[[7]]"]);
 }
 
 #[test]

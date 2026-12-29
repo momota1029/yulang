@@ -8,8 +8,10 @@ let selected = Number(input.defaultValue);
 let loading;
 
 async function unpack() {
-    const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
-    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+    const bytes = Uint8Array.fromBase64
+        ? Uint8Array.fromBase64(data)
+        : Uint8Array.from(atob(data), c => c.charCodeAt(0));
+    const stream = new Response(bytes).body.pipeThrough(new DecompressionStream("gzip"));
     return new Response(stream).json();
 }
 

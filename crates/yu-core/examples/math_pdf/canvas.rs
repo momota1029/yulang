@@ -11,7 +11,7 @@ use krilla::{
     geom::{Point, Rect},
     text::KrillaGlyph,
 };
-use rustybuzz::ttf_parser::{Face, GlyphId};
+use rustybuzz::ttf_parser::{Face, GlyphId, OutlineBuilder};
 use serde::Serialize;
 use yu_core::typeset::pdf::{
     Error, Settings,
@@ -82,6 +82,12 @@ impl<'a> Sheets<'a> {
 
 impl BookTarget for Sheets<'_> {
     type Output = Vec<Vec<Item>>;
+    fn slide_pages(&mut self, pages: &[std::ops::Range<usize>]) {
+        self.print.slide_pages = pages.to_vec();
+    }
+    fn bookmarks(&mut self, outline: krilla::outline::Outline) {
+        self.print.outline = Some(outline);
+    }
     fn page(
         &mut self,
         _: usize,
@@ -114,12 +120,45 @@ fn body_face(slot: usize) -> usize {
     if slot < MATH { slot } else { slot + 1 }
 }
 
+// A view transports a dictionary of outlines keyed by a signed integer.
+// Keep the existing record and all ordinary keys, and cache a separate
+// outline for each expansion actually requested. Reserve 0x7fff for math.
+fn scaled_face(face: usize, amount: i8) -> usize {
+    if amount == 0 || face >= 256 || !(-20..=20).contains(&amount) {
+        face
+    } else {
+        face | ((usize::from((amount + 20) as u8) + 0x40) << 8)
+    }
+}
+
+fn split_face(face: usize) -> (usize, i8) {
+    if (0x4000..0x6900).contains(&face) {
+        (face & 255, (face >> 8) as i8 - 0x54)
+    } else {
+        (face, 0)
+    }
+}
+
 fn glyphs(dst: &mut Vec<Item>, at: Point, run: &[KrillaGlyph], face: usize, size: f32, ink: u32) {
+    expanded_glyphs(dst, at, run, face, size, ink, 0)
+}
+
+fn expanded_glyphs(
+    dst: &mut Vec<Item>,
+    at: Point,
+    run: &[KrillaGlyph],
+    face: usize,
+    size: f32,
+    ink: u32,
+    amount: i8,
+) {
+    let face = scaled_face(body_face(face), amount);
+    let scale = 1. + f32::from(amount) / 1000.;
     let mut pen = at.x;
     for g in run {
         dst.push(Item::Glyph(
-            key(body_face(face), g.glyph_id.to_u32()),
-            pen + g.x_offset * size,
+            key(face, g.glyph_id.to_u32()),
+            pen + g.x_offset * size * scale,
             at.y - g.y_offset * size,
             size,
             ink,
@@ -182,6 +221,28 @@ impl Page for Sheets<'_> {
         self.print.text(at, items, face, text, size, ink);
         glyphs(&mut self.items, at, items, face, size, color(ink));
     }
+    fn expanded_text(
+        &mut self,
+        at: Point,
+        items: &[KrillaGlyph],
+        face: usize,
+        text: &str,
+        size: f32,
+        ink: [u8; 3],
+        expansion: i8,
+    ) {
+        self.print
+            .expanded_text(at, items, face, text, size, ink, expansion);
+        expanded_glyphs(
+            &mut self.items,
+            at,
+            items,
+            face,
+            size,
+            color(ink),
+            expansion,
+        );
+    }
     fn rule(&mut self, x: f32, y: f32, w: f32, h: f32, ink: [u8; 3]) -> Result<(), Error> {
         self.print.rule(x, y, w, h, ink)?;
         self.items.push(Item::Rule(-2, x, y, w, h, color(ink)));
@@ -199,10 +260,9 @@ impl Page for Sheets<'_> {
                 }
                 Mark::Image(img) => {
                     let (ox, oy) = img.origin(x, y);
-                    let [x, y, w, h] = img.viewport.map_or(
-                        [ox.round(), oy.round(), img.width as f32, img.height as f32],
-                        |v| v.rect,
-                    );
+                    let [x, y, w, h] = img
+                        .viewport
+                        .map_or([ox, oy, img.width, img.height], |v| v.rect);
                     self.items.push(Item::Image(Box::new(Raster(
                         -4,
                         x,
@@ -228,14 +288,23 @@ impl Page for Sheets<'_> {
                         color(path.ink),
                     ))));
                 }
-                Mark::Label(label) => glyphs(
-                    &mut self.items,
-                    Point::from_xy(x, y),
-                    &label.run.glyphs,
-                    label.face,
-                    (label.size * f64::from(s)) as f32,
-                    color(label.color),
-                ),
+                Mark::Label(label) => {
+                    if label.turn != 0. {
+                        self.items
+                            .push(Item::Turn(-5, x, y, label.turn.to_radians() as f32));
+                    }
+                    glyphs(
+                        &mut self.items,
+                        Point::from_xy(x, y),
+                        &label.run.glyphs,
+                        label.face,
+                        (label.size * f64::from(s)) as f32,
+                        color(label.color),
+                    );
+                    if label.turn != 0. {
+                        self.items.push(Item::Turn(-5, 0., 0., 0.));
+                    }
+                }
                 Mark::Text(i, n) => {
                     let (face, _, run) = &self.texts.runs[i];
                     glyphs(
@@ -275,9 +344,34 @@ impl Page for Sheets<'_> {
     }
 }
 
+/// A horizontal scale in thousandths, applied once per cached outline.
+struct Expanded<'a>(&'a mut Path, i8);
+impl Expanded<'_> {
+    fn x(&self, x: f32) -> f32 {
+        x * (1000. + f32::from(self.1)) / 1000.
+    }
+}
+impl OutlineBuilder for Expanded<'_> {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.move_to(self.x(x), y);
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.line_to(self.x(x), y);
+    }
+    fn quad_to(&mut self, a: f32, b: f32, x: f32, y: f32) {
+        self.0.quad_to(self.x(a), b, self.x(x), y);
+    }
+    fn curve_to(&mut self, a: f32, b: f32, c: f32, d: f32, x: f32, y: f32) {
+        self.0.curve_to(self.x(a), b, self.x(c), d, self.x(x), y);
+    }
+    fn close(&mut self) {
+        self.0.close();
+    }
+}
+
 // Paths are in font units. Include the vertical extent for partial redraws.
 pub fn outline(fonts: &Faces, table: &Table, key: u32) -> Result<String, String> {
-    let face = (key >> 16) as usize;
+    let (face, amount) = split_face((key >> 16) as usize);
     let bytes = match face {
         MATH => &fonts.math,
         SCRIPT => {
@@ -294,7 +388,12 @@ pub fn outline(fonts: &Faces, table: &Table, key: u32) -> Result<String, String>
     };
     let face = Face::parse(bytes.as_ref(), 0).map_err(|e| e.to_string())?;
     let mut path = Path(String::new());
-    let bounds = face.outline_glyph(GlyphId(key as u16), &mut path);
+    let id = GlyphId(key as u16);
+    let bounds = if amount == 0 {
+        face.outline_glyph(id, &mut path)
+    } else {
+        face.outline_glyph(id, &mut Expanded(&mut path, amount))
+    };
     // Pad integer bounds by one font unit on each side. A missing
     // bounding box on a nonempty outline disables clipping that glyph.
     let radius = match bounds {
@@ -307,6 +406,19 @@ pub fn outline(fonts: &Faces, table: &Table, key: u32) -> Result<String, String>
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn expansion_keeps_canvas_keys_positive_and_separate_from_math() {
+        for face in [0, 1, 3, 29, 255] {
+            for amount in -20..=20 {
+                let id = super::scaled_face(face, amount);
+                assert_eq!(super::split_face(id), (face, amount));
+                assert!(id < super::SCRIPT && id != super::MATH);
+            }
+        }
+        assert_eq!(super::split_face(super::SCRIPT), (super::SCRIPT, 0));
+        assert_eq!(super::split_face(super::MATH), (super::MATH, 0));
+    }
+
     #[test]
     fn roman_body_keys_skip_the_math_font() {
         assert_eq!(

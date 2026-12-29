@@ -1,17 +1,33 @@
 //! Structures carried by the article writers before any PDF styling.
-use super::{Class, Index, Span, Tex, escape, take_text};
+use super::{Class, Index, Span, Tex, escape, take_lines, take_text};
 use std::{collections::BTreeMap, fmt::Write};
+
+mod styles;
 
 #[derive(Default)]
 pub(super) struct Structure {
     pub ams: Option<Ams>,
+    pub numbered_depth: u8,
+    pub document_equations: bool,
     statements: Vec<Statement>,
+    styles: styles::Styles,
+    proof: Option<(String, bool)>,
     last_claim: u32,
 }
 
 pub(super) struct Ams {
     options: Vec<String>,
+    pub(super) size: u8,
     margin: f64,
+    leading: f64,
+    indent: u8,
+    broken_penalty: i32,
+    penalties: super::ParagraphPenalties,
+    lines: super::LineSettings,
+    ragged_bottom: bool,
+    emergency_stretch: f64,
+    microtype: yu_core::typeset::pdf::mixed::book::Microtype,
+    lmodern: bool,
     sections: bool,
     maketitle: bool,
     credits: String,
@@ -20,7 +36,7 @@ pub(super) struct Ams {
 impl Ams {
     pub(super) fn parse(data: &str) -> Result<Self, String> {
         let fields: Vec<_> = data.split_ascii_whitespace().collect();
-        let [size, paper, margin, scope, tags] = fields.as_slice() else {
+        let [size, paper, margin, scope, tags, settings @ ..] = fields.as_slice() else {
             return Err("expected AMS article options".into());
         };
         let size = size
@@ -28,6 +44,55 @@ impl Ams {
             .ok()
             .filter(|n| (8..=12).contains(n))
             .ok_or("invalid AMS type size")?;
+        let (settings, options) = settings.split_at(settings.len().min(5));
+        let (penalties, options) = match options.split_first() {
+            Some((field, rest)) if field.starts_with("penalties=") => (
+                super::ParagraphPenalties::parse(&field["penalties=".len()..])?,
+                rest,
+            ),
+            _ => (super::ParagraphPenalties::AMS, options),
+        };
+        let (lines, options) = match options.split_first() {
+            Some((field, rest)) if field.starts_with("linecosts=") => (
+                super::LineSettings::parse(&field["linecosts=".len()..])?,
+                rest,
+            ),
+            _ => (super::LineSettings::default(), options),
+        };
+        let (lmodern, field) = match options {
+            [] => (false, None),
+            ["lmodern"] => (true, None),
+            ["lmodern", mode] => (true, Some(*mode)),
+            [mode] => (false, Some(*mode)),
+            _ => return Err("invalid AMS text options".into()),
+        };
+        let microtype = yu_core::typeset::pdf::mixed::book::Microtype::parse(field)?;
+        let (leading, indent, broken_penalty, ragged_bottom, emergency_stretch) = match settings {
+            [] => (f64::from(size + 2), 12, 10_000, false, 2.),
+            [pitch, indent, permit, ragged, extra] => (
+                pitch
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|n| (f64::from(size + 2)..=96.).contains(n))
+                    .ok_or("invalid AMS leading")?,
+                indent
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|&n| n <= 120)
+                    .ok_or("invalid AMS indent")?,
+                yu_core::typeset::pdf::mixed::book::BreakPolicy::parse_broken_penalty(permit)
+                    .ok_or("invalid AMS hyphen policy")?,
+                ragged
+                    .parse()
+                    .map_err(|_| "invalid AMS page bottom alignment")?,
+                extra
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|n| (0.0..=14400.).contains(n))
+                    .ok_or("invalid AMS emergency stretch")?,
+            ),
+            _ => return Err("expected AMS spacing options".into()),
+        };
         let margin = margin
             .parse::<f64>()
             .ok()
@@ -54,7 +119,17 @@ impl Ams {
         };
         Ok(Self {
             options,
+            size,
             margin,
+            leading,
+            indent,
+            broken_penalty,
+            penalties,
+            lines,
+            ragged_bottom,
+            emergency_stretch,
+            microtype,
+            lmodern,
             sections,
             maketitle: false,
             credits: String::new(),
@@ -73,8 +148,11 @@ impl Ams {
         if engine == "xelatex" {
             out.push_str("\\usepackage[no-math]{fontspec}\n");
         }
-        out.push_str(fonts);
-        out.push('\n');
+        if !fonts.is_empty() {
+            writeln!(out, "{fonts}").unwrap();
+        } else if self.lmodern && engine == "pdflatex" {
+            out.push_str("\\usepackage{lmodern}\n");
+        }
         if self.margin > 0. {
             writeln!(out, "\\usepackage[margin={}mm]{{geometry}}", self.margin).unwrap();
         }
@@ -94,7 +172,13 @@ impl Ams {
             ("tikz", &[r"\begin{tikzpicture}", r"\tikz"][..]),
             (
                 "booktabs",
-                &[r"\toprule", r"\midrule", r"\bottomrule", r"\cmidrule"][..],
+                &[
+                    r"\toprule",
+                    r"\midrule",
+                    r"\bottomrule",
+                    r"\cmidrule",
+                    r"\addlinespace",
+                ][..],
             ),
             ("xcolor", &[r"\textcolor", r"\color"][..]),
         ] {
@@ -102,10 +186,49 @@ impl Ams {
                 writeln!(out, "\\usepackage{{{package}}}").unwrap();
             }
         }
+        out.push_str(
+            match (self.microtype.protrusion, self.microtype.expansion) {
+                (true, true) => "\\usepackage{microtype}\n",
+                (true, false) => "\\usepackage[expansion=false]{microtype}\n",
+                (false, true) => "\\usepackage[protrusion=false]{microtype}\n",
+                (false, false) => "",
+            },
+        );
         out.push_str("\\usepackage[hidelinks]{hyperref}\n");
         // Only the last pass of the TeX paragraph breaker uses this glue.
         // A long inline expression can then move to the following line.
-        out.push_str("\\setlength{\\emergencystretch}{2em}\n");
+        if self.emergency_stretch > 0. {
+            writeln!(
+                out,
+                "\\setlength{{\\emergencystretch}}{{{}em}}",
+                self.emergency_stretch
+            )
+            .unwrap();
+        }
+        if self.ragged_bottom {
+            out.push_str("\\raggedbottom\n");
+        }
+        // Preserve the class and its section, theorem and proof commands.
+        // A TeX export always uses the engine's own line and page search.
+        if self.leading != f64::from(self.size + 2) {
+            let scale = self.leading / f64::from(self.size + 2);
+            let scale = format!("{scale:.8}");
+            writeln!(
+                out,
+                "\\linespread{{{}}}",
+                scale.trim_end_matches('0').trim_end_matches('.')
+            )
+            .unwrap();
+        }
+        if self.indent != 12 {
+            writeln!(out, "\\setlength{{\\normalparindent}}{{{}pt}}", self.indent).unwrap();
+            out.push_str("\\setlength{\\parindent}{\\normalparindent}\n");
+        }
+        if self.broken_penalty != 10_000 {
+            writeln!(out, "\\brokenpenalty={}", self.broken_penalty).unwrap();
+        }
+        super::paragraph_penalties(&mut out, self.penalties, super::ParagraphPenalties::AMS);
+        super::line_settings(&mut out, self.lines);
         if self.sections {
             out.push_str("\\numberwithin{equation}{section}\n");
         }
@@ -145,14 +268,18 @@ impl Ams {
 struct Statement {
     family: String,
     title: String,
-    style: &'static str,
+    style: String,
     name: String,
 }
 
 // Never interpolate user-supplied commands as environment names. A
 // declaration's printed title and counter identity remain independent.
 fn environment(title: &str) -> &'static str {
-    match title.to_ascii_lowercase().as_str() {
+    // A qualified caption such as "Auxiliary Lemma" can still use
+    // the ordinary lemma environment. Keep the full caption in the
+    // declaration. Only the fixed names below can become TeX commands.
+    let noun = title.split_whitespace().next_back().unwrap_or_default();
+    match noun.to_ascii_lowercase().as_str() {
         "theorem" | "定理" => "theorem",
         "lemma" | "補題" => "lemma",
         "proposition" | "命題" => "proposition",
@@ -177,11 +304,34 @@ fn environment(title: &str) -> &'static str {
 }
 
 impl Structure {
-    pub(super) fn titles(&self) -> impl Iterator<Item = char> + '_ {
-        self.statements.iter().flat_map(|s| s.title.chars())
+    pub(super) fn counter_aliases(&self) -> bool {
+        self.statements.iter().any(|s| s.family.contains('@'))
     }
 
-    pub(super) fn environment(&mut self, part: &Span, style: &str, claim: bool) -> String {
+    pub(super) fn titles(&self) -> impl Iterator<Item = char> + '_ {
+        self.statements
+            .iter()
+            .flat_map(|s| s.title.chars())
+            .chain(self.proof.iter().flat_map(|(name, _)| name.chars()))
+    }
+
+    // Name the default once. An optional proof heading remains local,
+    // even if the first proof in the document has its own title.
+    pub(super) fn proof_caption(&mut self, name: &str) -> Tex {
+        let (title, _) = self.proof.get_or_insert_with(|| {
+            if let Some(s) = name.strip_prefix("bold ") {
+                (s.to_owned(), true)
+            } else {
+                (
+                    name.strip_prefix("normal ").unwrap_or("Proof").to_owned(),
+                    false,
+                )
+            }
+        });
+        escape(title)
+    }
+
+    pub(super) fn environment(&mut self, part: &Span, style: &str, claim: bool) -> Tex {
         let title = part.text.trim();
         let family = if claim {
             "claim"
@@ -191,24 +341,28 @@ impl Structure {
                 _ => "",
             }
         };
-        let style = match style {
-            "definition" => "definition",
-            "remark" => "remark",
-            _ => "plain",
-        };
+        let style = self.styles.resolve(style)?;
         if let Some(s) = self
             .statements
             .iter()
             .find(|s| s.family == family && s.title == title && s.style == style)
         {
-            return s.name.clone();
+            return Ok(s.name.clone());
         }
         let stem = environment(title);
         let mut name = stem.to_owned();
-        let mut n = 1;
+        let mut n = 0;
         while self.statements.iter().any(|s| s.name == name) {
             n += 1;
-            name = format!("{stem}{n}");
+            // The environment can also occur in a control word such as
+            // \thetheoremA. A digit there would terminate the command.
+            name.truncate(stem.len());
+            let mut i = n;
+            while i > 0 {
+                i -= 1;
+                name.insert(stem.len(), char::from(b'A' + (i % 26) as u8));
+                i /= 26;
+            }
         }
         self.statements.push(Statement {
             family: family.into(),
@@ -216,7 +370,7 @@ impl Structure {
             style,
             name: name.clone(),
         });
-        name
+        Ok(name)
     }
 
     pub(super) fn claim(
@@ -238,9 +392,10 @@ impl Structure {
     }
 
     fn ordered(&self) -> Vec<&Statement> {
-        // Prefer a theorem as the owner even if a lemma appears first.
+        // Declare a real counter before its aliases, even when the
+        // manuscript opens with a definition and only later a theorem.
         let mut ordered: Vec<_> = self.statements.iter().collect();
-        ordered.sort_by_key(|s| !s.name.starts_with("theorem"));
+        ordered.sort_by_key(|s| (s.family.contains('@'), !s.name.starts_with("theorem")));
         ordered
     }
 
@@ -249,7 +404,7 @@ impl Structure {
         let mut counters = std::collections::BTreeSet::new();
         for s in self.ordered() {
             if (s.family.starts_with("texsec-") || s.family.is_empty())
-                && counters.insert(&s.family)
+                && counters.insert(s.series())
             {
                 let name = &s.name;
                 writeln!(
@@ -263,23 +418,133 @@ impl Structure {
         out
     }
 
+    // Map a source counter onto the declaration that owns it in the
+    // exported document. This can be "theorem" even if Yu calls it "thm".
+    // Neither the key nor a user-supplied option is a TeX control name.
+    pub(super) fn cleveref(
+        &self,
+        out: &mut String,
+        names: &super::super::scene::references::names::Names,
+    ) -> Result<(), String> {
+        use super::super::scene::references::names::{capital, counter};
+        let options: Vec<_> = [
+            (names.linked, "nameinlink"),
+            (names.capitalize, "capitalise"),
+            (names.full, "noabbrev"),
+            (names.unsorted && names.uncompressed, "nosort"),
+            (names.unsorted && !names.uncompressed, "compress"),
+            (!names.unsorted && names.uncompressed, "sort"),
+        ]
+        .into_iter()
+        .filter_map(|(on, key)| on.then_some(key))
+        .collect();
+        out.push_str(r"\usepackage");
+        if !options.is_empty() {
+            write!(out, "[{}]", options.join(",")).unwrap();
+        }
+        out.push_str("{cleveref}\n");
+        let mut declare = |env: &str, one: &str, many: &str| -> Result<(), String> {
+            writeln!(
+                out,
+                r"\crefname{{{env}}}{{{}}}{{{}}}",
+                escape(one)?,
+                escape(many)?
+            )
+            .unwrap();
+            writeln!(
+                out,
+                r"\Crefname{{{env}}}{{{}}}{{{}}}",
+                escape(&capital(one))?,
+                escape(&capital(many))?
+            )
+            .unwrap();
+            Ok(())
+        };
+        for (key, (one, many)) in &names.entries {
+            if matches!(
+                key.as_str(),
+                "chapter"
+                    | "section"
+                    | "subsection"
+                    | "subsubsection"
+                    | "equation"
+                    | "figure"
+                    | "table"
+                    | "part"
+            ) {
+                declare(key, one, many)?;
+            }
+        }
+        let mut owners = std::collections::BTreeSet::new();
+        for s in self.ordered() {
+            if s.family.starts_with("texstar-") || !owners.insert(&s.family) {
+                continue;
+            }
+            let key = counter(&s.family);
+            if let Some((one, many)) = names.entries.get(key) {
+                declare(&s.name, one, many)?;
+            } else if !key.is_empty()
+                && (s.name != environment(&s.title) || s.family.contains('@') && key != s.name)
+            {
+                // Theorem A and Theorem 1.1 can have different counters
+                // but the same caption. cleveref has no defaults for a
+                // renamed environment. Match the PDF writer's names.
+                declare(
+                    &s.name,
+                    &names.prefix(false, &s.family, false),
+                    &names.prefix(false, &s.family, true),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn declare(&self, out: &mut String, class: Class) -> Result<(), String> {
+        self.styles.declare(out);
+        if let Some((caption, bold)) = &self.proof
+            && (caption != "Proof" || *bold)
+        {
+            let text = escape(caption)?;
+            let name = if *bold {
+                format!(r"\textbf{{{text}}}")
+            } else {
+                text
+            };
+            writeln!(out, r"\renewcommand{{\proofname}}{{{name}}}").unwrap();
+        }
         let mut counters = BTreeMap::new();
+        let mut aliases = BTreeMap::new();
         let mut style = "plain";
         for s in self.ordered() {
             let name = &s.name;
             let title = escape(&s.title)?;
-            let family = &s.family;
+            let family = s.series();
             if style != s.style {
-                style = s.style;
+                style = &s.style;
                 writeln!(out, "\\theoremstyle{{{style}}}").unwrap();
             }
             if family.starts_with("texstar-") {
                 writeln!(out, "\\newtheorem*{{{name}}}{{{title}}}").unwrap();
             } else if let Some(owner) = counters.get(family) {
-                writeln!(out, "\\newtheorem{{{name}}}[{owner}]{{{title}}}").unwrap();
+                // Only generated, alphabetic environment names enter the
+                // declarations. The alias in the source is a lookup key.
+                if let Some(alias) = aliases.get(&s.family) {
+                    writeln!(out, "\\newtheorem{{{name}}}[{alias}]{{{title}}}").unwrap();
+                } else if s.family.contains('@') {
+                    aliases.insert(&s.family, name);
+                    writeln!(out, "\\newaliascnt{{{name}}}{{{owner}}}").unwrap();
+                    writeln!(out, "\\newtheorem{{{name}}}[{name}]{{{title}}}").unwrap();
+                    writeln!(out, "\\aliascntresetthe{{{name}}}").unwrap();
+                } else {
+                    writeln!(out, "\\newtheorem{{{name}}}[{owner}]{{{title}}}").unwrap();
+                }
             } else {
                 counters.insert(family, name);
+                // A fragment might use only aliases. Let its first
+                // environment own the counter instead of inventing one.
+                if s.family.contains('@') {
+                    aliases.insert(&s.family, name);
+                }
                 let within = if family.starts_with("texsec-")
                     || family.is_empty() && class == Class::Article
                 {
@@ -304,8 +569,101 @@ impl Structure {
     }
 }
 
-pub(super) fn front_text(spans: &mut &[Span], index: &mut Index) -> Tex {
-    let mut text = take_text(spans, index)?;
+impl Statement {
+    fn series(&self) -> &str {
+        self.family
+            .split_once('@')
+            .map_or(self.family.as_str(), |p| p.0)
+    }
+}
+
+#[test]
+fn counter_aliases_keep_distinct_labels_and_share_one_section_reset() {
+    use super::super::scene::references::names::{Names, counter};
+    let mut manuscript = Structure::default();
+    let spans = super::parse(concat!(
+        "theorem-start 1 texsec-thm@defn\nd\n|Definition\n",
+        "theorem-start 1 texsec-thm@defn\na\n|Axiom\n",
+        "theorem-start 1 texsec-thm\nbody\n|Theorem\n",
+        "theorem-start 1 texsec-thm@weird-name\napp\n|Lemma\n"
+    ))
+    .unwrap();
+    for p in &spans {
+        manuscript.environment(p, "plain", false).unwrap();
+    }
+    assert_eq!(counter("texsec-thm@defn"), "defn");
+    assert!(manuscript.counter_aliases());
+    let mut names = Names::default();
+    names
+        .read("ref-name defn\tdefinition\tdefinitions")
+        .unwrap();
+    let mut tex = String::new();
+    manuscript.cleveref(&mut tex, &names).unwrap();
+    manuscript.declare(&mut tex, Class::Article).unwrap();
+    assert_eq!(tex.matches("[section]").count(), 1, "{tex}");
+    assert!(tex.contains(r"\newtheorem{theorem}{Theorem}[section]"));
+    assert!(tex.contains(
+        r"\newaliascnt{definition}{theorem}
+\newtheorem{definition}[definition]{Definition}
+\aliascntresetthe{definition}"
+    ));
+    assert!(tex.contains(r"\newtheorem{axiom}[definition]{Axiom}"));
+    assert!(tex.contains(r"\crefname{definition}{definition}{definitions}"));
+    assert!(tex.contains(r"\newaliascnt{lemma}{theorem}"));
+    assert!(!tex.contains(r"\newaliascnt{weird-name}"));
+    assert_eq!(
+        manuscript
+            .short_appendix()
+            .matches(r"\Alph{section}")
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn cleveref_names_belong_to_the_counter_even_with_duplicate_captions() {
+    use super::super::scene::references::names::Names;
+    let mut manuscript = Structure::default();
+    let spans = super::parse(concat!(
+        "theorem-start 1 texalpha-introthm\nintro\n|Theorem\n",
+        "theorem-start 1 texsec-theorem\nsub\n|Lemma\n",
+        "theorem-start 1 texsec-theorem\nbody\n|Theorem\n",
+        "theorem-start 1 texalpha-appendix\napp\n|Theorem\n"
+    ))
+    .unwrap();
+    let mut register = |i: usize| manuscript.environment(&spans[i], "plain", false).unwrap();
+    let intro = register(0);
+    let lemma = register(1);
+    let body = register(2);
+    let appendix = register(3);
+    let mut names = Names::default();
+    names
+        .read("ref-name introthm\tmain result\tmain results")
+        .unwrap();
+    names.read("ref-name appendix\t付録定理\t付録定理").unwrap();
+    let mut tex = String::new();
+    manuscript.cleveref(&mut tex, &names).unwrap();
+    manuscript.declare(&mut tex, Class::Article).unwrap();
+    assert_ne!(intro, body);
+    assert!(tex.contains(&format!(r"\newtheorem{{{lemma}}}[{body}]{{Lemma}}")));
+    assert!(tex.contains(&format!(
+        r"\Crefname{{{intro}}}{{Main result}}{{Main results}}"
+    )));
+    assert!(
+        tex.contains(&format!(r"\crefname{{{body}}}{{theorem}}{{theorems}}")),
+        "{tex}"
+    );
+    assert!(tex.contains(&format!(r"\Crefname{{{body}}}{{Theorem}}{{Theorems}}")));
+    assert_eq!(tex.matches(r"\crefname{").count(), 3);
+    assert!(tex.contains(&format!(r"\crefname{{{appendix}}}{{付録定理}}{{付録定理}}")));
+    assert!(appendix.bytes().all(|b| b.is_ascii_alphabetic()));
+    assert!(tex.contains(&format!(
+        r"\renewcommand{{\the{appendix}}}{{\Alph{{{appendix}}}}}"
+    )));
+}
+
+pub(super) fn front_text(spans: &mut &[Span], index: &mut Index, centered: bool) -> Tex {
+    let mut text = take_lines(spans, index, centered)?;
     while let [start, rest @ ..] = *spans
         && start.kind == "thanks-start"
     {
@@ -322,14 +680,14 @@ pub(super) fn front_text(spans: &mut &[Span], index: &mut Index) -> Tex {
         }
         *spans = rest;
         write!(text, r"\thanks{{{note}}}").unwrap();
-        text.push_str(&take_text(spans, index)?);
+        text.push_str(&take_lines(spans, index, centered)?);
     }
     Ok(text)
 }
 
 // Group a closing bracket inside an optional argument. escape() has
 // already protected TeX control characters in strings.
-fn optional(title: &str) -> String {
+pub(super) fn optional(title: &str) -> String {
     match title {
         "" => String::new(),
         t if t.contains(']') => format!("[{{{t}}}]"),
@@ -337,7 +695,12 @@ fn optional(title: &str) -> String {
     }
 }
 
-pub(super) fn note(spans: &mut &[Span], index: &mut Index, title: &str, proof: bool) -> Tex {
+pub(super) fn note(
+    spans: &mut &[Span],
+    index: &mut Index,
+    title: &str,
+    proof: Option<&str>,
+) -> Tex {
     // The first body paragraph is already begun by the environment.
     if let [p, tail @ ..] = *spans
         && p.kind == "paragraph"
@@ -361,11 +724,16 @@ pub(super) fn note(spans: &mut &[Span], index: &mut Index, title: &str, proof: b
     } else {
         escape(title.trim())?
     };
-    if proof {
+    if let Some(caption) = proof {
+        // amsthm still adds a period to an explicitly empty heading.
+        // Omitting [] here would put the class's default proof name back.
+        if title == "." {
+            return Ok("[]".to_owned());
+        }
         if title.ends_with('.') {
             title.pop();
         }
-        if title == "Proof" {
+        if title == caption {
             title.clear();
         }
     }

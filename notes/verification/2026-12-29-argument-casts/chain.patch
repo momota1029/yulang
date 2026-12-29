@@ -1,0 +1,69 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/compile/bindings.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/compile/bindings.rs
+index 594339025b..d5fbcfc3bd 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/compile/bindings.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/compile/bindings.rs
+@@ -878,7 +878,7 @@ impl<'a> Compiler<'a> {
+             // ConvertedArgument.move: only the converted slot is bound
+             // or destructured. Keeping the raw list argument in this
+             // frame would make a uniquely owned accumulator look shared.
+-            let input = if self.debug.is_none() && matches!(param.ty, Some(Shape::List(_))) {
++            let input = if matches!(param.ty, Some(Shape::List(_))) {
+                 Src::Take(arg)
+             } else {
+                 Src::Local(arg)
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/compile/consume.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/compile/consume.rs
+index 62929e4ccc..99616e1ba7 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/compile/consume.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/compile/consume.rs
+@@ -61,15 +61,6 @@ pub(super) fn mark(p: &mut Program) {
+                     live.read(x)
+                 }
+             }
+-            Cast(dst, mut x @ Src::Local(_), ty)
+-                if matches!(p.conversions.get(ty as usize), Some(Shape::List(_))) =>
+-            {
+-                // A spread can cast its tail before the build. Moving
+-                // only the converted temporary still shares the deque
+-                // with the old input until this frame returns.
+-                live.take(&mut x);
+-                p.code[pc] = Cast(dst, x, ty);
+-            }
+             Copy(_, x) | Not(_, x) | Format(_, x, _) | Cast(_, x, _) | Project(_, x, _) => {
+                 live.read(x)
+             }
+@@ -141,9 +132,7 @@ fn return_input(code: &[Instr]) -> Option<Src> {
+     for &op in rest.iter().take(8) {
+         match op {
+             Return(Src::Local(i)) if i == slot => return Some(input),
+-            Cast(dst, Src::Local(i) | Src::Take(i), _) | Copy(dst, Src::Local(i)) if i == slot => {
+-                slot = dst
+-            }
++            Cast(dst, Src::Local(i), _) | Copy(dst, Src::Local(i)) if i == slot => slot = dst,
+             _ => return None,
+         }
+     }
+@@ -203,24 +192,6 @@ mod tests {
+         assert_eq!(operands(&long), (Local(1), Local(2)));
+     }
+
+-    #[test]
+-    fn only_move_a_list_cast_input_when_no_later_operand_reads_it() {
+-        let cast = |out| {
+-            let mut p = Program::default();
+-            p.conversions
+-                .push(Shape::List(Arc::new(Shape::Number(Base::Float))));
+-            p.code.extend([Cast(2, Local(1), 0), Return(out)]);
+-            mark(&mut p);
+-            let Cast(_, input, _) = p.code[0] else {
+-                unreachable!()
+-            };
+-            input
+-        };
+-        assert_eq!(cast(Local(2)), Take(1));
+-        assert_eq!(cast(Local(1)), Local(1));
+-        assert_eq!(cast(Take(1)), Local(1));
+-    }
+-
+     #[test]
+     fn indirect_or_mismatched_exits_are_barriers() {
+         let both = (Local(1), Local(2));

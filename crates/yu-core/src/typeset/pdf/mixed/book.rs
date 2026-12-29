@@ -30,11 +30,272 @@ pub enum PageStyle {
     Beamer,
 }
 
+/// The document class still owns its fonts, counters and margins.
+/// The two searches may be changed independently of that class.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BreakAlgorithm {
+    #[default]
+    Yumark,
+    Tex,
+}
+
+/// Optical margin adjustment and text expansion are independent. Old
+/// print streams have neither. Math boxes keep their own dimensions.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Microtype {
+    pub protrusion: bool,
+    pub expansion: bool,
+}
+
+impl Microtype {
+    pub fn parse(field: Option<&str>) -> Result<Self, &'static str> {
+        match field {
+            None => Ok(Self::default()),
+            Some("microtype") => Ok(Self {
+                protrusion: true,
+                expansion: true,
+            }),
+            Some("protrusion") => Ok(Self {
+                protrusion: true,
+                expansion: false,
+            }),
+            Some("expansion") => Ok(Self {
+                protrusion: false,
+                expansion: true,
+            }),
+            _ => Err("invalid optical spacing mode"),
+        }
+    }
+}
+
+/// Costs at the first and last internal line boundaries of a paragraph.
+/// A two-line paragraph has just one boundary and pays both costs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParagraphPenalties {
+    pub club: i32,
+    pub widow: i32,
+    pub display_widow: i32,
+}
+
+impl ParagraphPenalties {
+    pub const LATEX: Self = Self {
+        club: 150,
+        widow: 150,
+        display_widow: 50,
+    };
+    pub const AMS: Self = Self {
+        club: 10_000,
+        widow: 10_000,
+        display_widow: 50,
+    };
+    pub const PAIRS: Self = Self {
+        display_widow: 10_000,
+        ..Self::AMS
+    };
+
+    pub fn parse(field: &str) -> Result<Self, &'static str> {
+        let mut fields = field.split(',');
+        let mut cost = || {
+            fields
+                .next()
+                .and_then(|n| n.parse::<i32>().ok())
+                .filter(|n| (-9_999..=10_000).contains(n))
+                .ok_or("invalid paragraph penalty")
+        };
+        let settings = Self {
+            club: cost()?,
+            widow: cost()?,
+            display_widow: cost()?,
+        };
+        if fields.next().is_some() {
+            return Err("extra paragraph penalty");
+        }
+        Ok(settings)
+    }
+}
+
+/// Last resort when the final pass would lose every feasible line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Overfull {
+    Auto,
+    Tex,
+    Reflow,
+}
+
+/// Additive costs in Yumark's English paragraph search. The consecutive
+/// value replaces the ordinary hyphen cost after another divided word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineBalance {
+    pub line: u32,
+    pub hyphen: u32,
+    pub consecutive: u32,
+}
+
+impl LineBalance {
+    pub const YUMARK: Self = Self {
+        line: 100,
+        hyphen: 100,
+        consecutive: 650,
+    };
+
+    pub fn parse(field: &str) -> Result<Self, &'static str> {
+        let mut fields = field.split(',');
+        let mut cost = || {
+            fields
+                .next()
+                .and_then(|v| v.parse::<u32>().ok())
+                .filter(|v| *v <= 100_000_000)
+                .ok_or("invalid line balance")
+        };
+        let balance = Self {
+            line: cost()?,
+            hyphen: cost()?,
+            consecutive: cost()?,
+        };
+        if fields.next().is_some() {
+            return Err("extra line balance setting");
+        }
+        Ok(balance)
+    }
+}
+
+/// Costs of the paragraph searches, independent of the page builder.
+/// The first pass excludes automatic hyphens. A negative pretolerance
+/// skips that pass. A break penalty of 10000 forbids its break.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineSettings {
+    pub pretolerance: i32,
+    pub tolerance: i32,
+    pub line: i32,
+    pub hyphen: i32,
+    pub explicit_hyphen: i32,
+    pub relation: i32,
+    pub binary: i32,
+    pub adjacent: i32,
+    pub double_hyphen: i32,
+    pub final_hyphen: i32,
+    pub overfull: Overfull,
+    pub balance: LineBalance,
+    /// Maximum consecutive lines ending in a divided word. Independent
+    /// of the charge for a hyphen and the ban on breaking a page there.
+    pub hyphen_limit: Option<u32>,
+}
+
+impl Default for LineSettings {
+    fn default() -> Self {
+        Self::LATEX
+    }
+}
+
+impl LineSettings {
+    // latex.ltx, "parameters".
+    pub const LATEX: Self = Self {
+        pretolerance: 100,
+        tolerance: 200,
+        line: 10,
+        hyphen: 50,
+        explicit_hyphen: 50,
+        relation: 500,
+        binary: 700,
+        adjacent: 10_000,
+        double_hyphen: 10_000,
+        final_hyphen: 5_000,
+        overfull: Overfull::Auto,
+        balance: LineBalance::YUMARK,
+        hyphen_limit: None,
+    };
+
+    pub fn parse(field: &str) -> Result<Self, &'static str> {
+        let mut fields = field.split(',');
+        let mut read = |range: std::ops::RangeInclusive<i32>| {
+            fields
+                .next()
+                .and_then(|n| n.parse().ok())
+                .filter(|n| range.contains(n))
+                .ok_or("invalid line break setting")
+        };
+        let settings = Self {
+            pretolerance: read(-1..=10_000)?,
+            tolerance: read(0..=10_000)?,
+            line: read(-9_999..=10_000)?,
+            hyphen: read(-9_999..=10_000)?,
+            explicit_hyphen: read(-9_999..=10_000)?,
+            relation: read(-9_999..=10_000)?,
+            binary: read(-9_999..=10_000)?,
+            adjacent: read(-100_000_000..=100_000_000)?,
+            double_hyphen: read(-100_000_000..=100_000_000)?,
+            final_hyphen: read(-100_000_000..=100_000_000)?,
+            overfull: Overfull::Auto,
+            balance: LineBalance::YUMARK,
+            hyphen_limit: None,
+        };
+        if fields.next().is_some() {
+            return Err("extra line break setting");
+        }
+        Ok(settings)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BreakPolicy {
+    pub lines: BreakAlgorithm,
+    pub pages: BreakAlgorithm,
+    /// Page penalty after a line ending in a divided word. 10000 binds
+    /// the next line. This is independent of the line hyphenation cost.
+    pub broken_penalty: i32,
+    /// None retains the document class's policy for older print streams.
+    pub paragraphs: Option<ParagraphPenalties>,
+    pub line_settings: LineSettings,
+    pub ragged_bottom: bool,
+    /// Extra stretch available on the emergency line-breaking pass, in em.
+    pub emergency_stretch: f32,
+    pub microtype: Microtype,
+}
+
+impl Default for BreakPolicy {
+    fn default() -> Self {
+        Self {
+            lines: BreakAlgorithm::Yumark,
+            pages: BreakAlgorithm::Yumark,
+            ..Self::TEX
+        }
+    }
+}
+
+impl BreakPolicy {
+    pub const TEX: Self = Self {
+        lines: BreakAlgorithm::Tex,
+        pages: BreakAlgorithm::Tex,
+        broken_penalty: 10_000,
+        paragraphs: None,
+        line_settings: LineSettings::LATEX,
+        ragged_bottom: false,
+        emergency_stretch: 0.,
+        microtype: Microtype {
+            protrusion: false,
+            expansion: false,
+        },
+    };
+
+    /// The first version of the paper and LaTeX streams used booleans.
+    pub fn parse_broken_penalty(field: &str) -> Option<i32> {
+        match field {
+            "true" => Some(0),
+            "false" => Some(10_000),
+            s => s.parse().ok().filter(|n| (-9_999..=10_000).contains(n)),
+        }
+    }
+}
+
 pub struct Book {
     pub composition: Option<super::japanese::PageStyle>,
     pub slide_guide: Option<String>,
     pub article_guide: Option<String>,
     pub style: PageStyle,
+    /// Use Latin Modern text metrics for the AMS article and running heads.
+    pub lmodern: bool,
+    /// None uses the class default, also for older print streams.
+    pub breaks: Option<BreakPolicy>,
     pub frame: Option<TextFrame>,
     pub columns: Option<Columns>,
     /// margin_x is the binding margin and margin_y is the top margin.
@@ -88,6 +349,8 @@ impl Book {
             slide_guide: None,
             article_guide: None,
             style: PageStyle::Standard,
+            breaks: None,
+            lmodern: false,
             frame: None,
             columns: None,
             outside: settings.margin_x,
@@ -102,6 +365,13 @@ impl Book {
             hide_first_head: false,
             hide_first_folio: false,
         }
+    }
+
+    pub(super) fn policy(&self) -> BreakPolicy {
+        self.breaks.unwrap_or_else(|| match self.style {
+            PageStyle::AmsArticle => BreakPolicy::TEX,
+            _ => BreakPolicy::default(),
+        })
     }
 
     /// Left edges by page parity, body width and lower edge, in points.
@@ -285,9 +555,37 @@ impl<'a> Titles<'a> {
     }
 }
 
+/// Keep short titles legible when even a reduced running head would
+/// cover the folio. Only the painted copy is abbreviated. Prefer a word
+/// boundary and never split a combining sequence in an unspaced title.
+pub(super) fn abbreviate(text: &str, fraction: f32) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+    let budget = ((text.len() as f32 * fraction) as usize).saturating_sub(3);
+    let end = text
+        .grapheme_indices(true)
+        .map(|(offset, _)| offset)
+        .take_while(|&i| i <= budget)
+        .last()
+        .unwrap_or_default();
+    let prefix = &text[..end];
+    let limit = prefix
+        .rfind(char::is_whitespace)
+        .filter(|i| *i > end / 2)
+        .unwrap_or(end);
+    let short = prefix[..limit].trim_end_matches([' ', ',', '.', '-', ';']);
+    format!("{short}...")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn running_head_omission_respects_words_and_graphemes() {
+        assert_eq!(abbreviate("ADA, EVE, AND LEE", 0.75), "ADA, EVE...");
+        assert_eq!(abbreviate("A\u{301}BCD1234567", 0.4), "...");
+        assert_eq!(abbreviate("長い題名の一部", 0.45), "長い...");
+    }
 
     #[test]
     fn an_exact_measure_must_agree_with_the_stock_and_margins() {

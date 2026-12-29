@@ -135,6 +135,22 @@ impl Prelude {
 }
 
 impl Scope<'_> {
+    // The script projection expands &label::run to a private cell.
+    // This entry point compiles the explicit handler itself. Keep its
+    // checked source call while retaining normal validation and the
+    // projected tree for the other local forms.
+    fn parse_local(&self, text: Arc<str>) -> Result<Node, Diagnostic> {
+        let prepared = self.prelude.script_syntax(text, None, None, |_| {})?;
+        let source = Node::new_root(prepared.0.green().clone());
+        let projected = Prelude::prepared_surface(prepared)?.root;
+        if let Ok(call) = one(&source, K::OperatorChain)
+            && self.explicit(&call).is_ok()
+        {
+            return Ok(source);
+        }
+        Ok(projected)
+    }
+
     /// Specialize a closed local program. An abort is generated code,
     /// never a type diagnostic or a request to a surrounding handler.
     pub fn specialize(
@@ -143,7 +159,7 @@ impl Scope<'_> {
         target: Term,
         problem: Problem,
     ) -> Result<Exit<Program>, Diagnostic> {
-        let root = self.prelude.parse(text)?;
+        let root = self.parse_local(text)?;
         let first = root.children().next().ok_or_else(|| unsupported(&root))?;
         if first.kind() == K::BindingStatement && direct::plain(&first) {
             return self.direct(&root, target, problem);
@@ -189,7 +205,7 @@ impl Scope<'_> {
         target: Term,
         problem: Problem,
     ) -> Result<Program, Diagnostic> {
-        self.stateful(&self.prelude.parse(text)?, target, problem)
+        self.stateful(&self.parse_local(text)?, target, problem)
     }
 
     fn stateful(

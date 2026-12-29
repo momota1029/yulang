@@ -1,0 +1,4 @@
+my checksum (n:int) (acc:int):int =
+    if n == 0: acc
+    else: checksum (n - 1) (acc + std::int::div n (-7) + builtin::int_mod (-n) 13)
+say: checksum 60000 0

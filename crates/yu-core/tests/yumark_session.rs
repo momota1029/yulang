@@ -8,6 +8,8 @@ use std::{
 };
 use yu_core::yumark::{self, Fonts, Item, Reveal, Session};
 
+#[path = "yumark_session/bibliography.rs"]
+mod bibliography;
 #[path = "yumark_session/regions.rs"]
 mod regions;
 
@@ -90,6 +92,67 @@ fn ams_diagrams_and_run_in_titles_survive_an_edit_and_a_page_break() {
 }
 
 #[test]
+#[ignore = "needs YUMARK_FONTS containing the standard fonts"]
+fn linked_math_reflows_when_the_target_moves_past_nine_pages() {
+    const HEAD: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(manuscript::get())
+...
+
+# 準備
+
+$$ a xrightarrow(\mathlink(page=true, "last", "比較")) b $$
+
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let open = || Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let mut live = open();
+            let mut left = Vec::new();
+            for (i, pages) in [2, 10, 11, 3].into_iter().enumerate() {
+                let text = format!(
+                    "{HEAD}{}\\next_page:\n    #:last 比較\n\n末尾。\n",
+                    "\\next_page:\n    本文。\n\n".repeat(pages - 2)
+                );
+                let first_page = |session: &mut Session| {
+                    let file = (
+                        PathBuf::from("main.yu"),
+                        Some(Arc::<str>::from(text.as_str())),
+                    );
+                    let rev = i as u64 + 1;
+                    assert_eq!(
+                        session.build(rev, [file], false, None).unwrap().count,
+                        pages
+                    );
+                    session
+                        .canvas(rev, 0..1, None, &mut Default::default())
+                        .unwrap()
+                };
+                let view = first_page(&mut live);
+                let fresh = first_page(&mut open());
+                assert_eq!(view["view"], fresh["view"]);
+                assert_eq!(view["links"], fresh["links"]);
+                let links = view["links"].as_array().unwrap();
+                assert_eq!(links.len(), 1);
+                assert_eq!(links[0]["to"], pages - 1);
+                left.push(links[0]["left"].as_f64().unwrap());
+            }
+            // One more digit widens the centered arrow by about 4 pt.
+            assert!((1.8..2.2).contains(&(left[0] - left[1])), "{left:?}");
+            assert_eq!((left[0], left[1]), (left[3], left[2]));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
 #[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
 fn repeated_math_after_edits_has_the_same_pages_sites_and_pdf_as_a_fresh_session() {
     std::thread::Builder::new()
@@ -121,6 +184,43 @@ fn repeated_math_after_edits_has_the_same_pages_sites_and_pdf_as_a_fresh_session
 }
 
 #[test]
+fn rounded_corners_keep_their_tangents_and_clamp_to_the_shorter_side() {
+    const SOURCE: &str = r#"use std::mark::drawing::*
+use std::mark::beamer::theme::*
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::print::*
+
+beamer(manuscript::get())
+...
+\frame[Diagram]:
+    \fit(10):
+        \drawing(28300,7400,{
+            paint(pen(width=45,ink(10,27,92)),rounded_rect(pt(120,3400),pt(11200,100),400))
+            paint(pen(width=45,ink(12,152,116)),rounded_rect(pt(28100,200),pt(18000,3400),7000))
+            paint(pen(width=80,ink(233,118,0)),bezier(pt(23000,3400),pt(17000,7000),pt(11000,7000),pt(5800,3400)))
+            paint(pen(width=40,ink(80,119,130)),rounded_rect(pt(14500,1600),pt(17400,2100),0))
+        })
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let path = Path::new("main.yu");
+            let inputs = HashMap::from([(path.to_owned(), Arc::from(SOURCE))]);
+            let tex = yumark::latex(path, &inputs).unwrap();
+            let diagram = tex.split_once(r"\begin{tikzpicture}").unwrap().1;
+            assert_eq!(diagram.matches(".. controls").count(), 9, "{diagram}");
+            assert!(diagram.contains("(0.52,3.4)") && diagram.contains("(11.2,3)"));
+            assert!(diagram.contains("(26.5,0.2)") && diagram.contains("(18,1.8)"));
+            assert!(diagram.contains(".. controls (17,7) and (11,7) .. (5.8,3.4)"));
+            assert!(diagram.contains("(14.5,1.6)") && diagram.contains("(17.4,2.1)"));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
 fn export_from_a_buffer_without_installing_fonts() {
     std::thread::Builder::new()
         .stack_size(32 << 20)
@@ -135,6 +235,80 @@ fn export_from_a_buffer_without_installing_fonts() {
             assert!(tex.contains(r"\geometry{paperwidth=498.897638bp,paperheight=280.629921bp}"));
             assert!(tex.contains(r"\begin{textblock*}{150bp}(340bp,62bp)"));
             assert_eq!(tex.matches("plot.png").count(), 2);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn slide_insertions_follow_the_outer_delimiter_across_indent_edits() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("talk.yu", &folder, "").unwrap();
+            let header = r"use std::mark::format::*
+use std::mark::slides::*
+use std::mark::print::*
+
+write_presentation manuscript::get()
+
+...
+
+";
+            let mut revision = 0;
+            let mut positions = |source: &str| {
+                revision += 1;
+                let inputs = [(PathBuf::from("talk.yu"), Some(Arc::from(source)))];
+                session
+                    .build(revision, inputs, false, None)
+                    .unwrap()
+                    .slides
+                    .iter()
+                    .map(|s| s.insertions.clone())
+                    .collect::<Vec<_>>()
+            };
+            let title = r"\slide[区間 $[a,b)$]";
+            let braced = format!("{header}{title}{{\\small:\n    本文\n}}\n");
+            let nested = format!("{header}{title}:\n    \\small{{本文}}\n");
+            for s in [&braced, &nested, &braced] {
+                let pos = if s == &braced {
+                    s.rfind('}').unwrap()
+                } else {
+                    s.trim_end().len()
+                };
+                assert_eq!(positions(s), [vec![pos]]);
+            }
+            let steps = format!(
+                r"{header}\slide[最初]:
+    説明
+
+    \pause()
+
+    \place(x=42, y=55, width=140, height=70, wrap=false){{本文}}
+
+\slide[次]:
+    終り
+"
+            );
+            for s in [
+                steps.clone(),
+                steps.replace("    ", "\t").replace('\n', "\r\n"),
+            ] {
+                assert_eq!(
+                    positions(&s),
+                    [
+                        vec![s.find("\\pause()").unwrap(), s.find('}').unwrap() + 1],
+                        vec![s.trim_end().len()],
+                    ]
+                );
+            }
+            let repeated = format!(
+                "{header}\\my deck:\n    \\slide[同じ]:\n        本文\n\n\\deck\n\n\\deck\n"
+            );
+            assert_eq!(positions(&repeated), [Vec::<usize>::new(), vec![]]);
         })
         .unwrap()
         .join()
@@ -315,6 +489,149 @@ publish manuscript::get()
             }
             assert!(session.build(3, [(chapter, None)], true, None).is_err());
             assert!(session.latex(2).is_err() && session.latex(3).is_err());
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn changing_only_composition_settings_matches_reopening_the_document() {
+    const HEAD: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(margin=76.0, SETTINGmanuscript::get())
+
+...
+
+\title: Notes on intervals
+
+# Introduction
+
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let open = || Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let mut live = open();
+            // Zero demerits permit a long chain of divided words. Keeping
+            // the whole chain on one page would exceed this text frame.
+            let body = "The continuous representation of this sequence of approximations gives a compactification of a family of distributions. ".repeat(17);
+            let render = |s: &mut Session, rev, setting: &str| {
+                let text = HEAD.replace("SETTING", setting) + &body;
+                let files = [(PathBuf::from("main.yu"), Some(Arc::<str>::from(text)))];
+                let frame = s.build(rev, files, true, None)
+                    .unwrap_or_else(|error| panic!("rev {rev} [{setting}] {error:?}"));
+                if setting.starts_with("hyphen_limit=1, double") {
+                    assert_eq!(frame.count, 2);
+                }
+                let (pages, hits) = (frame.count, frame.paragraphs);
+                let view = s.canvas(rev, 0..pages, None, &mut Default::default()).unwrap();
+                (view, s.pdf(rev).unwrap(), hits)
+            };
+            let decode = |canvas: &serde_json::Value| {
+                serde_json::from_str::<serde_json::Value>(canvas["view"].as_str().unwrap()).unwrap()
+            };
+            let (original, original_pdf, _) = render(&mut live, 0, "");
+            let baseline = decode(&original);
+            for (i, setting) in [
+                "hyphen_pages=true, ", "", "emergency_stretch=2, ",
+                "line_breaks=\"yumark\", ", "", "page_breaks=\"yumark\", ",
+                "microtype=true, ", "expansion=true, ", "protrusion=true, ", "",
+                "lmodern=true, microtype=true, ", "lmodern=true, ", "",
+                "club_penalty=0, widow_penalty=150, display_widow_penalty=10000, ", "",
+                "hyphen_penalty=10000, ", "", "pretolerance=-1, tolerance=600, ",
+                "double_hyphen_demerits=0, adjacent_demerits=0, ", "",
+                "hyphen_penalty=10000, overfull=\"tex\", ",
+                "hyphen_penalty=10000, overfull=\"reflow\", ", "",
+                "line_breaks=\"yumark\", ",
+                "line_breaks=\"yumark\", balance=line_balance(hyphen=0, consecutive=0), ",
+                "line_breaks=\"yumark\", balance=line_balance(hyphen=4000, consecutive=15000), ",
+                "balance=line_balance(hyphen=4000, consecutive=15000), ", "",
+                "hyphen_limit=1, double_hyphen_demerits=0, ",
+                "hyphen_limit=0, ", "hyphen_limit=3, ", "",
+                "line_breaks=\"yumark\", hyphen_limit=1, ", "",
+                "double_hyphen_demerits=0, adjacent_demerits=0, ",
+                "double_hyphen_demerits=0, adjacent_demerits=0, hyphen_pages=true, ",
+                "double_hyphen_demerits=0, adjacent_demerits=0, ",
+            ].iter().enumerate() {
+                let (view, pdf, hits) = render(&mut live, (i+1) as u64, setting);
+                let (fresh, expected, _) = render(&mut open(), 0, setting);
+                assert!(view["view"] == fresh["view"], "view {setting}");
+                assert!(view["selection"] == fresh["selection"], "selection {setting}");
+                assert!(pdf == expected, "pdf {setting}");
+                if setting.starts_with("balance=") {
+                    // The rendered pages stay fixed. The byte ranges in
+                    // the source map necessarily move with the preamble.
+                    let next = decode(&view);
+                    assert!(next["pages"] == baseline["pages"], "native balance changed TeX lines");
+                    assert!(pdf == original_pdf, "native balance changed the TeX PDF");
+                    let old = baseline["map"]["entries"].as_array().unwrap();
+                    let new = next["map"]["entries"].as_array().unwrap();
+                    assert!(!old.is_empty());
+                    assert_eq!(new.len(), old.len());
+                    for (a, b) in old.iter().zip(new) {
+                        assert_eq!(a["placement"], b["placement"]);
+                        for end in ["start", "end"] {
+                            assert_eq!(a["source"][end].as_u64().unwrap() + setting.len() as u64,
+                                b["source"][end].as_u64().unwrap());
+                        }
+                    }
+                }
+                if matches!(i, 0 | 1 | 5 | 13 | 14) {
+                    assert!(hits > 0, "lost prepared lines for {setting}");
+                }
+                if setting.starts_with("double_hyphen_demerits=0, adjacent_demerits=0,") {
+                    let count = decode(&view)["pages"].as_array().unwrap().len();
+                    assert_eq!(count, if setting.contains("hyphen_pages=true") { 2 } else { 3 });
+                }
+                if i == 6 || i == 15 {
+                    assert!(decode(&view)["pages"] != baseline["pages"], "unchanged layout {setting}");
+                }
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn changing_ams_math_fonts_reflows_a_live_formula_and_restores_the_original() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(size=12, lmodern=LATIN, manuscript::get())
+
+...
+
+$$ sum_(i=1)^n frac(1,i^2) + sqrt(X^2+Y^2) $$
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let open = || Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let render = |session: &mut Session, revision, latin: bool| {
+                let source = SOURCE.replace("LATIN", if latin { "true" } else { "false" });
+                let files = [(PathBuf::from("main.yu"), Some(Arc::<str>::from(source)))];
+                session.build(revision, files, true, None).unwrap();
+                let canvas = session
+                    .canvas(revision, 0..1, None, &mut Default::default())
+                    .unwrap();
+                (canvas, session.pdf(revision).unwrap())
+            };
+            let mut live = open();
+            let (first, ordinary) = render(&mut live, 0, false);
+            let (edited, latin) = render(&mut live, 1, true);
+            let (fresh, expected) = render(&mut open(), 0, true);
+            assert!(edited["view"] != first["view"]);
+            assert!(edited["view"] == fresh["view"]);
+            assert!(latin != ordinary && latin == expected);
+            let (restored, pdf) = render(&mut live, 2, false);
+            assert!(restored["view"] == first["view"] && pdf == ordinary);
         })
         .unwrap()
         .join()
@@ -530,6 +847,641 @@ Done.
             assert_eq!(view["links"][0]["page"], 0);
             assert_eq!(view["links"][0]["to"], 1);
             assert!(session.pdf(2).unwrap().starts_with(b"%PDF"));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn slide_space_before_columns_moves_both_cells_and_the_next_paragraph_once() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::article::*
+use std::mark::beamer::*
+use std::mark::beamer::theme::*
+use std::mark::print::*
+
+beamer(margin=7.0,size=10,manuscript::get())
+
+...
+
+\frame(align = "top")[Measurements]:
+    Above
+
+    \vspace(OUTER)
+
+    \columns(align = "T", text_only = true):
+        \column(0.48):
+            \vspace(INNER)
+
+            West
+
+        \column(0.48):
+            East
+
+    Below
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let mut positions = |revision, outer, inner| {
+                let text = SOURCE.replace("OUTER", outer).replace("INNER", inner);
+                let inputs = [(PathBuf::from("main.yu"), Some(Arc::<str>::from(text)))];
+                assert_eq!(
+                    session.build(revision, inputs, false, None).unwrap().count,
+                    1
+                );
+                let tex = session.latex(revision).unwrap();
+                let body = tex.split_once(r"\begin{document}").unwrap().1;
+                ["Above", "West", "East", "Below"].map(|word| {
+                    let before = body.split_once(word).unwrap_or_else(|| panic!("{body}")).0;
+                    before
+                        .rsplit_once(r"\yuAt{")
+                        .unwrap()
+                        .1
+                        .split_once("}{")
+                        .unwrap()
+                        .1
+                        .split_once('}')
+                        .unwrap()
+                        .0
+                        .parse::<f32>()
+                        .unwrap()
+                })
+            };
+            let initial = positions(1, "0.0", "0.0");
+            for (shifted, delta) in [
+                (positions(2, "5.0", "0.0"), [0., 5., 5., 5.]),
+                (positions(3, "-1.0", "0.0"), [0., -1., -1., -1.]),
+            ] {
+                for i in 0..4 {
+                    let mm = (shifted[i] - initial[i]) * 25.4 / 72.;
+                    assert!((mm - delta[i]).abs() < 0.01, "{initial:?} -> {shifted:?}");
+                }
+            }
+            let inside = positions(4, "0.0", "2.0");
+            assert_eq!(initial[0], inside[0]);
+            assert!(((inside[1] - initial[1]) * 25.4 / 72. - 2.).abs() < 0.01);
+            assert_eq!(initial[2], inside[2]);
+            // The outer paragraph still has its own minimum baseline skip.
+            assert!(inside[3] > initial[3] && inside[3] <= initial[3] + 2. * 72. / 25.4 + 0.01);
+            let both = positions(5, "5.0", "2.0");
+            for i in 1..4 {
+                assert!(((both[i] - inside[i]) * 25.4 / 72. - 5.).abs() < 0.01);
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn slide_title_rule_and_balanced_panels_keep_their_geometry_after_an_edit() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::article::*
+use std::mark::beamer::*
+use std::mark::beamer::theme::*
+use std::mark::print::*
+
+my panel = callout(radius=3.0, balanced=true, weight=1.0, padding=(5.0,5.0,5.0,5.0))
+my bar = title_rule(width=220.0, before=3.0, color=ink(32,64,96))
+beamer(size=11,margin=10.0,font=slide_font(family="ja-latin",japanese="full"),title=title_style(inset=8.0,underline=bar),manuscript::get())
+
+...
+
+\frame(align="top")[Findings]:
+    本文
+
+    \panel[]:
+        First
+
+    \vspace(2.0)
+
+    \columns(align = "T", text_only = true):
+        \column(0.48):
+            \panel[]:
+                Left
+
+        \column(0.48):
+            \panel[]:
+                Right
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let mut previous = 0.;
+            for (revision, text) in [
+                (1, SOURCE.to_owned()),
+                (2, SOURCE.replace("First", "First\n\n        Second")),
+            ] {
+                let input = (PathBuf::from("main.yu"), Some(Arc::from(text)));
+                assert_eq!(
+                    session.build(revision, [input], false, None).unwrap().count,
+                    1
+                );
+                assert!(session.pdf(revision).unwrap().starts_with(b"%PDF"));
+                let tex = session.latex(revision).unwrap();
+                let body = tex.split_once(r"\begin{document}").unwrap().1;
+                assert!(body.contains(r"\frametitle{Findings}"), "{body}");
+                assert!(body.contains(r"\yuLatinFull"), "{body}");
+                assert_eq!(body.matches("Findings").count(), 1);
+                assert!(body.contains(r"\insertframetitle"), "{body}");
+                assert!(
+                    !body.contains(r"\yuStart"),
+                    "a measured heading would print twice: {body}"
+                );
+                assert!(
+                    body.contains(r"\yuAt{36.346}") && body.contains("red,32;green,64;blue,96"),
+                    "{body}"
+                );
+                let panels: Vec<_> = body
+                    .split(r"\yuPanelFill{")
+                    .skip(1)
+                    .map(|rest| {
+                        let fields: Vec<_> = rest.lines().next().unwrap().split("}{").collect();
+                        let dim =
+                            |i: usize| fields[i].trim_end_matches('}').parse::<f32>().unwrap();
+                        assert_eq!(dim(5), dim(6));
+                        (dim(1), dim(3), dim(5))
+                    })
+                    .collect();
+                assert_eq!(panels.len(), 6, "{body}");
+                assert_eq!((panels[0].2, panels[1].2), (4., 3.));
+                assert_eq!(panels[2].0, panels[4].0);
+                let gap = panels[2].0 - panels[0].0 - panels[0].1;
+                let expected = (0.5 + 0.7 + 0.5) * 13.6 * 72. / 72.27 + 2. * 72. / 25.4;
+                assert!((gap - expected).abs() < 0.01, "{body}");
+                assert!(panels[2].0 > previous);
+                previous = panels[2].0;
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn slide_figure_follows_the_title_and_moves_the_caption_when_replaced() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::article::*
+use std::mark::beamer::*
+use std::mark::beamer::theme::*
+use std::mark::print::*
+
+beamer(margin=7.0,size=10,manuscript::get())
+
+...
+
+\frame[Measurements]:
+    \centering()
+
+    \graphic(width=50, "plot.png")
+
+    \small:
+        Caption
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let mut previous = 0.;
+            for (revision, height) in [(1, 100), (2, 200)] {
+                let sizes = format!(r#"{{"plot.png":[400,{height}]}}"#);
+                let inputs = [
+                    (PathBuf::from("main.yu"), Some(Arc::<str>::from(SOURCE))),
+                    (PathBuf::from(".yumark-media"), Some(Arc::from(sizes))),
+                ];
+                assert_eq!(
+                    session.build(revision, inputs, false, None).unwrap().count,
+                    1
+                );
+                assert_eq!(session.pdf_image_names(revision).unwrap(), ["plot.png"]);
+                let tex = session.latex(revision).unwrap();
+                let body = tex.split_once(r"\begin{document}").unwrap().1;
+                let (before, after) = body.split_once(r"\includegraphics[").unwrap();
+                assert!(
+                    before.contains("Measurements") && after.contains("Caption"),
+                    "{body}"
+                );
+                let width = after
+                    .strip_prefix("width=")
+                    .unwrap()
+                    .split_once("bp]")
+                    .unwrap()
+                    .0
+                    .parse::<f32>()
+                    .unwrap();
+                assert!((205.0..=208.0).contains(&width), "{body}");
+                let baseline = |s: &str| {
+                    s.split_once("}{")
+                        .unwrap()
+                        .1
+                        .split_once('}')
+                        .unwrap()
+                        .0
+                        .parse::<f32>()
+                        .unwrap()
+                };
+                let y = baseline(before.rsplit_once(r"\yuAt{").unwrap().1);
+                let caption = baseline(after.split_once(r"\yuAt{").unwrap().1);
+                assert!(
+                    caption > y && caption > previous && caption < 251.,
+                    "{body}"
+                );
+                previous = caption;
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn slide_table_inside_a_rounded_block_keeps_its_grid_and_its_background() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::math::{*, tfrac}
+use std::mark::article::*
+use std::mark::beamer::*
+use std::mark::beamer::theme::*
+use std::mark::print::*
+
+my block = rounded_block(ink(14, 27, 39), ink(89, 194, 184), ink(146, 161, 170))
+
+beamer(manuscript::get())
+
+...
+
+\frame[Symbols]:
+    \block[Two inclusions]:
+        \table(left=0, right=0)[32mm,X]:
+            \row(above="top")[\strong[記号] & 意味]
+
+            \row(above="mid", below="bottom")[$ X $ & Metric space]
+
+    Final paragraph.
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            for (revision, label) in [(1, "Metric space"), (2, "Space after editing")] {
+                let text = SOURCE.replace("Metric space", label);
+                let source = (PathBuf::from("main.yu"), Some(Arc::from(text)));
+                session.build(revision, [source], false, None).unwrap();
+                let tex = session.latex(revision).unwrap();
+                let (_, body) = tex.split_once(r"\begin{document}").unwrap();
+                let (before, after) = body.split_once(r"\begin{tabularx}").unwrap();
+                assert!(before.contains(r"\yuPanelFill{"), "{before}");
+                let (grid, end) = after.split_once(r"\end{tabularx}").unwrap();
+                assert!(grid.contains(r"\textbf{記号} & 意味 \\"), "{grid}");
+                assert!(grid.contains(&format!(r"$ X $ & {label} \\")), "{grid}");
+                for mark in [r"\toprule", r"\midrule", r"\bottomrule"] {
+                    assert_eq!(body.matches(mark).count(), 1, "{body}");
+                }
+                assert!(!grid.contains(r"\yuAt{"));
+                assert!(end.contains("Final paragraph."));
+                assert_eq!(body.matches(label).count(), 1);
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn tabular_moves_as_one_box_but_long_and_oversized_tables_can_split() {
+    const HEAD: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(size=11, manuscript::get())
+
+...
+
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let prose = "Prose.\n\n".repeat(29);
+            for (rev, option, n) in [
+                (1, "", 12),
+                (2, r#", long="c""#, 12),
+                (3, "", 86),
+                (4, "", 36),
+            ] {
+                let prose = if rev == 4 {
+                    "\\section_title[Test]\n\n"
+                } else {
+                    &prose
+                };
+                let mut text =
+                    format!("{HEAD}{prose}\\table(grid=true{option})[l:30%,l:40%]{{\n\n");
+                for i in 0..n {
+                    text.push_str(&format!("\\row[Row {i} & Entry {i}]\n\n"));
+                }
+                text.push_str("}\n\nAfterwards.\n");
+                let path = Path::new("main.yu");
+                let delta = [(path.to_owned(), Some(Arc::<str>::from(text.as_str())))];
+                session.build(rev, delta, false, None).unwrap();
+                let page = |needle: &str| {
+                    let at = text.find(needle).unwrap();
+                    session
+                        .locate(rev, path, at)
+                        .unwrap()
+                        .unwrap()
+                        .placement
+                        .page
+                };
+                // The page has room for part of a table, but not all of it.
+                let first = page("Row 0");
+                let last = page(&format!("Row {}", n - 1));
+                if rev == 1 || rev == 4 {
+                    assert_eq!((first, last), (1, 1));
+                } else {
+                    assert_eq!(first, 0);
+                    assert!(last > first);
+                }
+                for i in 0..n {
+                    assert_eq!(page(&format!("Row {i}")), page(&format!("Entry {i}")));
+                }
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn japanese_paragraph_skips_follow_headings_centered_lines_and_pictures() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(parskip=0, folio="none", manuscript::get())
+
+...
+
+\section_title[Alpha]
+
+First.
+
+\subsection_title(page=true)[Beta]
+
+Second.
+
+\subsubsection_title(page=true)[Gamma]
+
+Third.
+
+\newpage()
+
+Final.
+
+\center:
+    \strong[\LARGE[Alpha]]
+
+    \vspace(3)
+
+    \large[Beta]
+
+    \vspace(2)
+
+    Gamma
+
+\newpage()
+
+Above.
+
+\center:
+    \graphic(points=60, height=15, "test.png")
+
+\noindent()
+
+Below.
+
+\newpage()
+
+Before.
+
+\table[l,l]:
+    \row(above="top")[Kind & Author]
+
+    \row(above="mid", below="bottom")[Book & Ada]
+
+After.
+
+\newpage()
+
+Before.
+
+\table[l,l]:
+    \row(above="top")[Kind & Author]
+
+    \row(above="mid", below="bottom")[Book & Ada]
+
+\runin()
+
+After.
+
+\newpage()
+
+\runin()
+
+Top.
+
+$$ x=2 $$
+
+\runin()
+
+Following.
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let path = Path::new("main.yu");
+            let mut baselines = |rev, text: &str| {
+                let delta = [(path.to_owned(), Some(Arc::<str>::from(text)))];
+                session.build(rev, delta, false, None).unwrap();
+                // The selection box includes the preceding paragraph glue.
+                // Compare the actual baselines that go into the PDF.
+                let line_positions = |page| {
+                    let mut lines = session
+                        .page(rev, page)
+                        .unwrap()
+                        .items
+                        .iter()
+                        .filter_map(|item| match item {
+                            Item::Glyph(_, _, y, ..) => Some(*y),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>();
+                    lines.sort_by(f32::total_cmp);
+                    lines.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+                    lines
+                };
+                let heading = [0, 1, 2].map(|page| line_positions(page)[0]);
+                let centered = line_positions(3);
+                let picture = line_positions(4);
+                assert_eq!(centered.len(), 4);
+                assert_eq!(picture.len(), 2);
+                // jsclasses uses \addvspace after center. Starting a
+                // run-in heading does not add a second half-line.
+                let ordinary = line_positions(5);
+                let runin = line_positions(6);
+                assert_eq!(ordinary.len(), 4);
+                assert_eq!(ordinary[..3], runin[..3]);
+                let offset = runin[3] - ordinary[3];
+                let first = line_positions(7);
+                assert_eq!(first.len(), 3);
+                if text.contains("parskip=0") {
+                    assert!(offset.abs() < 0.02, "table skip: {offset}");
+                }
+                // The two explicit line breaks add 3 and 2 mm to the
+                // enclosing baseline skip, including after a sized run.
+                for (pair, mm) in centered[1..].windows(2).zip([3., 2.]) {
+                    let pitch = 16. * 72. / 72.27 + mm * 72. / 25.4;
+                    assert!((pair[1] - pair[0] - pitch).abs() < 0.02, "{pair:?}");
+                }
+                heading
+                    .into_iter()
+                    .chain(centered)
+                    .chain(picture)
+                    .chain([offset, first[0], first[2] - first[1]])
+                    .collect::<Vec<_>>()
+            };
+            for (rev, class, extra) in [(1, "jsarticle", 1.), (3, "ltjsarticle", 0.)] {
+                let source = SOURCE.replace("jsarticle", class);
+                let tight = baselines(rev, &source);
+                let spaced = baselines(rev + 1, &source.replace("parskip=0", "parskip=6"));
+                let skips = [
+                    1.,
+                    1.,
+                    1.,
+                    0.,
+                    1.,
+                    1.,
+                    1.,
+                    0.,
+                    2.,
+                    extra,
+                    1. + extra,
+                    1. + extra,
+                ];
+                for (i, (y, z)) in tight.into_iter().zip(spaced).enumerate() {
+                    let skip = skips[i] * 6.0 * 72.0 / 72.27;
+                    assert!((z - y - skip).abs() < 0.02, "{class} line {i}: {y} -> {z}");
+                }
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn table_script_designs_follow_the_cell_and_restore_the_body_size() {
+    const ARTICLE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(size=11, manuscript::get())
+
+...
+
+Start $ x_2 $
+
+\body_font(9)
+
+Body $ x_2 $
+
+\table(size=8, grid=true)[l:60%]{
+
+\row[Text $ x_2 $ and \scriptsize[$ x_2 $]]
+
+}
+
+After $ x_2 $
+
+\body_font(10)
+
+End $ x_2 $
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let changes = [(PathBuf::from("main.yu"), Some(Arc::<str>::from(ARTICLE)))];
+            assert_eq!(session.build(1, changes, false, None).unwrap().count, 1);
+            let page = session.page(1, 0).unwrap();
+            // The canvas reserves face 2 for mathematics. jsarticle magnifies
+            // all sizes equally here. Compare optical designs in that unit.
+            let sizes: Vec<_> = page
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    Item::Glyph(key, _, _, size, _) if key >> 16 == 2 => Some(*size),
+                    _ => None,
+                })
+                .collect();
+            // Each pair is x and its subscript. The table selects 8pt,
+            // the explicit scriptsize inside it 7pt. Both 8pt and 9pt
+            // use 6pt scripts; the enclosing 10pt text uses 7pt scripts.
+            let expected = [10., 7., 9., 6., 8., 6., 7., 5., 9., 6., 10., 7.];
+            assert_eq!(sizes.len(), expected.len());
+            let unit = sizes[0] / 10.;
+            for (size, pt) in sizes.iter().zip(expected) {
+                assert!((size / unit - pt).abs() < 0.01, "{sizes:?}");
+            }
+
+            // Left-aligned paragraph cells can leave slack on the right.
+            // A relation at the margin must not split off the final digit.
+            let head = ARTICLE.split_once("...").unwrap().0;
+            let text = format!("{head}...\n\n{}", r#"\table(size=8, padding=3, left=0, right=0, grid=true)[l:31%]{
+
+\row[ある場合は $ cal(P)_("Gauss") $。fixed $ 0<epsilon<1 $ では $ sqrt(tau_(n,beta))slash (1+2 tau_(n,beta)) -> 0 $ なら $ cal(P)_("Gauss") $、$ tau_(n,beta) -> theta in (0,+oo) $ なら $ cal(P)_(theta,epsilon) $]
+
+}
+"#);
+            let path = Path::new("main.yu");
+            let changes = [(path.to_owned(), Some(Arc::<str>::from(text.as_str())))];
+            session.build(2, changes, false, None).unwrap();
+            let row = |needle: &str| {
+                session.locate(2, path, text.find(needle).unwrap()).unwrap().unwrap().placement.row
+            };
+            assert!(row("fixed") < row("0<"));
+            assert_eq!(row("0<"), row("では"));
         })
         .unwrap()
         .join()

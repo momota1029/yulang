@@ -88,13 +88,13 @@ impl Bounds {
         )
     }
 
-    fn transform(self, s: &mut String, group: bool) {
+    fn transform(self, s: &mut String, group: bool, turn: f64) {
         let Self { x, y, w, h } = self;
-        write!(
-            s,
-            r#"<a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/>"#
-        )
-        .unwrap();
+        s.push_str("<a:xfrm");
+        if turn != 0. {
+            write!(s, " rot=\"{}\"", (turn * 60000.).round() as i32).unwrap();
+        }
+        write!(s, r#"><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/>"#).unwrap();
         if group {
             write!(
                 s,
@@ -147,7 +147,7 @@ impl Shapes {
         if multiple {
             let id = self.reserve(bounds);
             write!(self.xml, r#"<p:grpSp><p:nvGrpSpPr><p:cNvPr id="{id}" name="Object {id}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr>"#).unwrap();
-            bounds.transform(&mut self.xml, true);
+            bounds.transform(&mut self.xml, true, 0.);
             self.xml.push_str("</p:grpSpPr>");
         } else {
             self.bounds = Some(self.bounds.map_or(bounds, |b| b.union(bounds)));
@@ -159,10 +159,21 @@ impl Shapes {
     }
 
     pub(super) fn shape(&mut self, name: &str, area: Bounds, text: bool) -> &mut String {
-        let id = self.reserve(area);
+        self.placed_shape(name, area, area, text, 0.)
+    }
+
+    fn placed_shape(
+        &mut self,
+        name: &str,
+        area: Bounds,
+        visible: Bounds,
+        text: bool,
+        turn: f64,
+    ) -> &mut String {
+        let id = self.reserve(visible);
         let attr = if text { r#" txBox="1""# } else { "" };
         write!(self.xml, r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="{name} {id}"/><p:cNvSpPr{attr}/><p:nvPr/></p:nvSpPr><p:spPr>"#).unwrap();
-        area.transform(&mut self.xml, false);
+        area.transform(&mut self.xml, false, turn);
         &mut self.xml
     }
 
@@ -176,7 +187,7 @@ impl Shapes {
         let area = Bounds::new(emu(x), emu(y), emu(w), emu(h));
         let id = self.reserve(area);
         write!(self.xml, r#"<p:pic><p:nvPicPr><p:cNvPr id="{id}" name="Image {id}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId{relationship}"/>{crop}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>"#).unwrap();
-        area.transform(&mut self.xml, false);
+        area.transform(&mut self.xml, false, 0.);
         self.xml
             .push_str(r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"#);
     }
@@ -191,6 +202,7 @@ impl Shapes {
     pub(super) fn text(
         &mut self,
         at: Point,
+        turn: f64,
         items: &[KrillaGlyph],
         font: &BodyFont,
         source: &str,
@@ -219,7 +231,24 @@ impl Shapes {
             emu(width * size),
             emu((font.up + font.down) * size),
         );
-        let s = self.shape("Text", bounds, true);
+        let s = if turn == 0. {
+            self.shape("Text", bounds, true)
+        } else {
+            // DrawingML turns the shape about its centre. Place that
+            // centre relative to the already rotated baseline origin.
+            let (sin, cos) = turn.to_radians().sin_cos();
+            let dx = f64::from(width * size) * 0.5;
+            let dy = f64::from((font.down - font.up) * size) * 0.5;
+            let cx = f64::from(at.x) + cos * dx - sin * dy;
+            let cy = f64::from(at.y) + sin * dx + cos * dy;
+            let half = f64::from((font.up + font.down) * size) * 0.5;
+            let rect = |w, h| Bounds::new(emu(cx - w), emu(cy - h), emu(2. * w), emu(2. * h));
+            let visible = rect(
+                dx * cos.abs() + half * sin.abs(),
+                dx * sin.abs() + half * cos.abs(),
+            );
+            self.placed_shape("Text", rect(dx, half), visible, true, turn)
+        };
         s.push_str(concat!(
             r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>"#,
             r#"<p:txBody><a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"><a:noAutofit/></a:bodyPr><a:lstStyle/>"#,
@@ -251,6 +280,7 @@ fn editable_text_uses_the_visible_clusters_once_without_the_rest_of_the_paragrap
     slide
         .text(
             Point::from_xy(2., 10.),
+            0.,
             &items,
             &face,
             "x図&<y",
@@ -271,4 +301,46 @@ fn editable_text_uses_the_visible_clusters_once_without_the_rest_of_the_paragrap
     assert!(doc.descendants().any(|n| n.attribute("txBox") == Some("1")));
     assert!(contents.contains("006170"));
     assert!(xml("bad\u{000c}").is_err());
+}
+
+#[test]
+fn editable_text_turns_about_the_baseline_and_reserves_the_visible_bounds() {
+    let face = BodyFont {
+        family: "Test".into(),
+        up: 0.8,
+        down: 0.2,
+        bold: false,
+        italic: false,
+    };
+    let items = [KrillaGlyph::new(
+        krilla::text::GlyphId::new(1),
+        2.,
+        0.,
+        0.,
+        0.,
+        0..4,
+        None,
+    )];
+    let mut slide = Shapes::default();
+    slide
+        .text(
+            Point::from_xy(10., 30.),
+            -90.,
+            &items,
+            &face,
+            "Peak",
+            10.,
+            [0; 3],
+        )
+        .unwrap();
+    // The text box is 20 by 10. Its centre moves from (20,27) to
+    // (7,20). Grouping must use the rotated 10 by 20 footprint.
+    let area = slide.bounds.unwrap();
+    assert_eq!(
+        [area.x, area.y, area.w, area.h],
+        [2., 10., 10., 20.].map(emu)
+    );
+    let xml = slide.finish();
+    assert!(xml.contains(r#"<a:xfrm rot="-5400000"><a:off x="-38100" y="190500"/>"#));
+    assert!(xml.contains("<a:t>Peak</a:t>"));
 }

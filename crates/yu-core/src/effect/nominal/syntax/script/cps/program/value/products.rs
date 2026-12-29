@@ -119,10 +119,25 @@ impl V {
                 if end < start {
                     return Err(Invalid);
                 }
-                if end == xs.len()
-                    && let Ok(offset) = u32::try_from(start)
-                {
-                    return Ok(Self::List(offset, xs.clone()));
+                if let Ok(offset) = u32::try_from(start) {
+                    if end == xs.len() {
+                        return Ok(Self::List(offset, xs.clone()));
+                    }
+                    // RegisterCalls.view. Keep at most one bound, even
+                    // after repeated matches on [..init, last]. For a
+                    // continuation or closure, keep dropping the excluded
+                    // elements and recomputing the visible permissions.
+                    if xs.can_bound(*skip as usize, start, end) {
+                        let source = match &**xs {
+                            Sequence::Prefix { source, .. } => source,
+                            _ => xs,
+                        };
+                        let view = Sequence::Prefix {
+                            source: source.clone(),
+                            end,
+                        };
+                        return Ok(Self::List(offset, Rc::new(view)));
+                    }
                 }
                 let items = (start..end).map(|i| xs.get(i)).collect::<Run<_>>()?;
                 Ok(Self::flat(items))
@@ -194,12 +209,40 @@ impl V {
         }
     }
 
-    pub(in super::super) fn append(mut self, right: V) -> Run<V> {
-        if self.len()? == 0 {
+    pub(in super::super) fn append(mut self, mut right: V) -> Run<V> {
+        let left_len = self.len()?;
+        if left_len == 0 {
             return Ok(right);
         }
-        if right.len()? == 0 {
+        let right_len = right.len()?;
+        if right_len == 0 {
             return Ok(self);
+        }
+        // A reverse fold grows the right operand. Only its last owner
+        // can discard a matched prefix and prepend in the same deque.
+        if left_len < right_len
+            && let Self::List(skip, xs) = &mut right
+            && let Some(Sequence::Flat(items, kind)) = Rc::get_mut(xs)
+        {
+            let left_kind = match &self {
+                Self::List(_, xs) => xs.kind(),
+                Self::ShotList(k) => Elements::Shots(k.source),
+                _ => return Err(Invalid),
+            };
+            items.drain(..*skip as usize);
+            *skip = 0;
+            items.try_reserve(left_len).map_err(|_| Invalid)?;
+            if left_len == 1 && left_kind == Elements::Plain {
+                let v = self.at(0)?;
+                kind.add(&v, false);
+                items.push_front(v);
+            } else {
+                *kind = left_kind.join(*kind);
+                for i in (0..left_len).rev() {
+                    items.push_front(self.at(i)?);
+                }
+            }
+            return Ok(right);
         }
         if let Self::List(skip, xs) = &mut self
             && let Some(data) = Rc::get_mut(xs)
@@ -237,8 +280,9 @@ impl V {
     // Packed numbers, ranges and text cannot dispatch to a member,
     // even in a program that compares nominal elements elsewhere.
     pub(in super::super) fn may_call_element(&self) -> bool {
-        matches!(self, Self::List(_, seq) if matches!(&**seq,
-            Sequence::One(_, Elements::Plain | Elements::Mixed)
+        matches!(self, Self::List(_, seq) if matches!(seq.storage(),
+            Sequence::Rows(_)
+            | Sequence::One(_, Elements::Plain | Elements::Mixed)
             | Sequence::Flat(_, Elements::Plain | Elements::Mixed)))
     }
 
@@ -310,19 +354,49 @@ impl V {
 }
 
 impl Sequence {
-    pub(super) fn kind(&self) -> Elements {
+    // Excluding a nested value must release its owner. Otherwise a fold
+    // discarding a field containing its previous result could retain a
+    // chain of invisible lists and recurse arbitrarily deeply on drop.
+    // Check just the newly hidden cells. Materialize short remnants
+    // instead of keeping a disproportionately large deque alive.
+    fn can_bound(&self, skip: usize, start: usize, end: usize) -> bool {
+        if !self.kind().plain() {
+            return false;
+        }
+        let Self::Flat(items, _) = self.storage() else {
+            return true;
+        };
+        end - start >= items.len() / 4
+            && items
+                .range(skip..start)
+                .chain(items.range(end..self.len()))
+                .all(|v| matches!(v, V::Unit) || v.is_scalar())
+    }
+
+    // Callers borrowing storage must restrict it to the visible length.
+    pub(in super::super) fn storage(&self) -> &Self {
         match self {
-            Self::One(_, kind) | Self::Flat(_, kind) => *kind,
-            Self::Packed(xs) => xs.kind(),
-            Self::Block(_) | Self::Range { .. } => Elements::Plain,
+            Self::Prefix { source, .. } => source,
+            _ => self,
         }
     }
 
-    pub(super) fn len(&self) -> usize {
+    pub(super) fn kind(&self) -> Elements {
+        match self {
+            Self::One(_, kind) | Self::Flat(_, kind) => *kind,
+            Self::Prefix { source, .. } => source.kind(),
+            Self::Packed(xs) => xs.kind(),
+            Self::Block(_) | Self::Rows(_) | Self::Range { .. } => Elements::Plain,
+        }
+    }
+
+    pub(in super::super) fn len(&self) -> usize {
         match self {
             Self::One(..) => 1,
+            Self::Prefix { end, .. } => *end,
             Self::Flat(xs, _) => xs.len(),
             Self::Block(xs) => xs.len(),
+            Self::Rows(xs) => xs.len(),
             Self::Packed(xs) => xs.len(),
             Self::Range { len, .. } => *len,
         }
@@ -331,9 +405,11 @@ impl Sequence {
     fn get(&self, i: usize) -> Run<V> {
         match self {
             Self::One(x, _) if i == 0 => Ok(x.clone()),
+            Self::Prefix { source, end } if i < *end => source.get(i),
             Self::Flat(xs, _) => xs.get(i).cloned().ok_or(Invalid),
             Self::Block(xs) => xs.get(i).cloned().map(V::pack).ok_or(Invalid),
             Self::Packed(xs) => xs.get(i),
+            Self::Rows(xs) => xs.row(i),
             Self::Range { first, len } if i < *len => {
                 if let Ok(x) = i64::try_from(first)
                     && let Ok(i) = i64::try_from(i)
@@ -393,3 +469,6 @@ impl V {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

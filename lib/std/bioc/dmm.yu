@@ -1,0 +1,458 @@
+// Mixtures of Dirichlet-multinomial distributions for tables of counts.
+// The last column of the internal table holds each observation's total.
+use std::bioc::delayed::{*, checked_value}
+use std::bioc::minibatch::*
+use std::stats::{*, normalized_weights, accumulate}
+use std::stats::numeric::*
+use std::stats::special::{*, psi_gap, trigamma_gap}
+
+pub struct dmm_model {weights:array float, alpha:array (array float)} with:
+    pub m.dmm_totals = dmm_totals m
+    pub m.dmm_means = dmm_means m
+    impl Display:
+        pub m.show = "dmm_model(%{builtin::length m.weights} groups)"
+
+pub struct dmm_prediction {
+    posterior:array (array float), labels:array int, log_prob:array float
+}
+
+pub struct dmm_criteria {
+    log_likelihood:float, nle:float, aic:float, bic:float, laplace:opt float
+}
+
+pub struct dmm_fit {
+    model:dmm_model, labels:array int, posterior:array (array float), scores:dmm_criteria,
+    iterations:int, converged:bool
+} with:
+    impl Display:
+        pub f.show = "dmm_fit(iterations=%{f.iterations}, converged=%{f.converged})"
+
+pub struct dmm_comparison {
+    groups:array int, scores:array dmm_criteria, converged:array bool, selected:opt dmm_fit
+}
+
+pub role CountMixtures 'x:
+    pub x.dmm_start seed k = dmm_start seed k x
+    pub x.predict_dmm model = predict_dmm model x
+    pub x.score_dmm model = score_dmm model x
+    pub x.fit_dmm_from limit tolerance model = fit_dmm_from limit tolerance model x
+    pub x.fit_dmm_with limit tolerance seed k = fit_dmm_with limit tolerance seed k x
+    pub x.fit_dmm seed k = fit_dmm seed k x
+    pub x.select_dmm_by score seed choices = select_dmm_by score seed choices x
+    pub x.select_dmm seed choices = select_dmm seed choices x
+impl CountMixtures 'x
+
+struct counts_table {n:int, p:int, columns:array (array int), caps:array int}
+
+my zeros(n:int):array float = [..(0..<n).map: \_ -> 0.0]
+my indices(n:int):array int = [..(0..<n).map: \_ -> 0]
+
+my prepare(rows:list (list int)) =
+    my n = builtin::length rows
+    if n == 0: builtin::abort "bioc: empty count table"
+    my p = builtin::length rows[0]
+    if p < 2: builtin::abort "bioc: expected two or more count columns"
+    my $totals = indices n
+    my $caps = indices (p+1)
+    my $columns:array (array int) = [..(0..p).map: \_ -> $totals]
+    for i in 0..<n:
+        if not (builtin::length rows[i] == p): builtin::abort "bioc: ragged count table"
+    for j in 0..<p:
+        my $col = indices n
+        for i in 0..<n:
+            my x = rows[i][j]
+            if x < 0 or x > 9007199254740992-$totals[i]:
+                builtin::abort "bioc: expected nonnegative counts and row total at most 2^53"
+            &col[i] = x
+            &totals[i] += x
+            if x > $caps[j] and not (x > 256): &caps[j] = x
+        &columns[j] = $col
+    &columns[p] = $totals
+    for x in $totals:
+        if x > $caps[p] and not (x > 256): &caps[p] = x
+    counts_table {n:n,p:p,columns:$columns,caps:$caps}
+
+my validate_model (m:dmm_model) =
+    my k = builtin::length m.weights
+    if k == 0 or not (k == builtin::length m.alpha): builtin::abort "bioc: invalid mixture size"
+    my p = builtin::length m.alpha[0]
+    if p < 2: builtin::abort "bioc: expected two or more concentrations"
+    for row in m.alpha:
+        if not (builtin::length row == p): builtin::abort "bioc: ragged concentrations"
+        for a in row: positive a
+        positive: sum row
+    check_values m.weights
+    my w:array float = [..normalized_weights m.weights]
+    dmm_model {weights:w,alpha:m.alpha}
+
+-- 各行が一群のディリクレ分布の母数。群の重みは合計が 1 になるようにする。
+pub count_mixture (weights:list float) (alpha:list (list float)) =
+    my a:array (array float) = [..alpha.map: \row -> [..row]]
+    validate_model: dmm_model {weights:[..weights],alpha:a}
+
+pub dmm_totals model =
+    my totals:array float = [..(validate_model model).alpha.map sum]
+    totals
+
+pub dmm_means model =
+    my mean_row row =
+        my total = sum row
+        my x:array float = [..row.map: \a -> a/total]
+        x
+    my rows:array (array float) = [..(validate_model model).alpha.map mean_row]
+    rows
+
+my ensure_sample (t:counts_table) k =
+    my nonempty = t.columns[t.p].fold false: \ok x -> ok or x > 0
+    if not nonempty: builtin::abort "bioc: training needs a positive count"
+    if k < 1 or k > t.n: builtin::abort "bioc: invalid mixture size"
+
+my initial seed k (t:counts_table) =
+    ensure_sample t k
+    my row i =
+        my total = t.columns[t.p][i]
+        my ratio j = if total == 0: 1.0/t.p else: (1.0*t.columns[j][i])/total
+        my values:array float = [..(0..<t.p).map ratio]
+        values
+    my x:array (array float) = [..(0..<t.n).map row]
+    my picked = kmeans_pp seed k x
+    my start center = center.map: \v -> 1.0+12.0*v
+    count_mixture ((0..<k).map: \_ -> 1.0) (picked.centers.map start)
+
+-- 観測を行ごとの比率に直して k-means++ で初期値を選ぶ。
+pub dmm_start seed k rows = initial seed k (prepare rows)
+
+// log((a)ₓ / x!). Factoring out the factorial here cancels terms
+// of order x log x for large counts. Cache only a bounded prefix.
+my log_term a i = if i == 0: ln a else: log1p ((a-1.0)/(1.0+i))
+my log_factor a x = -log_beta(a,1.0*x)-ln(1.0*x)
+
+my log_column (t:counts_table) j a =
+    my cap = t.caps[j]
+    my $cache = zeros (cap+1)
+    for i in 0..<cap: &cache[i+1] = $cache[i]+log_term a i
+    my $out = zeros t.n
+    my col = t.columns[j]
+    for i in 0..<t.n:
+        my x = col[i]
+        &out[i] = if x > cap: log_factor a x else: $cache[x]
+    $out
+
+my joint (t:counts_table) weight (alpha:array float) =
+    my $part = zeros t.n
+    my offset = ln weight
+    for j in 0..<t.p:
+        my col = log_column t j alpha[j]
+        for i in 0..<t.n: &part[i] += col[i]
+    my totals = log_column t t.p (sum alpha)
+    for i in 0..<t.n: &part[i] = ($part[i]-totals[i])+offset
+    $part
+
+my expect (t:counts_table) (model:dmm_model) =
+    my k = builtin::length model.weights
+    my parts:array (array float) =
+        [..(0..<k).map: \c -> joint t model.weights[c] model.alpha[c]]
+    my $values = zeros t.n
+    my $labels = indices t.n
+    my $posterior:array (array float) = [..(0..<t.n).map: \_ -> model.weights]
+    for i in 0..<t.n:
+        my $best = 0
+        for c in 1..<k:
+            if parts[c][i] > parts[$best][i]: &best = c
+        &labels[i] = $best
+        if t.columns[t.p][i] > 0:
+            my high = checked_value parts[$best][i]
+            my $v = zeros k
+            for c in 0..<k: &v[c] = exponential (parts[c][i]-high)
+            my mass = sum $v
+            for c in 0..<k: &v[c] = $v[c]/mass
+            &posterior[i] = $v
+            &values[i] = checked_value (high+ln mass)
+    dmm_prediction {posterior:$posterior,labels:$labels,log_prob:$values}
+
+my check_width (t:counts_table) model =
+    my m = validate_model model
+    if not (builtin::length m.alpha[0] == t.p): builtin::abort "bioc: wrong count table width"
+    m
+
+-- 各群に属する確率、最大の群の番号、各行の対数確率を求める。
+pub predict_dmm model rows =
+    my t = prepare rows
+    expect t (check_width t model)
+
+// For a fixed group, cache the sum of posterior weights for each step
+// 0 ≤ i < x of the short products. Long products stay as single terms.
+struct histogram {tail:array float, counts:array int, weights:array float}
+
+my histogram_for (t:counts_table) (w:array float) j =
+    my cap = t.caps[j]
+    my col = t.columns[j]
+    my large = col.fold 0: \n x -> if x > cap: n+1 else: n
+    my $tail = zeros cap
+    my $counts = indices large
+    my $weights = zeros large
+    my $h = 0
+    for i in 0..<t.n:
+        my x = col[i]
+        if x > cap:
+            &counts[$h] = x
+            &weights[$h] = w[i]
+            &h += 1
+        else if x > 0: &tail[x-1] += w[i]
+    for s in 1..<cap:
+        my i = cap-s
+        &tail[i-1] += $tail[i]
+    histogram {tail:$tail,counts:$counts,weights:$weights}
+
+my histograms (t:counts_table) (r:dmm_prediction) c =
+    my w:array float = [..r.posterior.map: \row -> row[c]]
+    my data:array histogram = [..(0..t.p).map (histogram_for t w)]
+    {weight:sum w / t.n, data:data}
+
+// Return a * L'(a) and -a² * L''(a) for the long products. Subtract
+// the 1/a leading terms analytically and retain the small remainders.
+my derivatives a x =
+    if a < 1.0e-20: (1.0,1.0)
+    else:
+        my y = a+x
+        my d = a*(log1p(x/a)+(psi_gap a - psi_gap y))
+        my b = a*(x/y+(trigamma_gap a - (a/y)*trigamma_gap y))
+        (d,b)
+
+my contribution (h:histogram) a =
+    my $q = 0.0
+    my $d = 0.0
+    my $b = 0.0
+    for i in 0..<builtin::length h.tail:
+        my w = h.tail[i]
+        my v = a/(a+i)
+        &q += w*log_term a i
+        &d += w*v
+        &b += w*v*v
+    for i in 0..<builtin::length h.counts:
+        my x = h.counts[i]
+        my w = h.weights[i]
+        my (d,b) = derivatives a x
+        &q += w*log_factor a x
+        &d += w*d
+        &b += w*b
+    ($q,$d,$b)
+
+// Scale the gradient and both axes of the negative Hessian by alpha.
+// The prior is Gamma(shape = 1.1, rate = 0.1) independently per cell.
+struct curvature {
+    value:float, gradient:array float, diagonal:array float, share:array float,
+    common:float, fallback:array float, residual:float
+}
+
+my evaluate (data:array histogram) (alpha:array float) =
+    my p = builtin::length alpha
+    my mass = positive: sum alpha
+    my (base,first,second) = contribution data[p] mass
+    my $q = (0.0,0.0)
+    my $g = zeros p
+    my $d = zeros p
+    my $u = zeros p
+    my $alt = zeros p
+    my $norm = 0.0
+    for j in 0..<p:
+        my a = alpha[j]
+        my (value,deriv,diag) = contribution data[j] a
+        &q = accumulate $q (value+0.1*(ln(a)-a))
+        &u[j] = a/mass
+        &d[j] = diag+0.1
+        &g[j] = (deriv-$u[j]*first)+0.1*(1.0-a)
+        &alt[j] = (deriv+0.1)/(first+0.1*mass)*mass
+        my r = magnitude $g[j]
+        if r > $norm: &norm = r
+    my (v,e) = $q
+    curvature {value:checked_value((v-base)+e),gradient:$g,diagonal:$d,
+        share:$u,common:second,fallback:$alt,residual:$norm}
+
+// Solve diag(d)-b*u*u' in linear time. Use a positive fixed-point
+// step when the matrix is indefinite or the Newton jump is too large.
+my proposal (info:curvature) (alpha:array float) =
+    my p = builtin::length alpha
+    my $s = 0.0
+    my $t = 0.0
+    for j in 0..<p:
+        my r = info.share[j]/info.diagonal[j]
+        &s += info.share[j]*r
+        &t += info.gradient[j]*r
+    my gap = 1.0-info.common*$s
+    if not (gap > 1.0e-10): info.fallback
+    else:
+        my h = info.common*$t/gap
+        my $result = zeros p
+        my $ok = true
+        for j in 0..<p:
+            my move = (info.gradient[j]+info.share[j]*h)/info.diagonal[j]
+            if not (magnitude move < 64.0): &ok = false
+            &result[j] = alpha[j]*(1.0+move)
+        if $ok: $result else: info.fallback
+
+my improve data initial =
+    my $alpha = initial
+    my $info = evaluate data initial
+    my p = builtin::length initial
+    for _ in 0..<32:
+        if $info.residual < 1.0e-9: last
+        my dest = proposal $info $alpha
+        my $step = 1.0
+        my $accepted = false
+        for _ in 0..<24:
+            my $trial = zeros p
+            my $valid = true
+            for j in 0..<p:
+                my a = (1.0-$step)*$alpha[j]+$step*dest[j]
+                if not (finite a and a > 0.0): &valid = false
+                &trial[j] = a
+            if $valid:
+                my test = evaluate data $trial
+                my slack = 2.0e-14*(1.0+magnitude $info.value)
+                if test.value > $info.value or (test.value+slack > $info.value and test.residual < $info.residual):
+                    &alpha = $trial
+                    &info = test
+                    &accepted = true
+                    last
+            &step = $step*0.5
+        if not $accepted: last
+    $alpha
+
+// Log determinant of the conditional information in log(alpha). This
+// freezes the responsibilities and includes the chain rule diagonal.
+my component_logdet (info:curvature) =
+    my $v = 0.0
+    my $s = 0.0
+    my $ok = true
+    for j in 0..<builtin::length info.share:
+        my d = info.diagonal[j]-info.gradient[j]
+        if d > 0.0:
+            &v += ln d
+            &s += square(info.share[j])/d
+        else: &ok = false
+    my gap = 1.0-info.common*$s
+    if $ok and gap > 0.0: just ($v+ln gap) else: nil
+
+my prior_constant = 1.1*ln(0.1)-log_gamma 1.1
+my penalty (model:dmm_model) =
+    my term a = 0.1*(a-ln(a))-prior_constant
+    sum: model.alpha.map: \row -> sum: row.map term
+
+// On the simplex the weight block has determinant
+// product(q) * sum(1/q), q[c] = sum_i z[i,c] / weight[c]^2.
+// Keep z and the supplied weights separate even away from a fixed point.
+my weight_logdet (diags:array float) =
+    my low = minimum diags
+    my terms = diags.map: \d -> exponential (low-d)
+    (sum(diags)-low)+ln(sum terms)
+
+my criteria (t:counts_table) (model:dmm_model) (pred:dmm_prediction) =
+    my k = builtin::length model.weights
+    my d = k*(t.p+1)-1
+    my log_n = ln (1.0*t.n)
+    my ll = sum pred.log_prob
+    my nle = checked_value (-ll+penalty model)
+    my $logdet = 0.0
+    my $diags = zeros k
+    my $valid = true
+    for c in 0..<k:
+        my w = model.weights[c]
+        my h = histograms t pred c
+        if not (w > 0.0 and h.weight > 0.0):
+            &valid = false
+            last
+        &diags[c] = ln(h.weight)+log_n-2.0*ln(w)
+        case component_logdet (evaluate h.data model.alpha[c]):
+            nil -> &valid = false
+            just v -> &logdet += v
+    my value = nle+0.5*($logdet+weight_logdet $diags)-d*0.9189385332046727
+    my laplace = if $valid and finite value: just value else: nil
+    dmm_criteria {log_likelihood:ll,nle:nle,aic:nle+d,bic:nle+0.5*d*log_n,laplace:laplace}
+
+-- AIC と BIC は DirichletMultinomial の尺度。Laplace は群の所属確率を固定する近似。
+pub score_dmm model rows =
+    my t = prepare rows
+    my m = check_width t model
+    criteria t m (expect t m)
+
+my maximize (t:counts_table) (model:dmm_model) (pred:dmm_prediction) =
+    my k = builtin::length model.weights
+    my $w = zeros k
+    my $a = model.alpha
+    my $gap = 0.0
+    for c in 0..<k:
+        my h = histograms t pred c
+        my old = model.alpha[c]
+        my row = improve h.data old
+        &w[c] = h.weight
+        &a[c] = row
+        my diff = magnitude (model.weights[c]-h.weight)
+        if diff > $gap: &gap = diff
+        for j in 0..<t.p:
+            my delta = magnitude(row[j]-old[j])/(1.0+old[j])
+            if delta > $gap: &gap = delta
+    my weights:array float = [..normalized_weights $w]
+    {model:dmm_model {weights:weights,alpha:$a},gap:$gap}
+
+my train (limit:int) tolerance initial (t:counts_table) =
+    if limit < 1: builtin::abort "bioc: expected a positive mixture iteration limit"
+    positive tolerance
+    my $model = initial
+    my $pred = expect t initial
+    my $iterations = 0
+    my $done = false
+    for step in 1..limit:
+        my update = maximize t $model $pred
+        &model = update.model
+        &pred = expect t $model
+        &iterations = step
+        if not (update.gap > tolerance):
+            &done = true
+            last
+    dmm_fit {model:$model,labels:$pred.labels,posterior:$pred.posterior,
+        scores:criteria t $model $pred,iterations:$iterations,converged:$done}
+
+-- 指定した群の母数と重みから学習する。返す所属確率は最終の母数で再計算する。
+pub fit_dmm_from limit tolerance model rows =
+    my t = prepare rows
+    my m = check_width t model
+    ensure_sample t (builtin::length m.weights)
+    train limit tolerance m t
+
+pub fit_dmm_with limit tolerance seed k rows =
+    my t = prepare rows
+    train limit tolerance (initial seed k t) t
+
+pub fit_dmm seed k rows = fit_dmm_with 150 1.0e-6 seed k rows
+
+-- 各候補の評価値を残し、収束し、かつ score が値を返した候補から最小のものを選ぶ。
+pub select_dmm_by score (seed:int) (choices:list int) (rows:list (list int)) =
+    my t = prepare rows
+    if builtin::length choices == 0: builtin::abort "bioc: no candidate mixture size"
+    for k in choices: ensure_sample t k
+    my rank (value:opt float) = case value:
+        nil -> 1.0/0.0
+        just v -> checked_value v
+    my $lowest = 1.0/0.0
+    my $ok:array bool = [..choices.map: \_ -> false]
+    my run k = train 150 1.0e-6 (initial seed k t) t
+    my first = run choices[0]
+    my $selected = first
+    my $scores:array dmm_criteria = [..choices.map: \_ -> first.scores]
+    for i in 0..<builtin::length choices:
+        my fit = if i == 0: first else: run choices[i]
+        &scores[i] = fit.scores
+        if fit.converged:
+            &ok[i] = true
+            my v = rank (score fit.scores)
+            if v < $lowest:
+                &lowest = v
+                &selected = fit
+    my chosen = if finite $lowest: just $selected else: nil
+    dmm_comparison {groups:[..choices],scores:$scores,converged:$ok,selected:chosen}
+
+-- BIC が最小の候補を選ぶ。同点なら候補の先頭を優先する。
+pub select_dmm seed choices rows =
+    my bic(s:dmm_criteria) = just s.bic
+    select_dmm_by bic seed choices rows

@@ -3,6 +3,7 @@
 //! chosen packet, even when several sites send in different field order.
 use super::*;
 mod function;
+mod http;
 mod reply;
 pub(in super::super) use function::{Latent, MemberType};
 pub(super) use reply::{ProductReply, ReplyProduct};
@@ -16,13 +17,32 @@ pub(in super::super) struct Column {
 }
 
 #[derive(Clone, Copy)]
-enum ProductContext {
+enum ProductContext<'a, 'd> {
     Packet,
-    Annotation,
+    Alias(&'a Driver<'d>),
+    Declaration(&'a Driver<'d>),
+    Value(&'a Driver<'d>),
+    Header(&'a Driver<'d>),
+}
+
+impl<'a, 'd> ProductContext<'a, 'd> {
+    fn driver(self) -> Option<&'a Driver<'d>> {
+        match self {
+            Self::Packet => None,
+            Self::Alias(d) | Self::Declaration(d) | Self::Value(d) | Self::Header(d) => Some(d),
+        }
+    }
 }
 
 enum ColumnType {
+    Top,
+    StructuralList(Node),
+    Opt(Node),
+    Nominal(Node),
+    Open(Option<String>, Box<[product::Collection]>),
+    Headers,
     Range,
+    Tags(Node),
     Array(Base),
     ListView(Ty),
     Leaf(Ty),
@@ -34,16 +54,56 @@ impl Column {
         node: Node,
         optional: bool,
         types: &declarations::Scope,
-        context: ProductContext,
+        context: ProductContext<'_, '_>,
     ) -> Check<Self> {
-        let ordinary = matches!(context, ProductContext::Annotation);
+        let ordinary = context.driver().is_some();
         // A comma-free group describes the same value shape. Keep the
         // written node for runtime checks; packet signatures remain strict.
         let inner = ordinary
             .then(|| product::transparent_type_group(&node, false))
             .flatten();
         let shape = inner.as_ref().unwrap_or(&node);
-        let ty = if shape.first_child().is_none() && identifier(shape).is_ok_and(|s| s == "range") {
+        if let Some(d) = context.driver()
+            && let Some(declared) = types.aliases.plain_at(shape)
+        {
+            let scope = d.types_at(&declared);
+            return Self::read(declared, optional, scope, context);
+        }
+        let ty = if context.driver().is_some_and(|d| d.denotes_top(shape)) {
+            ColumnType::Top
+        } else if let Some(d) = context.driver()
+            && d.structural_list_annotation(shape)
+        {
+            // Keep the element annotation for ordinary products. A scalar
+            // tag cannot describe a tuple, record or any. Packets stay closed.
+            if let ProductContext::Declaration(d) = context {
+                let arg = d.annotation_list_argument(shape)?;
+                Self::check_argument(d, one(&arg, K::TypeExpression)?)?;
+            }
+            ColumnType::StructuralList(shape.clone())
+        } else if matches!(
+            context,
+            ProductContext::Value(_) | ProductContext::Header(_)
+        ) && let Some(name) = product::open_argument(shape)
+            && (name.is_none() || matches!(context, ProductContext::Header(_)))
+        {
+            ColumnType::Open(name, Box::default())
+        } else if let ProductContext::Header(d) = context
+            && let Some((path, name)) = d.open_collection(shape)
+        {
+            ColumnType::Open(name, path.into())
+        } else if let Some(d) = context.driver()
+            && shape.first_child().is_some()
+            && let Some(payload) = d.option_column_argument(shape)
+        {
+            // Even an unused alias must have a well-formed payload.
+            if let ProductContext::Declaration(d) = context {
+                Self::check_argument(d, payload)?;
+            }
+            // An option field has its own constructor and payload type,
+            // independently of the enclosing key's optional presence.
+            ColumnType::Opt(shape.clone())
+        } else if shape.first_child().is_none() && identifier(shape).is_ok_and(|s| s == "range") {
             ColumnType::Range
         } else if ordinary
             && tokens(shape).map(|t| t.kind()).eq([K::Identifier])
@@ -52,8 +112,19 @@ impl Column {
             let apply = one(shape, K::TypeApplyArgument)?;
             let element = lists::ungroup_element(one(&apply, K::TypeExpression)?)?;
             ColumnType::Array(lists::scalar_element(types, &element)?)
-        } else if ordinary && let Some(group) = types.aliases.record(shape, false) {
-            ColumnType::Nested(Rc::new(Payload::product_in(&group, types, context)?))
+        } else if ordinary && let Some(tags) = symbols::annotation(shape) {
+            ColumnType::Tags(tags)
+        } else if let Some(d) = context.driver()
+            && let Some(group) = types.aliases.record(shape, false)
+        {
+            ColumnType::Nested(Rc::new(Payload::alias_product(&group, d)?))
+        } else if let Some(d) = context.driver()
+            && d.closed_record_owner(shape).is_some()
+        {
+            // An ordinary product may contain a declared structure.
+            // Keep its annotation so the graph and the emitter both
+            // check the owner, including inside a list element (§4.3).
+            ColumnType::Nominal(shape.clone())
         } else if tokens(shape).next().is_none()
             && let Ok(group) = single(shape)
             && (group.kind() == K::NamedRecordType
@@ -71,9 +142,60 @@ impl Column {
         Ok(Self { node, ty, optional })
     }
 
+    // Structural columns defer layout until a value arrives. Check
+    // the entire annotation once at declaration time, including the
+    // arity of the innermost name. Alias dependencies are acyclic.
+    fn check_argument(d: &Driver<'_>, mut ty: Node) -> Check<()> {
+        loop {
+            ty = super::super::super::aliases::ungroup_source(ty);
+            if let Some(declared) = d.types_at(&ty).aliases.plain_at(&ty) {
+                ty = declared;
+            } else if d.is_list_annotation(&ty) {
+                ty = one(&d.annotation_list_argument(&ty)?, K::TypeExpression)?;
+            } else if let Some(payload) = d.option_column_argument(&ty) {
+                ty = payload;
+            } else {
+                let types = d.types_at(&ty);
+                Self::read(ty, false, types, ProductContext::Declaration(d))?;
+                return Ok(());
+            }
+        }
+    }
+
+    pub(in super::super) fn top(&self) -> bool {
+        matches!(self.ty, ColumnType::Top)
+    }
+
+    pub(in super::super) fn structural_annotation(&self) -> Option<&Node> {
+        match &self.ty {
+            ColumnType::StructuralList(ty) | ColumnType::Opt(ty) | ColumnType::Nominal(ty) => {
+                Some(ty)
+            }
+            _ => None,
+        }
+    }
+
+    pub(in super::super) fn open(&self) -> Option<(Option<&str>, &[product::Collection])> {
+        match &self.ty {
+            ColumnType::Open(key, path) => Some((key.as_deref(), path)),
+            _ => None,
+        }
+    }
+
     pub(in super::super) fn nested(&self) -> Option<&Payload> {
         match &self.ty {
             ColumnType::Nested(p) => Some(p),
+            _ => None,
+        }
+    }
+
+    pub(in super::super) fn headers(&self) -> bool {
+        matches!(self.ty, ColumnType::Headers)
+    }
+
+    pub(in super::super) fn tags(&self) -> Option<&Node> {
+        match &self.ty {
+            ColumnType::Tags(tags) => Some(tags),
             _ => None,
         }
     }
@@ -93,8 +215,22 @@ impl Column {
         }
     }
 
-    fn check(&self, d: &mut Driver<'_>, value: Data, site: &Node) -> Check<Data> {
+    fn check(
+        &self,
+        d: &mut Driver<'_>,
+        value: Data,
+        site: &Node,
+        caller: Option<&Env>,
+    ) -> Check<Data> {
         match &self.ty {
+            ColumnType::Top => Ok(value),
+            ColumnType::StructuralList(ty) | ColumnType::Opt(ty) | ColumnType::Nominal(ty) => {
+                d.expect(value, ty, site)
+            }
+            ColumnType::Open(_, path) if path.is_empty() => Ok(value),
+            ColumnType::Open(_, path) => d.checked_collection(value, path, site),
+            ColumnType::Tags(tags) => d.symbol_argument(value, tags, site, caller),
+            ColumnType::Headers => d.http_headers(value, site).map(Data::Columns),
             ColumnType::Range => {
                 let Data::Range(r) = value else {
                     return Err(mismatch(site));
@@ -117,15 +253,38 @@ impl Column {
                 Ok(view)
             }
             ColumnType::Array(_) | ColumnType::Leaf(_) => d.expect(value, &self.node, site),
-            ColumnType::Nested(p) => p.view(d, value, site),
+            ColumnType::Nested(p) => p.view(d, value, site, caller),
+        }
+    }
+
+    // An ordinary record can omit a key; the join will add a presence
+    // bit if another producer supplies it. Open fields and closed
+    // tag sets have no canonical padding value.
+    fn lacks_padding(&self) -> bool {
+        match &self.ty {
+            ColumnType::Top
+            | ColumnType::Tags(_)
+            | ColumnType::Open(..)
+            | ColumnType::Nominal(_) => true,
+            ColumnType::Nested(p) => match p.as_ref() {
+                Payload::Tuple(fields) => fields.iter().any(Column::lacks_padding),
+                Payload::Record(fields) => fields.iter().any(|(_, t)| t.lacks_padding()),
+                _ => false,
+            },
+            _ => false,
         }
     }
 
     fn filler(&self, d: &mut Driver<'_>, absent_arm: bool) -> Check<Data> {
         match &self.ty {
+            ColumnType::Headers => Ok(d.empty_columns(Driver::header_shape())),
             ColumnType::Range => Ok(d.range_template()),
             ColumnType::Nested(p) => p.filler(d, absent_arm, &self.node),
-            ColumnType::Array(_) => {
+            ColumnType::Opt(_) => {
+                let [_, nil] = d.lib.option_tags().ok_or_else(|| unsupported(&self.node))?;
+                Ok(Data::Symbol(Tag::Enum(nil), None))
+            }
+            ColumnType::Array(_) | ColumnType::StructuralList(_) => {
                 // The missing field has an inert, correctly typed payload.
                 let empty = Data::Sequence(d.pack(Vec::new(), &self.node)?);
                 d.expect(empty, &self.node, &self.node)
@@ -267,11 +426,29 @@ impl Payload {
         Self::product_in(group, types, ProductContext::Packet)
     }
 
+    pub(in super::super) fn check_alias(group: &Node, d: &Driver<'_>) -> Check<()> {
+        if group.kind() == K::TypeExpression {
+            return Column::check_argument(d, group.clone());
+        }
+        Self::product_in(group, d.types_at(group), ProductContext::Declaration(d))?;
+        Ok(())
+    }
+
+    pub(in super::super) fn alias_product(group: &Node, d: &Driver<'_>) -> Check<Self> {
+        Self::product_in(group, d.types_at(group), ProductContext::Alias(d))
+    }
+
     pub(in super::super) fn annotated_product(
         group: &Node,
-        types: &declarations::Scope,
+        d: &Driver<'_>,
+        header: bool,
     ) -> Check<Self> {
-        Self::product_in(group, types, ProductContext::Annotation)
+        let context = if header {
+            ProductContext::Header(d)
+        } else {
+            ProductContext::Value(d)
+        };
+        Self::product_in(group, d.types_at(group), context)
     }
 
     // Ordinary structurally typed values can have a zero-field record
@@ -279,7 +456,7 @@ impl Payload {
     fn product_in(
         group: &Node,
         types: &declarations::Scope,
-        context: ProductContext,
+        context: ProductContext<'_, '_>,
     ) -> Check<Self> {
         if group.kind() == K::NamedRecordType {
             let mut fields = group.children().collect::<Vec<_>>();
@@ -295,7 +472,7 @@ impl Payload {
         let fields = group.children().collect::<Vec<_>>();
         // Only an ordinary annotation admits a written singleton tuple.
         // The index-zero field remains a product, not its scalar member.
-        let singleton = matches!(context, ProductContext::Annotation)
+        let singleton = !matches!(context, ProductContext::Packet)
             && group.kind() == K::ParenthesizedTypeGroup
             && fields.len() == 1
             && product::comma(group);
@@ -313,7 +490,7 @@ impl Payload {
     fn tuple_in(
         fields: Vec<Node>,
         types: &declarations::Scope,
-        context: ProductContext,
+        context: ProductContext<'_, '_>,
     ) -> Check<Self> {
         let fields = fields
             .into_iter()
@@ -330,7 +507,7 @@ impl Payload {
         fields: Vec<Node>,
         kind: K,
         types: &declarations::Scope,
-        context: ProductContext,
+        context: ProductContext<'_, '_>,
     ) -> Check<Self> {
         let mut seen = std::collections::HashSet::new();
         let mut parts = Vec::with_capacity(fields.len());
@@ -354,7 +531,7 @@ impl Payload {
     }
 
     pub(super) fn plain(t: &Node, types: &declarations::Scope) -> Check<Ty> {
-        let mut iter = t.children().peekable();
+        let mut iter = super::super::super::aliases::after_path(t).peekable();
         let arg = iter.next_if(Ty::argument);
         if iter.next().is_some() {
             return Err(unsupported(t));
@@ -392,7 +569,13 @@ impl Payload {
         }
     }
 
-    fn view(&self, d: &mut Driver<'_>, arg: Data, site: &Node) -> Check<Data> {
+    pub(in super::super) fn view(
+        &self,
+        d: &mut Driver<'_>,
+        arg: Data,
+        site: &Node,
+        caller: Option<&Env>,
+    ) -> Check<Data> {
         match self {
             Self::Member(ty) => {
                 if matches!(ty.as_ref(), MemberType::Arrow(..)) && !arg.callable() {
@@ -410,11 +593,11 @@ impl Payload {
                 let items = xs
                     .iter()
                     .zip(types.iter())
-                    .map(|(x, t)| t.check(d, x.clone(), site))
+                    .map(|(x, t)| t.check(d, x.clone(), site, caller))
                     .collect::<Check<Vec<_>>>()?;
                 Ok(Data::Tuple(items.into()))
             }
-            Self::Record(types) => d.record_view(arg, types, site),
+            Self::Record(types) => d.record_view(arg, types, site, caller),
             _ => Err(unsupported(site)),
         }
     }
@@ -437,9 +620,10 @@ impl Driver<'_> {
 
     pub(super) fn packet(&mut self, id: usize, arg: Data, site: &Node) -> Check<Port> {
         let mut value = self.checked_payload(id, arg, site)?;
+        let terminal = self.effects.catalog.terminal(id);
         if let Some(
             HostOp::Rows(RowOp::Push | RowOp::Get) | HostOp::Hdf5(..) | HostOp::System(..),
-        ) = self.effects.catalog.terminal(id)
+        ) = terminal
         {
             // Freeze literals and lists in declaration order. Path values
             // already have a byte-list slot from Column::check.
@@ -450,17 +634,18 @@ impl Driver<'_> {
                 return Err(mismatch(site));
             };
             for (item, col) in Rc::make_mut(items).iter_mut().zip(cols.iter()) {
+                if col.headers() {
+                    // Column::check already pinned every header slot.
+                    continue;
+                }
                 let ColumnType::Leaf(ty) = col.ty else {
                     return Err(unsupported(site));
                 };
-                if !matches!(ty, Ty::Path(_)) {
+                if !matches!(ty, Ty::Path(_) | Ty::Bytes(_)) {
                     *item = self.typed_port(item.clone(), ty, site)?.data(Some(ty));
                 }
             }
-        } else if matches!(
-            self.effects.catalog.terminal(id),
-            Some(HostOp::File(FileOp::ReadChunk, _))
-        ) {
+        } else if matches!(terminal, Some(HostOp::File(FileOp::ReadChunk, _))) {
             let Data::Tuple(items) = &mut value else {
                 return Err(mismatch(site));
             };
@@ -472,7 +657,7 @@ impl Driver<'_> {
                 *item = self.typed_port(item.clone(), int, site)?.data(Some(int));
             }
         } else if matches!(
-            self.effects.catalog.terminal(id),
+            terminal,
             Some(HostOp::File(
                 FileOp::Store | FileOp::AmbientSet | FileOp::WriteAt,
                 ..
@@ -491,6 +676,9 @@ impl Driver<'_> {
         }
         if matches!(self.effects.catalog.ops[id].payload, Payload::From(..)) {
             return self.port(value, site);
+        }
+        if terminal.is_some() && matches!(&value, Data::Tuple(_)) {
+            return self.close_host_packet(value, site);
         }
         // Products have no observable tag. Reuse the immutable closure
         // layout, with the producing instruction as its dispatch key.
@@ -554,7 +742,7 @@ impl Driver<'_> {
     pub(super) fn checked_payload(&mut self, id: usize, arg: Data, site: &Node) -> Check<Data> {
         match &self.effects.catalog.ops[id].payload {
             p @ (Payload::Tuple(_) | Payload::Record(_) | Payload::Member(_)) => {
-                p.clone().view(self, arg, site)
+                p.clone().view(self, arg, site, None)
             }
             Payload::From(name, _) => {
                 if !self.matches_type(&arg, name) {
@@ -574,17 +762,23 @@ impl Driver<'_> {
         arg: Data,
         group: &Node,
         site: &Node,
+        header: bool,
     ) -> Check<Data> {
-        let Payload::Record(fields) = Payload::annotated_product(group, self.types_at(group))?
-        else {
+        let Payload::Record(fields) = Payload::annotated_product(group, self, header)? else {
             return Err(unsupported(group));
         };
-        self.record_view(arg, &fields, site)
+        self.record_view(arg, &fields, site, None)
     }
 
     // Give each producer the same declared shape. The bit and its
     // payload travel together through packing, forwarding and resume.
-    fn record_view(&mut self, arg: Data, types: &[(String, Column)], site: &Node) -> Check<Data> {
+    fn record_view(
+        &mut self,
+        arg: Data,
+        types: &[(String, Column)],
+        site: &Node,
+        caller: Option<&Env>,
+    ) -> Check<Data> {
         let Data::Record(None, fields) = arg else {
             return Err(mismatch(site));
         };
@@ -595,19 +789,20 @@ impl Driver<'_> {
                     // The check still contributes constraints, but any
                     // runtime conversion needs a live source register.
                     let gate = self.unless(pair.0.clone(), site)?;
-                    let value = t.check(self, pair.1.clone(), site)?;
+                    let value = t.check(self, pair.1.clone(), site, caller)?;
                     self.patch(gate);
                     Data::optional(pair.0.clone(), value)
                 }
                 Some(Data::Optional(_)) => return Err(mismatch(site)),
                 Some(value) => {
-                    let v = t.check(self, value.clone(), site)?;
+                    let v = t.check(self, value.clone(), site, caller)?;
                     if t.optional {
                         Data::optional(Data::literal(Value::Bit(true)), v)
                     } else {
                         v
                     }
                 }
+                None if t.optional && t.lacks_padding() => continue,
                 None if t.optional => {
                     let pad = t.filler(self, false)?;
                     Data::optional(Data::literal(Value::Bit(false)), pad)

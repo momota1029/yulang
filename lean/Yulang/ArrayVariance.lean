@@ -1,4 +1,5 @@
 import Yulang.CommonDeclaredNominalVariance
+import Yulang.CommonBoundCoalescing
 
 /-! §4b.1. Transport along an authorized constructor edge. An unobserved
 argument of a known phantom and an unknown variance have different meanings. -/
@@ -79,6 +80,29 @@ theorem sequence_iff (s t : Kind) (a b : Common.Ty) :
   rw [singleton_variance_exact]
   simp [allows, sequence, Variance.Rel]
 
+/-- §4b.1. Concatenation reads both established operands at one
+list type. Forgetting their constructor heads never forgets a fixed
+element type, including when the result has no later consumers. -/
+theorem append_iff (s t : Kind) (a b : Common.Ty) :
+    (∃ c, Transfer (allows s .list) sequence sequence
+        ⟨s.ctorIdx,[.value a]⟩ ⟨Kind.list.ctorIdx,[.value c]⟩ ∧
+      Transfer (allows t .list) sequence sequence
+        ⟨t.ctorIdx,[.value b]⟩ ⟨Kind.list.ctorIdx,[.value c]⟩) ↔ Common.Equivalent a b := by
+  simp only [sequence_iff, or_true, true_and]
+  constructor
+  · rintro ⟨c, left, right⟩
+    exact Common.equivalent_trans left (Common.equivalent_symm right)
+  · intro same
+    exact ⟨b, same, Common.equivalent_refl b⟩
+
+open CommonBoundCoalescing in
+/-- §6.5. A pair of open constructions can instead supply their
+lower bounds together, preserving every element on both sides. -/
+theorem append_bounds_iff (xs ys : List Common.Ty) (a : Common.Ty) :
+    Common.Subtype (joinTypes (xs ++ ys)) a ↔
+      Common.Subtype (joinTypes xs) a ∧ Common.Subtype (joinTypes ys) a := by
+  rw [joinTypes_le_iff, joinTypes_le_iff, joinTypes_le_iff, List.forall_mem_append]
+
 /-- Join the producer heads, starting from a literal's lower bound. -/
 def lower (sources : List Kind) := sources.foldr join .array
 
@@ -90,6 +114,75 @@ theorem lower_le (sources : List Kind) (k : Kind) :
     change allows (join s (lower ss)) k = true ↔ _
     rw [join_le, ih]
     simp
+
+/-- §6.5. An outer construction may share one sequence type for
+established inner values exactly when their fixed element types
+are pairwise equivalent. The head may forget array to list. -/
+theorem shared_sequence_iff (xs : List (Kind × Common.Ty)) :
+    (∃ k : Kind, ∃ c : Common.Ty, ∀ x ∈ xs,
+      Transfer (allows x.1 k) sequence sequence
+        ⟨x.1.ctorIdx,[.value x.2]⟩ ⟨k.ctorIdx,[.value c]⟩) ↔
+      ∀ x ∈ xs, ∀ y ∈ xs, Common.Equivalent x.2 y.2 := by
+  simp only [sequence_iff]
+  constructor
+  · rintro ⟨k, c, h⟩ x hx y hy
+    exact Common.equivalent_trans (h x hx).2 (Common.equivalent_symm (h y hy).2)
+  · intro h
+    cases xs with
+    | nil => exact ⟨.array, .bottom, by simp⟩
+    | cons x xs =>
+      exact ⟨.list, x.2, fun y hy => ⟨.inr rfl, h y hy x (by simp)⟩⟩
+
+/-- A sequence head can reach another through hidden ports. The invariant
+element obligations are checked separately, as in `sequence_iff`. -/
+inductive HeadPath {ι : Type} (edge : ι → ι → Prop) : ι → ι → Prop where
+  | refl (i) : HeadPath edge i i
+  | step {i j k} : HeadPath edge i j → edge j k → HeadPath edge i k
+
+/-- An index consumes either head. On a component with no other fixed
+internal heads, retaining the directed paths between visible ports is
+exact for all assignments of the visible heads. -/
+theorem indexed_projection {ι : Type} (edge : ι → ι → Prop)
+    (visible : ι → Prop) (heads : ι → Kind) :
+    (∃ assign : ι → Kind, (∀ i, visible i → assign i = heads i) ∧
+      (∀ i j, edge i j → allows (assign i) (assign j) = true)) ↔
+    ∀ i j, visible i → visible j → HeadPath edge i j →
+      allows (heads i) (heads j) = true := by
+  constructor
+  · rintro ⟨assign, agrees, respects⟩ i j vi vj path
+    rw [← agrees i vi, ← agrees j vj]
+    clear vi vj
+    induction path with
+    | refl => simp [allows]
+    | @step j k _ e ih =>
+      have next := respects j k e
+      simp only [allows, decide_eq_true_eq] at ih next ⊢
+      rcases next with h | h
+      · rw [← h]
+        exact ih
+      · exact .inr h
+  · intro projected
+    classical
+    let forced (j : ι) := ∃ i, visible i ∧ HeadPath edge i j ∧ heads i = .list
+    refine ⟨fun j => if forced j then .list else .array, ?_, ?_⟩
+    · intro j vj
+      dsimp only
+      split
+      · next h =>
+        obtain ⟨i,vi,path,hi⟩ := h
+        have ok := projected i j vi vj path
+        cases hj : heads j <;> simp_all [allows]
+      · next h =>
+        cases hj : heads j with
+        | array => rfl
+        | list => exact False.elim (h ⟨j, vj, .refl j, hj⟩)
+    · intro i j e
+      have forward : forced i → forced j := by
+        rintro ⟨k,vk,path,hk⟩
+        exact ⟨k,vk,.step path e,hk⟩
+      by_cases h : forced i
+      · simp [h, forward h, allows]
+      · by_cases k : forced j <;> simp [h, k, allows]
 
 /-- The element predicate includes the invariant demands and construction
 boundaries. It may depend on the sources and uses, but not on the head
@@ -121,5 +214,53 @@ theorem reopen (seen more uses : List Kind) (elem : Common.Ty → Prop) (k : Kin
       (∀ s ∈ lower seen :: more, allows s k = true) := by
     rw [List.forall_mem_append, List.forall_mem_cons, lower_le]
   exact and_congr_left' heads
+
+/-- §3c.6, §4b.1. Copying a sequence into a new location allows
+independent choices of the two heads. The element obligations of the
+source and of every later use of the location need one common solution.
+The destination predicate is assumed to respect type equivalence. -/
+theorem copy_iff (seen reads writes uses : List Kind) (src dst : Common.Ty → Prop)
+    (respect : ∀ {a b}, Common.Equivalent a b → dst b → dst a) :
+    (∃ k j a b, Solution seen reads src k a ∧ Solution writes uses dst j b ∧
+      Transfer (allows k j) sequence sequence ⟨k.ctorIdx,[.value a]⟩ ⟨j.ctorIdx,[.value b]⟩) ↔
+    (∀ r ∈ reads, allows (lower seen) r = true) ∧
+    (∀ u ∈ uses, allows (lower (lower seen :: writes)) u = true) ∧
+    ∃ a, src a ∧ dst a := by
+  constructor
+  · rintro ⟨k,j,a,b,first,second,copy⟩
+    obtain ⟨head,same⟩ := (sequence_iff k j a b).mp copy
+    have fromSource : allows (lower seen) j = true := by
+      rcases head with rfl | rfl
+      · exact (lower_le seen k).mpr first.1
+      · simp [allows]
+    have next : Solution (lower seen :: writes) uses dst j a :=
+      ⟨List.forall_mem_cons.mpr ⟨fromSource,second.1⟩,second.2.1,respect same second.2.2⟩
+    exact ⟨((literal_iff _ _ _ _).mp ⟨k,first⟩).1,
+      ((literal_iff _ _ _ _).mp ⟨j,next⟩).1,a,first.2.2,next.2.2⟩
+  · rintro ⟨read,write,a,first,second⟩
+    let j := lower (lower seen :: writes)
+    have inputs := (lower_le (lower seen :: writes) j).mp (by simp [j, allows])
+    obtain ⟨edge,rest⟩ := List.forall_mem_cons.mp inputs
+    exact ⟨lower seen,j,a,a,
+      ⟨(lower_le seen _).mp (by simp [allows]),read,first⟩, ⟨rest,write,second⟩,
+      (sequence_iff _ _ _ _).mpr ⟨by simpa [allows] using edge,Common.equivalent_refl _⟩⟩
+
+open CommonBoundCoalescing in
+/-- §4b.1, §6.5. An indexed replacement contributes one lower bound
+to an open element. Checking that bound together with the original
+elements is exact for a shared type covering both snapshots. This is
+a statement about types at a valid index, prior to representation. -/
+theorem indexed_write_iff (xs : List Common.Ty) (i : Nat) (valid : i < xs.length)
+    (v a : Common.Ty) :
+    Common.Subtype (joinTypes (v :: xs)) a ↔
+      Common.Subtype (joinTypes xs) a ∧ Common.Subtype (joinTypes (xs.set i v)) a := by
+  rw [joinTypes_le_iff, joinTypes_le_iff, joinTypes_le_iff, List.forall_mem_cons]
+  constructor
+  · rintro ⟨new, old⟩
+    refine ⟨old, fun x hx => ?_⟩
+    rcases List.mem_or_eq_of_mem_set hx with prior | rfl
+    · exact old x prior
+    · exact new
+  · exact fun h => ⟨h.2 _ (List.mem_set valid _), h.1⟩
 
 end Yulang.ArrayVariance

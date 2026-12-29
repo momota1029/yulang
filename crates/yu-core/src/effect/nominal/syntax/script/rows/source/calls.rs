@@ -20,6 +20,9 @@ impl Graph {
         let mut result = if op == Op::Encode {
             // The VM slot holds the representation, not the public type.
             products::opaque(self, text::BYTES, true)
+        } else if op == Op::Rows {
+            let row = output(Base::Str);
+            self.list(row, true)
         } else if let [ty] = outputs {
             output(*ty)
         } else {
@@ -37,6 +40,13 @@ impl Graph {
             self.require(range, Bound::RANGE);
             let row = self.row();
             result = self.arrow(range, result, row);
+            &inputs[..1]
+        } else if op == Op::Project {
+            let field_list = self.port();
+            self.pin_list(field_list, Bound::scalar(Base::Str), false);
+            let table = self.list(field_list, false);
+            let latent = self.row();
+            result = self.arrow(table, result, latent);
             &inputs[..1]
         } else {
             inputs
@@ -61,6 +71,7 @@ impl Source<'_, '_> {
         let input = self.g.callable(f).input;
         let optional = self.g.automatic.contains(&input);
         let mut fields = Product::new();
+        let mut sites = Product::new();
         let mut args = Vec::new();
         let mut early = 0;
         // §3.3: f() supplies one positional unit, so even a domain
@@ -71,7 +82,11 @@ impl Source<'_, '_> {
         for (index, (key, arg)) in call.items.into_iter().enumerate() {
             if let Some(name) = key {
                 let value = self.actual(&arg, now)?;
-                fields.entry(Field::Name(name)).or_insert(value);
+                let key = Field::Name(name);
+                if self.g.has_casts() {
+                    sites.entry(key.clone()).or_insert((value, arg));
+                }
+                fields.entry(key).or_insert(value);
             } else {
                 let (value, row) = self.computation(|s, r| s.actual(&arg, r))?;
                 early += usize::from(index < call.named_end);
@@ -81,10 +96,13 @@ impl Source<'_, '_> {
         if call.named_end != 0 {
             let record = self.g.port();
             self.g.product(record, fields, true);
+            self.g.construction_fields(record, sites);
+            let record = self.g.constructor_record(record, input);
             f = self.g.call_from_source(f, record, None, now, tail);
             for (index, (value, row, site)) in args.into_iter().enumerate() {
                 let callee = f;
-                f = self.g.call_from_source(f, value, row, now, tail);
+                let input = self.g.constructor_argument(callee, value, &site);
+                f = self.g.call_from_source(f, input, row, now, tail);
                 self.g.argument_site(callee, &site);
                 if index < early {
                     let formal = self.g.callable(callee).input;
@@ -100,7 +118,10 @@ impl Source<'_, '_> {
         // also rules out insertion, independently of the actual argument.
         // Keep the result connected: an omission probe would otherwise
         // have to solve consumers (e.g. comparisons) without their input.
-        if !optional && (self.g.locals.contains_key(&f) || self.g.record_kind(input) == Some(false))
+        if !optional
+            && (self.g.locals.contains_key(&f)
+                || self.g.record_kind(input) == Some(false)
+                || self.g.invariant_input(input))
         {
             return Some(self.g.positions(f, args, now, false, tail));
         }
@@ -113,6 +134,7 @@ impl Source<'_, '_> {
             return Some(self.g.positions(f, args, now, !record, tail));
         }
         let result = self.g.port();
+        self.g.await_method(result);
         self.g.pending_calls.push(defaults::Pending {
             site: tail.clone(),
             input,
@@ -120,6 +142,7 @@ impl Source<'_, '_> {
             args,
             now,
             result,
+            block_draws: Vec::new(),
         });
         Some(result)
     }
@@ -152,7 +175,7 @@ impl Driver<'_> {
                 _ => Some(false),
             };
         }
-        self.probe_record(env, |src, now| src.actual(node, now))
+        self.probe_record(env, node, |src, now| src.actual(node, now))
     }
 
     pub(in super::super::super) fn record_group(
@@ -163,15 +186,17 @@ impl Driver<'_> {
         if let Group::Operand([n]) = &group {
             return self.record_argument(env, n);
         }
-        self.probe_record(env, |src, now| src.group(group, now))
+        let site = group.first()?;
+        self.probe_record(env, site, |src, now| src.group(group, now))
     }
 
     fn probe_record(
         &self,
         env: &Env,
+        site: &Node,
         query: impl FnOnce(&mut Source<'_, '_>, Id) -> Option<Id>,
     ) -> Option<bool> {
-        let (g, value) = self.probe(env, query)?;
+        let (g, value) = self.probe(env, site, query)?;
         g.record_kind(value)
     }
 
@@ -184,7 +209,7 @@ impl Driver<'_> {
         callee: &Data,
         tail: &Node,
     ) -> Option<std::collections::HashSet<Node>> {
-        let (g, _) = self.probe(env, |src, now| {
+        let (g, _) = self.probe(env, tail, |src, now| {
             src.schedule.shape_only = true;
             let f = src.global(callee, None)?;
             src.c_call(f, tail, now)
@@ -200,19 +225,20 @@ impl Driver<'_> {
     pub(super) fn probe(
         &self,
         env: &Env,
+        site: &Node,
         query: impl FnOnce(&mut Source<'_, '_>, Id) -> Option<Id>,
     ) -> Option<(Graph, Id)> {
-        let mut g = Graph::with_casts(self);
+        let mut g = Graph::with_casts(self, site);
         let now = g.row();
         let mut schedule = Schedule::default();
         let mut dots = Vec::new();
         let mut params = HashMap::new();
-        for (name, v) in &env.names {
+        for (name, v) in env.names.iter() {
             let id = match v {
                 Data::Function(f) if let Some(s) = f.inferred.get() => s.instantiate(&mut g),
                 _ => g.constant(v).unwrap_or_else(|| g.port()),
             };
-            params.insert(name.clone(), id);
+            params.insert(name.to_owned(), id);
         }
         let locals = HashMap::new();
         let mut src = Source {

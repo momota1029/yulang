@@ -50,6 +50,30 @@ theorem paired (ids : List I) (label : I → A) (value : I → B) :
   | nil => rfl
   | cons _ _ ih => simp [ih]
 
+-- The right table has positions J and keys K. On keys selected by the
+-- caller, lookup is a right inverse for its key column. Extra fields
+-- therefore agree with their keyed values, in left-hand order. The same
+-- statement covers observation -> primary when several keys coincide.
+theorem attachFields (ids : List I) (label : I → A) (key : I → K)
+    (lookup : K → J) (rightKey : J → K) (field : K → B)
+    (hit : ∀ i ∈ ids, rightKey (lookup (key i)) = key i) :
+    (ids.map label).zip (((ids.map key).map lookup).map (field ∘ rightKey)) =
+      ids.map (fun i => (label i, field (key i))) := by
+  rw [List.map_map, List.map_map, paired]
+  apply List.map_congr_left
+  intro i hi
+  simp [hit i hi]
+
+-- A second selection after alignment must follow the same source
+-- positions as a direct join, with no distinctness premise on the
+-- primary positions. The sample ID always comes from the observation.
+theorem projectPrimary (obs : List I) (sampleId : I → A)
+    (primary : I → J) (row : J → B) :
+    (obs.map sampleId).zip ((obs.map primary).map row) =
+      obs.map (fun i => (sampleId i, row (primary i))) := by
+  rw [List.map_map, paired]
+  rfl
+
 theorem assayRows (rs : List I) (cs : List J) (anno : I → B) (assay : I → J → A) :
     (rs.map anno).zip (block rs cs assay) =
     rs.map (fun i => (anno i, cs.map (assay i))) :=
@@ -175,5 +199,43 @@ theorem collect_congr (ks : List K) (rs : List I) (cs : List J)
   exact agree cs _ _ (h k hk i hi)
 
 end Views
+
+section Figures
+
+-- Exact identities for the sampled curve and the loading plots.
+-- The sampler supplies three normalized weights; the fourth is the
+-- complement. This is one coordinate, so the same result holds for y.
+variable {F : Type} [Lean.Grind.CommRing F]
+
+def outlineSample (u v w a b c d : F) : F :=
+  b + (u * (a - b) + v * (c - b) + w * (d - b))
+
+theorem outlineAffine (u v w a b c d scale shift : F) :
+    outlineSample u v w (scale*a + shift) (scale*b + shift)
+        (scale*c + shift) (scale*d + shift) =
+      scale * outlineSample u v w a b c d + shift := by
+  unfold outlineSample
+  grind
+
+private theorem sumShares (xs : List F) (factor : F) :
+    (xs.map (fun x => x*x*factor)).sum =
+    (xs.map (fun x => x*x)).sum * factor := by
+  induction xs with
+  | nil => simp only [List.map_nil, List.sum_nil]; grind
+  | cons x xs ih => simp only [List.map_cons, List.sum_cons, ih]; grind
+
+-- The order after ranking is given. Only a nonzero full-column
+-- denominator with an inverse is assumed, independent of the cut.
+theorem loadingCoverage (shown rest : List F) (inv : F)
+    (normalized : ((shown ++ rest).map (fun x => x*x)).sum * inv = 1) :
+    (shown.map (fun x => x*x*(100*inv))).sum +
+      (rest.map (fun x => x*x*(100*inv))).sum = 100 := by
+  letI : Std.Associative (fun x y : F => x + y) := ⟨by intros; grind⟩
+  letI : Std.LeftIdentity (fun x y : F => x + y) (0 : F) := {}
+  letI : Std.LawfulLeftIdentity (fun x y : F => x + y) (0 : F) := ⟨by intro; grind⟩
+  rw [← List.sum_append, ← List.map_append, sumShares]
+  grind
+
+end Figures
 
 end Yulang.Bioc

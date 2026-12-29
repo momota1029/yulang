@@ -4,7 +4,7 @@ use super::{Check, Data, Node, Step, identifier, mismatch};
 use crate::recursive::branch::lists::Op;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Container {
     List,
     Array,
@@ -98,7 +98,7 @@ pub(super) struct Uses {
 }
 
 impl Uses {
-    fn sequence_register(data: &Data) -> Option<usize> {
+    pub(super) fn sequence_register(data: &Data) -> Option<usize> {
         match data {
             Data::Sequence(i) => Some(*i),
             Data::Columns(cols) if !cols.is_empty() => Some(cols[0]),
@@ -106,14 +106,33 @@ impl Uses {
         }
     }
 
+    // Whole-list copies of a packet array may repack every element.
+    // Its length slot still has an ordinary Set edge from the source,
+    // including across a snapshot. Slices compute a new length.
+    fn head_register(data: &Data) -> Option<usize> {
+        match data {
+            Data::Segments(parts) => Some(parts.last()?.end),
+            _ => Self::sequence_register(data),
+        }
+    }
+
+    pub(super) fn observe(&mut self, id: usize, site: Node, supplied_list: bool, required: bool) {
+        if required {
+            self.arrays.push((id, site));
+        }
+        if supplied_list {
+            self.lists.insert(id);
+        }
+    }
+
     pub(super) fn retain_list_view(&mut self, data: &Data) {
-        if let Some(id) = Self::sequence_register(data) {
+        if let Some(id) = Self::head_register(data) {
             self.lists.insert(id);
         }
     }
 
     pub(super) fn annotation(&mut self, data: &Data, ty: &Node, site: &Node, binding: bool) {
-        let Some(id) = Self::sequence_register(data) else {
+        let Some(id) = Self::head_register(data) else {
             return;
         };
         match identifier(ty).as_deref() {

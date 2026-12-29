@@ -1,10 +1,11 @@
 //! §7.1. Keep the resolved declaration order. Inspection and execution
 //! share the same schemes, including after the module closes weak ports.
-use super::super::binders;
+use super::super::{binders, modules};
 use super::*;
 
-pub(super) enum Export {
-    Global(String),
+pub(super) enum Export<'a> {
+    Global(std::borrow::Cow<'a, str>),
+    Deferred(usize),
     Method(Rc<bindings::Definition>),
 }
 
@@ -15,7 +16,7 @@ impl Driver<'_> {
         &self,
         owner: &str,
         item: &Node,
-        exports: &mut Vec<(String, Export)>,
+        exports: &mut Vec<(String, Export<'_>)>,
     ) -> Check<()> {
         let mut members: Vec<_> = self
             .methods
@@ -50,27 +51,25 @@ impl Data {
     }
 }
 
-pub(in super::super) fn public_name(
-    item: &Node,
-    name: &str,
-    at: Option<super::super::modules::At<'_>>,
+pub(super) fn public_name(
+    visible: bool,
+    name: impl AsRef<str> + Into<String>,
+    at: modules::At<'_>,
 ) -> Option<String> {
-    if name == "_" || !public(item) {
+    if !visible || name.as_ref() == "_" {
         return None;
     }
-    match at {
-        Some(at) => at.public_name(name),
-        None => Some(name.to_owned()),
+    if at.link.flat {
+        Some(name.into())
+    } else {
+        at.public_name(name.as_ref())
     }
 }
 
 pub(in super::super) fn public(item: &Node) -> bool {
     item.kind() == K::BindingStatement
-        && item.first_child().is_some_and(|header| {
-            matches!(
-                tokens(&header).next().map(|t| t.kind()),
-                Some(K::PubKw | K::OurKw)
-            )
+        && modules::binding_header(&item.green()).is_some_and(|header| {
+            matches!(spellings(header).next(), Some((K::PubKw | K::OurKw, _)))
         })
 }
 
@@ -92,20 +91,103 @@ pub(super) fn snapshot(item: &Node, env: &Env, public: &mut Vec<(String, Data)>)
 
 pub(super) type Public = Vec<(String, Option<Arc<Scheme>>)>;
 
+type Entries = Vec<(String, Arc<Scheme>)>;
+
+// The display report owns the declaration strings. A deferred edit also
+// returns a Script, whose slice API needs a second independent set of
+// strings only on first access. Keep its names together until then.
+#[derive(Default)]
+pub(super) struct Signatures {
+    ready: std::cell::OnceCell<Entries>,
+    packed: std::cell::Cell<Option<Box<Packed>>>,
+}
+
+struct Packed {
+    names: String,
+    ends: Vec<(usize, Arc<Scheme>)>,
+}
+
+impl Signatures {
+    pub(super) fn entries(&self) -> &[(String, Arc<Scheme>)] {
+        self.ready.get_or_init(|| {
+            let Some(packed) = self.packed.take() else {
+                return Vec::new();
+            };
+            let Packed { names, ends } = *packed;
+            let mut start = 0;
+            ends.into_iter()
+                .map(|(end, scheme)| {
+                    let name = names[start..end].to_owned();
+                    start = end;
+                    (name, scheme)
+                })
+                .collect()
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) fn ready(&self) -> bool {
+        self.ready.get().is_some()
+    }
+}
+
 pub(super) fn finish(
     public: Public,
     stored: &rows::Store,
     mut report: Option<&mut Types>,
-) -> Vec<(String, Arc<Scheme>)> {
+    deferred: bool,
+) -> Signatures {
+    if let Some(types) = report.as_deref_mut() {
+        types.reserve(public.len());
+        if deferred && !public.is_empty() {
+            let mut packed = Packed {
+                names: String::with_capacity(public.iter().map(|(name, _)| name.len()).sum()),
+                ends: Vec::with_capacity(public.len()),
+            };
+            for (name, slot) in public {
+                let scheme = slot.and_then(|s| stored.public(s));
+                let text = render(&scheme, packed.ends.last(), types);
+                if let Some(s) = scheme {
+                    packed.names.push_str(&name);
+                    packed.ends.push((packed.names.len(), s));
+                }
+                types.push((name, text));
+            }
+            return Signatures {
+                packed: std::cell::Cell::new(Some(Box::new(packed))),
+                ..Default::default()
+            };
+        }
+    }
     let mut inferred = Vec::with_capacity(public.len());
     for (name, slot) in public {
         let scheme = slot.and_then(|s| stored.public(s));
         if let Some(types) = report.as_deref_mut() {
-            types.push((name.clone(), scheme.as_ref().map(ToString::to_string)));
+            types.push((name.clone(), render(&scheme, inferred.last(), types)));
         }
         if let Some(s) = scheme {
             inferred.push((name, s));
         }
     }
-    inferred
+    Signatures {
+        ready: std::cell::OnceCell::from(inferred),
+        ..Default::default()
+    }
+}
+
+// Adjacent exports often have the same interned scheme. Compare the
+// final public interfaces while both are still live.
+fn render<K>(
+    scheme: &Option<Arc<Scheme>>,
+    previous: Option<&(K, Arc<Scheme>)>,
+    types: &Types,
+) -> Option<String> {
+    let scheme = scheme.as_ref()?;
+    if let Some((_, prev)) = previous
+        && Arc::ptr_eq(prev, scheme)
+        && let Some((_, Some(rendered))) = types.last()
+    {
+        return Some(rendered.clone());
+    }
+    Some(scheme.to_string())
 }

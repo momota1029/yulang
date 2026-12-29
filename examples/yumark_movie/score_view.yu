@@ -1,0 +1,19 @@
+use std::mark::movie::*
+use std::mark::score::*
+
+my theme = melody(root=62,[0,7,3,10,7,14,12,7])
+my voices = canon 3 2 theme
+
+write_movie(bpm=120,hosts=false,manuscript::get())
+
+...
+
+\scene:
+    \piano_roll(theme)
+
+\perform(theme)
+
+\scene:
+    \clock(voices)
+
+\perform_all(voices)

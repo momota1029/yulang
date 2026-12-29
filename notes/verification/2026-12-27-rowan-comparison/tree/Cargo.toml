@@ -1,0 +1,17 @@
+[package]
+name = "yu-index-tree"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[features]
+shared-index = ["dep:once_cell"]
+index-counters = ["shared-index"]
+
+[dependencies]
+once_cell = { version = "1", optional = true }
+smallvec = { version = "1", features = ["union"] }
+smol_str = "0.3"
+text-size = "1"

@@ -6,12 +6,16 @@ use bindings::Param;
 #[derive(Default)]
 pub(super) struct Methods {
     read: Option<u32>,
+    get: Option<u32>,
     run: Option<u32>,
 }
 
 #[derive(Clone, Copy)]
 enum Method {
+    // Read takes only a receiver. Get is the curried method and
+    // consumes a further unit before the same read can take place.
     Read,
+    Get,
     Run,
 }
 
@@ -22,6 +26,10 @@ impl Compiler<'_> {
         }
         let id = self.reference_method(Method::Read)?;
         Ok(self.call(dst, Src::Function(id), &[r]))
+    }
+
+    pub(super) fn reference_get(&mut self) -> Check<u32> {
+        self.reference_method(Method::Get)
     }
 
     pub(super) fn reference_run(&mut self) -> Check<u32> {
@@ -61,6 +69,7 @@ impl Compiler<'_> {
     fn reference_method(&mut self, how: Method) -> Check<u32> {
         let previous = match how {
             Method::Read => self.references.read,
+            Method::Get => self.references.get,
             Method::Run => self.references.run,
         };
         if let Some(id) = previous {
@@ -83,7 +92,7 @@ impl Compiler<'_> {
                 c.top = dst;
                 let run = c.project(dst, cell, Projection::Named("run".into()));
                 let value = match how {
-                    Method::Read => c.first_value(run)?,
+                    Method::Read | Method::Get => c.first_value(run)?,
                     Method::Run => c.call(dst, run, &[actual]),
                 };
                 c.place(dst, value);
@@ -94,7 +103,7 @@ impl Compiler<'_> {
             }
             c.top = dst;
             let result = match how {
-                Method::Read => c.produce(dst, Instr::Load(dst, cell)),
+                Method::Read | Method::Get => c.produce(dst, Instr::Load(dst, cell)),
                 Method::Run => {
                     let current = c.produce(dst, Instr::Load(dst, cell));
                     let value = c.call(dst, actual, &[current]);
@@ -111,6 +120,7 @@ impl Compiler<'_> {
         })?;
         match how {
             Method::Read => self.references.read = Some(id),
+            Method::Get => self.references.get = Some(id),
             Method::Run => self.references.run = Some(id),
         }
         Ok(id)

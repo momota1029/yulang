@@ -3,6 +3,14 @@
 use super::*;
 use crate::method::demand::{Bounds, Demand, Requirements};
 
+mod inputs;
+
+pub(super) enum OperatorShapes {
+    Conflict,
+    Rebuild,
+    Closed(shape::Classes),
+}
+
 // Associated results must be introduced before their uses, including
 // when delayed dot resolution discovered the producer last.
 pub(super) fn ordered(mut roles: Vec<Requirement>) -> Option<Vec<Requirement>> {
@@ -90,6 +98,27 @@ impl Graph {
         })
     }
 
+    // §6.3. Record a number only along paths consisting entirely of
+    // numeric literals, exact annotations and primitive operations.
+    // A lower bound alone could also receive a variable when calls
+    // close, so the ordinary operator solver still owns every demand.
+    pub(super) fn closed_arithmetic(&self, a: Id, b: Id, op: Arithmetic) -> Option<Base> {
+        let operand = |i: Id| {
+            let p = &self.ports[i];
+            if !p.annotated {
+                return p.closed_number;
+            }
+            let base = p.lower.scalars.sole_atom()?;
+            (base.below(Base::Float) && p.lower == Bound::scalar(base)).then_some(base)
+        };
+        let lower = Bound::scalar(operand(a)?).join(Bound::scalar(operand(b)?));
+        match op {
+            Arithmetic::Eq => None,
+            Arithmetic::Div => lower.join(Bound::scalar(Base::Rat)).scalars.sole_atom(),
+            _ => lower.scalars.sole_atom(),
+        }
+    }
+
     // A literal can select the comparison domain immediately. A Fold
     // item (e.g. any xs) can supply the same evidence after shape closure.
     pub(in super::super) fn comparison(&mut self, a: Id, b: Id, order_site: Option<Node>) -> Id {
@@ -131,14 +160,14 @@ impl Graph {
     // Discover operand shapes without using the dictionary itself.
     // A product lower need not impose its shape on the other operand.
     // List append alone has an independent invariant-center equation.
-    pub(super) fn split_operator_bounds(&mut self) -> Option<()> {
+    pub(super) fn split_operator_bounds(&mut self) -> Option<OperatorShapes> {
         if self.operators.is_empty()
             || (self.products.is_empty() && self.variants.is_empty() && self.lists.is_empty())
         {
-            return Some(());
+            return Some(OperatorShapes::Rebuild);
         }
         // All edges in this pass refer to the existing dense ports.
-        // Derived equality adds premises but no new pending edges.
+        // Eq can later reconnect bounds, without creating new ports.
         let mut carriers = vec![None; self.ports.len()];
         for &(i, _, op) in &self.operators {
             carriers[i] = Some(op);
@@ -157,7 +186,7 @@ impl Graph {
                 && mixed.is_empty()
                 && self.operators.iter().all(|d| d.2 == Arithmetic::Add)
             {
-                return Some(());
+                return Some(OperatorShapes::Rebuild);
             }
         }
         let mut shapes = shape::Classes::new(
@@ -171,11 +200,37 @@ impl Graph {
             .iter()
             .copied()
             .filter(|(_, t)| carriers[*t].is_none());
-        shapes.close_stream(edges, &self.spreads)?;
+        if shapes.close_stream(edges.clone(), &self.spreads).is_none() {
+            // A failed operator probe can already witness competing
+            // item contracts, independently of the skipped carriers.
+            // Restore any boundaries before diagnosing such a clash.
+            if self.lists.is_empty() {
+                return None;
+            }
+            if self.has_top {
+                shapes = self.initial_shapes();
+                if shapes.close_stream(edges, &self.spreads).is_some() {
+                    return None;
+                }
+            }
+            shapes.compress();
+            if self.sequence_join_conflict(&shapes) {
+                return Some(OperatorShapes::Conflict);
+            }
+            // An append may be the only path from a supplied element
+            // to an invalid field read. Follow the full pending stream.
+            self.product_error = self.append_product_conflict(&carriers);
+            return self
+                .product_error
+                .as_ref()
+                .map(|_| OperatorShapes::Conflict);
+        }
+        let initial = self.pending.len();
         if self.operators.iter().any(|d| d.2 == Arithmetic::Eq) {
             self.equality_bounds(&mut shapes, &carriers)?;
             self.select_equality(&shapes, &mut carriers);
         }
+        let reconnected = self.pending.len() != initial;
         self.pending.retain(|&(s, t)| {
             if let Some(op) = carriers[t]
                 && match shapes.head(s) {
@@ -189,7 +244,32 @@ impl Graph {
             }
             true
         });
-        Some(())
+        // The probe omits fixed any fields. Spreads can relay child
+        // equations, and Eq may reconnect bounds or change the filter.
+        // In those cases close the final stream in its original order.
+        if self.has_top
+            || !self.spreads.is_empty()
+            || reconnected
+            || self
+                .operators
+                .iter()
+                .any(|&(i, _, _)| carriers[i].is_none())
+        {
+            return Some(OperatorShapes::Rebuild);
+        }
+        // The final stream differs only by the retained carrier edges.
+        // Here later consumers observe heads and class equality, never
+        // which leaf happens to represent an equivalence class.
+        let retained = self
+            .pending
+            .iter()
+            .copied()
+            .filter(|&(_, t)| carriers[t].is_some());
+        Some(
+            shapes
+                .with_leaf_edges(retained)
+                .map_or(OperatorShapes::Rebuild, OperatorShapes::Closed),
+        )
     }
 
     pub(super) fn resolve_operators(&mut self) -> Option<bool> {
@@ -201,41 +281,54 @@ impl Graph {
         }
         // Collect lower evidence once per component. Never add the
         // precision floor of division as evidence for its own receiver.
-        let mut edges = self
-            .ports
-            .iter_mut()
-            .map(|p| std::mem::take(&mut p.before))
-            .collect::<Vec<_>>();
         let mut divisions = HashMap::new();
         for &(carrier, out, op) in &self.operators {
             if op == Arithmetic::Div {
                 divisions.insert(out, carrier);
-                edges[out].push(carrier);
+                self.ports[out].before.push(carrier);
             }
         }
-        let scc = partition(&edges, std::iter::empty());
+        let scc = inputs::Inputs::new(self);
         for &out in divisions.keys() {
-            edges[out].pop();
+            self.ports[out].before.pop();
         }
-        let mut live = vec![false; scc.members.len()];
+        // Interface seeds see only the written structure. Only a
+        // structured lower bound enables mark_interface to follow
+        // value predecessors, so hide those lists just in that case.
+        let mut hidden = self.rows.empty_buffer();
+        if !self.product_bounds.is_empty() {
+            hidden.extend(self.ports.iter_mut().map(|p| std::mem::take(&mut p.before)));
+        }
+        // One extra slot records seeds outside the operator inputs.
+        let mut live = vec![false; scc.members.len() + 1];
         let shared = shared::Ports::new(self)
             .leaves
             .into_iter()
             .collect::<HashSet<_>>();
-        let mut structured = vec![false; scc.members.len()];
+        let mut structured = vec![false; live.len()];
+        // Lifting an already computed number adds an input port, but
+        // does not introduce a variable shared by its consumers.
         self.mark_interface(
             self.members.iter().chain(&self.projections).copied(),
             |i, pos| {
-                if !pos && !self.ports[i].annotated && !shared.contains(&i) {
-                    live[scc.index[i]] = true;
+                if !pos
+                    && !self.ports[i].annotated
+                    && self.ports[i].closed_number.is_none()
+                    && !shared.contains(&i)
+                {
+                    live[scc.seed(i)] = true;
                 }
             },
         );
+        for (port, before) in self.ports.iter_mut().zip(hidden.drain(..)) {
+            port.before = before;
+        }
+        drop(hidden);
         for &(_, _, item) in &self.elements {
-            live[scc.index[item]] = true;
+            live[scc.seed(item)] = true;
         }
         for &target in self.product_bounds.keys() {
-            structured[scc.index[target]] = true;
+            structured[scc.seed(target)] = true;
         }
         let numeric = Bound::scalar(Base::Float);
         let mut bounds = vec![Bound::default(); scc.members.len()];
@@ -261,7 +354,7 @@ impl Graph {
                         }
                     }
                 }
-                for &k in &edges[j] {
+                for &k in &self.ports[j].before {
                     let source = scc.index[k];
                     lower = lower.join(bounds[source]);
                     if !self.ports[j].annotated {
@@ -271,9 +364,6 @@ impl Graph {
                 }
             }
             bounds[i] = lower;
-        }
-        for (port, before) in self.ports.iter_mut().zip(edges) {
-            port.before = before;
         }
         for (a, b, order_site) in std::mem::take(&mut self.comparisons) {
             if !self.leaf(a) || !self.leaf(b) {
@@ -315,6 +405,7 @@ impl Graph {
                     && (self.ports[receiver].upper.is_some()
                         || (self.members.is_empty() && self.projections.is_empty()))
                 {
+                    self.blame_reference_operator(receiver);
                     return Some(false);
                 }
                 self.request(receiver, out, op);
@@ -422,4 +513,30 @@ impl Graph {
             }
         }
     }
+}
+
+#[test]
+fn operator_edges_can_use_and_release_a_discarded_row_buffer() {
+    let mut g = Graph::default();
+    let a = g.row();
+    let b = g.row();
+    g.include(a, b);
+    let carrier = g.literal(Bound::scalar(Base::Int));
+    let out = g.port();
+    g.request(carrier, out, Arithmetic::Div);
+    let mut snapshot = g.snapshot();
+    snapshot.rows.reserve(8);
+    let storage = snapshot.rows.as_ptr();
+    drop(snapshot);
+    assert_eq!(g.resolve_operators(), Some(true));
+    // Only the permanent numeric edge remains. The temporary edge was
+    // removed, and neither edge was written to a live effect row.
+    assert_eq!(g.ports[out].before.as_slice(), [carrier]);
+    assert!(g.rows[a].is_empty());
+    assert_eq!(g.rows[b].as_slice(), [a]);
+    let next = g.snapshot();
+    assert_eq!(next.rows.as_ptr(), storage);
+    assert_eq!(next.rows.len(), 2);
+    assert!(next.rows[a].is_empty());
+    assert_eq!(next.rows[b].as_slice(), [a]);
 }

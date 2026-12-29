@@ -3,8 +3,8 @@
 //! of payload representation.
 use super::*;
 
-#[derive(Clone, Copy)]
-pub(super) enum Completion {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in super::super::super) enum Completion {
     Literal,
     Annotated,
 }
@@ -27,14 +27,19 @@ pub(super) fn combine(left: &RowShape, right: &RowShape) -> Option<RowShape> {
     Some(match (left, right) {
         (Leaf, x) | (x, Leaf) => x.clone(),
         (Unit, Unit) => Unit,
+        (Bytes, Bytes) => Bytes,
+        (Path, Path) => Path,
+        (Char, Char) => Char,
         (List(a), List(b)) => List(Rc::new(combine(a, b)?)),
         (Opt(a), Opt(b)) => Opt(Rc::new(combine(a, b)?)),
+        (OptionalField(a), OptionalField(b)) => OptionalField(Rc::new(combine(a, b)?)),
         (Tuple(a), Tuple(b)) if a.len() == b.len() => Tuple(
             a.iter()
                 .zip(b.iter())
                 .map(|(a, b)| combine(a, b))
                 .collect::<Option<_>>()?,
         ),
+        (Record(None, xs), Record(None, ys)) => Record(None, record_union(xs, ys)?),
         (Record(a, xs), Record(b, ys)) if a == b && xs.len() == ys.len() => Record(
             a.clone(),
             xs.iter()
@@ -49,29 +54,152 @@ pub(super) fn combine(left: &RowShape, right: &RowShape) -> Option<RowShape> {
     })
 }
 
+// Anonymous fields are sorted. A key seen on just one side needs a
+// presence column, including when a later row supplies it again. This
+// combines storage only. Keep every key and consult the declared view
+// separately at the type boundary.
+fn record_union(
+    left: &[(String, RowShape)],
+    right: &[(String, RowShape)],
+) -> Option<Rc<[(String, RowShape)]>> {
+    use RowShape::OptionalField;
+    let mut fields = Vec::with_capacity(left.len().max(right.len()));
+    let mut a = left.iter().peekable();
+    let mut b = right.iter().peekable();
+    while a.peek().is_some() || b.peek().is_some() {
+        let (name, field) = match (a.peek(), b.peek()) {
+            (Some((x, _)), Some((y, _))) if x == y => {
+                let (key, s) = a.next()?;
+                let (_, t) = b.next()?;
+                let child = match (s, t) {
+                    (OptionalField(x), OptionalField(y)) => OptionalField(Rc::new(combine(x, y)?)),
+                    (OptionalField(x), y) | (y, OptionalField(x)) => {
+                        OptionalField(Rc::new(combine(x, y)?))
+                    }
+                    _ => combine(s, t)?,
+                };
+                fields.push((key.clone(), child));
+                continue;
+            }
+            (Some((x, _)), Some((y, _))) if x < y => a.next()?,
+            (Some(_), None) => a.next()?,
+            _ => b.next()?,
+        };
+        fields.push((
+            name.clone(),
+            match field {
+                OptionalField(_) => field.clone(),
+                _ => OptionalField(Rc::new(field.clone())),
+            },
+        ));
+    }
+    Some(fields.into())
+}
+
+// A sampled constructor must pass the same per-column checks without
+// reading an inactive register or building its replacement columns.
+enum Expansion<'a> {
+    Check,
+    Build(&'a mut Vec<usize>),
+}
+
+impl Expansion<'_> {
+    fn push(&mut self, slot: usize) {
+        if let Self::Build(slots) = self {
+            slots.push(slot);
+        }
+    }
+
+    fn empty(&mut self, d: &mut Driver<'_>, tree: &RowShape) {
+        if let Self::Build(slots) = self {
+            slots.extend(
+                (0..tree.width()).map(|_| d.emit_list(ListOp::Pack(Vec::new()), center(&[]))),
+            );
+        }
+    }
+
+    fn presence(&mut self, d: &mut Driver<'_>, source: usize, present: bool) {
+        if let Self::Build(slots) = self {
+            slots.push(d.emit_list(
+                ListOp::FieldPresence { source, present },
+                Expr::Literal(Value::Num(0.into())),
+            ));
+        }
+    }
+}
+
 fn expand(
     d: &mut Driver<'_>,
     mode: Completion,
     source: &RowShape,
     target: &RowShape,
-    slots: &mut impl Iterator<Item = usize>,
-    out: &mut Vec<usize>,
+    slots: &mut (impl Iterator<Item = usize> + Clone),
+    out: &mut Expansion<'_>,
 ) -> Option<()> {
     use RowShape::*;
     match (source, target) {
-        (Leaf, Leaf) | (Unit, Unit) => out.push(slots.next()?),
-        (Leaf, _) if mode.accepts(d, slots.next()?) => {
-            out.extend(
-                (0..target.width()).map(|_| d.emit_list(ListOp::Pack(Vec::new()), center(&[]))),
-            );
+        (Leaf, Leaf) | (Unit, Unit) | (Char, Char) => out.push(slots.next()?),
+        (Record(a, xs), Record(b, ys)) if a == b && xs.is_empty() && ys.is_empty() => {
+            out.push(slots.next()?);
         }
-        (List(x), List(y)) | (Opt(x), Opt(y)) => {
+        (Bytes, Bytes) | (Path, Path) => {
+            out.push(slots.next()?);
+            out.push(slots.next()?);
+        }
+        (Leaf, _) if mode.accepts(d, slots.next()?) => out.empty(d, target),
+        (List(x), List(y)) | (Opt(x), Opt(y)) | (OptionalField(x), OptionalField(y)) => {
             out.push(slots.next()?);
             expand(d, mode, x, y, slots, out)?;
         }
         (Tuple(xs), Tuple(ys)) if xs.len() == ys.len() => {
             for (x, y) in xs.iter().zip(ys.iter()) {
                 expand(d, mode, x, y, slots, out)?;
+            }
+        }
+        // §4.3. An anonymous annotation can hide keys and request
+        // optional keys. The source solver still checks both invariant
+        // element bounds. All parent columns have the same row count.
+        (Record(None, xs), Record(None, ys))
+            if matches!(mode, Completion::Annotated)
+                || ys
+                    .iter()
+                    .any(|(_, field)| matches!(field, OptionalField(_))) =>
+        {
+            let parent = slots.clone().next()?;
+            if xs.is_empty() {
+                slots.next()?;
+            }
+            if ys.is_empty() {
+                out.presence(d, parent, false);
+            }
+            let mut source = xs.iter().peekable();
+            for (name, y) in ys.iter() {
+                while source.peek().is_some_and(|(key, _)| key < name) {
+                    if mode == Completion::Literal {
+                        return None;
+                    }
+                    let (_, extra) = source.next()?;
+                    slots.nth(extra.width().checked_sub(1)?)?;
+                }
+                let x = source.next_if(|(key, _)| key == name).map(|(_, x)| x);
+                if let OptionalField(payload) = y
+                    && !matches!(x, Some(OptionalField(_)))
+                {
+                    out.presence(d, parent, x.is_some());
+                    if let Some(x) = x {
+                        expand(d, mode, x, payload, slots, out)?;
+                    } else {
+                        out.empty(d, payload);
+                    }
+                } else {
+                    expand(d, mode, x?, y, slots, out)?;
+                }
+            }
+            if mode == Completion::Literal && source.peek().is_some() {
+                return None;
+            }
+            for (_, extra) in source {
+                slots.nth(extra.width().checked_sub(1)?)?;
             }
         }
         (Record(a, xs), Record(b, ys)) if a == b && xs.len() == ys.len() => {
@@ -103,16 +231,16 @@ impl Columns {
         if self.shape == *target {
             return Some(());
         }
-        let mut out = Vec::with_capacity(target.width());
+        let mut slots = Vec::with_capacity(target.width());
         expand(
             d,
             mode,
             &self.shape,
             target,
             &mut self.iter().copied(),
-            &mut out,
+            &mut Expansion::Build(&mut slots),
         )?;
-        self.slots = out.into();
+        self.slots = slots.into();
         self.shape = target.clone();
         Some(())
     }
@@ -121,29 +249,119 @@ impl Columns {
         d: &mut Driver<'_>,
         a: &mut Self,
         b: &mut Self,
+        branch: Option<usize>,
     ) -> Option<()> {
         let target = combine(&a.shape, &b.shape)?;
-        a.complete(d, &target)?;
-        b.complete(d, &target)
+        let Some(branch) = branch.filter(|_| has_optional_field(&target)) else {
+            a.complete(d, &target)?;
+            return b.complete(d, &target);
+        };
+        // FieldPresence reads a parent length. Only the selected
+        // arm has populated that register. Reuse the saved test
+        // when constructing its presence and payload columns.
+        let Step::Unless { test, .. } = d.steps[branch] else {
+            unreachable!()
+        };
+        let gate = d.steps.len();
+        d.steps.push(Step::Unless {
+            test,
+            target: usize::MAX,
+        });
+        let left = a.complete(d, &target);
+        let done = d.steps.len();
+        d.steps.push(Step::Jump(usize::MAX));
+        d.patch(gate);
+        let right = b.complete(d, &target);
+        d.patch(done);
+        left.and(right)
     }
 }
 
-fn complete_row(d: &mut Driver<'_>, tree: &RowShape, value: &mut Data) -> Option<()> {
+pub(super) fn complete_row(
+    d: &mut Driver<'_>,
+    tree: &RowShape,
+    value: &mut Data,
+    mode: Completion,
+    site: &Node,
+) -> Option<()> {
+    complete_value(d, tree, value, mode, site, false)
+}
+
+// A stored constructor can have several possible payloads. Check all
+// sampled values without emitting any list operations. Only the live
+// arm can actually be packed when optional::encode dispatches it.
+fn complete_value(
+    d: &mut Driver<'_>,
+    tree: &RowShape,
+    value: &mut Data,
+    mode: Completion,
+    site: &Node,
+    sample: bool,
+) -> Option<()> {
     match (tree, &mut *value) {
+        // §6.5. Construction casts have already run. Only an empty
+        // column can acquire a layout here. A scalar beside a non-leaf
+        // remains a member of the union, regardless of literal order.
+        (_, Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_) | Data::Never(_))
+            if *tree != RowShape::Leaf =>
+        {
+            return None;
+        }
         (RowShape::List(child), Data::Sequence(i)) if **child != RowShape::Leaf => {
             d.general_empty(*i).then_some(())?;
-            *value = d.empty_columns((**child).clone());
+            if !sample {
+                *value = d.empty_columns((**child).clone());
+            }
         }
-        (RowShape::List(child), Data::Columns(cols)) => cols.complete(d, child)?,
+        (RowShape::List(child), Data::Columns(cols)) if **child != cols.shape => {
+            if sample {
+                expand(
+                    d,
+                    mode,
+                    &cols.shape,
+                    child,
+                    &mut cols.iter().copied(),
+                    &mut Expansion::Check,
+                )?;
+            } else {
+                cols.complete_with(d, child, mode)?;
+            }
+        }
+        (RowShape::Opt(child), Data::Variant(..)) if **child != RowShape::Leaf => {
+            for mut arm in d.choice_samples(value, site).ok()? {
+                let Data::Symbol(..) = arm else {
+                    return None;
+                };
+                complete_value(d, tree, &mut arm, mode, site, true)?;
+            }
+        }
+        // A missing option can borrow any payload layout. A just
+        // contributes its own value, including a nonempty scalar.
+        (RowShape::Opt(child), Data::Symbol(Tag::Enum(k), Some(payload)))
+            if d.lib.option_tags().is_some_and(|[just, _]| just == *k) =>
+        {
+            complete_value(d, child, Rc::make_mut(payload), mode, site, sample)?;
+        }
         (RowShape::Tuple(fields), Data::Tuple(xs)) => {
             for (field, x) in fields.iter().zip(Rc::make_mut(xs)) {
-                complete_row(d, field, x)?;
+                complete_value(d, field, x, mode, site, sample)?;
             }
         }
         (RowShape::Record(_, fields), Data::Record(_, xs)) => {
             let xs = Rc::make_mut(xs);
             for (name, field) in fields.iter() {
-                complete_row(d, field, xs.get_mut(name)?)?;
+                if let RowShape::OptionalField(child) = field {
+                    // Validate a present item before committing to the
+                    // shared column layout. A guarded payload can only
+                    // be touched inside its presence gate.
+                    if let Some(value) = xs.get_mut(name)
+                        && !matches!(value, Data::Optional(_))
+                    {
+                        complete_value(d, child, value, mode, site, sample)?;
+                    }
+                } else {
+                    complete_value(d, field, xs.get_mut(name)?, mode, site, sample)?;
+                }
             }
         }
         _ => (),
@@ -163,7 +381,7 @@ pub(super) fn complete_rows(
         tree = combine(&tree, &super::shape(d, row, site)?)?;
     }
     for row in values {
-        complete_row(d, &tree, row)?;
+        complete_row(d, &tree, row, Completion::Literal, site)?;
     }
     Some(tree)
 }

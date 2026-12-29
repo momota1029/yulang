@@ -34,6 +34,17 @@ impl Driver<'_> {
                 })?;
                 return Self::read_constructor_rendering(rendered, track, site);
             }
+            Data::Choice(i) if self.has_item_children(*i, site)? => {
+                let (body, space) = self.render_item_tree(*i, site, mode)?;
+                return Ok(wrap_shown(parents, body, space, track));
+            }
+            Data::Choice(i) => {
+                let rendered = self.dispatch(*i, site, |d, v| {
+                    let shown = d.render_constructor(&v, site, mode, parents, track)?;
+                    Ok(d.store_constructor_rendering(shown))
+                })?;
+                return Self::read_constructor_rendering(rendered, track, site);
+            }
             Data::Symbol(Tag::Symbol(_), _) => return Err(unsupported(site)),
             Data::Range(range) => {
                 return self.render_constructor(
@@ -74,7 +85,7 @@ impl Driver<'_> {
         {
             return Err(error(site, Cause::Arity));
         }
-        let (owner, label) = self.tag_name(tag, site)?;
+        let (owner, label) = self.shown_name(tag, site)?;
         let (name, inner) = match mode {
             Rendering::Debug => (format!("{owner}::{label}"), Rendering::Debug),
             _ => (label.to_owned(), Rendering::Argument),
@@ -127,6 +138,25 @@ impl Driver<'_> {
         };
         parents.pop();
         Ok(result)
+    }
+
+    // The child was rendered on the explicit packet stack. Group its
+    // result by the same §7.6 rule as a statically nested constructor.
+    pub(in super::super) fn wrap_item(
+        &self,
+        tag: &Tag,
+        body: Expr,
+        exposed: Expr,
+        mode: Rendering,
+        site: &Node,
+    ) -> Check<(Expr, Expr)> {
+        let (owner, label) = self.shown_name(tag, site)?;
+        let name = match mode {
+            Rendering::Debug => format!("{owner}::{label}"),
+            _ => label.to_owned(),
+        };
+        let (body, space) = wrap_shown(&[name], body, exposed, true);
+        Ok((body, space.unwrap()))
     }
 
     fn render_constructor_columns(

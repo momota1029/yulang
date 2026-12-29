@@ -1,0 +1,7 @@
+prepared-periodic-65536  13.396 (12.549–18.154) → 0.556 (0.494–0.736)  -95.85%  paired -12.866 ms  shorter 24/24  resampled [-96.07, -95.78]%
+prepared-first-65536  15.738 (12.249–21.366) → 0.613 (0.429–1.310)  -96.11%  paired -15.151 ms  shorter 24/24  resampled [-96.72, -95.79]%
+prepared-half-65536  6.432 (5.757–9.214) → 0.484 (0.396–0.950)  -92.48%  paired -5.936 ms  shorter 24/24  resampled [-93.53, -92.26]%
+prepared-last-65536  0.499 (0.421–0.700) → 0.547 (0.408–0.801)  +9.63%  paired +0.021 ms  shorter 11/24  resampled [-1.76, +21.21]%
+prepared-never-65536  0.520 (0.388–0.869) → 0.511 (0.403–0.681)  -1.89%  paired -0.018 ms  shorter 16/24  resampled [-13.08, +6.62]%
+prepared-periodic-8192  1.998 (1.496–2.339) → 0.143 (0.097–0.221)  -92.84%  paired -1.835 ms  shorter 24/24  resampled [-93.49, -91.95]%
+prepared-periodic-127  0.024 (0.023–0.028) → 0.003 (0.003–0.005)  -88.20%  paired -0.021 ms  shorter 24/24  resampled [-88.64, -87.97]%

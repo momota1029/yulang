@@ -98,7 +98,13 @@ impl MemberType {
 impl Payload {
     // Establish visibility at the sender, before the handler opens the
     // saved packet. A named row shares effects, not capture permission.
-    pub(in super::super) fn cross(&self, env: &Env, mut arg: Data, next: &mut usize) -> Data {
+    pub(in super::super) fn cross(
+        &self,
+        env: &Env,
+        mut arg: Data,
+        module: casts::Module,
+        next: &mut usize,
+    ) -> Data {
         match (self, &mut arg) {
             (Self::Member(ty), value) if value.callable() => {
                 if let MemberType::Arrow(input, latent, output) = ty.as_ref() {
@@ -112,13 +118,14 @@ impl Payload {
                         grant,
                         next,
                         (input.fixed(), output.fixed()),
+                        module,
                     );
                 }
             }
             (Self::Tuple(cols), Data::Tuple(xs)) if self.has_callback() => {
                 for (col, item) in cols.iter().zip(Rc::make_mut(xs)) {
                     if let Some(nested) = col.nested() {
-                        *item = nested.cross(env, item.clone(), next);
+                        *item = nested.cross(env, item.clone(), module, next);
                     }
                 }
             }

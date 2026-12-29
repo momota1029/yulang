@@ -2,6 +2,7 @@
 //! Their scalar bounds and effect variables remain directional.
 use super::graph::{Arrow, Id, PortMap};
 use super::{Head, Product, TREE_LIMIT, product};
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 // Every port has at most one structural head. Store its tag at the
@@ -18,12 +19,20 @@ pub(super) enum Shape<P = usize, V = usize> {
 }
 
 #[derive(Clone)]
-pub(super) struct Classes {
+pub(super) struct Classes<V = (Head, Id)> {
     parent: Vec<Id>,
-    shape: Vec<Shape>,
+    top: Vec<bool>,
+    option_owner: Option<usize>,
+    // Product(None) is an empty record, distinct from an unknown
+    // head. Only a product with children needs a side-table slot.
+    shape: Vec<Shape<Option<usize>>>,
     products: Vec<product::FieldPorts>,
-    variants: Vec<(Head, Id)>,
+    variants: Vec<V>,
 }
+
+// Join probes finish before any variant is materialized. Their heads
+// can point into the graph, even while its pending edges are filtered.
+pub(super) type JoinProbe<'a> = Classes<&'a (Head, Id)>;
 
 // State after the common initial equations, before the first child
 // equation. Even a new default edge precedes every generated child.
@@ -35,16 +44,28 @@ pub(super) struct Prefix {
 }
 
 impl Prefix {
+    // A generated child equation can fail even when the prefix was
+    // consistent. Keep its classes for the same conflict checks as a
+    // fresh closure.
     pub fn resume(
         &mut self,
         pending: &VecDeque<(Id, Id)>,
         spreads: &BTreeMap<Id, product::Spread<Id>>,
-    ) -> Option<&mut Classes> {
+    ) -> Result<&mut Classes, &mut Classes> {
         let rest = pending.range(self.consumed..).copied();
-        self.classes.extend_stream(rest, &mut self.children)?;
-        self.classes
-            .close(std::mem::take(&mut self.children), spreads)?;
-        Some(&mut self.classes)
+        if self
+            .classes
+            .extend_stream(rest, &mut self.children)
+            .is_some()
+            && self
+                .classes
+                .close(std::mem::take(&mut self.children), spreads)
+                .is_some()
+        {
+            Ok(&mut self.classes)
+        } else {
+            Err(&mut self.classes)
+        }
     }
 }
 
@@ -54,6 +75,52 @@ impl Classes {
         products: &PortMap<product::FieldPorts>,
         lists: &PortMap<Id>,
         variants: &PortMap<(Head, Id)>,
+    ) -> Self {
+        Self::build(shapes, products, lists, variants, Clone::clone)
+    }
+
+    pub fn prefix(mut self, edges: &VecDeque<(Id, Id)>) -> Option<Prefix> {
+        let mut children = VecDeque::new();
+        self.extend_stream(edges.iter().copied(), &mut children)?;
+        Some(Prefix {
+            classes: self,
+            consumed: edges.len(),
+            children,
+        })
+    }
+}
+
+impl<'a> JoinProbe<'a> {
+    // Preserve the child queue and spread order. The caller must check
+    // acyclicity before committing any change to the original equations.
+    pub(super) fn for_joins(
+        shapes: impl Iterator<Item = Option<Arrow>>,
+        products: &PortMap<product::FieldPorts>,
+        lists: &PortMap<Id>,
+        variants: &'a PortMap<(Head, Id)>,
+        edges: &VecDeque<(Id, Id)>,
+        joins: &[bool],
+        spreads: &BTreeMap<Id, product::Spread<Id>>,
+    ) -> Option<Self> {
+        let mut probe = Self::build(shapes, products, lists, variants, |v| v);
+        let mut generated = VecDeque::new();
+        for &(s, t) in edges {
+            if !joins[t] {
+                probe.merge(s, t, &mut generated)?;
+            }
+        }
+        probe.unify(generated, spreads)?;
+        Some(probe)
+    }
+}
+
+impl<V: Borrow<(Head, Id)>> Classes<V> {
+    fn build<'a>(
+        shapes: impl Iterator<Item = Option<Arrow>>,
+        products: &PortMap<product::FieldPorts>,
+        lists: &PortMap<Id>,
+        variants: &'a PortMap<(Head, Id)>,
+        store: impl Fn(&'a (Head, Id)) -> V,
     ) -> Self {
         let mut shape: Vec<_> = shapes
             .map(|a| a.map_or(Shape::Unknown, |a| Shape::Arrow(a.input, a.output)))
@@ -67,22 +134,38 @@ impl Classes {
         for (&i, &child) in lists {
             install(i, Shape::List(child));
         }
-        let mut fields = Vec::with_capacity(products.len());
+        let mut fields = Vec::new();
         for (&i, p) in products {
-            install(i, Shape::Product(fields.len()));
-            fields.push(p.clone());
+            let slot = (!p.is_empty()).then(|| {
+                let slot = fields.len();
+                fields.push(p.clone());
+                slot
+            });
+            install(i, Shape::Product(slot));
         }
         let mut heads = Vec::with_capacity(variants.len());
         for (&i, v) in variants {
             install(i, Shape::Variant(heads.len()));
-            heads.push(v.clone());
+            heads.push(store(v));
         }
         Self {
             parent: (0..shape.len()).collect(),
+            top: Vec::new(),
+            option_owner: None,
             shape,
             products: fields,
             variants: heads,
         }
+    }
+
+    pub fn with_top_fields(
+        mut self,
+        fields: impl Iterator<Item = bool>,
+        option_owner: Option<usize>,
+    ) -> Self {
+        self.option_owner = option_owner;
+        self.top.extend(fields);
+        self
     }
 
     pub fn len(&self) -> usize {
@@ -97,11 +180,28 @@ impl Classes {
         i
     }
 
+    // Additional equations between leaves cannot generate children or
+    // introduce a cycle. The partition is unchanged by delaying these
+    // unions, though a leaf class may get a different private root.
+    // Consume the probe so a later non-leaf discards the entire attempt.
+    pub(super) fn with_leaf_edges(mut self, edges: impl Iterator<Item = (Id, Id)>) -> Option<Self> {
+        for (a, b) in edges {
+            let (a, b) = (self.root(a), self.root(b));
+            if !matches!(self.shape[a], Shape::Unknown) || !matches!(self.shape[b], Shape::Unknown)
+            {
+                return None;
+            }
+            self.parent[b] = a;
+        }
+        self.compress();
+        Some(self)
+    }
+
     // Also used for a diagnostic walk when closure stops at the first
     // head conflict, before the ordinary traversal of child classes.
     pub(super) fn compress(&mut self) {
         for i in 0..self.len() {
-            self.parent[i] = self.root(i);
+            self.parent[i] = self.root(self.parent[i]);
         }
     }
 
@@ -111,26 +211,47 @@ impl Classes {
 
     // Expose the closed head with its borrowed payload, keeping the
     // indices into the side tables private to this representation.
+    #[inline]
     pub fn head(&self, i: Id) -> Shape<&Product<Id>, &(Head, Id)> {
         match self.shape[self.parent[i]] {
             Shape::Unknown => Shape::Unknown,
             Shape::Conflict => Shape::Conflict,
             Shape::Arrow(a, b) => Shape::Arrow(a, b),
             Shape::List(k) => Shape::List(k),
-            Shape::Product(slot) => Shape::Product(&self.products[slot]),
-            Shape::Variant(slot) => Shape::Variant(&self.variants[slot]),
+            Shape::Product(slot) => Shape::Product(self.fields(slot)),
+            Shape::Variant(slot) => Shape::Variant(self.variants[slot].borrow()),
         }
     }
 
-    fn product_index(&self, i: Id) -> Option<usize> {
+    fn fields(&self, slot: Option<usize>) -> &Product<Id> {
+        static EMPTY: Product<Id> = Product::new();
+        match slot {
+            None => &EMPTY,
+            Some(i) => &self.products[i],
+        }
+    }
+
+    pub(super) fn unstructured(&self, i: Id) -> bool {
+        matches!(self.shape[self.parent[i]], Shape::Unknown)
+    }
+
+    pub fn product(&self, i: Id) -> Option<&Product<Id>> {
         match self.shape[self.parent[i]] {
-            Shape::Product(slot) => Some(slot),
+            Shape::Product(slot) => Some(self.fields(slot)),
             _ => None,
         }
     }
 
-    pub fn product(&self, i: Id) -> Option<&Product<Id>> {
-        Some(&self.products[self.product_index(i)?])
+    // Spreading into an empty record materializes only the receiver.
+    fn receiving_fields(&mut self, i: Id) -> Option<&mut product::FieldPorts> {
+        let Shape::Product(slot) = &mut self.shape[self.parent[i]] else {
+            return None;
+        };
+        let index = slot.get_or_insert_with(|| {
+            self.products.push(product::FieldPorts::default());
+            self.products.len() - 1
+        });
+        Some(&mut self.products[*index])
     }
 
     pub fn list(&self, i: Id) -> Option<Id> {
@@ -142,7 +263,7 @@ impl Classes {
 
     pub fn variant(&self, i: Id) -> Option<&(Head, Id)> {
         match self.shape[self.parent[i]] {
-            Shape::Variant(slot) => Some(&self.variants[slot]),
+            Shape::Variant(slot) => Some(self.variants[slot].borrow()),
             _ => None,
         }
     }
@@ -161,16 +282,6 @@ impl Classes {
         self.close(generated, spreads)
     }
 
-    pub fn prefix(mut self, edges: &VecDeque<(Id, Id)>) -> Option<Prefix> {
-        let mut children = VecDeque::new();
-        self.extend_stream(edges.iter().copied(), &mut children)?;
-        Some(Prefix {
-            classes: self,
-            consumed: edges.len(),
-            children,
-        })
-    }
-
     fn extend_stream(
         &mut self,
         initial: impl Iterator<Item = (Id, Id)>,
@@ -183,6 +294,15 @@ impl Classes {
     }
 
     pub fn close(
+        &mut self,
+        work: VecDeque<(Id, Id)>,
+        spreads: &BTreeMap<Id, product::Spread<Id>>,
+    ) -> Option<()> {
+        self.unify(work, spreads)?;
+        self.acyclic()
+    }
+
+    fn unify(
         &mut self,
         mut work: VecDeque<(Id, Id)>,
         spreads: &BTreeMap<Id, product::Spread<Id>>,
@@ -203,7 +323,7 @@ impl Classes {
                 break;
             }
         }
-        self.acyclic()
+        Some(())
     }
 
     fn relay(
@@ -237,8 +357,7 @@ impl Classes {
                     if fixed.contains(&key) {
                         continue;
                     }
-                    let slot = self.product_index(b)?;
-                    let fields = &mut self.products[slot];
+                    let fields = self.receiving_fields(b)?;
                     if let Some(&j) = fields.get(&key) {
                         if self.parent[i] != self.parent[j] {
                             work.push_back((i, j));
@@ -263,43 +382,50 @@ impl Classes {
         }
         self.parent[y] = x;
         match (self.shape[x], self.shape[y]) {
+            (_, Shape::Unknown) => return Some(()),
             (Shape::Unknown, head) => self.shape[x] = head,
-            (_, Shape::Unknown) => (),
             (Shape::Arrow(a_in, a_out), Shape::Arrow(b_in, b_out)) => {
                 work.push_back((a_in, b_in));
                 work.push_back((a_out, b_out));
             }
             (Shape::List(a), Shape::List(b)) => work.push_back((a, b)),
             (Shape::Variant(a), Shape::Variant(b)) => {
-                let (other, left) = &self.variants[a];
-                let (head, right) = &self.variants[b];
+                let (other, left) = self.variants[a].borrow();
+                let (head, right) = self.variants[b].borrow();
                 if head.owner != other.owner {
                     self.shape[x] = Shape::Conflict;
                     return None;
                 }
-                work.push_back((*left, *right));
-            }
-            (Shape::Product(a), Shape::Product(b)) => {
-                let right = std::mem::take(&mut self.products[b]);
-                let left = &mut self.products[a];
-                if product::tuple(left) != product::tuple(&right)
-                    || product::tuple(left) && left.len() != right.len()
+                // opt any still requires the same constructor family. As
+                // with a top field, keep the positive payload unconstrained.
+                // The directional edges are checked on the original ports.
+                if matches!(head.owner, super::Nominal::Enum(id) if self.option_owner == Some(id))
+                    && (self.top[*left] || self.top[*right])
                 {
+                    if self.top[*right] {
+                        self.shape[x] = Shape::Variant(b);
+                    }
+                } else {
+                    work.push_back((*left, *right));
+                }
+            }
+            (Shape::Product(None), Shape::Product(None)) => {}
+            (Shape::Product(None), Shape::Product(Some(slot)))
+            | (Shape::Product(Some(slot)), Shape::Product(None)) => {
+                if product::tuple(&self.products[slot]) {
+                    self.shape[x] = Shape::Conflict;
                     return None;
                 }
-                // ShapeProducts.disjoint, ShapeProducts.covered. Share an
-                // entire right table with an empty record. Otherwise detach
-                // only on a new key. Common ports still emit equations in order.
-                if left.is_empty() {
-                    *left = right;
-                } else {
-                    for (key, &v) in &right {
-                        if let Some(&u) = left.get(key) {
-                            work.push_back((u, v));
-                        } else {
-                            left.edit().insert(key.clone(), v);
-                        }
-                    }
+                self.shape[x] = Shape::Product(Some(slot));
+            }
+            (Shape::Product(Some(a)), Shape::Product(Some(b))) => {
+                let right = std::mem::take(&mut self.products[b]);
+                if self.products[a]
+                    .merge_shape(right, &self.top, work)
+                    .is_none()
+                {
+                    self.shape[x] = Shape::Conflict;
+                    return None;
                 }
             }
             _ => {
@@ -311,54 +437,94 @@ impl Classes {
         Some(())
     }
 
-    fn children(&self, i: Id, mut visit: impl FnMut(Id)) {
-        match self.shape[i] {
-            Shape::Arrow(input, output) => {
-                visit(input);
-                visit(output);
-            }
-            Shape::List(k) => visit(k),
-            Shape::Variant(slot) => visit(self.variants[slot].1),
-            Shape::Product(slot) => self.products[slot].values().copied().for_each(visit),
-            Shape::Unknown | Shape::Conflict => (),
+    // Only a compressed representative on the current path can close a
+    // cycle. Skip leaves and completed children before suspending a head.
+    // The common case (an arrow between two leaves) needs no iterator.
+    pub(super) fn acyclic(&self) -> Option<()> {
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum Mark {
+            New,
+            Active,
+            Done,
         }
-    }
 
-    fn acyclic(&self) -> Option<()> {
-        // Non-roots were cleared during union. Count each occurrence
-        // of a shared child, including repeated fields.
-        let mut degree = smallvec::SmallVec::<[usize; 32]>::from_elem(0, self.len());
-        let mut stack = smallvec::SmallVec::<[Id; 16]>::new();
-        for (i, head) in self.shape.iter().enumerate() {
-            match head {
-                Shape::Conflict => return None,
-                Shape::Unknown => continue,
-                _ => {
-                    stack.push(i);
-                    self.children(i, |k| degree[self.parent[k]] += 1);
+        // Keep only the current path. Only products suspend a field cursor,
+        // so a deep chain of arrows needs two words per suspended head.
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum Resume {
+            Start,
+            Finish,
+            Output,
+            Fields,
+        }
+        let mut marks = vec![Mark::New; self.len()];
+        let mut path = Vec::new();
+        let mut fields = Vec::new();
+        for (start, head) in self.shape.iter().enumerate() {
+            if matches!(head, Shape::Unknown | Shape::Product(None)) || marks[start] == Mark::Done {
+                continue;
+            }
+            let mut i = start;
+            let mut resume = Resume::Start;
+            loop {
+                marks[i] = Mark::Active;
+                let pending = |child: Id| {
+                    let j = self.parent[child];
+                    (marks[j] != Mark::Done
+                        && !matches!(self.shape[j], Shape::Unknown | Shape::Product(None)))
+                    .then_some(j)
+                };
+                let next = match (resume, self.shape[i]) {
+                    (Resume::Finish, _) => None,
+                    (_, Shape::Arrow(a, b)) => {
+                        if resume == Resume::Start
+                            && let Some(j) = pending(a)
+                        {
+                            Some((j, Resume::Output))
+                        } else {
+                            pending(b).map(|j| (j, Resume::Finish))
+                        }
+                    }
+                    (_, Shape::List(b)) => pending(b).map(|j| (j, Resume::Finish)),
+                    (_, Shape::Variant(slot)) => {
+                        pending(self.variants[slot].borrow().1).map(|j| (j, Resume::Finish))
+                    }
+                    (_, Shape::Product(Some(slot))) => {
+                        let mut children = if resume == Resume::Fields {
+                            fields.pop().unwrap()
+                        } else {
+                            self.products[slot].values()
+                        };
+                        children.find_map(|&v| pending(v)).map(|j| {
+                            if children.len() == 0 {
+                                (j, Resume::Finish)
+                            } else {
+                                fields.push(children);
+                                (j, Resume::Fields)
+                            }
+                        })
+                    }
+                    (_, Shape::Conflict) => return None,
+                    (_, Shape::Unknown | Shape::Product(None)) => unreachable!(),
+                };
+                if let Some((child, rest)) = next {
+                    if marks[child] == Mark::Active {
+                        return None;
+                    }
+                    path.push((i, rest));
+                    i = child;
+                    resume = Resume::Start;
+                } else {
+                    marks[i] = Mark::Done;
+                    let Some((parent, rest)) = path.pop() else {
+                        break;
+                    };
+                    i = parent;
+                    resume = rest;
                 }
             }
         }
-        // Only structured representatives can lie on a cycle. Filter the
-        // compact list of heads and count them as they leave the queue.
-        let mut remaining = stack.len();
-        stack.retain(|i| degree[*i] == 0);
-        // No edge between structured representatives. Every child is a
-        // leaf, so visiting all those edges again cannot expose a cycle.
-        if stack.len() == remaining {
-            return Some(());
-        }
-        while let Some(i) = stack.pop() {
-            remaining -= 1;
-            self.children(i, |k| {
-                let j = self.parent[k];
-                degree[j] -= 1;
-                if degree[j] == 0 && !matches!(self.shape[j], Shape::Unknown) {
-                    stack.push(j);
-                }
-            });
-        }
-        (remaining == 0).then_some(())
+        Some(())
     }
 }
 
@@ -366,6 +532,46 @@ impl Classes {
 mod tests {
     use super::*;
     use product::Field;
+
+    #[test]
+    fn an_empty_record_can_gain_fields_after_union_without_changing_its_peers() {
+        let mut tables = PortMap::default();
+        for i in 0..4 {
+            tables.insert(i, product::FieldPorts::default());
+        }
+        let name = Field::Name("x".into());
+        tables.insert(4, [(name.clone(), 5)].into());
+        tables.insert(6, [(Field::Index(0), 5)].into());
+        let mut classes = Classes::new(
+            [None; 7].into_iter(),
+            &tables,
+            &PortMap::default(),
+            &PortMap::default(),
+        );
+        for edge in [(0, 6), (6, 0)] {
+            assert!(
+                classes
+                    .clone()
+                    .close([edge].into(), &BTreeMap::new())
+                    .is_none()
+            );
+        }
+        let spreads = [(
+            1,
+            product::Spread {
+                tail: 4,
+                fixed: Default::default(),
+            },
+        )]
+        .into();
+        classes.close([(0, 1), (2, 3)].into(), &spreads).unwrap();
+        for id in [0, 1, 4] {
+            assert_eq!(classes.product(id).unwrap()[&name], 5);
+        }
+        for id in [2, 3] {
+            assert!(classes.product(id).unwrap().is_empty());
+        }
+    }
 
     #[test]
     fn record_unions_preserve_child_order_and_leave_source_tables_intact() {
@@ -504,9 +710,16 @@ mod tests {
             assert_eq!(streamed.parent, queued.parent);
             for split in 0..=input.len() {
                 let mut prefix = make().prefix(&input[..split].iter().copied().collect());
-                let resumed = prefix
-                    .as_mut()
-                    .and_then(|p| p.resume(&input.into(), &spreads));
+                let resumed =
+                    prefix
+                        .as_mut()
+                        .and_then(|p| match p.resume(&input.into(), &spreads) {
+                            Ok(classes) => Some(classes),
+                            Err(partial) => {
+                                assert_eq!(partial.parent, queued.parent);
+                                None
+                            }
+                        });
                 assert_eq!(resumed.is_some(), success);
                 if let Some(classes) = resumed {
                     assert_eq!(classes.parent, queued.parent);
@@ -519,6 +732,89 @@ mod tests {
                 assert_eq!(streamed.product(5), queued.product(5));
             }
         }
+    }
+
+    #[test]
+    fn product_cycles_match_transitive_closure() {
+        // All directed graphs on three products, including empty records,
+        // cross edges to a sibling and self edges. Compute reachability
+        // independently without following the shape traversal order.
+        for mask in 0u16..512 {
+            let mut paths: [u16; 3] = std::array::from_fn(|i| (mask >> (3 * i)) & 7);
+            let products = paths
+                .iter()
+                .enumerate()
+                .map(|(i, &bits)| {
+                    let fields: Product<_> = (0..3)
+                        .filter(|j| bits & (1 << j) != 0)
+                        .map(|j| (Field::Index(j), j))
+                        .collect();
+                    (i, fields.into())
+                })
+                .collect();
+            let graph = Classes::new(
+                [None; 3].into_iter(),
+                &products,
+                &PortMap::default(),
+                &PortMap::default(),
+            );
+            for k in 0..3 {
+                for i in 0..3 {
+                    if paths[i] & (1 << k) != 0 {
+                        paths[i] |= paths[k];
+                    }
+                }
+            }
+            let cycle = (0..3).any(|i| paths[i] & (1 << i) != 0);
+            assert_eq!(graph.acyclic().is_none(), cycle, "edges {mask:09b}");
+        }
+    }
+
+    #[test]
+    fn nested_products_resume_after_the_input_and_output_of_an_arrow() {
+        // Both product cursors are suspended above the arrow. Its input
+        // visits a shared list, then its output or either cursor can
+        // supply the only edge back to the outer product.
+        for (output, inner, outer) in [(3, 3, 3), (0, 3, 3), (3, 0, 3), (3, 3, 0)] {
+            let fields = |a, b| [(Field::Index(0), a), (Field::Index(1), b)].into();
+            let products = [(0, fields(1, outer)), (1, fields(2, inner))]
+                .into_iter()
+                .collect();
+            let arrow = Arrow {
+                input: 3,
+                output,
+                latent: 0,
+            };
+            let graph = Classes::new(
+                [None, None, Some(arrow), None, None].into_iter(),
+                &products,
+                &[(3, 4)].into_iter().collect(),
+                &PortMap::default(),
+            );
+            assert_eq!(
+                graph.acyclic().is_some(),
+                output != 0 && inner != 0 && outer != 0
+            );
+        }
+    }
+
+    #[test]
+    fn deep_shared_arrow_chains_finish_without_recursion() {
+        let depth = 20_000;
+        let mut graph = Classes::new(
+            (0..=depth).map(|i| {
+                (i < depth).then_some(Arrow {
+                    input: i + 1,
+                    output: i + 1,
+                    latent: 0,
+                })
+            }),
+            &PortMap::default(),
+            &PortMap::default(),
+            &PortMap::default(),
+        );
+        assert_eq!(graph.acyclic(), Some(()));
+        assert_eq!(graph.close([(depth, 0)].into(), &BTreeMap::new()), None);
     }
 
     #[test]

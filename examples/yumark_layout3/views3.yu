@@ -1,0 +1,83 @@
+// A rectified orthographic view. All views use the same +Z direction.
+// The horizontal axis is +X at zero degrees and +Y at ninety degrees.
+// Scale is mm per drawing unit. The origin projects to (offset,horizon).
+pub struct view3 {degrees:float, offset:float, horizon:float, scale:float}
+pub struct mark2 {u:float, v:float}
+pub struct tie3 {point:point3, mismatch:float}
+pub struct span2 {a:float, b:float, row:float}
+pub struct ellipse3 {center:point3, rx:float, ry:float}
+
+my check_view(a:view3) =
+    if not (finite3(xyz a.degrees a.offset a.horizon) and
+            a.scale > 0 and a.scale-a.scale == 0):
+        fail layout_error::bad_size "sheet"
+
+pub sheet3(degrees:float, offset:float, horizon:float, scale:float) =
+    my a = view3 {degrees,offset,horizon,scale}
+    check_view a
+    a
+
+pub project_mark3(a:view3, p:point3) =
+    check_view a
+    my x = p.x*cos_deg(a.degrees)+p.y*sin_deg(a.degrees)
+    my u = a.offset+x/a.scale
+    my v = a.horizon-p.z/a.scale
+    if not finite3(xyz u v 0): fail layout_error::bad_position "projection"
+    mark2 {u,v}
+
+// A mark denotes the same physical point in both views. Solve the two
+// horizontal equations and retain the discrepancy in elevation, in mm.
+pub trace_mark3(name:str, a:view3, x:mark2, b:view3, y:mark2, limit:float) =
+    check_view a
+    check_view b
+    if limit < 0 or not (limit-limit == 0): fail layout_error::bad_size name
+    my ac = cos_deg a.degrees
+    my ax = sin_deg a.degrees
+    my bc = cos_deg b.degrees
+    my bx = sin_deg b.degrees
+    my det = ac*bx-ax*bc
+    if not (abs3 det > 1.0e-6): fail layout_error::parallel name
+    my u = (x.u-a.offset)*a.scale
+    my v = (y.u-b.offset)*b.scale
+    my p = (a.horizon-x.v)*a.scale
+    my q = (b.horizon-y.v)*b.scale
+    my point = xyz ((u*bx-v*ax)/det) ((v*ac-u*bc)/det) (p/2+q/2)
+    my mismatch = abs3(p-q)
+    if not finite3 point or mismatch > limit: fail layout_error::bad_position name
+    tie3 {point,mismatch}
+
+my check_cut(name:str, c:ellipse3) =
+    if not (c.rx > 0 and c.ry > 0 and finite3(xyz c.rx c.ry 0)):
+        fail layout_error::bad_size name
+    my corner = xyz c.rx c.ry 0
+    if not (finite3(plus3 c.center corner) and finite3(minus3 c.center corner)):
+        fail layout_error::bad_position name
+
+// An interval gives the extrema of a section, not a pair of matching
+// landmarks. The ellipse supplies one possible continuation between them.
+pub trace_cut3(name:str, front:view3, f:span2, profile:view3, s:span2, limit:float) =
+    if not (front.degrees == 0 and profile.degrees == 90):
+        fail layout_error::bad_direction name
+    if not (f.b > f.a and s.b > s.a): fail layout_error::bad_size name
+    my a = mark2 {u:f.a/2+f.b/2,v:f.row}
+    my b = mark2 {u:s.a/2+s.b/2,v:s.row}
+    my fix = trace_mark3 name front a profile b limit
+    my rx = front.scale*(f.b/2-f.a/2)
+    my ry = profile.scale*(s.b/2-s.a/2)
+    my c = ellipse3 {center:fix.point,rx,ry}
+    check_cut name c
+    c
+
+// The first point is on -Y. Do not duplicate it at the end of the ring.
+pub shell3(cuts:list ellipse3, count:int) =
+    if count < 4 or builtin::length cuts < 2: fail layout_error::bad_size "shell"
+    for c in cuts: check_cut "shell" c
+    for i in 1..<builtin::length(cuts):
+        if not (cuts[i-1].center.z > cuts[i].center.z):
+            fail layout_error::bad_position "shell"
+    my unit = (0..<count).map: \j ->
+        my angle = 360.0*j/count
+        (sin_deg(angle),-cos_deg(angle))
+    cuts.map: \c -> unit.map: \pair ->
+        my (x,y) = pair
+        plus3 c.center: xyz (c.rx*x) (c.ry*y) 0

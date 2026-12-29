@@ -6,7 +6,7 @@
 に分ける。群の係数は平均 0 の独立な正規分布、残差は独立な等分散の正規分布を仮定する。
 固定効果の切片は自動。群番号は行の順に並べ、同じ群の行が連続する必要はない。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my g = ["a","b","c","b","a","c","c","b","a"]
@@ -36,7 +36,7 @@ say: fit.group_interval 0.95 ["a","new"] [[],[]]
 
 ### 予測の対象を選ぶ
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my group = ["A","A","A","B","B","B","C","C","C","D","D","D"]

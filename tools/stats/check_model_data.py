@@ -133,6 +133,36 @@ my adj = m.partial_tests
                 ("adj.residual_df", df),
             ],
         )
+        # The typed path shares the references, including the two product
+        # blocks and the test table's permuted headers and missing row.
+        typed_learner = "model_sample" if treatment else "model_contrasts coding"
+        typed = f"""
+my train = typed_frame [float_type,str_type,float_type,str_type,float_type] {json.dumps(train)}
+my test = typed_frame [float_type,str_type,float_type,str_type] {json.dumps(test)}
+my coding j k = sum_contrasts k
+my base = train.{typed_learner} 0 [4,2] [1,3]
+my m = (base.interact 1 3).interact 2 1
+my fit = m.fit lm
+my model = as_predictor fit
+my p = test.predict_using model m.design
+my out = test.with_column: test.prediction_column "estimate" model m.design
+"""
+        expected = coef[0] + new @ coef[1:]
+        suite.run(
+            ["::dataframe", "::frame_model", "::model", "::design", "::prediction"],
+            typed,
+            [
+                ("m.indices", keep),
+                ("m.y", y[keep]),
+                ("m.rows", matrix),
+                ("fit.coefficients", coef),
+                ("fit.fitted", fitted),
+                ("(test.design_for m.design).rows", new),
+                ("p.indices", [0, 2]),
+                ("p.values", expected),
+                ("(out.floats 4).filled (-1.0)", [expected[0], -1, expected[1]]),
+            ],
+        )
 
 
 def r_model_frame(suite):
@@ -151,17 +181,28 @@ def r_model_frame(suite):
     })"""
         ]
     )
+    checks = [
+        ("fit.coefficients", ref[:4]),
+        ("fit.fitted", ref[4:64]),
+        ("s.sequential_tests.statistic", ref[64:67]),
+        ("s.rows.map (\\v -> v[2])", ref[67:]),
+    ]
+    table = json.dumps(raw)
     suite.run(
         ["::methods", "::model"],
         f"""
-my t = {json.dumps(raw)}
+my t = {table}
 my s = (t.model_frame 0 [2] [1]).interact 2 1
 my fit = s.fit lm
 """,
-        [
-            ("fit.coefficients", ref[:4]),
-            ("fit.fitted", ref[4:64]),
-            ("s.sequential_tests.statistic", ref[64:67]),
-            ("s.rows.map (\\v -> v[2])", ref[67:]),
-        ],
+        checks,
+    )
+    suite.run(
+        ["::dataframe", "::frame_model", "::model"],
+        f"""
+my t = typed_frame [float_type,str_type,float_type] {table}
+my s = (t.model_sample 0 [2] [1]).interact 2 1
+my fit = s.fit lm
+""",
+        checks,
     )

@@ -9,7 +9,7 @@
 `propensity_support bound p` は閉区間 [bound, 1−bound] に入る行の添字を返す。
 対象を絞ると推定する母集団も変わり得るため、除外や確率の切り詰めは自動で行わない。
 
-```yulang
+```yuami
 use std::stats::causal::*
 use std::stats::methods::*
 
@@ -54,7 +54,7 @@ say: (weighted_effect w d y).interval 0.95
 標準誤差を求める。`aipw_att d p b y` は対照群の結果回帰、
 `aipw_atc d p a y` は処置群の結果回帰のみを要する。
 
-```yulang
+```yuami
 use std::stats::causal::*
 
 my x = [[0],[1],[2],[3],[4],[5],[6],[7],[8],[9],[10],[11]]
@@ -80,7 +80,7 @@ say: fit.ate.interval 0.95
 
 ### 2 群 2 時点の差の差
 
-```yulang
+```yuami
 use std::stats::causal::*
 
 my d = [0,0,0,1,1,1]

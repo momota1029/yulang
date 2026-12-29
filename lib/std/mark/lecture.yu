@@ -33,7 +33,11 @@ pub lesson(style:handout,d: _ -> [typography] rows) =
             my later = rest.map: \h ->
                 if h.kind == "division" and style.size > 0:
                     my face = change h.font {size:style.size,ink:style.heading,}
-                    my kind = if style.numbered: h.kind else: "section"
+                    // A hidden number still advances the counter. The TeX
+                    // writer recovers this case from the lesson paragraph.
+                    my kind = if style.numbered: h.kind
+                        else if editor_latex or not style.js: "section"
+                        else: "plain-division"
                     span {font:face,kind:kind,content:h.content,target:h.target}
                 else: h
             rows {items:[first]+later+(section_rule style).items,}

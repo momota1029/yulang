@@ -403,7 +403,7 @@ spec/06-roles__L451.yu,error,error,Syntax,字下げを外しても構文で停�
 spec/06-roles__L461.yu,error,error,Syntax,Markdown の字下げを含む入力。共通字下げだけを外すと Unsupported(ImplDeclaration)。,error,,,,,,
 spec/06-roles__L488.yu,ok,ok,,,ok,19193,78021,5336,142300000,935000,
 spec/06-roles__L494.yu,error,error,Unsupported(TypeExpression),list の要素の user_id を解決できない。,error,178153,64577,,,,
-spec/06-roles__L505.yu,ok,ok,,,error,157645,27557,4165,,,
+spec/06-roles__L505.yu,error,error,"Unknown(""path_err"")",from の変換元の nominal 型 path_err が未宣言。変換元の型を宣言すれば受理される。,error,157645,,,,,
 spec/06-roles__L56.yu,error,error,Unsupported(TypeExpression),receiver なしで結果の 'r から選ぶ Doc の member が未対応。,error,138408,20819,,168300000,979000,
 spec/06-roles__L69.yu,error,error,"Unknown(""int"")",Add の受け手を含む impl 宣言だけを抜き出し、int の位置で停止。,error,157191,13482,,165800000,701000,
 spec/06-roles__L8.yu,error,error,Unsupported(TypeExpression),add の ordinary 引数も結果も受け手と同じ型変数 'a になる署名が未対応。,error,163258,18398,,190200000,772000,

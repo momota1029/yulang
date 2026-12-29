@@ -1,4 +1,4 @@
-//! Screen packets emitted by the Yulang renderer and ordered edits for a host view.
+//! Screen packets emitted by the Yuami renderer and ordered edits for a host view.
 
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};

@@ -131,7 +131,7 @@ impl Runtime<'_> {
     }
 
     pub(super) fn is_reply(&self, owner: usize, pc: usize) -> bool {
-        self.frames.frames().next().is_some_and(|f| {
+        self.frames.top().is_some_and(|f| {
             f.owner == owner && matches!(&f.mode, Mode::Reply(p) if p.end + 1 == pc)
         })
     }

@@ -1,0 +1,272 @@
+// Self-organizing maps. Units are numbered across each row, starting
+// with the bottom left unit. A code is a vector in observation space.
+use std::bioc::{*, check_index}
+use std::bioc::delayed::{*, checked_value}
+use std::bioc::minibatch::{*, check_data, check_centers, point_row, distance_parts, nearer, nearest, squared_length}
+use std::bioc::stability::{*, coordinates}
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::sample::*
+
+pub struct som_grid {columns:int, rows:int, hexagonal:bool, toroidal:bool} with:
+    pub g.toroidal_grid = toroidal_grid g
+    pub g.som_positions = som_positions g
+    pub g.som_distance i j = som_distance i j g
+    pub g.som_distances = som_distances g
+    impl Display:
+        pub g.show = "som_grid(%{g.columns} x %{g.rows})"
+
+pub struct som_fit {
+    grid:som_grid, codes:array (array float), labels:array int, sizes:array int,
+    squared_distances:array float, quantization_error:float, topographic_error:opt float,
+    epochs:int
+} with:
+    pub f.som_counts = som_counts f
+    pub f.som_plane j = som_plane j f
+    pub f.som_u_matrix = som_u_matrix f
+    impl Display:
+        pub f.show = "som_fit(%{f.grid.columns} x %{f.grid.rows}, epochs=%{f.epochs})"
+
+pub role SelfOrganizingMaps 'm:
+    pub m.batch_som grid radii initial = batch_som grid radii initial m
+    pub m.batch_som_by weight grid radii initial = batch_som_by weight grid radii initial m
+    pub m.online_som grid radii rates initial = online_som grid radii rates initial m
+    pub m.online_som_by weight grid radii rates initial =
+        online_som_by weight grid radii rates initial m
+    pub m.seeded_som seed grid radii = seeded_som seed grid radii m
+    pub m.project_som fit = project_som fit m
+impl SelfOrganizingMaps 'm
+
+our unit_count(g:som_grid) =
+    if g.columns < 1 or g.rows < 1: builtin::abort "bioc: invalid SOM dimensions"
+    g.columns*g.rows
+
+my lattice columns rows hexagonal =
+    my g = som_grid {columns:columns,rows:rows,hexagonal:hexagonal,toroidal:false}
+    unit_count g
+    g
+
+-- 列数、行数の順に指定し、先頭の行から横方向に番号を振る。
+pub rectangular_grid columns rows = lattice columns rows false
+pub hexagonal_grid columns rows = lattice columns rows true
+
+-- 左右の端と上下の端をそれぞれつなげる。
+pub toroidal_grid(g:som_grid) =
+    unit_count g
+    som_grid {columns:g.columns,rows:g.rows,hexagonal:g.hexagonal,toroidal:true}
+
+my unit_xy(g:som_grid, i:int) =
+    my col = builtin::int_mod(i,g.columns)
+    my row = builtin::int_div(i,g.columns)
+    my x = if g.hexagonal and builtin::int_mod(row,2) == 0: col+0.5 else: 1.0*col
+    (x,row)
+
+-- 一つおきの行を半単位右にずらし、六角格子の隣り合う中心の距離を 1 にする。
+pub som_positions(g:som_grid) =
+    my k = unit_count g
+    my height = if g.hexagonal: root 0.75 else: 1.0
+    my point(i:int):array float =
+        my (x,y) = unit_xy g i
+        [..[x,y*height]]
+    my positions:array (array float) = [..(0..<k).map point]
+    positions
+
+my wrapped(torus:bool, period:float, d:float) =
+    if torus and period-d < d: period-d else: d
+
+// Retain the exact squared height 3/4 until the last step, so every
+// nearest neighbor on a hexagonal lattice is on the unit circle.
+our unit_distance(g:som_grid, i:int, j:int):float =
+    my (x,y) = unit_xy g i
+    my (u,v) = unit_xy g j
+    my dx = wrapped g.toroidal (1.0*g.columns) (magnitude(x-u))
+    my dy = wrapped g.toroidal (1.0*g.rows) (magnitude(1.0*(y-v)))
+    if g.hexagonal: root (dx*dx+0.75*dy*dy)
+    else if dx > dy: dx
+    else: dy
+
+pub som_distance i j g =
+    my k = unit_count g
+    check_index i k
+    check_index j k
+    unit_distance g i j
+
+pub som_distances(g:som_grid) =
+    my k = unit_count g
+    my row(i:int):array float = [..(0..<k).map (unit_distance g i)]
+    my result:array (array float) = [..(0..<k).map row]
+    result
+
+my radius(x:float) =
+    if not finite x or x < 0.0: builtin::abort "bioc: invalid SOM radius"
+    x
+
+-- 始点と終点を含めた等間隔の半径または学習率。1 回なら始点を使う。
+pub som_schedule(epochs:int, start:float, finish:float) =
+    if epochs < 1: builtin::abort "bioc: empty SOM schedule"
+    radius start
+    radius finish
+    my step i = if epochs == 1: start else: interpolate_value start finish (1.0*i/(epochs-1))
+    my values:array float = [..(0..<epochs).map step]
+    values
+
+pub som_bubble(r:float, d:float) =
+    if radius d > radius r: 0.0 else: 1.0
+
+pub som_gaussian(r:float, d:float) =
+    radius r
+    if radius d == 0.0: 1.0
+    else if r == 0.0: 0.0
+    else: exponential (-0.5*square(d/r))
+
+my check_schedule(radii:list float) =
+    if builtin::length radii < 1: builtin::abort "bioc: empty SOM schedule"
+    for value in radii: radius value
+
+my check_codes g p codes =
+    if not (builtin::length codes == unit_count g): builtin::abort "bioc: wrong number of SOM codes"
+    check_centers p codes
+
+my counts(n:int):array int = [..(0..<n).map: \_ -> 0]
+
+my first_two(codes:array (array float), x:array float) =
+    my $winner = 0
+    my $second = 0
+    my $small = distance_parts x codes[0]
+    my $other = $small
+    for i in 1..<builtin::length codes:
+        my d = distance_parts x codes[i]
+        if nearer d $small:
+            &second = $winner
+            &other = $small
+            &winner = i
+            &small = d
+        else if i == 1 or nearer d $other:
+            &second = i
+            &other = d
+    ($winner,$second,$small)
+
+my project (g:som_grid) epochs (codes:array (array float)) (m:delayed_matrix) =
+    my k = unit_count g
+    check_codes g m.cols codes
+    my $labels = counts m.rows
+    my $sizes = counts k
+    my $distances:array float = [..(0..<m.rows).map: \_ -> 0.0]
+    my $misses = 0
+    my $error = 0.0
+    for i in 0..<m.rows:
+        my (a,b,parts) = first_two codes (point_row m i)
+        my (scale,ss) = parts
+        &labels[i] = a
+        &sizes[a] += 1
+        &distances[i] = squared_length parts
+        &error = interpolate_value $error (scale*root(ss)) (1.0/(i+1))
+        if unit_distance g a b > 1.0: &misses += 1
+    my topographic = if k == 1: nil else: just (1.0*$misses/m.rows)
+    som_fit {grid:g,codes:codes,labels:$labels,sizes:$sizes,squared_distances:$distances,
+        quantization_error:$error,topographic_error:topographic,epochs:epochs}
+
+-- 学習したコードを変えずに別の測定表を同じ格子に置く。
+pub project_som(fit:som_fit, data) =
+    project fit.grid fit.epochs fit.codes (check_data data.numeric_view)
+
+my unit_rows (g:som_grid) values =
+    if not (builtin::length values == unit_count g): builtin::abort "bioc: wrong SOM cell count"
+    my row i = [..(0..<g.columns).map: \j -> values[i*g.columns+j]]
+    [..(0..<g.rows).map row]
+
+-- 観測数と各成分の値を、格子と同じ行・列に戻す。
+pub som_counts(f:som_fit) = unit_rows f.grid f.sizes
+
+pub som_plane j (f:som_fit) =
+    if not (builtin::length f.codes == unit_count f.grid): builtin::abort "bioc: wrong number of SOM codes"
+    my value row =
+        check_index j (builtin::length row)
+        checked_value row[j]
+    unit_rows f.grid (f.codes.map value)
+
+-- 格子上で距離 1 以内にある他のユニットとの、コード間の距離の合計。
+pub som_u_matrix(f:som_fit) =
+    my k = unit_count f.grid
+    if not (builtin::length f.codes == k): builtin::abort "bioc: wrong number of SOM codes"
+    check_centers (builtin::length f.codes[0]) f.codes
+    my $values:array float = [..(0..<k).map: \_ -> 0.0]
+    for i in 0..<k:
+        for j in (i+1)..<k:
+            if not (unit_distance f.grid i j > 1.0):
+                my (scale,ss) = distance_parts f.codes[i] f.codes[j]
+                my d = scale*root(ss)
+                &values[i] = checked_value ($values[i]+d)
+                &values[j] = checked_value ($values[j]+d)
+    unit_rows f.grid $values
+
+// Pool by best matching unit before smoothing. Each item contributes
+// the same neighborhood weight as the other members of its unit.
+my batch_epoch weight (g:som_grid) r (codes:array (array float)) (m:delayed_matrix) =
+    my k = unit_count g
+    my initial = minibatch_state {centers:codes,counts:counts k,steps:0}
+    my grouped = update_minibatch initial m
+    my combine(i:int):array float =
+        my $total = 0.0
+        my $row = codes[i]
+        for j in 0..<k:
+            if grouped.counts[j] > 0:
+                my w = probability (weight r (unit_distance g i j))
+                if w > 0.0:
+                    my mass = w*grouped.counts[j]
+                    &total += mass
+                    my fraction = mass/$total
+                    my center = grouped.centers[j]
+                    for t in 0..<m.cols: &row[t] = interpolate_value $row[t] center[t] fraction
+        $row
+    my result:array (array float) = [..(0..<k).map combine]
+    result
+
+-- 半径ごとに全行を 1 回読み、同じ開始時点のコードで所属を決めて一括更新する。
+pub batch_som_by weight g radii initial data =
+    check_schedule radii
+    my m = check_data data.numeric_view
+    my $codes = coordinates initial.numeric_view
+    check_codes g m.cols $codes
+    for r in radii: &codes = batch_epoch weight g r $codes m
+    project g (builtin::length radii) $codes m
+
+pub batch_som g radii initial data = batch_som_by som_bubble g radii initial data
+
+-- 重複なしで初期行を選び、学習した格子とともにその行番号を返す。
+pub seeded_som seed g radii data =
+    check_schedule radii
+    my m = check_data data.numeric_view
+    my picked = sample_indices seed (unit_count g) m.rows
+    my initial:array (array float) = [..picked.values.map (point_row m)]
+    my fit = batch_som g radii initial m
+    {seed:picked.seed,indices:picked.values,fit:fit}
+
+my weights_for weight r (distances:array (array float)) =
+    my row(ds:array float):array float = [..ds.map: \d -> probability (weight r d)]
+    my weights:array (array float) = [..distances.map row]
+    weights
+
+-- 各回は表の行順で処理し、1 行のたびに代表とその近傍を動かす。
+pub online_som_by weight g radii rates initial data =
+    check_schedule radii
+    my epochs = same_length radii rates
+    for rate in rates: probability rate
+    my m = check_data data.numeric_view
+    my $codes = coordinates initial.numeric_view
+    check_codes g m.cols $codes
+    my distances = som_distances g
+    for step in 0..<epochs:
+        my weights = weights_for weight radii[step] distances
+        for i in 0..<m.rows:
+            my x = point_row m i
+            my (winner,_) = nearest $codes x
+            for j in 0..<builtin::length $codes:
+                my gain = rates[step]*weights[j][winner]
+                if gain > 0.0:
+                    my $row = $codes[j]
+                    for t in 0..<m.cols: &row[t] = interpolate_value $row[t] x[t] gain
+                    &codes[j] = $row
+    project g epochs $codes m
+
+pub online_som g radii rates initial data = online_som_by som_bubble g radii rates initial data

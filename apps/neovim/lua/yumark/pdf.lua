@@ -50,9 +50,13 @@ local function show(session, reply, open)
   for _, file in ipairs(reply.inputs) do
     session.inputs[backend.key(vim.fs.joinpath(session.root, file))] = true
   end
-  if reply.pending + reply.raw > 0 then
-    note(("変換保留 %d 件、未変換の数式 %d 件"):format(reply.pending, reply.raw))
+  local warnings = {}
+  if reply.pending > 0 then table.insert(warnings, ("変換保留 %d 件"):format(reply.pending)) end
+  if reply.raw > 0 then table.insert(warnings, ("未変換の数式 %d 件"):format(reply.raw)) end
+  if (reply.literal_commands or 0) > 0 then
+    table.insert(warnings, ("本文に残った TeX 命令 %d 件"):format(reply.literal_commands))
   end
+  if #warnings > 0 then note(table.concat(warnings, "、")) end
   if open or not session.opened then
     local _, error_message = (session.viewer or vim.ui.open)(session.file)
     if error_message then note(tostring(error_message)) end
@@ -60,6 +64,7 @@ local function show(session, reply, open)
   end
   api.nvim_exec_autocmds("User", { pattern = "YumarkPreviewUpdated", data = {
     path = session.file, entry = reply.entry, pending = reply.pending, raw = reply.raw,
+    literal_commands = reply.literal_commands,
   } })
 end
 

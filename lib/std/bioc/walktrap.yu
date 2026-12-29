@@ -1,0 +1,413 @@
+// Short random walks on the weighted, undirected graph. See Pons and
+// Latapy, Computing communities in large networks using random walks.
+use std::bioc::{*, check_index}
+use std::bioc::graphs::*
+use std::bioc::sparse::*
+use std::bioc::communities::{*, prepare, compact, checked_resolution}
+use std::stats::{*, accumulate}
+use std::stats::order::{*, stable_order}
+use std::stats::numeric::*
+
+pub role GraphWalks 'g:
+    pub g.walk_probabilities steps ids = walk_probabilities steps ids g
+    pub g.walktrap_merges steps = walktrap_merges steps g
+    pub g.walktrap = walktrap g
+    pub g.walktrap_steps steps = walktrap_steps steps g
+    pub g.walktrap_at resolution steps = walktrap_at resolution steps g
+    pub g.walktrap_sweep steps resolutions = walktrap_sweep steps resolutions g
+    pub g.knn_clusters k = knn_clusters k g
+    pub g.snn_clusters k = snn_clusters k g
+    pub g.snn_clusters_by weight k = snn_clusters_by weight k g
+impl GraphWalks 'g
+
+my indices(n:int):array int = [..(0..<n).map: \_ -> 0]
+my zeros(n:int):array float = [..(0..<n).map: \_ -> 0.0]
+
+struct transitions {
+    graph:compressed_matrix, degree:array float, mass:float,
+    stay:array float, move:array float, metric:array float
+}
+struct distribution {ids:array int, values:array float}
+my empty = distribution {ids:[],values:[]}
+
+// A real loop contributes both incident ends and its full stored
+// strength. The extra mean-weight loop is only for the random walk.
+my kernel graph =
+    my original = prepare graph
+    my g = original.graph
+    my n = g.cols
+    my $stay = zeros n
+    my $move = zeros (nnzero g)
+    my $metric = zeros n
+    my $low = 1.0/0.0
+    for j in 0..<n:
+        my degree = original.degree[j]
+        if degree == 0.0: &stay[j] = 1.0
+        else:
+            my $ends = g.col_ptr[j+1]-g.col_ptr[j]
+            for i in g.col_ptr[j]..<g.col_ptr[j+1]:
+                if g.row_index[i] == j: &ends += 1
+            my hold = 1.0/(1+$ends)
+            &stay[j] = hold
+            for i in g.col_ptr[j]..<g.col_ptr[j+1]:
+                &move[i] = (g.values[i]/degree)*($ends*hold)
+            my w = degree+degree/$ends
+            &metric[j] = w
+            if w < $low: &low = w
+    // Multiplying all squared distances by the same positive constant
+    // avoids the reciprocal of a subnormal strength.
+    for i in 0..<n:
+        if $metric[i] > 0.0: &metric[i] = positive ($low/$metric[i])
+    transitions {graph:g,degree:original.degree,mass:original.mass,
+        stay:$stay,move:$move,metric:$metric}
+
+// The support can only grow. Reuse the two scatter buffers for every
+// start and clear just the vertices reached by that walk.
+my profiles (steps:int) (starts:array int) (t:transitions) =
+    my g = t.graph
+    my n = g.cols
+    my $seen = indices n
+    my $ids = indices n
+    my $p = zeros n
+    my $q = zeros n
+    my $rows:array distribution = [..starts.map: \_ -> empty]
+    for s in 0..<builtin::length starts:
+        my id = starts[s]
+        check_index id n
+        my $size = 1
+        &ids[0] = id
+        &seen[id] = s+1
+        &p[id] = 1.0
+        if t.degree[id] > 0.0:
+            for _ in 0..<steps:
+                my length = $size
+                for k in 0..<length:
+                    my i = $ids[k]
+                    my value = $p[i]
+                    &q[i] += value*t.stay[i]
+                    for h in g.col_ptr[i]..<g.col_ptr[i+1]:
+                        my j = g.row_index[h]
+                        if not ($seen[j] == s+1):
+                            &seen[j] = s+1
+                            &ids[$size] = j
+                            &size += 1
+                        &q[j] += value*t.move[h]
+                for k in 0..<$size:
+                    my j = $ids[k]
+                    &p[j] = $q[j]
+                    &q[j] = 0.0
+        my $count = 0
+        for i in 0..<$size:
+            my j = $ids[i]
+            if $p[j] > 0.0:
+                &ids[$count] = j
+                &count += 1
+        my reached:array int = [..(0..<$count).map: \i -> $ids[i]]
+        my sorted = stable_order reached
+        my ids:array int = [..sorted.map: \i -> reached[i]]
+        my values:array float = [..ids.map: \i -> $p[i]]
+        for i in ids: &p[i] = 0.0
+        &rows[s] = distribution {ids:ids,values:values}
+    $rows
+
+-- 指定した各頂点を出発し、steps 歩後に各頂点にいる確率を行に並べる。
+pub walk_probabilities (steps:int) (ids:list int) graph =
+    if steps < 0: builtin::abort "bioc: negative walk length"
+    my t = kernel graph
+    my rows = profiles steps [..ids] t
+    my count = builtin::length ids
+    my $ptr = indices (count+1)
+    for i in 0..<count: &ptr[i+1] = $ptr[i]+builtin::length rows[i].ids
+    my $index = indices $ptr[count]
+    my $values = zeros $ptr[count]
+    for i in 0..<count:
+        my row = rows[i]
+        for h in 0..<builtin::length row.ids:
+            &index[$ptr[i]+h] = row.ids[h]
+            &values[$ptr[i]+h] = row.values[h]
+    sparse_transpose: compressed_matrix {rows:t.graph.cols,cols:count,
+        col_ptr:$ptr,row_index:$index,values:$values}
+
+// Merge two sorted supports. Retain their conditional means rather
+// than all the rows in the two communities.
+my pool (x:distribution) (y:distribution) a b =
+    my m = builtin::length x.ids
+    my n = builtin::length y.ids
+    my $keys = indices (m+n)
+    my $out = zeros (m+n)
+    my $i = 0
+    my $j = 0
+    my $used = 0
+    for k in 0..<(m+n):
+        if $i == m and $j == n: last
+        if $j == n or ($i < m and x.ids[$i] < y.ids[$j]):
+            &keys[k] = x.ids[$i]
+            &out[k] = a*x.values[$i]
+            &i += 1
+        else if $i == m or y.ids[$j] < x.ids[$i]:
+            &keys[k] = y.ids[$j]
+            &out[k] = b*y.values[$j]
+            &j += 1
+        else:
+            &keys[k] = x.ids[$i]
+            &out[k] = a*x.values[$i]+b*y.values[$j]
+            &i += 1
+            &j += 1
+        &used += 1
+    distribution {ids:[..(0..<$used).map: \h -> $keys[h]],
+        values:[..(0..<$used).map: \h -> $out[h]]}
+
+my distance (metric:array float) (x:distribution) (y:distribution) =
+    my m = builtin::length x.ids
+    my n = builtin::length y.ids
+    my $i = 0
+    my $j = 0
+    my $total = (0.0,0.0)
+    for _ in 0..<(m+n):
+        if $i == m and $j == n: last
+        if $j == n or ($i < m and x.ids[$i] < y.ids[$j]):
+            &total = accumulate $total (metric[x.ids[$i]]*square(x.values[$i]))
+            &i += 1
+        else if $i == m or y.ids[$j] < x.ids[$i]:
+            &total = accumulate $total (metric[y.ids[$j]]*square(y.values[$j]))
+            &j += 1
+        else:
+            my delta = x.values[$i]-y.values[$j]
+            &total = accumulate $total (metric[x.ids[$i]]*square(delta))
+            &i += 1
+            &j += 1
+    my (s,e) = $total
+    s+e
+
+struct candidate {a:int,b:int,weight:float,cost:float}
+
+my before (x:candidate) (y:candidate) =
+    x.cost < y.cost or (x.cost == y.cost and
+        (x.a < y.a or (x.a == y.a and x.b < y.b)))
+
+pub struct walktrap_tree {
+    size:int, steps:int, left:array int, right:array int, costs:array float,
+    internal:array float, expected:array float
+} with:
+    pub t.walktrap_cut k = walktrap_cut k t
+    pub t.best_walktrap r = best_walktrap r t
+    impl Display:
+        pub t.show = "walktrap_tree(vertices=%{t.size}, merges=%{builtin::length t.left})"
+
+pub struct walktrap_result {
+    tree:walktrap_tree, membership:array int, sizes:array int, merges:int,
+    score:float, scores:array float, resolution:float
+} with:
+    impl Display:
+        pub f.show = "walktrap_result(groups=%{builtin::length f.sizes}, steps=%{f.tree.steps})"
+
+my front_items (n:int) x = (0..<n).map: \i -> x[i]
+
+// One heap slot per initial undirected edge, and a reverse index from
+// the edge to its current position. During contraction an edge to an
+// untouched neighbor retains its ID at that end. Obsolete IDs are
+// marked -1 and never recycled for different endpoints.
+my agglomerate (steps:int) (t:transitions) =
+    my g = t.graph
+    my n = g.cols
+    my $profiles = profiles steps [..(0..<n)] t
+    my $sizes:array int = [..(0..<n).map: \_ -> 1]
+    my $degree = t.degree
+    my $nodes:array int = [..(0..<n)]
+    my capacity = builtin::int_div (nnzero g) 2
+    // Each edge has two endpoint slots. Relink just the end inside a
+    // merged group. The untouched endpoint still refers to its old slot.
+    my $head:array int = [..(0..<n).map: \_ -> -1]
+    my $link = indices (2*capacity)
+    my attach vertex side =
+        &link[side] = $head[vertex]
+        &head[vertex] = side
+    my unused = candidate {a:0,b:0,weight:0.0,cost:0.0}
+    my $edges:array candidate = [..(0..<capacity).map: \_ -> unused]
+    my $heap = indices capacity
+    my $pos = indices capacity
+    my $count = 0
+    my earlier i j = before $edges[i] $edges[j]
+    my place k id =
+        &heap[k] = id
+        &pos[id] = k
+    my replace slot id =
+        my $at = slot
+        for _ in 0..<$count:
+            if $at == 0: last
+            my parent = builtin::int_div ($at-1) 2
+            if not (earlier id $heap[parent]): last
+            place $at $heap[parent]
+            &at = parent
+        if $at == slot:
+            for _ in 0..<$count:
+                my l = 2*$at+1
+                if not (l < $count): last
+                my r = l+1
+                my child = if r < $count and earlier $heap[r] $heap[l]: r else: l
+                if not (earlier $heap[child] id): last
+                place $at $heap[child]
+                &at = child
+        place $at id
+    my erase id =
+        my slot = $pos[id]
+        &pos[id] = -1
+        &count -= 1
+        if slot < $count: replace slot $heap[$count]
+    my insert id a b weight =
+        my x = $sizes[a]
+        my y = $sizes[b]
+        my loss = distance t.metric $profiles[a] $profiles[b]
+        my cost = (1.0*x*y/(x+y))*loss
+        &edges[id] = candidate {a:a,b:b,weight:weight,cost:cost}
+        &count += 1
+        replace ($count-1) id
+    my $internal = zeros (n+1)
+    my $expected = zeros (n+1)
+    for j in 0..<n:
+        if t.mass > 0.0: &expected[0] += square(t.degree[j]/t.mass)
+        for h in g.col_ptr[j]..<g.col_ptr[j+1]:
+            my i = g.row_index[h]
+            if i == j: &internal[0] += g.values[h]/t.mass
+            else if i < j:
+                my id = $count
+                attach i (2*id)
+                attach j (2*id+1)
+                insert id i j g.values[h]
+    my $left = indices n
+    my $right = indices n
+    my $costs = zeros n
+    my $seen = indices n
+    my $from = indices n
+    my $weight = zeros n
+    my $active = indices n
+    my $merges = 0
+    for step in 0..<n:
+        if $count == 0: last
+        my choice = $edges[$heap[0]]
+        my a = choice.a
+        my b = choice.b
+        &left[step] = $nodes[a]
+        &right[step] = $nodes[b]
+        &costs[step] = choice.cost
+        &nodes[a] = n+step
+        &internal[step+1] = $internal[step]+2.0*(choice.weight/t.mass)
+        &expected[step+1] = $expected[step]+2.0*($degree[a]/t.mass)*($degree[b]/t.mass)
+        &degree[a] += $degree[b]
+        &merges += 1
+        my $touched = 0
+        for v in [a,b]:
+            my $cursor = $head[v]
+            for _ in 0..<capacity:
+                if $cursor < 0: last
+                my side = $cursor
+                &cursor = $link[side]
+                my id = builtin::int_div side 2
+                if $pos[id] < 0: next
+                my edge = $edges[id]
+                erase id
+                my other = if edge.a == v: edge.b else: edge.a
+                if other == a or other == b: next
+                if $seen[other] == step+1: &weight[other] += edge.weight
+                else:
+                    &seen[other] = step+1
+                    &active[$touched] = other
+                    &touched += 1
+                    &from[other] = side
+                    &weight[other] = edge.weight
+            &head[v] = -1
+        my total = $sizes[a]+$sizes[b]
+        if $touched > 0:
+            my x = 1.0*$sizes[a]/total
+            my y = 1.0*$sizes[b]/total
+            &profiles[a] = pool $profiles[a] $profiles[b] x y
+        else: &profiles[a] = empty
+        &profiles[b] = empty
+        &sizes[a] = total
+        for j in 0..<$touched:
+            my v = $active[j]
+            my side = $from[v]
+            my id = builtin::int_div side 2
+            attach a side
+            if a < v: insert id a v $weight[v]
+            else: insert id v a $weight[v]
+    walktrap_tree {size:n,steps:steps,left:[..front_items $merges $left],right:[..front_items $merges $right],
+        costs:[..front_items $merges $costs],internal:[..front_items ($merges+1) $internal],
+        expected:[..front_items ($merges+1) $expected]}
+
+-- 辺を持つ群の間で、到達確率のばらつきの増加が最小の組を併合する。
+pub walktrap_merges (steps:int) graph =
+    if steps < 1: builtin::abort "bioc: expected a positive walk length"
+    agglomerate steps (kernel graph)
+
+// Each internal node has index n + step. Reject repeated children
+// before replaying the requested prefix in the opposite direction.
+my validate (t:walktrap_tree) =
+    my n = t.size
+    my m = same_length t.left t.right
+    if t.steps < 1 or n < 0 or (m > 0 and not (m < n)):
+        builtin::abort "bioc: invalid walk tree dimensions"
+    if not (builtin::length t.costs == m and same_length t.internal t.expected == m+1):
+        builtin::abort "bioc: inconsistent walk tree history"
+    check_values t.costs
+    check_values t.internal
+    check_values t.expected
+    my $used:array bool = [..(0..<(n+m)).map: \_ -> false]
+    for i in 0..<m:
+        for j in [t.left[i],t.right[i]]:
+            if j < 0 or not (j < n+i) or $used[j]: builtin::abort "bioc: invalid walk tree child"
+            &used[j] = true
+    m
+
+my replay (count:int) (t:walktrap_tree) =
+    my n = t.size
+    my $owner:array int = [..(0..<(n+count))]
+    for i in 0..<count: &owner[n+i] = $owner[t.left[i]]
+    for h in 0..<count:
+        my i = count-1-h
+        &owner[t.left[i]] = $owner[n+i]
+        &owner[t.right[i]] = $owner[n+i]
+    compact [..front_items n $owner]
+
+-- 結合を指定の群数で止めて、入力の頂点順に所属を返す。
+pub walktrap_cut (k:int) (t:walktrap_tree) =
+    my m = validate t
+    if k > t.size or k < t.size-m: builtin::abort "bioc: unattainable walk cluster count"
+    (replay (t.size-k) t).membership
+
+my fraction x = if x > 1.0: 1.0 else: x
+
+my best resolution (t:walktrap_tree) =
+    my r = checked_resolution resolution
+    my m = builtin::length t.left
+    my $scores = zeros (m+1)
+    my $index = 0
+    for i in 0..m:
+        my q = fraction(t.internal[i])-r*fraction(t.expected[i])
+        &scores[i] = q
+        if q > $scores[$index]: &index = i
+    my groups = replay $index t
+    walktrap_result {tree:t,membership:groups.membership,sizes:groups.sizes,merges:$index,
+        score:$scores[$index],scores:$scores,resolution:r}
+
+-- 同じ結合順を用い、指定した解像度でモジュラリティが最大になる分割を返す。
+pub best_walktrap resolution t =
+    validate t
+    best resolution t
+
+pub walktrap_at r steps graph =
+    checked_resolution r
+    best r (walktrap_merges steps graph)
+
+pub walktrap_steps steps graph = walktrap_at 1.0 steps graph
+pub walktrap graph = walktrap_steps 4 graph
+
+pub walktrap_sweep steps (resolutions:list float) graph =
+    for r in resolutions: checked_resolution r
+    my t = walktrap_merges steps graph
+    resolutions.map: \r -> best r t
+
+-- 観測を行とする座標表または近傍索引を受け取り、無向グラフで 4 歩の Walktrap を行う。
+pub knn_clusters k data = walktrap: make_knn_graph k data
+pub snn_clusters k data = walktrap: make_snn_graph k data
+pub snn_clusters_by weight k data = walktrap: make_snn_graph_by weight k data

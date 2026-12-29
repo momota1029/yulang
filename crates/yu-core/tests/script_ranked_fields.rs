@@ -1,7 +1,7 @@
 #![cfg(feature = "syntax")]
 //! §4.6. Quantifiers are owned by one declared field. Neither the
 //! enclosing nominal type nor a computed copy acquires them.
-use yu_core::effect::nominal::syntax::{Cause, Prelude};
+use yu_core::effect::nominal::syntax::{Cause, Diagnostic, Prelude};
 use yu_core::recursive::branch::Error;
 
 fn run(src: &str) -> Vec<String> {
@@ -13,12 +13,21 @@ fn run(src: &str) -> Vec<String> {
         .unwrap()
 }
 
-fn reject(src: &str) {
-    let e = Prelude::standard()
+fn issue(src: &str) -> Diagnostic {
+    Prelude::standard()
         .unwrap()
         .inspect_script(src.into())
         .err()
-        .unwrap_or_else(|| panic!("accepted {src}"));
+        .unwrap_or_else(|| panic!("accepted {src}"))
+}
+
+fn reject_effect(src: &str, name: &str) {
+    let e = issue(src);
+    assert_eq!(e.cause, Cause::UndeclaredEffect(name.into()), "{src}");
+}
+
+fn reject(src: &str) {
+    let e = issue(src);
     assert!(
         matches!(
             e.cause,
@@ -83,18 +92,8 @@ demo (poly(\x -> x))"#;
 
 #[test]
 fn check_all_instances_before_any_client_chooses_one() {
-    for (signature, body) in [
-        ("'a -> 'a", r#"\x -> 1"#),
-        ("int -> 'a", "fixed"),
-        ("'a -> 'b", r#"\x -> x"#),
-        ("'a -> 'a", r#"\x -> x + 1"#),
-        ("'a -> 'a", r#"\x -> outer"#),
-        ("int -> int", r#"\x -> true"#),
-        ("'a -> 'a", r#"\x -> { ask::get(); x }"#),
-        ("int -> ['e] int", r#"\x -> ask::get()"#),
-        ("(() -> ['e] 'a) -> ['f] 'a", r#"\f -> f()"#),
-    ] {
-        reject(&format!(
+    let program = |signature: &str, body: &str| {
+        format!(
             r#"
 act ask:
     pub get: () -> int
@@ -102,7 +101,24 @@ struct poly {{ call: {signature} }}
 my fixed x=1
 pub unused outer = poly {{call: {body}}}
 42"#
-        ));
+        )
+    };
+    for (signature, body) in [
+        ("'a -> 'a", r#"\x -> 1"#),
+        ("int -> 'a", "fixed"),
+        ("'a -> 'b", r#"\x -> x"#),
+        ("'a -> 'a", r#"\x -> x + 1"#),
+        ("'a -> 'a", r#"\x -> outer"#),
+        ("int -> int", r#"\x -> true"#),
+        ("(() -> ['e] 'a) -> ['f] 'a", r#"\f -> f()"#),
+    ] {
+        reject(&program(signature, body));
+    }
+    for (signature, body) in [
+        ("'a -> 'a", r#"\x -> { ask::get(); x }"#),
+        ("int -> ['e] int", r#"\x -> ask::get()"#),
+    ] {
+        reject_effect(&program(signature, body), "ask");
     }
 }
 
@@ -193,7 +209,7 @@ pub use_str ()=f (\_ -> "x")
         );
     }
     reject(&src.replace("['e,'f]", "['e]"));
-    reject(&src.replace("['e,'f]", "['f]"));
+    reject_effect(&src.replace("['e,'f]", "['f]"), "log");
     assert_eq!(
         run(r#"
 act ask:

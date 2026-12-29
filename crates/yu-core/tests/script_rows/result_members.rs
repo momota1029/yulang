@@ -217,7 +217,10 @@ say: catch work ():
     ask::get (), k -> k 40"#;
     assert_eq!(output(source), "42\n");
     assert_eq!(output(&source.replace("x + ask::get ()", "x")), "2\n");
-    rejected(&source.replace("[ask] ", ""));
+    assert_eq!(
+        rejected(&source.replace("[ask] ", "")),
+        Cause::UndeclaredEffect("ask".into())
+    );
     rejected(&source.replace("int = Make::make", "[] int = Make::make"));
     rejected(
         &source

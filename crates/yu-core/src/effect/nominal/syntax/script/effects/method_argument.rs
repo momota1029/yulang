@@ -41,6 +41,13 @@ fn split(sig: &Node) -> Check<(Option<Node>, Node)> {
 }
 
 impl MethodArgument {
+    pub(in super::super) fn scalar(base: Base) -> Self {
+        Self {
+            parameter: Ty::Scalar(base),
+            call: None,
+        }
+    }
+
     pub(in super::super) fn read(
         types: &declarations::Scope,
         effects: &Catalog,
@@ -117,8 +124,16 @@ impl MethodArgument {
                 c.grant.permission.clone(),
                 &mut d.effects.crossings,
                 (Some(self.parameter), Some(c.output)),
+                d.casts.module(site),
             ));
         }
+        let value = match self.parameter {
+            Ty::Scalar(base) => {
+                let expected = rows::Expected::Name(base.name().into());
+                d.enter_inferred(value, &expected, false, site)?
+            }
+            _ => value,
+        };
         Ok(d.typed_port(value, self.parameter, site)?
             .data(Some(self.parameter)))
     }

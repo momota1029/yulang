@@ -116,7 +116,9 @@ impl Source<'_, '_> {
             self.g.column_cell(head, center, value, env);
             center
         };
+        self.g.list_constructions.push((head.clone(), center));
         members::local(self.d, self.g, head, center);
+        self.g.settle(center);
         let (parent, reference) = self.local_reference(head, name, center);
         let written = if head.next_sibling().is_some() {
             center
@@ -149,7 +151,7 @@ impl Source<'_, '_> {
         let operation = Operation {
             parent,
             op: 0,
-            name: format!("&{name}").into(),
+            name: crate::effect::nominal::syntax::surface::reference::label(head, name).into(),
         };
         self.g.emit(operation, effect);
         let reference = self.g.reference_shape(center, effect, true);
@@ -161,9 +163,100 @@ impl Source<'_, '_> {
     // when its element type has no scalar tag. All aliases share one
     // port. Never open a custom or selected run.
     pub(super) fn captured_cell(&mut self, value: &Data, key: &str, site: &Node) -> Option<Id> {
-        let cells = self.g.linked_cells.as_ref()?;
         let Data::Cell(cell) = value else { return None };
-        let (id, origin, slots) = cell.single_storage(site)?;
+        let references::Storage {
+            id,
+            origin,
+            slots,
+            ty,
+            projection,
+        } = cell.single_storage(site)?;
+        // A later root gets a fresh graph. Restore the whole invariant
+        // center, including the fixed siblings of any fields.
+        if let Some(top) = projection {
+            let center = top.bind(self.g);
+            if let Some(&(slot, _)) = self.d.stored.cell_items.get(origin)
+                && let Some(item) = self.g.list_center(center)
+            {
+                let shared = self.g.shared_value(slot);
+                self.g.flow(item, shared);
+                self.g.flow(shared, item);
+            }
+            if matches!(top, ItemCenter::List(Container::Literal, _))
+                && let Data::Segments(parts) = slots
+            {
+                self.g.sequence_cell(center, parts.last()?.end, site);
+            }
+            let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
+            return Some(reference);
+        }
+        if let Some(&(slot, kind)) = self.d.stored.cell_items.get(origin) {
+            let item = self.g.shared_value(slot);
+            // Across statement roots a write to a weak list supplies
+            // another element. It does not declare the arity of a tuple
+            // (or of a nested component) for every other producer.
+            self.g.reopen_item(item, ItemOrigin::Construction, false);
+            // The closed structure owner is part of a column layout.
+            // Retain it before resolving a field on an otherwise open
+            // element. Scalar lane tags are only construction bounds.
+            if let Data::Columns(cols) = slots
+                && let lists::RowShape::Record(Some(name), _) = &cols.shape
+                && let Some(layout) = self.d.attached.layouts.get(name)
+                && layout.arity == 0
+            {
+                let value = products::nominal(self.d, self.g, layout.id, true)?;
+                self.g.flow(value, item);
+            }
+            let center = self.g.sequence(item, true, kind);
+            let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
+            return Some(reference);
+        }
+        // An array and a list use identical runtime slots, including
+        // inside the rows of a column store. Restore their declared
+        // heads even when no fields need dynamic storage.
+        if matches!(
+            slots,
+            Data::Record(None, _)
+                | Data::Tuple(_)
+                | Data::List(_)
+                | Data::Columns(_)
+                | Data::Sequence(_)
+                | Data::Segments(_)
+        ) && let Some(ty) = ty
+        {
+            let center = self.g.port();
+            annotate_value(self.d, self.g, center, ty, false)?;
+            let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
+            if let Some(record) = self.g.closed_record_annotations.get(&center) {
+                self.g
+                    .closed_record_references
+                    .insert(reference, record.clone());
+            }
+            return Some(reference);
+        }
+        if let Data::Segments(xs) = slots {
+            let item = xs.first()?.top.as_ref()?.bind_item(self.g)?;
+            let center = self.g.list(item, true);
+            let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
+            return Some(reference);
+        }
+        // A separate scalar capture (for example, a string splice) must
+        // not prevent solving the rest of a later root. Preserve a written
+        // type such as any instead of exposing the initializer's tag.
+        if self.g.linked_cells.is_none()
+            && let Data::Scalar(base, _) = slots
+        {
+            let center = if let Some(ty) = ty {
+                let center = self.g.port();
+                annotate_value(self.d, self.g, center, ty, false)?;
+                center
+            } else {
+                self.g.literal(Bound::scalar(*base))
+            };
+            let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
+            return Some(reference);
+        }
+        let cells = self.g.linked_cells.as_ref()?;
         if let Some(&reference) = cells.get(&id) {
             return Some(reference);
         }
@@ -258,23 +351,63 @@ impl Source<'_, '_> {
         let key = references::key(head)?;
         let reference = self.reference_binding_at(&key, head)?;
         let op = control::compound(tail);
-        if !indices.is_empty() && indices.iter().all(|t| t.kind() == K::FieldTail) {
-            let rhs = self.ordered(now, |s, r| s.expr(&single(tail).ok()?, r))?;
-            let mut current = self.g.access(reference, now);
-            for field in indices {
-                let key = Field::Name(identifier(field).ok()?);
-                current = self.project(field, key, now, current, now);
+        let (steps, index) = control::assignment_path(indices)?;
+        let mut keys = Vec::new();
+        for step in steps.iter().filter(|s| s.kind() == K::IndexTail) {
+            let key = single(&one(step, K::IndexItem).ok()?).ok()?;
+            keys.push(self.ordered(now, |s, r| s.expr(&key, r))?);
+        }
+        let mut keys = keys.into_iter();
+        let index = if let Some(index) = index {
+            let item = single(&one(index, K::IndexItem).ok()?).ok()?;
+            Some(self.ordered(now, |s, r| s.expr(&item, r))?)
+        } else {
+            None
+        };
+        let rhs = self.ordered(now, |s, r| s.expr(&single(tail).ok()?, r))?;
+        let mut current = self.g.access(reference, now);
+        if !steps.is_empty() {
+            let mut known = self.g.reference_center(reference);
+            for field in steps {
+                if field.kind() == K::IndexTail {
+                    // The same index reads and replaces one element.
+                    // List flow equates both views of its invariant type.
+                    self.g.require(keys.next()?, Bound::scalar(Base::Int));
+                    let item = self.g.port();
+                    let list = self.g.indexed_sequence(item);
+                    self.g.flow(current, list);
+                    current = item;
+                    known = known.and_then(|id| self.g.list_center(id));
+                    continue;
+                }
+                let name = identifier(field).ok()?;
+                let key = Field::Name(name.clone());
+                known = known.and_then(|id| self.g.products.get(&id)?.get(&key).copied());
+                // A known structural field can supply its element type before
+                // probing the replacement. Nominal fields still need lookup.
+                current = if known.is_some() {
+                    let result = self.g.port();
+                    self.g.require_field(current, name, result);
+                    result
+                } else {
+                    self.project(field, key, now, current, now)
+                };
                 self.g.field_writes.insert(current);
             }
-            let rhs = if let Some((op, site)) = op {
-                self.infix_result(op, tail, site, current, rhs, now)?
-            } else {
-                rhs
-            };
+        }
+        let item = (index.is_some() && op.is_some()).then(|| self.g.port());
+        let rhs = if let Some((op, site)) = op {
+            self.infix_result(op, tail, site, item.unwrap_or(current), rhs, now)?
+        } else {
+            rhs
+        };
+        if let Some(index) = index {
+            self.g.write_element(current, index, rhs, item);
+        } else if !steps.is_empty() {
             // Keep the declaration of this local storage, not the tag of
             // its old value or a new bound inferred from this same write.
             let checked =
-                if let Some((annotation, base)) = self.declared_write_scalar(reference, indices) {
+                if let Some((annotation, base)) = self.declared_write_scalar(reference, steps) {
                     let bound = Bound::scalar(base);
                     self.g.annotate(current, bound);
                     self.g.demand_site(
@@ -291,32 +424,30 @@ impl Source<'_, '_> {
                     // field, not an implicit user-defined cast boundary.
                     rhs
                 } else {
+                    // As for a whole-cell write, resolve the field against
+                    // its location before imposing the replacement shape.
+                    if op.is_none() {
+                        self.g.note_branch_join(current);
+                    }
                     self.g.expected(rhs, current)
                 };
-            self.g.flow(checked, current);
-            return Some(self.g.literal(Bound::UNIT));
-        }
-        let index = match indices {
-            [] => None,
-            [index] if index.kind() == K::IndexTail => {
-                let item = single(&one(index, K::IndexItem).ok()?).ok()?;
-                Some(self.ordered(now, |s, r| s.expr(&item, r))?)
+            if op.is_none()
+                && (self.g.products.contains_key(&checked) || self.g.list_center(checked).is_some())
+            {
+                // A replacement supplies a lower bound. Only a resolved
+                // storage demand can choose a structural layout for it.
+                self.g.alternative(checked, current);
+            } else {
+                self.g.flow(checked, current);
             }
-            _ => return None,
-        };
-        let rhs = self.ordered(now, |s, r| s.expr(&single(tail).ok()?, r))?;
-        let center = self.g.access(reference, now);
-        let item = (index.is_some() && op.is_some()).then(|| self.g.port());
-        let rhs = if let Some((op, site)) = op {
-            self.infix_result(op, tail, site, item.unwrap_or(center), rhs, now)?
         } else {
-            rhs
-        };
-        if let Some(i) = index {
-            self.g.indexed_writes.push((center, i, rhs, item));
-        } else {
-            let checked = self.g.expected(rhs, center);
-            self.g.flow(checked, center);
+            // A replacement contributes a lower bound. Let the reference
+            // expose a declared any before fixing the shape of the value.
+            if op.is_none() {
+                self.g.note_branch_join(current);
+            }
+            let checked = self.g.expected(rhs, current);
+            self.g.flow(checked, current);
         }
         Some(self.g.literal(Bound::UNIT))
     }

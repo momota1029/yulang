@@ -16,16 +16,42 @@ mod bayes;
 mod bayes_lm;
 #[path = "script_stats/bioc.rs"]
 mod bioc;
+#[path = "script_stats/bioc_affinity.rs"]
+mod bioc_affinity;
+#[path = "script_stats/bioc_barnes_hut.rs"]
+mod bioc_barnes_hut;
+#[path = "script_stats/bioc_bluster.rs"]
+mod bioc_bluster;
+#[path = "script_stats/bioc_cluster_graphics.rs"]
+mod bioc_cluster_graphics;
+#[path = "script_stats/bioc_communities.rs"]
+mod bioc_communities;
 #[path = "script_stats/bioc_compact.rs"]
 mod bioc_compact;
+#[path = "script_stats/bioc_dmm.rs"]
+mod bioc_dmm;
+#[path = "script_stats/bioc_ensemble.rs"]
+mod bioc_ensemble;
 #[path = "script_stats/bioc_exchange.rs"]
 mod bioc_exchange;
 #[path = "script_stats/bioc_graphs.rs"]
 mod bioc_graphs;
+#[path = "script_stats/bioc_isomap.rs"]
+mod bioc_isomap;
+#[path = "script_stats/bioc_manifold.rs"]
+mod bioc_manifold;
+#[path = "script_stats/bioc_manifold_graphics.rs"]
+mod bioc_manifold_graphics;
+#[path = "script_stats/bioc_minibatch.rs"]
+mod bioc_minibatch;
 #[path = "script_stats/bioc_missing.rs"]
 mod bioc_missing;
 #[path = "script_stats/bioc_neighbors.rs"]
 mod bioc_neighbors;
+#[path = "script_stats/bioc_pca_graphics.rs"]
+mod bioc_pca_graphics;
+#[path = "script_stats/bioc_procrustes.rs"]
+mod bioc_procrustes;
 #[path = "script_stats/bioc_products.rs"]
 mod bioc_products;
 #[path = "script_stats/bioc_randomized.rs"]
@@ -34,18 +60,28 @@ mod bioc_randomized;
 mod bioc_series;
 #[path = "script_stats/bioc_singular.rs"]
 mod bioc_singular;
+#[path = "script_stats/bioc_som.rs"]
+mod bioc_som;
 #[path = "script_stats/bioc_sources.rs"]
 mod bioc_sources;
 #[path = "script_stats/bioc_sparse.rs"]
 mod bioc_sparse;
+#[path = "script_stats/bioc_stability.rs"]
+mod bioc_stability;
 #[path = "script_stats/bioc_storage.rs"]
 mod bioc_storage;
 #[path = "script_stats/bioc_summaries.rs"]
 mod bioc_summaries;
+#[path = "script_stats/bioc_tsne.rs"]
+mod bioc_tsne;
+#[path = "script_stats/bioc_umap.rs"]
+mod bioc_umap;
 #[path = "script_stats/bioc_vectors.rs"]
 mod bioc_vectors;
 #[path = "script_stats/bioc_views.rs"]
 mod bioc_views;
+#[path = "script_stats/bioc_walktrap.rs"]
+mod bioc_walktrap;
 #[path = "script_stats/categorical.rs"]
 mod categorical;
 #[path = "script_stats/causal.rs"]
@@ -64,6 +100,8 @@ mod count_fitting;
 mod covariance;
 #[path = "script_stats/cox.rs"]
 mod cox;
+#[path = "script_stats/dataframe.rs"]
+mod dataframe;
 #[path = "script_stats/design.rs"]
 mod design;
 #[path = "script_stats/discriminant.rs"]
@@ -76,10 +114,14 @@ mod features;
 mod figures;
 #[path = "script_stats/fitting.rs"]
 mod fitting;
+#[path = "script_stats/gap.rs"]
+mod gap;
 #[path = "script_stats/glm.rs"]
 mod glm;
 #[path = "script_stats/gof.rs"]
 mod gof;
+#[path = "script_stats/gower.rs"]
+mod gower;
 #[path = "script_stats/integration.rs"]
 mod integration;
 #[path = "script_stats/iv.rs"]
@@ -90,6 +132,8 @@ mod kalman;
 mod laws;
 #[path = "script_stats/mcmc.rs"]
 mod mcmc;
+#[path = "script_stats/medoids.rs"]
+mod medoids;
 #[path = "script_stats/methods.rs"]
 mod methods;
 #[path = "script_stats/mixed.rs"]
@@ -104,6 +148,8 @@ mod nonlinear;
 mod normality;
 #[path = "script_stats/optimize.rs"]
 mod optimize;
+#[path = "script_stats/ordination.rs"]
+mod ordination;
 #[path = "script_stats/origin.rs"]
 mod origin;
 #[path = "script_stats/pairs.rs"]
@@ -128,6 +174,8 @@ mod resampling;
 mod responses;
 #[path = "script_stats/robust_regression.rs"]
 mod robust_regression;
+#[path = "script_stats/spectral.rs"]
+mod spectral;
 #[path = "script_stats/splines.rs"]
 mod splines;
 #[path = "script_stats/stationarity.rs"]
@@ -223,6 +271,41 @@ fn stable_merges_preserve_ties_across_complete_and_partial_runs() {
 }
 
 #[test]
+fn stable_prefixes_and_ranks_keep_each_original_position() {
+    let mut source = String::from("use std::stats::*\n");
+    let mut expected = Vec::new();
+    let mut cases = vec![
+        vec![],
+        vec![3.0],
+        vec![0.0, -0.0, 0.0, -0.0],
+        vec![-2.0, -2.0, 0.0, -0.0, 1.0, 2.0, 2.0],
+        vec![1.0, 5.0, 3.0, 2.0, 1.0],
+    ];
+    for split in [1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33] {
+        let mut xs: Vec<_> = (0..split).map(|i| (i / 3) as f64).collect();
+        xs.extend([-1.0, 3.0, 0.0, 2.0, 3.0]);
+        cases.push(xs);
+    }
+    for (k, xs) in cases.iter().enumerate() {
+        let mut ids: Vec<_> = (0..xs.len()).collect();
+        ids.sort_by(|&i, &j| xs[i].partial_cmp(&xs[j]).unwrap());
+        let ranks: Vec<_> = xs
+            .iter()
+            .map(|x| {
+                let less = xs.iter().filter(|&y| y < x).count();
+                let equal = xs.iter().filter(|&y| y == x).count();
+                less as f64 + (equal + 1) as f64 / 2.0
+            })
+            .collect();
+        source.push_str(&format!(
+            "my v{k}:array float = {xs:?}\norder v{k}\nrank v{k}\nv{k}\n"
+        ));
+        expected.extend([format!("{ids:?}"), format!("{ranks:?}"), format!("{xs:?}")]);
+    }
+    assert_eq!(roots(&source), expected);
+}
+
+#[test]
 fn binary64_compensation_centering_and_scaling() {
     close(
         r#"use std::stats::*
@@ -238,6 +321,30 @@ median [-1.0e308,1.0e308]
 weighted_mean [1.0e308,1.0e308] [3,5]"#,
         &[1., 2., 1., 1., 1e308, 1e308, 2e307, 0., 4.],
     );
+}
+
+#[test]
+fn scaled_moments_keep_the_rounded_sum_of_squares() {
+    // Symmetric around zero, with a maximum of 257. Division rounds
+    // before squaring, even in the middle of a full packed block.
+    let results = roots(
+        r#"use std::stats::*
+my xs = (0..<515).map: \i -> 1.0*i-257.0
+my zs = xs.map: \x -> x/257.0
+my ss = sum: zs.map: \z -> z*z
+pvariance xs
+257.0*(257.0*(ss/515))
+variance xs
+257.0*(257.0*(ss/514))
+pcovariance xs xs
+pvariance [3.0,3.0,3.0]
+covariance [1.0,2.0,3.0] [3.0,3.0,3.0]"#,
+    );
+    assert_eq!(results.len(), 7);
+    assert_eq!(results[0], results[1]);
+    assert_eq!(results[2], results[3]);
+    assert_eq!(results[4], results[1]);
+    assert_eq!(&results[5..], ["0.0", "0.0"]);
 }
 
 #[test]
@@ -527,6 +634,8 @@ fn rejects_invalid_inputs_before_recycling_or_dropping_observations() {
         ("", "quantile 1.1 [1,2]", "probability outside"),
         ("", "weighted_mean [1,-1] [1,2]", "negative weight"),
         ("", "sorted [0.0/0.0]", "expected finite"),
+        ("", "order [0,1,1.0/0.0]", "expected finite"),
+        ("", "rank [0,0.0/0.0,0]", "expected finite"),
         ("::dist", "pnorm 0 0 1", "positive parameter"),
         ("::dist", "qt 4 1", "quantile needs"),
         (

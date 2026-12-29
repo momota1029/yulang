@@ -1,0 +1,707 @@
+// Use the same symbol and color for a group throughout a comparison.
+// Numerical functions and label validation live in std::bioc.
+use std::mark::drawing::*
+use std::mark::plot::*
+use std::mark::stats::{*, compact_number, tick_text, caption_size, axis_grid, indexed_grid, cell_color}
+use std::mark::pcatools::{*, axis_name, color, marker}
+use std::bioc::{*, unique_ids, check_index}
+use std::bioc::communities::{*, check_graph, groups_for}
+use std::bioc::bluster::{*, intersections, check_separation}
+use std::bioc::ensemble::{*, check_axis_ids}
+use std::bioc::stability::{*, coordinates}
+use std::bioc::som::{*, unit_count}
+use std::bioc::pcatools::*
+use std::bioc::sparse::*
+use std::stats::*
+use std::stats::cluster::{*, tree_layout}
+use std::stats::numeric::*
+use std::stats::group::{*, grouped_codes}
+use std::stats::ordination::*
+use std::stats::gap::*
+
+pub role ClusterPictures 'm:
+    pub m.graph_plot points labels = graph_plot points labels m
+    pub m.cluster_map x y graph labels = cluster_map x y graph labels m
+    pub m.cluster_map_at ids x y graph labels = cluster_map_at ids x y graph labels m
+    pub m.pcoa_plot x y labels = pcoa_plot x y labels m
+    pub m.pcoa_plot_at names x y labels = pcoa_plot_at names x y labels m
+    pub m.pcoa_shepard ids space = pcoa_shepard ids space m
+    pub m.landmark_plot x y = landmark_plot x y m
+    pub m.landmark_plot_at names x y = landmark_plot_at names x y m
+    pub m.landmark_shepard ids = landmark_shepard ids m
+    pub m.gap_plot = gap_plot m
+    pub m.gap_plot_at k = gap_plot_at k m
+    pub m.gap_reference_plot seed x y = gap_reference_plot seed x y m
+    pub m.silhouette_plot = silhouette_plot m
+    pub m.named_silhouette_plot ids = named_silhouette_plot ids m
+    pub m.separation_plot purity = separation_plot purity m
+    pub m.named_separation_plot ids purity = named_separation_plot ids purity m
+    pub m.cluster_flow alt = cluster_flow m alt
+    pub m.dendrogram = dendrogram m
+    pub m.named_dendrogram ids = named_dendrogram ids m
+    pub m.cut_dendrogram k ids = cut_dendrogram k ids m
+    pub m.clustered_heatmap = clustered_heatmap m
+    pub m.clustered_heatmap_at limit = clustered_heatmap_at limit m
+    pub m.heatmap_values = heatmap_values m
+    pub m.heatmap_values_at limit = heatmap_values_at limit m
+    pub m.som_overview = som_overview m
+    pub m.som_components i j fields = som_components i j fields m
+    pub m.som_components_at limit i j fields = som_components_at limit i j fields m
+impl ClusterPictures 'm
+
+my width = 38000.0
+my navy = ink 30 54 77
+my muted = ink 81 102 119
+my orange = ink 173 70 27
+my faint = ink 213 225 231
+my white = ink 255 255 255
+my guide = pen(width=38, dash=145, gap=100, muted)
+my baseline = pen(width=45, ink 148 166 178)
+my tint tone =
+    my mix x = builtin::int_div (2*x+3*255) 5
+    ink (mix tone.red) (mix tone.green) (mix tone.blue)
+
+my key_label groups c = "%{groups.levels[c]}  (n=%{groups.sizes[c]})"
+
+my legend groups (keys:list str) =
+    for c in 0..<builtin::length groups.sizes:
+        my x = 3370.0+8740.0*builtin::int_mod(c,4)
+        my y = 650.0+1190.0*builtin::int_div(c,4)
+        my label =
+            if builtin::length keys == 0: key_label groups c
+            else: "%{keys[c]}  (n=%{groups.sizes[c]})"
+        marker c (color c) (pt x y) 292.0
+        text_at(size=caption_size(7560,label), ink=navy, align="start", pt (x+556) y, label)
+
+// Preserve aspect ratio. Center on the displayed measurements, which
+// need not have the zero mean of principal component scores.
+my viewport xs ys top =
+    my center v = 0.5*minimum(v)+0.5*maximum(v)
+    my x = center xs
+    my y = center ys
+    my half v m = maximum [m-minimum(v),maximum(v)-m,1.0e-14*magnitude(m)]
+    my spread = maximum [half(xs,x)/15200.0,half(ys,y)/6820.0]
+    my s = if spread > 0.0: spread else: 1.0/7600.0
+    my low = pt (x-16600*s) (y-7600*s)
+    my high = pt (x+16600*s) (y+7600*s)
+    if not (finite (high.x-low.x) and finite (high.y-low.y)):
+        builtin::abort "plot: rescale graph coordinates"
+    plot_area (pt 3600 (top+1550)) (pt 36800 (top+16750)) low high
+
+my callout frame p name =
+    my dx = if p.x > 33200.0 or (p.x > 7200.0 and p.x < 20200.0): -1.0 else: 1.0
+    my dy = if p.y < frame.corner.y+1540.0: 940.0 else: -940.0
+    my anchor = offset p (860.0*dx) dy
+    my align = if dx > 0.0: "start" else: "end"
+    paint pen(width=35, muted): line (offset p (337.0*dx) (0.42*dy)) anchor
+    text_at(size=caption_size(2500,name), ink=navy, align=align, offset(anchor,142*dx,0), name)
+
+my network_with(keys:list str, g: compressed_matrix, labels, points: list (list float), x_axis: str, y_axis: str,
+           selected: list (int,str)) =
+    my peak = check_graph true g
+    if g.cols == 0: builtin::abort "plot: no graph points"
+    if not (builtin::length points == g.cols): builtin::abort "plot: wrong number of graph points"
+    for row in points:
+        if not (builtin::length row == 2): builtin::abort "plot: expected two coordinates"
+    my groups = groups_for g.cols labels
+    my k = builtin::length groups.sizes
+    if builtin::length keys > 0: same_length keys groups.sizes
+    my top = 1190.0*builtin::int_div(k+3,4)
+    my xs = points.map: \p -> p[0]
+    my ys = points.map: \p -> p[1]
+    my frame = viewport xs ys top
+    my sites:array point = [..(0..<g.cols).map: \i -> at_data frame xs[i] ys[i]]
+    my radius = if g.cols > 100: 141.0 else: 333.0
+    drawing width (top+19700):
+        legend groups keys
+        axis_grid frame
+        text_at(size=830, ink=navy, align="start", pt 3600 (top+670), y_axis)
+        text_at(size=830, ink=navy, pt 20200 (top+19030), x_axis)
+        for j in 0..<g.cols:
+            for p in g.col_ptr[j]..<g.col_ptr[j+1]:
+                my i = g.row_index[p]
+                if not (i < j): last
+                my c = groups.codes[i]
+                my w = 40.0+101.0*root(g.values[p]/peak)
+                my tool = if c == groups.codes[j]: pen(width=w, tint: color c)
+                else: pen(width=w, dash=183, gap=126, muted)
+                paint tool: line sites[i] sites[j]
+        for i in 0..<g.cols:
+            my c = groups.codes[i]
+            marker c (color c) sites[i] radius
+        for (i,name) in selected: callout frame sites[i] name
+
+my network g labels points x_name y_name names = network_with [] g labels points x_name y_name names
+
+-- 2 列の座標に無向グラフを重ねる。群をまたぐ辺は破線で描く。
+pub graph_plot points labels graph = network graph labels points "X" "Y" []
+
+-- 主成分得点で点を配置し、軸の名前に寄与率を添える。
+pub cluster_map x y graph labels fit = cluster_map_at [] x y graph labels fit
+
+-- 選んだ行だけに測定 ID を添える。行の順序は主成分得点と共通。
+pub cluster_map_at ids x y graph labels (fit:pca_result) =
+    if x == y: builtin::abort "bioc: choose two distinct components"
+    my data = get_scores [x,y] fit
+    my name i = axis_name fit.components[i] fit.variance[i]
+    my selected = ids.map: \i ->
+        check_index i: builtin::length data
+        (i,fit.yvars[i])
+    network graph labels data (name x) (name y) selected
+
+// Sort once within each cluster. In the paired panel both marks on a
+// line must describe the same observation, even for equal widths.
+my widths(s: cluster_silhouette, purity: opt purity_result, names: opt (list str)) =
+    my n = same_length s.cluster s.width
+    if n == 0: builtin::abort "plot: no silhouettes"
+    my groups = cluster_groups s.cluster
+    my k = builtin::length groups.levels
+    my members = grouped_codes k groups.codes
+    my right = case purity:
+        nil ->
+            for x in s.width:
+                if not finite x or magnitude x > 1.0: builtin::abort "plot: invalid silhouette width"
+            36600.0
+        just p ->
+            check_separation s p
+            24300.0
+    my left = case names:
+        nil -> 6570.0
+        just labels ->
+            same_length (unique_ids labels) s.cluster
+            8780.0
+    my middle = (left+right)*0.5
+    my position x = middle+(right-middle)*x
+    my step = case names:
+        nil -> minimum [1150.0,13100.0/n]
+        just _ -> maximum [910.0,minimum([1150.0,13100.0/n])]
+    my gap = 1020.0
+    my bottom = 1870.0+n*step+k*gap
+    my average = position: mean_width s
+    drawing width (bottom+1350.0):
+        text_at(size=870, ink=navy, pt middle 615, "Silhouette width")
+        paint pen(width=41, dash=115, gap=91, orange): line (pt 890 615) (pt 2030 615)
+        text_at(size=784, ink=orange, align="start", pt 2350 615, "Mean")
+        for i in [(-10),(-5),0,5,10]:
+            my x = position: i/10.0
+            paint (if i == 0: baseline else: pen(width=28, faint)): line (pt x 1720) (pt x bottom)
+            text_at(size=745, ink=muted, pt x (bottom+670), tick_text i (-1))
+        case purity:
+            just _ ->
+                text_at(size=870, ink=navy, pt 31750 615, "Neighborhood purity")
+                for i in [0,5,10]:
+                    my x = 26900.0+970.0*i
+                    paint pen(width=28, faint): line (pt x 1720) (pt x bottom)
+                    text_at(size=745, ink=muted, pt x (bottom+670), tick_text i (-1))
+            nil -> ()
+        my $cursor = 1870.0
+        for c in 0..<k:
+            my ids = members[c]
+            my count = groups.sizes[c]
+            my tone = color c
+            my label = key_label groups c
+            my row_y = $cursor+0.5*(count*step+gap)
+            marker c tone (pt 580 row_y) 268.0
+            text_at(size=caption_size(4460,label), ink=navy, align="start", pt 1120 row_y, label)
+            my order_ids = order: ids.map: \i -> -s.width[i]
+            for rank in 0..<count:
+                my i = ids[order_ids[rank]]
+                my y = $cursor+gap*0.5+(rank+0.5)*step
+                my x = position s.width[i]
+                my half = 0.405*step
+                case names:
+                    nil -> ()
+                    just labels ->
+                        my font = minimum [0.82*step,caption_size(2400,labels[i])]
+                        text_at(size=font, ink=muted, align="end", pt (left-445) y, labels[i])
+                if x > middle: fill tone: rect (pt middle (y-half)) (pt x (y+half))
+                else if x < middle: fill tone: rect (pt x (y-half)) (pt middle (y+half))
+                else: fill tone: circle (pt middle y) (minimum [80.0,half])
+                case purity:
+                    just p ->
+                        my end = pt (26900.0+9700.0*p.purity[i]) y
+                        paint pen(width=minimum([72.0,0.31*step]), tint tone): line (pt 26900 y) end
+                        fill tone: circle end (minimum [171.0,half])
+                    nil -> ()
+            &cursor += gap+count*step
+        paint pen(width=45, dash=165, gap=100, orange): line (pt average 1720) (pt average bottom)
+
+-- 群ごとに幅の大きい順で描き、全体の平均値に破線を引く。
+pub silhouette_plot s = widths s nil nil
+
+pub named_silhouette_plot ids s = widths s nil (just ids)
+
+-- 同じ観測のシルエット幅と近傍純度を横に並べる。
+pub separation_plot p s = widths s (just p) nil
+
+pub named_separation_plot ids p s = widths s (just p) (just ids)
+
+my ribbon a b height =
+    my bend = 0.46*(b.x-a.x)
+    my c = offset b 0 height
+    my d = offset a 0 height
+    path [move_to a,curve_to (offset a bend 0) (offset b (-bend) 0) b,
+          line_to c,curve_to (offset c (-bend) 0) (offset d bend 0) d,close_path]
+
+my starts n step bottom (sizes:array int) =
+    my k = builtin::length sizes
+    my $y = 0.5*(bottom+1680.0-n*step-(k-1)*1140.0)
+    my $start:array float = [..(0..<k).map: \_ -> 0.0]
+    for i in 0..<k:
+        &start[i] = $y
+        &y += sizes[i]*step+1140.0
+    $start
+
+my flow_axis left x groups top step =
+    for c in 0..<builtin::length groups.sizes:
+        my label = key_label groups c
+        my h = step*groups.sizes[c]
+        my y = top[c]
+        my tone = color c
+        fill tone: rect (pt (x-237) y) (pt (x+237) (y+h))
+        my place = if left: pt (x-564) (y+0.5*h) else: pt (x+564) (y+0.5*h)
+        my align = if left: "end" else: "start"
+        text_at(size=caption_size(6150,label), ink=navy, align=align, place, label)
+
+// For each nonempty cell advance the two cursors by the same height.
+// The row and column sums exhaust the corresponding bars exactly.
+-- 二つの分割を比較する。帯の太さは両方の群に属する点の数に比例する。
+pub cluster_flow reference alternative =
+    my links = intersections reference alternative
+    my counts = links.counts
+    my a = links.reference
+    my b = links.alternative
+    my n = builtin::length reference
+    my step = 12500.0/n
+    my k = if counts.rows > counts.cols: counts.rows else: counts.cols
+    my bottom = 14180.0+(k-1)*1140.0
+    my left = starts n step bottom a.sizes
+    my right = starts n step bottom b.sizes
+    drawing width (bottom+530):
+        text_at(size=830, ink=muted, align="end", pt 7200 630, "Reference")
+        text_at(size=830, ink=muted, align="start", pt 30800 630, "Alternative")
+        my $from = left
+        my $to = right
+        for j in 0..<counts.cols:
+            for t in counts.col_ptr[j]..<counts.col_ptr[j+1]:
+                my i = counts.row_index[t]
+                my height = counts.values[t]*step
+                my band = ribbon (pt 7200 $from[i]) (pt 30800 $to[j]) height
+                paint pen(width=minimum([35.0,height*0.1]), fill=just(tint: color i), white) band
+                &from[i] += height
+                &to[j] += height
+        flow_axis true 7200.0 a left step
+        flow_axis false 30800.0 b right step
+
+// Label only the requested rows. Like the graph panel, the two data
+// axes have identical scales so that distances can be read directly.
+my draw_map(keys:list str, names:list (int,str), x:int, y:int, labels,
+            points:list (list float), f:pcoa_fit) =
+    if x == y: builtin::abort "plot: choose two distinct PCoA axes"
+    check_index x f.dimensions
+    check_index y f.dimensions
+    my n = builtin::length points
+    for (i,name) in names:
+        check_index i n
+        if name.len == 0: builtin::abort "plot: empty PCoA label"
+    my coords = points.map: \row -> [row[x],row[y]]
+    my name h = axis_name ("PCo "+(h+1).show) (100.0*f.shares[h])
+    my empty = sparse_columns n n ((0..n).map: \_ -> 0) [] []
+    network_with keys empty labels coords (name x) (name y) names
+
+pub pcoa_plot_at names x y labels (f:pcoa_fit) = draw_map [] names x y labels f.coordinates f
+
+pub pcoa_plot x y labels fit = pcoa_plot_at [] x y labels fit
+
+// Put the validation points on top of the training coordinates. All
+// callouts refer to the held-out order, just like the pair indices.
+pub landmark_plot_at(names:list (int,str), x:int, y:int, check:landmark_validation) =
+    my f = check.model.fit
+    my m = builtin::length f.coordinates
+    my q = builtin::length check.coordinates
+    my at (i,name) =
+        check_index i q
+        (m+i,name)
+    my labels = (0..<(m+q)).map: \i -> if i < m: 0 else: 1
+    my points:list (list float) = f.coordinates+check.coordinates
+    draw_map ["Landmarks","Held out"] (names.map at) x y labels points f
+
+pub landmark_plot x y check = landmark_plot_at [] x y check
+
+// Shepard diagram for every pair. Mark the largest discrepancy on
+// both the chart and the accompanying table, in input units.
+my shepard(ids:list str, pairs:array pcoa_pair, stress:opt float) =
+    my n = builtin::length pairs
+    if n == 0: builtin::abort "plot: no PCoA pairs"
+    my upper peak (p:pcoa_pair) = maximum [peak,p.original,p.displayed]
+    my limit = pairs.fold 0.0 upper
+    my peak = if limit == 0.0: 1.0 else: limit
+    if not finite (1.1*peak): builtin::abort "plot: rescale distances"
+    my lo = -0.04*peak
+    my hi = 1.05*peak
+    my area = plot_area (pt 3350 1640) (pt 18150 16440) (pt lo lo) (pt hi hi)
+    my location (p:pcoa_pair) = at_data area p.original p.displayed
+    my count = if n < 4: n else: 4
+    my radius = if n > 150: 108.0 else: 186.0
+    my number tone x y value =
+        my label = compact_number value
+        text_at(size=caption_size(4030,label),ink=tone,align="end",pt x y,label)
+    drawing width 19300:
+        axis_grid area
+        text_at(size=830,ink=navy,align="start",pt 3350 730,"Map")
+        text_at(size=830,ink=navy,pt 10750 18580,"Input")
+        paint guide: line area.origin (pt area.corner.x area.corner.y)
+        for i in 1..<n:
+            paint pen(width=32,fill=just (color 0),white): circle (location pairs[i]) radius
+        my first = pairs[0]
+        my target = at_data area first.original first.original
+        paint pen(width=57,orange): line target (location first)
+        paint pen(width=60,fill=just orange,white): circle (location first) 284
+        text_at(size=900,ink=navy,align="start",pt 20700 1710,"Pair")
+        text_at(size=900,ink=navy,align="end",pt 28200 1710,"Input")
+        text_at(size=900,ink=navy,align="end",pt 32600 1710,"Map")
+        text_at(size=900,ink=navy,align="end",pt 37300 1710,"Error")
+        paint baseline: line (pt 20600 2610) (pt 37400 2610)
+        for i in 0..<count:
+            my p = pairs[i]
+            my key = ids[p.first]+"–"+ids[p.second]
+            my y = 3950.0+2520.0*i
+            my tone = if i == 0: orange else: navy
+            text_at(size=caption_size(3550,key),ink=tone,align="start",pt 20700 y,key)
+            number tone 28200 y p.original
+            number tone 32600 y p.displayed
+            number tone 37300 y p.residual
+            paint pen(width=30,faint): line (pt 20600 (y+1260)) (pt 37400 (y+1260))
+        my y = 5540.0+2520.0*count
+        text_at(size=850,ink=muted,align="start",pt 20700 y,"Stress")
+        case stress:
+            just value -> number navy 37300 y value
+            nil -> text_at(size=850,ink=muted,align="end",pt 37300 y,"—")
+
+pub pcoa_shepard(ids:list str, space, f:pcoa_fit) =
+    same_length (unique_ids ids) f.coordinates
+    shepard ids (pcoa_discrepancies space f) (just f.stress)
+
+pub landmark_shepard(ids:list str, check:landmark_validation) =
+    same_length (unique_ids ids) check.ids
+    shepard ids check.pairs check.stress
+
+pub gap_plot_at(k:int, f:gap_result) =
+    my n = same_length f.gaps f.errors
+    if k < 1 or k > n: builtin::abort "plot: invalid Gap group count"
+    my low = (0..<n).map: \i -> f.gaps[i]-f.errors[i]
+    my high = (0..<n).map: \i -> f.gaps[i]+f.errors[i]
+    my bottom = minimum low
+    my top = maximum high
+    my pad = if top > bottom: 0.1*(top-bottom) else: maximum [0.5,0.05*magnitude(top)]
+    check_values [bottom-pad,top+pad]
+    my frame = plot_area (pt 3600 1470) (pt 36800 12400) (pt 0.5 (bottom-pad)) (pt (n+0.5) (top+pad))
+    my point_at i v = at_data frame (i+1.0) v
+    my center i = point_at i f.gaps[i]
+    my cap = minimum [430.0,11900.0/n]
+    my chosen = center (k-1)
+    drawing width 15200:
+        indexed_grid frame 1 n
+        text_at(size=840,ink=navy,align="start",pt 3600 660,"Gap")
+        text_at(size=840,ink=navy,pt 20200 14520,"k")
+        paint guide: line (pt chosen.x frame.origin.y) (pt chosen.x frame.corner.y)
+        for i in 1..<n:
+            paint pen(width=72,color 0): line (center (i-1)) (center i)
+        for i in 0..<n:
+            my lo = point_at i low[i]
+            my hi = point_at i high[i]
+            my tone = if i+1 == k: orange else: color 0
+            my tool = pen(width=58,tone)
+            paint tool: line lo hi
+            paint tool: line (offset lo (-cap) 0) (offset lo cap 0)
+            paint tool: line (offset hi (-cap) 0) (offset hi cap 0)
+            my r = if i+1 == k: 327.0 else: 231.0
+            paint pen(width=54,fill=just tone,white): circle (center i) r
+
+pub gap_plot(f:gap_result) = gap_plot_at f.selected.first_se f
+
+// Compare both reference boxes in original data coordinates. Each
+// panel uses the same pair of limits and starts at the same seed.
+pub gap_reference_plot(seed:int, x:int, y:int, rows:list (list float)) =
+    if x == y: builtin::abort "plot: choose two distinct Gap columns"
+    my box = gap_box rows
+    my width_x = builtin::length box.lower
+    check_index x width_x
+    check_index y width_x
+    my raw = (gap_sample seed box).values
+    my rotated = (gap_sample seed (gap_pca_box rows)).values
+    my extent j =
+        my col values = values.map: \v -> v[j]
+        my xs = (col rows)+(col raw)+(col rotated)
+        my lo = minimum xs
+        my hi = maximum xs
+        my pad = if lo < hi: (hi-lo)*0.08 else: maximum [0.5,magnitude(hi)*0.05]
+        check_values [lo-pad,hi+pad]
+        (lo-pad,hi+pad)
+    my (x0,x1) = extent x
+    my (y0,y1) = extent y
+    my panel left title reference =
+        my g = plot_area (pt (left+3220) 1590) (pt (left+17780) 12040) (pt x0 y0) (pt x1 y1)
+        text_at(size=855,ink=navy,pt (left+10500) 700,title)
+        axis_grid g
+        for row in reference:
+            my center = at_data g row[x] row[y]
+            paint pen(width=72,orange): circle center 255
+        for row in rows:
+            my center = at_data g row[x] row[y]
+            paint pen(width=33,fill=just (color 0),white): circle center 168
+    drawing width 13700:
+        panel 0.0 "Original" raw
+        panel 19000.0 "PCA" rotated
+
+my branch_ink c = if c < 0: muted else: color c
+
+// Both heatmap axes and the standalone plot use leaf centers in slot
+// units. A branch spans the centers of its children at its merge height.
+my branches(t:cluster_tree, positions:array int, groups:array int, place, stroke:float) =
+    my n = t.size
+    my $middle:array float = [..(0..<(2*n-1)).map: \_ -> 0.0]
+    my $tag:array int = [..(0..<(2*n-1)).map: \_ -> -1]
+    for i in 0..<n:
+        &middle[i] = positions[i]+0.5
+        if builtin::length groups > 0: &tag[i] = groups[i]
+    my high = t.heights[n-2]
+    my level i = if i < n or high == 0.0: 0.0 else: t.heights[i-n]/high
+    for j in 0..<(n-1):
+        my node = n+j
+        my a = t.left[j]
+        my b = t.right[j]
+        my x = $middle[a]
+        my y = $middle[b]
+        my h = level node
+        &middle[node] = 0.5*(x+y)
+        if $tag[a] == $tag[b]: &tag[node] = $tag[a]
+        my tone = branch_ink $tag[node]
+        paint pen(width=stroke, tone): polyline [place (level a) x,place h x,place h y,place (level b) y]
+
+my tree_panel k ids (t:cluster_tree) =
+    my info = tree_layout t
+    my names = check_axis_ids t.size ids
+    my labels:array int = if k == 0: [] else: [..cut_tree k t]
+    my high = t.heights[t.size-2]
+    my step = maximum [1000.0,minimum([1750.0,13900.0/t.size])]
+    my bottom = 650.0+t.size*step
+    my base = bottom+300.0
+    my place h i = pt (29200.0-27300.0*h) (650.0+i*step)
+    drawing width (base+1950):
+        for i in 0..<t.size:
+            my j = info.order[i]
+            my p = place 0.0 (i+0.5)
+            my tone = if k == 0: navy else: color labels[j]
+            if k > 0:
+                fill tone: rect (pt 29700 (p.y-0.396*step)) (pt 30000 (p.y+0.396*step))
+                text_at(size=752, ink=tone, align="end", pt 37300 p.y, labels[j].show)
+            text_at(size=caption_size(5360,names[j]), ink=navy, align="start", pt 30400 p.y, names[j])
+        if high > 0.0:
+            for j in 0..4:
+                my u = j/4.0
+                my p = place u 0.0
+                paint pen(width=34, dash=115, gap=132, faint): line p (pt p.x base)
+                my name = compact_number (u*high)
+                text_at(size=caption_size(3990,name), ink=muted, pt p.x (base+834), name)
+        else:
+            text_at(size=810, ink=muted, pt 29200 (base+834), "0")
+        text_at(size=800, ink=navy, align="start", pt 30400 (base+834), "Height")
+        branches t info.positions labels place 86.0
+
+-- 葉に行番号を付け、左側に高さの大きな枝を置く。
+pub dendrogram(t:cluster_tree) = named_dendrogram ((0..<t.size).map: \i -> i.show) t
+
+pub named_dendrogram ids t = tree_panel 0 ids t
+
+-- 木を k 群に切り、群内の枝と行名の横の印を同じ色で示す。
+pub cut_dendrogram(k:int, ids, t:cluster_tree) =
+    if k < 1: builtin::abort "stats: invalid cluster count"
+    tree_panel k ids t
+
+// The public record can be constructed by hand. Check the order before
+// drawing even the first branch and before forcing a delayed selection.
+my axis_positions(n:int, order:array int, tree:opt cluster_tree):array int =
+    if not (builtin::length order == n): builtin::abort "plot: wrong axis order length"
+    case tree:
+        nil ->
+            for i in 0..<n:
+                if not (order[i] == i): builtin::abort "plot: unexpected permutation without a tree"
+            []
+        just t ->
+            if not (t.size == n): builtin::abort "bioc: tree size does not match axis"
+            my info = tree_layout t
+            for i in 0..<n:
+                if not (order[i] == info.order[i]): builtin::abort "plot: axis order does not match tree"
+            info.positions
+
+my color_limit(values:array (array float)) =
+    my $peak = 0.0
+    for row in values:
+        for v in row:
+            if magnitude v > $peak: &peak = magnitude v
+    $peak
+
+my shade(v:float, limit:float) =
+    if limit == 0.0: 0.0
+    else if v > limit: 1.0
+    else if v < -limit: -1.0
+    else: v/limit
+
+my heat_key x y limit =
+    if limit == 0.0:
+        fill (cell_color 0.0): rect (pt (x-1240) y) (pt (x+1240) (y+690))
+        text_at(size=815, ink=navy, pt x (y+1420), "0")
+    else:
+        my stops = [-1.0,-0.85,-0.6,-0.35,-0.1,0.1,0.35,0.6,0.85,1.0]
+        my at v = x+9200.0*v
+        for i in 0..<9:
+            my a = stops[i]
+            my b = stops[i+1]
+            fill (cell_color ((a+b)*0.5)): rect (pt (at a) y) (pt (at b) (y+690))
+        for j in [-1,0,1]:
+            my label = compact_number (j*limit)
+            text_at(size=caption_size(6110,label), ink=navy, pt (at j) (y+1420), label)
+
+my matrix_panel(numbers:bool, bound:opt float, m:clustered_matrix) =
+    my n = m.values.rows
+    my p = m.values.cols
+    my ids = check_axis_ids n m.row_ids
+    my fields = check_axis_ids p m.col_ids
+    my r = axis_positions n m.row_order m.row_tree
+    my c = axis_positions p m.col_order m.col_tree
+    my values = coordinates m.values
+    my limit = case bound:
+        nil -> color_limit values
+        just x -> x
+    my left = if builtin::length r > 0: 6750.0 else: 570.0
+    my top = if builtin::length c > 0: 4850.0 else: 340.0
+    my right = 31100.0
+    my dx = (right-left)/p
+    my dy = maximum [1030.0,minimum([2210.0,14200.0/n])]
+    my gap = minimum [dx*0.021,dy*0.028,46.0]
+    my bottom = top+n*dy
+    my row_point h i = pt (left-300.0-5870.0*h) (top+dy*i)
+    my col_point h i = pt (left+dx*i) (top-300.0-4170.0*h)
+    drawing width (bottom+4120):
+        case m.row_tree:
+            just t -> branches t r [] row_point 68.0
+            nil -> ()
+        case m.col_tree:
+            just t -> branches t c [] col_point (minimum [68.0,0.15*dx])
+            nil -> ()
+        for j in 0..<p:
+            my size = minimum [850.0,dx/(1.0+fields[j].len)]
+            text_at(size=size, ink=navy, pt (left+dx*(j+0.5)) (bottom+690), fields[j])
+        for i in 0..<n:
+            my y = top+i*dy
+            my label = pt (right+590) (y+0.5*dy)
+            text_at(size=minimum([830.0,6280.0/(1.0+ids[i].len)]), ink=navy, align="start", label, ids[i])
+            for j in 0..<p:
+                my x = left+j*dx
+                my v = values[i][j]
+                my z = shade v limit
+                fill (cell_color z): rect (pt (x+gap) (y+gap)) (pt (x+dx-gap) (y+dy-gap))
+                if numbers:
+                    my text = compact_number v
+                    my tone = if magnitude z < 0.6: navy else: white
+                    my size = minimum [dy*0.75,caption_size(dx-2.0*gap,text)]
+                    text_at(size=size, ink=tone, pt (x+0.5*dx) (y+0.5*dy), text)
+        heat_key ((left+right)*0.5) (bottom+1830) limit
+
+-- ゼロを中心に、絶対値の最大を両端とする色で測定表を描く。
+pub clustered_heatmap m = matrix_panel false nil m
+
+-- 複数の表に共通の色の範囲を指定する。
+pub clustered_heatmap_at limit m = matrix_panel false (just (positive limit)) m
+
+-- 各マスに元の測定値を有効数字 3 桁で添える。
+pub heatmap_values m = matrix_panel true nil m
+pub heatmap_values_at limit m = matrix_panel true (just (positive limit)) m
+
+// Compare two summaries without changing the position or ID of a unit.
+my grid_layout(g:som_grid) =
+    my points = g.som_positions
+    my xs = points.map: \p -> p[0]
+    my top = maximum: points.map: \p -> p[1]
+    my low = minimum xs
+    my high = maximum xs
+    my span = top+(if g.hexagonal: 1.16 else: 1.0)
+    my step = minimum [16200.0/(1.0+high-low),12500.0/span,4860.0]
+    {points:points,mid:(high+low)*0.5,top:top,step:step,height:step*span}
+
+my tile hexagonal p step =
+    my h = step*0.479
+    if hexagonal:
+        my v = h/1.7320508075688772
+        polygon [offset p 0.0 (-2.0*v),offset p h (-v),offset p h v,
+            offset p 0.0 (2.0*v),offset p (-h) v,offset p (-h) (-v)]
+    else: rect (offset p (-h) (-h)) (offset p h h)
+
+my units_panel (g:som_grid) layout origin name values limit =
+    my step = layout.step
+    my center = 1810.0+0.5*layout.height
+    text_at(size=minimum([960.0,16400.0/(1.0+name.len)]), ink=navy, pt origin 827, name)
+    for i in 0..<unit_count g:
+        my spot = layout.points[i]
+        my p = pt (origin+(spot[0]-layout.mid)*step) (center+(0.5*layout.top-spot[1])*step)
+        my v = values[builtin::int_div(i,g.columns)][builtin::int_mod(i,g.columns)]
+        my z = shade v limit
+        fill (cell_color z): tile g.hexagonal p step
+        my dark = not (magnitude z < 0.6)
+        my id = "#%{i}"
+        my value = compact_number v
+        my small = minimum [710.0,0.2*step,step/(1.0+id.len)]
+        my large = minimum [0.293*step,caption_size(0.89*step,value)]
+        text_at(size=small, ink=if dark: white else: navy, offset p 0.0 (-0.173*step), id)
+        text_at(size=large, ink=if dark: white else: navy, offset p 0.0 (0.112*step), value)
+
+my positive_key x y limit =
+    if limit == 0.0: heat_key x y limit
+    else:
+        my stops = [0.0,0.1,0.35,0.6,0.85,1.0]
+        my at v = x-5760.0+11520.0*v
+        for i in 0..<5:
+            my a = stops[i]
+            my b = stops[i+1]
+            fill (cell_color ((a+b)*0.5)): rect (pt (at a) y) (pt (at b) (y+690))
+        text_at(size=815, ink=navy, pt (at 0.0) (y+1420), "0")
+        my label = compact_number limit
+        text_at(size=caption_size(5140,label), ink=navy, pt (at 1.0) (y+1420), label)
+
+-- 左は各区画の観測数、右は隣のコードまでの距離の合計。両者の単位は異なる。
+pub som_overview(f:som_fit) =
+    my g = f.grid
+    my layout = grid_layout g
+    my row(ns:list int):array float = [..ns.map: \n -> 1.0*n]
+    my a:array (array float) = [..f.som_counts.map row]
+    my b = f.som_u_matrix
+    my left = color_limit a
+    my right = color_limit b
+    my y = layout.height+2610.0
+    drawing width (y+2350):
+        units_panel g layout 9500.0 "Observations" a left
+        units_panel g layout 28500.0 "Neighbor distances" b right
+        positive_key 9500.0 y left
+        positive_key 28500.0 y right
+
+my component_panels bound i j fields (f:som_fit) =
+    if i == j: builtin::abort "plot: choose two distinct SOM components"
+    my a = f.som_plane i
+    my b = f.som_plane j
+    my names = check_axis_ids (builtin::length f.codes[0]) fields
+    my limit = case bound:
+        just v -> v
+        nil -> maximum [color_limit a,color_limit b]
+    my layout = grid_layout f.grid
+    my y = layout.height+2610.0
+    drawing width (y+2350):
+        units_panel f.grid layout 9500.0 names[i] a limit
+        units_panel f.grid layout 28500.0 names[j] b limit
+        heat_key 19000.0 y limit
+
+-- 二つの測定項目のコードを同一の色の範囲で描く。
+pub som_components i j fields f = component_panels nil i j fields f
+
+pub som_components_at limit i j fields f =
+    component_panels (just (positive limit)) i j fields f

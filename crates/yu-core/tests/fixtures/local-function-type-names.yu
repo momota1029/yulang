@@ -1,0 +1,6 @@
+our formal_view()={my g(x:int)=x+1;g 41}
+our result_view()={my g():((int))=41;g()+1}
+our formal_effect()={my g(_:int)={say 41;2};g 1}
+say: formal_view()
+say: result_view()
+say: formal_effect()

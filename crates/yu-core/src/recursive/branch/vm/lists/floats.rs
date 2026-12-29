@@ -44,7 +44,7 @@ impl List {
                 }
                 Node::Ints(xs) => out.extend(xs.iter().map(|&x| x as f64)),
                 Node::Floats(xs) => out.extend_from_slice(xs),
-                Node::Lines(_) => return None,
+                Node::Lines(_) | Node::Fields(_) => return None,
                 Node::Link { .. } => unreachable!("only leaves are visited"),
             }
         }

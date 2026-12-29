@@ -77,6 +77,40 @@ pipe.reconstruct test"#;
 }
 
 #[test]
+fn pipeline_method_resolves_the_intermediate_width_without_another_call() {
+    // Project the two standardized test rows onto the first two right
+    // singular vectors of the training matrix and undo the scaling.
+    // Test the reconstruction, which is independent of eigenvector signs.
+    close(
+        r#"use std::stats::features::*
+use std::stats::methods::*
+my train = [[1,3,1],[2,2,5],[4,7,3],[8,1,7],[9,7,2],[8,9,5]]
+my test = [[4,6,3],[6,5,4]]
+my pipeline = train.fit_pipeline z_scaler (pca_transform 2)
+my scores = pipeline.transform test
+my back = pipeline.inverse_transform scores
+pipeline.inputs
+pipeline.outputs
+back[0][0]
+back[0][1]
+back[0][2]
+back[1][0]
+back[1][1]
+back[1][2]"#,
+        &[
+            3.0,
+            2.0,
+            4.491334531397381,
+            5.560157056769832,
+            2.7116661693272563,
+            5.902516942265759,
+            5.087266886996441,
+            4.057206773931126,
+        ],
+    );
+}
+
+#[test]
 fn truncated_pca_is_a_projection_and_row_norms_do_not_square_large_inputs() {
     close(
         r#"use std::stats::methods::*

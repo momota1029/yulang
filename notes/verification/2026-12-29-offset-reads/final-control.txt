@@ -1,0 +1,2 @@
+prepared-identity  0.672 (0.453–1.750) → 0.682 (0.475–1.923)  +1.50%  paired +0.017 ms  shorter 120/256  resampled [-2.50, +8.07]%
+prepared-direct  0.178 (0.117–0.412) → 0.184 (0.113–0.694)  +3.23%  paired +0.004 ms  shorter 115/256  resampled [-1.42, +6.89]%

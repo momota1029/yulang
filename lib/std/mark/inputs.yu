@@ -1,0 +1,86 @@
+// Bounded integer inputs for a typeset article. A read is an ordinary
+// multi-shot operation. Its continuation includes branches and helper calls.
+use std::mark::typeset::*
+use std::mark::drawing::*
+use std::data::json::value as tree
+use tree::*
+
+struct control {key:str, low:int, high:int, initial:int, path:str, description:str}
+act selection:
+    our read: (str,int,int,int,str,str) -> int
+
+pub slider(key:str, label:str, low:int, high:int, initial:int) =
+    declare key label low high high initial "" ""
+
+pub up_to(key:str, label:str, low:int, parent:control, initial:int) =
+    if low > parent.low: builtin::abort "empty range at the lower limit of the parent input"
+    declare key label low parent.high parent.initial initial (parent.path + "\t" + parent.key) (parent.description + ",")
+
+pub value(x:control) = selection::read (x.key,x.low,x.high,x.initial,x.path,x.description)
+
+pub formula(body: [selection] _) = math {mathml:fragment(body.mathml),}
+
+// The canvas context is fixed outside a layer. A variable path, label or
+// number of drawing commands stays inside its own layer.
+pub layer(body: [selection, canvas] _) =
+    my view = canvas::view()
+    my marks = fragment: layer_commands body view
+    if not (marks == ""): canvas::put marks
+
+// Only explicitly marked examples change the controls. A printed example
+// retains the original phrase, including its formula and line breaks.
+pub example(target:str, d: _ -> [typography] phrase) =
+    my body = d(paper {site:"",})
+    if paper_inputs: phrase {items:body.items.map (placed target),}
+    else: body
+my placed(target:str, p:span) =
+    if p.kind == "inline" or p.kind == "text":
+        span {font:p.font,kind:p.kind,content:p.content,target:cite "paper-setting" target}
+    else: p
+
+my json(t:tree) = case std::data::json::stringify t:
+    result::ok s -> s
+    result::err e -> builtin::abort e
+my integer(n:int) = number n.show
+my has(xs:list str,key:str) = case xs:
+    [x,..rest] -> x == key or has rest key
+    [] -> false
+my declare(key:str,label:str,low:int,high:int,limit:int,start:int,path:str,parents:str) =
+    if key == "" or key.contains("\t") or has(path.split("\t"),key): builtin::abort "expected a distinct input name"
+    if high < low or low < -2147483648 or high > 2147483647: builtin::abort "expected an ordered 32-bit range"
+    my initial = if start < low: low else if start > limit: limit else: start
+    my axis = json: array [string key,string label,integer low,integer high,integer initial]
+    control {key,low,high,initial,path,description:parents + axis}
+
+my first(body: [selection] str) = catch body:
+    selection::read (_,_,_,initial,_,_), k -> first(k initial)
+    s -> s
+
+my fragment(body: [selection] str) =
+    if paper_inputs:
+        my text = choices(body,[],[],[],[],65536)
+        // One line, no tabs or raw MathML delimiters inside the JSON.
+        "<yu-choices>" + (text.split "<").join("\\u003c") + "</yu-choices>"
+    else: first body
+
+// Each read either reuses its binding or forks the remaining computation.
+// An already chosen descendant raises the minimum, an ancestor lowers the
+// maximum. Merely having a parent does not cause a read of its value.
+my choices(body: [selection] str, keys:list str, paths:list str, specs:list str, values:list int, room:int) = catch body:
+    selection::read (key,low,high,_,path,desc), k ->
+        my ids = 0..<(builtin::length keys)
+        my prior = ids.fold(-1): \m i -> if keys[i] == key: i else: m
+        if prior > -1:
+            if not (specs[prior] == desc): builtin::abort "conflicting input declarations"
+            choices(k values[prior],keys,paths,specs,values,room)
+        else:
+            my lo = ids.fold low: \m i ->
+                if values[i] > m and has(paths[i].split("\t"),key): values[i] else: m
+            my hi = ids.fold high: \m i ->
+                if values[i] < m and has(path.split("\t"),keys[i]): values[i] else: m
+            if hi < lo or hi-lo+1 > room: builtin::abort "invalid or excessive paper input range"
+            my next = builtin::int_div(room,hi-lo+1)
+            my branches = (lo..<(hi+1)).fold []: \prev i ->
+                prev + [choices(k i,keys+[key],paths+[path],specs+[desc],values+[i],next)]
+            "[[" + desc + "]," + lo.show + ",[" + branches.join(",") + "]]"
+    s -> json(string s)

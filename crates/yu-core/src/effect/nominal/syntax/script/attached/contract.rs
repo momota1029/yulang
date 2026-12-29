@@ -40,9 +40,13 @@ impl Command {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in super::super) struct Contract {
     pub value: Option<Base>,
+    // Occurrences of the role's own parameter are shared with the
+    // receiver, even while its dictionary remains open.
+    pub receiver_input: bool,
+    pub receiver_result: bool,
     // Both ordinary inputs and the output use one receiver projection.
     pub projected_pair: bool,
     pub ordinary: Option<Rc<effects::MethodArgument>>,
@@ -120,11 +124,11 @@ impl Contract {
             }
             let (parent, arity) = effects
                 .family(&name, &eff)
-                .ok_or_else(|| error(&eff, Cause::Unknown(name.clone())))?;
+                .ok_or_else(|| effects.unknown_family(name.clone(), &eff))?;
             if arity != 0 {
                 return Err(unsupported(&eff));
             }
-            let name = Arc::<str>::from(name);
+            let name = Arc::<str>::from(effects.label(parent, &name));
             result
                 .fixed
                 .extend(effects.keys(parent).map(|(_, op)| Operation {

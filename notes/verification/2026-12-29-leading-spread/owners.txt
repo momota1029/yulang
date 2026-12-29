@@ -1,0 +1,5 @@
+prepared-last  0.660 (0.512–1.229) → 0.550 (0.444–1.106)  -16.79%  paired -0.096 ms  shorter 93/96  resampled [-20.87, -11.76]%
+prepared-first  0.710 (0.526–1.197) → 0.622 (0.449–0.949)  -12.49%  paired -0.096 ms  shorter 89/96  resampled [-16.35, -10.58]%
+prepared-typed  1.050 (0.762–1.331) → 0.916 (0.673–1.120)  -12.73%  paired -0.137 ms  shorter 91/96  resampled [-15.36, -10.37]%
+prepared-plus  0.698 (0.527–1.256) → 0.702 (0.521–0.925)  +0.56%  paired -0.008 ms  shorter 57/96  resampled [-5.69, +6.89]%
+prepared-empty  0.648 (0.510–1.073) → 0.560 (0.434–0.963)  -13.66%  paired -0.106 ms  shorter 92/96  resampled [-19.17, -11.17]%

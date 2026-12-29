@@ -12,11 +12,24 @@ use super::{
 // Private initializers keep their inferred representation before any
 // executable entries or specialized call tables are allocated.
 pub(crate) struct Solved {
-    code: Vec<(Vec<I>, usize)>,
-    rows: Vec<infer::Function>,
-    signatures: Vec<infer::Profile>,
-    layouts: super::image::Layouts,
+    bodies: Bodies,
     public: usize,
+}
+
+enum Bodies {
+    Functions {
+        signatures: Vec<infer::Profile>,
+        code: Vec<(Vec<I>, usize)>,
+        rows: Vec<infer::Function>,
+        layouts: super::image::Layouts,
+    },
+    Scalars {
+        // InitializerMasks.apply_lower. No body uses its dummy
+        // argument and every input is allowed, including at entry 0.
+        returns: Vec<Union>,
+        code: Vec<Vec<I>>,
+        stops: Vec<usize>,
+    },
 }
 
 impl Solved {
@@ -24,15 +37,36 @@ impl Solved {
         self,
         cache: Option<(&specialize::Cache, &mut specialize::Cache)>,
     ) -> Result<Program, Diagnostic> {
-        let Self {
-            code,
-            rows,
-            mut signatures,
-            layouts,
-            public,
-        } = self;
-        let executable = specialize::link(code, rows, &signatures, layouts, public, cache)?;
-        signatures.truncate(public);
+        let public = self.public;
+        let (executable, signatures) = match self.bodies {
+            Bodies::Functions {
+                code,
+                rows,
+                layouts,
+                mut signatures,
+            } => {
+                let executable = specialize::link(code, rows, &signatures, layouts, public, cache)?;
+                signatures.truncate(public);
+                // Drop the private table before returning the public signatures.
+                if public < signatures.capacity() / 2 {
+                    signatures.shrink_to_fit();
+                }
+                (executable, signatures)
+            }
+            Bodies::Scalars {
+                code,
+                stops,
+                returns,
+            } => {
+                debug_assert!(cache.is_none() && public == 1);
+                let entry = infer::Profile::Scalar(infer::Signature {
+                    lower: returns[0],
+                    upper: Union::ALL,
+                    forwards: false,
+                });
+                (specialize::scalars(code, &returns, stops)?, vec![entry])
+            }
+        };
         Ok(Program {
             executable,
             #[cfg(feature = "syntax")]
@@ -49,16 +83,22 @@ impl Solved {
     // A failure here must still try ordinary specialization: a stop
     // could prune the offending edge.
     pub(super) fn ordered(&self) -> bool {
-        super::image::check_order(self.code.len(), self.initializers(), |i, ready, todo| {
-            let (code, invocations) = &self.code[i];
-            if i >= self.public && self.signatures[i].apply(Union::atom(Base::Bool)).is_none() {
+        let Bodies::Functions {
+            code,
+            rows,
+            signatures,
+            ..
+        } = &self.bodies
+        else {
+            // independent checked every read against its own prefix.
+            return true;
+        };
+        super::image::check_order(code.len(), self.initializers(), |i, ready, todo| {
+            let (code, invocations) = &code[i];
+            if i >= self.public && signatures[i].apply(Union::atom(Base::Bool)).is_none() {
                 return false;
             }
-            todo.extend(
-                self.rows[i].calls[..*invocations]
-                    .iter()
-                    .map(|call| call.target),
-            );
+            todo.extend(rows[i].calls[..*invocations].iter().map(|call| call.target));
             super::image::available(code, ready)
         })
         .is_ok()
@@ -69,12 +109,21 @@ impl Solved {
     }
 
     pub(super) fn initializers(&self) -> usize {
-        self.signatures.len() - self.public
+        let total = match &self.bodies {
+            Bodies::Scalars { returns, .. } => returns.len(),
+            Bodies::Functions { signatures, .. } => signatures.len(),
+        };
+        total - self.public
     }
 
     pub(crate) fn solved_types(&self) -> impl Fn(usize) -> Option<Union> + '_ {
-        let slots = &self.signatures[self.public..];
-        move |i| slots.get(i)?.scalar()?.apply(Union::atom(Base::Bool))
+        move |i| match &self.bodies {
+            Bodies::Scalars { returns, .. } => returns[self.public..].get(i).copied(),
+            Bodies::Functions { signatures, .. } => signatures[self.public..]
+                .get(i)?
+                .scalar()?
+                .apply(Union::atom(Base::Bool)),
+        }
     }
 }
 
@@ -90,7 +139,14 @@ pub(super) fn compile(
     } else {
         Mode::General
     };
-    solve(functions, module, roles, links, mode)?.link(cache)
+    solve(
+        functions,
+        module.map(super::Bindings::Table),
+        roles,
+        links,
+        mode,
+    )?
+    .link(cache)
 }
 
 // Only the script entry remaps every private interval error to the
@@ -107,7 +163,7 @@ fn independent(expr: &Expr, available: usize) -> bool {
     match expr {
         Expr::Literal(_) | Expr::Action(_) => true,
         Expr::Read(slot) => (1..=available).contains(slot),
-        Expr::Binary(_, a, b) => closed(a) && closed(b),
+        Expr::Binary(_, a, b) | Expr::Numeric(_, _, a, b) => closed(a) && closed(b),
         Expr::Branch(c, a, b) => closed(c) && closed(a) && closed(b),
         Expr::Select(arms, rest) => {
             arms.iter().all(|(c, a)| closed(c) && closed(a)) && closed(rest)
@@ -124,13 +180,25 @@ fn independent(expr: &Expr, available: usize) -> bool {
 
 pub(super) fn solve(
     mut functions: Vec<Function>,
-    module: Option<&[super::Binding]>,
+    module: Option<super::Bindings<'_>>,
     mut roles: Option<super::demands::Plan>,
     mut links: super::Links,
     mode: Mode,
 ) -> Result<Solved, Diagnostic> {
     let public = functions.len();
-    let bindings = module.unwrap_or_default();
+    let private = public == 1 && module.is_some() && mode != Mode::Incremental && roles.is_none();
+    if private
+        && mode == Mode::Script
+        && matches!(functions[0].body, Expr::Literal(_))
+        && functions[0]
+            .bindings
+            .iter()
+            .enumerate()
+            .all(|(i, expr)| independent(expr, i))
+    {
+        return direct::solve(functions.pop().unwrap(), links);
+    }
+    let bindings = module.unwrap_or(super::Bindings::Table(&[]));
     let heads = if module.is_none() {
         shape::resolve(&functions)?
     } else {
@@ -148,14 +216,6 @@ pub(super) fn solve(
         Vec::new()
     };
     let count = public + initializers.len();
-    let private = public == 1 && module.is_some() && mode != Mode::Incremental && roles.is_none();
-    let direct = private
-        && mode == Mode::Script
-        && matches!(functions[0].body, Expr::Literal(_))
-        && initializers
-            .iter()
-            .enumerate()
-            .all(|(i, expr)| independent(expr, i));
     let bodies = functions
         .into_iter()
         .chain(initializers.into_iter().map(|body| Function {
@@ -199,15 +259,12 @@ pub(super) fn solve(
         };
         let arg = graph.len();
         slots.clear();
-        if !direct {
-            slots.push(Place::scalar(graph.fresh(Union::NEVER)));
-        }
+        slots.push(Place::scalar(graph.fresh(Union::NEVER)));
         let mut frame = Frame {
             heads: &heads,
             public,
             shared: &mut shared,
             fixed: &fixed,
-            prior: direct.then_some(&rows),
             bindings,
             module_frame: module.is_some() && (i == 0 || i >= public),
             layouts: &mut layouts,
@@ -226,15 +283,7 @@ pub(super) fn solve(
             frame.connect(src, dest);
             frame.slots.push(dest);
         }
-        let mut result = frame.emit(body).map_err(diagnostic)?;
-        if direct && result.first < arg && fixed.linked(i - public) {
-            // This initializer returns the read itself. An incoming
-            // module link is a second source, so its lower bound must
-            // not propagate through the alias back to the producer.
-            let out = frame.alloc(result.shape);
-            frame.graph.edge(result.first, out.first);
-            result = out;
-        }
+        let result = frame.emit(body).map_err(diagnostic)?;
         if let Some(plan) = &mut roles {
             plan.record(i, &mut frame.slots);
         }
@@ -258,6 +307,10 @@ pub(super) fn solve(
             calls: frame.calls,
         });
     }
+    // No head or local slot is consulted by interval propagation.
+    drop(heads);
+    drop(slots);
+    drop(fixed);
     shared.append(&mut graph, &mut rows, public);
     // The script records initializer offsets. Keep these constraints
     // private to inference, with no invocation or additional VM read.
@@ -265,19 +318,17 @@ pub(super) fn solve(
         *first += public;
         *other += public;
     }
-    let mut signatures = if direct {
-        graph.solve_module(&rows, &pending, &mut code, &links)?
-    } else {
-        graph.solve(&rows, roles, &pending, &mut code, &links)?
-    };
+    let mut signatures = graph.solve(&rows, roles, &pending, &mut code, &links)?;
     // Span summaries have no runtime bodies or public signatures.
     signatures.truncate(code.len());
     rows.truncate(code.len());
     Ok(Solved {
-        code,
-        rows,
-        signatures,
-        layouts,
+        bodies: Bodies::Functions {
+            code,
+            rows,
+            layouts,
+            signatures,
+        },
         public,
     })
 }
@@ -290,7 +341,7 @@ fn initial_capacity(body: &Expr) -> usize {
         _ => (body, 0),
     };
     cast + match expr {
-        Expr::Binary(..) => 4,
+        Expr::Binary(..) | Expr::Numeric(..) => 4,
         Expr::Branch(..) => 6,
         // Each arm adds a test, two jumps and the branch value.
         Expr::Select(arms, _) => 4 * arms.len() + 2,
@@ -308,9 +359,8 @@ struct Frame<'a> {
     heads: &'a [Shape],
     shared: &'a mut capture::Spans,
     fixed: &'a fixed::Fixed,
-    prior: Option<&'a [infer::Function]>,
     public: usize,
-    bindings: &'a [super::Binding],
+    bindings: super::Bindings<'a>,
     module_frame: bool,
     layouts: &'a mut std::collections::BTreeMap<usize, std::sync::Arc<Layout>>,
     graph: &'a mut System,
@@ -378,6 +428,22 @@ impl Frame<'_> {
         Ok(())
     }
 
+    fn numeric(&mut self, op: super::Op, minimum: Base, a: Expr, b: Expr) -> Result<Place, Error> {
+        let left = self.scalar(a)?;
+        let right = self.scalar(b)?;
+        let result = self.graph.fresh(Union::NEVER);
+        self.precision.as_mut().unwrap().push(Precision::new(
+            op,
+            minimum,
+            left,
+            right,
+            result,
+            self.code.len(),
+        )?);
+        self.code.push(I::Op(op));
+        Ok(Place::scalar(result))
+    }
+
     fn emit(&mut self, expr: Expr) -> Result<Place, Error> {
         Ok(match expr {
             Expr::Literal(v) => {
@@ -391,7 +457,7 @@ impl Frame<'_> {
                 Place::scalar(slot)
             }
             Expr::Read(i) if self.module_frame && i > 0 => self.capture(i - 1)?,
-            Expr::Capture(pos) => self.capture(super::Binding::value(self.bindings, pos)?)?,
+            Expr::Capture(pos) => self.capture(self.bindings.value(pos)?)?,
             Expr::Read(i) => {
                 self.code.push(I::Load(i));
                 *self.slots.get(i).ok_or(Error::Unbound(i))?
@@ -409,19 +475,9 @@ impl Frame<'_> {
                 out
             }
             Expr::Binary(op, a, b) if self.precision.is_some() && op.types().0 == Base::Int => {
-                let left = self.scalar(*a)?;
-                let right = self.scalar(*b)?;
-                let result = self.graph.fresh(Union::NEVER);
-                self.precision.as_mut().unwrap().push(Precision {
-                    left,
-                    right,
-                    result,
-                    pc: self.code.len(),
-                    op,
-                });
-                self.code.push(I::Op(op));
-                Place::scalar(result)
+                self.numeric(op, Base::Int, *a, *b)?
             }
+            Expr::Numeric(op, minimum, a, b) => self.numeric(op, minimum, *a, *b)?,
             Expr::Binary(op, a, b) => {
                 let (input, result) = op.types();
                 let ty = Union::atom(input).downward();
@@ -449,7 +505,7 @@ impl Frame<'_> {
             Expr::Make(layout, tag, arg) => self.make(layout, tag, arg)?,
             Expr::Case(plan, input) => self.dispatch(&plan, *input)?,
             Expr::CapturedIndex(pos, key) => {
-                let Some(&super::Binding::List(span, annotation)) = self.bindings.get(pos) else {
+                let Some(super::Binding::List(span, annotation)) = self.bindings.get(pos) else {
                     return Err(Error::Unbound(pos));
                 };
                 let result = self.captured_index(span, *key)?;
@@ -559,5 +615,6 @@ impl Frame<'_> {
 }
 
 mod capture;
+mod direct;
 mod dispatch;
 mod fixed;

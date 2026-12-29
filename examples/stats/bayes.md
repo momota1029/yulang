@@ -7,7 +7,7 @@
 `.update` は新しいモデルを返す。更新前と後の推定値を同時に参照できる。
 例えば 4 回中 3 回の成功に続いて、10 回中 6 回の成功を観測する。
 
-```yulang
+```yuami
 use std::stats::bayes::*
 use std::stats::methods::*
 
@@ -34,7 +34,7 @@ say: (post.predictive 10).interval 0.95
 `rate` は尺度の逆数。`exposure` は正の観測量で、例えば単位時間あたりの発生率を扱うなら観測時間を渡す。
 `sigma` は母平均の事前標準偏差、`noise` は既知の観測標準偏差。正規モデルの空の観測列は更新前の値を返す。
 
-```yulang
+```yuami
 use std::stats::bayes::*
 
 my rate = (gamma_prior 2 1).update 7 8
@@ -55,7 +55,7 @@ v は逆ガンマ分布、v が与えられたときの母平均は平均 mu、�
 
 ### カテゴリごとの確率
 
-```yulang
+```yuami
 use std::stats::bayes::*
 
 my model = (dirichlet_prior [1,1,1]).update [2,1,7]

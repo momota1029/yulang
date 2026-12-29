@@ -155,8 +155,7 @@ impl<A> Scope<'_, A> {
             if self.types.owner(&name).is_none() {
                 return Ok(None);
             }
-        } else if self.locals.iter().any(|(names, _)| names.contains(&name))
-            || self.names.contains_key(&name)
+        } else if self.locals.iter().any(|(names, _)| names.contains(&name)) || self.has_name(&name)
         {
             return Ok(None);
         }

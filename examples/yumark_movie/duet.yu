@@ -1,0 +1,23 @@
+use std::mark::score::*
+use std::mark::compose::{smooth}
+use std::mark::music::*
+use std::mark::improv::*
+use std::mark::performance::*
+use std::mark::movie::*
+
+my solo() =
+    for _ in 0..<8:
+        note (choose [12,14,16,17,19,21]) 1
+
+my pool = takes 62 12: solo()
+my major = smooth "C - F - G - C -"
+my minor = smooth "Am - Dm - Em - Am -"
+my pick backing = best_by (consonance backing) pool
+my play_pair backing line =
+    parallel [
+        track(division=1,gain=34,"pipe",backing),
+        track(division=1,gain=66,"tines",line)
+    ]
+
+write_audio 120
+conduct: sequence [play_pair major (pick major),play_pair minor (pick minor)]

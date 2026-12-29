@@ -43,14 +43,14 @@ fuzukue では、対応する `yumark_canvas` と一緒に見本の `main.yu` �
 ## 書き出す
 
 [通常のスライドと同じ書体](../yumark_slides/README.md)を用意する。
-以下では `target/release/yulang` を使う。英語版の場合は入力ファイルを `en/main.yu` に替え、
+以下では `target/release/yuami` を使う。英語版の場合は入力ファイルを `en/main.yu` に替え、
 TeX は `pdflatex` で組める。
 
 ```sh
-cargo build --release -p yu-core --features syntax,pdf --bin yulang
-target/release/yulang examples/yumark_steps/main.yu -o height.pdf
-target/release/yulang examples/yumark_steps/main.yu -o height.pptx
-target/release/yulang examples/yumark_steps/main.yu -o height.tex
+cargo build --release -p yu-core --features syntax,pdf --bin yuami
+target/release/yuami examples/yumark_steps/main.yu -o height.pdf
+target/release/yuami examples/yumark_steps/main.yu -o height.pptx
+target/release/yuami examples/yumark_steps/main.yu -o height.tex
 xelatex -jobname=height-beamer -no-shell-escape -halt-on-error height.tex
 xelatex -jobname=height-beamer -no-shell-escape -halt-on-error height.tex
 ```

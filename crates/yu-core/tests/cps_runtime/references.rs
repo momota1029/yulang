@@ -15,6 +15,36 @@ say: (r.get(), $v)"##,
 }
 
 #[test]
+fn uncalled_reference_methods_use_the_checked_receiver() {
+    for source in [
+        "pub reader &r = &r.get",
+        "pub reader (r:ref 'e int) = r.get",
+        "pub read &r = &r.get()",
+        "pub change &r = &r.run",
+        "pub change &r = &r.update",
+        "pub save () = {my $n = 1; &n.get}",
+    ] {
+        check(&format!("{source}\nsay 3"), "3\n");
+    }
+}
+
+#[test]
+fn getting_a_reference_method_captures_the_receiver_but_reads_at_call_time() {
+    check(
+        r#"pub read &r = &r.get
+my $n = 1
+my first = read &n
+&n = 3
+say: first()
+my r = ref {run: \f -> {say "called"; f 7; say "wrong"}}
+my second = read r
+say "saved"
+say: second()"#,
+        "3\nsaved\ncalled\n7\n",
+    );
+}
+
+#[test]
 fn selecting_between_a_cell_and_a_custom_run() {
     check(
         r##"my $cell = 1

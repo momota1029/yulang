@@ -239,7 +239,7 @@ fn materialize(pages: &Pages) -> Executable {
     }
     Image {
         initializers: bodies.len() - 1,
-        bodies,
+        bodies: bodies.into(),
         layouts: Default::default(),
     }
     .link()

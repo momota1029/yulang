@@ -1,0 +1,93 @@
+// Values captured at selection time. Repainting the card runs no rules.
+pub struct decision {dx:int, left:bool, right:bool, move:int, pinned:bool}
+pub enum change = set_piece str | change_gems int
+use change::*
+pub struct panel {
+    x:int, y:int, center:point, origin:point, image:sprite, move:int, info:inspection, key:str
+}
+
+my width = 242.0
+my footer_height = inspector_button_height+12
+my navy = ink 29 38 69
+my gold = ink 255 204 104
+my mint = ink 117 232 195
+my cream = ink 255 242 208
+
+pub card(cam:camera, grid:tile_map, x:int, y:int, key:str, image:sprite, move:int, info:inspection) =
+    my center = on_screen cam: tile_center grid x y
+    my origin = pt(if center.x < 360: 704-width else: 16,62)
+    panel {x,y,center,origin,image,move,info,key}
+
+my footer(item:panel) = offset item.origin 0: inspector_height item.info
+
+pub covers(item:panel, p:point) =
+    my a = item.origin
+    not (p.x < a.x or p.y < a.y) and p.x < a.x+width and p.y < footer(item).y+footer_height
+
+pub buttons(item:panel, gems:int) =
+    my (label,key) = case item.key:
+        "E" -> ("Face left","L")
+        "L" -> ("Face right","E")
+        "C" -> ("Open","O")
+        "O" -> ("Close","C")
+        _ -> builtin::abort "unknown island object"
+    my row = footer item
+    my less = if gems > 0: just: change_gems(-1) else: nil
+    [
+        inspector_control(offset row 8 2,90,label,just: set_piece key),
+        inspector_control(offset row 104 2,62,"-1 gem",less),
+        inspector_control(offset row 172 2,62,"+1 gem",just: change_gems 1)
+    ]
+
+my space empty = if empty: "Free" else: "Blocked"
+my facing dx = if dx > 0: "Right" else: "Left"
+my count(n:int) = if n == 1: "1 gem" else: "%{n} gems"
+
+pub slime(x:int, y:int, turn:int, plan:decision, gems:int, after:opt int) =
+    my move = if plan.pinned: "Contact"
+    else if plan.move == 0: "Wait"
+    else: facing plan.move
+    my outcome = case after:
+        nil -> "Caught"
+        just n -> count n
+    inspection {title:"SLIME",fields:[
+        ("Tile","%{x}, %{y}"),
+        ("Facing",facing plan.dx),
+        ("Left",space plan.left),
+        ("Right",space plan.right),
+        ("Patrol  /  turn %{turn}",move),
+        ("Destination","%{x+plan.move}, %{y}"),
+        ("meet_enemy %{gems}",outcome)
+    ]}
+
+pub chest(x:int, y:int, opened:bool, gems:int, after:int) =
+    my state = if opened: "Opened" else: "Closed"
+    inspection {title:"CHEST",fields:[
+        ("Tile","%{x}, %{y}"),
+        ("State",state),
+        ("Gems now",gems.show),
+        ("On opening",if opened: "Already taken" else: count after)
+    ]}
+
+// Mark the selected tile and the patrol destination in screen pixels.
+my mark(p:point, color) =
+    my outline = rect(offset(p,-23,-23),offset p 23 23)
+    paint pen(width=5,navy) outline
+    paint pen(width=2,color) outline
+
+pub draw(item:panel, gems:int, mouse:opt point) =
+    my a = item.origin
+    my p = item.center
+    mark p gold
+    if not (item.move == 0):
+        my d = item.move
+        my target = offset(p,48*d,0)
+        mark target mint
+        my arrow = polygon [offset(target,9*d,0),offset(target,0-5*d,-9),offset(target,0-5*d,9)]
+        paint pen(width=3,fill=just mint,navy) arrow
+    draw_inspector a width item.info
+    sprite_at(zoom=2,offset(a,width-30,25),item.image)
+    my row = footer item
+    fill navy: rect(row,offset row width footer_height)
+    for button in buttons item gems: draw_inspector_button button mouse
+    ()

@@ -94,7 +94,7 @@ fn handler(d: &Driver<'_>, f: &Definition) -> Option<(Key, Key, Vec<bool>)> {
         }
         let expr = strip(&condition::body(op.arm.body.clone()).ok()?).ok()?;
         let nodes = expr.children().collect::<Vec<_>>();
-        let mut pending = vec![condition::parse(d.lib, &nodes, &expr).ok()?];
+        let mut pending = vec![condition::parse_in(d.lib, d.link, &nodes, &expr).ok()?];
         while let Some(group) = pending.pop() {
             let Group::Operand([head, s, k]) = group else {
                 let Group::Binary(Infix::Add, l, r) = group else {

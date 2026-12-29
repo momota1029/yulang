@@ -1,0 +1,105 @@
+use std::mark::movie::*
+use std::mark::drawing::*
+use std::mark::score::{melody, score}
+
+// Edit just this line. The reply reflects each note about the middle of an octave.
+my motif = [0, 3, 7, 10, 9, 7, 2, 5]
+my reply = motif.map: \x -> 12 - x
+my first = melody(root=62, motif)
+my second = melody(root=62, reply)
+
+my navy = ink 14 25 52
+my grid = ink 43 62 94
+my pale = ink 200 216 237
+my cream = ink 254 248 222
+my gold = ink 255 187 78
+my aqua = ink 71 230 202
+
+my points (part:score) = part.events.map: \e ->
+    pt(6500+7000*e.start,25400-1250*e.tones[0].step)
+my lead = points first
+my echo = points second
+
+my thread color path =
+    paint pen(width=200,color): polyline path
+    for p in path:
+        fill navy: circle p 960
+        paint pen(width=210,color): circle p 750
+
+my panel page title detail = drawing 62000 34000:
+    fill navy: rect(pt(0,0),pt(62000,34000))
+    text_at(align="start",ink=cream,size=3000,pt(4050,4250),title)
+    text_at(align="end",ink=pale,size=1450,pt(57950,4250),"MIRROR   /   0%{page}")
+    for i in 0..<8:
+        my x = lead[i].x
+        paint pen(width=70,grid): line(pt(x,8600),pt(x,27200))
+    paint pen(width=85,dash=310,gap=330,pale): line(pt(4000,17900),pt(58000,17900))
+    if not (page == 1): thread aqua echo
+    if page == 2: thread grid lead
+    else: thread gold lead
+    if page < 3:
+        my active = if page == 1: first else: second
+        for e in active.events:
+            my n = e.tones[0].step
+            my label = if page == 1: n.show else: "%{motif[e.start]} → %{n}"
+            text_at(ink=pale,size=1370,pt(lead[e.start].x,7820),label)
+    text_at(ink=cream,size=1840,pt(31000,30200),detail)
+
+my groove() =
+    drum(gain=41,"kick","X... ..x. .... x... | X... ..x. ...x ....")
+    drum(gain=31,"snare",".... X... .... X... | .... X... .... X..x")
+    drum(gain=28,pan=26,"hat","..X. ..x. ..X. ..x. | ..X. .xX. ..X. x.x.")
+    play(root=38,sound = "bass",gain=50,"0 - . 7 . 0 10 - | 0 . 7 - . 0 5 7")
+my original() = perform(sound = "pluck",pan=-26,gain=77,division=1,sync=true,first)
+my mirrored() = perform(sound = "keys",pan=26,gain=68,division=1,sync=true,second)
+
+write_movie(bpm=120,hosts=false,manuscript::get())
+
+...
+
+\scene:
+    \panel(1,"音のかがみ","まず、8 音のメロディー。")
+
+\cover()
+
+\original()
+
+\hop(ink=gold,radius=7,lead)
+
+\hold(8)
+
+\scene:
+    \panel(2,"上下をひっくり返す","高さを 12 から引くと、山が谷になる。")
+
+\cover()
+
+\mirrored()
+
+\hop(ink=aqua,radius=7,echo)
+
+\hold(8)
+
+\scene:
+    \panel(3,"ふたつを重ねる","左から元の音、右から鏡の音。")
+
+\cover()
+
+\groove()
+
+\original()
+
+\mirrored()
+
+\hop(ink=gold,radius=7,lead)
+
+\hop(ink=aqua,radius=7,echo)
+
+\hold(8)
+
+\cover()
+
+\play(root=62,sound = "keys",gain=66,"0,3,7,12 - - -")
+
+\play(root=38,sound = "bass",gain=45,"0 - - -")
+
+\hold(2)

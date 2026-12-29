@@ -19,9 +19,11 @@ pub role MatrixSource 'source:
 pub role MatrixView 'm:
     our m.compressed_source = nil
     our m.numeric_view = delayed_array [..m]
+    our m.region_reader = read_region m.as_delayed
     pub m.as_delayed = delayed m.matrix_rows m.matrix_cols: \i j ->
         m.matrix_value [i,j]
     pub m.block rows cols = matrix_block rows cols m
+    pub m.matrix_region top left height width = matrix_region top left height width m
     pub m.realize = realize_matrix m
     pub m.delayed_map f = delayed_map f m
     pub m.delayed_zip f other = delayed_zip f m other
@@ -200,8 +202,28 @@ our source_peak(m: delayed_matrix) =
             my x = magnitude: checked_value: m.read i j
             if x > best: x else: best
 
+// Heights and widths are counts. Empty extents may start at the end
+// of an axis, but cannot conceal a bad selection on the other axis.
+pub matrix_region(top: int, left: int, height: int, width: int, source) =
+    my (n,p) = source_shape source
+    if top < 0 or left < 0 or height < 0 or width < 0 or top+height > n or left+width > p:
+        builtin::abort "bioc: region out of bounds"
+    if height == 0: []
+    else: source.region_reader top left height width
+
 pub realize_matrix source =
-    matrix_block (positions source.matrix_rows) (positions source.matrix_cols) source
+    my (n,p) = source_shape source
+    if n == 0: []
+    else: source.region_reader 0 0 n p
+
+// The caller establishes both bounds. Keep the same row-major
+// evaluation and finite-value checks as an arbitrary selection.
+my read_region (m:delayed_matrix) top left height width =
+    // Column blocks reuse this short list on every row. Building a
+    // fresh range inside the row loop has a cost even for narrow strips.
+    my js = (left..<(left+width)).map: \j -> j
+    my value = m.read
+    (top..<(top+height)).map: \i -> js.map: \j -> checked_value: value i j
 
 // Each summary visits a single logical axis at a time. Selecting
 // columns this way does not build a transposed copy of the input.
@@ -225,14 +247,14 @@ my map_blocks by_row (size: int) f source =
     my (n,p,count) = block_shape by_row size source
     if n == 0: []
     else:
-        my read = read_block by_row source (positions p) n size
+        my read = read_block by_row source.region_reader p n size
         (positions count).map: \k -> f (k*size) (read k)
 
 my fold_blocks by_row (size: int) start f source =
     my (n,p,count) = block_shape by_row size source
     if n == 0: start
     else:
-        my read = read_block by_row source (positions p) n size
+        my read = read_block by_row source.region_reader p n size
         (0..<count).fold start: \state k -> f state (k*size) (read k)
 
 my source_shape source =
@@ -247,12 +269,11 @@ my block_shape by_row (size: int) source =
     my (n,p) = if by_row: (rows,cols) else: (cols,rows)
     (n,p,builtin::int_div(n+size-1,size))
 
-my read_block by_row source other n size k =
+my read_block by_row read other n size k =
     my lo = k*size
     my length = if n-lo < size: n-lo else: size
-    my ids = (positions length).map: \i -> lo+i
-    if by_row: matrix_block ids other source
-    else: matrix_block other ids source
+    if by_row: read lo 0 length other
+    else: if other == 0: [] else: read 0 lo other length
 
 my validate_selection rows cols source =
     my (n,p) = source_shape source

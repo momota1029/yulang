@@ -39,7 +39,7 @@ pub(super) fn signature(ty: &Node) -> Check<FileOp> {
     }
 }
 
-pub(super) fn path(i: usize) -> Data {
+pub(in super::super) fn path(i: usize) -> Data {
     let record = |owner: &str, key: &str, item| {
         Data::Record(
             Some(owner.into()),

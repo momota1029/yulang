@@ -128,14 +128,15 @@ our work ()=at (duo {{left:4,right:5}}) false
 our h (x:[ask] int)=catch x: ask::get(),k -> k true + k false
 h (work())"
     );
-    assert_eq!(reject(&source), Cause::InconsistentTypes);
+    let effect = Cause::UndeclaredEffect("ask".into());
+    assert_eq!(reject(&source), effect);
     let unused = source.split("our at").next().unwrap();
-    assert_eq!(reject(unused), Cause::InconsistentTypes);
+    assert_eq!(reject(unused), effect);
     let sibling = format!(
         "act other:\n    our read: () -> int\n{}",
         unused.replace("-> answer", "-> [other] answer")
     );
-    assert_eq!(reject(&sibling), Cause::InconsistentTypes);
+    assert_eq!(reject(&sibling), effect);
     let handled = source.replace(
         "if ask::get():",
         "if (catch ask::get(): ask::get(),_ -> true):",
@@ -257,9 +258,15 @@ our run (a:[ask] int)=catch a: ask::get(), k -> k true + k false
 
 #[test]
 fn check_associated_rows_before_any_use_including_wrong_kinds() {
-    for rhs in ["[]", "'[]", "[ask] int", "int"] {
+    let effect = Cause::UndeclaredEffect("ask".into());
+    for (rhs, cause) in [
+        ("[]", &effect),
+        ("'[]", &effect),
+        ("[ask] int", &Cause::InconsistentTypes),
+        ("int", &Cause::InconsistentTypes),
+    ] {
         let bad = ASSOCIATED.replace("effects = [ask]", &format!("effects = {rhs}"));
-        assert_eq!(reject(&bad), Cause::InconsistentTypes, "{rhs}");
+        assert_eq!(&reject(&bad), cause, "{rhs}");
     }
     for decl in [
         "",
@@ -394,4 +401,75 @@ our h (a:[ask] int)=catch a: ask::get(),k -> k true + k false
         ],
     );
     assert_eq!(run(&src), ["(5, 9, 9)"]);
+}
+
+const TEXT_INDEX: &str = "role Index 'c 'k:
+    type value
+    our c.index: 'k -> value
+impl Index str int:
+    type value = char
+    our s.index i = std::text::str::index_raw s i";
+
+#[test]
+fn scalar_index_uses_both_inputs_and_delivers_the_shared_grapheme() {
+    let src = format!(
+        r#"{TEXT_INDEX}
+our get s i = s[i]
+our read i = "がき".index i
+((get "秋" 0).to_string,(read 1).to_string)"#
+    );
+    check(
+        &src,
+        &[
+            ("get", "'a -> 'b -> 'c where 'a: Index('b, value = 'c)"),
+            ("read", "'a -> 'b where str: Index('a, value = 'b)"),
+        ],
+    );
+    assert_eq!(run(&src), [r#"("秋", "き")"#]);
+    for access in [r#""abc".index false"#, r#""abc"[false]"#] {
+        assert_eq!(
+            reject(&format!("{TEXT_INDEX}\nmy unused () = {access}")),
+            Cause::Unknown("Index".into())
+        );
+    }
+    assert_eq!(
+        reject(&TEXT_INDEX.replace("std::text::str::index_raw s i", "false")),
+        Cause::InconsistentTypes
+    );
+    let extra = TEXT_INDEX.split_once("impl ").unwrap().1;
+    assert!(matches!(
+        reject(&format!(
+            r#"{TEXT_INDEX}
+impl {extra}
+say: ("a".index 0).to_string"#
+        )),
+        Cause::Ambiguous(_)
+    ));
+}
+
+#[test]
+fn a_stored_binary_member_uses_the_one_shared_argument_across_calls() {
+    let src = format!(
+        "{PICK}
+impl Pick int int:
+    type answer = int
+    our x.pick k = x + k
+impl Pick int float:
+    type answer = int
+    our x.pick k = 42
+my get = (1).pick"
+    );
+    assert_eq!(reject(&src), Cause::Ambiguous("Pick".into()));
+    for tail in [
+        "get 2\nget 3.5",
+        "get 2.5\nget 3",
+        "my alias = get\nalias 2\nget 3.5",
+    ] {
+        assert_eq!(run(&format!("{src}\n{tail}")), ["42", "42"]);
+    }
+    assert_eq!(run(&format!("{src}\nget 2\nget 3")), ["3", "4"]);
+    assert_eq!(
+        reject(&format!("{src}\nget false")),
+        Cause::Unknown("Pick".into())
+    );
 }

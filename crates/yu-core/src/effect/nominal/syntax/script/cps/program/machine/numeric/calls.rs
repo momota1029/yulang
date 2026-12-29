@@ -88,13 +88,28 @@ impl Body<'_> {
         &mut self,
         stack: &mut Stack,
         locals: &[Word],
-        id: u32,
+        target: Word,
         inputs: Args,
     ) -> Option<Word> {
+        let first = u32::try_from(stack.captures.len()).ok()?;
+        let (id, prefix) = match target {
+            Word::Function(id) => (id, 0),
+            Word::Closure(id, up) => {
+                // RegisterCalls.local_width_slots. The original environment
+                // can still be read at a later call with different widths.
+                let count = self.p.functions[id as usize].lexical;
+                if count > up.count as usize {
+                    return None;
+                }
+                let start = up.first as usize;
+                stack.captures.extend_from_within(start..start + count);
+                (id, count as u32)
+            }
+            _ => return None,
+        };
         if !self.p.functions[id as usize].numeric {
             return None;
         }
-        let first = u32::try_from(stack.captures.len()).ok()?;
         for &src in inputs.slice(self.p) {
             let v = self.read(locals, stack, src)?;
             stack.captures.push(v);
@@ -103,7 +118,7 @@ impl Body<'_> {
             id,
             Args {
                 first,
-                count: inputs.count,
+                count: prefix.checked_add(inputs.count)?,
             },
         ))
     }

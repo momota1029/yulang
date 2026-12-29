@@ -1,0 +1,324 @@
+// Gap statistics on numeric observations. Use one reference table for
+// every k in a replicate and keep its whole log-dispersion curve.
+use std::stats::{*, accumulate}
+use std::stats::distance::{*, l2}
+use std::stats::group::{*, grouped_codes}
+use std::stats::multivariate::{*, matrix_dimensions, jacobi_columns}
+use std::stats::numeric::{*, unit, units}
+use std::stats::partitions::{*, encode}
+use std::stats::sample::{*, validate}
+
+pub struct gap_choices {first:int, largest:int, first_se:int, global_se:int, tibshirani:int}
+pub struct gap_result {
+    log_w:array float, expected:array float, gaps:array float, errors:array float,
+    simulations:array (array float), selected:gap_choices, seed:opt int
+} with:
+    pub g.gap_choice multiplier = gap_choice multiplier g
+
+// The assignments are in encounter order. Subtract a member of each
+// group before rescaling, so distant groups do not suppress small spreads.
+my offsets(rows:list (list float), codes:list int, first:list int) =
+    my n = builtin::length rows
+    my p = builtin::length rows[0]
+    my $peak = 0.0
+    for i in 0..<n:
+        my x = rows[i]
+        my base = rows[first[codes[i]]]
+        for j in 0..<p:
+            my d = magnitude(x[j]-base[j])
+            if d > $peak: &peak = d
+    my peak = $peak
+    if peak == 0.0: builtin::abort "stats: zero within-group dispersion in Gap"
+    my ordinary = finite peak
+    my scale = if ordinary: peak else: 1.0e308
+    my row i:array float =
+        my x = rows[i]
+        my base = rows[first[codes[i]]]
+        my item j =
+            if ordinary: (x[j]-base[j])/scale
+            else: x[j]/scale-base[j]/scale
+        [..((0..<p).map item)]
+    my values:array (array float) = [..((0..<n).map row)]
+    {scale:scale,values:values}
+
+// Sum of squared pair distances divided by group size equals the
+// sum of squared deviations from the group mean. No pair loop here.
+my squared(rows:list (list float), groups:list (list int)) =
+    my p = builtin::length rows[0]
+    my $total = (0.0,0.0)
+    for ids in groups:
+        if builtin::length ids > 1:
+            for j in 0..<p:
+                my values = ids.map: \i -> rows[i][j]
+                my m = mean values
+                for x in values: &total = accumulate $total: square(x-m)
+    my (v,c) = $total
+    (v+c,1.0)
+
+my relative_power(x:float, power:int) =
+    if x == 0.0 or x == 1.0 or power == 1: x
+    else: exponential: power*ln(x)
+
+my pair_mass(rows:list (list float), groups:list (list int), power:int) =
+    my $peak = 0.0
+    my $total = (0.0,0.0)
+    for ids in groups:
+        my n = builtin::length ids
+        for i in 0..<n:
+            my x = rows[ids[i]]
+            for j in (i+1)..<n:
+                my d = l2 x rows[ids[j]]
+                if d > 0.0:
+                    if d > $peak:
+                        my (v,c) = $total
+                        my f = relative_power ($peak/d) power
+                        &total = (v*f,c*f)
+                        &peak = d
+                    &total = accumulate $total: (relative_power (d/$peak) power)/n
+    my (v,c) = $total
+    (v+c,$peak)
+
+my within(power:int, required:int, labels:list int, rows:list (list float)) =
+    same_length labels rows
+    my g = encode labels
+    my k = builtin::length g.first
+    if required > 0 and not (k == required):
+        builtin::abort "stats: Gap requested %{required} groups but received %{k}"
+    my groups = grouped_codes k g.codes
+    my x = offsets rows g.codes g.first
+    my (mass,peak) =
+        if power == 2: squared x.values groups
+        else: pair_mass x.values groups power
+    my result = power*((ln x.scale)+(ln peak)) + ln(0.5*mass)
+    if not finite result: builtin::abort "stats: nonfinite log dispersion in Gap"
+    result
+
+my check_power(power:int) =
+    if power < 1 or not finite (1.0*power): builtin::abort "stats: expected a positive Gap power"
+
+// log W = log(0.5 * sum_g sum_{i<j in g} distance(i,j)^power / size(g)).
+pub gap_log_w(power:int, labels:list int, rows:list (list float)) =
+    matrix_dimensions rows
+    check_power power
+    within power 0 labels rows
+
+my check_curve power limit rows =
+    my (n,p) = matrix_dimensions rows
+    check_power power
+    if limit < 1 or not (limit < n): builtin::abort "stats: Gap needs 1 to n-1 groups"
+    (n,p)
+
+my curve power limit fit rows:array float =
+    my n = builtin::length rows
+    my score k =
+        my labels:list int =
+            if k == 1: (0..<n).map: \_ -> 0
+            else: fit k rows
+        within power k labels rows
+    [..((1..<(limit+1)).map score)]
+
+pub gap_log_curve power limit fit rows =
+    check_curve power limit rows
+    curve power limit fit rows
+
+// Return cluster counts (one-based). On plateaus select the earlier k.
+// The neighboring rule uses the error of k+1, the two peak rules use
+// the error at the chosen peak, and the multiplier is applied once.
+pub gap_select(multiplier:float, gaps:list float, errors:list float) =
+    my n = same_length gaps errors
+    if n == 0: builtin::abort "stats: empty Gap curve"
+    check_values gaps
+    check_values errors
+    if not finite multiplier or multiplier < 0.0: builtin::abort "stats: invalid Gap multiplier"
+    for e in errors:
+        if e < 0.0: builtin::abort "stats: negative Gap error"
+    my $first = n-1
+    my $best = 0
+    my $neighbor = n-1
+    my qualifies i j =
+        my margin = multiplier*errors[j]
+        if finite margin: not (gaps[i] < gaps[j]-margin)
+        else:
+            my difference = (units gaps[j])-(units gaps[i])
+            not ((units multiplier)*(units errors[j]) < difference*unit)
+    for j in 1..<n:
+        if gaps[j] > gaps[$best]: &best = j
+        if $first == n-1 and not (gaps[j] > gaps[j-1]): &first = j-1
+        if $neighbor == n-1 and qualifies (j-1) j: &neighbor = j-1
+    my earlier peak =
+        my $chosen = peak
+        for i in 0..<peak:
+            if qualifies i peak:
+                &chosen = i
+                last
+        $chosen+1
+    gap_choices {first:$first+1,largest:$best+1,first_se:earlier $first,
+        global_se:earlier $best,tibshirani:$neighbor+1}
+
+pub gap_choice multiplier (g:gap_result) = gap_select multiplier g.gaps g.errors
+
+my check_times times =
+    if times < 2: builtin::abort "stats: Gap needs at least two reference samples"
+
+my summarize(seed:opt int, observed:list float, curves:list (list float)) =
+    check_values observed
+    my n = builtin::length curves
+    check_times n
+    my columns = transpose curves
+    my k = builtin::length columns
+    if not (builtin::length observed == k): builtin::abort "stats: unequal Gap curve lengths"
+    my centers = columns.map mean
+    my gaps = (0..<k).map: \i -> centers[i]-observed[i]
+    my multiplier = root(1.0+1.0/n)
+    my errors = columns.map: \values -> multiplier*sd(values)
+    my copy(row:list float):array float = [..row]
+    gap_result {log_w:[..observed],expected:[..centers],gaps:[..gaps],errors:[..errors],
+        simulations:[..curves.map(copy)],selected:gap_select 1.0 gaps errors,seed:seed}
+
+pub gap_summary observed curves = summarize nil observed curves
+
+pub gap_from_samples(power:int, limit:int, fit, samples:list (list (list float)), rows:list (list float)) =
+    my (n,p) = check_curve power limit rows
+    check_times: builtin::length samples
+    for sample in samples:
+        my (m,q) = matrix_dimensions sample
+        if not (m == n and q == p): builtin::abort "stats: different Gap reference shape"
+    my observed = curve power limit fit rows
+    my run sample = curve power limit fit sample
+    gap_summary observed: samples.map run
+
+// A box may use the original coordinates or a reduced set of principal
+// axes. Store the offset in two parts and keep one scale for all axes.
+pub struct gap_region {
+    rows:int, lower:array float, upper:array float, axes:array (array float),
+    origin:array float, shifts:array float, scale:float
+} with:
+    pub region.gap_sample seed = gap_sample seed region
+
+pub gap_box(rows:list (list float)) =
+    my columns = transpose rows
+    gap_region {rows:builtin::length rows,lower:[..columns.map(minimum)],upper:[..columns.map(maximum)],
+        axes:[],origin:[],shifts:[],scale:1.0}
+
+my centered(rows:list (list float)) =
+    my n = builtin::length rows
+    my p = builtin::length rows[0]
+    my origins = rows[0]
+    my $peak = 0.0
+    for row in rows:
+        for j in 0..<p:
+            my delta = magnitude(row[j]-origins[j])
+            if delta > $peak: &peak = delta
+    if $peak == 0.0: builtin::abort "stats: zero within-group dispersion in Gap"
+    my ordinary = finite $peak
+    my scale = if ordinary: $peak else: 1.0e308
+    my column j =
+        my cell i =
+            if ordinary: (rows[i][j]-origins[j])/scale
+            else: rows[i][j]/scale-origins[j]/scale
+        (0..<n).map cell
+    my raw = (0..<p).map column
+    my shifts = raw.map mean
+    my shifted j = raw[j].map: \v -> v-shifts[j]
+    {columns:(0..<p).map shifted,scale:scale,shifts:shifts}
+
+// Use the smaller side as the number of Jacobi columns. In a wide
+// table the normalized rotated columns are the right singular vectors.
+pub gap_pca_box(rows:list (list float)) =
+    my (n,p) = matrix_dimensions rows
+    my x = centered rows
+    my wide = p > n
+    my columns = if wide: transpose x.columns else: x.columns
+    my svd = jacobi_columns columns
+    my width = if wide: p else: n
+    my stride = n+p
+    my largest = svd.lengths[svd.indices[0]]
+    my tolerance = 2.220446049250313e-16*width*largest
+    my keep ids j = if svd.lengths[j] > tolerance: ids+[j] else: ids
+    my ids = svd.indices.fold [] keep
+    my at j = j*stride
+    my axis j:array float =
+        my start = at j
+        my cell h =
+            if wide: svd.rotated[start+h]/svd.lengths[j]
+            else: svd.rotated[start+n+h]
+        [..((0..<p).map cell)]
+    my scores j =
+        my start = at j
+        my cell i =
+            if wide: svd.rotated[start+p+i]*(svd.lengths[j]*svd.scale)
+            else: svd.rotated[start+i]*svd.scale
+        (0..<n).map cell
+    my projections = ids.map scores
+    gap_region {rows:n,lower:[..projections.map(minimum)],upper:[..projections.map(maximum)],
+        origin:[..rows[0]],shifts:[..x.shifts],scale:x.scale,axes:[..ids.map(axis)]}
+
+my check_region(r:gap_region) =
+    my k = same_length r.lower r.upper
+    if r.rows < 1 or k == 0: builtin::abort "stats: empty Gap box"
+    check_values r.lower
+    check_values r.upper
+    for j in 0..<k:
+        if r.lower[j] > r.upper[j]: builtin::abort "stats: reversed Gap interval"
+    if builtin::length r.axes > 0:
+        same_length r.axes r.lower
+        my p = same_length r.origin r.shifts
+        if p == 0: builtin::abort "stats: empty Gap axis"
+        positive r.scale
+        check_values r.origin
+        check_values r.shifts
+        for axis in r.axes:
+            same_length r.origin axis
+            check_values axis
+
+my generate(seed:int, r:gap_region) =
+    my n = r.rows
+    my k = builtin::length r.lower
+    my raw = builtin::length r.axes == 0
+    my p = if raw: k else: builtin::length r.origin
+    my draws = runif seed (n*k)
+    my column j:array float =
+        my cell i = interpolate_value r.lower[j] r.upper[j] draws.values[j*n+i]
+        [..((0..<n).map cell)]
+    my z:array (array float) = [..((0..<k).map column)]
+    my restore i h =
+        my add a j = accumulate a: z[j][i]*r.axes[j][h]
+        my (v,c) = (0..<k).fold (0.0,0.0) add
+        my shift = r.shifts[h]+(v+c)
+        my result = r.origin[h]+r.scale*shift
+        if finite result: result
+        else: (r.origin[h]/r.scale+shift)*r.scale
+    my row i:array float =
+        my value h = if raw: z[h][i] else: restore i h
+        [..((0..<p).map value)]
+    my values:array (array float) = [..((0..<n).map row)]
+    if not raw:
+        for out in values: check_values out
+    {values:values,seed:draws.seed}
+
+pub gap_sample(seed:int,r:gap_region) =
+    check_region r
+    generate seed r
+
+my simulate seed times power limit fit box rows =
+    check_curve power limit rows
+    check_times times
+    validate seed times
+    my observed = curve power limit fit rows
+    my r = box rows
+    check_region r
+    my $state = seed
+    my draw _ =
+        my ref = generate $state r
+        &state = ref.seed
+        curve power limit fit ref.values
+    my simulations = (0..<times).map draw
+    summarize (just $state) observed simulations
+
+-- 主成分方向の箱を用いる。各反復では同じ標本をすべての群数に使う。
+pub gap_statistic seed times power limit fit rows =
+    simulate seed times power limit fit gap_pca_box rows
+
+-- 元の列の範囲から独立に比較用の標本を引く。
+pub gap_original seed times power limit fit rows =
+    simulate seed times power limit fit gap_box rows

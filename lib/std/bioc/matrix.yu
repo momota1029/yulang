@@ -15,7 +15,9 @@ pub summarize_cols f values = (transpose [..values]).map f
 
 pub row_sums values = summarize_rows sum values
 pub col_sums values = summarize_cols sum values
+-- 行ごとの平均を上の行から順に返す。各行の長さはそろえる。
 pub row_means values = summarize_rows mean values
+-- 列ごとの平均を左の列から順に返す。各行の長さはそろえる。
 pub col_means values = summarize_cols mean values
 pub row_vars values = summarize_rows variance values
 pub col_vars values = summarize_cols variance values

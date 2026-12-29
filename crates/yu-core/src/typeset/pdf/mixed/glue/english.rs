@@ -2,6 +2,7 @@
 //! ligature interior has no glyph boundary and is not offered to the solver.
 mod optimum;
 
+use super::super::book::{BreakAlgorithm, BreakPolicy, LineBalance};
 use super::super::{
     Alignment, Content, Error, Flex, Glue, GlyphId, Glyphs, KrillaGlyph, Paragraph, Shaper,
     spacing, typeset,
@@ -10,9 +11,9 @@ use super::Slot;
 use std::sync::Arc;
 
 #[derive(Clone)]
-struct Dash {
-    glyph: Arc<KrillaGlyph>,
-    width: u32,
+pub(in super::super) struct Dash {
+    pub(in super::super) glyph: Arc<KrillaGlyph>,
+    pub(in super::super) width: u32,
 }
 
 impl Dash {
@@ -37,7 +38,50 @@ impl Dash {
     }
 }
 
+pub(in super::super) fn discretionary_points(
+    patterns: &super::super::Hyphenation,
+    p: &Paragraph,
+    text: &str,
+    g: &Glyphs,
+    owners: &[usize],
+    shapers: &[Shaper<'_, '_>],
+    em: impl Fn(usize) -> f64,
+    budget: usize,
+) -> Vec<(usize, usize, Dash)> {
+    let mut points = Vec::new();
+    let mut last = None;
+    patterns.points(text, |byte| {
+        if points.len() > budget {
+            return;
+        }
+        let Some(at) = g.boundary(byte) else { return };
+        if at == 0 || at == g.items.len() || g.items[at].text_range.start != byte {
+            return;
+        }
+        let k = owners[at - 1];
+        let run = p.runs[k];
+        let right = p.runs[owners[at]];
+        if run.content != Content::Text
+            || right.content != Content::Text
+            || p.composition.mono.is_some_and(|m| {
+                m.resize(run.face, 10.).is_some() || m.resize(right.face, 10.).is_some()
+            })
+        {
+            return;
+        }
+        if last.as_ref().is_none_or(|(owner, _)| *owner != k) {
+            last = Some((k, Dash::new(&shapers[run.face], em(at - 1))));
+        }
+        if let Some((_, Some(dash))) = &last {
+            points.push((byte, at, dash.clone()));
+        }
+    });
+    points
+}
+
 pub(in super::super) struct EnglishLines {
+    balance: LineBalance,
+    division_limit: u32,
     // One entry per possible line end, including the forced ones.
     ends: Vec<End>,
     justify: bool,
@@ -47,6 +91,7 @@ pub(in super::super) struct EnglishLines {
 
 struct End {
     dash: Option<Dash>,
+    compound: bool,
     after: Size,
     before: Size,
     keep: bool,
@@ -71,6 +116,43 @@ impl Size {
 
 type Piece = typeset::Piece;
 
+// A list marker, a Japanese run or a shaped area can select the ordinary
+// wrapper after an AMS formula has been split. Keep its components on one
+// line, restoring the operator spaces in both the search and the drawing.
+pub(in super::super) fn fixed_formula_spaces(
+    p: &Paragraph,
+    g: &mut Glyphs,
+    pieces: &mut Vec<Piece>,
+    em: impl Fn(usize) -> f64,
+) -> Result<(), Error> {
+    super::join(pieces, |end| {
+        p.inline_cuts.binary_search_by_key(&end, |s| s.byte).is_ok()
+    });
+    let mut shift = 0u64;
+    let mut cuts = p.inline_cuts.iter().peekable();
+    let mut glyphs = g.items.iter().zip(&mut g.ends).enumerate().peekable();
+    for piece in pieces {
+        piece.start_column = piece
+            .start_column
+            .checked_add(shift)
+            .ok_or(Error::Overflow)?;
+        while let Some((i, (item, end))) =
+            glyphs.next_if(|(_, (item, _))| item.text_range.end <= piece.end)
+        {
+            if let Some(cut) = cuts.next_if(|c| c.byte == item.text_range.end) {
+                let width = (f64::from(cut.gap.space()) * em(i) / 1000.).round() as u64;
+                shift = shift.checked_add(width).ok_or(Error::Overflow)?;
+            }
+            *end = end.checked_add(shift).ok_or(Error::Overflow)?;
+        }
+        piece.end_column = piece.end_column.checked_add(shift).ok_or(Error::Overflow)?;
+    }
+    if cuts.next().is_some() {
+        return Err(Error::Geometry);
+    }
+    Ok(())
+}
+
 impl EnglishLines {
     pub(in super::super) fn new(
         p: &Paragraph,
@@ -79,6 +161,8 @@ impl EnglishLines {
         shapers: &[Shaper<'_, '_>],
         em: impl Fn(usize) -> f64,
         base: f64,
+        policy: BreakPolicy,
+        division_limit: u32,
         pieces: &mut Vec<Piece>,
         slots: &mut Vec<Slot>,
         budget: &mut usize,
@@ -87,30 +171,14 @@ impl EnglishLines {
         if justify {
             word_spaces(g, &p.text, slots);
         }
-        let mut points = Vec::new();
-        if let Some(patterns) = p.english.as_ref().and_then(|s| s.hyphenation.as_ref()) {
-            let mut last = None;
-            patterns.points(&p.text, |byte| {
-                if points.len() > *budget {
-                    return;
-                }
-                let Some(at) = g.boundary(byte) else { return };
-                if at == 0 || at == g.items.len() || g.items[at].text_range.start != byte {
-                    return;
-                }
-                let k = owners[at - 1];
-                let run = p.runs[k];
-                if run.content != Content::Text || p.runs[owners[at]].content != Content::Text {
-                    return;
-                }
-                if last.as_ref().is_none_or(|(owner, _)| *owner != k) {
-                    last = Some((k, Dash::new(&shapers[run.face], em(at - 1))));
-                }
-                if let Some((_, Some(dash))) = &last {
-                    points.push((byte, at, dash.clone()));
-                }
+        let points = p
+            .english
+            .as_ref()
+            .filter(|_| division_limit > 0 && policy.line_settings.hyphen < 10_000)
+            .and_then(|s| s.hyphenation.as_ref())
+            .map_or_else(Vec::new, |patterns| {
+                discretionary_points(patterns, p, &p.text, g, owners, shapers, &em, *budget)
             });
-        }
         *budget = budget
             .checked_sub(points.len())
             .ok_or(typeset::Error::PieceLimit)?;
@@ -139,6 +207,9 @@ impl EnglishLines {
             }
             ends.push(End {
                 dash,
+                compound: !part.hard
+                    && part.visible == part.end
+                    && super::super::runs::continues_word(&p.text, part.end),
                 before,
                 after: sum,
                 keep,
@@ -200,6 +271,12 @@ impl EnglishLines {
             *pieces = out;
         }
         Ok(Self {
+            division_limit,
+            balance: if policy.lines == BreakAlgorithm::Yumark {
+                policy.line_settings.balance
+            } else {
+                LineBalance::YUMARK
+            },
             ends,
             justify,
             centered: p.article_ink && p.block.align == Alignment::Center,

@@ -23,8 +23,8 @@ fn open(workspace: &Workspace, request: &Value) -> bool {
 
 impl Manuscripts {
     pub(super) fn submit(&mut self, request: Value) {
-        if request["action"] == "preview" {
-            self.queue.retain(|job| job["action"] != "preview");
+        if matches!(request["action"].as_str(), Some("positions" | "preview")) {
+            self.queue.retain(|job| job["action"] != request["action"]);
         }
         if request["action"] == "status" {
             // One pending check is enough for a batch of checkout events.
@@ -72,6 +72,8 @@ impl Manuscripts {
         let answer = result.and_then(|reply| {
             if request["action"] == "preview" {
                 self.preview.show(workspace, &request, reply).map(Some)
+            } else if request["action"] == "positions" {
+                self.jump(workspace, &request, &reply).map(Some)
             } else if status {
                 self.follow(workspace, &request, reply)
             } else if applied {

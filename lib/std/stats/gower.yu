@@ -1,0 +1,250 @@
+// Gower dissimilarity on typed, masked columns. Prepare each selected
+// column once. The space itself stores no table of pairwise distances.
+use std::stats::{*, accumulate}
+use std::stats::dataframe::{*, check_columns, check_storage}
+use std::stats::distance::{*, slot}
+use std::stats::frame_groups::{*, dense_codes}
+use std::stats::group::*
+use std::stats::numeric::{*, units, ratio, p512}
+
+pub struct gower_term {column:int, kind:int, levels:array str, weight:float} with:
+    pub t.gower_weight w = gower_weight w t
+
+my term j kind = gower_term {column:j,kind:kind,levels:[],weight:1.0}
+
+pub gower_numeric j = term j 0
+pub gower_nominal j = term j 1
+pub gower_ordered(j:int, levels:list str) =
+    gower_term {column:j,kind:2,levels:[..levels],weight:1.0}
+pub gower_rank j = term j 3
+pub gower_symmetric j = term j 4
+pub gower_asymmetric j = term j 5
+pub gower_logratio j = term j 6
+
+my weight(w:float) =
+    if not finite w or w < 0.0: builtin::abort "stats: invalid Gower weight"
+    w
+
+pub gower_weight(w:float, t:gower_term) =
+    gower_term {column:t.column,kind:t.kind,levels:t.levels,weight:weight w}
+
+// Store the observed range. Integer differences precede conversion to
+// binary64. Only overflowing floating ranges need exact binary units.
+pub struct gower_axis {term:gower_term, values:frame_column, int_span:int, float_span:float}
+
+pub struct gower_space {size:int, axes:array gower_axis} with:
+    impl Dissimilarity:
+        pub s.point_count = s.size
+        pub s.distance_of pair =
+            if not (builtin::length pair == 2): builtin::abort "stats: two indices required"
+            required pair[0] pair[1] s
+    pub s.gower_pair i j = gower_pair i j s
+    pub s.gower_details i j = gower_details i j s
+    pub s.gower_condensed = gower_condensed s
+    pub s.gower_matrix = gower_matrix s
+
+my required(i:int,j:int,s:gower_space):float =
+    my result = gower_pair i j s
+    case result:
+        just d -> d
+        nil -> builtin::abort "stats: no comparable Gower columns for rows %{i} and %{j}"
+
+my bounds mask xs zero =
+    my $first = true
+    my $lo = zero
+    my $hi = zero
+    for i in 0..<builtin::length mask:
+        if mask[i]:
+            my x = xs[i]
+            if $first or x < $lo: &lo = x
+            if $first or x > $hi: &hi = x
+            &first = false
+    ($lo,$hi)
+
+// log(x/y) for x >= y > 0. Form the relative difference first so
+// adjacent large values do not collapse to the same rounded logarithm.
+my log_gap(x:float, y:float) =
+    my r = (x-y)/y
+    if finite r: log1p r
+    else: (ln x)-(ln y)
+
+my int_log_gap(x:int, y:int) =
+    my $den = y
+    my $extra = 0.0
+    // Bound large quotients before division. Each step grows the
+    // denominator by 512 bits and leaves it smaller than the numerator.
+    for _ in 0..<x:
+        if not ($den*p512 < x): last
+        &den *= p512
+        &extra += 512.0*0.6931471805599453
+    $extra+log1p(ratio (x-$den) $den)
+
+my ints(t:gower_term, c:frame_column) =
+    my (lo,hi) = bounds c.present c.int_data 0
+    my span = if t.kind == 6 and hi > lo: int_log_gap hi lo else: 0.0
+    gower_axis {term:t,values:c,int_span:hi-lo,float_span:span}
+
+my floats(t:gower_term, c:frame_column) =
+    my (lo,hi) = bounds c.present c.float_data 0.0
+    my span = if t.kind == 6 and hi > lo: log_gap hi lo else: hi-lo
+    if finite span: gower_axis {term:t,values:c,int_span:0,float_span:span}
+    else:
+        my cell i = if c.present[i]: units c.float_data[i] else: 0
+        ints t: masked_int_column c.name ((0..<builtin::length c.present).map cell) c.present
+
+my flags(c:frame_column) =
+    my cell i =
+        if not c.present[i]: 0
+        else if c.kind == bool_type: if c.bool_data[i]: 1 else: 0
+        else if c.kind == int_type: c.int_data[i]
+        else if c.float_data[i] == 0.0: 0
+        else if c.float_data[i] == 1.0: 1
+        else: -1
+    my xs = (0..<builtin::length c.present).map cell
+    for x in xs:
+        if x < 0 or x > 1: builtin::abort "stats: Gower binary column requires zero or one"
+    xs
+
+my prepare(t:gower_term, c:frame_column) =
+    my k = t.kind
+    my mask = c.present
+    my n = builtin::length mask
+    if k < 0 or k > 6: builtin::abort "stats: invalid Gower term"
+    if not (k == 2) and builtin::length t.levels > 0: builtin::abort "stats: unexpected Gower levels"
+    my as_int values = ints t: masked_int_column c.name values mask
+    if c.kind == float_type:
+        for i in 0..<n:
+            if mask[i] and not finite c.float_data[i]: builtin::abort "stats: expected finite values"
+    if k == 2:
+        if not (c.kind == str_type): builtin::abort "stats: expected an ordered text column"
+        if builtin::length t.levels == 0: builtin::abort "stats: no factor levels"
+        my keys = (0..<n).map: \i -> if mask[i]: c.str_data[i] else: t.levels[0]
+        as_int: label_codes t.levels keys
+    else if k == 4 or k == 5 or (k == 1 and c.kind == bool_type):
+        if c.kind == str_type: builtin::abort "stats: expected a binary column"
+        as_int: flags c
+    else if k == 1 and c.kind == str_type:
+        as_int: (factor c.str_data).codes
+    else:
+        if not (c.kind == int_type or c.kind == float_type):
+            builtin::abort "stats: expected a numeric Gower column"
+        if k == 6:
+            for i in 0..<n:
+                if mask[i]:
+                    my ok = if c.kind == int_type: c.int_data[i] > 0 else: c.float_data[i] > 0.0
+                    if not ok: builtin::abort "stats: Gower log ratio requires positive values"
+        if c.kind == int_type:
+            if k == 3: as_int: dense_codes mask c.int_data
+            else: ints t c
+        else if k == 3: as_int: dense_codes mask c.float_data
+        else: floats t c
+
+pub gower_by(terms:list gower_term, d:data_frame) =
+    check_columns (terms.map: \t -> t.column) d.ncols
+    if d.nrows < 0: builtin::abort "stats: invalid row count"
+    my $positive = false
+    for t in terms:
+        if weight t.weight > 0.0: &positive = true
+        check_storage d.nrows d.columns[t.column]
+    if not $positive: builtin::abort "stats: no positive Gower weight"
+    my axes = terms.map: \t -> prepare t d.columns[t.column]
+    gower_space {size:d.nrows,axes:[..axes]}
+
+pub gower_at(ids:list int, d:data_frame) =
+    my choose j =
+        my kind = (frame_column_at j d).kind
+        if kind == bool_type: gower_asymmetric j
+        else if kind == str_type: gower_nominal j
+        else: gower_numeric j
+    gower_by (ids.map choose) d
+
+pub gower(d:data_frame) = gower_at [..(0..<d.ncols)] d
+
+my comparable(a:gower_axis, i:int, j:int) =
+    my c = a.values
+    if not (a.term.weight > 0.0 and c.present[i] and c.present[j]): false
+    else: not (a.term.kind == 5) or c.int_data[i] == 1 or c.int_data[j] == 1
+
+my int_diff(a:gower_axis, x:int, y:int) =
+    my k = a.term.kind
+    if x == y: 0.0
+    else if k == 1 or k == 4 or k == 5: 1.0
+    // For an integer span below binary64 relative precision the
+    // logarithm is linear to that precision, even if span/lo rounds to 0.
+    else if k == 6 and a.float_span > 1.0e-16:
+        my gap = if x > y: int_log_gap x y else: int_log_gap y x
+        gap/a.float_span
+    else: ratio (if x > y: x-y else: y-x) a.int_span
+
+my float_diff(a:gower_axis, x:float, y:float) =
+    my k = a.term.kind
+    if x == y: 0.0
+    else if k == 1: 1.0
+    else if k == 6:
+        my gap = if x > y: log_gap x y else: log_gap y x
+        gap/a.float_span
+    else: magnitude(x-y)/a.float_span
+
+my difference(a:gower_axis, i:int, j:int) =
+    my c = a.values
+    if c.kind == int_type: int_diff a c.int_data[i] c.int_data[j]
+    else: float_diff a c.float_data[i] c.float_data[j]
+
+// Scale by the largest *eligible* weight. A masked, high-weight
+// column must not erase the contribution of a tiny observed one.
+my totals(i:int, j:int, s:gower_space) =
+    if i < 0 or j < 0 or not (i < s.size and j < s.size):
+        builtin::abort "stats: invalid point index"
+    my $scale = 0.0
+    my $count = 0
+    for a in s.axes:
+        if comparable a i j:
+            &count += 1
+            if a.term.weight > $scale: &scale = a.term.weight
+    my $den = (0.0,0.0)
+    my $num = (0.0,0.0)
+    for a in s.axes:
+        if comparable a i j:
+            my w = a.term.weight/$scale
+            &den = accumulate $den w
+            &num = accumulate $num: w*difference a i j
+    my (d,c) = $den
+    my (v,e) = $num
+    my value:opt float =
+        if i == j: just 0.0
+        else if $count == 0: nil
+        else: just: (v+e)/(d+c)
+    {distance:value,count:$count,scale:$scale,denominator:d+c}
+
+-- 比べられる列がない異なる二行には nil を返す。
+pub gower_pair(i:int, j:int, s:gower_space) =
+    if i == j and not (i < 0) and i < s.size: just 0.0
+    else: (totals i j s).distance
+
+pub gower_details(i:int, j:int, s:gower_space) =
+    my p = totals i j s
+    my raw(a:gower_axis):opt float = if comparable a i j: just: difference a i j else: nil
+    my share(a:gower_axis) =
+        if comparable a i j: (a.term.weight/p.scale)/p.denominator
+        else: 0.0
+    {distance:p.distance,count:p.count,columns:s.axes.map(\a -> a.term.column),
+        differences:s.axes.map(raw),shares:s.axes.map(share)}
+
+pub gower_condensed(s:gower_space) =
+    my n = s.size
+    my len = builtin::int_div (n*(n-1)) 2
+    my $out:array (opt float) = [..((0..<len).map: \_ -> just 0.0)]
+    my $k = 0
+    for i in 0..<n:
+        for j in (i+1)..<n:
+            &out[$k] = gower_pair i j s
+            &k += 1
+    $out
+
+pub gower_matrix(s:gower_space) =
+    my n = s.size
+    my ds = gower_condensed s
+    my cell i j = if i == j: just 0.0 else: ds[slot n i j]
+    my row i:array (opt float) = [..((0..<n).map: \j -> cell i j)]
+    my out:array (array (opt float)) = [..((0..<n).map row)]
+    out

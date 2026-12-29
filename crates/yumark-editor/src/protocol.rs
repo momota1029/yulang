@@ -9,6 +9,7 @@ pub const VERSION: u32 = 1;
 #[serde(rename_all = "snake_case")]
 pub enum Feature {
     Latex,
+    LatexLabels,
     PdfImages,
     Reveal,
     Draft,
@@ -20,6 +21,7 @@ pub enum Feature {
 
 pub const FEATURES: &[Feature] = &[
     Feature::Latex,
+    Feature::LatexLabels,
     Feature::PdfImages,
     Feature::Reveal,
     Feature::Draft,
@@ -91,8 +93,17 @@ pub enum Request {
         x: u32,
         y: u32,
     },
+    /// Returns LaTeX source and the distinct figure buffer names for
+    /// the accepted revision. The worker never reads attachments by path.
     Latex {
         revision: u64,
+        /// Optional (Yumark target, original TeX key) pairs from the source map.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        labels: Vec<(String, String)>,
+        /// Extra (alias, primary key) pairs. A source can have several
+        /// names for the same numbered object.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        label_aliases: Vec<(String, String)>,
     },
     Pdf {
         revision: u64,
@@ -119,7 +130,7 @@ impl Request {
             | Self::Locate { revision, .. }
             | Self::Draft { revision, .. }
             | Self::Place { revision, .. }
-            | Self::Latex { revision }
+            | Self::Latex { revision, .. }
             | Self::Pdf { revision }
             | Self::PdfWithImages { revision, .. } => Some(revision),
         }

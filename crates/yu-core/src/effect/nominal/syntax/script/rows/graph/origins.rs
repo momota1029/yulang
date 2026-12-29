@@ -6,7 +6,9 @@ use super::*;
 pub(super) struct Sites {
     pub(super) direct_demands: Vec<(Id, DemandSite)>,
     pub(super) calls_at: Vec<(Id, Id, Node)>,
-    pub(super) expressions: PortMap<Node>,
+    // A closed operator failure can blame the actual argument only
+    // when an authored reference arithmetic call owns this carrier.
+    pub(super) reference_operator_arguments: PortMap<Node>,
 }
 
 #[derive(Debug, Clone)]
@@ -74,14 +76,117 @@ impl Graph {
         }
     }
 
-    pub fn producer_site(&mut self, id: Id, node: &Node) {
-        if self.ports[id].lower != Bound::NEVER || node.kind() == K::OperatorChain {
-            self.origins
-                .edit()
-                .expressions
-                .entry(id)
-                .or_insert_with(|| node.clone());
+    // A mismatch on a direct value-to-parameter edge has a unique
+    // argument span. Do not guess across wrappers, joins or more than
+    // one call sharing those ports.
+    pub(super) fn direct_argument(&self, from: Id, to: Id) -> Option<Node> {
+        let mut matches = self
+            .origins
+            .calls_at
+            .iter()
+            .filter(|&&(a, b, _)| a == from && b == to);
+        let (_, _, tail) = matches.next()?;
+        if matches.next().is_some() {
+            return None;
         }
+        single(tail).ok()
+    }
+
+    // A reference is an ordinary nominal receiver, not its stored
+    // value. Retain a direct application site only for the arithmetic
+    // fallback already chosen by the method resolver. The nominal
+    // reference may be either operand. Do not infer a site for aliases
+    // of a method, another call's argument, or implicit applications.
+    // Index once per settled arithmetic wave, and only on graphs with
+    // a known reference. Multiple calls to one input cannot identify a
+    // unique authored argument.
+    pub(in super::super) fn reference_operator_calls(
+        &self,
+        solved: &Self,
+    ) -> PortMap<Option<(Id, Node)>> {
+        let mut calls = PortMap::default();
+        if !solved
+            .variants
+            .values()
+            .any(|(head, _)| head.owner == Nominal::Reference)
+        {
+            return calls;
+        }
+        for (actual, formal, tail) in &self.origins.calls_at {
+            calls
+                .entry(*formal)
+                .and_modify(|entry| *entry = None)
+                .or_insert_with(|| Some((*actual, tail.clone())));
+        }
+        calls
+    }
+
+    pub(super) fn reference_operator_argument(
+        receiver: Id,
+        formal: Id,
+        member: &Node,
+        solved: &Self,
+        calls: &PortMap<Option<(Id, Node)>>,
+    ) -> Option<Node> {
+        if member.kind() != K::FieldTail {
+            return None;
+        }
+        let tail = member.next_sibling()?;
+        if !matches!(
+            tail.kind(),
+            K::MlArgument | K::CallTail | K::ColonApplicationTail
+        ) {
+            return None;
+        }
+        let (actual, written) = calls.get(&formal)?.as_ref()?;
+        if *written != tail || !(solved.is_reference(receiver) || solved.is_reference(*actual)) {
+            return None;
+        }
+        // Retain the whole authored tail: lowering already locates a
+        // diagnostic on (x), (), or : x, including the delimiters.
+        if tail.kind() == K::CallTail {
+            let args = apply::Arguments::read(&tail).ok()?;
+            if args.named_end != 0 || args.items.len() > 1 {
+                return None;
+            }
+        } else {
+            single(&tail).ok()?;
+        }
+        Some(tail)
+    }
+
+    // A failure must be tied to this carrier, not any reference-shaped
+    // value elsewhere in the same graph. Keep stronger diagnostics.
+    pub(super) fn blame_reference_operator(&mut self, carrier: Id) {
+        if self
+            .product_bounds
+            .get(&carrier)
+            .is_some_and(|sources| sources.iter().any(|&source| self.is_reference(source)))
+            && let Some(argument) = self.origins.reference_operator_arguments.get(&carrier)
+        {
+            self.reference_operator_error = Some(argument.clone());
+        }
+    }
+
+    // Only the generic closed-root type mismatch may become more
+    // precise. Selection, product, effect and origin-rich diagnostics
+    // remain authoritative. Do not retarget SCC or nested-body errors.
+    pub(in super::super) fn narrow_reference_operator(
+        &self,
+        root: &Node,
+        mut issue: Diagnostic,
+    ) -> Diagnostic {
+        if matches!(issue.cause, Cause::InconsistentTypes)
+            && issue.shape.is_none()
+            && issue.origins.is_none()
+            && let Some(argument) = &self.reference_operator_error
+            && argument.ancestors().any(|n| &n == root)
+            && super::super::super::super::yumark::command_site(argument).is_none()
+            && let Some(range) = super::super::super::super::origin_range(argument)
+        {
+            issue.range = range;
+        }
+        issue
     }
 
     // The solver has already met all upper bounds. Follow the same
@@ -113,9 +218,23 @@ impl Graph {
         }
     }
 
+    // §4.6. An effect is the reason for a failed solve only when every
+    // other bound holds. An open row can get its effect from a variable,
+    // which has no name to report.
+    pub(super) fn undeclared_effect(&self) -> Option<Operation> {
+        if !self.check_row_scopes()
+            || !self.pure_rows.iter().all(|&r| self.covered(r, &[]))
+            || !self.ports.iter().all(Port::accepts_lower)
+        {
+            return None;
+        }
+        let mut rows = self.pure_rows.iter().flat_map(|&r| self.visible(r));
+        rows.next().cloned()
+    }
+
     pub(super) fn bound_failure(&self, id: Id) -> Option<Box<BoundFailure>> {
         let lower = self.ports[id].lower;
-        let expression = self.origins.expressions.get(&id)?.clone();
+        let expression = self.dispatch.producer(id)?.clone();
         // The meet can be stricter than any one source. Starting only
         // at demands which reject this lower bound, follow the very same
         // edges as propagation, stopping when we reach the failed port.
@@ -162,6 +281,9 @@ impl Graph {
     }
 
     pub fn explain(&self, d: &Driver<'_>, mut error: Diagnostic) -> Diagnostic {
+        if let Some(op) = &self.undeclared {
+            error.cause = d.undeclared(op);
+        }
         if let Some(failure) = &self.failed_bound
             && let Some(actual) = DemandSite::new(
                 d,

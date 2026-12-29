@@ -1,0 +1,78 @@
+// Show the source cycle before the envelope and any layered voices.
+use std::mark::drawing::*
+use std::mark::timbre::{timbre, wave_cycle}
+
+my night = ink 12 29 43
+my disk = ink 22 44 57
+my grid = ink 49 76 88
+my gray = ink 161 193 198
+my ivory = ink 252 244 219
+my orange = ink 255 153 86
+my mint = ink 91 229 200
+
+// The envelope and decay rate lie in 0..100. Show up to three decimals.
+my label(value:float) =
+    my $lo = 0
+    my $hi = 131072
+    for _ in 0..<17:
+        my mid = builtin::int_div($lo+$hi,2)
+        if value*1000+0.5 < mid: &hi = mid
+        else: &lo = mid
+    my whole = builtin::int_div($lo,1000).show
+    my digits = builtin::int_mod($lo,1000)
+    if value > 0 and $lo == 0: "<0.001"
+    else if digits == 0: whole
+    else:
+        my end = if builtin::int_mod(digits,100) == 0: 2 else if builtin::int_mod(digits,10) == 0: 3 else: 4
+        whole+"."+std::text::str::index_range_raw (1000+digits).show 1 end
+
+pub timbre_view({title = "音色"}, sound:timbre) =
+    my samples = wave_cycle sound
+    my n = builtin::length sound.partials
+    my bins = if n < 9: 8 else if n < 17: 16 else if n < 33: 32 else: 64
+    my width = 23200.0
+    my x i = 6200.0 + width*i/(builtin::length(samples)-1)
+    my points = (0..<builtin::length samples).map: \i ->
+        pt(x(i),17000.0-7100.0*samples[i])
+    my bar = width/bins
+    my center i = 34600.0 + bar*(i+0.5)
+    drawing 62000 34000:
+        fill night: rect(pt(0,0),pt(62000,34000))
+        text_at(align="start",ink=ivory,size=2900,pt(4080,3960),title)
+        text_at(align="end",ink=orange,size=1530,pt(57800,4100),"TIMBRE")
+        text_at(align="start",ink=orange,size=1620,pt(4160,7850),"1周期の原波形")
+        text_at(align="start",ink=mint,size=1620,pt(32600,7850),"倍音の振幅")
+        text_at(align="end",ink=gray,size=1240,pt(57800,7850),"1 は基音")
+
+        for left in [6200.0,34600.0]:
+            fill disk: rect(pt(left,9900),pt(left+width,24100))
+            for j in 0..4:
+                my y = 9900.0+3550*j
+                paint pen(width=60,grid): line(pt(left,y),pt(left+width,y))
+        for j in 0..4:
+            my at = 6200.0+width*j/4
+            paint pen(width=60,grid): line(pt(at,9900),pt(at,24100))
+            text_at(ink=gray,size=1170,pt(at,25900),["0","1/4","1/2","3/4","1"][j])
+        for j in 0..2:
+            my y = 9900.0+7100*j
+            text_at(align="end",ink=gray,size=1160,pt(5520,y),["1","0","-1"][j])
+            text_at(align="end",ink=gray,size=1160,pt(33920,y),["1","0.5","0"][j])
+        paint pen(width=85,gray): line(pt(6200,17000),pt(29400,17000))
+        paint pen(width=250,orange): polyline points
+
+        for i in 0..<bins:
+            my mid = center i
+            if bins == 8 or i == 0 or builtin::int_mod(i+1,builtin::int_div(bins,4)) == 0:
+                text_at(ink=gray,size=1170,pt(mid,25900),(i+1).show)
+            if i < n and sound.partials[i] > 0:
+                my y = 24100.0-14200*sound.partials[i]
+                fill mint: rect(pt(mid-0.31*bar,y),pt(mid+0.31*bar,24100))
+
+        paint pen(width=60,grid): line(pt(4160,28000),pt(57800,28000))
+        my param x y name value =
+            text_at(align="start",ink=gray,size=1350,pt(x,30500),name)
+            text_at(align="start",ink=ivory,size=1530,pt(y,30500),value)
+        param 4160 11700 "立ち上がり" (label(sound.attack)+" 秒")
+        param 20700 24400 "余韻" (label(sound.release)+" 秒")
+        param 33700 38800 "減衰率" (label(sound.decay)+" /秒")
+        param 49000 52700 "声数" sound.voices.show

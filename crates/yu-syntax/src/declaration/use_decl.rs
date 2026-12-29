@@ -1,5 +1,8 @@
 //! Direct, fence-normalized `use` declaration and recursive use-tree construction.
 
+mod remote;
+pub use remote::remote_library;
+
 use reborrow_generic::Reborrow as _;
 use unicode_ident::is_xid_continue;
 
@@ -217,7 +220,7 @@ pub(crate) fn yumark_use_tree_normalized(
     mut line_entry: LineEntry,
     outer_close: Option<char>,
 ) -> Option<NormalizedExit> {
-    let mut item = next_use_item(i.rb(), &mut item_origin, &mut line_entry, None);
+    let mut item = remote::first(i.rb(), &mut item_origin, &mut line_entry, None);
     if item.payload_view().is_boundary() || item.payload_view().is_eof() {
         return None;
     }
@@ -336,7 +339,7 @@ fn use_declaration_projected_normalized(
         emit_item_as(&mut i, keyword, SyntaxKind::UseKw);
     }
 
-    let mut item = next_use_item(i.rb(), &mut item_origin, &mut line_entry, fence);
+    let mut item = remote::first(i.rb(), &mut item_origin, &mut line_entry, fence);
     if item.payload_view().is_boundary() {
         missing(i.rb(), &item, item_origin);
         i.state.finish_node();
@@ -518,8 +521,12 @@ fn parse_use_tree(
                     }
                     _ => {
                         i.state.start_node(SyntaxKind::UsePath.into());
-                        projection.segment(word);
-                        emit_item_as(&mut i, item, SyntaxKind::Identifier);
+                        if word.contains('/') {
+                            remote::emit(projection, i.rb(), word);
+                        } else {
+                            projection.segment(word);
+                            emit_item_as(&mut i, item, SyntaxKind::Identifier);
+                        }
                         parse_path_tail(
                             projection,
                             i.rb(),
@@ -1992,11 +1999,14 @@ fn separator(item: &Item) -> Option<Separator> {
 fn use_tree_starter(item: &Item) -> bool {
     exact_char(item, '{')
         || exact_char(item, '(')
-        || item_word(item).is_some_and(|word| word == "mod" || use_identifier_spelling(word))
+        || item_word(item).is_some_and(|word| {
+            word == "mod" || word.contains('/') || use_identifier_spelling(word)
+        })
 }
 
 fn use_tree_starter_source(source: &str) -> bool {
     matches!(source.chars().next(), Some('{' | '('))
+        || remote::prefix(source).is_some()
         || source_identifier(source)
             .is_some_and(|(word, _)| word == "mod" || use_identifier_spelling(word))
 }

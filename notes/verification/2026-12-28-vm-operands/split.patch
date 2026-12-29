@@ -1,0 +1,39 @@
+diff --git a/crates/yu-core/src/recursive/branch/numbers.rs b/crates/yu-core/src/recursive/branch/numbers.rs
+index 043c4e7fbb..726f76c62f 100644
+--- a/crates/yu-core/src/recursive/branch/numbers.rs
++++ b/crates/yu-core/src/recursive/branch/numbers.rs
+@@ -197,19 +197,31 @@ fn may_widen_input(input: &Input<Box<super::action::Closed>>) -> bool {
+
+ impl Op {
+     #[cfg(feature = "syntax")]
++    #[inline]
+     pub(super) fn borrowed(self, left: &Value, right: &Value) -> Option<Exit<Value>> {
+         // A direct initializer reads immutable register or literal values.
+-        // Only division and exact rationals need owned numerators here.
++        // The real and comparison paths need no owned numerators.
++        let value = match self {
++            Self::Real(op) => op.real(left.real()?, right.real()?),
++            Self::Add | Self::Sub | Self::Mul | Self::Div | Self::Rational(_) => {
++                return self.arithmetic(left, right);
++            }
++            _ => self.compare_or_append(left, right)?,
++        };
++        Some(Exit::Return(value))
++    }
++
++    #[cfg(feature = "syntax")]
++    fn arithmetic(self, left: &Value, right: &Value) -> Option<Exit<Value>> {
+         use Value::Num;
+         let value = match (self, left, right) {
+             (Self::Add, Num(x), Num(y)) => Num(x + y),
+             (Self::Sub, Num(x), Num(y)) => Num(x - y),
+             (Self::Mul, Num(x), Num(y)) => Num(x * y),
+-            (Self::Real(op), x, y) => op.real(x.real()?, y.real()?),
+             (Self::Div | Self::Rational(_), _, _) => {
+                 return self.apply(left.clone(), right.clone());
+             }
+-            _ => self.compare_or_append(left, right)?,
++            _ => return None,
+         };
+         Some(Exit::Return(value))
+     }

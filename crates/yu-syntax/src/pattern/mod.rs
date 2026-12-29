@@ -263,6 +263,14 @@ struct PatternState {
 }
 
 impl PatternState {
+    // WP-9. Lex the same inline argument openers that the arm
+    // application rule can consume. Other bare names stay binders.
+    fn accepts_payload(&self, stops: PatternStops) -> bool {
+        self.explicit_constructor
+            || (self.bare_identifier_head
+                && stops & PATTERN_ARM_APPLICATION_STOPS == PATTERN_ARM_APPLICATION_STOPS)
+    }
+
     fn new(native: PatternCompletion) -> Self {
         Self {
             native,
@@ -1105,7 +1113,7 @@ fn scan_pattern_tail_normalized(
         line_entry,
         fence,
         stops,
-        completion.explicit_constructor,
+        completion.accepts_payload(stops),
     );
     pattern_tail_normalized(
         i,
@@ -1362,13 +1370,12 @@ fn pattern_tail_normalized(
             ambient,
         );
     }
-    let bare_arm_application_head = completion.bare_identifier_head
-        && stops & PATTERN_ARM_APPLICATION_STOPS == PATTERN_ARM_APPLICATION_STOPS;
+    let constructor_payload = completion.accepts_payload(stops);
     if matches!(
         token_kind(&item),
         Some(TokenKind::Colon | TokenKind::PatternSymbolColon)
     ) && !(token_kind(&item) == Some(TokenKind::PatternSymbolColon)
-        && (completion.explicit_constructor || bare_arm_application_head)
+        && constructor_payload
         && !item.leading_view().has_ordinary_newline())
         && stops & PATTERN_STOP_COLON == 0
         && minimum <= PatternPrecedence::TypeAnnotation
@@ -1398,8 +1405,7 @@ fn pattern_tail_normalized(
         && item.leading_view().has_ordinary_trivia()
         && ((stops & (PATTERN_STOP_ITEM | PATTERN_STOP_RECOVERED_PRIMARY) == 0
             && item.leading_view().gml_continues_deeper_than(baseline))
-            || ((completion.explicit_constructor || bare_arm_application_head)
-                && !item.leading_view().has_ordinary_newline()))
+            || (constructor_payload && !item.leading_view().has_ordinary_newline()))
         && !is_current_pattern_tail(&item, stops)
         && !is_contextual_word(i.rb(), &item, "in")
         && is_pattern_nud(&item, stops)

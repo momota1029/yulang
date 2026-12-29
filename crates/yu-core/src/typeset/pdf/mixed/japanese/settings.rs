@@ -9,6 +9,7 @@ pub struct PageStyle {
     pub(super) sans_label: bool,
     pub(super) modern: bool,
     pub(super) fixed_design: bool,
+    pub(super) table_skip: f32,
     pub(super) english: bool,
     pub(super) columns: bool,
     pub(super) gutter: f32,
@@ -27,6 +28,7 @@ pub struct PageStyle {
     pub(super) top_skip: f32,
     pub(super) indent: f32,
     pub(super) parskip: f32,
+    pub(super) emergency_stretch: Option<f32>,
     pub(super) rule_only: f32,
     pub(super) title: f32,
     pub(super) rule_before: f32,
@@ -41,9 +43,14 @@ pub struct PageStyle {
     pub(super) cover: bool,
     pub(super) custom: bool,
     pub(super) book: bool,
+    pub(super) twoside: bool,
+    pub(super) part_page: bool,
     pub(super) open: u8,
     pub(super) headsep: f32,
+    pub(super) head_width: Option<f32>,
     pub(super) head_rule: f32,
+    pub(super) left_normal: bool,
+    pub(super) right_normal: bool,
     pub(super) footskip: f32,
     pub(super) names: Vec<String>,
     pub(super) links: Vec<Option<usize>>,
@@ -142,6 +149,13 @@ impl PageStyle {
             modern: values.get("modern") == Some(&"true"),
             fixed_design: values.get("optical") == Some(&"1000")
                 || values.get("design_scale") == Some(&"1000"),
+            // \bigskipamount is 12pt in the input coordinates even
+            // under nomag*, where a body em grows with the font size.
+            table_skip: if !values.contains_key("xe") && values.contains_key("design_scale") {
+                1200. * dim("em", 3., 96.)? / dim("design_scale", 100., 12000.)?
+            } else {
+                1.2 * dim("em", 3., 96.)?
+            },
             sans_label: values.get("tag") == Some(&"sans"),
             unit: if values.contains_key("unit") {
                 dim("unit", 3., 96.)?
@@ -160,6 +174,10 @@ impl PageStyle {
             top_skip: gap("top_skip")?,
             indent: gap("indent")?,
             parskip: gap("parskip")?,
+            emergency_stretch: values
+                .contains_key("emergency")
+                .then(|| dim("emergency", 0., 14400.))
+                .transpose()?,
             title: dim("title", 3., 180.)?,
             rule_only: gap("rule_only")?,
             rule_before: gap("rule_before")?,
@@ -180,6 +198,13 @@ impl PageStyle {
             cover: flag("cover")?,
             custom: flag("custom")?,
             book: values.get("class") == Some(&"book"),
+            // Older sheets only supplied the horizontal offsets.
+            twoside: if values.contains_key("twoside") {
+                flag("twoside")?
+            } else {
+                dim("left", 0., 14400.)? != dim("even", 0., 14400.)?
+            },
+            part_page: matches!(values.get("class"), Some(&"book" | &"report")),
             open: values
                 .get("open")
                 .and_then(|v| v.parse::<u8>().ok())
@@ -192,6 +217,10 @@ impl PageStyle {
             roman: false,
             extra: false,
             headsep: dim("headsep", -32., 200.)?,
+            head_width: values
+                .contains_key("head_width")
+                .then(|| dim("head_width", 1., 14400.))
+                .transpose()?,
             head_rule: if values.contains_key("head_rule") {
                 dim("head_rule", 0., 64.)?
             } else {
@@ -200,6 +229,8 @@ impl PageStyle {
             footskip: gap("footskip")?,
             left_head: label("left_head")?,
             right_head: label("right_head")?,
+            left_normal: values.get("left_normal") == Some(&"true"),
+            right_normal: values.get("right_normal") == Some(&"true"),
             left_foot: label("left_foot")?,
             ink: color("ink", [0; 3])?,
             muted: color("muted", [0; 3])?,

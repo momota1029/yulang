@@ -54,10 +54,27 @@ pub(crate) enum Binding {
     List(ListSpan, Option<Union>),
 }
 
-impl Binding {
-    fn value(bindings: &[Self], pos: usize) -> Result<usize, Error> {
-        match bindings.get(pos) {
-            Some(Self::Value(slot)) => Ok(*slot),
+// Script capture positions already are register numbers. Other module
+// clients can remap them, skip positions or bind an annotated list.
+#[derive(Clone, Copy)]
+enum Bindings<'a> {
+    Table(&'a [Binding]),
+    #[cfg(feature = "syntax")]
+    Identity(usize),
+}
+
+impl Bindings<'_> {
+    fn get(self, pos: usize) -> Option<Binding> {
+        match self {
+            Self::Table(slots) => slots.get(pos).copied(),
+            #[cfg(feature = "syntax")]
+            Self::Identity(len) => (pos < len).then_some(Binding::Value(pos)),
+        }
+    }
+
+    fn value(self, pos: usize) -> Result<usize, Error> {
+        match self.get(pos) {
+            Some(Binding::Value(slot)) => Ok(slot),
             _ => Err(Error::Unbound(pos)),
         }
     }
@@ -80,6 +97,9 @@ pub enum Expr<A = Box<action::Closed>> {
     CapturedIndex(usize, Box<Expr<A>>),
     Call(usize, Box<Expr<A>>),
     Binary(Op, Box<Expr<A>>, Box<Expr<A>>),
+    /// A shared numeric demand puts a lower bound on the operation,
+    /// leaving the two inputs free to acquire a higher rank in a cycle.
+    Numeric(Op, Base, Box<Expr<A>>, Box<Expr<A>>),
     Branch(Box<Expr<A>>, Box<Expr<A>>, Box<Expr<A>>),
     /// Ordered (test, result) pairs followed by a fallback. Equivalent to
     /// right-nested Branch, with constant host stack use per flat block.
@@ -264,10 +284,32 @@ impl Program {
         functions: Vec<Function>,
         bindings: &[Binding],
         links: Links,
+        cache: Option<(&'a BodyCache, &'a mut BodyCache)>,
+    ) -> Result<Preparation<'a>, Diagnostic> {
+        let module = (!bindings.is_empty()).then_some(Bindings::Table(bindings));
+        Self::prepare_slots(functions, module, links, cache)
+    }
+
+    #[cfg(feature = "syntax")]
+    pub(crate) fn prepare_script<'a>(
+        functions: Vec<Function>,
+        links: Links,
+        cache: Option<(&'a BodyCache, &'a mut BodyCache)>,
+    ) -> Result<Preparation<'a>, Diagnostic> {
+        let count = functions[0].bindings.len();
+        let module = (count != 0).then_some(Bindings::Identity(count));
+        Self::prepare_slots(functions, module, links, cache)
+    }
+
+    #[cfg(feature = "syntax")]
+    fn prepare_slots<'a>(
+        functions: Vec<Function>,
+        module: Option<Bindings<'_>>,
+        links: Links,
         mut cache: Option<(&'a BodyCache, &'a mut BodyCache)>,
     ) -> Result<Preparation<'a>, Diagnostic> {
         #[cfg(test)]
-        Self::trace_input(&functions, bindings, &links);
+        Self::trace_input(&functions, module, &links);
         if let Some((old, next)) = cache.as_mut()
             && next.try_straight
             && let Some(program) = specialize::straight::compile(&functions, &links, old, next)
@@ -277,7 +319,7 @@ impl Program {
         let count = functions.len();
         let solved = compile::solve(
             functions,
-            (!bindings.is_empty()).then_some(bindings),
+            module,
             None,
             links,
             if cache.is_some() {

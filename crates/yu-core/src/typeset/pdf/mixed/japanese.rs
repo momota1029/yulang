@@ -6,12 +6,15 @@ use std::collections::BTreeMap;
 mod columns;
 pub(super) mod decoration;
 mod folios;
+pub(super) use folios::roman;
 pub(super) mod formula_index;
 pub(super) use folios::Folios;
 pub(super) mod graph;
 pub(super) mod guide;
+mod headings;
 pub(super) mod horizontal;
 mod items;
+mod listing;
 mod marks;
 pub(super) mod parallel;
 mod settings;
@@ -61,8 +64,43 @@ impl PanelMetrics {
 pub mod imported {
     pub use super::formula_index::Columns as FormulaIndex;
     pub use super::graph::{Node, Path, Pen, Position, Tip, diagram};
+    pub use super::headings::{HeadingStyle, heading_style};
     pub use super::items::{ListSpec, Sequence};
+    pub use super::listing::Margins as ListingMargins;
+    pub use super::parallel::PaneSpec;
     pub use super::table::{Col, Rule, Spec, table};
+
+    /// Fractions of the line for the page and symbol columns, then
+    /// the terminal locator in em. All three are in thousandths.
+    pub fn index_columns(text: &str) -> Result<[u16; 3], &'static str> {
+        let mut fields = text.split_ascii_whitespace();
+        let mut next = |limit| {
+            fields
+                .next()
+                .and_then(|s| s.parse::<u16>().ok())
+                .filter(|&v| v <= limit)
+                .ok_or("invalid index column")
+        };
+        let tabs = [next(300)?, next(900)?, next(12000)?];
+        if tabs[0] + tabs[1] >= 950 || fields.next().is_some() {
+            return Err("invalid index layout");
+        }
+        Ok(tabs)
+    }
+
+    pub fn line_request(value: &str) -> Result<(&str, u16), &'static str> {
+        let (mode, count) = value.split_once(' ').ok_or("missing line count")?;
+        if !matches!(mode, "auto" | "exact" | "fill") {
+            return Err("invalid line reservation");
+        }
+        let count = count
+            .parse::<u16>()
+            .ok()
+            .filter(|n| (1..=1024).contains(n))
+            .ok_or("invalid line count")?;
+        Ok((mode, count))
+    }
+
     // Standard classes' size10, size11 and size12 file tables. These
     // sizes change discretely, independently of the document's em.
     pub fn article_design(design: u8, n: u32) -> Option<f32> {
@@ -100,6 +138,7 @@ enum Role {
     Claim,
     Statement,
     Caption,
+    PlainCaption,
     LongCaption,
     Center,
     Quote,
@@ -118,6 +157,7 @@ enum Role {
     SummaryTitle,
     Summary,
     SummaryColumn,
+    Part,
     Chapter,
     Section,
     Subsection,
@@ -138,11 +178,19 @@ struct ContentsLine {
     inset: f32,
     width: f32,
     primary: bool,
+    part: bool,
+    chapter: bool,
 }
 
 impl ContentsLine {
     fn read(spec: &str) -> Result<Self, &'static str> {
         let (inset, width, primary) = match spec {
+            // Standard article.cls uses em and a bold Roman top level.
+            // jsclasses measures the title stops in Japanese full widths.
+            "plain part" | "article part" | "book part" => (0., 4., true),
+            "plain 1" => (0., 1.5, true),
+            "plain 2" => (1.5, 2.3, false),
+            "plain 3" => (3.8, 3.2, false),
             "article 1" => (0., 4., true),
             "article 2" => (1., 3., false),
             "article 3" => (2., 4., false),
@@ -156,6 +204,8 @@ impl ContentsLine {
             inset,
             width,
             primary,
+            part: spec.ends_with(" part"),
+            chapter: spec == "book chapter",
         })
     }
 }
@@ -171,9 +221,13 @@ pub struct BlockStyle {
     cell: Option<table::Cell>,
     label: Option<graph::Label>,
     item: Option<items::Item>,
+    inline_label_end: usize,
+    italic_label: bool,
     sequence: Option<items::Member>,
     list_group: bool,
     after_statement: bool,
+    theorem_before: Option<u16>,
+    theorem_after: Option<u16>,
     proof: Option<u32>,
     qed: Option<u16>,
     qed_row: bool,
@@ -181,17 +235,22 @@ pub struct BlockStyle {
     pub(super) enabled: bool,
     pub(super) ink_metrics: bool,
     pub(super) italic: Option<usize>,
+    pub(super) mono: Option<super::Typewriter>,
     pub(super) italic_ends: Vec<usize>,
     pub(super) xe: bool,
+    emergency_stretch: f32,
+    pub(super) display_margin: f32,
     // LuaTeX-ja's JFM allows the space after 。 to contract. Its
     // kanjiskip still uses the class size after an inline font change.
     lua_skip: Option<f32>,
     pub(super) tag: Option<(usize, f32, [u8; 3])>,
-    tag_zw: f32,
+    pub(super) tag_script: Option<super::label::Script>,
+    pub(super) tag_zw: f32,
     front: Option<(u8, u8)>,
     author_columns: bool,
     float_start: bool,
     float_end: bool,
+    float_here: bool,
     centered: bool,
     tied: bool,
     body_change: Option<(u8, u32)>,
@@ -203,19 +262,40 @@ pub struct BlockStyle {
     label_width: Option<f32>,
     number: String,
     mark: Option<String>,
+    titles: Option<Box<decoration::Titles>>,
     matter: Option<Matter>,
     new_page: bool,
     clear_page: bool,
     runin: bool,
+    runin_end: usize,
     noindent: bool,
     new_par: bool,
+    quote_next: bool,
+    article_quote: Option<items::Quote>,
     ams_first: bool,
+    ams_branches: bool,
     ams_row: bool,
+    // Some(true) starts a listing, Some(false) continues one.
+    listing_line: Option<bool>,
+    listing_title: Option<bool>,
+    listing_margins: listing::Margins,
+    pub(super) number_gap: Option<f32>,
+    tiny_roman: Option<usize>,
     starred: bool,
     short_rule: bool,
     bare_rule: bool,
     first_unit: bool,
+    pub(super) need_lines: u16,
+    // Body size when the space request was made. Zero inherits the
+    // current size before any subsequent font changes on this block.
+    need_size: u8,
+    heading_style: Option<headings::HeadingStyle>,
+    // Byte offset of the separator following a description label, and
+    // the class's minimum space before its definition.
+    term_end: Option<(usize, f32)>,
+    exact_lines: bool,
     gap: i32,
+    skip_flex: u32,
     cover: bool,
     cover_center: bool,
     fill_before: bool,
@@ -223,6 +303,9 @@ pub struct BlockStyle {
     page_style: Option<LocalStyle>,
     pub(super) side: Option<f32>,
     pub(super) left_only: bool,
+    pub(super) hanging: bool,
+    bib_sep: Option<f32>,
+    bib_width: Option<(u8, u8)>,
     pub(super) quad: f32,
     pub(super) indent: Option<f32>,
 }
@@ -242,6 +325,12 @@ pub(super) struct InlineSpace {
 }
 
 impl Paragraph {
+    /// Use the same Roman script in an equation tag and in references
+    /// in prose, even when fallback split the digits from the base.
+    pub fn article_tag_script(&mut self, base: f32, face: usize, size: f32) {
+        self.composition.tag_script = Some(super::label::Script { base, face, size });
+    }
+
     /// Set the side and the optional Roman text face for an article tag.
     /// Math uses its own font regardless of this choice.
     pub fn article_tag(&mut self, left: bool, roman: Option<(usize, f32)>) {
@@ -297,12 +386,19 @@ impl Paragraph {
 }
 
 impl BlockStyle {
+    pub(super) fn plain_caption(&self) -> bool {
+        self.role == Role::PlainCaption
+    }
+
     pub(super) fn dotted(&self) -> bool {
         self.contents.is_some_and(|line| !line.primary)
     }
 
     pub(super) fn starts_page(&self) -> bool {
         self.new_page
+    }
+    pub(super) fn local_first_pitch(&self) -> bool {
+        self.hanging || self.article_quote.is_some()
     }
     pub(super) fn hide_furniture(&self) -> bool {
         self.page_style == Some(LocalStyle::Empty)
@@ -338,6 +434,11 @@ impl BlockStyle {
     }
 }
 
+enum ParagraphGroup {
+    SamePage,
+    Float { centered: bool, here: bool },
+}
+
 #[derive(Default)]
 pub struct Layout {
     style: Option<PageStyle>,
@@ -345,8 +446,9 @@ pub struct Layout {
     graph: Option<graph::Builder>,
     cover_start: Option<(usize, bool)>,
     pairs: Vec<parallel::Pair>,
-    groups: Vec<(usize, bool, bool)>,
+    groups: Vec<(usize, ParagraphGroup)>,
     sequences: Vec<(usize, items::Sequence)>,
+    article_indent: Option<u32>,
     blocks: BTreeMap<usize, BlockStyle>,
     open_lines: Vec<(usize, usize, marks::Line)>,
 }
@@ -361,6 +463,39 @@ impl Layout {
     pub fn active(&self) -> bool {
         self.style.is_some()
     }
+    pub fn footnotes(&self) -> super::footnotes::Style {
+        use super::footnotes::Style;
+        match self.style.as_ref() {
+            Some(js) if js.xe == 0 => Style::japanese(js.em, js.zw, js.columns),
+            Some(js) => Style::standard(js.xe),
+            None => Style::standard(10),
+        }
+    }
+    /// The first item of a theorem or proof has the same editable label as
+    /// its siblings. Right-align it after the title in the line box.
+    pub fn heading_item(&mut self, index: usize, p: &mut Paragraph) -> Result<(), &'static str> {
+        let js = self.style.as_ref().ok_or("heading item without a class")?;
+        let (start, group) = self
+            .sequences
+            .last()
+            .filter(|(i, _)| *i == index)
+            .ok_or("heading must start a list")?;
+        let label = p.item.take().ok_or("missing list marker")?;
+        let left = if group.margin > 0. {
+            group.margin
+        } else if js.xe > 0 {
+            2.5
+        } else {
+            3. * js.zw / js.em
+        };
+        let sep = if js.xe > 0 { 0.5 } else { 0.5 * js.zw / js.em };
+        p.text_box(&format!("em {} right", (left - sep).max(0.)), None)?;
+        let block = self.blocks.entry(*start).or_default();
+        p.styled_text(&label.text, if block.italic_label { 2 } else { 0 }, None);
+        p.text_box("end", None)?;
+        block.inline_label_end = p.byte_len();
+        Ok(())
+    }
     pub fn record_tabular(
         &mut self,
         index: usize,
@@ -374,6 +509,19 @@ impl Layout {
         self.record(index, &format!("table measured {width} {PT} {spec}"))
     }
 
+    pub fn runin_title(&mut self, index: usize, end: usize) {
+        if self.active() {
+            self.blocks.entry(index).or_default().runin_end = end;
+        }
+    }
+
+    pub fn description_term(&mut self, index: usize, end: usize) {
+        if let Some(js) = &self.style {
+            let b = self.blocks.entry(index).or_default();
+            b.hanging = true;
+            b.term_end = Some((end, if js.xe == 0 { js.zw } else { js.em * 0.5 }));
+        }
+    }
     pub fn record(&mut self, index: usize, data: &str) -> Result<(), &'static str> {
         if let Some(s) = data.strip_prefix("js-v1 ") {
             if index != 0 || self.active() {
@@ -389,11 +537,19 @@ impl Layout {
             && !matches!(
                 name,
                 "gap"
+                    | "smallskip"
+                    | "medskip"
+                    | "bigskip"
+                    | "need-lines"
                     | "thispage"
                     | "next"
                     | "clear"
                     | "center"
                     | "noindent"
+                    | "quote"
+                    | "quotation"
+                    | "sequence"
+                    | "ams-indent"
                     | "qed-line"
                     | "graph"
                     | "node"
@@ -412,11 +568,50 @@ impl Layout {
             index
         };
         match name {
+            "page-titles" | "odd-title" => {
+                let (even, odd) = if name == "page-titles" {
+                    let (even, odd) = text.split_once('\t').ok_or("expected two running titles")?;
+                    (Some(settings::decode(even)?), settings::decode(odd)?)
+                } else {
+                    (None, settings::decode(text)?)
+                };
+                // A mark immediately after a heading travels with that
+                // heading, including a break before the next paragraph.
+                let at = index
+                    .checked_sub(1)
+                    .filter(|prev| {
+                        self.blocks.get(prev).is_some_and(|b| {
+                            matches!(
+                                b.role,
+                                Role::Chapter
+                                    | Role::Section
+                                    | Role::Subsection
+                                    | Role::SmallSection
+                            )
+                        })
+                    })
+                    .unwrap_or(index);
+                let titles = self
+                    .blocks
+                    .entry(at)
+                    .or_default()
+                    .titles
+                    .get_or_insert_with(Default::default);
+                if even.is_some() {
+                    titles.even = even;
+                }
+                titles.odd = odd;
+                return Ok(());
+            }
             "begin-cover" => {
                 if self.cover_start.is_some() || !matches!(text, "left" | "center") {
                     return Err("invalid title page");
                 }
                 self.cover_start = Some((index, text == "center"));
+                let first = self.blocks.entry(index).or_default();
+                first.clear_page = true;
+                first.new_page = true;
+                first.page_style = Some(LocalStyle::Empty);
                 return Ok(());
             }
             "end-cover" => {
@@ -427,6 +622,14 @@ impl Layout {
                         .get_mut(&index)
                         .map_or(0, |b| std::mem::take(&mut b.gap));
                     self.blocks.entry(index - 1).or_default().bottom_gap = gap.max(0) as u64;
+                    let after = self.blocks.entry(index).or_default();
+                    after.clear_page = true;
+                    after.new_page = true;
+                    // titlepage resets the printed counter on single-sided
+                    // sheets. Keep physical PDF destinations untouched.
+                    if self.style.as_ref().is_some_and(|s| !s.twoside) {
+                        after.matter = Some(Matter::Main);
+                    }
                     for k in start..index {
                         let b = self.blocks.entry(k).or_default();
                         b.cover = true;
@@ -460,7 +663,7 @@ impl Layout {
                 self.blocks.entry(prev).or_default().qed = Some(marks::weight(text)?);
                 return Ok(());
             }
-            "pair" => {
+            "pair" | "pane" => {
                 if self.pairs.len() >= 16 {
                     return Err("too many nested minipages");
                 }
@@ -474,7 +677,12 @@ impl Layout {
                     .pairs
                     .last()
                     .map_or(parallel::Pane { x: 0., width }, parallel::Pair::current);
-                self.pairs.push(parallel::Pair::read(index, text, parent)?);
+                let spec = parallel::PaneSpec::read(text, name == "pane")?;
+                let mut pair = parallel::Pair::read(index, spec, parent)?;
+                if let Some((size, _)) = self.blocks.get(&index).and_then(|b| b.body_change) {
+                    pair.outer_size = size;
+                }
+                self.pairs.push(pair);
                 return Ok(());
             }
             "other" => {
@@ -484,12 +692,21 @@ impl Layout {
                     .ok_or("not inside a pair")?
                     .other(index);
             }
-            "endpair" => {
-                return self
-                    .pairs
-                    .pop()
-                    .ok_or("endpair without pair")?
-                    .close(index, &mut self.blocks);
+            "endpair" | "endpane" => {
+                return self.pairs.pop().ok_or("endpair without pair")?.close(
+                    index,
+                    name == "endpane",
+                    &mut self.blocks,
+                );
+            }
+            "ams-indent" => {
+                self.article_indent = Some(
+                    text.parse::<u32>()
+                        .ok()
+                        .filter(|&n| n <= 120)
+                        .ok_or("invalid article indent")?,
+                );
+                return Ok(());
             }
             "sequence" => {
                 if text == "end" {
@@ -503,41 +720,66 @@ impl Layout {
                             outer_default += 1;
                         }
                     }
+                    let italic = self.blocks.get(&start).is_some_and(|b| b.italic_label);
                     for i in start..index {
                         let b = self.blocks.entry(i).or_default();
                         // Inner lists close first and own their own markers.
-                        b.sequence.get_or_insert(items::Member {
+                        if b.sequence.is_none() {
+                            b.italic_label = italic;
+                        }
+                        let depth = self.sequences.len() as u8;
+                        let seq = b.sequence.get_or_insert(items::Member {
                             group,
                             outer,
                             outer_default,
+                            depth,
+                            closing: None,
                             first: i == start,
                             last: i + 1 == index,
                         });
+                        // A nested list can end on the same paragraph as
+                        // its parent. Both own a closing topsep.
+                        if i + 1 == index {
+                            seq.closing = Some(depth);
+                        }
                     }
                 } else {
                     if self.sequences.len() >= 32 {
                         return Err("list nesting too deep");
                     }
-                    let (_, _, group) = items::Sequence::read(text)?;
+                    let (group, italic) = items::Sequence::in_body(text)?;
+                    self.blocks.entry(index).or_default().italic_label = italic;
                     self.sequences.push((index, group));
                 }
                 return Ok(());
             }
             "group" => {
-                if !matches!(text, "same" | "centered" | "float") || self.groups.len() >= 48 {
+                let here = text.strip_prefix("here ");
+                let text = here.unwrap_or(text);
+                if self.groups.len() >= 48 {
                     return Err("invalid paragraph group");
                 }
-                self.groups
-                    .push((index, text != "same", text == "centered"));
+                let group = match text {
+                    "same" if here.is_none() => ParagraphGroup::SamePage,
+                    "centered" | "float" => ParagraphGroup::Float {
+                        centered: text == "centered",
+                        here: here.is_some(),
+                    },
+                    _ => return Err("invalid paragraph group"),
+                };
+                self.groups.push((index, group));
                 return Ok(());
             }
             "endgroup" => {
-                let (first, float, center) = self.groups.pop().ok_or("endgroup without group")?;
+                let (first, group) = self.groups.pop().ok_or("endgroup without group")?;
                 for i in first..index {
                     let b = self.blocks.entry(i).or_default();
-                    b.float_start |= i == first && float;
-                    b.float_end |= i + 1 == index && float;
-                    b.centered |= center;
+                    if let ParagraphGroup::Float { centered, here } = group {
+                        b.float_start |= i == first;
+                        b.float_end |= i + 1 == index;
+                        b.float_here |= here;
+                        b.centered |= centered;
+                    }
                     b.tied |= i > first;
                 }
                 return Ok(());
@@ -559,7 +801,12 @@ impl Layout {
                 return Ok(());
             }
             "table" => {
-                self.table = Some(table::Builder::read(index, text)?);
+                let class_pt = self
+                    .style
+                    .as_ref()
+                    .filter(|s| s.xe == 0 && !s.english && !s.custom)
+                    .map(|s| s.em / 10.);
+                self.table = Some(table::Builder::read(index, text, class_pt)?);
                 return Ok(());
             }
             "row" => {
@@ -583,7 +830,11 @@ impl Layout {
             _ => {}
         }
         let b = self.blocks.entry(index).or_default();
-        if matches!(name, "title" | "subtitle" | "author" | "affiliation") && !text.is_empty() {
+        if matches!(
+            name,
+            "title" | "subtitle" | "author" | "affiliation" | "date"
+        ) && !text.is_empty()
+        {
             let mut fields = text.split_ascii_whitespace();
             let mut n = || {
                 fields
@@ -603,10 +854,20 @@ impl Layout {
         b.role = match name.trim_end_matches("-star") {
             "ams-first" => {
                 b.ams_first = true;
+                b.ams_branches = text == "branches";
                 return Ok(());
             }
             "ams-row" => {
                 b.ams_row = true;
+                return Ok(());
+            }
+            "listing-title" => {
+                b.listing_title = Some(text == "small");
+                Role::Center
+            }
+            "listing-line" => {
+                b.listing_line = Some(text.split_ascii_whitespace().next() == Some("first"));
+                b.listing_margins = listing::Margins::read(text);
                 return Ok(());
             }
             "runin" => {
@@ -639,6 +900,37 @@ impl Layout {
             }
             "next" => {
                 b.new_page = true;
+                return Ok(());
+            }
+            "local-heading" => {
+                let (_, _, style) = headings::heading_style(text)?;
+                if style.keep > b.need_lines {
+                    b.need_lines = style.keep;
+                    b.need_size = b.body_change.map_or(0, |(size, _)| size);
+                }
+                b.heading_style = Some(style);
+                return Ok(());
+            }
+            "need-lines" => {
+                let (mode, count) = imported::line_request(text)?;
+                b.exact_lines |= mode != "auto";
+                if count > b.need_lines {
+                    b.need_lines = count;
+                    b.need_size = b.body_change.map_or(0, |(size, _)| size);
+                }
+                return Ok(());
+            }
+            "smallskip" | "medskip" | "bigskip" => {
+                // LaTeX's named skips are 3, 6 and 12 TeX points, each
+                // with plus and minus one third of its natural size.
+                let big = self.style.as_ref().map_or(12. * PT, |s| s.table_skip);
+                let size = match name {
+                    "smallskip" => big * 0.25,
+                    "medskip" => big * 0.5,
+                    _ => big,
+                };
+                b.gap = (b.gap + (size * 1000.).round() as i32).min(288_000);
+                b.skip_flex = (b.skip_flex + (size * 1000. / 3.).round() as u32).min(96_000);
                 return Ok(());
             }
             "gap" => {
@@ -684,19 +976,7 @@ impl Layout {
                 Role::Index
             }
             "index" => {
-                let mut fields = text.split_ascii_whitespace();
-                let mut n = |limit| {
-                    fields
-                        .next()
-                        .and_then(|s| s.parse::<u16>().ok())
-                        .filter(|&v| v <= limit)
-                        .ok_or("invalid index column")
-                };
-                let tabs = [n(300)?, n(900)?, n(12000)?];
-                if tabs[0] + tabs[1] >= 950 || fields.next().is_some() {
-                    return Err("invalid index layout");
-                }
-                b.tabs = Some(tabs);
+                b.tabs = Some(imported::index_columns(text)?);
                 Role::Index
             }
             "claim" => Role::Claim,
@@ -717,6 +997,20 @@ impl Layout {
                 b.qed_row = true;
                 return Ok(());
             }
+            "theorem-before" | "theorem-after" => {
+                let gap = text
+                    .parse::<u16>()
+                    .ok()
+                    .filter(|&n| n <= 12000)
+                    .ok_or("invalid theorem spacing")?;
+                if name == "theorem-before" {
+                    b.theorem_before = Some(gap);
+                } else {
+                    b.after_statement = true;
+                    b.theorem_after = Some(gap);
+                }
+                return Ok(());
+            }
             "after-statement" => {
                 b.after_statement = true;
                 return Ok(());
@@ -724,6 +1018,29 @@ impl Layout {
             "list-group" => {
                 b.list_group = true;
                 return Ok(());
+            }
+            "bib-entry" => {
+                self.style.as_ref().ok_or("bibliography without a class")?;
+                let digits = |s: &str| s.parse::<u8>().ok().filter(|v| (1..=8).contains(v));
+                let mut fields = text.split_ascii_whitespace();
+                let (widest, label) = fields
+                    .next()
+                    .and_then(digits)
+                    .zip(fields.next().and_then(digits))
+                    .filter(|(a, b)| a >= b)
+                    .ok_or("invalid bibliography number width")?;
+                if let Some(n) = fields.next() {
+                    let sep = n
+                        .parse::<f32>()
+                        .ok()
+                        .filter(|v| (0.0..=72.).contains(v) && fields.next().is_none())
+                        .ok_or("invalid bibliography item spacing")?;
+                    b.bib_sep = Some(sep * PT);
+                }
+                b.bib_width = Some((widest, label));
+                b.left_only = true;
+                b.hanging = true;
+                Role::Body
             }
             "list-next" => {
                 b.item = Some(items::Item::read(b.list_group, text)?);
@@ -738,9 +1055,20 @@ impl Layout {
                 Role::Statement
             }
             "caption" => Role::Caption,
+            "plain-caption" => Role::PlainCaption,
             "long-caption" => Role::LongCaption,
             "center" => Role::Center,
-            "quote" => Role::Quote,
+            "quote" | "quotation" => {
+                if self.style.is_none() && text.contains(' ') {
+                    b.article_quote = Some(items::Quote::read(name, text)?);
+                } else {
+                    b.quote_next = text == "next";
+                    if name == "quotation" {
+                        b.indent = self.style.as_ref().map(|js| js.indent);
+                    }
+                }
+                Role::Quote
+            }
             "unit-first" => {
                 b.first_unit = true;
                 b.short_rule = true;
@@ -764,12 +1092,13 @@ impl Layout {
             "title" => Role::Title,
             "subtitle" => Role::Subtitle,
             "author" => Role::Author,
-            "affiliation" => Role::Date,
+            "affiliation" | "date" => Role::Date,
             "keywords" | "abstract" => Role::Abstract,
             "summary-title" => Role::SummaryTitle,
             "summary" => Role::Summary,
             "summary-column" => Role::SummaryColumn,
             "chapter" => Role::Chapter,
+            "part" => Role::Part,
             "section" => Role::Section,
             "subsection" => Role::Subsection,
             "subsubsection" => Role::SmallSection,
@@ -791,13 +1120,13 @@ impl Layout {
                 .all(|c| c.is_ascii_digit() || c.is_ascii_uppercase() || c == b'.')
         {
             b.number = number.into();
-            if b.role == Role::Chapter {
+            if matches!(b.role, Role::Chapter | Role::Part) {
                 return title;
             }
         }
         text
     }
-    pub fn contents_number(&mut self, index: usize, text: &str) {
+    pub fn contents_number(&mut self, index: usize, text: &mut String) {
         if let Some(b) = self.blocks.get_mut(&index)
             && b.contents.is_some()
             && b.number.is_empty()
@@ -805,7 +1134,16 @@ impl Layout {
             && !number.is_empty()
             && number.len() <= 32
         {
-            b.number = number.into();
+            b.number = match (&self.style, b.contents) {
+                (Some(style), Some(line)) if line.part => style.part_title(number),
+                (Some(style), Some(line)) if line.chapter && !style.english => {
+                    style.chapter_title(number)
+                }
+                _ => number.into(),
+            };
+            if number != b.number {
+                text.replace_range(..number.len(), &b.number);
+            }
         }
     }
     pub fn picture(&mut self, index: usize) {
@@ -838,10 +1176,36 @@ impl Layout {
         lookup: impl Fn(&str) -> Option<usize>,
     ) -> Result<(), String> {
         let Some(mut js) = self.style.take() else {
+            let mut lists = book
+                .as_deref()
+                .filter(|b| b.style == super::book::PageStyle::AmsArticle)
+                .map(|b| items::article(b, roman, fonts, self.article_indent.unwrap_or(12)));
+            if lists.is_some() && !self.sequences.is_empty() {
+                return Err("unclosed article list".into());
+            }
             for (at, mut style) in self.blocks {
                 if let Some(p) = paragraphs.get_mut(at) {
-                    if style.qed.is_some() {
+                    // Slide shaping already selected a local em, font
+                    // metrics and list inset. A later inline decoration
+                    // must not reset them to the article defaults.
+                    if p.slide_format.is_some() {
+                        style.enabled = p.composition.enabled;
+                        style.ink_metrics = p.composition.ink_metrics;
+                        style.xe = p.composition.xe;
+                        style.quad = p.composition.quad;
+                    }
+                    if p.article_ink {
+                        style.italic = p.composition.italic;
+                    }
+                    if p.slide_format.is_some() || p.article_ink {
+                        style.side = style.side.or(p.composition.side);
+                        style.left_only |= p.composition.left_only;
+                    }
+                    if style.qed.is_some() && style.quad == 0. {
                         style.quad = book.as_ref().map_or(10., |b| b.settings.size);
+                    }
+                    if style.role == Role::Picture && style.noindent {
+                        p.block.align = Alignment::Left;
                     }
                     if style.role == Role::Center {
                         p.block.align = Alignment::Center;
@@ -857,25 +1221,58 @@ impl Layout {
                     if let Some(cell) = style.cell {
                         cell.apply(p, &mut style);
                         let normal = book.as_ref().map_or(10., |b| b.settings.size);
+                        let ams = book
+                            .as_ref()
+                            .is_some_and(|b| b.style == super::book::PageStyle::AmsArticle);
+                        let base = normal.round() as u8;
+                        let (em, pitch) = if ams {
+                            table::ams_dimensions(base, style.size)
+                        } else {
+                            (
+                                f32::from(style.size) * PT,
+                                (f32::from(style.size) + 2.) * PT,
+                            )
+                        };
+                        let physical = table::ams_dimensions(base, 10).0;
                         for r in &mut p.runs {
                             let size = r.size.unwrap_or(normal);
-                            let size = if (size - normal).abs() < 0.05 {
-                                f32::from(style.size) * PT
+                            let size = if (size - normal).abs() < 0.05
+                                || ams && (size - physical).abs() < 0.05
+                            {
+                                if ams
+                                    && roman
+                                    && matches!(r.content, Content::Text)
+                                    && (matches!(r.face, 2 | 4 | 6)
+                                        || fonts.extra && matches!(r.face, 12 | 13))
+                                {
+                                    r.face = match (em / PT).round() as i32 {
+                                        ..=7 => 6,
+                                        8 => 4,
+                                        9 if fonts.extra => 13,
+                                        12 if fonts.extra => 12,
+                                        _ => 2,
+                                    };
+                                }
+                                em
                             } else {
                                 size
                             };
                             r.size = Some(size * cell.scale());
                         }
-                        let pitch = (f32::from(style.size) + 2.) * PT * cell.scale();
+                        let pitch = pitch * cell.scale();
                         p.line_pitch = NonZeroU32::new((pitch * 1000.).round() as u32);
                     }
                     p.composition = style;
+                    if let Some(resolve) = &mut lists {
+                        resolve(p);
+                    }
                 }
             }
             return Ok(());
         };
         if !self.open_lines.is_empty()
             || !self.pairs.is_empty()
+            || !self.groups.is_empty()
             || self.cover_start.is_some()
             || !self.sequences.is_empty()
         {
@@ -908,6 +1305,16 @@ impl Layout {
         let mut parskip = js.parskip;
         for (i, p) in paragraphs.iter_mut().enumerate() {
             let mut b = self.blocks.remove(&i).unwrap_or_default();
+            if b.need_lines != 0 && b.need_size == 0 {
+                b.need_size = current_size;
+            }
+            // A declaration inside the box can change the first line
+            // without changing the surrounding paragraph's baselineskip.
+            for (pair, _) in &mut b.pairs {
+                if pair.outer_size == 0 {
+                    pair.outer_size = current_size;
+                }
+            }
             if let Some((size, gap)) = b.body_change {
                 current_size = size;
                 parskip = if gap == 0 {
@@ -920,11 +1327,46 @@ impl Layout {
                 b.role = Role::Statement;
             }
             b.size = current_size;
-            b.parskip = parskip;
+            // A minipage resets its internal \parskip, but the line
+            // containing the outer box still starts a normal paragraph.
+            if let Some((pair, _)) = b.pairs.last_mut() {
+                pair.outer_skip = parskip;
+            }
+            b.parskip = if b.pane.is_some() { 0. } else { parskip };
+            if let Some((widest, label)) = b.bib_width {
+                // \settowidth measures the sample in the current Roman
+                // face. The class set \labelsep to 0.5zw at document size.
+                let ratio = relative_size(b.size).0;
+                let em = js.latin_size(js.em * ratio);
+                let design = if js.fixed_design {
+                    10. * ratio
+                } else {
+                    em / PT
+                };
+                let (bracket, digit) = match design.round() as u8 {
+                    8 => (0.295143, 0.531258),
+                    9 => (0.285492, 0.5138855),
+                    12.. => (0.271988, 0.489578),
+                    _ => (0.277779, 0.500002),
+                };
+                b.side = Some((2. * bracket + digit * f32::from(widest)) * em + 0.5 * js.zw);
+                b.indent = Some(digit * f32::from(widest - label) * em);
+            }
             b.enabled = true;
             b.italic = fonts.italic;
+            b.mono = fonts.mono;
             b.ink_metrics = js.bx_xe || js.xe > 0;
             b.xe = js.xe > 0;
+            // jsclasses and BXjscls set \emergencystretch to 3zw.
+            if !b.xe && !js.custom {
+                b.emergency_stretch = js.emergency_stretch.map_or(3. * js.zw, |em| em * js.em);
+                if p.display_math && !js.columns && book.columns.is_none() && b.cell.is_none() {
+                    // A parity change can put a different margin on the
+                    // right. Keep an em of clearance on both sheet faces.
+                    b.display_margin =
+                        (book.settings.width - js.left.max(js.even) - js.width - js.em).max(0.);
+                }
+            }
             if p.display_math && b.cell.is_none() {
                 b.role = Role::Display;
                 if p.end_label.is_some() && roman {
@@ -964,6 +1406,14 @@ impl Layout {
                 b.new_page = i > 0;
                 b.clear_page = true;
             }
+            if js.part_page && (b.role == Role::Part || last == Some(Role::Part)) {
+                b.new_page = i > 0;
+                b.clear_page = true;
+            }
+            if js.part_page && b.role == Role::Part {
+                b.page_style = Some(LocalStyle::Empty);
+                p.full_width = js.columns;
+            }
             if js.columns
                 && matches!(
                     b.role,
@@ -988,8 +1438,17 @@ impl Layout {
                 b.clear_page = true;
                 cover = false;
             }
-            if matches!(b.role, Role::Body | Role::SummaryColumn) && p.block.indent > 0 {
+            if b.hanging {
+                p.block.indent = 0;
+            } else if matches!(b.role, Role::Body | Role::SummaryColumn) && p.block.indent > 0 {
+                // An equation ending a theorem belongs to its trivlist.
+                // The next body paragraph starts outside the theorem,
+                // even when the source has no intervening blank line.
+                // An explicit page break ends the paragraph containing
+                // the display. A natural page break does not.
                 let flush = !b.new_par
+                    && !b.new_page
+                    && !b.after_statement
                     && b.after_proof.is_none()
                     && (matches!(last, Some(Role::Display | Role::Entry))
                         || js.xe == 0 && last == Some(Role::Summary))
@@ -1007,7 +1466,7 @@ impl Layout {
                     .and_then(|r| r.size)
                     .filter(|&n| n != js.unit)
                     .map_or(b.size, |n| n as u8);
-                b.indent = Some(if b.noindent || flush {
+                b.indent = Some(if b.noindent || flush || b.pane.is_some() {
                     0.
                 } else if js.xe == 0 && initial != 10 {
                     js.zw * relative_size(initial).0
@@ -1015,7 +1474,14 @@ impl Layout {
                     js.indent
                 });
             }
-            if b.role == Role::Summary {
+            if b.role == Role::Summary && js.book && js.xe == 0 {
+                // jsbook/ltjsbook use an ordinary list with a 5zw left
+                // margin and a 1zw indent for each paragraph.
+                b.side = Some((5. * js.zw).min(js.width * 0.8));
+                b.left_only = true;
+                b.indent = (!b.noindent).then_some(js.zw);
+                p.block.indent = 0;
+            } else if b.role == Role::Summary {
                 b.size = 9;
                 if js.xe > 0 {
                     // article.cls uses a \small quotation with \leftmargini
@@ -1052,8 +1518,14 @@ impl Layout {
                     };
                 let default = if js.xe > 0 { 2.5 * em } else { 3. * js.zw };
                 let left = seq.left(em, default).min(js.width * 0.5);
+                // The heading and its marker already occupy the first
+                // line. Continuation lines keep the item's left margin.
                 b.side = Some(left);
                 b.left_only = true;
+                if b.inline_label_end > 0 {
+                    b.hanging = true;
+                    p.block.indent = 0;
+                }
                 if let Some(mark) = p.item.take() {
                     let sep = if js.xe > 0 { 4. * PT } else { 0. };
                     b.item = Some(seq.label(mark.text, left, em, sep));
@@ -1081,9 +1553,18 @@ impl Layout {
                 counter = 0;
             }
             if b.role == Role::Quote {
-                b.side = Some((3. * js.zw).min(js.width * 0.2));
+                // jsclasses uses a list with zero right margin and parsep.
+                let left = if js.columns { 2. } else { 3. };
+                b.side = Some((left * js.zw).min(js.width * 0.2));
                 b.left_only = true;
+                if b.noindent {
+                    b.indent = None;
+                }
                 p.block.indent = 0;
+            }
+            if b.role == Role::Picture && b.noindent {
+                p.block.indent = 0;
+                p.block.align = Alignment::Left;
             }
             if b.centered && b.role == Role::Body {
                 p.block.indent = 0;
@@ -1100,7 +1581,14 @@ impl Layout {
                 p.block.indent = 0;
                 p.block.align = Alignment::Center;
                 b.side = Some((js.width - 288.).max(0.) / 2.);
-            } else if b.role == Role::Caption {
+            } else if b.role == Role::PlainCaption {
+                // caption.sty uses the surrounding font and full line width.
+                // Only a caption that fits on a single line is centred.
+                p.block.indent = 0;
+                p.block.align = Alignment::Justify;
+            } else if b.role == Role::Caption || b.listing_title == Some(true) {
+                // Without caption.sty listings calls the class caption
+                // macro, including the small font and its baseline skip.
                 p.block.indent = 0;
                 p.block.align = Alignment::Center;
                 b.side = Some(js.width * 0.0628);
@@ -1126,8 +1614,16 @@ impl Layout {
                 p.block.align = Alignment::Left;
             }
             if let Some(entry) = &mut b.contents {
-                b.indent = Some(entry.inset * js.zw);
-                entry.width *= js.zw;
+                let unit = if js.xe > 0 { js.em } else { js.zw };
+                b.indent = Some(entry.inset * unit);
+                if entry.part && js.xe == 0 {
+                    // \large ends before the paragraph break in \l@part.
+                    b.size = 12;
+                    b.end_size = Some(current_size);
+                    entry.width = 1.2 * unit;
+                } else {
+                    entry.width *= unit;
+                }
                 p.block.align = Alignment::Left;
             }
             if b.role == Role::Box {
@@ -1140,6 +1636,7 @@ impl Layout {
                     | Role::Subtitle
                     | Role::Author
                     | Role::Date
+                    | Role::Part
                     | Role::Chapter
                     | Role::Section
                     | Role::Subsection
@@ -1151,7 +1648,12 @@ impl Layout {
             ) {
                 p.keep_whole = true;
                 p.block.indent = 0;
-                if !matches!(
+                if b.role == Role::Part && js.part_page {
+                    p.block.align = Alignment::Center;
+                    p.english = None;
+                } else if b.role == Role::Subtitle {
+                    p.block.align = Alignment::Center;
+                } else if !matches!(
                     b.role,
                     Role::Title | Role::Subtitle | Role::Author | Role::Date | Role::Headline
                 ) {
@@ -1175,6 +1677,26 @@ impl Layout {
                 {
                     b.end_size = Some(size as u8);
                 }
+            }
+            if let Some(first) = b.listing_line {
+                // Listings are lines of one footnotesize paragraph. A
+                // body \parskip between every pair of lines adds pages
+                // to long programs. listings.sty uses \medskipamount
+                // at block boundaries. Keep the surrounding body intact.
+                b.size = 8;
+                b.end_size = Some(8);
+                b.parskip = if first { 6. * PT } else { 0. };
+                let em = js.em * js.article_size(8);
+                if let Some(length) = b.listing_margins.indent {
+                    b.side = Some(b.side.unwrap_or_default() + length.points(em));
+                    b.left_only = true;
+                }
+                if p.runs.iter().any(|r| matches!(r.content, Content::Glue(_))) {
+                    b.tiny_roman = fonts.tiny_roman;
+                    b.number_gap = Some(b.listing_margins.sep.map_or(10. * PT, |v| v.points(em)));
+                }
+                b.indent = Some(0.);
+                p.block.align = Alignment::Left;
             }
             p.composition = b;
             js.style(p, roman);
@@ -1218,6 +1740,38 @@ fn relative_size(n: u8) -> (f32, f32) {
     }
 }
 impl PageStyle {
+    /// Bottom paragraphs do not take part in the body's heading, list
+    /// or minipage state. They still use the class's fonts and em.
+    pub fn style_notes(&self, notes: &mut [Paragraph], fonts: super::SlideFonts) {
+        for note in notes {
+            if let Some(style) = note.marks.as_ref().and_then(|m| m.body) {
+                note.composition.enabled = true;
+                note.composition.size = 8;
+                note.composition.xe = self.xe > 0;
+                note.composition.ink_metrics = self.bx_xe || self.xe > 0;
+                self.style(note, self.roman);
+                // Keep the existing 7pt fallback for older font sets.
+                if self.xe == 0
+                    && let (Some(run), Some(face)) = (note.runs.first_mut(), fonts.footnote_roman)
+                {
+                    run.face = face;
+                }
+                style.pitch(note);
+            }
+        }
+    }
+
+    // With jsclasses' nomag, NFSS requests a scaled design size and
+    // substitutes the nearest available Computer Modern size. Japanese
+    // glyphs keep their own em. nomag* and magnification scale both faces.
+    fn latin_size(&self, bp: f32) -> f32 {
+        if self.fixed_design || self.modern || self.xe != 0 || self.bx_xe {
+            bp
+        } else {
+            PT * computer_modern_size(bp / PT)
+        }
+    }
+
     fn body_pitch(&self, size: u8) -> f32 {
         if size == 10 || self.columns && size == 12 {
             self.leading
@@ -1228,10 +1782,6 @@ impl PageStyle {
 
     fn article_size(&self, n: u32) -> f32 {
         imported::article_design(self.xe, n).map_or(n as f32 / self.unit, |size| size / self.em)
-    }
-    fn article_quad(&self) -> f32 {
-        // The 12pt Roman design has a quad of 11.75 TeX points.
-        self.em * if self.xe == 12 { 0.9791565 } else { 1. }
     }
     fn small_pitch(&self) -> f32 {
         PT * [11., 12., 13.6][usize::from(self.xe - 10)]
@@ -1275,6 +1825,7 @@ impl PageStyle {
                 | Claim
                 | Statement
                 | Caption
+                | PlainCaption
                 | LongCaption
                 | Display
                 | Center
@@ -1304,7 +1855,7 @@ impl PageStyle {
                 Subtitle if small_subtitle => 12,
                 Title | Subtitle => 17,
                 Author | Date | Subsection => 12,
-                Section => 14,
+                Section => front.map_or(14, |(size, _)| u32::from(size)),
                 _ => n as u32,
             })
         } else if let Some((size, _)) = front {
@@ -1317,6 +1868,8 @@ impl PageStyle {
                 Title | Subtitle => 1.728,
                 Author | Date | Subsection => 1.2,
                 Section => 1.44,
+                Part if self.part_page => 2.488,
+                Part => 2.074,
                 Chapter => 2.488,
                 Unit => self.title / self.zw,
                 Headline => 1.728,
@@ -1363,23 +1916,25 @@ impl PageStyle {
                 Subsection => self.leading * 17. / 16.,
                 Author | Date if self.columns => self.cv,
                 Author | Date => self.cv * 17. / 16.,
+                Part if self.part_page => self.cv * 33. / 16.,
+                Part => self.cv * 28. / 16.,
                 Chapter => self.cv * 36. / 16.,
                 _ => body_pitch,
             }
         };
-        let small = n == 9 || role == Quote && p.runs.first().is_some_and(|r| r.size == Some(9.));
-        p.composition.quad = self.em
-            * if small {
-                0.9 * 1.027771
-            } else if role == Headline {
-                1.728 * 1.125
-            } else if matches!(role, Section | Subsection) && factor > 1. {
-                factor * 0.9791565
-            } else if matches!(role, Title | Author | Date) {
-                factor
-            } else {
-                1.
-            };
+        let small = baseline_size == 9
+            || role == Quote && p.runs.first().is_some_and(|r| r.size == Some(9.));
+        p.composition.quad = if small {
+            self.latin_size(self.em * 0.9) * 1.027771
+        } else if role == Headline {
+            self.latin_size(self.em * 1.728) * 1.125
+        } else if matches!(role, Section | Subsection) && factor > 1. {
+            self.latin_size(self.em * factor) * 0.9791565
+        } else if matches!(role, Title | Author | Date) {
+            self.latin_size(self.em * factor)
+        } else {
+            self.latin_size(self.em)
+        };
         if p.composition.author_columns {
             p.composition.quad = self.em;
         }
@@ -1400,12 +1955,23 @@ impl PageStyle {
         }
         let old = std::mem::take(&mut p.runs);
         let mut index = vec![];
+        let mut label_space = p.composition.hanging;
         for (i, r) in old.iter().enumerate() {
             index.push(p.runs.len());
             let n = r.size.unwrap_or(self.unit);
-            let ratio = if let Some(points) = r.points {
+            let ratio = if r.start == 0 && p.marks.as_ref().is_some_and(|m| m.body.is_some()) {
+                if self.xe > 0 {
+                    (if self.xe == 12 { 7. } else { 6. }) * PT / self.em
+                } else {
+                    n / 10.
+                }
+            } else if let Some(points) = r.points {
                 points.size * unit / self.em
-            } else if role == Index {
+            } else if r.start < p.composition.runin_end && n == self.unit {
+                // jsclasses reads a run-in heading in \normalsize. Its
+                // trailing quad uses the first text's active body size.
+                1.
+            } else if role == Index || (role == Sub && p.composition.starred) {
                 factor
             } else if matches!(
                 role,
@@ -1423,6 +1989,7 @@ impl PageStyle {
                     | Claim
                     | Statement
                     | Caption
+                    | PlainCaption
                     | LongCaption
             ) && n != self.unit
             {
@@ -1441,7 +2008,7 @@ impl PageStyle {
             } else {
                 self.em * ratio
             };
-            let pt = self.em * ratio * table_scale;
+            let pt = self.latin_size(self.em * ratio) * table_scale;
             let ja = self.zw * ratio * table_scale;
             let (pt, design) = if let Some(explicit) = r.points
                 && self.xe == 0
@@ -1466,7 +2033,13 @@ impl PageStyle {
                 };
                 let face = if roman && matches!(r.content, Content::Page(_)) {
                     if self.extra && p.composition.contents.is_some_and(|line| line.primary) {
-                        10
+                        if self.xe > 0 {
+                            3
+                        } else if p.composition.contents.is_some_and(|line| line.part) {
+                            8
+                        } else {
+                            10
+                        }
                     } else if self.extra && role == Index {
                         if ratio == 0.9 { 9 } else { 10 }
                     } else if self.extra && matches!(role, Claim | Sub) {
@@ -1484,10 +2057,14 @@ impl PageStyle {
                 p.runs.push(Run {
                     face,
                     size: Some(
-                        if matches!(r.content, Content::Glue(_))
-                            && p.composition
-                                .frames()
-                                .any(|(a, b)| a == r.start || b == r.start + '\u{fffc}'.len_utf8())
+                        if matches!(r.content, Content::Glue(_)) && std::mem::take(&mut label_space)
+                        {
+                            self.em
+                        } else if matches!(r.content, Content::Glue(_))
+                            && p.composition.frames().any(|f| {
+                                f.bytes.start == r.start
+                                    || f.bytes.end == r.start + '\u{fffc}'.len_utf8()
+                            })
                         {
                             p.composition.quad
                         } else if matches!(r.content, Content::Glue(_)) {
@@ -1502,9 +2079,18 @@ impl PageStyle {
             }
             let next = old.get(i + 1);
             let end = next.map_or(p.text.len(), |next| next.start);
-            if r.face == 2 && next.is_none_or(|n| n.face != 2) {
+            // listings resets the typewriter family before printing its
+            // line number. The following one-em glue marks its right edge.
+            let line_number = p.composition.number_gap.is_some()
+                && next.is_some_and(|n| matches!(n.content, Content::Glue(_)));
+            let mono = p.composition.mono.and_then(|m| m.resize(r.face, design));
+            if r.face == 2
+                && next.is_none_or(|n| n.face != 2)
+                && end + '\u{fffc}'.len_utf8() != p.composition.inline_label_end
+            {
                 // Japanese and Western letters may alternate within a single
                 // emphasis. A change of script does not end the italic group.
+                // A label set in a box ends without an italic correction.
                 p.composition.italic_ends.push(end);
             }
             let mut last = None;
@@ -1535,26 +2121,47 @@ impl PageStyle {
                 let western = roman
                     && (c.is_ascii_graphic()
                         || matches!(c, ' ' | '\u{a0}')
-                        || self.xe > 0 && c == '§'
+                        || (self.xe > 0 || p.composition.lua_skip.is_some()) && c == '§'
+                        || mono.is_none() && super::latin::western_mark(&p.text, byte, c)
                         || super::spacing::western(c))
-                    && c != '\\';
-                let bold = matches!(
-                    role,
-                    Section
-                        | Subsection
-                        | SmallSection
-                        | SummaryTitle
-                        | Chapter
-                        | Sub
-                        | Claim
-                        | Unit
-                        | Headline
-                ) || r.face == 1
-                    || p.composition.contents.is_some_and(|line| line.primary);
-                let id = if western {
+                    && (c != '\\' || mono.is_some());
+                let term = p.composition.term_end.is_some_and(|(end, _)| byte < end);
+                let bold =
+                    term || matches!(
+                        role,
+                        Section
+                            | Subsection
+                            | SmallSection
+                            | SummaryTitle
+                            | Part
+                            | Chapter
+                            | Sub
+                            | Claim
+                            | Unit
+                            | Headline
+                    ) || r.face == 1
+                        || p.composition.contents.is_some_and(|line| line.primary);
+                let id = if line_number && self.extra && western {
+                    if design < 7.5 {
+                        p.composition.tiny_roman.unwrap_or(6)
+                    } else {
+                        4
+                    }
+                } else if let Some(id) = mono.filter(|_| western) {
+                    id
+                } else if western {
                     if self.extra {
                         match role {
-                            _ if p.composition.contents.is_some_and(|line| line.primary) => 10,
+                            _ if term && self.xe == 0 => 10,
+                            _ if p.composition.contents.is_some_and(|line| line.primary) => {
+                                if self.xe > 0 {
+                                    3
+                                } else if p.composition.contents.is_some_and(|line| line.part) {
+                                    8
+                                } else {
+                                    10
+                                }
+                            }
                             Index if ratio == 0.9 => 9,
                             Index => 10,
                             Section | Subsection if self.xe > 0 => 15,
@@ -1562,6 +2169,8 @@ impl PageStyle {
                             Unit if p.composition.first_unit => 15,
                             Unit | Sub | Claim => 7,
                             Subsection if self.columns => 10,
+                            Chapter | Part if design >= 16. => 11,
+                            Section | Subsection if !self.fixed_design && design >= 16. => 11,
                             Section | Subsection => 8,
                             SmallSection => 10,
                             _ if r.face == 2 && p.composition.italic.is_some() => {
@@ -1613,7 +2222,7 @@ impl PageStyle {
                     }
                 } else if self.ipa {
                     if bold || r.face == 10 { 18 } else { 17 }
-                } else if bold {
+                } else if bold || r.face == 10 {
                     1
                 } else {
                     0
@@ -1657,7 +2266,7 @@ impl PageStyle {
         }
         if matches!(
             role,
-            Section | Subsection | SmallSection | Chapter | Title | Subtitle | Author | Date
+            Section | Subsection | SmallSection | Part | Chapter | Title | Subtitle | Author | Date
         ) {
             p.colors.clear();
         }

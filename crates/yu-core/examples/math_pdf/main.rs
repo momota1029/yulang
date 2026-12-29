@@ -1,5 +1,8 @@
 //! Execute the Yulang program on every build, then paint its immutable boxes.
 //! Usage: math_pdf [--session] --html SOURCE.yu OUTPUT.html
+//!        math_pdf --html-series COUNT SOURCE.yu OUTPUT.html
+//!        math_pdf --html-paper SOURCE.yu OUTPUT.json
+//!        math_pdf --html-input SOURCE.yu INPUTS.json OUTPUT.html
 //!        math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]
 //!        math_pdf [--session] [--timings] [--map] --flow SOURCE.yu OUTPUT.pdf
 //!        math_pdf [--session] [--timings] [--map] --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT [--math FILE | --body FILE] ...
@@ -35,7 +38,7 @@ use scene::Scene;
 use std::{env, fs, path::Path};
 use yu_core::effect::nominal::syntax::{
     Prelude,
-    script::{Host, Script},
+    script::{PrintInputs, Script},
 };
 
 // The proof sheet uses a single size. All positions are in thousandths of an em.
@@ -73,6 +76,7 @@ fn layout<'a>(
     source: &Path,
     text: &str,
     args: &mut Vec<String>,
+    metrics: &[i32],
     bodies: &[Vec<u8>],
     mapping: bool,
     timing: &mut Timing,
@@ -83,11 +87,13 @@ fn layout<'a>(
     timing.end("prelude");
     let mut strings = std::collections::BTreeSet::new();
     let diagnostic = |e: yu_core::effect::nominal::syntax::Diagnostic| {
+        let message = e
+            .yumark_body_message(true)
+            .unwrap_or_else(|| format!("{:?}", e.cause));
         format!(
-            "{}:{:?}: {:?}",
+            "{}:{:?}: {message}",
             e.source.as_deref().unwrap_or(source).display(),
-            e.range,
-            e.cause
+            e.range
         )
     };
     let (script, lines) = if let Some(editor) = session {
@@ -109,15 +115,30 @@ fn layout<'a>(
         (&*single.insert(compiled), None)
     };
     timing.end("compile");
+    texts::reference_texts(
+        std::iter::once(text).chain(script.render_sources().iter().map(|s| s.text())),
+        &mut strings,
+    );
     let texts = Texts::prepare_flow(bodies, args, strings, text);
     let mut commands = Vec::new();
+    // Publication mode belongs to print_job, never to std::args.
+    let program_args = match args.as_slice() {
+        [mode, profile] if mode == "--html" && profile == "--paper" => &args[..1],
+        other => other,
+    };
     let (_, boxes) = script
-        .run_with_resources(&mut commands, 65_536, Host::Native, args, |name| {
-            let path = source.with_file_name(name);
-            fs::read_to_string(&path)
-                .map(Into::into)
-                .map_err(|e| format!("resource {}: {e}", path.display()))
-        })
+        .run_with_print_inputs(
+            &mut commands,
+            65_536,
+            program_args,
+            |name| {
+                let path = source.with_file_name(name);
+                fs::read_to_string(&path)
+                    .map(Into::into)
+                    .map_err(|e| format!("resource {}: {e}", path.display()))
+            },
+            PrintInputs::Stream(args, metrics),
+        )
         .map_err(|e| format!("run: {e:?}"))?;
     timing.end("execute");
     let output = flow::resolve(
@@ -154,6 +175,16 @@ fn run() -> Result<(), String> {
     if args.first().is_some_and(|arg| arg == "--session") {
         return session::run(&args[1..]);
     }
+    if let [mode, file, inputs, output] = args.as_slice()
+        && mode == "--html-input"
+    {
+        return html::reader::publish(Path::new(file), Path::new(inputs), Path::new(output));
+    }
+    if let [mode, count, file, output] = args.as_slice()
+        && mode == "--html-series"
+    {
+        return session::series(count, file, output);
+    }
     build(&args, None)
 }
 
@@ -161,27 +192,54 @@ fn build(
     args: &[std::ffi::OsString],
     mut session: Option<&mut session::Editor>,
 ) -> Result<(), String> {
+    let mut samples = String::new();
+    for pass in 0..3 {
+        if let Some(next) = build_pass(args, session.as_deref_mut(), &samples, pass == 2)? {
+            samples = next;
+        } else {
+            return Ok(());
+        }
+    }
+    unreachable!()
+}
+
+fn build_pass(
+    args: &[std::ffi::OsString],
+    mut session: Option<&mut session::Editor>,
+    samples: &str,
+    last: bool,
+) -> Result<Option<String>, String> {
     let mut single = None;
     if let [mode, source, output] = args
-        && mode == "--html"
+        && (mode == "--html" || mode == "--html-paper")
     {
         let input = fs::read_to_string(source).map_err(|e| e.to_string())?;
+        let mut options = vec!["--html".into()];
+        if mode == "--html-paper" {
+            options.push("--paper".into());
+        }
         let rendered = layout(
             Path::new(source),
             &input,
-            &mut vec!["--html".into()],
+            &mut options,
+            &[],
             &[],
             true,
             &mut Timing::default(),
             session.as_deref_mut(),
             &mut single,
         )?;
-        let page = html::render(&rendered, &input, Path::new(source))?;
+        let page = if mode == "--html-paper" {
+            let paper = html::publication(&rendered, &input, Path::new(source))?;
+            serde_json::to_string(&paper).map_err(|e| e.to_string())?
+        } else {
+            html::render(&rendered, &input, Path::new(source))?
+        };
         fs::write(output, page).map_err(|e| e.to_string())?;
         if let Some(editor) = session {
             editor.done(None)?;
         }
-        return Ok(());
+        return Ok(None);
     }
     let timed = args.first().is_some_and(|arg| arg == "--timings");
     let args = &args[usize::from(timed)..];
@@ -248,8 +306,14 @@ fn build(
     let mut timing = Timing::new(timed);
     let mut tables = Vec::new();
     let mut fonts = Vec::new();
+    let mut measured = None;
+    let reuse = flow && math.len() == 1;
     for path in math {
         let data: Data = fs::read(path).map_err(|e| format!("{path:?}: {e}"))?.into();
+        if reuse && let Some(editor) = session.as_deref_mut() {
+            measured = Some(editor.math(path, data, symbols)?);
+            break;
+        }
         let mut table = measure::table(data.as_ref(), symbols, extended)
             .map_err(|e| format!("{path:?}: {e}"))?;
         if extended && let Some(bytes) = fonts::script(Path::new(path).parent()) {
@@ -258,12 +322,22 @@ fn build(
         tables.push(table);
         fonts.push(Font::new(data, 0).ok_or("invalid font")?);
     }
+    let (tables, fonts) = match &measured {
+        Some(m) => (
+            std::slice::from_ref(&m.table),
+            std::slice::from_ref(&m.font),
+        ),
+        None => (tables.as_slice(), fonts.as_slice()),
+    };
     timing.end("math_fonts");
     let text = fs::read_to_string(source).map_err(|e| e.to_string())?;
     let mut args = vec![symbols.to_owned()];
-    args.extend(tables.iter().flat_map(Table::values).map(|n| n.to_string()));
+    let metrics: Vec<_> = tables.iter().flat_map(Table::values).collect();
     if flow {
         args.insert(0, "--flow".to_owned());
+        if !samples.is_empty() {
+            args.splice(1..1, ["--mpages".into(), samples.to_owned()]);
+        }
     }
     timing.end("input");
     let mut bodies = bodies
@@ -277,6 +351,7 @@ fn build(
         Path::new(source),
         &text,
         &mut args,
+        &metrics,
         &bodies,
         flow,
         &mut timing,
@@ -295,8 +370,8 @@ fn build(
     let (scene, pdf) = if flow {
         flow_pdf(
             &mut rendered,
-            &fonts,
-            &tables,
+            fonts,
+            tables,
             bodies,
             flow::Document {
                 path: Path::new(source),
@@ -307,10 +382,13 @@ fn build(
             &mut timing,
         )?
     } else {
-        let scene = Scene::parse(&rendered.commands, &tables, 1_000_000)?;
-        let pdf = paint(&scene, &fonts, &tables)?;
+        let scene = Scene::parse(&rendered.commands, tables, 1_000_000)?;
+        let pdf = paint(&scene, fonts, tables)?;
         (scene, pdf)
     };
+    if flow && !last && scene.math_samples != samples {
+        return Ok(Some(scene.math_samples));
+    }
     fs::write(output, pdf).map_err(|e| e.to_string())?;
     if let Some(editor) = session {
         editor.done(mapping.then_some(map))?;
@@ -323,5 +401,5 @@ fn build(
         scene.node_count(),
         scene.leaves
     );
-    Ok(())
+    Ok(None)
 }

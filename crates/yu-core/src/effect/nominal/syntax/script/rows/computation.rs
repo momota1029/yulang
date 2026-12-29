@@ -116,13 +116,19 @@ impl GraphPlan {
                 Transfer::Copy => dst,
                 Transfer::Remove(keys) => {
                     let r = g.row();
-                    g.residual(r, keys.clone(), dst);
+                    let cut = g.residual(r, keys.clone(), dst);
+                    if g.callback_rows.contains(&from) {
+                        g.callback_rows.insert(cut);
+                    }
                     r
                 }
                 Transfer::Consume(consumer, mask) => {
                     let r = g.row();
                     let target = resolve(g, *consumer);
-                    g.consume(r, target, mask.clone(), dst);
+                    let cut = g.consume(r, target, mask.clone(), dst);
+                    if g.callback_rows.contains(&from) {
+                        g.callback_rows.insert(cut);
+                    }
                     r
                 }
             };

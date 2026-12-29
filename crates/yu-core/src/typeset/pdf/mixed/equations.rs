@@ -22,10 +22,18 @@ impl MathBreak {
 #[derive(Clone, PartialEq)]
 pub(super) struct Equation {
     parts: Vec<(MathBreak, Object)>,
+    // Positions in parts with elastic spacing but no legal line break.
+    joined: Vec<usize>,
     gap: u32,
 }
 
 impl Paragraph {
+    pub(super) fn elastic_display(&self) -> bool {
+        self.slide_format.is_some_and(|s| s.themed())
+            || self.slide_format.is_none() && self.composition.enabled && !self.composition.xe
+            || self.article_ink
+    }
+
     /// One numbered or unnumbered display. Each continuation begins with
     /// its operator. All continuations stay in the same column.
     pub fn breakable_display(
@@ -35,6 +43,25 @@ impl Paragraph {
         gap: u32,
         size: Option<f32>,
     ) -> Result<Self, Error> {
+        Self::spaced_display(whole, first, rest, gap, size, &[])
+    }
+
+    /// A breakable display with unbreakable spaces, as in spaced_inline.
+    /// For example, both gaps in a + b can shrink, but only the gap
+    /// before the plus permits a new row. Indices refer to rest.
+    pub fn spaced_display(
+        whole: Object,
+        first: Object,
+        rest: Vec<(MathBreak, Object)>,
+        gap: u32,
+        size: Option<f32>,
+        joined: &[usize],
+    ) -> Result<Self, Error> {
+        if joined.windows(2).any(|w| w[0] >= w[1])
+            || joined.last().is_some_and(|&i| i >= rest.len())
+        {
+            return Err(Error::Geometry);
+        }
         if first.width == 0 || rest.is_empty() || rest.iter().any(|(_, b)| b.width == 0) {
             return Err(Error::Geometry);
         }
@@ -48,7 +75,8 @@ impl Paragraph {
         let mut parts = Vec::with_capacity(rest.len() + 1);
         parts.push((MathBreak::Relation(0), first));
         parts.extend(rest);
-        p.equation = Some(Box::new(Equation { parts, gap }));
+        let joined = joined.iter().map(|&i| i + 1).collect();
+        p.equation = Some(Box::new(Equation { parts, joined, gap }));
         Ok(p)
     }
 }
@@ -64,8 +92,31 @@ impl Equation {
         self.parts.len()
     }
 
+    fn minimum(&self) -> u64 {
+        self.parts.iter().fold(0u64, |w, (gap, b)| {
+            let fixed = if matches!(gap, MathBreak::Binary(_)) {
+                0
+            } else {
+                gap.space()
+            };
+            w + u64::from(fixed) + u64::from(b.width)
+        })
+    }
+
+    // TeX leaves an unusually wide unnumbered display at the left
+    // margin, after using all the available medium-space shrink. Only
+    // preserve that single row if the entire ink fits on the sheet.
+    pub(super) fn display_measure(&self, room: u32, margin: u32, em: f64) -> u32 {
+        let needed = (self.minimum() as f64 * em / 1000.).ceil() as u32;
+        if needed > room && needed - room <= margin {
+            needed
+        } else {
+            room
+        }
+    }
+
     /// TeX can use the finite shrink of medmuskip before breaking an
-    /// overwide slide formula. Only consume explicit binary-operator gaps.
+    /// overwide formula. Only consume explicit binary-operator gaps.
     /// Keep the glyph boxes, relation spacing and number reserve intact.
     pub(super) fn fit_binary_glue(&self, room: u32, reserve: u64, em: f64) -> Option<Wrapped> {
         let available = u64::from(room).checked_sub(reserve)?;
@@ -110,18 +161,42 @@ impl Equation {
         })
     }
 
-    // Shrinking the whole formula before line breaking defeats its legal
-    // cuts. Only apply the limit imposed by one indivisible part.
-    pub(super) fn max_em(&self, room: f32, last: f32) -> f32 {
-        self.parts
-            .iter()
-            .enumerate()
-            .filter(|(_, (_, b))| b.width > 0)
-            .map(|(i, (_, b))| {
-                let available = if i + 1 == self.len() { last } else { room };
-                (available - 0.02) * 1000. / b.width as f32
+    // Each range is an indivisible group. Inside one group, retain the
+    // exact start positions of the original glyphs for row painting.
+    fn groups(&self) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+        let mut start = 0;
+        let mut joined = self.joined.iter().copied().peekable();
+        std::iter::from_fn(move || {
+            if start == self.len() {
+                return None;
+            }
+            let mut end = start + 1;
+            while joined.next_if_eq(&end).is_some() {
+                end += 1;
+            }
+            let group = start..end;
+            start = end;
+            Some(group)
+        })
+    }
+
+    // Only shrink the glyphs when neither wrapping at legal boundaries
+    // nor using the finite medium spaces on one line can make them fit.
+    pub(super) fn max_em(&self, room: f32, last: f32, elastic: bool) -> f32 {
+        let wrapped = self
+            .groups()
+            .map(|g| {
+                let available = if g.end == self.len() { last } else { room };
+                let width = self.parts[g.clone()].iter().fold(0u64, |w, (gap, b)| {
+                    w + u64::from(gap.space()) + u64::from(b.width)
+                }) - u64::from(self.parts[g.start].0.space());
+                (available - 0.02) * 1000. / width as f32
             })
-            .fold(f32::INFINITY, f32::min)
+            .fold(f32::INFINITY, f32::min);
+        if !elastic {
+            return wrapped;
+        }
+        wrapped.max((last - 0.02) * 1000. / self.minimum() as f32)
     }
 
     // The final row alone shares its measure with the label. Fit in the
@@ -147,10 +222,14 @@ impl Equation {
         if advance(end) <= u64::from(end_room) {
             cuts.push(n);
         } else {
-            // A legal cut precedes every piece except the first. A single
-            // overwide piece therefore witnesses infeasibility.
-            for (i, (_, b)) in self.parts.iter().enumerate() {
-                let w = advance(u64::from(b.width));
+            // Optimize over legal boundaries. Interior elastic gaps are
+            // still necessary for the compact alternative above.
+            let groups = self.groups().collect::<Vec<_>>();
+            let n = groups.len();
+            let span =
+                |i: usize, j: usize| advance(ends[groups[j - 1].end - 1] - starts[groups[i].start]);
+            for i in 0..n {
+                let w = span(i, i + 1);
                 if w > u64::from(room) {
                     return Err(super::typeset::Error::TooWide {
                         paragraph: index,
@@ -172,15 +251,17 @@ impl Equation {
             let mut best = vec![(0usize, 0usize, 0usize, 0u128, Reverse(n)); n + 1];
             let mut right = n;
             for i in (0..n).rev() {
-                let width = |j: usize| advance(ends[j - 1] - starts[i]);
+                let width = |j: usize| span(i, j);
                 let available = |j: usize| u64::from(if j == n { end_room } else { room });
                 while width(right) > available(right) {
                     right -= 1;
                 }
                 let score = |j: usize| {
                     let (rows, ordinary, binary, cost, _) = best[j];
-                    let normal = j < n && !matches!(self.parts[j].0, MathBreak::Wide(_));
-                    let bin = j < n && matches!(self.parts[j].0, MathBreak::Binary(_));
+                    let normal =
+                        j < n && !matches!(self.parts[groups[j].start].0, MathBreak::Wide(_));
+                    let bin =
+                        j < n && matches!(self.parts[groups[j].start].0, MathBreak::Binary(_));
                     (
                         rows + 1,
                         ordinary + usize::from(normal),
@@ -201,7 +282,7 @@ impl Equation {
             let mut i = 0;
             while i < n {
                 i = best[i].4.0;
-                cuts.push(i);
+                cuts.push(groups[i - 1].end);
             }
         }
         let mut rows = Vec::with_capacity(cuts.len());
@@ -279,7 +360,29 @@ mod tests {
                 )
             })
             .collect();
-        Equation { parts, gap: 2 }
+        Equation {
+            parts,
+            joined: vec![],
+            gap: 2,
+        }
+    }
+
+    #[test]
+    fn a_wide_display_can_use_only_the_available_outer_margin() {
+        let eq = example(0);
+        // Eleven units of ink and five relation spaces. The display
+        // cannot borrow a single extra unit beyond the allowed margin.
+        assert_eq!(eq.display_measure(12, 4, 1000.), 16);
+        assert_eq!(eq.display_measure(12, 3, 1000.), 12);
+        assert_eq!(eq.display_measure(16, 5, 1000.), 16);
+        assert_eq!(eq.display_measure(16, 1, 1000.01), 17);
+        assert_eq!(eq.display_measure(16, 0, 1000.01), 16);
+        // Prefer all finite shrink before using any extra margin.
+        let elastic = example(usize::MAX);
+        assert_eq!(elastic.display_measure(9, 5, 1000.), 11);
+        let row = elastic.fit_binary_glue(11, 0, 1000.).unwrap();
+        assert_eq!(row.envelope.width, 11);
+        assert_eq!(row.offsets[0].last(), Some(&(5, 9)));
     }
 
     #[test]
@@ -300,6 +403,46 @@ mod tests {
     }
 
     #[test]
+    fn both_sides_of_an_operator_can_shrink_but_only_one_can_break() {
+        let mut eq = example(0);
+        eq.parts.truncate(3);
+        eq.parts[0].1.width = 5;
+        eq.parts[1].1.width = 2;
+        eq.parts[2].1.width = 5;
+        eq.parts[1].0 = MathBreak::Binary(2);
+        eq.parts[2].0 = MathBreak::Binary(2);
+        eq.joined = vec![2];
+        let fit = eq.fit_binary_glue(16, 2, 1000.).unwrap();
+        assert_eq!(fit.offsets, [vec![(0, 0), (1, 6), (2, 9)]]);
+        assert_eq!(fit.envelope.width, 14);
+        assert!(eq.fit_binary_glue(12, 0, 1000.).is_some());
+        assert!(eq.fit_binary_glue(11, 0, 1000.).is_none());
+        assert_eq!(
+            eq.layout(10, 0, 1000., 0).unwrap().offsets,
+            [vec![(0, 0)], vec![(1, 0), (2, 4)]]
+        );
+        assert!(eq.layout(8, 0, 1000., 0).is_err());
+        assert!(eq.layout(12, 4, 1000., 0).is_err());
+        assert!((eq.max_em(10.02, 9.02, true) - 1000.).abs() < 0.01);
+        let mut unbreakable = eq.clone();
+        unbreakable.joined = vec![1, 2];
+        assert!((unbreakable.max_em(12.02, 12.02, true) - 1000.).abs() < 0.01);
+        assert!((unbreakable.max_em(12.02, 12.02, false) - 750.).abs() < 0.01);
+
+        let whole = Object {
+            width: 16,
+            ..eq.parts[0].1
+        };
+        let make = |joins: &[usize]| {
+            Paragraph::spaced_display(whole, eq.parts[0].1, eq.parts[1..].to_vec(), 2, None, joins)
+        };
+        assert!(make(&[1]).is_ok());
+        for invalid in [&[2][..], &[1, 0], &[0, 0]] {
+            assert!(make(invalid).is_err());
+        }
+    }
+
+    #[test]
     fn prefer_a_wide_gap_over_a_better_balanced_operator_break() {
         let mut eq = example(0);
         eq.parts.truncate(3);
@@ -317,52 +460,61 @@ mod tests {
     #[test]
     fn compare_all_partitions_including_number_clearance() {
         for mask in (0..64).step_by(2) {
-            let eq = example(mask);
-            for width in 2u32..=24 {
-                for reserve in 0..=3 {
-                    let expected = (0..32)
-                        .filter_map(|bits| {
-                            let mut lengths = Vec::new();
-                            let mut cost = 0;
-                            let mut binaries = 0;
-                            let mut used = 0;
-                            for (i, &(kind, b)) in eq.parts.iter().enumerate() {
-                                if used > 0 {
-                                    used += kind.space();
-                                }
-                                used += b.width;
-                                if i == 5 || bits & (1 << i) != 0 {
-                                    let slack = width
-                                        .checked_sub(used + if i == 5 { reserve } else { 0 })?;
-                                    cost += slack * slack;
-                                    lengths.push(Reverse(i + 1));
-                                    if i < 5 && matches!(eq.parts[i + 1].0, MathBreak::Binary(_)) {
-                                        binaries += 1;
+            let mut eq = example(mask);
+            // Exhaustive partition oracle for both ordinary and joined cuts.
+            for joined in [vec![], vec![1, 3, 4], vec![2, 5], vec![1, 2, 3, 4, 5]] {
+                eq.joined = joined;
+                for width in 2u32..=24 {
+                    for reserve in 0..=3 {
+                        let expected = (0..32)
+                            .filter_map(|bits| {
+                                let mut lengths = Vec::new();
+                                let mut cost = 0;
+                                let mut binaries = 0;
+                                let mut used = 0;
+                                for (i, &(kind, b)) in eq.parts.iter().enumerate() {
+                                    if used > 0 {
+                                        used += kind.space();
                                     }
-                                    used = 0;
+                                    used += b.width;
+                                    if i == 5 || bits & (1 << i) != 0 {
+                                        if eq.joined.contains(&(i + 1)) {
+                                            return None;
+                                        }
+                                        let slack = width
+                                            .checked_sub(used + if i == 5 { reserve } else { 0 })?;
+                                        cost += slack * slack;
+                                        lengths.push(Reverse(i + 1));
+                                        if i < 5
+                                            && matches!(eq.parts[i + 1].0, MathBreak::Binary(_))
+                                        {
+                                            binaries += 1;
+                                        }
+                                        used = 0;
+                                    }
                                 }
-                            }
-                            Some((lengths.len(), binaries, cost, lengths))
-                        })
-                        .min()
-                        .map(|(_, _, _, cuts)| cuts);
-                    let actual = eq
-                        .layout(width, u64::from(reserve), 1000., 0)
-                        .ok()
-                        .map(|w| {
-                            let mut n = 0;
-                            assert_eq!(w.rows.last().unwrap().1, 0);
-                            assert_eq!(w.envelope.up, 3 + 6 * (w.rows.len() as u32 - 1));
-                            w.offsets
-                                .iter()
-                                .map(|row| {
-                                    assert_eq!(row[0], (n, 0));
-                                    n += row.len();
-                                    Reverse(n)
-                                })
-                                .collect::<Vec<_>>()
-                        });
-                    assert_eq!(actual, expected, "{mask} {width} {reserve}");
+                                Some((lengths.len(), binaries, cost, lengths))
+                            })
+                            .min()
+                            .map(|(_, _, _, cuts)| cuts);
+                        let actual = eq
+                            .layout(width, u64::from(reserve), 1000., 0)
+                            .ok()
+                            .map(|w| {
+                                let mut n = 0;
+                                assert_eq!(w.rows.last().unwrap().1, 0);
+                                assert_eq!(w.envelope.up, 3 + 6 * (w.rows.len() as u32 - 1));
+                                w.offsets
+                                    .iter()
+                                    .map(|row| {
+                                        assert_eq!(row[0], (n, 0));
+                                        n += row.len();
+                                        Reverse(n)
+                                    })
+                                    .collect::<Vec<_>>()
+                            });
+                        assert_eq!(actual, expected, "{mask} {width} {reserve} {:?}", eq.joined);
+                    }
                 }
             }
         }

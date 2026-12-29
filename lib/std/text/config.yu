@@ -1,5 +1,5 @@
--- Simple key/value files, following Yulang2 std::text::config.
--- Keep entries in source order. Reopening a section preserves its keys.
+// Simple key/value files, following Yulang2 std::text::config.
+-- 設定ファイルのキーと値を入力順に保持する。同じ節を開き直しても前のキーは残る。
 pub struct section { name: str, entries: list (str, str) }
 
 pub type config with:

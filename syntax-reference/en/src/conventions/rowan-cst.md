@@ -1,6 +1,6 @@
 # Rowan CST notation
 
-This page defines the notation and source-ownership conventions for Yulang's
+This page defines the notation and source-ownership conventions for Yuami's
 lossless Rowan CST. It applies to the accepted `syntax-v0` grammar and direct
 Rowan topology. It is a reference convention, not an implementation history.
 

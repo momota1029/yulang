@@ -191,6 +191,7 @@ pub(super) fn verify(
         let pair = |a: &str, b: &str| original.starts_with(a) && original.ends_with(b);
         let markers = match f.kind.as_str() {
             "inline" => pair("$", "$") && !original.starts_with("$$") || pair(r"\(", r"\)"),
+            "subequations" => pair(r"\begin{subequations}", r"\end{subequations}"),
             "display" => {
                 pair("$$", "$$") || pair(r"\[", r"\]") || pair(r"\begin{align*}", r"\end{align*}")
             }
@@ -210,6 +211,7 @@ pub(super) fn verify(
             if !output.starts_with(marker)
                 || !output.ends_with(marker)
                 || f.kind == "inline" && output.starts_with("$$")
+                || f.kind == "subequations" && !output.starts_with("$$::")
             {
                 return Err("invalid Yumark formula delimiters");
             }

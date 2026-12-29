@@ -1,5 +1,6 @@
 //! The two spellings of §6.2 differ only in the implicit receiver
 //! and the names of its parameters. Both install the same dictionary.
+use super::super::super::aliases::{after_path, atomic, ungroup_source};
 use super::*;
 
 fn column(ty: ResultType, variables: &HashMap<String, usize>, head: &Node) -> Check<Column> {
@@ -27,7 +28,7 @@ fn projection(
 
 fn parameters(ty: &Node, fields: &Shape) -> Check<HashMap<String, usize>> {
     let mut vars = HashMap::new();
-    for arg in ty.children() {
+    for arg in after_path(ty) {
         if arg.kind() != K::TypeApplyArgument {
             return Err(unsupported(&arg));
         }
@@ -126,7 +127,17 @@ impl Catalog {
             }
         }
         let mut rows = vec![false; fields.vars.len()];
-        let applied = !fields.applied_enums.is_empty()
+        let recursive = fields.named_struct
+            && fields.types.values().any(|ty| {
+                ty.descendants().any(|n| {
+                    n.kind() == K::TypeExpression
+                        && plain_identifier(&n) == Some(owner.rsplit("::").next().unwrap_or(owner))
+                })
+            });
+        // The current declaration has no entry in applied_structs yet.
+        // Still carry its parameter slots through children and projection.
+        let applied = (recursive && !fields.vars.is_empty())
+            || !fields.applied_enums.is_empty()
             || !fields.applied_structs.is_empty()
             || (!fields.vars.is_empty() && fields.types.values().any(kinds::applied));
         for (inner, slots) in fields.applied_structs.values() {
@@ -170,13 +181,7 @@ impl Catalog {
                 id,
                 fold: None,
                 arity: fields.vars.len(),
-                recursive: fields.named_struct
-                    && fields.types.values().any(|ty| {
-                        ty.descendants().any(|n| {
-                            n.kind() == K::TypeExpression
-                                && plain_identifier(&n).is_some_and(|k| k == owner)
-                        })
-                    }),
+                recursive,
                 rows,
                 arrows,
                 applied,
@@ -200,7 +205,7 @@ impl Catalog {
     // Map the fresh variables by position, never by spelling.
     pub(in super::super) fn implement(
         &mut self,
-        shapes: &HashMap<String, Rc<Shape>>,
+        shapes: &Shapes,
         node: &Node,
         effects: &effects::Catalog,
     ) -> Check<()> {
@@ -216,10 +221,17 @@ impl Catalog {
                 children(node, [K::TypeExpression, K::ImplDescription, kind])
         {
             let head = one(&description, K::TypeExpression)?;
-            (head, Some(ty), Vec::new(), block)
+            (head, Some(ty), Vec::new(), Some(block))
+        } else if let Ok(head) = one(node, K::TypeExpression)
+            && self
+                .roles
+                .get(&identifier(&head)?)
+                .is_some_and(|r| !r.defaults.is_empty())
+        {
+            (head, None, Vec::new(), None)
         } else {
             let (head, clauses, block) = conditions::parts(node)?;
-            (head, None, clauses, block)
+            (head, None, clauses, Some(block))
         };
         let role = identifier(&head)?;
         self.open_display(&role);
@@ -229,10 +241,12 @@ impl Catalog {
                 None => one(&one(&head, K::TypeApplyArgument)?, K::TypeExpression)?,
                 _ => return Err(unsupported(&head)),
             };
-            if !clauses.is_empty() || ty.first_child().is_some() {
+            if !clauses.is_empty() || !atomic(&ty) {
                 return Err(unsupported(&head));
             }
-            self.type_roles.collect(role, identifier(&ty)?, head, block);
+            let owner = self.owner_name(&ty)?;
+            self.type_roles
+                .collect(role, owner, head, block.ok_or_else(|| unsupported(node))?);
             return Ok(());
         }
         if self
@@ -245,11 +259,20 @@ impl Catalog {
                 Some(_) => return Err(unsupported(&head)),
                 None => roles::inputs(&head)?,
             };
-            let (mut ty, named) = inputs;
-            if let Ok(group) = one(&ty, K::ParenthesizedTypeGroup) {
-                ty = one(&group, K::TypeExpression)?;
+            let (ty, named) = inputs;
+            let ty = ungroup_source(ty);
+            let ty = self.aliases.declared_at(&ty).unwrap_or(ty);
+            if let Ok(row) = one(&ty, K::NamedRecordType) {
+                let (key, vars) = receivers::record_head(&row)?;
+                return self.install_unary(
+                    (&head, block.as_ref(), clauses),
+                    effects,
+                    key,
+                    &vars,
+                    named,
+                );
             }
-            let owner = identifier(&ty)?;
+            let owner = self.owner_name(&ty)?;
             if self.standard_display && role == "Display" && !shapes.contains_key(&owner) {
                 return Err(unsupported(&ty));
             }
@@ -272,8 +295,15 @@ impl Catalog {
                     HashMap::new(),
                 )
             };
-            return self.install_unary((&head, &block, clauses), effects, key, &vars, named);
+            return self.install_unary(
+                (&head, block.as_ref(), clauses),
+                effects,
+                key,
+                &vars,
+                named,
+            );
         }
+        let block = block.ok_or_else(|| unsupported(node))?;
         let mut args = head.children();
         let mut ty = if let Some(ty) = receiver {
             ty
@@ -287,7 +317,8 @@ impl Catalog {
         if let Ok(group) = one(&ty, K::ParenthesizedTypeGroup) {
             ty = one(&group, K::TypeExpression)?;
         }
-        let owner = identifier(&ty)?;
+        ty = self.aliases.declared_at(&ty).unwrap_or(ty);
+        let owner = self.owner_name(&ty)?;
         if self.standard_eq(&role)
             && (owner == "list"
                 || owner == "opt" && self.option_owner.is_some() && !shapes.contains_key(&owner))
@@ -297,6 +328,20 @@ impl Catalog {
             // head. A written specialization cannot silently replace it.
             one(&one(&ty, K::TypeApplyArgument)?, K::TypeExpression)?;
             return Err(error(&block, Cause::Ambiguous("Eq".into())));
+        }
+        if !shapes.contains_key(&owner)
+            && let Ok(base) = primitive(&self.aliases, &ty)
+            && let Some(arg) = args.next().filter(|n| n.kind() == K::TypeApplyArgument)
+            && args.next().is_none()
+        {
+            return self.install_ready(
+                base.name(),
+                Keyed::Scalar(base),
+                &HashMap::new(),
+                (&head, &block, clauses),
+                effects,
+                (one(&arg, K::TypeExpression)?, None),
+            );
         }
         let fields = shapes
             .get(&owner)
@@ -355,7 +400,13 @@ impl Catalog {
                 return Err(unsupported(&head));
             }
             let key = ReceiverKey::Nominal(self.layouts[owner].id, owner.into());
-            return self.install_unary((&head, &block, clauses), effects, key, &fields.vars, None);
+            return self.install_unary(
+                (&head, Some(&block), clauses),
+                effects,
+                key,
+                &fields.vars,
+                None,
+            );
         }
         if self.standard_eq(&name) && head.first_child().is_none() {
             return self.install_equality(owner, &fields.vars, clauses, &block);
@@ -407,10 +458,10 @@ impl Catalog {
         }
         self.install_ready(
             owner,
-            fields,
+            Keyed::Record(fields),
             vars,
             (head, block, clauses),
-            (effects, None),
+            effects,
             input,
         )
     }
@@ -418,13 +469,10 @@ impl Catalog {
     pub(super) fn install_ready(
         &mut self,
         owner: &str,
-        fields: &Shape,
+        target: Keyed<&Shape>,
         vars: &HashMap<String, usize>,
         (head, block, mut clauses): (&Node, &Node, Vec<Node>),
-        (effects, scope): (
-            &effects::Catalog,
-            Option<&super::super::super::modules::Link>,
-        ),
+        effects: &effects::Catalog,
         (input, named): (Node, Option<Node>),
     ) -> Check<()> {
         let name = identifier(head)?;
@@ -436,6 +484,7 @@ impl Catalog {
                 Role {
                     parents: Default::default(),
                     methods: HashMap::from([("index".into(), Contract::default())]),
+                    defaults: Vec::new(),
                     signature: Arc::new(Signature {
                         id: INDEX,
                         name: name.clone(),
@@ -463,14 +512,9 @@ impl Catalog {
             .and_then(|group| one(&group, K::TypeExpression))
             .unwrap_or(input);
         let key = if let Ok(arg) = one(&input, K::TypeApplyArgument) {
-            let name = identifier(&input)?;
-            let owner = match scope {
-                Some(link) => link.imported_structure(&name, &input)?.unwrap_or(&name),
-                None => &name,
-            };
             let layout = self
                 .layouts
-                .get(owner)
+                .get(&self.owner_name(&input)?)
                 .filter(|l| {
                     l.arity == 1
                         && l.in_list(0)
@@ -523,7 +567,8 @@ impl Catalog {
             // The direct projection shortcut only knows scalar and
             // parameter columns. Check structural results in the same
             // graph as every other method body.
-            if let Some([_, field]) = projection
+            if let Keyed::Record(fields) = target
+                && let Some([_, field]) = projection
                 && !declared.wrapper.as_ref().is_some_and(|c| c.arity > 1)
                 && let Output::Direct(_) = output
             {
@@ -547,7 +592,11 @@ impl Catalog {
                     receiver,
                     argument,
                     second: None,
-                    input: Input::Key(key),
+                    input: match target {
+                        Keyed::Record(_) => Input::Key(key),
+                        Keyed::Scalar(base) => Input::ScalarKey(base, key),
+                    },
+                    receiver_input: false,
                     ordinary: None,
                     wrapper: declared.wrapper.clone(),
                     output,
@@ -573,21 +622,26 @@ impl Catalog {
         if bodies.len() != role.methods.len() {
             return Err(error(head, Cause::InvalidConstruction));
         }
-        let layout = self
-            .layouts
-            .get_mut(owner)
-            .ok_or_else(|| error(head, Cause::Unknown(owner.to_owned())))?;
-        let layout = Arc::make_mut(layout);
-        if role.signature.projection.is_some() {
-            let ty = match output {
-                Output::Direct(Column::Fixed(b)) => Upper::Scalar(b),
-                Output::Nominal(id) => Upper::Nominal(id),
-                _ => return Err(unsupported(head)),
-            };
-            layout.projected.insert(role.signature.id, ty);
-        }
-        layout
-            .entries
+        let entries = match target {
+            Keyed::Record(_) => {
+                let layout = self
+                    .layouts
+                    .get_mut(owner)
+                    .ok_or_else(|| error(head, Cause::Unknown(owner.to_owned())))?;
+                let layout = Arc::make_mut(layout);
+                if role.signature.projection.is_some() {
+                    let ty = match output {
+                        Output::Direct(Column::Fixed(b)) => Upper::Scalar(b),
+                        Output::Nominal(id) => Upper::Nominal(id),
+                        _ => return Err(unsupported(head)),
+                    };
+                    layout.projected.insert(role.signature.id, ty);
+                }
+                &mut layout.entries
+            }
+            Keyed::Scalar(base) => self.scalar_methods.entries(base),
+        };
+        entries
             .entry((role.signature.id, key))
             .and_modify(|slot| *slot = None)
             .or_insert(Some(Dictionary {
@@ -614,6 +668,9 @@ impl Role {
         if !catalog.results.is_empty() {
             members.retain(|(pat, _)| result_members::has_receiver(pat));
         }
+        if !self.defaults.is_empty() {
+            defaults::supply(&self.defaults, &mut members)?;
+        }
         let rows = self
             .signature
             .bind_rows(effects, head, &mut outputs, &conditions.rows)?;
@@ -638,9 +695,28 @@ impl Role {
             if &label != output {
                 return Err(error(&ty, Cause::Unknown(label)));
             }
-            let ty = one(&ty, K::TypeExpression)?;
+            let ty = ungroup_source(one(&ty, K::TypeExpression)?);
+            let ty = if atomic(&ty) {
+                catalog.aliases.plain_at(&ty).unwrap_or(ty)
+            } else {
+                ty
+            };
             if let Some(id) = catalog.nominal_key(&ty)? {
                 Output::Nominal(id)
+            } else if self.signature.unary.is_some()
+                && let Ok(name) = catalog.owner_name(&ty)
+                && matches!(name.as_str(), "array" | "list")
+                && !catalog.layouts.contains_key(&name)
+            {
+                let arg = one(&ty, K::TypeApplyArgument)?;
+                let item = ungroup_source(one(&arg, K::TypeExpression)?);
+                let base = primitive(&catalog.aliases, &item)?;
+                let kind = if name == "array" {
+                    arrays::Container::Array
+                } else {
+                    arrays::Container::List
+                };
+                Output::Sequence(kind, base)
             } else {
                 projection(
                     result_type(&catalog.aliases, &ty)?,
@@ -662,7 +738,7 @@ impl Role {
 impl Catalog {
     fn install_unary(
         &mut self,
-        (head, block, clauses): (&Node, &Node, Vec<Node>),
+        (head, block, clauses): (&Node, Option<&Node>, Vec<Node>),
         effects: &effects::Catalog,
         input: ReceiverKey,
         vars: &HashMap<String, usize>,
@@ -680,6 +756,7 @@ impl Catalog {
             {
                 return Err(unsupported(head));
             }
+            let block = block.ok_or_else(|| unsupported(head))?;
             self.type_roles
                 .pairs
                 .push((head.clone(), block.clone(), input));
@@ -690,16 +767,19 @@ impl Catalog {
 
     pub(super) fn install_unary_ready(
         &mut self,
-        (head, block, mut clauses): (&Node, &Node, Vec<Node>),
+        (head, block, mut clauses): (&Node, Option<&Node>, Vec<Node>),
         effects: &effects::Catalog,
         input: ReceiverKey,
         vars: &HashMap<String, usize>,
         named: Option<Node>,
         projected: Option<Output>,
     ) -> Check<()> {
-        let mut statements = acts::statements(block).peekable();
+        let mut statements = block.into_iter().flat_map(acts::statements).peekable();
         while let Some(c) = statements.next_if(|s| s.kind() == K::WhereClause) {
             clauses.push(c);
+        }
+        if matches!(input, ReceiverKey::Record(_)) && !clauses.is_empty() {
+            return Err(unsupported(head));
         }
         let conditions =
             conditions::Conditions::read(self, effects, vars, clauses.into_iter(), head, None)?;
@@ -743,7 +823,7 @@ impl Catalog {
                 None
             };
             let argument = match (
-                declared.ordinary.is_some() || declared.projected_pair,
+                declared.ordinary.is_some() || declared.receiver_input || declared.projected_pair,
                 parts.next(),
             ) {
                 (false, None) => "_".into(),
@@ -767,20 +847,42 @@ impl Catalog {
             }
             let site = MemberSite::read(&method).ok_or_else(|| unsupported(&method))?;
             methods.push((site, self.bodies.len()));
-            let result = declared
-                .value
-                .map(|b| Output::Direct(Column::Fixed(b)))
-                .or(output)
-                .ok_or_else(|| unsupported(head))?;
+            if matches!(input, ReceiverKey::Record(_))
+                && (declared.receiver_result || declared.receiver_input)
+            {
+                return Err(unsupported(head));
+            }
+            let result = if declared.receiver_result {
+                match input {
+                    ReceiverKey::Scalar(b) => Output::Direct(Column::Fixed(b)),
+                    _ => Output::Receiver,
+                }
+            } else {
+                declared
+                    .value
+                    .map(|b| Output::Direct(Column::Fixed(b)))
+                    .or(output)
+                    .ok_or_else(|| unsupported(head))?
+            };
+            // Keep the usual numeric conversions in both machines. A
+            // parameterized receiver instead shares the complete value.
+            let ordinary = match input {
+                ReceiverKey::Scalar(b) if declared.receiver_input => {
+                    Some(Rc::new(effects::MethodArgument::scalar(b)))
+                }
+                _ => declared.ordinary.clone(),
+            };
             self.bodies.push(Rc::new(Body {
                 owner: input.name().into(),
                 receiver,
                 argument,
                 second,
-                ordinary: declared.ordinary.clone(),
+                receiver_input: declared.receiver_input && ordinary.is_none(),
+                ordinary,
                 input: match input {
                     ReceiverKey::Scalar(b) => Input::Receiver(b),
                     ReceiverKey::List(element) => Input::List(element),
+                    ReceiverKey::Record(ref names) => Input::Record(names.clone()),
                     ReceiverKey::Nominal(..) => Input::Nominal,
                 },
                 wrapper: None,

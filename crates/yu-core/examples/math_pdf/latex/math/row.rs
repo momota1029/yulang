@@ -1,6 +1,12 @@
 use super::{Element, Tex, children, render};
 
 pub(super) fn typeset(n: Element<'_>, items: &[Element<'_>]) -> Tex {
+    if items.len() > 1
+        && alphabet_group(n)
+        && let Some(word) = super::symbols::alphabet(items)
+    {
+        return Ok(word);
+    }
     if let Some(level @ ("1" | "2")) = n.attribute("scriptlevel") {
         let style = if level == "1" {
             "scriptstyle"
@@ -36,6 +42,24 @@ pub(super) fn typeset(n: Element<'_>, items: &[Element<'_>]) -> Tex {
     })
 }
 
+// A formula, fraction operand or fenced expression already supplies a
+// row of its own. Keep separate variables in those rows separate. A
+// scripted nucleus, on the other hand, is the atom before the script.
+fn alphabet_group(n: Element<'_>) -> bool {
+    if !n.has_tag_name("mrow") || n.attributes().len() != 0 {
+        return false;
+    }
+    let Some(parent) = n.parent_element() else {
+        return false;
+    };
+    match parent.tag_name().name() {
+        "mrow" => !matches!((n.prev_sibling_element(), n.next_sibling_element()),
+            (Some(left), Some(right)) if delimiters(left, right).is_some()),
+        "msub" | "msup" | "msubsup" => n.prev_sibling_element().is_none(),
+        _ => false,
+    }
+}
+
 pub(super) fn fraction(n: Element<'_>, style: &str, choose: bool) -> Tex {
     let parts = children(n);
     let name = if choose {
@@ -58,8 +82,20 @@ pub(super) fn sequence(items: &[Element<'_>]) -> Tex {
     let mut out = String::new();
     for (i, &item) in items.iter().enumerate() {
         let value = render(item)?;
-        let argument = i > 0 && items[i - 1].has_tag_name("mi") && item.has_tag_name("mrow");
-        if !out.is_empty() && !(argument && value.starts_with('(')) {
+        let argument = i > 0
+            && item.has_tag_name("mrow")
+            && matches!(
+                items[i - 1].tag_name().name(),
+                "mi" | "msub" | "msup" | "msubsup"
+            );
+        // Punctuation already terminates a TeX control word. Preserve
+        // its atom class, but write f(x, y) and 1.25 as ordinary source.
+        let punctuation = item.has_tag_name("mo") && matches!(value.as_str(), "," | ";" | ".");
+        let digits = i > 0
+            && item.has_tag_name("mn")
+            && (items[i - 1].has_tag_name("mn")
+                || i >= 2 && fence(items[i - 1]) == "." && items[i - 2].has_tag_name("mn"));
+        if !out.is_empty() && !punctuation && !digits && !(argument && value.starts_with('(')) {
             out.push(' ');
         }
         // A \left ... \right pair is Inner. At a function call this
@@ -87,19 +123,41 @@ fn fence(n: Element<'_>) -> &str {
 // require scalable delimiters, including when nested in a subexpression.
 // An ordinary accent on a variable does not require larger surrounding
 // fences. The accent itself may stretch horizontally to fit its base.
+// An overline adds rule thickness and clearance above the whole box.
 fn ordinary_accent(n: Element<'_>) -> bool {
     n.has_tag_name("mover")
         && n.attribute("accent") == Some("true")
         && n.last_element_child().is_some_and(|a| {
             matches!(
                 a.text(),
-                Some("\u{302}" | "\u{303}" | "‾" | "¯" | "˙" | "¨")
+                Some(
+                    "\u{302}"
+                        | "\u{303}"
+                        | "\u{304}"
+                        | "\u{20d7}"
+                        | "¯"
+                        | "˙"
+                        | "¨"
+                        | "\u{30c}"
+                        | "\u{301}"
+                        | "\u{300}"
+                        | "\u{307}"
+                        | "\u{308}"
+                        | "\u{20db}"
+                        | "\u{20dc}"
+                        | "\u{306}"
+                        | "\u{30a}"
+                )
             )
         })
 }
 
-fn needs_height(n: Element<'_>) -> bool {
-    n.descendants()
+fn needs_height(items: &[Element<'_>]) -> bool {
+    let mut powers = 0;
+    let mut compound = false;
+    items
+        .iter()
+        .flat_map(|n| n.descendants())
         .filter(Element::is_element)
         .filter(|part| {
             !ordinary_accent(*part)
@@ -111,6 +169,20 @@ fn needs_height(n: Element<'_>) -> bool {
         .any(|part| match part.tag_name().name() {
             "mtable" | "mroot" | "msqrt" | "mfrac" | "munder" | "mover" | "munderover"
             | "menclose" => true,
+            // The TeX importer already wraps ordinary marks in fixed()
+            // around iterated powers and products with compound powers.
+            // Their unmarked counterparts must retain the scalable pair.
+            // A single f(x^2) or a sum of squares stays a short call.
+            "msup" | "msubsup" => {
+                powers += 1;
+                compound |= part.last_element_child().is_some_and(|n| {
+                    n.has_tag_name("msup")
+                        || n.has_tag_name("msubsup")
+                        || n.has_tag_name("mrow")
+                            && n.children().filter(Element::is_element).nth(1).is_some()
+                });
+                compound && powers > 1
+            }
             "mo" => {
                 part.has_attribute("minsize")
                     || part.attribute("stretchy") == Some("true")
@@ -174,10 +246,50 @@ pub(super) fn plain_fences(base: Element<'_>) -> bool {
     let items = children(base);
     match items.as_slice() {
         [child] => plain_fences(*child),
-        [left, .., right] => {
-            delimiters(*left, *right).is_some() && (fixed(*left, *right) || !needs_height(base))
+        [left, middle @ .., right] => {
+            delimiters(*left, *right).is_some() && (fixed(*left, *right) || !needs_height(middle))
         }
         _ => false,
+    }
+}
+
+// Literal bars may be siblings in a flat row. In |x| ≤ √n |y| the root
+// belongs to neither pair. Treating the outermost bars as a single fence
+// would stretch them and prevent TeX from breaking at the relation.
+fn separate_bars(items: &[Element<'_>], bar: &str) -> Option<Vec<(usize, usize)>> {
+    let mut bars = items.iter().enumerate().filter_map(|(i, &item)| {
+        (fence(item) == bar && !item.has_attribute("stretchy")).then_some(i)
+    });
+    if bars.next()? != 0 {
+        return None;
+    }
+    let mut start = 0;
+    let mut parts = Vec::new();
+    loop {
+        let end = bars.next()?;
+        if end <= start + 1 {
+            return None;
+        }
+        if end + 1 == items.len() {
+            if parts.is_empty() {
+                return None;
+            }
+            parts.push((start, end));
+            return Some(parts);
+        }
+        let next = bars.next()?;
+        // A bar inside a set or nested absolute value need not close
+        // the surrounding pair. Only split at unambiguous separators.
+        if next > end + 1
+            && !matches!(
+                fence(items[end + 1]),
+                "=" | "≤" | "≥" | "<" | ">" | "≠" | "≈" | "+" | "−" | "-" | "·" | "×" | ","
+            )
+        {
+            return None;
+        }
+        parts.push((start, end));
+        start = next;
     }
 }
 
@@ -204,6 +316,20 @@ fn fenced(items: &[Element<'_>]) -> Tex {
     let Some((l, r, env)) = delimiters(*left, *right) else {
         return sequence(items);
     };
+    if matches!(fence(*left), "|" | "‖")
+        && let Some(parts) = separate_bars(items, fence(*left))
+    {
+        let mut out = Vec::new();
+        let mut cursor = 0;
+        for (start, end) in parts {
+            if start > cursor {
+                out.push(sequence(&items[cursor..start])?);
+            }
+            out.push(fenced(&items[start..=end])?);
+            cursor = end + 1;
+        }
+        return Ok(out.join(" "));
+    }
     if let [table] = middle
         && !env.is_empty()
         && table.has_tag_name("mtable")
@@ -216,7 +342,7 @@ fn fenced(items: &[Element<'_>]) -> Tex {
     if [*left, *right]
         .into_iter()
         .any(|n| n.attribute("stretchy") == Some("true"))
-        || !fixed(*left, *right) && middle.iter().copied().any(needs_height)
+        || !fixed(*left, *right) && needs_height(middle)
     {
         return Ok(format!("\\left{l} {body} \\right{r}"));
     }
@@ -257,7 +383,7 @@ pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) ->
                 sequence(&content)?
             };
             if n.attribute("columnalign") == Some("right left") {
-                if text.is_empty() || cell.has_attribute("columnspan") {
+                if (text.is_empty() && columns != 0) || cell.has_attribute("columnspan") {
                     return Err("invalid aligned cell".into());
                 }
                 // The relation in the right cell needs to retain its class.
@@ -282,7 +408,11 @@ pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) ->
         if columns == 0 || *width.get_or_insert(columns) != columns {
             return Err("empty or unequal matrix row lengths".into());
         }
-        rows.push(values.join(" & "));
+        rows.push(if values[0].is_empty() && values.len() == 2 {
+            format!("& {}", values[1])
+        } else {
+            values.join(" & ")
+        });
     }
     let width = width.ok_or("empty MathML matrix")?;
     if let Some(spec) = n.attribute("data-array") {
@@ -311,8 +441,8 @@ pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) ->
         tex.push_str(r"\end{array}");
         return Ok(tex);
     }
-    let body = rows.join(" \\\\ ");
     if n.attribute("scriptlevel") == Some("1") {
+        let body = rows.join(" \\\\ ");
         if width != 1 || env == "cases" {
             return Err("substack requires a single column".into());
         }
@@ -322,6 +452,15 @@ pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) ->
             _ => Err("invalid script alignment".into()),
         };
     }
+    // Inside a display, keep the rows of each nested matrix or
+    // cases environment on separate source lines. The document writer
+    // applies the outer margin later. Keep prose and subscripts compact.
+    let body =
+        if rows.len() > 1 && n.document().root_element().attribute("display") == Some("block") {
+            format!("\n{}\n", rows.join(" \\\\\n"))
+        } else {
+            rows.join(" \\\\ ")
+        };
     if n.attribute("columnalign") == Some("right left") {
         if env != "matrix" || width != 2 {
             return Err("aligned requires two cells per row".into());

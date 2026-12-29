@@ -3,9 +3,14 @@
 \IfFontExistsTF{ipaexg.ttf}
   {\newCJKfontfamily\yuG[BoldFont=ipaexg.ttf]{ipaexg.ttf}}
   {\let\yuG\yuJP}
+% \eqref and AMS tags select \normalfont inside their enclosing group.
+% Preserve the local slide family without changing unrelated frames.
+\makeatletter
 \IfFontExistsTF{Liberation Sans}
-  {\newfontfamily\yuSans{Liberation Sans}}
+  {\newfontfamily\yuLatinFace{Liberation Sans}
+   \newcommand{\yuSans}{\yuLatinFace\let\familydefault\f@family}}
   {\let\yuSans\sffamily}
+\makeatother
 \newcommand{\yuLatin}{\yuSans\yuJP}
 \newCJKfontfamily\yuMinchoJP[Scale=0.962216,BoldFont=HaranoAjiMincho-Regular.otf]{HaranoAjiMincho-Regular.otf}
 \newcommand{\yuMincho}{\sffamily\yuMinchoJP}
@@ -14,3 +19,12 @@
 \newcommand{\yuIpa}{\yuSans\yuG}
 \newCJKfontfamily\yuStockJP[BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiGothic-Medium.otf}
 \newcommand{\yuStock}{\sffamily\yuStockJP}
+\newcommand{\yuLatinFull}{\yuSans\yuStockJP}
+\IfFontExistsTF{texgyreheros-regular.otf}
+  {\newfontfamily\yuHerosFace[BoldFont=texgyreheros-bold.otf,
+    ItalicFont=texgyreheros-italic.otf,BoldItalicFont=texgyreheros-bolditalic.otf]{texgyreheros-regular.otf}}
+  {\let\yuHerosFace\sffamily}
+\IfFontExistsTF{HaranoAjiGothic-Bold.otf}
+  {\newCJKfontfamily\yuHerosJP[BoldFont=HaranoAjiGothic-Bold.otf]{HaranoAjiGothic-Medium.otf}}
+  {\let\yuHerosJP\yuStockJP}
+\newcommand{\yuHeros}{\yuHerosFace\yuHerosJP}

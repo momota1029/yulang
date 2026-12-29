@@ -1,23 +1,27 @@
 #!/usr/bin/env bash
 # Package one release archive for a target:
-#   yulang-<version>-<target>/bin/{yulang,yulang-lsp}[.exe], README.md, README.ja.md,
+#   yuami-<version>-<target>/bin/{yuami,yuami-lsp,yuami-dap,yumark-app,math_pdf}[.exe],
+#   share/yulang/examples, README.md, README.ja.md,
 #   LICENSE-APACHE, LICENSE-MIT
-# as dist/yulang-<target>.tar.gz (or .zip for Windows).
+# as dist/yuami-<target>.tar.gz (or .zip for Windows).
 # --fonts creates a separate portable archive with the VSIX fonts and notices.
 set -euo pipefail
 
 usage() {
-  echo "usage: scripts/package-release.sh --version <version> --target <target> --binary <path> [--lsp <path>] [--fonts <dir>] [--out <dir>]" >&2
+  echo "usage: scripts/package-release.sh --version <version> --target <target> --binary <path> [--lsp <path>] [--dap <path>] [--app <path>] [--typesetter <path>] [--fonts <dir>] [--out <dir>]" >&2
 }
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-version="" target="" binary="" lsp="" fonts="" out_dir="$repo_root/dist"
+version="" target="" binary="" lsp="" dap="" app="" typesetter="" fonts="" out_dir="$repo_root/dist"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --version) version="${2:-}"; shift 2 ;;
     --target) target="${2:-}"; shift 2 ;;
     --binary) binary="${2:-}"; shift 2 ;;
     --lsp) lsp="$2"; shift 2 ;;
+    --dap) dap="$2"; shift 2 ;;
+    --app) app="$2"; shift 2 ;;
+    --typesetter) typesetter="$2"; shift 2 ;;
     --fonts) fonts="$2"; shift 2 ;;
     --out) out_dir="${2:-}"; shift 2 ;;
     -h | --help) usage; exit 0 ;;
@@ -27,9 +31,9 @@ done
 if [[ -z "$version" || -z "$target" || -z "$binary" ]]; then usage; exit 1; fi
 if [[ ! -f "$binary" ]]; then echo "package-release: binary not found: $binary" >&2; exit 1; fi
 
-edition=yulang
+edition=yuami
 if [[ -n "$fonts" ]]; then
-  edition=yulang-with-fonts
+  edition=yuami-with-fonts
   faces=(
     latinmodern-math.otf HaranoAjiMincho-Regular.otf HaranoAjiGothic-Medium.otf
     lmroman10-regular.otf lmroman10-bold.otf lmroman8-regular.otf
@@ -45,22 +49,40 @@ if [[ -n "$fonts" ]]; then
 fi
 package="${edition}-${version}-${target}"
 stage="$out_dir/$package"
-bin_name="yulang"
+bin_name="yuami"
 archive="$out_dir/${edition}-${target}.tar.gz"
 if [[ "$target" == *windows* ]]; then
-  bin_name="yulang.exe"
+  bin_name="yuami.exe"
   archive="$out_dir/${edition}-${target}.zip"
 fi
 
-lsp_name="yulang-lsp${bin_name#yulang}"
-lsp="${lsp:-$(dirname "$binary")/$lsp_name}"
-if [[ ! -f "$lsp" ]]; then echo "package-release: language server not found: $lsp" >&2; exit 1; fi
+ext="${bin_name#yuami}"
+bin_dir="$(dirname "$binary")"
+names=(yuami yuami-lsp yuami-dap yumark-app math_pdf)
+sources=("$binary" "${lsp:-$bin_dir/yuami-lsp$ext}" "${dap:-$bin_dir/yuami-dap$ext}" "${app:-$bin_dir/yumark-app$ext}" "${typesetter:-$bin_dir/examples/math_pdf$ext}")
+for path in "${sources[@]}"; do
+  if [[ ! -s "$path" ]]; then echo "package-release: missing executable: $path" >&2; exit 1; fi
+done
 
 rm -rf "$stage" "$archive"
 mkdir -p "$stage/bin"
-cp "$binary" "$stage/bin/$bin_name"
-cp "$lsp" "$stage/bin/$lsp_name"
-[[ "$target" == *windows* ]] || chmod 755 "$stage/bin/$bin_name" "$stage/bin/$lsp_name"
+for i in "${!names[@]}"; do
+  dest="$stage/bin/${names[i]}$ext"
+  cp "${sources[i]}" "$dest"
+  [[ "$target" == *windows* ]] || chmod 755 "$dest"
+done
+# Keep both spellings usable in portable archives. Tar preserves hard links.
+for suffix in "" -lsp -dap; do
+  src="$stage/bin/yuami$suffix$ext"
+  legacy="$stage/bin/yulang$suffix$ext"
+  ln "$src" "$legacy" 2>/dev/null || cp "$src" "$legacy"
+done
+examples="$stage/share/yulang/examples"
+mkdir -p "$examples/web" "$examples/paper" "$examples/config-file-text/latency"
+cp "$repo_root"/apps/yumark-app/examples/*.yu "$examples/web/"
+cp "$repo_root"/apps/yumark-app/web/paper/{*.yu,limit.txt,requests.txt,p.txt,q.txt} "$examples/paper/"
+cp "$repo_root"/examples/config-file-text/{slowest.yu,access.txt,errors.yu,events.txt,report.yu} "$examples/config-file-text/"
+cp "$repo_root"/examples/config-file-text/latency/{README.md,a.txt,b.txt,bins.yu,curve.yu,interval.yu,build.sh,check.sh} "$examples/config-file-text/latency/"
 for f in README.md README.ja.md LICENSE-APACHE LICENSE-MIT; do cp "$repo_root/$f" "$stage/$f"; done
 if [[ -n "$fonts" ]]; then
   mkdir -p "$stage/share/yulang/fonts"

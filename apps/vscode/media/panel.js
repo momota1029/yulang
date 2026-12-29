@@ -248,8 +248,8 @@ function help() {
     if (!valid || $("input").classList.contains("recovery")) return;
     if (figureError) { status.textContent = figureError; return; }
     status.textContent = editing
-        ? t("本文をクリックして編集 · 枠の ✥ をドラッグして移動 · Alt＋クリックで原稿へ",
-            "Click text to edit · Drag ✥ to move a panel · Alt+click for source")
+        ? t("本文をクリックして編集 · 青い移動ボタンをドラッグ · Alt＋クリックで原稿へ",
+            "Click text to edit · Drag the blue handle to move a panel · Alt+click for source")
         : texWarnings + t("ドラッグで文字を選択 · クリックで原稿へ · リンク上では Alt＋クリック",
             "Drag to select · Click for source · Alt+click on links for source");
 }
@@ -286,7 +286,15 @@ function editLayer() {
         const handle = document.createElement("button");
         handle.className = "handle";
         handle.title = t("ドラッグで移動","Drag to move");
-        handle.textContent = "✥";
+        handle.setAttribute("aria-label", handle.title);
+        // A four-way arrow is missing from some default UI fonts.
+        const icon = document.createElementNS("http://www.w3.org/2000/svg","svg");
+        icon.setAttribute("viewBox","0 0 24 24");
+        icon.setAttribute("aria-hidden","true");
+        const path = document.createElementNS(icon.namespaceURI,"path");
+        path.setAttribute("d","M12 3v18 M3 12h18 M9 6l3-3 3 3 M9 18l3 3 3-3 M6 9l-3 3 3 3 M18 9l3 3-3 3");
+        icon.append(path);
+        handle.append(icon);
         const scale = align(handle,canvas,p.x,p.y);
         handle.onpointerdown = e => {
             if (e.button || input.dirty() || drag || pending) return;
@@ -382,18 +390,24 @@ window.addEventListener("message", ({data:msg}) => {
             if (!msg.ok) status.textContent = t("この位置は編集できません。Alt＋クリックで原稿へ",
                 "This position cannot be edited. Alt+click for source.");
             break;
-        case "book":
+        case "book": {
             anchor = undefined;
             mark.hidden = true;
-            texWarnings = msg.pending || msg.raw
-                ? t("変換保留 "+msg.pending+" 件、未変換の数式 "+msg.raw+" 件",
-                    "Pending blocks: "+msg.pending+", unconverted formulas: "+msg.raw) + "  ·  " : "";
+            const warnings = [];
+            if (msg.pending) warnings.push(t("変換保留 "+msg.pending+" 件","Pending blocks: "+msg.pending));
+            if (msg.raw) warnings.push(t("未変換の数式 "+msg.raw+" 件","Unconverted formulas: "+msg.raw));
+            if (msg.literalCommands) warnings.push(t("本文に残った TeX 命令 "+msg.literalCommands+" 件",
+                "Unconverted TeX commands in text: "+msg.literalCommands));
+            texWarnings = warnings.length ? warnings.join(t("、",", ")) + "  ·  " : "";
             revision = msg.revision;
             info = msg.info;
             valid = true;
             status.className = "";
+            // Reusing the visible pages skips frame(), including its footer refresh.
+            if (shown?.revision === revision) help();
             refresh();
             break;
+        }
         case "cursor":
             if (valid && revision === msg.revision) move(msg.placement,true,msg.automatic);
             break;

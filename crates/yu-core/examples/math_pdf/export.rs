@@ -21,14 +21,16 @@ pub(crate) fn latex(entry: &Path, files: &HashMap<PathBuf, Arc<str>>) -> Result<
         .compile_with_sources(source.clone(), files, |_| {})
         .map_err(|e| {
             let path = e.source.as_deref().unwrap_or(entry);
-            let message = format!("{:?}", e.cause);
+            let message = e
+                .yumark_body_message(true)
+                .unwrap_or_else(|| format!("{:?}", e.cause));
             match files.get(path).filter(|s| s.get(e.range.clone()).is_some()) {
                 Some(file) => diagnostic(&message, path, file, e.range),
                 None => Problem::Message(message),
             }
         })?;
 
-    print(script, entry, files, &[], &[])
+    print(script, entry, files, &[], &[], &[], &[])
 }
 
 pub(super) fn print(
@@ -37,6 +39,8 @@ pub(super) fn print(
     files: &HashMap<PathBuf, Arc<str>>,
     slides: &[latex::Placed<'_>],
     displays: &[(&str, Option<f32>)],
+    labels: &[(String, String)],
+    aliases: &[(String, String)],
 ) -> Result<String, Problem> {
     // Keep say output separate. The suggested name is visible to the writer,
     // but a returned path never authorizes a file write here.
@@ -79,17 +83,15 @@ pub(super) fn print(
     let source = commands
         .strip_prefix("latex\n")
         .ok_or_else(|| "expected LaTeX source".to_owned())?;
-    if let Some(data) = files.get(Path::new(".yumark-media"))
-        && source.contains("slide-picture ")
-    {
-        latex::with_media(
-            source,
-            slides,
-            super::scene::graphic::dimensions(data),
-            displays,
-        )
-    } else if !displays.is_empty() {
-        latex::with_media(source, slides, Default::default(), displays)
+    let media = files
+        .get(Path::new(".yumark-media"))
+        .filter(|_| source.contains("slide-picture "))
+        .map(|data| super::scene::graphic::dimensions(data))
+        .unwrap_or_default();
+    if !labels.is_empty() {
+        latex::with_labels(source, slides, media, displays, labels, aliases)
+    } else if !displays.is_empty() || !media.is_empty() {
+        latex::with_media(source, slides, media, displays)
     } else if slides.is_empty() {
         latex::export(source)
     } else {
@@ -118,6 +120,20 @@ mod tests {
             files.insert(Path::new("book").join(name), text.into());
         }
         on_editor_stack(move || latex(Path::new("book/main.yu"), &files))
+    }
+
+    #[test]
+    fn missing_yumark_body_keeps_the_insertion_point_and_repair_example() {
+        let main = "...\r\n[図]:wrap:  \r\n本文";
+        let at = main.find("本文").unwrap();
+        let Problem::Located(message, path, start, end, line) = render(main, &[]).unwrap_err()
+        else {
+            panic!("expected a source location");
+        };
+        assert_eq!(path, Path::new("book/main.yu"));
+        assert_eq!((start, end, line), (at, at, 3));
+        assert!(message.contains("Indent"), "{message}");
+        assert!(message.contains("[図]:wrap:\n        Text"), "{message}");
     }
 
     #[test]

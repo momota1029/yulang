@@ -6,7 +6,7 @@
 
 ## ID を付けた CSV と TSV
 
-```yulang
+```yuami
 use std::bioc::delayed::*
 use std::bioc::exchange::*
 
@@ -33,13 +33,59 @@ print_csv(block_size=2,rows,places,delayed_array a)
 - 数値は有限な `float`。長い十進表記は指数を使って短くし、読み戻したときに同じ
   binary64 の値になるようにする。疎行列では符号付きゼロも省略される。
 
+### 加工後の測定表を出す
+
+`summarized_experiment` で行や列を選んだあとは、出力する表と ID を同じ値から取り出す。
+この例では行の順を変え、サンプル C と A をこの順で残す。
+
+```yuami
+use std::bioc::*
+use std::bioc::delayed::*
+use std::bioc::exchange::*
+
+my x = summarized ["level","gain"] ["A","B","C"] [[2,4,8],[3,5,7]]
+my e = x.subset_ids ["gain","level"] ["C","A"]
+print_csv(e.row_ids,e.col_ids,delayed_array (e.assay_array_at 0))
+```
+
+```text
+,"C","A"
+"gain",7.0,3.0
+"level",8.0,2.0
+```
+
+`assay_array_at 0` は先頭の測定表を選ぶ。別の測定表は番号を変えて取り出す。
+CSV の先頭列は行 ID、先頭行は列 ID になる。ほかの注釈列、別の測定表、
+処理の設定は含まれない。元の注釈と合わせる際は ID を使う。
+
+### ネイティブ版で保存先を指定する
+
+小さい表なら、上の例の最後の `print_csv` を次の処理に替えると、保存先を引数で渡せる。
+`yuami run write_csv.yu -- result.csv` のように実行する。例では既存のパスを断る。
+
+```yu
+my target = case args::get():
+    [file] -> std::text::path::of_bytes: std::text::str::to_bytes file
+    _ -> builtin::abort "expected one new CSV path"
+if std::io::file::exists target: builtin::abort "output path already exists"
+
+my table = delayed_array (e.assay_array_at 0)
+my collect chunks text = chunks+[text]
+my parts = table.fold_csv_chunks 64 [] collect e.row_ids e.col_ids
+std::io::file::write_text target (parts.join "")
+```
+
+`write_text` はファイル全体を書き換える。断片ごとに呼んでも追記はできない。
+この例は出力全体をメモリに置くため、大きい表なら `print_csv` と
+[標準出力の転送](#ファイルに保存する)を使う。
+
 ### 自分の処理に渡す
 
 `MatrixText` の `m.fold_csv_chunks size z send rows cols` は、
 `send 状態 文字列` を見出しに 1 回、その後は最大 `size` 行ごとに 1 回適用する。
 次は 3 行を 2 行ずつ処理し、見出しを含めて呼び出し回数を数える例。
 
-```yulang
+```yuami
 use std::bioc::delayed::*
 use std::bioc::exchange::*
 
@@ -66,7 +112,7 @@ say: fold_tsv_chunks 1 0 count ids ["level"] m
 列の途中で区切ることもある。`MatrixMarket` の `m.fold_mtx_chunks size z send`、
 関数形の `fold_mtx_chunks size z send m` でも断片を受け取れる。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 use std::bioc::matrix_market::*
 
@@ -99,7 +145,7 @@ true
 予測する列が出力の行、選んだ主成分が出力の列になる。
 
 ```sh
-cli=${CARGO_TARGET_DIR:-target}/release/yulang
+cli=${CARGO_TARGET_DIR:-target}/release/yuami
 dir=$(mktemp -d)
 "$cli" run examples/bioc/exchange.yu > "$dir/places.csv"
 "$cli" run examples/bioc/files/score_csv.yu -- \
@@ -111,13 +157,30 @@ dir=$(mktemp -d)
 途中でエラーになっても、それまでの出力は残る。既存のファイルを更新する場合は別の場所に出力し、
 正常終了を確認してから差し替える。`write_mtx` を同じパスに繰り返しても追記にはならない。
 
+### 主成分得点と地図の座標を一緒に保存する
+
+[地図を出力する例](files/map_csv.yu)は特徴量が行、サンプルが列の
+[CSV](files/channels.csv) を受け取る。先頭列は特徴量 ID。
+主成分得点の上位 2 軸を [UMAP](umap.md) に渡し、1 サンプルを 1 行にして出力する。
+
+```sh
+dir=$(mktemp -d)
+yuami run examples/bioc/files/map_csv.yu -- examples/bioc/files/channels.csv > "$dir/map.csv"
+```
+
+出力の先頭は `,"PC1","PC2","UMAP1","UMAP2"`。行 ID は入力の列名を順に使い、
+この例では `north`、`south`、`east`、`west` になる。`delayed` に各列の読み方を渡すと、
+4 列の表をもう一枚作らずに書き出せる。計算した得点と地図の座標はメモリに置く。
+入力には 2 軸を求められる数値表を使う。近傍数は自分を含めて 3、乱数の種は 25、
+更新は 80 エポックとした。これらは入出力を試すための設定である。
+
 ## 欠損と観測された 0 を別々に保存する
 
 `std::bioc::masked_files` の `MaskedText` は、観測済みの 0 を `0.0` と書き、
 未観測の位置は空欄にする。欠損位置では元の値を読まない。
 次の例は 2 行目が丸ごと欠損した表を出力する。
 
-```yulang
+```yuami
 use std::bioc::masked_files::*
 use std::bioc::missing::*
 use std::bioc::delayed::*

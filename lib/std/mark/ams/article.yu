@@ -1,13 +1,18 @@
-use std::mark::typeset::*
-use std::mark::article::{*, center, article_summary, article_block, list_item, list_group, bullet_list, note, contents, figcaption, tablecaption, theorem_note, newtheorem}
-use std::mark::page::{*, newpage, clearpage, thispagestyle, vspace, vskip}
+use std::mark::typeset::{*, line_balance}
+use std::mark::article::{*, center, article_summary, article_block, article_runin, list_item, description_list, term, list_group, bullet_list, note, contents, figure_block, table_block, figcaption, tablecaption, theorem_note, newtheorem, paragraph_group}
+use std::mark::page::{*, newpage, clearpage, thispagestyle, vspace, vskip, noindent}
 
+pub use line_balance
 pub use list_item
+pub use term
+pub description = description_list
 pub itemize = bullet_list
 pub enumerate({label = "ams", start=1, margin=0.0, spacing=(-1.0), compact=false, around=(-1.0)}, d: _ -> [typography] rows) =
     list_group label start margin spacing compact around d
 pub use note
 pub use contents
+pub use figure_block
+pub use table_block
 pub use figcaption
 pub use tablecaption
 pub use theorem_note
@@ -17,25 +22,85 @@ pub use clearpage
 pub use thispagestyle
 pub use vspace
 pub use vskip
+pub use noindent
+
+// A quotation starts a new anonymous list. Keep the declaration on the
+// list so it sets both the font and the pitch, including at line breaks.
+my quotation_size(name: str) = case name:
+    "normal" -> 10
+    "normalsize" -> 10
+    "small" -> 9
+    "footnotesize" -> 8
+    "scriptsize" -> 7
+    "tiny" -> 6
+    "large" -> 12
+    "Large" -> 14
+    "LARGE" -> 17
+    "huge" -> 20
+    "Huge" -> 22
+    _ -> builtin::abort "expected a named article size"
+my quoted_block tag {size = "normal"} (d: _ -> [typography] rows) =
+    my n = quotation_size size
+    if editor_latex:
+        my step = span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("end-size "+n.show)}
+        my prefix = if n == 10: [] else: [step]
+        paragraph_group(tag, rows {items:prefix + fragment(d).items,})
+    else:
+        my body = if n == 10: fragment d else: with_size(fragment d,0-n)
+        my $parts = body.items
+        my $first = -1
+        my $final_index = -1
+        for i in 0..<(builtin::length body.items):
+            if body.items[i].kind == "paragraph":
+                if $first < 0: &first = i
+                &final_index = i
+        for i in 0..<(builtin::length body.items):
+            my p = body.items[i]
+            if p.kind == "paragraph":
+                my start = if i == $first: " first" else: " next"
+                my stop = if i == $final_index: " end" else: ""
+                my spec = tag + start + stop + " " + n.show
+                &parts[i] = span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" spec}
+        rows {items:$parts,}
+pub quote = quoted_block "quote"
+pub quotation = quoted_block "quotation"
+
+// An AMS title or author is one declaration, also when the manuscript
+// gives each of its lines a separate paragraph. Keep the first marker
+// and all source boundaries. Subsequent lines use the same class role.
+my title_line(part: span) =
+    if part.kind == "paragraph" and part.content == "":
+        if editor_latex: span {font:part.font,kind:"line-break",content:"",target:cite "" ""}
+        else: span {font:part.font,kind:"text",content:"\n",target:cite "" ""}
+    else: part
 
 // Keep the same front-matter tags for the semantic exporters. Display
 // capitals and the abstract label belong to the print rendering.
 my running(short:str, body:rows) = case body.items:
     [first,..rest] ->
         my head = span {font:first.font,kind:first.kind,content:first.content,target:cite first.target.family short}
-        rows {items:[head] + rest,}
+        rows {items:[head] + rest.map(title_line),}
     _ -> body
 // amsart sets titles in the normal size, authors, the abstract and
 // administrative notes in the fourth (footnotesize) entry of @typesizes.
 my notes_size(size: int) = if size < 8 or size > 12: 8 else: size-2
 pub title({short = ""}, d: _ -> [typography] _) = running short: with_body(center "title" d current().size 0, 1)
-pub author({short = ""}, d: _ -> [typography] _) = running short: center "author" d (notes_size current().size) 18
+// The printed class positions authors and the abstract from the actual
+// first and last line boxes, after font selection and line breaking.
+pub author({short = ""}, d: _ -> [typography] _) = running short: center "author" d (notes_size current().size) 0
 pub affiliation(d: _ -> [typography] _) = center "affiliation" d (notes_size current().size) 2
 pub abstract(d: _ -> [typography] _) =
     if editor_latex:
         my tag what = span {font:standard,kind:what,content:"",target:cite "" ""}
         rows {items:[tag "abstract-start"] + fragment(d).items + [tag "abstract-end"],}
-    else: article_summary "abstract" d (notes_size current().size) 15
+    else:
+        my summary = article_summary "abstract" d (notes_size current().size) 0
+        if print_flow:
+            // The class list spans all paragraphs and display equations.
+            // Keep an explicit end even when the last block is a formula.
+            my end = span {font:current(),kind:"statement-end",content:"",target:cite "abstract-end" ""}
+            rows {items:summary.items + [end],}
+        else: summary
 // Keep the source next to the title. In the printed article these four
 // blocks share the first-page footnote area. Contact details follow the text.
 my credit role (d: _ -> [typography] _) =
@@ -49,12 +114,14 @@ pub email(d: _ -> [typography] _) = article_tail "contact" (article_summary "ema
 pub heading level key title =
     my align = if level == 1: "center" else: "left"
     paragraph(article_heading level key title, para {align:align,indent:0,before:0})
-my rich_heading depth {ref = "", numbered = false} (d: _ -> [typography] phrase) =
+my rich_heading depth {ref = "", numbered = false, toc = false, toc_title = ""} (d: _ -> [typography] phrase) =
     my head = heading depth ref ""
-    composed_heading(head,numbered,d(paper {site:"",}))
+    composed_heading(head,numbered,toc,toc_title,d(paper {site:"",}))
 pub section_title = rich_heading 1
 pub subsection_title = rich_heading 2
 pub subsubsection_title = rich_heading 3
+pub paragraph_title = article_runin true "paragraph"
+pub subparagraph_title = article_runin true "subparagraph"
 
 // An explicit paragraph break after a display restores indentation.
 pub new_paragraph() = rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "paragraph-start" ""}],}
@@ -70,7 +137,18 @@ my nearest(x: float) =
         if x+0.5 < 1.0*mid: &hi = mid
         else: &lo = mid
     $lo
-pub amsart({size = 10, paper = "letter", margin = 0.0, equations = "document", tags = "left"}, manuscript) =
+pub amsart({
+    size=10, paper = "letter", margin=0.0, equations = "document", tags = "left",
+    layout = "tex", line_breaks = "auto", page_breaks = "auto", hyphen_pages=false,
+    broken_penalty = if hyphen_pages: 0 else: 10000,
+    club_penalty=10000, widow_penalty=10000, display_widow_penalty=50,
+    pretolerance=100, tolerance=200, line_penalty=10,
+    hyphen_penalty=50, explicit_hyphen_penalty=50, relation_penalty=500,
+    binary_penalty=700, adjacent_demerits=10000, double_hyphen_demerits=10000,
+    final_hyphen_demerits=5000, overfull = "auto", balance=line_balance {}, hyphen_limit = -1,
+    leading=0.0, indent=12, ragged_bottom=false, emergency_stretch=0.0,
+    lmodern=false, microtype=false, protrusion = microtype, expansion = microtype
+}, manuscript) =
     if not (equations == "document" or equations == "section"): builtin::abort "amsart equations must be document or section"
     if not (tags == "left" or tags == "right"): builtin::abort "amsart tags must be left or right"
     my continuous = equations == "document"
@@ -78,6 +156,21 @@ pub amsart({size = 10, paper = "letter", margin = 0.0, equations = "document", t
     if size < 8 or size > 12: builtin::abort "amsart size outside 8..12"
     if not (paper == "letter" or paper == "a4"): builtin::abort "amsart paper must be letter or a4"
     if margin < 0.0 or margin > 80.0: builtin::abort "amsart margin outside 0..80 mm"
+    my policy = breaking(
+        line_breaks=line_breaks, page_breaks=page_breaks, broken_penalty=broken_penalty,
+        club_penalty=club_penalty, widow_penalty=widow_penalty, display_widow_penalty=display_widow_penalty,
+        pretolerance=pretolerance, tolerance=tolerance,
+        line_penalty=line_penalty, hyphen_penalty=hyphen_penalty,
+        explicit_hyphen_penalty=explicit_hyphen_penalty, relation_penalty=relation_penalty,
+        binary_penalty=binary_penalty, adjacent_demerits=adjacent_demerits,
+        double_hyphen_demerits=double_hyphen_demerits, final_hyphen_demerits=final_hyphen_demerits,
+        overfull=overfull, balance=balance, hyphen_limit=hyphen_limit,
+        ragged_bottom=ragged_bottom, emergency_stretch=emergency_stretch,
+        lmodern=lmodern, protrusion=protrusion, expansion=expansion, layout
+    )
+    my pitch = if leading == 0.0: size+2.0 else: leading
+    if pitch < size+2.0 or pitch > 96.0: builtin::abort "amsart leading must be 0 or size+2..96 pt"
+    if indent < 0 or indent > 120: builtin::abort "amsart indent outside 0..120 pt"
     // Keep a single Render constraint for any manuscript, including language().
     my mm = 72.0/25.4
     my pt = 72.0/72.27
@@ -91,13 +184,17 @@ pub amsart({size = 10, paper = "letter", margin = 0.0, equations = "document", t
     my left = (width-measure)/2.0
     // calclayout centres the entire header + body. The first baseline
     // is topskip (10pt) down from the body, or 42pt for the title.
-    my leading = size+2
-    my top = (height-depth)/2.0 + ((if margin > 0.0: 0.0 else: 11.0)+10.0-0.7*leading)*pt
-    my base = change standard {english:true,size:size,paragraph:para {align:"auto",indent:12,before:0}}
-    my sheet = page_format {width:width,height:height,inner:left,outer:left,top:top,bottom:height-top-depth,leading:pt*leading}
+    my top = (height-depth)/2.0 + (if margin > 0.0: 0.0 else: 11.0)*pt
+    my base = change standard {english:true,size:size,paragraph:para {align:"auto",indent:indent,before:0}}
+    my sheet = page_format {width:width,height:height,inner:left,outer:left,top:top,bottom:height-top-depth,leading:pt*pitch}
     my pages() = page_setup(
-        area=just (size,840,cols,rows,false),position = "running", hide_head=true, sheet
+        area=just (size,840,cols,rows,false), breaks=just policy, position = "running", hide_head=true, sheet
     )
-    my options = if editor_latex: size.show+" "+paper+" "+margin.show+" "+equations+" "+tags else: ""
-    article_output_with("english-article",output_path(),manuscript,base,article_block,just:with_style pages() base,leading,continuous,left_tags,options)
+    my options =
+        if editor_latex:
+            my class = size.show+" "+paper+" "+margin.show+" "+equations+" "+tags
+            my spacing = pitch.show+" "+indent.show+" "+policy.broken_penalty.show+" "+ragged_bottom.show+" "+emergency_stretch.show
+            class+" "+spacing+policy.penalties+policy.optical
+        else: ""
+    grid_output("english-article",output_path(),manuscript,base,article_block,just:with_style pages() base,nearest pitch,continuous,left_tags,options,"",measure)
 pub write_article manuscript = amsart {} manuscript

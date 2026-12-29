@@ -205,6 +205,147 @@ say ((html {{tag:0,}}).render (manuscript::get()))
 }
 
 #[test]
+fn a_document_call_and_a_held_document_have_the_same_rendering_requirements() {
+    let src = r#"use std::mark::format::*
+our direct f = '{
+\my compare h:
+    hello
+\compare(2)
+} f
+our held f = '{
+\my compare h {hello}
+\my d = compare 2;
+\d
+} f
+our ordinary f = '{
+\my text h = "hello";
+\text(2)
+} f
+our ready f = '{\my d {hello}
+\d} f
+"#;
+    let document = "'a -> ['e, 'e1] 'b where 'a: RenderInline(str, effects = 'e), 'a: Format(inline = 'c), 'a: RenderBlock('c, effects = 'e1), 'a: Format(block = 'b)";
+    let text = "'a -> ['e] 'b where 'a: RenderBlock(str, effects = 'e), 'a: Format(block = 'b)";
+    check(
+        src,
+        &[
+            ("direct", document),
+            ("held", document),
+            ("ordinary", text),
+            ("ready", document),
+        ],
+    );
+}
+
+#[test]
+fn standalone_documents_survive_forwarded_calls_and_branch_selection() {
+    let src = r#"use std::mark::format::*
+use std::mark::html::*
+my make h = '{hello}
+my relay h = make(h)
+my choose b = if b: '{yes} else: '{no}
+our from_call f = '{\relay(2)} f
+our from_choice f = '{\choose(true)} f
+"#;
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    for name in ["from_call", "from_choice"] {
+        let (_, ty) = types.iter().find(|(n, _)| n == name).unwrap();
+        assert!(
+            ty.as_ref().is_some_and(|t| t.contains("RenderInline(str,")),
+            "{name}: {ty:?}"
+        );
+    }
+    run(
+        &format!("{src}say: from_call (html {{tag:0,}})\nsay: from_choice (html {{tag:0,}})\n"),
+        "<p>hello</p>\n<p>yes</p>\n",
+    );
+}
+
+#[test]
+fn standalone_documents_use_the_surrounding_format_once_per_occurrence() {
+    let src = format!(
+        r#"{}my note h = {{ say h; h }}
+say ((html {{tag:0,}}).render (manuscript::get()))
+say ((paper {{tag:0,}}).render (manuscript::get())).paragraphs
+...
+\my compare h:
+    \my x = note h;
+    値は \x;。
+
+    二段目
+
+\my d = compare "A";
+\d
+
+\d
+
+\compare("B")
+"#,
+        header()
+    );
+    run(
+        &src,
+        concat!(
+            "A\nA\nB\n<p>値は A。</p><p>二段目</p><p>値は A。</p><p>二段目</p><p>値は B。</p><p>二段目</p>\n",
+            "A\nA\nB\n[値は A。, 二段目, 値は A。, 二段目, 値は B。, 二段目]\n"
+        ),
+    );
+}
+
+#[test]
+fn local_document_functions_defer_each_embedding_until_each_draw() {
+    for body in [r" {値は \note(h)}", ":\n    値は \\note(h)"] {
+        let src = format!(
+            r#"{}my note s = {{ say s; s }}
+my twice d =
+    say "ready"
+    say (d (html {{tag:0,}}))
+    say (d (html {{tag:0,}}))
+    "done"
+say ((html {{tag:0,}}).render (manuscript::get()))
+...
+\my compare h{body}
+\my unused = compare "unused";
+\my held = compare "A";
+\twice(held)
+"#,
+            header()
+        );
+        run(
+            &src,
+            "ready\nA\n<p>値は A</p>\nA\n<p>値は A</p>\n<p>done</p>\n",
+        );
+    }
+}
+
+#[test]
+fn local_document_functions_preserve_unknown_name_locations_in_block_quotes() {
+    for body in [r" {値は \missing(h)}", ":\n    値は \\missing(h)"] {
+        let src = format!(
+            r#"{}my view d = d (html {{tag:0,}})
+my doc = '{{
+\my compare h{body}
+\view(compare "A")
+}}
+say (view doc)
+"#,
+            header()
+        )
+        .replace('\n', "\r\n");
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(src.clone().into())
+            .err()
+            .unwrap();
+        assert_eq!(err.cause, Cause::Unknown("missing".into()));
+        assert_eq!(&src[err.range], "missing");
+    }
+}
+
+#[test]
 fn heading_is_a_scoped_call_with_a_plain_title_and_no_required_id() {
     let src = format!(
         r#"{}say ((html {{tag:0,}}).render (manuscript::get()))

@@ -142,11 +142,16 @@ our read ()=(w {{x:true}}).f"
             if cap == "int" && effect == "[ask]" {
                 evaluate(&program, "[ask] ", "42");
             } else {
+                let cause = if cap == "int" {
+                    Cause::UndeclaredEffect("ask".into())
+                } else {
+                    Cause::InconsistentTypes
+                };
                 assert_eq!(
                     reject(format!(
                         "{EFFECT}\n{GENERIC}\n{program}\ncatch read (): ask::get(),_ -> 42"
                     )),
-                    Cause::InconsistentTypes,
+                    cause,
                     "{program}"
                 );
             }
@@ -239,4 +244,291 @@ last({n}, 2, 0.5)"
             Cause::InconsistentTypes,
         );
     }
+}
+
+const INPUT: &str = "role Input 'a:
+    our a.src: int
+impl Input str:
+    our a.src = 7";
+
+#[test]
+fn a_reopened_role_uses_the_solved_list_element_type() {
+    let src = format!("{INPUT}\nmy names = [\"keys\",\"tines\"]\nmy f x = x.src\nsay: f names[0]");
+    let mut out = Vec::new();
+    compile(&src).run(&mut out, 64).unwrap();
+    assert_eq!(out, b"7\n");
+}
+
+#[test]
+fn reading_a_literal_keeps_its_common_key_but_does_not_narrow_any() {
+    let head = format!(
+        "{INPUT}
+impl Input int {{our x.src=8}}
+impl Input float {{our x.src=9}}
+my f x=x.src"
+    );
+    let src = format!(
+        r#"{head}
+my a=["a","b"]
+my b:list str=["x","y"]
+my choose i=if i == 1: "a" else: a[i]
+(f (choose 0), f b[1], f [1,2.0][0])"#
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["(7, 7, 9)"]
+    );
+    for input in [r#"xs:list any=["a","b"]"#, r#"xs=["a",1]"#] {
+        let bad = format!("{head}\nmy {input}\nf xs[0]");
+        assert!(
+            Prelude::standard()
+                .unwrap()
+                .compile_script(bad.clone().into())
+                .is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn each_use_of_a_generic_method_keeps_its_own_receiver_key() {
+    let src = format!(
+        "{INPUT}
+impl Input int {{our x.src=8}}
+impl Input bool {{our x.src=9}}
+my nums=[1,2]
+my flags=[true,false]
+my names:list str=[\"keys\",\"tines\"]
+our f x=x.src
+my forward x=f x
+my call fn x=fn x
+my alias=f
+(f names[0], f nums[0], f flags[1], forward names[1], call f flags[0], alias nums[0])"
+    );
+    check(&src, &[("f", "'a -> int where 'a: Input")]);
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["(7, 8, 9, 7, 9, 8)"]
+    );
+}
+
+#[test]
+fn an_implicit_index_keeps_the_roles_of_its_associated_value() {
+    let src = format!(
+        "{INPUT}
+impl Input int {{our x.src=8}}
+impl Input bool {{our x.src=9}}
+my f x=x.src
+my pick ys = f ys[0]
+my at ys i = ys[i]
+my via ys = (at ys 0).src
+my call g ys = g ys
+my names=[\"keys\",\"tines\"]
+(pick names, pick [1], via [true], via names, call pick [false], ([[2]].map pick)[0])"
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["(7, 8, 9, 7, 9, 8)"]
+    );
+
+    let bad = format!("{INPUT}\nmy f x=x.src\nmy pick xs=f xs[0]\npick [1.0]");
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(bad.into())
+        .err()
+        .unwrap();
+    assert!(
+        matches!(err.cause, Cause::MissingImpl { method, receiver } if method == "src" && receiver == "float")
+    );
+}
+
+#[test]
+fn a_shared_index_keeps_all_field_demands_on_one_item() {
+    let src = format!(
+        "use std::list::*
+{INPUT}
+impl Input int {{our x.src=8}}
+my f x=x.src
+our pick ys i=(f ys[i].a,ys[i].b)
+my xs=[{{a:\"k\",b:42}}]
+(pick xs 0, pick [{{a:1,b:true,c:2}}] 0)"
+    );
+    check(
+        &src,
+        &[(
+            "pick",
+            "'a -> 'b -> (int, 'c) where 'd: Input, 'a: Index('b, value = ({a: 'd} & {b: 'c}))",
+        )],
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["((7, 42), (8, true))"]
+    );
+    for row in ["a:1,", "b:true,", "a:false,b:1"] {
+        let bad = src.replace("a:1,b:true,c:2", row);
+        assert!(
+            Prelude::standard()
+                .unwrap()
+                .compile_script(bad.clone().into())
+                .is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn a_forwarded_index_demand_reaches_a_mapped_record_after_replacement() {
+    let prelude = Prelude::standard().unwrap();
+    for (value, read, wrong) in [
+        (r#""k""#, "ps[0].a", "1"),
+        (r#"["k"]"#, "ps[0].a[0]", "[false]"),
+    ] {
+        let src = format!(
+            "{INPUT}
+my f x=x.src
+my id x=x
+my pick ps=f {read}
+my $xs=[{{a:{value},b:1}}].map id
+&xs[0]={{a:{value},b:2}}
+pick $xs"
+        );
+        assert_eq!(compile(&src).run(&mut Vec::new(), 64).unwrap(), ["()", "7"]);
+        for replace in [format!("{{a:{wrong},b:2}}"), "{b:2,}".into()] {
+            let bad = src.replace(&format!("{{a:{value},b:2}}"), &replace);
+            assert!(
+                prelude.compile_script(bad.as_str().into()).is_err(),
+                "{bad}"
+            );
+        }
+    }
+}
+
+#[test]
+fn mutable_list_items_keep_their_keys_through_aliases_and_patterns() {
+    let src = format!(
+        r#"{INPUT}
+my f x=x.src
+my id x=x
+my $names=id ["k"]
+my &alias = &names
+my $pairs = []
+&pairs=[{{a:["k"],b:1}}]
+my pick ys = case ys: [p,.._] -> f p.a[0], _ -> 0
+(f $alias[0], pick $pairs, ($alias.map f)[0])"#
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["()", "(7, 7, 7)"]
+    );
+}
+
+#[test]
+fn dispatch_on_a_mutable_element_sees_operators_and_loop_writes() {
+    let methods = "role Input 'a:
+    our a.src: int
+impl Input int {our x.src=8}
+impl Input bool {our x.src=9}
+impl Input rat {our x.src=10}
+impl Input float {our x.src=11}
+my f x=x.src";
+    let src = format!(
+        "{methods}
+my $xs = [1]
+my got = f $xs[0]
+for i in 0..<1: &xs[i]=1.5
+my $ys=[1,1/2]
+(got,f $xs[0],f $ys[0])"
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["()", "(11, 11, 10)"]
+    );
+
+    let prelude = Prelude::standard().unwrap();
+    for body in [
+        "my $xs:list any=[1]\nf $xs[0]",
+        "my $xs=[1]\nmy ys:list any = $xs\nf $xs[0]",
+        "my $xs=[1]\nmy got=f $xs[0]\n&xs[0]=false\ngot",
+    ] {
+        let bad = format!("{methods}\n{body}");
+        assert!(
+            prelude.compile_script(bad.as_str().into()).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn dispatch_on_a_mutable_list_uses_the_invariant_element() {
+    let methods = "role Read 'a:
+    our a.read: int
+impl Read (list str) {our xs.read=7}
+impl Read (list int) {our xs.read=8}
+impl Read (list rat) {our xs.read=10}
+my f x=x.read";
+    let src = format!(
+        r#"{methods}
+my $xs=[]
+&xs=["k"]
+my $ys=[1]
+my before=f $ys
+&ys[0]=1/2
+(f $xs,before,f $ys)"#
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["()", "()", "(7, 10, 10)"]
+    );
+    let bad = format!("{methods}\nmy $xs:list any=[1]\nf $xs");
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .is_err()
+    );
+}
+
+#[test]
+fn a_reopened_keyed_method_selects_on_its_argument() {
+    let src = "role Pick 'a 'k:
+    type v
+    our a.pick: 'k -> v
+struct c {n:int} with:
+    impl Pick int:
+        type v=int
+        our p.pick x=x+p.n
+    impl Pick str:
+        type v=int
+        our p.pick _=9
+my xs=[\"a\",\"b\"]
+my nums=[1,2]
+my obj=c {n:3}
+our f o x=o.pick x
+my g x=obj.pick x
+(f obj xs[0], f obj nums[1], g xs[1], g nums[0])";
+    check(src, &[("f", "'a -> 'b -> 'c where 'a: Pick('b, v = 'c)")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 64).unwrap(),
+        ["(9, 5, 9, 4)"]
+    );
+}
+
+#[test]
+fn fixed_and_forwarded_slots_share_the_original_numbering() {
+    let src = format!(
+        "{INPUT}
+impl Input int {{our x.src=8}}
+impl Input bool {{our x.src=9}}
+my duo x y=(x.src,y.src)
+my with_name y=duo [\"keys\"][0] y
+(with_name [1][0],with_name [true][0])"
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["((7, 8), (7, 9))"]
+    );
+    let bad = format!("{INPUT}\nmy f x=x.src\n(f [\"keys\"][0],f [1.0][0])");
+    assert!(
+        matches!(Prelude::standard().unwrap().compile_script(bad.into()).err().unwrap().cause, Cause::MissingImpl { method, receiver } if method == "src" && receiver == "float")
+    );
 }

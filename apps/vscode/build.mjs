@@ -16,9 +16,9 @@ const suffix = platform === "win32" ? ".exe" : "";
 const target = resolve(root, process.env.CARGO_TARGET_DIR || "target");
 const release = join(target, process.env.CARGO_BUILD_TARGET || "", "release");
 // Build the server with the same core features as the release CLI.
-// Rebuilding only yulang-lsp here would give it a different image version.
-execFileSync("cargo", ["build","--locked","--release","-p","yu-core","-p","yulang-lsp",
-    "--features","yu-core/syntax,yu-core/pdf","--example","yumark_canvas","--bin","yulang-lsp"],
+// Rebuilding only yuami-lsp here would give it a different image version.
+execFileSync("cargo", ["build","--locked","--release","-p","yu-core","-p","yulang-lsp","-p","yulang-dap",
+    "--features","yu-core/syntax,yu-core/pdf","--example","yumark_canvas","--bin","yuami-lsp","--bin","yuami-dap"],
     {cwd:root,stdio:"inherit"});
 
 rmSync("dist", {force:true,recursive:true});
@@ -31,7 +31,7 @@ if (process.env.YUMARK_BUNDLE_NATIVE_FONTS === "1") {
         copyFileSync(join(process.env.YUMARK_FONTS, name), join("dist/fonts", name));
     }
 }
-for (const file of ["yulang-lsp","examples/yumark_canvas"]) {
+for (const file of ["yuami-lsp","yuami-dap","examples/yumark_canvas"]) {
     copyFileSync(join(release,file+suffix), join("dist",file.split("/").pop()+suffix));
 }
 await build({absWorkingDir:process.cwd(),entryPoints:["src/extension.mjs"],outfile:"dist/extension.cjs",platform:"node",

@@ -35,7 +35,19 @@ impl Painter<'_> {
                              source: &str,
                              run: &yu_core::typeset::pdf::FormulaText,
                              size: f64,
-                             color| {
+                             color,
+                             turn: f64| {
+            if turn != 0. {
+                let (s, c) = (turn.to_radians() as f32).sin_cos();
+                surface.push_transform(&krilla::geom::Transform::from_row(
+                    c,
+                    s,
+                    -s,
+                    c,
+                    x * (1. - c) + y * s,
+                    y * (1. - c) - x * s,
+                ));
+            }
             surface.set_stroke(None);
             surface.set_fill(Some(fill(color)));
             surface.draw_glyphs(
@@ -46,6 +58,9 @@ impl Painter<'_> {
                 (size * f64::from(scale)) as f32,
                 false,
             );
+            if turn != 0. {
+                surface.pop();
+            }
         };
         match mark {
             Mark::Rectangle([x, y, w, h], color) => {
@@ -103,14 +118,19 @@ impl Painter<'_> {
             #[cfg(target_family = "wasm")]
             Mark::Image(_) => return false,
             Mark::Path(path) => return paint_path(surface, x, y, scale, path),
-            Mark::Label(label) => {
-                draw_text(label.face, &label.text, &label.run, label.size, label.color)
-            }
+            Mark::Label(label) => draw_text(
+                label.face,
+                &label.text,
+                &label.run,
+                label.size,
+                label.color,
+                label.turn,
+            ),
             Mark::Text(id, size) => {
                 let Some((face, text, run)) = self.texts.runs.get(id) else {
                     return false;
                 };
-                draw_text(*face, text, run, f64::from(size), ink);
+                draw_text(*face, text, run, f64::from(size), ink, 0.);
             }
             Mark::Glyph(f, i, size) => {
                 let g = self.tables[f].glyphs[i];

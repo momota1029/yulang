@@ -40,32 +40,32 @@ YumarkInline := Text | Group | Link | Image | Apply | Reference
 `[...]` is an inline group, `[label](destination)` is a link, and
 `![label](destination)` is an image. `*...*` and `**...**` are emphasis and
 strong, selected longest-first. Inline apply and reference forms may own
-document or Yulang arguments. Line-doc mode disables block starters and ends
+document or Yuami arguments. Line-doc mode disables block starters and ends
 at the first physical newline.
 
 ## 4. Raw fences
 
 A triple-backtick opener produces `YmCodeFence` with marker, info, opening
 newline, raw text, and a recovered close. Neither Yumark inline grammar nor
-Yulang grammar runs in a raw body. Only an exact triple backtick at the opener
+Yuami grammar runs in a raw body. Only an exact triple backtick at the opener
 column closes the fence.
 
-A fence whose first info atom is exact `yulang` is the special form selected
-by the later parsed-Yulang amendment. Convergence of that body into the
-canonical Yulang adapter is deferred to gate O6; Gate 6 does not fabricate
+A fence whose first info atom is exactly `yuami` or the legacy name `yulang`
+selects the same language. Convergence of that body into the
+canonical Yuami adapter is deferred to gate O6; Gate 6 does not fabricate
 body facts.
 
 ## 5. Commands, `do`, `\if`, `\my`, and `\use`
 
-A general command begins with backslash and a name, then may own Yulang and
+A general command begins with backslash and a name, then may own Yuami and
 document arguments in source order. An immediate document argument, `do`, a
-local body, or a document/body after Yulang arguments determines its promotion
+local body, or a document/body after Yuami arguments determines its promotion
 form. A local body is a braced or strictly indented document. A `do` capture is
 an `YmDoCapture` child of its initiating command and owns later sibling blocks
 in source order.
 
 `\if` produces an `YmIfChain` containing `YmIf`, zero or more `YmElsif`, and
-an optional `YmElse`. A condition is canonical Yulang inside
+an optional `YmElse`. A condition is canonical Yuami inside
 `YmIfCondition` or `YmElsifCondition`. Each branch body is a local Yumark
 document; an inner body does not consume the branch boundary.
 
@@ -74,11 +74,11 @@ inside `YmMyBindingHead`. Its one body is an inline expression, indented
 expression, braced document, or indented document. `\use` has a parenthesized
 form or a semicolon-terminated bare form and owns a canonical `UseTree`.
 
-## 6. Embedded Yulang ownership
+## 6. Embedded Yuami ownership
 
-Yumark places canonical Yulang only in these closed adapter homes.
+Yumark places canonical Yuami only in these closed adapter homes.
 
-| Yumark owner | canonical Yulang child |
+| Yumark owner | canonical Yuami child |
 | --- | --- |
 | `YmYulangArgs` | command/reference call arguments |
 | `YmInlineApplyArgs` | inline-apply arguments |
@@ -87,7 +87,7 @@ Yumark places canonical Yulang only in these closed adapter homes.
 | `YmUse` | `UseTree` |
 | `YmIfCondition`, `YmElsifCondition` | condition `OperatorChain` |
 
-Embedded Yulang never opens a new public `Root`, `Statement`, or declaration
+Embedded Yuami never opens a new public `Root`, `Statement`, or declaration
 dispatch. It is not active in a raw fence, `YmDocArg`, or plain text. The
 Yumark wrapper owns each delimiter exactly once, and a canonical child does
 not duplicate a missing close owned by its wrapper.
@@ -137,7 +137,7 @@ record produces one generic recovery node at the same range.
 
 ## 9. Example and composition
 
-````yulang
+````yuami
 ---
 # Section
 - first
@@ -165,7 +165,7 @@ of a [doc-comment declaration](doc-comment-declaration.md). See also the
 In expression position, `'[` opens an inline document and `'{` opens a
 block document. The corresponding closer is `]` or `}`. A quote can
 span lines. A missing closer is diagnosed at EOF. Delimiters inside a
-command's Yulang arguments belong to the argument grammar. An unsupported
+command's Yuami arguments belong to the argument grammar. An unsupported
 fenced block is diagnosed inside the document and its contents cannot
 close the quotation. Type positions retain the row syntax `'[ask]`.
 
@@ -226,7 +226,7 @@ inline document that can contain math and inline commands. The record
 
 In this excerpt, the continuation and the child item have the same indentation.
 
-```yulang
+```yuami
 3. Measure $x$.
   Record the unit.
   - Use metres for lengths.
@@ -237,13 +237,59 @@ The second line belongs to item 3. For the child item, `info` is
 `{depth:2,kind:"-",number:1,first:false}`. The last item returns to the
 parent level, so its `number` is 4 even though its marker reads `1.`.
 
+### Indented documents and local definitions
+
+In a block quotation or manuscript tail, a command
+can take its final `{body}` argument after a line-ending `:`. Omit the braces
+and indent the first line of the document farther than the command.
+Its indentation sets the baseline and does not count as text.
+Blank lines separate paragraphs.
+The first nonblank line with less indentation belongs to the outer document.
+
+Each form on the left takes `body` on the next line, indented.
+
+| End of the command line | Form with braces |
+| --- | --- |
+| `[title]:f:` | `[title]:f{body}` |
+| `\proof:` | `\proof{body}` |
+| `\theorem(ref="odd"):` | `\theorem(ref="odd"){body}` |
+| `\theorem:odd:` | `\theorem:odd{body}` |
+| `\figure:plot[title]:` | `\figure:plot[title]{body}` |
+
+At the top level of a manuscript tail, the last two examples declare the
+reference values `odd` and `plot`, respectively. `\title: Name` passes a
+document on the same line. `\ref:name` passes the string `"name"`.
+
+In `\my d { … }` and `\my compare h { … }`, the braces enclose a block
+quotation. Both definitions also accept an indented document starting on
+the line after `\my d:` or `\my compare h:`. This excerpt draws the
+document returned by `compare` twice.
+
+```yuami
+\my compare h:
+    \my data = sample h;
+    \summary(data).
+
+\my d = compare 2;
+\d
+
+\d
+```
+
+`compare 2` returns a document that defers the call to `sample 2`.
+Each paragraph containing only `\d` draws the document in the surrounding
+format, so `sample 2` runs once per paragraph. A paragraph containing only
+`\compare(2)` also draws the returned document in the surrounding format.
+
 ### Commands and references
 
 ```text
 CommandLine   := Indent '\' Identifier ':' Horizontal+ BlockOnLine
 NameArgument  := '\' Identifier ':' Identifier ';'?
 PostfixCall   := '[' InlineDocument ']:' Identifier
-                 ('[' InlineDocument ']' | '{' BlockDocument '}' | '(' CallArguments ')')
+                 ('[' InlineDocument ']' | '{' BlockDocument '}' | '(' CallArguments ')'
+                 | IndentedArgument)
+IndentedArgument := ':' Horizontal* LineBreak IndentedBlockDocument
 ```
 
 A line beginning with `\author: Name` passes the rest of that line as
@@ -256,11 +302,37 @@ In `[body]:f[key]` both arguments are suspended inline documents. The second
 may also be a block document in braces or ordinary arguments in parentheses.
 An unclosed second bracketed argument is diagnosed on its line.
 
+Use `\footnote[See $ x_i $ in the original paper.]` for a footnote in prose.
+`\footnote(number=7)[Note]` sets the number for this note only and leaves the
+automatic counter unchanged. Each note follows its mark to the bottom of
+the page or column. Its single paragraph can include emphasis, formulas,
+references and links. Footnotes cannot be nested. TeX export preserves
+`\footnote{…}` and `\footnote[7]{…}`.
+
+`\need_lines(4)` asks the page builder to leave room for about four lines
+at the start of the next block. With `\need_lines(exact=true, 4)` the block
+starts a new page if it would have less room. TeX export uses `\needspace`
+and `\Needspace` respectively. Use `fill=true` for `\Needspace*`. The count is
+an integer from 1 through 1024. In one-sided Japanese classes the first page
+after `\titlepage:` is numbered 1.
+
 `\graphic(width=80, "chart.png")` places a figure from the manuscript directory
 within 80% of the column width. The native renderer accepts PNG, JPEG and
 single-page PDF files. The `points` and `height` options take PDF points.
+`\graphic(height_percent=84, "chart.pdf")` limits the height to 84% of the text area.
+The limit follows changes to the paper size and margins. A positive
+`height_percent` takes precedence over `height`. HTML uses the viewport height.
 Figures retain their aspect ratio. Use `\figcaption(ref="chart"){Figure description}`
 to add a caption.
+With Japanese classes, `ltjsarticle(captions="colon", manuscript::get())`
+uses the body size and a colon after the figure or table number. The
+default `captions="class"` uses smaller text and a full-width gap.
+Use `\figcaption(numbered=false){Description}` to omit the number.
+
+Japanese classes accept `left_head` and `right_head` for running headers.
+Use `head_size="normal"` for body-sized text on both sides. The default
+is `"small"`. To change one side, set `left_head_size` or `right_head_size`
+to either value.
 
 With `std::mark::print`, `\small[Note]` follows the document's base size.
 Use `\fontsize(8.5)[Note]` for an explicit size in TeX points.
@@ -298,6 +370,69 @@ Place `\smallskip()`, `\medskip()` or `\bigskip()` between paragraphs to add spa
 With `std::mark::js`, define a formula index entry with `my entry = formula_entry(limit=0.5)`.
 In `\entry[Addition][$ x+y $][Part I]`, the expression moves to the next line
 only if it exceeds half the line width.
+
+In Japanese classes, use `\minipage:` to keep a full column-width block
+together, for example a program with its explanation. The native PDF
+can split a block taller than a page. TeX export retains a `minipage`
+environment. Place two boxes side by side with
+`\minipages(widths=(0.45, 0.5), divider=true){Left}{Right}`.
+Use `- \term[$ F_i $] Family of maps` in a `\description:` list.
+Items without a term still align with the other definitions.
+
+With `std::mark::print`, `\bookmarks(numbered=true, depth=3, open=2)`
+includes numbered headings through depth 3 in the PDF outline and opens
+the first two levels. Use a shorter outline title with
+`\subsection_title(bookmark=2, bookmark_title="Plan")[A research plan]`.
+For recurring unnumbered headings in Japanese classes, declare
+`my topichead = heading_style(above=1.6, below=0.5, keep=4, "topichead")`
+before the manuscript and use `\topichead(level=2, ref="topic:a")[Scope]`.
+The two skips are in ex. The requested space is in lines. TeX export
+defines the shared heading style once.
+
+Put `\bookmark("Reading guide")` just before the destination to add a PDF
+outline entry without a printed heading. Set the level with
+`\bookmark(level=2, "Implementation notes")`. Entries at one paragraph
+keep their source order. In Japanese classes, numbered `\paragraph_title`
+and `\subparagraph_title` headings follow the outline depth at levels 4 and 5.
+The first sentence still starts beside a run-in title when a label or
+body font declaration separates the two in the source.
+
+To continue the numbering of an excerpt, put `\set_counter("section", 3)`
+before the next `#` heading. That section starts at 4.
+`\add_counter("section", -1)` decrements the current value. Supported
+counters are `part`, `chapter`, `section`, `subsection`, `subsubsection`,
+`equation`, `figure`, and `table`. Stepping a parent heading resets its
+subordinate levels.
+For example, after `\set_counter("figure", 25)` the next figure is 26.
+Specify `chapter=true` on the caption for chapter-local numbering.
+
+Use `First line\newline()Second line` to force a break within a paragraph.
+TeX export writes `\newline` for this marker. You can still wrap long
+source lines independently.
+
+Declare `my codecaption = listing_caption("Listing")` before the manuscript
+to attach a caption to a fenced listing. Only captioned programs advance
+the counter referenced by `\number_ref:price;`. Set the first line number
+independently. Dollar signs and backslashes in the program remain literal.
+After `first=12`, add `numbers=tiny` for smaller line numbers, `sep=5pt`
+for the gap after a number, or `indent=2em` for the left margin.
+Use `frame=single` for all four sides. For a program in two parts, use
+`frame=tlr` on the first part and `frame=blr` on the second to omit the
+horizontal rule between them. When nesting a fence, indent the code along
+with the fence. Program spaces and tabs start inside that indentation.
+To hide blank lines in print, add `emptylines=0` to the fence. Use
+`emptylines=1` to show at most one consecutive blank line. With
+`emptylines=*1` hidden lines still count toward the original line numbers.
+The editable program and its TeX export retain all the blank lines.
+
+````text
+\codecaption(ref="price"):
+    A price string
+
+```listing python first=12
+price = "$7"
+```
+````
 
 ### Formulas and comments
 

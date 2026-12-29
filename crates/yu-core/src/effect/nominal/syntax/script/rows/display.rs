@@ -35,8 +35,8 @@ impl Scheme {
         for r in self.result_requirements.iter().flat_map(|r| r.iter()) {
             names.observe(&r.result);
         }
-        for (receiver, _) in &self.displays {
-            names.observe(receiver);
+        for demand in &self.displays {
+            names.observe(&demand.receiver);
         }
         for demand in &self.arithmetic {
             if demand.derived() {
@@ -85,6 +85,11 @@ impl Scheme {
                     for &(_, id) in &group[1..] {
                         names.cooccur.insert(id, group[0].1);
                     }
+                }
+            }
+            if let Some(ItemBound::Views(views)) = &demand.upper {
+                for view in views {
+                    names.observe(view);
                 }
             }
             if let Some(ItemBound::Nominal(h)) = &demand.upper {
@@ -218,12 +223,8 @@ impl fmt::Display for Scheme {
             } else {
                 write!(f, "{receiver}: Fold(item = ")?;
             }
-            let upper = match demand.upper {
-                Some(ItemBound::Scalar(b)) => Some(b),
-                _ => None,
-            };
             if has_value {
-                f.write_str(&names.ty(&Ty::Input(demand.item, upper)))?;
+                f.write_str(&names.associated(demand))?;
             }
             if let Some(key) = &demand.key
                 && let Some(role) = &key.declaration
@@ -242,7 +243,7 @@ impl fmt::Display for Scheme {
                 && let Some(p) = &role.projection
                 && projected.insert((p, demand.item))
             {
-                let result = names.ty(&Ty::Input(demand.item, upper));
+                let result = names.associated(demand);
                 write!(f, ", {receiver}: {}({} = {result})", p.parent, p.field)?;
             }
         }
@@ -259,7 +260,7 @@ impl fmt::Display for Scheme {
                 write!(f, "(out = {})", names.ty(&Ty::Input(out, upper)))?;
             }
         }
-        for (i, (receiver, role)) in self.displays.iter().enumerate() {
+        for (i, demand) in self.displays.iter().enumerate() {
             f.write_str(
                 if i == 0 && self.elements.is_empty() && self.arithmetic.is_empty() {
                     " where "
@@ -267,7 +268,7 @@ impl fmt::Display for Scheme {
                     ", "
                 },
             )?;
-            write!(f, "{}: {}", names.ty(receiver), role.role())?;
+            write!(f, "{}: {}", names.ty(&demand.receiver), demand.role.role())?;
         }
         for (i, r) in self
             .result_requirements
@@ -355,11 +356,26 @@ struct Names {
     alternatives: HashSet<Id>,
     site: usize,
     packet_visits: usize,
-    recursive_row: Option<Id>,
     pure: HashSet<Id>,
     cooccur: HashMap<Id, Id>,
     residual: HashMap<Id, bool>,
     next: [usize; 3],
+}
+
+fn symbol_fields(ty: &Ty) -> Option<&Product<Ty>> {
+    let Ty::Enum(head, item) = ty else {
+        return None;
+    };
+    if head.owner != Nominal::Symbols {
+        return None;
+    }
+    let Ty::Arrow(table, _, _) = item.as_ref() else {
+        return None;
+    };
+    let Ty::Product(fields, _) = table.as_ref() else {
+        return None;
+    };
+    Some(fields)
 }
 
 impl Names {
@@ -418,6 +434,7 @@ impl Names {
     fn observe(&mut self, t: &Ty) {
         match t {
             Ty::Arrow(..) => self.observe_arrows(t),
+            Ty::Top => (),
             Ty::Output(ids, _) => self.live.extend(ids),
             Ty::Packed(_) => (),
             Ty::Enum(head, item) => {
@@ -508,16 +525,20 @@ impl Names {
                 } else {
                     usize::from(self.consumers.contains(&i) && !self.inputs.contains(&i))
                 };
-                let initial = ["'e", "'d", "'r"][kind];
-                let n = &mut self.next[kind];
-                *n += 1;
-                if *n == 1 {
-                    initial.into()
-                } else {
-                    format!("{initial}{}", *n - 1)
-                }
+                Self::tail_name(&mut self.next, kind)
             })
             .clone()
+    }
+
+    fn tail_name(next: &mut [usize; 3], kind: usize) -> String {
+        let initial = ["'e", "'d", "'r"][kind];
+        let n = &mut next[kind];
+        *n += 1;
+        if *n == 1 {
+            initial.into()
+        } else {
+            format!("{initial}{}", *n - 1)
+        }
     }
 
     fn granted<'a>(
@@ -591,43 +612,46 @@ impl Names {
         format!("_[{}]", parts.join("]["))
     }
 
-    fn row_items<'a>(
+    fn row_parts<'a>(
         &mut self,
         row: impl Iterator<Item = &'a Atom>,
         sites: impl Iterator<Item = &'a Exchange<Ty>> + Clone,
-        packets: &[LatentPacket],
-        depth: usize,
-    ) -> Vec<String> {
-        let mut items = Vec::new();
-        let mut concrete = Vec::new();
+    ) -> families::Row<'a> {
+        let mut parts = families::Row::default();
+        let mut last = None;
         for atom in row {
             #[cfg(test)]
-            let start = items.len();
+            let start = parts.variables.len();
             match atom {
                 Atom::Import(i, ..) if self.pure.contains(i) => continue,
                 Atom::Return(i, ..) if self.pure.contains(i) => {}
-                Atom::Import(i, grant, _) => items.push(self.granted(*i, grant, sites.clone())),
+                Atom::Import(i, grant, _) => {
+                    parts.variables.push(self.granted(*i, grant, sites.clone()))
+                }
                 Atom::Return(i, _, _, plan) => {
                     if let Some(p) = plan
                         && p.conditional(*i)
                     {
                         if p.needs_release(*i) {
-                            items.push(format!("{}?", self.tail(*i)));
+                            parts.variables.push(format!("{}?", self.tail(*i)));
                         }
                     } else {
-                        items.push(self.tail(*i));
+                        parts.variables.push(self.tail(*i));
                     }
                 }
                 Atom::Op(op, _) => {
-                    let name = self.family(
+                    // All operations of a parent carry the same merged
+                    // arguments. Expand them only once, even in a nested row.
+                    if last == Some((op.parent, &op.name)) {
+                        continue;
+                    }
+                    last = Some((op.parent, &op.name));
+                    parts.family(
                         &op.name,
                         sites
                             .clone()
                             .filter(|q| q.action.is_none() && q.key.0 == op.parent),
-                        packets,
-                        depth,
                     );
-                    concrete.push(name);
                 }
             }
             #[cfg(test)]
@@ -636,31 +660,52 @@ impl Names {
                     *i,
                     plan.as_deref(),
                     self.pure.contains(i),
-                    &items[start..],
+                    &parts.variables[start..],
                 );
             }
         }
-        items.sort_by(|a, b| (a.len(), a).cmp(&(b.len(), b)));
-        items.dedup();
-        concrete.sort();
-        concrete.dedup();
-        items.extend(concrete);
-        items
+        parts
     }
 
     fn row(&mut self, row: &ArrowRows) -> String {
-        let binder = row.self_reference();
-        let outer = std::mem::replace(&mut self.recursive_row, binder);
-        let items = self.row_items(row.result.iter(), row.families.iter(), &row.packets, 0);
-        self.recursive_row = outer;
+        let (items, binder) = self.row_items(row, true);
         if items.is_empty() {
             return String::new();
         }
         let row = items.join(", ");
         match binder {
-            Some(id) => format!("[{row}] as {} ", self.tail(id)),
+            Some(name) => format!("[{row}] as {name} "),
             None => format!("[{row}] "),
         }
+    }
+
+    fn union_terms(&mut self, parts: &[Ty]) -> Vec<String> {
+        parts
+            .iter()
+            .map(|part| {
+                let text = self.ty(part);
+                if matches!(part, Ty::Arrow(..)) {
+                    format!("({text})")
+                } else {
+                    text
+                }
+            })
+            .collect()
+    }
+
+    fn associated(&mut self, demand: &Element) -> String {
+        let upper = match &demand.upper {
+            Some(ItemBound::Scalar(b)) => Some(*b),
+            Some(ItemBound::Views(views)) => {
+                if let [only] = views.as_slice() {
+                    return self.ty(only);
+                }
+                let parts = views.iter().map(|view| self.ty(view)).collect::<Vec<_>>();
+                return format!("({})", parts.join(" & "));
+            }
+            _ => None,
+        };
+        self.ty(&Ty::Input(demand.item, upper))
     }
 
     fn ty(&mut self, t: &Ty) -> String {
@@ -670,12 +715,45 @@ impl Names {
     fn ty_with_record_view(&mut self, t: &Ty, view: Option<&defaults::RecordResultView>) -> String {
         match t {
             Ty::Packed(t) => t.text(),
+            Ty::Enum(head, _) if head.owner == Nominal::Symbols => {
+                let Some(fields) = symbol_fields(t) else {
+                    return "…".into();
+                };
+                if fields.is_empty() {
+                    return ":{}".into();
+                }
+                let mut tags = Vec::with_capacity(fields.len());
+                for (field, slot) in fields {
+                    let (Field::Name(name), Ty::Arrow(payload, _, _)) = (field, slot) else {
+                        return "…".into();
+                    };
+                    let value = self.ty(payload);
+                    // §4.5. Each ungrouped type argument starts a new
+                    // payload in the tag grammar. Keep applications whole.
+                    let group = matches!(
+                        payload.as_ref(),
+                        Ty::Arrow(..)
+                            | Ty::List(..)
+                            | Ty::Enum(..)
+                            | Ty::Packed(..)
+                            | Ty::Union(..)
+                    ) || matches!(payload.as_ref(), Ty::Output(vars, b)
+                        if vars.is_empty() && b.scalars.has_alternatives() && !b.unit && !b.range);
+                    tags.push(if value == "()" {
+                        format!(":{name}")
+                    } else if group {
+                        format!(":{name} ({value})")
+                    } else {
+                        format!(":{name} {value}")
+                    });
+                }
+                tags.join(" | ")
+            }
             Ty::Enum(head, item) if head.owner == Nominal::Reference => {
                 let Ty::Arrow(input, row, output) = item.as_ref() else {
                     unreachable!("reference shape")
                 };
-                let effects =
-                    self.row_items(row.result.iter(), row.families.iter(), &row.packets, 0);
+                let effects = self.row_items(row, false).0;
                 let latent = match effects.as_slice() {
                     [v] if v.starts_with('\'') => v.clone(),
                     _ => format!("'[{}]", effects.join(", ")),
@@ -729,6 +807,7 @@ impl Names {
                 }
                 text
             }
+            Ty::Enum(head, _) if head.owner == Nominal::Opaque(text::CHAR) => "char".into(),
             Ty::Enum(head, args) if head.layout.is_some() => {
                 let Ty::Product(items, _) = args.as_ref() else {
                     return head.name.to_string();
@@ -759,12 +838,7 @@ impl Names {
                         } else if layout.rows.get(slot) == Some(&true)
                             && let Ty::Arrow(_, row, _) = arg
                         {
-                            let items = self.row_items(
-                                row.result.iter(),
-                                row.families.iter(),
-                                &row.packets,
-                                0,
-                            );
+                            let items = self.row_items(row, false).0;
                             params.push(match items.as_slice() {
                                 [v] if v.starts_with('\'') => v.clone(),
                                 _ => format!("'[{}]", items.join(", ")),
@@ -808,10 +882,17 @@ impl Names {
             {
                 head.name.to_string()
             }
-            Ty::List(center, item, None, Container::Literal) if self.binding => {
+            Ty::List(center, item, None, ListHead::Known(Container::Literal, _))
+                if self.binding =>
+            {
                 // The constructor and its argument are separate unknowns (§4b.1).
                 let fresh = self.fresh(true);
                 let head = self.heads.entry(*center).or_insert(fresh).clone();
+                if let Ty::Union(parts) = item.as_ref() {
+                    let mut terms = self.union_terms(parts);
+                    terms.push(self.value_name(*center, true));
+                    return format!("(array | {head}){}", union(terms));
+                }
                 let mut element = self.ty(item);
                 if matches!(item.as_ref(),Ty::Output(vars,lower) if vars.is_empty() && *lower!=Bound::NEVER)
                 {
@@ -822,7 +903,8 @@ impl Names {
             Ty::List(_, item, _, _) | Ty::Enum(_, item) => {
                 let name = match t {
                     Ty::Enum(head, _) => &*head.name,
-                    Ty::List(_, _, _, kind) => kind.name(),
+                    Ty::List(_, _, _, ListHead::Known(kind, _)) => kind.name(),
+                    Ty::List(_, _, _, ListHead::Indexed { .. }) => Container::List.name(),
                     _ => unreachable!(),
                 };
                 let text = self.ty(item);
@@ -837,19 +919,7 @@ impl Names {
                     format!("{name} {text}")
                 }
             }
-            Ty::Union(parts) => union(
-                parts
-                    .iter()
-                    .map(|part| {
-                        let text = self.ty(part);
-                        if matches!(part, Ty::Arrow(..)) {
-                            format!("({text})")
-                        } else {
-                            text
-                        }
-                    })
-                    .collect(),
-            ),
+            Ty::Union(parts) => union(self.union_terms(parts)),
             Ty::Product(fields, layout) => {
                 let tuple = product::tuple(fields);
                 // Use this view only at its own product. Do not invent types
@@ -890,6 +960,7 @@ impl Names {
                     format!("{{{text}}}")
                 }
             }
+            Ty::Top => "any".into(),
             Ty::Input(i, upper) => match (self.live.contains(i), upper) {
                 (true, None) => self.value(*i),
                 (true, Some(b)) => format!("({} & {})", self.value(*i), b),
@@ -927,7 +998,9 @@ impl Names {
             }
             Ty::Arrow(a, r, b) => {
                 let arg = self.ty(a);
-                let arg = if matches!(a.as_ref(), Ty::Arrow(..)) {
+                let arg = if matches!(a.as_ref(), Ty::Arrow(..))
+                    || symbol_fields(a).is_some_and(|tags| tags.len() > 1)
+                {
                     format!("({arg})")
                 } else {
                     arg

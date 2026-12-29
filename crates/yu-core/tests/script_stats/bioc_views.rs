@@ -143,8 +143,82 @@ my right = m.delayed_subset [0,1,2] [2,3]
 }
 
 #[test]
+fn keyed_annotations_group_and_subset_before_touching_a_reader() {
+    let program = r#"my zones = [["key","zone"],["k","B"],["y","A"],["x","B"],["z","A"]]
+my ranges = [["k","scale"],["w","2"],["u","1"],["v","1"]]
+my t = (v.annotate_samples zones).annotate_features ranges
+my q = t.subset_ids ["w","u"] ["k","x","z"]
+(feature_annotations q,sample_annotations q)
+(q.sample_groups_at(1).indices,q.feature_groups_at(2).levels)
+(q.count,q.assay_at 1,v.sample_annotations)"#;
+    assert_eq!(
+        roots(&format!("{VIEWS}{program}")),
+        [
+            r#"([["id", "unit", "scale"], ["w", "kg", "2"], ["u", "m", "1"]], [["id", "zone"], ["k", "B"], ["x", "B"], ["z", "A"]])"#,
+            r#"([[0, 1], [2]], ["2", "1"])"#,
+            r#"(2, [[4.0, 4.0, 4.0], [0.0, -1.0, 0.0]], [["id"], ["x"], ["y"], ["z"], ["k"]])"#,
+        ]
+    );
+}
+
+#[test]
+fn grouped_views_keep_the_other_axis_and_evaluate_only_requested_groups() {
+    let src = r#"my zones = [["key","zone"],["k","B"],["y","A"],["x","B"],["z","A"]]
+my ranges = [["k","scale"],["w","2"],["u","1"],["v","1"]]
+my t = (v.annotate_samples zones).annotate_features ranges
+my cols = t.mean_samples_by 1
+my rows = t.sum_features_by 2
+(cols.count,cols.sample_annotations,cols.row_ids)
+cols.assay_at 1
+(rows.feature_annotations,rows.col_ids)
+rows.assay_at 1
+((t.mean_features_by 2).sum_samples_by 1).assay_at 1
+my only = delayed 3 4: \i j ->
+    if i == 2 and (j == 0 or j == 3): 10.0+j else: builtin::abort "unselected"
+my view = t.add_source only
+my first xs = xs[0]
+my selected = (view.summarize_samples_by 1 first).summarize_features_by 2 first
+((selected.take_features [1]).take_samples [0]).assay_at 2"#;
+    assert_eq!(
+        roots(&format!("{VIEWS}{src}")),
+        [
+            r#"(2, [["id", "size"], ["B", "2"], ["A", "2"]], ["u", "v", "w"])"#,
+            "[[-0.5, 0.5], [1.0, -1.0], [4.0, 4.0]]",
+            r#"([["id", "size"], ["1", "2"], ["2", "1"]], ["x", "y", "z", "k"])"#,
+            "[[-1.0, 1.0, -2.0, 2.0], [4.0, 4.0, 4.0, 4.0]]",
+            "[[0.5, -0.5], [8.0, 8.0]]",
+            "[[10.0]]",
+        ]
+    );
+}
+
+#[test]
 fn invalid_axes_and_disagreeing_labels_are_checked_without_materialization() {
     for (code, message) in [
+        (
+            r#"(v.annotate_features [["k","group"],["u","a"],["v","b"],["w",""]]).sum_features_by(2).count"#,
+            "empty identifier",
+        ),
+        (
+            r#"(v.summarize_samples_by 0 (\xs -> 1.0/0.0)).assay_at 1"#,
+            "nonfinite matrix entry",
+        ),
+        (
+            r#"(v.annotate_features [["k","unit"],["u","a"],["v","b"],["w","c"]]).count"#,
+            "duplicate column name",
+        ),
+        (
+            r#"(v.subset_ids ["v","v"] []).count"#,
+            "duplicate identifier",
+        ),
+        (
+            r#"(v.select_sample_ids ["missing"]).count"#,
+            "unknown identifier",
+        ),
+        (
+            r#"(v.annotate_samples [["k"],["x"],["y"],["z"],["q"]]).count"#,
+            "unknown identifier",
+        ),
         ("(v.select_assays []).count", "missing assay"),
         ("(v.select_assays [2]).count", "out of bounds"),
         ("(e.with_source_at 1 m).count", "out of bounds"),

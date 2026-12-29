@@ -596,3 +596,211 @@ our query (m:checked 'k 'v 'e) k =
         );
     }
 }
+
+#[test]
+fn covariant_fixed_product_joins_export_both_arities() {
+    let source = include_str!("../fixtures/fixed-product-join.yu");
+    check(
+        source,
+        &[
+            ("forward", "bool -> ((int,) | (int, int))"),
+            ("reverse", "bool -> ((int, int) | (int,))"),
+            ("by_case", "int -> ((int,) | (int, int))"),
+            ("dynamic", "int -> [out] ((int,) | (int, int))"),
+            ("recursive", "int -> ((int,) | (int, int))"),
+        ],
+    );
+    let mut bytes = Vec::new();
+    assert_eq!(
+        compile(source).run(&mut bytes, 65536).unwrap(),
+        ["((1,), (1, 2), (1, 2), (1,), (1,), (1, 2), (3,), (0, 1), (4,), (-1, 0), (1,), (1, 2))"]
+    );
+    assert_eq!(bytes, b"3\n0\n4\n0\n");
+}
+
+#[test]
+fn fixed_product_joins_check_dormant_consumers_after_reopening() {
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        "our f b = if b: (1,) else: (1,2)\nour g b={my x:(int,int)=f b;2}\nsay 3",
+        "our f b = if b: (1,) else: (1,2)\nour g(b:bool):(int,int)=f b\nsay 3",
+        "our f b = if b: (1,) else: (1,2)\nmy take(x:(int,int))=x\nour g b=take (f b)\nsay 3",
+        "our f b = if b: (1,) else: (1,2)\nour g b={my x:(int,int)=f b;2}\ng false",
+        "our f b = if b: ((1,),7) else: ((1,2),8)\nour g b={my x:((int,int),int)=f b;2}\nsay 3",
+        "our f b = if b: (1,) else: ({x:2,})\nour g b={my x:(int,)=f b;2}\nsay 3",
+    ] {
+        let issue = lib.compile_script(source.into()).err().expect(source);
+        assert!(
+            matches!(issue.cause, Cause::Arity | Cause::InconsistentTypes),
+            "{source}: {issue:?}"
+        );
+    }
+}
+
+#[test]
+fn a_numeric_projection_requires_the_position_of_every_supplied_tuple() {
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        include_str!("../fixtures/missing-joined-position.yu"),
+        "our g b=(if b: (1,) else: (1,2)).1\nsay 3",
+        "our g b=(if b: (1,2) else: (1,)).1\nsay 3",
+        "our f b=if b: (1,) else: (1,2)\nour g b={my alias=f b;alias.1}\nsay 3",
+        "our f b=if b: (1,) else: (1,2)\nmy identity x=x\nour g b=(identity (f b)).1\nsay 3",
+    ] {
+        let issue = lib.compile_script(source.into()).err().expect(source);
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{source}: {issue:?}");
+        assert_eq!(&source[issue.range], ".1", "{source}");
+    }
+    let source =
+        "our f b=if b: (1,) else: (1,2)\nour second p=p.1\n(second (1,2), second (3,4,5), (7,).0)";
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 128).unwrap(),
+        ["(2, 4, 7)"]
+    );
+    // A supplied tuple width in an unrelated function is not a lower
+    // bound of the receiver. A generic numeric selector remains open.
+    let source = "our f b=if b: (1,) else: (1,2)\nour next p=p.1\nnext (1,2)";
+    assert_eq!(compile(source).run(&mut Vec::new(), 128).unwrap(), ["2"]);
+}
+
+#[test]
+fn same_width_products_and_record_width_keep_their_previous_join() {
+    check(
+        "our f b=if b: (1,\"a\") else: (2,3)\n(f true,f false)",
+        &[("f", "bool -> (int, int | str)")],
+    );
+    check(
+        "our f b = if b: ({x:1,}) else: ({x:2,y:3})\nour g b=(f b).x\n(g true,g false)",
+        &[("f", "bool -> {x: int}"), ("g", "bool -> int")],
+    );
+    check(
+        "our f b=if b: [(1,2)] else: [(3,4)]\n(f true,f false)",
+        &[("f", "bool -> array (int, int)")],
+    );
+    for arms in [
+        "if b: [(1,)] else: [(1,2)]",
+        "case b: true -> [(1,)], false -> [(1,2)]",
+    ] {
+        let source = format!("our f(b:bool) = {arms}");
+        check(
+            &format!("{source}\n(f true,f false)"),
+            &[("f", "bool -> array ((int,) | (int, int))")],
+        );
+        for read in ["(f true)[0].0", "case f false: [(x,y),..] -> x, _ -> 0"] {
+            let src = format!("{source}\n{read}");
+            assert!(
+                Prelude::standard()
+                    .unwrap()
+                    .compile_script(src.clone().into())
+                    .is_err(),
+                "{src}"
+            );
+        }
+    }
+    for arms in [
+        "if b: [((1,2),3)] else: [(1,(2,3))]",
+        "case b: true -> [((1,2),3)], false -> [(1,(2,3))]",
+    ] {
+        check(
+            &format!("our f(b:bool) = {arms}\n(f true,f false)"),
+            &[(
+                "f",
+                "bool -> array ((int | (int, int)), (int | (int, int)))",
+            )],
+        );
+    }
+}
+
+#[test]
+fn fixed_product_alternatives_can_pass_through_an_ordinary_call() {
+    let source = "our f b = if b: (1,) else: (1,2)\nmy identity x=x\nour g b=identity (f b)\n(g true,g false)";
+    check(
+        source,
+        &[
+            ("f", "bool -> ((int,) | (int, int))"),
+            ("g", "bool -> ((int,) | (int, int))"),
+        ],
+    );
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 65536).unwrap(),
+        ["((1,), (1, 2))"]
+    );
+}
+
+#[test]
+fn branch_heads_from_a_pattern_or_call_remain_alternatives() {
+    for branches in [
+        "just v -> v, nil -> 0",
+        "nil -> 0, just v -> v",
+        "just v -> id v, nil -> 0",
+    ] {
+        let decl = format!("my id x=x\nour f(z:opt (list int))=case z: {branches}");
+        check(&decl, &[("f", "opt (list int) -> (int | list int)")]);
+        let source = format!("{decl}\n(f (just [1]), f nil)");
+        assert_eq!(
+            compile(&source).run(&mut vec![], 65536).unwrap(),
+            ["([1], 0)"]
+        );
+    }
+    check(
+        "my id x=x\nour f(b:bool)(x:(int,int))(y:int)=if b: id x else: id y",
+        &[("f", "bool -> (int, int) -> int -> (int | (int, int))")],
+    );
+    check(
+        "our f(b:bool)(x:list int)=if b: x else: (1,2)",
+        &[("f", "bool -> list int -> (list int | (int, int))")],
+    );
+}
+
+#[test]
+fn a_list_and_a_tuple_cannot_supply_each_others_operations() {
+    let lib = Prelude::standard().unwrap();
+    for expr in [
+        "row.0",
+        "row[0]",
+        r"row.map (\v -> v)",
+        r"row.fold 0 (\s _ -> s+1)",
+    ] {
+        let src =
+            format!("pub f(b:bool)(xs:list int)=\n    my row=if b: xs else: (1,2)\n    {expr}\n0");
+        let err = lib.compile_script(src.clone().into()).err().expect(&src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        if expr == "row.0" {
+            assert_eq!(&src[err.range], ".0");
+        }
+    }
+    for expr in ["row.n", "case row: [v,..] -> v, [] -> 0"] {
+        let src = format!("pub f(row:(int,int))={expr}\n0");
+        let err = lib.compile_script(src.clone().into()).err().expect(&src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+}
+
+#[test]
+fn a_tuple_demand_reaches_the_record_alternative_through_an_index() {
+    let lib = Prelude::standard().unwrap();
+    for start in [
+        "pub f(b:bool)(x:list (int,int))(y:list {n:int})=\n    my v=if b: x[0] else: y[0]",
+        "pub f(x:(int,int))(y:{n:int})=\n    my v=case [just x,just y][0]: just w -> w, nil -> x",
+    ] {
+        for demand in ["my (a,b)=v", "my a:(int,int)=v"] {
+            let src = format!("{start}\n    {demand}\n    a\n0");
+            let err = lib.compile_script(src.clone().into()).err().expect(&src);
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+}
+
+#[test]
+fn nested_branch_heads_reach_the_enclosing_join() {
+    let decl = "my id v=v\nour f(b:bool)(c:bool)(x:list int)(y:int)=if b: (if c: id x else: id x) else: (if c: id y else: id y)";
+    check(
+        decl,
+        &[("f", "bool -> bool -> list int -> int -> (int | list int)")],
+    );
+    let source = format!("{decl}\n(f true false [1] 2, f false true [3] 4)");
+    assert_eq!(
+        compile(&source).run(&mut vec![], 65536).unwrap(),
+        ["([1], 4)"]
+    );
+}

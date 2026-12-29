@@ -1,6 +1,9 @@
 // One primary row per unit. For each experiment, one primary row
 // number per column. Missing observations and repeats are both legal.
-use std::bioc::{*, annotation_ids, align_table, locate_ids, positions, check_index, flatten}
+use std::bioc::{
+    *, annotation_ids, align_table, locate_ids, unique_ids, positions, check_index,
+    flatten, extend_annotations, append_fields
+}
 use std::stats::*
 use std::stats::numeric::*
 use std::stats::table::*
@@ -12,13 +15,17 @@ pub struct multi_assay_experiment {
     sample_map:array (array int)
 } with:
     pub m.primary_ids = primary_ids m
+    pub m.with_primary_data table = with_primary_data table m
+    pub m.annotate_primaries table = annotate_primaries table m
     pub m.experiment_at i = experiment_at i m
+    pub m.annotated_experiment_at i = annotated_experiment_at i m
     pub m.primary_data_at i = primary_data_at i m
     pub m.primary_groups_at i = primary_groups_at i m
     pub m.primary_counts = primary_counts m
     pub m.complete_primaries = complete_primaries m
     pub m.replicated_primaries = replicated_primaries m
     pub m.select_primaries ids = select_primaries ids m
+    pub m.select_primary_ids ids = select_primary_ids ids m
     pub m.select_experiments ids = select_experiments ids m
     pub m.intersect_columns = intersect_columns m
     pub m.merge_replicates = merge_replicates m
@@ -50,6 +57,14 @@ pub multi_assay_by(primary_data: list (list str), experiments: list summarized_e
 
 pub primary_ids(m: multi_assay_experiment) = column_at 0 m.primary_data
 
+my replace_primary data (m:multi_assay_experiment) =
+    multi_assay_experiment {primary_data:data, experiments:m.experiments, sample_map:m.sample_map}
+
+pub with_primary_data table m = replace_primary (align_table (primary_ids m) table) m
+
+pub annotate_primaries table (m:multi_assay_experiment) =
+    replace_primary (extend_annotations m.primary_data table) m
+
 pub experiment_at(i: int, m: multi_assay_experiment) =
     check_index i: builtin::length m.experiments
     m.experiments[i]
@@ -57,6 +72,13 @@ pub experiment_at(i: int, m: multi_assay_experiment) =
 pub primary_data_at(i: int, m: multi_assay_experiment) =
     check_index i: builtin::length m.experiments
     take_rows m.sample_map[i] m.primary_data
+
+// A primary may occur several times. Retain the unique observation
+// keys and append only the non-key fields from its primary row.
+pub annotated_experiment_at i m =
+    my e = experiment_at i m
+    my cols = append_fields e.col_data (primary_data_at i m)
+    e.attach_annotations e.row_data cols
 
 pub primary_groups_at(i: int, m: multi_assay_experiment) =
     check_index i: builtin::length m.experiments
@@ -80,6 +102,8 @@ pub replicated_primaries m =
 
 // Group columns in requested primary order. Preserve observation order
 // within each group, including every repeated observation.
+pub select_primary_ids ids m = select_primaries (locate_ids (unique_ids ids) (primary_ids m)) m
+
 pub select_primaries(ids: list int, m: multi_assay_experiment) =
     my data = take_rows ids m.primary_data
     my n = builtin::length ids

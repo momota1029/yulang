@@ -1,0 +1,221 @@
+//! Reparse a line between two verified, unchanged statements. This is
+//! confined to one standard-prelude script. There is no lexer restart
+//! state for an arbitrary Yulang line.
+use super::{Change, Node, Prelude, Snapshot, Surface, Update, insertion, same_tree};
+use crate::effect::nominal::syntax::{
+    binders,
+    surface::lexical::{self, simple_token},
+};
+pub(super) use lexical::Index;
+use rowan::{GreenNodeData, GreenTokenData, NodeOrToken, TextRange, TextSize};
+use std::ops::Range;
+
+impl Snapshot {
+    // The first different byte may be deep inside a shared prefix such
+    // as "our ". Only discard that prefix if the entire old tail matches.
+    pub(super) fn line_change(
+        &self,
+        old: &Surface,
+        before: &str,
+        after: &str,
+        first: usize,
+    ) -> Option<Update> {
+        let (short, long) = if after.len() > before.len() {
+            (before, after)
+        } else if after.len() < before.len() {
+            (after, before)
+        } else {
+            return None;
+        };
+        let start = if first == short.len() {
+            first
+        } else {
+            short.as_bytes()[..first]
+                .iter()
+                .rposition(|&c| c == b'\n')
+                .map_or(0, |i| i + 1)
+        };
+        let end = start + (long.len() - short.len());
+        if short.get(start..)? != long.get(end..)? {
+            return None;
+        }
+        if after.len() > before.len() {
+            self.declaration(old, start..start, &after[start..end])
+        } else {
+            self.declaration(old, start..end, "")
+        }
+    }
+
+    pub(super) fn declaration(
+        &self,
+        old: &Surface,
+        range: Range<usize>,
+        insert: &str,
+    ) -> Option<Update> {
+        // When the last statement has no LF, an append supplies its
+        // terminator before the optional unit separator and declaration.
+        // added_name below checks the exact statements and their position.
+        let lines = insert.strip_prefix('\n').unwrap_or(insert);
+        if !insert.is_empty() && (!insert.contains('=') || lines.lines().nth(2).is_some()) {
+            return None;
+        }
+        let root = old.root.green();
+        let count = root.children().len();
+        let start = boundary(&old.root, range.start, count)?;
+        let end = boundary(&old.root, range.end, count)?;
+        if count == 0 || end - start > 2 {
+            return None;
+        }
+        let index = self
+            .flat
+            .get_or_init(|| Index::check(old, self.names.borrow().distinct_names()))
+            .as_ref()?;
+        if start != end {
+            insertion::added_name(root.children().skip(start).take(end - start), false)?;
+        }
+
+        // Statement, LF, statement, LF, ... with an optional final LF.
+        // Include one statement at each seam. They must parse identically
+        // even if an operator, continuation or layout decision looks ahead.
+        let left = start.saturating_sub(1) & !1;
+        let right = (end + 1 + end % 2).min(count);
+        let prefix = start - left;
+        let suffix = right - end;
+        let mut window = String::new();
+        for part in root.children().skip(left).take(prefix) {
+            append(&mut window, part);
+        }
+        window.push_str(insert);
+        for part in root.children().skip(end).take(suffix) {
+            append(&mut window, part);
+        }
+        let bytes = window.len();
+        let parsed = Prelude::standard().ok()?.surface(window.into()).ok()?;
+        if !flat(&parsed, |_| {}) {
+            return None;
+        }
+        let fragment = parsed.root.green();
+        let added = fragment.children().len().checked_sub(prefix + suffix)?;
+        if !same_parts(&root, left, &fragment, 0, prefix)
+            || !same_parts(&root, end, &fragment, prefix + added, suffix)
+        {
+            return None;
+        }
+        let middle = fragment.children().skip(prefix).take(added);
+        let check_exports = if insert.is_empty() {
+            if added != 0 {
+                return None;
+            }
+            false
+        } else {
+            let name = insertion::added_name(middle.clone(), start == count)?;
+            !index.absent(name)
+        };
+        let root = Node::new_root(root.splice_children(start..end, middle.map(|c| c.to_owned())));
+        // A single bare binder can only conflict at its own spelling. On
+        // any prior occurrence keep the normal check and diagnostic order.
+        if check_exports {
+            binders::exports(&root).ok()?;
+        }
+        Some(Update {
+            surface: Surface {
+                root,
+                ..old.clone()
+            },
+            change: Change::Declaration {
+                bytes,
+                removed: start..end,
+                added,
+                fresh: start == end && !insert.is_empty() && !check_exports,
+            },
+        })
+    }
+}
+
+impl Index {
+    pub(super) fn check(s: &Surface, names: usize) -> Option<Self> {
+        let mut index = Self::default();
+        flat(s, |word| index.add(word, names)).then_some(index)
+    }
+}
+
+impl Snapshot {
+    // Called only on publication. Move the old table instead of copying
+    // every key or trying to roll back a failed edit.
+    pub(super) fn inherit_index(&mut self, old: &mut Self, change: Option<Change>) {
+        let Some(Some(mut index)) = old.flat.take() else {
+            return;
+        };
+        match change {
+            Some(Change::Declaration { removed, added, .. }) => {
+                let start = removed.start;
+                old.identifiers(removed, |name| index.remove(name));
+                self.identifiers(start..start + added, |name| index.add(name, 0));
+            }
+            // In this grammar the only replaceable literal is a decimal integer.
+            Some(Change::Literal | Change::Text(None)) => {}
+            _ => return,
+        }
+        self.flat = std::cell::OnceCell::from(Some(index));
+    }
+
+    fn identifiers(&self, range: Range<usize>, mut visit: impl FnMut(&GreenTokenData)) {
+        let root = &self.surface.as_ref().expect("checked document").1.root;
+        for part in root.green().children().skip(range.start).take(range.len()) {
+            if let Some(n) = part.into_node() {
+                let valid = insertion::lexical_tokens(n, None, simple_token, &mut visit);
+                debug_assert!(valid);
+            }
+        }
+    }
+}
+
+// GreenNode's Display recurses. Traverse just the adjacent statement
+// iteratively, even when an earlier range edit discarded the flat source.
+fn append(text: &mut String, part: NodeOrToken<&GreenNodeData, &GreenTokenData>) {
+    match part {
+        NodeOrToken::Token(t) => text.push_str(t.text()),
+        NodeOrToken::Node(n) => Node::new_root(n.to_owned())
+            .text()
+            .for_each_chunk(|t| text.push_str(t)),
+    }
+}
+
+fn boundary(root: &Node, byte: usize, count: usize) -> Option<usize> {
+    let at = TextSize::try_from(byte).ok()?;
+    if at == root.text_range().end() {
+        return Some(count);
+    }
+    let part = root.child_or_token_at_range(TextRange::at(at, 1.into()))?;
+    (part.text_range().start() == at).then(|| part.index())
+}
+
+fn same_parts(a: &GreenNodeData, i: usize, b: &GreenNodeData, j: usize, count: usize) -> bool {
+    a.children()
+        .skip(i)
+        .zip(b.children().skip(j))
+        .take(count)
+        .all(|(x, y)| match (x, y) {
+            (NodeOrToken::Node(a), NodeOrToken::Node(b)) => same_tree(a, b),
+            (NodeOrToken::Token(a), NodeOrToken::Token(b)) => a == b,
+            _ => false,
+        })
+}
+
+// No imports, operator declarations, projections, comment ownership,
+// indentation, embedded newlines or offset-bearing side tables. The same
+// predicate must hold for the old surface and for the parsed window.
+fn flat(s: &Surface, mut identifier: impl FnMut(&GreenTokenData)) -> bool {
+    lexical::eligible(s)
+        && s.root
+            .green()
+            .children()
+            .enumerate()
+            .all(|(i, part)| match part {
+                NodeOrToken::Token(t) => lexical::separator(i, t),
+                NodeOrToken::Node(n) => {
+                    lexical::statement(i, n)
+                        && insertion::lexical_tokens(n, None, simple_token, &mut identifier)
+                }
+            })
+}

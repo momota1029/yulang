@@ -4,7 +4,7 @@
 [圧縮列](sparse.md)に同じメソッドを使える。
 行ごとなら `row_`、列ごとなら `col_` で始める。
 
-```yulang
+```yuami
 use std::bioc::matrix::*
 use std::bioc::delayed::*
 use std::bioc::sparse::*
@@ -118,7 +118,7 @@ say: m.row_all 2.0
 の関数との[照合記録](../../notes/verification/2026-12-23-bioc-summaries.md)に条件を示した。
 
 - R の [`rowOrderStats`](https://search.r-project.org/CRAN/refmans/matrixStats/html/rowOrderStats.html)
-  の `which=1` が Yulang の `row_order_stats 0` に当たる。
+  の `which=1` が Yuami の `row_order_stats 0` に当たる。
 - [`rowWeightedVars`](https://search.r-project.org/CRAN/refmans/matrixStats/html/weightedVar.html)
   の分母は `W − 1`。非負の整数で正の重みが 2 個以上ある場合は `row_frequency_vars` と照合した。
 - `matrixStats` 1.6.0 の [`weightedMedian`](https://search.r-project.org/CRAN/refmans/matrixStats/html/weightedMedian.html)
@@ -126,7 +126,7 @@ say: m.row_all 2.0
   `row_weighted_medians` は同じ値を元の位置順に扱う。
   [異なる重みを付けた例](../stats/covariance.md#同値の順序を-r-の-matrixstats-に合わせる)で両者を比較できる。
   `sparseMatrixStats` 1.22.0 で照合した整数の重みには `row_frequency_medians` を使った。
-  Yulang では保存形式によって補間規則を切り替えない。
+  Yuami では保存形式によって補間規則を切り替えない。
 - `ties` を指定する場合は `use std::stats::weights::*` で[境界の選び方](../stats/covariance.md#補間せずに境界の選び方を指定する)
   を読み込む。例えば `m.row_weighted_medians_with tie_max ws` は大きい方を選ぶ。
   `_r` と `_with` は疎行列の暗黙の 0 にも位置を割り当て、一度に 1 行または 1 列を並べ替える。

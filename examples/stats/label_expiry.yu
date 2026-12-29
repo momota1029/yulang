@@ -1,0 +1,18 @@
+// 同じ作業台のラベルは次の 2 件まで有効とし、交代時に引き継ぎを止める。
+use std::stats::dataframe::{dataframe, int_column, opt_str_column, str_column}
+use std::stats::frame_groups::*
+
+my bench = str_column "bench" ["A","B","A","B","A","B","A","A","B","A"]
+my item = int_column "item" [1,1,2,2,3,3,4,5,4,6]
+my note = opt_str_column "note"
+    [just "赤",nil,nil,just "青",nil,nil,nil,just "黄",nil,nil]
+my log = dataframe [bench,item,note]
+
+my change = [true,true,false,false,false,false,false,false,true,false]
+my shifts = (log.grouped [0]).split_before change
+my label = log.strings 2
+my age = shifts.rows_since_present label
+my valid = shifts.carry_forward_limit 2 label
+my dated = log.with_column: age.as_column "age"
+my report = dated.with_column: valid.as_column "label"
+print: report.format_delimited ","

@@ -43,7 +43,24 @@ impl Line {
         self.advance = width;
     }
 
-    fn text(&mut self, mut x: f32, y: f32, size: f32, mut glyphs: &[KrillaGlyph], text: &str) {
+    fn text(&mut self, x: f32, y: f32, size: f32, glyphs: &[KrillaGlyph], text: &str) {
+        self.label(x, y, size, glyphs, text, 0.);
+    }
+
+    fn label(
+        &mut self,
+        mut x: f32,
+        mut y: f32,
+        size: f32,
+        mut glyphs: &[KrillaGlyph],
+        text: &str,
+        degrees: f64,
+    ) {
+        let (s, c) = if degrees == 0. {
+            (0., 1.)
+        } else {
+            degrees.to_radians().sin_cos()
+        };
         while let Some(first) = glyphs.first() {
             let count = glyphs
                 .iter()
@@ -51,7 +68,8 @@ impl Line {
                 .count();
             let width = glyphs[..count].iter().map(|g| g.x_advance).sum::<f32>() * size;
             self.push(x, y, size, width, &text[first.text_range.clone()]);
-            x += width;
+            x += width * c as f32;
+            y += width * s as f32;
             glyphs = &glyphs[count..];
         }
     }
@@ -62,7 +80,7 @@ impl Edition {
         let mut layer = Line::default();
         for cmd in self.pages.commands_on(page) {
             match cmd {
-                Draw::Text(at, glyphs, _, text, size, _) => layer.text(
+                Draw::Text(at, glyphs, _, text, size, ..) => layer.text(
                     at.x,
                     at.y,
                     *size,
@@ -88,12 +106,13 @@ impl Edition {
                                     g.symbol.encode_utf8(&mut [0; 4]),
                                 );
                             }
-                            Mark::Label(label) => layer.text(
+                            Mark::Label(label) => layer.label(
                                 x,
                                 y,
                                 (label.size * f64::from(scale)) as f32,
                                 &label.run.glyphs,
                                 &label.text,
+                                label.turn,
                             ),
                             Mark::Stroke(..)
                             | Mark::Path(_)

@@ -1,0 +1,11 @@
+alt.yu "0\n1\n81.0\n" batch=0 checked=0 local=0 certified=0 reduced=512 grouped=1007 mapped=512 copied=0
+dense.yu "0\n1\n32849.0\n" batch=0 checked=0 local=0 certified=0 reduced=512 grouped=1007 mapped=512 copied=0
+empty.yu "0\n1\n17.0\n" batch=0 checked=0 local=0 certified=495 reduced=512 grouped=1007 mapped=512 copied=0
+grow.yu "0\n1\n80.0\n" batch=0 checked=0 local=0 certified=0 reduced=512 grouped=1007 mapped=512 copied=0
+items.yu "0\n1\n17\n" batch=0 checked=0 local=0 certified=0 reduced=512 grouped=1519 mapped=1024 copied=0
+noise.yu "0\n1\n1492626.25\n" batch=0 checked=0 local=0 certified=0 reduced=512 grouped=1007 mapped=512 copied=0
+rare.yu "0\n1\n17.0\n" batch=0 checked=0 local=0 certified=495 reduced=512 grouped=1007 mapped=512 copied=0
+right.yu "0\n1\n73.0\n" batch=0 checked=512 local=0 certified=0 reduced=0 grouped=1024 mapped=512 copied=0
+scale.yu "0\n1\n-1.0\n" batch=0 checked=512 local=0 certified=0 reduced=0 grouped=1536 mapped=1024 copied=0
+skip.yu "0\n1\n25161.0\n" batch=0 checked=0 local=0 certified=0 reduced=512 grouped=1007 mapped=512 copied=0
+take.yu "0\n1\n521.0\n" batch=0 checked=512 local=0 certified=0 reduced=0 grouped=1024 mapped=512 copied=0

@@ -47,7 +47,6 @@ impl OperatorTable {
         Ok(OperatorTableBuilder::from_declarations(declarations)?.build())
     }
 
-    #[cfg(test)]
     pub(crate) fn get(&self, spelling: &str) -> Option<&OperatorEntry> {
         let entry = self.trie.find(spelling)?;
         self.entries.get(entry)
@@ -591,6 +590,10 @@ pub(crate) struct OperatorTableBuilder {
 }
 
 impl OperatorTableBuilder {
+    pub(crate) fn infix(&self, spelling: &str) -> Option<&InfixFixity> {
+        self.definitions.get(spelling)?.fixities.infix()
+    }
+
     #[cfg(test)]
     fn from_declarations(
         declarations: impl IntoIterator<Item = OperatorDeclaration>,

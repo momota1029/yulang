@@ -175,6 +175,48 @@ fn aborts(src: &str, reason: &str) {
 }
 
 #[test]
+fn sparse_scans_preserve_compensation_and_retry_only_on_overflow() {
+    let src = r#"my m = sparsify [[1.0e20,2.0,-1.0e20],[0.0,0.0,0.0],[3.0,0.0,4.0]]
+my t = m.sparse_transpose
+my x = [1.0,1.0,1.0]
+(m.row_sums,m.matvec x,t.col_sums,t.crossprod x)
+my big = sparsify [[1.0e308,1.0e308],[-1.0e308,1.0e308]]
+(big.row_means[0] == 1.0e308,big.col_means[1] == 1.0e308)
+my cancel = sparsify [[1.0e308,1.0e308,-1.0e308,-1.0e308]]
+cancel.matvec [1.0,1.0,1.0,1.0]
+my z = sparse_matrix 2 0 [] [] []
+(z.row_sums,z.matvec [],z.col_means,z.sparse_transpose.row_means)"#;
+    assert_eq!(
+        roots(&format!("{SPARSE}{src}")),
+        [
+            "([2.0, 0.0, 7.0], [2.0, 0.0, 7.0], [2.0, 0.0, 7.0], [2.0, 0.0, 7.0])",
+            "(true, true)",
+            "[0.0]",
+            "([0.0, 0.0], [0.0, 0.0], [], [])",
+        ]
+    );
+}
+
+#[test]
+fn adding_two_ordered_slices_keeps_gaps_cancellations_and_the_inputs() {
+    let src = r#"my a = sparse_columns 4 3 [0,2,2,4] [0,1,0,3] [2.0,-3.0,1.0,7.0]
+my b = sparse_columns 4 3 [0,2,3,5] [1,3,2,0,1] [3.0,8.0,4.0,-1.0,9.0]
+my c = a.sparse_add b
+(c.col_ptr,c.row_index,c.values)
+my neg = sparse_columns 4 3 [0,2,2,4] [0,1,0,3] [-2.0,3.0,-1.0,-7.0]
+(a.sparse_add neg).col_ptr
+(a.values,b.values)"#;
+    assert_eq!(
+        roots(&format!("{SPARSE}{src}")),
+        [
+            "([0, 2, 3, 5], [0, 3, 2, 1, 3], [2.0, 8.0, 4.0, 9.0, 7.0])",
+            "[0, 0, 0, 0]",
+            "([2.0, -3.0, 1.0, 7.0], [3.0, 8.0, 4.0, -1.0, 9.0])",
+        ]
+    );
+}
+
+#[test]
 fn compressed_constructors_validate_pointers_indices_and_weights() {
     for (expr, reason) in [
         ("sparse_matrix (-1) 0 [] [] []", "negative matrix extent"),
@@ -195,6 +237,16 @@ fn compressed_constructors_validate_pointers_indices_and_weights() {
         ("sparsify [[1.0],[2.0,3.0]]", "ragged matrix"),
         ("(sparsify [[1.0]]).col_sds", "insufficient observations"),
         ("(sparsify [[1.0]]).matvec []", "vector length"),
+        (
+            "(sparsify [[1.0e308]]).matvec [2.0]",
+            "expected finite values",
+        ),
+        ("(sparse_matrix 2 0 [] [] []).row_means", "empty sample"),
+        ("(sparse_matrix 0 2 [] [] []).col_means", "empty sample"),
+        (
+            "(sparsify [[1.0e308]]).sparse_add (sparsify [[1.0e308]])",
+            "nonfinite sum of sparse entries",
+        ),
         ("(sparsify [[1.0]]).sparse_value 1 0", "index out of bounds"),
     ] {
         aborts(&format!("{SPARSE}{expr}"), reason);

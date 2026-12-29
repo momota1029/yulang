@@ -1,0 +1,7 @@
+first-65536.yu local=0 native=0 stops=1 checked=0 grouped=0 copied=0
+half-65536.yu local=32768 native=32767 stops=1 checked=0 grouped=0 copied=0
+last-65536.yu local=65535 native=65534 stops=1 checked=0 grouped=0 copied=0
+never-65536.yu local=65536 native=65535 stops=0 checked=0 grouped=0 copied=0
+periodic-127.yu local=3 native=0 stops=1 checked=0 grouped=0 copied=0
+periodic-65536.yu local=3 native=2 stops=1 checked=0 grouped=0 copied=0
+periodic-8192.yu local=3 native=0 stops=1 checked=0 grouped=0 copied=0

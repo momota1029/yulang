@@ -171,6 +171,106 @@ say: (col.values[0],same.indices[0][255],mixed.codes[255],builtin::length mixed.
 }
 
 #[test]
+fn selecting_an_entire_fallback_column_does_not_copy_both_arrays_per_row() {
+    check_storage(
+        r#"use std::stats::dataframe::*
+my none = ids.map: \_ -> false
+my d = dataframe [masked_int_column "holes" zero none,int_column "ids" ids,bool_column "take" none]
+my a = d.ints 0
+my b = d.ints 1
+my c = a.coalesce b
+my e = (d.bools 2).if_else a b
+my total = c.zip_present e: \x y -> x+y
+say: (c.missing_count,e.missing_count,total.required[255],a.missing_count)"#,
+        "(0, 0, 510, 256)\n",
+    );
+}
+
+#[test]
+fn interleaved_group_offsets_stay_on_registers_without_quadratic_prefix_appends() {
+    check_storage(
+        r#"use std::stats::dataframe::*
+use std::stats::frame_groups::*
+my parity = ids.map: \i -> builtin::int_mod(i,2)
+my d = dataframe [int_column "k" parity,int_column "id" ids]
+my g = d.grouped [0]
+my previous = g.lag 3 d
+my later = g.lead 2: d.ints 1
+my changes = g.row_diff 1: d.ints 1
+say: ((previous.ints 1).missing_count,(previous.ints 1).values[255],later.values[0],changes.observed[0])"#,
+        "(6, 249, 4, 2)\n",
+    );
+}
+
+#[test]
+fn ungrouped_offsets_need_no_grouped_call_to_reach_the_register_interpreter() {
+    check_storage(
+        r#"use std::stats::dataframe::*
+my d = dataframe [int_column "value" ids]
+my earlier = d.lag 2
+my later = (d.ints 0).lead 1
+my flag = (d.ints 0).changed 3
+say: ((earlier.ints 0).values[255],later.missing_count,flag.missing_count,flag.observed[0])"#,
+        "(253, 1, 3, true)\n",
+    );
+}
+
+#[test]
+fn interleaved_runs_and_edges_assign_positions_without_rebuilding_prefixes() {
+    check_storage(
+        r#"use std::stats::dataframe::*
+use std::stats::frame_groups::*
+my parity = ids.map: \i -> builtin::int_mod(i,2)
+my early = ids.map: \i -> i < 128
+my d = dataframe [int_column "key" parity,bool_column "early" early,int_column "value" ids]
+my g = d.grouped [0]
+my r = g.runs [1]
+my s = g.split_before: ids.map: \i -> i == 128 or i == 129
+say: ((d.runs [1]).sizes,r.codes == s.codes,r.row_index.required[255],r.group_size.required[0])
+say: (((r.first_rows 1).ints 2).required,((r.last_rows 1).ints 2).required)"#,
+        "([128, 128], true, 63, 64)\n([0, 1, 128, 129], [126, 127, 254, 255])\n",
+    );
+}
+
+#[test]
+fn grouped_and_plain_scans_use_registers_without_copying_each_partial_result() {
+    check_storage(
+        r#"use std::stats::dataframe::*
+use std::stats::frame_groups::*
+my parity = ids.map: \i -> builtin::int_mod(i,2)
+my d = dataframe [int_column "key" parity,int_column "value" ids,float_column "float" xs]
+my g = d.grouped [0]
+my values = d.ints 1
+my total = g.running_sum values
+my mean = g.running_mean: d.floats 2
+my custom = g.scan_present values 10: \s v -> s+v
+say: (total.required[255],mean.required[255],custom.required[255],values.running_sum.required[255])
+say: (values.running_count.required[255],(g.running_min values).required[255],(g.running_max values).required[254])"#,
+        "(16384, 129.0, 16394, 32640)\n(256, 1, 254)\n",
+    );
+}
+
+#[test]
+fn carrying_across_interleaved_gaps_preserves_the_input_and_avoids_prefix_copies() {
+    check_storage(
+        r#"use std::stats::dataframe::*
+use std::stats::frame_groups::*
+my parity = ids.map: \i -> builtin::int_mod(i,2)
+my visible = ids.map: \i -> i < 2 or i > 253
+my d = dataframe [int_column "k" parity,masked_int_column "x" ids visible,int_column "t" ids]
+my g = d.grouped [0]
+my x = d.ints 1
+my before = g.carry_forward_limit 64 x
+my after = g.carry_backward x
+my t = g.interpolate_at (d.ints 2) x
+say: (before.present[128],before.present[130],after.required[127],t.required[129])
+say: ((g.gap_size x).required[129],(g.rows_since_present x).required[129],(g.rows_until_present x).required[129])
+say: (x.gap_size.required[129],x.missing_count,t.missing_count)"#,
+        "(true, false, 255, 129.0)\n(126, 64, 63)\n(252, 252, 0)\n",
+    );
+}
+
+#[test]
 fn quoted_fields_and_rows_do_not_copy_the_full_prefix_for_each_byte_or_cell() {
     check_storage(
         r#"use std::stats::table::*

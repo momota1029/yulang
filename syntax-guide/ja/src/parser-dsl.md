@@ -5,7 +5,7 @@ Perl の正規表現が受け持つ仕事(文字列から必要な部分を取�
 
 ## `case` の arm に書く
 
-```yulang
+```yuami
 use std::text::parse::*
 
 my request(source: str): str = case source:
@@ -24,7 +24,7 @@ my request(source: str): str = case source:
 
 parser pattern は pattern の一種なので、pattern を書ける場所ならどこにでも書ける。record の field、tuple の成分、variant の payload の中にも入れ子にできる。
 
-```yulang
+```yuami
 case req:
     { method: "GET", path: ~"/users/:id" } -> user_page id    // record の field の中
 ```
@@ -41,7 +41,7 @@ parser pattern は失敗しうる(反駁可能な)pattern なので、lambda の
 | `{name = parser}` | `parser` を実行し、戻り値を `name` に束縛する |
 | `{name = ..}` | 残りの入力をすべて `str` で `name` に束縛する |
 
-```yulang
+```yuami
 ~":method /:resource/{tail = ..}"
 // "GET /users/42/edit" → method=GET, resource=users, tail=42/edit
 ```
@@ -53,7 +53,7 @@ parser pattern は失敗しうる(反駁可能な)pattern なので、lambda の
 
 ## 長い形 `rule { ... }`
 
-```yulang
+```yuami
 case source:
     rule { left = word ":" right = word } -> left + "/" + right
     _ -> "no match"
@@ -73,7 +73,7 @@ case source:
 - **反復は greedy**。後続の項目が失敗しても、完了したマッチをやり直さない。`rule { "a"* "a" }` は `"aaa"` にマッチしない。
 - **選択 `left | right`** は、左から順に試す。左が途中まで入力を消費して失敗しても、分岐前の位置に戻って右を試す(backtrack)。1 つの分岐が成功したら、後ろの分岐は試さない。入力全体の検査は選択の後なので、`rule { "a" | "ab" }` は `"ab"` にマッチしない。
 
-```yulang
+```yuami
 case line:
     rule { key = word "=" value = word } -> key + " is " + value
     _ -> "other"
@@ -85,7 +85,7 @@ case line:
 
 どちらの形も、関数に渡せる **parser 値**を作る。`case` の parser pattern と違って、`read_prefix` は**入力が残ってもよい**。
 
-```yulang
+```yuami
 my assignment = rule { key = word "=" value = word }
 
 case read_prefix "name=alice;rest" assignment:

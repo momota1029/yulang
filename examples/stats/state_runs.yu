@@ -1,0 +1,19 @@
+// 1 行は 1 分間の運転記録。2 台の機械の記録が時刻順に並んでいる。
+use std::stats::dataframe::{dataframe, int_column, str_column, opt_int_column}
+use std::stats::frame_groups::*
+
+my machine = str_column "machine" ["A","B","A","B","A","B","A","B","A","B"]
+my minute = int_column "minute" [0,0,1,1,2,2,3,3,4,4]
+my state = str_column "state" ["停止","運転","停止","運転","運転","停止","運転","運転","停止","運転"]
+my units = opt_int_column "units" [just 0,just 4,just 0,just 6,just 5,just 0,nil,nil,just 0,nil]
+my log = dataframe [machine,minute,state,units]
+
+// 同じ機械が運転に戻っても、前の運転とは別の区間として集計する。
+my by_machine = log.grouped [0]
+my periods = by_machine.runs [2]
+my starts = periods.first_rows 1
+my summary = periods.summary 3
+my totals = summary.select_columns_at [2,3,4]
+my report = (starts.select_columns_at [0,1,2]).bind_columns totals
+// n は観測した分数。全件欠損の区間の sum は 0 と区別して空欄にする。
+print: report.format_delimited ","

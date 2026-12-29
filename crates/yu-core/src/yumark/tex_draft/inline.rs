@@ -3,6 +3,15 @@ use std::fmt::Write;
 
 // Naked text must work anywhere in the draft, including immediately after
 // a command or on the first line of a block quotation.
+// The TeX punctuation following an inline command must stay in prose.
+// In particular, a colon can introduce an indented body after the
+// paragraph splitter has put a display on a separate line.
+fn end_command(out: &mut String, tail: &str) {
+    if tail.starts_with(['(', ';', ':']) {
+        out.push(';');
+    }
+}
+
 pub(super) fn plain(s: &str) -> bool {
     let start = s.trim_start();
     let marker = start.trim_start_matches(|c: char| c.is_ascii_digit());
@@ -49,6 +58,35 @@ pub(super) fn prose(s: String) -> String {
     out
 }
 
+// The scanner has already separated paragraphs. Folding a soft line
+// break also consumes its adjacent source indentation. Leave deliberate
+// spacing on a single line, non-breaking spaces and literal spans alone.
+fn prose_line(s: &str) -> String {
+    if !s.contains(['\r', '\n']) {
+        return prose(s.replace('\t', " "));
+    }
+    let mut line = String::with_capacity(s.len());
+    let mut wrapped = false;
+    for c in s.chars() {
+        match c {
+            '\n' | '\r' => {
+                if !wrapped {
+                    line.truncate(line.trim_end_matches(' ').len());
+                    line.push(' ');
+                }
+                wrapped = true;
+            }
+            ' ' | '\t' if wrapped => (),
+            '\t' => line.push(' '),
+            _ => {
+                wrapped = false;
+                line.push(c);
+            }
+        }
+    }
+    prose(line)
+}
+
 impl Renderer<'_> {
     pub(super) fn literal(&mut self, out: &mut String, text: &str) {
         self.review.insert("literal TeX");
@@ -86,11 +124,7 @@ impl Renderer<'_> {
             text = inner;
         }
         let fold = |s: &str| {
-            let text = s
-                .replace("\r\n", "\n")
-                .replace(['\n', '\t', '\r'], " ")
-                .replace('~', "\u{a0}");
-            let text = prose(text);
+            let text = prose_line(s).replace('~', "\u{a0}");
             plain_fragment(&text).then_some(text)
         };
         let mut parts = Vec::new();
@@ -101,7 +135,7 @@ impl Renderer<'_> {
             if f.kind != "inline" {
                 return None;
             }
-            let translated = self.catalog.translate(f.inner).ok()?;
+            let translated = self.catalog.translate(f.inner, &self.labels).ok()?;
             text = &rest[f.raw.len()..];
             parts.push((prefix, f, translated));
         }
@@ -115,13 +149,18 @@ impl Renderer<'_> {
     }
 
     fn inline_at(&mut self, out: &mut String, text: &str, depth: u8) {
+        let begin = out.len();
         let mut s = text;
         while !s.is_empty() {
             let first = s.chars().next().unwrap();
             let rest = &s[first.len_utf8()..];
             if first == '%' {
                 self.review.insert("comment");
-                s = rest.split_once('\n').map_or("", |(_, t)| t);
+                // A comment absorbs the endline. Indentation on the
+                // next line cannot add a space in the middle of a word.
+                s = rest
+                    .split_once('\n')
+                    .map_or("", |(_, t)| t.trim_start_matches([' ', '\t']));
                 continue;
             }
             if let Some(mut f) = delimited(s) {
@@ -152,11 +191,27 @@ impl Renderer<'_> {
                     f.inner = body;
                 }
                 let result = if nested && self.presentation {
-                    self.catalog.equation(f.inner)
+                    self.catalog.equation(f.inner, &self.labels)
                 } else {
-                    self.catalog.translate(f.inner)
+                    self.catalog.translate(f.inner, &self.labels)
                 };
-                let separate = nested && result.is_ok();
+                // The display owns its paragraph breaks. Folding source line
+                // ends to spaces here would paint the indentation of the TeX
+                // file in the next paragraph. Preserve explicit spaces (~,
+                // backslash-space, Unicode) and every inline/literal span.
+                let display = (nested || f.kind == "display") && result.is_ok();
+                if display {
+                    let body = out[begin..].trim_end_matches([' ', '\t']);
+                    out.truncate(begin + body.len());
+                    s = s.trim_start_matches([' ', '\t', '\r', '\n']);
+                    while let Some(comment) = s.strip_prefix('%') {
+                        self.review.insert("comment");
+                        s = comment.split_once('\n').map_or("", |(_, rest)| {
+                            rest.trim_start_matches([' ', '\t', '\r', '\n'])
+                        });
+                    }
+                }
+                let separate = nested && display;
                 if separate {
                     out.push_str("\n\n");
                 }
@@ -204,6 +259,7 @@ impl Renderer<'_> {
                         r"\glue(2000)"
                     });
                     s = tail.trim_start();
+                    end_command(out, s);
                     continue;
                 }
                 if command == "cite" {
@@ -218,14 +274,40 @@ impl Renderer<'_> {
                                     .all(|b| b.is_ascii_alphanumeric() || b".:/_-+".contains(&b))
                         })
                     {
-                        // A plain locator is part of the citation, so it can
-                        // travel with the key through editing and re-export.
-                        // Math and cross-references still need their own spans.
-                        let mut locator = locator;
-                        if self.english
-                            && !keys.contains(',')
+                        // Keep a formula in the optional argument of a single
+                        // citation. simple_locator stages the complete note
+                        // before adding any formula sites to the map.
+                        // The locator is part of the citation in Japanese as
+                        // well. Language only affects the fallback delimiters.
+                        if !keys.contains(',')
                             && let Some(extra) =
-                                locator.filter(|s| !s.trim().is_empty() && plain_fragment(s))
+                                locator.filter(|s| s.contains('$') || s.contains(r"\("))
+                        {
+                            let start = out.len();
+                            let key = keys.trim();
+                            write!(out, "\\bib_note(\"{key}\")[").unwrap();
+                            if self.simple_locator(out, extra.trim()).is_some() {
+                                self.keys.insert(key.to_owned());
+                                out.push(']');
+                                end_command(out, after);
+                                self.review.insert("bibliography placeholder");
+                                s = after;
+                                continue;
+                            }
+                            out.truncate(start);
+                        }
+                        // A plain locator and key can travel together as strings.
+                        let mut locator = locator;
+                        if !keys.contains(',')
+                            && let Some(extra) = locator.map(str::trim).map(|s| {
+                                if let Some((inner, "")) = group(s, '{', '}') {
+                                    inner
+                                } else {
+                                    s
+                                }
+                            })
+                            && !extra.trim().is_empty()
+                            && plain_fragment(extra)
                         {
                             let key = keys.trim();
                             let note = prose(extra.trim().replace('~', "\u{a0}"));
@@ -249,6 +331,8 @@ impl Renderer<'_> {
                                 self.literal_with_math(out, extra, "citation locator");
                             }
                             out.push(if self.english { ')' } else { '）' });
+                        } else {
+                            end_command(out, after);
                         }
                         self.review.insert("bibliography placeholder");
                         s = after;
@@ -286,9 +370,7 @@ impl Renderer<'_> {
                         write!(out, r#"\missing("{command}","{key}")"#).unwrap();
                         // Punctuation such as (a) belongs to the manuscript,
                         // not to another argument list of the missing link.
-                        if after.starts_with(['(', ';']) {
-                            out.push(';');
-                        }
+                        end_command(out, after);
                         s = after;
                         continue;
                     }
@@ -317,7 +399,12 @@ impl Renderer<'_> {
                 n
             };
             let (chunk, tail) = s.split_at(n);
-            let simple = prose(chunk.replace(['\n', '\t', '\r'], " "));
+            let mut simple = prose_line(chunk);
+            // A bare tie in prose is the same unbreakable space as in a
+            // citation locator. An accent (\~n) is consumed by letter above.
+            if simple.contains('~') {
+                simple = simple.replace('~', "\u{a0}");
+            }
             // A dash following inline math cannot start a list. A
             // paragraph opening parenthesis cannot continue a command.
             let after_math = s.len() < text.len() && out.ends_with(" $");

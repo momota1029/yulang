@@ -4,14 +4,8 @@ use super::Choice;
 
 const NORMAL: usize = 1;
 const CLASSES: usize = 4;
-const ADJACENT: f64 = 10_000.;
 
-/// TeX's integer approximation (tex.web, "badness"). Rounding 100*r³
-/// directly also changes ties, which can move a paragraph to another page.
-pub(in super::super) fn badness(ratio: f64) -> f64 {
-    let r = (297. * ratio.abs()).floor();
-    (r * r * r / 262_144.).round().min(10_000.)
-}
+pub(super) use super::super::super::tex_cost::badness;
 
 pub(super) fn fitness(ratio: f64, badness: f64) -> usize {
     if badness <= 12. {
@@ -31,6 +25,7 @@ struct Link {
     ratio: f64,
     start: usize,
     columns: u32,
+    divisions: u32,
     previous: u8,
 }
 
@@ -43,6 +38,7 @@ impl Paths {
             ratio: 0.,
             start: 0,
             columns: 0,
+            divisions: 0,
             previous: 0,
         };
         let mut paths = vec![[empty; CLASSES]; boundaries];
@@ -52,11 +48,42 @@ impl Paths {
 
     // The four predecessor costs depend only on the start. All possible
     // line endings from here can share them.
-    pub(super) fn parents(&self, start: usize) -> [(f64, usize); CLASSES] {
+    pub(super) fn parents(&self, start: usize, adjacent: i32) -> [(f64, usize); CLASSES] {
+        self.eligible(start, adjacent, u32::MAX)
+    }
+
+    // At a discretionary cut only, a predecessor can be too long to
+    // keep adding split lines. A normal word boundary resets the count.
+    pub(super) fn divided_parents(
+        &self,
+        start: usize,
+        adjacent: i32,
+        limit: u32,
+    ) -> Option<[(f64, usize); CLASSES]> {
+        self.0[start]
+            .iter()
+            .any(|p| p.divisions >= limit)
+            .then(|| self.eligible(start, adjacent, limit))
+    }
+
+    pub(super) fn eligible(
+        &self,
+        start: usize,
+        adjacent: i32,
+        limit: u32,
+    ) -> [(f64, usize); CLASSES] {
         std::array::from_fn(|fit| {
             let mut best = (f64::INFINITY, NORMAL);
             for (k, link) in self.0[start].iter().enumerate() {
-                let cost = link.cost + if k.abs_diff(fit) > 1 { ADJACENT } else { 0. };
+                if link.divisions >= limit {
+                    continue;
+                }
+                let cost = link.cost
+                    + if k.abs_diff(fit) > 1 {
+                        f64::from(adjacent)
+                    } else {
+                        0.
+                    };
                 if cost <= best.0 {
                     best = (cost, k);
                 }
@@ -65,7 +92,24 @@ impl Paths {
         })
     }
 
-    pub(super) fn consider(&mut self, start: usize, fit: usize, previous: usize, line: Choice) {
+    #[cfg(test)]
+    fn consider(&mut self, start: usize, fit: usize, previous: usize, line: Choice) {
+        self.extend(start, fit, previous, false, line)
+    }
+
+    pub(super) fn extend(
+        &mut self,
+        start: usize,
+        fit: usize,
+        previous: usize,
+        split: bool,
+        line: Choice,
+    ) {
+        let divisions = if split {
+            self.0[start][previous].divisions + 1
+        } else {
+            0
+        };
         let link = &mut self.0[line.next][fit];
         // TeX retains the later predecessor on equal cumulative demerits.
         if line.cost <= link.cost {
@@ -74,6 +118,7 @@ impl Paths {
                 start,
                 ratio: line.ratio,
                 columns: line.columns,
+                divisions,
                 previous: previous as u8,
             };
         }
@@ -105,6 +150,74 @@ impl Paths {
 mod tests {
     use super::*;
 
+    fn ams(text: &str, room: u32, title: bool) -> (Vec<usize>, Vec<u64>) {
+        use super::super::{Alignment, Glyphs, KrillaGlyph, Paragraph, layout, typeset};
+        use crate::typeset::pdf::mixed::English;
+        use krilla::text::GlyphId;
+        let mut p = Paragraph::default();
+        p.article_metrics(None, title);
+        p.block.align = if title {
+            Alignment::Center
+        } else {
+            Alignment::Justify
+        };
+        p.english = Some(English { hyphenation: None }.into());
+        p.styled_text(text, 2, None);
+        let mut g = Glyphs::default();
+        let pieces = typeset::measure(text, 0, 10000, 50, true, &mut |_, start, s| {
+            for i in start..start + s.len() {
+                g.items.push(KrillaGlyph::new(
+                    GlyphId::new(1),
+                    1.,
+                    0.,
+                    0.,
+                    0.,
+                    i..i + 1,
+                    None,
+                ));
+                g.ends.push(100 * (i + 1) as u64);
+            }
+            Ok::<_, typeset::Error>(typeset::Advance::plain(s.len() * 100))
+        })
+        .unwrap();
+        let rows = layout(
+            &p,
+            &[],
+            &mut g,
+            &vec![0; text.len()],
+            &mut [],
+            &mut vec![],
+            |_| 100.,
+            &pieces,
+            room,
+            room,
+            1.,
+            0.,
+            Default::default(),
+            Default::default(),
+            u32::MAX,
+            &mut Vec::new(),
+        )
+        .unwrap();
+        (rows.lines.iter().map(|l| l.visible_end).collect(), g.ends)
+    }
+
+    #[test]
+    fn ams_centering_prefers_the_last_word_that_fits_but_penalizes_hyphens() {
+        assert_eq!(ams("AA BB CC DD", 800, true).0, [8, 11]);
+        assert_eq!(ams("AA BB C-DD", 800, true).0, [5, 10]);
+        assert_eq!(ams("AA BB CC DD", 790, true).0, [5, 11]);
+    }
+
+    #[test]
+    fn ams_justification_uses_the_sentence_space_factor() {
+        // The sentence space has three times the normal stretch. At
+        // 40 units of slack the two spaces therefore take 30 and 10.
+        let (breaks, ends) = ams("a. b c ddd", 640, false);
+        assert_eq!(breaks, [6, 10]);
+        assert_eq!((ends[2] - ends[1], ends[4] - ends[3]), (130, 110));
+    }
+
     #[test]
     fn tex_badness_changes_the_winning_line_count() {
         // Two viable endings of a paragraph with inline mathematics.
@@ -130,6 +243,31 @@ mod tests {
     }
 
     #[test]
+    fn a_split_can_require_a_different_predecessor_of_the_same_line() {
+        let mut paths = Paths::new(5);
+        let line = |next, cost| Choice {
+            cost,
+            next,
+            columns: 40,
+            ratio: 0.,
+        };
+        paths.extend(0, NORMAL, NORMAL, true, line(1, 10.));
+        paths.extend(1, NORMAL, NORMAL, true, line(2, 20.));
+        paths.extend(0, 2, NORMAL, true, line(2, 30.));
+        assert_eq!(paths.parents(2, 0)[NORMAL], (20., NORMAL));
+        assert_eq!(paths.divided_parents(2, 0, 2).unwrap()[NORMAL], (30., 2));
+        assert_eq!(paths.divided_parents(2, 0, 3), None);
+        paths.extend(2, NORMAL, 2, true, line(3, 40.));
+        assert!(
+            !paths.divided_parents(3, 0, 2).unwrap()[NORMAL]
+                .0
+                .is_finite()
+        );
+        paths.extend(3, NORMAL, NORMAL, false, line(4, 50.));
+        assert_eq!(paths.divided_parents(4, 0, 1), None);
+    }
+
+    #[test]
     fn a_cheaper_tight_line_can_lose_before_a_loose_one() {
         let mut paths = Paths::new(2);
         for (ratio, cost) in [(-0.6, 200.), (0., 300.)] {
@@ -146,7 +284,10 @@ mod tests {
                 },
             );
         }
-        assert_eq!(paths.parents(1)[NORMAL], (200., 0));
-        assert_eq!(paths.parents(1)[fitness(0.6, badness(0.6))], (300., NORMAL));
+        let loose = fitness(0.6, badness(0.6));
+        assert_eq!(paths.parents(1, 10_000)[NORMAL], (200., 0));
+        assert_eq!(paths.parents(1, 10_000)[loose], (300., NORMAL));
+        assert_eq!(paths.parents(1, 0)[loose], (200., 0));
+        assert_eq!(paths.parents(1, -100)[loose], (100., 0));
     }
 }

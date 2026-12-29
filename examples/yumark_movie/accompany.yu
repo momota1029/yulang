@@ -1,0 +1,18 @@
+use std::mark::score::*
+use std::mark::improv::*
+use std::mark::performance::*
+use std::mark::movie::*
+
+my theme = read_score("16 19 17 21 | 16 19 21 19")
+my palette = ["C","F","G","Dm","Em","Am"]
+my free = harmonize(2,palette,theme)
+my ending = harmonize(plan="? ? G C",2,palette,theme)
+
+my band part =
+    parallel [
+        track(division=1,gain=62,"tines",theme),
+        track(division=1,gain=38,"pipe",part)
+    ]
+
+write_audio 120
+conduct: sequence [band free,band ending]

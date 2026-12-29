@@ -14,6 +14,7 @@ pub(super) enum Mode {
     Collective,
 }
 
+#[derive(Clone)]
 pub(super) struct Frame {
     pub scope: HashMap<String, Id>,
     bound: Bindings,
@@ -82,7 +83,9 @@ impl Source<'_, '_> {
             let ok = if let Payload::SystemResult(op, layout) = ty {
                 use crate::recursive::branch::handlers::SystemOp;
                 match op {
-                    SystemOp::Process => products::nominal(self.d, self.g, layout?, provided)?,
+                    SystemOp::Process | SystemOp::Http => {
+                        products::nominal(self.d, self.g, layout?, provided)?
+                    }
                     SystemOp::Environment => {
                         let text = products::leaf(
                             self.g,
@@ -192,7 +195,21 @@ impl Source<'_, '_> {
                 Projection::Rest | Projection::Half(_) => demand,
                 Projection::Front(_) | Projection::Back(_) => item,
             };
-            total &= self.payload_part(node, id, frame)?;
+            if frame.mode != Mode::Operation
+                && let Some((name, base, ty)) = self
+                    .d
+                    .list_rest_annotation(node)
+                    .map_err(|err| self.schedule.invalid = Some(self.d.locate(node, err)))
+                    .ok()?
+            {
+                let declared = self.g.port();
+                self.g
+                    .pin_list_annotation(self.d, declared, Bound::scalar(base), &ty);
+                self.g.flow(demand, declared);
+                self.bind_payload(frame, name, declared, node)?;
+            } else {
+                total &= self.payload_part(node, id, frame)?;
+            }
         }
         // An alias of the entire value retains the original input,
         // including any more specific array representation.
@@ -242,18 +259,67 @@ impl Source<'_, '_> {
             && !syntax::comma(&group)
             && let Ok(inner) = one(&group, K::Pattern)
         {
-            return self.part(&inner, id, input, frame);
+            // Grouping preserves the role of the whole arm, including its
+            // permission to ascribe a unary nominal payload. A projection
+            // or an operation packet still has its own (false) flag.
+            return self.part_with_case_annotation(
+                &inner,
+                id,
+                input,
+                frame,
+                case_annotation_allowed,
+            );
         }
         if lists::pattern::projected_list(pat) {
-            let plan = lists::pattern::Plan::read(pat)
+            let plans = lists::pattern::Plan::choices(self.d, pat)
                 .map_err(|err| self.schedule.invalid = Some(self.d.locate(pat, err)))
                 .ok()?;
             let item = self.g.port();
             let demand = self.g.list(item, false);
             self.g.flow(id, demand);
-            return Some(
-                self.list_parts(&plan, id, demand, item, frame)? && plan.width() == (0, true),
-            );
+            if let [plan] = &plans[..] {
+                return Some(
+                    self.list_parts(plan, id, demand, item, frame)? && plan.width() == (0, true),
+                );
+            }
+            // §3b.6. Every alternative projects the same item type.
+            // It starts with the binders of earlier fields, then joins
+            // its own names before the single guard and body.
+            let mut joined = None;
+            let mut coverage = lists::pattern::Coverage::default();
+            let mut optional = std::mem::take(&mut frame.optional);
+            let mut open = std::mem::take(&mut frame.open);
+            for plan in plans {
+                let mut branch = frame.clone();
+                if branch.mode == Mode::Sole {
+                    branch.mode = Mode::Collective;
+                }
+                let total = self.list_parts(&plan, id, demand, item, &mut branch)?;
+                coverage.add(
+                    plan,
+                    total,
+                    (!branch.impossible).then_some(&branch.optional),
+                );
+                optional.append(&mut branch.optional);
+                open.append(&mut branch.open);
+                if branch.impossible {
+                    continue;
+                }
+                if let Some(previous) = &mut joined {
+                    self.join_case_choices(previous, branch, pat)?;
+                } else {
+                    joined = Some(branch);
+                }
+            }
+            if let Some(mut result) = joined {
+                result.mode = frame.mode;
+                *frame = result;
+            } else {
+                frame.impossible = true;
+            }
+            frame.optional = optional;
+            frame.open = open;
+            return Some(coverage.full(self.d, pat));
         }
         if let Some(Constructor {
             tag,
@@ -267,7 +333,7 @@ impl Source<'_, '_> {
             if let Tag::Error(op) = tag {
                 let catalog = &self.d.effects.catalog;
                 let name = catalog.error_owner(op);
-                let (parent, arity) = catalog.family(name, pat)?;
+                let (parent, arity) = catalog.error_head(name)?;
                 if arity > 1 {
                     return None;
                 }
@@ -479,14 +545,15 @@ impl Source<'_, '_> {
         let mut bindings: Option<Vec<(String, Id)>> = None;
         for (head, mut names) in alternatives(pat)? {
             let rule = self.d.resolve_rule(&head, &|name, site| {
-                // A parser parameter can shadow even the built-in word.
-                // Wait for its layout instead of assuming a string result.
+                // A local parser can shadow even the built-in word.
                 if frame.scope.contains_key(name) {
-                    return Err(unsupported(site));
+                    return Ok(rule::Piece::Call(name.to_owned(), site.clone(), None));
                 }
-                self.d
-                    .global_at(frame.position, name, site)
-                    .map(|p| p.cloned())
+                self.d.parser_reference(
+                    name,
+                    site,
+                    self.d.global_at(frame.position, name, site)?.cloned(),
+                )
             })?;
             let text = Bound::scalar(Base::Str);
             let mut fields = match rule {
@@ -498,10 +565,10 @@ impl Source<'_, '_> {
                 rule::Plan::Action(parts) => {
                     let catalog = &self.d.effects.catalog;
                     let (parent, _) = catalog
-                        .family("std::text::parse::parse", &head)
+                        .family("std::text::parse::parse", self.d.parse_scope(&head)?)
                         .ok_or_else(|| unsupported(&head))?;
                     let row = self.g.row();
-                    let fields = match self.scoped(&frame.scope).parser_fields(parts, row)? {
+                    let fields = match self.scoped(&frame.scope).parser_fields(parts, row, &head)? {
                         rule::Captures::Record(fields) => fields,
                         _ => Vec::new(),
                     };
@@ -531,42 +598,6 @@ impl Source<'_, '_> {
             }
         }
         bindings.ok_or_else(|| unsupported(pat))
-    }
-
-    fn parser_fields(
-        &mut self,
-        parts: rule::Sequence<rule::Part>,
-        row: Id,
-    ) -> Check<rule::Captures<Id>> {
-        let slots = parts.lower(|piece| {
-            Ok(match piece {
-                rule::Piece::Call(name, site) => {
-                    let parser = self
-                        .name(&name, &site, row)
-                        .ok_or_else(|| unsupported(&site))?;
-                    let unit = self.g.literal(Bound::UNIT);
-                    self.g.call(parser, unit, None, row)
-                }
-                rule::Piece::Group(parts) => match self.parser_fields(parts, row)? {
-                    rule::Captures::Unit => self.g.literal(Bound::UNIT),
-                    rule::Captures::Single(value) => value,
-                    rule::Captures::Record(nested) => {
-                        let record = self.g.port();
-                        self.g.product(
-                            record,
-                            nested
-                                .into_iter()
-                                .map(|(name, value)| (Field::Name(name), value))
-                                .collect(),
-                            true,
-                        );
-                        record
-                    }
-                },
-                rule::Piece::Primitive(_) => self.g.literal(Bound::scalar(Base::Str)),
-            })
-        })?;
-        Ok(slots.captures())
     }
 
     fn record_part(&mut self, head: &Node, id: Id, input: Id, frame: &mut Frame) -> Option<bool> {
@@ -666,6 +697,18 @@ impl Source<'_, '_> {
                 if known && present.is_some() && !optional {
                     self.schedule.invalid = Some(self.d.locate(&field, mismatch(&field)));
                     return None;
+                }
+                if !known && frame.mode != Mode::Operation {
+                    // §3b.3. A pending projection can hide an already
+                    // required field. Check its source after solving,
+                    // before a call can specialize the pattern input.
+                    self.g.binding_defaults.push(defaults::BindingDefault {
+                        value: input,
+                        key: key.clone(),
+                        site: field.clone(),
+                        view: None,
+                        lambda_inputs: Vec::new(),
+                    });
                 }
                 let effects = self.g.row();
                 let mut nested = Source {

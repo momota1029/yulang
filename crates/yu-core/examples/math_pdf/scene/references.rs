@@ -1,9 +1,70 @@
 //! Index the labels of the completed drawing stream, before breaking lines.
 //! Both the counter policy and the exact text belong to the Yulang program.
 use std::collections::BTreeMap;
+pub(crate) mod names;
+
+// Keep link paint independent of the reference text, destination and
+// equation counters. The same checked colours feed both output paths.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LinkColors {
+    pub link: [u8; 3],
+    pub cite: [u8; 3],
+    pub url: [u8; 3],
+    pub toc: &'static str,
+}
+
+impl LinkColors {
+    pub fn read(spec: &str) -> Result<Self, &'static str> {
+        let mut parts = spec.split_ascii_whitespace();
+        let mut next = || {
+            let raw = parts.next()?;
+            let hex = raw.strip_prefix('#').unwrap_or(raw);
+            if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            let [_, r, g, b] = u32::from_str_radix(hex, 16).ok()?.to_be_bytes();
+            Some([r, g, b])
+        };
+        let link = next().ok_or("invalid link color")?;
+        let cite = next().ok_or("invalid citation color")?;
+        let url = next().ok_or("invalid URL color")?;
+        let toc = match parts.next() {
+            Some("all") => "all",
+            Some("section") => "section",
+            Some("page") => "page",
+            Some("none") => "none",
+            _ => return Err("invalid contents link option"),
+        };
+        if parts.next().is_some() {
+            return Err("extra link color arguments");
+        }
+        Ok(Self {
+            link,
+            cite,
+            url,
+            toc,
+        })
+    }
+}
+
+#[test]
+fn link_colors_accept_only_rgb_and_known_contents_modes() {
+    let got = LinkColors::read("#fD3517 00Aa00 00bbee all").unwrap();
+    assert_eq!(got.link, [253, 53, 23]);
+    assert_eq!(got.cite, [0, 170, 0]);
+    assert_eq!(got.url, [0, 187, 238]);
+    for bad in [
+        "fff 000000 000000 none",
+        "000000 000000 000000 extra",
+        "000000 000000 000000 page red",
+        "000000 gg1122 000000 section",
+    ] {
+        assert!(LinkColors::read(bad).is_err());
+    }
+}
 
 pub(crate) struct Label<'a> {
-    family: &'a str,
+    pub(super) family: &'a str,
     pub text: &'a str,
     description: &'a str,
     pub paragraph: usize,
@@ -12,9 +73,13 @@ pub(crate) struct Label<'a> {
 }
 
 pub(crate) struct Index<'a> {
+    pub(super) math: super::math_links::Links,
+    folios: std::cell::RefCell<BTreeMap<usize, String>>,
     entries: BTreeMap<&'a str, Label<'a>>,
     works: BTreeMap<&'a str, Label<'a>>,
     pub paragraphs: usize,
+    pub colors: Option<LinkColors>,
+    pub names: names::Names,
 }
 
 fn key(pair: &str) -> Result<(&str, &str), String> {
@@ -37,6 +102,8 @@ impl<'a> Index<'a> {
     pub fn read(commands: &'a str) -> Result<Self, String> {
         let mut entries = BTreeMap::new();
         let mut works = BTreeMap::new();
+        let mut colors = None;
+        let mut names = names::Names::default();
         let mut lines = commands.lines().enumerate().peekable();
         let mut description = None;
         let mut count = 0usize;
@@ -45,7 +112,13 @@ impl<'a> Index<'a> {
         let mut physical = 0usize;
         while let Some((i, command)) = lines.next() {
             let next = lines.peek().map_or("", |&(_, l)| l);
-            if command == "slide-start" {
+            if let Some(spec) = command.strip_prefix("layout link-colors ") {
+                colors = Some(LinkColors::read(spec)?);
+            } else if let Some(spec) = command.strip_prefix("layout ")
+                && (spec.starts_with("ref-name ") || spec.starts_with("ref-style"))
+            {
+                names.read(spec)?;
+            } else if command == "slide-start" {
                 frame_number += 1;
                 physical += 1;
                 slide = Some((count, physical));
@@ -111,6 +184,11 @@ impl<'a> Index<'a> {
                             .ok_or("missing parent number")?,
                         count,
                     )
+                } else if let Some(text) = next.strip_prefix("end-tag ") {
+                    (
+                        text,
+                        count.checked_sub(1).ok_or("end anchor outside paragraph")?,
+                    )
                 } else if let Some(text) = next.strip_prefix("heading ") {
                     (
                         text,
@@ -123,10 +201,15 @@ impl<'a> Index<'a> {
                 };
                 let label = Label {
                     description: description.take().unwrap_or(text),
-                    slide_page: None,
+                    // Beamer writes the frame's first page to the aux file
+                    // even for equations hidden until a later overlay.
+                    // Links to such a label also open the first overlay.
+                    slide_page: slide.map(|(_, first)| first),
                     family,
                     text,
-                    paragraph,
+                    paragraph: slide
+                        .filter(|&(_, first)| first != physical)
+                        .map_or(paragraph, |(start, _)| start),
                     command: i + 1,
                 };
                 if let Some(old) = entries.insert(name, label) {
@@ -145,7 +228,11 @@ impl<'a> Index<'a> {
         Ok(Self {
             entries,
             works,
+            math: Default::default(),
+            folios: Default::default(),
             paragraphs: count,
+            colors,
+            names,
         })
     }
 
@@ -169,6 +256,14 @@ impl<'a> Index<'a> {
             "citation" => {
                 if let Some((key, note)) = value.split_once('\t') {
                     let work = self.work(key)?;
+                    if note.is_empty() {
+                        let mark = work
+                            .text
+                            .strip_prefix('[')
+                            .and_then(|s| s.strip_suffix(']'))
+                            .unwrap_or(work.text);
+                        return Ok((format!("[{mark}, "), work));
+                    }
                     let text = match work.text.strip_suffix(']') {
                         Some(mark) if mark.starts_with('[') => format!("{mark}, {note}]"),
                         _ => format!("{} ({note})", work.text),
@@ -187,7 +282,7 @@ impl<'a> Index<'a> {
                 text.strip_prefix('(')
                     .and_then(|s| s.strip_suffix(')'))
                     .unwrap_or(text)
-            } else if matches!(target.family, "section" | "chapter")
+            } else if matches!(target.family, "section" | "chapter" | "part")
                 && let Some((number, _)) = text.split_once(". ")
                 && number
                     .bytes()
@@ -230,6 +325,26 @@ impl<'a> Index<'a> {
         Ok((text.to_owned(), target))
     }
 
+    pub(crate) fn math_samples(&self) -> String {
+        let slots = self.folios.borrow();
+        if slots.is_empty() {
+            return String::new();
+        }
+        let mut out = String::new();
+        for (&key, label) in &self.entries {
+            if let Some(sample) = slots.get(&label.paragraph)
+                && !key.contains(char::is_whitespace)
+                && out.len() + key.len() + sample.len() < 1 << 20
+            {
+                out.push_str(key);
+                out.push('\t');
+                out.push_str(sample);
+                out.push('\n');
+            }
+        }
+        out
+    }
+
     pub fn named(&self, name: &str) -> Result<&Label<'a>, String> {
         self.entries
             .get(name)
@@ -250,9 +365,32 @@ impl<'a> Index<'a> {
 }
 
 impl yu_core::typeset::pdf::mixed::Labels for Index<'_> {
+    fn math_folio(&self, paragraph: usize, label: &str) {
+        // Decimal digits have identical advances. A change from 11
+        // to 12 needs no second pass and the drawing remains reusable.
+        if label.is_empty() || label.len() > 24 {
+            return;
+        }
+        let sample = if label.bytes().all(|b| b.is_ascii_digit()) {
+            if label.len() == 1 {
+                return;
+            }
+            "8".repeat(label.len())
+        } else if label.bytes().all(|b| b"ivxlcdmIVXLCDM".contains(&b)) {
+            label.to_owned()
+        } else {
+            return;
+        };
+        self.folios.borrow_mut().insert(paragraph, sample);
+    }
+
+    fn object_links(&self, id: usize) -> Vec<yu_core::typeset::pdf::mixed::ObjectLink> {
+        self.math.placed(id)
+    }
+
     fn visit_labels(&self, visit: &mut dyn FnMut(&str, &str, usize)) {
         for (&name, label) in &self.entries {
-            if label.slide_page.is_none() {
+            if label.family != "slide" {
                 visit(name, label.text, label.paragraph);
             }
         }
@@ -291,6 +429,18 @@ fn english_sections_offer_short_and_descriptive_links() {
     assert_eq!(labels.link("number-ref", "here").unwrap().0, "A.3");
     assert_eq!(labels.link("paren-ref", "here").unwrap().0, "(A.3)");
     assert_eq!(labels.link("auto-ref", "here").unwrap().0, "Section A.3");
+}
+
+#[test]
+fn equation_page_matches_beamer_even_after_a_pause() {
+    let commands = "slide-start\nslide-anchor 1 a\nparagraph\nslide-pause\nanchor equation b\ntag 1\ndisplay x\nslide-end";
+    let index = Index::read(commands).unwrap();
+    assert_eq!(index.named("a").unwrap().slide_page, Some(1));
+    let equation = index.named("b").unwrap();
+    assert_eq!(
+        (equation.paragraph, equation.text, equation.slide_page),
+        (0, "1", Some(1))
+    );
 }
 
 #[test]

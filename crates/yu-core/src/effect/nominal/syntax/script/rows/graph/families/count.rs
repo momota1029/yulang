@@ -15,7 +15,7 @@ pub(in super::super) struct Counts {
 #[derive(Clone, Default)]
 pub(in super::super) struct Projection {
     tails: Vec<u8>,
-    operations: HashSet<(Id, Key)>,
+    operations: rustc_hash::FxHashSet<(Id, Key)>,
     #[cfg(test)]
     pub(in super::super) witness: Option<(Key, Counts)>,
     #[cfg(test)]

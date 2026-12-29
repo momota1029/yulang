@@ -1,0 +1,33 @@
+pub infix (within) 4.0.0 4.0.1 = \center -> \radius ->
+    {accepts: \x -> not (x > center + radius or x < center - radius), label: "%{center} ± %{radius}"}
+
+pub infix (matches) 3.0.0 3.0.1 = \actual -> \target -> target.accepts actual
+
+pub lazy infix (should_match) like (assert_eq) = \actual -> \expected ->
+    assertion::assert: \() -> check actual() expected()
+
+pub lazy infix (raises) like (assert_eq) = \(action: () -> [_] _) -> \expected ->
+    assertion::assert: \() ->
+        my target = expected()
+        case (target.wrap: action()):
+            err issue -> check issue target
+            ok _ ->
+                say "expected %{target.label}, but the call returned normally"
+                false
+
+pub returning(wrap, action: () -> [_] _, expected) =
+    assertion::assert: \() ->
+        my want = expected()
+        case (wrap: action()):
+            ok actual ->
+                if actual == want: true
+                else: mismatch want.debug actual.debug
+            err issue -> mismatch want.debug issue
+
+my check actual target =
+    if actual matches target: true
+    else: mismatch target.label actual
+
+my mismatch expected actual =
+    say "expected %{expected}, got %{actual}"
+    false

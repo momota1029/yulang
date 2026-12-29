@@ -7,7 +7,9 @@ use solve::{Id, ROW, Solver, VALUE};
 mod solve;
 mod term;
 mod values;
+mod written;
 pub(super) use term::{Constructor, Head, Term};
+pub(super) use written::WrittenKinds;
 
 #[derive(Default)]
 pub(super) struct Registry {
@@ -50,6 +52,98 @@ pub(super) fn arguments(ty: &Node) -> impl Iterator<Item = Node> {
     ty.children()
         .filter(|n| n.kind() == K::TypeApplyArgument)
         .filter_map(|a| a.first_child())
+}
+
+// Bare standard spellings may be shadowed by a lexical declaration.
+// Keep the ordinary signature preflight on the same unambiguous List
+// head as the written-kind witnesses, not a prefix of a nominal type.
+pub(super) fn standard_list_head(d: &Driver<'_>, ty: &Node) -> bool {
+    d.is_list_annotation(ty)
+        && !identifier(ty).is_ok_and(|name| {
+            matches!(name.as_str(), "list" | "array")
+                && (d.types_at(ty).declared_type(&name)
+                    || d.types_at(ty).aliases.contains_at(ty, &name)
+                    || d.declared_structure(ty).is_some()
+                    || d.link
+                        .is_some_and(|link| link.applied_structure_annotation(ty).is_some()))
+        })
+        && d.attached.aliases.applied_at(ty).is_none()
+        && Constructor::at(d, ty) == Some(Constructor::List)
+}
+
+// A direct value field witnesses the kind of its formal at occurrences
+// of this exact declaration. Never infer that fact from the spelling,
+// absence of a row flag, or the syntax of the actual argument alone.
+pub(super) fn direct_value_arguments<'a>(
+    d: &'a Driver<'_>,
+    ty: &'a Node,
+) -> impl Iterator<Item = Node> + 'a {
+    let layout = (|| {
+        if ty.first_child().is_none() || !has_tokens(ty, [K::Identifier]) {
+            return None;
+        }
+        let mut parts = ty.children().peekable();
+        parts.next_if(|n| n.kind() == K::BracketRow);
+        while parts.next_if(|n| n.kind() == K::TypePathTail).is_some() {}
+        let mut count = 0;
+        while let Some(arg) = parts.next_if(|n| n.kind() == K::TypeApplyArgument) {
+            one(&arg, K::TypeExpression).ok()?;
+            count += 1;
+        }
+        parts.next_if(|n| n.kind() == K::TypeArrowTail);
+        if count == 0 || parts.next().is_some() || d.attached.aliases.applied_at(ty).is_some() {
+            return None;
+        }
+        let id = match Constructor::at(d, ty)? {
+            Constructor::Structure(id) => id,
+            // The ordinary list reader is also a syntactic recognizer.
+            // A flat script can declare that spelling itself. In a
+            // linked script only its resolved declaration may witness
+            // a parameter, never a same-spelled layout in another module.
+            Constructor::List
+                if d.link.is_none_or(|link| link.flat)
+                    && !ty.children().any(|n| n.kind() == K::TypePathTail) =>
+            {
+                let name = identifier(ty).ok()?;
+                if !d.shapes.contains_key(&name) {
+                    return None;
+                }
+                d.attached.layouts.get(name.as_str())?.id
+            }
+            _ => return None,
+        };
+        let (_, layout) = d.attached.layout_by_id(id)?;
+        (layout.arity == count && layout.fields.is_some()).then_some(layout)
+    })();
+    layout.into_iter().flat_map(move |layout| {
+        arguments(ty).enumerate().filter_map(move |(i, arg)| {
+            layout
+                .has_direct_value_parameter(i)
+                .then(|| product::transparent_type_group(&arg, false).unwrap_or(arg))
+        })
+    })
+}
+
+// §4.2. At a written value site the head must have received all its
+// arguments. Arity is independent of the kinds of those arguments. Use
+// the same resolved constructor as Context::check; an unresolved head
+// or an alias stays with its own checker. No graph or kind variables are
+// allocated for this first-order check.
+pub(super) fn check_value_arity(d: &Driver<'_>, ty: &Node) -> Check<()> {
+    if !tokens(ty).next().is_some_and(|t| t.kind() == K::Identifier)
+        || d.attached.aliases.applied_at(ty).is_some()
+        // Call-tail applications belong to their own surface checker.
+        || ty.children().any(|n| n.kind() == K::TypeCallTail)
+    {
+        return Ok(());
+    }
+    if let Some(head) = Constructor::at(d, ty)
+        && (head != Constructor::List || standard_list_head(d, ty))
+        && arguments(ty).count() != head.arity(d)
+    {
+        return Err(error(ty, Cause::Arity));
+    }
+    Ok(())
 }
 
 pub(super) fn applied(ty: &Node) -> bool {
@@ -228,12 +322,14 @@ impl Context {
 pub(super) fn install<I: Iterator<Item = Node>>(
     d: &mut Driver<'_>,
     items: impl Fn() -> I,
+    structure: impl Fn(&Driver<'_>, &Node) -> Option<Constructor>,
 ) -> Check<()> {
     let mut ctx = Context::default();
     let aliases = d.attached.aliases.clone();
     let available = !aliases.templates().is_empty();
     let mut applications = Vec::new();
     let mut bodies = Vec::new();
+    let mut ordinary = Vec::new();
     let mut headers = Vec::new();
     for item in items() {
         let before = applications.len();
@@ -246,16 +342,21 @@ pub(super) fn install<I: Iterator<Item = Node>>(
         match item.kind() {
             K::StructDeclaration | K::TypeDeclaration | K::EnumDeclaration => {
                 if applications.len() == before && !contains_application(&item.green()) {
+                    if item.kind() != K::EnumDeclaration
+                        && item
+                            .descendants_with_tokens()
+                            .any(|e| e.kind() == K::SigilIdentifier)
+                        && let Some(Constructor::Structure(id)) = structure(d, &item)
+                    {
+                        ordinary.push(id);
+                    }
                     continue;
                 }
-                let name = identifier(&item)?;
                 let owner = if item.kind() == K::EnumDeclaration {
+                    let name = identifier(&item)?;
                     d.types_at(&item).owner(&name).map(Constructor::Enum)
                 } else {
-                    d.attached
-                        .layouts
-                        .get(&name)
-                        .map(|l| Constructor::Structure(l.id))
+                    structure(d, &item)
                 };
                 let Some(owner) = owner else {
                     continue;
@@ -272,7 +373,7 @@ pub(super) fn install<I: Iterator<Item = Node>>(
                     })
                     .unwrap_or_default();
                 ctx.named.insert(owner, params);
-                bodies.push((item, vars));
+                bodies.push((owner, item, vars));
             }
             K::RoleDeclaration if contains_application(&item.green()) => headers.push(item),
             K::BindingStatement => {
@@ -299,12 +400,37 @@ pub(super) fn install<I: Iterator<Item = Node>>(
             .iter()
             .map(|name| ctx.parameter(&mut vars, name, &body))
             .collect::<Vec<_>>();
-        ctx.check(d, &mut vars, &body, VALUE)?;
-        let term = Term::read(d, &body)?;
+        let term = ctx
+            .check(d, &mut vars, &body, VALUE)
+            .and_then(|()| Term::read(d, &body))
+            .map_err(|e| d.locate(&body, e))?;
         ctx.aliases.insert(template.id(), params);
         d.attached.kinds.expansions.insert(template.id(), term);
     }
-    for (item, mut vars) in bodies {
+    // The ordinary path records only definite written Type/Row witnesses.
+    // It does not activate constructor elaboration or reject a head on
+    // the basis of its arity; those checks retain their existing owners.
+    for id in ordinary {
+        if let Some((name, _)) = d.attached.layout_by_id(id)
+            && let Some(shape) = d.shapes.get(name.as_ref())
+        {
+            WrittenKinds::structure(d, shape)?;
+        }
+    }
+    for (owner, item, mut vars) in bodies {
+        if let Constructor::Structure(id) = owner {
+            if let Some((name, _)) = d.attached.layout_by_id(id)
+                && let Some(shape) = d.shapes.get(name.as_ref())
+            {
+                WrittenKinds::structure(d, shape)?;
+                for (key, _) in &shape.ordered {
+                    let ty = &shape.types[key];
+                    ctx.check(d, &mut vars.clone(), ty, VALUE)
+                        .map_err(|e| d.locate(ty, e))?;
+                }
+            }
+            continue;
+        }
         for field in item
             .descendants()
             .filter(|n| matches!(n.kind(), K::StructField | K::EnumVariant))

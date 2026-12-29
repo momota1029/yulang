@@ -1,0 +1,190 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/gather.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/gather.rs
+index 554dcc3cd4..c4dc669e43 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/gather.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/gather.rs
+@@ -110,6 +110,10 @@ impl Engine {
+         if matches!(grid.cols, Axis::Values(Cow::Owned(_))) {
+             budget = budget.checked_sub(len)?;
+         }
++        const {
++            assert!(inputs::LIMIT <= u32::BITS as usize);
++        }
++        let mut backwards = 0u32;
+         let mut checked = 0u64;
+         let mut words = [Word::Unit; real::SLOTS];
+         for (input, &v) in bound.plan.inputs.iter().zip(&bound.values) {
+@@ -124,7 +128,10 @@ impl Engine {
+                         grid.cols = Axis::Range(first);
+                     }
+                     let offset = Offset::resolve(bound, initial.len() as u8, index)?;
+-                    let (first, xs) = align(v, &grid.cols, offset, len, &mut budget)?;
++                    let (first, xs, reverse) = align(v, &grid.cols, offset, len, &mut budget)?;
++                    if reverse {
++                        backwards |= 1 << grid.columns.len();
++                    }
+                     if let Some(pos) = index
+                         && pos as usize != initial.len()
+                     {
+@@ -155,6 +162,30 @@ impl Engine {
+             return None;
+         }
+         let env = code.arguments(&words)?;
++        if backwards != 0 {
++            // A borrowed backwards slice is still in storage order.
++            // Neither native execution nor exact column descriptions
++            // may see it until its logical order has been restored.
++            if prefix.is_none()
++                && let Some(data) = portable::facing(&code, &grid, backwards)
++            {
++                return Some(Completed {
++                    result: V::packed(Base::Float, data, None),
++                    route: Route::Portable,
++                    calls: code.counts.0.checked_mul(len)?,
++                    tails: code.counts.1.checked_mul(len)?,
++                });
++            }
++            for (i, xs) in grid.columns.iter_mut().enumerate() {
++                if backwards & (1 << i) != 0 {
++                    budget = budget.checked_sub(len)?;
++                    let mut data = Vec::new();
++                    data.try_reserve_exact(len).ok()?;
++                    data.extend(xs.iter().rev().copied());
++                    *xs = Cow::Owned(data);
++                }
++            }
++        }
+         // A projection is already materialized by the gather. Do not
+         // elide a branch guard or checked arithmetic with an unused
+         // result, even when the returned value is a bare column.
+@@ -247,7 +278,7 @@ fn align<'a>(
+     offset: Offset,
+     n: usize,
+     budget: &mut usize,
+-) -> Option<(Word, Cow<'a, [i64]>)> {
++) -> Option<(Word, Cow<'a, [i64]>, bool)> {
+     let (source, len) = Source::from(column)?;
+     // Source::word requires a proven in-bounds index. In particular
+     // never use a signed-to-unsigned cast to subslice a packed row.
+@@ -268,17 +299,15 @@ fn align<'a>(
+         // contains every position, including on an offset view.
+         lo.checked_add(i64::try_from(n.checked_sub(1)?).ok()?)?;
+         return match offset {
+-            Offset::Forward(_) => {
+-                Some((sample, Cow::Borrowed(xs.get(start..start.checked_add(n)?)?)))
+-            }
++            Offset::Forward(_) => Some((
++                sample,
++                Cow::Borrowed(xs.get(start..start.checked_add(n)?)?),
++                false,
++            )),
+             Offset::Backward(_) => {
+                 let end = start.checked_add(1)?;
+                 let slice = xs.get(end.checked_sub(n)?..end)?;
+-                *budget = budget.checked_sub(n)?;
+-                let mut data = Vec::new();
+-                data.try_reserve_exact(n).ok()?;
+-                data.extend(slice.iter().rev().copied());
+-                Some((sample, Cow::Owned(data)))
++                Some((sample, Cow::Borrowed(slice), true))
+             }
+         };
+     }
+@@ -305,7 +334,7 @@ fn align<'a>(
+             data.push(kind.pack(source.word(index(i)?)?)?);
+         }
+     }
+-    Some((sample, Cow::Owned(data)))
++    Some((sample, Cow::Owned(data), false))
+ }
+
+ #[test]
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable.rs
+index 080b5136a5..e479bc3528 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable.rs
+@@ -10,7 +10,7 @@ mod packed;
+ mod scans;
+ use binary::{binary, real_word};
+ pub(super) use grid::fill_grid;
+-pub(super) use packed::{append, fields, map};
++pub(super) use packed::{append, facing, fields, map};
+
+ const WIDTH: usize = 128;
+ type Column = [i64; WIDTH];
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/packed.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/packed.rs
+index 25e7d4a91e..3199112c42 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/packed.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/packed.rs
+@@ -87,6 +87,38 @@ pub(super) fn run(
+     Some(acc)
+ }
+
++// Zip the actual logical operands without first materializing a
++// reversed column (FacingColumns.pair). Preserve left/right order.
++pub(in super::super) fn facing(code: &Kernel, grid: &Grid, backwards: u32) -> Option<Vec<i64>> {
++    if code.fold || code.mask().is_some() || code.result() != Kind::Real || grid.height != 1 {
++        return None;
++    }
++    let Expr::Binary(op, x, y) = code.nodes[code.outputs[0] as usize].op else {
++        return None;
++    };
++    let read = |i: Slot| {
++        let Expr::Column(k) = code.nodes[i as usize].op else {
++            return None;
++        };
++        Some((
++            column(code, grid, i)?.iter().copied(),
++            backwards & (1 << k) != 0,
++        ))
++    };
++    let (left, a) = read(x)?;
++    let (right, b) = read(y)?;
++    total(code)?;
++    let mut out = Vec::new();
++    out.try_reserve_exact(grid.width).ok()?;
++    match (a, b) {
++        (true, false) => map(op, left.rev().zip(right), &mut out),
++        (false, true) => map(op, left.zip(right.rev()), &mut out),
++        (true, true) => map(op, left.rev().zip(right.rev()), &mut out),
++        (false, false) => map(op, left.zip(right), &mut out),
++    }
++    Some(out)
++}
++
+ enum Input<'a> {
+     One(i64),
+     Many(&'a [i64]),
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/packed/tests.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/packed/tests.rs
+index 4b5395441c..dae8cfb030 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/packed/tests.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/packed/tests.rs
+@@ -199,3 +199,29 @@ fn dead_operations_still_guard_packed_fields() {
+     });
+     assert!(fields(&code, &grid, [0; MAX_FIELDS], &exact::Columns::default()).is_none());
+ }
++
++#[test]
++fn facing_columns_preserve_each_direction_and_operand_order() {
++    use Arithmetic::*;
++    let bits = |x: f64| x.to_bits() as i64;
++    let x: Vec<_> = (0..264).map(|i| bits((i as f64) - 122.0)).collect();
++    let mut y: Vec<_> = (0..264).map(|i| bits(2.0 * i as f64 - 53.5)).collect();
++    y[3] = bits(f64::INFINITY);
++    y[7] = bits(-0.0);
++    y[11] = bits(f64::from_bits(0xfff8_0000_0000_002a));
++    for op in [Add, Sub, Mul, Div] {
++        let code = kernel(op, None);
++        for n in [17, 127, 128, 129, 259] {
++            let (a, b) = (&x[2..2 + n], &y[3..3 + n]);
++            for order in 0..4 {
++                let result = facing(&code, &grid(a, b), order).unwrap();
++                let at = |i, bit| if order & bit == 0 { i } else { n - 1 - i };
++                let expected: Vec<_> = (0..n)
++                    .map(|i| real_word(op, a[at(i, 1)], b[at(i, 2)]))
++                    .collect();
++                assert_eq!(result, expected);
++            }
++            assert!(facing(&code, &grid(a, &b[..n - 1]), 2).is_none());
++        }
++    }
++}

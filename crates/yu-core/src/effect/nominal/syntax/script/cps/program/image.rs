@@ -81,10 +81,70 @@ mod tests {
     }
 
     #[test]
+    fn both_encodings_of_a_converted_list_argument_preserve_the_caller() {
+        use super::super::{Instr, Src};
+
+        let source = r"my grow(a:list float, i:int): list float = a+[i+0.5]
+my initial = [12.0]
+say: (0..<3).fold initial grow
+say initial";
+        let expected = b"[12.0, 0.5, 1.5, 2.5]\n[12.0]\n";
+        round_trip(source, expected);
+        // Encode the previous form, which read the raw list by copy.
+        let mut program = Prelude::standard()
+            .unwrap()
+            .compile_cps_program_at(source.into(), None)
+            .unwrap();
+        let mut count = 0;
+        for op in &mut program.0.code {
+            if let Instr::Cast(_, x, _) = op
+                && let Src::Take(i) = *x
+            {
+                *x = Src::Local(i);
+                count += 1;
+            }
+        }
+        assert!(count > 0);
+        let mut bytes = Vec::new();
+        program.encode(&mut bytes).unwrap();
+        let old = Program::decode(&bytes).unwrap();
+        assert_eq!(old.run(65536).unwrap(), expected);
+    }
+
+    #[test]
     fn a_bare_instance_and_its_constructor_keep_the_same_layout() {
         round_trip(
             "struct marker {} derives Eq\nsay (marker == marker, (marker {}) == marker)",
             b"(true, true)\n",
+        );
+    }
+
+    #[test]
+    fn a_local_numeric_dictionary_follows_the_lexical_captures_on_disk() {
+        round_trip(
+            r"my f n =
+    my g x = (n + x, n)
+    (g 1, n + 1.0)
+say: f 3
+say: f (3/2)",
+            b"((4.0, 3), 4.0)\n((2.5, 3/2), 2.5)\n",
+        );
+    }
+
+    #[test]
+    fn tagged_callback_grants_survive_image_loading() {
+        round_trip(
+            r"pub act ask:
+    our get: () -> int
+my inside (a:[ask] _) = catch a: ask::get(), k -> k 1
+my outside (a:[ask] _) = catch a: ask::get(), k -> k 42
+my emit () = ask::get()
+pub both (x: :f (() -> [ask] int) | :g (() -> int)) = case x:
+    :f f -> inside (f())
+    :g g -> inside (g())
+say: outside (both (:f emit))
+say: outside (both (:g emit))",
+            b"1\n42\n",
         );
     }
 

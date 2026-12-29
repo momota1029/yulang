@@ -36,6 +36,16 @@ impl Plan {
             .collect()
     }
 
+    pub(in super::super) fn restore_locals(&self, outer: &Env, inner: &mut Env) {
+        for key in &self.private {
+            if let Some(value) = outer.names.get(key) {
+                inner.names.insert(key.as_str().into(), value.clone());
+            } else {
+                inner.names.remove(key);
+            }
+        }
+    }
+
     pub(in super::super) fn restore<T: Clone>(
         &self,
         outer: &HashMap<String, T>,
@@ -113,13 +123,14 @@ fn build(
     }
     let mut members = Vec::with_capacity(entries.len());
     for (item, name, _) in entries {
-        let (_, rhs) = d.declaration(position, &item, None)?;
+        let (_, rhs) = d.declaration(position, BindingSyntax::read(&item)?, None)?;
         let (function, strict) = match rhs {
             Rhs::Function(f) => (Some(f), false),
             Rhs::Initializer { body, .. } => {
                 // An outer name can denote a computation argument.
                 let values = values::Values {
                     driver: d,
+                    position,
                     is_bound: &|key| names.contains_key(key) || is_bound(key),
                     named: &|_, _| None,
                 };
@@ -146,7 +157,7 @@ fn build(
         } else {
             let body = m.item.last_child().ok_or_else(|| unsupported(&m.item))?;
             edges[i].extend(
-                free_references(&body)
+                free_references(d.link, &body)
                     .iter()
                     .filter(|t| local_name(t))
                     .filter_map(|t| names.get(t.text()).copied()),

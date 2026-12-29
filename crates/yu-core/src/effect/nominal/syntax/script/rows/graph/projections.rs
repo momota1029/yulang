@@ -10,9 +10,14 @@ pub(super) enum Discharge {
 }
 
 impl Graph {
-    pub(in super::super) fn with_outputs(catalog: &attached::Catalog) -> Self {
+    pub(in super::super) fn with_outputs(
+        catalog: &attached::Catalog,
+        effects: &effects::Catalog,
+    ) -> Self {
         Self {
+            siblings: (!effects.siblings.is_empty()).then(|| effects.siblings.clone()),
             outputs: catalog.outputs.clone(),
+            scalar_methods: catalog.scalar_methods.clone(),
             enum_parameters: catalog.kinds.descriptions.clone(),
             option_owner: catalog.option_owner,
             ..Self::default()
@@ -82,13 +87,25 @@ impl Graph {
             .is_some_and(|(head, _)| head.owner == Nominal::Reference)
     }
 
+    pub(in super::super) fn reference_center(&self, id: Id) -> Option<Id> {
+        let (head, argument) = self.variants.get(&id)?;
+        if head.owner != Nominal::Reference {
+            return None;
+        }
+        self.arrow_input(*argument)
+    }
+
     pub(in super::super) fn error_owner(&self, source: Id) -> Option<&str> {
         let (head, _) = self.variants.get(&source)?;
         matches!(head.owner, Nominal::Error { unary: false, .. }).then_some(&head.name)
     }
 
+    pub(in super::super) fn declared_head(&self, source: Id) -> Option<&Head> {
+        self.variants.get(&source).map(|(head, _)| head)
+    }
+
     pub(in super::super) fn declared_owner(&self, source: Id) -> Option<&str> {
-        let (head, _) = self.variants.get(&source)?;
+        let head = self.declared_head(source)?;
         if let Nominal::Opaque(name) = head.owner {
             return Some(name);
         }
@@ -231,6 +248,7 @@ impl Graph {
         }
         let input = self.port();
         self.product(input, required, false);
+        let record = self.expected(record, input);
         self.flow(record, input);
         let tuple = self.port();
         let items = params
@@ -256,6 +274,7 @@ impl Graph {
         self.selection_error = None;
         if self.elements.is_empty()
             || (!self.has_assumptions()
+                && !self.scalar_methods.enabled()
                 && !self.variants.values().any(|(h, _)| h.layout.is_some())
                 && !self.elements.iter().any(|(_, k, _)| {
                     k.as_ref()
@@ -274,6 +293,7 @@ impl Graph {
         for (source, key, item) in std::mem::take(&mut self.elements) {
             if let Some(selector) = &key
                 && (selector.explicit
+                    || (self.scalar_methods.enabled() && self.leaf(source))
                     || selector.unary().is_some()
                     || self.has_assumptions()
                     || self
@@ -295,9 +315,34 @@ impl Graph {
                             role.unary_instance(&input)
                                 .inspect_err(|_| receiver = Some(input))?;
                         } else if let Some(&center) = self.lists.get(&source) {
-                            let input = ReceiverKey::List(self.list_element_key(center, &inputs)?);
+                            let element = self.list_element_key(center, &inputs)?;
+                            if let attached::Upper::Scalar(b) = element {
+                                exact = Some(b);
+                            }
+                            let input = ReceiverKey::List(element);
                             let answer = role
                                 .closed_answer(&input)
+                                .inspect_err(|_| receiver = Some(input))?;
+                            return Ok((answer.value, answer.rows));
+                        } else if let Some(fields) = self.products.get(&source)
+                            && !product::tuple(fields)
+                        {
+                            if !self.known_record_sources(source) {
+                                return Err(attached::Selection::Open);
+                            }
+                            let names = fields
+                                .keys()
+                                .filter(|key| !self.is_optional(source, key))
+                                .filter_map(|k| match k {
+                                    Field::Name(key) => Some(key.clone()),
+                                    _ => None,
+                                })
+                                .collect();
+                            let input = ReceiverKey::Record(names);
+                            let answer = role
+                                .field_answer(&input, |name| {
+                                    fields.get(&Field::Name(name.to_owned())).copied()
+                                })
                                 .inspect_err(|_| receiver = Some(input))?;
                             return Ok((answer.value, answer.rows));
                         } else if self.leaf(source) {
@@ -336,10 +381,7 @@ impl Graph {
                         Ok((answer.value, answer.rows))
                     })()
                 } else {
-                    let role = selector
-                        .declaration
-                        .as_ref()
-                        .map_or(attached::INDEX, |r| r.id);
+                    let role = selector.role_id();
                     let input = if selector.collection {
                         let (head, _) = self.variants.get(&selector.port)?;
                         let id = head.layout.as_ref()?.id;
@@ -349,10 +391,15 @@ impl Graph {
                             .and_then(|l| l.projected(role))
                             .map(|ty| InputKey::ListField(id, ty))
                             .ok_or(attached::Selection::Missing)
+                    } else if let Some(key) = weak.read(role, item) {
+                        key.map(InputKey::Fixed)
                     } else {
                         self.input_key(selector.port, &inputs)
                     };
                     input.and_then(|key| {
+                        if let InputKey::Fixed(base) = key {
+                            exact = Some(base);
+                        }
                         let answer = evidence::resolve_in(
                             &prerequisites::Wave {
                                 graph: self,
@@ -367,19 +414,40 @@ impl Graph {
                         if self.probing && !matches!(key, InputKey::Rigid(_)) {
                             self.assumed.selected.push((source, role, key));
                         }
-                        if let InputKey::Fixed(base) = key {
-                            exact = Some(base);
-                            #[cfg(test)]
+                        if exact.is_some() {
+                            weak.selected(role, item);
+                        }
+                        #[cfg(test)]
+                        if let Some(base) = exact {
                             self.record_prerequisite(source, role, base, &answer);
                         }
                         Ok((answer.value, answer.rows))
                     })
                 };
+                // A missing or ambiguous implementation can still have
+                // fully known inputs. Retain the key so emission reports
+                // the same lookup error as for a literal argument.
+                if matches!(
+                    selected,
+                    Ok(_) | Err(attached::Selection::Missing | attached::Selection::Ambiguous)
+                ) {
+                    if let Some(inputs) = &mut self.cell_role_inputs
+                        && selector.declaration.is_some()
+                    {
+                        // A closed list instance is keyed on the element.
+                        if selector.unary().is_some() {
+                            inputs.insert(self.lists.get(&source).copied().unwrap_or(source));
+                        } else {
+                            inputs.insert(source);
+                            inputs.insert(selector.port);
+                        }
+                    }
+                    if let Some(b) = exact {
+                        self.retain_input(source, selector, item, b);
+                    }
+                }
                 match selected {
                     Ok((value, rows)) => {
-                        if let Some(b) = exact {
-                            self.retain_input((source, selector.port, item), b);
-                        }
                         for &(slot, row) in &selector.rows {
                             self.offer(row, &rows[slot]);
                         }
@@ -429,6 +497,15 @@ impl Graph {
                             self.flow(actual, arg);
                         }
                     }
+                    ValueOf::Sequence(kind, base) => {
+                        let expected = self.sequence_output(kind, base, false);
+                        self.flow(arg, expected);
+                        if invariant {
+                            let actual = self.sequence_output(kind, base, true);
+                            self.flow(actual, arg);
+                        }
+                        structural = true;
+                    }
                     ValueOf::Nominal(id) => {
                         let expected = self.nominal_output(id, false)?;
                         self.flow(arg, expected);
@@ -454,13 +531,18 @@ impl Graph {
                     structural |= !self.leaf(actual) || !self.leaf(item);
                     self.flow(actual, item);
                 }
+                ValueOf::Sequence(kind, base) => {
+                    let actual = self.sequence_output(kind, base, true);
+                    self.flow(actual, item);
+                    structural = true;
+                }
                 ValueOf::Nominal(id) => {
+                    let actual = self.nominal_output(id, true)?;
                     if let Some((head, _)) = self.variants.get(&item)
-                        && head.owner != Nominal::Projected(id)
+                        && head.owner != self.variants.get(&actual)?.0.owner
                     {
                         return Some(Discharge::Conflict);
                     }
-                    let actual = self.nominal_output(id, true)?;
                     self.flow(actual, item);
                     structural = true;
                 }
@@ -516,5 +598,63 @@ impl Graph {
             head.name.clone(),
         ))
         .ok()
+    }
+}
+
+// Only a sink with one producer can bypass the receiver probe. Extra
+// incoming edges can be cut at a join, and outgoing edges can impose an
+// unrelated shape. Keep any pass that can rewrite the input on the
+// ordinary path. MAX means unconnected. Excluded ports point to themselves.
+pub(in super::super) struct FieldInputs(Vec<Id>);
+
+impl Graph {
+    pub(in super::super) fn field_inputs(&self) -> Option<FieldInputs> {
+        if self.variants.is_empty()
+            || self.pending.is_empty()
+            || !self.pending_calls.is_empty()
+            || !self.indexed_writes.is_empty()
+            || self.casts.is_some()
+            || self.families.is_some()
+            || self.has_top
+            || self.has_dense_operations()
+            || !self.shared.values.is_empty()
+            || !self.spreads.is_empty()
+            || !self.product_bounds.is_empty()
+        {
+            return None;
+        }
+        let mut slots = vec![Id::MAX; self.ports.len()];
+        for &(s, t) in &self.pending {
+            slots[s] = s;
+            slots[t] = if slots[t] == Id::MAX || slots[t] == s {
+                s
+            } else {
+                t
+            };
+        }
+        for d in &self.defaults {
+            slots[d.to] = d.to;
+            if d.thunk
+                && let Some(a) = self.ports[d.to].arrow
+            {
+                slots[a.output] = a.output;
+            }
+        }
+        Some(FieldInputs(slots))
+    }
+
+    pub(in super::super) fn field_producer(&self, inputs: &FieldInputs, t: Id) -> Option<Id> {
+        if self.declared_owner(t).is_some() {
+            return Some(t);
+        }
+        let s = inputs.0[t];
+        (s != Id::MAX
+            && s != t
+            && self.free_leaf(t)
+            && self.ports[t].before.is_empty()
+            && self.enum_sites.get(&s) == Some(&true)
+            && self.declared_owner(s).is_some()
+            && !self.is_reference(s))
+        .then_some(s)
     }
 }

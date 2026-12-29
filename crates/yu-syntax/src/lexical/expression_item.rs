@@ -53,7 +53,7 @@ pub(crate) fn expression_item_with_doc_boundary(
     stops: Stops,
     sequence: SequenceContext,
 ) -> (Item, usize, LineEntry) {
-    i.token(|lex| {
+    i.token_with_statement_bases(|lex, statement_bases| {
         Some(scan_expression_item_lexical_with_doc_boundary(
             lex,
             site,
@@ -63,6 +63,7 @@ pub(crate) fn expression_item_with_doc_boundary(
             baseline,
             stops,
             sequence,
+            statement_bases,
         ))
     })
     .expect("expression payload scanning is total")
@@ -87,6 +88,7 @@ pub(crate) fn scan_expression_item_lexical(
         baseline,
         stops,
         None,
+        &[],
     )
 }
 
@@ -100,6 +102,7 @@ fn scan_expression_item_lexical_with_doc_boundary(
     baseline: usize,
     stops: Stops,
     sequence: SequenceContext,
+    statement_bases: &[usize],
 ) -> (Item, usize, LineEntry) {
     let doc_boundary = crate::sequence::admits_doc_comment(sequence);
     let declaration_doc = sequence.and_then(SequenceOwner::declaration_doc);
@@ -113,6 +116,27 @@ fn scan_expression_item_lexical_with_doc_boundary(
                 | SequenceOwner::ImplMember
         )
     );
+    let is_leading_doc = |source: &str, leading: LeadingView<'_>| {
+        if !source.starts_with("--") {
+            return false;
+        }
+        let Some(indent) = leading.indentation_after_newline() else {
+            return false;
+        };
+        // The last expression in a block or arm scans across the
+        // dedent. Preserve an outer statement's marker for handoff
+        // before the trivia scanner can consume it as a comment.
+        let outer = matches!(site, OperatorSite::Led)
+            && indent < baseline
+            && statement_bases.contains(&indent);
+        (outer || doc_boundary && indent == baseline)
+            && crate::yumark::judge::judge_document_marker(
+                source,
+                0,
+                crate::yumark::judge::StatementPosition::CanonicalLineStart { base_col: indent },
+            )
+            .is_some()
+    };
     let is_doc_marker = |source: &str, leading: LeadingView<'_>, origin: usize| {
         (matches!(site, OperatorSite::Led)
             && declaration_doc.is_some_and(|doc| origin <= doc.start_line_end)
@@ -126,16 +150,7 @@ fn scan_expression_item_lexical_with_doc_boundary(
                     ))
                 && leading.indentation_after_newline() == Some(0)
                 && crate::yumark::judge::manuscript_marker(source))
-            || (doc_boundary
-                && leading.indentation_after_newline() == Some(baseline)
-                && crate::yumark::judge::judge_document_marker(
-                    source,
-                    0,
-                    crate::yumark::judge::StatementPosition::CanonicalLineStart {
-                        base_col: baseline,
-                    },
-                )
-                .is_some())
+            || is_leading_doc(source, leading)
     };
     let (current, consumed) = i.with_str(|lex| {
         current_item_with_trivia_policy(

@@ -1,13 +1,26 @@
 //! Running heads, folios and coloured paragraphs share the line breaker's
 //! page offsets. A footer link points to the final paragraph destination.
-use super::super::{Book, Error, Page, Paragraph, Point, Rect, Row, Shaper};
+use super::super::{Book, Error, Page, Paragraph, Point, Rect, Row, Shaper, label};
 use super::{LocalStyle, PageStyle, Role};
+
+#[derive(Clone, Default, PartialEq)]
+pub(super) struct Titles {
+    pub(super) even: Option<String>,
+    pub(super) odd: String,
+}
+
+#[derive(Clone, Copy)]
+enum Title {
+    Heading(usize),
+    Literal(usize),
+}
 
 #[derive(Default)]
 pub(in super::super) struct Marks {
     mark: String,
-    chapter: Option<usize>,
-    section: Option<usize>,
+    chapter: Option<Title>,
+    section: Option<Title>,
+    first: Option<Title>,
 }
 
 pub(in super::super) struct PageData<'a, 'b, 'c> {
@@ -22,6 +35,10 @@ pub(in super::super) struct PageData<'a, 'b, 'c> {
 
 impl Marks {
     pub(in super::super) fn advance(&mut self, rows: &[Row], ps: &[Paragraph]) {
+        // TeX uses the first right mark on this page and the last
+        // left mark. A page without marks inherits the previous pair.
+        let mut marked = false;
+        self.first = self.section;
         for row in rows {
             if row.glyphs.start != 0 {
                 continue;
@@ -31,11 +48,26 @@ impl Marks {
             if let Some(text) = &b.mark {
                 self.mark.clone_from(text);
             }
-            if b.role == Role::Chapter {
-                self.chapter = Some(row.paragraph);
+            if b.role == Role::Part {
+                self.chapter = None;
                 self.section = None;
-            } else if b.role == Role::Section {
-                self.section = Some(row.paragraph);
+            } else if b.role == Role::Chapter {
+                self.chapter = Some(Title::Heading(row.paragraph));
+                self.section = None;
+            } else if b.role == Role::Section && !b.starred {
+                self.section = Some(Title::Heading(row.paragraph));
+            } else if b.titles.is_none() {
+                continue;
+            }
+            if let Some(titles) = &b.titles {
+                if titles.even.is_some() {
+                    self.chapter = Some(Title::Literal(row.paragraph));
+                }
+                self.section = Some(Title::Literal(row.paragraph));
+            }
+            if !marked {
+                self.first = self.section;
+                marked = true;
             }
         }
     }
@@ -78,11 +110,13 @@ impl<S: AsRef<str>> Line<S> {
         shapers: &[Shaper<'_, '_>],
         zw: f32,
         gap: f32,
-        tag: bool,
+        class: Option<&super::BlockStyle>,
     ) -> Result<Self, Error>
     where
         S: From<&'a str>,
     {
+        let tag = class.is_some();
+        let optical = class.and_then(|c| c.tag_script);
         let mut after_latin = false;
         let mut line = Line {
             runs: Vec::new(),
@@ -109,10 +143,19 @@ impl<S: AsRef<str>> Line<S> {
                 s = &s[1..];
                 continue;
             }
-            let latin_run = |c: char| c.is_ascii() || super::super::spacing::western(c);
+            let script = |c: char| tag && label::digit(c);
+            let latin_run =
+                |c: char| c.is_ascii() || script(c) || super::super::spacing::western(c);
             let latin = latin_run(first);
+            let sub = script(first);
             let end = s
-                .find(|c: char| latin_run(c) != latin || c == '\u{2003}' || c == '　' || c == ' ')
+                .find(|c: char| {
+                    latin_run(c) != latin
+                        || script(c) != sub
+                        || c == '\u{2003}'
+                        || c == '　'
+                        || c == ' '
+                })
                 .unwrap_or(s.len());
             let text = &s[..end];
             if let Some(prev) = previous {
@@ -137,16 +180,36 @@ impl<S: AsRef<str>> Line<S> {
                     .is_some_and(|c| super::horizontal::xspace(c, false));
             previous = Some(latin);
             need_space = false;
-            let id = if latin && f.latin < shapers.len() {
+            let id = if sub && let Some(font) = optical {
+                font.face
+            } else if latin && f.latin < shapers.len() {
                 f.latin
             } else {
                 f.japanese
             };
-            let pt = if latin { f.em } else { zw };
+            let pt = if sub {
+                optical.map_or(f.em * 0.7, |font| font.size)
+            } else if latin {
+                f.em
+            } else {
+                zw
+            };
             let shape = shapers.get(id).ok_or(Error::Font)?;
-            let (glyphs, units) = shape.label(text)?;
+            let (glyphs, width) = if sub {
+                let (glyphs, ems) = label::shape(
+                    text,
+                    0..text.len(),
+                    shape,
+                    pt,
+                    optical.map(|font| font.base),
+                )?;
+                (glyphs, ems as f32 * pt)
+            } else {
+                let (glyphs, units) = shape.label(text)?;
+                (glyphs, units as f32 * pt / shape.face.units_per_em() as f32)
+            };
             line.runs.push((text.into(), id, pt, line.width, glyphs));
-            line.width += units as f32 * pt / shape.face.units_per_em() as f32;
+            line.width += width;
             s = &s[end..];
         }
         Ok(line)
@@ -166,9 +229,10 @@ impl super::BlockStyle {
     ) -> Result<(Line<String>, u64), Error> {
         let (latin, em, color) = self.tag.unwrap_or((0, default_size, [0; 3]));
         let font = shapers.get(latin).ok_or(Error::Font)?;
-        if self.tag.is_some()
-            && !text.is_ascii()
-            && text.chars().any(|c| font.face.glyph_index(c).is_none())
+        if !text.is_ascii()
+            && text.chars().any(|c| {
+                label::digit(c) || self.tag.is_some() && font.face.glyph_index(c).is_none()
+            })
         {
             let face = Face {
                 em,
@@ -176,7 +240,12 @@ impl super::BlockStyle {
                 japanese: 0,
                 color,
             };
-            let line = Line::compose(text, face, shapers, self.tag_zw * em, em * 0.25, true)?;
+            let zw = if self.tag.is_some() {
+                self.tag_zw * em
+            } else {
+                em
+            };
+            let line = Line::compose(text, face, shapers, zw, em * 0.25, Some(self))?;
             let width = (line.width / scale).round() as u64;
             return Ok((line, width));
         }
@@ -207,16 +276,29 @@ impl PageStyle {
         f: Face,
         shapers: &[Shaper<'_, '_>],
     ) -> Result<Line<&'a str>, Error> {
+        let zw = f.em * self.zw / self.em;
+        let f = Face {
+            em: self.latin_size(f.em),
+            ..f
+        };
         let gap = f.em
             * if f.latin == 11 && !self.modern {
                 0.917237 * 0.25
             } else {
                 0.25
             };
-        Line::compose(s, f, shapers, f.em * self.zw / self.em, gap, false)
+        Line::compose(s, f, shapers, zw, gap, None)
     }
 
-    fn chapter_title(&self, number: &str) -> String {
+    pub(super) fn part_title(&self, number: &str) -> String {
+        if self.english {
+            format!("Part {number}")
+        } else {
+            format!("第{number}部")
+        }
+    }
+
+    pub(super) fn chapter_title(&self, number: &str) -> String {
         let appendix = number
             .as_bytes()
             .first()
@@ -242,7 +324,7 @@ impl PageStyle {
     ) -> Result<(), Error> {
         use super::Content;
         let (left, end, y, even) = bounds;
-        let prefix = if even && !p.composition.number.is_empty() {
+        let prefix = if p.composition.role == Role::Chapter && !p.composition.number.is_empty() {
             format!("{}　", self.chapter_title(&p.composition.number))
         } else {
             String::new()
@@ -395,21 +477,56 @@ impl PageStyle {
             };
             let value = self.label(&label, if plain { title } else { folio }, shapers)?;
             if self.book && !plain {
-                let even = index % 2 == 1;
-                let left = self.even.min(self.left);
-                let right = left + self.width + (self.even - self.left).abs();
+                let even = self.twoside && index % 2 == 1;
+                let (left, right) = if let Some(width) = self.head_width {
+                    // jsbook uses an hbox to \fullwidth, with \hss on
+                    // the outer side. The inner edge follows the body.
+                    if even {
+                        let edge = self.even + self.width;
+                        ((edge - width).max(0.), edge)
+                    } else {
+                        (self.left, (self.left + width).min(book.settings.width))
+                    }
+                } else {
+                    (
+                        self.even.min(self.left),
+                        self.even.max(self.left) + self.width,
+                    )
+                };
                 let y = self.top - self.headsep;
                 value.draw(canvas, if even { left } else { right - value.width }, y);
                 if ps[first.paragraph].composition.role != Role::Chapter {
-                    let mark = if even { marks.chapter } else { marks.section };
-                    if let Some(head) = mark.and_then(|i| ps.get(i)) {
+                    let chapter = even || !self.twoside;
+                    let mark = if chapter { marks.chapter } else { marks.first };
+                    if let Some(head) = mark {
                         let reserve = value.width + self.em;
                         let bounds = if even {
                             (left + reserve, right, y, true)
                         } else {
                             (left, right - reserve, y, false)
                         };
-                        self.running_head(canvas, head, title, shapers, bounds)?;
+                        match head {
+                            Title::Heading(i) => {
+                                self.running_head(canvas, &ps[i], title, shapers, bounds)?
+                            }
+                            Title::Literal(i) => {
+                                let names =
+                                    ps[i].composition.titles.as_ref().ok_or(Error::Geometry)?;
+                                let text = if chapter {
+                                    names.even.as_deref().unwrap_or("")
+                                } else {
+                                    &names.odd
+                                };
+                                let line = self.label(text, title, shapers)?;
+                                if line.width <= bounds.1 - bounds.0 {
+                                    line.draw(
+                                        canvas,
+                                        if even { right - line.width } else { left },
+                                        y,
+                                    );
+                                }
+                            }
+                        }
                     }
                     canvas.rule(
                         left,
@@ -426,9 +543,15 @@ impl PageStyle {
         }
         if !cover
             && !plain
-            && (!self.left_head.is_empty() || !self.right_head.is_empty() || self.custom)
+            && (!self.left_head.is_empty()
+                || !self.right_head.is_empty()
+                || !self.left_foot.is_empty())
         {
-            let depth = if self.xe > 0 {
+            // fancyhdr uses the deepest strut in this row. One side
+            // can be \small while the other keeps the class body size.
+            let depth = if self.left_normal || self.right_normal {
+                0.30 * self.leading
+            } else if self.xe > 0 {
                 0.30 * self.small_pitch()
             } else {
                 0.39 * self.em
@@ -445,14 +568,30 @@ impl PageStyle {
                     self.ink,
                 )?;
             }
-            let a = self.label(&self.left_head, small, shapers)?;
+            let head = |normal| {
+                if normal {
+                    Face {
+                        color: self.ink,
+                        ..title
+                    }
+                } else if !self.custom && self.xe == 0 {
+                    Face {
+                        japanese: 0,
+                        latin: if self.extra { 13 } else { 2 },
+                        ..small
+                    }
+                } else {
+                    small
+                }
+            };
+            let a = self.label(&self.left_head, head(self.left_normal), shapers)?;
             let b = self.label(
                 if self.right_head.is_empty() {
                     &marks.mark
                 } else {
                     &self.right_head
                 },
-                small,
+                head(self.right_normal),
                 shapers,
             )?;
             if y > small.em {
@@ -516,14 +655,27 @@ impl PageStyle {
             let origin = origin + block.pane_left();
             let width = block.pane_width().unwrap_or(width);
             if let Some(item) = block.item.as_ref()
+                && !item.label.is_empty()
                 && first.glyphs.start == 0
             {
                 let face = if self.roman { 2 } else { 0 };
+                let latin = if block.italic_label
+                    && let Some(base) = block.italic
+                {
+                    let design = if self.fixed_design {
+                        10. * item.em / self.em
+                    } else {
+                        item.em
+                    };
+                    base + [7.5, 8.5, 9.5, 11.5].partition_point(|x| design >= *x)
+                } else {
+                    face
+                };
                 let value = self.label(
                     &item.label,
                     Face {
                         em: item.em,
-                        latin: face,
+                        latin,
                         japanese: face,
                         color: [0; 3],
                     },
@@ -543,6 +695,37 @@ impl PageStyle {
                 let last = &rows[i];
                 let end = self.top + (last.baseline + last.down) as f32 / 1000.;
                 canvas.rule(origin, y, width, end - y, self.mint)?;
+            } else if block.role == Role::Part
+                && first.glyphs.start == 0
+                && !block.number.is_empty()
+            {
+                let text = self.part_title(&block.number);
+                let label = self.label(
+                    &text,
+                    Face {
+                        em: self.em * if self.part_page { 2.074 } else { 1.44 },
+                        latin: if !self.extra {
+                            2
+                        } else if self.part_page {
+                            11
+                        } else {
+                            8
+                        },
+                        japanese: 1,
+                        color: [0; 3],
+                    },
+                    shapers,
+                )?;
+                let x = if self.part_page {
+                    (self.width - label.width) / 2.
+                } else {
+                    0.
+                };
+                label.draw(
+                    canvas,
+                    origin + x,
+                    self.top + first.baseline as f32 / 1000. - self.part_number_gap(),
+                );
             } else if block.role == Role::Chapter
                 && first.glyphs.start == 0
                 && !block.number.is_empty()

@@ -68,6 +68,9 @@ impl Graph {
             // depend on the argument having reached the first result.
             for (dst, routes) in later {
                 let row = self.row();
+                if self.callback_rows.contains(&site) {
+                    self.callback_rows.insert(row);
+                }
                 self.rows[row] = self.rows[site].clone();
                 self.include(row, dst);
                 gates.push(Gate {
@@ -140,6 +143,9 @@ impl Graph {
         }
         for (row, plans) in updates {
             let src = self.row();
+            if self.callback_rows.contains(&row) {
+                self.callback_rows.insert(src);
+            }
             self.rows[src] = std::mem::take(&mut self.rows[row]);
             for plan in plans {
                 plan.install(self, src, row, |_, i| i);

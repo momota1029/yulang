@@ -16,6 +16,7 @@ pub(super) struct Param {
     name: String,
     pub(super) delayed: bool,
     pub(super) visible: Vec<String>,
+    payloads: PayloadGrants,
     pattern: Option<Node>,
     pub(super) ty: Option<Shape>,
 }
@@ -32,6 +33,7 @@ impl Param {
             name: name.into(),
             delayed: false,
             visible: Vec::new(),
+            payloads: Box::default(),
             pattern: None,
             ty: None,
         }
@@ -74,6 +76,9 @@ impl Param {
             }
             let ty = one(&ann, K::TypeExpression)?;
             param.ty = c.argument_shape(&ty, 0)?;
+            if ty.first_child().is_some() {
+                param.payloads = c.parameter_grants(&ty)?;
+            }
             // The evaluation row of a computation and the codomain
             // row of a callback are the two sites that grant access.
             let row = ty
@@ -97,6 +102,9 @@ impl Param {
 
 impl Definition {
     fn link(&mut self, link: &Link, i: usize, n: &Node) -> Check<()> {
+        if self.pattern.is_some() && link.at(i).projected() {
+            return Ok(());
+        }
         if self.pattern.is_some()
             || !self.aliases.is_empty()
             || self.name.starts_with(['$', '&'])
@@ -196,12 +204,15 @@ pub(super) fn binding_name(node: &Node) -> Check<String> {
     let mut ts = tokens(node);
     let sigil = ts
         .next()
-        .filter(|t| t.kind() == K::SigilIdentifier && t.text().starts_with(['$', '&']))
+        .filter(|t| {
+            t.kind() == K::SigilIdentifier
+                && (t.text().is_empty() || t.text().starts_with(['$', '&']))
+        })
         .ok_or_else(|| unsupported(node))?;
     if ts.next().is_some() {
         return Err(unsupported(node));
     }
-    Ok(sigil.text().to_string())
+    Ok(crate::effect::nominal::syntax::surface::reference::sigil(sigil.text()).to_owned())
 }
 
 pub(super) fn visible(row: &Node) -> Check<Vec<String>> {
@@ -274,6 +285,9 @@ enum Item {
 impl<'a> Compiler<'a> {
     fn declared_function(&mut self, def: &Definition) -> u32 {
         let id = self.reserve(&def.params);
+        if let Some(debug) = &mut self.debug {
+            debug.function(id, &def.name);
+        }
         if let Some(&mask) = self.facts.erased.get(&def.body) {
             self.p.functions[id as usize].erased = mask;
         }
@@ -306,7 +320,7 @@ impl<'a> Compiler<'a> {
     pub(super) fn reserve_read(&mut self, link: &Link, key: &str, site: &Node) -> Check<Src> {
         let id = self.reserve_entry(link, key, site)?;
         self.dependency(id);
-        Ok(self.specialize(id, site))
+        Ok(self.specialize(Src::Function(id), site))
     }
 
     fn reserve_entry(&mut self, link: &Link, key: &str, site: &Node) -> Check<u32> {
@@ -350,7 +364,7 @@ impl<'a> Compiler<'a> {
     pub(super) fn module(&mut self, root: &Node, source: Source<'a>) -> Check<()> {
         let linked = source.linked;
         let partition = if let Some(link) = linked {
-            if source.items.is_some() || !self.facts.casts.is_empty() {
+            if source.items.is_some() {
                 return Err(unsupported(root));
             }
             Some(link.value_stream().ok_or_else(|| unsupported(root))?)
@@ -379,6 +393,7 @@ impl<'a> Compiler<'a> {
                         | K::OperatorChain
                         | K::PostfixIfExpression
                         | K::StructDeclaration
+                        | K::CastDeclaration
                 )
             {
                 return Err(unsupported(&n));
@@ -398,6 +413,8 @@ impl<'a> Compiler<'a> {
                         self.declare_struct(&n)?;
                     }
                 }
+                // The body is compiled with the other selected members.
+                K::CastDeclaration if linked.is_some() => items.push(Item::Inactive),
                 K::TypeDeclaration
                 | K::RoleDeclaration
                 | K::ImplDeclaration
@@ -417,6 +434,13 @@ impl<'a> Compiler<'a> {
                     }
                     let mut def = Definition::read(self, &n)?;
                     if let Some(link) = linked {
+                        if let Some(debug) = &mut self.debug
+                            && n.parent().as_ref() == Some(self.root)
+                        {
+                            debug
+                                .spellings
+                                .insert(link.at(i).binding_key(&def.name), def.name.clone());
+                        }
                         def.link(link, i, &n)?;
                     }
                     if let Some(p) = def.pattern {
@@ -576,6 +600,7 @@ impl<'a> Compiler<'a> {
             match item {
                 Item::Inactive | Item::Unopened(_) => (),
                 Item::State(slot, name, body, ty) => {
+                    self.initializer(&body);
                     let x = self.expr(&body, 0)?;
                     let x = self.cast(x, ty);
                     self.emit(Instr::Open(fixed, x));
@@ -587,6 +612,7 @@ impl<'a> Compiler<'a> {
                     self.top = fixed;
                 }
                 Item::Pattern(pattern, body) => {
+                    self.initializer(&body);
                     let x = self.expr(&body, 0)?;
                     let old = self.bound.len();
                     self.bind_result(&pattern, x, fixed, 0)?;
@@ -596,7 +622,11 @@ impl<'a> Compiler<'a> {
                         let slot = self.p.globals as u32;
                         self.p.globals += 1;
                         self.emit(Instr::Publish(slot, x));
-                        globals.push((name, slot));
+                        let key = match linked {
+                            Some(link) => link.at(i).binding_key(&name),
+                            None => name,
+                        };
+                        globals.push((key, slot));
                     }
                     self.close(old);
                     for (name, slot) in globals {
@@ -612,6 +642,9 @@ impl<'a> Compiler<'a> {
                     debug_assert_eq!(f, Src::Function(id));
                 }
                 Item::Value(slot, def) => {
+                    // Literal globals can be read before their declaration (§2.1).
+                    // Mark the declaration even when there is no Publish.
+                    self.initializer(&def.body);
                     let unique = counts[&def.name] == 1;
                     if unique
                         && let Some(&binding) = self.names.get(&def.name).and_then(|xs| xs.last())
@@ -634,6 +667,7 @@ impl<'a> Compiler<'a> {
                     }
                 }
                 Item::Expr(n) => {
+                    self.statement(&n);
                     self.expr(&n, 0)?;
                     self.top = fixed;
                 }
@@ -707,7 +741,10 @@ impl<'a> Compiler<'a> {
         let mut records = 0;
         let mut delayed = 0;
         for (i, param) in params.iter().enumerate() {
-            self.permission(&param.visible);
+            let index = self.permission(&param.visible);
+            if !param.payloads.is_empty() {
+                self.p.tag_permissions.insert(index, param.payloads.clone());
+            }
             if param
                 .pattern
                 .as_ref()
@@ -731,6 +768,7 @@ impl<'a> Compiler<'a> {
         self.p.functions.push(Function {
             pc: 0,
             arity: params.len(),
+            lexical: 0,
             delayed,
             records,
             grants,
@@ -780,6 +818,9 @@ impl<'a> Compiler<'a> {
         } else {
             self.function_code(id, params, local_name, ty, d, |c| {
                 c.numbers(body)?;
+                if c.debug.is_some() && body.kind() != K::IndentedStatementBlock {
+                    c.statement(body);
+                }
                 c.lifted_body(body, d + 1)
             })
         }
@@ -817,10 +858,13 @@ impl<'a> Compiler<'a> {
             ..Scope::default()
         });
         if let Some(name) = local_name {
+            if let Some(debug) = &mut self.debug {
+                debug.function(id, name);
+            }
             self.bind(name, Src::Local(0));
         }
         for (i, param) in params.iter().enumerate() {
-            let arg = Src::Local(i as u32 + 1);
+            let arg = i as u32 + 1;
             if param.delayed {
                 if let Some(pattern) = &param.pattern {
                     return Err(unsupported(pattern));
@@ -828,10 +872,18 @@ impl<'a> Compiler<'a> {
                 // The row annotates evaluation of the argument. Convert
                 // its result once per force, including after a resume.
                 let view = param.ty.clone().map(|shape| self.conversion(shape));
-                self.bind_with(&param.name, arg, Access::Force(view));
+                self.bind_with(&param.name, Src::Local(arg), Access::Force(view));
                 continue;
             }
-            let slot = self.cast(arg, param.ty.clone());
+            // ConvertedArgument.move: only the converted slot is bound
+            // or destructured. Keeping the raw list argument in this
+            // frame would make a uniquely owned accumulator look shared.
+            let input = if self.debug.is_none() && matches!(param.ty, Some(Shape::List(_))) {
+                Src::Take(arg)
+            } else {
+                Src::Local(arg)
+            };
+            let slot = self.cast(input, param.ty.clone());
             if let Some(pattern) = &param.pattern {
                 self.destructure(pattern, slot, d + 1)?;
             } else {
@@ -844,7 +896,16 @@ impl<'a> Compiler<'a> {
         self.patch(skip);
         self.close(old);
         let scope = self.scopes.pop().unwrap();
+        if let Some(debug) = &mut self.debug
+            && !scope.up.is_empty()
+        {
+            let parent = self.scopes.last().unwrap().function;
+            debug
+                .environments
+                .insert(id as usize, (parent, scope.up.clone()));
+        }
         self.p.functions[id as usize].single_force = scope.forces == 1;
+        self.p.functions[id as usize].lexical = scope.up.len();
         self.top = dest;
         // Even a nested function with no free value slots may share
         // its enclosing parameters' protections with another closure.
@@ -953,6 +1014,8 @@ impl<'a> Compiler<'a> {
             let captures = self.scopes.last_mut().unwrap().siblings.take().unwrap();
             let start = self.top;
             for (f, id) in members {
+                // All peers share the final environment of the group.
+                self.p.functions[id as usize].lexical = captures.len();
                 let dst = self.top;
                 let x = if captures.is_empty() && self.scopes.len() == 1 {
                     Src::Function(id)
@@ -973,6 +1036,7 @@ impl<'a> Compiler<'a> {
         let old = self.bound.len();
         let dest = self.top;
         let mut value = Src::Unit;
+        let enclosing = self.scopes.last().unwrap().point;
         let mut opened = 0;
         let mut fixed = self.top;
         while let Some(statement) = remaining.next() {
@@ -983,6 +1047,9 @@ impl<'a> Compiler<'a> {
                 Some(step) => (step.clone(), true),
                 None => (LocalStep::read(&statement)?, false),
             };
+            if !matches!(step, LocalStep::Functions(_)) {
+                self.statement(&statement);
+            }
             let item = match step {
                 LocalStep::Continue(pattern, rhs, marker) => {
                     if d >= 96 {
@@ -1011,7 +1078,9 @@ impl<'a> Compiler<'a> {
                     value = Src::Unit;
                     continue;
                 }
-                LocalStep::Value(item) | LocalStep::Functions(item) | LocalStep::Expr(item) => item,
+                LocalStep::Value(item, ..) | LocalStep::Functions(item) | LocalStep::Expr(item) => {
+                    item
+                }
             };
             if item.kind() == K::BindingStatement {
                 let def = Definition::read(self, &item)?;
@@ -1056,6 +1125,7 @@ impl<'a> Compiler<'a> {
             }
         }
         self.close(old);
+        self.scopes.last_mut().unwrap().point = enclosing;
         if opened > 0 {
             self.emit(Instr::Close(opened));
         }

@@ -8,3 +8,6 @@ const webOutDir = new URL("../dist/", import.meta.url);
 await stat(new URL("index.html", playgroundDist));
 await rm(webOutDir, { recursive: true, force: true });
 await cp(playgroundDist, webOutDir, { recursive: true });
+
+// The README links to the typeset papers, including their five sunlight choices.
+await cp(new URL("../sunlight/", import.meta.url), new URL("sunlight/", webOutDir), { recursive: true });

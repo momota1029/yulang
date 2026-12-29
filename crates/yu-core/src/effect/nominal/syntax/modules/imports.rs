@@ -2,6 +2,7 @@
 //! overlapping globs. Only lookup reports ambiguity between distinct keys.
 use super::super::{binders, prelude::Module, script::exports};
 use super::*;
+use std::collections::hash_map::Entry;
 
 #[derive(Default)]
 pub(in super::super) struct Imports {
@@ -20,9 +21,15 @@ impl Imports {
             || implicit_values(lib)?
                 .get(&name)
                 .is_some_and(|other| other != &key);
-        let candidate = self.opened.entry(name).or_insert_with(|| Some(key.clone()));
-        if implicit || candidate.as_ref() != Some(&key) {
-            *candidate = None;
+        match self.opened.entry(name) {
+            Entry::Vacant(entry) => {
+                entry.insert((!implicit).then_some(key));
+            }
+            Entry::Occupied(mut entry) => {
+                if implicit || entry.get().as_ref() != Some(&key) {
+                    *entry.get_mut() = None;
+                }
+            }
         }
         Ok(())
     }
@@ -33,12 +40,15 @@ impl Imports {
         alias: String,
         key: String,
     ) -> Result<(), Diagnostic> {
-        if let Some(prev) = self.explicit.get(&alias) {
-            if *prev != key {
-                return Err(error(site, Cause::Duplicate(alias)));
+        match self.explicit.entry(alias) {
+            Entry::Vacant(entry) => {
+                entry.insert(key);
             }
-        } else {
-            self.explicit.insert(alias, key);
+            Entry::Occupied(entry) if *entry.get() != key => {
+                let (name, _) = effects::spelling(entry.key());
+                return Err(error(site, Cause::Duplicate(name.into())));
+            }
+            Entry::Occupied(_) => (),
         }
         Ok(())
     }
@@ -54,6 +64,25 @@ impl Imports {
         match self.opened.get(name) {
             Some(None) => Err(error(site, Cause::Ambiguous(name.into()))),
             other => Ok(other.and_then(|k| k.as_deref())),
+        }
+    }
+
+    // Inspect the installed keys, after reexports and renames. A glob
+    // conflict must still report Ambiguous at the original use site.
+    // A possible structure key is enough to keep the local spelling.
+    pub(super) fn include_constructors(
+        &self,
+        structures: &NameMap<StructureDeclaration>,
+        names: &mut NameFilter,
+    ) {
+        let explicit = self.explicit.iter().map(|(n, k)| (n, Some(k)));
+        let opened = self.opened.iter().map(|(n, k)| (n, k.as_ref()));
+        for (name, key) in explicit.chain(opened) {
+            if key.is_none_or(|k| {
+                k == super::super::prelude::REFERENCE_KEY || structures.may_contain(k)
+            }) {
+                names.include(name);
+            }
         }
     }
 
@@ -119,6 +148,7 @@ impl Imports {
             glob,
             single,
             end,
+            ..
         } = Request::parse(node)?;
         let [owner] = names.as_slice() else {
             return Ok(false);
@@ -166,7 +196,26 @@ impl Imports {
     }
 }
 
+fn operator_name(n: &Node) -> Result<String, Diagnostic> {
+    let op = one(n, K::OperatorName)?;
+    tokens(&op)
+        .find(|t| t.kind() == K::Operator)
+        .map(|t| t.text().to_owned())
+        .ok_or_else(|| unsupported(n))
+}
+
+fn import_name(n: &Node) -> Result<String, Diagnostic> {
+    if n.first_child().is_some() && tokens(n).next().is_none() {
+        operator_name(n)
+    } else if n.first_child().is_none() && tokens(n).count() == 1 {
+        identifier(n)
+    } else {
+        Err(unsupported(n))
+    }
+}
+
 pub(super) struct Request {
+    pub route: Option<bands::Route>,
     pub names: Vec<String>,
     pub glob: Option<Node>,
     pub single: Option<String>,
@@ -179,16 +228,31 @@ impl Request {
         let mut parts = tree.children();
         let path = parts
             .next()
-            .filter(|n| n.kind() == K::UsePath && n.first_child().is_none())
+            .filter(|n| n.kind() == K::UsePath)
             .ok_or_else(|| unsupported(node))?;
         let mut names: Vec<_> = tokens(&path)
             .filter(|t| t.kind() == K::Identifier)
             .map(|t| t.text().to_owned())
             .collect();
-        let end = parts.next();
+        if path.first_child().is_some() {
+            names.push(operator_name(&path)?);
+        }
+        let mut parts = parts.peekable();
+        let end = parts.next_if(|n| n.kind() != K::UseQualifiers);
+        let version = parts
+            .next()
+            .map(|qualifiers| {
+                let version = one(&qualifiers, K::UseVersion)?;
+                let token = tokens(&version)
+                    .next()
+                    .ok_or_else(|| unsupported(&version))?;
+                Ok::<_, Diagnostic>(token.text().to_owned())
+            })
+            .transpose()?;
         if parts.next().is_some() {
             return Err(unsupported(node));
         }
+        let route = bands::Route::parse(&tree, &path, &mut names, version)?;
         // Inspect only immediate group entries. A nested path has its
         // own terminal and must never make the enclosing module a glob.
         let glob = end.as_ref().and_then(|n| match n.kind() {
@@ -202,6 +266,7 @@ impl Request {
             Some(names.pop().ok_or_else(|| unsupported(node))?)
         };
         Ok(Self {
+            route,
             names,
             glob,
             single,
@@ -213,7 +278,7 @@ impl Request {
     // This catalogue entry handles named references; leave glob loading to
     // the existing path until the full bundled export surface is available.
     pub fn reference_names(&self, site: &Node) -> Option<String> {
-        if self.glob.is_some() {
+        if self.route.is_some() || self.glob.is_some() {
             return None;
         }
         let path = self.names.join("::");
@@ -229,7 +294,28 @@ impl Request {
         only_references.then_some(path)
     }
 
+    // These prelude modules contain only public role declarations.
+    // A plain glob is already handled by Prelude::already_open.
+    pub fn role_module(&self) -> Option<Module> {
+        if self.route.is_some() || self.end.as_ref().is_some_and(|n| n.kind() == K::UseGlob) {
+            return None;
+        }
+        match self.names.as_slice() {
+            [std, name] if std == "std" && name == "num" => Some(Module::Num),
+            [std, group, name] if std == "std" => match (group.as_str(), name.as_str()) {
+                ("core", "fmt") => Some(Module::Format),
+                ("core", "cmp") => Some(Module::Cmp),
+                ("data", "fold") => Some(Module::Fold),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     pub fn library(&self) -> Option<(&'static str, Module)> {
+        if self.route.is_some() {
+            return None;
+        }
         Module::values(&self.names.join("::"))
     }
 }
@@ -264,6 +350,17 @@ pub(in super::super) fn library_keys(
     path: &str,
     module: Module,
 ) -> Result<HashMap<String, String>, Diagnostic> {
+    library_declarations(lib, path, module, |_, _| {})
+}
+
+// A linked constructor and its annotation must share the qualified
+// identity of the exported structure, even through a renamed use.
+pub(super) fn library_declarations(
+    lib: &Prelude,
+    path: &str,
+    module: Module,
+    mut structure: impl FnMut(&Node, &str),
+) -> Result<HashMap<String, String>, Diagnostic> {
     let mut keys = HashMap::new();
     let source = lib.bundled(module)?;
     for (name, _) in operation_exports(&source)? {
@@ -271,11 +368,15 @@ pub(in super::super) fn library_keys(
     }
     for item in source
         .children()
-        .filter(|item| item.kind() == K::EnumDeclaration)
+        .filter(|item| matches!(item.kind(), K::EnumDeclaration | K::StructDeclaration))
     {
         if tokens(&item).any(|t| t.kind() == K::PubKw) {
             let name = identifier(&item)?;
-            keys.insert(name.clone(), format!("{path}::{name}"));
+            let key = format!("{path}::{name}");
+            if item.kind() == K::StructDeclaration {
+                structure(&item, &key);
+            }
+            keys.insert(name, key);
         }
     }
     for item in source.children().filter(exports::public) {
@@ -295,10 +396,10 @@ pub(super) fn exclusions(group: &Node) -> Result<HashSet<String>, Diagnostic> {
     group
         .children()
         .map(|excluded| {
-            if excluded.kind() != K::UseExclusion || excluded.first_child().is_some() {
+            if excluded.kind() != K::UseExclusion {
                 return Err(unsupported(&excluded));
             }
-            identifier(&excluded)
+            import_name(&excluded)
         })
         .collect()
 }
@@ -336,11 +437,9 @@ pub(super) fn named_imports(
             let mut parts = item.children();
             let name = parts
                 .next()
-                .filter(|n| {
-                    n.kind() == K::UsePath && n.first_child().is_none() && tokens(n).count() == 1
-                })
+                .filter(|n| n.kind() == K::UsePath)
                 .ok_or_else(|| unsupported(&item))?;
-            bind(identifier(&name)?, parts.next())?;
+            bind(import_name(&name)?, parts.next())?;
             if parts.next().is_some() {
                 return Err(unsupported(&item));
             }
@@ -397,7 +496,8 @@ impl<'a> At<'a> {
         }
         names
             .into_iter()
-            .filter(move |name| matches!(self.lookup(name, site), Ok(Some(_))))
             .map(String::as_str)
+            .filter(|name| !effects::spelling(name).1)
+            .filter(move |name| matches!(self.lookup(name, site), Ok(Some(_))))
     }
 }

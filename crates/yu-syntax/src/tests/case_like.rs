@@ -2919,7 +2919,7 @@ fn bare_quote_arm_patterns_build_plain_strings() {
 }
 
 #[test]
-fn non_quote_pattern_tilde_and_mid_pattern_tilde_quote_keep_pre_wp8_recovery() {
+fn non_quote_tilde_and_tilde_quote_after_a_non_constructor_keep_pre_wp8_recovery() {
     for (source, expected_facts, expected_errors) in [
         (
             "case source:\n    ~name -> 1",
@@ -2927,7 +2927,7 @@ fn non_quote_pattern_tilde_and_mid_pattern_tilde_quote_keep_pre_wp8_recovery() {
             vec!["~"],
         ),
         (
-            "case source:\n    x ~\"a\" -> 1",
+            "case source:\n    1 ~\"a\" -> 1",
             vec![
                 (StructuralKind::Missing, 19..19),
                 (StructuralKind::ErrorGroup, 19..20),

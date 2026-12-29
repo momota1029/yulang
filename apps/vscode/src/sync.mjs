@@ -1,7 +1,8 @@
 // One explicit entry, one verified plan and one guarded write. The
 // helper owns conversion and merging, including for split manuscripts.
 import { execFile } from "node:child_process";
-import { access, realpath } from "node:fs/promises";
+import { access, lstat, readFile, realpath } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
 
@@ -45,7 +46,7 @@ export function invoke(server, request) {
             try {
                 const result = JSON.parse(stdout);
                 if (result.error) throw Error(result.error);
-                if (!["ready", "clean", "applied", "conflict", "tracked", "unpaired","preview"].includes(result.status)) {
+                if (!["ready", "clean", "applied", "conflict", "tracked", "unpaired","preview","positions"].includes(result.status)) {
                     throw Error("同期結果を読み取れません。");
                 }
                 resolve(result);
@@ -120,7 +121,7 @@ function diffs(vscode, context) {
 // asking the helper to read the new revision.
 export function subscriptions(vscode, context, check) {
     const { workspace, window } = vscode;
-    const timers = new Map(), documents = new Map(), directories = new Map();
+    const timers = new Map(), documents = new Map(), directories = new Map(), tracking = new Map();
     let disposed = false;
     const opened = uri => workspace.textDocuments.some(d => d.uri.toString() === uri.toString());
     function schedule(uri) {
@@ -138,6 +139,7 @@ export function subscriptions(vscode, context, check) {
         clearTimeout(timers.get(id));
         timers.delete(id);
         documents.delete(id);
+        tracking.delete(id);
         prune();
     }
     function prune() {
@@ -154,18 +156,41 @@ export function subscriptions(vscode, context, check) {
             if (doc.files.has(name)) schedule(doc.uri);
         }
     }
-    function track(uri, root, inputs) {
+    async function track(uri, root, inputs) {
         if (disposed || !opened(uri)) return;
         // Fold case for matching Windows notifications only. RelativePattern
         // needs the spelling of the actual directory, including its drive.
         const files = new Set(), folders = new Map();
-        for (const input of inputs) {
-            const file = join(root, input), dir = dirname(file);
+        // A missing figure may arrive with its entire directory. Watch
+        // the first missing component, then descend on the next status.
+        // Share one asynchronous lookup per directory in this pass.
+        const existing = new Map();
+        const document = key(uri.fsPath);
+        tracking.set(document, existing);
+        await Promise.all(inputs.map(async input => {
+            const rel = relative(root, join(root, input));
+            if (!rel || isAbsolute(rel) || rel === ".." || rel.startsWith(".." + sep)) return;
+            // Descend from the workspace. A nested path can be a real
+            // directory even when one of its ancestors is a symlink.
+            let dir = root, file;
+            const parts = rel.split(sep);
+            for (const [i, part] of parts.entries()) {
+                file = join(dir, part);
+                if (i === parts.length - 1) break;
+                if (!existing.has(file)) {
+                    existing.set(file, lstat(file).then(info => info.isDirectory(), () => false));
+                }
+                if (!await existing.get(file)) break;
+                dir = file;
+            }
             files.add(key(file));
             if (!folders.has(key(dir))) folders.set(key(dir), dir);
-        }
-        const previous = documents.get(key(uri.fsPath));
-        documents.set(key(uri.fsPath), { uri, folders, files });
+        }));
+        if (tracking.get(document) !== existing) return;
+        tracking.delete(document);
+        if (disposed || !opened(uri)) return;
+        const previous = documents.get(document);
+        documents.set(document, { uri, folders, files });
         for (const [id, dir] of folders) {
             if (directories.has(id)) continue;
             const watcher = workspace.createFileSystemWatcher(new vscode.RelativePattern(dir, "*"));
@@ -183,6 +208,7 @@ export function subscriptions(vscode, context, check) {
         for (const timer of timers.values()) clearTimeout(timer);
         for (const watcher of directories.values()) watcher.dispose();
         timers.clear();
+        tracking.clear();
         directories.clear();
         documents.clear();
     }
@@ -199,6 +225,52 @@ export function subscriptions(vscode, context, check) {
     );
     refresh();
     return { track, schedule, close, opened };
+}
+
+const outside = path => isAbsolute(path) || path === ".." || path.startsWith(".."+sep);
+const digest = bytes => createHash("sha256").update(bytes).digest("hex");
+const normal = text => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+
+export async function jumpToPair(vscode) {
+    const {workspace,window}=vscode;
+    const editor=window.activeTextEditor;
+    const doc=editor?.document;
+    if (!workspace.isTrusted || !supported(doc?.uri)) return;
+    if (doc.isDirty) throw Error("移動元の原稿を先に保存してください。");
+    // A command jump selects the entire target. Repeating the command
+    // must return from the start of that range, not the next symbol.
+    const selectionBefore=editor.selection, pos=selectionBefore.start, version=doc.version;
+    const file=doc.uri.fsPath;
+    const root=workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath || dirname(file);
+    const path=relative(root,file);
+    if (outside(path)) throw Error("作業フォルダ外の原稿です。");
+    const server=await findServer(workspace.getConfiguration("yumark.sync",doc.uri).get("serverPath"));
+    const result=await invoke(server,{root,path:path.split(sep).join("/"), action:"positions",
+        position:{line:pos.line,character:pos.character}});
+    const current=()=>window.activeTextEditor===editor && doc.version===version &&
+        selectionBefore.isEqual(editor.selection);
+    if (!current()) return;
+    if (result.status!=="positions") throw Error("対応箇所への移動に対応した Fuzukue が必要です。");
+    const hit=result.target;
+    if (!hit) {
+        window.setStatusBarMessage("この文字に対応する箇所がありません。本文や数式を選んでください。",4000);
+        return;
+    }
+    if (!/\.(tex|yu)$/i.test(hit.path) || hit.path.split(/[\\/]/).some(p=>!p || p===".." || p===".") ||
+        !result.inputs.includes(hit.path)) throw Error("対応する原稿を確認できません。");
+    const dest=join(root,hit.path);
+    if (outside(relative(await realpath(root),await realpath(dest)))) throw Error("作業フォルダ外の原稿です。");
+    const target=await workspace.openTextDocument(dest);
+    const [a,b]=await Promise.all([readFile(file),readFile(dest)]);
+    if (!current()) return;
+    if (unsaved(workspace.textDocuments,{inputs:result.inputs,files:[]},root) ||
+        digest(a)!==result.opened_revision || digest(b)!==hit.revision ||
+        normal(doc.getText())!==normal(a.toString()) || normal(target.getText())!==normal(b.toString())) {
+        throw Error("原稿が変わりました。保存または再読み込みしてから移動してください。");
+    }
+    const selection=new vscode.Range(hit.start.line,hit.start.character,hit.end.line,hit.end.character);
+    const visible=window.visibleTextEditors.find(e=>e.document===target);
+    await window.showTextDocument(target,{viewColumn:visible?.viewColumn,selection,preview:false});
 }
 
 export function registerSync(vscode, context) {
@@ -266,7 +338,7 @@ export function registerSync(vscode, context) {
                 const path = relative(root, file).split(sep).join("/");
                 const status = await invoke(server, { root, path, action:"status" });
                 if (status.status !== "tracked") { watcher.close(uri); return; }
-                watcher.track(uri, root, status.inputs);
+                await watcher.track(uri, root, status.inputs);
                 const id = key(join(root, status.draft));
                 if (!status.changed.length && !status.missing.length) { seen.delete(id); return; }
                 if (status.version === seen.get(id)) return;
@@ -334,6 +406,8 @@ export function registerSync(vscode, context) {
         button,
         vscode.commands.registerCommand("yumark.sync",command("manual")),
         vscode.commands.registerCommand("yumark.syncPreview",command("diff")),
+        vscode.commands.registerCommand("yumark.jumpToPair",()=>
+            jumpToPair(vscode).catch(e=>{ void window.showWarningMessage(e.message); })),
         workspace.onDidSaveTextDocument(doc => { void sync(doc.uri,"save"); }),
         window.onDidChangeActiveTextEditor(update),
     );

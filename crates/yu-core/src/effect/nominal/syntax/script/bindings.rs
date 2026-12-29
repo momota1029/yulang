@@ -1,6 +1,9 @@
-use super::super::{binders, children};
+use super::super::{binders, children, modules::Link};
 use super::*;
+use rowan::GreenNodeData;
 
+mod declaration;
+pub(super) use declaration::Declaration;
 mod dependencies;
 mod parameter_shape;
 use parameter_shape::ParameterShape;
@@ -19,30 +22,150 @@ pub(super) struct LambdaReferences(
 );
 
 impl LambdaReferences {
-    pub fn get(&self, node: &Node) -> Rc<[yu_syntax::SyntaxToken]> {
+    pub fn get(&self, link: Option<&Link>, node: &Node) -> Rc<[yu_syntax::SyntaxToken]> {
         debug_assert_eq!(node.kind(), K::LambdaExpression);
         self.0
             .borrow_mut()
             .entry(node.clone())
-            .or_insert_with(|| free_references(node).into())
+            .or_insert_with(|| free_references(link, node).into())
             .clone()
     }
 }
 
-pub(super) fn named_value_annotation(pattern: &Node) -> Option<Node> {
-    let [head, annotation] =
-        children(pattern, [K::IdentifierPattern, K::PatternTypeAnnotation]).ok()?;
-    if !has_tokens(&head, [K::Identifier])
-        || matches!(identifier(&head).ok()?.as_str(), "_" | "true" | "false")
-    {
-        return None;
+// A bare lambda RHS can be wrapped in a one-operand operator chain.
+fn direct_lambda(rhs: &Node) -> Option<Node> {
+    match rhs.kind() {
+        K::LambdaExpression => Some(rhs.clone()),
+        K::OperatorChain => one(rhs, K::LambdaExpression).ok(),
+        _ => None,
     }
-    one(&annotation, K::TypeExpression).ok()
 }
 
-pub(super) fn free_references(node: &Node) -> Vec<yu_syntax::SyntaxToken> {
+pub(super) fn named_value_annotation(pattern: &Node) -> Option<Node> {
+    value_annotation(pattern, false)
+}
+
+// Discarding the value is not the same as discarding its annotation.
+// Keep the name-dependent storage and owner decisions on the stricter reader.
+fn value_annotation(pattern: &Node, include_discarded: bool) -> Option<Node> {
+    let green = pattern.green();
+    let (name, Some(_)) = identifier_binding(&green)? else {
+        return None;
+    };
+    if matches!(name, "true" | "false") || (!include_discarded && name == "_") {
+        return None;
+    }
+    pattern.last_child()?.first_child()
+}
+
+// Only a single identifier, optionally followed by one type annotation.
+// Alias and application tails must go through the full pattern reader.
+fn identifier_binding(pattern: &GreenNodeData) -> Option<(&str, Option<&GreenNodeData>)> {
+    let mut parts = pattern.children().filter_map(|c| c.into_node());
+    let head = parts.next()?;
+    if head.kind() != K::IdentifierPattern.into() {
+        return None;
+    }
+    let annotation = if let Some(ann) = parts.next() {
+        if ann.kind() != K::PatternTypeAnnotation.into() || parts.next().is_some() {
+            return None;
+        }
+        Some(single_child(ann).filter(|ty| ty.kind() == K::TypeExpression.into())?)
+    } else {
+        None
+    };
+    Some((single_name(head)?, annotation))
+}
+
+fn single_child(green: &GreenNodeData) -> Option<&GreenNodeData> {
+    let mut nodes = green.children().filter_map(|c| c.into_node());
+    let first = nodes.next()?;
+    nodes.next().is_none().then_some(first)
+}
+
+fn single_name(green: &GreenNodeData) -> Option<&str> {
+    let mut words = spellings(green);
+    let (K::Identifier, name) = words.next()? else {
+        return None;
+    };
+    words.next().is_none().then_some(name)
+}
+
+impl Driver<'_> {
+    // §§3b.7, 4.2. Inspect only a complete, positional binder tree.
+    // A parenthesized type belongs to its original leaf, not to the tuple.
+    // Do not enter defaults, constructor/alias/or patterns, records, or lists.
+    fn positional_type_names(&self, pattern: &Node) -> smallvec::SmallVec<[Node; 2]> {
+        let tuple = |pat: &Node| {
+            one(pat, K::ParenthesizedPattern)
+                .ok()
+                .filter(product::comma)
+        };
+        let Some(root) = tuple(pattern) else {
+            return smallvec::SmallVec::new();
+        };
+        // No new lexical scope occurs in this restricted positional tree.
+        let types = self.types_at(pattern);
+        let mut pending = smallvec::SmallVec::<[Node; 8]>::new();
+        let mut annotations = smallvec::SmallVec::new();
+        let push = |pending: &mut smallvec::SmallVec<[Node; 8]>, group: &Node| {
+            let start = pending.len();
+            for child in group.children() {
+                if child.kind() != K::Pattern {
+                    return false;
+                }
+                pending.push(child);
+            }
+            pending[start..].reverse();
+            start < pending.len()
+        };
+        if !push(&mut pending, &root) {
+            return smallvec::SmallVec::new();
+        }
+        while let Some(pat) = pending.pop() {
+            let Some(pat) = parameter_pattern(pat) else {
+                return smallvec::SmallVec::new();
+            };
+            let ordinary_leaf = |head: &Node| {
+                plain_identifier(head).is_some_and(|name| {
+                    name == "_"
+                        || (!matches!(name, "true" | "false")
+                            && !types.opens_constructor(name)
+                            && !self.lib.exports.opens_constructor(name))
+                })
+            };
+            if let Some(ty) = value_annotation(&pat, true) {
+                if !pat.first_child().is_some_and(|head| ordinary_leaf(&head)) {
+                    return smallvec::SmallVec::new();
+                }
+                annotations.push(ty);
+            } else if let Some(group) = tuple(&pat) {
+                if !push(&mut pending, &group) {
+                    return smallvec::SmallVec::new();
+                }
+            } else if !one(&pat, K::IdentifierPattern).is_ok_and(|head| ordinary_leaf(&head)) {
+                // Never publish a partial check for an unsupported binder tree.
+                return smallvec::SmallVec::new();
+            }
+        }
+        annotations
+    }
+
+    fn written_pattern_type_names(&self, pattern: Node) -> smallvec::SmallVec<[Node; 2]> {
+        let Some(pattern) = parameter_pattern(pattern) else {
+            return smallvec::SmallVec::new();
+        };
+        if let Some(ty) = value_annotation(&pattern, true) {
+            smallvec::smallvec![ty]
+        } else {
+            self.positional_type_names(&pattern)
+        }
+    }
+}
+
+pub(super) fn free_references(link: Option<&Link>, node: &Node) -> Vec<yu_syntax::SyntaxToken> {
     let mut reads = dependencies::Reads::default();
-    reads.scan(node, "", &|_| false);
+    reads.scan(link, node, "", &|_| false);
     reads.references
 }
 
@@ -125,6 +248,15 @@ impl Definition {
         })
     }
 
+    // Shared code forgets quantified values. A body which sends one with an
+    // operation, receives one from it or chooses between multiple
+    // arguments of the result type needs the ordinary instances (§4.7).
+    pub(super) fn erased(&self) -> Option<&Rc<poly::Scheme>> {
+        self.scheme.as_ref().filter(|s| {
+            !s.result_needs_value && !self.inferred.get().is_some_and(|s| s.live_variables)
+        })
+    }
+
     pub(super) fn scalar_duplicate(&self) -> Option<Diagnostic> {
         let (site, name) = self.scalar_duplicate.as_ref()?;
         Some(error(site, Cause::Duplicate(name.clone())))
@@ -148,12 +280,12 @@ pub(super) struct Definition {
     pub scheme: Option<Rc<poly::Scheme>>,
     scalar_duplicate: Option<(Node, String)>,
     pub recursive: std::cell::Cell<bool>,
-    pub references: Vec<yu_syntax::SyntaxToken>,
+    pub references: declaration::Sites<yu_syntax::SyntaxToken>,
     has_qualified_reads: bool,
     pub position: Option<usize>,
     pub entry: Option<usize>,
     pub module_binding: bool,
-    pub params: Vec<Param>,
+    pub params: declaration::Sites<Param>,
     pub clauses: Vec<Node>,
     pub body: Node,
     pub receiver: Option<Receiver>,
@@ -248,7 +380,12 @@ pub(super) fn whole_list_binding(head: &Node) -> Check<Option<Node>> {
     if spread.first_child().is_none() {
         return Ok(None);
     }
-    let id = one(&one(&spread, K::Pattern)?, K::IdentifierPattern)?;
+    // Parentheses around the sole rest binder do not change the value
+    // or its irrefutability. Reuse the ordinary strict grouping reader:
+    // a tuple, annotation, as-pattern or alternative is not a group.
+    let pattern = one(&spread, K::Pattern)?;
+    let binder = parameter_pattern(pattern.clone()).ok_or_else(|| unsupported(&pattern))?;
+    let id = one(&binder, K::IdentifierPattern)?;
     match plain_identifier(&id) {
         Some("_") => Ok(None),
         Some("true" | "false") | None => Err(unsupported(&id)),
@@ -282,29 +419,32 @@ pub(super) fn scalar_initializer_alias(pat: &Node) -> Option<BindingShape> {
 }
 
 pub(in super::super) fn parameter_pattern(mut node: Node) -> Option<Node> {
-    while let Ok(group) = one(&node, K::ParenthesizedPattern) {
-        group.first_child()?;
-        if product::comma(&group) {
+    while apply::argument_shape(&node, [K::ParenthesizedPattern]) {
+        let group = node.first_child()?;
+        let inner = group.first_child()?;
+        if product::comma(&group) || !apply::argument_shape(&group, [K::Pattern]) {
             break;
         }
-        let Ok(inner) = one(&group, K::Pattern) else {
-            break;
-        };
         node = inner;
     }
     Some(node)
 }
 
 fn primitive_scalar_annotation(ty: &Node) -> bool {
-    ty.first_child().is_none()
-        && has_tokens(ty, [K::Identifier])
-        && identifier(ty).is_ok_and(|name| Base::from_name(&name).is_some())
+    primitive_scalar_type(&ty.green())
+}
+
+fn primitive_scalar_type(ty: &GreenNodeData) -> bool {
+    ty.children().all(|c| c.into_node().is_none())
+        && single_name(ty).is_some_and(|name| Base::from_name(name).is_some())
 }
 
 impl Param {
     // §2.1. Independently written scalar stages are lambda binders;
     // two names in a product or a shared call tail are not separate stages.
-    fn scalar_stage(&self) -> Option<(Node, bool)> {
+    // Return the original pattern. Only a duplicate diagnostic needs
+    // a cursor for the identifier itself.
+    fn scalar_stage(&self) -> Option<(&Node, bool)> {
         let Self::Pattern {
             node,
             optional_record: false,
@@ -314,23 +454,15 @@ impl Param {
         else {
             return None;
         };
-        let mut parts = node.children();
-        let head = parts.next()?;
-        if head.kind() != K::IdentifierPattern || !has_tokens(&head, [K::Identifier]) {
-            return None;
-        }
-        let annotation = parts.next();
-        if let Some(ann) = &annotation
-            && (ann.kind() != K::PatternTypeAnnotation
-                || parts.next().is_some()
-                || !one(ann, K::TypeExpression).is_ok_and(|ty| primitive_scalar_annotation(&ty)))
-        {
+        let green = node.green();
+        let (_, annotation) = identifier_binding(&green)?;
+        if annotation.is_some_and(|ty| !primitive_scalar_type(ty)) {
             return None;
         }
         node.ancestors()
             .find(|n| matches!(n.kind(), K::PatternMlApplicationTail | K::PatternCallTail))
-            .filter(|stage| stage.children().count() == 1)?;
-        Some((head, annotation.is_some()))
+            .filter(|stage| single_child(&stage.green()).is_some())?;
+        Some((node, annotation.is_some()))
     }
 
     pub(super) fn is_single_scalar_stage(&self) -> bool {
@@ -384,7 +516,7 @@ pub(super) enum LocalStep {
     Expr(Node),
     Functions(Node),
     Continue(Node, Node, Node),
-    Value(Node),
+    Value(Node, Node, Node),
 }
 
 impl LocalStep {
@@ -397,9 +529,53 @@ impl LocalStep {
         } else {
             match local_binding(&item)? {
                 (pat, rhs, Some(marker)) => Self::Continue(pat, rhs, marker),
-                (_, _, None) => Self::Value(item),
+                (pat, rhs, None) => Self::Value(item, pat, rhs),
             }
         })
+    }
+}
+
+// Keep the opened syntax through declaration checking. Only a local
+// value has already checked the body arity while looking for a marker.
+// Elsewhere the pattern and signature checks must still run first.
+struct BindingSyntax<'a> {
+    node: &'a Node,
+    head: Node,
+    pattern: Node,
+    body: Node,
+    rhs: Option<Node>,
+}
+
+impl<'a> BindingSyntax<'a> {
+    fn read(node: &'a Node) -> Check<Self> {
+        let [head, body] = children(node, [K::BindingHeader, K::BindingBody])?;
+        let pattern = one(&head, K::Pattern)?;
+        Ok(Self {
+            node,
+            head,
+            pattern,
+            body,
+            rhs: None,
+        })
+    }
+
+    fn local(node: &'a Node, pattern: Node, rhs: Node) -> Check<Self> {
+        let head = pattern.parent().ok_or_else(|| unsupported(node))?;
+        let body = rhs.parent().ok_or_else(|| unsupported(node))?;
+        Ok(Self {
+            node,
+            head,
+            pattern,
+            body,
+            rhs: Some(rhs),
+        })
+    }
+
+    fn rhs(&self) -> Check<Node> {
+        match &self.rhs {
+            Some(rhs) => Ok(rhs.clone()),
+            None => single(&self.body),
+        }
     }
 }
 
@@ -411,66 +587,6 @@ enum Rhs {
         id: Node,
         alias: bool,
     },
-}
-
-// §6.5. Publish each signature before solving the function SCCs.
-// Check the body in its declaration environment without its own rule.
-pub(super) struct CastHeader {
-    from: String,
-    to: String,
-    input: Node,
-    output: Node,
-}
-
-impl CastHeader {
-    pub(super) fn validate(self, d: &mut Driver<'_>, item: &Node) -> Check<()> {
-        let (arg, body) = Rc::make_mut(&mut d.casts)
-            .get_mut(&self.to)
-            .and_then(|rules| rules.remove(&self.from))
-            .expect("registered cast");
-        d.check_cast(item, &arg, &self.input, &self.output, &body)?;
-        Rc::make_mut(&mut d.casts)
-            .entry(self.to)
-            .or_default()
-            .insert(self.from, (arg, body));
-        Ok(())
-    }
-}
-
-impl Driver<'_> {
-    pub(super) fn cast_header(&mut self, node: &Node) -> Check<CastHeader> {
-        let [pat, target, body] = children(node, [K::CastPattern, K::CastTarget, K::CastBody])?;
-        let [p, ty] = children(
-            &one(&pat, K::Pattern)?,
-            [K::IdentifierPattern, K::PatternTypeAnnotation],
-        )?;
-        let input = one(&ty, K::TypeExpression)?;
-        let output = one(&target, K::TypeExpression)?;
-        let name = |ty: &Node| -> Check<String> {
-            Ok(self
-                .types_at(ty)
-                .aliases
-                .canonical_at(ty, &identifier(ty)?)
-                .to_owned())
-        };
-        let from = name(&input)?;
-        let to = name(&output)?;
-        let rule = (identifier(&p)?, single(&body)?);
-        if Rc::make_mut(&mut self.casts)
-            .entry(to.clone())
-            .or_default()
-            .insert(from.clone(), rule)
-            .is_some()
-        {
-            return Err(error(&target, Cause::InvalidConstruction));
-        }
-        Ok(CastHeader {
-            from,
-            to,
-            input,
-            output,
-        })
-    }
 }
 
 impl Driver<'_> {
@@ -501,6 +617,7 @@ impl Driver<'_> {
             items.filter(|n| n.kind() != K::UseDeclaration),
             PATH,
             &self.lib.schemes().nondet,
+            true,
         )
     }
 
@@ -511,7 +628,10 @@ impl Driver<'_> {
         items: impl Iterator<Item = Node>,
         path: &'static str,
         schemes: &rows::LibraryCache,
+        open: bool,
     ) -> Check<()> {
+        // These libraries can install declarations as well as functions.
+        self.annotations.suspend();
         let mut functions = Vec::new();
         for item in items {
             if item.kind() == K::BindingStatement && super::super::modules::function(&item) {
@@ -519,13 +639,18 @@ impl Driver<'_> {
                 if let Some(f) = value.row_definition() {
                     functions.push(f.clone());
                 }
-                if exports::public(&item) {
+                if open && exports::public(&item) {
                     self.bundled.publish(path, name.clone(), value.clone());
+                    self.globals.insert(name, value);
+                } else {
+                    // Helpers resolve in their own module, even when an
+                    // importing script gives a local function the same name.
+                    let module = item.ancestors().last().ok_or_else(|| unsupported(&item))?;
+                    self.bundled.private_function(path, module, name, value);
                 }
-                self.globals.insert(name, value);
             } else {
                 self.declare(&item)?;
-                if exports::public(&item) {
+                if open && exports::public(&item) {
                     let mut values = Vec::new();
                     exports::snapshot(&item, &self.globals, &mut values);
                     for (name, value) in values {
@@ -572,7 +697,11 @@ impl Driver<'_> {
             K::StructDeclaration | K::TypeDeclaration => {
                 self.structure(node, identifier(node)?, None)?
             }
-            K::CastDeclaration => self.cast_header(node)?.validate(self, node)?,
+            K::CastDeclaration => {
+                let header = casts::Header::read(self, node, self.link.map(|_| 0))?;
+                self.install_cast(&header)?;
+                header.validate(self, node)?;
+            }
             _ => return Err(unsupported(node)),
         }
         Ok(())
@@ -614,6 +743,23 @@ impl Driver<'_> {
         }
         self.attached.register_shape(name, &shape);
         Ok(repr)
+    }
+
+    // §§4.4, 4.6. A structure without declaration parameters has
+    // written field types regardless of whether its constructor is used.
+    // Reuse ordinary signature name checking at the original field site,
+    // including arrows whose quantified variables remain field-local.
+    pub(super) fn check_structure_field_names(&self, node: &Node, name: &str) -> Check<()> {
+        let shape = self.shapes.get(name).ok_or_else(|| unsupported(node))?;
+        if shape.variables().next().is_none() {
+            for (_, ty) in &shape.ordered {
+                if let Some(ty) = ty {
+                    self.check_ordinary_signature_name(ty)
+                        .map_err(|e| self.locate(ty, e))?;
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn structure_members(
@@ -700,10 +846,14 @@ impl Driver<'_> {
     }
 
     pub(super) fn statement(&mut self, env: &mut Env, node: &Node) -> Check<()> {
-        let [head, body] = children(node, [K::BindingHeader, K::BindingBody])?;
-        let pat = one(&head, K::Pattern)?;
+        self.statement_syntax(env, BindingSyntax::read(node)?)
+    }
+
+    fn statement_syntax(&mut self, env: &mut Env, syntax: BindingSyntax<'_>) -> Check<()> {
+        let node = syntax.node;
+        let pat = &syntax.pattern;
         if !super::super::modules::function(node)
-            && let Some(shape) = scalar_initializer_alias(&pat)
+            && let Some(shape) = scalar_initializer_alias(pat)
         {
             // An alias on a scalar binding uses the same initial value,
             // type view and value restriction as its ordinary spelling.
@@ -712,8 +862,8 @@ impl Driver<'_> {
                 return Err(unsupported(&shape.head));
             }
             self.binding_name(&shape.head)?;
-            binders::distinct(&pat)?;
-            let (name, value) = self.binding(env, node, None)?;
+            binders::distinct(pat)?;
+            let (name, value) = self.binding_syntax(env, syntax, None)?;
             for (alias, _) in shape.aliases {
                 env.insert(alias, value.clone());
             }
@@ -723,21 +873,25 @@ impl Driver<'_> {
             self.stored.bind_projections(node, env);
             return Ok(());
         }
-        if pat.first_child().is_some_and(|x| {
-            matches!(
-                x.kind(),
-                K::ParenthesizedPattern | K::RecordPattern | K::ListPattern
-            )
-        }) {
-            binders::distinct(&pat)?;
+        if pat
+            .green()
+            .children()
+            .find_map(|c| c.into_node())
+            .is_some_and(|x| {
+                x.kind() == K::ParenthesizedPattern.into()
+                    || x.kind() == K::RecordPattern.into()
+                    || x.kind() == K::ListPattern.into()
+            })
+        {
+            binders::distinct(pat)?;
             // Evaluate the complete RHS in the old scope. Only defaults
             // may observe the bindings to their left within this pattern.
-            let value = self.expr(env, &single(&body)?)?;
-            self.bind_value_pattern(env, &pat, value, &body)?;
+            let value = self.expr(env, &syntax.rhs()?)?;
+            self.bind_value_pattern(env, pat, value, &syntax.body)?;
             self.stored.bind_projections(node, env);
             return Ok(());
         }
-        let (name, v) = self.binding(env, node, None)?;
+        let (name, v) = self.binding_syntax(env, syntax, None)?;
         if name != "_" {
             let v = match v {
                 Data::Function(_) | Data::Handler(_, None)
@@ -758,7 +912,17 @@ impl Driver<'_> {
         node: &Node,
         owner: Option<(&str, &[attached::FixedReceiver])>,
     ) -> Check<(String, Data)> {
-        let (name, rhs) = self.declaration(env.position, node, owner)?;
+        self.binding_syntax(env, BindingSyntax::read(node)?, owner)
+    }
+
+    fn binding_syntax(
+        &mut self,
+        env: &mut Env,
+        syntax: BindingSyntax<'_>,
+        owner: Option<(&str, &[attached::FixedReceiver])>,
+    ) -> Check<(String, Data)> {
+        let node = syntax.node;
+        let (name, rhs) = self.declaration(env.position, syntax, owner)?;
         let v = match rhs {
             Rhs::Function(value) => value,
             Rhs::Initializer {
@@ -809,7 +973,9 @@ impl Driver<'_> {
                     if !v.is_reference() {
                         return Err(mismatch(&id));
                     }
-                } else if name.starts_with('$') {
+                } else if name.starts_with('$')
+                    && tokens(&id).any(|t| t.kind() == K::SigilIdentifier)
+                {
                     if result.is_none() && self.has_empty_column(&v) {
                         self.plan_linked_cells(
                             env.position,
@@ -827,6 +993,7 @@ impl Driver<'_> {
                     // A widening binding must not erase an alias's array
                     // interface. Give this name its own register only.
                     v = self.snapshot(&v, &id)?;
+                    self.mark_list_view(&v);
                     self.arrays.annotation(&v, ty, &id, true);
                 }
                 v
@@ -840,10 +1007,10 @@ impl Driver<'_> {
     fn declaration(
         &self,
         position: Option<usize>,
-        node: &Node,
+        syntax: BindingSyntax<'_>,
         owner: Option<(&str, &[attached::FixedReceiver])>,
     ) -> Check<(String, Rhs)> {
-        let [head, body] = children(node, [K::BindingHeader, K::BindingBody])?;
+        let node = syntax.node;
         let owner_node = node.parent().and_then(|p| {
             if p.kind() == K::Statement {
                 p.parent()
@@ -857,11 +1024,11 @@ impl Driver<'_> {
                     || (p.kind() == K::IndentedStatementBlock
                         && p.parent().is_some_and(|m| m.kind() == K::ModDeclaration))
             });
-        let pattern = one(&head, K::Pattern)?;
+        let pattern = &syntax.pattern;
         let mut parts = pattern.children().peekable();
-        let mut id = parts.next().ok_or_else(|| unsupported(&pattern))?;
+        let mut id = parts.next().ok_or_else(|| unsupported(pattern))?;
         let initializer_aliases = owner.is_none() && !super::super::modules::function(node);
-        if initializer_aliases && let Some(shape) = scalar_initializer_alias(&pattern) {
+        if initializer_aliases && let Some(shape) = scalar_initializer_alias(pattern) {
             id = shape.head;
         } else {
             // Parentheses allow keyword spellings in a function head, e.g. (mod).
@@ -870,7 +1037,7 @@ impl Driver<'_> {
             }
         }
         if id.kind() != K::IdentifierPattern {
-            return Err(unsupported(&pattern));
+            return Err(unsupported(pattern));
         }
         let alias = references::key(&id);
         let mut name = match (alias.as_ref(), spellings(&id.green()).next()) {
@@ -882,10 +1049,10 @@ impl Driver<'_> {
             let field = parts
                 .next()
                 .filter(|n| n.kind() == K::PatternFieldTail)
-                .ok_or_else(|| unsupported(&pattern))?;
+                .ok_or_else(|| unsupported(pattern))?;
             Some(Receiver {
                 inherited: inherited.into(),
-                private: if tokens(&head).any(|t| t.kind() == K::MyKw) {
+                private: if tokens(&syntax.head).any(|t| t.kind() == K::MyKw) {
                     node.ancestors()
                         .find(|n| n.kind() == K::DeclarationCompanion)
                 } else {
@@ -905,13 +1072,18 @@ impl Driver<'_> {
         }
         let mut reads = dependencies::Reads::default();
         let mut result = None;
+        let mut written_kinds = kinds::WrittenKinds::default();
         for part in parts {
             match part.kind() {
-                K::PatternCallTail if part.children().next().is_none() => params.push(Param::Unit),
                 K::PatternCallTail | K::PatternMlApplicationTail => {
+                    let mut patterns = part.children().peekable();
+                    if part.kind() == K::PatternCallTail && patterns.peek().is_none() {
+                        params.push(Param::Unit);
+                        continue;
+                    }
                     // A written argument group has a single binder path.
                     // Separate stages retain lexical shadowing.
-                    for pat in part.children() {
+                    for pat in patterns {
                         let open = OpenParameter::read(pat.clone());
                         let shape = open.as_ref().and_then(|p| p.shape.as_ref());
                         // Single-pattern groups and annotations contribute
@@ -924,7 +1096,7 @@ impl Driver<'_> {
                             _ => &pat,
                         };
                         binders::extend_with_defaults(binder, &mut stage, |rhs, earlier| {
-                            reads.scan(rhs, &name, &|key| {
+                            reads.scan(self.link, rhs, &name, &|key| {
                                 bound.contains(key) || earlier.contains(key)
                             });
                         })?;
@@ -935,6 +1107,16 @@ impl Driver<'_> {
                             self.check_signature_namespace(position, ty)?;
                             if module_binding && owner.is_none() {
                                 self.check_ordinary_signature_name(ty)?;
+                                written_kinds.observe(self, ty);
+                            }
+                        }
+                        if module_binding
+                            && owner.is_none()
+                            && let Some(parameter) = open.as_ref()
+                        {
+                            for ty in self.positional_type_names(&parameter.node) {
+                                self.check_ordinary_signature_name(&ty)?;
+                                written_kinds.observe(self, &ty);
                             }
                         }
                         params.push(Param::from_open(open));
@@ -956,7 +1138,7 @@ impl Driver<'_> {
                 _ => return Err(unsupported(&part)),
             }
         }
-        let body = single(&body)?;
+        let body = syntax.rhs()?;
         let rhs = if receiver.is_some() || !params.is_empty() {
             if spellings(&id.green()).count() != 1 {
                 return Err(unsupported(&id));
@@ -982,8 +1164,16 @@ impl Driver<'_> {
             }
             let entry = self.library.compiled_symbol(&name, &body);
             reads.case_choices = Some(dependencies::CaseChoices::default());
-            reads.scan(&body, &name, &|key| bound.contains(key));
+            if module_binding && owner.is_none() {
+                reads.inline_types = Some(Vec::new());
+            }
+            reads.scan(self.link, &body, &name, &|key| bound.contains(key));
             self.check_closed_module_references(position, &reads.references)?;
+            if let Some(types) = reads.inline_types.take() {
+                for ty in types {
+                    self.check_inline_annotation_name(position, &ty)?;
+                }
+            }
             if let Some(choices) = reads.case_choices.take() {
                 for pattern in choices.patterns {
                     self.check_ordinary_choice(&pattern)?;
@@ -994,7 +1184,9 @@ impl Driver<'_> {
                 && let Some(result) = &result
             {
                 self.check_ordinary_signature_name(result)?;
+                written_kinds.observe(self, result);
             }
+            written_kinds.check(self)?;
             // Qualified functions need their actual dictionary at specialization.
             // Erasing a fully annotated argument would erase the receiver too.
             let clauses: Vec<_> = body
@@ -1042,7 +1234,10 @@ impl Driver<'_> {
                         // Let the actual SCC and ordinary result check decide.
                         let mut duplicate_site = None;
                         for param in &params {
-                            let Some((site, true)) = param.scalar_stage() else {
+                            let Some((pattern, true)) = param.scalar_stage() else {
+                                return Err(e);
+                            };
+                            let Some(site) = pattern.first_child() else {
                                 return Err(e);
                             };
                             if error(&site, Cause::Duplicate(name.clone())).range == e.range {
@@ -1067,11 +1262,11 @@ impl Driver<'_> {
                 scheme,
                 scalar_duplicate,
                 recursive: std::cell::Cell::new(reads.recursive),
-                references: reads.references,
+                references: reads.references.into(),
                 has_qualified_reads: reads.qualified,
                 position,
                 entry,
-                params,
+                params: params.into(),
                 clauses,
                 body,
                 receiver,
@@ -1086,26 +1281,36 @@ impl Driver<'_> {
         } else {
             // A direct module lambda is a published function value even
             // though the declaration has no syntactic argument stages.
-            if module_binding
-                && let Some(lambda) = if body.kind() == K::LambdaExpression {
-                    Some(body.clone())
-                } else if body.kind() == K::OperatorChain {
-                    one(&body, K::LambdaExpression).ok()
-                } else {
-                    None
-                }
-            {
+            if module_binding && let Some(lambda) = direct_lambda(&body) {
                 for parameter in lambda::parameters(&lambda) {
                     if let lambda::Parameter::Pattern(pat) = parameter
                         && let Some(node) = parameter_pattern(pat)
-                        && let Ok([_, annotation]) =
-                            children(&node, [K::IdentifierPattern, K::PatternTypeAnnotation])
                     {
-                        self.check_ordinary_signature_name(&one(&annotation, K::TypeExpression)?)?;
+                        if let Ok([_, annotation]) =
+                            children(&node, [K::IdentifierPattern, K::PatternTypeAnnotation])
+                        {
+                            let ty = one(&annotation, K::TypeExpression)?;
+                            self.check_ordinary_signature_name(&ty)?;
+                            written_kinds.observe(self, &ty);
+                        } else {
+                            for ty in self.positional_type_names(&node) {
+                                self.check_ordinary_signature_name(&ty)?;
+                                written_kinds.observe(self, &ty);
+                            }
+                        }
                     }
                 }
+                written_kinds.check(self)?;
                 reads.case_choices = Some(dependencies::CaseChoices::default());
-                reads.scan(&lambda, &name, &|_| false);
+                if owner.is_none() {
+                    reads.inline_types = Some(Vec::new());
+                }
+                reads.scan(self.link, &lambda, &name, &|_| false);
+                if let Some(types) = reads.inline_types.take() {
+                    for ty in types {
+                        self.check_inline_annotation_name(position, &ty)?;
+                    }
+                }
                 if let Some(choices) = reads.case_choices.take() {
                     for pattern in choices.patterns {
                         self.check_ordinary_choice(&pattern)?;
@@ -1156,7 +1361,7 @@ impl Driver<'_> {
     // A continuation stores the cursor just before the suffix. All
     // invocations share the syntax, and each gets its own lexical frame.
     pub(super) fn statements(&mut self, local: Env, next: Option<Node>) -> Check<Data> {
-        let outer = std::mem::replace(&mut self.region, Rc::new(()));
+        let outer = std::mem::take(&mut self.region);
         let result = self.sequence(local, next);
         self.region = outer;
         result
@@ -1169,49 +1374,71 @@ impl Driver<'_> {
             if stmt.kind() == K::BlockStatementSeparator {
                 continue;
             }
-            let step = if self.depth == 0 {
-                LocalStep::read(&stmt)?
-            } else if let Some(step) = self.statements.get(&stmt) {
-                step.clone()
-            } else {
-                let step = LocalStep::read(&stmt)?;
-                self.statements.insert(stmt.clone(), step.clone());
-                step
-            };
-            value = match step {
+            value = match self.local_step(&stmt)? {
                 LocalStep::Functions(item) => {
-                    let group = if let Some(group) = self.decisions.local_groups.get(&item) {
-                        group.clone()
-                    } else {
-                        let group = Group::read(self, local.position, &item)?;
-                        // An unsupported enclosing graph has no checked
-                        // local scheme. Never erase an unchecked preamble.
-                        if let Some(clause) = group
-                            .functions
-                            .iter()
-                            .find_map(|(_, v)| v.row_definition()?.clauses.first())
-                        {
-                            return Err(unsupported(clause));
-                        }
-                        group
-                    };
+                    let group = self.local_functions(local.position, &item)?;
                     next = group.after.clone();
                     group.install(&mut local);
                     Data::unit()
                 }
                 LocalStep::Continue(pat, rhs, marker) => {
-                    let k = Data::Continuation(Rc::new(local.clone()), pat, stmt);
-                    local.marker = Some((marker, k));
+                    local.install_continuation(marker, pat, stmt);
                     return self.expr(&mut local, &rhs);
                 }
-                LocalStep::Value(item) => {
-                    self.statement(&mut local, &item)?;
+                LocalStep::Value(item, pat, rhs) => {
+                    self.bind_local_value(&mut local, &item, pat, rhs)?;
                     Data::unit()
                 }
                 LocalStep::Expr(item) => self.expr(&mut local, &item)?,
             };
         }
         Ok(value)
+    }
+
+    fn local_step(&mut self, stmt: &Node) -> Check<LocalStep> {
+        if self.depth == 0 {
+            return LocalStep::read(stmt);
+        }
+        if let Some(step) = self.statements.get(stmt) {
+            return Ok(step.clone());
+        }
+        let step = LocalStep::read(stmt)?;
+        self.statements.insert(stmt.clone(), step.clone());
+        Ok(step)
+    }
+
+    fn local_functions(&self, position: Option<usize>, item: &Node) -> Check<Rc<Group>> {
+        if let Some(group) = self.decisions.local_groups.get(item) {
+            return Ok(group.clone());
+        }
+        let group = Group::read(self, position, item)?;
+        // An unsupported enclosing graph has no checked local scheme.
+        // Never erase an unchecked preamble.
+        if let Some(clause) = group
+            .functions
+            .iter()
+            .find_map(|(_, v)| v.row_definition()?.clauses.first())
+        {
+            return Err(unsupported(clause));
+        }
+        Ok(group)
+    }
+
+    fn bind_local_value(
+        &mut self,
+        local: &mut Env,
+        item: &Node,
+        pat: Node,
+        rhs: Node,
+    ) -> Check<()> {
+        self.statement_syntax(local, BindingSyntax::local(item, pat, rhs)?)
+    }
+}
+
+impl Env {
+    fn install_continuation(&mut self, marker: Node, pat: Node, stmt: Node) {
+        let k = Data::Continuation(Rc::new(self.clone()), pat, stmt);
+        self.marker = Some((marker, k));
     }
 }
 
@@ -1232,9 +1459,9 @@ pub(super) fn local_binding(item: &Node) -> Check<(Node, Node, Option<Node>)> {
             _ => None,
         }
     }
-    let [head, body] = children(item, [K::BindingHeader, K::BindingBody])?;
-    let pat = one(&head, K::Pattern)?;
-    let rhs = single(&body)?;
+    let syntax = BindingSyntax::read(item)?;
+    let rhs = syntax.rhs()?;
+    let pat = syntax.pattern;
     if !may_contain_marker(&rhs.green()) {
         return Ok((pat, rhs, None));
     }

@@ -2,7 +2,7 @@
 
 ブロックは、字下げ(`:` で始める)と、波括弧の両方で書ける。意味は同じ。
 
-```yulang
+```yuami
 if cond:
     a
 else:
@@ -17,7 +17,7 @@ if cond { a } else { b }
 
 改行は、文の区切りになる。次の行の字下げが基準より**深ければ、前の式の続き**。同じか浅ければ、**新しい文**。
 
-```yulang
+```yuami
 f x
     y         // 字下げが深い → 同じ式の続き。f x y(y は 3 つ目の引数)
 
@@ -35,7 +35,7 @@ xs
 
 `:` は、「ここから本体」を表す。
 
-```yulang
+```yuami
 if n < 0: "negative"
 elsif n == 0: "zero"
 else: "positive"

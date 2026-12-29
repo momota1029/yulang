@@ -10,7 +10,7 @@
 `records` は `array contact_pair`。各行は先頭 7 列と、それ以降を順に収めた `extra` を持つ。
 この例の位置は入力どおり 1 から数える。配列の添字は 0 から数える。
 
-```yulang
+```yuami
 use std::bioc::pairs::*
 
 my header = "## pairs format v1.0\n#chromsize: ax 12\n#chromsize: bx 18\n"
@@ -48,7 +48,7 @@ false
 位置のない端も元の行に対応させたい場合は、`map` で `opt int` を並べるとよい。
 次の例では 2 行目の左端が未確定で、右端の位置は 4 のままである。
 
-```yulang
+```yuami
 use std::bioc::pairs::*
 
 my header = "## pairs format v1.0.0\n#columns: readID chrom1 pos1 chrom2 pos2 strand1 strand2\n"
@@ -71,7 +71,7 @@ say: (left[1],right[1])
 結果には `header`、行数 `rows`、最終状態 `state` がある。行がない場合もヘッダーは検査する。
 `read_pairs` は全行を配列に取り込む。
 
-```yulang
+```yuami
 use std::bioc::pairs::*
 
 my header = "## pairs format v1.0.0\n#columns: readID chrom1 pos1 chrom2 pos2 strand1 strand2\n"
@@ -97,8 +97,8 @@ gzip のみを読む場合も [`read-streams` を有効にする](fastq.md#通�
 SRA Toolkit は不要である。
 
 ```sh
-cargo build --release --locked -p yu-core --features read-streams --bin yulang
-cli="${CARGO_TARGET_DIR:-target}/release/yulang"
+cargo build --release --locked -p yu-core --features read-streams --bin yuami
+cli="${CARGO_TARGET_DIR:-target}/release/yuami"
 "$cli" run examples/bioc/pairs/count.yu -- sample.pairs.gz
 python3 tools/bioc/to_pairs.py --cli "$cli" sample.pairs.gz expanded.pairs
 ```

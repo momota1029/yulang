@@ -140,9 +140,8 @@ impl TypeRoles {
 impl Catalog {
     pub(in super::super) fn finish_projections(
         &mut self,
-        shapes: &HashMap<String, Rc<Shape>>,
+        shapes: &Shapes,
         effects: &effects::Catalog,
-        scope: &super::super::super::modules::Link,
     ) -> Check<()> {
         for (p, node) in std::mem::take(&mut self.type_roles.references) {
             let family = self
@@ -202,7 +201,7 @@ impl Catalog {
                 .ok_or_else(|| unsupported(&head))?;
             let output = self.type_roles.lookup(projection, input.name(), &head)?;
             self.install_unary_ready(
-                (&head, &block, Vec::new()),
+                (&head, Some(&block), Vec::new()),
                 effects,
                 input,
                 &HashMap::new(),
@@ -214,10 +213,10 @@ impl Catalog {
             let shape = &shapes[&p.owner];
             self.install_ready(
                 &p.owner,
-                shape,
+                Keyed::Record(shape),
                 &shape.vars,
                 (&p.head, &p.block, p.clauses),
-                (effects, Some(scope)),
+                effects,
                 p.input,
             )?;
         }

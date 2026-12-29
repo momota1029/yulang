@@ -1,0 +1,14 @@
+my choose(keys:list float, ids:list int, n:int) =
+    my $out = (0..<n).map: \i -> i*i+3
+    my snapshot = $out
+    for i in 0..<n:
+        my j = ids[i]
+        if keys[j] < keys[i]: &out[i] = j
+        else: &out[i] = i
+    say: ($out[0], $out[1], $out[n-1], snapshot[0], snapshot[n-1])
+my go n =
+    my keys = (0..n).map: \i -> 1.0*std::int::mod(i,2)
+    my ids = (0..<(n+5)).map: \i -> n-1-i
+    choose(keys, ids, n)
+go 32768
+go 40000

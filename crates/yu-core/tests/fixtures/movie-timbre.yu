@@ -1,0 +1,37 @@
+use std::mark::timbre::*
+
+my flute = harmonics [1.0,0.12,0.04]
+my soft = envelope 0.08 0.3 flute
+my dreamy = chorus 3 soft
+my short = decay 2.5 dreamy
+
+mod test timbres:
+    my partials = [1.0,0.12,0.04] assert_eq short.partials
+    my gate =
+        0.08 assert_eq short.attack
+        0.3 assert_eq short.release
+    my detune = 3 assert_eq short.voices
+    my damping = 2.5 assert_eq short.decay
+    my original =
+        0.01 assert_eq flute.attack
+        0.15 assert_eq flute.release
+        0.65 assert_eq flute.decay
+        1 assert_eq flute.voices
+    my soft_single = 1 assert_eq soft.voices
+    my reuse =
+        my slower = envelope 0.12 0.35
+        0.12 assert_eq (slower flute).attack
+        3 assert_eq (slower dreamy).voices
+    my sine =
+        my wave = wave_cycle: harmonics [0.4]
+        257 assert_eq builtin::length wave
+        [0.0,1.0,0.0,-1.0,0.0] assert_eq [wave[0],wave[64],wave[128],wave[192],wave[256]]
+    my octave =
+        my wave = wave_cycle: harmonics [0.0,0.75]
+        [1.0,0.0,-1.0,1.0] assert_eq [wave[32],wave[64],wave[96],wave[160]]
+    my edges =
+        my wide = chorus 9: decay 100.0: envelope 0.0 5.0: harmonics [1.0]
+        9 assert_eq wide.voices
+        0.0 assert_eq wide.attack
+        5.0 assert_eq wide.release
+        100.0 assert_eq wide.decay

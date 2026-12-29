@@ -20,6 +20,67 @@ theorem field_at {Key : Type} (keys : List Key) (rows : List (Key → α)) (i j 
   simp only [List.getElem?_map]
   cases keys[j]? <;> cases hr : rows[i]? <;> simp [List.getElem?_map, hr]
 
+/-- §4.3, §4b.1. The original and replacement records can have
+different extra fields. Project each evaluated value onto the required
+keys. Updating the stored columns then agrees with selecting those
+columns after replacing a row in the common view. -/
+theorem field_view_update {Key Row New : Type} (keys : List Key)
+    (read : Row → Key → α) (supply : New → Key → α)
+    (rows : List Row) (i : Nat) (v : New) :
+    keys.map (fun k => (rows.map (fun r => read r k)).set i (supply v k)) =
+      keys.map (fun k => ((rows.map read).set i (supply v)).map (fun row => row k)) := by
+  simp [List.map_set, List.map_map, Function.comp_def]
+
+/-- A storage layout for an inferred row can reserve a presence
+column for every key of any producer. Assuming this coverage, every
+key reads back the new row exactly, even a key absent at allocation.
+The coverage check and the choice of representation are separate. -/
+theorem sparse_field_update {Key : Type} [DecidableEq Key] (keys : List Key)
+    (rows : List (Key → Option α)) (i : Nat) (new : Key → Option α)
+    (covers : ∀ row ∈ new :: rows, ∀ k, row k ≠ none → k ∈ keys) (k : Key) :
+    (if k ∈ keys then (rows.map (fun row => row k)).set i (new k)
+     else List.replicate rows.length none) =
+      (rows.set i new).map (fun row => row k) := by
+  split
+  · rw [List.map_set]
+  · rename_i missing
+    have absent : (rows.set i new).map (fun row => row k) =
+        (rows.set i new).map (fun _ => none) := by
+      apply List.map_congr_left
+      intro row member
+      have inRows : row ∈ new :: rows := by
+        rcases List.mem_or_eq_of_mem_set member with h | rfl <;> simp [*]
+      cases h : row k with
+      | none => rfl
+      | some a => exact (missing (covers row inRows k (by simp [h]))).elim
+    rw [absent, List.map_const', List.length_set]
+
+/-- For a finite set of producers, taking the union of their keys
+covers any replacement chosen from that set. A covered key needs
+a presence test exactly when some producer can omit it. -/
+theorem inferred_field_update {Key : Type} [DecidableEq Key]
+    (producers : List (List Key)) (rows : List (Key → Option α))
+    (i : Nat) (new : Key → Option α)
+    (sources : ∀ row ∈ new :: rows, ∃ keys ∈ producers, ∀ k, row k ≠ none ↔ k ∈ keys)
+    (k : Key) :
+    let fields := producers.flatten
+    let missing := producers.any (fun keys => !keys.contains k)
+    (k ∈ fields ↔ ∃ keys ∈ producers, k ∈ keys) ∧
+    (missing = true ↔ ∃ keys ∈ producers, k ∉ keys) ∧
+    (missing = false → ∀ row ∈ new :: rows, row k ≠ none) ∧
+    (if k ∈ fields then (rows.map (fun row => row k)).set i (new k)
+     else List.replicate rows.length none) =
+      (rows.set i new).map (fun row => row k) := by
+  refine ⟨List.mem_flatten, ?_, ?_, sparse_field_update _ _ _ _ ?_ _⟩
+  · simp
+  · intro present row hr
+    obtain ⟨keys, hk, h⟩ := sources row hr
+    simp at present
+    exact (h k).mpr (present keys hk)
+  · intro row hr key present
+    obtain ⟨keys, hk, h⟩ := sources row hr
+    exact List.mem_flatten.mpr ⟨keys, hk, (h key).mp present⟩
+
 def window (start count : Nat) (xs : List α) : List α :=
   (xs.drop start).take count
 
@@ -56,6 +117,18 @@ theorem segment (xs ys zs : List (List α)) :
   dsimp only
   rw [boundaries, List.flatten_append, List.flatten_append]
   exact middle _ _ _
+
+/-- Nominal octet sequences share the nested-list layout. Reconstruction
+must use the constructor for the same abstraction that was packed. -/
+theorem opaque_row {A : Type} (pack : A → List UInt8) (wrap : List UInt8 → A)
+    (inverse : ∀ a, wrap (pack a) = a) (xs ys : List A) (a : A) :
+    let rows := xs.map pack ++ [pack a] ++ ys.map pack
+    let span := descend (sizes rows) xs.length 1
+    wrap (window span.1 span.2 rows.flatten) = a := by
+  have h := segment (xs.map pack) [pack a] (ys.map pack)
+  simp only [List.length_map, List.length_singleton, List.flatten_singleton] at h
+  dsimp only
+  rw [h, inverse]
 
 theorem nested (xs ys zs : List (List (List α))) :
     let all := xs ++ ys ++ zs
@@ -103,6 +176,25 @@ theorem emptySeed (rows : List (List α)) :
 def optionalRows (xs : List (Option α)) : List (List α) :=
   xs.map Option.toList
 
+/-- §3.1, §4.3. With no fields, one private zero per row suffices
+for checked indexing. The very same column describes an optional
+field missing in every row, with no payloads to read. -/
+theorem empty_record_markers (rows : List (Empty → α)) (i : Nat) :
+    let markers := rows.map (fun _ => (0 : Nat))
+    let missing := optionalRows (rows.map (fun _ => (none : Option α)))
+    markers[i]?.map (fun _ e => Empty.elim e) = rows[i]? ∧
+      sizes missing = markers ∧ missing.flatten = [] := by
+  refine ⟨?_, ?_, ?_⟩
+  · simp only [List.getElem?_map]
+    cases rows[i]? with
+    | none => rfl
+    | some row =>
+      apply congrArg some
+      funext e
+      exact Empty.elim e
+  · simp [optionalRows, sizes, Function.comp_def]
+  · simp [optionalRows]
+
 theorem optional_fold (xs : List (Option α)) :
     (optionalRows xs).foldl push ([], []) =
       (xs.map (fun x => if x.isSome then 1 else 0), xs.filterMap id) := by
@@ -135,6 +227,122 @@ theorem optional_replace (xs ys : List (Option α)) (x y : Option α) :
   dsimp only
   rw [e]
   simp [optionalRows]
+
+/-- §4.3, §4.5. A replacement may have a wider payload than the
+declared option. Apply the same projection to its zero-or-one payloads
+as at construction. The selected tag and all other rows survive. -/
+theorem optional_view_replace {β : Type} (view : β → α)
+    (xs ys : List (Option α)) (old : Option α) (new : Option β) :
+    let rows := optionalRows xs ++ [old.toList] ++ optionalRows ys
+    let span := descend (sizes rows) xs.length 1
+    splice span.1 span.2 (new.toList.map view) rows.flatten =
+      (optionalRows (xs ++ [new.map view] ++ ys)).flatten ∧
+    (new.map view).toList.length = new.toList.length := by
+  have compatible : (new.map view).toList = new.toList.map view := by
+    cases new <;> rfl
+  dsimp only
+  rw [← compatible]
+  exact ⟨optional_replace xs ys old (new.map view), by rw [compatible, List.length_map]⟩
+
+-- §4.3, §3b.3. An optional record field uses the same zero-or-one
+-- storage internally. The key stays part of the record layout.
+-- Inserting or deleting it changes both the presence column and the
+-- child window. A read uses the NEW lengths and returns absence or the
+-- new field, even when its payload is itself an empty list.
+theorem optional_field_update (xs ys : List (Option α)) (old new : Option α) :
+    let rows := optionalRows xs ++ [old.toList] ++ optionalRows ys
+    let first := descend (sizes rows) xs.length 1
+    let payloads := splice first.1 first.2 new.toList rows.flatten
+    let lengths := splice xs.length 1 [new.toList.length] (sizes rows)
+    let next := descend lengths xs.length 1
+    (window next.1 next.2 payloads).head? = new := by
+  have mask (a b : List Nat) (m n : Nat) :
+      splice a.length 1 [n] (a ++ [m] ++ b) = a ++ [n] ++ b := by
+    have endpos : a.length + 1 = (a ++ [m]).length := by simp
+    unfold splice
+    rw [endpos, List.drop_left, List.append_assoc a [m], List.take_left]
+  have change :
+      splice xs.length 1 [new.toList.length]
+          (sizes (optionalRows xs ++ [old.toList] ++ optionalRows ys)) =
+        sizes (optionalRows xs ++ [new.toList] ++ optionalRows ys) := by
+    simpa [sizes, optionalRows] using mask (sizes (optionalRows xs)) (sizes (optionalRows ys))
+      old.toList.length new.toList.length
+  have payload := optional_replace xs ys old new
+  dsimp only at payload ⊢
+  rw [change, payload]
+  simpa [optionalRows] using optional_read xs ys new
+
+-- §3b.3, §4.1. A projected field of type any can use an opaque
+-- packet, with its presence bit outside that packet. On absence the
+-- payload slot may still contain an arbitrary earlier value. Replacing
+-- one row preserves every other observation, including out of bounds.
+theorem optional_packet_update {β : Type} (pack : α → β) (read : β → Option α)
+    (roundtrip : ∀ a, read (pack a) = some a)
+    (rows : List (Option α)) (stale previous : β) (new : Option α) (i j : Nat) :
+    let write (pad : β) (x : Option α) := (x.isSome, (x.map pack).getD pad)
+    let decode (x : Bool × β) := if x.1 then read x.2 else none
+    (((rows.map (write previous)).set i (write stale new))[j]?).map decode =
+      (rows.set i new)[j]? := by
+  intro write decode
+  have left (pad : β) (x : Option α) : decode (write pad x) = x := by
+    cases x <;> simp [write, decode, roundtrip]
+  rw [← List.getElem?_map, List.map_set, List.map_map, left]
+  have same : decode ∘ write previous = id := funext (left previous)
+  rw [same, List.map_id]
+
+-- Repeated writes can consult earlier reads to select both the index
+-- and the next value. An absent constructor leaves an arbitrary stale
+-- packet behind. Neither the next step nor the final view can see it.
+theorem optional_packet_steps {β Input : Type} (pack : α → β) (read : β → Option α)
+    (roundtrip : ∀ a, read (pack a) = some a)
+    (step : List (Option α) → Input → Nat × Option α) (stale : Input → β)
+    (inputs : List Input) (seed : List (Bool × β)) :
+    let decode (x : Bool × β) := if x.1 then read x.2 else none
+    let lower (storage : List (Bool × β)) (x : Input) :=
+      let w := step (storage.map decode) x
+      storage.set w.1 (w.2.isSome, (w.2.map pack).getD (stale x))
+    let update (rows : List (Option α)) (x : Input) :=
+      let w := step rows x
+      rows.set w.1 w.2
+    (inputs.foldl lower seed).map decode = inputs.foldl update (seed.map decode) := by
+  intro decode lower update
+  have next (storage : List (Bool × β)) (x : Input) :
+      (lower storage x).map decode = update (storage.map decode) x := by
+    simp only [lower, update, List.map_set]
+    cases (step (storage.map decode) x).2 <;> simp [decode, roundtrip]
+  induction inputs generalizing seed with
+  | nil => rfl
+  | cons x xs ih => rw [List.foldl_cons, List.foldl_cons, ih, next]
+
+-- A stored just can capture the packet read on the previous iteration.
+-- Descending leaves pending constructors in reverse order. Returning
+-- through them agrees with rebuilding the unary value from its child.
+-- A leaf may itself be an independently traversed list or product.
+theorem unary_frames {Label : Type} (wrap : Label → α → α)
+    (child : α) (path pending : List Label) :
+    (path.reverse ++ pending).foldl (fun v l => wrap l v) child =
+      pending.foldl (fun v l => wrap l v) (path.foldr wrap child) := by
+  rw [List.foldl_append, List.foldl_reverse]
+
+-- §7.6. The grouping decision belongs to the returned child. Text
+-- inside quotes, tuples and lists need not be inspected by its parent.
+def showUnary (name : String) (child : String × Bool) : String × Bool :=
+  if child.2 then (name ++ "(" ++ child.1 ++ ")", false)
+  else (name ++ " " ++ child.1, true)
+
+theorem unary_spaces (names : List String) (shown : String) (space : Bool) :
+    (names.reverse.foldl (fun v n => showUnary n v) (shown, space)).2 =
+      names.foldr (fun _ b => !b) space := by
+  rw [List.foldl_reverse]
+  induction names with
+  | nil => rfl
+  | cons n tail ih =>
+    simp only [List.foldr_cons]
+    change (showUnary n (tail.foldr showUnary (shown, space))).2 = _
+    have step (s : String × Bool) : (showUnary n s).2 = !s.2 := by
+      rcases s with ⟨_, b⟩
+      cases b <;> rfl
+    rw [step, ih]
 
 -- A structural item may first determine the representation of the
 -- accumulator in the callback. Specializing the first call consumes

@@ -1,0 +1,77 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm.rs b/crates/yu-core/src/recursive/branch/vm.rs
+index 19cad5b617..9e53509126 100644
+--- a/crates/yu-core/src/recursive/branch/vm.rs
++++ b/crates/yu-core/src/recursive/branch/vm.rs
+@@ -77,6 +77,31 @@ impl Slot {
+         Self::Atom(Atom { tag: None, value })
+     }
+
++    // The destination has already been logged. For hot scalar results
++    // update a matching plain payload in place. All other slots, including
++    // tagged atoms, must release the entire old value.
++    #[cfg(feature = "syntax")]
++    #[inline]
++    fn store_result(&mut self, next: Value) {
++        match (self, next) {
++            (
++                Self::Atom(Atom {
++                    tag: None,
++                    value: Value::Float(old),
++                }),
++                Value::Float(new),
++            ) => *old = new,
++            (
++                Self::Atom(Atom {
++                    tag: None,
++                    value: Value::Bit(old),
++                }),
++                Value::Bit(new),
++            ) => *old = new,
++            (slot, value) => *slot = Self::scalar(value),
++        }
++    }
++
+     #[cfg(feature = "syntax")]
+     #[inline]
+     fn copy_scalar(&mut self, value: &Value) {
+@@ -620,7 +645,7 @@ impl Program {
+                                     Exit::Abort(msg) => return Some(Exit::Abort(msg)),
+                                 };
+                                 publish(Some(i), &x)?;
+-                                *choices.destination(&mut machine.stack, i)? = Slot::scalar(x);
++                                choices.destination(&mut machine.stack, i)?.store_result(x);
+                                 continue;
+                             }
+                             // A miss is side-effect free. Preserve the full evaluator
+@@ -641,7 +666,7 @@ impl Program {
+                         };
+                         let x = if let Some(result) = machine.direct(body, bias) {
+                             match result {
+-                                Exit::Return(value) => Slot::scalar(value),
++                                Exit::Return(value) => value,
+                                 Exit::Abort(msg) => return Some(Exit::Abort(msg)),
+                             }
+                         } else {
+@@ -652,14 +677,18 @@ impl Program {
+                                 depth - choices.calls(),
+                                 bias,
+                             )? {
+-                                Exit::Return(Some(x)) if x.atom()?.tag.is_none() => x,
+-                                Exit::Return(Some(_)) => return None,
++                                Exit::Return(Some(x)) => {
++                                    let Atom { tag: None, value } = x.take()? else {
++                                        return None;
++                                    };
++                                    value
++                                }
+                                 Exit::Return(None) => return Some(Exit::Return(Outcome::Timeout)),
+                                 Exit::Abort(msg) => return Some(Exit::Abort(msg)),
+                             }
+                         };
+-                        publish(Some(i), &x.atom()?.value)?;
+-                        *choices.destination(&mut machine.stack, i)? = x;
++                        publish(Some(i), &x)?;
++                        choices.destination(&mut machine.stack, i)?.store_result(x);
+                     }
+                 }
+                 Step::Set { to, from } => {

@@ -17,11 +17,15 @@ function changedBand(previous, frame, width, items, pixels) {
         previous.w !== frame.width || previous.h !== frame.height ||
         previous.items.length !== items.length) return [0, pixels];
     if (previous.items === items) return null;
-    let top = pixels, bottom = 0;
+    let top = pixels, bottom = 0, rotated = false;
     const sy = pixels / frame.height;
     for (let i = 0; i < items.length; ++i) {
         const a = previous.items[i], b = items[i];
+        if (a[0] === -5) rotated = a[3] !== 0;
         if (a === b || (a.length === b.length && a.every((x, j) => x === b[j]))) continue;
+        // A changed glyph in a turned run has an untransformed y here.
+        // Its former pixels can be far from the horizontal dirty band.
+        if (rotated) return [0, pixels];
         // Include the old ink that must disappear. Pad for antialiasing
         // and clip on device pixel boundaries, at the actual zoom.
         for (const [key, , y, size] of [a, b]) {
@@ -114,12 +118,27 @@ export function draw(container, frame, {width, height, total, active}, figures) 
         ctx.fillStyle = "#fff";
         ctx.fillRect(0, top, canvas.width, bottom - top);
         const sx = canvas.width / frame.width, sy = canvas.height / frame.height;
-        let last;
+        let last, turn;
+        // Rotate about a page-space baseline before the device scale.
+        // A zero angle ends the run, including inside a partial repaint.
+        function place(x, y, ax = 1, ay = ax) {
+            if (!turn) {
+                ctx.setTransform(sx * ax, 0, 0, sy * ay, sx * x, sy * y);
+                return;
+            }
+            const {c, s, ox, oy} = turn;
+            ctx.setTransform(sx*c*ax, sy*s*ax, -sx*s*ay, sy*c*ay,
+                sx*(ox+c*(x-ox)-s*(y-oy)), sy*(oy+s*(x-ox)+c*(y-oy)));
+        }
         for (const item of items) {
             const [key, x, y, size] = item;
+            if (key === -5) {
+                turn = size ? {c:Math.cos(size), s:Math.sin(size), ox:x, oy:y} : undefined;
+                continue;
+            }
             // Replay all overlapping marks, including strokes and rules,
             // in the original order. Skip only provably disjoint glyphs.
-            if (partial && key >= 0) {
+            if (partial && !turn && key >= 0) {
                 const radius = Math.abs(size) * glyphs.get(key).extent;
                 if ((y + radius) * sy < top - 2 || (y - radius) * sy > bottom + 2) continue;
             }
@@ -127,7 +146,7 @@ export function draw(container, frame, {width, height, total, active}, figures) 
                 const [, , , w, h, name, viewport] = item;
                 const figure = figures?.get(name);
                 ctx.save();
-                ctx.setTransform(sx, 0, 0, sy, sx * x, sy * y);
+                place(x, y);
                 if (figure && viewport && !viewport[1]) {
                     const [l, t, r, b] = viewport[0];
                     const {width, height} = figure;
@@ -149,7 +168,7 @@ export function draw(container, frame, {width, height, total, active}, figures) 
                 const [, , , , commands, width, dash, gap, fill] = item;
                 const path = new Path2D(commands);
                 ctx.save();
-                ctx.setTransform(sx * size, 0, 0, sy * size, sx * x, sy * y);
+                place(x, y, size);
                 if (fill !== null) {
                     ctx.fillStyle = paint(fill);
                     ctx.fill(path);
@@ -170,10 +189,10 @@ export function draw(container, frame, {width, height, total, active}, figures) 
             }
             if (key >= 0) {
                 const {em, shape} = glyphs.get(key);
-                ctx.setTransform(sx * size / em, 0, 0, -sy * size / em, sx * x, sy * y);
+                place(x, y, size / em, -size / em);
                 ctx.fill(shape);
             } else {
-                ctx.setTransform(sx, 0, 0, sy, sx * x, sy * y);
+                place(x, y);
                 if (key === -1) {
                     ctx.lineWidth = item[5];
                     ctx.beginPath();

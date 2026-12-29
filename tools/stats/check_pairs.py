@@ -12,8 +12,8 @@ def _check(suite, data, estimates):
     header = [f"x{i}" for i in range(data.shape[1])]
     rows = [["" if np.isnan(x) else str(x) for x in row] for row in data]
     ok = np.isfinite(data).astype(int)
+    table = json.dumps([header, *rows])
     setup = [
-        f"my t = {json.dumps([header, *rows])}",
         f"my cols = t.numeric_columns_at {list(range(len(header)))}",
         r"my flag row = row.map: \b -> if b: 1 else: 0",
     ]
@@ -27,7 +27,10 @@ def _check(suite, data, estimates):
                 (f"m_{name}.values", np.where(np.isnan(target), 0.0, target)),
             ]
         )
-    suite.run(["::methods"], "\n".join(setup), cases)
+    body = "\n".join(setup)
+    schema = "[" + ",".join(["float_type"] * len(header)) + "]"
+    suite.run(["::methods"], f"my t = {table}\n{body}", cases)
+    suite.run(["::methods", "::dataframe"], f"my t = typed_frame {schema} {table}\n{body}", cases)
 
 
 def masked_pairs(suite):

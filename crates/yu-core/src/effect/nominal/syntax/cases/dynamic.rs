@@ -78,6 +78,7 @@ impl Function {
             range: self.range.clone(),
             cause,
             constructor: None,
+            operation: None,
             shape: None,
             origins: None,
             source: None,

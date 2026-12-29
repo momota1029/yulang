@@ -5,6 +5,7 @@ use super::super::super::{
     operators::Infix,
 };
 use super::*;
+use graph::MethodPlan;
 #[cfg(test)]
 use graph::source_probe::events;
 mod calls;
@@ -22,19 +23,47 @@ mod local;
 mod members;
 mod methods;
 mod result_calls;
+mod symbols;
 pub(super) use result_calls::{ResultCall, ResultRequirement};
 mod recursive_columns;
+mod rules;
 pub(super) use members::Selection;
 mod packets;
 mod products;
 mod quote;
+pub(super) use quote::BlockDraw;
 #[cfg(test)]
 mod state;
 use super::super::product as syntax;
-pub(super) use handler::Reentry;
 pub(in super::super) use handler::{Arm, Clause, Handler, Queue};
+pub(super) use handler::{ListCase, Reentry};
+
+#[derive(Clone, Copy)]
+pub(super) struct ConstructionUses<'a> {
+    pub position: usize,
+    bindings: &'a HashMap<String, Id>,
+    // A method may introduce the result list itself. Keep the
+    // initializer's pending selections in the disposable solve.
+    dots: &'a [handler::Dot],
+}
+
+impl ConstructionUses<'_> {
+    pub fn pending(&self) -> bool {
+        !self.dots.is_empty()
+    }
+}
 
 impl Driver<'_> {
+    // An open function may build heterogeneous rows before a caller
+    // supplies the closed list annotation. Recover only the declared
+    // layout here. The application still checks every value and field.
+    pub(in super::super) fn annotated_item_position(&self, ty: &Node) -> Option<AnyPosition> {
+        let mut g = Graph::with_outputs(&self.attached, &self.effects.catalog);
+        let id = g.port();
+        annotate_value(self, &mut g, id, ty, false)?;
+        g.solve_item_position(id)
+    }
+
     // Check the declared arrow without evaluating its body. The field
     // keeps the function and its latent row, so loading the record does
     // not move the operation outside the eventual caller's delimiter.
@@ -45,7 +74,7 @@ impl Driver<'_> {
         ty: &Node,
         site: &Node,
     ) -> Check<()> {
-        let mut graph = Graph::with_outputs(&self.attached);
+        let mut graph = Graph::with_outputs(&self.attached, &self.effects.catalog);
         let callee = scheme.instantiate(&mut graph);
         let input = cb
             .input
@@ -82,12 +111,9 @@ impl Driver<'_> {
     ) -> Check<()> {
         let root = match item.kind() {
             K::OperatorChain | K::PostfixIfExpression | K::Manuscript => item.clone(),
-            // A top-level loop is emitted directly. Collect its dot types in
-            // the same graph as a nested loop, without publishing a binding.
-            K::ForStatement if self.selections.is_some() => {
-                self.probe_members(item, position);
-                return Ok(());
-            }
+            // A loop body needs the same invariant write checks and
+            // list construction plans at top level as in a block.
+            K::ForStatement => item.clone(),
             K::BindingStatement => {
                 let Some(body) = item.last_child().and_then(|n| n.first_child()) else {
                     return Ok(());
@@ -108,12 +134,13 @@ impl Driver<'_> {
     pub(in super::super) fn check_cast(
         &mut self,
         item: &Node,
-        name: &str,
+        rule: &casts::Rule,
         input: &Node,
         output: &Node,
-        body: &Node,
     ) -> Check<()> {
-        self.check_expression(item, None, body.clone(), Some((name, input, output)), None)
+        let signature = (rule, input, output);
+        let body = rule.body.clone();
+        self.check_expression(item, rule.position, body, Some(signature), None)
     }
 
     fn check_expression(
@@ -121,20 +148,23 @@ impl Driver<'_> {
         item: &Node,
         position: Option<usize>,
         root: Node,
-        cast: Option<(&str, &Node, &Node)>,
+        cast: Option<(&casts::Rule, &Node, &Node)>,
         prefix: Option<stored::Prefix>,
     ) -> Check<()> {
-        let mut g = Graph::with_casts(self);
+        let mut g = Graph::with_casts(self, item);
         let now = g.row();
         let mut params = HashMap::new();
         let mut demand = None;
-        if let Some((name, input, output)) = cast {
-            let arg = g.port();
-            let result = g.port();
-            annotate_value(self, &mut g, arg, input, true).ok_or_else(|| unsupported(input))?;
-            annotate_value(self, &mut g, result, output, false)
+        if let Some((rule, input, output)) = cast {
+            let mut vars = HashMap::new();
+            let boundary = g.port();
+            let arg = g
+                .term_port(self, &rule.pattern.source, &mut vars, true, Some(boundary))
+                .ok_or_else(|| unsupported(input))?;
+            let result = g
+                .term_port(self, &rule.pattern.target, &mut vars, false, Some(boundary))
                 .ok_or_else(|| unsupported(output))?;
-            params.insert(name.to_owned(), arg);
+            params.insert(rule.param.clone(), arg);
             demand = Some(result);
         }
         let mut schedule = Schedule::default();
@@ -156,6 +186,7 @@ impl Driver<'_> {
         let output = if item.kind() == K::BindingStatement {
             let pattern = item.first_child().and_then(|h| h.first_child());
             source.initializer(pattern.as_ref(), &root, now).map(|id| {
+                let id = source.g.alias(id);
                 if let Some(pattern) = pattern {
                     source.declaration_ports(&pattern, id, now, &mut bindings);
                     // Publish the written arrow, not the original
@@ -166,6 +197,7 @@ impl Driver<'_> {
                     {
                         return declared;
                     }
+                    source.declared_values(item, &pattern, &bindings);
                 }
                 id
             })
@@ -196,6 +228,17 @@ impl Driver<'_> {
         }
         if item.kind() == K::BindingStatement {
             g.initializer = output;
+        }
+        if item.kind() == K::BindingStatement && (!bindings.is_empty() || g.inferred_cell.is_some())
+        {
+            g.plan_constructions(
+                self,
+                position.map(|position| ConstructionUses {
+                    position,
+                    bindings: &bindings,
+                    dots: &dots,
+                }),
+            );
         }
         let valid = handler::resolve(self, &locals, &mut g, dots, &mut schedule);
         if let Some(err) = schedule.invalid {
@@ -235,11 +278,14 @@ impl Driver<'_> {
             return Err(self.locate(&root, g.explain(self, stored::inconsistent(&root))));
         }
         if valid == Some(false) {
-            return Err(self.locate(&root, g.explain(self, mismatch(&root))));
+            let issue = g.explain(self, mismatch(&root));
+            return Err(self.locate(&root, g.narrow_reference_operator(&root, issue)));
         }
         if valid == Some(true) {
+            g.close_uses();
             g.check_binding_arrow_rows(self)?;
             g.finish_result_initializer(self, position, &root, &bindings)?;
+            g.share_cell(&root, &mut self.stored, &mut self.weak);
             g.mark_weak_projections();
             // §6.3. A closed expression has no caller to supply an
             // unresolved Eq premise. Weak captures are reopened with
@@ -309,6 +355,9 @@ impl Driver<'_> {
     // Publish decisions only for a solved graph. Probes of optional
     // arguments or method candidates must not alter evaluation order.
     fn publish_plans(&mut self, g: &mut Graph) {
+        g.publish_constructions(&mut self.decisions);
+        g.publish_sequence_cells(&mut self.arrays);
+        self.uses.extend(g.uses());
         self.publish_results(g);
         self.decisions
             .representations
@@ -319,11 +368,18 @@ impl Driver<'_> {
         self.decisions
             .representation_calls
             .extend(g.inner_calls.drain(..));
+        self.decisions
+            .fixed_roles
+            .extend(g.inner_fixed_roles.drain(..));
         self.decisions.lambdas.extend(g.lambda_slots.drain(..));
+        self.decisions.numbers.extend(g.local_numbers.drain(..));
         #[cfg(test)]
         self.prerequisite_reports
             .extend(g.prerequisite_reports.drain(..));
         self.decisions.field_checks.extend(g.field_checks.drain(..));
+        self.decisions.enum_lists.extend(g.enum_lists.drain(..));
+        self.decisions.top_lists.extend(g.take_top_lists());
+        self.decisions.top_cells.extend(g.top_cells.drain(..));
         self.decisions
             .reference_checks
             .extend(g.reference_checks.drain(..));
@@ -332,10 +388,28 @@ impl Driver<'_> {
             .extend(g.binding_arrows.drain(..));
         self.decisions.local_groups.extend(g.local_groups.drain(..));
         self.decisions.call_plans.extend(g.plans.drain(..));
-        self.decisions.method_plans.extend(g.methods.drain(..));
+        for (site, method) in g.methods.drain(..) {
+            let selection = match method {
+                MethodPlan::Effect(op) => {
+                    self.decisions.method_plans.insert(site, op);
+                    continue;
+                }
+                MethodPlan::ReadReference => cps::Selection::ReadReference,
+                MethodPlan::RunReference => cps::Selection::RunReference,
+            };
+            if let Some(c) = &mut self.cps {
+                c.select(&site, selection);
+            }
+        }
         self.decisions
             .display_plans
             .extend(g.display_sites.drain(..));
+        self.decisions
+            .operand_plans
+            .extend(g.operand_sites.drain(..));
+        self.decisions
+            .receiver_plans
+            .extend(g.receiver_sites.drain(..));
         // Only explicit suffixes consult this table. Quotation calls
         // already name their dictionaries. They still participate in
         // method analysis on the graph before plans are published.
@@ -364,7 +438,7 @@ pub(super) fn component(
     schedule: &mut Schedule,
     buffers: &mut graph::Buffers,
 ) -> Option<Check<Vec<Scheme>>> {
-    buffers.use_for(Graph::with_casts(d), |graph| {
+    buffers.use_for(Graph::with_casts(d, &fs[0].body), |graph| {
         match solve_component(d, fs, schedule, graph, None)? {
             Err(e) => Some(Err(e)),
             Ok(Component::Exported(schemes)) => {
@@ -475,7 +549,9 @@ fn solve_component(
                 Err(e) => return Some(Err(e)),
             }
         } else {
-            let mut variables = HashMap::new();
+            let signature = g.value_binders(d, f);
+            let signed = signature.is_some();
+            let mut variables = signature.unwrap_or_default();
             let mut args = Vec::new();
             if let Some(receiver) = &f.receiver {
                 let id = if receiver.owner == text::STR_REF {
@@ -557,11 +633,11 @@ fn solve_component(
                 if let Some(record) = syntax::named_record_after_row(ty)
                     .or_else(|| d.types_at(ty).aliases.record(ty, true))
                 {
-                    products::annotate(d, g, result, record, false)?;
+                    products::annotate(d, g, result, record, ValueSite::Result, &mut variables)?;
                 } else if let Some(base) = d.reference_result_annotation(ty) {
                     annotate_reference_value(g, result, ty, Some(base));
                 } else {
-                    annotate_value_with_result(d, g, result, ty, false, true)?;
+                    annotate_scoped(d, g, result, ty, ValueSite::Result, &mut variables)?;
                 }
             }
             if f.result.is_none() {
@@ -572,6 +648,9 @@ fn solve_component(
                 let latent = if stage == now { returned } else { stage };
                 root = g.arrow(input, root, latent);
             }
+            if signed {
+                g.signed_header(root);
+            }
             (root, result)
         };
         if let Some(ty) = &f.result
@@ -580,6 +659,9 @@ fn solve_component(
             g.result_demand_site(d, result, bound, ty);
         }
         let public = lexical.map_or(root, |scope| scope.lift(g, root));
+        if let Some(scope) = lexical {
+            g.environment.clone_from(&scope.inputs);
+        }
         g.members.push(public);
         locals.insert(std::ptr::from_ref(f), root);
         bodies.push((params, result, now, root, defaults));
@@ -598,7 +680,9 @@ fn solve_component(
         g.simple_value_bindings = Some(Vec::new());
     }
     let mut dots = Vec::new();
+    let mut results = smallvec::SmallVec::<[(Id, Id); 1]>::new();
     for (f, (params, result, now, root, defaults)) in fs.iter().zip(&bodies) {
+        g.enter_module(&f.body);
         let mut source = Source {
             marker: None,
             d,
@@ -633,6 +717,7 @@ fn solve_component(
                 .peekable();
             source.statements(&mut statements, *now)?
         };
+        g.settle(out);
         let checked = g.expected(out, *result);
         // A source-level witness belongs to this body occurrence, not
         // the ordinary result port that another expression can reuse.
@@ -646,20 +731,24 @@ fn solve_component(
         {
             return Some(Err(d.locate(&f.body, conflict.diagnostic(d, &f.body))));
         }
+        results.push((checked, *result));
         g.body_result(checked, *result);
     }
     g.finish_results(bodies.iter().map(|body| body.1));
     let valid = handler::solve_body(d, &locals, g, dots, schedule)?;
     if valid {
+        // The last expression can itself be a call whose argument plan
+        // was just settled. Export its origin with the result arrow.
+        for (checked, result) in results {
+            if g.is_block_document(checked) {
+                g.mark_block_document(result);
+            }
+        }
+        g.close_uses();
         for (f, (params, _, _, root, _)) in fs.iter().zip(&bodies) {
             g.column_domains(f, *root, params);
         }
-        if handler::exportable(d, g, schedule).is_none() {
-            if g.selection_error.is_some() || schedule.invalid.is_some() {
-                return None;
-            }
-            return Some(Ok(Component::LocalLayouts));
-        }
+        handler::check_defaults(d, g, schedule)?;
     }
     // A failed unary dictionary also fails the generic element shape
     // check. Prefer the actual selection evidence in that case.
@@ -739,7 +828,7 @@ fn solve_component(
         .into_iter()
         .zip(fs)
         .zip(g.members.iter())
-        .map(|(((params, _, now, ..), f), &public)| {
+        .map(|(((params, _, now, root, _), f), &public)| {
             let mut shared = Vec::new();
             let mut scheme = g.generalize_shared(
                 public,
@@ -754,6 +843,7 @@ fn solve_component(
                 .as_ref()
                 .and_then(|p| p.bind(&f.body, &params, &shared));
             scheme.error_lifts = conversions.remove(&now).unwrap_or_default();
+            scheme.live_variables = g.live_variables(root);
             scheme.callback_sources = g.callback_sources(&params);
             scheme.fresh_callbacks = g.fresh_callbacks(&params, &f.body);
             if params.values().any(|&id| g.is_arrow(id)) {
@@ -824,7 +914,7 @@ fn bind_parameter(
                     } else if head.kind() == K::ListPattern && primitive(d, ty).is_some() {
                         return Some(Err(super::super::mismatch(ty)));
                     } else {
-                        annotate_value(d, g, id, ty, true)?;
+                        annotate_scoped(d, g, id, ty, ValueSite::Parameter, variables)?;
                     }
                 }
                 if *optional_record {
@@ -958,21 +1048,117 @@ fn annotate_reference_value(g: &mut Graph, id: Id, ty: &Node, base: Option<Base>
 }
 
 fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool) -> Option<()> {
-    annotate_value_with_result(d, g, id, ty, input, false)
+    annotate_scoped(
+        d,
+        g,
+        id,
+        ty,
+        ValueSite::Ordinary(input),
+        &mut HashMap::new(),
+    )
 }
 
-fn annotate_value_with_result(
+#[derive(Clone, Copy)]
+enum ValueSite {
+    Ordinary(bool),
+    Parameter,
+    Result,
+    ResultPart,
+}
+
+impl ValueSite {
+    fn input(self) -> bool {
+        matches!(self, Self::Parameter | Self::Ordinary(true))
+    }
+
+    fn header(self) -> bool {
+        !matches!(self, Self::Ordinary(_))
+    }
+
+    fn component(self) -> Self {
+        match self {
+            Self::Result => Self::ResultPart,
+            other => other,
+        }
+    }
+}
+
+fn annotate_scoped(
     d: &Driver<'_>,
     g: &mut Graph,
     id: Id,
     ty: &Node,
-    input: bool,
-    named_result: bool,
+    site: ValueSite,
+    variables: &mut HashMap<String, Id>,
 ) -> Option<()> {
+    let input = site.input();
+    if site.header()
+        && let Some(key) = syntax::value_variable(ty)
+    {
+        let value = g.header_variable(variables, Some(key), input)?;
+        g.bind_named_value(id, value);
+        return Some(());
+    }
+    if site.header()
+        && let Some((path, key)) = d.open_collection(ty)
+    {
+        let leaf = g.header_variable(variables, key, input)?;
+        return data_fields::bind_collection(d, g, id, &path, leaf, input);
+    }
+    let scope = d.types_at(ty);
+    if let Some(declared) = scope.aliases.plain_at(ty) {
+        return annotate_scoped(d, g, id, &declared, site, variables);
+    }
+    if let Some(tags) = super::super::symbols::annotation(ty) {
+        return symbols::annotate(d, g, id, &tags, variables, input);
+    }
     if d.attached.kinds.annotation(d, ty) && !kinds::applied(ty) {
         let written = kinds::Term::read(d, ty).ok()?;
-        let mut vars = HashMap::new();
-        let target = g.term_port(d, &written, &mut vars, false, None)?;
+        // A first-order alias in an ordinary signature shares the same
+        // binders as the callback's endpoints, including rigid results.
+        let mut local = HashMap::new();
+        let vars = if site.header() { variables } else { &mut local };
+        // Bind the declared shape here just like a literal list or tuple
+        // annotation. Separate incoming and outgoing shapes would leave
+        // the projection with a fresh variable even for a fixed leaf.
+        if !written.higher_order(d) {
+            use kinds::{Constructor as C, Head as H};
+            match (&written.head, written.args.as_slice()) {
+                (H::Known(C::Enum(owner)), [item])
+                    if d.lib
+                        .option_tags()
+                        .is_some_and(|[just, _]| just.owner == *owner) =>
+                {
+                    let center = g.annotated_component(d, item, vars)?;
+                    g.annotate_variant(
+                        id,
+                        Head {
+                            owner: Nominal::Enum(*owner),
+                            name: d.types.enum_name(*owner).into(),
+                            layout: None,
+                        },
+                        center,
+                    );
+                    return Some(());
+                }
+                (H::Known(C::List), [item]) => {
+                    let center = g.annotated_component(d, item, vars)?;
+                    g.bind_list(id, center, input);
+                    g.set_container(id, ty);
+                    return Some(());
+                }
+                (H::Known(C::Tuple(n)), items) if *n == items.len() => {
+                    let mut fields = Product::new();
+                    for (i, item) in items.iter().enumerate() {
+                        fields.insert(Field::Index(i), g.annotated_component(d, item, vars)?);
+                    }
+                    g.product(id, fields, false);
+                    return Some(());
+                }
+                _ => {}
+            }
+        }
+        let target = g.term_port(d, &written, vars, false, None)?;
         g.flow(id, target);
         // The explicitly annotated nominal parameters are also the
         // view exported for alternatives without a payload witness.
@@ -980,7 +1166,7 @@ fn annotate_value_with_result(
             || matches!(written.head, kinds::Head::Known(kinds::Constructor::Enum(i))
             if d.attached.kinds.enum_fields.contains_key(&i))
         {
-            let supplied = g.term_port(d, &written, &mut vars, true, None)?;
+            let supplied = g.term_port(d, &written, vars, true, None)?;
             g.flow(supplied, id);
         }
         return Some(());
@@ -999,12 +1185,12 @@ fn annotate_value_with_result(
         } else if !syntax::comma(&group) && group.children().count() == 1 {
             // A grouping does not introduce a different final-result
             // value. Only tuple components below have their own ports.
-            annotate_value_with_result(d, g, id, &group.first_child()?, input, named_result)?;
+            annotate_scoped(d, g, id, &group.first_child()?, site, variables)?;
         } else {
             let mut items = Product::new();
             for (index, component) in group.children().enumerate() {
                 let port = g.port();
-                annotate_value(d, g, port, &component, input)?;
+                annotate_scoped(d, g, port, &component, site.component(), variables)?;
                 items.insert(Field::Index(index), port);
             }
             // An annotation demands all indices, including on a parameter
@@ -1016,8 +1202,7 @@ fn annotate_value_with_result(
             });
             g.product(id, items, false);
         }
-    } else if let Some(bound) = d
-        .types_at(ty)
+    } else if let Some(bound) = scope
         .aliases
         .ordinary_scalar_annotation_at(ty)
         .and_then(scalar_alias_bound)
@@ -1032,17 +1217,16 @@ fn annotate_value_with_result(
         g.demand_site(d, id, bound, ty, OriginKind::TypeAnnotation);
     } else if let Some((_, base)) = d.reference_annotation(ty) {
         annotate_reference_value(g, id, ty, Some(base));
-    } else if let Some(group) = d
-        .types_at(ty)
+    } else if let Some(group) = scope
         .aliases
         .record(ty, false)
         .or_else(|| one(ty, K::NamedRecordType).ok())
     {
-        products::annotate(d, g, id, group, input)?;
+        products::annotate(d, g, id, group, site, variables)?;
     } else if ty.first_child().is_none()
         && type_name == Some("range")
         && d.lib.standard_entry
-        && d.types_at(ty).owner("range") == d.lib.exports.owner("range")
+        && scope.owner("range") == d.lib.exports.owner("range")
     {
         g.annotate(id, Bound::RANGE);
     } else if let Some((head, arg)) = enums::unary_annotation(d, ty) {
@@ -1061,7 +1245,7 @@ fn annotate_value_with_result(
             }
             owner
         } else {
-            d.types_at(ty).owner(name)
+            scope.owner(name)
         }
         && d.types.layout(owner).0 == parts.clone().count()
         && parts.clone().all(|p| p.kind() == K::TypeApplyArgument)
@@ -1091,7 +1275,15 @@ fn annotate_value_with_result(
         g.set_container(id, ty);
     } else if let Ok(arg) = d.annotation_list_argument(ty) {
         let center = g.port();
-        annotate_value(d, g, center, &one(&arg, K::TypeExpression).ok()?, input)?;
+        let item = one(&arg, K::TypeExpression).ok()?;
+        annotate_scoped(d, g, center, &item, site.component(), variables)?;
+        if let Some(Nominal::Enum(owner) | Nominal::MultiEnum(owner)) =
+            g.declared_head(center).map(|h| &h.owner)
+            && d.types.layout(*owner).0 != 0
+            && !d.covariant_enum(*owner)
+        {
+            g.enum_lists.push((ty.clone(), *owner));
+        }
         g.bind_list(id, center, input);
         g.set_container(id, ty);
     } else if let Some(closed) = d.attached.closed_structure(ty, d.link) {
@@ -1134,6 +1326,14 @@ fn annotate_value_with_result(
         }
         let structure = d.shapes.get(name)?.receiver(name, layout);
         annotate_structure(g, id, structure, &mut HashMap::new());
+    } else if type_name.is_some()
+        && ty
+            .children()
+            .all(|n| matches!(n.kind(), K::BracketRow | K::TypePathTail))
+        && let Some(head) = errors::head(d, ty)
+    {
+        let item = g.literal(Bound::NEVER);
+        g.annotate_variant(id, head, item);
     } else if parts.peek().is_some_and(|p| p.kind() == K::TypePathTail) {
         let (module, leaf) = linked::member(type_name?.to_owned(), parts.next()?, parts).ok()?;
         let name = format!("{module}::{}", identifier(&leaf).ok()?);
@@ -1149,13 +1349,7 @@ fn annotate_value_with_result(
         g.flow(id, demand);
     } else if parts.peek().is_none()
         && let Some(name) = type_name
-        && let Some(head) = errors::head(d, name, ty)
-    {
-        let item = g.literal(Bound::NEVER);
-        g.annotate_variant(id, head, item);
-    } else if parts.peek().is_none()
-        && let Some(name) = type_name
-        && let Some(key) = text::opaque(d.bundled.annotation(name, ty))
+        && let Some(key) = text::opaque(d.annotated_layout(ty, name))
     {
         let demand = products::opaque(g, key, false);
         g.flow(id, demand);
@@ -1164,10 +1358,10 @@ fn annotate_value_with_result(
         && let Some(layout) = d
             .attached
             .layouts
-            .get(d.bundled.annotation(name, ty))
+            .get(d.annotated_layout(ty, name))
             .filter(|l| l.arity == 0)
     {
-        let name = d.bundled.annotation(name, ty);
+        let name = d.annotated_layout(ty, name);
         let args = g.port();
         g.product(args, Product::new(), false);
         let head = Head {
@@ -1176,7 +1370,15 @@ fn annotate_value_with_result(
             layout: Some(layout.clone()),
         };
         g.annotate_variant(id, head, args);
-    } else if named_result && explicit_bottom_result(d, ty) {
+    } else if let Some((term, layout)) = d.applied_record_term(ty)
+        && (layout.has_invariant_arguments() || !d.casts.is_empty())
+    {
+        // Nested and recursive fields do not fit the scalar-only closed_structure
+        // path. Their storage constrains the caller even without casts.
+        g.annotate_structure(d, id, &term)?;
+    } else if scope.top_annotation(ty) {
+        g.annotate_top(id);
+    } else if matches!(site, ValueSite::Result) && explicit_bottom_result(d, ty) {
         // §4.1. Only after ordinary alias and nominal resolution, put
         // the written bottom cap on the final result. The absence of
         // an annotation still has no upper bound; latent rows are unchanged.
@@ -1193,6 +1395,35 @@ fn annotate_value_with_result(
     Some(())
 }
 
+// A stored arrow has the same value checks inside a structural tag and
+// on an ordinary binding. Its latent row is not emitted by storage.
+fn stored_arrow_port(d: &Driver<'_>, g: &mut Graph, ty: &Node, cb: Callback) -> Option<Id> {
+    let (input_site, output_site, result_site) = d.stored_arrow_sites(ty)?;
+    let mut endpoint = |ty, site: &Node| {
+        let id = g.port();
+        match ty {
+            Payload::Top => g.annotate_top(id),
+            Payload::Scalar(bound) => {
+                g.annotate(id, bound);
+                g.demand_site(d, id, bound, site, OriginKind::TypeAnnotation);
+            }
+            _ => return None,
+        }
+        Some(id)
+    };
+    let arg = endpoint(cb.input?, &input_site)?;
+    let result = endpoint(cb.output?, &output_site)?;
+    let row = g.row();
+    let declared = g.arrow(arg, result, row);
+    g.callable(declared);
+    g.binding_arrows.push(ty.clone());
+    if !matches!(cb.grant.permission, Permission::Hidden | Permission::Glob) {
+        let site = annotation(&result_site)?;
+        g.binding_arrow_rows.push((row, site, cb.grant.permission));
+    }
+    Some(declared)
+}
+
 fn annotate_parameter(
     d: &Driver<'_>,
     g: &mut Graph,
@@ -1200,6 +1431,10 @@ fn annotate_parameter(
     ty: &Node,
     variables: &mut HashMap<String, Id>,
 ) -> Option<Check<()>> {
+    if let Some(tags) = super::super::symbols::annotation(ty) {
+        symbols::annotate(d, g, id, &tags, variables, true)?;
+        return Some(Ok(()));
+    }
     if d.attached.kinds.annotation(d, ty)
         && kinds::applied(ty)
         && !ty
@@ -1231,6 +1466,7 @@ fn annotate_parameter(
             products::annotate_endpoint(d, g, f.output, output, true)?;
         }
         if !matches!(cb.grant.permission, Permission::Hidden) {
+            g.callback_rows.insert(f.latent);
             g.grants.insert(f.latent, cb.grant);
         }
     } else if let Some(row) = annotation(ty) {
@@ -1239,12 +1475,7 @@ fn annotate_parameter(
             Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
             Err(e) => return Some(Err(e)),
         };
-        if let Some(key) = syntax::value_variable(ty) {
-            let shared = *variables.entry(key).or_insert_with(|| g.port());
-            g.bind_named_value(id, shared);
-        } else {
-            annotate_value(d, g, id, ty, true)?;
-        }
+        annotate_scoped(d, g, id, ty, ValueSite::Parameter, variables)?;
         let r = g.row();
         g.computations.insert(id, r);
         g.grants.insert(r, grant);
@@ -1256,12 +1487,6 @@ fn annotate_parameter(
         };
         g.bind_list(id, center, true);
         g.set_container(id, ty);
-    } else if let Some((path, key)) = d.open_collection(ty) {
-        let leaf = match key {
-            Some(name) => *variables.entry(name).or_insert_with(|| g.port()),
-            None => g.port(),
-        };
-        data_fields::bind_collection(d, g, id, &path, leaf, true)?;
     } else if let Some((row, base)) = d.reference_annotation(ty) {
         let (_, latent) = g.annotate_reference(id, Some(base));
         if let Some(row) = row {
@@ -1274,7 +1499,7 @@ fn annotate_parameter(
     } else if let Some(structure) = d.open_structure(ty) {
         annotate_structure(g, id, structure, variables);
     } else {
-        annotate_value(d, g, id, ty, true)?;
+        annotate_scoped(d, g, id, ty, ValueSite::Parameter, variables)?;
     }
     Some(Ok(()))
 }
@@ -1319,12 +1544,11 @@ fn result_bound(d: &Driver<'_>, ty: &Node) -> Option<Option<Bound>> {
     if name == "_" {
         return Some(None);
     }
-    if d.types_at(ty).aliases.canonical_at(ty, &name) == "unit" {
+    let scope = d.types_at(ty);
+    if scope.aliases.canonical_at(ty, &name) == "unit" {
         return Some(Some(Bound::UNIT));
     }
-    Some(Some(Bound::scalar(
-        d.types_at(ty).aliases.primitive_at(ty, &name)?,
-    )))
+    Some(Some(Bound::scalar(scope.aliases.primitive_at(ty, &name)?)))
 }
 
 fn list_item(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
@@ -1356,22 +1580,19 @@ fn primitive(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
     {
         return Some(Bound::scalar(Base::Str));
     }
-    if d.types_at(ty).aliases.unit(ty) {
+    let scope = d.types_at(ty);
+    if scope.aliases.unit(ty) {
         return Some(Bound::UNIT);
     }
     if ty.first_child().is_some() || spellings(&ty.green()).count() != 1 {
         return None;
     }
     let name = identifier(ty).ok()?;
-    if name == "range"
-        && d.lib.standard_entry
-        && d.types_at(ty).owner(&name) == d.lib.exports.owner("range")
+    if name == "range" && d.lib.standard_entry && scope.owner(&name) == d.lib.exports.owner("range")
     {
         return Some(Bound::RANGE);
     }
-    Some(Bound::scalar(
-        d.types_at(ty).aliases.primitive_at(ty, &name)?,
-    ))
+    Some(Bound::scalar(scope.aliases.primitive_at(ty, &name)?))
 }
 
 enum Reference<'a> {
@@ -1450,14 +1671,22 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 {
                     return Some(Reference::Port(self.g.numeric(f)));
                 }
+                // A type visible in annotations need not export its
+                // constructor. Check even a dormant, uncalled function.
                 if !self.d.lib.exports.opens_constructor(name)
                     && !self.d.lib.escapes.handlers.contains_key(name)
-                    && !self.d.shapes.contains_key(name)
+                    && !self
+                        .d
+                        .shapes
+                        .contains_key(self.d.bundled.annotation(name, site))
                 {
                     let missing = self
                         .d
                         .locate(site, error(site, Cause::Unknown(name.into())));
-                    if self.position.is_some() && self.d.link.is_some_and(|l| !l.flat) {
+                    let owner = self.d.annotated_layout(site, name);
+                    if !self.d.bundled.visible(owner, site)
+                        || self.position.is_some() && self.d.link.is_some_and(|l| !l.flat)
+                    {
                         self.schedule.invalid = Some(missing);
                     } else {
                         self.schedule.missing.get_or_insert(missing);
@@ -1513,15 +1742,21 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn expr(&mut self, n: &Node, now: Id) -> Option<Id> {
+        self.expr_with(n, |source| source.expression(n, now))
+    }
+
+    fn expr_with(&mut self, n: &Node, collect: impl FnOnce(&mut Self) -> Option<Id>) -> Option<Id> {
         self.g.erase_source_closure(n);
-        let id = self.expression(n, now)?;
+        let id = collect(self)?;
         if self.g.source_closures_enabled() {
             if n.kind() == K::LambdaExpression || self.member_value(self.params, n) {
                 self.g.record_source_closure(n, n);
-            } else if matches!(
-                n.kind(),
-                K::OperatorChain | K::ParenthesizedExpression | K::MlArgument
-            ) && !(n.kind() == K::ParenthesizedExpression && syntax::comma(n))
+            } else if self.g.has_source_closures()
+                && matches!(
+                    n.kind(),
+                    K::OperatorChain | K::ParenthesizedExpression | K::MlArgument
+                )
+                && !(n.kind() == K::ParenthesizedExpression && syntax::comma(n))
                 && let Ok(child) = single(n)
                 && let Some(producer) = self.g.source_closure(&child)
             {
@@ -1530,9 +1765,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
         #[cfg(test)]
         events::literal(self.g, n);
-        self.g.producer_site(id, n);
-        self.g.empty_site(id, n);
-        self.g.representation_site(id, n);
+        self.g.expression_site(id, n);
         Some(id)
     }
 
@@ -1609,10 +1842,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 site.lambda_inputs.push(scope.clone());
             }
         }
+        self.g.settle(output);
         self.g.column_lambda(n, supplied, &params, output, env);
         for (input, row) in params.into_iter().rev() {
             output = self.g.arrow(input, output, row);
             self.g.lambda_parameter(output);
+        }
+        if body.kind() == K::BlockDocumentExpression {
+            self.g.mark_block_document(output);
         }
         if track {
             self.g.end_lambda(output, n);
@@ -1626,20 +1863,24 @@ impl<'a, 'lib> Source<'a, 'lib> {
             K::InlineDocumentExpression | K::BlockDocumentExpression | K::Manuscript => {
                 self.quoted(n, now)
             }
-            K::BracedStatementBlockExpression if syntax::record_literal(n) => self.record(n, now),
+            K::BracedStatementBlockExpression if syntax::record_literal(n) => {
+                self.record(n, now, false)
+            }
             K::IndentedStatementBlock | K::BracedStatementBlockExpression => self.block(n, now),
             K::CatchExpression => self.catch(n, now),
             K::CaseExpression => self.case(n, now),
+            K::SymbolExpression => self.construct_symbol(n, &[], now),
             K::ForStatement => self.for_in(n, now),
             K::OperatorChain => self.chain(n, now),
             K::ParenthesizedExpression => self.parens(n, now),
             K::ListExpression => {
-                if n.first_child().is_none() {
+                let mut items = n.children().peekable();
+                if items.peek().is_none() {
                     return Some(self.g.empty_literal());
                 }
-                let center = self.g.port();
+                let center = self.g.literal_center();
                 let mut exit = None;
-                for item in n.children() {
+                for item in items {
                     // §3.2. Fold contributes a lower bound to a fresh
                     // center, never an equality with the source list.
                     let value = if item.kind() == K::ListExpressionSpreadItem {
@@ -1652,17 +1893,40 @@ impl<'a, 'lib> Source<'a, 'lib> {
                         exit = exit.or(leaves);
                         value
                     };
-                    self.g.flow(value, center);
+                    if item.kind() == K::ListExpressionSpreadItem {
+                        self.g.flow(value, center);
+                    } else {
+                        self.g.construction_element(value, center, &item);
+                    }
                 }
                 let id = self.g.sequence(center, true, Container::Literal);
+                if self.d.may_use_any {
+                    self.g.list_constructions.push((n.clone(), id));
+                }
                 self.note_strict_exit(id, n, exit);
                 Some(id)
+            }
+            K::RuleExpression | K::RuleLiteral => {
+                let plan = self
+                    .d
+                    .resolve_rule(n, &|name, site| {
+                        if self.params.contains_key(name) {
+                            return Ok(rule::Piece::Call(name.to_owned(), site.clone(), None));
+                        }
+                        self.d.parser_reference(
+                            name,
+                            site,
+                            self.d.global_at(self.position, name, site)?.cloned(),
+                        )
+                    })
+                    .ok()?;
+                self.parser_plan(plan, n)
             }
             K::LambdaExpression => self.lambda_from(n, 0, None),
             K::MlArgument => self.expr(&single(n).ok()?, now),
             K::YmListMarker => self.g.constant(&super::super::render::list_info(n)?),
-            K::IntegerLiteral => Some(self.g.literal(Bound::scalar(Base::Int))),
-            K::FloatLiteral => Some(self.g.literal(Bound::scalar(Base::Float))),
+            K::IntegerLiteral => Some(self.g.number(Base::Int)),
+            K::FloatLiteral => Some(self.g.number(Base::Float)),
             K::StringLiteral => {
                 if n.children().any(|p| p.kind() == K::StringInterpolation) {
                     use super::super::super::{format, message::Part};
@@ -1954,7 +2218,19 @@ impl<'a, 'lib> Source<'a, 'lib> {
                         .map(|n| n.kind())
                         .eq([K::IdentifierPattern])
                 {
-                    template.capture_port(s.g)
+                    let port = template.capture_port(s.g);
+                    if let Some(node) = &bare
+                        && node.kind() == K::LambdaExpression
+                        && lambda::parameters(node).count() == 1
+                    {
+                        let refs = s.d.lambda_references.get(s.d.link, node);
+                        let names = refs
+                            .iter()
+                            .filter(|t| bindings::local_name(t))
+                            .map(|t| t.text());
+                        s.g.captured_reply(node, port, s.params, names);
+                    }
+                    port
                 } else {
                     template.instantiate(s.g)
                 };
@@ -1974,7 +2250,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     Field::Index(_) => true,
                 }
         }) {
-            self.g.field_uses.entry(id).or_default();
+            self.g
+                .field_uses
+                .entry(id)
+                .or_insert_with(|| graph::FieldUses {
+                    projection: self.dots.len() - 1,
+                    reads: Vec::new(),
+                });
         }
         self.g.bind_value(id);
         if let Some(head) = head
@@ -2017,6 +2299,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             return Some(());
         }
+        let id = self.g.alias(id);
         // §4.7. Only a bare [] or its alias can supply a new
         // center at each use. A call returning [] is expansive.
         if let Some(head) = bare
@@ -2041,6 +2324,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             bindings.push((item.text_range(), bound));
         }
         members::binding(self.d, self.g, &pattern, env);
+        self.local_values(&pattern, env);
         self.defaults(&defaults)?;
         Some(())
     }
@@ -2051,39 +2335,88 @@ impl<'a, 'lib> Source<'a, 'lib> {
         {
             return Some(*k);
         }
-        if matches!(name, "true" | "false") {
+        if site.kind() != K::InfixOperatorUse && matches!(name, "true" | "false") {
             #[cfg(test)]
             events::bit(self.g, name == "true");
             return Some(self.g.literal(Bound::scalar(Base::Bool)));
         }
-        if let Some(p) = self.params.get(name) {
-            self.g.mention(name, *p);
-            if let Some(local) = self.g.locals.get(p).cloned() {
-                if local.lambda_value && local.applied == 0 {
-                    self.g.record_source_closure(site, site);
-                }
-                return Some(local.instantiate_at(self.g, Some(site)));
-            }
-            if self.g.field_uses.contains_key(p) {
-                let use_site = self.g.port();
-                self.g.field_uses.get_mut(p)?.push(use_site);
-                return Some(use_site);
-            }
-            if self.g.general_empty.contains(p) {
-                return Some(self.g.empty_literal());
-            }
-            if let Some(&r) = self.g.computations.get(p) {
-                self.g.include(r, now);
-                return Some(self.g.forced_value(*p));
-            }
-            #[cfg(test)]
-            events::read(self.g, *p);
-            return Some(self.g.reference(*p));
+        if let Some(&p) = self.params.get(name) {
+            return self.local_name(name, p, site, now);
         }
-        match self.resolve(name, site)? {
-            Reference::Global(v) => self.global(v, Some(site)),
-            Reference::Port(f) => Some(f),
+        let id = match self.resolve(name, site)? {
+            Reference::Global(v) => self.global(v, Some(site))?,
+            Reference::Port(f) => f,
+        };
+        self.read_global(site, id);
+        Some(id)
+    }
+
+    fn local_name(&mut self, name: &str, p: Id, site: &Node, now: Id) -> Option<Id> {
+        self.g.mention(name, p);
+        self.g.read_local(site);
+        if let Some(local) = self.g.locals.get(&p).cloned() {
+            let before = self.g.operators.len();
+            let opened = local.instantiate_at(self.g, Some(site));
+            // The slot numbering belongs to the complete closure. A
+            // stored partial already carries a supplied value prefix.
+            if local.lambda_value && local.applied == 0 {
+                self.g.record_source_closure(site, site);
+                self.g
+                    .operator_call(before, site, arithmetic::Site::Lexical);
+            }
+            return Some(opened);
         }
+        if self.g.field_uses.contains_key(&p) {
+            let use_site = self.g.port();
+            self.g.field_uses.get_mut(&p)?.reads.push(use_site);
+            return Some(use_site);
+        }
+        if self.g.general_empty.contains(&p) {
+            return Some(self.g.empty_literal());
+        }
+        if let Some(&r) = self.g.computations.get(&p) {
+            self.g.include(r, now);
+            return Some(self.g.forced_value(p));
+        }
+        #[cfg(test)]
+        events::read(self.g, p);
+        Some(self.g.reference(p))
+    }
+
+    fn read_global(&mut self, site: &Node, id: Id) {
+        if self.g.has_casts()
+            && site
+                .next_sibling()
+                .is_none_or(|next| next.kind() != K::PathTail)
+            && let Ok(name) = identifier(site)
+            && let Ok(Some((_, Some(key)))) = self.d.global_entry(self.position, &name, site)
+        {
+            self.g.read_global(key.to_owned(), site, id);
+        }
+    }
+
+    // A value that another file can read has uses outside this one.
+    fn declared_values(&mut self, item: &Node, pattern: &Node, ports: &HashMap<String, Id>) {
+        let Some(at) = self
+            .position
+            .and_then(|i| self.d.link.map(|link| link.at(i)))
+        else {
+            return;
+        };
+        self.g.name_values(pattern, ports, |name, _| {
+            Some(ambiguity::Name::Global(at.binding_key(name)))
+        });
+        if exports::public(item) {
+            for &port in ports.values() {
+                self.g.settle(port);
+            }
+        }
+    }
+
+    fn local_values(&mut self, pattern: &Node, ports: &HashMap<String, Id>) {
+        self.g.name_values(pattern, ports, |_, head| {
+            Some(ambiguity::Name::Local(head.clone()))
+        });
     }
 
     fn global(&mut self, value: &Data, site: Option<&Node>) -> Option<Id> {
@@ -2103,6 +2436,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 .reference(self.g, self.locals, self.owner, f, site);
         }
         match value {
+            Data::Parser(rule) => self.parser_plan(rule::Plan::Static(rule.clone()), site?),
             Data::Operation(id, owner, head) => {
                 let (op, input, output) =
                     self.d.effects.catalog.strict_operation(*id, owner, head)?;
@@ -2156,37 +2490,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
         let cb = cb
             .map_err(|e| self.schedule.invalid = Some(self.d.locate(ty, e)))
             .ok()?;
-        let (Some(Payload::Scalar(input)), Some(Payload::Scalar(output))) = (cb.input, cb.output)
-        else {
-            return None;
-        };
-        let arg = self.g.port();
-        let result = self.g.port();
-        self.g.annotate(arg, input);
-        self.g.annotate(result, output);
-        let (input_site, output_site, result_site) = self.d.stored_arrow_sites(ty)?;
-        self.g
-            .demand_site(self.d, arg, input, &input_site, OriginKind::TypeAnnotation);
-        self.g.demand_site(
-            self.d,
-            result,
-            output,
-            &output_site,
-            OriginKind::TypeAnnotation,
-        );
-        let row = self.g.row();
-        let declared = self.g.arrow(arg, result, row);
-        self.g.callable(declared);
+        let declared = stored_arrow_port(self.d, self.g, ty, cb)?;
         // Ordinary flow handles the contravariant input and covariant
         // result/latent row. The annotation supplies no operations.
         self.g.flow(value, declared);
-        self.g.binding_arrows.push(ty.clone());
-        if !matches!(cb.grant.permission, Permission::Hidden | Permission::Glob) {
-            let site = annotation(&result_site)?;
-            self.g
-                .binding_arrow_rows
-                .push((row, site, cb.grant.permission));
-        }
         Some(declared)
     }
 
@@ -2204,6 +2511,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn chain(&mut self, n: &Node, now: Id) -> Option<Id> {
+        // A previous pass can already own the entire operand. Only reuse
+        // the syntax. Resolve its names, arguments and effects in this graph.
+        if let Some(chain) = self.d.chains.get(n)
+            && let expression::Chain::Application { nodes, .. } = &*chain
+        {
+            return self.chain_parts(n, nodes, now, false);
+        }
         let nodes: smallvec::SmallVec<[Node; 3]> = n.children().collect();
         if let [operand @ .., tail] = nodes.as_slice()
             && tail.kind() == K::WithBodyTail
@@ -2235,7 +2549,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
 
     fn chain_parts(&mut self, n: &Node, nodes: &[Node], now: Id, whole: bool) -> Option<Id> {
         if let Some((operand, ty)) = expression::ascription(nodes).ok()? {
-            let value = self.group(condition::parse(self.d.lib, operand, n).ok()?, now)?;
+            let value = self.group(
+                condition::parse_in(self.d.lib, self.d.link, operand, n).ok()?,
+                now,
+            )?;
             return self.ascribe(value, &ty);
         }
         if nodes.last().is_some_and(|t| t.kind() == K::AssignmentTail) {
@@ -2251,7 +2568,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
             if rest.first().and_then(labels::name).is_some() {
                 return None;
             }
-            let value = self.group(condition::parse(self.d.lib, rest, n).ok()?, now)?;
+            let value = self.group(
+                condition::parse_in(self.d.lib, self.d.link, rest, n).ok()?,
+                now,
+            )?;
             let key = (mark.parent, mark.op);
             let id = self.leave(key, value, now)?;
             if !n
@@ -2268,12 +2588,24 @@ impl<'a, 'lib> Source<'a, 'lib> {
             .iter()
             .any(|n| matches!(n.kind(), K::InfixOperatorUse | K::PrefixOperatorUse))
         {
-            return self.group(condition::parse(self.d.lib, nodes, n).ok()?, now);
+            return self.group(
+                condition::parse_in(self.d.lib, self.d.link, nodes, n).ok()?,
+                now,
+            );
         }
         if whole && !nodes.is_empty() {
             self.d.chains.operand(n, nodes);
         }
         self.operand(nodes, now)
+    }
+
+    fn lazy_argument(&mut self, f: Id, operand: Group<'_>, now: Id) -> Option<Id> {
+        let input = self.g.port();
+        self.g.require(input, Bound::UNIT);
+        let latent = self.g.row();
+        let output = self.group(operand, latent)?;
+        let thunk = self.g.arrow(input, output, latent);
+        Some(self.g.call(f, thunk, None, now))
     }
 
     fn group(&mut self, group: Group<'_>, now: Id) -> Option<Id> {
@@ -2299,6 +2631,21 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 };
                 Some(self.project(op, Field::Name(method), action, value, now))
             }
+            Group::Declared {
+                op,
+                lazy,
+                left,
+                right,
+            } => {
+                let f = self.name(tokens(op).next()?.text(), op, now)?;
+                if lazy {
+                    let f = self.lazy_argument(f, *left, now)?;
+                    self.lazy_argument(f, *right, now)
+                } else {
+                    let f = self.application(f, now, |s, r| s.group(*left, r))?;
+                    self.application(f, now, |s, r| s.group(*right, r))
+                }
+            }
             Group::Lazy(op, first, second) => {
                 let body = self.d.lib.lazy.body(op)?;
                 let mut f = {
@@ -2309,12 +2656,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     declaration.expr(&body, now)?
                 };
                 for operand in [Some(first), second].into_iter().flatten() {
-                    let input = self.g.port();
-                    self.g.require(input, Bound::UNIT);
-                    let latent = self.g.row();
-                    let output = self.group(*operand, latent)?;
-                    let thunk = self.g.arrow(input, output, latent);
-                    f = self.g.call(f, thunk, None, now);
+                    f = self.lazy_argument(f, *operand, now)?;
                 }
                 Some(f)
             }
@@ -2358,7 +2700,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let origin = right.first_node().clone();
                 let a = self.ordered(now, |s, row| s.comparison_operand(*left, op, row))?;
                 let b = self.ordered(now, |s, row| s.comparison_operand(*right, op, row))?;
-                self.infix_result(op, &origin, site, a, b, now)
+                let out = self.infix_result(op, &origin, site, a, b, now)?;
+                if op == Infix::Add
+                    && self.d.may_use_any
+                    && let Some(node) = origin.ancestors().find(|n| n.kind() == K::OperatorChain)
+                {
+                    self.g.list_constructions.push((node, out));
+                }
+                Some(out)
             }
             _ => None,
         }
@@ -2502,6 +2851,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn project(&mut self, field: &Node, key: Field, action: Id, value: Id, now: Id) -> Id {
         self.g.representation_site(value, field);
         let result = self.g.port();
+        self.g.await_method(result);
         self.dots.push(handler::Dot {
             owner: self.owner,
             site: (self.owner, field.text_range().start().into()),
@@ -2520,7 +2870,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn argument(&mut self, f: Id, tail: &Node, now: Id) -> Option<Id> {
         let node = single(tail).ok()?;
         let (value, row) = self.computation(|source, row| source.actual(&node, row))?;
-        let result = self.g.call_from_source(f, value, row, now, tail);
+        let input = self.g.constructor_argument(f, value, &node);
+        let result = self.g.call_from_source(f, input, row, now, tail);
         self.g.argument_site(f, &node);
         self.g.call_site(f, value, tail);
         Some(result)
@@ -2619,20 +2970,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             return None;
         };
+        self.read_global(head, f);
         // Report the argument's demands before the consuming call's
         // demands, just as for an inline operator. The dependency pass
         // still places associated results before their uses.
         let opened = self.g.operators.len() - before;
         if opened != 0 && matches!(value, Data::Function(_)) {
-            let offset = head.text_range().start().into();
-            for (slot, &(carrier, _, _)) in self.g.operators[before..].iter().enumerate() {
-                self.g
-                    .operator_sites
-                    .edit()
-                    .entry(carrier)
-                    .or_default()
-                    .push(arithmetic::Site::Call(offset, slot));
-            }
+            self.g.operator_call(before, head, arithmetic::Site::Call);
         }
         let result = if self.g.source_closures_enabled()
             && self.d.casts.is_empty()
@@ -2647,6 +2991,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             let parts: Vec<_> = parts.collect();
             let scope = bindings::values::Values {
                 driver: self.d,
+                position: self.position,
                 // An identifier can hide an earlier computation. Keep
                 // this evidence to directly supplied values, not known
                 // arrow shapes or the result of another call.
@@ -2717,6 +3062,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
 
     fn apply(&mut self, nodes: &[Node], now: Id) -> Option<Id> {
         let (head, rest) = nodes.split_first()?;
+        if head.kind() == K::SymbolExpression {
+            return self.construct_symbol(head, rest, now);
+        }
         if let Some(editor::Members::Argument { site, choices, .. }) = self.d.selections
             && site == head
             && rest.is_empty()
@@ -2780,18 +3128,21 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     }
                     return self.global_call(self.d.linked_value(&key)?, head, parts, now);
                 }
-            } else if !self.params.contains_key(name)
-                && !matches!(name, "true" | "false")
+            } else if !matches!(name, "true" | "false")
                 && self.marker.as_ref().is_none_or(|(m, _)| m != head)
             {
+                // The head is already decoded. Keep the expression sites and
+                // instantiate each read, but reuse the lexical lookup.
+                if let Some(&p) = self.params.get(name) {
+                    let f = self.expr_with(head, |source| source.local_name(name, p, head, now))?;
+                    return self.arguments(f, parts, now);
+                }
                 if let Some(link) = self.d.link
                     && link.imports_reference(self.position, name, head).ok()?
                 {
                     return self.reference_call(parts, now);
                 }
-                if let Some(link) = self.d.link
-                    && let Some(owner) = link.local_structure(self.position, name, head).ok()?
-                {
+                if let Some(owner) = self.d.local_constructor(self.position, name, head).ok()? {
                     return self.linked_shape_call(owner, parts, head, now);
                 }
                 if let Some(mark) = self.d.lib.escapes.handlers.get(name)
@@ -2850,7 +3201,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 }
                 return match self.resolve(name, head)? {
                     Reference::Global(value) => self.global_call(value, head, parts, now),
-                    Reference::Port(ctor) => self.arguments(ctor, parts, now),
+                    Reference::Port(f) => {
+                        self.read_global(head, f);
+                        self.arguments(f, parts, now)
+                    }
                 };
             }
         }
@@ -2860,6 +3214,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 return None;
             }
             let root = identifier(head).ok()?;
+            let first_tail = path.clone();
             let tails = std::iter::from_fn(|| parts.next_if(|p| p.kind() == K::PathTail));
             let (owner, path) = linked::member(root, path, tails).ok()?;
             let name = identifier(&path).ok()?;
@@ -2969,8 +3324,27 @@ impl<'a, 'lib> Source<'a, 'lib> {
             if let Some(value) = self.d.qualified(&owner, &name, head) {
                 return self.global_call(value, head, parts, now);
             }
-            if let Some(id) = self.d.types_at(head).owner(&owner) {
-                let key = self.d.types.constructor(id, &name)?;
+            if let Some(id) = self.d.types_at(head).owner(&owner)
+                && !self
+                    .d
+                    .effects
+                    .catalog
+                    .reference_operation(&owner, &name, head)
+            {
+                let Some(key) = self.d.types.constructor(id, &name) else {
+                    // Match qualified_head's diagnostic, not the final
+                    // path segment. Leave existing graph fallback for
+                    // higher-priority members and the built-in result.
+                    if matches!(self.d.types_at(head).family(&owner, head), Ok(Some(resolved)) if resolved == id)
+                        && !(owner == "result" && matches!(name.as_str(), "ok" | "err"))
+                        && self.d.effects.catalog.method(&owner, &name, head).is_none()
+                        && self.d.effects.catalog.helper(&owner, &name, head).is_none()
+                    {
+                        let issue = error(&first_tail, Cause::Unknown(name));
+                        self.schedule.invalid = Some(self.d.locate(&first_tail, issue));
+                    }
+                    return None;
+                };
                 if self.d.attached.variants.contains_key(&Tag::Enum(key)) {
                     return self.closed_variant(Tag::Enum(key), parts.collect(), now);
                 }
@@ -2981,11 +3355,28 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 return self.global_call(&method, head, parts, now);
             }
             let catalog = &self.d.effects.catalog;
-            if let Some(handler) = catalog.error_handler(&owner, &name) {
-                let callee = self.error_helper(handler, head)?;
+            if let Some(handler) = catalog.error_handler(&owner, &name, head) {
+                let callee = self.error_helper(handler)?;
                 return self.arguments(callee, parts, now);
             }
-            let Some(id) = catalog.operation(&owner, &name, head).ok()? else {
+            // Preserve the catalogue's missing-member and ambiguity
+            // diagnostics even if no call specializes this function.
+            // An unrelated namespace keeps the existing escape fallback.
+            let Some(id) = catalog
+                .operation(&owner, &name, head)
+                .map_err(|e| self.schedule.invalid = Some(self.d.locate(head, e)))
+                .ok()?
+            else {
+                // A definition component always includes its own header in
+                // locals. Standalone initializers and expressions have no
+                // component headers; their direct value checker already
+                // diagnoses a bad qualifier and retains its original span.
+                if !self.locals.is_empty()
+                    && let Some(issue) = self.d.alias_only_qualifier(&owner, head)
+                {
+                    self.schedule.invalid = Some(self.d.locate(head, issue));
+                    return None;
+                }
                 return self.escape_path(&owner, &name, parts, now);
             };
             let (op, input, output) = catalog.strict_operation(id, &owner, head)?;
@@ -3016,6 +3407,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 callbacks.demand(self.d, self.g, slot, x)?;
             } else if !matches!(input, Payload::Local(_) | Payload::Parameter(_)) {
                 self.require_payload(x, input)?;
+            }
+            if matches!(input, Payload::Local(_)) {
+                self.g.sent.push(x);
             }
             // §5.1. The caller chooses an independent instance at each
             // send. A matching reply is the original frozen value. A

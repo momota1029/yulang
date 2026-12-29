@@ -59,6 +59,20 @@ theorem same (b : Base) (v : Value) : fast b v = convert b v := by
     | _ => rfl
   | _ => cases v <;> rfl
 
+/-- §3.1, §4.6. Once the invariant element has a single representation,
+only the replacement needs conversion. An invalid index is handled by the
+bounds check before the update. -/
+theorem replace_iff {b : Base} {xs : List Value} {i : Nat}
+    (fixed : ∀ x ∈ xs, Value.kind x = b) (valid : i < xs.length) (v : Value) :
+    (∀ x ∈ xs.set i (fast b v), Value.kind x = b) ↔ v.kind.below b := by
+  rw [same, ← kind_iff]
+  constructor
+  · exact fun h => h _ (List.mem_set valid _)
+  · intro hv x hx
+    rcases List.mem_or_eq_of_mem_set hx with old | rfl
+    · exact fixed x old
+    · exact hv
+
 def selected (words : Words) (sites : List Nat) :=
   PackedDispatch.Rust.decideKey (PackedDispatch.aggregate words sites)
 

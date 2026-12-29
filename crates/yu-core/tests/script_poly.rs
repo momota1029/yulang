@@ -260,3 +260,24 @@ my second () = catch invoke (\_ -> ask::get()):
 (first(), second(), first())"#;
     assert_eq!(run(src).0, ["(10, 32, 10)"]);
 }
+
+#[test]
+fn a_shared_result_type_does_not_choose_the_returned_argument() {
+    let src = r#"our choose(flag:bool,x:'a,y:'a):'a = if flag: x else: y
+our second(x:'a,y:'a):'a = y
+choose true 1 2
+choose false "first" "second"
+second (true,1) (false,2)
+my pick = choose false
+pick {say 1; 3} {say 2; "x"}"#;
+    let (roots, output) = run(src);
+    assert_eq!(roots, ["1", r#""second""#, "(false, 2)", r#""x""#]);
+    assert_eq!(output, "1\n2\n");
+    for bad in [
+        "our fake(x:'a,y:'a):'a = 1",
+        "our fake(x:'a,y:'a,z:'b):'a = z",
+        "our second(x:'a,y:'a):'a = y\nmy n:int = second true 3",
+    ] {
+        assert_eq!(compile(bad).err().unwrap().cause, Cause::InconsistentTypes);
+    }
+}

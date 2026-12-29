@@ -103,6 +103,10 @@ my edge = drawing 12000 7000:
     my g = plot_area(pt(25,5500),pt(1025,6500),pt(1000000000000000,0),pt(1000000000000003,1))
     axes g
     paint pen(width=40, ink 0 97 112):graph g 3: \x -> 1.0
+    draw: polyline: samples 2 900 100: \x ->
+        draw: line(pt(x,2300),pt(x,2400))
+        pt(x, 2*x)
+    draw: arc(pt(9000,3500), 500, 20, -360)
 write_japanese(manuscript::get())
 
 ...
@@ -111,7 +115,10 @@ write_japanese(manuscript::get())
 """)
     subprocess.run([binary, "--html", main, html], check=True)
     [drawing] = drawings(html.read_text())
-    _, shaft, head, label, horizontal, vertical, graph = drawing
+    _, shaft, head, label, horizontal, vertical, graph, *marks, descending, turn = drawing
+    assert [p.get("d") for p in marks] == [f"M{x} 2300L{x} 2400" for x in (900, 500, 100)]
+    assert descending.get("d") == "M900 1800L500 1000L100 200"
+    assert turn.get("d").count("C") == 4
     assert shaft.get("d").startswith("M3000 3000L")
     assert 3000 < float(shaft.get("d").split("L")[1].split()[0]) < 4000
     assert head.get("d").startswith("M4000 3000L3590 ")
@@ -125,9 +132,59 @@ write_japanese(manuscript::get())
         assert isclose(x, 25 + 1000*i/3) and y == 5500
 
 
+def comparison(binary, folder):
+    main = folder / "comparison.yu"
+    html, pdf = main.with_suffix(".html"), main.with_suffix(".pdf")
+    source = (EXAMPLES / main.name).read_text()
+    main.write_text(source)
+    subprocess.run([binary, "--flow", main, pdf], check=True)
+    [page] = PdfReader(pdf).pages
+    assert all(s in page.extract_text() for s in ("高さ", "狭い曲線", "広い曲線"))
+    with editor(binary, ["--html", main, html]) as build:
+        def render(code):
+            main.write_text(code)
+            result = build()
+            assert result["ok"], result
+            [plot] = drawings(html.read_text())
+            labels = {label.text: label for label in plot.findall("text")}
+            assert labels["高さ"].get("transform").startswith("rotate(-90 ")
+            assert "0.5" in labels and "1" in labels and "1.0" not in labels
+            blue, orange, background, *keys = plot.findall("path")[-5:]
+            assert [k.get("stroke") for k in keys] == [blue.get("stroke"), orange.get("stroke")]
+            assert background.get("fill") == "#ffffff"
+            assert blue.get("d").count("L") == 100
+            return [item.get("d") for item in (blue, orange, background)]
+
+        initial = render(source)
+        # Only the blue series samples a shorter interval. The other
+        # curve keeps its endpoints and both margins.
+        short = render(source.replace("frame, -2, 2, 100", "frame, -1, 1, 100", 1))
+
+        def span(data):
+            points = data[1:].split("L")
+            return float(points[-1].split()[0]) - float(points[0].split()[0])
+
+        full = render(source.replace("frame, -2, 2, 100", "frame, -2.4, 2.4, 100", 1))
+        assert isclose(span(short[0]) * 2, span(initial[0]), abs_tol=0.01)
+        assert isclose(span(initial[0]) * 1.2, span(full[0]), abs_tol=0.01)
+        assert full[1:] == initial[1:] == short[1:]
+        good = html.read_text()
+        for limits in ("3, 4", "1, 1", "2, -2", "-3, 1"):
+            main.write_text(source.replace("frame, -2, 2,", "frame, " + limits + ",", 1))
+            bad = build()
+            assert not bad["ok"] and "plot domain must increase" in bad["error"], bad
+            assert html.read_text() == good
+        edit = render(source.replace("狭い曲線", "少し幅の狭い曲線"))
+        assert edit[:2] == initial[:2] and edit[2] != initial[2]
+        change = render(source.replace("-2.0 * square", "-3.0 * square"))
+        assert change[0] != initial[0] and change[1:] == initial[1:]
+        assert render(source) == initial
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         geometry(sys.argv[1], Path(directory))
         endpoints(sys.argv[1], Path(directory))
+        comparison(sys.argv[1], Path(directory))
         gallery(sys.argv[1], Path(directory))
     print("Checked fractional geometry, scopes, selectable labels, plotted revisions and recovery.")

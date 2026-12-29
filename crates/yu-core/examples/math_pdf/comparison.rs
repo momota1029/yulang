@@ -55,6 +55,7 @@ fn compare(fixture: &str, font_var: &str, log: &Path, count: usize) -> f64 {
         &text,
         &mut args,
         &[],
+        &[],
         false,
         &mut Timing::default(),
         None,

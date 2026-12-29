@@ -16,6 +16,12 @@ mod read_stream;
 mod system;
 #[cfg(not(target_family = "wasm"))]
 mod tcp;
+#[cfg(not(target_arch = "wasm32"))]
+mod text;
+#[cfg(not(target_family = "wasm"))]
+mod window;
+#[cfg(not(target_family = "wasm"))]
+pub use window::with_window_host;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Host {
@@ -65,6 +71,9 @@ impl Host {
                     crate::recursive::branch::handlers::SystemRequest::Process(..) => {
                         "std::io::process"
                     }
+                    crate::recursive::branch::handlers::SystemRequest::Http { .. } => {
+                        "std::io::http"
+                    }
                     crate::recursive::branch::handlers::SystemRequest::Environment(..) => {
                         "std::io::env"
                     }
@@ -111,6 +120,16 @@ impl Host {
             | RequestKind::Respond { .. }
             | RequestKind::NextConnection { .. } => Err(unavailable("std::io::net::server", site)),
             RequestKind::Shape(action, value) => shape(action, value).map(Response::Shape),
+            RequestKind::Window(command) => {
+                #[cfg(not(target_family = "wasm"))]
+                if self == Host::Native {
+                    return window::exchange(command, site)
+                        .map(|reply| Response::Window(reply.into()));
+                }
+                #[cfg(target_family = "wasm")]
+                let _ = command;
+                Err(unavailable("std::window::host::surface", site))
+            }
             RequestKind::Resource(path) => resource(path)
                 .map(Response::Resource)
                 .map_err(|message| RunError::Abort(message.into())),
@@ -449,9 +468,7 @@ impl Files {
         let name = match op {
             FileOp::ReadChunk => return Err(RunError::InvalidImage),
             FileOp::Load | FileOp::ReadAt => {
-                return Ok(Response::File(
-                    native.and_then(fs::read_to_string).map(|s| Some(s.into())),
-                ));
+                return Ok(Response::File(native.and_then(text::read).map(Some)));
             }
             FileOp::Store | FileOp::WriteAt => {
                 let value = text.ok_or(RunError::InvalidImage)?;

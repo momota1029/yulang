@@ -190,20 +190,21 @@ catch probe(): ask::get n,k -> k n"
     // A second request would escape the shallow handler.
     assert_eq!(compile(&src).run(&mut Vec::new(), 20).unwrap(), ["23"]);
     let lib = Prelude::standard().unwrap();
-    for bad in [
-        defs.replace("type eff=[ask]", "type eff=[]"),
-        defs.replace("twice+1", "false"),
-        defs.replace("type eff=[ask]", "type eff=[]")
-            .replace("twice+1", "1"),
+    let undeclared = || Cause::UndeclaredEffect("ask".into());
+    for (cause, bad) in [
+        (undeclared(), defs.replace("type eff=[ask]", "type eff=[]")),
+        (Cause::InconsistentTypes, defs.replace("twice+1", "false")),
+        (
+            undeclared(),
+            defs.replace("type eff=[ask]", "type eff=[]")
+                .replace("twice+1", "1"),
+        ),
     ] {
         assert_eq!(
             lib.compile_script(bad.clone().into()).err().unwrap().cause,
-            Cause::InconsistentTypes
+            cause
         );
-        assert_eq!(
-            lib.inspect_script(bad.into()).err().unwrap().cause,
-            Cause::InconsistentTypes
-        );
+        assert_eq!(lib.inspect_script(bad.into()).err().unwrap().cause, cause);
     }
 }
 
@@ -279,19 +280,169 @@ my inc n = n + 1
 #[test]
 fn callback_constraints_are_checked_in_unused_members_and_clients() {
     let lib = Prelude::standard().unwrap();
-    for src in [
-        format!("{VISIT}\nour bad () = b.visit 2"),
-        format!("{VISIT}\nour bad () = later b (\\_ -> true)"),
-        format!("{VISIT}\nour bad b = b.visit (\\x -> x + 1)"),
-        VISIT.replace("catch f(): ask::get(), k -> b.v", "f()"),
-        VISIT.replace("-> b.v", "-> k b.v"),
-        VISIT.replace("f():", "f 1:"),
+    let types = Cause::InconsistentTypes;
+    let effect = Cause::UndeclaredEffect("ask".into());
+    for (cause, src) in [
+        (&types, format!("{VISIT}\nour bad () = b.visit 2")),
+        (
+            &types,
+            format!("{VISIT}\nour bad () = later b (\\_ -> true)"),
+        ),
+        (
+            &types,
+            format!("{VISIT}\nour bad b = b.visit (\\x -> x + 1)"),
+        ),
+        (
+            &effect,
+            VISIT.replace("catch f(): ask::get(), k -> b.v", "f()"),
+        ),
+        (&effect, VISIT.replace("-> b.v", "-> k b.v")),
+        (&types, VISIT.replace("f():", "f 1:")),
     ] {
         for result in [
             lib.inspect_script(src.clone().into()).err(),
             lib.compile_script(src.clone().into()).err(),
         ] {
-            assert_eq!(result.expect(&src).cause, Cause::InconsistentTypes, "{src}");
+            assert_eq!(&result.expect(&src).cause, cause, "{src}");
         }
     }
+}
+
+#[test]
+fn unary_role_occurrences_share_the_parameter_without_an_associated_output() {
+    let src = "role Add 'a:
+    our a.add: 'a -> 'a
+impl Add int:
+    our x.add y = std::int::add x y
+pub twice x = x.add x
+my increment = (1).add
+(twice 4, increment 7)";
+    check(src, &[("twice", "'a -> 'a where 'a: Add")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 64).unwrap(), ["(8, 8)"]);
+    let src = "role Same 'v:
+    our v.keep: 'v
+    our v.matches: 'v -> bool
+impl Same int:
+    our x.keep = x
+    our x.matches y = x == y
+pub reflexive x = x.matches x
+((1).keep.matches 2, reflexive 3)";
+    check(src, &[("reflexive", "'a -> bool where 'a: Same")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 64).unwrap(),
+        ["(false, true)"]
+    );
+}
+
+#[test]
+fn a_receiver_argument_preserves_the_entire_nominal_or_list() {
+    let src = "role Carry 't:
+    our t.follow: 't -> 't
+struct holder 'a {v:'a}
+impl Carry (holder 'x):
+    our x.follow y = y
+impl Carry (list int):
+    our x.follow y = y
+my h = holder {v:7,}
+((h.follow (holder {v:9,})).v, [1].follow [2], [3].follow [])";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 64).unwrap(),
+        ["(9, [2], [])"]
+    );
+    let lib = Prelude::standard().unwrap();
+    for bad in [
+        src.replace("x.follow y = y\nimpl", "x.follow y = holder {v:1,}\nimpl"),
+        src.replace("x.follow y = y\nmy", "x.follow y = [true]\nmy"),
+        src.replace("[1].follow [2]", "[1].follow [true]"),
+    ] {
+        assert!(lib.compile_script(bad.as_str().into()).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn dormant_calls_and_unused_receiver_results_are_checked() {
+    let lib = Prelude::standard().unwrap();
+    let base = "role Join 't:
+    our t.mix: 't -> 't
+impl Join int:
+    our x.mix y = x";
+    for bad in [
+        format!("{base}\nmy bad () = (1).mix false"),
+        format!("{base}\nmy bad (): bool = (1).mix 2"),
+        base.replace("y = x", "y = false"),
+    ] {
+        for e in [
+            lib.inspect_script(bad.as_str().into()).err(),
+            lib.compile_script(bad.as_str().into()).err(),
+        ] {
+            assert_eq!(e.expect(&bad).cause, Cause::InconsistentTypes, "{bad}");
+        }
+    }
+}
+
+const ORDINARY_DEFAULT: &str = "role Eq 'a:
+    our a.eq: 'a -> bool
+    our a.ne b = not (a.eq b)";
+
+#[test]
+fn a_default_uses_the_chosen_impl_and_may_be_overridden() {
+    let src = format!(
+        "{ORDINARY_DEFAULT}
+impl Eq int:
+    our x.eq y = x == y
+impl Eq str:
+    our s.eq t = s == t
+    our s.ne t = false
+pub apart x y = x.ne y
+((1).ne 2, (1).ne 1, \"a\".ne \"b\")"
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["(true, false, false)"]
+    );
+    let src = "role Keep 'x:
+    our x.get = x.identity
+    our x.identity = x
+impl Keep int
+(7).get";
+    assert_eq!(compile(src).run(&mut Vec::new(), 64).unwrap(), ["7"]);
+}
+
+#[test]
+fn a_default_is_checked_without_impls_and_before_overrides() {
+    let lib = Prelude::standard().unwrap();
+    let base = format!("{ORDINARY_DEFAULT}\nimpl Eq int:\n    our x.eq y = x == y");
+    for bad in [
+        ORDINARY_DEFAULT.replace("a.eq b", "a.eq 3"),
+        ORDINARY_DEFAULT.replace("not (a.eq b)", "if a.eq b: a else: 3"),
+        format!(
+            "{}\n    our x.ne y = false",
+            base.replace("a.eq b", "a.eq 3")
+        ),
+        format!("{base}\n    our x.ne y = 7"),
+        format!("{base}\n    our x.ne y = y < \"wrong\""),
+        format!("{base}\n    our x.ne y =\n        say x\n        true"),
+        format!("{base}\n    our x.ne = false"),
+        format!("{base}\n    our x.ne y = true\n    our x.ne y = false"),
+        format!("{ORDINARY_DEFAULT}\nimpl Eq int"),
+    ] {
+        for e in [
+            lib.inspect_script(bad.as_str().into()).err(),
+            lib.compile_script(bad.as_str().into()).err(),
+        ] {
+            assert!(e.is_some(), "{bad}");
+        }
+    }
+}
+
+#[test]
+fn a_default_inherits_the_called_signature_even_for_a_pure_override() {
+    let src = "role Diff 'a:
+    our a.same: 'a -> [out] bool
+    our a.diff b = not (b.same a)
+impl Diff int:
+    our x.same y = true
+    our x.diff y = false
+pub test x = x.diff x";
+    check(src, &[("test", "'a -> [out] bool where 'a: Diff")]);
 }

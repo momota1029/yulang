@@ -300,3 +300,83 @@ say $n"#,
     );
     assert_eq!((stats.local_steps, stats.local_stops), (2, 1));
 }
+
+#[test]
+fn indexed_reads_follow_current_columns_and_preserve_snapshots() {
+    let stats = check(
+        r#"my select(keys:list float) =
+    my $ids:array int = [..(0..<320)]
+    my $out:array int = [..(10..<330)]
+    my old = $out
+    for i in 0..<320:
+        my a = $ids[i]
+        my b = $ids[319-i]
+        if keys[b] < keys[a]: &out[i] = b
+        else: &out[i] = a
+    say: ($out[0], $out[159], $out[160], $out[319], old[0], old[319])
+select: (0..<320).map: \i -> 1.0*i"#,
+        "(0, 159, 159, 0, 10, 329)\n",
+    );
+    assert_eq!((stats.local_steps, stats.local_stops), (320, 0));
+}
+
+#[test]
+fn a_failed_iteration_resumes_with_its_indexed_target_unwritten() {
+    let stats = check(
+        r#"my $a:array int = [..(4..<524)]
+my $b:array int = [..(1..<521)]
+my original = $b
+for i in 0..<520:
+    &b[i] = $a[i] + $b[i]
+    if i == 315: say i
+say: ($b[0], $b[315], $b[519], original[315])"#,
+        "315\n(5, 635, 1043, 316)\n",
+    );
+    assert_eq!((stats.local_steps, stats.local_stops), (315, 1));
+}
+
+#[test]
+fn cached_indexed_operands_recheck_cell_aliases_on_every_call() {
+    let stats = check(
+        r#"my update &src &dst =
+    for i in 1..<12:
+        &dst[i] = $src[i-1] + 2
+my $x:array int = [..(0..<12)]
+my $y:array int = [..(10..<22)]
+update &x &y
+say: ($x[11], $y[11])
+update &x &x
+say: ($x[2], $x[11])"#,
+        "(11, 12)\n(4, 22)\n",
+    );
+    assert_eq!((stats.local_steps, stats.local_stops), (11, 0));
+}
+
+#[test]
+fn range_suffix_keeps_its_origin_on_the_first_store() {
+    let stats = check(
+        r#"my xs:list int = [..(-2..<14)]
+my $a = case xs:
+    [_,..ys] -> ys
+    [] -> []
+my $b:array int = [..(2..<17)]
+my kept = $a
+for i in 0..<15:
+    &a[i] = $b[i] - $a[i]
+say: (xs[1], kept[14], $a[0], $a[14])"#,
+        "(-1, 13, 3, 3)\n",
+    );
+    assert_eq!((stats.local_steps, stats.local_stops), (15, 0));
+}
+
+#[test]
+fn conditional_statement_keeps_the_returned_tag_when_observed() {
+    check(
+        r#"my $n = 0
+for i in 0..<4:
+    my result = if i == 2: &n = $n+1
+    say result
+say $n"#,
+        "nil\nnil\njust ()\nnil\n1\n",
+    );
+}

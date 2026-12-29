@@ -1,7 +1,13 @@
-use super::{Cause, Diagnostic, K, Node, children, error, identifier, one, tokens, unsupported};
+use super::{
+    Cause, Diagnostic, K, Node, children, error, identifier, identifier_text, one, tokens,
+    unsupported,
+};
 use super::{acts::Act, fields::Structure};
 use crate::effect::nominal::{Decl, Key};
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 #[derive(Default)]
 pub(super) struct Scope {
@@ -11,6 +17,8 @@ pub(super) struct Scope {
     parent: Option<Arc<Scope>>,
     types: Vec<Arc<Definition>>,
     owners: HashMap<String, usize>,
+    // Names with distinct imported candidates. An error only when used.
+    ambiguous: HashSet<String>,
     pub(super) acts: HashMap<String, Act>,
     pub(super) structures: HashMap<String, Structure>,
     // None means two distinct glob candidates. Ambiguity is reported
@@ -84,6 +92,16 @@ impl Scope {
         self.declare_in(node, true)
     }
 
+    // Two modules can declare the same name. Register the key here. The
+    // table of each module gives it the names that are written there.
+    pub(super) fn declare_linked_enum(
+        &mut self,
+        node: &Node,
+        key: String,
+    ) -> Result<(), Diagnostic> {
+        self.declare_as(node, true, key)
+    }
+
     fn declare_in(&mut self, node: &Node, script: bool) -> Result<(), Diagnostic> {
         if node.kind() == K::UseDeclaration {
             return self.import(node);
@@ -99,10 +117,14 @@ impl Scope {
             self.acts.insert(name, act);
             return Ok(());
         }
+        self.declare_as(node, script, identifier(node)?)
+    }
+
+    fn declare_as(&mut self, node: &Node, script: bool, key: String) -> Result<(), Diagnostic> {
         let name = identifier(node)?;
-        if self.owners.contains_key(&name)
-            || self.structures.contains_key(&name)
-            || self.acts.contains_key(&name)
+        if self.owners.contains_key(&key)
+            || self.structures.contains_key(&key)
+            || self.acts.contains_key(&key)
         {
             return Err(error(node, Cause::Duplicate(name)));
         }
@@ -203,8 +225,7 @@ impl Scope {
         if layout.is_empty() {
             return Err(unsupported(node));
         }
-        self.owners
-            .insert(name.clone(), self.offset() + self.types.len());
+        self.owners.insert(key, self.offset() + self.types.len());
         self.types.push(Arc::new(Definition {
             name,
             parameters: {
@@ -239,6 +260,7 @@ impl Scope {
             aliases: self.aliases.clone(),
             types: self.types.clone(),
             owners: self.owners.clone(),
+            ambiguous: self.ambiguous.clone(),
             open: self.open.clone(),
             ..Self::default()
         }
@@ -343,6 +365,20 @@ impl Scope {
         }
     }
 
+    // Type names and junction values live in separate namespaces. A
+    // local nominal type or scalar alias still takes precedence (§4.1).
+    pub(super) fn top_annotation(&self, ty: &Node) -> bool {
+        ty.children().all(|part| part.kind() == K::BracketRow) && self.top_endpoint(ty)
+    }
+
+    // The input of an arrow shares a node with its tail. The endpoint
+    // reader has already checked that the head is a single atom.
+    pub(super) fn top_endpoint(&self, ty: &Node) -> bool {
+        super::spellings(&ty.green()).eq([(K::Identifier, "any")])
+            && !self.declared_type("any")
+            && !self.aliases.contains_at(ty, "any")
+    }
+
     pub(super) fn declared_type(&self, name: &str) -> bool {
         self.owners.contains_key(name)
             || self.structures.contains_key(name)
@@ -394,6 +430,32 @@ impl Scope {
 
     pub(super) fn import_enum_name(&mut self, name: &str, owner: usize) {
         self.owners.insert(name.to_owned(), owner);
+        self.ambiguous.remove(name);
+    }
+
+    pub(super) fn hide_enum_name(&mut self, name: &str) {
+        self.owners.remove(name);
+        self.ambiguous.remove(name);
+    }
+
+    pub(super) fn ambiguous_enum_name(&mut self, name: String) {
+        self.owners.remove(&name);
+        self.ambiguous.insert(name);
+    }
+
+    pub(super) fn enum_names(&self) -> impl Iterator<Item = &str> {
+        self.owners
+            .keys()
+            .chain(&self.ambiguous)
+            .map(String::as_str)
+    }
+
+    // The enum that qualifies a constructor.
+    pub(super) fn family(&self, name: &str, site: &Node) -> Result<Option<usize>, Diagnostic> {
+        if self.ambiguous.contains(name) {
+            return Err(error(site, Cause::Ambiguous(name.to_owned())));
+        }
+        Ok(self.owner(name))
     }
 
     pub(super) fn opens_constructor(&self, name: &str) -> bool {
@@ -405,27 +467,27 @@ impl Scope {
         base: &Node,
         tail: Option<&Node>,
     ) -> Result<Option<Key>, Diagnostic> {
-        let name = identifier(base)?;
+        let name = identifier_text(base)?;
         let Some(tail) = tail else {
             let found = self
                 .open
-                .get(&name)
-                .or_else(|| self.parent.as_ref()?.open.get(&name));
+                .get(name.as_ref())
+                .or_else(|| self.parent.as_ref()?.open.get(name.as_ref()));
             return match found {
                 None => Ok(None),
                 Some(Some(key)) => Ok(Some(*key)),
-                Some(None) => Err(error(base, Cause::Ambiguous(name))),
+                Some(None) => Err(error(base, Cause::Ambiguous(name.into_owned()))),
             };
         };
         let owner = self
             .owner(&name)
-            .ok_or_else(|| error(base, Cause::Unknown(name)))?;
-        let variant = identifier(tail)?;
+            .ok_or_else(|| error(base, Cause::Unknown(name.into_owned())))?;
+        let variant = identifier_text(tail)?;
         let tag = *self
             .def(owner)
             .tags
-            .get(&variant)
-            .ok_or_else(|| error(tail, Cause::Unknown(variant)))?;
+            .get(variant.as_ref())
+            .ok_or_else(|| error(tail, Cause::Unknown(variant.into_owned())))?;
         Ok(Some(Key { owner, tag }))
     }
 
@@ -437,6 +499,10 @@ impl Scope {
     pub(super) fn layout(&self, owner: usize) -> (usize, &[Option<usize>]) {
         let def = self.def(owner);
         (def.parameters.len(), &def.layout)
+    }
+
+    pub(super) fn enums(&self) -> std::ops::Range<usize> {
+        0..self.offset() + self.types.len()
     }
 
     pub(super) fn count(&self, owner: usize) -> usize {

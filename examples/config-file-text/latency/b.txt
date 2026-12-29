@@ -1,0 +1,12 @@
+GET /api/home took 13 ms
+GET /api/status took 74 ms
+GET /api/report took 118 ms
+GET /api/status took 45 ms
+GET /api/version took 8 ms
+GET /api/items took 39 ms
+GET /api/checkout took 41 ms
+GET /api/home took 27 ms
+GET /api/checkout took 28 ms
+GET /api/books took 11 ms
+GET /api/bad took unknown ms
+GET /assets/logo took 15 ms

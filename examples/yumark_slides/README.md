@@ -1,15 +1,15 @@
 # 一つの原稿から発表スライドを作る
 
 [main.yu](main.yu) は線分の中点から二次ベジエ曲線を作る二枚のスライド。
-図は `drawing` に渡す Yulang の関数で描き、幅と位置は `place` で決める。
+図は `drawing` に渡す Yuami の関数で描き、幅と位置は `place` で決める。
 リポジトリのルートで次を実行する。PDF と PPTX には論文と同じ書体が必要になる。
 `YUMARK_FONTS` を使う場合は Latin Modern Math、原ノ味明朝 Regular、原ノ味角ゴシック Medium のあるディレクトリを指定する。
 
 ```sh
-cargo build --release -p yu-core --features syntax,pdf --bin yulang
-target/release/yulang examples/yumark_slides/main.yu -o talk.pdf
-target/release/yulang examples/yumark_slides/main.yu -o talk.pptx
-target/release/yulang examples/yumark_slides/main.yu -o talk.tex
+cargo build --release -p yu-core --features syntax,pdf --bin yuami
+target/release/yuami examples/yumark_slides/main.yu -o talk.pdf
+target/release/yuami examples/yumark_slides/main.yu -o talk.pptx
+target/release/yuami examples/yumark_slides/main.yu -o talk.tex
 xelatex -no-shell-escape -halt-on-error talk.tex
 xelatex -no-shell-escape -halt-on-error talk.tex
 ```
@@ -71,7 +71,7 @@ PPTX出力では、図の部分だけをPNGに変換する。
 `wrap=true` なら余白も含めた枠全体を本文が避ける。名前には英数字、和文などの文字、
 空白、点、ハイフン、下線を使える。先頭の空白・点、パス、シンボリックリンクは使えない。
 
-- `yulang` は PDF と PPTX に画像を埋め込む。ネイティブ出力では一枚 16 MiB、
+- `yuami` は PDF と PPTX に画像を埋め込む。ネイティブ出力では一枚 16 MiB、
   ビットマップは各辺8,192 px、16,777,216画素まで。PDFの図は各辺1～8,192 ptとする。
   画像の合計は64 MiB、67,108,864画素まで。同じ名前は一度だけ数える。
 - beamer は `\includegraphics` で名前を参照する。別のフォルダへ書き出すときは、
@@ -130,19 +130,19 @@ TeX では各スライドが `frame`、図は TikZ、数式は LaTeX の式に�
 `_ -> [typography] rows` として、文字サイズを指定してから本文を組む。
 
 ```sh
-cargo build --release -p yu-core --features syntax,pdf --bin yulang --example yumark_canvas
-target/release/yulang examples/yumark_slides/beamer.yu -o talk.pptx
+cargo build --release -p yu-core --features syntax,pdf --bin yuami --example yumark_canvas
+target/release/yuami examples/yumark_slides/beamer.yu -o talk.pptx
 ```
 
 ### TeX の下書きを作る
 
 原稿があるディレクトリで `YUMARK_FONTS` を設定し、次を実行する。
-`YU` は Yulang リポジトリの絶対パスとする。
+`YU` は Yuami リポジトリの絶対パスとする。
 
 ```sh
 python3 "$YU/tools/yumark_beamer.py" talk.tex review.yu \
   --canvas "$YU/target/release/examples/yumark_canvas"
-"$YU/target/release/yulang" check-map talk.tex review.yu
+"$YU/target/release/yuami" check-map talk.tex review.yu
 ```
 
 `review.yu` と `review.yu.map.json` を新規作成する。既存のファイルは置き換えない。

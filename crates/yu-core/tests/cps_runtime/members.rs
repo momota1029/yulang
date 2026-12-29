@@ -82,6 +82,129 @@ say: f 9"#,
     );
 }
 
+// The machine keeps one conversion of the whole value per site. It may
+// decline any other combination, but must never compute another result.
+#[test]
+fn component_conversions_agree_with_the_script_unless_declined() {
+    let lib = Prelude::standard().unwrap();
+    for (body, expected) in [
+        ("my f(b:bool):int = if b: u else: u\nsay: f true", "7\n"),
+        ("my q:(int,str) = (u,\"a\")\nsay: q.0", "7\n"),
+        ("my f(p:(int,str)) = p.0\nsay: f (u,\"a\")", "7\n"),
+        ("my q:{x:int} = {x:u, y:1}\nsay: q.x", "7\n"),
+        ("my c:opt int = opt::just u\nsay: c", "just 7\n"),
+        (
+            "my h(f:int->int) = f 3\nmy g(n:int) = id {raw:n}\nsay: h g",
+            "3\n",
+        ),
+        (
+            "struct p {a:int, b:int}\nmy c = p {a:u, b:2}\nsay: c.a",
+            "7\n",
+        ),
+        (
+            "my f b = if b: (1,\"a\") else: 1\nsay: (f true, f false)",
+            "((1, a), 1)\n",
+        ),
+        (
+            "my f b = if b: u else: 1\nmy g b =\n    my x:int = f b\n    x\nsay: (g true, g false)",
+            "(7, 1)\n",
+        ),
+        (
+            "my f b = if b: u else: 1\nmy use_int(n:int) = n + 1\nsay: (use_int (f true), use_int (f false))",
+            "(8, 2)\n",
+        ),
+        (
+            "my f b = opt::just (if b: u else: 1)\nmy x:opt int = f true\nmy y:opt int = f false\nsay: (x, y)",
+            "(just 7, just 1)\n",
+        ),
+        (
+            "struct vec {x:int} with:\n    our a.plus(n:int) = a.x + n\nmy v = vec {x:100}\nsay: (v.plus u, v.plus 1)",
+            "(107, 101)\n",
+        ),
+        ("say: (2.add u, 7.eq u, 1.add 2)", "(9, true, 3)\n"),
+        (
+            "my f b = if b: u else: 1\nsay: ((f true).add 2, (f false).add 2, (f true).eq 7)",
+            "(9, 3, true)\n",
+        ),
+        (
+            "role Size 'a:\n    our a.size: int\nimpl Size int:\n    our a.size = a * 10\nmy f b = if b: u else: 1\nsay: ((f true).size, (f false).size)",
+            "(70, 10)\n",
+        ),
+    ] {
+        let src =
+            format!("struct id {{raw:int}}\ncast(x:id): int = x.raw\nmy u = id {{raw:7}}\n{body}");
+        let mut bytes = Vec::new();
+        lib.compile_script(src.clone().into())
+            .unwrap_or_else(|e| panic!("{src}: {e:?}"))
+            .run_with_host(&mut bytes, 65536, Host::Preview)
+            .unwrap();
+        assert_eq!(bytes, expected.as_bytes(), "{src}");
+        if let Ok(p) = lib.compile_cps_program_at(src.clone().into(), None) {
+            assert_eq!(p.run(65536).unwrap(), bytes, "{src}");
+        }
+    }
+}
+
+#[test]
+fn covariant_fixed_product_choices_agree_with_the_script() {
+    let source = include_str!("../fixtures/fixed-product-join.yu");
+    let (definitions, result) = source.trim_end().rsplit_once('\n').unwrap();
+    let source = format!("{definitions}\nsay: {result}");
+    check(
+        &source,
+        "3\n0\n4\n0\n((1,), (1, 2), (1, 2), (1,), (1,), (1, 2), (3,), (0, 1), (4,), (-1, 0), (1,), (1, 2))\n",
+    );
+    let lib = Prelude::standard().unwrap();
+    let bad = "our f b=if b: (1,) else:(1,2)\nour g b={my x:(int,int)=f b;2}\nsay 3";
+    let Err(yu_core::effect::nominal::syntax::script::cps::Error::Script(issue)) =
+        lib.compile_cps_program_at(bad.into(), None)
+    else {
+        panic!("dormant consumer must be rejected before translation");
+    };
+    assert!(matches!(
+        issue.cause,
+        yu_core::effect::nominal::syntax::Cause::Arity
+            | yu_core::effect::nominal::syntax::Cause::InconsistentTypes
+    ));
+}
+
+#[test]
+fn numeric_union_projection_is_checked_before_cps_translation() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        include_str!("../fixtures/missing-joined-position.yu"),
+        "our g b=(if b: (1,) else: (1,2)).1\nsay 3",
+    ] {
+        let Err(Error::Script(issue)) = lib.compile_cps_program_at(source.into(), None) else {
+            panic!("expected a written numeric projection error: {source}");
+        };
+        assert_eq!(issue.cause, Cause::InconsistentTypes);
+        assert_eq!(&source[issue.range], ".1");
+    }
+}
+
+#[test]
+fn closure_list_choice_preserves_branch_effects() {
+    check(
+        include_str!("../fixtures/closure-list-choice.yu"),
+        "41\n0\n",
+    );
+}
+
+#[test]
+fn one_function_accepts_converted_and_unconverted_arguments() {
+    check(
+        "struct id {raw:int}
+cast(x:id): int = x.raw
+my use_int(n:int) = n+1
+my ap x = use_int x
+say: ap 1
+say: ap (id {raw:7})",
+        "2\n8\n",
+    );
+}
+
 #[test]
 fn aliases_select_the_argument_representation() {
     check(
@@ -190,6 +313,19 @@ say: ok (wrap false)"#,
 }
 
 #[test]
+fn the_debug_of_a_mixed_value_follows_the_arm_that_ran() {
+    check(
+        r#"struct dot { x: int } derives Debug
+my pick n = if n == 0: dot {x:3} elsif n == 1: opt::just 1 elsif n == 2: "s" else: 4
+say: (pick 0).debug
+say: (pick 1).debug
+say: (pick 2).debug
+say: (pick 3).debug"#,
+        "dot { x: 3 }\nopt::just 1\n\"s\"\n4\n",
+    );
+}
+
+#[test]
 fn structural_views_project_and_convert_at_the_same_boundary() {
     check(
         r##"my f (x:{u:int,y:float})=x
@@ -231,6 +367,184 @@ my $q:rat=1
 &q=2
 say $q"##,
         "1.0\n2.0\n2/1\n",
+    );
+}
+
+#[test]
+fn nested_list_patterns_bind_the_selected_rows_after_writes() {
+    check(
+        r#"my $p:list {y:list {n:any,w:int},x:int}=[{y:[{n:1,w:5}],x:7}]
+my read p = case p: [{y:[{n,w}],x}] -> say (n,w+x), _ -> say "miss"
+for i in 0..<3: &p[0].y[0].n=($p[0].y[0].n,i)
+read $p
+&p[0].y=[]
+read $p
+&p[0].y=[{n:true,w:8}]
+read $p"#,
+        "((((1, 0), 1), 2), 12)\nmiss\n(true, 15)\n",
+    );
+}
+
+#[test]
+fn nested_index_writes_read_before_rhs_and_keep_live_siblings() {
+    check(
+        r#"my $p = {v:[{x:3,y:4},{x:5,y:6}],n:1,}
+my old = $p
+my &q = &p
+&q.v[{say "i"; 0}].x += {say "rhs"; &p.v[0].y=8; &p.n=5; 2}
+say old.v[0].x
+say $p.v[0].x
+say $p.v[0].y
+say $p.n"#,
+        "i\nrhs\n3\n5\n8\n5\n",
+    );
+    check(
+        r#"my $p = {v:[[1,2],[3,4]],n:1,}
+my $i = 0
+&p.v[{say "i"; $i}][{say "j"; &i=1; $i}] += {say "rhs"; &p.v=[[8,9],[3]]; 2}
+say $p.v"#,
+        "i\nj\nrhs\n[[8, 4], [3]]\n",
+    );
+    check(
+        r#"my $p = {v:[{x:[{t:3,u:4},{t:5,u:6}],y:3}],n:1,}
+my put &r = &r.v[0].x[1].t+=3
+put &p
+say $p.v[0].x[1].t"#,
+        "8\n",
+    );
+}
+
+#[test]
+fn nested_index_writes_keep_selected_and_custom_references() {
+    check(
+        r#"my $p = {v:[[1,2],[3,4]],n:1,}
+my $q = {v:[[1],[2,3]],n:2,}
+my &t = if $p.n==1: &p else: &q
+&t.v[0][1]+=5
+say $p.v
+say $q.v"#,
+        "[[1, 7], [3, 4]]\n[[1], [2, 3]]\n",
+    );
+    check(
+        r#"my $p = {v:[[1,2],[3,4]],n:1,}
+my &r = ref {run: \f -> {&p=f $p; &p=f $p}}
+&r.v[{say "i"; 0}][{say "j"; 1}]={say "rhs"; 8}
+say $p.v"#,
+        "i\nj\nrhs\n[[1, 8], [3, 4]]\n",
+    );
+    check(
+        r#"my $p=[{s:"abcd",x:3}]
+&p[0].s[1..<3]+="X"
+say $p[0].s"#,
+        "abcXd\n",
+    );
+}
+
+#[test]
+fn nested_dynamic_columns_keep_independent_layouts_during_writes() {
+    check(
+        r#"my $p:list {x:list (any,int),y:list {n:any,w:int},z:any}=[{x:[(2,3)],y:[{n:1,w:5}],z:"abc"}]
+my old = $p
+for i in 0..<3:
+    &p[0].x[0]=(($p[0].x[0].0,i),4)
+    &p[0].y[0].n=[$p[0].y[0].n,i]
+    &p[0].z=($p[0].z,i)
+say old[0]
+say $p[0]"#,
+        "{x: [(2, 3)], y: [{n: 1, w: 5}], z: \"abc\"}\n{x: [((((2, 0), 1), 2), 4)], y: [{n: [[[1, 0], 1], 2], w: 5}], z: (((\"abc\", 0), 1), 2)}\n",
+    );
+    check(
+        r#"my $p:list {v:list {n:any,x:int}}=[{v:[{n:7,x:1}],}]
+my put &r x = &r[0].v=x
+put &p []
+say $p[0].v
+put &p [{n:(1,true),x:8}]
+case $p[0].v: [{n,x},..tail] -> say (n,x,tail), _ -> say "miss""#,
+        "[]\n((1, true), 8, [])\n",
+    );
+}
+
+#[test]
+fn nested_index_writes_preserve_dynamic_layouts_and_snapshots() {
+    check(
+        r#"my $p:{v:list (list any),n:int}={v:[[7,8]],n:1,}
+my old = $p
+for i in 0..<3: &p.v[0][0]=($p.v[0][0],i)
+say old.v
+say $p.v"#,
+        "[[7, 8]]\n[[(((7, 0), 1), 2), 8]]\n",
+    );
+    check(
+        r#"my $p:{v:list {x:any,y:int},n:int}={v:[{x:7,y:1}],n:1,}
+my save = $p
+for i in 0..<3: &p.v[0].x=($p.v[0].x,i)
+&p.v[0].y += 2
+say save.v[0]
+say $p.v[0]
+case $p.v: [{x,y}] -> say y, _ -> say 0"#,
+        "{x: 7, y: 1}\n{x: (((7, 0), 1), 2), y: 3}\n3\n",
+    );
+}
+
+#[test]
+fn indexed_field_compounds_read_once_and_patch_the_live_record() {
+    check(
+        r#"my $p = {a:{v:[3,4],},n:1,}
+my old = $p
+my &r = &p
+&r.a.v[{say "index"; 0}] += {say "rhs"; &p.n=7; &p.a.v=[8,9]; 2}
+say old.a.v
+say $p.a.v
+say $p.n"#,
+        "index\nrhs\n[3, 4]\n[5, 9]\n7\n",
+    );
+    check(
+        r#"my $p={v:[3,4],n:1,}
+my $q={v:[5,6],n:7,}
+my &r=if $p.n==1: &q else: &p
+&r.v[1]+=10
+say $p.v
+say $q.v"#,
+        "[3, 4]\n[5, 16]\n",
+    );
+    check(
+        r#"my $p = {s:"abcde",n:1,}
+&p.s[1..<3]+={&p.n=7; "xy"}
+say $p.s
+say $p.n"#,
+        "abcxyde\n7\n",
+    );
+}
+
+#[test]
+fn indexed_fields_preserve_dynamic_rows_and_declared_owners() {
+    check(
+        r#"my $p:{v:list (any,int),n:int}={v:[(7,1)],n:1,}
+my save = $p
+my &alias = &p
+for i in 0..<3: &alias.v[0]=(($p.v[0].0,i),$p.v[0].1+1)
+say save.v
+say $p.v
+case $p.v: [(a,b)] -> say: b+1, _ -> say 0"#,
+        "[(7, 1)]\n[((((7, 0), 1), 2), 4)]\n5\n",
+    );
+    check(
+        r#"struct bag {v:list int,n:int}
+my $p=bag {v:[1,2],n:1}
+&p.v[0] += 4
+say $p.v"#,
+        "[5, 2]\n",
+    );
+}
+
+#[test]
+fn indexed_field_callbacks_capture_the_key_and_rhs_once() {
+    check(
+        r#"my $p:{v:list int,n:int}={v:[3,4],n:1,}
+my &r=ref {run: \f -> {&p=f $p; &p=f $p}}
+&r.v[{say "key"; 1}]={say "rhs"; 9}
+say $p.v"#,
+        "key\nrhs\n[3, 9]\n",
     );
 }
 
@@ -304,6 +618,69 @@ my mixed x y=(inc y,relay x,x.add 1,x+1.0,x)
 say: mixed 3 4
 say: inc 5"##,
         "(5, 4.0, 4.0, 4.0, 3)\n6\n",
+    );
+}
+
+#[test]
+fn shared_numeric_floors_survive_delayed_recursive_operands() {
+    check(
+        r#"our f n i =
+    if i < 1: (n/0,n/2.0,n) else: f n (i-1)
+say: f (3/2) 2
+say: f 1 1"#,
+        "(inf, 0.75, 3/2)\n(inf, 0.5, 1)\n",
+    );
+}
+
+#[test]
+fn mutual_recursion_keeps_the_minimum_even_with_two_pending_operands() {
+    check(
+        r#"our f n =
+    my g i = if i < 1: n+n else: h (i-1)
+    my h i = if i < 1: n+n else: g (i-1)
+    (g 1,g 2,n+(1/2),n)
+say: f 1
+say: f (3/2)
+say: f 2.0"#,
+        "(2/1, 2/1, 3/2, 1)\n(3/1, 3/1, 2/1, 3/2)\n(4.0, 4.0, 2.5, 2.0)\n",
+    );
+}
+
+#[test]
+fn a_lexical_division_selects_its_width_before_evaluating_the_operator() {
+    check(
+        r#"our divide n =
+    my g x (y,z)=(n/0,x,y,z,n)
+    (g 3 (4,5),n/2.0)
+say: divide 1"#,
+        "((inf, 3, 4, 5, 1), 0.5)\n",
+    );
+}
+
+#[test]
+fn each_read_of_a_lexical_alias_has_its_own_widths_after_the_captures() {
+    check(
+        r#"our f n m =
+    my g x y = (x+1,y+1,n)
+    my h = g
+    (h m n,h m 1,n+1.0,m+(1/2),n,m)
+say: f 1 2
+say: f (1/2) 2"#,
+        "((3/1, 2.0, 1), (3/1, 2, 1), 2.0, 5/2, 1, 2)\n\
+         ((3/1, 1.5, 1/2), (3/1, 2, 1/2), 1.5, 5/2, 1/2, 2)\n",
+    );
+}
+
+#[test]
+fn a_local_lambda_joins_written_arguments_and_captured_numeric_values() {
+    check(
+        r#"our f n m =
+    my g = \x -> (n+x,n+1,x+1,n,x)
+    g m
+say: f 1 2.0
+say: f (1/2) 1
+say: f 1 2"#,
+        "(3.0, 2.0, 3.0, 1, 2.0)\n(3/2, 3/2, 2/1, 1/2, 1)\n(3, 2, 3, 1, 2)\n",
     );
 }
 
@@ -954,5 +1331,133 @@ our send v h = h v
 our score v = (pick) | send v
 say (score true,score 3)"#,
         "(7, 4)\n",
+    );
+}
+
+#[test]
+fn the_receiver_parameter_carries_the_numeric_width_and_the_method_row() {
+    check(
+        "role Forward 't:
+    our t.forward: 't -> [out] 't
+impl Forward float:
+    our x.forward y =
+        say x
+        y
+my later = (1.0).forward
+say 0
+say: later 2",
+        "0\n1.0\n2.0\n",
+    );
+}
+
+#[test]
+fn a_default_and_the_method_it_calls_use_one_dictionary_at_invocation() {
+    check(
+        r#"role Equal 't:
+    type effects
+    our t.equal: 't -> [effects] bool
+    our t.different b = not (t.equal b)
+impl Equal int:
+    type effects = [out]
+    our x.equal y =
+        say "checking"
+        x == y
+impl Equal str:
+    type effects = []
+    our s.equal t = s == t
+my later = (1).different
+say 0
+say: later 2
+say: "ok".different "ok""#,
+        "0\nchecking\ntrue\nfalse\n",
+    );
+}
+
+#[test]
+fn scalar_keyed_members_are_captured_before_the_key_and_its_effects() {
+    check(
+        r#"role Index 'c 'k:
+    type value
+    our c.index: 'k -> value
+impl Index str int:
+    type value = char
+    our s.index i = std::text::str::index_raw s i
+my get = "が👩‍🚀".index
+say: (get 0).to_string
+say: ("が👩‍🚀"[1]).to_string
+say: ("が👩‍🚀".index 0).to_string"#,
+        "が\n👩‍🚀\nが\n",
+    );
+    check(
+        r#"use std::list::*
+impl Index str int:
+    type value = char
+    our s.index i = std::text::str::index_raw s i
+
+my get = "abc".index
+say: (get 0).to_string
+say: [4,5].index 0
+say [4,5][1]"#,
+        "a\n4\n5\n",
+    );
+    check(
+        r#"role Pick 'c 'k:
+    type answer
+    our c.pick: 'k -> [out] answer
+impl Pick int int:
+    type answer = int
+    our s.pick i =
+        say 0
+        i + s
+my get = (1).pick
+say 9
+say: get 2"#,
+        "9\n0\n3\n",
+    );
+}
+
+#[test]
+fn every_cast_step_runs_after_its_input_and_on_the_correct_side_of_the_call() {
+    check(
+        r#"struct box 'a {value:'a}
+cast(x: box 'a): 'a = x.value
+my make v =
+    say v
+    box {value:box {value:v}}
+my take (n:int) = n + 1
+my f (): int = make 4
+say: take (make 6)
+say: f ()
+say: f()
+say: (f ()) + 1"#,
+        "6\n7\n4\n4\n4\n4\n4\n5\n",
+    );
+    check(
+        r#"struct user_id {raw:int}
+cast(x:user_id): int = x.raw
+my f (): int = user_id {raw:8}
+my k = f ()
+say k"#,
+        "8\n",
+    );
+}
+
+#[test]
+fn casts_chosen_by_later_uses_execute_in_the_list_elements() {
+    check(
+        r#"struct user_id {raw:int}
+cast(x:int): user_id = user_id {raw:x}
+cast(x:user_id): int = x.raw
+my make (n:int) =
+    say n
+    n
+my xs = [make 1,make 2]
+my alias = xs
+say "between"
+my ys:list user_id = alias
+my zs:list int = [ys[1],ys[0]]
+say xs[0].raw
+say zs"#,
+        "1\n2\nbetween\n1\n[2, 1]\n",
     );
 }

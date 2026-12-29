@@ -1,6 +1,8 @@
 //! Rebuild LaTeX page settings from checked, editable js-v1 spans.
 mod blocks;
+pub(super) mod headings;
 pub(super) mod lists;
+pub(super) mod minipage;
 mod native;
 pub(super) use native::size_command;
 mod running;
@@ -50,10 +52,15 @@ impl Class {
         }
     }
 
-    pub(super) fn preamble(self, ja: bool, page: Option<&ArticlePage>) -> String {
+    pub(super) fn preamble(
+        self,
+        ja: bool,
+        page: Option<&ArticlePage>,
+        document_equations: bool,
+    ) -> String {
         if self == Self::Article {
             let mut out = String::new();
-            if !page.is_some_and(|p| p.document_equations) {
+            if !page.map_or(document_equations, |p| p.document_equations) {
                 out.push_str("\\numberwithin{equation}{section}\n");
             }
             out.push_str("\\counterwithin{figure}{section}\n\\counterwithin{table}{section}\n");
@@ -192,6 +199,8 @@ pub(super) fn heading(
     page: Option<&ArticlePage>,
 ) -> Result<(&'static str, &'static str), String> {
     let (kind, star) = match role {
+        Some("unit-short") => ("unit-short", "*"),
+        Some(v) if v.starts_with("unit-short ") => ("unit-short", "*"),
         Some(v) => v.strip_suffix("-star").map_or((v, ""), |name| (name, "*")),
         None => ("", ""),
     };
@@ -201,6 +210,7 @@ pub(super) fn heading(
         "chapter"
     } else {
         match kind {
+            "part" => "part",
             "section" => "section",
             "subsection" => "subsection",
             "subsubsection" => "subsubsection",
@@ -226,9 +236,31 @@ pub(super) fn gap(name: &str) -> Result<f32, String> {
     Ok(n as f32 / 1000.)
 }
 
+pub(super) fn points_only(mut spans: &[Span<'_>]) -> bool {
+    let mut found = false;
+    while let Some((p, tail)) = spans.split_first() {
+        match p.kind {
+            "caption" if p.family == "texpoint" => found = true,
+            "paragraph" | "display" => return found,
+            "statement-end" if p.family == "layout" => {
+                return found
+                    && (p.name == "noindent"
+                        || p.name.starts_with("pane ")
+                        || p.name.starts_with("body ")
+                        || p.name.starts_with("need-lines "));
+            }
+            _ => return false,
+        }
+        spans = tail;
+    }
+    found
+}
+
 pub(super) fn layout_marker(
     name: &str,
+    spans: &mut &[Span],
     page: Option<&ArticlePage>,
+    preserve_gap: bool,
     out: &mut String,
     noindent: &mut bool,
 ) -> Result<bool, String> {
@@ -237,25 +269,59 @@ pub(super) fn layout_marker(
     match name {
         "next" => out.push_str("\n\\newpage\n"),
         "clear" => out.push_str("\n\\clearpage\n"),
+        "noindent" => *noindent = true,
+        "smallskip" | "medskip" | "bigskip" => writeln!(out, "\n\\par\\{name}").unwrap(),
+        _ if name.starts_with("need-lines ") => {
+            let (mode, n) = yu_core::typeset::pdf::mixed::japanese::imported::line_request(
+                &name["need-lines ".len()..],
+            )?;
+            let cmd = match mode {
+                "exact" => "Needspace",
+                "fill" => "Needspace*",
+                _ => "needspace",
+            };
+            writeln!(out, "\n\\{cmd}{{{n}\\baselineskip}}").unwrap();
+        }
         "thispage plain" => out.push_str("\\thispagestyle{plain}\n"),
         "thispage empty" => out.push_str("\\thispagestyle{empty}\n"),
-        _ => return class_marker(name, page, out, noindent),
+        _ => return class_marker(name, spans, page, preserve_gap, out, noindent),
     }
     Ok(true)
 }
 
 fn class_marker(
     name: &str,
+    spans: &mut &[Span],
     page: Option<&ArticlePage>,
+    preserve_gap: bool,
     out: &mut String,
     noindent: &mut bool,
 ) -> Result<bool, String> {
     let Some(page) = page else { return Ok(false) };
     match name {
-        "begin-cover center" => out.push_str("\n\\begingroup\\centering\n"),
-        "begin-cover left" => out.push_str("\n\\begingroup\n"),
-        "end-cover" => out.push_str("\n\\par\\endgroup\n"),
+        "begin-cover center" | "begin-cover left" => {
+            // The class owns the initial page number and the transition
+            // back to two columns. Do not create a second page.1 target.
+            out.push_str("\n\\begin{titlepage}\n\\hypersetup{pageanchor=false}\n");
+            if name == "begin-cover center" {
+                out.push_str("\\centering\n");
+            }
+        }
+        "end-cover" => out.push_str("\n\\end{titlepage}\n"),
         "vfill" => out.push_str("\n\\par\\vfill\n"),
+        _ if name.starts_with("page-titles ") => {
+            let (even, odd) = name["page-titles ".len()..]
+                .split_once('\t')
+                .ok_or("expected two running titles")?;
+            let left = running::label(even).ok_or("invalid even page title")?;
+            let right = running::label(odd).ok_or("invalid odd page title")?;
+            writeln!(out, r"\markboth{{{left}}}{{{right}}}").unwrap();
+        }
+        _ if name.starts_with("odd-title ") => {
+            let right =
+                running::label(&name["odd-title ".len()..]).ok_or("invalid odd page title")?;
+            writeln!(out, r"\markright{{{right}}}").unwrap();
+        }
         "frontmatter" | "mainmatter" | "backmatter" if page.class == Class::Book => {
             writeln!(out, "\n\\{name}").unwrap();
         }
@@ -265,7 +331,6 @@ fn class_marker(
             }
             *noindent = true;
         }
-        "noindent" => *noindent = true,
         _ if name.starts_with("proof ") || name.starts_with("after-proof ") => {
             let skip = name
                 .split_once(' ')
@@ -285,21 +350,32 @@ fn class_marker(
             let (size, gap) = name[5..]
                 .split_once(' ')
                 .ok_or("invalid body size and spacing")?;
-            let gap = gap
-                .parse::<u32>()
-                .ok()
-                .filter(|&n| n <= 144001)
-                .ok_or("invalid paragraph spacing")?;
-            let skip = if gap == 0 {
-                page.parskip
-            } else {
-                page.unscaled((gap - 1) as f32 / 1000.)
-            };
             out.push_str("\n\\par");
             page.font(out, size)?;
-            writeln!(out, r"\setlength{{\parskip}}{{{skip:.5}bp}}").unwrap();
+            out.push('\n');
+            page.set_parskip(out, gap, preserve_gap)?;
         }
-        _ if name.starts_with("end-size ") => page.font(out, &name[9..])?,
+        _ if name.starts_with("end-size ") => {
+            let size = &name[9..];
+            page.font(out, size)?;
+            // A size chosen before \par also governs the next paragraph
+            // when body_font immediately selects the same size.
+            if let [next, tail @ ..] = *spans
+                && next.kind == "statement-end"
+                && next.family == "layout"
+                && let Some((n, gap)) = next
+                    .name
+                    .strip_prefix("body ")
+                    .and_then(|s| s.split_once(' '))
+                && n == size
+            {
+                out.push_str("\\par\n");
+                page.set_parskip(out, gap, preserve_gap)?;
+                *spans = tail;
+            } else {
+                out.push(' ');
+            }
+        }
         _ => return Ok(false),
     }
     Ok(true)
@@ -368,6 +444,39 @@ pub(super) fn grid(fields: &str) -> Result<(u8, String), String> {
     let height = next(841)?;
     let leading = next(841)?;
     let size = next(255)?;
+    // Older grid records ended at the design size.
+    let mut paragraph = String::new();
+    if let Some(indent) = values.next() {
+        let indent = indent
+            .parse::<u16>()
+            .ok()
+            .filter(|&n| n <= width)
+            .ok_or("invalid article indent")?;
+        let field = values.next().ok_or("missing article hyphen page setting")?;
+        let penalty = yu_core::typeset::pdf::mixed::book::BreakPolicy::parse_broken_penalty(field)
+            .ok_or("invalid article hyphen page setting")?;
+        writeln!(paragraph, "\\setlength{{\\parindent}}{{{indent}bp}}").unwrap();
+        // Older "true" meant leave the LaTeX article default in place.
+        if field != "true" {
+            writeln!(paragraph, "\\brokenpenalty={penalty}").unwrap();
+        }
+        if let Some(option) = values.next() {
+            let field = option
+                .strip_prefix("penalties=")
+                .ok_or("invalid article grid")?;
+            super::paragraph_penalties(
+                &mut paragraph,
+                super::ParagraphPenalties::parse(field)?,
+                super::ParagraphPenalties::LATEX,
+            );
+            if let Some(option) = values.next() {
+                let field = option
+                    .strip_prefix("linecosts=")
+                    .ok_or("invalid article grid")?;
+                super::line_settings(&mut paragraph, super::LineSettings::parse(field)?);
+            }
+        }
+    }
     if values.next().is_some() {
         return Err("invalid article grid".into());
     }
@@ -380,9 +489,36 @@ pub(super) fn grid(fields: &str) -> Result<(u8, String), String> {
     Ok((
         design,
         format!(
-            "\\usepackage[centering,textwidth={width}bp,textheight={height}bp]{{geometry}}\n\\linespread{{{spread:.4}}}\n"
+            "\\usepackage[centering,textwidth={width}bp,textheight={height}bp]{{geometry}}\n\\linespread{{{spread:.4}}}\n{paragraph}"
         ),
     ))
+}
+
+#[test]
+fn article_grid_preserves_paragraph_defaults_and_validates_extensions() {
+    let read = |tail: &str| grid(&format!("420 639 17 10{tail}")).map(|(_, text)| text);
+    assert!(!read("").unwrap().contains("parindent"));
+    assert!(
+        read(" 0 false")
+            .unwrap()
+            .contains("\\setlength{\\parindent}{0bp}\n\\brokenpenalty=10000\n")
+    );
+    assert!(!read(" 20 true").unwrap().contains("brokenpenalty"));
+    assert!(read(" 20 250").unwrap().contains(r"\brokenpenalty=250"));
+    let changed = read(" 20 10000 penalties=0,-250,10000").unwrap();
+    assert!(
+        changed.contains("\\clubpenalty=0\n\\widowpenalty=-250\n\\displaywidowpenalty=10000\n")
+    );
+    assert!(read(" 20 10000 penalties=0,-250,10001").is_err());
+    for invalid in [
+        " 10",
+        " 10 unknown",
+        " -2 true",
+        " 421 false",
+        " 10 true more",
+    ] {
+        assert!(read(invalid).is_err());
+    }
 }
 
 // Only bounded numbers are interpolated into the generated preamble.
@@ -448,6 +584,17 @@ impl ArticlePage {
         self.native.is_some()
     }
 
+    // In two-column jsarticle the abstract in the full-width title box
+    // is collected before maketitle. A one-column article may instead
+    // have a separate abstract page preceding the title.
+    pub(super) fn abstract_before_title(&self, before: bool, body: &str) -> bool {
+        self.is_native() && (before || self.columns) && body.trim().is_empty()
+    }
+
+    pub(super) fn abstract_name(&self) -> &'static str {
+        if self.english { "Abstract" } else { "概要" }
+    }
+
     pub(super) fn unscaled(&self, n: f32) -> f32 {
         n / self.native.as_ref().map_or(1., |js| js.mag as f32)
     }
@@ -461,7 +608,26 @@ impl ArticlePage {
             xe: self.xe,
         }
     }
-    fn font(&self, out: &mut String, size: &str) -> Result<(), String> {
+    fn set_parskip(&self, out: &mut String, gap: &str, preserve_gap: bool) -> Result<(), String> {
+        let gap = gap
+            .parse::<u32>()
+            .ok()
+            .filter(|&n| n <= 144001)
+            .ok_or("invalid paragraph spacing")?;
+        // A minipage has a local zero parskip. A named size does not
+        // reinstall the outer document's paragraph glue in that box.
+        if preserve_gap && gap == 0 {
+            return Ok(());
+        }
+        let skip = if gap == 0 {
+            self.parskip
+        } else {
+            self.unscaled((gap - 1) as f32 / 1000.)
+        };
+        writeln!(out, r"\setlength{{\parskip}}{{{skip:.5}bp}}").unwrap();
+        Ok(())
+    }
+    pub(super) fn font(&self, out: &mut String, size: &str) -> Result<(), String> {
         let n = size
             .parse::<u8>()
             .ok()
@@ -470,7 +636,7 @@ impl ArticlePage {
         if self.is_native()
             && let Some(name) = size_command(n)
         {
-            write!(out, r"\{name} ").unwrap();
+            write!(out, r"\{name}").unwrap();
             return Ok(());
         }
         if self.skips.is_some() && self.jsclasses() {
@@ -504,7 +670,7 @@ impl ArticlePage {
         let (size, leading) = self.font_metrics().font(n);
         write!(
             out,
-            r"\fontsize{{{size:.5}bp}}{{{:.5}bp}}\selectfont ",
+            r"\fontsize{{{size:.5}bp}}{{{:.5}bp}}\selectfont",
             leading / self.spread
         )
         .unwrap();
@@ -514,7 +680,7 @@ impl ArticlePage {
         const PT: f32 = 72. / 72.27;
         page.map_or((10. * PT, 16. * PT), |p| (p.em, p.leading))
     }
-    pub(super) fn from_span(span: &Span) -> Option<Self> {
+    pub(super) fn from_span(span: &Span, index: &super::Index) -> Option<Self> {
         let mut paper = span.text.split_ascii_whitespace();
         let dimension = |raw: &str| {
             raw.parse::<f64>()
@@ -532,6 +698,18 @@ impl ArticlePage {
             if fields.insert(name, value).is_some() {
                 return None;
             }
+        }
+        // A running footer may link to sections in a later chapter.
+        let links;
+        if let Some(names) = fields.get_mut("links")
+            && !index.source_keys.is_empty()
+        {
+            links = names
+                .split(',')
+                .map(|name| index.source_name(name))
+                .collect::<Vec<_>>()
+                .join(",");
+            *names = &links;
         }
         let length = |key| dimension(fields.get(key)?);
         let (width, height) = (length("width")?, length("height")?);
@@ -589,7 +767,10 @@ impl ArticlePage {
             _ => return None,
         };
         let mut options = String::new();
-        let two_sided = length("even").is_some_and(|even| (left - even).abs() > 0.001);
+        let two_sided = fields.get("twoside").map_or_else(
+            || length("even").is_some_and(|even| (left - even).abs() > 0.001),
+            |&value| value == "true",
+        );
         if class != Class::Article {
             options.push_str(if two_sided { ",twoside" } else { ",oneside" });
             options.push_str(if matches!(fields.get("open"), Some(&"1" | &"2")) {
@@ -698,6 +879,65 @@ mod tests {
     }
 
     #[test]
+    fn explicit_headers_replace_automatic_marks_and_leave_the_title_alone() {
+        let spans = concat!(
+            "paragraph 1 layout\nchapter-star\n|\nsection 1 chapter\npre\n|序章\n",
+            "whole 1 \n\n|\nstatement-end 1 layout\npage-titles 左\t右\n|\n",
+            "statement-end 1 layout\nodd-title A & B\n|\n",
+            "statement-end 1 contents-entry\nchapter\n|付記\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|本文\n",
+        );
+        let source = format!("{BOOK}{spans}");
+        let tex = export(&source).unwrap();
+        assert!(tex.contains(r"\chapter*{序章}"));
+        let body = tex.split_once(r"\begin{document}").unwrap().1;
+        assert_eq!(body.matches(r"\markboth{").count(), 1, "{body}");
+        assert!(tex.contains(r"\markboth{左}{右}"));
+        assert!(tex.contains(r"\markright{A \& B}"));
+        assert!(tex.contains(r"\phantomsection\addcontentsline{toc}{chapter}{付記}"));
+        assert!(export(&source.replace("左\t右", "右")).is_err());
+        assert!(export(&source.replace("\nchapter\n|付記", "\nunknown\n|付記")).is_err());
+    }
+
+    #[test]
+    fn title_leaf_and_line_reservations_keep_their_document_structure() {
+        let body = concat!(
+            "statement-end 1 layout\nbegin-cover center\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Cover\n",
+            "statement-end 1 layout\nend-cover\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|First\n",
+            "statement-end 1 layout\nneed-lines auto 4\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Second\n",
+            "statement-end 1 layout\nneed-lines exact 5\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Third\n",
+            "statement-end 1 layout\nneed-lines fill 2\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Fourth\n"
+        );
+        let tex = export(&format!("{BOOK}{body}")).unwrap();
+        let mut rest = tex.as_str();
+        for word in [
+            r"\usepackage{needspace}",
+            r"\begin{titlepage}",
+            r"\centering",
+            "Cover",
+            r"\end{titlepage}",
+            "First",
+            r"\needspace{4\baselineskip}",
+            "Second",
+            r"\Needspace{5\baselineskip}",
+            "Third",
+            r"\Needspace*{2\baselineskip}",
+            "Fourth",
+        ] {
+            rest = rest
+                .split_once(word)
+                .unwrap_or_else(|| panic!("missing {word} in {tex}"))
+                .1;
+        }
+        assert!(!tex.contains(r"\setcounter{page}"));
+    }
+
+    #[test]
     fn page_controls_survive_without_jsclasses_metrics() {
         let body = concat!(
             "amsart 0 \n\n|11 letter 0 document left\n",
@@ -705,6 +945,7 @@ mod tests {
             "statement-end 1 layout\nnext\n|\n",
             "statement-end 1 layout\nthispage empty\n|\n",
             "paragraph 1 \n\n|\ntext 1 \n\n|Second\n",
+            "statement-end 1 layout\nneed-lines auto 3\n|\n",
             "statement-end 1 layout\nclear\n|\n",
             "paragraph 1 \n\n|\ntext 1 \n\n|Third\n"
         );
@@ -716,12 +957,45 @@ mod tests {
             r"\newpage",
             r"\thispagestyle{empty}",
             "Second",
+            r"\needspace{3\baselineskip}",
             r"\clearpage",
             "Third",
         ] {
             tail = tail
                 .split_once(word)
                 .unwrap_or_else(|| panic!("missing {word} in {out}"))
+                .1;
+        }
+    }
+
+    #[test]
+    fn parts_and_initial_frontmatter_do_not_become_sections_or_authors() {
+        let body = concat!(
+            "statement-end 1 layout\nfrontmatter\n|\n",
+            "paragraph 1 layout\ntitle\n|front\ntext 1 \n\n|基礎\n",
+            "paragraph 1 layout\ndate\n|front\ntext 1 \n\n|研究会\n",
+            "statement-end 1 layout\ngap 2000\n|\n",
+            "paragraph 1 layout\ndate\n|front\ntext 1 \n\n|三月\n",
+            "statement-end 1 layout\nmainmatter\n|\n",
+            "paragraph 1 layout\npart\n|\ndivision 1 part\nseries\n|準備\n",
+            "paragraph 1 layout\nchapter\n|\ndivision 1 chapter\nc\n|記法\n",
+            "paragraph 1 layout\npart-star\n|\nsection 1 part\n\n|補足\n",
+        );
+        let tex = export(&format!("{BOOK}{body}")).unwrap();
+        let mut rest = tex.as_str();
+        for item in [
+            r"\frontmatter",
+            r"\author{}",
+            r"\date{研究会\\[2.0000bp]三月}",
+            r"\maketitle",
+            r"\mainmatter",
+            r"\part{準備}\label{series}",
+            r"\chapter{記法}\label{c}",
+            r"\part*{補足}",
+        ] {
+            rest = rest
+                .split_once(item)
+                .unwrap_or_else(|| panic!("{item}: {tex}"))
                 .1;
         }
     }
@@ -742,6 +1016,12 @@ mod tests {
             "statement-end 1 layout\nbackmatter\n|\n",
         );
         let tex = export(&format!("{BOOK}{body}")).unwrap();
+        assert!(
+            tex.split_once(r"\maketitle")
+                .unwrap()
+                .1
+                .contains(r"\frontmatter")
+        );
         for item in [
             r"\documentclass[a4paper,10pt,twoside,openright]{book}",
             r"\numberwithin{equation}{section}",
@@ -824,6 +1104,58 @@ mod tests {
     }
 
     #[test]
+    fn uptex_embeds_japanese_faces_without_replacing_the_latin_family() {
+        let head = BOOK.replace(
+            "zw=9.25",
+            "zw=9.247 cv=16 size=10 engine=js mag=fixed stock=a4 sheetscale=1 parskip=5",
+        );
+        let package = r"\usepackage[haranoaji,noalphabet]{pxchfon}";
+        for class in ["article", "report", "book"] {
+            let input = head.replace("class=book", &format!("class={class}"));
+            let tex = export(&input).unwrap();
+            assert!(tex.starts_with("% !TeX program = uplatex\n"), "{tex}");
+            assert_eq!(tex.matches(package).count(), 1);
+            assert!(tex.contains(r"\usepackage{pxjahyper}"));
+            let lua = export(&input.replace("engine=js", "engine=lua")).unwrap();
+            assert!(lua.starts_with("% !TeX program = lualatex\n"), "{lua}");
+            assert!(!lua.contains("pxchfon") && !lua.contains("pxjahyper"));
+        }
+    }
+
+    #[test]
+    fn named_size_changes_preserve_document_spacing_until_an_explicit_override() {
+        let head = BOOK.replace(
+            "zw=9.25",
+            "zw=9.247 cv=16 size=10 engine=lua mag=fixed stock=a4 sheetscale=1 parskip=5",
+        );
+        let body = concat!(
+            "statement-end 1 layout\nbody 9 0\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|First\n",
+            "statement-end 1 layout\nbody 10 0\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Next\n",
+        );
+        let ordinary = export(&format!("{head}{body}")).unwrap();
+        let (_, text) = ordinary.split_once(r"\begin{document}").unwrap();
+        assert!(
+            text.contains(r"\small")
+                && text.contains(r"\normalsize")
+                && !text.contains(r"\parskip"),
+            "{ordinary}"
+        );
+        let changed = export(&format!(
+            "{head}{}",
+            body.replace("body 9 0", "body 9 2501")
+        ))
+        .unwrap();
+        let (_, text) = changed.split_once(r"\begin{document}").unwrap();
+        assert!(
+            text.contains(r"\setlength{\parskip}{2.50000bp}")
+                && text.contains(r"\setlength{\parskip}{5.00000bp}"),
+            "{changed}"
+        );
+    }
+
+    #[test]
     fn sizes_and_paragraph_gaps_are_bounded_and_do_not_leak_into_the_next_word() {
         let body = concat!(
             "statement-end 1 layout\nbody 12 2501\n|\n",
@@ -841,6 +1173,9 @@ mod tests {
             "body 8 -1",
             "end-size 0",
             "gap 288001",
+            "need-lines auto 0",
+            "need-lines exact 1025",
+            r"need-lines \input 12",
         ] {
             assert!(export(&format!("{BOOK}{}", body.replace("body 12 2501", bad))).is_err());
         }

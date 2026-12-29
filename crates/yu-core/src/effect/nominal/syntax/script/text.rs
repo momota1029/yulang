@@ -1,7 +1,10 @@
 //! Bundled standard modules use the same specialization, call conventions
 //! and projection rules as script definitions. Keep their qualified keys
 //! separate from local names and load each module only on demand.
-use super::super::prelude::Module;
+use super::super::{
+    modules::{NameFilter, NameMap},
+    prelude::Module,
+};
 use super::*;
 use crate::recursive::branch::primitive::{Call, Op as Primitive};
 
@@ -13,9 +16,11 @@ pub(super) struct Modules {
     enum_scopes: HashMap<&'static str, super::super::declarations::Scope>,
     linked_enums: HashMap<Node, super::super::declarations::Scope>,
     console: Option<ConsoleScope>,
+    member_names: NameFilter,
     private: HashMap<&'static str, HashMap<String, Data>>,
     exports: HashMap<&'static str, HashMap<String, Data>>,
-    structures: HashMap<String, (Node, bool)>,
+    structures: NameMap<(Node, bool)>,
+    local_layouts: NameMap<Vec<(Node, String)>>,
 }
 
 #[derive(Clone)]
@@ -52,11 +57,13 @@ impl Modules {
         Self {
             exports: self.exports.clone(),
             console: self.console.clone(),
+            member_names: self.member_names.clone(),
             ..Self::default()
         }
     }
 
     pub(super) fn publish(&mut self, path: &'static str, name: String, value: Data) {
+        self.member_names.include(&name);
         self.exports.entry(path).or_default().insert(name, value);
     }
 
@@ -71,42 +78,74 @@ impl Modules {
     }
 
     pub(super) fn import_console(&mut self, console: Node, fmt: Node, globals: &Env) {
-        self.exports.insert(CONSOLE, globals.names.clone());
+        for name in globals.names.keys() {
+            self.member_names.include(name);
+        }
+        self.exports.insert(CONSOLE, globals.names.to_fields());
         self.console = Some(ConsoleScope {
             sources: [console, fmt],
         });
     }
 
-    pub(super) fn in_console(&self, site: &Node) -> bool {
-        self.console.as_ref().is_some_and(|c| {
-            site.ancestors()
-                .last()
-                .is_some_and(|root| c.sources.contains(&root))
-        })
+    fn console_source(&self, root: &Node) -> bool {
+        self.console
+            .as_ref()
+            .is_some_and(|c| c.sources.contains(root))
     }
 
+    pub(super) fn in_console(&self, site: &Node) -> bool {
+        self.console.is_some()
+            && site
+                .ancestors()
+                .last()
+                .is_some_and(|root| self.console_source(&root))
+    }
+
+    #[cfg(test)]
     pub(super) fn console_value(&self, name: &str, site: &Node) -> Option<&Data> {
-        let value = self.qualified(CONSOLE, name)?;
-        self.in_console(site).then_some(value)
+        if !self.in_console(site) {
+            return None;
+        }
+        self.qualified(CONSOLE, name)
     }
 
     pub(super) fn local(&self, name: &str, site: &Node) -> Option<&Data> {
-        if let Some(value) = self.console_value(name, site) {
-            return Some(value);
-        }
-        if self.loaded.is_empty() {
+        // No source root can supply a spelling absent from all installed
+        // members. A possible match must still belong to this exact root.
+        if !self.member_names.may_contain(name) {
             return None;
         }
         let root = site.ancestors().last()?;
+        if self.console_source(&root)
+            && let Some(value) = self.qualified(CONSOLE, name)
+        {
+            return Some(value);
+        }
         let (&path, _) = self.loaded.iter().find(|(_, node)| **node == root)?;
         self.member(path, name)
     }
 
-    fn member(&self, path: &str, name: &str) -> Option<&Data> {
+    pub(super) fn member(&self, path: &str, name: &str) -> Option<&Data> {
         self.private
             .get(path)
             .and_then(|m| m.get(name))
             .or_else(|| self.qualified(path, name))
+    }
+
+    pub(super) fn private_function(
+        &mut self,
+        path: &'static str,
+        module: Node,
+        name: String,
+        value: Data,
+    ) {
+        self.loaded.entry(path).or_insert(module);
+        self.insert_private(path, name, value);
+    }
+
+    fn insert_private(&mut self, path: &'static str, name: String, value: Data) {
+        self.member_names.include(&name);
+        self.private.entry(path).or_default().insert(name, value);
     }
 
     // Return only the source declaration in this exact checked module.
@@ -119,7 +158,7 @@ impl Modules {
     }
 
     pub(super) fn private_layout(&mut self, name: String, module: Node) {
-        self.structures.insert(name, (module, false));
+        self.register_layout(name, module, false);
     }
 
     pub(super) fn public_layout(&self, owner: &str) -> bool {
@@ -145,14 +184,59 @@ impl Modules {
     }
 
     pub fn annotation<'a>(&'a self, name: &'a str, ty: &Node) -> &'a str {
-        self.structures
+        self.local_structure(name, ty).unwrap_or(name)
+    }
+
+    fn register_layout(&mut self, key: String, module: Node, public: bool) {
+        let local = key.rsplit("::").next().unwrap_or(&key);
+        self.local_layouts
+            .entry(local.to_owned())
+            .or_default()
+            .push((module.clone(), key.clone()));
+        self.structures.insert(key, (module, public));
+    }
+
+    // Flat scripts use the same import table as functions. Install
+    // aliases in the caller's root only, after local declarations are
+    // known. Loading a dependency alone must not open its constructors.
+    pub(super) fn open_layouts<'a>(
+        &mut self,
+        root: &Node,
+        declared: impl Fn(&str) -> Option<&'a Node>,
+    ) -> Check<()> {
+        if self.structures.is_empty() {
+            return Ok(());
+        }
+        for name in self.imports.spellings() {
+            let Ok(Some(key)) = self.imports.lookup(name, root) else {
+                continue;
+            };
+            if !self.structures.get(key).is_some_and(|(_, public)| *public) {
+                continue;
+            }
+            if let Some(site) = declared(name) {
+                if self.imports.conflicts(name) {
+                    return Err(error(site, Cause::Duplicate(name.into())));
+                }
+                continue;
+            }
+            self.local_layouts
+                .entry(name.to_owned())
+                .or_default()
+                .push((root.clone(), key.to_owned()));
+        }
+        Ok(())
+    }
+
+    // Most value names are not constructors. Reach the root only for
+    // a candidate spelling, then distinguish aliases by module identity.
+    fn local_structure(&self, name: &str, site: &Node) -> Option<&str> {
+        let candidates = self.local_layouts.get(name)?;
+        let source = site.ancestors().last()?;
+        candidates
             .iter()
-            .find_map(|(key, (root, _))| {
-                (key.rsplit("::").next() == Some(name)
-                    && ty.ancestors().last().as_ref() == Some(root))
-                .then_some(key.as_str())
-            })
-            .unwrap_or(name)
+            .find(|(scope, _)| *scope == source)
+            .map(|(_, key)| key.as_str())
     }
 
     // A bare word exported as a type by a loaded standard module may
@@ -180,14 +264,24 @@ pub(super) const RESULT: &str = "std::data::result";
 
 // These declarations cross both the standard interface cache and
 // the VM boundary. An importing driver's layout indices are local.
+pub(super) const CHAR: &str = "std::text::str::char";
 pub(super) const BYTES: &str = "std::text::bytes::bytes";
 pub(super) const STR_REF: &str = "ref";
 pub(super) const REF_LINES: &str = "std::text::str::ref_lines";
 pub(super) const LINES: &str = "std::text::str::lines";
 pub(super) const PATH: &str = "std::text::path::path";
 
+pub(super) fn character(value: Data) -> Data {
+    Data::Record(
+        Some(CHAR.into()),
+        Rc::new(Fields::from([("text".to_owned(), value)])),
+    )
+}
+
 pub(super) fn opaque(name: &str) -> Option<&'static str> {
-    [BYTES, PATH, LINES].into_iter().find(|&key| key == name)
+    [BYTES, PATH, LINES, CHAR]
+        .into_iter()
+        .find(|&key| key == name)
 }
 
 // Infer the actual Yulang wrappers in the defining environment. Only
@@ -355,7 +449,7 @@ impl Driver<'_> {
     }
 
     pub(super) fn import_linked_enums(&mut self, link: &super::super::modules::Link) -> Check<()> {
-        if !self.bundled.enum_scopes.is_empty() {
+        if link.declares_enums() || !self.bundled.enum_scopes.is_empty() {
             self.bundled.linked_enums = link.enum_scopes(&self.types)?;
         }
         Ok(())
@@ -378,6 +472,15 @@ impl Driver<'_> {
         if self.bundled.loaded.contains_key(path) {
             return Ok(());
         }
+        // Installation can itself load dependencies. Resume a running
+        // initializer with empty tables only after all declarations are in.
+        let active = self.annotations.suspend();
+        let result = self.install_module(path, module);
+        self.annotations.active = active;
+        result
+    }
+
+    fn install_module(&mut self, path: &'static str, module: Module) -> Check<()> {
         let files = matches!(module, Module::File);
         let net = matches!(module, Module::Net);
         let config = matches!(module, Module::Config);
@@ -400,8 +503,11 @@ impl Driver<'_> {
             self.load_library("std::io::file")?;
             self.bundled.local_groups.push(path);
         }
-        if files || net || matches!(module, Module::Process) {
+        if files || net || matches!(module, Module::Process | Module::Http) {
             self.load_library("std::text::bytes")?;
+        }
+        if matches!(module, Module::Http) {
+            self.load_library(STRINGS)?;
         }
         if files {
             self.load_library("std::text::path")?;
@@ -441,21 +547,18 @@ impl Driver<'_> {
                     local.declare(&item)?;
                 }
                 K::ErrorDeclaration => {
-                    self.effects.catalog.error_decl_in(
+                    self.effects.catalog.error_decl(
                         &item,
                         &scope,
                         self.lib.exports.acts.len(),
                         format!("{path}::{}", identifier(&item)?),
+                        None,
                     )?;
                 }
                 K::BindingStatement => {
                     let (name, value) = self.binding(&mut Env::default(), &item, None)?;
                     if !exports::public(&item) {
-                        self.bundled
-                            .private
-                            .entry(path)
-                            .or_default()
-                            .insert(name, value);
+                        self.bundled.insert_private(path, name, value);
                         continue;
                     }
                     if let Some(ty) = interface.and_then(|ts| ts.functions.get(&name))
@@ -504,8 +607,7 @@ impl Driver<'_> {
                         let key = format!("{path}::{ty}");
                         self.structure(&inner, key.clone(), None)?;
                         self.bundled
-                            .structures
-                            .insert(key.clone(), (root.clone(), false));
+                            .register_layout(key.clone(), root.clone(), false);
                         for stmt in members {
                             self.method(&one(&stmt, K::BindingStatement)?, &key, None)?;
                         }
@@ -515,8 +617,8 @@ impl Driver<'_> {
                         self.method(&one(&stmt, K::BindingStatement)?, &ty, None)?;
                     }
                 }
-                K::ActDeclaration if tokens(&item).any(|t| t.text() == "host") => {
-                    self.effects.catalog.host_act(
+                K::ActDeclaration => {
+                    self.effects.catalog.library_act(
                         &item,
                         &scope,
                         self.lib.exports.acts.len(),
@@ -535,7 +637,7 @@ impl Driver<'_> {
                     if files {
                         self.prepare_file(&item)?;
                     }
-                    if matches!(module, Module::Process | Module::Env) {
+                    if matches!(module, Module::Process | Module::Env | Module::Http) {
                         self.prepare_system(path, &item)?;
                     }
                 }
@@ -551,7 +653,7 @@ impl Driver<'_> {
 
     // Use the outer declaration for type parameters and instance
     // bodies. A private "struct self" supplies just the field layout.
-    fn bundled_structure(
+    pub(super) fn bundled_structure(
         &mut self,
         path: &'static str,
         root: &Node,
@@ -574,7 +676,7 @@ impl Driver<'_> {
                 .projected_fields
                 .extend(self.shapes[&key].ordered.iter().map(|(n, _)| n.clone()));
         }
-        self.bundled.structures.insert(key, (root.clone(), public));
+        self.bundled.register_layout(key, root.clone(), public);
         Ok(())
     }
 
@@ -631,6 +733,26 @@ impl Driver<'_> {
                     && self.shapes[owner].ordered.iter().any(|(n, _)| n == name)
                     && site.ancestors().last().as_ref() == Some(root)
             })
+    }
+
+    // A bundled module may use a private constructor by its local
+    // spelling. Its layout has a module-qualified key even if the
+    // importing script has a different structure with the same name.
+    pub(super) fn local_constructor(
+        &self,
+        position: Option<usize>,
+        name: &str,
+        site: &Node,
+    ) -> Check<Option<&str>> {
+        if let Some(owner) = self.bundled.local_structure(name, site)
+            && owner != name
+        {
+            return Ok(Some(owner));
+        }
+        match self.link {
+            Some(link) => link.local_structure(position, name, site),
+            None => Ok(None),
+        }
     }
 
     pub(super) fn library_structure(&self, owner: &str, name: &str, site: &Node) -> Option<String> {
@@ -699,6 +821,9 @@ impl Driver<'_> {
             let root = self.bundled.loaded.get("std::text::regex")?;
             return (site.ancestors().last().as_ref() == Some(root)).then_some(op);
         }
+        if let Some(op) = Primitive::column(name) {
+            return self.link?.in_bundled_program(site).then_some(op);
+        }
         if name == "str_line_block" {
             let file = self.bundled.loaded.get("std::io::file")?;
             return (site.ancestors().last().as_ref() == Some(file))
@@ -706,6 +831,9 @@ impl Driver<'_> {
         }
         if name == "reference_rows" && self.link?.in_bundled_program(site) {
             return Some(Primitive::ReferenceRows);
+        }
+        if name == "reference_parts" && self.link?.in_bundled_program(site) {
+            return Some(Primitive::ReferenceParts);
         }
         if name == "str_decimals" && self.link?.in_bundled_program(site) {
             return Some(Primitive::Decimals);
@@ -728,7 +856,7 @@ impl Driver<'_> {
         // A single C tail can span several inputs, or just a prefix of them.
         let mut args = [0; 3];
         let mut group = None;
-        for (index, &ty) in op.signature().0.iter().enumerate() {
+        for (index, &ty) in op.signature().0.iter().take(op.source_arity()).enumerate() {
             if group.is_none()
                 && let Some((call, tail)) = rest.split_first()
                 && call.kind() == K::CallTail
@@ -757,6 +885,21 @@ impl Driver<'_> {
                     return Err(mismatch(site));
                 };
                 args = self.string_range(args[0], Rc::unwrap_or_clone(range), site)?;
+                break;
+            }
+            if op == Primitive::Project && index == 1 {
+                let Data::Columns(cols) = self.list_input(value) else {
+                    return Err(mismatch(site));
+                };
+                let [widths, fields] = *cols else {
+                    return Err(mismatch(site));
+                };
+                if !matches!(&cols.shape, lists::RowShape::List(x) if **x == lists::RowShape::Leaf)
+                {
+                    return Err(mismatch(site));
+                }
+                args[1] = self.pin_list(widths, Base::Int, site)?;
+                args[2] = self.pin_list(fields, Base::Str, site)?;
                 break;
             }
             let slot = &mut args[index];
@@ -865,11 +1008,21 @@ impl Driver<'_> {
         let result = self.cells.len();
         self.steps
             .push(Step::Primitive(Box::new(Call { op, args, result })));
+        if op == Primitive::Rows {
+            let widths = self.fixed_list_slot(Expr::Literal(Value::Num(0.into())), Base::Int);
+            let fields = self.fixed_list_slot(product::text(""), Base::Str);
+            return Data::Columns(lists::Columns {
+                shape: lists::RowShape::List(Rc::new(lists::RowShape::Leaf)),
+                slots: Rc::from([widths, fields]),
+            });
+        }
         let mut allocate = |&ty: &Base| {
             if op.list_result() {
                 let seed = match ty {
                     Base::Str => product::text(""),
                     Base::Int => Expr::Literal(Value::Num(0.into())),
+                    Base::Float => Expr::Literal(Value::Float(0)),
+                    Base::Bool => Expr::Literal(Value::Bit(false)),
                     _ => unreachable!(),
                 };
                 let i = self.fixed_list_slot(seed, ty);

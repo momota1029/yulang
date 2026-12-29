@@ -4,14 +4,17 @@ pub type result 'ok 'err with:
     pub r.and_then f = std::data::result::and_then r f
     pub r.unwrap_or fallback = std::data::result::unwrap_or r fallback
 
+-- 成功した値だけを f で変換し、再び ok で包む。失敗はそのまま返す。
 pub map r f = case r:
     result::ok value -> result::ok:f value
     result::err err -> result::err err
 
+-- 成功した値を f に渡し、f が返した結果をそのまま使う。失敗なら f を呼ばない。
 pub and_then r f = case r:
     result::ok value -> f value
     result::err err -> result::err err
 
+-- 成功なら中の値を、失敗なら代わりの値 fallback を返す。
 pub unwrap_or r fallback = case r:
     result::ok value -> value
     result::err _ -> fallback

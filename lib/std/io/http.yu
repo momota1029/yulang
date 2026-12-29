@@ -1,0 +1,39 @@
+// See §8.5. Body limits are per direction. A timeout covers one exchange.
+pub struct limits {
+    timeout_ms: int,
+    body_bytes: int,
+    header_bytes: int,
+}
+
+pub struct response {
+    status: int,
+    headers: list (str, std::text::bytes::bytes),
+    body: std::text::bytes::bytes,
+}
+
+pub error http_err:
+    failed str
+
+pub host act http:
+    pub exchange: (bool, str, list (str, std::text::bytes::bytes), std::text::bytes::bytes, int, int, int) -> result response http_err
+
+my defaults() = std::io::http::limits {
+    timeout_ms: 30000,
+    body_bytes: 8388608,
+    header_bytes: 65536,
+}
+
+my request post_method url headers body (bounds: limits) =
+    case std::io::http::http::exchange (post_method, url, headers, body, bounds.timeout_ms, bounds.body_bytes, bounds.header_bytes):
+        result::ok value -> value
+        result::err failure -> failure.throw
+
+pub get_with_limits url headers bounds =
+    request false url headers (std::text::str::to_bytes "") bounds
+
+pub post_with_limits url headers body bounds =
+    request true url headers body bounds
+
+pub get url headers = std::io::http::get_with_limits url headers (defaults())
+
+pub post url headers body = std::io::http::post_with_limits url headers body (defaults())

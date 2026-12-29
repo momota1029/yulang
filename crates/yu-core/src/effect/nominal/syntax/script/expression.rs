@@ -15,7 +15,7 @@ use product::Rendering;
 pub(super) struct Chains(std::cell::RefCell<rustc_hash::FxHashMap<Node, Rc<Chain>>>);
 
 impl Chains {
-    fn get(&self, n: &Node) -> Option<Rc<Chain>> {
+    pub(super) fn get(&self, n: &Node) -> Option<Rc<Chain>> {
         self.0.borrow().get(n).cloned()
     }
 
@@ -74,8 +74,9 @@ impl NameArgument {
     }
 
     pub(super) fn evaluate(&self, d: &mut Driver<'_>, env: &mut Env) -> Check<Data> {
-        let value = d.apply(env, std::slice::from_ref(&self.name), &self.chain)?;
-        Ok(d.at_representation(env, &self.chain, value).protected(env))
+        let mut value = d.apply(env, std::slice::from_ref(&self.name), &self.chain)?;
+        d.apply_representation(env, &self.chain, &mut value);
+        Ok(value.protected(env))
     }
 }
 
@@ -85,9 +86,9 @@ fn application_name(node: &Node) -> Check<Option<std::borrow::Cow<'_, str>>> {
     if let Some(name) = plain_identifier(node) {
         return Ok(Some(std::borrow::Cow::Borrowed(name)));
     }
-    if tokens(node)
+    if spellings(&node.green())
         .next()
-        .is_some_and(|t| matches!(t.kind(), K::Identifier | K::YmInlineCode))
+        .is_some_and(|(kind, _)| matches!(kind, K::Identifier | K::YmInlineCode))
     {
         return identifier(node).map(|s| Some(std::borrow::Cow::Owned(s)));
     }
@@ -142,12 +143,20 @@ impl Driver<'_> {
     }
 
     pub(super) fn expr(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
-        let mut value = self.emit_expression(env, n)?;
+        self.emit_expression(env, n)
+            .and_then(|value| self.finish_expression(env, n, value))
+    }
+
+    fn finish_expression(&mut self, env: &Env, n: &Node, mut value: Data) -> Check<Data> {
+        if let Some(to) = self.decisions.construction_casts.get(n).cloned() {
+            value = self.construct_element(value, &to, n)?;
+        }
         self.plan_empty(&mut value, n);
         if let Some(capture) = &mut self.cps {
             capture.expression(n, &value);
         }
-        Ok(self.at_representation(env, n, value))
+        self.apply_representation(env, n, &mut value);
+        Ok(value)
     }
 
     // Calls and pattern bindings already own a private scope. Let an
@@ -158,8 +167,9 @@ impl Driver<'_> {
             || (n.kind() == K::BracedStatementBlockExpression && !product::record_literal(n))
         {
             let representations = local.representations.clone();
-            let value = self.block(local, n)?;
-            return Ok(self.represented_value(representations.as_deref(), n, value));
+            let mut value = self.block(local, n)?;
+            self.apply_scoped_representation(representations.as_deref(), n, &mut value);
+            return Ok(value);
         }
         self.expr(&mut local, n)
     }
@@ -172,7 +182,10 @@ impl Driver<'_> {
         let mut n = n;
         loop {
             inner = match n.kind() {
-                K::MlArgument => single(n)?,
+                K::MlArgument => match single(n) {
+                    Ok(child) => child,
+                    Err(error) => return Err(error),
+                },
                 K::ParenthesizedExpression if !product::comma(n) => {
                     let mut children = n.children();
                     let Some(child) = children.next() else { break };
@@ -193,19 +206,21 @@ impl Driver<'_> {
             K::OperatorChain => {
                 // The operator table is fixed within one driver. The only
                 // resolved heads kept here are direct builtin operations.
-                if self.depth != 0
-                    && let Some(chain) = self.chains.get(n)
-                {
+                if let Some(chain) = self.chains.get(n) {
                     return match &*chain {
+                        Chain::Group(_) if self.depth == 0 => self.uncached_chain(env, n),
                         Chain::Group(group) => self.group(env, group, n),
+                        // The complete child list also serves top-level expressions.
+                        // Only nested calls can reuse a resolved primitive plan.
                         Chain::Application { nodes, primitive } => match primitive.get() {
-                            Some(plan) if plan.position == env.position => self.primitive_builtin(
-                                env,
-                                plan.op,
-                                &mut &nodes[2..],
-                                n,
-                                plan.names.as_deref(),
-                            ),
+                            Some(plan) if self.depth != 0 && plan.position == env.position => self
+                                .primitive_builtin(
+                                    env,
+                                    plan.op,
+                                    &mut &nodes[2..],
+                                    n,
+                                    plan.names.as_deref(),
+                                ),
                             _ => self.apply(env, nodes, n),
                         },
                     };
@@ -229,14 +244,11 @@ impl Driver<'_> {
     // are unnecessary on the path through an application or operator.
     fn emit_value(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         match n.kind() {
-            K::LambdaExpression => {
-                lambda::validate(n)?;
-                Ok(Data::Lambda(Rc::new(env.clone()), n.clone(), 0))
-            }
+            K::LambdaExpression => self.emit_lambda(env, n),
             K::YmListMarker => render::list_info(n).ok_or_else(|| unsupported(n)),
-            K::IntegerLiteral => Ok(Data::literal(Value::Num(number(n)?))),
-            K::FloatLiteral => Ok(Data::literal(Value::float(list::float(n)?))),
-            K::SymbolExpression => Ok(Data::Symbol(Tag::Symbol(identifier(n)?), None)),
+            K::IntegerLiteral => number(n).map(|v| Data::literal(Value::Num(v))),
+            K::FloatLiteral => list::float(n).map(|v| Data::literal(Value::float(v))),
+            K::SymbolExpression => identifier(n).map(|v| Data::Symbol(Tag::Symbol(v), None)),
             K::ParenthesizedExpression => {
                 let mut xs = Vec::new();
                 for child in n.children() {
@@ -251,32 +263,62 @@ impl Driver<'_> {
         }
     }
 
+    fn emit_lambda(&self, env: &Env, n: &Node) -> Check<Data> {
+        lambda::validate(n)?;
+        let mut closure = env.clone();
+        if closure.numeric.is_some()
+            && n.last_child()
+                .is_some_and(|body| self.decisions.numbers.contains_key(&body))
+        {
+            // A generalized lambda has its own dictionary slots.
+            closure.numeric = None;
+        }
+        Ok(Data::Lambda(Rc::new(closure), n.clone(), 0))
+    }
+
     // Resolving a with scope, an escape or an ascription requires
     // temporary environments. Do not retain them on every cached call.
     fn uncached_chain(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
-        let mut nodes = n.children().collect::<Vec<_>>();
-        let mut reusable = self.depth != 0;
-        let mut local;
-        let env = if let Some(tail) = nodes.pop_if(|t| t.kind() == K::WithBodyTail) {
-            use bindings::with_scope::Step;
-            reusable = false;
-            let plan = self.with_plan(env.position, &tail, &|key| {
-                !matches!(env.get(key), Some(Data::Computation(_)))
-            })?;
-            local = env.clone();
-            for step in &plan.steps {
-                match step {
-                    Step::Value(item) => self.statement(&mut local, item)?,
-                    Step::Functions(group) => group.install(&mut local),
-                }
+        let mut nodes: smallvec::SmallVec<[Node; 2]> = n.children().collect();
+        if nodes.last().is_some_and(|t| t.kind() == K::WithBodyTail) {
+            let tail = nodes.pop().unwrap();
+            return self.with_chain(env, n, nodes, &tail);
+        }
+        self.operator_chain(env, n, nodes, self.depth != 0)
+    }
+
+    // Only a chain ending in a with clause needs a second environment.
+    fn with_chain(
+        &mut self,
+        env: &mut Env,
+        n: &Node,
+        nodes: smallvec::SmallVec<[Node; 2]>,
+        tail: &Node,
+    ) -> Check<Data> {
+        use bindings::with_scope::Step;
+        let plan = self.with_plan(env.position, tail, &|key| {
+            !matches!(env.get(key), Some(Data::Computation(_)))
+        })?;
+        let mut local = env.clone();
+        for step in &plan.steps {
+            match step {
+                Step::Value(item) => self.statement(&mut local, item)?,
+                Step::Functions(group) => group.install(&mut local),
             }
-            plan.restore(&env.names, &mut local.names);
-            &mut local
-        } else {
-            env
-        };
+        }
+        plan.restore_locals(env, &mut local);
+        self.operator_chain(&mut local, n, nodes, false)
+    }
+
+    fn operator_chain(
+        &mut self,
+        env: &mut Env,
+        n: &Node,
+        nodes: smallvec::SmallVec<[Node; 2]>,
+        mut reusable: bool,
+    ) -> Check<Data> {
         if let Some((operand, ty)) = ascription(&nodes)? {
-            let group = condition::parse(self.lib, operand, n)?;
+            let group = condition::parse_in(self.lib, self.link, operand, n)?;
             let value = self.group(env, &group, n)?;
             return self.expect(value, &ty, n);
         }
@@ -292,17 +334,17 @@ impl Driver<'_> {
         }
         if let Some((op, rest)) = nodes.split_first()
             && op.kind() == K::PrefixOperatorUse
-            && let Some(mark) = tokens(op)
+            && let Some(mark) = spellings(&op.green())
                 .next()
-                .and_then(|t| self.lib.escapes.operations.get(t.text()))
+                .and_then(|(_, word)| self.lib.escapes.operations.get(word))
         {
             return self.escaped_group(env, n, op, mark, rest);
         }
-        let group = condition::parse(self.lib, &nodes, n)?;
+        let group = condition::parse_in(self.lib, self.link, &nodes, n)?;
         if reusable {
             if matches!(group, Group::Operand(_)) {
                 let chain = Rc::new(Chain::Application {
-                    nodes: nodes.into_iter().collect(),
+                    nodes,
                     primitive: Default::default(),
                 });
                 self.chains.insert(n, chain.clone());
@@ -346,11 +388,11 @@ impl Driver<'_> {
             (
                 env.visible
                     .exit(mark)
-                    .ok_or_else(|| error(op, Cause::Unhandled(mark.clone())))?,
+                    .ok_or_else(|| self.lib.escapes.unhandled(mark, op))?,
                 rest,
             )
         };
-        let g = condition::parse(self.lib, rest, n)?;
+        let g = condition::parse_in(self.lib, self.link, rest, n)?;
         let value = self.group(env, &g, n)?;
         self.return_to(id, mark, value, op)
     }
@@ -368,20 +410,19 @@ impl Driver<'_> {
             if let Some(name) = labels::name(n) {
                 return self.lookup(env, &name, n);
             }
-            if let Some(t) = tokens(n).next()
-                && t.kind() == K::SigilIdentifier
-            {
+            let green = n.green();
+            if let Some((K::SigilIdentifier, text)) = spellings(&green).next() {
                 if let Some(name) = references::key(n) {
                     return self.lookup(env, &name, n);
                 }
-                let v = self.lookup(env, t.text(), n)?;
+                let v = self.lookup(env, text, n)?;
                 return self.read_reference(env, &v, n);
             }
-            owned = identifier(n)?;
-            if tokens(n).count() != 1 {
+            owned = identifier_text(n)?;
+            if spellings(&green).count() != 1 {
                 return Err(unsupported(n));
             }
-            owned.as_str()
+            owned.as_ref()
         };
         match name {
             "true" | "false" => Ok(Data::literal(Value::Bit(name == "true"))),
@@ -406,30 +447,32 @@ impl Driver<'_> {
                 if let Some(value) = env.local_at(self, name, n) {
                     return self.force_argument(env, value);
                 }
-                if let Some(link) = self.link
-                    && let Some(owner) = link.local_structure(env.position, name, n)?
-                {
+                if let Some(owner) = self.local_constructor(env.position, name, n)? {
                     return self.construct_shape(env, owner.to_owned(), &mut &[][..], n);
                 }
-                if let Some(value) = self.nonlocal_value(env, name, n)? {
-                    return self.force_argument(env, value);
-                }
-                if self.shapes.get(name).is_some_and(|s| s.ordered.is_empty()) {
-                    return self.construct_shape(env, name.to_owned(), &mut &[][..], n);
-                }
-                if self.lib.standard_entry
-                    && let Some(f) = dense::Function::lookup(name)
-                    && self.types_at(n).resolve(n, None)?.is_none()
-                {
-                    return Ok(Data::Numeric(f));
-                }
-                let key = self
-                    .types_at(n)
-                    .resolve(n, None)?
-                    .ok_or_else(|| error(n, Cause::Unknown(name.to_owned())))?;
-                Ok(Data::Symbol(Tag::Enum(key), None))
+                self.emit_nonlocal_name(env, name, n)
             }
         }
+    }
+
+    fn emit_nonlocal_name(&mut self, env: &mut Env, name: &str, n: &Node) -> Check<Data> {
+        if let Some(value) = self.nonlocal_value(env, name, n)? {
+            return self.force_argument(env, value);
+        }
+        if self.shapes.get(name).is_some_and(|s| s.ordered.is_empty()) {
+            return self.construct_shape(env, name.to_owned(), &mut &[][..], n);
+        }
+        if self.lib.standard_entry
+            && let Some(f) = dense::Function::lookup(name)
+            && self.types_at(n).resolve(n, None)?.is_none()
+        {
+            return Ok(Data::Numeric(f));
+        }
+        let key = self
+            .types_at(n)
+            .resolve(n, None)?
+            .ok_or_else(|| error(n, Cause::Unknown(name.to_owned())))?;
+        Ok(Data::Symbol(Tag::Enum(key), None))
     }
 
     // Parsed and cached chains have the same shape. Walk either in place
@@ -445,9 +488,7 @@ impl Driver<'_> {
         match g {
             Tree::Negate(op, arg) => self.negated_group(env, site, op.borrow(), arg),
             Tree::Operand(xs) => self.apply(env, xs.as_ref(), site),
-            Tree::Lazy(op, first, second) => {
-                self.lazy_group(env, site, op.borrow(), first, second.as_deref())
-            }
+            Tree::Lazy(..) | Tree::Declared { .. } => self.operator_call(env, site, g),
             Tree::Binary(Infix::Pipe, arg, callee) => self.piped_group(env, site, arg, callee),
             Tree::Binary(Infix::ShortCircuit { stop, close_right }, a, b) => {
                 self.short_circuit_group(env, site, a, b, *stop, *close_right)
@@ -482,16 +523,37 @@ impl Driver<'_> {
         self.binary(minus_one, Infix::Mul, value, op, None)
     }
 
-    fn lazy_group<N: AsRef<[Node]>, P: std::borrow::Borrow<Node>>(
+    fn operator_call<N: AsRef<[Node]>, P: std::borrow::Borrow<Node>>(
         &mut self,
         env: &mut Env,
         site: &Node,
-        op: &Node,
-        first: &Tree<N, P>,
-        second: Option<&Tree<N, P>>,
+        g: &Tree<N, P>,
     ) -> Check<Data> {
-        let body = self.lib.lazy.body(op).ok_or_else(|| unsupported(op))?;
-        let mut callee = self.expr(&mut Env::default(), &body)?;
+        let (op, mut callee, first, second) = match g {
+            Tree::Lazy(op, first, second) => {
+                let op = op.borrow();
+                let body = self.lib.lazy.body(op).ok_or_else(|| unsupported(op))?;
+                let f = self.expr(&mut Env::default(), &body)?;
+                (op, f, first.as_ref(), second.as_deref())
+            }
+            Tree::Declared {
+                op,
+                lazy,
+                left,
+                right,
+            } => {
+                let op = op.borrow();
+                let green = op.green();
+                let (_, word) = spellings(&green).next().ok_or_else(|| unsupported(op))?;
+                let f = self.lookup(env, word, op)?;
+                if !lazy {
+                    let f = self.pipe_call(env, f, left.as_ref(), site)?;
+                    return self.pipe_call(env, f, right.as_ref(), site);
+                }
+                (op, f, left.as_ref(), Some(right.as_ref()))
+            }
+            _ => unreachable!(),
+        };
         let origin = Rc::new(env.clone());
         for operand in [Some(first), second].into_iter().flatten() {
             let thunk = Data::Thunk(origin.clone(), Rc::new(operand.save()), site.clone());
@@ -592,12 +654,13 @@ impl Driver<'_> {
         op: &Node,
         arg: &Tree<N, P>,
     ) -> Check<Data> {
-        let word = tokens(op).next().ok_or_else(|| unsupported(op))?;
-        if let Some(f) = self.lookup_value(env, word.text(), op)? {
+        let green = op.green();
+        let (_, word) = spellings(&green).next().ok_or_else(|| unsupported(op))?;
+        if let Some(f) = self.lookup_value(env, word, op)? {
             let value = self.group(env, arg, site)?;
             return self.supply(env, f, value, op);
         }
-        let method = self.lib.projections[word.text()].clone();
+        let method = &self.lib.projections[word];
         let value = if let Tree::Operand(nodes) = arg
             && let Some(v) = self.error_operand(env, nodes.as_ref(), site)?
         {
@@ -659,9 +722,14 @@ impl Driver<'_> {
         (l, r): (Data, Data),
         op: Infix,
         site: &Node,
-        selected: Option<Base>,
+        selected: Option<rows::arithmetic::Choice>,
         origin: (&Node, u32),
     ) -> Check<Data> {
+        // Only direct evidence supplies a minimum before recursive
+        // inputs have been solved (RegisterCalls.use_width).
+        let selected = selected
+            .filter(|s| s.direct || matches!((&l, &r), (Data::Scalar(..), Data::Scalar(..))))
+            .map(|s| s.target);
         if let Some(c) = &mut self.cps {
             c.numeric_use(origin, &l, &r, selected);
         }
@@ -751,7 +819,7 @@ impl Driver<'_> {
             self.align_columns(&mut l, &mut r);
             if let (Data::Columns(a), Data::Columns(b)) = (&l, &r) {
                 if a.shape != b.shape {
-                    return Err(mismatch(site));
+                    return self.append_items(&l, &r, site);
                 }
                 return Ok(Data::Columns(lists::Columns {
                     shape: a.shape.clone(),
@@ -761,6 +829,15 @@ impl Driver<'_> {
                         .map(|(&a, &b)| self.append_list(a, b))
                         .collect(),
                 }));
+            }
+            if matches!(
+                (&l, &r),
+                (Data::List(_) | Data::Segments(_), _)
+                    | (_, Data::List(_) | Data::Segments(_))
+                    | (Data::Sequence(_), Data::Columns(_))
+                    | (Data::Columns(_), Data::Sequence(_))
+            ) {
+                return self.append_items(&l, &r, site);
             }
             if let (Data::Pending(a), Data::Pending(b)) = (&l, &r) {
                 return self.delayed_binary(*a, *b, None, site);
@@ -826,7 +903,12 @@ impl Driver<'_> {
             ),
             _ => return Err(unsupported(site)),
         };
-        let expr = Expr::Binary(op, Box::new(x), Box::new(y));
+        let expr = match (domain, selected) {
+            // RegisterCalls.width_raise. For a deferred operand this is a
+            // lower bound, not an ascription that could reject a float.
+            (None, Some(w)) => Expr::Numeric(op, w, Box::new(x), Box::new(y)),
+            _ => Expr::Binary(op, Box::new(x), Box::new(y)),
+        };
         Ok(match kind {
             Some(t) => self.store(t, expr),
             None => self.inferred(expr),
@@ -949,6 +1031,7 @@ impl Driver<'_> {
                     self.list_length(*cols.first().ok_or_else(|| mismatch(site))?)
                 }
                 Data::Packed(xs) => xs.len(),
+                Data::Segments(xs) => lists::segments_length(&xs),
                 Data::List(xs) => Expr::Literal(Value::Num(xs.len().into())),
                 _ => return Err(mismatch(site)),
             };
@@ -990,7 +1073,7 @@ impl Driver<'_> {
             .effects
             .catalog
             .method(&name, &path, first)
-            .or_else(|| self.effects.catalog.helper(&name, &path))
+            .or_else(|| self.effects.catalog.helper(&name, &path, first))
         {
             spec
         } else if name == "result" && matches!(path.as_str(), "ok" | "err") {
@@ -1002,7 +1085,12 @@ impl Driver<'_> {
                 },
                 None,
             )
-        } else if let Some(owner) = self.types_at(first).owner(&name) {
+        } else if let Some(owner) = self.types_at(first).family(&name, first)?
+            && !self
+                .effects
+                .catalog
+                .reference_operation(&name, &path, first)
+        {
             let key = self
                 .types
                 .constructor(owner, &path)
@@ -1027,7 +1115,7 @@ impl Driver<'_> {
             let id = env
                 .visible
                 .exit(mark)
-                .ok_or_else(|| error(first, Cause::Unhandled(mark.clone())))?;
+                .ok_or_else(|| self.lib.escapes.unhandled(mark, first))?;
             let value = self.argument(env, &mut rest, site)?;
             self.return_to(id, mark, value, first)?
         } else if !rest.is_empty()
@@ -1074,8 +1162,9 @@ impl Driver<'_> {
         if let [first] = nodes
             && !matches!(first.kind(), K::NullfixOperatorUse | K::FieldTail)
         {
-            let value = self.expr(env, first)?;
-            return self.constructor_payload(env, value, &mut &[][..], site);
+            return self
+                .expr(env, first)
+                .and_then(|value| self.constructor_payload(env, value, &mut &[][..], site));
         }
         self.apply_chain(env, nodes, site)
     }
@@ -1087,42 +1176,30 @@ impl Driver<'_> {
             let id = env
                 .visible
                 .exit(&mark)
-                .ok_or_else(|| error(first, Cause::Unhandled(mark.clone())))?;
+                .ok_or_else(|| self.lib.escapes.unhandled(&mark, first))?;
             return self.return_to(id, &mark, Data::unit(), first);
         }
-        let value = self.emit_name(env, first)?;
-        let value = self.at_representation(env, first, value);
+        let mut value = self.emit_name(env, first)?;
+        self.apply_representation(env, first, &mut value);
         self.constructor_payload(env, value, &mut &[][..], site)
     }
 
+    // The caller stays on the stack through every argument. Join the
+    // tail results before propagating their common diagnostic.
     fn apply_chain(&mut self, env: &mut Env, nodes: &[Node], site: &Node) -> Check<Data> {
         let Some((first, rest)) = nodes.split_first() else {
             return Err(unsupported(site));
         };
         if first.kind() == K::NullfixOperatorUse
-            && let Some(op) = tokens(first).next()
-            && env.get(op.text()).is_none()
-            && self.lookup_global(env, op.text(), first)?.is_none()
+            && let Some((_, op)) = spellings(&first.green()).next()
+            && self.is_loop_transfer(env, first, op)?
         {
-            return self.loop_transfer(env, first, rest, site, op.text());
+            return self.loop_transfer(env, first, rest, site, op);
         }
         let mut receivers = self.receivers(env, nodes)?;
         let (mut v, mut rest) = self.application_head(env, nodes, first, rest, site)?;
-        // Identify a saturated constructor before lowering any of its
-        // arguments. The first arm may itself construct recursive children.
-        if let Data::Constructor(key, prior) = &v
-            && let Some(last) = rest.last()
-            && rest.iter().all(|arg| arg.kind() == K::MlArgument)
-        {
-            let shape = &self.shapes[&self.attached.variants[&Tag::Enum(*key)]];
-            let arity = if shape.positional {
-                shape.ordered.len()
-            } else {
-                1
-            };
-            if prior.len() + rest.len() == arity {
-                self.recursive_constructor(TreeFamily::Enum(key.owner), last)?;
-            }
+        if let Data::Constructor(key, prior) = &v {
+            self.prepare_constructor(*key, prior.len(), rest)?;
         }
         while let Some(t) = rest.first() {
             if let Data::Handler(spec, bound) = &v
@@ -1137,29 +1214,57 @@ impl Driver<'_> {
             v = match t.kind() {
                 K::CallTail => {
                     rest = &rest[1..];
-                    self.c_call(env, v, t)?
+                    self.c_call(env, v, t)
                 }
                 K::MlArgument | K::ColonApplicationTail => {
                     rest = &rest[1..];
-                    self.single_call(env, v, t)?
+                    self.single_call(env, v, t)
                 }
                 K::IndexTail => {
                     rest = &rest[1..];
-                    self.index_tail(env, v, t)?
+                    self.index_tail(env, v, t)
                 }
                 K::SuffixOperatorUse => {
                     rest = &rest[1..];
-                    self.open_range(v, t)?
+                    self.open_range(v, t)
                 }
                 K::ProjectionTupleTail | K::ProjectionRecordTail => {
                     rest = &rest[1..];
-                    self.projection_product(env, v, t)?
+                    self.projection_product(env, v, t)
                 }
-                K::FieldTail => self.select_tail(env, v, t, &mut receivers, &mut rest)?,
-                _ => return Err(unsupported(t)),
-            };
+                K::FieldTail => self.select_tail(env, v, t, &mut receivers, &mut rest),
+                _ => Err(unsupported(t)),
+            }?;
         }
         Ok(v)
+    }
+
+    fn is_loop_transfer(&self, env: &Env, first: &Node, op: &str) -> Check<bool> {
+        Ok(env.get(op).is_none() && self.lookup_global(env, op, first)?.is_none())
+    }
+
+    fn prepare_constructor(
+        &mut self,
+        key: crate::effect::nominal::Key,
+        prior: usize,
+        rest: &[Node],
+    ) -> Check<()> {
+        // Identify a saturated constructor before lowering any of its
+        // arguments. The first arm may itself construct recursive children.
+        if let Some(last) = rest.last()
+            && rest.iter().all(|arg| arg.kind() == K::MlArgument)
+        {
+            let shape = &self.shapes[&self.attached.variants[&Tag::Enum(key)]];
+            let arity = if shape.positional {
+                shape.ordered.len()
+            } else {
+                1
+            };
+            if prior + rest.len() == arity {
+                self.recursive_constructor(TreeFamily::Enum(key.owner), last)?;
+            }
+        }
+        Ok(())
     }
 
     fn loop_transfer(
@@ -1193,7 +1298,7 @@ impl Driver<'_> {
 
     fn open_range(&mut self, v: Data, t: &Node) -> Check<Data> {
         let mut start = self.scalar_input(v, t).int(t)?;
-        let first = match tokens(t).next().as_ref().map(|t| t.text()) {
+        let first = match spellings(&t.green()).next().map(|(_, word)| word) {
             Some("..") => flow::Edge::Included,
             Some("<..") => {
                 start = flow::increment(start);
@@ -1218,7 +1323,7 @@ impl Driver<'_> {
         receivers: &mut Vec<effects::Receiver>,
         rest: &mut &[Node],
     ) -> Check<Data> {
-        v = self.at_representation(env, t, v);
+        self.apply_representation(env, t, &mut v);
         let receiver = if receivers.last().is_some_and(|r| r.tail == rest.len()) {
             receivers.pop()
         } else {
@@ -1238,7 +1343,10 @@ impl Driver<'_> {
             .cloned()
             .ok_or_else(|| mismatch(t));
         }
-        let key = identifier(t)?;
+        // Borrow the spelling through lookup. Keep the original tail for
+        // method evidence and for diagnostics that need token offsets.
+        let green = t.green();
+        let key = identifier_token(&green, K::FieldTail).ok_or_else(|| unsupported(t))?;
         self.project(env, v, key, rest, t, receiver)
     }
 
@@ -1269,9 +1377,10 @@ impl Driver<'_> {
     ) -> Check<(Data, &'a [Node])> {
         let v = if !self.attached.sums.is_empty()
             && let Some(dot) = nodes.iter().position(|n| n.kind() == K::FieldTail)
-            && let Some((tag, args)) =
-                self.derived_error(&nodes[..dot], &identifier(&nodes[dot]).unwrap_or_default())
-        {
+            && let Some((tag, args)) = self.derived_error(
+                &nodes[..dot],
+                identifier_token(&nodes[dot].green(), K::FieldTail).unwrap_or_default(),
+            ) {
             if let Some(c) = &mut self.cps {
                 c.error_value(&nodes[..dot], cps::ErrorValue::Fields);
             }
@@ -1298,24 +1407,25 @@ impl Driver<'_> {
                 } else {
                     self.qualified_head(env, first, head.into_owned(), &mut rest, site)?
                 }
-            } else if matches!(head, std::borrow::Cow::Borrowed(_))
-                && !matches!(name, "true" | "false")
-                && env.marker.as_ref().is_none_or(|(site, _)| site != first)
-                && let Some(value) = env.local_at(self, name, first)
-            {
-                self.force_argument(env, value)?
-            } else if env.get(name).is_none()
-                && let Some(link) = self.link
+            } else if let Some(local) = env.get(name) {
+                // A local shadows all the constructor and handler cases below.
+                // Sigils, markers and literals still need ordinary emission.
+                if matches!(head, std::borrow::Cow::Borrowed(_))
+                    && !matches!(name, "true" | "false")
+                    && env.marker.as_ref().is_none_or(|(site, _)| site != first)
+                {
+                    let value = env.selected_local(self, local, first);
+                    self.force_argument(env, value)?
+                } else {
+                    self.expr(env, first)?
+                }
+            } else if let Some(link) = self.link
                 && link.imports_reference(env.position, name, first)?
             {
                 self.construct_reference(env, &mut rest, site)?
-            } else if env.get(name).is_none()
-                && let Some(link) = self.link
-                && let Some(owner) = link.local_structure(env.position, name, first)?
-            {
+            } else if let Some(owner) = self.local_constructor(env.position, name, first)? {
                 self.construct_shape(env, owner.to_owned(), &mut rest, site)?
             } else if let Some(mark) = self.lib.escapes.handlers.get(name)
-                && env.get(name).is_none()
                 && self.lookup_global(env, name, first)?.is_none()
                 && matches!(
                     rest[0].kind(),
@@ -1328,15 +1438,21 @@ impl Driver<'_> {
             } else if name == "ref"
                 && self.lib.standard_entry
                 && !self.shapes.contains_key(name)
-                && env.get(name).is_none()
                 && self.lookup_global(env, name, first)?.is_none()
             {
                 self.construct_reference(env, &mut rest, site)?
             } else if self.shapes.contains_key(name)
-                && env.get(name).is_none()
                 && self.lookup_global(env, name, first)?.is_none()
             {
                 self.construct_shape(env, head.into_owned(), &mut rest, site)?
+            } else if matches!(head, std::borrow::Cow::Borrowed(_))
+                && !matches!(name, "true" | "false" | "ok" | "err")
+                && env.marker.as_ref().is_none_or(|(site, _)| site != first)
+            {
+                // The local and constructor lookups above both missed.
+                // Finish the head at its own site, including casts and CPS capture.
+                let value = self.emit_nonlocal_name(env, name, first)?;
+                self.finish_expression(env, first, value)?
             } else {
                 self.expr(env, first)?
             }
@@ -1375,7 +1491,7 @@ impl Driver<'_> {
             let mut value = self.project(
                 env,
                 receiver.clone(),
-                entry.member,
+                &entry.member,
                 &mut suffix,
                 &entry.site,
                 None,
@@ -1403,33 +1519,39 @@ impl Driver<'_> {
         &mut self,
         env: &mut Env,
         mut v: Data,
-        key: String,
+        key: &str,
         rest: &mut &[Node],
         t: &Node,
         receiver: Option<effects::Receiver>,
     ) -> Check<Data> {
+        if let Some(name) = self.decisions.receiver_plans.get(t).cloned() {
+            v = self.enter_inferred(v, &rows::Expected::Name(name), false, t)?;
+        }
         if let Data::Variant(i, ref origin) = v
             && self.tree_record_id(&v).is_some()
         {
             v = self.dispatch_variant(i, origin.clone(), t, |_, record| Ok(record))?;
         }
-        if v.is_reference() && matches!(key.as_str(), "run" | "update") {
+        if v.is_reference() && matches!(key, "run" | "update") {
             if let Some(c) = &mut self.cps {
                 c.select(t, cps::Selection::RunReference);
             }
             return Ok(Data::ReferenceRun(Rc::new(v)));
         }
-        if v.is_reference()
-            && key == "get"
-            && let Some((call, tail)) = rest.split_first()
-            && call.kind() == K::CallTail
-            && call.first_child().is_none()
-        {
+        if v.is_reference() && key == "get" {
             if let Some(c) = &mut self.cps {
                 c.select(t, cps::Selection::ReadReference);
             }
-            *rest = tail;
-            return self.read_reference(env, &v, t);
+            // Fuse an immediate unit call. Otherwise retain the reference,
+            // including its identity and latent row, until application.
+            if let Some((call, tail)) = rest.split_first()
+                && call.kind() == K::CallTail
+                && call.first_child().is_none()
+            {
+                *rest = tail;
+                return self.read_reference(env, &v, t);
+            }
+            return Ok(Data::ReferenceGet(Rc::new(v)));
         }
         enum Member {
             Label(labels::Label),
@@ -1449,24 +1571,12 @@ impl Driver<'_> {
         let display = self.decisions.display_plans.contains(t);
         let unary = self
             .attached
-            .signature(&key)
+            .signature(key)
             .filter(|(s, _)| s.unary.is_some())
-            .map(|(_, c)| (c.ordinary.is_some(), c.projected_pair));
-        let standard_debug = |d: &Self| {
-            d.lib.standard_entry
-                && (matches!(
-                    &v,
-                    Data::Scalar(..)
-                        | Data::Inferred(..)
-                        | Data::Tuple(_)
-                        | Data::Sequence(_)
-                        | Data::Columns(_)
-                        | Data::Pending(_)
-                ) || matches!(&v,Data::Record(Some(name),_) if d.attached.layouts.get(name).is_some_and(|l|l.debug.is_some()))
-                    || d.all_tags(&v, |tag| !matches!(tag, Tag::Symbol(_))))
-        };
+            .map(|(_, c)| (c.ordinary.is_some() || c.receiver_input, c.projected_pair));
+        let standard_debug = |d: &Self| d.lib.standard_entry && d.has_debug(&v);
         let member = if self.decisions.keyed_plans.contains(t) {
-            if self.attached.has(&key) {
+            if self.attached.has(key) {
                 Some(Member::Attached)
             } else {
                 Some(Member::Index)
@@ -1476,7 +1586,7 @@ impl Driver<'_> {
         } else if display && key == "debug" {
             standard_debug(self).then_some(Member::Debug)
         } else if display {
-            self.methods.get("", &key).cloned().map(Member::Function)
+            self.open_method(key, t).cloned().map(Member::Function)
         } else if let Data::Label(label) = &v {
             Some(Member::Label(label.clone()))
         } else if let Data::Record(owner, fields) = &v
@@ -1486,7 +1596,7 @@ impl Driver<'_> {
             && !owner
                 .as_ref()
                 .is_some_and(|name| self.shapes.get(name).is_some_and(|s| s.positional))
-            && let Some(x) = fields.get(&key)
+            && let Some(x) = fields.get(key)
         {
             if matches!(x, Data::Optional(_)) {
                 return Err(mismatch(t));
@@ -1498,11 +1608,11 @@ impl Driver<'_> {
         {
             return Err(error(t, Cause::Ambiguous("Fold".into())));
         } else if let Some(ty) = self.companion(&v)?
-            && let Some(f) = self.methods.get(ty, &key)
+            && let Some(f) = self.methods.get(ty, key)
             && f.visible_at(t)
         {
             Some(Member::Function(f.clone()))
-        } else if let Some(path) = self.fold_default(&key) {
+        } else if let Some(path) = self.fold_default(key) {
             let (module, _) = path.rsplit_once("::").ok_or_else(|| unsupported(t))?;
             self.load_library(module)?;
             Some(Member::Default(
@@ -1511,15 +1621,13 @@ impl Driver<'_> {
                     .ok_or_else(|| unsupported(t))?
                     .clone(),
             ))
-        } else if self.attached.fold_method(&key) {
+        } else if self.attached.fold_method(key) {
             Some(Member::Fold)
-        } else if self.attached.index_method(&key) {
+        } else if self.attached.index_method(key) {
             Some(Member::Index)
-        } else if let Some(op) = self.attached.arithmetic(&key) {
+        } else if let Some(op) = self.attached.arithmetic(key) {
             Some(Member::Arithmetic(op))
-        } else if unary.is_some()
-            || self.attached.has(&key) && matches!(&v, Data::Record(Some(_), _))
-        {
+        } else if unary.is_some() || self.attached.has(key) && self.attached.keyed_receiver(&v) {
             Some(Member::Attached)
         } else if key == "throw"
             && matches!(
@@ -1532,10 +1640,10 @@ impl Driver<'_> {
             Some(Member::Debug)
         } else if key == "show" {
             Some(Member::Show)
-        } else if let Some(f) = self.methods.get("", &key) {
+        } else if let Some(f) = self.open_method(key, t) {
             Some(Member::Function(f.clone()))
         } else {
-            self.string_method(&v, &key)?.map(Member::Function)
+            self.string_method(&v, key)?.map(Member::Function)
         };
         if let Some(r) = receiver {
             if self.decisions.method_plans.contains_key(t) {
@@ -1546,8 +1654,15 @@ impl Driver<'_> {
                 return Ok(v);
             }
         }
+        // Retain the dot as the source occurrence, even if its key is
+        // supplied by a later expression. Only lists use intrinsic indexing.
+        let member = match member {
+            Some(Member::Index) if self.attached.keyed_receiver(&v) => Some(Member::Attached),
+            other => other,
+        };
         if let Some(facts) = &mut self.cps {
             let target = match &member {
+                Some(Member::Index) => Some(cps::Selection::ListIndex),
                 Some(Member::Field(_)) => Some(cps::Selection::Field),
                 Some(Member::Label(_)) => Some(cps::Selection::Label),
                 Some(Member::Arithmetic(op)) => Some(cps::Selection::Arithmetic(*op)),
@@ -1558,7 +1673,7 @@ impl Driver<'_> {
                         facts.dynamic_traversal(t);
                     }
                     self.lib
-                        .fold_default(&key)
+                        .fold_default(key)
                         .map(|key| cps::Selection::Default(key.to_owned()))
                 }
                 // A polymorphic site can visit a list and another Fold.
@@ -1567,10 +1682,10 @@ impl Driver<'_> {
                     if key == "map"
                         && f.body.ancestors().last().as_ref()
                             == self.bundled.loaded.get(text::LIST)
-                        && self.lib.fold_default(&key).is_some() =>
+                        && self.lib.fold_default(key).is_some() =>
                 {
                     self.lib
-                        .fold_default(&key)
+                        .fold_default(key)
                         .map(|path| cps::Selection::Default(path.to_owned()))
                 }
                 Some(Member::Function(f)) => Some(cps::Selection::Method(f.body.clone())),
@@ -1586,16 +1701,16 @@ impl Driver<'_> {
                 Data::Scalar(base, _) => Some(*base),
                 _ => None,
             };
-            missing_projection(t, &key, scalar)
+            missing_projection(t, key, scalar)
         })? {
             Member::Label(labels::Label::Return { mark, id }) => {
-                if self.lib.escapes.operations.get(&key) != Some(&mark) {
-                    return Err(error(t, Cause::Unknown(key)));
+                if self.lib.escapes.operations.get(key) != Some(&mark) {
+                    return Err(error(t, Cause::Unknown(key.into())));
                 }
                 let value = self.argument(env, rest, t)?;
                 self.return_to(id, &mark, value, t)
             }
-            Member::Label(labels::Label::Loop(targets)) => self.transfer(targets, &key, t),
+            Member::Label(labels::Label::Loop(targets)) => self.transfer(targets, key, t),
             Member::Label(labels::Label::Retry(_) | labels::Label::Iteration(_)) => {
                 Err(unsupported(t))
             }
@@ -1621,6 +1736,7 @@ impl Driver<'_> {
                     | Data::Columns(_)
                     | Data::Packed(_)
                     | Data::List(_)
+                    | Data::Segments(_)
                     | Data::Range(_)
                     | Data::Pending(_) => (),
                     Data::Record(Some(name), _) => {
@@ -1641,13 +1757,13 @@ impl Driver<'_> {
                         return self.call_unary(
                             apply::CallScope::direct(env),
                             v,
-                            &key,
+                            key,
                             attached::UnaryArgs::None,
                             t,
                             t,
                         );
                     }
-                    None => attached::PendingInput::Key(t.clone()),
+                    None => attached::PendingInput::Key(t.clone(), None),
                 };
                 Ok(Data::Keyed(Rc::new(v), pending))
             }
@@ -1658,18 +1774,14 @@ impl Driver<'_> {
                 let label = tokens(t)
                     .find(|x| x.kind() == K::Identifier)
                     .ok_or_else(|| unsupported(t))?;
-                let mut issue = error(t, Cause::UnresolvedMethod(key));
+                let mut issue = error(t, Cause::UnresolvedMethod(key.into()));
                 issue.range =
                     usize::from(label.text_range().start())..usize::from(label.text_range().end());
                 Err(issue)
             }
-            Member::Show | Member::Debug => {
-                let mode = if key == "debug" {
-                    Rendering::Debug
-                } else {
-                    Rendering::Display
-                };
-                let display = self.render(&v, t, mode)?;
+            Member::Debug => self.debug(&v, t),
+            Member::Show => {
+                let display = self.render(&v, t, Rendering::Display)?;
                 Ok(self.store(Base::Str, display))
             }
         }

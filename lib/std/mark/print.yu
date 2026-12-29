@@ -50,16 +50,29 @@ pub fontsize({leading=0.0},n:float,d: _ -> [typography] _) =
         else: &out = $out+[part]
     if $inside: &out = $out+[end]
     sized_fragment {items:$out,block:$block,font:current()}
-pub tiny = size 6
-pub scriptsize = size 7
-pub footnotesize = size 8
-pub small = size 9
-pub normalsize = size 10
-pub large = size 12
-pub Large = size 14
-pub LARGE = size 17
-pub huge = size 20
-pub Huge = size 22
+// In an English article, keep the author's named choice until the
+// enclosing class supplies its base size. Positive sizes are explicit,
+// zero is local to fontsize, negative values are unresolved class steps.
+my named_size(n:int,d: _ -> [typography] _) =
+    with_size(fragment d, if current().english: 0-n else: n)
+pub tiny = named_size 6
+pub scriptsize = named_size 7
+pub footnotesize = named_size 8
+// The marker travels with the sentence. Its body remains a sequence of
+// inline runs, including links, emphasis and mathematics.
+pub footnote {number=0} (d: _ -> [typography] phrase) =
+    my mark = if number > 0: number.show else: ""
+    my tag kind text = span {font:standard,kind,content:text,target:cite "" ""}
+    my body = if editor_latex: in_text d else: with_size(in_text d, 8)
+    phrase {items:[tag "footnote-start" mark]+body.items+[tag "footnote-end" ""],}
+
+pub small = named_size 9
+pub normalsize = named_size 10
+pub large = named_size 12
+pub Large = named_size 14
+pub LARGE = named_size 17
+pub huge = named_size 20
+pub Huge = named_size 22
 pub HUGE = size 30
 // Preserve the scope of the author's command in LaTeX, including links,
 // nested emphasis and inline math. A theorem's default face is independent
@@ -84,11 +97,32 @@ pub sans_serif(d: _ -> [typography] phrase) =
 pub textcolor(r:int,g:int,b:int,d: _ -> [typography] _) = color(fragment d,rgb {red:r, green:g, blue:b})
 pub literal(s: str) = (paper {site:"",}).render_inline s
 pub chars = literal
+// An explicit break stays in the same paragraph, including in the LaTeX
+// projection. Physical source wrapping remains independent of this marker.
+pub newline() =
+    if editor_latex:
+        phrase {items:[span {font:current(),kind:"line-break",content:"",target:cite "" ""}],}
+    else: literal "\n"
+// Keep a break with extra space inside the same phrase and role. In
+// particular, a second line of a credit still belongs to the first page.
+pub linebreak({unit = "pt"}, amount:float) =
+    if not (unit == "pt" or unit == "bp" or unit == "mm" or unit == "cm" or unit == "in" or unit == "em" or unit == "ex"):
+        builtin::abort "invalid linebreak unit"
+    if amount < (-10000.0) or amount > 10000.0: builtin::abort "invalid linebreak space"
+    my value = amount.show + " " + unit
+    my style = current()
+    if editor_latex:
+        phrase {items:[span {font:style,kind:"line-break",content:value,target:cite "" ""}],}
+    else:
+        my br = literal "\n"
+        phrase {items:br.items + [span {font:style,kind:"glue",content:value,target:cite "line-gap" ""}],}
 // Carry destinations on the actual text and formula spans. Line breaking,
 // typography and editing positions stay the same when a link is added.
 my linked(family:str,address:str,p:span) =
     if p.kind == "text" or p.kind == "inline":
         span {font:p.font,kind:p.kind,content:p.content,target:cite family address}
+    else if family == "text-link" and p.kind == "auto-ref" and p.target.family == "tex-plain-number":
+        span {font:p.font,kind:p.kind,content:p.content,target:cite "tex-plain-number" address}
     else: p
 my hyperlink(family:str,address:str,body:phrase) =
     phrase {items:body.items.map (linked family address),}
@@ -96,37 +130,93 @@ pub link(address:str,d: _ -> [typography] phrase) = hyperlink "web-url" address 
 pub inline_link(d: _ -> [typography] phrase,address:str) = link address d
 pub url(address:str) = hyperlink "web-url" address (literal address)
 pub jump(key:str,d: _ -> [typography] phrase) = hyperlink "text-link" ("point-"+key) (in_text d)
+// Use the document label directly, including on unnumbered headings.
+pub link_to(key:str,d: _ -> [typography] phrase) = hyperlink "text-link" key (in_text d)
 // A slide_label already has a name in the document's reference table.
 // It points to the first physical page even if earlier slides have pauses.
-pub slide_link(key:str,d: _ -> [typography] phrase) = hyperlink "text-link" key (in_text d)
+pub slide_link(key:str,d: _ -> [typography] phrase) = link_to key d
+
+// Start the following block on a fresh page only if there is too little
+// space left. The reservation follows the surrounding text's baseline.
+pub need_lines({exact=false,fill=false}, n:int) =
+    my mode = if fill: "fill" else if exact: "exact" else: "auto"
+    my name = "need-lines "+mode+" "+n.show
+    rows {items:[span {font:current(),kind:"statement-end",content:"",target:cite "layout" name}],}
+
 // A figure in the text follows the current column. The natural aspect
 // ratio comes from the sibling file, including after an image is replaced.
-pub graphic({width=100.0, points=0.0, height=0.0}, name: str) =
-    my spec = width.show+" "+points.show+" "+height.show+" 0 0 "+name
+// Relative height follows the text area when margins or page size change.
+pub graphic({width=100.0, points=0.0, height=0.0, height_percent=0.0}, name: str) =
+    my bound = if height_percent == 0.0: height.show else: height_percent.show+"\u{25}"
+    my spec = width.show+" "+points.show+" "+bound+" 0 0 "+name
     rows {items:[span {font:current(),kind:"graphic",content:spec,target:cite "" ""}],}
-pub code({size=9},s: str) =
-    if editor_latex:
-        my face = change current() {size:size,}
-        phrase {items:[span {font:face,kind:"text",content:s,target:cite "literal" ""}],}
-    else: with_size(literal s,size)
+// Inline code inherits its surroundings, including class-specific size steps.
+// Fences may still request a smaller size explicitly.
+pub code({size=0},s: str) =
+    my face = if size == 0: current() else: change current() {size:size,}
+    phrase {items:[span {font:face,kind:"text",content:s,target:cite "literal" ""}],}
+// Tab stops start at the code margin, independently of the line number.
+// Only expand the visual line. The listing sent to LaTeX keeps its tabs.
+my code_columns(line: str, stop: int) =
+    my (found,head,tail) = builtin::str_partition line "\t"
+    if not found: line
+    else:
+        my $pieces: list str = [head]
+        my $width = builtin::str_len head
+        for part in builtin::str_split tail "\t":
+            my pad = stop-builtin::int_mod($width,stop)
+            &pieces = $pieces+[builtin::str_repeat " " pad,part]
+            &width = builtin::str_len part
+        builtin::str_join $pieces ""
+// listings retains the last N blanks before the next line of code.
+// A starred limit counts even the hidden lines. The fence stays intact.
+my visible_rows(lines: list str, count, limit) =
+    my $indexes: list int = []
+    my $empty = 0
+    for i in 0..<count:
+        if lines[i].trim == "":
+            if $empty < limit: &empty = $empty+1
+        else:
+            for row in (i-$empty)..<(i+1):
+                &indexes = $indexes+[row]
+            &empty = 0
+    $indexes
+
 // Fences are inert text, including embedded dollars and control words.
 // The optional first= number is the line number in the original listing.
-pub code_block(info: str, source: str) =
-    my (_,_,number) = builtin::str_partition info "first="
-    my (numbered,first) = builtin::str_decimal number
+my code_lines(listing: bool, first: int, stop: int, number_size: int, margins: str, blanks: (int,bool), source: str) =
     my lines = builtin::str_split source "\n"
-    my last_line = builtin::length lines
-    my $row = 0
+    my (limit,preserve) = blanks
+    my total = (builtin::length lines) - (if source == "" or builtin::str_ends_with source "\n": 1 else: 0)
+    my indexes = if limit < 0: [] else: visible_rows lines total limit
+    my count = if limit < 0: total else: builtin::length indexes
+    my last_number = if preserve and count > 0: first+indexes[count-1] else: first+count-1
+    my digits = builtin::str_len last_number.show
     my $items: list span = []
-    for line in lines:
-        my label = if numbered: (first+$row).show+"   " else: ""
-        &row = $row+1
-        if not ($row == last_line and line == ""):
-            my printed = if line == "": " " else: line
-            my runs = (paper {site:"",}).render_block(code(size=8,label+printed))
+    for index in 0..<count:
+        my row = if limit < 0: index else: indexes[index]
+        my line = lines[row]
+        my label = if first > 0: (first+(if preserve: row else: index)).show else: ""
+        my printed = if line == "": " " else: code_columns line stop
+        if listing:
+            my tag = if index == 0: "listing-line first" else: "listing-line"
+            my start = span {font:current(),kind:"paragraph",content:"",target:cite "layout" (tag+margins)}
+            &items = $items+[start]
+            if first > 0:
+                my $number = label
+                for _ in (builtin::str_len label)..<digits:
+                    &number = " "+$number
+                &items = $items+(code(size=number_size,$number)).items+(glue(1000)).items
+            &items = $items+(code(size=8,printed)).items
+        else:
+            my plain = if first > 0: label+"   "+printed else: printed
+            my runs = (paper {site:"",}).render_block(code(size=8,plain))
             &items = $items+runs.items
     rows {items:$items,}
 pub fit(n: int, d: _ -> [typography] rows) = size n d
+// Permit a line break between adjacent words or inline code fragments
+// without printing a space or introducing a discretionary hyphen.
+pub allowbreak() = glue(0)
 // Fixed spaces inherit the surrounding face size. A nonbreaking *word*
 // space is ordinary U+00A0 in the source and uses the font's space width.
 pub thinspace() = glue(167)
@@ -135,39 +225,138 @@ pub thickspace() = glue(278)
 pub enspace() = glue(500)
 pub quad() = glue(1000)
 pub qquad() = glue(2000)
+// Inline rules use millimetres, like vspace. A negative raise extends
+// the rule below the baseline of the surrounding phrase.
+pub rule({raise=0.0},width:float,height:float) =
+    my data = "rule "+width.show+" "+height.show+" "+raise.show
+    phrase {items:[span {font:current(),kind:"glue",content:data,target:cite "rule" ""}],}
 pub center(d: _ -> [typography] rows) =
     my body = paragraph(fragment d,para {align:"center",indent:0,before:6})
     my parts = body.items.map: \p ->
         if p.kind == "paragraph" and not (p.target.family == "layout"):
             span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" "center"}
+        else if editor_latex and p.kind == "paragraph" and p.target.name == "headline":
+            span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" "center-headline"}
         else: p
     rows {items:parts,}
 pub missing(kind: str, key: str) =
     my shown = if kind == "eqref": "(??)" else: "??"
     phrase {items:[span {font:current(),kind:"text",content:shown,target:cite ("tex-missing-" + kind) key}],}
 pub page_ref name = page_slot "8888" name
+// Keep the number live when the adjacent caption already owns the link.
+pub page_number name = phrase {items:[
+    span {font:current(),kind:"page",content:"888",target:cite "page-number" name}
+],}
 pub anchor({number = ""}, key: str) = phrase {items:[span {font:standard,kind:"caption",content:number,target:cite "texpoint" ("point-" + key)}],}
 pub anchor_ref(key: str) = phrase {items:[span {font:current(),kind:"auto-ref",content:"point-"+key,target:cite "texpoint" ""}],}
-pub anchor_page(key: str) = page_slot "8" ("point-" + key)
+pub anchor_page({link=true}, key: str) =
+    if link: page_slot "8" ("point-" + key) else: page_number ("point-" + key)
+// Explicit counter changes for excerpts and revision copies. The next
+// numbered division still steps its counter and resets the child levels.
+my counter_change action name (value: int) =
+    my division = name == "part" or name == "chapter" or name == "section" or name == "subsection" or name == "subsubsection"
+    if not (division or name == "equation" or name == "figure" or name == "table"): builtin::abort "unknown document counter"
+    if value < (-999999) or value > 999999: builtin::abort "document counter is out of range"
+    rows {items:[span {font:standard,kind:"statement-end",content:value.show,target:cite action name}],}
+pub set_counter(name: str, value: int) = counter_change "set-counter" name value
+pub add_counter(name: str, value: int) = counter_change "add-counter" name value
+
+// PDF navigation is independent of the printed table of contents.
+pub bookmark({level=0}, title: str) =
+    my entry = "bookmark "+level.show+" "+title
+    rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite_at "layout" entry 0}],}
+pub bookmarks({numbered=false,depth=8,open = -1}) =
+    my numbers = if numbered: "numbered " else: "plain "
+    my settings = "bookmarks "+numbers+depth.show+" "+open.show
+    rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite_at "layout" settings 0}],}
+// Document-wide link colours in six-digit RGB. A shared colour is
+// enough when cross-references, citations and URLs use the same ink.
+pub link_colors({link = "000000", cite = link, url = link, toc = "section"}) =
+    my settings = "link-colors "+link+" "+cite+" "+url+" "+toc
+    rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite_at "layout" settings 0}],}
+
 pub nocite(names: str) = phrase {items:[span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("nocite " + names)}],}
 // jsarticle can keep 付録A in section headings and use A.1 inside the appendix.
 pub appendix({short=false},level: str) =
     my mode = if short and level == "ja": "ja-short" else: level
     rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "tex-appendix" mode}],}
 pub number_ref name = phrase {items:[span {font:current(),kind:"auto-ref",content:name,target:cite "tex-number" ""}],}
+pub plain_ref name = phrase {items:[span {font:current(),kind:"auto-ref",content:name,target:cite "tex-plain-number" ""}],}
 pub paren_ref name = phrase {items:[span {font:current(),kind:"auto-ref",content:name,target:cite "tex-paren" ""}],}
+
+// References whose printed family follows the destination. A renamed
+// theorem needs no edit to the surrounding sentence or to the link.
+pub Cref name = phrase {items:[span {font:current(),kind:"auto-ref",content:name,target:cite "Cref" ""}],}
+pub cref name = phrase {items:[span {font:current(),kind:"auto-ref",content:name,target:cite "cref" ""}],}
+pub ref_name({plural = ""}, family: str, name: str) =
+    my many = if plural == "": name else: plural
+    my tag = "ref-name "+family+"\t"+name+"\t"+many
+    rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "layout" tag}],}
+pub ref_style({linked = false, capitalize = false, full = false, sort = true, compress = true}) =
+    my target = if linked: " linked" else: ""
+    my capital = if capitalize: " capitalize" else: ""
+    my length = if full: " full" else: ""
+    my order = if sort: "" else: " unsorted"
+    my ranges = if compress: "" else: " uncompressed"
+    my tag = "ref-style"+target+capital+length+order+ranges
+    rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "layout" tag}],}
 
 // Inline references to author-ordered, manually labelled bibliography entries.
 // Keep the complete list together for the LaTeX writer, where the class
 // supplies its own heading, label widths and indentation.
-our reference_rows(title: str, intro: rows, list: rows) =
-    if editor_latex:
-        my boundary kind = span {font:standard,kind:kind,content:title,target:cite "" ""}
+my reference_block(align: str, widest: str, title: str, intro: rows, list: rows) =
+    if not (align == "auto" or align == "left" or align == "right" or align == "center"):
+        builtin::abort "invalid bibliography alignment"
+    else if editor_latex:
+        my style = if not (widest == ""): cite "bibliography" (align+"\t"+widest)
+            else if align == "auto": cite "" ""
+            else: cite "bibliography" align
+        my boundary kind = span {font:standard,kind:kind,content:title,target:style}
         rows {items:[boundary "references-start"]+list.items+[boundary "references-end"],}
-    else: rows {items:intro.items+list.items,}
-pub reference_list(title: str, d: _ -> [typography] rows) =
+    else:
+        // The entry spans already have their fonts. Set the block style
+        // on their opening paragraphs without rebuilding the label runs.
+        my body = if align == "auto": list.items else: list.items.map: \p ->
+            if not (p.kind == "paragraph"): p
+            else:
+                my font = change p.font {paragraph:para {align:align,indent:0,before:p.font.paragraph.before},}
+                span {font:font,kind:p.kind,content:p.content,target:p.target}
+        rows {items:intro.items+body,}
+our reference_rows(align: str, title: str, intro: rows, list: rows) =
+    reference_block align "" title intro list
+
+// Keep the individual bracket, caption and text spans intact for source
+// selection. The AMS printer needs the whole mark to right-align it.
+my manual_marks(widest: str, list: rows) =
+    my xs = list.items
+    my $sample = widest
+    if widest == "":
+        for p in xs:
+            if p.kind == "caption" and p.target.family == "tex-bib" and not (p.content.len < $sample.len):
+                &sample = p.content
+    my $parts = xs
+    my $paragraph = -1
+    for i in 0..<(builtin::length xs):
+        my p = xs[i]
+        if p.kind == "paragraph": &paragraph = i
+        if p.kind == "caption" and p.target.family == "tex-bib" and $paragraph > (-1) and i > 0 and i+1 < builtin::length xs and xs[i-1].content == "[" and xs[i+1].content == "] ":
+            my at = $paragraph
+            my first = xs[at]
+            my close = xs[i+1]
+            &parts[at] = span {font:first.font,kind:first.kind,content:"["+p.content+"]",target:cite "manual-work" ("["+$sample+"]")}
+            &parts[i+1] = span {font:close.font,kind:close.kind,content:close.content,target:cite "manual-close" ""}
+            &paragraph = -1
+    rows {items:$parts,}
+pub reference_list({align = "auto", widest = ""}, title: str, d: _ -> [typography] rows) =
     my f = paper {site:"",}
-    reference_rows title (f.render_block(literal title)) (fragment d)
+    my head = f.render_block(literal title)
+    my outline = if print_flow and not (title == ""): (bookmark(level=1,title)).items else: []
+    my heading = if not print_flow: head.items else: head.items.map: \p ->
+        if not (p.kind == "paragraph"): p
+        else: span {font:p.font,kind:p.kind,content:p.content,target:cite "manual-references" ""}
+    my list = fragment d
+    my body = if print_flow: manual_marks widest list else: list
+    reference_block align widest title (rows {items:outline+heading,}) body
 pub bibitem(key: str, label: str) =
     my font = current()
     my mark = span {font:font,kind:"caption",content:label,target:cite "tex-bib" ("bib-"+key)}
@@ -178,17 +367,18 @@ pub citation(key: str) = brackets(bibref key)
 pub citations(d: _ -> [typography] phrase) = brackets(in_text d)
 
 // Text decorations preserve the original runs and wrap with the line.
-my decorated(name:str,d: _ -> [typography] phrase) =
+my decoration(name:str,padding:int,d: _ -> [typography] phrase) =
     my body = in_text d
     my mark mode =
         if editor_latex: latex_boundary mode
         else: span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("line "+mode)}
     my pad =
-        if name == "frame" and not editor_latex:
-            [span {font:standard,kind:"glue",content:"340 0 0 1 0 0 1 keep",target:cite "" ""}]
+        if padding > 0 and not editor_latex:
+            [span {font:standard,kind:"glue",content:padding.show+" 0 0 1 0 0 1 keep",target:cite "" ""}]
         else: []
     phrase {items:[mark name]+pad+body.items+pad+[mark "end"],}
-pub framed = decorated "frame"
+my decorated(name:str) = decoration name 0
+pub framed = decoration "frame" 340
 
 // A titled block keeps its original paragraphs. Both the title (which
 // may be empty) and the content can contain math, links and styled text.
@@ -196,6 +386,11 @@ my box_cue name = span {font:standard,kind:"statement-end",content:"",target:cit
 my box_ink(c:(int,int,int)) =
     my (r,g,b) = c
     r.show+" "+g.show+" "+b.show
+// A color box holds an editable inline phrase. The optional strut
+// reserves the normal line height, including for letters without descenders.
+pub colorbox({strut=false},fill:(int,int,int),d: _ -> [typography] phrase) =
+    my tag = if strut: "fill-strut " else: "fill "
+    decoration (tag+box_ink(fill)) 300 d
 // A short label stays on the text baseline. Reserve space on each
 // side, so the circle follows the label even when a paragraph wraps.
 pub badge({fill=(55,90,144),ink=(255,255,255),outline=false},text:str) =
@@ -208,12 +403,14 @@ pub badge({fill=(55,90,144),ink=(255,255,255),outline=false},text:str) =
     my parts = [space,label,space]
     my body = if editor_latex: parts else: [box_cue ("line "+tag)]+parts+[box_cue "line end"]
     phrase {items:body,}
-pub callout({fill=(242,242,242),stroke=(64,64,64),weight=0.5,bar=false,padding=(14.17,8.5,14.17,8.5)},
+pub callout({fill=(242,242,242),stroke=(64,64,64),weight=0.5,bar=false,padding=(14.17,8.5,14.17,8.5),radius=0.0,balanced=false},
             title: _ -> [typography] phrase,d: _ -> [typography] rows) =
     my (l,t,r,b) = padding
     my mode = if bar: "bar" else: "frame"
     my metrics = weight.show+" "+l.show+" "+t.show+" "+r.show+" "+b.show
-    my start = box_cue ("callout begin "+mode+" "+metrics+" "+box_ink(fill)+" "+box_ink(stroke))
+    my corner = if bar or radius == 0.0: "" else: " round "+radius.show
+    my spacing = if balanced: " balanced" else: ""
+    my start = box_cue ("callout begin "+mode+" "+metrics+" "+box_ink(fill)+" "+box_ink(stroke)+corner+spacing)
     my f = paper {site:"",}
     my label = if editor_latex: in_text title else: color(strong title,rgb {red:255,green:255,blue:255})
     my $present = false
@@ -221,6 +418,68 @@ pub callout({fill=(242,242,242),stroke=(64,64,64),weight=0.5,bar=false,padding=(
         if part.kind == "inline" or (part.kind == "text" and not (part.content == "")): &present = true
     my head = if $present: (f.render_block label).items else: []
     rows {items:[start]+head+[box_cue "callout body"]+(fragment d).items+[box_cue "callout end"],}
+
+// A caption is editable markup next to the source fence. Numbering
+// follows the order of captioned listings, independently of line numbers.
+pub listing_caption {small=false} name {ref = ""} (d: _ -> [typography] rows) =
+    my body = caption_body(fragment d)
+    my target = cite "texdoc-listing" ref
+    my edge kind = span {font:standard,kind,content:"",target:cite "" ""}
+    case body.items:
+        [p,..rest] ->
+            if editor_latex:
+                my kind = if small: "listing-caption-small" else: "listing-caption"
+                my start = span {font:p.font,kind,content:name,target}
+                rows {items:[start]+rest+[edge "listing-end"],}
+            else:
+                my head = span {font:p.font,kind:"heading",content:name+" ",target}
+                my style = if small: "listing-title small" else: "listing-title"
+                my line = span {font:p.font,kind:"paragraph",content:"",target:cite "layout" style}
+                my gap = if small: glue(900) else: literal ": "
+                my title = rows {items:[line,head]+gap.items+rest+[edge "whole",edge "keep"],}
+                if small: with_size(title,9) else: title
+        _ -> body
+
+// Reuse the paragraph frame so a long listing can cross a page break.
+pub code_block(info: str, raw: str) =
+    // CRLF is one grapheme. Normalize it before numbering lines and
+    // expanding tabs, while retaining the original program indentation.
+    my source = (raw.split "\r\n").join "\n"
+    my (listing,prefix,_) = builtin::str_partition info "listing "
+    if editor_latex and listing and prefix == "":
+        rows {items:[span {font:current(),kind:"code-block",content:source,target:cite "listing" info}],}
+    else:
+        my $first = 0
+        my $shade = 0
+        my $frame = "none"
+        my $stop = if listing and prefix == "": 8 else: 4
+        my $margins = ""
+        my $number_size = 8
+        my $blanks = (-1,false)
+        for field in info.split " ":
+            if field == "numbers=tiny": &number_size = 6
+            my (_,key,value) = builtin::str_partition field "="
+            if key == "frame" and value == any ["single","lines","topline","bottomline","tlr","blr","lr","tb","t","b","l","r","tl","tr","bl","br","tbl","tbr","tblr","none"]:
+                &frame = value
+            if key == "indent" or key == "sep": &margins = $margins+" "+field
+            if key == "emptylines" and listing and prefix == "":
+                my (star,head,tail) = builtin::str_partition value "*"
+                my raw = if star and head == "": tail else: value
+                my (ok,n) = builtin::str_decimal raw
+                if ok and not (n < 0) and n < 4097: &blanks = (n,star)
+            if key == "first" or key == "shade" or key == "tabsize":
+                my (ok,n) = builtin::str_decimal value
+                if ok and n > 0:
+                    if key == "first" and n < 10000001: &first = n
+                    if key == "shade" and n < 101: &shade = n
+                    if key == "tabsize" and n < 33: &stop = n
+        my body = code_lines (listing and prefix == "") $first $stop $number_size $margins $blanks source
+        if ($frame == "none" and $shade == 0) or builtin::length body.items == 0: body
+        else:
+            my gray = 255-builtin::int_div(255*$shade+50,100)
+            my fill = (gray,gray,gray)
+            my start = box_cue ("callout begin listing "+$frame+" "+box_ink(fill))
+            rows {items:[start,box_cue "callout body"]+body.items+[box_cue "callout end"],}
 
 // Elastic space whose ink follows the final line width.
 my leader hint = phrase {items:[span {font:current(),kind:"glue",content:"0 * 1 1 0 0 1 keep "+hint,target:cite "" ""}],}
@@ -287,4 +546,12 @@ pub underline = decorated "under"
 pub double_underline = decorated "double"
 pub wavy_underline = decorated "wave"
 pub strike = decorated "strike"
-pub external_ref(key:str,value:str) = literal value
+// Preserve the key when exporting a standalone article. Editors and
+// the native PDF still show the last number read from the other paper.
+my external_value(kind:str,key:str,value:str) =
+    if not editor_latex: literal value
+    else if value == "??": missing kind key
+    else if value == "(??)": missing "eqref" key
+    else: phrase {items:[span {font:current(),kind:"text",content:value,target:cite ("tex-external-"+kind) key}],}
+pub external_ref(key:str,value:str) = external_value "ref" key value
+pub external_page(key:str,value:str) = external_value "pageref" key value

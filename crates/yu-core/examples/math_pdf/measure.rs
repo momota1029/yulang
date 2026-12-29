@@ -386,6 +386,29 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
         // Combining marks are not standalone grapheme clusters in the
         // caller's symbol string. Give them stable slots of their own.
         let info = face.tables().math.and_then(|m| m.glyph_info);
+        let mut accent_slot = |ch| {
+            let mark = face
+                .glyph_index(ch)
+                .filter(|id| id.0 != 0)
+                .and_then(|id| read(id, ch));
+            if let Some(g) = mark {
+                let slot = glyphs.len() as i32;
+                glyphs.push(g);
+                slot
+            } else {
+                -1
+            }
+        };
+        // Keep the original decoration header, anchors and horizontal
+        // directory offsets intact. New combining marks occupy -9..-1
+        // relative to the header (see std::yumark::typeset::decorate).
+        extra.extend(
+            [
+                '\u{30c}', '\u{301}', '\u{300}', '\u{307}', '\u{308}', '\u{20db}', '\u{20dc}',
+                '\u{306}', '\u{30a}',
+            ]
+            .map(&mut accent_slot),
+        );
         let decoration =
             i32::try_from(fraction.len() + extra.len()).map_err(|_| "large MATH table")?;
         extra.extend(
@@ -400,19 +423,7 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             ]
             .map(|m| scale(m.value.into())),
         );
-        for ch in ['\u{0302}', '\u{0303}', '\u{20d7}', '\u{0304}'] {
-            let mark = face
-                .glyph_index(ch)
-                .filter(|id| id.0 != 0)
-                .and_then(|id| read(id, ch));
-            extra.push(if let Some(g) = mark {
-                let slot = glyphs.len() as i32;
-                glyphs.push(g);
-                slot
-            } else {
-                -1
-            });
-        }
+        extra.extend(['\u{0302}', '\u{0303}', '\u{20d7}', '\u{0304}'].map(accent_slot));
         // A separate directory keeps the vertical construction indices
         // stable. Append alternate glyphs before computing their anchors.
         let mut stack_data = Vec::with_capacity(6 + count * 2);
@@ -488,9 +499,12 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             };
             // Store one bank of optical designs per character. Each script
             // slot first points at its level, then back to the same bank.
-            // The word before the three level indices can point to
-            // companion glyphs using newtxmath's three optical designs.
-            directory.push(-1);
+            // The word immediately before the level indices is reserved
+            // for newtxmath. A negative word before that marks a second
+            // bank for Latin Modern. Older tables have a nonnegative
+            // advance, correction or directory entry at that position.
+            let latin = tex_metrics::lmodern(base.symbol);
+            directory.extend([-i32::from(latin.is_some()), -1]);
             let bank = tex + directory.len() as i32;
             directory.extend([0, 1, 2]);
             for level in 0..3 {
@@ -502,7 +516,7 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
                     directory[1 + slot] = bank + level as i32;
                 }
             }
-            for record in records {
+            for record in records.into_iter().chain(latin.into_iter().flatten()) {
                 directory.extend(record.map(|v| v.max(0)));
             }
         }
@@ -528,6 +542,18 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
         extra,
         glyphs,
     })
+}
+
+#[test]
+fn ams_symbols_and_euler_follow_the_latex_size_ranges() {
+    for symbol in ['□', '⊡', 'ℝ', '𝔞', '𝔙'] {
+        let [_, six, seven, eight, nine, ten, twelve] = tex_metrics::dimensions(symbol).unwrap();
+        assert_eq!(six, seven, "{symbol}");
+        assert_eq!([eight, nine, twelve], [ten; 3], "{symbol}");
+    }
+    assert_eq!(tex_metrics::dimensions('□').unwrap()[3][1], 675);
+    let digits = tex_metrics::dimensions('0').unwrap();
+    assert_ne!(digits[3], digits[5]);
 }
 
 #[test]

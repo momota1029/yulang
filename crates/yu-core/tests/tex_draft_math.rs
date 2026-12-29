@@ -24,6 +24,114 @@ fn part<'a>(source: &'a str, v: &Value, prefix: &str) -> &'a str {
     &source[at("start")..at("end")]
 }
 
+#[test]
+fn nested_aligned_continuations_retain_their_tabs() {
+    let d = draft(
+        r"\section{Test}
+\[g=\begin{aligned}x&=f(1.25,y)\\ &\leq z\\&=w\end{aligned}\]",
+    );
+    let source = d["source"].as_str().unwrap();
+    let formula = &d["map"]["math"]["formulas"][0];
+    assert!(!formula["reason"].is_string(), "{d}");
+    let yu = part(source, formula, "yu_");
+    assert!(
+        yu.contains("aligned(") && yu.matches('&').count() == 3,
+        "{yu}"
+    );
+    let tex = render_latex(source);
+    assert!(
+        tex.contains("x & = f(1.25, y)") && tex.contains(r"& \leq z") && tex.contains("& = w"),
+        "{tex}"
+    );
+}
+
+#[test]
+fn colored_table_cells_use_editable_labels_and_distinct_interrow_space() {
+    let tex = render_latex(
+        r#"use std::mark::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::format::*
+use std::mark::print::*
+use std::mark::tabular::{*, table, row}
+my warm_fill = (244, 231, 204)
+amsart(manuscript::get())
+...
+
+\table[l,c]:
+    \row(gap=1.0, space_after=2.0)[\colorbox(strut=true, warm_fill)[Peak] & $ x $]
+
+    \row[Second & $ y $]
+"#,
+    );
+    for expected in [
+        r"\usepackage{xcolor}",
+        r"\usepackage{booktabs}",
+        r"\colorbox[RGB]{244,231,204}{\strut Peak}",
+        r"\addlinespace[5.66929bp]",
+        r"\\[2.83465bp]",
+    ] {
+        assert!(tex.contains(expected), "missing {expected} in {tex}");
+    }
+}
+
+#[test]
+fn unlabelled_equations_advance_the_live_counter_without_a_synthetic_key() {
+    let tex = r"\begin{document}
+\section{Test}
+\begin{equation}a=1\end{equation}
+\[b=2\]
+\begin{equation}\begin{aligned}c&=3\\d&=4\end{aligned}\end{equation}
+\begin{equation}\label{last}e=5\end{equation}
+\end{document}";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    let f = d["map"]["math"]["formulas"].as_array().unwrap();
+    assert_eq!(f.len(), 4, "{yu}");
+    assert_eq!(part(yu, &f[0], "yu_"), "$$\n    a=1 \\numbered\n$$");
+    assert!(!part(yu, &f[1], "yu_").contains(r"\numbered"));
+    assert!(part(yu, &f[2], "yu_").starts_with("$$:\n"), "{yu}");
+    assert!(part(yu, &f[2], "yu_").ends_with(" \\numbered\n$$"));
+    assert!(part(yu, &f[3], "yu_").starts_with("$$:eq_last"));
+    assert_eq!(yu.matches(r"\numbered").count(), 2);
+    let tex = render_latex(yu);
+    assert_eq!(tex.matches(r"\begin{equation}").count(), 3, "{tex}");
+    assert_eq!(tex.matches(r"\begin{equation*}").count(), 1, "{tex}");
+    assert_eq!(tex.matches(r"\label{eq_").count(), 1, "{tex}");
+    assert!(tex.contains(r"\begin{aligned}"), "{tex}");
+}
+
+#[test]
+fn a_display_consumes_source_indentation_but_preserves_explicit_spacing() {
+    let tex = r"\newcommand{\R}{\mathbb{R}}
+\begin{document}
+\section{Test}
+Before
+    \[ x=1 \] % an annotation
+        After $\R$ then $y$ and more.
+
+Second \[ z \]~kept.
+
+Last \[ z \]\ kept.
+\end{document}"
+        .replace('\n', "\r\n");
+    let result = draft(&tex);
+    let yu = result["source"].as_str().unwrap();
+    assert!(
+        yu.contains("Before\n\n$$ ") && yu.contains(" $$\n\nAfter $"),
+        "{yu}"
+    );
+    assert!(yu.contains(" $ then $ y $ and more."), "{yu}");
+    assert_eq!(yu.matches(" $$\n\n\u{a0}kept.").count(), 2, "{yu}");
+    let formulas = result["map"]["math"]["formulas"].as_array().unwrap();
+    assert_eq!(formulas.len(), 5);
+    assert_eq!(part(&tex, &formulas[1], ""), r"$\R$");
+    assert_eq!(part(yu, &formulas[1], "yu_"), "$ bb(R) $");
+    let used = &formulas[1]["uses"][0];
+    assert_eq!(part(&tex, used, ""), r"\R");
+    assert_eq!(part(yu, used, "yu_"), "bb(R)");
+}
+
 const INPUT: &str = r"\newcommand{\metric}[1]{d^{#1}_{\R}}
 \renewcommand{\R}{\mathbb{R}}
 \DeclareMathOperator{\supp}{supp}
@@ -110,8 +218,105 @@ See \cite[Thm.~2--3]{abc} and \cite[$x$]{abc}.
         source.contains("\\bib_at(\"abc\", \"Thm.\u{a0}2–3\")"),
         "{source}"
     );
-    assert!(source.contains(r#"\bib("abc") ($ x $)"#), "{source}");
-    assert_eq!(d["map"]["math"]["formulas"].as_array().unwrap().len(), 1);
+    // The optional locator must still be inside the same citation
+    // when this manuscript is exported to a coauthor.
+    assert!(source.contains(r#"\bib_note("abc")[$ x $]"#), "{source}");
+    let formulas = d["map"]["math"]["formulas"].as_array().unwrap();
+    assert_eq!(formulas.len(), 1);
+    assert_eq!(part(tex, &formulas[0], ""), "$x$");
+    assert_eq!(part(source, &formulas[0], "yu_"), "$ x $");
+    let latex = render_latex(source);
+    assert!(latex.contains(r"\cite[$ x $]{abc}."), "{latex}");
+    assert_eq!(latex.matches(r"\bibitem{abc}").count(), 1);
+}
+
+#[test]
+fn mixed_article_note_preserves_the_citation_and_its_individual_math_sites() {
+    let d = draft(
+        r"\documentclass{amsart}
+\begin{document}
+\section{Test}
+By \cite[Section~3\(\frac12\).20, pp.~143--144]{abc}:
+the same \cite[$x$ and $y$]{abc} applies.
+Also \cite[\unknown{$z$}]{abc}.",
+    );
+    let source = d["source"].as_str().unwrap();
+    assert!(
+        source.contains("\\bib_note(\"abc\")[Section\u{a0}3$ frac(1,2) $.20, pp.\u{a0}143–144];:"),
+        "{source}"
+    );
+    assert!(
+        source.contains(r#"\bib_note("abc")[$ x $ and $ y $]"#),
+        "{source}"
+    );
+    assert!(
+        source.contains(r#"\bib("abc") (\literal("\\unknown{$z$}"))"#),
+        "{source}"
+    );
+    let formulas = d["map"]["math"]["formulas"].as_array().unwrap();
+    assert_eq!(formulas.len(), 4);
+    assert_eq!(part(source, &formulas[0], "yu_"), "$ frac(1,2) $");
+    assert_eq!(part(source, &formulas[3], "yu_"), "$z$");
+    assert_eq!(formulas[3]["reason"], "citation locator");
+    let latex = render_latex(source);
+    assert!(
+        latex.contains(r"\cite[Section~3$ \frac{1}{2} $.20, pp.~143--144]{abc}:"),
+        "{latex}"
+    );
+    assert!(latex.contains(r"\cite[$ x $ and $ y $]{abc}"), "{latex}");
+}
+
+#[test]
+fn ams_limit_names_use_the_same_operator_on_both_sides() {
+    let d = draft(
+        r"\documentclass{amsart}
+\begin{document}
+\section{Test}
+\[\liminf_{n\to\infty} x_n \leq \limsup_{n\to\infty} x_n\]
+Also $\injlim_i A_i$ and $\projlim_i B_i$.",
+    );
+    let yu = d["source"].as_str().unwrap();
+    let tex = render_latex(yu);
+    for name in ["lim inf", "lim sup", "inj lim", "proj lim"] {
+        assert!(yu.contains(&format!("limits(\"{name}\")")), "{yu}");
+        assert!(
+            tex.contains(&format!("\\{}_", name.replace(' ', ""))),
+            "{tex}"
+        );
+    }
+    assert!(!tex.contains(r"\operatorname"), "{tex}");
+}
+
+#[test]
+fn punctuation_after_a_citation_never_opens_an_indented_argument() {
+    let tex = r"\documentclass[11pt]{article}
+\begin{document}
+\section{Test}
+By \cite[Introduction]{paper}:
+\[x=y\]
+
+Also \cite{second}:
+
+Another \cite{third}; then \cite{fourth}.
+\end{document}";
+    let result = draft(tex);
+    let source = result["source"].as_str().unwrap();
+    for part in [
+        r#"\bib_at("paper", "Introduction");:"#,
+        r#"\bib("second");:"#,
+        r#"\bib("third");;"#,
+        r#"\bib("fourth")."#,
+    ] {
+        assert!(source.contains(part), "missing {part}\n{source}");
+    }
+    let tex = render_latex(source);
+    for fragment in [
+        r"\cite[Introduction]{paper}:",
+        r"\cite{second}:",
+        r"\cite{third};",
+    ] {
+        assert!(tex.contains(fragment), "missing {fragment}\n{tex}");
+    }
 }
 
 #[test]
@@ -128,8 +333,8 @@ Also \cite[(補足~\(\R\))]{xyz}.";
             "\\bib(\"abc\")\\bib(\"xyz\")（Definition\u{a0}3$ frac(1,2) $.1, p.\u{a0}113）"
         )
     );
-    assert!(yu.contains("\\bib(\"abc\")（p.\u{a0}113）"));
-    assert!(yu.contains("\\bib(\"xyz\")（(補足\u{a0}$ bb(R) $)）"));
+    assert!(yu.contains("\\bib_at(\"abc\", \"p.\u{a0}113\")"));
+    assert!(yu.contains("\\bib_note(\"xyz\")[(補足\u{a0}$ bb(R) $)]"));
     let formulas = d["map"]["math"]["formulas"].as_array().unwrap();
     assert_eq!(formulas.len(), 2);
     assert_eq!(part(tex, &formulas[0], ""), r"$\frac12$");
@@ -164,9 +369,12 @@ Also \cite[{Lemma $x$}]{def}.";
     let yu = d["source"].as_str().unwrap();
     assert!(yu.contains("“係数”と複素/Fock空間"), "{yu}");
     assert!(yu.contains("See “metric”"));
-    assert!(yu.contains("（Chapter\u{a0}3 1/2）"));
-    assert!(yu.contains("（Theorem 3.10）"));
-    assert!(yu.contains("（Lemma $ x $）"));
+    assert!(yu.contains("\\bib_at(\"abc\", \"Chapter\u{a0}3 1/2\")"));
+    assert!(yu.contains(r#"\bib_at("xyz", "Theorem 3.10")"#));
+    assert!(yu.contains(r#"\bib_note("def")[Lemma $ x $]"#));
+    let latex = render_latex(yu).replace('\n', " ");
+    assert!(latex.contains(r"\cite[Theorem 3.10]{xyz}"), "{latex}");
+    assert!(latex.contains(r"\cite[Lemma $ x $]{def}"), "{latex}");
     assert!(!yu.contains(r"\literal"));
     let protected = draft(
         r"\begin{document}
@@ -691,6 +899,180 @@ fn render_latex_media(yu: &str, media: Option<&str>) -> String {
 }
 
 #[test]
+fn jsarticle_abstract_stays_on_its_side_of_the_title() {
+    let start = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+jsarticle(size=11, manuscript::get())
+...
+"#;
+    let summary = r#"\abstract(name="概要"):
+    距離 $ d $ を調べる。
+
+    二つ目の段落。"#;
+    let title = r"\title: 表題";
+    let legacy = r#"\summary_block("summary-title"):
+    概要
+
+\summary_block("summary"):
+    距離 $ d $ を調べる。
+
+    二つ目の段落。"#;
+    for (a, b, before) in [(summary, title, true), (title, summary, false)] {
+        let source = format!("{start}\n{a}\n\n{b}\n\n本文\n");
+        let tex = render_latex(&source);
+        assert_eq!(tex, render_latex(&source.replace(summary, legacy)));
+        let position = tex.find(r"\maketitle").unwrap();
+        let open = tex.find(r"\begin{abstract}").unwrap();
+        let close = tex.find(r"\end{abstract}").unwrap();
+        assert!(open < close && close < tex.find("本文").unwrap(), "{tex}");
+        assert_eq!(close < position, before, "{tex}");
+        assert_eq!(open < position, before, "{tex}");
+        assert!(tex[open..close].contains("二つ目の段落。"));
+        assert!(!tex.contains(r"\renewcommand{\abstractname}"), "{tex}");
+        assert_eq!(tex.matches(r"\begin{abstract}").count(), 1);
+    }
+    let other = legacy.replace("概要", "配付用の案内");
+    let tex = render_latex(&format!("{start}\n{other}\n\n本文"));
+    assert!(
+        tex.contains("配付用の案内") && !tex.contains(r"\begin{abstract}"),
+        "{tex}"
+    );
+    let tex = render_latex(&format!(
+        "{start}\n{}\n\n本文",
+        summary.replace("概要", "要約")
+    ));
+    assert!(tex.contains(r"\renewcommand{\abstractname}{要約}"), "{tex}");
+    assert!(tex.contains(r"\begin{abstract}"), "{tex}");
+    assert!(!tex.contains(r"\maketitle"), "{tex}");
+    let columns = start.replace("size=11", "size=11, columns=2");
+    let tex = render_latex(&format!("{columns}\n{title}\n\n{summary}\n"));
+    assert!(
+        tex.find(r"\end{abstract}").unwrap() < tex.find(r"\maketitle").unwrap(),
+        "{tex}"
+    );
+    let inline = summary.replace("name=", "column=true, name=");
+    let tex = render_latex(&format!("{columns}\n{title}\n\n{inline}\n"));
+    assert!(
+        tex.find(r"\begin{abstract}").unwrap() > tex.find(r"\maketitle").unwrap(),
+        "{tex}"
+    );
+    let old = legacy
+        .replace("summary-title", "section-star")
+        .replace("\"summary\"", "\"summary-column\"");
+    assert_eq!(tex, render_latex(&format!("{columns}\n{title}\n\n{old}\n")));
+}
+
+#[test]
+fn jsbook_keeps_the_class_abstract_list_and_following_paragraph_boundary() {
+    let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+jsbook(size=11, manuscript::get())
+...
+
+前置き。
+
+\abstract(name=""):
+    本文をまとめる。
+
+解説を始める。"#;
+    let tex = render_latex(source);
+    assert!(tex.contains("前置き。\n\\begin{abstract}"), "{tex}");
+    assert!(tex.contains("\\end{abstract}\n解説"), "{tex}");
+    assert!(!tex.contains(r"\newenvironment{abstract}"));
+    assert!(!tex.contains(r"\abstractname"));
+    let next = source.replace("解説", "\\new_paragraph()\n\n解説");
+    let tex = render_latex(&next);
+    assert!(tex.contains("\\end{abstract}\n\n解説"), "{tex}");
+}
+
+#[test]
+fn lecture_index_shares_widths_and_keeps_the_link_on_its_original_field() {
+    let yu = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+my entry = index_row(page=0.075, symbol=0.285)
+my final_entry = index_row(symbol=0.26, tail=3.5)
+jsarticle(custom=true, manuscript::get())
+...
+
+#:intro 準備
+
+\link_to("intro")[準備] p.\page_number:intro;
+
+\textcolor(34,92,143)[\scriptsize[p.\page_number:intro;]]
+
+\entry[p.\page_ref:intro;][\link_to("intro")[$ x $]][記号　一覧][A]
+
+\entry[p.\page_ref:intro;][$ y $][結果][B]
+
+\final_entry[$ z $][\link_to("intro")[証明]][C][\page_ref:intro;]
+"#;
+    let tex = render_latex(yu);
+    assert_eq!(tex.matches(r"\newcommand{\indexrow}").count(), 1, "{tex}");
+    assert_eq!(tex.matches(r"\indexrow{").count(), 2, "{tex}");
+    for part in [
+        r"\makebox[0.075\linewidth][l]{#1}%",
+        r"\makebox[0.285\linewidth][l]{#2}%",
+        r"\hyperref[intro]{準備} p.\pageref*{intro}",
+        r"{\scriptsize \textcolor[RGB]{34,92,143}{p.\pageref*{intro}}}",
+        r"\indexrow{p.\pageref{intro}}{\hyperref[intro]{$ x $}}{記号",
+        r"一覧}{A}",
+        r"\newcommand{\indexrowA}[4]",
+        r"\makebox[3.5em][r]{#4}",
+        r"\indexrowA{$ z $}{\hyperref[intro]{証明}}{C}{\pageref{intro}}",
+    ] {
+        assert!(tex.contains(part), "missing {part} in {tex}");
+    }
+}
+
+#[test]
+fn lecture_title_keeps_its_byline_and_date_in_one_center() {
+    let yu = r#"use std::mark::lecture::*
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+my headline = lecture_title lecture_notes(numbered=true)
+jsarticle(custom=true, manuscript::get())
+...
+
+\center:
+    \headline: 速度と距離
+
+    \vspace(2)
+
+    \body_font(12)
+
+    著者
+
+    \body_font(10)
+
+    \vspace(1.5)
+
+    \small[草稿]
+
+\body_font(9)
+
+本文
+"#;
+    let tex = render_latex(yu);
+    assert_eq!(tex.matches(r"\begin{center}").count(), 1, "{tex}");
+    let (title, body) = tex.split_once(r"\end{center}").unwrap();
+    let (headline, rest) = title.split_once(r"{\large 著者\par}").unwrap();
+    assert!(headline.contains(r"速度と距離\par}"), "{tex}");
+    assert_eq!(headline.matches(r"\vspace{").count(), 1);
+    assert!(rest.contains(r"\vspace{") && rest.contains("草稿"), "{tex}");
+    assert!(body.contains(r"\small") && body.contains("本文"), "{tex}");
+}
+
+#[test]
 fn operator_arg_and_an_argument_with_a_comma_cannot_inject_a_host_argument() {
     let d = draft(
         r"\newcommand{\id}[1]{{#1}}
@@ -819,7 +1201,13 @@ $\mathit{hi}\smallsetminus\mathnormal{ab}\complement\cancel{x+y}$",
 
 #[test]
 fn native_alphabets_and_annotation_keep_the_local_macro_meaning() {
-    for (definition, expected) in [(r"\mathcal{N}", "cal(N)"), (r"\mathbb N", "bb(N)")] {
+    for (definition, expected, export) in [
+        (r"\mathcal{N}", "cal(N)", r"\mathcal{N}"),
+        (r"\mathbb N", "bb(N)", r"\mathbb{N}"),
+        (r"\mathcal{DM}", "cal(DM)", r"\mathcal{DM}"),
+        (r"\mathsf{Cov}", "sans(Cov)", r"\mathsf{Cov}"),
+        (r"\mathfrak{su}", "frak(su)", r"\mathfrak{su}"),
+    ] {
         let tex = format!(
             r"\newcommand{{\N}}{{{definition}}}
 \newcommand{{\R}}{{\mathbb R}}
@@ -834,6 +1222,7 @@ $\N\to\R$ and $x\xmapsto[i]{{n}}y$."
         );
         assert!(!yu.contains("texm") && !yu.contains(r"\literal("), "{yu}");
         let latex = render_latex(yu);
+        assert!(latex.contains(export), "{latex}");
         assert!(latex.contains(r"\xmapsto[{i}]{n}"), "{latex}");
     }
 }
@@ -891,13 +1280,22 @@ amsart(manuscript::get())
 A B and A B and A~B
 
 a\thinspace()b\medspace()c\thickspace()d\enspace()e\quad()f\qquad()g
+
+\code("left")\allowbreak()\code("right")
 "#;
     let latex = render_latex(yu);
+    assert!(
+        latex.contains(r"\texttt{left}\allowbreak{}\texttt{right}"),
+        "{latex}"
+    );
     assert!(latex.contains("A~B and A B and A"), "{latex}");
     assert_eq!(latex.matches("A~B").count(), 1, "{latex}");
-    for width in ["0.167", "0.222", "0.278", "0.5", "1", "2"] {
-        assert!(latex.contains(&format!("\\hspace{{{width}em}}")), "{latex}");
-    }
+    // Fixed spaces use their ordinary LaTeX commands. The space after
+    // a control word is a delimiter, leaving the following letter intact.
+    assert!(
+        latex.contains(r"a\,b\:c\;d\enspace e\quad f\qquad g"),
+        "{latex}"
+    );
 }
 
 #[test]
@@ -959,19 +1357,46 @@ $$ rcases(x & <= a,; y & = b) quad => z $$
 $$ rcases(p; q) $$
 
 $$ f = aligned(a & = x; b & = y) $$
+
+$$ g = aligned(x & = f(1.25, y); & <= z; & = w) $$
 "#,
     );
     assert!(tex.contains(r"\newtagform{lecture}"), "{tex}");
     assert!(
-        tex.contains(r"\left.\begin{aligned}x & \leq a , \\ y & = b\end{aligned}\right\}"),
+        tex.contains(
+            r"\left.\begin{aligned}
+    x & \leq a, \\
+    y & = b
+  \end{aligned}\right\} \quad \Rightarrow z"
+        ),
         "{tex}"
     );
     assert!(
-        tex.contains(r"\left.\begin{array}{l}{p} \\ {q}\end{array}\right\}"),
+        tex.contains(
+            r"\left.\begin{array}{l}
+    {p} \\
+    {q}
+  \end{array}\right\}"
+        ),
         "{tex}"
     );
     assert!(
-        tex.contains(r"f = \begin{aligned}a & = x \\ b & = y\end{aligned}"),
+        tex.contains(
+            r"f = \begin{aligned}
+    a & = x \\
+    b & = y
+  \end{aligned}"
+        ),
+        "{tex}"
+    );
+    assert!(
+        tex.contains(
+            r"g = \begin{aligned}
+    x & = f(1.25, y) \\
+    & \leq z \\
+    & = w
+  \end{aligned}"
+        ),
         "{tex}"
     );
 }
@@ -1032,6 +1457,134 @@ jsarticle(manuscript::get())
 }
 
 #[test]
+fn a_nested_theorem_flushes_the_outer_heading_before_the_next_anchor() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+my example = newtheorem("Example", "shared", "section")
+my claim = newtheorem("Claim", "shared", "section")
+jsarticle(manuscript::get())
+...
+
+\subsection_title(numbered=true)[Models\hfill()Notes]
+
+\example(title="Outer"):
+    \claim:
+        Inner.
+
+\example:
+    Separate.
+"#,
+    );
+    assert!(tex.contains(r"\begin{example}[Outer]\leavevmode"), "{tex}");
+    assert_eq!(tex.matches(r"\leavevmode").count(), 1, "{tex}");
+    assert!(
+        tex.contains(r"Models\texorpdfstring{\hfill{}}{ }Notes"),
+        "{tex}"
+    );
+}
+
+#[test]
+fn named_theorem_styles_do_not_own_counters_or_flatten_proof_titles() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+my jp = theorem_style(above=0.8, below=0.5, "jp")
+my lemma = jp("補題", "lemma", "section")
+my example = jp("例", "lemma", "section")
+my remark = newtheorem(style="remark", "注意", "lemma", "section")
+my proof = bold_proof "証明"
+jsarticle(manuscript::get())
+...
+
+# 計算
+
+\lemma(ref="one",title="名前"){One.}
+
+\proof(title="別証"){Alternative.}
+
+\remark{Another.}
+
+\example{\theorem_note[仮定 $x$] Two.}
+
+\proof{Proof body.}
+"#,
+    );
+    for part in [
+        r"\newtheoremstyle{jp}{0.8em}{0.5em}{\normalfont}{}{\bfseries}{．}{0.5em}{}",
+        r"\theoremstyle{jp}",
+        r"\theoremstyle{remark}",
+        r"\newtheorem{lemma}{補題}[section]",
+        r"\newtheorem{example}[lemma]{例}",
+        r"\newtheorem{remark}[lemma]{注意}",
+        r"\begin{lemma}[名前]\label{one}",
+        r"\begin{example}[仮定",
+        r"\renewcommand{\proofname}{\textbf{証明}}",
+        r"\begin{proof}[別証]",
+    ] {
+        assert!(tex.contains(part), "missing {part} in {tex}");
+    }
+    assert_eq!(tex.matches(r"\newtheoremstyle").count(), 1, "{tex}");
+    assert_eq!(tex.matches(r"\begin{proof}").count(), 2, "{tex}");
+    assert!(!tex.contains(r"\begin{proof}[証明]"), "{tex}");
+}
+
+#[test]
+fn a_counter_alias_keeps_the_reference_type_and_the_shared_number() {
+    let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::article::*
+use std::mark::print::*
+
+my theorem = newtheorem("Theorem", "thm", "section")
+my definition = newtheorem(style="definition", alias="definition", "Definition", "thm", "section")
+amsart(manuscript::get())
+...
+
+\ref_name("definition", "concept", plural="concepts")
+
+# Intervals
+
+By \Cref:interval; and \Cref:result;.
+
+\definition(ref="interval"):
+    \theorem_note[Bound $ x+y $]Choose an interval.
+
+\theorem(ref="result"):
+    The result follows.
+"#;
+    for yu in [
+        source.to_string(),
+        source
+            .replace("ams::article", "js")
+            .replace("amsart(", "jsarticle("),
+    ] {
+        let tex = render_latex(&yu);
+        for part in [
+            r"\usepackage{aliascnt}",
+            r"\crefname{definition}{concept}{concepts}",
+            r"\newtheorem{theorem}{Theorem}[section]",
+            r"\newaliascnt{definition}{theorem}",
+            r"\newtheorem{definition}[definition]{Definition}",
+            r"\aliascntresetthe{definition}",
+            r"\begin{definition}[Bound $",
+            r"\end{definition}",
+        ] {
+            assert!(tex.contains(part), "missing {part}\n{tex}");
+        }
+        assert!(!tex.contains("thm@"), "{tex}");
+    }
+}
+
+#[test]
 fn japanese_theorem_styles_share_a_counter_and_write_native_environments() {
     let tex = render_latex(
         r#"use std::mark::format::*
@@ -1059,6 +1612,219 @@ jsarticle(manuscript::get())
     assert!(tex.contains(r"\theoremstyle{remark}"), "{tex}");
     assert!(tex.contains(r"\begin{lemma}\label{first}"), "{tex}");
     assert_eq!(tex.matches("[lemma]").count(), 2, "{tex}");
+}
+
+#[test]
+fn ams_credits_keep_colored_runs_and_line_spacing_without_a_paragraph_break() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::print::*
+my red = textcolor(255, 0, 0)
+my blue = textcolor(0, 0, 255)
+amsart(manuscript::get())
+
+...
+
+\title: Notes on intervals
+
+\thanks:
+    \red[North hall\newline()Old contact]\linebreak(unit="ex", 0.4)\blue[South hall\newline()New contact].
+
+Main statement.\linebreak(2.0)Next statement.\linebreak(-1.0)Last line.
+
+\small[First\linebreak(unit="em", 1.0)Second]
+"#,
+    );
+    assert_eq!(tex.matches(r"\thanks{").count(), 1);
+    for part in [
+        r"\usepackage{xcolor}",
+        r"\textcolor[RGB]{255,0,0}{North hall}",
+        r"\textcolor[RGB]{0,0,255}{South hall}",
+        r"\\[0.4ex]",
+        r"Main statement.\\[2pt]",
+        r"Next statement.\\[-1pt]",
+        r"{\small First\\[1em]",
+    ] {
+        assert!(tex.contains(part), "missing {part}\n{tex}");
+    }
+    assert!(tex.find("New contact").unwrap() < tex.find(r"\maketitle").unwrap());
+}
+
+#[test]
+fn ams_named_sizes_survive_markup_and_formulas() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::theorem::*
+use std::mark::ams::article::*
+use std::mark::print::*
+
+amsart(size=11, manuscript::get())
+...
+
+\small[Smaller \code("WiWi") and $ x $.]
+
+\Large[Larger \small[inside] end.] Normal again.
+
+\Huge[Final]
+"#,
+    );
+    for part in [
+        r"{\small Smaller \texttt{WiWi} and $",
+        r"{\Large Larger ",
+        r"{\small inside}",
+        r"{\Large{} end.} Normal again.",
+        r"{\Huge Final}",
+    ] {
+        assert!(tex.contains(part), "missing {part}\n{tex}");
+    }
+}
+
+#[test]
+fn an_explicit_contents_entry_does_not_number_the_heading() {
+    let body = r#"
+\contents(depth=2)()
+
+\section_title(toc=true, ref="preface")[Preface]
+
+\section_title[Aside]
+
+# Introduction
+
+\subsection_title(toc=true)[A map $ f $]
+
+\subsection_title(numbered=true)[Next]
+"#;
+    for (imports, class) in [
+        ("use std::mark::js::*", "jsarticle"),
+        (
+            "use std::mark::ams::theorem::*\nuse std::mark::ams::article::*",
+            "amsart",
+        ),
+    ] {
+        let yu = format!(
+            "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::*\n{imports}\nuse std::mark::print::*\n\n{class}(manuscript::get())\n...\n{body}"
+        );
+        let tex = render_latex(&yu);
+        for fragment in [
+            r"\section*{Preface}\label{preface}",
+            r"\addcontentsline{toc}{section}{Preface}",
+            r"\section*{Aside}",
+            r"\section{Introduction}",
+            r"\subsection*{A map \texorpdfstring{$ f $}{f}}",
+            r"\addcontentsline{toc}{subsection}{A map \texorpdfstring{$ f $}{f}}",
+            r"\subsection{Next}",
+        ] {
+            assert!(tex.contains(fragment), "missing {fragment}\n{tex}");
+        }
+        assert_eq!(tex.matches(r"\addcontentsline{").count(), 2, "{tex}");
+        assert_eq!(tex.matches(r"\label{preface}").count(), 1, "{tex}");
+        assert!(!tex.contains("@contents/"));
+    }
+}
+
+#[test]
+fn book_keeps_numbered_parts_before_chapters_and_dates_out_of_authors() {
+    let yu = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsbook(manuscript::get())
+...
+
+\frontmatter()
+
+\title: 幾何学
+
+\subtitle: 空間と距離
+
+\date: 研究集会
+
+\date: 四月
+
+\contents(depth=1)()
+
+\mainmatter()
+
+\part_title(numbered=true, ref="first")[準備]
+
+\chapter_title(numbered=true)[定義]
+
+\part_title(numbered=true)[応用]
+
+第\number_ref:first;部。
+"#;
+    let tex = render_latex(yu);
+    let mut rest = tex.as_str();
+    for fragment in [
+        r"\frontmatter",
+        r"\title{幾何学\\\large 空間と距離}",
+        r"\author{}",
+        r"\date{研究集会\\四月}",
+        r"\maketitle",
+        r"\tableofcontents",
+        r"\mainmatter",
+        r"\part{準備}\label{first}",
+        r"\chapter{定義}",
+        r"\part{応用}",
+        r"\ref{first}",
+    ] {
+        rest = rest
+            .split_once(fragment)
+            .unwrap_or_else(|| panic!("{fragment}\n{tex}"))
+            .1;
+    }
+    assert!(!tex.contains("@contents/"));
+    let grouped = render_latex(&yu.replace(
+        r"\subtitle: 空間と距離",
+        "\\subtitle(grouped=true):\n    空間と距離",
+    ));
+    assert!(
+        grouped.contains(r"\title{幾何学\\{\large 空間と距離}}"),
+        "{grouped}"
+    );
+}
+
+#[test]
+fn contents_titles_can_differ_from_the_printed_part_and_section() {
+    let yu = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(manuscript::get())
+...
+
+\contents(depth=2)()
+
+\part_title(toc=true)[Overview]
+
+\section_title(toc_title="Maps and spaces")[Maps between $ X $ and $ Y $]
+
+\subsection_title(toc_title="A & B")[First comparison]
+
+# Introduction
+"#;
+    let tex = render_latex(yu);
+    for fragment in [
+        r"\part*{Overview}",
+        r"\addcontentsline{toc}{part}{Overview}",
+        r"\section*{Maps between \texorpdfstring{$ X $}{X} and \texorpdfstring{$ Y $}{Y}}",
+        r"\addcontentsline{toc}{section}{Maps and spaces}",
+        r"\subsection*{First comparison}",
+        r"\addcontentsline{toc}{subsection}{A \& B}",
+        r"\section{Introduction}",
+    ] {
+        assert!(tex.contains(fragment), "missing {fragment}\n{tex}");
+    }
+    assert_eq!(tex.matches(r"\addcontentsline{").count(), 3, "{tex}");
+    assert!(!tex.contains("@contents/"));
 }
 
 #[test]
@@ -1132,6 +1898,129 @@ and finish the argument.
 }
 
 #[test]
+fn ordinary_sets_with_scripted_limits_can_still_wrap_in_inline_math() {
+    let d = draft(
+        r"\newcommand{\A}{\mathcal{A}}
+\section{Test}
+Compare $\{x\in\A\mid \inf_{i\in I} a_i<x\}$ with
+$\left\{x\in\A\mid \inf_{i\in I} a_i<x\right\}$.",
+    );
+    let yu = d["source"].as_str().unwrap();
+    assert_eq!(yu.matches("fixed(brace.l").count(), 1, "{yu}");
+    assert_eq!(yu.matches("lr(brace.l").count(), 1, "{yu}");
+    let tex = render_latex(yu);
+    assert_eq!(tex.matches(r"\left\{").count(), 1, "{tex}");
+    assert_eq!(tex.matches(r"\right\}").count(), 1, "{tex}");
+    assert_eq!(tex.matches(r"\inf_").count(), 2, "{tex}");
+}
+
+#[test]
+fn native_accents_survive_ams_import_without_overset_rows() {
+    let d = draft(
+        r"\section{Test}
+$\check V_i+\acute x+\grave y+\breve z+\mathring{B}$
+$\dot p+\ddot x+\dddot y+\ddddot z+a\cdot (x+y)$",
+    );
+    let yu = d["source"].as_str().unwrap();
+    for value in [
+        "check(V)_i",
+        "acute(x)",
+        "grave(y)",
+        "breve(z)",
+        "ring(B)",
+        "dot(p)",
+        "ddot(x)",
+        "dddot(y)",
+        "ddddot(z)",
+    ] {
+        assert!(yu.contains(value), "{value}: {yu}");
+    }
+    let tex = render_latex(yu);
+    for cmd in [
+        r"\check{V}",
+        r"\acute{x}",
+        r"\grave{y}",
+        r"\breve{z}",
+        r"\mathring{B}",
+        r"\dot{p}",
+        r"\ddot{x}",
+        r"\dddot{y}",
+        r"\ddddot{z}",
+        r"\cdot",
+    ] {
+        assert!(tex.contains(cmd), "{cmd}: {tex}");
+    }
+    assert!(!tex.contains(r"\overset{"));
+}
+
+#[test]
+fn quoted_single_script_macros_share_a_nucleus_and_explicit_groups_do_not() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+my pb = '$partial_b$
+my up = '$x^j$
+my sum_pair = '$x+y_b$
+
+jsarticle(manuscript::get())
+...
+
+$ \pb;^j + \up;_b + \sum_pair;^j + (x_b)^j + \pb;_i $
+"#,
+    );
+    for part in [
+        r"\partial_{b}^{j}",
+        r"x_{b}^{j}",
+        r"{x + y_{b}}^{j}",
+        r"(x_{b})^{j}",
+        r"{\partial_{b}}_{i}",
+    ] {
+        assert!(tex.contains(part), "{part}: {tex}");
+    }
+}
+
+#[test]
+fn tall_accents_do_not_resize_plain_tex_norms_and_parentheses() {
+    let d = draft(
+        r"\section{Test}
+$\lVert(z-\widehat R_n)^{-1}\rVert$ and $\left\lVert\widetilde R\right\rVert$.",
+    );
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains("lr(|| (z-widehat(R)_n)^(-1) ||)"), "{yu}");
+    assert!(yu.contains("lr(|| widetilde(R) ||)"), "{yu}");
+    let tex = render_latex(yu);
+    assert!(
+        tex.contains(r"\lVert(z - {\widehat{R}}_{n})^{- 1}\rVert"),
+        "{tex}"
+    );
+}
+
+#[test]
+fn scalable_powers_keep_their_delimiters_across_both_exports() {
+    let d = draft(
+        r"\section{Test}
+\[
+O_p\!\left(n^{-1/2}h^{-d/2-1}\right)=O_p\!\left((nh^{d+2})^{-1/2}\right).
+\]
+Compare $(n^{-1/2}h^{-d/2-1})$ and $f(x^2+y^2)$.",
+    );
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains("fixed((n^("), "{yu}");
+    let tex = render_latex(yu);
+    assert_eq!(tex.matches(r"\left(").count(), 2, "{tex}");
+    assert!(
+        tex.contains(r"\left( n^{- 1 / 2} h^{- d / 2 - 1} \right)"),
+        "{tex}"
+    );
+    assert!(tex.contains(r"(n^{- 1 / 2} h^{- d / 2 - 1})"), "{tex}");
+    assert!(tex.contains(r"f(x^{2} + y^{2})"), "{tex}");
+}
+
+#[test]
 fn ordinary_fence_size_and_scripts_survive_article_export() {
     let tex = render_latex(
         r#"use std::mark::format::*
@@ -1191,6 +2080,127 @@ $$ x = y $$
 }
 
 #[test]
+fn paragraph_search_options_round_trip_only_the_overrides_in_each_class() {
+    let settings = "pretolerance=-1, tolerance=900, line_penalty=20, hyphen_penalty=10000,
+        explicit_hyphen_penalty=-5, relation_penalty=0, binary_penalty=1000,
+        adjacent_demerits=4000, double_hyphen_demerits=20000, final_hyphen_demerits=-10, ";
+    let prefix = "use std::mark::format::*\nuse std::mark::typeset::*\n";
+    for (imports, writer) in [
+        (
+            "use std::mark::ams::article::*",
+            "amsart(lmodern=true, microtype=true, ",
+        ),
+        ("use std::mark::article::*", "article(layout=\"tex\", "),
+        (
+            "use std::mark::*\nuse std::mark::js::*\nuse std::mark::print::*",
+            "jsarticle(",
+        ),
+        (
+            "use std::mark::*\nuse std::mark::js::*\nuse std::mark::print::*",
+            "ltjsarticle(",
+        ),
+    ] {
+        let output = |opts: &str| {
+            render_latex(&format!(
+                "{prefix}{imports}\n{writer}{opts}manuscript::get())\n...\n\nOne paragraph.\n"
+            ))
+        };
+        let custom = output(settings);
+        let plain = output("");
+        assert_eq!(output("overfull=\"reflow\", "), plain);
+        assert_eq!(output(&format!("overfull=\"tex\", {settings}")), custom);
+        if matches!(writer.split('(').next(), Some("amsart" | "article")) {
+            let local = "balance=line_balance(line=0, hyphen=800, consecutive=100000000), ";
+            assert_eq!(output(local), plain);
+            assert_eq!(output(&format!("{local}{settings}")), custom);
+        }
+        assert!(!custom.contains("linecosts="));
+        for cmd in [
+            r"\pretolerance=-1",
+            r"\tolerance=900",
+            r"\linepenalty=20",
+            r"\hyphenpenalty=10000",
+            r"\exhyphenpenalty=-5",
+            r"\relpenalty=0",
+            r"\binoppenalty=1000",
+            r"\adjdemerits=4000",
+            r"\doublehyphendemerits=20000",
+            r"\finalhyphendemerits=-10",
+        ] {
+            assert_eq!(
+                custom.lines().filter(|&line| line == cmd).count(),
+                1,
+                "{writer}: {cmd} in {custom}"
+            );
+            assert!(
+                !plain
+                    .lines()
+                    .any(|l| l.starts_with(cmd.split_once('=').unwrap().0)),
+                "{plain}"
+            );
+        }
+    }
+}
+
+#[test]
+fn document_break_settings_export_as_ordinary_class_parameters() {
+    let ams = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(size=11, layout="yumark", line_breaks="tex", leading=16.25, indent=0,
+    ragged_bottom=true, emergency_stretch=1.5, hyphen_pages=true, manuscript::get())
+...
+
+# Test
+
+Sample paragraph.
+"#;
+    let tex = render_latex(ams);
+    for field in [
+        r"\documentclass[11pt]{amsart}",
+        r"\linespread{1.25}",
+        r"\setlength{\normalparindent}{0pt}",
+        r"\setlength{\parindent}{\normalparindent}",
+        r"\raggedbottom",
+        r"\setlength{\emergencystretch}{1.5em}",
+        r"\brokenpenalty=0",
+        r"\section{Test}",
+    ] {
+        assert!(tex.contains(field), "missing {field} in {tex}");
+    }
+    assert!(!tex.contains("line_breaks"));
+    let soft = render_latex(&ams.replace("hyphen_pages=true", "broken_penalty=250"));
+    assert!(soft.contains(r"\brokenpenalty=250"), "{soft}");
+    let simple = render_latex(&format!(
+        "{}amsart(manuscript::get())\n...\n\nBody.\n",
+        ams.split("amsart(").next().unwrap()
+    ));
+    for default in [
+        "brokenpenalty",
+        "emergencystretch",
+        "normalparindent",
+        "linespread",
+        "raggedbottom",
+    ] {
+        assert!(!simple.contains(default), "{simple}");
+    }
+    let article = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+article(layout="tex", page_breaks="yumark", indent=16, manuscript::get())
+...
+Body.
+"#,
+    );
+    assert!(
+        article.contains(r"\setlength{\parindent}{16bp}"),
+        "{article}"
+    );
+    assert!(article.contains(r"\brokenpenalty=10000"), "{article}");
+}
+
+#[test]
 fn ams_export_preserves_structure_and_current_text() {
     let yu = r#"use std::mark::format::*
 use std::mark::typeset::*
@@ -1241,6 +2251,9 @@ Now we are done.}
 \rem{A remark.}
 "#;
     let tex = render_latex(yu);
+    assert!(!tex.contains("{lmodern}"), "{tex}");
+    let accented = render_latex(&yu.replace("First.", "Café."));
+    assert!(accented.contains(r"\usepackage[T1]{fontenc}"), "{accented}");
     for piece in [
         r"\documentclass[11pt,a4paper,reqno]{amsart}",
         r"\numberwithin{equation}{section}",
@@ -1249,7 +2262,7 @@ Now we are done.}
         r"\email{aa@example.org}",
         r"\keywords{Classification}",
         r"\section{Background--examples}\label{intro}",
-        r"\section*{Special case $ x = 1 $}",
+        r"\section*{Special case \texorpdfstring{$ x = 1 $}{x=1}}",
         r"\subsection{A refinement}\label{detail}",
         r"\newtheorem{theorem}{Theorem}[section]",
         r"\newtheorem{lemma}[theorem]{Lemma}",
@@ -1330,7 +2343,12 @@ $$ x^2 = 0 $$
     );
     assert!(tex.contains(r"\begin{proof}[Second proof]"));
     assert!(tex.contains(r"\texttt{-{}-keep}"), "{tex}");
-    assert!(tex.contains("\\qedhere\n\\end{equation*}"), "{tex}");
+    assert!(
+        tex.contains(
+            "  \\begin{equation*}\n    x^{2} = 0\\qedhere\n  \\end{equation*}\n\\end{proof}"
+        ),
+        "{tex}"
+    );
     assert_eq!(tex.matches(r"\qedhere").count(), 1);
 }
 
@@ -1388,6 +2406,216 @@ beamer(size=10,classic=true,manuscript::get())
     ] {
         assert_eq!(render_latex_media(source, Some(bad)), tex);
     }
+}
+
+#[test]
+fn subequation_group_preserves_forward_references_row_labels_and_macro_offsets() {
+    let tex = r"\newcommand{\RR}{\mathbb{R}}
+\section{Test}
+\[a\overset{\eqref{eq:all}}{=}b\underset{\eqref{eq:b}}{=}c\]
+\begin{subequations}\label{eq:all}
+\begin{align}
+  x &= \RR\label{eq:a}\\
+  \label{eq:b}y &= \eqref{eq:a}
+\end{align}
+\end{subequations}
+\begin{equation}c=3\label{eq:more}\end{equation}
+$\ref{eq:more}$";
+    let result = draft(tex);
+    let source = result["source"].as_str().unwrap();
+    let group = &result["map"]["math"]["formulas"][1];
+    assert_eq!(group["kind"], "subequations", "{result}");
+    let rows = part(source, group, "yu_");
+    assert!(rows.starts_with("$$::eq_all\n    "), "{source}");
+    assert!(rows.contains("\\label(\"eq_a\") \\\n    "), "{rows}");
+    assert!(rows.ends_with("\\label(\"eq_b\")\n$$"), "{rows}");
+    assert!(
+        source.contains(r#"\eqnum("eq_b")"#) && source.contains(r#"\refnum("eq_more")"#),
+        "{source}"
+    );
+    let item = &result["map"]["items"][group["item"].as_u64().unwrap() as usize];
+    assert_eq!(
+        item["equations"][1],
+        json!({"label":"eq:b","target":"eq_b","row":1})
+    );
+    let latex = render_latex(source);
+    for key in ["eq_all", "eq_a", "eq_b", "eq_more"] {
+        assert_eq!(
+            latex.matches(&format!(r"\label{{{key}}}")).count(),
+            1,
+            "{latex}"
+        );
+    }
+    for block in [
+        r"\begin{subequations}",
+        r"\end{subequations}",
+        r"\begin{align}",
+        r"\eqref{eq_b}",
+    ] {
+        assert!(latex.contains(block), "{latex}");
+    }
+}
+
+#[test]
+fn unnamed_branches_keep_unlabelled_rows_and_failed_branches_withdraw_their_labels() {
+    let tex = r"\section{Test}
+\begin{subequations}
+\begin{equation}a=1\end{equation}
+\begin{equation}\label{eq:b}b=2\end{equation}
+\end{subequations}
+\begin{equation}\label{eq:later}x=\ref{eq:b}\end{equation}";
+    let good = draft(tex);
+    let source = good["source"].as_str().unwrap();
+    assert!(
+        source.contains("$$::\n    a=1 \\\n    b=2 \\label(\"eq_b\")\n$$"),
+        "{source}"
+    );
+    assert!(render_latex(source).contains(r"\begin{subequations}"));
+    for bad in [r"\unknown", r"\ref{missing}", r"\notag", r"\label{eq:b}"] {
+        let result = draft(&tex.replace("a=1", &format!("a=1{bad}")));
+        assert!(
+            result["map"]["math"]["formulas"][0]["reason"].is_string(),
+            "{result}"
+        );
+        assert!(
+            result["map"]["math"]["formulas"][1]["reason"].is_string(),
+            "{result}"
+        );
+        assert!(!result["source"].as_str().unwrap().contains(r"\refnum("));
+    }
+}
+
+#[test]
+fn draft_resolves_forward_and_cyclic_references_without_inserting_numbers() {
+    let tex = r"\section{Test}\label{sec:head}
+\[a\overset{\eqref{eq:later}}{=}b\]
+\begin{equation}\label{eq:one}
+A\xrightarrow{\text{See \ref{sec:head}, \eqref{eq:later}}}B
+\end{equation}
+\begin{equation}\label{eq:later}
+\begin{aligned}
+b&\underset{\eqref{eq:one}}{=}a\\
+x&=y
+\end{aligned}
+\end{equation}
+As in $f_{\ref{eq:one}} + \text{see \ref*{eq:later}} + \ref*{sec:head}$.";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    let f = d["map"]["math"]["formulas"].as_array().unwrap();
+    assert_eq!(f.len(), 4, "{yu}");
+    assert!(f.iter().all(|v| v["reason"].is_null()), "{yu} {f:?}");
+    assert_eq!(yu.matches(r#"\eqnum("eq_later")"#).count(), 2, "{yu}");
+    assert!(yu.contains(r#"\refnum(text=true, "sec_head")"#), "{yu}");
+    assert!(yu.contains(r#"\eqnum("eq_one")"#), "{yu}");
+    assert!(
+        yu.contains(r#"\refnum_plain(text=true, "eq_later")"#),
+        "{yu}"
+    );
+    assert!(yu.contains(r#"\refnum_plain("sec_head")"#), "{yu}");
+    let latex = render_latex(yu);
+    for link in [
+        r"\text{\ref*{eq_later}}",
+        r"\ref*{sec_head}",
+        r"\ref{sec_head}",
+        r"\ref{eq_one}",
+        r"\eqref{eq_later}",
+        r"\eqref{eq_one}",
+    ] {
+        assert!(latex.contains(link), "{link} in {latex}");
+    }
+}
+
+#[test]
+fn a_literal_equation_withdraws_all_dependent_math_handles() {
+    for bad in [r"\unknown", r"\ref{missing}"] {
+        let input = r"\section{Test}
+\begin{equation}\label{a}a+\ref{b}\end{equation}
+\begin{equation}\label{b}b+\ref{c}\end{equation}
+\begin{equation}\label{c}BAD\end{equation}
+\begin{equation}\label{d}d=0\end{equation}
+\[x\overset{\eqref{a}}{=}z\]
+\[y\overset{\eqref{d}}{=}z\]"
+            .replace("BAD", bad);
+        let d = draft(&input);
+        let yu = d["source"].as_str().unwrap();
+        let f = d["map"]["math"]["formulas"].as_array().unwrap();
+        assert_eq!(
+            f.iter().filter(|v| v["reason"].is_string()).count(),
+            4,
+            "{yu}"
+        );
+        assert!(!yu.contains(r"\refnum("));
+        assert_eq!(yu.matches(r"\eqnum(").count(), 1);
+        assert!(yu.contains(r#"\eqnum("eq_d")"#));
+        render_latex(yu);
+    }
+}
+
+#[test]
+fn math_notes_keep_each_number_as_a_reference_even_before_its_label() {
+    let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+use std::mark::ams::math::{*, overset}
+
+jsarticle(equations="document", manuscript::get())
+...
+
+#:intro First
+
+$$ a overset(\eqnum("later"),=) b $$
+
+$$ A xrightarrow(\refnum("intro") ", " \eqnum("later")) B $$
+
+$$:later
+x = y
+$$
+"#;
+    for s in [
+        source.to_string(),
+        source.replace("$$:later", "$$ a = b \\numbered $$\n\n$$:later"),
+    ] {
+        let tex = render_latex(&s);
+        assert_eq!(tex.matches(r"\eqref{later}").count(), 2, "{tex}");
+        assert_eq!(tex.matches(r"\ref{intro}").count(), 1, "{tex}");
+        assert_eq!(tex.matches(r"\label{later}").count(), 1, "{tex}");
+        assert!(!tex.contains("data-ref") && !tex.contains('\0'));
+    }
+}
+
+#[test]
+fn custom_math_tags_roundtrip_as_structured_references() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::print::*
+use std::mark::ams::article::*
+amsart(manuscript::get())
+...
+
+See $ \eqnum("star") $, $ \eqnum("bi") $ and \paren_ref:bi;.
+
+$$ x = 0 \label("star") \tag("∗") $$
+
+$$ y = 1 \label("bi") \tag("BI₁₂") $$
+
+$$ x = y \label("text") \tag_plain("A-*") $$
+
+See $ \refnum("text") $.
+"#,
+    );
+    for fragment in [
+        r"\tag{$*$}\label{star}",
+        r"\tag{BI$_{12}$}\label{bi}",
+        r"\tag*{A-*}\label{text}",
+        r"\eqref{star}",
+        r"\ref{text}",
+    ] {
+        assert!(tex.contains(fragment), "{fragment}\n{tex}");
+    }
+    assert_eq!(tex.matches(r"\eqref{bi}").count(), 2, "{tex}");
 }
 
 #[test]
@@ -1498,9 +2726,109 @@ jsarticle(size=11, magnify=false, fixed=true, margin=20, display_spacing=(7, 2, 
         r"\yuDisplayPitch",
         r"\CJKecglue",
         r"\usepackage{xeCJK}",
+        r"\emergencystretch",
     ] {
         assert!(!tex.contains(part), "unexpected {part} in {tex}");
     }
+    assert!(tex.contains(r"\brokenpenalty=10000"), "{tex}");
+    let custom = render_latex(&yu.replace(
+        "size=11",
+        "size=11, emergency_stretch=1.5, broken_penalty=250",
+    ));
+    assert!(custom.contains(r"\brokenpenalty=250"), "{custom}");
+    assert!(
+        custom.contains(r"\setlength{\emergencystretch}{1.5em}"),
+        "{custom}"
+    );
+    let lua = yu.replace(
+        "jsarticle(size=11, magnify=false, fixed=true",
+        "ltjsarticle(size=11",
+    );
+    assert!(render_latex(&lua).contains(r"\emergencystretch=3em"));
+    assert!(
+        render_latex(&lua.replace("size=11", "size=11, hyphen_pages=true"))
+            .contains(r"\brokenpenalty=0")
+    );
+    let zero = render_latex(&lua.replace("size=11", "size=11, emergency_stretch=0"));
+    assert!(
+        zero.contains(r"\setlength{\emergencystretch}{0em}"),
+        "{zero}"
+    );
+}
+
+#[test]
+fn article_keeps_run_in_titles_and_anonymous_document_counters() {
+    let yu = r#"use std::mark::ams::math::{*, align}
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::article::*
+use std::mark::print::*
+
+article(equations="document", manuscript::get())
+...
+
+# First
+
+\paragraph_title(toc_title="Short")[Bound] This is a bound.
+
+$$
+    x=13 \numbered
+$$
+
+# Next
+
+\subparagraph_title(numbered=false)[Step] The next step.
+
+$$
+    y=14 \numbered
+$$
+"#;
+    let tex = render_latex(yu);
+    for key in [
+        "\\paragraph[Short]{Bound}\nThis is a bound.",
+        "\\subparagraph*{Step}\nThe next step.",
+    ] {
+        assert!(tex.contains(key), "missing {key} in {tex}");
+    }
+    assert_eq!(tex.matches(r"\begin{equation}").count(), 2, "{tex}");
+    for key in [
+        r"\numberwithin{equation}",
+        r"\tag{",
+        r"\setcounter{secnumdepth}",
+    ] {
+        assert!(!tex.contains(key), "unexpected {key} in {tex}");
+    }
+}
+
+#[test]
+fn run_in_titles_and_an_empty_proof_title_keep_their_structure() {
+    let yu = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+my proof = newproof "証明"
+jsarticle(manuscript::get())
+...
+
+\paragraph_title[補足 $x$] ここから本文。
+
+\subparagraph_title(numbered=false)[追記]もう一段落。
+
+\proof:
+    \proof_title[\chars(".")]短い説明。
+"#;
+    let tex = render_latex(yu);
+    for key in [
+        r"\paragraph{補足 \texorpdfstring{$ x $}{x}}",
+        r"\subparagraph*{追記}",
+        r"\begin{proof}[]",
+    ] {
+        assert!(tex.contains(key), "missing {key} in {tex}");
+    }
+    assert!(!tex.contains(r"\blacksquare"));
 }
 
 #[test]
@@ -1518,7 +2846,8 @@ jsbook(size=11, opening=2, manuscript::get())
 "#;
     let tex = render_latex(yu);
     assert!(
-        tex.contains(r"\documentclass[uplatex,dvipdfmx,11pt,a4paper,openleft]{jsbook}"),
+        tex.contains(r"\documentclass[uplatex,dvipdfmx,11pt,a4paper,openleft,papersize]{jsbook}")
+            && tex.contains(r"\usepackage[hidelinks,setpagesize=false]{hyperref}"),
         "{tex}"
     );
     for part in [
@@ -1526,6 +2855,7 @@ jsbook(size=11, opening=2, manuscript::get())
         r"\@makechapterhead",
         r"\renewcommand{\chapter",
         r"\yuChapterNumber",
+        r"\emergencystretch",
     ] {
         assert!(!tex.contains(part), "{tex}");
     }
@@ -1568,7 +2898,7 @@ price = "$7", "\example{}"
         r"% !TeX program = lualatex",
         r"\documentclass[11pt,a4paper]{ltjsarticle}",
         r"\usepackage[margin=23mm]{geometry}",
-        r"\section*{Identity $ x = 1 $}",
+        r"\section*{Identity \texorpdfstring{$ x = 1 $}{x=1}}",
         r"\subsection{The \textbf{example}}\label{detail}",
         r"\newtheorem{lemma}{Lemma}[section]",
         r"\begin{lemma}[Value]\label{one}",
@@ -1576,11 +2906,11 @@ price = "$7", "\example{}"
         r"\begin{proof}[Derivation]",
         r"\end{proof}",
         r"\xmapsto[{i}]{y}",
-        r"\includegraphics[width=0.600000\linewidth,keepaspectratio]{sample.png}",
+        r"\includegraphics[width=0.6\linewidth,keepaspectratio]{sample.png}",
         r"\captionof{figure}{A figure.}\label{fig}",
-        r"12   price",
-        r"\$7",
-        r"\textbackslash{}example",
+        r"\begin{lstlisting}[language=Python,numbers=left,firstnumber=12]",
+        r#"price = "$7", "\example{}""#,
+        r"\end{lstlisting}",
     ] {
         assert!(tex.contains(piece), "missing {piece} in {tex}");
     }
@@ -1649,4 +2979,191 @@ $$ a=b $$
 "#;
     let tex = render_latex(yu);
     assert!(tex.contains("Identity") && tex.contains("a = b"), "{tex}");
+}
+
+#[test]
+fn floating_captions_use_their_environment_and_original_placement() {
+    let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::article::*
+use std::mark::print::*
+amsart(manuscript::get())
+...
+
+\figure_block(place="!htbp"):
+    A picture.
+
+    \figcaption(ref="point"):
+        Point set.
+
+\table_block(place="t", centered=false, wide=true):
+    \tablecaption(ref="sample"):
+        Data.
+
+    Entries.
+"#;
+    let tex = render_latex(source);
+    for part in [
+        "\\begin{figure}[!htbp]\n  \\centering\n",
+        "  A picture.\n  \\caption{Point set.}\\label{point}\n\\end{figure}",
+        r"\end{figure}",
+        "\\begin{table*}[t]\n",
+        r"  \caption{Data.}\label{sample}",
+        "  Entries.\n\\end{table*}",
+    ] {
+        assert!(tex.contains(part), "missing {part} in {tex}");
+    }
+    assert_eq!(tex.matches(r"\centering").count(), 1, "{tex}");
+    for part in [
+        r"\captionof{",
+        r"\usepackage{float}",
+        r"\usepackage{capt-of}",
+    ] {
+        assert!(!tex.contains(part), "unexpected {part} in {tex}");
+    }
+}
+
+#[test]
+fn starred_captions_keep_their_place_without_stepping_the_float_counter() {
+    for (module, writer) in [("ams::article", "amsart"), ("js", "jsarticle")] {
+        let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::MODULE::*
+use std::mark::print::*
+WRITER(manuscript::get())
+...
+
+\link_to("setup")[See the setup] on page \page_ref:setup;.
+
+\subsubsection_title(ref="setup")[Setup]
+
+\figure_block:
+    A picture.
+
+    \figcaption(numbered=false):
+        A \strong[plain] note.
+
+    \figcaption(ref="actual"):
+        Data.
+
+\table_block:
+    \tablecaption(numbered=false):
+        Values.
+
+    Entries.
+
+\figcaption(numbered=false):
+    Standalone.
+"#
+        .replace("MODULE", module)
+        .replace("WRITER", writer);
+        let tex = render_latex(&source);
+        for expected in [
+            r"\usepackage{caption}",
+            r"\hyperref[setup]{See the setup}",
+            r"\pageref{setup}",
+            r"\subsubsection*{Setup}\label{setup}",
+            r"  \caption*{A \textbf{plain} note.}",
+            r"  \caption{Data.}\label{actual}",
+            r"  \caption*{Values.}",
+            r"\captionof*{figure}{Standalone.}",
+        ] {
+            assert!(tex.contains(expected), "missing {expected} in {tex}");
+        }
+        assert_eq!(tex.matches(r"\caption{").count(), 1, "{tex}");
+        assert!(!tex.contains(r"\usepackage{capt-of}"), "{tex}");
+    }
+}
+
+#[test]
+fn floating_japanese_figures_keep_fixed_placement_and_ordinary_captions() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+jsarticle(manuscript::get())
+...
+
+\figure_block(place="H"):
+    甲乙。
+
+    \figcaption(ref="fig"):
+        図版。
+
+\table_block:
+    \tablecaption(ref="t"):
+        表題。
+
+    甲乙。
+
+\figcaption(ref="outside"):
+    図外。
+"#,
+    );
+    for part in [
+        r"\usepackage{float}",
+        r"\usepackage{capt-of}",
+        "\\begin{figure}[H]\n  \\centering\n",
+        "  甲乙。\n  \\caption{図版。}\\label{fig}\n\\end{figure}",
+        "\\begin{table}\n  \\centering\n",
+        r"  \caption{表題。}\label{t}",
+        r"\captionof{figure}{図外。}\label{outside}",
+    ] {
+        assert!(tex.contains(part), "missing {part} in {tex}");
+    }
+    assert!(
+        tex.find(r"\usepackage{float}").unwrap()
+            < tex.find(r"\usepackage[hidelinks]{hyperref}").unwrap()
+    );
+    assert_eq!(tex.matches(r"\captionof{").count(), 1, "{tex}");
+}
+
+#[test]
+fn floating_article_tables_keep_cells_rules_and_column_types() {
+    let source = r#"use std::mark::tabular::{*, table, row, cells, cell, shortstack}
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::article::*
+use std::mark::print::*
+amsart(manuscript::get())
+...
+
+\table_block(place="htbp"):
+    \table(size=9, padding=3)[l:22%,c,r]:
+        \row(above="top")[Input & Source & Locator]
+
+        \row(above="mid", below="bottom")[Data & $ x $ & Chapter]
+
+    \tablecaption(ref="tab"):
+        Sources.
+"#;
+    let plain = source
+        .replace("std::mark::ams::article", "std::mark::article")
+        .replace("amsart(manuscript", "article(manuscript");
+    for text in [source, &plain] {
+        let tex = render_latex(text);
+        for part in [
+            r"\begin{table}[htbp]",
+            r"\begin{tabular}{",
+            r"\toprule",
+            if text == source {
+                r"Input & Source & Locator"
+            } else {
+                r"{Input} & {Source} & {Locator}"
+            },
+            r"\midrule",
+            r"\bottomrule",
+            r"\end{tabular}",
+            r"\caption{Sources.}\label{tab}",
+            r"\end{table}",
+        ] {
+            assert!(tex.contains(part), "missing {part} in {tex}");
+        }
+        assert_eq!(tex.matches(r"\begin{table}").count(), 1, "{tex}");
+    }
 }

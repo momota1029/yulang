@@ -1,0 +1,22 @@
+// 1 日 1 行。降水量が欠損の日をまたいで連続した雨とは数えない。
+use std::stats::dataframe::{dataframe, int_column, opt_int_column, map_bool}
+use std::stats::frame_groups::*
+
+my day = int_column "day" [1,2,3,4,5,6,7,8,9,10]
+my rain = opt_int_column "mm" [just 0,just 2,just 4,nil,just 8,just 0,just 1,just 3,just 5,nil]
+my d = dataframe [day,rain]
+my mm = d.ints 1
+my wet = map_bool mm: \x -> x > 0
+
+// 雨の降らなかった日や欠測日の行を先に落とすと、前後の雨が一続きになる。
+my marked = d.with_column: wet.as_column "wet"
+my periods = marked.runs [2]
+my number = periods.row_index.map_present: \i -> i+1
+my total = periods.running_sum mm
+my average = periods.running_mean mm
+
+my days = d.with_column: number.as_column "rainy_day"
+my sums = days.with_column: total.as_column "total_mm"
+my report = sums.with_column: average.as_column "mean_mm"
+my rainy = report.filter_rows: wet.filled false
+print: rainy.format_delimited ","

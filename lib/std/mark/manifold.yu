@@ -1,0 +1,394 @@
+// Side by side, rows have the same identity. Each panel has its own
+// translation and uniform scale, even for collapsed or very narrow maps.
+use std::mark::drawing::*
+use std::mark::plot::*
+use std::mark::stats::{*, caption_size, tick_labels, y_grid, compact_number}
+use std::mark::pcatools::{*, color, marker}
+use std::bioc::{*, check_index}
+use std::bioc::ensemble::{*, check_axis_ids}
+use std::bioc::manifold::*
+use std::bioc::procrustes::*
+use std::stats::*
+use std::stats::group::*
+use std::stats::multivariate::{*, matrix_dimensions}
+use std::stats::numeric::*
+use std::stats::order::{*, stable_order}
+
+pub role ManifoldPictures 'm:
+    pub m.map_comparison left right labels other = map_comparison left right labels other m
+    pub m.map_tracks left right labels (edges:list (int,int)) other = map_tracks left right labels edges other m
+    pub m.neighborhood_map left right shifts other = neighborhood_map left right shifts other m
+    pub m.neighborhood_map_at names left right shifts other = neighborhood_map_at names left right shifts other m
+    pub m.rank_plot = rank_plot m
+    pub m.rank_plot_at names = rank_plot_at names m
+    pub m.preservation_plot = preservation_plot m
+    pub m.retention_comparison left right other = retention_comparison left right other m
+    pub m.procrustes_plot x y = procrustes_plot x y m
+    pub m.procrustes_plot_at names x y = procrustes_plot_at names x y m
+impl ManifoldPictures 'm
+
+my width = 38000.0
+my navy = ink 30 54 77
+my muted = ink 81 102 119
+my rule = ink 189 206 214
+my mist = ink 245 249 250
+my teal = ink 2 107 112
+my orange = ink 183 69 27
+my blue = ink 75 87 166
+my white = ink 255 255 255
+
+my sites height base (rows:list (list float)) =
+    my (n,d) = matrix_dimensions rows
+    if not (d == 2): builtin::abort "plot: expected two map coordinates"
+    my xs = rows.map: \p -> p[0]
+    my ys = rows.map: \p -> p[1]
+    my x0 = minimum xs
+    my y0 = minimum ys
+    my x1 = maximum xs
+    my y1 = maximum ys
+    // Only halve when an actual difference overflows. In particular
+    // keep a representable difference between very small coordinates.
+    my safe = finite (x1-x0) and finite (y1-y0)
+    my gap a b = if safe: a-b else: 0.5*a-0.5*b
+    my dx = gap x1 x0
+    my dy = gap y1 y0
+    my span = maximum [dx,dy]
+    my sx = if span == 0.0: 0.0 else: dx/span
+    my sy = if span == 0.0: 0.0 else: dy/span
+    my extent =
+        if sx == 0.0: height
+        else if sy == 0.0: 16300.0
+        else: minimum [16300.0/sx,height/sy]
+    my position i =
+        my x = if span == 0.0: 0.0 else: gap(xs[i],x0)/span-sx*0.5
+        my y = if span == 0.0: 0.0 else: gap(ys[i],y0)/span-sy*0.5
+        pt (base+extent*x) (8500.0-extent*y)
+    my pts:array point = [..(0..<n).map position]
+    pts
+
+my frames height left right a b =
+    my first = sites height 9420.0 a
+    my second = sites height 28580.0 b
+    if not (builtin::length first == builtin::length second): builtin::abort "plot: unmatched map rows"
+    my frame x title =
+        if title == "": builtin::abort "plot: empty map title"
+        fill mist: rounded_rect (pt (x-9080) 1510) (pt (x+9080) 15490) 324
+        text_at(size=caption_size(16000,title),ink=navy,pt x 720,title)
+    frame 9420.0 left
+    frame 28580.0 right
+    (first,second)
+
+my legend i key tone =
+    my x = 1470.0+9210.0*builtin::int_mod(i,4)
+    my y = 16340.0+1160.0*builtin::int_div(i,4)
+    marker i tone (pt x y) 313.0
+    text_at(size=caption_size(7730,key),ink=navy,align="start",pt (x+538) y,key)
+
+pub map_tracks left right labels (edges:list (int,int)) other data =
+    my n = same_length data labels
+    my groups = factor labels
+    my keys = groups.levels
+    my k = builtin::length keys
+    for (a,b) in edges:
+        check_index a n
+        check_index b n
+        if a == b: builtin::abort "plot: track connects a row to itself"
+    my radius = if n > 100: 174.0 else if n > 42: 282.0 else: 360.0
+    my panel (points:array point) =
+        for (a,b) in edges:
+            paint pen(width=64,ink 142 166 176): line points[a] points[b]
+        for i in 0..<n:
+            my c = groups.codes[i]
+            marker c (color c) points[i] radius
+    drawing width (15820.0+1160.0*builtin::int_div(k+3,4)):
+        my (a,b) = frames 11800.0 left right data other
+        panel a
+        panel b
+        for c in 0..<k: legend c (if keys[c] == "": "NA" else: keys[c]) (color c)
+
+pub map_comparison left right labels other data = map_tracks left right labels [] other data
+
+my unique (items:list int) =
+    my order = stable_order items
+    for j in 1..<builtin::length items:
+        if items[order[j]] == items[order[j-1]]: builtin::abort "plot: repeated row or rank"
+
+my check_delta (d:neighborhood_delta) =
+    my k = d.k
+    my n = d.subjects
+    check_index d.center n
+    my r = builtin::length d.kept
+    if k < 1 or not (k < n and k-r == builtin::length d.lost and k-r == builtin::length d.gained):
+        builtin::abort "plot: inconsistent neighborhood size"
+    my rows:list neighbor_shift = d.kept+d.lost+d.gained
+    for h in 0..<builtin::length rows:
+        my p = rows[h]
+        check_index p.id n
+        check_index (p.original_rank-1) (n-1)
+        check_index (p.display_rank-1) (n-1)
+        if p.id == d.center or not ((p.original_rank > k) == (h > k-1)
+                and (p.display_rank > k) == (h > r-1 and h < k)):
+            builtin::abort "plot: inconsistent neighborhood ranks"
+    unique: rows.map: \p -> p.id
+    unique: rows.map: \p -> p.original_rank
+    unique: rows.map: \p -> p.display_rank
+    rows
+
+my status c =
+    if c == 0: ("Kept",teal)
+    else if c == 1: ("Lost",orange)
+    else: ("Gained",blue)
+
+my focus p =
+    paint pen(width=97,fill=just white,navy): circle p 502
+    fill navy: circle p 245
+
+// Split labels by height and distribute them in x order along the
+// two margins. Reserve a separate slot even for coincident points.
+my callouts base (names:list str) (rows:list neighbor_shift) (points:array point) =
+    my n = builtin::length rows
+    my ordered = stable_order: rows.map: \p -> points[p.id].y
+    my mid = builtin::int_div(n+1,2)
+    my band start count y dir =
+        my row i = rows[ordered[start+i]].id
+        my order = stable_order: (0..<count).map: \i -> points[row(i)].x
+        my step = 17200.0/count
+        for i in 0..<count:
+            my id = row order[i]
+            my anchor = pt (base-8600.0+(i+0.5)*step) y
+            my target = points[id]
+            my elbow = offset anchor 0 (dir*790.0)
+            paint pen(width=39,ink 123 150 164): line elbow target
+            text_at(size=caption_size(0.90*step,names[id]),ink=navy,anchor,names[id])
+    band 0 mid 2300.0 1.0
+    if n > mid: band mid (n-mid) 14700.0 (-1.0)
+
+// The same three symbols on both sides identify the full union.
+// Only draw links for the neighbors present in that panel.
+my local_map (names:list str) left right (d:neighborhood_delta) other data =
+    my rows = check_delta d
+    my n = builtin::length data
+    if not (n == d.subjects): builtin::abort "plot: map and neighborhood sizes differ"
+    my named = builtin::length names > 0
+    my label = if named: names[d.center] else: "Row  %{d.center}"
+    my sets:array (array neighbor_shift) = [d.kept,d.lost,d.gained]
+    my panel base side (points:array point) =
+        my p = points[d.center]
+        if named: callouts base names rows points
+        for dot in points: fill rule: circle dot (if n > 100: 119.0 else: 217.0)
+        for c in [0,side]:
+            my (_,tone) = status c
+            for s in sets[c]: paint pen(width=71,tone): line p points[s.id]
+        for c in 0..<3:
+            my (_,tone) = status c
+            for s in sets[c]: marker c tone points[s.id] 413.0
+        focus p
+    drawing width 17100:
+        my (a,b) = frames (if named: 9300.0 else: 11800.0) left right data other
+        panel 9420.0 1 a
+        panel 28580.0 2 b
+        for c in 0..<3:
+            my (name,tone) = status c
+            legend c "%{name}  %{builtin::length sets[c]}" tone
+        focus: pt 29100 16340
+        text_at(size=caption_size(7730,label),ink=navy,align="start",pt 29930 16340,label)
+
+pub neighborhood_map left right d other data = local_map [] left right d other data
+
+pub neighborhood_map_at names left right (d:neighborhood_delta) other data =
+    local_map (check_axis_ids d.subjects names) left right d other data
+
+// Include both endpoints, especially the nearest neighbor at k=1.
+my integer_ticks first last_k =
+    my span = last_k-first
+    my steps = if span < 6 or (span < 12 and last_k < 1000): span else: 6
+    my tick i = if i == 0: first else: first+builtin::int_div(i*span+builtin::int_div(steps,2),steps)
+    (0..steps).map tick
+
+my rank_picture name (d:neighborhood_delta) =
+    my rows = check_delta d
+    my n = builtin::length rows
+    my high a (s:neighbor_shift) =
+        my b = if s.original_rank > a: s.original_rank else: a
+        if s.display_rank > b: s.display_rank else: b
+    my largest = rows.fold 1 high
+    my x (v:float) = 8780.0+19780.0*(v-0.5)/largest
+    my end = 1730.0+1440.0*n
+    my label align u v space caption tone =
+        text_at(size=caption_size(space,caption),ink=tone,align=align,pt u v,caption)
+    drawing width (end+1760):
+        label "start" 430 740 5180 (name d.center) navy
+        label "center" 7010 740 2950 "Input" muted
+        label "center" 18670 740 14900 "Neighbor rank    /    k = %{d.k}" navy
+        label "center" 30110 740 2850 "Map" muted
+        label "start" 33210 740 4210 "Change" muted
+        fill mist: rect (pt 8780 1490) (pt (x(d.k+0.5)) end)
+        for i in 0..<n:
+            my p = rows[i]
+            my c = if i < builtin::length d.kept: 0 else if i < d.k: 1 else: 2
+            my (kind,tone) = status c
+            my y = 2390.0+1440.0*i
+            my a = pt (x p.original_rank) y
+            my b = pt (x p.display_rank) y
+            paint pen(width=28,rule): line (pt 450 (y-865)) (pt 37550 (y-865))
+            label "start" 430 y 5180 (name p.id) navy
+            label "center" 7010 y 2870 p.original_rank.show muted
+            label "center" 30110 y 2870 p.display_rank.show tone
+            marker c tone (pt 32510 y) 316.0
+            label "start" 33210 y 4210 kind tone
+            if not (p.original_rank == p.display_rank): paint pen(width=76,tone): line a b
+            paint pen(width=67,fill=just white,tone): circle a 392
+            fill tone: circle b 264
+        paint pen(width=38,rule): line (pt 8780 end) (pt 28560 end)
+        for r in integer_ticks 1 largest:
+            label "center" (x r) (end+891) 1670 r.show muted
+
+pub rank_plot (d:neighborhood_delta) = rank_picture (\i -> "Row %{i}") d
+pub rank_plot_at names (d:neighborhood_delta) =
+    my ids = check_axis_ids d.subjects names
+    rank_picture (\i -> ids[i]) d
+
+// Compare the same subset, including repetitions. A sweep can arrive
+// in any order. Draw each k once and reject conflicting estimates.
+my curves (reports:list embedding_report) =
+    my n = builtin::length reports
+    if n == 0: builtin::abort "plot: empty embedding sweep"
+    my a = reports[0]
+    if builtin::length a.ids == 0: builtin::abort "plot: no embedding queries"
+    for i in a.ids: check_index i a.subjects
+    my order = stable_order: reports.map: \s -> s.k
+    my $pos:array int = [..(0..<n)]
+    my $count = 0
+    for j in order:
+        my s = reports[j]
+        if not (s.ids == a.ids and s.subjects == a.subjects): builtin::abort "plot: unmatched embedding queries"
+        if s.k < 1 or not (2*s.k < a.subjects): builtin::abort "plot: invalid embedding k"
+        probability s.retention
+        probability s.trustworthiness
+        probability s.continuity
+        if $count > 0:
+            my p = reports[$pos[$count-1]]
+            if p.k == s.k:
+                if not (p.retention == s.retention and p.trustworthiness == s.trustworthiness
+                        and p.continuity == s.continuity):
+                    builtin::abort "plot: conflicting duplicate k"
+                next
+        &pos[$count] = j
+        &count += 1
+    my at = $pos
+    my sorted = (0..<$count).map: \i -> reports[at[i]]
+    my ks:array int = [..sorted.map: \s -> s.k]
+    {ks:ks,subjects:a.subjects,ids:a.ids,retention:sorted.map(\s -> s.retention),
+        trust:sorted.map(\s -> s.trustworthiness),continuity:sorted.map(\s -> s.continuity)}
+
+my axis (ks:array int) =
+    my first = ks[0]
+    my last_k = ks[(builtin::length ks)-1]
+    my margin = 0.5+0.02*(last_k-first)
+    my g = plot_area (pt 2560 2240) (pt 36800 12700) (pt (first-margin) 0) (pt (last_k+margin) 100)
+    my ticks = integer_ticks first last_k
+    y_grid g
+    tick_labels g (ticks.map(\i -> 1.0*i),ticks.map(\i -> i.show))
+    text_at(size=795,ink=muted,pt 1390 1020,"\u{25}")
+    text_at(size=815,ink=navy,pt 19400 14820,"Neighbors  (k)")
+    g
+
+my trace_curve frame (ks:array int) (values:list float) i title tone =
+    my n = builtin::length ks
+    my pts = (0..<n).map: \j -> at_data frame ks[j] (100.0*values[j])
+    my tool = if i == 2: pen(width=63,dash=169,gap=130,tone) else: pen(width=86,tone)
+    my key = pt (4470+11400*i) 890
+    paint tool: line (offset key (-1040) 0) (offset key 1040 0)
+    marker i tone key 275.0
+    text_at(size=caption_size(8630,title),ink=navy,align="start",offset(key,1470,0),title)
+    if n > 1: paint tool: polyline pts
+    for p in pts: marker i tone p (if n > 40: 145.0 else: 279.0)
+
+pub preservation_plot scores =
+    my a = curves scores
+    drawing width 15560:
+        my g = axis a.ks
+        trace_curve g a.ks a.retention 0 "Retention" teal
+        trace_curve g a.ks a.trust 1 "Trustworthiness" orange
+        trace_curve g a.ks a.continuity 2 "Continuity" blue
+
+pub retention_comparison left right other scores =
+    my a = curves scores
+    my b = curves other
+    if not (a.ids == b.ids and a.subjects == b.subjects and a.ks == b.ks):
+        builtin::abort "plot: unmatched embedding sweeps"
+    if left == "" or right == "": builtin::abort "plot: empty map title"
+    my chance = a.ks.map: \k -> ratio k (a.subjects-1)
+    drawing width 15560:
+        my g = axis a.ks
+        trace_curve g a.ks chance 2 "Chance" muted
+        trace_curve g a.ks a.retention 0 left teal
+        trace_curve g a.ks b.retention 1 right orange
+
+// Overlay both coordinate tables using a common extent. Rank errors
+// over all axes, even if the picture shows just two of them.
+my aligned_panel name x y (f:procrustes_fit) =
+    my n = same_length f.reference f.coordinates
+    my d = builtin::length f.rotation
+    if n == 0 or not (n == same_length f.residuals f.weights):
+        builtin::abort "plot: inconsistent Procrustes rows"
+    if x == y: builtin::abort "plot: choose two distinct map axes"
+    check_index x d
+    check_index y d
+    my selected (row:array float) =
+        if not (builtin::length row == d): builtin::abort "plot: inconsistent Procrustes axes"
+        [row[x],row[y]]
+    my combined = f.reference.map(selected)+f.coordinates.map(selected)
+    my points = sites 11800.0 10040.0 combined
+    my priority value =
+        if value < 0.0 or not finite value: builtin::abort "plot: invalid map residual"
+        -value
+    my order = stable_order: f.residuals.map priority
+    my first = order[0]
+    my peak = f.residuals[first]
+    my r = if n > 100: 163.0 else: 338.0
+    my count = if n < 5: n else: 5
+    my ring p tone radius = paint pen(width=0.21*radius,fill=just white,tone): circle p radius
+    my label side side_width u v tone text =
+        text_at(size=caption_size(side_width,text),ink=tone,align=side,pt u v,text)
+    drawing width 16480:
+        fill mist: rounded_rect (pt 650 1560) (pt 19430 15440) 311
+        ring (pt 1440 758) navy 336.0
+        label "start" 4800 2090 758 navy "Reference"
+        fill teal: circle (pt 7640 758) 227
+        label "start" 4430 8200 758 navy "Aligned"
+        label "end" 6470 19270 758 muted "Axes  %{x+1}, %{y+1}"
+        for h in 0..<n:
+            my i = order[n-h-1]
+            if f.residuals[i] > 0.0:
+                my style = if i == first: pen(width=110,orange) else: pen(width=66,muted)
+                paint style: line points[i] points[n+i]
+        for h in 0..<n:
+            my i = order[n-h-1]
+            my high = i == first and peak > 0.0
+            ring points[i] (if high: orange else: navy) r
+            fill (if high: orange else: teal): circle points[n+i] (r*0.64)
+        label "start" 5760 21050 758 navy "Row"
+        label "center" 3480 29800 758 navy "Fit"
+        label "end" 6130 37340 758 navy "Distance"
+        for h in 0..<count:
+            my i = order[h]
+            my pos = 2320.0+2480.0*h
+            my tone = if h == 0 and peak > 0.0: orange else: navy
+            my value = f.residuals[i]
+            my used = if f.weights[i] == 0.0: "No" else: "Yes"
+            label "start" 6500 21050 pos tone (name i)
+            label "center" 3480 29800 pos muted used
+            label "end" 5540 37340 pos tone (compact_number value)
+            fill mist: rect (pt 21050 (pos+670)) (pt 37340 (pos+1010))
+            if value > 0.0:
+                my tip = 21050.0+16290.0*(value/peak)
+                fill (if h == 0: orange else: rule): rect (pt 21050 (pos+670)) (pt tip (pos+1010))
+        paint pen(width=40,rule): line (pt 21050 14300) (pt 37340 14300)
+        label "start" 8100 21050 15220 navy "RMSE  (fit)"
+        label "end" 6510 37340 15220 navy (compact_number f.rmse)
+
+pub procrustes_plot x y fit = aligned_panel (\i -> i.show) x y fit
+pub procrustes_plot_at names x y (f:procrustes_fit) =
+    my ids = check_axis_ids (builtin::length f.reference) names
+    aligned_panel (\i -> ids[i]) x y f

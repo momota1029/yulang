@@ -321,3 +321,228 @@ fn transfers_log_the_first_write_for_choice_and_frozen_continuation() {
         choices.transfer(&mut cells, 0, 2).unwrap();
     }
 }
+
+// Large enough to keep sparse versions even after several distinct writes.
+fn window(first: usize) -> Code {
+    Code {
+        first,
+        body_end: first + 12,
+        limit: 32,
+        extent: 32,
+        ..code()
+    }
+}
+
+fn deferred(k: &Locals) -> bool {
+    matches!(k, Locals::Live(saved) if saved.get().is_none())
+}
+
+#[test]
+fn disjoint_capture_can_end_without_copying_either_window() {
+    for (a, b) in [(0, 20), (20, 0)] {
+        let mut cells = [0; 32].map(slot);
+        let mut choices = Choices::default();
+        let first = Locals::capture(&window(a), &cells, &mut choices).unwrap();
+        *choices.destination(&mut cells, a).unwrap() = slot(1);
+        let second = Locals::capture(&window(b), &cells, &mut choices).unwrap();
+        *choices.destination(&mut cells, b).unwrap() = slot(2);
+        choices.before_writes(&cells, 12..20);
+        cells[12..20].fill_with(|| slot(3));
+        second.restore(&mut cells, &mut choices);
+        assert!(deferred(&first) && deferred(&second));
+        drop(second);
+        first.restore(&mut cells, &mut choices);
+        assert!(deferred(&first));
+        check(&cells[..12], &[0; 12]);
+        check(&cells[12..20], &[3; 8]);
+        check(&cells[20..], &[0; 12]);
+    }
+}
+
+#[test]
+fn writes_inside_either_or_both_windows_preserve_each_original() {
+    for (a, b) in [(0, 20), (20, 0), (3, 7), (7, 3), (2, 2)] {
+        for start in 0..32 {
+            for len in [1, 5, 12, 32] {
+                let mut cells = [0; 32].map(slot);
+                let mut choices = Choices::default();
+                let first = Locals::capture(&window(a), &cells, &mut choices).unwrap();
+                let mut live = [0; 32];
+                *choices.destination(&mut cells, a + 6).unwrap() = slot(1);
+                live[a + 6] = 1;
+                let second = Locals::capture(&window(b), &cells, &mut choices).unwrap();
+                let at_second = live;
+                let range = start..32.min(start + len);
+                if len == 1 {
+                    *choices.destination(&mut cells, start).unwrap() = slot(2);
+                } else {
+                    choices.before_writes(&cells, range.clone());
+                    cells[range.clone()].fill_with(|| slot(2));
+                }
+                live[range].fill(2);
+                for (k, at, expected) in [
+                    (&second, b, at_second),
+                    (&first, a, [0; 32]),
+                    (&second, b, at_second),
+                ] {
+                    k.restore(&mut cells, &mut choices);
+                    live[at..at + 12].copy_from_slice(&expected[at..at + 12]);
+                    check(&cells, &live);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn dropping_any_subset_of_shots_keeps_the_oldest_write_for_each_register() {
+    for keep in 1..16 {
+        for fork in [false, true] {
+            let mut cells = [0; 32].map(slot);
+            let mut choices = Choices::default();
+            let mut shots = Vec::new();
+            let mut live = [0; 32];
+            for i in 1..=4 {
+                let k = Locals::capture(&window(0), &cells, &mut choices).unwrap();
+                shots.push((k, live));
+                for j in [0, i] {
+                    *choices.destination(&mut cells, j).unwrap() = slot(i as i32);
+                    live[j] = i as i32;
+                }
+            }
+            assert!(shots.iter().all(|(k, _)| deferred(k)));
+            let retained: Vec<_> = shots
+                .into_iter()
+                .enumerate()
+                .filter(|(i, _)| keep & (1 << i) != 0)
+                .map(|(_, shot)| shot)
+                .collect();
+            if fork {
+                choices = choices.fork(&cells);
+            }
+            for (k, expected) in retained.iter().rev().chain(&retained) {
+                k.restore(&mut cells, &mut choices);
+                check(&cells, expected);
+                *choices.destination(&mut cells, 0).unwrap() = slot(99);
+            }
+        }
+    }
+}
+
+#[test]
+fn history_limit_and_choice_undo_keep_repeated_shots_independent() {
+    let mut cells = [0; 32].map(slot);
+    let mut choices = Choices::default();
+    let mut shots = Vec::new();
+    for i in 0..(2 * Watch::MAX_VERSIONS + 3) {
+        *choices.destination(&mut cells, 0).unwrap() = slot(i as i32);
+        shots.push(Locals::capture(&window(0), &cells, &mut choices).unwrap());
+        assert!(choices.watch.earlier.len() < Watch::MAX_VERSIONS);
+    }
+    choices.offer(0..2, 0, 12, true, 4, Alternative::default());
+    *choices.destination(&mut cells, 1).unwrap() = slot(9);
+    shots.last().unwrap().restore(&mut cells, &mut choices);
+    choices.resolve(2, true, &mut cells);
+    check(&cells[..2], &[(shots.len() - 1) as i32, 0]);
+    for (i, k) in shots.iter().enumerate() {
+        k.restore(&mut cells, &mut choices);
+        check(&cells[..2], &[i as i32, 0]);
+    }
+}
+
+// Both windows have several versions when a bulk write touches only
+// the older one. A fork must then preserve the newer window as well.
+#[test]
+fn parked_history_and_active_history_survive_separate_conflicts() {
+    let mut cells = [0; 32].map(slot);
+    let mut choices = Choices::default();
+    let mut shots = Vec::new();
+    for at in [0, 20] {
+        for value in 0..3 {
+            *choices.destination(&mut cells, at).unwrap() = slot(value);
+            let shot = Locals::capture(&window(at), &cells, &mut choices).unwrap();
+            shots.push((at, value, shot));
+        }
+    }
+    assert!(shots.iter().all(|(_, _, k)| deferred(k)));
+    choices.before_writes(&cells, 0..15);
+    cells[..15].fill_with(|| slot(55));
+    let mut sibling = choices.fork(&cells);
+    let mut other = cells.clone();
+    for (at, value, k) in &shots {
+        k.restore(&mut cells, &mut choices);
+        check(&cells[*at..*at + 2], &[*value, 0]);
+    }
+    for (at, value, k) in shots.iter().rev() {
+        k.restore(&mut other, &mut sibling);
+        check(&other[*at..*at + 2], &[*value, 0]);
+    }
+    check(&cells[12..15], &[55; 3]);
+    check(&other[12..15], &[55; 3]);
+}
+
+#[test]
+fn repeated_writes_forget_marks_at_restore_and_at_each_new_capture() {
+    let frame = Code {
+        first: 3,
+        body_end: 135,
+        limit: 136,
+        extent: 136,
+        ..code()
+    };
+    let mut cells = vec![slot(0); 136];
+    let mut choices = Choices::default();
+    let old = Locals::capture(&frame, &cells, &mut choices).unwrap();
+    let write = |cells: &mut [Slot], choices: &mut Choices, n| {
+        for i in [3, 66, 67, 131, 134, 3, 66, 67, 131, 134] {
+            *choices.destination(cells, i).unwrap() = slot(n);
+        }
+        assert!(!choices.watch.written.is_empty());
+        assert_eq!(choices.watch.undo.len(), 5);
+    };
+    write(&mut cells, &mut choices, 1);
+    old.restore(&mut cells, &mut choices);
+    check(&cells, &[0; 136]);
+    write(&mut cells, &mut choices, 2);
+    let second = Locals::capture(&frame, &cells, &mut choices).unwrap();
+    write(&mut cells, &mut choices, 3);
+    let third = Locals::capture(&frame, &cells, &mut choices).unwrap();
+    write(&mut cells, &mut choices, 4);
+    drop(third);
+    choices.before_writes(&cells, 3..68);
+    cells[3..68].fill(slot(5));
+    second.restore(&mut cells, &mut choices);
+    let mut expected = [0; 136];
+    for i in [3, 66, 67, 131, 134] {
+        expected[i] = 2;
+    }
+    check(&cells, &expected);
+    old.restore(&mut cells, &mut choices);
+    check(&cells, &[0; 136]);
+    second.restore(&mut cells, &mut choices);
+    check(&cells, &expected);
+}
+
+#[test]
+fn sparse_or_single_writes_keep_only_the_first_write_log() {
+    let frame = Code {
+        first: 0,
+        body_end: 512,
+        limit: 512,
+        extent: 512,
+        ..code()
+    };
+    let mut cells = vec![slot(0); 512];
+    let mut choices = Choices::default();
+    let k = Locals::capture(&frame, &cells, &mut choices).unwrap();
+    for _ in 0..5 {
+        *choices.destination(&mut cells, 510).unwrap() = slot(1);
+    }
+    assert!(choices.watch.written.is_empty());
+    k.restore(&mut cells, &mut choices);
+    choices.before_writes(&cells, 1..90);
+    cells[1..90].fill(slot(3));
+    assert!(choices.watch.written.is_empty());
+    k.restore(&mut cells, &mut choices);
+    check(&cells, &[0; 512]);
+}

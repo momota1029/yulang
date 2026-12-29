@@ -24,6 +24,76 @@ fn at(x: f32, y: f32, start: usize, end: usize) -> SlideLine {
 }
 
 #[test]
+fn editable_title_and_section_have_no_placed_furniture() {
+    let input = concat!(
+        "slide-start 3000 screen\n10 10 0 0 0 normal second Boadilla seagull dot ptex\n|frame\n",
+        "slide-title-end 0 \n\n|\nslide-source 0 center\n\n|\ncover-start 0 \n\n|\n",
+        "cover-field 0 cover\nShort] title\n|title\nparagraph 0 \n\n|\ntext 0 \n\n|A & B\n",
+        "cover-field 0 cover\n\n|subtitle\nparagraph 0 \n\n|\ntext 0 \n\n|Part one\n",
+        "cover-field 1000 cover\n\n|subtitle\nparagraph 0 \n\n|\ntext 0 \n\n|Part two\n",
+        "cover-end 0 \n\n|\nslide-end 0 \n\n|\n",
+        "slide-start 3000 screen\n10 10 0 0 0 normal second Boadilla seagull dot ptex\n|frame\n",
+        "slide-section 0 \nNotes\n|Notes & examples\nslide-title-end 0 \n\n|\n",
+        "slide-source 0 center\n\n|\nsection-page 0 \n\n|\nslide-end 0 \n\n|\n",
+    );
+    let tex = export(input).unwrap();
+    let (head, body) = tex.split_once(r"\begin{document}").unwrap();
+    assert!(head.contains(r"\title[{Short] title}]{A \& B}"));
+    assert!(head.contains("\\subtitle{Part one\\\\[1ex]\n  Part two}"));
+    assert!(head.contains(r"\date{}"));
+    assert!(body.contains(r"\titlepage") && body.contains(r"\insertsectionhead"));
+    assert!(body.contains(r"\section[Notes]{Notes \& examples}"));
+    assert!(!tex.contains(r"\yuAt"));
+    for broken in ["input", "begin", "title\\end"] {
+        assert!(export(&input.replace("|title\n", &format!("|{broken}\n"))).is_err());
+    }
+}
+
+#[test]
+fn beamer_uses_live_author_year_fields_and_description_labels() {
+    let input = concat!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nslide-flow 0 center\n\n|0.95\n",
+        "text 0 \n\n|See \nref 0 tex-bib\nbib-book\n|byline\ntext 0 \n\n| and \n",
+        "text 0 citep\n\n|[\nref 0 tex-bib\nbib-book\n|\ntext 0 citep\n\n|]\n",
+        "list-start 0 \n\n|description\nlist-spacing 0 itemsep-mm\n300\n|normal\n",
+        "list-label 0 explicit\n\n|[Title]\ntext 0 \n\n|Details.\nlist-end 0 \n\n|\n",
+        "references-start 0 author-year-square\n0\n|Writer(2024)\nparagraph 0 \n\n|\n",
+        "text 0 \n\n|[\ncaption 0 tex-bib\nbib-book\n|Writer(2024)\ntext 0 \n\n|] \n",
+        "text 0 \n\n|A book.\nreferences-end 0 \n\n|\nslide-end 0 \n\n|\n"
+    );
+    let tex = export(input).unwrap();
+    for part in [
+        r"\usepackage[round]{natbib}",
+        r"\bibpunct{[}{]}{,}{a}{}{,}",
+        r"[\citeauthor{book}]",
+        r"\citep{book}",
+        r"\begin{description}",
+        r"\setlength{\itemsep}{0.3mm}",
+        r"\item[{[Title]}]",
+        r"\bibitem[Writer(2024)]{book}",
+    ] {
+        assert!(tex.contains(part), "missing {part} in {tex}");
+    }
+    assert!(!tex.contains(r"\setbeamertemplate{bibliography item}[text]"));
+    let round = export(&input.replace("author-year-square", "author-year")).unwrap();
+    assert!(!round.contains(r"\bibpunct"));
+}
+
+#[test]
+fn break_settings_cannot_inject_frame_options_and_fraction_is_bounded() {
+    let input = concat!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\n",
+        "slide-flow 0 top\nplain\n|0.88\ntext 0 \n\n|First\nslide-break 1 \n\n|\ntext 0 \n\n|Last\nslide-end 1 \n\n|\n"
+    );
+    let tex = export(input).unwrap();
+    assert!(tex.contains(r"\begin{frame}[allowframebreaks=0.88,t,plain]"));
+    assert!(tex.contains(r"\framebreak"));
+    for invalid in ["0", "-0.3", "1.05", "NaN", "0.9,b", "1]"] {
+        assert!(export(&input.replace("0.88", invalid)).is_err());
+    }
+}
+
+#[test]
 fn paragraphs_in_a_panel_use_their_own_baselines_and_fall_back_together() {
     let input = format!(
         concat!(
@@ -43,6 +113,28 @@ fn paragraphs_in_a_panel_use_their_own_baselines_and_fall_back_together() {
     let fallback = placed(&input, &[(FLOW, &[first]), (FLOW, &[])]).unwrap();
     assert!(!fallback.contains(r"\yuAt{31.000}"));
     assert!(fallback.contains("Title") && fallback.contains("Detail"));
+}
+
+#[test]
+fn slide_figures_use_the_measured_row_and_validate_the_filename() {
+    let source = format!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\ngraphic 1 layout\nslide-v1 {FLOW}\n|60 0 0 0 0 chart.png\nparagraph 1 layout\nslide-v1 {FLOW}\n|\ntext 1 \n\n|Caption\nslide-end 1 \n\n|\n"
+    );
+    let mut figure = at(34., 115., 0, 3);
+    figure.depth = 1.5;
+    let lines = [figure, at(51., 134., 0, 7)];
+    let tags = [(FLOW, &lines[..1]), (FLOW, &lines[1..])];
+    let tex = placed(&source, &tags).unwrap();
+    let (above, below) = tex
+        .split_once(r"\includegraphics[width=76.500bp]{chart.png}")
+        .unwrap();
+    assert!(above.contains(r"\yuAt{34.000}{116.500}"), "{above}");
+    assert!(
+        below.contains(r"\yuAt{51.000}{134.000}") && below.contains("Caption"),
+        "{below}"
+    );
+    assert!(placed(&source.replace("chart.png", "../chart.png"), &tags).is_err());
+    assert!(placed(&source.replace("chart.png", "bad{file}.png"), &tags).is_err());
 }
 
 #[test]
@@ -69,6 +161,31 @@ fn measured_rows_cut_only_at_utf8_boundaries_and_never_drop_text() {
         let safe = placed(&input, &tags).unwrap();
         assert!(safe.contains("春夏 秋冬"));
         assert!(safe.contains(r"\def\yuInset{56bp}"));
+    }
+}
+
+#[test]
+fn styled_runs_stay_in_their_panel_across_lines_and_measured_boxes() {
+    let input = format!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nparagraph 1 layout\nslide-v1 {FLOW}\n|\n\
+         text 1 \n\n|前\ninline-rule 0 rule\nstrong\n|\ninline-rule 0 rule\nemph\n|\n\
+         text 1 \n\n|春夏 秋冬\ninline-rule 0 rule\nend\n|\n\
+         text 1 \n\n|。\ninline-rule 0 rule\nend\n|\ntext 1 \n\n|後\nslide-end 1 \n\n|\n"
+    );
+    let mut first = at(20., 85., 0, 9);
+    first.anchors = vec![(3, 9.), (6, 18.)];
+    let lines = [first, at(20., 96., 10, 22)];
+    let tex = placed(&input, &[(FLOW, &lines)]).unwrap();
+    let (_, body) = tex.split_once(r"\begin{document}").unwrap();
+    let (top, bottom) = body.split_once(r"\yuAt{20.000}{96.000}").unwrap();
+    assert!(top.contains(r"\yuAt{20.000}{85.000}"));
+    assert!(top.contains(r"\textbf{\emph{春}}") && top.contains(r"\textbf{\emph{夏}}"));
+    assert!(bottom.contains(r"\textbf{\emph{秋冬}}"));
+    assert!(bottom.contains(r"\textbf{。}"));
+    assert_eq!(body.matches("後").count(), 1);
+    assert!(!body.contains(r"\yuParagraph{") && !body.contains(r"\textbf{後}"));
+    for line in body.lines().filter(|s| s.contains(r"\yuAt{")) {
+        assert_eq!(line.matches('{').count(), line.matches('}').count());
     }
 }
 
@@ -168,7 +285,7 @@ fn colors_panels_and_strip_keep_their_order_across_pauses() {
     assert_eq!(tex.matches(r"\yuBand{25.000}").count(), 16);
     assert!(tex.find(r"\yuPanelFill{25.000}").unwrap() < tex.find("First").unwrap());
     let step = tex.split_once(r"\only<2->{%").unwrap().1;
-    let (revealed, running) = step.split_once("\n}%").unwrap();
+    let (revealed, running) = step.split_once("\n  }%").unwrap();
     assert!(revealed.contains("Later") && !revealed.contains("Footer"));
     assert!(running.contains(r"Footer \& 1/2"));
 }
@@ -307,8 +424,17 @@ fn pauses_share_one_frame_and_reserve_future_panels() {
     ])
     .unwrap();
     assert_eq!(tex.matches(r"\begin{frame}").count(), 1);
-    assert!(tex.contains("\\only<2->{%\n\\begin{textblock*}"));
-    assert!(tex.contains("\\only<3->{%\n\\yuParagraph{Three}"));
+    // In the frame, the second step encloses a positioned text
+    // block. The third is nested inside the main text block.
+    assert!(
+        tex.contains("\n  \\only<2->{%\n    \\begin{textblock*}")
+            && tex.contains("\n    \\end{textblock*}\n  }%"),
+        "{tex}"
+    );
+    assert!(
+        tex.contains("\n    \\only<3->{%\n      \\yuParagraph{Three}\n    }%"),
+        "{tex}"
+    );
     assert!(tex.find("\\yuWindow{76}").unwrap() < tex.find("\\yuParagraph{One}").unwrap());
     for body in [
         vec![
@@ -458,4 +584,131 @@ fn forward_frame_links_survive_layout_metadata_and_pauses() {
         ])
         .is_err()
     );
+}
+
+#[test]
+fn measured_table_preserves_rows_spans_and_a_following_paragraph() {
+    use yu_core::typeset::pdf::mixed::{
+        Alignment, SlideCell, SlideTable,
+        japanese::imported::{self, Rule},
+    };
+    let (spec, columns) =
+        imported::table("measured 200 1 11 1 0 6 0 0.4 1 1 overlap 30mm,X").unwrap();
+    let first = SlideCell {
+        row: 1,
+        column: 0,
+        span: 1,
+        side: None,
+        stack: false,
+        before: Rule::Top,
+        after: Rule::Middle,
+        grid_strokes: 1,
+        gap: 0.,
+        space_after: 1.5,
+    };
+    let stack = SlideCell {
+        column: 1,
+        side: Some(Alignment::Right),
+        stack: true,
+        ..first
+    };
+    let last = SlideCell {
+        row: 2,
+        span: 2,
+        side: Some(Alignment::Left),
+        before: Rule::None,
+        after: Rule::Bottom,
+        gap: 2.,
+        ..first
+    };
+    let mut top = at(31., 73., 0, 3);
+    use yu_core::typeset::pdf::mixed::SlideLayer;
+    let panel = SlideLayer {
+        x: 22.,
+        y: 58.,
+        width: 220.,
+        height: 49.,
+        ink: [10, 17, 24],
+        radii: [3., 3.],
+        transition: None,
+    };
+    top.layer = Some(panel);
+    top.rules.push(SlideLayer {
+        x: 24.,
+        radii: [0.; 2],
+        width: 1.,
+        ..panel
+    });
+    top.rules.push(SlideLayer {
+        x: 31.,
+        radii: [0.; 2],
+        height: 0.4,
+        ..panel
+    });
+    top.table = Some(Box::new(SlideTable {
+        x: 31.,
+        y: 64.,
+        width: 200.,
+        em: 10.95 * 72. / 72.27,
+        leading: 13.55,
+        spec,
+        columns,
+        cells: vec![first, stack, stack, last],
+    }));
+    let tag = format!("{FLOW} cell 1 1 0 top mid 11 1 0 6 0 0.4 1 1 overlap 30mm,X");
+    let label = at(113., 73., 0, 3);
+    let mut body = String::from("slide-start 1 \n\n|\nslide-title-end 1 \n\n|\n");
+    for (style, text) in [
+        (&tag[..], "A&B"),
+        (&tag, "one"),
+        (&tag, "two"),
+        (&tag, "all"),
+        (FLOW, "end"),
+    ] {
+        writeln!(body, "paragraph 1 layout\nslide-v1 {style}\n|").unwrap();
+        if text == "A&B" {
+            body.push_str("inline-rule 0 rule\nstrong\n|\n");
+        }
+        if style != FLOW {
+            body.push_str("slide-style 9 \n\n|36 55 70\n");
+        }
+        writeln!(body, "text 1 \n\n|{text}").unwrap();
+        if text == "A&B" {
+            body.push_str("inline-rule 0 rule\nend\n|\n");
+        }
+    }
+    body.push_str("slide-end 1 \n\n|\n");
+    let tex = placed(
+        &body,
+        &[
+            (&tag, &[top]),
+            (&tag, &[label.clone()]),
+            (&tag, &[label.clone()]),
+            (&tag, &[label.clone()]),
+            (FLOW, &[label]),
+        ],
+    )
+    .unwrap();
+    for expected in [
+        r"\begin{textblock*}{200.0000bp}(31.0000bp,64.0000bp)",
+        r"\fontsize{9.000pt}{13.55000bp}",
+        r"\color[RGB]{36,55,70}",
+        r"\begin{tabularx}{\linewidth}{@{}p{85.0390bp}X@{}}",
+        r"\toprule",
+        r"\textbf{A\&B} & \shortstack[r]{one \\ two} \\",
+        r"\midrule",
+        r"\addlinespace[1.5000bp]",
+        r"\multicolumn{2}{@{}l@{}}{all} \\[2.0000bp]",
+        r"\bottomrule",
+        r"\end{tabularx}",
+        r"\yuAt{113.000}{73.000}",
+    ] {
+        assert!(tex.contains(expected), "missing {expected} in {tex}");
+    }
+    assert_eq!(tex.matches(r"\yuAt{").count(), 1, "{tex}");
+    assert_eq!(tex.matches(r"A\&B").count(), 1, "{tex}");
+    let at = tex.find(r"\begin{tabularx}").unwrap();
+    assert!(tex.find(r"\yuPanelFill{22.000}").unwrap() < at);
+    assert!(tex.find(r"\yuBand{24.000}").unwrap() < at);
+    assert!(!tex.contains(r"\yuBand{31.000}"));
 }

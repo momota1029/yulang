@@ -272,3 +272,108 @@ my aware f (h: _ -> [_] _) = f h";
         assert_eq!(out, value.as_bytes(), "{call}");
     }
 }
+
+// §4.7, §5.1b. The variables of a complete signature are bound outside the
+// whole member, so its row may mention them like any other part of its type.
+#[test]
+fn a_complete_signature_may_mention_its_variables_in_its_row() {
+    for (body, expected) in [
+        (
+            "our f(x: 'a): 'a = {state::put x; state::get()}",
+            "'a -> [state 'a] 'a",
+        ),
+        (
+            "our f(x: 'a): 'a = {state::put x; x}",
+            "'a -> [state 'a] 'a",
+        ),
+        ("our f(x: 'a): 'a = state::get()", "'a -> [state 'a] 'a"),
+        (
+            "our f(x: 'a): int = {state::put x; 1}",
+            "'a -> [state 'a] int",
+        ),
+        (
+            "our f(x: 'a, xs: list 'a): list 'a = {state::put x; xs}",
+            "'a -> list 'a -> [state 'a] list 'a",
+        ),
+        (
+            "our f(x: 'a, n: int): 'a = {state::put x; if n == 0: x else: f(x, n - 1)}",
+            "'a -> int -> [state 'a] 'a",
+        ),
+        // An instance may still change while the shared row is independent.
+        (
+            "our f(x: 'a, n: int): int = {state::put 1; if n == 0: 0 else: f((x, x), n - 1)}",
+            "any -> int -> [state int] int",
+        ),
+    ] {
+        check(&format!("{STATE}\n{body}"), &[("f", expected)]);
+    }
+}
+
+#[test]
+fn a_shared_row_fixes_the_recursive_instance_of_its_variable() {
+    for body in [
+        "our f(x: 'a, n: int): int = {state::put x; if n == 0: 0 else: f((x, x), n - 1)}",
+        "our f(x: 'a, n: int): int = {
+    my r = if n == 0: 0 else: f((x, x), n - 1)
+    state::put x
+    r
+}",
+        // The row of the group is shared by both members.
+        "our f(x: 'a, n: int): int = if n == 0: 0 else: g((x, x), n - 1)
+our g(x: 'a, n: int): int = {state::put x; if n == 0: 0 else: f(x, n - 1)}",
+    ] {
+        conflict(&format!("{STATE}\n{body}"));
+    }
+}
+
+// The variable of a polymorphic operation is bound inside its arm (rank 2).
+#[test]
+fn an_arm_variable_cannot_escape_through_the_row_of_a_signature() {
+    let src = format!(
+        "{STATE}
+act pick:
+    our pick: 'a -> 'a
+our h(x: 'b): 'b = catch pick::pick x:
+    pick::pick y, k -> {{
+        state::put y
+        k y
+    }}
+    v -> v
+h 3"
+    );
+    conflict(&src);
+    let kept = compile(&src.replace("        state::put y\n", ""));
+    assert_eq!(kept.run(&mut Vec::new(), 128).unwrap(), ["3"]);
+}
+
+#[test]
+fn quantified_values_survive_an_operation() {
+    let run = "our run(s, a: [state _] _) = catch a:
+    state::put x, k -> run(x, k())
+    state::get(), k -> run(s, k s)
+    v -> v";
+    let same = "our same(x: 'a): 'a = {state::put x; state::get()}";
+    let again = "our again(x: 'a, n: int): 'a = {state::put x; if n == 0: state::get() else: again(x, n - 1)}";
+    let inside = "our inside(x: 'a): 'a = run x {state::put x; state::get()}";
+    let src = format!(
+        "{STATE}\n{run}\n{same}\n{again}\n{inside}
+run(\"z\", same \"hi\")
+run(0, same 7)
+run(0, again(7, 3))
+inside true"
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 4096).unwrap(),
+        ["hi", "7", "7", "true"]
+    );
+    // The answer is promised as the argument type. A handler which can
+    // answer with another value is rejected where the row is handled.
+    for call in ["run(\"s\", get 1) + 1", "run(0, swap(1, \"s\")) + 1"] {
+        conflict(&format!(
+            "{STATE}\n{run}
+our get(x: 'a): 'a = state::get()
+our swap(x: 'a, y: 'b): 'a = {{state::put y; state::get()}}
+{call}"
+        ));
+    }
+}

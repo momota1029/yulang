@@ -1,6 +1,7 @@
 //! Lower the MathML emitted by Yumark. Outer alignments and equation tags
 //! belong to the document writer. A cell may contain several sibling atoms.
 mod annotations;
+mod bookmark;
 mod row;
 mod symbols;
 
@@ -15,7 +16,24 @@ pub(super) fn text_symbol(c: char) -> Tex {
 }
 
 pub(super) fn formula(xml: &str) -> Result<String, String> {
-    let wrapped = format!("<formula>{xml}</formula>");
+    convert(xml, false, render)
+}
+
+pub(super) fn display_cell(xml: &str) -> Tex {
+    convert(xml, true, render)
+}
+
+pub(super) fn heading(xml: &str) -> Tex {
+    convert(xml, false, |root| {
+        let math = render(root)?;
+        let title = bookmark::text(root);
+        Ok(format!(r"\texorpdfstring{{$ {math} $}}{{{title}}}"))
+    })
+}
+
+fn convert(xml: &str, display: bool, output: impl FnOnce(Element<'_>) -> Tex) -> Tex {
+    let mode = if display { " display='block'" } else { "" };
+    let wrapped = format!("<formula{mode}>{xml}</formula>");
     let doc = Document::parse(&wrapped).map_err(|e| format!("invalid MathML: {e}"))?;
     let root = doc.root_element();
     for node in root.descendants().skip(1) {
@@ -34,7 +52,7 @@ pub(super) fn formula(xml: &str) -> Result<String, String> {
             return Err("expected MathML elements, found non-token content".into());
         }
     }
-    render(root)
+    output(root)
 }
 
 fn space(n: Element<'_>) -> Result<&'static str, String> {
@@ -83,6 +101,11 @@ fn validate(n: Element<'_>) -> Result<(), String> {
             ("mover", "data-yu", _) if !n.has_attribute("accent") => (),
             ("menclose", "notation", "updiagonalstrike" | "box") => (),
             ("mo", "form", "prefix")
+            | (
+                "mtext",
+                "data-ref",
+                "ref" | "ref*" | "eqref" | "text-ref" | "text-ref*" | "link" | "link-page",
+            )
             | ("mo", "movablelimits" | "stretchy", "true" | "false")
             | ("mo", "class", "brace" | "wide")
             | ("mi", "mathvariant", "script")
@@ -149,6 +172,36 @@ fn render(n: Element<'_>) -> Tex {
         "mo" if n.has_attribute("minsize") => fixed_delimiter(n),
         "mi" | "mn" | "mo" => symbols::token(n, text),
         "mspace" => space(n).map(str::to_owned),
+        "mtext" if n.has_attribute("data-ref") => {
+            let command = n.attribute("data-ref").unwrap();
+            if matches!(command, "link" | "link-page") {
+                let (key, caption) = text.split_once(' ').ok_or("missing math link caption")?;
+                if key.is_empty() || key.contains(char::is_whitespace) || caption.trim().is_empty()
+                {
+                    return Err("invalid math link".into());
+                }
+                let label = format!("\0math:label:{key}\0");
+                let page = if command == "link-page" {
+                    format!(r"\,{{\scriptsize p.\pageref*{{{label}}}}}")
+                } else {
+                    String::new()
+                };
+                return Ok(format!(
+                    r"\text{{\hyperref[{label}]{{{}}}{page}}}",
+                    human_text(caption)?
+                ));
+            }
+            if text.is_empty() || text.contains(char::is_whitespace) {
+                return Err("invalid math reference".into());
+            }
+            // The index knows the original TeX key only after scanning the
+            // entire document. NUL is not legal inside XML character data.
+            if let Some(cmd) = command.strip_prefix("text-") {
+                Ok(format!("\\text{{\0math:{cmd}:{text}\0}}"))
+            } else {
+                Ok(format!("\0math:{command}:{text}\0"))
+            }
+        }
         "mtext" => Ok(format!("\\text{{{}}}", human_text(text)?)),
         "formula" | "mrow" => row::typeset(n, &children(n)),
         "mpadded" => {
