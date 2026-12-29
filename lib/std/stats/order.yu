@@ -13,35 +13,73 @@ pub order(xs: list float) =
             &prefix = i
             last
     // A descending input can have only equal keys before the first
-    // drop. Check the ends before scanning the remaining adjacencies.
+    // drop. The remaining keys cannot finish above the first low key.
     if $prefix == n: [..(0..<n)]
-    else if xs[0] == xs[$prefix-1] and not (xs[$prefix] < xs[n-1]) and not (xs[n-2] < xs[n-1]):
-        my $down = true
+    else if xs[0] == xs[$prefix-1] and not (xs[$prefix] < xs[n-1]):
+        my $rise = n
         my $strict = $prefix == 1
         for i in ($prefix+1)..<n:
             if xs[i-1] < xs[i]:
-                &down = false
+                &rise = i
                 last
             if xs[i-1] == xs[i]: &strict = false
-        // The suffix starts at or above its last key. If it rises,
-        // it must also drop somewhere, so a single merge cannot suffice.
-        if not $down: merge_from $prefix xs
+        if $rise < n:
+            if $strict: descending_pair $prefix $rise xs
+            else: use_prefix $prefix $rise xs
         else if $strict: (0..<n).map: \i -> n-1-i
-        else: reverse_groups xs
+        else: reverse_groups n xs
     else: order_suffix $prefix xs
 
-// In reverse order, a tied run [lo,hi) occupies [n-hi,n-lo).
+// With a long descending prefix, reverse just that prefix and
+// preserve the identity on the suffix. Skip only complete pairs.
+my use_prefix prefix mid xs =
+    my n = builtin::length xs
+    if mid < n-mid: merge_from prefix xs
+    else: merge_runs mid true xs
+
+// The first run is strictly decreasing. Check for a second strict
+// run, looking at its ends before inspecting the interior.
+my descending_pair prefix mid xs =
+    my n = builtin::length xs
+    if mid+1 < n and not (xs[n-1] < xs[mid] and xs[mid+1] < xs[mid] and xs[n-1] < xs[n-2]):
+        use_prefix prefix mid xs
+    else:
+        my $pair = true
+        for i in (mid+2)..<(n-1):
+            if not (xs[i] < xs[i-1]):
+                &pair = false
+                last
+        if $pair: merge_backward mid xs
+        else: use_prefix prefix mid xs
+
+// Take the smaller remaining key at the back of either run. On a
+// tie the left run owns the earlier index, even in reverse order.
+my merge_backward mid xs =
+    my n = builtin::length xs
+    my $i = mid
+    my $j = n
+    my $ids:array int = [..(0..<n)]
+    for k in 0..<n:
+        if $i > 0 and ($j == mid or not (xs[$j-1] < xs[$i-1])):
+            &i -= 1
+            &ids[k] = $i
+        else:
+            &j -= 1
+            &ids[k] = $j
+    $ids
+
+// Within [0,limit), a tied run [lo,hi) moves to [limit-hi,limit-lo).
 // Mark the run with lo, then count up from lo within its new bounds.
-my reverse_groups xs =
+my reverse_groups limit xs =
     my n = builtin::length xs
     my $ids:array int = [..(0..<n)]
     my $left = 0
-    for i in 0..<n:
+    for i in 0..<limit:
         if i > 0 and xs[i] < xs[i-1]: &left = i
-        &ids[n-1-i] = $left
+        &ids[limit-1-i] = $left
     my $previous = -1
     my $offset = 0
-    for k in 0..<n:
+    for k in 0..<limit:
         my first = $ids[k]
         if not (first == $previous):
             &previous = first
@@ -85,12 +123,14 @@ my merge_pair mid xs =
 // On ties the left index wins.
 our stable_order xs = merge_from 0 xs
 
-my merge_from prefix xs =
+my merge_from prefix xs = merge_runs prefix false xs
+
+my merge_runs prefix flipped xs =
     my n = builtin::length xs
-    // Both buffers start as the identity. Each pass rewrites only
-    // the suffix after the complete pairs that can be skipped.
-    my $ids: array int = [..(0..<n)]
-    my $out: array int = [..(0..<n)]
+    // Both buffers start with the same sorted prefix and the original
+    // indices beyond it. Only the suffix past complete pairs changes.
+    my $ids: array int = if flipped: reverse_groups prefix xs else: [..(0..<n)]
+    my $out: array int = if flipped: $ids else: [..(0..<n)]
     my $width = 1
     for _ in 0..<n:
         if not ($width < n): last

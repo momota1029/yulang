@@ -296,6 +296,14 @@ fn stable_prefixes_and_ranks_keep_each_original_position() {
         vec![2.0, 2.0, 4.0, -1.0, 0.0, 0.0],
         // The ends pass, but the suffix has an interior inversion.
         vec![1.0, 2.0, 0.0, 2.0, 3.0, 1.0, 4.0, 5.0],
+        // Two decreasing runs with equal keys across the turn.
+        vec![5.0, 4.0, 2.0, 1.0, 5.0, 4.0, 2.0, 1.0],
+        vec![9.0, 5.0, 4.0, 2.0, 4.0],
+        vec![7.0, 3.0, 6.0, 3.0, 2.0, 0.0],
+        // A plateau in the reversed prefix and an unsorted tail.
+        vec![5.0, 5.0, 4.0, 1.0, -0.0, 0.0, 2.0, 1.0, 2.0],
+        vec![5.0, 3.0, 2.0, 1.0, 4.0, 2.0, 2.0, 1.0],
+        vec![7.0, 4.0, 6.0, 4.0, 1.0, 2.0, 0.0],
     ];
     for split in [1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33] {
         let mut xs: Vec<_> = (0..split).map(|i| (i / 3) as f64).collect();
