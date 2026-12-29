@@ -145,6 +145,17 @@ import Lean
 #print axioms Yulang.SequenceScheme.append_iff
 #print axioms Yulang.SequenceScheme.different_arities
 #print axioms Yulang.SequenceScheme.record_pair_triple
+#print axioms Yulang.SequencePartial.split
+#print axioms Yulang.SequencePartial.twice
+#print axioms Yulang.SequencePartial.stages
+#print axioms Yulang.SequencePartial.self
+#print axioms Yulang.SequencePartial.pin
+#print axioms Yulang.SequencePartial.prefix_iff
+#print axioms Yulang.SequencePartial.reflects
+#print axioms Yulang.SequencePartial.check_iff
+#print axioms Yulang.SequencePartial.append_iff
+#print axioms Yulang.SequencePartial.cap_iff
+#print axioms Yulang.SequencePartial.option_arity
 #print axioms Yulang.SequenceUpdates.initial
 #print axioms Yulang.SequenceUpdates.visible_iff
 #print axioms Yulang.SequenceUpdates.selected_iff
