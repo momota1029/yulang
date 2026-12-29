@@ -25,8 +25,8 @@ my faint = ink 197 215 211
 // The patch between two longitudes of the exported sections.
 my strip(rows:list section3, project:point3 -> point, a:float, b:float) =
     my last_index = builtin::length(rows)-1
-    my left = rows.map: \s -> project: rim3 s a
-    my right = (0..<(last_index+1)).map: \i -> project: rim3 rows[last_index-i] b
+    my left = rows.map: \s -> project: read: rim3 s a
+    my right = (0..<(last_index+1)).map: \i -> project: read: rim3 rows[last_index-i] b
     polygon: left+right
 
 my views = drawing 40800 24500:

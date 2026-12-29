@@ -1,0 +1,33 @@
+// Indexed polygons in mm, with zero-based indices. A shared ring uses
+// a single row of vertices. Winding follows the construction direction.
+use std::mark::layout3::frame::*
+use std::mark::layout3::views::{ellipse3,shell3}
+use std::mark::layout3::sweep::{sweep3,ring3}
+
+pub struct mesh3 {vertices:list point3, faces:list (list int)}
+
+// Rings turn toward +Y from +X in their own frame. A drawing stack
+// descends along -Z. A sweep travels along the frame's +Z instead.
+my connect(rows:list (list point3),forward:bool,caps:bool) =
+    my m = builtin::length rows
+    my n = builtin::length rows[0]
+    my vertices = (0..<(m*n)).map: \j ->
+        rows[builtin::int_div j n][builtin::int_mod j n]
+    my sides = (0..<((m-1)*n)).map: \a ->
+        my b = if builtin::int_mod(a+1,n) == 0: a+1-n else: a+1
+        if forward: [a,b,b+n,a+n]
+        else: [a,a+n,b+n,b]
+    my faces = if caps:
+        my start = (0..<n).map: \i -> if forward: n-1-i else: i
+        my end = (0..<n).map: \i -> if forward: (m-1)*n+i else: m*n-1-i
+        [start]+sides+[end]
+    else: sides
+    mesh3 {vertices,faces}
+
+pub shell_mesh3(cuts:list ellipse3,sides:int,caps:bool) =
+    connect(shell3 cuts sides,false,caps)
+
+pub sweep_mesh3(shape:sweep3,sides:int,caps:bool) =
+    if sides < 3 or builtin::length shape.sections < 2: fail layout_error::bad_size shape.name
+    my rows = shape.sections.map: \s -> ring3 s sides
+    connect rows true caps

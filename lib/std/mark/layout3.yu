@@ -9,9 +9,15 @@ use std::mark::layout3::views::{
     view3, mark2, tie3, span2, ellipse3, sheet3, project_mark3, trace_mark3, trace_cut3,
     shell3
 }
+use std::mark::layout3::curve::{
+    knot3, key3, straighten3, sample3
+}
 use std::mark::layout3::sweep::{
-    section3, sweep3, station3, distance3, carry3, loft3, rim3, ring3, measure3,
-    place_sweep3
+    section3, sweep3, station3, distance3, refine3, carry3, loft3, follow3, rim3, ring3,
+    measure3, place_sweep3
+}
+use std::mark::layout3::mesh::{
+    mesh3, shell_mesh3, sweep_mesh3
 }
 
 pub use layout_error
@@ -50,16 +56,27 @@ pub use trace_mark3
 pub use trace_cut3
 pub use shell3
 
+pub use knot3
+pub use key3
+pub use straighten3
+pub use sample3
+
 pub use section3
 pub use sweep3
 pub use station3
 pub use distance3
+pub use refine3
 pub use carry3
 pub use loft3
+pub use follow3
 pub use rim3
 pub use ring3
 pub use measure3
 pub use place_sweep3
+
+pub use mesh3
+pub use shell_mesh3
+pub use sweep_mesh3
 
 // lo and hi enclose the oriented block in assembly coordinates.
 // size is measured along the block's own axes and never grows on rotation.

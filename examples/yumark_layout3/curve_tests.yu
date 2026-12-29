@@ -1,0 +1,190 @@
+use std::mark::layout3::*
+
+mod test guides:
+    my read(body:[layout_error] _) = case (layout_error::wrap body):
+        ok value -> value
+        err e -> builtin::abort e.show
+    my near(a:float,b:float) = assert (abs3(a-b) < 1.0e-8)
+    my same(a:point3,b:point3) = near (distance3 a b) 0
+    my a() = key3 2 (xyz 5 8 9)
+    my b() = key3 3 (xyz 7 5 3)
+    my c() = key3 12 (xyz 5 8 (-1))
+    my guides() = [a(),b(),c()]
+    my along ts = sample3 "lock" guides() ts
+    my station z w = station3 {position:xyz 0 0 z,width:w,thickness:2}
+    my line() = [station 0 4,station 2 6,station 14 1]
+    my swept() = read: loft3 "cord" (at3: xyz 0 0 0) line()
+
+    my exact_and_unordered =
+        my ps = read: along [12,3,2,3]
+        same ps[0] c().position
+        same ps[1] b().position
+        same ps[2] a().position
+        same ps[3] ps[1]
+
+    my two_keys_are_a_line =
+        my ps = read: sample3 "pair" [a(),c()] [4.5,7]
+        same ps[0] (xyz 5 8 6.5)
+        same ps[1] (xyz 5 8 4)
+
+    my no_overshoot =
+        my ts = (0..<101).map: \i -> 2.0+0.1*i
+        my ps = read: along ts
+        for i in 1..<101:
+            my p = ps[i-1]
+            my q = ps[i]
+            assert (p.z > q.z)
+            if i < 11:
+                assert (q.x > p.x and q.y < p.y)
+            else:
+                assert (q.x < p.x and q.y > p.y)
+
+    my flat_interval =
+        my ks = guides()+[key3 27 (xyz 5 8 (-5))]
+        my ps = read: sample3 "plateau" ks [12.01,14,18,23,26.99]
+        for p in ps:
+            near p.x 5
+            near p.y 8
+
+    my tangent_at_shared_key =
+        my ps = read: along [2.99999,3,3.00001]
+        my x = times3 100000 (minus3 ps[1] ps[0])
+        my y = times3 100000 (minus3 ps[2] ps[1])
+        assert (distance3 x y < 0.001)
+        assert (abs3 x.x < 0.001 and abs3 x.y < 0.001 and x.z < 0)
+
+    my pinned_chord =
+        my ks = read: straighten3 "strand" guides() 1
+        same ks[0].position a().position
+        same ks[1].position (xyz 5 8 8)
+        same ks[2].position c().position
+        my half = read: straighten3 "strand" guides() 0.5
+        same half[1].position (xyz 6 6.5 5.5)
+        near half[1].t 3
+        my old = read: straighten3 "strand" guides() 0
+        same old[1].position b().position
+
+    my reject_wrong_order =
+        for ks in [[a(),a()],[b(),a()]]:
+            case (layout_error::wrap: sample3 "order" ks [2]):
+                err (layout_error::bad_position name) -> name assert_eq "order"
+                _ -> assert false
+
+    my reject_missing_section = case (layout_error::wrap: sample3 "single" [a()] [2]):
+        err (layout_error::bad_size name) -> name assert_eq "single"
+        _ -> assert false
+
+    my no_extrapolation =
+        for t in [1.99,12.01]:
+            case (layout_error::wrap: along [2,t]):
+                err (layout_error::bad_position name) -> name assert_eq "lock"
+                _ -> assert false
+
+    my reject_excess =
+        for t in [-0.01,1.01]:
+            case (layout_error::wrap: straighten3 "pull" guides() t):
+                err (layout_error::bad_size name) -> name assert_eq "pull"
+                _ -> assert false
+
+    my retain_sections =
+        my rows = read: refine3 "cord" line() 5
+        11 assert_eq (builtin::length rows)
+        for i in 0..<3:
+            same rows[5*i].position line()[i].position
+            near rows[5*i].width line()[i].width
+        for s in rows:
+            near s.thickness 2
+            assert (s.width > 0.9999 and s.width < 6.0001)
+        near rows[1].position.z 0.4
+        near rows[6].position.z 4.4
+
+    my reject_coincident =
+        my pair = [station 1 12,station 1 4]
+        case (layout_error::wrap: refine3 "pinch" pair 2):
+            err (layout_error::bad_direction name) -> name assert_eq "pinch"
+            _ -> assert false
+
+    my reject_bad_sizes =
+        case (layout_error::wrap: refine3 "zero" line() 0):
+            err (layout_error::bad_size name) -> name assert_eq "zero"
+            _ -> assert false
+        case (layout_error::wrap: refine3 "width" [station 0 6,station 5 (-2)] 1):
+            err (layout_error::bad_size name) -> name assert_eq "width"
+            _ -> assert false
+
+    my normal(m:mesh3,i:int) =
+        my f = m.faces[i]
+        my p = m.vertices[f[0]]
+        cross3(minus3 m.vertices[f[1]] p,minus3 m.vertices[f[2]] p)
+
+    my sweep_winding =
+        my m = read: sweep_mesh3 swept() 8 true
+        24 assert_eq (builtin::length m.vertices)
+        18 assert_eq (builtin::length m.faces)
+        assert (normal(m,0).z < 0 and normal(m,17).z > 0)
+        assert (normal(m,1).x > 0 and normal(m,8).x > 0)
+        0 assert_eq m.faces[8][1]
+        my open = read: sweep_mesh3 swept() 8 false
+        16 assert_eq (builtin::length open.faces)
+
+    my stack_winding =
+        my cut z = ellipse3 {center:xyz 0 0 z,rx:4,ry:3}
+        my m = read: shell_mesh3 [cut 2,cut 0] 8 true
+        16 assert_eq (builtin::length m.vertices)
+        10 assert_eq (builtin::length m.faces)
+        assert (normal(m,0).z > 0 and normal(m,9).z < 0)
+        assert (normal(m,1).y < 0 and normal(m,8).y < 0)
+        0 assert_eq m.faces[8][3]
+
+    my reject_broken_sweep =
+        my empty = sweep3 {name:"empty",sections:[]}
+        case (layout_error::wrap: sweep_mesh3 empty 8 true):
+            err (layout_error::bad_size name) -> name assert_eq "empty"
+            _ -> assert false
+
+    my normal_to_first_chord =
+        my path = read: follow3 "plumb" (xyz 0 4 7) line() 3
+        my frame = path.sections[0].frame
+        same frame.axes.up world3.up
+        same frame.axes.back world3.back
+        same frame.axes.right world3.right
+        my rows = [station 0 2,station3 {position:xyz 6 2 3,width:1,thickness:2},station 9 1]
+        my bent = read: follow3 "turn" world3.right rows 3
+        my base = bent.sections[0].frame
+        my aim = read: unit3 "turn": minus3 bent.sections[1].frame.position base.position
+        same base.axes.up aim
+        near (dot3 base.axes.back aim) 0
+        assert (dot3 base.axes.back world3.right > 0)
+        for s in bent.sections: assert (orthonormal3 s.frame.axes)
+
+    my reject_normal =
+        case (layout_error::wrap: follow3 "edge" world3.up line() 3):
+            err (layout_error::parallel name) -> name assert_eq "edge"
+            _ -> assert false
+        case (layout_error::wrap: follow3 "zero" (xyz 0 0 0) line() 1):
+            err (layout_error::bad_direction name) -> name assert_eq "zero"
+            _ -> assert false
+
+    my reject_nonfinite =
+        for x in [1.0/0.0,0.0/0.0]:
+            case (layout_error::wrap: along [x]):
+                err (layout_error::bad_position name) -> name assert_eq "lock"
+                _ -> assert false
+            case (layout_error::wrap: straighten3 "size" guides() x):
+                err (layout_error::bad_size name) -> name assert_eq "size"
+                _ -> assert false
+            case (layout_error::wrap: sample3 "key" [a(),key3 3 (xyz 1 1 x)] []):
+                err (layout_error::bad_position name) -> name assert_eq "key"
+                _ -> assert false
+            case (layout_error::wrap: follow3 "band" world3.back [station 0 3,station 9 x] 1):
+                err (layout_error::bad_size name) -> name assert_eq "band"
+                _ -> assert false
+            case (layout_error::wrap: rim3 swept().sections[0] x):
+                err (layout_error::bad_direction name) -> name assert_eq "rim"
+                _ -> assert false
+
+    my distances_at_extreme_scales =
+        for z in [1.0e-200,1.0e200]:
+            my rows = read: refine3 "scale" [station 0 4,station z 2] 2
+            near (rows[1].position.z/z) 0.5
+            near rows[1].width 3

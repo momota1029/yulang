@@ -100,8 +100,8 @@ mod test fibres:
         my rows = lock.shape.sections
         (steps+1) assert_eq builtin::length rows
         same rows[0].frame.position (surface3 h lock.cut.polar lock.cut.azimuth)
-        assert (level3(h,rim3 rows[0] 90) > 0)
-        assert (level3(h,rim3 rows[0] 270) < 0)
+        assert (level3(h,success: rim3 rows[0] 90) > 0)
+        assert (level3(h,success: rim3 rows[0] 270) < 0)
         assert (rows[steps].width < rows[0].width)
         for i in 7..<(steps+1):
             for p in (success: ring3 rows[i] sides):
@@ -120,7 +120,7 @@ mod test fibres:
             my b = back.sections[i]
             same a.frame.position b.frame.position
             same a.frame.axes.up b.frame.axes.up
-            same (rim3 a 20) (rim3 b 20)
+            same (success: rim3 a 20) (success: rim3 b 20)
 
     my haircut =
         my h = support()

@@ -1,0 +1,13 @@
+use std::mark::layout3::*
+mod ribbon3;
+mod wavefront;
+
+my amount = case args::get():
+    [] -> 0.8
+    ["loose"] -> 0.0
+    ["taut"] -> 1.0
+    _ -> builtin::abort "usage: yuami ribbon.yu [-- loose | taut]"
+
+case (layout_error::wrap: sweep_mesh3(ribbon3::ribbon3 amount 6,12,true)):
+    ok mesh -> wavefront::write_obj "Ribbon" mesh
+    err e -> builtin::abort e.show

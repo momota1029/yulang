@@ -1,34 +1,12 @@
 use std::mark::layout3::*
 mod lantern3;
-use lantern3::*
-
-// Wavefront OBJ, metres, right-handed Y up. The input rings run from
-// top to bottom. Each ring turns from the front toward the right.
-my write_obj(bands:list (list point3)) =
-    my n = builtin::length bands[0]
-    my last = builtin::length(bands)-1
-    say "o Lantern"
-    for band in bands:
-        for p in band:
-            my x = p.x/1000
-            my y = p.z/1000
-            my z = -p.y/1000
-            say "v %{x} %{y} %{z}"
-    my indices = 0..<n
-    my cap(xs:list int) = say: "f "+(xs.map: \i -> i.show).join(" ")
-    cap: indices.map: \j -> 1+j
-    for i in 0..<last:
-        for j in indices:
-            my a = 1+i*n+j
-            my b = 1+i*n+(if j+1 == n: 0 else: j+1)
-            say "f %{a} %{a+n} %{b+n} %{b}"
-    cap: indices.map: \j -> (last+1)*n-j
+mod wavefront;
 
 my depth = case args::get():
     [] -> 1.0
     ["thin"] -> 0.625
     _ -> builtin::abort "usage: yuami lantern.yu [-- thin]"
 
-case (layout_error::wrap: lantern3 depth 32):
-    ok bands -> write_obj bands
+case (layout_error::wrap: shell_mesh3(lantern3::lantern_cuts3 depth,32,true)):
+    ok mesh -> wavefront::write_obj "Lantern" mesh
     err e -> builtin::abort e.show

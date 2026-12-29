@@ -1,0 +1,82 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::drawing::*
+use std::mark::layout3::*
+mod ribbon3;
+
+my read(body:[layout_error] _) = case (layout_error::wrap body):
+    ok value -> value
+    err e -> builtin::abort e.show
+
+my dark = ink 42 45 78
+my blue = ink 36 117 172
+my mint = ink 45 170 156
+my orange = ink 221 86 76
+my grey = ink 175 179 191
+my pale = ink 245 246 250
+
+my marks = drawing 40800 21100:
+    my plane(origin:float,angle:float,title:str) =
+        my view = read: sheet3 angle 0 0 1
+        my flat(p:point3) =
+            my q = read: project_mark3 view p
+            pt(origin+162*q.u,3000+162*q.v)
+        my trace(t:float,c:rgb) =
+            my ks = read: ribbon3::thread3 t
+            my ts = (0..<51).map: \i -> 2.0*i
+            my pts = read: sample3 "line" ks ts
+            paint pen(width=98,c): polyline(pts.map flat)
+            for k in ks:
+                my p = flat k.position
+                fill c: circle(p,204)
+                fill pale: circle(p,82)
+        text_at(size=1150,ink=dark,pt(origin+1280,1130),title)
+        for i in 0..<6:
+            my y = 3000+3240*i
+            paint pen(width=29,grey): line(pt(origin-3540,y),pt(origin+6800,y))
+            text_at(size=828,ink=dark,pt(origin-4710,y),(20*i).show)
+        trace 1 mint
+        trace 0 orange
+        trace 0.8 blue
+    plane 7840 0 "正面図"
+    plane 27740 90 "側面図"
+
+my three = drawing 40800 22700:
+    my strip(factor:float,x:float,title:str,a:rgb,b:rgb,c:rgb) =
+        my lock = read: ribbon3::ribbon3 factor 6
+        my m = read: sweep_mesh3 lock 12 true
+        my place(p:point3) =
+            pt(x+167*(0.94*p.x+0.342*p.y),2890+167*(0.28*p.y-0.96*p.z))
+        my projected = m.vertices.map place
+        text_at(size=1120,ink=dark,pt(x+1770,1100),title)
+        for f in m.faces:
+            my points = f.map: \i -> projected[i]
+            my p = points[0]
+            my q = points[1]
+            my r = points[2]
+            if (q.x-p.x)*(r.y-p.y) < (q.y-p.y)*(r.x-p.x):
+                my side = builtin::int_mod(f[0],12)
+                my tone = if side < 7: a else if side < 9: b else if side < 11: c else: b
+                fill tone: polygon points
+                paint pen(width=62,tone): polygon points
+        for i in 0..<6:
+            my row = read: ring3 lock.sections[6*i] 12
+            paint pen(width=38,dark): polygon(row.map place)
+    strip 0 4600 "下絵のまま" orange (ink 245 137 101) (ink 255 187 139)
+    strip 0.8 18400 "８割寄せる" blue (ink 94 164 202) (ink 167 221 239)
+    strip 1 32200 "直線" mint (ink 96 202 177) (ink 167 229 201)
+
+write_japanese(running="二方向の線と断面", manuscript::get())
+
+...
+
+\title: 両端を留めてリボンの曲がりを変える
+
+正面と横から同じ６点を記す。縦の目盛りは根元から下へ測った距離（mm）。赤は下絵を通る線、緑は両端を結ぶ直線。青はそれぞれの高さで赤から緑に８割寄せた線になる。
+
+\marks;
+
+幅14 mm、厚み2.4 mmから、先端に向かって細くする。紺の輪は下絵に記した６点に対応する断面。隣の輪までを６等分した位置で曲線を読み、断面を運ぶ。下の３本はすべて同じ頂点数で組んだ。
+
+\three;
