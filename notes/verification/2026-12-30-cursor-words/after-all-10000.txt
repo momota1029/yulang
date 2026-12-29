@@ -1,0 +1,17 @@
+    45.36%  [.] <Machine<false>>::run::<execute<false>::{closure#0}>
+    15.27%  [.] <lanes::paired::words::Choice>::append
+     5.22%  [.] <lanes::portable::Workspace>::run
+     4.78%  [.] <Machine<false>>::number_operand
+     4.22%  [.] <lanes::paired::divide::Tree>::visit
+     3.55%  [.] core::ptr::drop_glue::<value::V>
+     3.07%  [.] __memmove_avx_unaligned_erms
+     2.71%  [.] <alloc::vec::Vec<value::V> as alloc::vec::spec_extend::SpecExtend<value::V, core::array::iter::IntoIter<value::V, 3
+     2.63%  [.] <value::V as core::clone::Clone>::clone
+     2.07%  [.] <Machine<false>>::consume
+     1.59%  [.] core::ptr::drop_glue::<value::V>
+     1.55%  [.] <alloc::vec::Vec<value::V>>::truncate
+     1.32%  [.] <value::Elements>::add
+     1.20%  [.] <alloc::collections::vec_deque::VecDeque<value::V>>::push_back_mut
+     1.20%  [.] <batch::Source>::word
+     0.68%  [.] <value::Elements>::of
+     0.44%  [.] lanes::portable::compute
