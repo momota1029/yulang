@@ -309,6 +309,24 @@ quantiles [0.5,0.0,1.0,0.5] [7.0,0.0,-0.0,5.0,-8.0]"#,
 }
 
 #[test]
+fn many_quantiles_preserve_signed_ties_and_cross_partition_interpolation() {
+    let values = roots(
+        r#"use std::stats::*
+my xs = (0..<4101).map: \i ->
+    my k = builtin::int_mod (i*83+11) 41
+    if k > 13 and k < 24:
+        if builtin::int_mod i 2 == 0: 0.0 else: -0.0
+    else: 1.0*(k-19)
+my ps = [1.0,0.875,0.286,0.1,0.0,0.125,0.5,0.5,0.375,0.625,
+         0.648,0.84,0.7,0.6,0.125,0.0,1.0,0.91,0.9,0.96,0.1,0.625,0.94,0.611]
+quantiles ps xs
+quantiles ps (sorted xs)"#,
+    );
+    assert_eq!(values.len(), 2);
+    assert_eq!(values[0], values[1]);
+}
+
+#[test]
 fn single_quantiles_retain_stable_zeros_neighbours_and_extreme_values() {
     let values = roots(
         r#"use std::stats::*

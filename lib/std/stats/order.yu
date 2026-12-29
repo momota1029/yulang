@@ -312,11 +312,10 @@ pub quantile p xs =
 // even for very large samples, otherwise share a single stable order.
 my select_count count n =
     if count == 1: n > 2047
-    else if count < 4: n > 4095
-    else if count < 7: n > 16383
-    else if count < 9: n > 32767
-    else if count < 13: n > 65535
-    else: count < 17 and n > 131071
+    else if count < 25: n > 4095
+    else if count < 33: n > 32767
+    else if count < 49: n > 65535
+    else: count < 65 and n > 131071
 
 my quantile_reader count (xs:list float) =
     my n = builtin::length xs
@@ -328,7 +327,8 @@ my quantile_reader count (xs:list float) =
                 select_point xs n k t
         else:
             my child ys = split_reader leaf_reader ys
-            my read = split_reader child xs
+            my pair ys = split_reader child ys
+            my read = if count < 20: pair xs else: split_reader pair xs
             \p ->
                 my (k,t) = short_position (probability p) n
                 read k t
@@ -349,7 +349,7 @@ my leaf_reader (xs:list float) =
     my n = builtin::length xs
     \k t -> select_point xs n k t
 
-// Share two levels of stable partitions across the requests. Sibling
+// Share two or three levels of stable partitions across the requests. Sibling
 // intervals are disjoint. Never descend on an empty interval.
 my split_reader child (xs:list float) =
     my n = builtin::length xs
