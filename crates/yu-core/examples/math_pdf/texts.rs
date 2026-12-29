@@ -590,6 +590,17 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
 // Other sizes also need the optical title, author, and folio designs.
 // Only inspect the numeric header, never a running title or a text run.
 fn optical_body(line: &str) -> bool {
+    // A table can switch the text size of every cell without emitting
+    // a separate style command. Preserve its optical face on resize.
+    if line.starts_with("layout table measured ") || line.starts_with("layout tabular ") {
+        return true;
+    }
+    if let Some(style) = line.strip_prefix("style ") {
+        return matches!(
+            style,
+            "0 5" | "0 6" | "0 9" | "0 12" | "1 7" | "1 8" | "1 9" | "1 12"
+        );
+    }
     let Some(header) = line
         .strip_prefix("paper ")
         .and_then(|s| s.split('\t').next())

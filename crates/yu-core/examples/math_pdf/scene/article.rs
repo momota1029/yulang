@@ -220,24 +220,11 @@ impl<'a> Article<'a> {
     }
 
     fn roman(&self, size: f32) -> usize {
-        match (size / PT).round() as i32 {
-            5 => self.optical.tiny_roman.unwrap_or(6),
-            6 => self.optical.footnote_roman.unwrap_or(6),
-            ..=7 => 6,
-            8 => 4,
-            9 if self.optical.extra => 13,
-            12 if self.optical.extra => 12,
-            _ => 2,
-        }
+        self.optical.roman_face(size / PT)
     }
 
     fn bold(&self, size: f32) -> usize {
-        match (size / PT).round() as i32 {
-            7 => self.optical.script_bold.unwrap_or(3),
-            n @ (8 | 9) => self.optical.small_bold.map_or(3, |i| i + (n - 8) as usize),
-            12 if self.optical.extra => 15,
-            _ => 3,
-        }
+        self.optical.bold_face(size / PT)
     }
 
     // \enspace after an upright counter and the -.5em run-in skip

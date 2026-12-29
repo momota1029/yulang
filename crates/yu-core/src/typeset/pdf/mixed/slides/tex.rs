@@ -86,6 +86,29 @@ fn sans_design(pt: f32) -> usize {
 const SANS: [usize; 5] = [14, 9, 10, 8, 11];
 
 impl SlideFonts {
+    /// Optical designs of the article's upright and bold Roman faces.
+    /// Select them before scaling a tabular as a single box.
+    pub fn roman_face(self, points: f32) -> usize {
+        match points.round() as i32 {
+            5 => self.tiny_roman.unwrap_or(6),
+            6 => self.footnote_roman.unwrap_or(6),
+            ..=7 => 6,
+            8 => 4,
+            9 if self.extra => 13,
+            12 if self.extra => 12,
+            _ => 2,
+        }
+    }
+
+    pub fn bold_face(self, points: f32) -> usize {
+        match points.round() as i32 {
+            7 => self.script_bold.unwrap_or(3),
+            n @ (8 | 9) => self.small_bold.map_or(3, |i| i + (n - 8) as usize),
+            12 if self.extra => 15,
+            _ => 3,
+        }
+    }
+
     /// The article text and its list markers share the same design sizes.
     pub fn italic_face(self, points: f32) -> Option<usize> {
         let design = match points.round() as i32 {

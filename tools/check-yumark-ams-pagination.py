@@ -860,6 +860,54 @@ def check_accent_styles(root, yulang, size, lmodern):
             raise ValueError(f"Missing \\{command} in returned article")
 
 
+def check_paragraph_table(root, yulang):
+    tex = r"""\documentclass{amsart}
+\usepackage{booktabs,array}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+First paragraph.
+
+\begin{table}[ht]
+\centering\small
+\setlength{\tabcolsep}{2pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}p{.18\textwidth}p{.15\textwidth}@{}}
+\toprule
+\raggedright Range & \raggedright Value \tabularnewline
+\midrule
+\raggedright $\beta_n\to+\infty$, $n/(n+2\beta_n)\to q^2$ & \raggedright a linear radial potential \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
+
+Second paragraph.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::tabular::{*, table, row}
+use std::mark::print::*
+amsart(manuscript::get())
+
+...
+
+First paragraph.
+
+\table_block(place="ht"):
+    \table(size=9, padding=2, left=0, right=0, stretch=1.15, grid=true)[l:18%,l:15%]:
+        \row(above="top")[Range & Value]
+
+        \row(above="mid", below="bottom")[$ beta_n ->+infinity $, $ n slash (n+2 beta_n) -> q^2 $ & a linear radial potential]
+
+Second paragraph.
+"""
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 55)
+    if returned.count(r">{\raggedright\arraybackslash}p") != 2:
+        raise ValueError("Missing paragraph column alignment")
+
+
 def check_starred_labels(root, yulang):
     # Unlike the printed heading, the label on a starred statement
     # inherits the counter of the surrounding section or subsection.
@@ -1854,7 +1902,7 @@ if __name__ == "__main__":
             for lmodern in (False, True):
                 with tempfile.TemporaryDirectory() as tmp:
                     check_accent_styles(Path(tmp), Path(path).resolve(), size, lmodern)
-        for case in (check_starred_labels, check_display_policy, check_array_styles,
+        for case in (check_starred_labels, check_paragraph_table, check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_lower_arrows, check_list_displays):
             with tempfile.TemporaryDirectory() as tmp:
                 case(Path(tmp), Path(path).resolve())

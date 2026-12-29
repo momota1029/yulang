@@ -760,11 +760,13 @@ pub(super) fn reflow<'a>(
         &measured
     };
     // Justified AMS paragraphs share the TeX glue and line fitness
-    // calculation with jsclasses. The title and author list use
-    // infinite side skips but still pay for a break at a hyphen.
+    // calculation with jsclasses. Title lines, author lists and ragged
+    // paragraph columns have stretchable side skips. They still need
+    // the legal breaks inside a long inline formula.
     let tex_lines = geo.breaks.lines == super::book::BreakAlgorithm::Tex
         && p.slide.is_none()
         && (p.block.align == Alignment::Justify
+            || p.article_ink && p.composition.paragraph_column()
             || p.article_title
             || p.article_skip == super::ArticleSkip::Author)
         && (!p.article_ink || p.english.is_some());

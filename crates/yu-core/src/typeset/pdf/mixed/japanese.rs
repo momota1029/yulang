@@ -440,6 +440,9 @@ impl BlockStyle {
     pub(super) fn separator(&self, start: usize) -> bool {
         !self.number.is_empty() && self.number.len() == start
     }
+    pub(super) fn paragraph_column(&self) -> bool {
+        self.cell.and_then(table::Cell::width).is_some()
+    }
     pub(super) fn column_width(&self) -> Option<f32> {
         self.cell
             .and_then(table::Cell::width)
@@ -1322,19 +1325,15 @@ impl Layout {
                             let size = if (size - normal).abs() < 0.05
                                 || ams && (size - physical).abs() < 0.05
                             {
-                                if ams
-                                    && roman
-                                    && matches!(r.content, Content::Text)
-                                    && (matches!(r.face, 2 | 4 | 6)
-                                        || fonts.extra && matches!(r.face, 12 | 13))
-                                {
-                                    r.face = match (em / PT).round() as i32 {
-                                        ..=7 => 6,
-                                        8 => 4,
-                                        9 if fonts.extra => 13,
-                                        12 if fonts.extra => 12,
-                                        _ => 2,
-                                    };
+                                if ams && roman && matches!(r.content, Content::Text) {
+                                    let design = em / PT;
+                                    if r.face == fonts.roman_face(normal) {
+                                        r.face = fonts.roman_face(design);
+                                    } else if r.face == fonts.bold_face(normal) {
+                                        r.face = fonts.bold_face(design);
+                                    } else if Some(r.face) == fonts.italic_face(normal) {
+                                        r.face = fonts.italic_face(design).unwrap_or(r.face);
+                                    }
                                 }
                                 em
                             } else {

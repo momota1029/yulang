@@ -1223,7 +1223,10 @@ pub(in super::super) fn layout(
     };
     // AMS front matter has stretchable side skips. It still uses
     // discretionaries when the author disables the first pass.
-    let search = justify || p.article_title || p.article_skip == super::super::ArticleSkip::Author;
+    let search = justify
+        || p.article_title
+        || p.article_ink && p.composition.paragraph_column()
+        || p.article_skip == super::super::ArticleSkip::Author;
     let passes = [
         (search && settings.pretolerance >= 0)
             .then_some(ordinary(f64::from(settings.pretolerance))),
