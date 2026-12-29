@@ -59,3 +59,37 @@ case (layout_error::wrap: shot()):
 カメラの位置を通る撮像面に平行な平面上の点と、それより後ろの点は `bad_position` になる。
 [平行投影の下絵](views.md)と透視投影のカメラでは、遠くの点の扱いが違う。
 ここでは歪みのない一点からの投影を使う。隠面、光源の強さ、反射や被写界深度は描画側で扱う。
+
+## 目の位置を決めてから髪を収める
+
+人物を右に寄せ、視線の先に余白を取る例。目の位置を決めた後で髪型が変わっても、同じ場所に目を置いたまま画角に毛先を収めたい。
+撮像面の座標で右に 5 mm、上に 2 mm の点を指定し、そこを通る光線に沿ってカメラを引く。
+
+```yu
+use std::mark::layout3::*
+
+my portrait() =
+    my eye = xyz 10 0 4
+    my tip = xyz 38 0 0
+    my start = lens3 "face" (xyz 0 (-70) 0) (xyz 0 0 0) world3.up 50
+    my at = image3 {mark:mark2 {u:5,v:(-2)},depth:100}
+    my c = pin_lens3 "eye" start eye at
+    my end = retreat_pinned3 "hair" c 24 16 eye [tip]
+    my pin = project_lens3 "eye" end eye
+    my edge = project_lens3 "tip" end tip
+    [pin.mark.u,pin.mark.v,pin.depth,edge.mark.u]
+
+case (layout_error::wrap: portrait()):
+    ok row -> say row
+    err e -> say e.show
+```
+
+小数第１位に丸めると `[5.0, -2.0, 200.0, 12.0]`。目の奥行きは 100 mm から 200 mm に変わり、目の撮像面上の位置は (5, −2) のまま。毛先は右端の 12 mm に来る。
+
+- `pin_lens3 name camera point image` はレンズと向きを保ったままカメラを平行移動し、立体の点を指定の撮像面座標と奥行きに合わせる。奥行きは正の値を指定する。
+- `retreat_pinned3 name camera width height subject points` は `subject` を留め、`points` の全点が入る最小の距離だけカメラを引く。引く前の `subject` の投影が枠の辺上か外側にあると `bad_position` になる。光軸上の点を留めると `retreat3` と同じ移動になる。
+
+ある点の奥行きを y、投影の横座標を a、留める横座標を u とする。奥行きが d だけ増えると、横座標は
+`(a × y + u × d) / (y + d)` になる。右端が h なら、右にはみ出した点が入るために必要な d は
+`(a − h) × y / (h − u)`。同様に左、上、下の制約を求めて最大値を取る。
+この式では、留めた点に近い側の余白が狭いほど後退量が大きくなる。ピントの距離には最後に得た `pin.depth` を使える。

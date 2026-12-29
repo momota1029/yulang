@@ -971,6 +971,25 @@ case (layout_error::wrap: follow3 "axis" (xyz 3 0 4) knots 1):
 }
 
 #[test]
+fn layout3_reexports_keep_the_same_drawing_mark_through_a_camera_move() {
+    let src = r#"use std::mark::layout3::*
+use std::mark::layout3::views::mark2 as spot
+use std::mark::layout3::camera::image3 as sample
+my shot() =
+    my eye = xyz 10 0 4
+    my frame = lens3 "scene" (xyz 0 (-70) 0) (xyz 0 0 0) world3.up 50
+    my target = sample {mark:spot {u:5,v:(-2)},depth:100}
+    my start = pin_lens3 "eye" frame eye target
+    my end = retreat_pinned3 "height" start 24 16 eye [xyz 0 0 28]
+    my hit:image3 = project_lens3 "eye" end eye
+    (hit.mark.u == 5,hit.mark.v == (-2),hit.depth == 200)
+case (layout_error::wrap: shot()):
+    ok result -> result
+    err e -> builtin::abort e.show"#;
+    assert_eq!(run(src), ["(true, true, true)"]);
+}
+
+#[test]
 fn standard_list_methods_and_qualified_calls_reopen_the_same_element() {
     let (script, types) = Prelude::standard()
         .unwrap()

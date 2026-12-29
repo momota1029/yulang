@@ -212,6 +212,7 @@ impl Graph {
         {
             return;
         }
+        self.separate_recursive_rows();
         let mut inputs = PortMap::<ProductLinks>::default();
         for &(from, to) in &self.pending {
             if self.constructor_center(to)
@@ -292,6 +293,9 @@ impl Graph {
                 }
             }
         }
+        // Decomposing a common tuple can expose a new join inside
+        // the tuple, such as the second field of (x,x) and (x,[x]).
+        self.separate_recursive_rows();
     }
 
     // A map reopens the single-element constructor in its fold
@@ -482,11 +486,30 @@ impl Graph {
         // Reopened element contracts keep their shared ports. Splitting
         // them into fresh tuples would detach a later ascription.
         let mut reopened = PortSet::default();
+        let mut payloads = PortMap::<PortSet>::default();
+        let mut occurs = PortSet::default();
         for &(from, to) in &self.pending {
             if let Some(inputs) = groups.get_mut(&root(to))
                 && bound((from, to))
             {
-                inputs.push(origin(from).unwrap_or(from));
+                let input = origin(from).unwrap_or(from);
+                inputs.push(input);
+                if let Some(fields) = self.item_product(input) {
+                    // Most products occur just once. Avoid building a
+                    // second index for a small tuple, and remember wide
+                    // products across all the joins which receive them.
+                    let recursive = if fields.len() <= 8 {
+                        fields.values().any(|&i| root(i) == root(to))
+                    } else {
+                        payloads
+                            .entry(input)
+                            .or_insert_with(|| fields.values().map(|&i| root(i)).collect())
+                            .contains(&root(to))
+                    };
+                    if recursive {
+                        occurs.insert(root(to));
+                    }
+                }
                 if !self.ports[to].literal_center
                     && !self.covariant_joins.contains(&to)
                     && !options.contains(&to)
@@ -506,6 +529,10 @@ impl Graph {
         let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
         let mut plans = PortMap::default();
         for (id, inputs) in groups {
+            if occurs.contains(&id) {
+                plans.insert(id, Mixed::Whole);
+                continue;
+            }
             if let Some(plan) = self.mixed_fields(
                 &inputs,
                 FIELD_DEPTH,
@@ -533,6 +560,116 @@ impl Graph {
             }
         }
         self.mark_joined_items(shapes, &plans);
+    }
+
+    // In a + [x] + [((x,1),2)] the free argument is both an
+    // element and part of another element. Joining their skeletons
+    // would force a finite product to contain itself.
+    fn separate_recursive_rows(&mut self) {
+        let payloads: PortSet = self
+            .variants
+            .iter()
+            .filter_map(|(&owner, (head, item))| {
+                (self.enum_sites.get(&owner) == Some(&true) && self.option_head(head))
+                    .then_some(*item)
+            })
+            .collect();
+        let join = |to| {
+            self.constructor_center(to)
+                || (self.covariant_joins.contains(&to) || payloads.contains(&to))
+                    && self.free_leaf(to)
+        };
+        if !self.pending.iter().any(|&(from, to)| {
+            join(to) && self.free_leaf(from) && self.ports[from].lower == Bound::NEVER
+        }) {
+            return;
+        }
+        // When every arm supplies an option, its payloads, not
+        // the common option constructor, can form the cycle.
+        let mut other = PortSet::default();
+        if !payloads.is_empty() {
+            for &(from, to) in &self.pending {
+                if self.option_payload(from).is_none() {
+                    other.insert(to);
+                }
+            }
+        }
+        let bound = |(from, to)| {
+            join(to)
+                && (self.item_product(from).is_some()
+                    || self.lists.contains_key(&from)
+                    || (self.constructor_center(to) || other.contains(&to))
+                        && (self.option_payload(from).is_some()
+                            || self.covariant_joins.contains(&from)
+                                && !other.contains(&from)
+                                && !payloads.is_empty()))
+        };
+        if !self.pending.iter().copied().any(bound) {
+            return;
+        }
+        let mut shapes = self.initial_shapes();
+        let edges = self.pending.iter().copied().filter(|&link| !bound(link));
+        if shapes.close_stream(edges, &self.spreads).is_none() {
+            return;
+        }
+        shapes.compress();
+        let mut pending = Vec::new();
+        let mut seen = PortSet::default();
+        let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
+        let mut separate = HashSet::new();
+        for (source, to) in self.pending.iter().copied().filter(|&link| bound(link)) {
+            if !shapes.unstructured(to) {
+                continue;
+            }
+            let target = shapes.representative(to);
+            pending.clear();
+            seen.clear();
+            pending.push(source);
+            while let Some(i) = pending.pop() {
+                let root = shapes.representative(i);
+                if root == target {
+                    separate.insert((source, to));
+                    break;
+                }
+                if !seen.insert(root) {
+                    continue;
+                }
+                if let Some(fields) = shapes.product(i) {
+                    if budget < fields.len() {
+                        return;
+                    }
+                    budget -= fields.len();
+                    pending.extend(fields.values().copied());
+                } else if let Some(child) = self.joined_child(&shapes, i) {
+                    if budget == 0 {
+                        return;
+                    }
+                    budget -= 1;
+                    pending.push(child);
+                }
+            }
+        }
+        if !separate.is_empty() {
+            // All options contributing to a recursive alternative
+            // travel together, including an empty case with no payload.
+            let affected: PortSet = separate
+                .iter()
+                .filter_map(|&(from, to)| self.option_payload(from).map(|_| to))
+                .collect();
+            for &(from, to) in &self.pending {
+                if affected.contains(&to) && self.option_payload(from).is_some() {
+                    separate.insert((from, to));
+                }
+            }
+            self.pending.retain(|edge| {
+                if separate.contains(edge) {
+                    self.defaults.push(Choice::alternative(edge.0, edge.1));
+                    false
+                } else {
+                    true
+                }
+            });
+        }
     }
 
     fn nested_literal(&self, id: Id) -> bool {
@@ -648,6 +785,28 @@ impl Graph {
             .iter()
             .any(|&i| self.ports[i].lower != Bound::NEVER || aligned.is_some_and(|a| a.scalar(i)));
         if products.len() != sources.len() {
+            // Replaying two record constructors can split one source
+            // variable across several ports. A field cannot have the
+            // same finite shape as a product containing that field.
+            if !products.is_empty()
+                && let Some(view) = aligned
+            {
+                let shapes = &view.classes;
+                let free: PortSet = sources
+                    .iter()
+                    .filter(|&&i| shapes.unstructured(i))
+                    .map(|&i| shapes.representative(i))
+                    .collect();
+                for fields in &products {
+                    *budget = budget.checked_sub(fields.len())?;
+                    if fields
+                        .values()
+                        .any(|&i| free.contains(&shapes.representative(i)))
+                    {
+                        return Some(Mixed::Whole);
+                    }
+                }
+            }
             let list = sources.iter().any(|&i| {
                 self.lists.contains_key(&i) || aligned.is_some_and(|a| a.classes.list(i).is_some())
             });

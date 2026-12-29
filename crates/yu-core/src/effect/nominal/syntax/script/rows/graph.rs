@@ -1477,6 +1477,11 @@ impl Graph {
     }
 
     fn prepare_shapes(&mut self, prefix: Option<&mut shape::Prefix>) -> Option<bool> {
+        let prefix = if self.meet_option_inputs() {
+            None
+        } else {
+            prefix
+        };
         if self.has_top {
             self.resolve_top_joins();
         }
@@ -1512,6 +1517,14 @@ impl Graph {
             self.propagate();
         }
         Some(true)
+    }
+
+    // Only a producer supplies evidence against a later scalar cap.
+    // A tuple projection or the head copied by alignment is a demand.
+    fn structured_value(&self, id: Id) -> bool {
+        self.provided.contains(&id)
+            || self.enum_sites.get(&id) == Some(&true)
+            || self.list_sites.get(&id) == Some(&true)
     }
 
     pub(super) fn finish_values(&mut self) -> Option<bool> {
@@ -1569,6 +1582,18 @@ impl Graph {
         let ok = self.solve_bounds()? && self.numeric_elements();
         // Another default may have introduced a demand since the cut.
         if ok && self.product_bounds.keys().any(|&to| !self.free_leaf(to)) {
+            // A later annotation can constrain a payload after the
+            // structural alternative was detached as a lower bound.
+            // An actual constructor cannot supply a scalar receiver.
+            let conflict = self.product_bounds.iter().any(|(&to, sources)| {
+                self.ports[to].upper.is_some_and(|b| !b.range)
+                    && sources.iter().any(|&from| self.structured_value(from))
+            });
+            #[cfg(test)]
+            width::disjoint::supplies(self, conflict);
+            if conflict {
+                return Some(false);
+            }
             return None;
         }
         Some(ok)
@@ -1609,18 +1634,22 @@ impl Graph {
 
     // Resolving a list read can expose a previously hidden product
     // conflict. Retain its directed edge for the ordinary witness walk.
-    fn shape_conflict(&mut self, partial: &mut shape::Classes) -> Option<bool> {
+    fn shape_demands(&mut self, partial: &mut shape::Classes) -> width::Demands {
         partial.compress();
         if self.collection_conflict(partial, None)
             || self.tuple_join_conflict(partial)
             || self.local_conflict()
         {
-            return Some(false);
+            return width::Demands::Conflict;
         }
         // Prefer a directed mismatch, with its source location, to
         // a conflict inferred only from the shared sequence center.
-        self.product_error = self.product_conflict(self.pending.iter().copied());
-        (self.product_error.is_some() || self.sequence_join_conflict(partial)).then_some(false)
+        let demands = self.product_demands(None);
+        if demands.conflict() || self.sequence_join_conflict(partial) {
+            width::Demands::Conflict
+        } else {
+            demands
+        }
     }
 
     fn align_with_cut(
@@ -1668,15 +1697,25 @@ impl Graph {
                 None => Err(&mut fresh),
             }
         };
+        let mut retry;
         let shapes = match shapes {
             Ok(shapes) => shapes,
-            Err(partial) => return self.shape_conflict(partial),
+            Err(partial) => {
+                let demands = self.shape_demands(partial);
+                if demands.conflict() {
+                    return Some(false);
+                }
+                self.narrow_disjoint_inputs(demands)?;
+                retry = self.initial_shapes();
+                retry.close_stream(self.pending.iter().copied(), &self.spreads)?;
+                &mut retry
+            }
         };
         if self.resolve_elements(shapes).is_none() {
             if shapes.len() != self.ports.len() {
                 return None;
             }
-            return self.shape_conflict(shapes);
+            return self.shape_demands(shapes).conflict().then_some(false);
         }
         if let Some(cut) = cut {
             cut.observe(self, shapes);
@@ -1822,11 +1861,9 @@ impl Graph {
                 .chain(self.variants.keys())
                 .any(|&i| bounded(&self.ports[i]))
         {
-            self.product_error = self.product_conflict(incoming.edges());
-            if self.product_error.is_none() && self.collection_conflict(shapes, Some(&expanded)) {
-                return Some(false);
-            }
-            return self.product_error.as_ref().map(|_| false);
+            return (self.product_demands(Some(incoming)).conflict()
+                || self.collection_conflict(shapes, Some(&expanded)))
+            .then_some(false);
         }
         Some(true)
     }

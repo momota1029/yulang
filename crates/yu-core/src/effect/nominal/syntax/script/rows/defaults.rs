@@ -56,6 +56,17 @@ pub(super) struct Choice<T> {
     pub to: T,
 }
 
+impl<T> Choice<T> {
+    pub(super) fn alternative(from: T, to: T) -> Self {
+        Self {
+            thunk: false,
+            missing: None,
+            from,
+            to,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(super) enum Template {
     Defaults { body: Ty, defaults: Vec<Choice<Ty>> },
@@ -176,12 +187,7 @@ impl Graph {
     // A variable in 'a | int may itself be a record. Reopen its
     // lower bound without imposing its shape on the other summand.
     pub fn alternative(&mut self, from: Id, to: Id) {
-        self.defaults.push(Choice {
-            thunk: false,
-            missing: None,
-            from,
-            to,
-        });
+        self.defaults.push(Choice::alternative(from, to));
     }
 
     pub fn positions(

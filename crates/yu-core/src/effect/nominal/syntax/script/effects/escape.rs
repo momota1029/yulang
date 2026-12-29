@@ -529,6 +529,19 @@ impl Driver<'_> {
                         Kind::Scalar => self.transfer_cell(Expr::Read(i + 1)),
                         Kind::List => {
                             let to = self.list_slot(Expr::Read(i + 1));
+                            // An ordinary tag reopens the exact frozen
+                            // payload inspected by choice_template. Only
+                            // bare [] can acquire the other arm's layout.
+                            // A recursive reply can still add other tags.
+                            if self.general_empty(i)
+                                && v.other.is_empty()
+                                && !self.effects.recursive.values().flatten().any(|&slot| {
+                                    self.effects.origin(slot) == self.effects.origin(from)
+                                })
+                                && let Event::List { writer, .. } = &mut self.publish[to]
+                            {
+                                *writer = Some(lists::Writer::Empty);
+                            }
                             self.list_links.push((i, to));
                             to
                         }

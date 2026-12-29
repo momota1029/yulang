@@ -33,10 +33,7 @@ impl Graph {
                 .iter()
                 .flat_map(|(&to, inputs)| inputs.iter().map(move |&from| (from, to))),
         ) {
-            if self.provided.contains(&from)
-                || self.enum_sites.get(&from) == Some(&true)
-                || self.list_sites.get(&from) == Some(&true)
-            {
+            if self.structured_value(from) {
                 structured.insert(to);
             }
         }

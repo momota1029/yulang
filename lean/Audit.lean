@@ -265,6 +265,15 @@ import Lean
 #print axioms Yulang.OptionInputs.Replay.endpoints
 #print axioms Yulang.OptionInputs.Replay.sound
 #print axioms Yulang.OptionInputs.Replay.all_depths
+#print axioms Yulang.OptionalRows.item_iff
+#print axioms Yulang.OptionalRows.append
+#print axioms Yulang.OptionalRows.rows_iff
+#print axioms Yulang.OptionalRows.vacant
+#print axioms Yulang.OptionalRows.all_types
+#print axioms Yulang.OptionalRows.extend
+#print axioms Yulang.OptionalRows.same_owner
+#print axioms Yulang.OptionalRows.Replay.exact
+#print axioms Yulang.OptionalRows.Replay.sound
 #print axioms Yulang.DisjointInputs.residual_iff
 #print axioms Yulang.DisjointInputs.later
 #print axioms Yulang.DisjointInputs.rejected

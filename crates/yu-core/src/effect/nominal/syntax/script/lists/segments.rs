@@ -39,6 +39,7 @@ impl Driver<'_> {
         top: Option<rows::AnyPosition>,
         site: &Node,
     ) -> Check<Data> {
+        let start = self.cells.len();
         let mut parts = Vec::new();
         for value in [a, b] {
             // Prefix ends are already in result coordinates. Retaining
@@ -101,7 +102,18 @@ impl Driver<'_> {
             };
             left = left.checked_sub(width).ok_or_else(|| unsupported(site))?;
         }
-        Ok(Data::Segments(parts.into()))
+        // §4b.1. Concatenation yields a list. The length carries
+        // this requirement through a whole replacement. Give a
+        // retained prefix its own end so xs + [] cannot weaken xs.
+        if let Some(last) = parts.last_mut()
+            && last.end < start
+        {
+            let end = self.push(Expr::Read(last.end + 1), Event::Private);
+            last.end = self.slot(end);
+        }
+        let result = Data::Segments(parts.into());
+        self.arrays.retain_list_view(&result);
+        Ok(result)
     }
 
     // §3b.3. After a successful length test, intersect each run with

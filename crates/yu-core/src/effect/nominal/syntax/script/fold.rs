@@ -276,7 +276,7 @@ impl Driver<'_> {
             return Ok(seed);
         }
         if let Some(top) = self.fold_position(&source, &seed, &arg, site) {
-            return self.fold_boxed_list(source, &seed, top, site, |d, state, item| {
+            return self.fold_boxed_list(source, &seed, top, 0, site, |d, state, item| {
                 d.fold_step(env, &arg, state, item, site)
             });
         }
@@ -315,6 +315,18 @@ impl Driver<'_> {
             }
         }
         let (seed, start) = self.fold_initial(env, &mut source, &arg, seed, site, joined)?;
+        // A named callback can hide the item layout until the
+        // first real iteration. Keep the merged empty path and
+        // resume after the consumed prefix (FoldChoice.fold_prefix).
+        if matches!(seed, Data::Segments(_)) && center.is_none() {
+            let top = seed
+                .list_position()
+                .cloned()
+                .unwrap_or(rows::AnyPosition::Item);
+            return self.fold_boxed_list(source, &seed, top, start, site, |d, state, item| {
+                d.fold_step(env, &arg, state, item, site)
+            });
+        }
         let mut state = if let Some(center) = center {
             let slots = self.accumulator_slots(&center, site)?;
             self.write_joined(&slots, seed, site)?;

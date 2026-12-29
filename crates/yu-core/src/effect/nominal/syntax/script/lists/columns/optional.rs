@@ -103,7 +103,13 @@ fn encode_arm(d: &mut Driver<'_>, child: &RowShape, arm: Data, site: &Node) -> C
                     .pack_as(child, &mut [Rc::unwrap_or_clone(v)], site)
                     .map(Data::Columns);
             }
-            let mut row = d.literal_part(vec![Rc::unwrap_or_clone(v)], site)?;
+            // The shape pass checked samples without emitting any
+            // columns. Complete the live payload before wrapping it
+            // in a singleton makes an empty child into a packed run.
+            let mut value = Rc::unwrap_or_clone(v);
+            empty::complete_row(d, child, &mut value, empty::Completion::Literal, site)
+                .ok_or_else(|| mismatch(site))?;
+            let mut row = d.literal_part(vec![value], site)?;
             match &mut row {
                 Data::Sequence(_) if *child == RowShape::Leaf => (),
                 Data::Columns(cols) => cols.complete(d, child).ok_or_else(|| mismatch(site))?,

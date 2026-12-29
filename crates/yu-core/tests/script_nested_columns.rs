@@ -417,16 +417,172 @@ collect 2 ([],[]) both
 }
 
 #[test]
-fn a_named_tuple_append_preserves_arity_and_nested_element_constraints() {
+fn a_named_tuple_append_joins_fresh_rows_and_preserves_nested_element_constraints() {
     let lib = Prelude::standard().unwrap();
+    let add = "my add acc i = acc+[(i,[i])]";
+    for body in [
+        "add [(1,[2],3)] 2",
+        "my push = add [(1,[2],3)]\npush 2",
+        "[2].fold [(1,[2],3)] add",
+    ] {
+        assert_eq!(
+            run(&format!("{add}\n{body}")),
+            ["[(1, [2], 3), (2, [2])]"],
+            "{body}"
+        );
+    }
     for src in [
-        "my add acc i = acc+[(i,[i])]\nadd [(1,[2],3)] 2",
+        "my add acc i = acc+[(i,[i])]\nmy xs=add [(1,[2],3)] 2\nxs[0].0",
+        r"my add acc i = acc+[(i,[i])]
+my xs=add [(1,[2],3)] 2
+xs.map (\p -> p.0)",
+        "my add acc i = acc+[(i,[i])]\nmy a:list (int,list int,int)=[(1,[2],3)]\nadd a 2",
         "my add acc i = acc+[(i,[i])]\nmy xs:list (int,list str) = []\nadd xs 2",
         "my add acc i = acc+[[[i]]]\nmy xs:list int = []\n(0..<3).fold xs add",
         "my add acc i = acc+[[[i]]]\n(0..<3).fold [[1]] add",
     ] {
         assert!(lib.compile_script(src.into()).is_err(), "{src}");
     }
+}
+
+#[test]
+fn a_partial_append_keeps_both_demands_on_the_remaining_argument() {
+    let lib = Prelude::standard().unwrap();
+    for body in ["if b: x else: (x,2)", "if b: (2,x) else: x"] {
+        let src =
+            format!("my f (b:bool) a x=a+[{body}]\nmy xs:list (int,int)=[]\npub g=f false xs");
+        let (_, types) = lib.inspect_script(format!("{src}\n42").into()).unwrap();
+        assert_eq!(
+            types,
+            [("g".to_owned(), Some("never -> list (int, int)".to_owned()))]
+        );
+        for call in ["g 2", "g (2,3)", "my unused()=g 2\n42"] {
+            let code = format!("{src}\n{call}");
+            assert!(lib.compile_script(code.clone().into()).is_err(), "{code}");
+        }
+    }
+    let src = r"my f (b:bool) a x=a+[if b: x else: (x,2)]
+my xs:list (any,int)=[]
+my g=f false xs
+g (2,3)";
+    assert_eq!(run(src), ["[((2, 3), 2)]"]);
+}
+
+#[test]
+fn two_optional_depths_leave_a_nil_input_with_a_never_payload() {
+    let lib = Prelude::standard().unwrap();
+    for (tail, result) in [
+        ("int", "int"),
+        ("(int,int)", "(int, int)"),
+        ("(list int)", "(list int)"),
+    ] {
+        let src = format!("my f a x=a+[x]+[just x]\nmy xs:list (opt (opt {tail}))=[]\npub g=f xs");
+        let (script, ty) = lib.inspect_script(format!("{src}\ng nil").into()).unwrap();
+        assert_eq!(
+            ty,
+            [(
+                "g".to_owned(),
+                Some(format!("opt never -> list (opt (opt {result}))"))
+            )]
+        );
+        assert_eq!(
+            script.run(&mut Vec::new(), 64).unwrap(),
+            ["[opt::nil, opt::just opt::nil]"]
+        );
+        for bad in [
+            "g (just 2)",
+            "my unused()=g (just nil)\n42",
+            "[just 2].map g",
+            "f xs (just nil)",
+        ] {
+            let code = format!("{src}\n{bad}");
+            assert!(lib.compile_script(code.as_str().into()).is_err(), "{code}");
+        }
+    }
+    let any = "my f a x=a+[x]+[just x]\nmy xs:list (opt (opt any))=[]\npub g=f xs";
+    let (script, ty) = lib
+        .inspect_script(format!("{any}\ng (just (just 2))").into())
+        .unwrap();
+    assert_eq!(
+        ty,
+        [(
+            "g".to_owned(),
+            Some("opt (opt any) -> list (opt (opt any))".to_owned())
+        )]
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 64).unwrap(),
+        ["[opt::just(opt::just 2), opt::just opt::just(opt::just 2)]"]
+    );
+    assert!(
+        lib.compile_script(format!("{any}\ng (just 2)").into())
+            .is_err()
+    );
+}
+
+#[test]
+fn a_fold_keeps_mixed_payloads_and_consumes_each_element_once() {
+    for (expr, expected) in [
+        (
+            "if i==2: just i else: just [i]",
+            "[opt::just 2, opt::just [3], opt::just [4], opt::just 2]",
+        ),
+        (
+            "if i==2: just [] else: just [(i,i)]",
+            "[opt::just [], opt::just [(3, 3)], opt::just [(4, 4)], opt::just []]",
+        ),
+    ] {
+        for step in ["step", r"(\a i -> a+[BODY])"] {
+            let code = format!(
+                "my a:list (opt any)=[]\nmy step a i=a+[{expr}]\n[2,3,4,2].fold a {}",
+                step.replace("BODY", expr)
+            );
+            assert_eq!(run(&code), [expected], "{code}");
+        }
+    }
+    let trace = r"my a:list (opt any)=[]
+my step a i =
+    say: i
+    a+[if i==2: just i else: just (i,i)]
+[2,3,4,2].fold a step";
+    let mut out = Vec::new();
+    let roots = compile(trace).run(&mut out, 64).unwrap();
+    assert_eq!(out, b"2\n3\n4\n2\n");
+    assert_eq!(
+        roots,
+        ["[opt::just 2, opt::just (3, 3), opt::just (4, 4), opt::just 2]"]
+    );
+    let src = r"my xs:list any=[]
+my f (b:bool) a x=a+[if b: x else: (x,2)]
+my h x=f false xs x
+[2,3].map h";
+    assert_eq!(run(src), ["[[(2, 2)], [(3, 2)]]"]);
+    let lib = Prelude::standard().unwrap();
+    for other in ["[i]", "{x:i,y:i}"] {
+        let code = format!(
+            "my a:list (opt int)=[]\nmy step a i=a+[if i==2: just i else: just {other}]\n[2,3,4,2].fold a step"
+        );
+        assert!(lib.compile_script(code.clone().into()).is_err(), "{code}");
+    }
+}
+
+#[test]
+fn appending_a_mixed_row_to_an_array_requires_a_fresh_array_for_assignment() {
+    let src = r"my $a:array (opt any)=[]
+for i in [2,3,4,2]: &a=$a+[if i==2: just i else: just (i,i)]
+$a";
+    let lib = Prelude::standard().unwrap();
+    assert!(lib.compile_script(src.into()).is_err());
+    let copy = src
+        .replace("&a=$a", "&a=[..($a")
+        .replace("]\n$a", "])]\n$a");
+    assert_eq!(
+        run(&copy),
+        [
+            "()",
+            "[opt::just 2, opt::just (3, 3), opt::just (4, 4), opt::just 2]"
+        ]
+    );
 }
 
 #[test]

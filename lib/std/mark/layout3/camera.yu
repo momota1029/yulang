@@ -38,29 +38,65 @@ pub project_lens3(name:str,c:camera3,p:point3) =
     image3 {mark:mark2 {u,v},depth:q.y}
 
 // Depth is signed distance along the optical axis, not radial distance.
-pub lift_lens3(name:str,c:camera3,s:image3) =
+my offset(c:camera3,m:mark2,depth:float) =
+    vector3 c.frame.axes: xyz ((m.u/c.focal)*depth) depth (-(m.v/c.focal)*depth)
+
+my image_offset(name:str,c:camera3,s:image3) =
     check_camera name c
     if not (finite s.depth and s.depth > 0): fail layout_error::bad_position name
-    my point = apply3 c.frame: xyz ((s.mark.u/c.focal)*s.depth) s.depth (-(s.mark.v/c.focal)*s.depth)
+    my delta = offset c s.mark s.depth
+    if not finite3 delta: fail layout_error::bad_position name
+    delta
+
+pub lift_lens3(name:str,c:camera3,s:image3) =
+    my point = plus3 c.frame.position: image_offset name c s
     if not finite3 point: fail layout_error::bad_position name
     point
 
-// Retreat along the optical axis until every mark fits the given gate.
-// Supply a smaller gate than the sensor to leave a margin. Never zoom in.
-pub retreat3(name:str,c:camera3,width:float,height:float,points:list point3) =
+my at_position(name:str,c:camera3,position:point3) =
+    if not finite3 position: fail layout_error::bad_position name
+    camera3 {frame:frame3 {position,axes:c.frame.axes},focal:c.focal}
+
+// Pin the point to a drawing mark at a chosen optical depth. Translate
+// the camera, leaving the lens, the view direction and the roll alone.
+pub pin_lens3(name:str,c:camera3,p:point3,s:image3) =
+    at_position name c: minus3 p: image_offset name c s
+
+// A retreat of d changes a projected coordinate a at depth y to
+// (a*y + pin*d)/(y+d). Only the edge on a's side can be exceeded.
+my required(focal:float,x:float,depth:float,span:float,pin:float) =
+    my excess = focal*(abs3(x)/span)*2.0-depth
+    if pin == 0 or excess < 0: excess
+    else:
+        my half = span/2.0
+        my gap = if x < 0: half+pin else: half-pin
+        excess*(half/gap)
+
+my fit_gate(name:str,c:camera3,width:float,height:float,pin:mark2,points:list point3) =
     check_camera name c
     if not (finite width and finite height and width > 0 and height > 0):
         fail layout_error::bad_size name
+    if not (abs3(pin.u)*2.0 < width and abs3(pin.v)*2.0 < height):
+        fail layout_error::bad_position name
     if builtin::length points == 0: fail layout_error::empty_group
     my $shift = 0.0
     for p in points:
         my q = local_point name c.frame p
-        my a = c.focal*(abs3(q.x)/width)*2.0-q.y
-        my b = c.focal*(abs3(q.z)/height)*2.0-q.y
+        my a = required c.focal q.x q.y width pin.u
+        my b = required c.focal (-q.z) q.y height pin.v
         if not (finite a and finite b): fail layout_error::bad_position name
         if a > $shift: &shift = a
         if b > $shift: &shift = b
-    my axes = c.frame.axes
-    my position = minus3 c.frame.position: times3 $shift axes.back
-    if not finite3 position: fail layout_error::bad_position name
-    camera3 {frame:frame3 {position,axes},focal:c.focal}
+    if $shift == 0: c
+    else: at_position name c: minus3 c.frame.position: offset c pin $shift
+
+// Retreat along the optical axis until every mark fits the given gate.
+// Supply a smaller gate than the sensor to leave a margin. Never zoom in.
+pub retreat3(name:str,c:camera3,width:float,height:float,points:list point3) =
+    fit_gate name c width height (mark2 {u:0,v:0}) points
+
+// The ray through the subject stays fixed, even off the optical axis.
+// The subject must project strictly inside the requested gate.
+pub retreat_pinned3(name:str,c:camera3,width:float,height:float,subject:point3,points:list point3) =
+    my pin = (project_lens3 name c subject).mark
+    fit_gate name c width height pin points
