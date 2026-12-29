@@ -1,0 +1,13 @@
+version	task	instructions
+before	finite-4096	75153
+before	certified-4096	9031
+before	real-4096	48538
+before	difference-4096	98833
+before	two-4096	82375
+before	sum-4096	32270
+after	finite-4096	71526
+after	certified-4096	9048
+after	real-4096	30553
+after	difference-4096	75059
+after	two-4096	82926
+after	sum-4096	32270
