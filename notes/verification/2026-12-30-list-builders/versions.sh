@@ -3,5 +3,5 @@ set -euo pipefail
 v=notes/verification
 w=$(bash "$v/2026-12-30-cursor-words/versions.sh" "${1:?new directory}")
 cp -a "$w/streams" "$w/builder"
-git diff --binary 9d6564d405^ 9d6564d405 -- crates/yu-core/src | git -C "$w/builder" apply --no-index
+git diff --binary 1d614be806^ 1d614be806 -- crates/yu-core/src | git -C "$w/builder" apply --no-index
 printf '%s\n' "$w"
