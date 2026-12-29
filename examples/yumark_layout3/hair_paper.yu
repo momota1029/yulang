@@ -30,12 +30,12 @@ my strip(rows:list section3, project:point3 -> point, a:float, b:float) =
     polygon: left+right
 
 my views = drawing 40800 24500:
-    my view(u:fringe3,x:float,y:float,label:str) =
-        my front(p:point3) = pt(x+86*p.x,y-86*p.z)
+    my view(u:fringe3,x:float,y:float,label:str) = scope translate(x,y):
+        my front(p:point3) = pt(86*p.x,-86*p.z)
         my left = (0..<51).map: \i -> front: surface3 u.head (2.2*i) (-90)
         my right = (0..<51).map: \i -> front: surface3 u.head (110-2.2*i) 90
         fill peach: polygon: left+right
-        paint pen(width=38,dash=190,gap=142,faint): line(pt(x-8730,y),pt(x+8730,y))
+        paint pen(width=38,dash=190,gap=142,faint): line(pt(-8730,0),pt(8730,0))
         my middle = builtin::int_div(builtin::length(u.locks),2)
         for i in 0..<builtin::length(u.locks):
             my rows = u.locks[i].shape.sections
@@ -43,7 +43,7 @@ my views = drawing 40800 24500:
             my glint = if i == middle: coral else: violet
             fill base: strip rows front 0 180
             fill glint: strip rows front 28 116
-        text_at(size=980,ink=navy,pt(x,y+3880),label)
+        text_at(size=980,ink=navy,pt(0,3880),label)
     view (read: bangs 158 9 114) 9950 6820 "Ａ　基準　158 mm・9 束・114 mm"
     view (read: bangs 184 9 114) 30700 6820 "Ｂ　頭幅を 184 mm に"
     view (read: bangs 158 13 114) 9950 19560 "Ｃ　13 束に分ける"

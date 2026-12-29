@@ -990,6 +990,22 @@ case (layout_error::wrap: shot()):
 }
 
 #[test]
+fn layout3_reexports_reduce_whole_sections_and_keep_drawing_marks() {
+    let src = r#"use std::mark::layout3::*
+use std::mark::layout3::mesh::simplify_rows3 as reduce
+my outline() =
+    my t = [0.0,1.0,3.0,4.0]
+    my rows = t.map: \z -> [xyz 0 0 z,xyz 2 0 z]
+    my first = simplify_rows3 "edge" t rows [] 0
+    my next = reduce "pin" t rows [2] 0
+    (first,next)
+case (layout_error::wrap: outline()):
+    ok result -> result
+    err e -> builtin::abort e.show"#;
+    assert_eq!(run(src), ["([0, 3], [0, 2, 3])"]);
+}
+
+#[test]
 fn standard_list_methods_and_qualified_calls_reopen_the_same_element() {
     let (script, types) = Prelude::standard()
         .unwrap()

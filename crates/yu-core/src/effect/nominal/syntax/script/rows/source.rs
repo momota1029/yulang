@@ -23,6 +23,8 @@ mod local;
 mod members;
 mod methods;
 mod result_calls;
+#[cfg(test)]
+mod returned_views;
 mod symbols;
 pub(super) use result_calls::{ResultCall, ResultRequirement};
 mod recursive_columns;
@@ -192,7 +194,7 @@ impl Driver<'_> {
                     // Publish the written arrow, not the original
                     // initializer's pre-ascription scheme.
                     if let Some(ty) = bindings::named_value_annotation(&pattern)
-                        && source.g.binding_arrows.contains(&ty)
+                        && source.g.binding_arrows.iter().any(|(site, _)| site == &ty)
                         && let Some(&declared) = bindings.values().next()
                     {
                         return declared;
@@ -384,7 +386,7 @@ impl Driver<'_> {
             .extend(g.reference_checks.drain(..));
         self.decisions
             .binding_arrows
-            .extend(g.binding_arrows.drain(..));
+            .extend(g.binding_arrows.drain(..).map(|(ty, _)| ty));
         self.decisions.local_groups.extend(g.local_groups.drain(..));
         self.decisions.call_plans.extend(g.plans.drain(..));
         for (site, method) in g.methods.drain(..) {
@@ -627,21 +629,37 @@ fn solve_component(
             {
                 return Some(Err(d.locate(&f.body, e)));
             }
-            let result = g.port();
-            if let Some(ty) = &f.result {
-                if let Some(record) = syntax::named_record_after_row(ty)
-                    .or_else(|| d.types_at(ty).aliases.record(ty, true))
-                {
-                    products::annotate(d, g, result, record, ValueSite::Result, &mut variables)?;
-                } else if let Some(base) = d.reference_result_annotation(ty) {
-                    annotate_reference_value(g, result, ty, Some(base));
-                } else {
-                    annotate_scoped(d, g, result, ty, ValueSite::Result, &mut variables)?;
+            let result = if let Some(ty) = &f.result
+                && let Some(arrow) = d.returned_arrow(ty)
+            {
+                match arrow {
+                    Ok(arrow) => stored_arrow_port(d, g, arrow)?,
+                    Err(e) => return Some(Err(d.locate(ty, e))),
                 }
-            }
-            if f.result.is_none() {
-                g.pending_result(result);
-            }
+            } else {
+                let result = g.port();
+                if let Some(ty) = &f.result {
+                    if let Some(record) = syntax::named_record_after_row(ty)
+                        .or_else(|| d.types_at(ty).aliases.record(ty, true))
+                    {
+                        products::annotate(
+                            d,
+                            g,
+                            result,
+                            record,
+                            ValueSite::Result,
+                            &mut variables,
+                        )?;
+                    } else if let Some(base) = d.reference_result_annotation(ty) {
+                        annotate_reference_value(g, result, ty, Some(base));
+                    } else {
+                        annotate_scoped(d, g, result, ty, ValueSite::Result, &mut variables)?;
+                    }
+                } else {
+                    g.pending_result(result);
+                }
+                result
+            };
             let mut root = result;
             for (input, stage) in args.into_iter().rev() {
                 let latent = if stage == now { returned } else { stage };
@@ -1394,13 +1412,12 @@ fn annotate_scoped(
     Some(())
 }
 
-// A stored arrow has the same value checks inside a structural tag and
-// on an ordinary binding. Its latent row is not emitted by storage.
-fn stored_arrow_port(d: &Driver<'_>, g: &mut Graph, ty: &Node, cb: Callback) -> Option<Id> {
-    let (input_site, output_site, result_site) = d.stored_arrow_sites(ty)?;
-    let mut endpoint = |ty, site: &Node| {
+// A returned arrow has the same value checks as a stored one. Connect
+// its stages from the final result outwards without emitting their rows.
+fn stored_arrow_port(d: &Driver<'_>, g: &mut Graph, arrow: StoredArrow) -> Option<Id> {
+    let endpoint = |g: &mut Graph, (site, ty): &(Node, Payload)| {
         let id = g.port();
-        match ty {
+        match *ty {
             Payload::Top => g.annotate_top(id),
             Payload::Scalar(bound) => {
                 g.annotate(id, bound);
@@ -1410,17 +1427,20 @@ fn stored_arrow_port(d: &Driver<'_>, g: &mut Graph, ty: &Node, cb: Callback) -> 
         }
         Some(id)
     };
-    let arg = endpoint(cb.input?, &input_site)?;
-    let result = endpoint(cb.output?, &output_site)?;
-    let row = g.row();
-    let declared = g.arrow(arg, result, row);
-    g.callable(declared);
-    g.binding_arrows.push(ty.clone());
-    if !matches!(cb.grant.permission, Permission::Hidden | Permission::Glob) {
-        let site = annotation(&result_site)?;
-        g.binding_arrow_rows.push((row, site, cb.grant.permission));
+    let mut result = endpoint(g, &arrow.output)?;
+    for stage in arrow.stages.into_iter().rev() {
+        let input = endpoint(g, &stage.input)?;
+        let row = g.row();
+        g.binding_arrows.push((stage.ty, result));
+        result = g.arrow(input, result, row);
+        g.callable(result);
+        if let Some((site, permission)) = stage.limit
+            && !matches!(permission, Permission::Hidden | Permission::Glob)
+        {
+            g.binding_arrow_rows.push((row, site, permission));
+        }
     }
-    Some(declared)
+    Some(result)
 }
 
 fn annotate_parameter(
@@ -2485,11 +2505,16 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
     }
 
-    fn ascribe_binding_arrow(&mut self, value: Id, ty: &Node, cb: Check<Callback>) -> Option<Id> {
+    fn ascribe_binding_arrow(
+        &mut self,
+        value: Id,
+        ty: &Node,
+        cb: Check<StoredArrow>,
+    ) -> Option<Id> {
         let cb = cb
             .map_err(|e| self.schedule.invalid = Some(self.d.locate(ty, e)))
             .ok()?;
-        let declared = stored_arrow_port(self.d, self.g, ty, cb)?;
+        let declared = stored_arrow_port(self.d, self.g, cb)?;
         // Ordinary flow handles the contravariant input and covariant
         // result/latent row. The annotation supplies no operations.
         self.g.flow(value, declared);

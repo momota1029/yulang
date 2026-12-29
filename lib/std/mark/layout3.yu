@@ -20,7 +20,7 @@ use std::mark::layout3::camera::{
     camera3, image3, aim3, lens3, project_lens3, lift_lens3, pin_lens3, retreat3, retreat_pinned3
 }
 use std::mark::layout3::mesh::{
-    mesh3, shell_mesh3, sweep_mesh3
+    mesh3, shell_mesh3, sweep_mesh3, simplify_rows3
 }
 
 pub use layout_error
@@ -90,6 +90,7 @@ pub use retreat_pinned3
 pub use mesh3
 pub use shell_mesh3
 pub use sweep_mesh3
+pub use simplify_rows3
 
 // lo and hi enclose the oriented block in assembly coordinates.
 // size is measured along the block's own axes and never grows on rotation.

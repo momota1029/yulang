@@ -2,7 +2,9 @@
 // a single row of vertices. Winding follows the construction direction.
 use std::mark::layout3::frame::*
 use std::mark::layout3::views::{ellipse3,shell3}
-use std::mark::layout3::sweep::{sweep3,ring3}
+use std::mark::layout3::sweep::{sweep3,ring3,distance3}
+use std::mark::layout3::curve::mix
+use std::stats::numeric::finite
 
 pub struct mesh3 {vertices:list point3, faces:list (list int)}
 
@@ -31,3 +33,64 @@ pub sweep_mesh3(shape:sweep3,sides:int,caps:bool) =
     if sides < 3 or builtin::length shape.sections < 2: fail layout_error::bad_size shape.name
     my rows = shape.sections.map: \s -> ring3 s sides
     connect rows true caps
+
+// A row contains corresponding points, e.g. one cross section of a lock.
+// Drop whole rows only. Compare every column at the original parameter,
+// so trimming a straight centreline cannot erase a flare in its silhouette.
+pub simplify_rows3(name:str,ts:list float,rows:list (list point3),pins:list int,tolerance:float) =
+    if name.trim == "": fail layout_error::bad_name name
+    my n = builtin::length rows
+    if n < 2 or not (builtin::length ts == n): fail layout_error::bad_size name
+    if not finite tolerance or tolerance < 0: fail layout_error::bad_size name
+    my m = builtin::length rows[0]
+    if m < 1: fail layout_error::bad_size name
+    for i in 0..<n:
+        if not finite ts[i] or (i > 0 and not (ts[i] > ts[i-1])):
+            fail layout_error::bad_position name
+        if not (builtin::length rows[i] == m): fail layout_error::bad_size name
+        for p in rows[i]:
+            if not finite3 p: fail layout_error::bad_position name
+    if not finite(ts[n-1]-ts[0]): fail layout_error::bad_size name
+
+    // Build a forward chain through all pinned rows, in drawing order.
+    // Splitting an interval splices the worst row into this same chain.
+    // A self-link marks a pin until we replace it with its successor.
+    my $next = (0..<n).map: \_ -> n-1
+    for i in pins:
+        if i < 0 or not (i < n): fail layout_error::bad_position name
+        &next[i] = i
+    my $stop = n-1
+    for k in 1..<n:
+        my i = n-1-k
+        my pinned = $next[i] == i
+        &next[i] = $stop
+        if pinned: &stop = i
+
+    my $out = [0]
+    my $start = 0
+    // Each pass either retains one new interior row or closes one span.
+    // At most n-2 splits and n-1 completed spans. No recursive calls.
+    for _ in 0..<(2*n-3):
+        my a = $start
+        my b = $next[a]
+        my first = rows[a]
+        my final = rows[b]
+        my $peak = tolerance
+        my $split = a
+        for i in (a+1)..<b:
+            my u = (ts[i]-ts[a])/(ts[b]-ts[a])
+            my row = rows[i]
+            for j in 0..<m:
+                my p = mix first[j] final[j] u
+                my d = distance3 p row[j]
+                if d > $peak:
+                    &peak = d
+                    &split = i
+        if $split == a:
+            &out = $out+[b]
+            if b == n-1: last
+            &start = b
+        else:
+            &next[$split] = b
+            &next[a] = $split
+    $out

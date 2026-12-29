@@ -61,7 +61,7 @@ fn payload_port(
             annotate_parameter(d, g, id, ty, vars)?.ok()?;
             return Some(id);
         }
-        return stored_arrow_port(d, g, ty, d.stored_arrow(ty)?.ok()?);
+        return stored_arrow_port(d, g, d.stored_arrow(ty)?.ok()?);
     }
     let id = g.port();
     if let Some(nested) = written::annotation(ty) {

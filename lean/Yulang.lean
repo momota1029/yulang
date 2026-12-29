@@ -2109,6 +2109,7 @@ import Yulang.DeclaredReads
 import Yulang.ReturnedArguments
 import Yulang.ReturnedLayouts
 import Yulang.ReturnedViews
+import Yulang.ClosureFolds
 import Yulang.EqualityInputs
 import Yulang.SequenceUpdates
 import Yulang.SequenceSources

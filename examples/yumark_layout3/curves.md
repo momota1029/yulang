@@ -39,6 +39,51 @@ blender --factory-startup --disable-autoexec -b -t 1 --python-exit-code 1 \
   -P "$src/verify_ribbon.py" -- "$out/loose.obj" "$out/eased.obj" "$out/taut.obj"
 ```
 
+## 絵で決めた六つの断面を残す
+
+[軽量版](ribbon.yu)では、31 断面を一度作ってから、対応する 12 列の点を使って残す断面を選ぶ。
+中心が直線上に並んでいても、幅が途中で変われば外周の点は直線から外れる。
+
+```yu
+my rows = full.sections.map: \s -> ring3 s 12
+my ts = (0..<31).map: \i -> i*1.0
+my keep = simplify_rows3 full.name ts rows [6,12,18,24] 0.25
+my sections = keep.map: \i -> full.sections[i]
+```
+
+[`simplify_rows3 name ts rows pins tolerance`](../../lib/std/mark/layout3/mesh.yu) は、
+最初と最後、`pins` にある行を必ず残し、残す行番号を 0 始まりの昇順で返す。指定の順や重複は問わない。
+隣り合う指定行の間で、各列の両端を `ts` の比で直線補間し、元の点との距離を測る。
+最も遠い点の距離が許容値を超えたら、その行を残して左右を別々に調べる。
+同じ最大値なら先の行を選ぶ。残した断面の位置・向き・寸法は元の値を使う。
+
+目盛り `ts` は有限かつ増加順で、行ごとに一つ指定する。作例では各区間を六等分した順を使う。
+行が二つ未満、列が空、行の長さが不ぞろい、目盛りの数が合わない、全幅が有限でない、
+許容値が負または有限でないときは `bad_size` になる。目盛りの値や順序、点の座標、
+指定した行番号が不正なときは `bad_position` になる。名前が空白のみなら `bad_name` になる。
+
+上の三本に、軽量版の OBJ を加えて読み戻す。
+
+```sh
+"$yuami" test "$src/row_tests.yu"
+"$yuami" "$src/ribbon.yu" -- loose draft > "$out/loose-draft.obj"
+"$yuami" "$src/ribbon.yu" -- draft > "$out/eased-draft.obj"
+"$yuami" "$src/ribbon.yu" -- taut draft > "$out/taut-draft.obj"
+blender --factory-startup --disable-autoexec -b -t 1 --python-exit-code 1 \
+  -P "$src/verify_ribbon.py" -- "$out/loose.obj" "$out/eased.obj" "$out/taut.obj" \
+  "$out/loose-draft.obj" "$out/eased-draft.obj" "$out/taut-draft.obj"
+```
+
+| 曲がりを取る割合 | 残る断面 | 頂点数 | 省いた点の最大距離 |
+| ---: | ---: | ---: | ---: |
+| 0 | 26 | 312 | 0.2434 mm |
+| 0.8 | 14 | 168 | 0.2349 mm |
+| 1 | 6 | 72 | 0.0855 mm |
+
+[検査](row_tests.yu)では、複数の姿勢を同じ行の別々の列に入れ、片方の姿勢にだけある曲がりも判定に含める。
+検査対象は指定した列と目盛りにおける点の距離である。残る行数の最小性、断面間の曲面、
+陰影や別の姿勢での誤差は保証しない。
+
 ## 一つの原稿から使う
 
 次の例は横に 10 mm 膨らむ線を半分だけ戻し、根元から 25 mm の位置を読む。

@@ -1094,8 +1094,11 @@ impl Callback {
 
 // A callback can pass an entire nominal value. The scalar packet ABI
 // for an operation's single-field reply wrapper would lose its owner.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 enum Endpoint {
+    // An ascription of the residual callable, checked when this argument
+    // has been supplied. Its leading row belongs to this call.
+    Returned(Node),
     Top,
     Port(Ty),
     Structure(usize),
@@ -1107,13 +1110,29 @@ enum Endpoint {
 // the row still belongs to the original arrow, not an inner group.
 struct StoredArrowParts {
     input: Node,
-    output: Node,
+    // A terminal scalar endpoint or a further arrow on the result node.
+    output: Option<Node>,
     result: Node,
 }
 
+struct StoredSignature {
+    parts: StoredArrowParts,
+    input: Endpoint,
+    output: Endpoint,
+    limit: Option<(Node, Permission)>,
+}
+
 impl StoredArrowParts {
+    fn returns_arrow(result: &Node) -> bool {
+        product::transparent_type_group(result, true)
+            .as_ref()
+            .unwrap_or(result)
+            .last_child()
+            .is_some_and(|n| n.kind() == K::TypeArrowTail)
+    }
+
     fn endpoint(node: &Node, tail: K) -> Option<Node> {
-        let mut parts = after_path(node).filter(|n| n.kind() != tail);
+        let mut parts = after_path(node).filter(|n| n.kind() != tail && n.kind() != K::BracketRow);
         let Some(group) = parts.next() else {
             return Some(node.clone());
         };
@@ -1129,8 +1148,8 @@ impl StoredArrowParts {
         }
         let written = one(&group, K::TypeExpression).ok()?;
         let leaf = product::transparent_type_group(&written, false).unwrap_or(written);
-        // No nested row, nested arrow or composite endpoint belongs to
-        // this single-stage scalar arrow ascription.
+        // A group at a scalar endpoint may still denote unit. Do not
+        // accept a nested row, function input or composite as a scalar.
         if let Some(child) = after_path(&leaf).next() {
             if child.kind() != K::ParenthesizedTypeGroup
                 || child.first_child().is_some()
@@ -1145,19 +1164,22 @@ impl StoredArrowParts {
     }
 
     fn read(ty: &Node) -> Option<Self> {
-        let core = product::transparent_type_group(ty, false).unwrap_or_else(|| ty.clone());
+        let core = product::transparent_type_group(ty, true).unwrap_or_else(|| ty.clone());
         let arrow = core.last_child().filter(|n| n.kind() == K::TypeArrowTail)?;
         let result = one(&arrow, K::TypeExpression).ok()?;
-        if rows::annotation(&core).is_some()
-            || rows::annotation(&result)
-                .as_ref()
-                .is_some_and(Catalog::row_parameter)
+        if rows::annotation(&result)
+            .as_ref()
+            .is_some_and(Catalog::row_parameter)
             || !tokens(&arrow).map(|t| t.kind()).eq([K::Arrow])
         {
             return None;
         }
         let input = Self::endpoint(&core, K::TypeArrowTail)?;
-        let output = Self::endpoint(&result, K::BracketRow)?;
+        let output = if Self::returns_arrow(&result) {
+            None
+        } else {
+            Some(Self::endpoint(&result, K::BracketRow)?)
+        };
         Some(Self {
             input,
             output,
@@ -1464,7 +1486,7 @@ impl Driver<'_> {
 
     // An ordinary stored arrow is an ascription of the value, not a
     // function-parameter or data-field visibility boundary.
-    fn stored_arrow_signature(&self, ty: &Node) -> Option<Check<Signature>> {
+    fn stored_arrow_signature(&self, ty: &Node) -> Option<Check<StoredSignature>> {
         let parts = StoredArrowParts::read(ty)?;
         let row = rows::annotation(&parts.result);
         let endpoint = |node: &Node| -> Option<Check<Endpoint>> {
@@ -1523,35 +1545,65 @@ impl Driver<'_> {
             };
             Some(Ok(Endpoint::Port(port)))
         };
-        let (input, output) = match (endpoint(&parts.input), endpoint(&parts.output)) {
+        let output = match &parts.output {
+            Some(site) => endpoint(site),
+            None => Some(Ok(Endpoint::Returned(parts.result.clone()))),
+        };
+        let (input, output) = match (endpoint(&parts.input), output) {
             (Some(Err(e)), _) | (_, Some(Err(e))) => return Some(Err(e)),
             (Some(Ok(input)), Some(Ok(output))) => (input, output),
             _ => return None,
         };
-        let permission = match &row {
-            Some(row) => self.effects.catalog.permission(row),
-            None => Ok(Permission::Hidden),
-        };
-        Some(permission.map(|permission| Signature {
-            input: Some(input),
-            output: Some(output),
-            permission,
-            row,
+        let limit = row
+            .map(|r| self.effects.catalog.permission(&r).map(|p| (r, p)))
+            .transpose();
+        Some(limit.map(|limit| StoredSignature {
+            parts,
+            input,
+            output,
+            limit,
         }))
     }
 
-    // Use the same original leaf sites as the endpoint resolver. The
-    // source checker keeps the complete annotation as its decision key.
-    pub(in super::super) fn stored_arrow_sites(&self, ty: &Node) -> Option<(Node, Node, Node)> {
-        let parts = StoredArrowParts::read(ty)?;
-        Some((parts.input, parts.output, parts.result))
+    pub(in super::super) fn stored_arrow(&self, ty: &Node) -> Option<Check<rows::StoredArrow>> {
+        if rows::annotation(ty).is_some() {
+            return None;
+        }
+        self.returned_arrow(ty)
     }
 
-    pub(in super::super) fn stored_arrow(&self, ty: &Node) -> Option<Check<rows::Callback>> {
-        Some(
-            self.stored_arrow_signature(ty)?
-                .and_then(|sig| Self::callback_ports(sig, ty)),
-        )
+    // A declaration's leading row belongs to its body. Every further
+    // row is checked on the preceding arrow. Resolve the whole spine
+    // before publishing any decision, including for unused declarations.
+    pub(in super::super) fn returned_arrow(&self, ty: &Node) -> Option<Check<rows::StoredArrow>> {
+        if !StoredArrowParts::returns_arrow(ty) {
+            return None;
+        }
+        let mut stages = Vec::new();
+        let mut ty = ty.clone();
+        loop {
+            let sig = match self.stored_arrow_signature(&ty)? {
+                Ok(sig) => sig,
+                Err(e) => return Some(Err(e)),
+            };
+            let input = Self::endpoint_payload(Some(sig.input), &ty).ok()??;
+            stages.push(rows::StoredStage {
+                ty,
+                input: (sig.parts.input, input),
+                limit: sig.limit,
+            });
+            match sig.output {
+                Endpoint::Returned(next) => ty = next,
+                terminal => {
+                    let site = sig.parts.output?;
+                    let payload = Self::endpoint_payload(Some(terminal), &site).ok()??;
+                    return Some(Ok(rows::StoredArrow {
+                        stages,
+                        output: (site, payload),
+                    }));
+                }
+            }
+        }
     }
 
     pub(in super::super) fn bind_checked_arrow(
@@ -1559,6 +1611,16 @@ impl Driver<'_> {
         value: Data,
         ty: &Node,
         site: &Node,
+    ) -> Check<Data> {
+        self.bind_arrow_in(value, ty, site, self.boundary(site))
+    }
+
+    fn bind_arrow_in(
+        &self,
+        value: Data,
+        ty: &Node,
+        site: &Node,
+        module: casts::Module,
     ) -> Check<Data> {
         if !self.decisions.binding_arrows.contains(ty) {
             return Err(unsupported(ty));
@@ -1572,7 +1634,7 @@ impl Driver<'_> {
         let sig = self
             .stored_arrow_signature(ty)
             .ok_or_else(|| unsupported(ty))??;
-        let check = (sig.input, sig.output, self.boundary(site));
+        let check = (Some(sig.input), Some(sig.output), module);
         if let Data::Callback(mut cb) = value {
             Rc::make_mut(&mut cb).checks.push(check);
             return Ok(Data::Callback(cb));
@@ -1667,7 +1729,7 @@ impl Driver<'_> {
         // The value check consumes the upper bound. The grant is used
         // only on a later crossing, meeting any previous protection.
         sig.row = None;
-        let check = (sig.input, sig.output, self.boundary(site));
+        let check = (sig.input.clone(), sig.output.clone(), self.boundary(site));
         if !checked {
             let callee = match &value {
                 Data::Callback(cb) => &cb.callee,
@@ -1704,6 +1766,7 @@ impl Driver<'_> {
 
     fn endpoint_payload(v: Option<Endpoint>, ty: &Node) -> Check<Option<rows::Payload>> {
         v.map(|t| match t {
+            Endpoint::Returned(_) => Err(unsupported(ty)),
             Endpoint::Top => Ok(rows::Payload::Top),
             Endpoint::Port(t) => t.payload().ok_or_else(|| unsupported(ty)),
             Endpoint::Structure(id) => Ok(rows::Payload::Record(id)),
@@ -1798,14 +1861,14 @@ impl Driver<'_> {
     /// The declared type of the results of `f`, where a rule can convert them.
     pub(in super::super) fn converted_output(&self, f: &Callback) -> Option<String> {
         let mut outputs = f.checks.iter().rev();
-        let &(_, output, module) = outputs.find(|(_, output, _)| output.is_some())?;
-        self.endpoint_name(output?)
-            .filter(|name| self.casts.mentions(module, name))
+        let (_, output, module) = outputs.find(|(_, output, _)| output.is_some())?;
+        self.endpoint_name(output.as_ref()?)
+            .filter(|name| self.casts.mentions(*module, name))
     }
 
     // The names a §6.5 rule can mention.
-    fn endpoint_name(&self, ty: Endpoint) -> Option<String> {
-        match ty {
+    fn endpoint_name(&self, ty: &Endpoint) -> Option<String> {
+        match *ty {
             Endpoint::Port(Ty::Scalar(base)) => Some(base.name().to_owned()),
             Endpoint::Port(Ty::Nominal(id)) | Endpoint::Structure(id) => {
                 Some(self.attached.layout_by_id(id)?.0.to_string())
@@ -1913,7 +1976,7 @@ impl Driver<'_> {
     fn callback_value(
         &mut self,
         value: Data,
-        ty: Endpoint,
+        ty: &Endpoint,
         module: casts::Module,
         site: &Node,
     ) -> Check<Data> {
@@ -1930,7 +1993,8 @@ impl Driver<'_> {
         } else {
             value
         };
-        match ty {
+        match *ty {
+            Endpoint::Returned(ref t) => self.bind_arrow_in(value, t, site, module),
             Endpoint::Top => Ok(value),
             Endpoint::Port(port) => Ok(self.typed_port(value, port, site)?.data(Some(port))),
             Endpoint::Enum(owner) => {
@@ -1966,16 +2030,16 @@ impl Driver<'_> {
         mut arg: Data,
         site: &Node,
     ) -> Check<Data> {
-        for &(input, _, module) in f.checks.iter().rev() {
+        for (input, _, module) in f.checks.iter().rev() {
             if let Some(ty) = input {
-                arg = self.callback_value(arg, ty, module, site)?;
+                arg = self.callback_value(arg, ty, *module, site)?;
             }
         }
         if f.neutral_stored_view() && f.credits.is_empty() {
             let mut result = self.supply_in(scope, f.callee.clone(), arg, site)?;
-            for &(_, output, module) in &f.checks {
+            for (_, output, module) in &f.checks {
                 if let Some(ty) = output {
-                    result = self.callback_value(result, ty, module, site)?;
+                    result = self.callback_value(result, ty, *module, site)?;
                 }
             }
             return Ok(result);
@@ -2018,9 +2082,9 @@ impl Driver<'_> {
             site,
         )?;
         Callback::transfer(&mut result, &barriers, &inverse, Passage::Result);
-        for &(_, output, module) in &f.checks {
+        for (_, output, module) in &f.checks {
             if let Some(ty) = output {
-                result = self.callback_value(result, ty, module, site)?;
+                result = self.callback_value(result, ty, *module, site)?;
             }
         }
         Ok(result)
