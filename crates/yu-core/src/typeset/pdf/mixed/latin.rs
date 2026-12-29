@@ -474,8 +474,9 @@ pub(super) fn advances(
             // LaTeX inserts \/ at the end of an italic span unless
             // immediately followed by a period or a comma.
             let italic = if (17..MONO).contains(&face)
-                && p.composition.italic_ends.binary_search(&range.end).is_ok()
-                && !p.text[range.end..].starts_with(['.', ','])
+                && (p.article_corrections.binary_search(&range.end).is_ok()
+                    || p.composition.italic_ends.binary_search(&range.end).is_ok()
+                        && !p.text[range.end..].starts_with(['.', ',']))
             {
                 let corrections = if p.lmodern {
                     lmodern::CORRECTION

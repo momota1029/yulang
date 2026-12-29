@@ -111,7 +111,11 @@ fn take_parts(commands: String) -> Result<(String, BTreeMap<String, String>), Er
                 "end-work" if !runs.is_empty() => {
                     parts.insert(key, runs);
                 }
-                "ink" | "style" | "text" | "inline" | "web-url" | "end-link" => {
+                _ if matches!(
+                    op,
+                    "ink" | "style" | "text" | "inline" | "web-url" | "end-link"
+                ) || line == "article-part italic-correction" =>
+                {
                     writeln!(runs, "{line}").unwrap();
                     active = Some((key, runs));
                 }

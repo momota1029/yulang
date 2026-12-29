@@ -860,6 +860,7 @@ fn inline_fragment(
         }
         ("text" | "inline", "tex-italic") => format!(r"\textit{{{body}}}"),
         ("text" | "inline", "tex-emph") => format!(r"\emph{{{body}}}"),
+        ("text" | "inline", "tex-emph-corrected") => format!(r"{{\em {body}\/}}"),
         ("text" | "inline", "tex-strong") => format!(r"\textbf{{{body}}}"),
         ("text" | "inline", "tex-sans") => format!(r"\textsf{{{body}}}"),
         _ => body,

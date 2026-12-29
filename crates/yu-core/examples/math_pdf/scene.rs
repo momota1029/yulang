@@ -477,6 +477,12 @@ impl Scene {
                     );
                 } else if role == "heading-end" {
                     bookmarks.whole(&paragraphs);
+                } else if role == "italic-correction" {
+                    paragraphs
+                        .last_mut()
+                        .filter(|_| open)
+                        .ok_or_else(|| fail("italic correction outside paragraph"))?
+                        .italic_correction();
                 } else if role == "run-in" {
                     class.run_in(
                         paragraphs

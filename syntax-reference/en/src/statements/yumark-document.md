@@ -328,6 +328,13 @@ In `std::mark::ams::math`, `pmod`, `pod` and `modulo` correspond to
 The square-bracket coefficient `brack(n,k)_q` exports as a
 `\genfrac{[}{]}{0pt}{}{n}{k}` with a subscript.
 
+Use `\bibtex("tjm", "refs.bib")` from `std::mark::bibliography` to sort cited
+works by surname and initials, then year and title. This style keeps title
+capitalization, gives the journal volume followed by the year in parentheses
+and includes a book's series, volume, edition and place of publication.
+TeX export includes the formatted list in `thebibliography`. It requires
+no external bibliography style file.
+
 `\enlarge_page(lines=2)` adds two lines to the text area on the current page.
 `\enlarge_page(points=-3)` shortens it by three TeX points. Line counts follow
 the body leading. TeX export writes `\enlargethispage{2\baselineskip}` and

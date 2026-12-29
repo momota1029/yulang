@@ -1035,6 +1035,47 @@ See \bib("one") and \bib_at("two", "Part 2") for the details.
             raise ValueError((name, text))
 
 
+def check_tjm(root, yulang):
+    # Reference output of the journal style. The manuscript retains the
+    # live database, while the exported TeX needs no external style file.
+    (root / "refs.bib").write_text(r"""@book{b, author={Brown, Carl David}, title={Open Sets},
+  series={Notes in Mathematics}, volume={32}, publisher={Press},
+  address={Paris}, year={2021}, edition={2}, note={An example}}
+@article{a, author={Adams, Anne and Fisher, Bob}, title={Open Maps and Closed Sets},
+  journal={J. Topol.}, volume={18}, number={3}, year={2024}, pages={11--16}}
+@article{c, author={Smith, Eve}, title={A Theory of Sets}, journal={J. Math.},
+  volume={6}, year={2025}, eid={e42}, note={{NASA} data}}
+""")
+    tex = r"""\documentclass{amsart}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\usepackage[hidelinks]{hyperref}
+\begin{document}
+See \cite{b} and \cite{a}, then \cite{c}.
+\begin{thebibliography}{3}
+\bibitem{a} Adams, A. and Fisher, B., Open Maps and Closed Sets, J. Topol. 18 (2024), 11--16.
+\bibitem{b} Brown, C.~D., Open Sets, volume~32 of {\em Notes in Mathematics\/}, Press, Paris, second edition, 2021, an example.
+\bibitem{c} Smith, E., A Theory of Sets, J. Math. 6 (2025), e42, NASA data.
+\end{thebibliography}
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::bibliography::*
+amsart(manuscript::get())
+
+...
+
+See \bib("b") and \bib("a"), then \bib("c").
+
+\bibtex("tjm", "refs.bib")
+"""
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 184)
+    if returned.count(r"\bibitem") != 3 or r"\bibliographystyle" in returned:
+        raise ValueError("Expected three standalone bibliography entries")
+
+
 def check_last_item(root, yulang, extra):
     tex = r"""\documentclass{amsart}
 \pdfpagewidth=\paperwidth
@@ -2180,6 +2221,7 @@ if __name__ == "__main__":
                 with tempfile.TemporaryDirectory() as tmp:
                     check_accent_styles(Path(tmp), Path(path).resolve(), size, lmodern)
         for case in (check_starred_labels, check_appendix_contents, check_numeric_bibliography,
+                     check_tjm,
                      check_paragraph_table, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_lower_arrows, check_list_displays):

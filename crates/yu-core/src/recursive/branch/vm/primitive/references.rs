@@ -184,13 +184,16 @@ fn tables(source: &str) -> Result<Vec<String>, Error> {
                 authors,
                 &persons,
                 || names.map(Spanned::span),
-                |name| match table.get(if name == "sentence-title" {
-                    "title"
-                } else {
-                    name
+                |name| match table.get(match name {
+                    "sentence-title" => "title",
+                    "mid-note" => "note",
+                    _ => name,
                 }) {
                     None => Ok(None),
                     Some(v) => match v.get_ref() {
+                        Value::String(s) if name == "mid-note" => {
+                            Ok(Some(details::lower_initial(s.clone())))
+                        }
                         Value::String(s) => Ok(Some(s.clone())),
                         Value::Integer(n) => Ok(Some(n.to_string())),
                         _ if details::EXTRA.contains(&name) => Ok(None),
@@ -242,6 +245,9 @@ fn bib(source: &str) -> Result<Vec<String>, Error> {
                 |name| {
                     if name == "sentence-title" {
                         return Ok(item.get("title").map(|cs| details::sentence(source, cs)));
+                    }
+                    if name == "mid-note" {
+                        return Ok(item.get("note").map(|cs| details::mid_note(source, cs)));
                     }
                     let chunks = item.get(name).or_else(|| match name {
                         "journal" => item.get("journaltitle"),

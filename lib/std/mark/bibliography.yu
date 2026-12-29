@@ -63,7 +63,7 @@ my period s =
     if s == "" or s.ends_with "." or s.ends_with "?" or s.ends_with "!": s
     else: s + "."
 my italic s = part "\\emph{" s "}"
-my credit_line short people =
+my credit_line short inverted people =
     my $line = ""
     my $order = ""
     my n = builtin::length people.names
@@ -76,7 +76,8 @@ my credit_line short people =
         my full = (given.split " ").join "~"
         my first = if short: part "" initials "." else: full
         my tie = if short and initials == letters: "~" else: " "
-        my person = part "" first tie + name + part ", " suffix ""
+        my family = name + part ", " suffix ""
+        my person = if inverted: comma family first else: part "" first tie + family
         // abbrv collates initials too, so "J." and "John" share the
         // same author's date/title order. Full-name styles keep both.
         my sort_given = if short: letters else: given
@@ -138,19 +139,56 @@ my sort_title(title: str) =
     my (found,word,rest) = builtin::str_partition title " "
     if found and word == any ["The","An","A"]: rest else: title
 
+// TJM preserves the author's capitalization. An issue number is not
+// printed after the volume. A book is part of an emphasized series only
+// when a volume is specified.
+my numbered label (value:str) =
+    my tie = if value.len < 3: "~" else: " "
+    label + tie + value
+
+my tjm_edition edition =
+    my word = case edition:
+        "1" -> "first"
+        "2" -> "second"
+        "3" -> "third"
+        "4" -> "fourth"
+        "5" -> "fifth"
+        _ -> edition
+    part "" word " edition"
+
+my tjm_info b date pages =
+    my place = comma b.publisher b.address
+    if b.kind == "article":
+        my issue = b.journal + part " " b.volume "" + part " (" b.year ")"
+        comma issue.trim (if b.eid == "": pages else: b.eid)
+    else if b.kind == any ["book","inbook","incollection","proceedings","inproceedings"]:
+        my series =
+            if not (b.volume == ""): numbered "volume" b.volume + part " of \\emph{" b.series "\\/}"
+            else if not (b.number == ""): numbered "number" b.number + part " in " b.series ""
+            else: b.series
+        my collection = comma (part "in " b.booktitle "") series
+        my range = if b.kind == "book" or b.kind == "proceedings": "" else: part "pp. " pages ""
+        comma (comma collection range) (comma place (comma (tjm_edition b.lower) date))
+    else: publication_info false b date pages
+
 my numeric_entry style b =
     my ams = style == "amsplain"
-    my (authors,sort_name) = credit_line (style == "abbrv") b.people
+    my tjm = style == "tjm"
+    my (authors,sort_name) = credit_line (style == "abbrv" or tjm) tjm b.people
     my date = (b.month + " " + b.year).trim
     my pages = ((b.pages.split "--").join "–").trim
     my book = b.kind == "book" or b.kind == "inbook" or b.kind == "proceedings"
-    my title = if ams: italic b.sentence else if book: italic b.title else: b.sentence
+    my title = if tjm: b.title else if ams: italic b.sentence else if book: italic b.title else: b.sentence
     my venue =
-        if b.kind == "article": article_info ams (style == "jplain") b date pages
+        if tjm: tjm_info b date pages
+        else if b.kind == "article": article_info ams (style == "jplain") b date pages
         else if book: book_info ams b date
         else: publication_info ams b date pages
     my text =
-        if ams:
+        if tjm:
+            my body = comma (comma authors title) venue
+            period: comma body (if body == "": b.note else: b.mid_note)
+        else if ams:
             my body = comma (comma authors title) (comma venue b.note)
             period body + part " MR " b.mr ""
         else:
@@ -162,6 +200,6 @@ my numeric_entry style b =
 
 pub bibtex(style:str, books) =
     case style:
-        "abbrv" | "plain" | "jplain" | "amsplain" | "unsrt" ->
+        "abbrv" | "plain" | "jplain" | "amsplain" | "unsrt" | "tjm" ->
             styled_database_bibliography style (numeric_entry style) books
         _ -> builtin::abort "unsupported numeric bibliography style"

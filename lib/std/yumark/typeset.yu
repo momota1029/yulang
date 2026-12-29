@@ -3341,7 +3341,7 @@ my reference_spans(s:style, path:str, text:str) = {
         ["math",value] -> plain s "inline" value
         ["link",address,label] -> span {font:s,kind:"text",content:label,target:cite "web-url" address}
         [variant,value] ->
-            my slot = if variant == "strong": 1 else if variant == "emph" and s.fonts.regular == 2: 0 else: 2
+            my slot = if variant == "strong": 1 else if variant == any ["emph","emph-corrected"] and s.fonts.regular == 2: 0 else: 2
             my face = change s {fonts:single slot,heavy:false,slanted:false}
             span {font:face,kind:"text",content:value,target:cite ("tex-"+variant) ""}
         _ -> builtin::abort "invalid bibliography part"
@@ -3486,13 +3486,13 @@ my print_references(format, books: reference_list) = {
 my cell_text s = if s == "\n": "" else: s
 my database_work format (item:reference_entry) = case item.text.split "\t":
     [key,kind,authors,title,year,journal,booktitle,volume,number,pages,publisher,_,_,edition,note,
-     names,given,suffix,initials,sentence,series,school,address,institution,category,organization,how,month,chapter,mr,lower] ->
+     names,given,suffix,initials,sentence,series,school,address,institution,category,organization,how,month,chapter,mr,eid,mid_note,lower] ->
         my people = {names:names.split "\n",given:given.split "\n",suffix:suffix.split "\n",
                       initials:initials.split "\n",editors:authors == "" and not (names == "")}
         format {key,kind,people,title:cell_text title,year:cell_text year,journal:cell_text journal,
                 booktitle:cell_text booktitle,volume:cell_text volume,number:cell_text number,
                 pages:cell_text pages,publisher:cell_text publisher,edition:cell_text edition,
-                note:cell_text note,sentence,series,school,address,institution,category,organization,how,month,chapter,mr,lower}
+                note:cell_text note,sentence,series,school,address,institution,category,organization,how,month,chapter,mr,eid,mid_note,lower}
     _ -> builtin::abort "expected a bibliography database"
 our styled_database_bibliography style format books =
     my db = books.catalogue
@@ -4854,6 +4854,8 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                 print_job::line: "parent-anchor " + key h.target
                 print_job::line "parent-tag "
             write_part english size effective scales: write_block english left leading em $jot effective scales
+            if english and print_article and part.target.family == "tex-emph-corrected":
+                print_job::line "article-part italic-correction"
             if close: print_job::line "article-part work-gap"
     if $listing: print_job::line "list-end"
     else: ()

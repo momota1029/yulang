@@ -267,6 +267,7 @@ pub struct Paragraph {
     pub article_after: ArticleSkip,
     article_head_space: Option<usize>,
     article_control_space: Option<usize>,
+    article_corrections: Vec<usize>,
     article_joins: Vec<Range<usize>>,
     // The optional families need not be installed in one fixed order.
     article_designs: [Option<usize>; 4],
@@ -415,6 +416,11 @@ impl Paragraph {
         self.composition.italic_ends.push(self.text.len());
         self.article_control_space = Some(self.text.len() + 1);
         self.styled_text(": ", upright, size);
+    }
+
+    /// An explicit \/ is retained even immediately before punctuation.
+    pub fn italic_correction(&mut self) {
+        self.article_corrections.push(self.text.len());
     }
 
     /// The class supplies these separators. Keep them distinguishable from

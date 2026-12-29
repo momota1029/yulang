@@ -162,6 +162,10 @@ fn command_part(cmd: &str, rest: &mut &str) -> Option<String> {
         _ => return None,
     };
     let (arg, after) = group(rest)?;
+    let (kind, arg) = match (kind, arg.strip_suffix(r"\/")) {
+        ("emph", Some(body)) => ("emph-corrected", body),
+        _ => (kind, arg),
+    };
     let (token, after) = if kind == "link" {
         let (caption, after) = if cmd == "url" {
             (arg, after)

@@ -339,6 +339,12 @@ TeX への書き出しでは指定したエンジンを先頭のコメントに�
 `\pmod`、`\pod`、`\mod` に対応する。`$ a equiv b pmod(p^2) $` のように書く。
 `brack(n,k)_q` は角括弧の二項係数を表し、TeX には `\genfrac{[}{]}{0pt}{}{n}{k}` と添字を書き出す。
 
+`std::mark::bibliography` の `\bibtex("tjm", "refs.bib")` は
+著者の姓・名の頭文字、年、表題の順に照合して番号を付ける。
+表題の大文字と小文字を保ち、雑誌名の後に巻と年を並べる。
+書籍では叢書名・巻・版・出版地も使う。TeX には引用した文献を
+`thebibliography` として展開する。外部の `.bst` を実行する必要はない。
+
 `\enlarge_page(lines=2)` は、その位置を含むページだけ本文を2行分長くする。
 `\enlarge_page(points=-3)` は3 TeX ポイント短くする。`lines` は本文の行送りに従う。
 TeX 出力では `\enlargethispage{2\baselineskip}` と `\enlargethispage{-3pt}` に対応する。
