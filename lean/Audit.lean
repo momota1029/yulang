@@ -2935,6 +2935,15 @@ run_cmd do
 #print axioms Yulang.ColumnOrigins.check_iff
 #print axioms Yulang.ColumnOrigins.checked_iff
 #print axioms Yulang.ColumnOrigins.none_iff
+#print axioms Yulang.ColumnApplications.agree_iff
+#print axioms Yulang.ColumnApplications.specialize_iff
+#print axioms Yulang.ColumnApplications.summary_of_list
+#print axioms Yulang.ColumnApplications.checked_iff
+#print axioms Yulang.ColumnApplications.none_iff
+#print axioms Yulang.ColumnApplications.total_iff
+#print axioms Yulang.ColumnApplications.reusable_iff
+#print axioms Yulang.ColumnApplications.stores_iff
+#print axioms Yulang.ColumnApplications.storage_iff
 #print axioms Yulang.FoldBounds.step_iff
 #print axioms Yulang.FoldBounds.fits_iff
 #print axioms Yulang.FoldBounds.interval_iff
