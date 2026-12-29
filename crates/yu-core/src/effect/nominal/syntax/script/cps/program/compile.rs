@@ -263,6 +263,7 @@ impl Compiler<'_> {
         let pc = self.p.code.len();
         match &mut self.p.code[site] {
             Instr::Jump(next)
+            | Instr::ListCase(_, _, _, next)
             | Instr::Unless(_, next)
             | Instr::Case(_, _, next)
             | Instr::Step(_, _, _, next) => *next = pc,

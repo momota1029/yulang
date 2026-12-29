@@ -15,6 +15,7 @@ mod direct;
 mod evidence;
 mod lanes;
 mod lines;
+mod lists;
 mod numbers;
 mod numeric;
 mod products;
@@ -308,6 +309,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     }
                 }
                 Case(src, arm, miss) => self.case(src, &self.p.cases[arm as usize], miss)?,
+                ListCase(dst, src, test, miss) => self.list_case(dst, src, test, miss)?,
                 Jump(to) => self.pc = to,
                 Gather(dst, args) => {
                     let values = self.gather::<[V; 4]>(args)?;

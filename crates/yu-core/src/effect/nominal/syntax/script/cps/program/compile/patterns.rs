@@ -305,13 +305,24 @@ impl Compiler<'_> {
             .position(|n| n.kind() == K::ListPatternSpreadItem);
         let arity = parts.len() as i32 - i32::from(spread.is_some());
         let fixed = self.top;
-        let n = self.project(self.top, x, Projection::Length);
-        if spread.is_some() {
-            self.test(n, Arithmetic::Greater, Src::Small(arity - 1), fail)
+        let gate = self.p.code.len();
+        if self.debug.is_none() {
+            let test = if spread.is_some() {
+                ListTest::AtLeast(arity as u32)
+            } else {
+                ListTest::Exact(arity as u32)
+            };
+            fail.sites
+                .push(self.emit(Instr::ListCase(fixed, x, test, 0)));
         } else {
-            self.test(n, Arithmetic::Eq, Src::Small(arity), fail)
+            let n = self.project(self.top, x, Projection::Length);
+            if spread.is_some() {
+                self.test(n, Arithmetic::Greater, Src::Small(arity - 1), fail)
+            } else {
+                self.test(n, Arithmetic::Eq, Src::Small(arity), fail)
+            }
+            self.top = fixed;
         }
-        self.top = fixed;
         for (i, item) in parts.iter().enumerate() {
             let (key, pat) = match spread {
                 Some(s) if i == s => {
@@ -329,6 +340,31 @@ impl Compiler<'_> {
             };
             let v = self.project(self.top, x, key);
             self.pattern(&pat, v, fail, d + 1)?;
+        }
+        // Collapse only two adjacent projections. A nested test, cast,
+        // or user operation in the head must precede the tail projection.
+        if spread == Some(1)
+            && arity == 1
+            && let [
+                Instr::ListCase(_, _, ListTest::AtLeast(1), _),
+                Instr::Project(a, l, i),
+                Instr::Project(b, r, j),
+            ] = self.p.code[gate..]
+            && a == fixed
+            && b == fixed + 1
+            && l == x
+            && r == x
+            && i + 1 == j
+            && j as usize + 1 == self.p.projections.len()
+            && matches!(
+                self.p.projections.as_slice(),
+                [.., Projection::Item(0), Projection::Rest(1, 0),]
+            )
+        {
+            self.p.code.truncate(gate);
+            self.p.projections.truncate(self.p.projections.len() - 2);
+            let fused = self.emit(Instr::ListCase(fixed, x, ListTest::HeadTail, 0));
+            debug_assert_eq!(fused, gate);
         }
         Ok(())
     }

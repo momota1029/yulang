@@ -814,3 +814,49 @@ say: ordered 4 9"#,
         "[4, 5, 6]\n[]\n(1, 2)\n(7, 0)\n4\n9\n5\n",
     );
 }
+
+#[test]
+fn list_lengths_distinguish_empty_exact_spread_and_failed_head_tests() {
+    check(
+        r#"my shape xs = case xs:
+    [] -> 0
+    [a] -> a
+    [0, ..rest] -> builtin::length rest
+    [a, ..middle, b] -> a + b + builtin::length middle
+say: shape []
+say: shape [6]
+say: shape [0,2,3,4]
+say: shape [3,2,1,6]
+my rev xs ys = case xs:
+    [] -> ys
+    [x, ..rest] -> rev rest ([x] + ys)
+say: rev [2,4,6,8] []
+my code a b = case (a,b):
+    ([], _) -> 2
+    (_, []) -> 3
+    ([x,..xs],[y,..ys]) -> x + y + builtin::length xs + builtin::length ys
+say: code [7,8] [1,2,3]
+say: code [2,3] []
+say: code [] [2]"#,
+        "0\n6\n3\n11\n[8, 6, 4, 2]\n11\n3\n2\n",
+    );
+}
+
+#[test]
+fn a_failed_resumed_list_guard_retains_the_original_suffix() {
+    let r = check(
+        r#"act branch:
+    our choose: () -> bool
+my both(x:[branch] _) = catch x:
+    branch::choose(), k -> k true + k false
+    v -> v
+my pick xs = case xs:
+    [] -> []
+    [h, ..t] if branch::choose() -> t + [h+1]
+    [h, ..t] -> [h] + t
+say: both: pick [5,6,7]
+say: both: pick [9]"#,
+        "[6, 7, 6, 5, 6, 7]\n[10, 9]\n",
+    );
+    assert_eq!((r.captures, r.resumes), (2, 4));
+}
