@@ -1,0 +1,90 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists.rs
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists.rs
+@@ -6 +5,0 @@
+-pub(super) const EXHAUSTED: i64 = 4;
+@@ -19,4 +17,0 @@
+-    // A large tree may exceed the bounded worker even when its
+-    // children fit. Only retry below every previously failed level.
+-    max_remaining: usize,
+-    retries: u8,
+@@ -86,3 +81 @@
+-                pending: warmup(fun),
+-                max_remaining: usize::MAX,
+-                retries: 8,
++                pending: WARMUP,
+@@ -95,3 +87,0 @@
+-        if remaining > site.max_remaining {
+-            return None;
+-        }
+@@ -148,8 +137,0 @@
+-                // Only exhaustion permits another attempt. The original
+-                // arguments still own the whole tree. A deeper entry
+-                // gets fresh fuel and a freshly initialized stack.
+-                EXHAUSTED if nested && remaining > 0 && site.retries != 0 => {
+-                    site.max_remaining = remaining - 1;
+-                    site.retries -= 1;
+-                    return None;
+-                }
+@@ -171,6 +152,0 @@
+-}
+-
+-fn warmup(fun: &Function) -> usize {
+-    // Materializing a private call stack and inlining a second
+-    // function take more work than compiling a simple list scan.
+-    if nested(fun) { 4 * WARMUP } else { WARMUP }
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists/tests.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists/tests.rs
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists/tests.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists/tests.rs
+@@ -28 +28 @@
+-    for _ in 1..warmup(&p.functions[id as usize]) {
++    for _ in 1..WARMUP {
+@@ -228,19 +227,0 @@
+-}
+-
+-#[test]
+-fn fuel_exhaustion_retains_the_code_only_for_deeper_calls() {
+-    let args = [V::Small(17), flat(&[17, -3]), V::Small(2)];
+-    check(BRANCHES, &args, |cache, p, c, id| {
+-        assert!(cache.list(p, c, id, 20, &args).is_none());
+-        assert_eq!(cache.0[0].max_remaining, 19);
+-        assert!(cache.0[0].code.is_some());
+-        let smaller = [V::Small(4), args[1].clone(), args[2].clone()];
+-        for same_or_shallower in [20, 21] {
+-            assert!(cache.list(p, c, id, same_or_shallower, &smaller).is_none());
+-        }
+-        assert!(
+-            matches!(cache.list(p,c,id,19,&smaller),Some(V::Small(x)) if x==visit(4,&[17,-3],2))
+-        );
+-        assert!(cache.list(p, c, id, 3, &smaller).is_none());
+-        assert!(cache.0[0].code.is_none());
+-    });
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lower.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lower.rs
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lower.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lower.rs
+@@ -120,6 +120 @@
+-    let limit = if site.nested && site.kinds.contains(&Tag::List) {
+-        f.create_block()
+-    } else {
+-        fail
+-    };
+-    emit::reject(&mut f, limit, exhausted);
++    emit::reject(&mut f, fail, exhausted);
+@@ -133 +127,0 @@
+-        limit,
+@@ -153,5 +146,0 @@
+-    if limit != fail {
+-        f.switch_to_block(limit);
+-        let status = f.ins().iconst(I64, lists::EXHAUSTED);
+-        f.ins().return_(&[status]);
+-    }
+@@ -183 +171,0 @@
+-    limit: Block,
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lower/calls.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lower/calls.rs
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lower/calls.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lower/calls.rs
+@@ -134 +134 @@
+-        emit::reject(f, self.limit, empty);
++        emit::reject(f, self.fail, empty);
+@@ -147 +146,0 @@
+-            limit: self.limit,
