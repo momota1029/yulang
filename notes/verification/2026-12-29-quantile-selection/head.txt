@@ -1,0 +1,10 @@
+median-scattered-65536  1.588 (1.498–32.732) → 1.014 (0.921–1.211)  -36.16%  paired -0.556 ms  shorter 16/16  resampled [-36.90, -36.13]%
+median-ties-65536  1.055 (0.957–1.212) → 0.740 (0.663–0.925)  -29.91%  paired -0.337 ms  shorter 16/16  resampled [-33.40, -25.06]%
+median-same-65536  1.240 (1.015–2.586) → 1.012 (0.844–1.153)  -18.40%  paired -0.241 ms  shorter 16/16  resampled [-21.38, -14.84]%
+median-down-65536  0.908 (0.823–2.067) → 1.124 (1.079–1.311)  +23.81%  paired +0.218 ms  shorter 1/16  resampled [+21.77, +25.19]%
+median-sorted-65536  0.953 (0.877–1.225) → 0.729 (0.611–0.899)  -23.52%  paired -0.237 ms  shorter 16/16  resampled [-25.62, -22.76]%
+median-late-65536  1.128 (1.074–1.284) → 0.768 (0.716–0.947)  -31.88%  paired -0.363 ms  shorter 16/16  resampled [-34.09, -30.31]%
+median-peak-65536  7.590 (7.174–7.944) → 5.364 (5.146–5.952)  -29.32%  paired -2.240 ms  shorter 16/16  resampled [-29.99, -28.07]%
+low-scattered-65536  0.405 (0.374–0.458) → 0.407 (0.375–0.653)  +0.48%  paired +0.001 ms  shorter 8/16  resampled [-0.46, +2.42]%
+quarter-scattered-65536  1.358 (1.267–1.503) → 0.728 (0.672–0.787)  -46.37%  paired -0.642 ms  shorter 16/16  resampled [-47.24, -44.91]%
+high-scattered-65536  1.152 (1.095–1.537) → 1.189 (1.144–1.990)  +3.26%  paired +0.023 ms  shorter 3/16  resampled [+0.81, +5.88]%

@@ -1,0 +1,17 @@
+median-scattered-127  0.395 (0.375–0.493) → 0.408 (0.376–0.459)  +3.41%  paired +0.007 ms  shorter 6/16  resampled [-0.26, +4.24]%
+median-scattered-1024  0.384 (0.348–0.547) → 0.602 (0.527–0.884)  +56.80%  paired +0.214 ms  shorter 0/16  resampled [+41.70, +66.73]%
+median-scattered-8192  3.534 (3.128–5.278) → 0.754 (0.686–1.329)  -78.66%  paired -2.674 ms  shorter 16/16  resampled [-80.45, -76.72]%
+median-scattered-32768  7.021 (6.525–8.181) → 1.154 (1.001–1.732)  -83.57%  paired -5.907 ms  shorter 16/16  resampled [-84.93, -83.02]%
+median-scattered-65535  9.329 (8.459–11.872) → 1.165 (1.036–1.702)  -87.51%  paired -8.083 ms  shorter 16/16  resampled [-87.68, -86.78]%
+median-scattered-65536  10.590 (8.871–12.214) → 1.311 (1.070–2.020)  -87.62%  paired -9.252 ms  shorter 16/16  resampled [-87.90, -86.81]%
+median-scattered-65537  12.837 (10.459–15.990) → 1.615 (1.152–35.512)  -87.42%  paired -10.696 ms  shorter 15/16  resampled [-89.13, -85.51]%
+median-scattered-131072  22.473 (19.217–31.648) → 1.455 (1.259–2.883)  -93.52%  paired -21.073 ms  shorter 16/16  resampled [-94.04, -93.26]%
+median-ties-65536  8.006 (7.141–11.510) → 1.027 (0.809–1.702)  -87.17%  paired -6.959 ms  shorter 16/16  resampled [-87.80, -85.53]%
+median-same-65536  0.372 (0.312–0.535) → 1.107 (0.976–1.353)  +197.55%  paired +0.731 ms  shorter 0/16  resampled [+174.84, +212.94]%
+median-down-65536  0.884 (0.791–1.160) → 1.261 (1.164–1.725)  +42.63%  paired +0.447 ms  shorter 0/16  resampled [+31.47, +68.68]%
+median-sorted-65536  0.397 (0.310–0.767) → 0.855 (0.721–1.336)  +115.68%  paired +0.469 ms  shorter 0/16  resampled [+108.95, +147.40]%
+median-late-65536  0.816 (0.732–1.075) → 0.885 (0.787–1.502)  +8.49%  paired +0.070 ms  shorter 3/16  resampled [-2.73, +17.99]%
+median-peak-65536  3.769 (3.269–6.227) → 6.805 (5.905–12.611)  +80.56%  paired +3.067 ms  shorter 0/16  resampled [+60.85, +103.21]%
+low-scattered-65536  12.089 (10.150–18.487) → 0.606 (0.518–1.109)  -94.99%  paired -11.466 ms  shorter 16/16  resampled [-95.09, -94.61]%
+quarter-scattered-65536  12.481 (9.682–14.749) → 1.180 (0.897–1.418)  -90.54%  paired -11.375 ms  shorter 16/16  resampled [-91.20, -89.77]%
+high-scattered-65536  10.946 (9.888–13.117) → 1.735 (1.376–2.366)  -84.15%  paired -9.310 ms  shorter 16/16  resampled [-84.90, -83.70]%
