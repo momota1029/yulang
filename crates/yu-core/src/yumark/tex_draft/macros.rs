@@ -188,7 +188,12 @@ impl<'a> Catalog<'a> {
                 {
                     Target::Alphabet([decl.start, decl.end], t.text.clone())
                 } else if let Some(head) = native_wrapper(name, &decl, t) {
-                    Target::Native([decl.start, decl.end], head.to_owned())
+                    let range = [decl.start, decl.end];
+                    if t.text == FIXED_ABS {
+                        Target::FixedAbs(range)
+                    } else {
+                        Target::Native(range, head.to_owned())
+                    }
                 } else if t.highlight {
                     Target::Highlight
                 } else {
@@ -594,6 +599,8 @@ fn alphabet(body: &str) -> Option<String> {
     Some(format!("{family}({letter})"))
 }
 
+const FIXED_ABS: &str = r"fixed(| \arg; |)";
+
 // A one-argument declaration whose entire body is a native call needs
 // no generated function when the author's name already matches that call.
 // Other aliases retain the name the author chose.
@@ -606,6 +613,9 @@ fn native_wrapper<'a>(name: &str, decl: &Decl<'_>, body: &'a Translation) -> Opt
     {
         return None;
     }
+    if name == "abs" && body.text == FIXED_ABS {
+        return Some("abs");
+    }
     let head = body.text.strip_suffix(r"(\arg;)")?;
     (name == head && yu_syntax::yumark_math_builtin(head)).then_some(head)
 }
@@ -614,6 +624,7 @@ pub(in super::super) struct Alias {
     pub declaration: [usize; 2],
     pub spelling: String,
     pub call: bool,
+    pub fixed_abs: bool,
 }
 
 /// Recover aliases independently so deleting a use is detectable even
@@ -648,6 +659,7 @@ pub(in super::super) fn direct_declarations(tex: &str) -> BTreeMap<&str, Alias> 
                     declaration: [d.start, d.end],
                     spelling,
                     call: d.arity == 1,
+                    fixed_abs: d.arity == 1 && body.text == FIXED_ABS,
                 },
             ))
         })

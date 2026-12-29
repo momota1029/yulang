@@ -304,7 +304,10 @@ fn verify_uses(
                 || aliases.get(u.name.as_str()).is_none_or(|alias| {
                     range != alias.declaration
                         || call != alias.call
-                        || alias.spelling != callee.trim()
+                        || (alias.spelling != callee.trim()
+                            && !(alias.fixed_abs
+                                && callee == "fixed"
+                                && yu[s.yu_end..owner.yu_end].starts_with("(| ")))
                 })
             {
                 return Err(if call {

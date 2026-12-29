@@ -156,8 +156,29 @@ impl Formula<'_, '_> {
             self.emit(bar);
             return Ok(());
         }
-        let fixed = prefix.is_none()
-            && ([
+        let bars = left == "abs(" || left == "lr(|| ";
+        let fixed = prefix.is_none() && self.needs_fixed(value, operators_before, bars);
+        // Intervals may use a closing bracket different from the opener.
+        if matches!(close, ")" | "]") {
+            self.emit(if self.s[..self.at].ends_with(']') {
+                "]"
+            } else {
+                ")"
+            });
+        } else {
+            self.emit(right);
+        }
+        if fixed {
+            self.fix_pair(start, first_use, left);
+        }
+        Ok(())
+    }
+
+    pub(super) fn needs_fixed(&self, value: &str, operators: usize, bars: bool) -> bool {
+        // The body of a named norm can receive a tall argument later.
+        // A direct \abs alias can make this decision at the call site.
+        (bars && self.parameter && value.contains(r"\arg;"))
+            || [
                 "frac(",
                 "sqrt(",
                 "root(",
@@ -172,46 +193,35 @@ impl Formula<'_, '_> {
             ]
             .iter()
             .any(|s| value.contains(s))
-                // Integrals and movable limits can grow the surrounding
-                // pair. An exponent after an ordinary parenthesis belongs
-                // to that glyph, even around an integral.
-                || self.tall_operators != operators_before
-                || (value.contains("^(") && value.matches('^').count() > 1));
+            || self.tall_operators != operators
+            || (value.contains("^(") && value.matches('^').count() > 1)
+    }
+
+    // Shift only the nested macro sites. A direct alias has its own
+    // site at the callee, before the opening parenthesis.
+    pub(super) fn fix_pair(&mut self, start: usize, first_use: usize, left: &str) {
         let gap = self.out.text[..start].ends_with(char::is_alphanumeric);
-        // Intervals may use a closing bracket different from the opener.
-        if matches!(close, ")" | "]") {
-            self.emit(if self.s[..self.at].ends_with(']') {
-                "]"
-            } else {
-                ")"
-            });
+        let (skip, prefix, suffix) = if left == "abs(" {
+            (4, "fixed(| ", " |)")
+        } else if left.starts_with("lr(") {
+            (3, "fixed(", "")
         } else {
-            self.emit(right);
+            (0, "fixed(", ")")
+        };
+        let prefix = if gap {
+            format!(" {prefix}")
+        } else {
+            prefix.into()
+        };
+        self.out.text.replace_range(start..start + skip, &prefix);
+        for usage in &mut self.out.uses[first_use..] {
+            usage.yu_start += prefix.len() - skip;
+            usage.yu_end += prefix.len() - skip;
         }
-        if fixed {
-            let (skip, prefix, suffix) = if left == "abs(" {
-                (4, "fixed(| ", " |)")
-            } else if left.starts_with("lr(") {
-                (3, "fixed(", "")
-            } else {
-                (0, "fixed(", ")")
-            };
-            let prefix = if gap {
-                format!(" {prefix}")
-            } else {
-                prefix.into()
-            };
-            self.out.text.replace_range(start..start + skip, &prefix);
-            for usage in &mut self.out.uses[first_use..] {
-                usage.yu_start += prefix.len() - skip;
-                usage.yu_end += prefix.len() - skip;
-            }
-            if left == "abs(" {
-                self.out.text.pop();
-            }
-            self.out.text.push_str(suffix);
+        if left == "abs(" {
+            self.out.text.pop();
         }
-        Ok(())
+        self.out.text.push_str(suffix);
     }
 
     pub(super) fn close_fence(

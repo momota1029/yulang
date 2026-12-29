@@ -2967,6 +2967,44 @@ $\left|\abs{p}\right|+\absFn{z}+\vmat{x}$";
 }
 
 #[test]
+fn fixed_absolute_aliases_and_norms_preserve_their_delimiters_and_nested_sites() {
+    let tex = r"\newcommand{\abs}[1]{\lvert#1\rvert}
+\newcommand{\norm}[1]{\lVert#1\rVert}
+\newcommand{\R}{\mathbb{R}}
+\section{Test}
+\[\abs{x}+\abs{\prod_{i=1}^n \R}+\norm{\frac12}\]";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains(r"my norm arg = '$fixed(|| \arg; ||)$"), "{yu}");
+    assert!(
+        yu.contains("abs(x)+fixed(| product_(i=1)^n bb(R) |)+norm(frac(1,2))"),
+        "{yu}"
+    );
+    let sites = d["map"]["math"]["formulas"][0]["uses"].as_array().unwrap();
+    assert_eq!(
+        sites.iter().map(|u| part(yu, u, "yu_")).collect::<Vec<_>>(),
+        ["abs", "fixed", "bb(R)", "norm"]
+    );
+    assert_eq!(sites[0]["native"], sites[1]["native"]);
+    assert_eq!(part(tex, &sites[1], ""), r"\abs");
+    assert_eq!(part(tex, &sites[2], ""), r"\R");
+    let returned = render_latex(yu);
+    assert!(
+        returned.contains(r"\lvert\prod") && returned.contains(r"\lVert\frac"),
+        "{returned}"
+    );
+
+    let auto = draft(
+        r"\newcommand{\abs}[1]{\left|#1\right|}
+\section{Test}
+\[\abs{\frac12}\]",
+    );
+    let source = auto["source"].as_str().unwrap();
+    assert!(source.contains("abs(frac(1,2))"), "{source}");
+    assert!(render_latex(source).contains(r"\left|"));
+}
+
+#[test]
 fn native_aliases_and_literal_fences_share_spelling_but_keep_distinct_origins() {
     let tex = r"\newcommand{\abs}[1]{\lvert#1\rvert}
 \newcommand{\mag}[1]{\left|#1\right|}

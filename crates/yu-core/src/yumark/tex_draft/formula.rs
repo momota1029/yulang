@@ -29,6 +29,7 @@ pub(super) enum Target {
     Inner([usize; 2]),
     Alphabet([usize; 2], String),
     Native([usize; 2], String),
+    FixedAbs([usize; 2]),
 }
 
 #[derive(Debug)]
@@ -553,6 +554,10 @@ impl<'s> Formula<'s, '_> {
             }
             let mut native = None;
             let (callee, arity, inner) = match target {
+                Target::FixedAbs(span) => {
+                    native = Some(span);
+                    ("abs".into(), 1, None)
+                }
                 Target::Native(span, ref name) => {
                     native = Some(span);
                     (name.clone(), 1, None)
@@ -573,6 +578,7 @@ impl<'s> Formula<'s, '_> {
             }
             self.emit(&callee);
             let yu_end = self.out.text.len();
+            let site = self.out.uses.len();
             self.out.uses.push(Usage {
                 name: name.into(),
                 start,
@@ -597,7 +603,15 @@ impl<'s> Formula<'s, '_> {
                     self.row(End::Brace, depth + 1)?;
                     self.emit("))");
                 } else {
+                    let operators = self.tall_operators;
                     self.arguments(arity, depth, command)?;
+                    if matches!(target, Target::FixedAbs(_))
+                        && self.needs_fixed(&self.out.text[yu_end + 1..], operators, true)
+                    {
+                        let start = self.out.uses[site].yu_start;
+                        self.fix_pair(start, site + 1, "abs(");
+                        self.out.uses[site].yu_end = start + "fixed".len();
+                    }
                 }
             }
             return Ok(());
