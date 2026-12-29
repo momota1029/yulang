@@ -436,7 +436,7 @@ fn with_images(
             }
             "ref-text" => {}
             "work-anchor" => marker = format!(" id='p{}'", labels.work(value)?.command),
-            "parent-tag" => {}
+            "parent-tag" | "end-tag" => {}
             "parent-anchor" | "anchor" => {
                 marker = format!(" id='p{}'", labels.lookup(value)?.command)
             }

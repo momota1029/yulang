@@ -396,7 +396,16 @@ impl Structure {
             return Ok(s.name.clone());
         }
         let stem = environment(title);
+        // Preserve an author's definition* next to definition without
+        // renaming the numbered sibling. Only add a fixed suffix to a
+        // known, generated name. A family key is never interpolated.
+        let star = family
+            .strip_prefix("texstar-")
+            .is_some_and(|s| s.ends_with('*'));
         let mut name = stem.to_owned();
+        if star {
+            name.push('*');
+        }
         let mut n = 0;
         while self.statements.iter().any(|s| s.name == name) {
             n += 1;
@@ -408,6 +417,9 @@ impl Structure {
                 i -= 1;
                 name.insert(stem.len(), char::from(b'A' + (i % 26) as u8));
                 i /= 26;
+            }
+            if star {
+                name.push('*');
             }
         }
         self.statements.push(Statement {

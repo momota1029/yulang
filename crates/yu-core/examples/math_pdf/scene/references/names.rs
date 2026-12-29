@@ -300,7 +300,9 @@ impl Index<'_> {
                 if i != 0 {
                     parts.push(Part::new(conjunction(i, spans.len(), false).into(), None));
                 }
-                let prefix = if i == 0 {
+                // Without an enclosing division a starred theorem has
+                // only its caption. Never print the internal family.
+                let prefix = if i == 0 && !kind.starts_with("texstar-") {
                     format!("{name}\u{a0}")
                 } else {
                     String::new()

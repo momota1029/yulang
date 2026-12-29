@@ -1994,7 +1994,11 @@ my strut(height: int, b: box) =
     else:
         my up = scaled height 700
         box {id:b.id,width:b.width,up:maximum b.up up,down:maximum(b.down, height-up),slot:b.slot}
-my break_info(height, prev: frame, kind, gap) = dimensions(strut height prev.a) + " " + kind + " " + gap.show + " "
+// Delay the gap width until its right atom is known. In particular a
+// \qquad does not cancel the thin space between a comma and that atom.
+my break_info(height, prev: frame, kind, prefix: box, space: int) =
+    my lead = if prefix.id < 0: "" else: space.show + " "
+    lead + dimensions(strut height prev.a) + " " + kind + " "
 // Only a direct child of the outer mrow can start a continuation.
 // Keep its left space separate so the line breaker can discard it.
 // Keep the current frame in scalar slots. An element immediately followed
@@ -2223,10 +2227,14 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         if adjust and i > $right and parent.tag == "mrow" and parent.mark == "" and builtin::length $parents == (if $implicit: 0 else: 1):
             my row = word == "mrow>"
             my scripted = word == "msub>" or word == "msup>" or word == "msubsup>"
-            if row or (level == 1 and scripted):
+            if row or scripted:
                 my start = if row: i else: i+1
                 my (bar_end,extra,argument) = if level == 1: flexible_norm words start count else: (0,false,false)
-                my pair = if bar_end > 0 or not row: bar_end else: flexible_pair words i count (level == 1)
+                // In (a+b)^2 TeX attaches the exponent to the closing
+                // parenthesis. Both binary gaps can still shrink, with
+                // no new row break inside the pair.
+                my paired = row or (level == 0 and start < count and words[start] == "mrow>")
+                my pair = if bar_end > 0 or not paired: bar_end else: flexible_pair words start count (level == 1)
                 my end = if pair > 0 or not row or not (level == 1): pair else: flexible_set words i count
                 if end > 0:
                     if pair == 0: &set_end = end
@@ -2253,8 +2261,8 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             // A wide gap belongs to the following part. Leading, trailing
             // and nested spaces stay inside their original box.
             if units == 36 and can_break(parent, wrap, $parents, $implicit) and i+1 < count and not closes_next(parent.tag, words, i, count):
+                &parts = $parts + break_info height parent "wide" $whole $space
                 &whole = prefix_box $whole $space parent
-                &parts = $parts + break_info height parent "wide" 2000
                 &space = 2000
                 &top = resume_row level parent
             else: &top = add_space f parent units
@@ -2333,15 +2341,16 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         my pending = if after or joined or trailing:
             my following = if joined: before else if (inline or trailing) and p.tag == "mrow": "ord" else if inline or trailing: normalize_atom prev.atom p.atom else: kind
             my gap = math_gap f level prev.atom following
+            my edge = if trailing or (inner and kind == "bin"): "join-bin" else if joined: "pre-" + before else: kind
+            &parts = $parts + break_info height prev edge $whole $space
             &whole = prefix_box $whole $space prev
             &space = gap
-            my edge = if trailing or (inner and kind == "bin"): "join-bin" else if joined: "pre-" + before else: kind
-            my part = break_info height prev edge gap
-            &parts = $parts + part
             resume_row level prev
         else: prev
         if f.tex and not $tall and tall_atom p: &tall = true
         my reduced = reduce_frame f pending p $cells $tall
+        if adjust and $space == 2000 and prev.a.id < 0 and can_break(reduced, wrap, $parents, $implicit):
+            &space = 2000 + math_gap f level prev.atom reduced.atom
         if p.tag == "mtd":
             my blank = blank_case p prev $parents
             my b = if blank: empty else: cell p
@@ -2359,7 +2368,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     my last = finish_row f $top
     my head = $whole
     if head.id < 0: (last,"")
-    else: (beside head $space last, $parts + dimensions(strut height last))
+    else: (beside head $space last, $parts + $space.show + " " + dimensions(strut height last))
 // One copy of the MathML interpreter for all sites in an article.
 // Each occurrence gets its own drawing ids, including identical formulas.
 // A replay has to preserve both the drawing stream and its final cursor.
@@ -2533,6 +2542,7 @@ act numbering:
     our step: str -> str
     our nested: int -> str
     our statement: str -> str
+    our enclosing: () -> (str,str)
     our adjust: (str, int, bool) -> ()
     our book: str -> ()
     our interlude: str -> ()
@@ -2689,6 +2699,17 @@ my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, na
     numbering::statement family, k ->
         my (label,t,keys,next) = tex_statement_count family ch sec th names nums appendix book series
         with_counters k(label) ch sec eq t fig tab path keys next appendix book series continuous parts
+    numbering::enclosing(), k ->
+        // A starred theorem does not step a counter. Its label sees
+        // the surrounding division, including a nested section number.
+        my owner = if sec > 0 or builtin::length path > 0:
+            my $n = section_number ch sec appendix book series
+            for component in path: &n = $n + "." + component.show
+            ("section",$n)
+        else if ch > 0: ("chapter",ordinal ch (appendix == "appendix-chapter"))
+        else if parts > 0: ("part",part_number parts)
+        else: ("","")
+        with_counters k(owner) ch sec eq th fig tab path names nums appendix book series continuous parts
     v -> v
 
 my field(s: str) = {
@@ -3848,7 +3869,16 @@ my span_number(part: span) =
 
 my write_heading(part: span) = {
     my n = span_number part
-    if not (part.target.name == ""): print_job::line: "anchor " + key part.target
+    if not (part.target.name == ""):
+        my (owner,number) = if part.target.family.starts_with "texstar-": numbering::enclosing() else: ("","")
+        if owner == "": print_job::line: "anchor " + key part.target
+        else:
+            my text = if part.font.english:
+                (if owner == "section": "Section " else if owner == "chapter": "Chapter " else: "Part ") + number
+            else: "第" + number + (if owner == "section": "節" else if owner == "chapter": "章" else: "部")
+            print_job::line: "ref-text " + text
+            print_job::line: "anchor " + key (cite owner part.target.name)
+            print_job::line: "end-tag " + number
     print_job::line: "heading " + field part.content + n
 }
 
@@ -4767,7 +4797,11 @@ my collect_numbers(doc: rows) =
                     &found = remember_number $found row.name n
         else if kind == any ["division","plain-division","heading","step-heading","numbered-caption"]:
             my n = span_number part
-            &found = remember_number $found part.target.name n
+            my value = if n == "" and part.target.family.starts_with "texstar-":
+                my (_,number) = numbering::enclosing()
+                number
+            else: n
+            &found = remember_number $found part.target.name value
         else if kind == "caption" and not (part.target.name == ""):
             &found = remember_number $found part.target.name (caption_number part.content)
         else if kind == "paper" or kind == "statement-end": counter_event part

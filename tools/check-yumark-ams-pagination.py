@@ -769,6 +769,166 @@ def segments(root, name, page=1):
     return edges
 
 
+def roundtrip_positions(root, yulang, tex, yu, minimum):
+    (root / "ref.tex").write_text(tex)
+    (root / "article.yu").write_text(yu)
+    for name in ("article.pdf", "returned.tex"):
+        run(root, yulang, "article.yu", "-o", name)
+    for name in ("ref.tex", "returned.tex"):
+        for _ in range(2):
+            run(root, "pdflatex", "-no-shell-escape", "-interaction=batchmode", "-halt-on-error", name)
+    trace = runpy.run_path(str(Path(__file__).with_name("tex-layout") / "ams_trace.py"))
+    rows = trace["pdf_rows"]
+    ref = rows(root / "ref.pdf")
+    for name in ("article.pdf", "returned.pdf"):
+        summary = trace["compare"](ref, rows(root / name), .2)
+        if summary["first"] or summary["compared"] < minimum:
+            raise ValueError((name, summary))
+    return (root / "returned.tex").read_text(), ref, trace
+
+
+def check_starred_labels(root, yulang):
+    # Unlike the printed heading, the label on a starred statement
+    # inherits the counter of the surrounding section or subsection.
+    tex = r"""\documentclass{amsart}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+\theoremstyle{definition}
+\newtheorem*{definition*}{Definition}
+\newtheorem{definition}{Definition}[section]
+\begin{document}
+See \Cref{first} and \Cref{late}.
+
+\section{Conventions}
+
+\begin{definition*}\label{first}
+Choose a scale.
+\end{definition*}
+
+\begin{definition}\label{second}
+Fix a point.
+\end{definition}
+
+Compare \cref{first} and \cref{second}. The first label is \ref{first}.
+
+\subsection{Subsets}
+
+\begin{definition*}\label{late}
+Choose a subset.
+\end{definition*}
+
+\section{Consequences}
+
+See \Cref{first}, \Cref{second}, and \Cref{late}. The last label is \ref{late}.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::print::*
+
+my free = newtheorem(style="definition", "Definition", "definition*", "unnumbered")
+my counted = newtheorem(style="definition", "Definition", "definition", "section")
+amsart(manuscript::get())
+
+...
+
+See \Cref:first; and \Cref:late;.
+
+# Conventions
+
+\free(ref="first"):
+    Choose a scale.
+
+\counted(ref="second"):
+    Fix a point.
+
+Compare \cref:first; and \cref:second;. The first label is \number_ref:first;.
+
+## Subsets
+
+\free(ref="late"):
+    Choose a subset.
+
+# Consequences
+
+See \Cref:first;, \Cref:second;, and \Cref:late;. The last label is \number_ref:late;.
+"""
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 220)
+    for command in (r"\newtheorem*{definition*}{Definition}", r"\begin{definition*}\label{first}",
+                    r"\newtheorem{definition}{Definition}[section]", r"\Cref{late}"):
+        if command not in returned:
+            raise ValueError(("starred label", command))
+    print("AMS starred statement and numbered sibling with forward references OK")
+
+
+def check_display_policy(root, yulang):
+    # The first equation overflows by 2.15pt after shrinking both
+    # medium spaces in each (x +/- b), including inside scripted pairs.
+    tex = r"""\documentclass[11pt]{amsart}
+\usepackage{mathtools}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+For fixed constants define
+\[
+G_{a,b}(x)\coloneqq a_+(x-b)_+^2-a_-(x+b)^2,\qquad
+ a_+\coloneqq\max\{a,0\},\quad a_-\coloneqq\max\{-a,0\}.
+\]
+The endpoints are fixed throughout.
+\[
+ (A+B)^2,\qquad (A-B)^2,\qquad (A+B)_i^2,\qquad X^2.
+\]
+The following row has no script at its right edge.
+\[
+ (A+B),\qquad (A-B),\qquad (A+B),\qquad X.
+\]
+The final comparison is unchanged.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::math::{*, inline, binom, dot, tfrac}
+amsart(size=11, manuscript::get())
+
+...
+
+For fixed constants define
+
+$$ G_(a,b)(x):=a_+(x-b)_+^2-a_-(x+b)^2,wide a_+:=limits("max")lr(brace.l a,0 brace.r),quad a_-:=limits("max")lr(brace.l -a,0 brace.r). $$
+
+The endpoints are fixed throughout.
+
+$$ (A+B)^2,wide (A-B)^2,wide (A+B)_i^2,wide X^2. $$
+
+The following row has no script at its right edge.
+
+$$ (A+B),wide (A-B),wide (A+B),wide X. $$
+
+The final comparison is unchanged.
+"""
+    _, ref, trace = roundtrip_positions(root, yulang, tex, yu, 165)
+    for options, keep in [('line_breaks="yumark"', True), ('display_breaks="yumark"', False),
+                          ('layout="yumark", display_breaks="tex", hyphen_patterns="ams"', True)]:
+        draft = yu.replace('size=11,', f'size=11, {options},')
+        (root / "option.yu").write_text(draft)
+        run(root, yulang, "option.yu", "-o", "option.pdf")
+        rows = trace["pdf_rows"](root / "option.pdf")
+        if keep:
+            result = trace["compare"](ref, rows, .2)
+            if result["first"]:
+                raise ValueError((options, result))
+        else:
+            def endpoint(pages):
+                return next(row["y"] for row in pages[0]["lines"] if row["key"].startswith("theendpoints"))
+            if endpoint(rows) - endpoint(ref) < 10:
+                raise ValueError(("missing display wrap", options))
+    print("AMS display policy, scripted factors and punctuation next to wide spaces OK")
+
+
 def check_dashes(root, yulang, *, forbid=False):
     # Here TeX selects an empty discretionary after each ligature. It
     # must not add a hyphen to the dash, even if the word spans pages.
@@ -1267,6 +1427,9 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             check(Path(tmp), Path(path).resolve(), 181, sections=True, custom=custom)
     if args.optical:
+        for case in (check_starred_labels, check_display_policy):
+            with tempfile.TemporaryDirectory() as tmp:
+                case(Path(tmp), Path(path).resolve())
         for forbid in (False, True):
             with tempfile.TemporaryDirectory() as tmp:
                 check_dashes(Path(tmp), Path(path).resolve(), forbid=forbid)
