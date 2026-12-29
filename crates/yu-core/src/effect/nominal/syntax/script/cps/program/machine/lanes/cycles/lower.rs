@@ -261,10 +261,32 @@ impl Tree<'_> {
                     let &[x, y] = args.slice(self.p) else {
                         return None;
                     };
-                    let (Val(INT, x), Val(INT, y)) = (read(f, x)?, read(f, y)?) else {
+                    let Val(INT, x) = read(f, x)? else {
                         return None;
                     };
-                    (dst, Val(INT, emit::divide(f, self.fail, kind, x, y)))
+                    let mask = if kind == real::IntegerDivision::Remainder {
+                        let constant = match y {
+                            Src::Small(d) => Some(i64::from(d)),
+                            Src::Const(i) => match self.constants.get(i as usize)? {
+                                V::Small(d) => Some(*d),
+                                _ => None,
+                            },
+                            _ => None,
+                        };
+                        constant.and_then(|d| remainder_mask(d, dst, self.p.code.get(pc + 1)?))
+                    } else {
+                        None
+                    };
+                    let value = if let Some(mask) = mask {
+                        let m = f.ins().iconst(I64, mask);
+                        f.ins().band(x, m)
+                    } else {
+                        let Val(INT, y) = read(f, y)? else {
+                            return None;
+                        };
+                        emit::divide(f, self.fail, kind, x, y)
+                    };
+                    (dst, Val(INT, value))
                 }
                 Instr::Cast(dst, x, id) => {
                     let value = read(f, x)?;
@@ -392,5 +414,24 @@ impl Tree<'_> {
             slots.push(value);
             pc += 1;
         }
+    }
+}
+
+// RemainderTest.zero. Keep the signed remainder if anything can read
+// it beyond the comparison. A distinct jump to the comparison gets
+// its own lowering, with the values that reach it on that path.
+pub(super) fn remainder_mask(d: i64, dst: u32, next: &Instr) -> Option<i64> {
+    let divisor = d.unsigned_abs();
+    if divisor <= 1 || !divisor.is_power_of_two() {
+        return None;
+    }
+    match *next {
+        Instr::Binary(out, Arithmetic::Eq, Src::Local(x) | Src::Take(x), Src::Small(0))
+        | Instr::Binary(out, Arithmetic::Eq, Src::Small(0), Src::Local(x) | Src::Take(x))
+            if out == dst && x == dst =>
+        {
+            Some((divisor - 1) as i64)
+        }
+        _ => None,
     }
 }

@@ -214,3 +214,55 @@ say: join(14,14)"#;
     );
     assert_eq!(out, b"start\n");
 }
+
+#[test]
+fn only_an_overwriting_zero_test_may_use_low_bits() {
+    use Arithmetic::Eq;
+    let mask = |d: i64, op| lower::remainder_mask(d, 3, &op);
+    let forward = Instr::Binary(3, Eq, Src::Local(3), Src::Small(0));
+    let reverse = Instr::Binary(3, Eq, Src::Small(0), Src::Take(3));
+    for d in [0, 1, -1, 3, -6, i64::MAX] {
+        assert_eq!(mask(d, forward), None);
+    }
+    assert_eq!(
+        mask(8, Instr::Binary(4, Eq, Src::Local(3), Src::Small(0))),
+        None
+    );
+    assert_eq!(
+        mask(8, Instr::Binary(3, Eq, Src::Local(2), Src::Small(0))),
+        None
+    );
+    assert_eq!(
+        mask(8, Instr::Binary(3, Eq, Src::Local(3), Src::Small(-1))),
+        None
+    );
+    for d in [2, 4, -8, 1i64 << 33, i64::MIN] {
+        let m = mask(d, forward).unwrap();
+        assert_eq!(mask(d, reverse), Some(m));
+        for x in (-65..=65).chain([i64::MIN, i64::MAX, d, d + 1]) {
+            assert_eq!(x & m == 0, x % d == 0, "{x} {d}");
+        }
+    }
+}
+
+#[test]
+fn branching_on_a_negative_multiple_preserves_signed_values() {
+    let src = r#"my walk(n:int,x:int):int =
+    if n == 0: x
+    else if std::int::mod x 8 == 0: walk(n-1,x+3)
+    else: walk(n-1,x+1)
+say: walk(2,-9)"#;
+    for target in [0, -1] {
+        let code = src.replace("8 == 0", &format!("8 == ({target})"));
+        let (mut cache, id) = warm(&code, &[Word::Int(0); 2]);
+        assert!(cache.0[0].code.is_some());
+        for x in (-40..=40).chain([i64::MIN, i64::MAX - 40]) {
+            let mut y = x;
+            for _ in 0..9 {
+                y += if y % 8 == target { 3 } else { 1 };
+            }
+            let result = cache.run(1024, id, &mut [9, x].map(Word::Int));
+            assert!(matches!(result,Some(Word::Int(z)) if z==y), "{x} {target}");
+        }
+    }
+}
