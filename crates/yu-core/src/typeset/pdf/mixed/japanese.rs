@@ -248,8 +248,8 @@ pub struct BlockStyle {
     pub(super) tag_zw: f32,
     front: Option<(u8, u8)>,
     author_columns: bool,
-    float_start: bool,
-    float_end: bool,
+    pub(super) float_start: bool,
+    pub(super) float_end: bool,
     float_here: bool,
     centered: bool,
     tied: bool,
@@ -550,6 +550,8 @@ impl Layout {
                     | "quotation"
                     | "sequence"
                     | "ams-indent"
+                    | "group"
+                    | "endgroup"
                     | "qed-line"
                     | "graph"
                     | "node"
@@ -1196,6 +1198,10 @@ impl Layout {
                     }
                     if p.article_ink {
                         style.italic = p.composition.italic;
+                        if style.centered && !p.article_skip.caption() && style.cell.is_none() {
+                            p.block.align = Alignment::Center;
+                            p.block.indent = 0;
+                        }
                     }
                     if p.slide_format.is_some() || p.article_ink {
                         style.side = style.side.or(p.composition.side);

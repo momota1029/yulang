@@ -218,13 +218,13 @@ our paragraph_group(tag: str, body: rows) =
     my begin = span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("group " + tag)}
     my finish = span {font:standard,kind:"statement-end",content:"",target:cite "layout" "endgroup"}
     rows {items:[begin] + body.items + [finish],}
-our float_block japanese kind {place = "", centered = true, wide = false} (d: _ -> [typography] rows) =
+our float_block grouped kind {place = "", centered = true, wide = false} (d: _ -> [typography] rows) =
     my body = fragment d
     if editor_latex:
         my name = if wide: kind + "*" else: kind
         my align = if centered: "centered" else: "plain"
         paragraph_group(name + " " + align + " " + place, body)
-    else if japanese:
+    else if grouped:
         my mode = if centered: "centered" else: "float"
         paragraph_group((if place == "H": "here "+mode else: mode), body)
     else: body
@@ -235,13 +235,15 @@ pub table_block = float_block false "table"
 // therefore updates forward references independently of theorem numbering.
 my labelled_caption kind name ref (body:rows) =
     my head = span {font:current(),kind:"heading",content:name,target:cite ("texdoc-"+kind) ref}
-    my sep = (paper {site:"",}).render_inline ": "
+    my sep = span {font:current(),kind:"text",content:": ",target:cite "caption-separator" ""}
     case body.items:
         [p,..rest] ->
             if editor_latex:
                 my start = span {font:p.font,kind:"paragraph",content:"",target:cite "layout" "caption"}
                 rows {items:[start,head] + rest,}
-            else: rows {items:[p,head] + sep.items + rest,}
+            else:
+                my start = span {font:p.font,kind:"paragraph",content:"caption-"+kind,target:p.target}
+                rows {items:[start,head,sep] + rest,}
         _ -> body
 my float_caption kind name {ref = "", numbered = true} (d: _ -> [typography] rows) =
     my body = caption_body(fragment d)

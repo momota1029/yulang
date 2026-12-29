@@ -2913,7 +2913,9 @@ our plain_caption(kind:str, japanese:bool, ref:str, body:rows) =
                 my tag = if editor_latex: "caption-star-"+kind else: "plain-caption"
                 my start = span {font:p.font,kind:"paragraph",content:"",target:cite "layout" tag}
                 rows {items:[start] + rest,}
-            else: body
+            else:
+                my start = span {font:p.font,kind:"paragraph",content:"plain-"+kind,target:p.target}
+                rows {items:[start] + rest,}
         _ -> body
 
 // A heading may contain an arbitrary inline phrase. Its numbering and
@@ -4483,8 +4485,10 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                 &continuation = run_in document.items i
             my front = kind == "paragraph" and part.content == "front"
             // Beamer measures the preceding line before selecting a display skip.
-            my statement = ams and (first.kind == "heading" or part.content == "proof")
-            my (before, closing) = if minor: (scaled leading 500, 0)
+            my caption = ams and kind == "paragraph" and part.content == any ["caption-figure","caption-table","plain-figure","plain-table"]
+            my statement = ams and not caption and (first.kind == "heading" or part.content == "proof")
+            my (before, closing) = if caption: (0, 0)
+                else if minor: (scaled leading 500, 0)
                 else if runin and not ams: (scaled part.font.size 1400, 0)
                 else if ams and division: (scaled leading 700, scaled leading 500)
                 else if statement and part.content == "proof": (6, 0)
@@ -4502,6 +4506,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                 if not ($after_statement == "") and not front and $after > 0:
                     print_job::line: "article-part after-" + $after_statement
                 if part.content == "proof": print_job::line "article-part proof"
+                else if caption: print_job::line: "article-part " + part.content
                 else if first.kind == "heading": print_job::line "article-part theorem"
                 else: article_role part first
             &after_statement = ""
@@ -4553,6 +4558,8 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             write_outline part document.items $headings gap english leading $tex_metrics
             &after = if ams: 32 else if builtin::length $headings > 0: 0 else: $after
         else if kind == "statement-end": ()
+        else if english and print_article and part.target.family == "caption-separator":
+            print_job::line "article-part caption-stop"
         else if english and print_article and part.target.family == "heading-option" and part.target.name == any ["space","stop"]:
             print_job::line: "article-part label-" + part.target.name
         else:

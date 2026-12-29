@@ -260,6 +260,16 @@ impl<'a> Article<'a> {
         fixed_space(p, 500, Some(Self::roman_quad(self.normal - 2)));
     }
 
+    pub fn caption_stop(&self, p: &mut Paragraph) {
+        let small_caps = if self.fonts.is_empty() { 0 } else { 5 };
+        p.styled_text(
+            ".",
+            small_caps,
+            Some(Self::physical_size(self.normal as f32)),
+        );
+        fixed_space(p, 500, Some(self.body_quad()));
+    }
+
     pub fn run_in(&mut self, p: &mut Paragraph) {
         self.role = "";
         fixed_space(p, 500, Some(self.body_quad()));
@@ -329,6 +339,8 @@ impl<'a> Article<'a> {
             "subsection" | "subsubsection" => ArticleSkip::Minor,
             "theorem" => ArticleSkip::Theorem,
             "proof" => ArticleSkip::Proof,
+            "caption-figure" | "plain-figure" => ArticleSkip::FigureCaption,
+            "caption-table" | "plain-table" => ArticleSkip::TableCaption,
             _ => ArticleSkip::Fixed,
         };
         p.line_pitch = std::num::NonZeroU32::new(match self.role {
@@ -340,6 +352,10 @@ impl<'a> Article<'a> {
             _ => 0,
         });
         match self.role {
+            "caption-figure" | "caption-table" | "plain-figure" | "plain-table" => {
+                p.block.align = Alignment::Justify;
+                p.block.indent = 0;
+            }
             "references" => {
                 p.block.align = Alignment::Center;
                 p.block.indent = 0;
@@ -602,6 +618,7 @@ impl<'a> Article<'a> {
                         }
                 })
             }
+            "caption-figure" | "caption-table" if p.byte_len() == 0 => 5,
             "section" | "references" | "address" | "contents" => 5,
             "subsection" => self.bold(size.unwrap_or(self.normal as f32 * PT)),
             _ if face == 1 => self.bold(size.unwrap_or(self.normal as f32 * PT)),

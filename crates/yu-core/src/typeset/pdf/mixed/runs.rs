@@ -748,6 +748,20 @@ pub(super) fn reflow<'a>(
     }
     let mut adjustments = Vec::new();
     let division_limit = division_limit(p, geo);
+    // amsart reserves 3pc on both sides except on a single centered
+    // line. Its TeX search temporarily returns both margins to the final
+    // line. Keep the original measure for the single-line result.
+    let caption_side = if p.article_skip.caption() {
+        let side = (36. * 72. / 72.27 / geo.scale).round() as u32;
+        if side.saturating_mul(2) < text_width.min(first) {
+            side
+        } else {
+            0
+        }
+    } else {
+        0
+    };
+    let caption_margin = 2 * caption_side;
     if geo.breaks.line_settings.explicit_hyphen == 10_000 || division_limit == 0 {
         super::glue::join(&mut pieces, |end| continues_word(&p.text, end));
     }
@@ -765,8 +779,9 @@ pub(super) fn reflow<'a>(
             &mut shaped.hyphens,
             em,
             &pieces,
-            first,
-            text_width,
+            first - caption_margin,
+            text_width - caption_margin,
+            caption_margin,
             geo.scale,
             geo.breaks.emergency_stretch
                 * geo.settings.size
@@ -778,6 +793,16 @@ pub(super) fn reflow<'a>(
         )
     } else {
         None
+    };
+    let (first, text_width) = if caption_side > 0
+        && horizontal.as_ref().map_or_else(
+            || g.position(g.items.len()) > u64::from(text_width) || p.text.contains('\n'),
+            |para| para.lines.len() > 1,
+        ) {
+        right += caption_side;
+        (first - caption_margin, text_width - caption_margin)
+    } else {
+        (first, text_width)
     };
     if horizontal.is_none() && p.article_ink && !p.inline_cuts.is_empty() {
         super::glue::english::fixed_formula_spaces(p, g, &mut pieces, em)?;
@@ -1026,7 +1051,8 @@ pub(super) fn reflow<'a>(
             } else {
                 match p.block.align {
                     Alignment::Justify
-                        if p.composition.plain_caption() && para.lines.len() == 1 =>
+                        if (p.composition.plain_caption() || p.article_skip.caption())
+                            && para.lines.len() == 1 =>
                     {
                         slack / 2.
                     }

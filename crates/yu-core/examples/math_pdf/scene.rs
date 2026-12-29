@@ -473,6 +473,13 @@ impl Scene {
                             .filter(|_| open)
                             .ok_or_else(|| fail("run-in heading outside paragraph"))?,
                     );
+                } else if role == "caption-stop" {
+                    class.caption_stop(
+                        paragraphs
+                            .last_mut()
+                            .filter(|_| open)
+                            .ok_or_else(|| fail("caption stop outside paragraph"))?,
+                    );
                 } else if let Some(spec) = role.strip_prefix("end-abstract ") {
                     let indent = spec
                         .parse()

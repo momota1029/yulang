@@ -340,6 +340,7 @@ struct Choice {
 
 #[derive(Clone, Copy)]
 struct Pass {
+    final_extra: u32,
     tolerance: f64,
     extra: f64,
     overhang: f64,
@@ -434,7 +435,8 @@ fn choose(
             }
             let mut total = metrics[b - 1].sum - start;
             total.width -= points[j].trim;
-            let slack = available - total.width;
+            let extra = if j == n { pass.final_extra } else { 0 };
+            let slack = available + f64::from(extra) - total.width;
             let slack = optics
                 .line(a, &points[j])
                 .map_or(slack, |m| m.shortfall(slack));
@@ -569,7 +571,7 @@ fn choose(
                 cost,
                 next: j,
                 ratio,
-                columns: total.at(ratio).round().clamp(0., room) as u32,
+                columns: total.at(ratio).round().clamp(0., room + f64::from(extra)) as u32,
             };
             if let Some(paths) = &mut paths {
                 paths.extend(i, fit, previous, split, line());
@@ -606,6 +608,7 @@ pub(in super::super) fn layout(
     pieces: &[Piece],
     first: u32,
     width: u32,
+    caption_margin: u32,
     scale: f32,
     emergency_stretch: f32,
     settings: LineSettings,
@@ -1181,14 +1184,29 @@ pub(in super::super) fn layout(
     // pass. A loose line from a later pass must not beat that solution.
     // Keep a shared budget for very wide pages and zero-width material.
     let mut checks = 2_000_000usize;
+    // \@floatboxreset centers the float (zero finalhyphendemerits)
+    // and its parbox uses \sloppy. Inside \@makecaption the text itself
+    // is justified. The negative kern affects only the final break.
+    let settings = if p.article_skip.caption() {
+        LineSettings {
+            final_hyphen: 0,
+            tolerance: 9999,
+            ..settings
+        }
+    } else {
+        settings
+    };
     let ordinary = |tolerance| Pass {
+        final_extra: caption_margin,
         tolerance,
         extra: 0.,
         overhang: 0.,
         add_hyphens: false,
     };
     let justify = article && p.block.align == Alignment::Justify;
-    let stretch = if tex_paragraph {
+    let stretch = if p.article_skip.caption() && !owners.is_empty() {
+        (3. * em(0) * f64::from(scale)) as f32
+    } else if tex_paragraph {
         emergency_stretch
     } else {
         p.composition.emergency_stretch
@@ -1214,6 +1232,7 @@ pub(in super::super) fn layout(
             ..ordinary(f64::from(settings.tolerance))
         }),
         (justify && (!any || japanese_text) && extra > 0.).then_some(Pass {
+            final_extra: caption_margin,
             tolerance: f64::from(settings.tolerance),
             add_hyphens: false,
             extra,
@@ -1221,7 +1240,7 @@ pub(in super::super) fn layout(
         }),
         Some(ordinary(f64::INFINITY)),
     ];
-    let choices = passes.into_iter().flatten().find_map(|pass| {
+    let mut choices = passes.into_iter().flatten().find_map(|pass| {
         if pass.add_hyphens
             && (!any && (extra > 0. || tex_paragraph) || japanese_text)
             && checks > 0
@@ -1271,6 +1290,44 @@ pub(in super::super) fn layout(
             &mut checks,
         )
     })?;
+    // Remove the temporary kern as the class does with \lastbox. When
+    // the caption spans lines, only the unboxed suffix is reflowed.
+    // Reuse its discretionaries and the paragraph's remaining budget.
+    let mut last = 0;
+    if caption_margin > 0 {
+        while choices[last].next + 1 < points.len() {
+            last = choices[last].next;
+        }
+        if last > 0 && (choices[last].columns > width || choices[last].ratio < 0.) {
+            let suffix = passes.into_iter().flatten().find_map(|pass| {
+                choose(
+                    &points[last..],
+                    &metrics,
+                    &optics,
+                    width,
+                    width,
+                    correction,
+                    p,
+                    Pass {
+                        final_extra: 0,
+                        ..pass
+                    },
+                    settings,
+                    division_limit,
+                    &mut checks,
+                )
+            })?;
+            for (to, mut from) in choices[last..].iter_mut().zip(suffix) {
+                from.next += last;
+                *to = from;
+            }
+        }
+    }
+    let first = if last == 0 {
+        first + caption_margin
+    } else {
+        first
+    };
     let mut lines = Vec::new();
     let mut pos = 0.;
     let mut i = 0;

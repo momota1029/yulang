@@ -191,6 +191,7 @@ mod tests {
             &pieces,
             room,
             room,
+            0,
             1.,
             0.,
             Default::default(),

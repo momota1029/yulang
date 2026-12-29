@@ -3,6 +3,70 @@
 //! skips without remeasuring a paragraph or moving any ink.
 use super::super::{ArticleSkip, NonZeroU32, Paragraph, Row, tex_pitch};
 
+// Protect a float as a unit only after measuring the complete box. An
+// oversized tabular must retain the page cuts chosen by the row builder.
+pub(super) fn keep_floats(
+    paragraphs: &[Paragraph],
+    rows: &mut [Row],
+    metrics: super::Metrics,
+) -> Result<(), super::Error> {
+    let mut first = None;
+    let mut standalone = false;
+    for i in 0..rows.len() {
+        let index = rows[i].paragraph;
+        let style = &paragraphs[index].composition;
+        if i == 0 || rows[i - 1].paragraph != index {
+            standalone =
+                first.is_none() && !style.float_start && paragraphs[index].article_skip.caption();
+            if style.float_start || standalone {
+                first = Some(i);
+            }
+        }
+        if (style.float_end || standalone)
+            && rows.get(i + 1).is_none_or(|next| next.paragraph != index)
+            && let Some(start) = first.take()
+        {
+            let group = &mut rows[start..=i];
+            super::chain(group, metrics.height, metrics.leading, metrics.gap)?;
+            let last = &group[group.len() - 1];
+            let height = last.baseline - group[0].baseline + group[0].up + last.down;
+            if height <= u64::from(metrics.height.get()) {
+                for row in &mut group[1..] {
+                    row.locked = true;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn an_oversized_float_keeps_the_tables_own_breaks() {
+    use super::super::tests::{n, row};
+    let mut ps: [Paragraph; 4] = std::array::from_fn(|_| Paragraph::default());
+    ps[0].composition.float_start = true;
+    ps[3].composition.float_end = true;
+    for (height, fits) in [(45, true), (44, false)] {
+        let mut rows: [Row; 4] = std::array::from_fn(|i| {
+            let mut r = row(7, 2);
+            r.paragraph = i;
+            r
+        });
+        rows[2].locked = true;
+        keep_floats(
+            &ps,
+            &mut rows,
+            super::Metrics {
+                height: n(height),
+                leading: n(12),
+                gap: 0,
+            },
+        )
+        .unwrap();
+        assert_eq!(rows.map(|r| r.locked), [false, fits, true, fits]);
+    }
+}
+
 // amsart places the author list 30pt below the title. The abstract
 // is a vtop, so the reference point 20pt below the preceding baseline
 // is its top. Its list topsep is one half of a medskip, at \Small.
@@ -54,6 +118,7 @@ impl Skips {
         paragraphs: &[Paragraph],
         rows: &mut [Row],
         leading: NonZeroU32,
+        clearance: u32,
         class_pitch: u64,
         displays: &[u8],
     ) -> Self {
@@ -150,6 +215,38 @@ impl Skips {
                 row.before = natural;
                 sum.plus += plus;
                 sum.minus += minus;
+            }
+            // In-flow AMS floats are vboxes. Do not insert a normal
+            // baseline between a caption and its object, or on entry to
+            // the box. The outside \intextsep is flexible on *each*
+            // side. The caption skip inside is a separate rigid length.
+            if previous != Some(row.paragraph)
+                && row
+                    .table
+                    .as_ref()
+                    .is_none_or(|cell| cell.first && !cell.continuation)
+            {
+                let prev = previous.map(|i| &paragraphs[i]);
+                let entered = p.composition.float_start;
+                let left = prev.is_some_and(|v| v.composition.float_end);
+                let after_caption =
+                    prev.is_some_and(|v| v.article_skip == ArticleSkip::TableCaption);
+                let caption = p.article_skip == ArticleSkip::FigureCaption;
+                if entered || left || caption || after_caption {
+                    let sides = u64::from(entered) + u64::from(left);
+                    let gaps = u64::from(caption) + u64::from(after_caption);
+                    row.before += tex_pitch(12_000) * (sides + gaps);
+                    sum.plus += tex_pitch(6_000) * sides;
+                    sum.minus += tex_pitch(4_000) * sides;
+                    if entered || caption || (after_caption && !left) {
+                        // chain() accounts for the minimum clearance
+                        // between ink boxes once. It is inside this skip.
+                        row.before = row.before.saturating_sub(u64::from(clearance));
+                        row.pitch = NonZeroU32::new(1);
+                    } else {
+                        row.before += depth;
+                    }
+                }
             }
             if let Some(i) = previous
                 && i != row.paragraph

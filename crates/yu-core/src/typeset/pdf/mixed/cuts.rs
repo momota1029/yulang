@@ -161,7 +161,15 @@ pub(super) fn place(
         if book.style == PageStyle::AmsArticle {
             let displays = display_skips(paragraphs, shaped, ranges, &mut rows[..n], body, leading);
             let class_pitch = super::tex_pitch((book.settings.size.round() as u64 + 2) * 1000);
-            glue = ams::Skips::measure(paragraphs, &mut rows[..n], leading, class_pitch, &displays);
+            glue = ams::Skips::measure(
+                paragraphs,
+                &mut rows[..n],
+                leading,
+                gap,
+                class_pitch,
+                &displays,
+            );
+            ams::keep_floats(paragraphs, &mut rows[..n], metrics)?;
         }
         let requests: Vec<_> = paragraphs[..body]
             .iter()

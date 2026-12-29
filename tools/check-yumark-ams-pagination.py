@@ -753,6 +753,56 @@ amsart(size=SIZE, manuscript::get())
     print(f"{size} pt colored credits and local line spacing (revised={revised}) OK")
 
 
+def check_captions(root, yulang, size):
+    # A short caption can be wider than the measure of a multi-line
+    # caption. Include both cases and consecutive figures to check skips.
+    captions = [
+        "A short caption.",
+        "A finite family of points in the ball and the segments connecting them to the centers "
+        "of the two smaller balls. The two vertical lines indicate the boundaries of the intervals.",
+        "The spacing before the rows depends on the table caption.",
+    ]
+    tex = r"""\documentclass[SIZEpt]{amsart}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+The first line.
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(size=SIZE, manuscript::get())
+
+...
+
+The first line.
+
+"""
+    for i, value in enumerate(captions):
+        kind, cmd = ("table", "tablecaption") if i == 2 else ("figure", "figcaption")
+        tex += (rf"\begin{{{kind}}}[htbp]\centering\caption{{{value}}}"
+                rf"\label{{item{i}}}\end{{{kind}}}" + "\n\n")
+        yu += (f'\\{kind}_block(place="htbp"):\n'
+               f'    \\{cmd}(ref="item{i}"):\n        {value}\n\n')
+    (root / "ref.tex").write_text(tex.replace("SIZE", str(size)) + "The last line.\n\\end{document}\n")
+    (root / "article.yu").write_text(yu.replace("SIZE", str(size)) + "The last line.\n")
+    for name in ("article.pdf", "returned.tex"):
+        run(root, yulang, "article.yu", "-o", name)
+    for name in ("ref.tex", "returned.tex"):
+        run(root, "pdflatex", "-no-shell-escape", "-interaction=batchmode", "-halt-on-error", name)
+    source = (root / "returned.tex").read_text()
+    if source.count(r"\caption{") != 3 or not all(rf"\label{{item{i}}}" in source for i in range(3)):
+        raise ValueError("missing structured float caption or label")
+    trace = runpy.run_path(str(Path(__file__).with_name("tex-layout") / "ams_trace.py"))
+    rows = trace["pdf_rows"]
+    ref = rows(root / "ref.pdf")
+    for name in ("article.pdf", "returned.pdf"):
+        summary = trace["compare"](ref, rows(root / name), .5)
+        if summary["first"] or summary["compared"] < 210:
+            raise ValueError((size, name, summary))
+    print(f"{size} pt AMS figure and table captions OK")
+
+
 def credit_rule(root, name):
     # This fixture has exactly one drawing. pdfTeX strokes a line and
     # Yumark fills a rectangle, so compare their physical centre lines.
@@ -995,6 +1045,8 @@ if __name__ == "__main__":
         for size in range(8, 13):
             with tempfile.TemporaryDirectory() as tmp:
                 check_tags(Path(tmp), Path(path).resolve(), size)
+            with tempfile.TemporaryDirectory() as tmp:
+                check_captions(Path(tmp), Path(path).resolve(), size)
         for size, lines in [(10, 1), (10, 3), (11, 3), (12, 3)]:
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 63, credit=lines, optical=size)
