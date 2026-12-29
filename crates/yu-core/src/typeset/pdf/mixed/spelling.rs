@@ -55,6 +55,7 @@ impl Paragraph {
         self.runs = out.runs;
         self.glues = out.glues;
         self.inline_cuts = out.inline_cuts;
+        self.line_gaps = out.line_gaps;
         self.slots = out.slots;
         self.colors = out.colors;
         self.references = out.references;
@@ -105,6 +106,13 @@ impl Paragraph {
             });
             out.text.push_str(&self.text[from..to]);
         }
+        // Vertical space belongs to the newline on its left. A source
+        // substitution immediately after the newline must not erase it.
+        for &(byte, gap) in &self.line_gaps {
+            if bytes.start < byte && byte <= bytes.end {
+                out.line_gaps.push((base + (byte - bytes.start), gap));
+            }
+        }
         // A gap belongs to a pair of adjacent math boxes. Keep it only
         // when both boxes survived in this fragment.
         for &space in &self.inline_cuts {
@@ -134,6 +142,22 @@ mod tests {
             up: 700,
             down: 150,
         }
+    }
+
+    #[test]
+    fn source_reveal_keeps_vertical_space_only_on_surviving_breaks() {
+        let mut p = Paragraph::default();
+        p.text("ab\n");
+        p.space_after_break(500).unwrap();
+        p.text("cd\n");
+        p.space_after_break(-1000).unwrap();
+        p.text("ef");
+        assert!(p.show_spelling(0..2, "題"));
+        assert_eq!(p.line_gaps, [(4, 500), (7, -1000)]);
+        assert!(p.show_spelling(4..7, "next"));
+        assert_eq!(p.line_gaps, [(4, 500)]);
+        assert!(p.show_spelling(0..p.byte_len(), "raw\nsource"));
+        assert!(p.line_gaps.is_empty());
     }
 
     #[test]
