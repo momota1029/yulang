@@ -265,7 +265,7 @@ pub tablecaption = float_caption "table" "Table "
 // Keep the title and the counter owner independent. A lemma can step the
 // theorem counter, and an introductory theorem may use its own A, B, ... .
 
-my words s = (paper {site:"",}).render_inline s
+my words(s: str) = (paper {site:"",}).render_inline s
 my flag = span {font:standard,kind:"statement-end",content:"",target:cite "heading-option" "title"}
 // The space before a note and the full stop after it belong to the
 // heading's face. Web and plain text readers keep the same words.
@@ -279,7 +279,7 @@ pub theorem_note(d: _ -> [typography] phrase) =
         my closing = with_body(words ")", 0)
         phrase {items:[flag,note_space] + opening.items + title.items + closing.items + [head_stop],}
     else: phrase {items:[flag] + (words " (").items + title.items + (words "). ").items,}
-my has_title parts =
+my has_title(parts: list span) =
     my $open = true
     my $found = false
     for p in parts:

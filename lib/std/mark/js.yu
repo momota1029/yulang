@@ -735,7 +735,7 @@ pub assertion(family: str, name: str, key: str, d: _ -> [typography] rows) =
 // Partially applying newtheorem declares a reusable environment. Passing
 // the same series to two declarations makes them share one live counter.
 my head_gap name = span {font:current(),kind:"statement-gap",content:name,target:cite "" ""}
-my head_text s = (paper {site:"",}).render_inline s
+my head_text(s: str) = (paper {site:"",}).render_inline s
 // Keep a run-in title and the following prose in one editable paragraph.
 // Only the page renderer needs the class mark and the full-width gap.
 my runin_title name {numbered = true, toc_title = "", bookmark = -1, bookmark_title = ""} (d: _ -> [typography] phrase) =
@@ -761,7 +761,7 @@ pub paragraph_title = runin_title "paragraph"
 pub subparagraph_title = runin_title "subparagraph"
 
 my head_flag name = span {font:standard,kind:"statement-end",content:"",target:cite "heading-option" name}
-my has_head_flag parts name =
+my has_head_flag(parts: list span, name: str) =
     my $open = true
     my $matched = false
     for p in parts:
