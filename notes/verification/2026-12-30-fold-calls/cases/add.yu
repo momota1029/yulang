@@ -1,0 +1,5 @@
+my more(n:int,a:int,b:int):int =
+    if n == 0: a
+    else: more(n-1,a+b,b)
+my step n = more(n,4,7)
+say: (0..<1031).fold 3: \s i -> s + step i
