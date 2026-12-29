@@ -217,6 +217,8 @@ impl Source<'_, '_> {
         if matches!(
             slots,
             Data::Record(None, _)
+                | Data::Symbol(Tag::Enum(_), _)
+                | Data::Variant(..)
                 | Data::Tuple(_)
                 | Data::List(_)
                 | Data::Columns(_)

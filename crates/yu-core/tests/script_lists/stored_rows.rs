@@ -241,3 +241,57 @@ for i in 1..<4:
         assert_eq!(run(&src).0, ["()", "([B::red 3], [B::red 2], [B::blue])"]);
     }
 }
+
+#[test]
+fn a_declared_read_supplies_its_owner_before_the_function_is_called() {
+    let lib = Prelude::standard().unwrap();
+    for (ty, value, pat, inferred) in [
+        ("B", "x", "B::red n", "B"),
+        ("list B", "x[0]", "B::red n", "list (B)"),
+        ("(B,int)", "x.0", "B::red n", "(B, int)"),
+        ("{b:B}", "x.b", "B::red n", "{b: B}"),
+        ("(opt B,int)", "x.0", "just (B::red n)", "(opt (B), int)"),
+        (
+            "list A",
+            "x[0]",
+            "just (just (B::red n))",
+            "list (opt (opt (B)))",
+        ),
+    ] {
+        let body = format!("pub read (x:{ty}) = case {value}: {pat} -> n, _ -> 0\n1");
+        let src = format!("{DECLARATIONS}\n{body}");
+        let (_, types) = lib.inspect_script(src.clone().into()).unwrap();
+        assert_eq!(
+            types,
+            [("read".into(), Some(format!("{inferred} -> int")))],
+            "{src}"
+        );
+        reject(&body.replace("B::red", "C::red"));
+    }
+}
+
+#[test]
+fn a_captured_array_keeps_constructor_demands_distinct_from_writes() {
+    for (name, ty, seed) in [
+        ("v", ":list (opt B)", "[]"),
+        ("v", ":array (opt B)", "[nil]"),
+        ("$v", ":list (opt B)", "[just (B::red 7)]"),
+        ("$v", "", "[just (B::red 7)]"),
+    ] {
+        let body = format!(
+            "my {name}{ty}={seed}\nmy read i = case {name}[i]: just (B::red n) -> n, _ -> 0\n1"
+        );
+        assert_eq!(run(&format!("{DECLARATIONS}\n{body}")).0, ["1"]);
+        reject(&body.replace("B::red n", "C::red n"));
+    }
+}
+
+#[test]
+fn a_record_argument_checks_the_owner_and_type_arguments_of_its_field() {
+    let src = r#"enum Item 'a=hit 'a|miss
+my read (v:{b:Item int})=case v.b: Item::hit n -> n, _ -> 0
+read {b:Item::hit 7,}"#;
+    assert_eq!(run(src).0, ["7"]);
+    let bad = src.replace("Item::hit 7", r#"Item::hit "bad""#);
+    assert!(compile(&bad).is_err());
+}

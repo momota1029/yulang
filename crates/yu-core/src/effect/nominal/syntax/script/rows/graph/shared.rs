@@ -53,6 +53,7 @@ enum Shape {
         head: Head,
         item: Id,
         demand: bool,
+        declared: bool,
         open_payload: bool,
     },
     Product {
@@ -138,9 +139,14 @@ impl Ports {
                 Shape::Variant {
                     head: head.clone(),
                     item: *item,
-                    demand: g.option_head(head) && g.enum_sites.get(&i) == Some(&false),
-                    open_payload: g.ports[i].item_origin == ItemOrigin::Construction
-                        && !g.leaf(*item),
+                    demand: g.enum_demand(i),
+                    declared: g.declared_variants.contains(&i),
+                    open_payload: g.option_head(head)
+                        && g.ports[i].item_origin == ItemOrigin::Construction
+                        && !g.leaf(*item)
+                        // A nested constructor pattern consumes the
+                        // present payload, even in a weak array.
+                        && !g.enum_demand(*item),
                 }
             } else if let Some(fields) = g.products.get(&i) {
                 ports.products.insert(i);
@@ -501,7 +507,13 @@ impl Captures {
             };
             if !compatible && !g.leaf(target) {
                 let witness = g.port();
-                g.flow(witness, target);
+                // A captured pattern reads the existing item. A
+                // captured producer sends a new value into the cell.
+                if matches!(shape, Shape::Variant { demand: true, .. }) {
+                    g.flow(target, witness);
+                } else {
+                    g.flow(witness, target);
+                }
                 target = witness;
             }
             match shape {
@@ -558,8 +570,12 @@ impl Captures {
                     head,
                     item: local,
                     demand,
+                    declared,
                     open_payload,
                 } => {
+                    if *declared {
+                        g.declared_variants.insert(target);
+                    }
                     let item = if let Some((_, item)) = g.variants.get(&target) {
                         *item
                     } else {

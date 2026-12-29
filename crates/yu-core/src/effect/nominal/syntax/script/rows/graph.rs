@@ -326,6 +326,9 @@ pub(super) struct Graph {
     outputs: Option<attached::OutputLayouts>,
     scalar_methods: attached::ScalarMethods,
     enum_sites: PortMap<bool>,
+    // A written enum fixes both the declaration demanded of incoming
+    // values and the one that every read supplies to a pattern.
+    declared_variants: PortSet,
     // Receiver, optional role key (absent for Fold), associated result.
     pub elements: Vec<(Id, Option<Selector>, Id)>,
     // Invariant contents of the reference, index, replacement.
@@ -1916,7 +1919,17 @@ impl Graph {
             .collect()
     }
 
+    fn enum_demand(&self, id: Id) -> bool {
+        self.enum_sites.get(&id) == Some(&false)
+            && self.variants.get(&id).is_some_and(|(head, _)| {
+                matches!(head.owner, Nominal::Enum(_) | Nominal::MultiEnum(_))
+            })
+    }
+
     pub fn annotate_variant(&mut self, id: Id, head: Head, item: Id) {
+        if matches!(head.owner, Nominal::Enum(_) | Nominal::MultiEnum(_)) {
+            self.declared_variants.insert(id);
+        }
         self.variants.insert(id, (head, item));
         self.enum_sites.insert(id, false);
     }

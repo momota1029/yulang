@@ -119,9 +119,9 @@ impl Column {
         {
             ColumnType::Nested(Rc::new(Payload::alias_product(&group, d)?))
         } else if let Some(d) = context.driver()
-            && d.closed_record_owner(shape).is_some()
+            && (d.closed_record_owner(shape).is_some() || d.enum_item_depth(shape) == Some(0))
         {
-            // An ordinary product may contain a declared structure.
+            // An ordinary product may contain a struct or enum.
             // Keep its annotation so the graph and the emitter both
             // check the owner, including inside a list element (§4.3).
             ColumnType::Nominal(shape.clone())

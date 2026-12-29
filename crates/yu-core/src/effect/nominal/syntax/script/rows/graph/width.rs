@@ -947,6 +947,42 @@ impl Graph {
 
     // §4.7b. Relate product and arrow bounds even when the undirected shape
     // equations fail before align_products can visit their children.
+    // A tuple parameter supplies its fixed positions even before the
+    // first call. Keep open record demands out of this seed set.
+    fn supplied_products(&self) -> impl Iterator<Item = Id> + '_ {
+        self.provided
+            .iter()
+            .chain(
+                self.declared_record_presence
+                    .keys()
+                    .filter(|&&i| self.item_product(i).is_some_and(product::tuple)),
+            )
+            .copied()
+    }
+
+    // DeclaredReads.same_owner. Demand a nominal owner at an incoming
+    // use and supply that same owner at every successful projection.
+    fn supplied_variants(&self) -> PortSet {
+        let mut supplied = self.declared_variants.clone();
+        for (&id, &provided) in &self.enum_sites {
+            if provided {
+                supplied.insert(id);
+            } else if self.ports[id].item_origin == ItemOrigin::Declaration {
+                // A captured element regains its declaration when the
+                // owning sequence is reopened. Each present payload of
+                // a declared option also supplies the next enum owner.
+                let mut i = id;
+                while let Some((head, item)) = self.variants.get(&i) {
+                    if !supplied.insert(i) || !self.option_head(head) {
+                        break;
+                    }
+                    i = *item;
+                }
+            }
+        }
+        supplied
+    }
+
     // Each new structured origin meets every outgoing edge, and a newly
     // decomposed edge meets every origin already known at its source.
     fn propagate_structured_demands(&self, after: &mut [Vec<Id>], invariant: bool) {
@@ -957,11 +993,10 @@ impl Graph {
                 work.push((i, i));
             }
         }
-        work.extend(self.provided.iter().map(|&i| (i, i)));
         work.extend(
-            self.enum_sites
-                .iter()
-                .filter_map(|(&i, &provided)| provided.then_some((i, i))),
+            self.supplied_products()
+                .chain(self.supplied_variants())
+                .map(|i| (i, i)),
         );
         // A failed alignment may precede resolve_elements, or interrupt
         // it after it identified a sequence receiver. Propagate producers
@@ -1220,21 +1255,12 @@ impl Graph {
         };
         // Retain the supplying port for diagnostics. Reachability is still
         // keyed only by shape and destination.
-        // A tuple parameter supplies a fixed arity even before the
-        // first call. Keep open record demands out of this seed set.
-        let mut work: Vec<_> = self
-            .provided
-            .iter()
-            .chain(
-                self.declared_record_presence
-                    .keys()
-                    .filter(|&&i| self.item_product(i).is_some_and(product::tuple)),
-            )
-            .map(|&i| (i, shape(i), i))
-            .collect();
-        work.extend(self.enum_sites.iter().filter_map(|(&i, &provided)| {
-            provided.then_some((i, Shape::Enum(self.variants[&i].0.owner), i))
-        }));
+        let mut work: Vec<_> = self.supplied_products().map(|i| (i, shape(i), i)).collect();
+        work.extend(
+            self.supplied_variants()
+                .into_iter()
+                .map(|i| (i, Shape::Enum(self.variants[&i].0.owner), i)),
+        );
         // Only actual list producers supply evidence. Alignment also
         // materializes list ports on e.g. a mixed union's scalar arm.
         work.extend(
