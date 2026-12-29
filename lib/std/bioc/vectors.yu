@@ -220,16 +220,69 @@ pub fold_runs initial f x =
     my lengths = x.run_lengths
     (0..<builtin::length values).fold initial: \acc i -> f acc values[i] lengths[i]
 
+// Alignment observes the endpoints and total size. Keep these
+// projections separate from values and lengths, as for fold_runs.
+role RunEnds 'c:
+    type column
+    our c.run_ends: column
+
+impl RunEnds integer_rle:
+    type column = array int
+    our c.run_ends = c.ends
+
+impl RunEnds numeric_rle:
+    type column = array int
+    our c.run_ends = c.ends
+
+impl RunEnds logical_rle:
+    type column = array int
+    our c.run_ends = c.ends
+
+impl RunEnds label_rle:
+    type column = array int
+    our c.run_ends = c.ends
+
+impl RunEnds ({ends:'v,..'r}):
+    type column = 'v
+    our c.run_ends = c.ends
+
+role RunSize 'c:
+    type column
+    our c.run_size: column
+
+impl RunSize integer_rle:
+    type column = int
+    our c.run_size = c.size
+
+impl RunSize numeric_rle:
+    type column = int
+    our c.run_size = c.size
+
+impl RunSize logical_rle:
+    type column = int
+    our c.run_size = c.size
+
+impl RunSize label_rle:
+    type column = int
+    our c.run_size = c.size
+
+impl RunSize ({size:'v,..'r}):
+    type column = 'v
+    our c.run_size = c.size
+
 // Bioc.Intervals.common_fragment. Move one or both cursors on each
 // step. The iteration bound depends on runs, never on decoded length.
 my aligned x y initial f =
-    if not (x.size == y.size): builtin::abort "bioc: unequal run vector lengths"
-    my steps = (builtin::length x.ends)+(builtin::length y.ends)
+    my size = x.run_size
+    my left = x.run_ends
+    my right = y.run_ends
+    if not (size == y.run_size): builtin::abort "bioc: unequal run vector lengths"
+    my steps = (builtin::length left)+(builtin::length right)
     my step (state,i,j,start) _ =
-        if start == x.size: (state,i,j,start)
+        if start == size: (state,i,j,start)
         else:
-            my a = x.ends[i]
-            my b = y.ends[j]
+            my a = left[i]
+            my b = right[j]
             my stop = if a < b: a else: b
             my p = if a == stop: i+1 else: i
             my q = if b == stop: j+1 else: j
@@ -238,7 +291,9 @@ my aligned x y initial f =
     out
 
 pub fold_run_pairs y initial f x =
-    aligned x y initial: \s i j n -> f s x.values[i] y.values[j] n
+    my xs = x.run_values
+    my ys = y.run_values
+    aligned x y initial: \s i j n -> f s xs[i] ys[j] n
 
 // Bioc.Intervals.decode_selection. Adjacent equal values can become
 // neighbors after selection, so coalesce while rebuilding the output.

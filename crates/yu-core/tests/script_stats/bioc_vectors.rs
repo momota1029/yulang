@@ -131,3 +131,21 @@ fold_runs [] (\s v n -> s+[(v,n)]) {values:["a","b"],lengths:[2,3],other:true}"#
         ["3", "4", "5", "6", r#"[("a", 2), ("b", 3)]"#]
     );
 }
+
+#[test]
+fn paired_folds_align_named_and_structural_columns_without_requiring_lengths() {
+    let program = r#"my x={values:["A","B"],ends:[2,3],size:3,extra:true}
+my y=logical_runs [false,true] [1,2]
+fold_run_pairs y [] (\s a b n -> s+[(a,b,n)]) x
+y.fold_run_pairs x [] (\s a b n -> s+[(a,b,n)])
+my z=runs [1,2] [2,1]
+z.fold_run_pairs (numeric_runs [8.0,9.0] [1,2]) [] (\s a b n -> s+[(a,b,n)])"#;
+    assert_eq!(
+        roots(&format!("{USE}{program}")),
+        [
+            r#"[("A", false, 1), ("A", true, 1), ("B", true, 1)]"#,
+            r#"[(false, "A", 1), (true, "A", 1), (true, "B", 1)]"#,
+            "[(1, 8.0, 1), (1, 9.0, 1), (2, 9.0, 1)]"
+        ]
+    );
+}
