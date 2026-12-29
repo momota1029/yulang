@@ -231,6 +231,16 @@ import Lean
 #print axioms Yulang.DisjointInputs.residual_iff
 #print axioms Yulang.DisjointInputs.later
 #print axioms Yulang.DisjointInputs.rejected
+#print axioms Yulang.ReturnedArguments.positive
+#print axioms Yulang.ReturnedArguments.width_iff
+#print axioms Yulang.ReturnedArguments.gather_append
+#print axioms Yulang.ReturnedArguments.undersupplied
+#print axioms Yulang.ReturnedArguments.saturated
+#print axioms Yulang.ReturnedArguments.resume_append
+#print axioms Yulang.ReturnedArguments.dispatch
+#print axioms Yulang.ReturnedArguments.inputs
+#print axioms Yulang.ReturnedArguments.Replay.check_iff
+#print axioms Yulang.ReturnedArguments.Replay.sound
 #print axioms Yulang.SequenceUpdates.initial
 #print axioms Yulang.SequenceUpdates.visible_iff
 #print axioms Yulang.SequenceUpdates.selected_iff
