@@ -1132,6 +1132,8 @@ impl Scheme {
             Some(t) => t.instantiate(g, &mut instance, &self.ty),
             None => instance.open(g, &self.ty, true),
         };
+        #[cfg(test)]
+        graph::source_probe::partial::opened(g, site, root);
         if let (Some(requests), Some(node)) = (&self.result_requirements, site) {
             for r in requests.iter() {
                 r.open(node, root, g, &mut instance);

@@ -36,7 +36,24 @@ impl Graph {
 
     pub(in super::super) fn set_container(&mut self, id: Id, ty: &Node) {
         if let Some(&item) = self.lists.get(&id) {
-            self.ports[item].item_origin = ItemOrigin::Declaration;
+            // SequenceHole.fresh_cap. A hole under option tags leaves
+            // the payload open. Keep each tag as a separate demand.
+            // A named type variable still identifies a shared center.
+            let mut payload = item;
+            for _ in 0..self.variants.len() {
+                let Some(child) = self.option_payload(payload) else {
+                    break;
+                };
+                payload = child;
+            }
+            if !self.unconstrained(payload)
+                || !ty.descendants().any(|node| {
+                    node.kind() == K::TypeExpression
+                        && super::super::super::product::open_argument(&node) == Some(None)
+                })
+            {
+                self.ports[item].item_origin = ItemOrigin::Declaration;
+            }
         }
         let kind = match identifier(ty).as_deref() {
             Ok("array") => Container::Array,

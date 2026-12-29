@@ -139,15 +139,30 @@ impl Graph {
         // supplies a lower bound, but does not fix the type of a weak
         // sibling unless a consumer actually needs that shape.
         if !self.shared.values.is_empty() && (!self.lists.is_empty() || !self.variants.is_empty()) {
-            let mut demanded = self.equality_path(shapes);
+            // Equality and an established annotation constrain every
+            // child. A use of opt _ demands only the option head.
+            let mut recursive = self.equality_path(shapes);
+            let mut heads = PortSet::default();
             for (&id, &provided) in self.list_sites.iter().chain(&self.enum_sites) {
                 if !provided && id < shapes.len() {
-                    demanded.insert(shapes.representative(id));
+                    if self
+                        .lists
+                        .get(&id)
+                        .is_some_and(|&it| self.ports[it].item_origin == ItemOrigin::Declaration)
+                        || self.ports[id].item_origin == ItemOrigin::Declaration
+                    {
+                        recursive.insert(shapes.representative(id));
+                    } else {
+                        heads.insert(shapes.representative(id));
+                    }
                 }
             }
             for (&key, &id) in &self.shared.values {
-                if demanded.contains(&shapes.representative(id)) {
+                let root = shapes.representative(id);
+                if recursive.contains(&root) {
                     self.shared.demanded.insert(key);
+                } else if heads.contains(&root) {
+                    self.shared.heads.insert(key);
                 }
             }
         }
@@ -183,7 +198,10 @@ impl Graph {
         shapes: &shape::Classes,
         expanded: Option<&[Id]>,
     ) -> bool {
-        let path = self.equality_path(shapes);
+        let mut path = self.equality_path(shapes);
+        for slot in &self.shared.heads {
+            path.insert(shapes.representative(self.shared.values[slot]));
+        }
         let Some(extra) = expanded else {
             return path
                 .iter()

@@ -1472,9 +1472,9 @@ impl Driver<'_> {
                 return Err(mismatch(site));
             }
             if let Ok(center) = lists::ungroup_element(item.clone()) {
-                // Invariance is checked by the two center flows. No
-                // scalar conversion represents the element type any.
-                if self.denotes_top(&center) {
+                // The two center flows check invariance. A hole keeps the
+                // inferred representation, including a scalar register.
+                if self.denotes_top(&center) || open_argument(&center) == Some(None) {
                     return Ok(arg);
                 }
                 if let Some(tags) = symbols::annotation(&center) {

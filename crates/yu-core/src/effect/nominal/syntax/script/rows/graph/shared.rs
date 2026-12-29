@@ -47,8 +47,14 @@ enum Shape {
         center: Id,
         kind: Container,
         fixed: bool,
+        demand: bool,
     },
-    Variant(Head, Id),
+    Variant {
+        head: Head,
+        item: Id,
+        demand: bool,
+        open_payload: bool,
+    },
     Product {
         fields: Product<Id>,
         required: BTreeSet<Field>,
@@ -124,10 +130,18 @@ impl Ports {
                     center,
                     kind,
                     fixed,
+                    demand: g.list_sites.get(&i) == Some(&false)
+                        || g.ports[center].item_origin == ItemOrigin::Declaration,
                 }
             } else if let Some((head, item)) = g.variants.get(&i) {
                 pending.push(*item);
-                Shape::Variant(head.clone(), *item)
+                Shape::Variant {
+                    head: head.clone(),
+                    item: *item,
+                    demand: g.option_head(head) && g.enum_sites.get(&i) == Some(&false),
+                    open_payload: g.ports[i].item_origin == ItemOrigin::Construction
+                        && !g.leaf(*item),
+                }
             } else if let Some(fields) = g.products.get(&i) {
                 ports.products.insert(i);
                 pending.extend(fields.values().copied());
@@ -317,7 +331,7 @@ impl Graph {
         self.weak_names.extend(ports.leaves);
         for (id, shape) in ports.shapes {
             match shape {
-                Shape::Variant(..) => {
+                Shape::Variant { .. } => {
                     self.enum_sites.entry(id).or_insert(true);
                 }
                 Shape::Product {
@@ -460,6 +474,7 @@ impl Captures {
         g.shared
             .demanded
             .extend(self.roots.demanded.iter().copied());
+        g.shared.heads.extend(self.roots.heads.iter().copied());
         // Reopen the captured element itself. A fresh output port would
         // keep only its lower bound, losing a declared row's invariant
         // presence on a list copy. Bare [] still receives fresh slots.
@@ -478,7 +493,7 @@ impl Captures {
                 Shape::List { kind, .. } => {
                     g.lists.contains_key(&target) && g.family(target).join(*kind).is_some()
                 }
-                Shape::Variant(head, _) => g
+                Shape::Variant { head, .. } => g
                     .variants
                     .get(&target)
                     .is_some_and(|(h, _)| h.owner == head.owner),
@@ -513,11 +528,12 @@ impl Captures {
                     center,
                     kind,
                     fixed,
+                    demand,
                 } => {
                     let item = g.lists.get(&target).copied().unwrap_or_else(|| g.port());
                     g.lists.insert(target, item);
-                    g.list_sites.insert(target, true);
-                    if instance.lists.contains_key(id) {
+                    g.list_sites.insert(target, !*demand);
+                    if *demand || instance.lists.contains_key(id) {
                         // ArrayVariance.reopen. Restore the producer's lower
                         // bound. Only a fixed row also supplies the reverse
                         // edge, independent of the order of the uses.
@@ -538,16 +554,31 @@ impl Captures {
                     instance.bind_child(g, *center, item);
                     instance.lists.insert(*center, item);
                 }
-                Shape::Variant(head, local) => {
+                Shape::Variant {
+                    head,
+                    item: local,
+                    demand,
+                    open_payload,
+                } => {
                     let item = if let Some((_, item)) = g.variants.get(&target) {
                         *item
                     } else {
                         let item = g.port();
                         g.variants.insert(target, (head.clone(), item));
-                        g.enum_sites.insert(target, true);
+                        g.enum_sites.insert(target, !*demand);
                         item
                     };
-                    instance.bind_child(g, *local, item);
+                    if *demand && *open_payload {
+                        // A captured just (a,b) under opt _ contributes a
+                        // lower bound. Reusing its product as the payload
+                        // would force late arguments to have that width.
+                        let lower = *instance.values.entry(*local).or_insert_with(|| g.port());
+                        if lower != item {
+                            g.structure_bound(item, lower);
+                        }
+                    } else {
+                        instance.bind_child(g, *local, item);
+                    }
                 }
                 Shape::Product {
                     fields,

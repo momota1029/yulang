@@ -878,20 +878,6 @@ impl Graph {
             })
     }
 
-    // The failed closure has one conflicting class. An unfinished
-    // nominal projection is not evidence of incompatible tuple widths.
-    fn conflicting_tuple_widths(&self, shapes: &shape::Classes) -> bool {
-        let mut first = None;
-        self.products.iter().any(|(&id, fields)| {
-            product::tuple(fields)
-                && matches!(shapes.head(id), shape::Shape::Conflict)
-                && (self.provided.contains(&id)
-                    || self.declared_record_presence.contains_key(&id)
-                    || self.ports[id].item_origin == ItemOrigin::Declaration)
-                && *first.get_or_insert(fields.len()) != fields.len()
-        })
-    }
-
     // §6.5. Competing construction bounds can still form a union.
     // A shared sequence with an established item must preserve its
     // fixed heads. Follow the fields of the declared view only.
@@ -907,10 +893,12 @@ impl Graph {
         let established = |item: Id| {
             let mut left = TREE_LIMIT;
             self.ports[item].item_origin == ItemOrigin::Declaration
+                || (self.enum_sites.get(&item) == Some(&false)
+                    && self.option_payload(item).is_some())
                 || self.pinned_item(item, 0, &mut left, &|_| None).is_some()
         };
         let mut todo = Vec::new();
-        if self.lists.len() > 1 && self.conflicting_tuple_widths(shapes) {
+        if self.lists.len() > 1 {
             todo = self.shared_centers(shapes, &established);
             todo.retain(|&item| established(item));
         }
@@ -942,6 +930,8 @@ impl Graph {
                 todo.push(child);
             } else if let Some((head, child)) = self.variants.get(&item)
                 && self.option_head(head)
+                && !(self.enum_sites.get(&item) == Some(&false)
+                    && self.ports[item].item_origin == ItemOrigin::Construction)
             {
                 todo.push(*child);
             }

@@ -1569,14 +1569,15 @@ impl Graph {
     fn shape_conflict(&mut self, partial: &mut shape::Classes) -> Option<bool> {
         partial.compress();
         if self.collection_conflict(partial, None)
-            || self.sequence_join_conflict(partial)
             || self.tuple_join_conflict(partial)
             || self.local_conflict()
         {
             return Some(false);
         }
+        // Prefer a directed mismatch, with its source location, to
+        // a conflict inferred only from the shared sequence center.
         self.product_error = self.product_conflict(self.pending.iter().copied());
-        self.product_error.as_ref().map(|_| false)
+        (self.product_error.is_some() || self.sequence_join_conflict(partial)).then_some(false)
     }
 
     fn align_with_cut(

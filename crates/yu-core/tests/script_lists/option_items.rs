@@ -327,3 +327,95 @@ fn mapped_options_preserve_nonempty_leaves_inside_nested_columns() {
         ["[opt::just [((1, 2), 0)], opt::just [(3, 1)]]"]
     );
 }
+
+#[test]
+fn a_sequence_hole_keeps_the_inferred_scalar_register() {
+    let src = r#"my xs:list _=[1,2]
+my names:array _=["ab","cd"]
+(xs[0]+3,names[1])"#;
+    assert_eq!(run(src).0, [r#"(4, "cd")"#]);
+    let src = r#"my $a:list _=[1,2]
+my old = $a
+&a[0]="changed"
+(old,$a)"#;
+    assert_eq!(run(src).0, ["()", r#"([1, 2], ["changed", 2])"#]);
+    let bad = "my xs:list _=1\nxs";
+    assert_eq!(
+        compile(bad).err().expect(bad).cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn a_partially_applied_append_keeps_the_option_demand_and_the_payload_bound() {
+    let head = "my f a x=a+[x]\nmy a:list (opt _)=[just (1,2)]\npub h=f a";
+    let lib = Prelude::standard().unwrap();
+    let (_, types) = lib.inspect_script(head.into()).unwrap();
+    assert_eq!(
+        types,
+        [(
+            "h".into(),
+            Some("opt 'a -> list (opt ('a | (int, int)))".into())
+        )]
+    );
+    assert_eq!(
+        run(&format!("{head}\nh (just 3)")).0,
+        ["[opt::just (1, 2), opt::just 3]"]
+    );
+    for bad in [
+        format!("{head}\nh (3,4)"),
+        format!("{}\nh (just 3)", head.replace("opt _", "opt (int,int)")),
+        "my f a x=
+    my _=a+[x]
+    7
+my a:array (opt int)=[just 1]
+my h=f a
+my unused()=h (just (1,2))
+1"
+        .into(),
+    ] {
+        assert_eq!(
+            compile(&bad).err().expect(&bad).cause,
+            Cause::InconsistentTypes,
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn fixed_items_must_agree_even_when_the_first_disagreement_is_a_tag() {
+    let lib = Prelude::standard().unwrap();
+    let head = "my a:list (opt int)=[just 1]\nmy b:list (int,int)=[(1,2)]";
+    for bad in [
+        format!("{head}\n[just a,just b]"),
+        format!("{head}\nmy f x y=x+y\nmy h=f b\nh a"),
+        "my a:list (opt int)=[]\nmy b:list (int,int)=[]\nif true: a else: b".into(),
+        "pub f(b:bool)(x:list {k:(int,int),m:int})(y:list {k:(opt int),m:int})=
+    my pick z=if b: x else: z
+    pick y
+0"
+        .into(),
+        "my x=[nil]+[nil]
+my a:list (opt _) = x
+my b:list (opt (list int)) = x
+my c:list (opt (opt int)) = x
+b"
+        .into(),
+    ] {
+        let error = lib.inspect_script(bad.clone().into()).err().expect(&bad);
+        assert!(
+            matches!(
+                error.cause,
+                Cause::InconsistentTypes
+                    | Cause::Branch(yu_core::recursive::branch::Error::Inconsistent)
+            ),
+            "{bad}: {error:?}"
+        );
+    }
+    let same = "my a:list (opt int)=[just 1]
+my b:list (opt int)=[just 2]
+my f x y=x+y
+my h=f a
+h b";
+    assert_eq!(run(same).0, ["[opt::just 1, opt::just 2]"]);
+}
