@@ -329,3 +329,50 @@ fn signed_quadratic_shifts_accept_non_unit_and_zero_seeds() {
         }
     }
 }
+
+#[test]
+fn prefix_and_period_match_unreduced_steps_on_both_sides_of_word_boundaries() {
+    for [x, y] in [
+        [0i64, 0],
+        [-7, 12],
+        [1, -3],
+        [i64::MIN, i64::MAX],
+        [0, i64::MIN],
+        [i64::MIN, 0],
+    ] {
+        let seed = [x, y];
+        for (a, b, sub) in [(1, 2, false), (2, 1, false), (1, 2, true), (2, 1, true)] {
+            let (mut prev, mut last) = (BigInt::from(x), BigInt::from(y));
+            for n in 2..=3100 {
+                let next = if !sub {
+                    &last + &prev
+                } else if a == 1 {
+                    &last - &prev
+                } else {
+                    &prev - &last
+                };
+                prev = last;
+                last = next;
+                if n < 201
+                    || matches!(n, 375..=377|511..=513|751..=753|1023..=1025|1503..=1505|3007..=3009)
+                {
+                    assert_eq!(power::at(a, b, sub, n, |i| seed[i]), last);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn periodic_shortcut_accounts_for_both_signs_of_every_intermediate() {
+    use super::term::Term;
+    for n in 512..524 {
+        let read = |seed: [i64; 2]| i64::long(Arithmetic::Sub, 1, 2, n, |i| seed[i]);
+        assert_eq!(read([-7, 12]), Some([-7, 12, 19, 7, -12, -19][n % 6]));
+        for seed in [[i64::MIN, 0], [0, i64::MIN], [i64::MAX, -1], [-1, i64::MAX]] {
+            assert_eq!(read(seed), None);
+        }
+        assert_eq!(i64::long(Arithmetic::Sub, 2, 1, n, |_| 1), None);
+        assert_eq!(i64::long(Arithmetic::Add, 1, 2, n, |_| 1), None);
+    }
+}

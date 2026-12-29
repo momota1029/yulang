@@ -27,6 +27,25 @@ impl Term for i64 {
             _ => unreachable!(),
         }
     }
+
+    fn long(
+        op: Arithmetic,
+        a: usize,
+        b: usize,
+        n: usize,
+        initial: impl Fn(usize) -> i64,
+    ) -> Option<Self> {
+        if op != Arithmetic::Sub || a != 1 || b != 2 {
+            return None;
+        }
+        let (x, y) = (initial(0), initial(1));
+        // The intermediate checked joins must all succeed as well:
+        // the six terms are ±x, ±y and ±(y-x).
+        if x == i64::MIN || y == i64::MIN || y.checked_sub(x)? == i64::MIN {
+            return None;
+        }
+        i64::try_from(power::periodic(n, x, y)).ok()
+    }
 }
 
 impl Term for BigInt {
@@ -49,7 +68,7 @@ impl Term for BigInt {
         initial: impl Fn(usize) -> i64,
     ) -> Option<Self> {
         let d = a.max(b);
-        if d > power::MAX_ORDER || n < 512 * d || op == Arithmetic::Mul {
+        if d > power::MAX_ORDER || (d > 2 && n < 512 * d) || op == Arithmetic::Mul {
             return None;
         }
         Some(power::at(a, b, op == Arithmetic::Sub, n, initial))
