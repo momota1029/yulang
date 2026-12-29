@@ -1,0 +1,16 @@
+long Yuami cold 12 1162.607 1161.012 22
+long Yuami edit 12 508.369 483.486 22
+long Yuami off 12 1133.044 1128.012 22
+long Yuami same 12 487.247 451.176 22
+math Yuami cold 12 970.905 968.603 3
+math Yuami edit 12 230.818 229.976 3
+math Yuami off 12 892.551 890.679 3
+math Yuami same 12 279.559 261.652 3
+paper Yuami cold 12 924.339 918.183 4
+paper Yuami edit 12 175.946 174.84 4
+paper Yuami off 12 822.29 820.193 4
+paper Yuami same 12 195.812 193.967 4
+short Yuami cold 12 894.456 893.131 1
+short Yuami edit 12 149.13 147.981 1
+short Yuami off 12 819.477 817.102 1
+short Yuami same 12 103.974 102.793 1
