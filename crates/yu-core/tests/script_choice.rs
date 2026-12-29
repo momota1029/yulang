@@ -839,3 +839,59 @@ case "no": ~"GET :x" | ~"POST :x" -> x, _ -> "miss"
 case ("GET names",4): (~"GET :x",n) -> (x,n), _ -> ("miss",0)"#;
     assert_eq!(run(src).0, [r#""users""#, r#""miss""#, r#"("names", 4)"#]);
 }
+
+#[test]
+fn scalar_cases_return_whole_constructors_in_the_callers_frame() {
+    let src = "my pick i=case {say i; i}:
+    0 -> nil
+    n if n>2 -> just (n+1)
+    _ -> just 4
+(pick 0,pick 1,pick 7)";
+    let (roots, out) = run(src);
+    assert_eq!(roots, ["(opt::nil, opt::just 4, opt::just 8)"]);
+    assert_eq!(out, "0\n1\n7\n");
+    let incomplete = "my pick i=case i:
+    0 -> nil
+    n if n>2 -> just (n+1)
+pick 0";
+    assert!(matches!(
+        compile(incomplete).err().unwrap().cause,
+        Cause::NonExhaustiveCase
+    ));
+    assert!(matches!(
+        compile(
+            "my pick i=case i: 0 -> nil, n -> just n
+my a:opt str=pick 1
+a"
+        )
+        .err()
+        .unwrap()
+        .cause,
+        Cause::InconsistentTypes
+    ));
+}
+
+#[test]
+fn scalar_cases_keep_the_declared_arity_of_each_result() {
+    for body in ["Pair::hit n (n+1)", "Pair::hit(n,n+1)"] {
+        let src = format!(
+            "enum Pair=hit int int|miss
+pub f x=case x:
+    1 -> Pair::miss
+    n -> {body}
+(f 1,f 2)"
+        );
+        let (_, types) = Prelude::standard()
+            .unwrap()
+            .inspect_script(src.clone().into())
+            .unwrap();
+        assert_eq!(types, [("f".to_owned(), Some("int -> Pair".to_owned()))]);
+        assert_eq!(run(&src).0, ["(Pair::miss, Pair::hit 2 3)"]);
+    }
+    assert_eq!(
+        run("my f (just:int)=case just: 0->just, n->just+n
+f 8")
+        .0,
+        ["16"]
+    );
+}
