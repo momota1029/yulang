@@ -223,14 +223,31 @@ pub rank(xs: list float) = (twice_ranks xs).map: \r -> 0.5*r
 our twice_ranks(xs: list float) =
     my ids = order xs
     my n = builtin::length ids
-    my $out = ids
-    my $start = 0
-    for i in 0..<n:
-        if i+1 == n or not (xs[ids[i]] == xs[ids[i+1]]):
-            my value = 2+$start+i
-            for j in $start..i: &out[ids[j]] = value
-            &start = i+1
-    $out
+    // Finite sorted endpoints can agree only for a single run.
+    if n > 0 and xs[ids[0]] == xs[ids[n-1]]:
+        my value = n+1
+        my $out = ids
+        for i in 0..<n: &out[i] = value
+        $out
+    else:
+        my $out = ids
+        // Store each run's first position at its original index. The
+        // reverse pass adds its last position there. A permutation visits
+        // every output cell exactly once per pass, even across ties.
+        my $start = 0
+        for i in 0..<n:
+            my k = ids[i]
+            &start = if i > 0 and not (xs[k] == xs[ids[i-1]]): i else: $start
+            &out[k] = $start
+        // Finishing the first item of a run exposes the preceding end.
+        my $end = n-1
+        for i in 0..<n:
+            my j = n-1-i
+            my k = ids[j]
+            my first = $out[k]
+            &out[k] = 2+first+$end
+            &end = if j == first: j-1 else: $end
+        $out
 
 pub frequencies(xs: list float) =
     my values = sorted xs

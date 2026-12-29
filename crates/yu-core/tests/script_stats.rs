@@ -271,6 +271,41 @@ fn stable_merges_preserve_ties_across_complete_and_partial_runs() {
 }
 
 #[test]
+fn stable_prefixes_and_ranks_keep_each_original_position() {
+    let mut source = String::from("use std::stats::*\n");
+    let mut expected = Vec::new();
+    let mut cases = vec![
+        vec![],
+        vec![3.0],
+        vec![0.0, -0.0, 0.0, -0.0],
+        vec![-2.0, -2.0, 0.0, -0.0, 1.0, 2.0, 2.0],
+        vec![1.0, 5.0, 3.0, 2.0, 1.0],
+    ];
+    for split in [1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33] {
+        let mut xs: Vec<_> = (0..split).map(|i| (i / 3) as f64).collect();
+        xs.extend([-1.0, 3.0, 0.0, 2.0, 3.0]);
+        cases.push(xs);
+    }
+    for (k, xs) in cases.iter().enumerate() {
+        let mut ids: Vec<_> = (0..xs.len()).collect();
+        ids.sort_by(|&i, &j| xs[i].partial_cmp(&xs[j]).unwrap());
+        let ranks: Vec<_> = xs
+            .iter()
+            .map(|x| {
+                let less = xs.iter().filter(|&y| y < x).count();
+                let equal = xs.iter().filter(|&y| y == x).count();
+                less as f64 + (equal + 1) as f64 / 2.0
+            })
+            .collect();
+        source.push_str(&format!(
+            "my v{k}:array float = {xs:?}\norder v{k}\nrank v{k}\nv{k}\n"
+        ));
+        expected.extend([format!("{ids:?}"), format!("{ranks:?}"), format!("{xs:?}")]);
+    }
+    assert_eq!(roots(&source), expected);
+}
+
+#[test]
 fn binary64_compensation_centering_and_scaling() {
     close(
         r#"use std::stats::*
@@ -599,6 +634,8 @@ fn rejects_invalid_inputs_before_recycling_or_dropping_observations() {
         ("", "quantile 1.1 [1,2]", "probability outside"),
         ("", "weighted_mean [1,-1] [1,2]", "negative weight"),
         ("", "sorted [0.0/0.0]", "expected finite"),
+        ("", "order [0,1,1.0/0.0]", "expected finite"),
+        ("", "rank [0,0.0/0.0,0]", "expected finite"),
         ("::dist", "pnorm 0 0 1", "positive parameter"),
         ("::dist", "qt 4 1", "quantile needs"),
         (
