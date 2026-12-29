@@ -9,16 +9,22 @@ thread_local! {
     static REPORTS: RefCell<Option<Reports>> = const { RefCell::new(None) };
 }
 
-pub(super) fn layout(shape: &RowShape) -> Option<String> {
-    Some(match shape {
-        RowShape::Leaf => ".leaf".into(),
-        RowShape::Opt(x) => format!("(.unary .opt {})", layout(x)?),
-        RowShape::List(x) => format!("(.unary .rows {})", layout(x)?),
-        RowShape::Tuple(xs) if xs.len() == 2 => {
-            format!("(.pair {} {})", layout(&xs[0])?, layout(&xs[1])?)
-        }
-        _ => return None,
-    })
+impl RowShape {
+    pub(in super::super::super::super) fn packet_report(&self) -> Option<String> {
+        Some(match self {
+            RowShape::Leaf => ".leaf".into(),
+            RowShape::Opt(x) => format!("(.unary .opt {})", x.packet_report()?),
+            RowShape::List(x) => format!("(.unary .rows {})", x.packet_report()?),
+            RowShape::Tuple(xs) if xs.len() == 2 => {
+                format!(
+                    "(.pair {} {})",
+                    xs[0].packet_report()?,
+                    xs[1].packet_report()?
+                )
+            }
+            _ => return None,
+        })
+    }
 }
 
 fn sample(d: &Driver<'_>, v: &Data, site: &Node) -> Option<String> {
@@ -65,7 +71,10 @@ pub(super) fn observe(d: &Driver<'_>, v: &Data, site: &Node, chosen: Option<&Row
         }
         let output = match chosen {
             None => None,
-            Some(t) => Some(layout(t).expect("packet layout for a supported sample")),
+            Some(t) => Some(
+                t.packet_report()
+                    .expect("packet layout for a supported sample"),
+            ),
         };
         reports.insert((s, output));
     });

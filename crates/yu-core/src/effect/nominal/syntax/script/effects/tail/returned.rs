@@ -37,7 +37,10 @@ impl Driver<'_> {
         let unit = matches!(&arg, Data::Tuple(t) if t.is_empty());
         let product = !unit
             && (self.effects.fresh.contains_key(&root) || linked)
-            && matches!(arg, Data::Tuple(_) | Data::Record(..));
+            && matches!(
+                arg,
+                Data::Tuple(_) | Data::Record(..) | Data::Columns(_) | Data::Symbol(..)
+            );
         if !unit
             && !product
             && !matches!(
@@ -113,12 +116,21 @@ impl Driver<'_> {
                 _ => self.snapshot(&arg, site)?,
             }
         };
-        let product_result = self
-            .effects
-            .returns
-            .result_tuple(root, arity)
-            .map(|size| self.tuple_result(size, site))
-            .transpose()?;
+        let mut product_result = None;
+        if let Some(signature) = self.effects.returns.signature(root, arity) {
+            let args = match &arg {
+                Data::Tuple(items) if arity > 1 => items.as_ref(),
+                _ => std::slice::from_ref(&arg),
+            };
+            if let Some(staging) = signature.result_slots(self, args, site)? {
+                let recipe = Rc::from([self.recipe(staging.clone(), site)?]);
+                product_result = Some(products::Return::Product {
+                    recipe,
+                    staging,
+                    packet: true,
+                });
+            }
+        }
         let mut local = scope.body.clone();
         let entry = self.steps.len() + 1;
         local.visible.push(entry - 1);

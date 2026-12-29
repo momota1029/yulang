@@ -22,7 +22,7 @@ impl Driver<'_> {
             let (Data::Sequence(slot), Data::Columns(cols)) = (source, output) else {
                 unreachable!()
             };
-            let Some(shape) = packets::layout(&cols.shape) else {
+            let Some(shape) = cols.shape.packet_report() else {
                 return;
             };
             let mut lengths = Vec::new();

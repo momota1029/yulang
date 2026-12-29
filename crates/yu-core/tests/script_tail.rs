@@ -648,3 +648,60 @@ my h=f 2";
         .unwrap();
     assert!(matches!(error.cause, Cause::Unhandled(_)));
 }
+
+#[test]
+fn returned_identities_specialize_the_nonscalar_result_at_each_call() {
+    let src = r"my f (n:int)=
+    if n==0: (\x -> x)
+    else:
+        my lower=f (n-1)
+        \x -> lower x
+(f 3 (1,2),f 2 [1,2,3],f 1 true)";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["((1, 2), [1, 2, 3], true)"]
+    );
+}
+
+#[test]
+fn a_partial_reader_returns_nested_data_from_the_selected_argument() {
+    let src = r"my f (n:int)=
+    if n==0: (\seed x -> [just x,nil])
+    else:
+        my lower=f (n-1)
+        \seed x -> lower seed x
+my reader=f 3 99
+reader {say 1; (2,3)}";
+    let mut out = Vec::new();
+    let results = compile(src).run(&mut out, 128).unwrap();
+    assert_eq!(out, b"1\n");
+    assert_eq!(results, ["[opt::just (2, 3), opt::nil]"]);
+}
+
+#[test]
+fn a_predecessor_can_return_several_values_before_its_caller_returns() {
+    let src = r"my f (n:int)=
+    if n==0: (\x -> (x,x+1))
+    else:
+        my lower=f(n-1)
+        my (l,r)=lower n
+        \x -> (r,l+x)
+my h=f 3
+h 4";
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["(5, 7)"]);
+}
+
+#[test]
+fn a_predecessor_returning_unit_performs_its_effect_once() {
+    let src = r"my f (n:int)=
+    if n==0: (\x -> {say x; ()})
+    else:
+        my lower=f(n-1)
+        lower n
+        \x -> {say n; ()}
+my h=f 2
+h 3";
+    let mut out = Vec::new();
+    assert_eq!(compile(src).run(&mut out, 128).unwrap(), ["()"]);
+    assert_eq!(out, b"1\n1\n2\n");
+}
