@@ -148,6 +148,13 @@ pub need_lines({exact=false,fill=false}, n:int) =
     my name = "need-lines "+mode+" "+n.show
     rows {items:[span {font:current(),kind:"statement-end",content:"",target:cite "layout" name}],}
 
+// Change only the sheet containing this request. Lines follow changes
+// to the document's leading. Points are physical TeX points.
+pub enlarge_page({lines=0.0, points=0.0, compact=false}) =
+    my mode = if compact: "compact" else: "normal"
+    my name = "enlarge-page "+mode+" "+lines.show+" "+points.show
+    rows {items:[span {font:current(),kind:"statement-end",content:"",target:cite "layout" name}],}
+
 // A figure in the text follows the current column. The natural aspect
 // ratio comes from the sibling file, including after an image is replaced.
 // Relative height follows the text area when margins or page size change.

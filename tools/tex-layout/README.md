@@ -59,6 +59,9 @@ The first observation applies to every bounded interval.
   段組み・jsclasses・スライドにはそれぞれ専用の処理がある。
 * どちらも標準では、英単語の自動分綴や複合語のハイフン直後でページを分けない。
   `hyphen_pages=true` で許可できる。明示した改ページは維持する。
+* `use std::mark::print::*` を読み込み、本文の段落の間に `\enlarge_page(lines=2)` と書くと、
+  そのページだけ2行多く入る。`\enlarge_page(points=-3)` は3 TeX ポイント分短くする。
+  1段組で使え、次のページで元の高さに戻る。`compact=true` は `\enlargethispage*` に対応する。
 
 ### 長い別行数式と英語の分綴辞書
 

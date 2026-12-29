@@ -316,6 +316,13 @@ and `\Needspace` respectively. Use `fill=true` for `\Needspace*`. The count is
 an integer from 1 through 1024. In one-sided Japanese classes the first page
 after `\titlepage:` is numbered 1.
 
+`\enlarge_page(lines=2)` adds two lines to the text area on the current page.
+`\enlarge_page(points=-3)` shortens it by three TeX points. Line counts follow
+the body leading. TeX export writes `\enlargethispage{2\baselineskip}` and
+`\enlargethispage{-3pt}` respectively. Set `compact=true` to shrink flexible
+vertical space with the starred form. The native renderer applies these changes
+to single-column text and limits extensions to the bottom margin.
+
 `\graphic(width=80, "chart.png")` places a figure from the manuscript directory
 within 80% of the column width. The native renderer accepts PNG, JPEG and
 single-page PDF files. The `points` and `height` options take PDF points.

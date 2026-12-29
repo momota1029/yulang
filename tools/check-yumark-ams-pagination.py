@@ -944,6 +944,39 @@ See \bib("one") and \bib_at("two", "Part 2") for the details.
             raise ValueError((name, text))
 
 
+def check_page_height(root, yulang, amount, unit, compact):
+    # Place the request well inside the first page. Subsequent sheets
+    # retain the ordinary height even after the first break moves.
+    tex = r"""\documentclass[10pt]{amsart}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::print::*
+amsart(manuscript::get())
+
+...
+
+"""
+    dim = r"\baselineskip" if unit == "lines" else "pt"
+    cmd = r"\enlargethispage" + ("*" if compact else "") + "{" + amount + dim + "}"
+    for i in range(98):
+        if i == 16:
+            tex += cmd + "\n"
+            mode = "compact=true, " if compact else ""
+            yu += f"\\enlarge_page({mode}{unit}={amount})\n\n"
+        line = f"Sample line number {i}.\n\n"
+        tex += line
+        yu += line
+    tex += "\\end{document}\n"
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 1200)
+    if cmd not in returned:
+        raise ValueError(f"Lost page adjustment {cmd}")
+
+
 def check_appendix_contents(root, yulang):
     tex = r"""\documentclass{amsart}
 \pdfpagewidth=\paperwidth
@@ -2008,6 +2041,10 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             check(Path(tmp), Path(path).resolve(), 181, sections=True, custom=custom)
     if args.optical:
+        for amount, unit, compact in [("2", "lines", False), ("10", "points", False),
+                                      ("-1.5", "lines", True)]:
+            with tempfile.TemporaryDirectory() as tmp:
+                check_page_height(Path(tmp), Path(path).resolve(), amount, unit, compact)
         for size in range(8, 13):
             for lmodern in (False, True):
                 with tempfile.TemporaryDirectory() as tmp:

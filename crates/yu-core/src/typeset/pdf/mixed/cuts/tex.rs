@@ -49,7 +49,7 @@ fn penalty(rows: &[Row], ps: &[Paragraph], first: usize, end: usize, ams: bool) 
         | ArticleSkip::Minor
         | ArticleSkip::Contents
         | ArticleSkip::TocEntry => -300,
-        ArticleSkip::Theorem | ArticleSkip::Proof => -51,
+        ArticleSkip::Theorem | ArticleSkip::Proof | ArticleSkip::BibliographyItem => -51,
         _ if p.heading.is_some() => -300,
         _ if matches!(p.article_after, ArticleSkip::Theorem | ArticleSkip::Proof) => -51,
         _ if p.article_list.is_some() && p.item.is_some()
@@ -101,9 +101,15 @@ pub(in super::super) fn paginate(
             budget = budget.checked_sub(1)?;
             let last = &rows[end - 1];
             let notes = insertion(rows, first, last);
-            let goal = height.checked_sub(notes);
-            let total =
-                top + (last.baseline - start.baseline) + (last.down - allowed_depth(last, style));
+            let goal = glue.goals.sheet(height, first, end).0.checked_sub(notes);
+            let tail = if end == rows.len() && glue.closing > 0 {
+                // The final vertical skip transfers the full preceding
+                // depth into page_total before the eject penalty.
+                last.down + glue.closing
+            } else {
+                last.down - allowed_depth(last, style)
+            };
+            let total = top + (last.baseline - start.baseline) + tail;
             // A need-lines request can end this sheet, but never
             // reserves space above the first row of the next one.
             let mut forced = end == stop;

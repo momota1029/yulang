@@ -51,7 +51,12 @@ pub(super) struct Plan {
 const AMS: PageStyle = PageStyle::AmsArticle;
 
 impl Plan {
-    fn measure(&self, rows: &mut [Row], ps: &[Paragraph]) -> Result<Skips, Error> {
+    fn measure(
+        &self,
+        rows: &mut [Row],
+        ps: &[Paragraph],
+        goals: super::Goals,
+    ) -> Result<Skips, Error> {
         let m = self.metrics;
         rows[0].baseline = 0;
         let glue = Skips::measure(
@@ -61,6 +66,7 @@ impl Plan {
             self.class_pitch,
             &self.displays,
             self.lengths,
+            goals,
         );
         chain(rows, m.height, m.leading, m.gap)?;
         Ok(glue)
@@ -88,7 +94,7 @@ impl Plan {
             r.note_rule.0 = r.note_rule.0.saturating_sub(start as u32);
             probe.push(r);
         }
-        let glue = self.measure(&mut probe, ps).ok()?;
+        let glue = self.measure(&mut probe, ps, Default::default()).ok()?;
         let layout = tex::paginate(
             &probe,
             ps,
@@ -227,7 +233,14 @@ impl Plan {
             // A tall box can leave less room below it than was available
             // on the previous sheet. Look into one more page for text.
             let limit = end + layout.lines.get(page + 1).copied().unwrap_or(0) as usize;
-            let shift = self.candidate(rows, ps, requests, start, at..end, limit);
+            // A page adjustment is a vertical insertion at its source
+            // position. A probe without the box may not move it across
+            // the page boundary along with the float.
+            let shift = if glue.goals.between(start, limit) {
+                None
+            } else {
+                self.candidate(rows, ps, requests, start, at..end, limit)
+            };
             page += 1;
             start = at;
             at = end;
@@ -254,7 +267,7 @@ impl Plan {
                 trial[first].locked |= first != top;
                 first += span.len();
             }
-            let next_glue = self.measure(&mut trial, ps)?;
+            let next_glue = self.measure(&mut trial, ps, glue.goals.clone())?;
             let next = tex::paginate(&trial, ps, height, AMS, &boundaries, requests, &next_glue);
             if let Some(next) = next.filter(|p| p.lines.len() <= layout.lines.len()) {
                 shift.place(&mut self.original);

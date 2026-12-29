@@ -2429,6 +2429,7 @@ mod tests {
                 u64::from(lead.get()),
                 &[0; 5],
                 Default::default(),
+                Default::default(),
             );
             cuts::chain(&mut rows, n(500_000), lead, 0).unwrap();
             let [title, author, first, last, section, body] = rows.map(|r| r.baseline);
@@ -2552,6 +2553,7 @@ mod tests {
             lead,
             &[0; 4],
             Default::default(),
+            Default::default(),
         );
         assert_eq!(
             rows.clone().map(|r| r.before),
@@ -2576,6 +2578,7 @@ mod tests {
             tex_pitch(10_000),
             &[0; 4],
             Default::default(),
+            Default::default(),
         );
         assert_eq!(rows[1].before, tex_pitch(12_500).div_ceil(2));
     }
@@ -2595,6 +2598,7 @@ mod tests {
             12_000,
             &[0, 1, 1, 0],
             Default::default(),
+            Default::default(),
         );
         cuts::chain(&mut rows, n(60_000), n(12_000), 0).unwrap();
         let before = rows.clone().map(|r| r.baseline);
@@ -2604,6 +2608,82 @@ mod tests {
             rows.map(|r| r.baseline),
             [0, before[1] + 2_000, before[2] + 4_000, before[3] + 4_000]
         );
+    }
+
+    #[test]
+    fn ams_first_statement_has_only_the_fixed_section_skip() {
+        use cuts::ams::Skips;
+        for (kind, before) in [(ArticleSkip::Theorem, 8_000), (ArticleSkip::Proof, 6_000)] {
+            let ps = [
+                Paragraph {
+                    article_skip: ArticleSkip::Section,
+                    keep_next: true,
+                    ..Paragraph::default()
+                },
+                Paragraph {
+                    article_skip: kind,
+                    ..Paragraph::default()
+                },
+            ];
+            let mut rows = [row(1, 2), row(1, 2)];
+            rows[1].paragraph = 1;
+            rows[1].before = before;
+            // Leading can be changed independently of \linespacing.
+            let glue = Skips::measure(
+                &ps,
+                &mut rows,
+                n(15_600),
+                12_000,
+                &[0; 2],
+                Default::default(),
+                Default::default(),
+            );
+            assert_eq!(rows[1].before, 6_000);
+            assert_eq!(glue.cost(0, 2, 10_001, 10_000, true), u64::MAX);
+            rows[1].baseline = 21_600;
+            glue.fit(&mut rows, 0, 26_000, false);
+            assert_eq!(rows[1].baseline, 21_600);
+        }
+    }
+
+    #[test]
+    fn ams_last_section_reserves_its_depth_and_trailing_skip() {
+        let ps = [
+            Paragraph::default(),
+            Paragraph {
+                article_skip: ArticleSkip::Section,
+                keep_next: true,
+                ..Paragraph::default()
+            },
+        ];
+        let mut rows = [row(7_000, 2_000), row(7_000, 2_000)];
+        rows[1].paragraph = 1;
+        rows[1].baseline = 20_000;
+        let glue = cuts::ams::Skips::measure(
+            &ps,
+            &mut rows,
+            n(12_000),
+            12_000,
+            &[0; 2],
+            Default::default(),
+            Default::default(),
+        );
+        let cuts = |height| {
+            cuts::tex::paginate(
+                &rows,
+                &ps,
+                height,
+                book::PageStyle::AmsArticle,
+                &[],
+                &[],
+                &glue,
+            )
+            .unwrap()
+            .lines
+        };
+        let full = super::tex_pitch(10_000) + 20_000 + 2_000 + 6_000;
+        assert_eq!(cuts(full), [2]);
+        assert_eq!(cuts(full - 1), [1, 1]);
     }
 
     #[test]
@@ -2630,6 +2710,7 @@ mod tests {
             n(12_000),
             12_000,
             &[0; 4],
+            Default::default(),
             Default::default(),
         );
         cuts::chain(&mut rows, n(60_000), n(12_000), 0).unwrap();

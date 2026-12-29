@@ -1232,6 +1232,7 @@ impl PageStyle {
         shaped: &[Shaped],
         height: NonZeroU32,
         penalties: super::super::book::ParagraphPenalties,
+        goals: &super::super::cuts::Goals,
     ) -> Result<Vec<Region>, Error> {
         let capacity = u64::from(height.get());
         let em = self.em;
@@ -1297,6 +1298,7 @@ impl PageStyle {
                     |end: usize| self.xe == 0 && rows[end - 1].note_rule.0 as usize > start;
                 let foot_shrink = mp(0.2 * em);
                 for end in start + 1..=stop {
+                    let capacity = goals.sheet(capacity, start, end).0;
                     let at = end - 1;
                     let mut skip = 0;
                     if at == start && a.glyphs.start == 0 && self.xe == 0 && !self.custom {
@@ -1735,7 +1737,12 @@ impl PageStyle {
                 if last == start {
                     return Err(typeset::Error::NoPagination.into());
                 }
-                let need = (used(last) + break_depth).saturating_sub(capacity);
+                let (capacity, compact) = goals.sheet(capacity, start, last);
+                let need = if compact {
+                    spare[..last - start].iter().sum()
+                } else {
+                    (used(last) + break_depth).saturating_sub(capacity)
+                };
                 let insertion_shrink = if has_notes(last) { foot_shrink } else { 0 };
                 #[cfg(feature = "layout-trace")]
                 if layout_trace::japanese() {

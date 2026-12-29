@@ -189,6 +189,21 @@ def check_pages(root, tool, setting, penalty, first_page, lead=8, club=150, wido
         raise ValueError((setting, tex, yu, exported))
 
 
+def check_local_height(root, tool):
+    rows = [f"第{i}段落。" for i in range(1, 25)]
+    rows.insert(4, r"\enlarge_page(lines=2)")
+    body = "\n\n".join(rows)
+    source = YU.replace("@", "2").replace("BODY", body)
+    source = source.replace("width=83,", 'width=83, height=50.2, folio="none",')
+    raw = body.replace(r"\enlarge_page(lines=2)", r"\enlargethispage{2\baselineskip}")
+    original = TEX.replace("@", "2").replace("BODY", raw).replace("bottom=25mm", "height=50.2mm")
+    original = original.replace(r"\begin{document}", "\\begin{document}\n\\pagestyle{empty}")
+    tex, yu, exported = typeset(root, tool, source, original)
+    counts = [sum(page == i for page, _, _ in yu) for i in range(3)]
+    if counts[0] != counts[1] + 2 or r"\enlargethispage{2\baselineskip}" not in exported:
+        raise ValueError((counts, tex, yu))
+
+
 def check_heading_list(root, tool, upright):
     tex, yu = HEAD_LIST_TEX, HEAD_LIST_YU
     label = r"(\alph*)"
@@ -429,6 +444,8 @@ def main():
         with TemporaryDirectory() as folder:
             check_pages(Path(folder), str(Path(tool).resolve()), f"broken_penalty={penalty},",
                         penalty, count, lead, club, widow)
+    with TemporaryDirectory() as folder:
+        check_local_height(Path(folder), str(Path(tool).resolve()))
     for upright in (False, True):
         with TemporaryDirectory() as folder:
             check_heading_list(Path(folder), str(Path(tool).resolve()), upright)

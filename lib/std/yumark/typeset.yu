@@ -4313,7 +4313,7 @@ my point_paragraph_end(items: list span, start: int) =
                 last
             if p.target.name == "callout body" or builtin::str_starts_with p.target.name "callout begin listing ": next
             my (split,tag,_) = builtin::str_partition p.target.name " "
-            if p.target.name == "noindent" or (split and tag == any ["pane","body","need-lines","bookmark","heading-bookmark","local-heading"]): next
+            if p.target.name == "noindent" or (split and tag == any ["pane","body","need-lines","enlarge-page","bookmark","heading-bookmark","local-heading"]): next
         if $found and p.kind == "paragraph": &end = i
         last
     $end
@@ -4337,7 +4337,7 @@ my pending_title(items: list span, start: int) =
             if p.kind == "caption" and p.target.family == "texpoint": next
             if p.kind == "statement-end" and p.target.family == "layout":
                 my (_,name,_) = builtin::str_partition p.target.name " "
-                if p.target.name == "noindent" or name == any ["need-lines","body"]: next
+                if p.target.name == "noindent" or name == any ["need-lines","enlarge-page","body"]: next
             if p.kind == "paragraph" and p.target.family == "" and p.content == "":
                 if point_paragraph_end items j > j: next
                 my part = first_item items j

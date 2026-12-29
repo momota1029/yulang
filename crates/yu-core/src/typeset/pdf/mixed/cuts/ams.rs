@@ -126,6 +126,8 @@ struct Flex {
 #[derive(Default)]
 pub(in super::super) struct Skips {
     sums: Vec<Flex>,
+    pub(super) closing: u64,
+    pub(super) goals: super::Goals,
 }
 
 impl Skips {
@@ -140,6 +142,7 @@ impl Skips {
         class_pitch: u64,
         displays: &[u8],
         floats: FloatSettings,
+        goals: super::Goals,
     ) -> Self {
         let lead = u64::from(leading.get());
         let medium = 7 * lead / 20;
@@ -163,6 +166,7 @@ impl Skips {
         let mut outer_depth = None;
         let mut at_top = false;
         let mut tabular = false;
+        let count = rows.len();
         let mut rows = rows.iter_mut().peekable();
         while let Some(row) = rows.next() {
             // A placement trial may have changed the neighboring box.
@@ -185,6 +189,17 @@ impl Skips {
                     ArticleSkip::Proof => (proof, 6_000),
                     _ => ((0, 0, 0), 0),
                 };
+                // At \if@nobreak, amsart's deferred theorem head and
+                // LaTeX's first \item (also in proof) use \@nbitem.
+                // There is no new \topsep. The section's fixed skip
+                // survives even if the theorem glue has the same width.
+                let at = count - rows.len() - 1;
+                let insertion = at > 0 && goals.between(at - 1, at);
+                let after_head = !insertion
+                    && previous.is_some_and(|i| {
+                        let head = &paragraphs[i];
+                        head.keep_next && head.article_skip == ArticleSkip::Section
+                    });
                 let incoming = match p.article_skip {
                     // The contents have their own heading and final
                     // \addvspace, and a zero skip between entries.
@@ -208,12 +223,17 @@ impl Skips {
                     ArticleSkip::Minor if before == half.max(rounded) => {
                         (class_pitch.div_ceil(2), 7 * class_pitch / 10, 0)
                     }
+                    ArticleSkip::Theorem | ArticleSkip::Proof
+                        if after_head && before <= half.max(6_000) =>
+                    {
+                        (class_pitch / 2, 0, 0)
+                    }
                     ArticleSkip::Theorem if before == half.max(rounded) => theorem,
                     ArticleSkip::Proof if before == 6_000.max(rounded) => proof,
                     _ if display != 0 && p.article_summary => (before, 0, 0),
                     _ if display != 0 => (before, display * medium, 0),
                     ArticleSkip::Fixed if before == rounded => outgoing,
-                    ArticleSkip::Fixed
+                    ArticleSkip::Fixed | ArticleSkip::BibliographyItem
                         if before == half
                             && previous.is_some_and(|i| {
                                 paragraphs[i].article_skip == ArticleSkip::Section
@@ -223,17 +243,27 @@ impl Skips {
                     }
                     _ => (before, 0, 0),
                 };
-                let mut skip = if outgoing.0 > 0 && outgoing.0 >= incoming.0 {
-                    outgoing
-                } else {
-                    incoming
-                };
+                // An \enlargethispage insertion hides the previous
+                // \lastskip. The next \addvspace must retain both gaps.
+                let mut skip =
+                    if insertion && outgoing.0 != 0 && p.article_skip == ArticleSkip::Section {
+                        (
+                            outgoing.0 + incoming.0,
+                            outgoing.1 + incoming.1,
+                            outgoing.2 + incoming.2,
+                        )
+                    } else if outgoing.0 > 0 && outgoing.0 >= incoming.0 {
+                        outgoing
+                    } else {
+                        incoming
+                    };
                 if let Some(list) = previous.and_then(|i| paragraphs[i].article_list.as_ref())
                     && list.after.0 > skip.0
                 {
                     skip = (list.after.0, list.after.1, 0);
                 }
                 if let Some(list) = &p.article_list
+                    && !after_head
                     && list.before.0 > skip.0
                 {
                     skip = (list.before.0, list.before.1, 0);
@@ -383,7 +413,22 @@ impl Skips {
             previous = Some(row.paragraph);
             depth = row.down;
         }
-        Self { sums }
+        // With no following paragraph \@xsect still inserts its
+        // half-\linespacing skip before the final forced page break.
+        let closing = match previous.map(|i| &paragraphs[i]) {
+            Some(p) if p.article_skip == ArticleSkip::Section => class_pitch / 2,
+            // The bibliography ends a list at \footnotesize. Its
+            // \topsep is .175 of that size's actual baseline skip.
+            Some(p) if p.article_skip == ArticleSkip::BibliographyItem => {
+                7 * u64::from(p.line_pitch.unwrap_or(leading).get()) / 40
+            }
+            _ => 0,
+        };
+        Self {
+            sums,
+            closing,
+            goals,
+        }
     }
 
     // The gap above the first line is discarded at a page break.

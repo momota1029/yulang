@@ -731,6 +731,14 @@ impl Scene {
                 bookmarks.start(&paragraphs, spec).map_err(fail)?;
             } else if line == "layout end-bookmark" {
                 bookmarks.end(&paragraphs).map_err(fail)?;
+            } else if let Some(spec) = line.strip_prefix("layout enlarge-page ") {
+                let change = yu_core::typeset::pdf::mixed::book::PageAdjustment::parse(spec)
+                    .map_err(fail)?;
+                let book = scene
+                    .book
+                    .as_mut()
+                    .ok_or_else(|| fail("missing page settings"))?;
+                book.page_adjustments.push((paragraphs.len(), change));
             } else if let Some(spec) = line.strip_prefix("layout ") {
                 if let Some(class) = spec.strip_prefix("js-v1 class=") {
                     let depth = if class.starts_with("book ") || class.starts_with("report ") {

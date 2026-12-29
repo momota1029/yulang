@@ -4,6 +4,43 @@
 pub use super::super::words::Patterns as HyphenPatterns;
 use super::{Error, Settings};
 
+/// A signed change to one page goal, before the next paragraph.
+/// Keep the two units separate until the current baseline is known.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageAdjustment {
+    pub compact: bool,
+    pub lines: f32,
+    pub points: f32,
+}
+
+impl PageAdjustment {
+    pub fn parse(spec: &str) -> Result<Self, &'static str> {
+        let mut words = spec.split_ascii_whitespace();
+        let compact = match words.next() {
+            Some("normal") => false,
+            Some("compact") => true,
+            _ => return Err("invalid page adjustment mode"),
+        };
+        let mut length = |bound| {
+            words
+                .next()
+                .and_then(|s| s.parse::<f32>().ok())
+                .filter(|n| n.abs() <= bound)
+                .ok_or("invalid page adjustment")
+        };
+        let lines = length(1024.)?;
+        let points = length(8191.)?;
+        if words.next().is_some() {
+            return Err("extra page adjustment fields");
+        }
+        Ok(Self {
+            compact,
+            lines,
+            points,
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Columns {
     pub start: usize,
@@ -367,6 +404,7 @@ impl BreakPolicy {
 }
 
 pub struct Book {
+    pub page_adjustments: Vec<(usize, PageAdjustment)>,
     pub floats: FloatSettings,
     pub composition: Option<super::japanese::PageStyle>,
     pub slide_guide: Option<String>,
@@ -425,6 +463,7 @@ impl Book {
                 .map_or(Head::Off, Head::Fixed)
         };
         Self {
+            page_adjustments: Vec::new(),
             composition: None,
             floats: FloatSettings::default(),
             slide_guide: None,

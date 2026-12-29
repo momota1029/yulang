@@ -5,6 +5,8 @@ use super::{Error, NonZeroU32, Paragraph, Row, pagination, runs::Shaped, typeset
 use std::ops::Range;
 pub(super) mod ams;
 mod floats;
+mod goals;
+pub(super) use goals::Goals;
 pub(super) mod tex;
 
 #[derive(Clone, Copy)]
@@ -135,6 +137,7 @@ pub(super) fn place(
         super::multicol::compose(&mut rows[..n], paragraphs, shaped, metrics, book)?;
     }
     let policy = book.policy();
+    let goals = Goals::new(book, &ranges[..body], paragraphs, leading);
     let regions = if let Some(style) = &book.composition {
         style.paginate(
             &mut rows[..n],
@@ -142,6 +145,7 @@ pub(super) fn place(
             shaped,
             height,
             policy.paragraphs.unwrap_or(ParagraphPenalties::LATEX),
+            &goals,
         )?
     } else if let Some(c) = columns {
         let front = ranges.get(c.start).map_or(n, |r| r.start);
@@ -176,6 +180,7 @@ pub(super) fn place(
                 class_pitch,
                 &displays,
                 book.floats,
+                goals,
             );
             ams::keep_floats(paragraphs, &mut rows[..n], metrics)?;
             if let Some(original) = original {
@@ -187,6 +192,8 @@ pub(super) fn place(
                     lengths: book.floats,
                 });
             }
+        } else {
+            glue.goals = goals;
         }
         let requests: Vec<_> = paragraphs[..body]
             .iter()
@@ -301,6 +308,7 @@ pub(super) fn place(
             }
         }
         let forced = b == n || paragraphs[rows[b].paragraph].composition.starts_page();
+        let (bottom, compact) = glue.goals.sheet(region.bottom, a, b);
         let final_note = if !attached.is_empty() && region.bottom == u64::from(height.get()) {
             attached[a..b]
                 .iter()
@@ -310,21 +318,32 @@ pub(super) fn place(
         } else {
             None
         };
-        let margin = (book.bottom.max(0.) * 1000.) as u64;
+        let extension = bottom.saturating_sub(u64::from(height.get()));
+        let margin = ((book.bottom.max(0.) * 1000.) as u64).saturating_sub(extension);
         let depth = final_note
             .map_or(0, |style| style.final_depth())
             .min(margin);
         let ragged = book.policy().ragged_bottom;
         if !glue.is_empty() {
-            let bottom = region.bottom - insertion(rows, a, &rows[b - 1]);
+            let bottom = bottom - insertion(rows, a, &rows[b - 1]);
             let mut room = bottom - y + tex::allowed_depth(&rows[b - 1], book.style);
+            let closing = if b == n && policy.pages == BreakAlgorithm::Tex {
+                glue.closing
+            } else {
+                0
+            };
+            if closing != 0 {
+                let used = rows[b - 1].baseline - base + rows[b - 1].down;
+                let minimum = used.saturating_sub(glue.flex(a, b).1);
+                room = (bottom - y).saturating_sub(closing).max(minimum);
+            }
             if let Some(style) = final_note {
                 // \skip\footins contributes 11pt of the total stretch.
                 // Let it take its share between the last line and the
                 // rule, without stretching the lines of a footnote.
                 let used = rows[b - 1].baseline - base + rows[b - 1].down;
                 let (plus, minus) = glue.flex(a, b);
-                let available = (bottom - y + depth).saturating_sub(style.rule_height());
+                let available = (bottom - y + depth).saturating_sub(style.rule_height() + closing);
                 room = if available > used {
                     used + (available - used) * plus / (plus + super::tex_pitch(11_000))
                 } else {
@@ -343,6 +362,10 @@ pub(super) fn place(
                 && final_note.is_none()
                 && rows[b - 1].table.is_none()
                 && rows[b - 1].baseline - base + rows[b - 1].down > bottom - y + glue.flex(a, b).1;
+            if compact {
+                let used = rows[b - 1].baseline - base + rows[b - 1].down;
+                room = used.saturating_sub(glue.flex(a, b).1);
+            }
             glue.fit(&mut rows[a..b], a, room, (forced && !before_fill) || ragged);
         }
         for row in &mut rows[a..b] {
@@ -371,7 +394,7 @@ pub(super) fn place(
         }
         if !attached.is_empty() {
             let last = &rows[b - 1];
-            let mut top = region.bottom + depth - (last.extra - prefix(rows, a));
+            let mut top = bottom + depth - (last.extra - prefix(rows, a));
             if let Some(style) = final_note
                 && book.style == PageStyle::AmsArticle
             {
@@ -656,6 +679,12 @@ fn with_starts(
     if style == PageStyle::AmsArticle && super::layout_trace::enabled() {
         super::layout_trace::record(serde_json::json!({"kind":"page-search","method":"yumark"}));
     }
+    // The suffix search expects one height for all candidates. Charge
+    // each page the difference from the largest possible frame, so
+    // the cost is still the square of its actual remaining space.
+    let normal = u64::from(height.get());
+    let height = glue.goals.maximum(height);
+    let frame = u64::from(height.get());
     // Each page starts a fresh baseline chain. Subtraction cancels the
     // distance across the cut, including any clearance for tall boxes.
     let used = |i: usize, j: usize| {
@@ -685,7 +714,8 @@ fn with_starts(
                 + insertion(rows, i, b)
                 + repeat
         };
-        let used = height_to(b);
+        let goal = glue.goals.sheet(normal, i, j).0;
+        let used = height_to(b).saturating_add(frame - goal);
         // Only a reservation strictly inside this candidate can rule it
         // out. The requested block may always begin a fresh page. Honor a
         // conditional cut at the end like an explicit one in the cost model.
@@ -696,7 +726,8 @@ fn with_starts(
                 if at > j {
                     break;
                 }
-                if height_to(&rows[at - 1]).saturating_add(room) > u64::from(height.get()) {
+                if height_to(&rows[at - 1]).saturating_add(room) > glue.goals.sheet(normal, i, at).0
+                {
                     if at < j {
                         return u64::MAX;
                     }

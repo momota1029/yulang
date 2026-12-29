@@ -247,7 +247,8 @@ pub(super) fn points_only(mut spans: &[Span<'_>]) -> bool {
                     && (p.name == "noindent"
                         || p.name.starts_with("pane ")
                         || p.name.starts_with("body ")
-                        || p.name.starts_with("need-lines "));
+                        || p.name.starts_with("need-lines ")
+                        || p.name.starts_with("enlarge-page "));
             }
             _ => return false,
         }
@@ -270,6 +271,23 @@ pub(super) fn layout_marker(
         "next" => out.push_str("\n\\newpage\n"),
         "clear" => out.push_str("\n\\clearpage\n"),
         "noindent" => *noindent = true,
+        _ if name.starts_with("enlarge-page ") => {
+            let change = yu_core::typeset::pdf::mixed::book::PageAdjustment::parse(
+                &name["enlarge-page ".len()..],
+            )?;
+            let star = if change.compact { "*" } else { "" };
+            if change.lines != 0. {
+                writeln!(
+                    out,
+                    "\n\\enlargethispage{star}{{{}\\baselineskip}}",
+                    change.lines
+                )
+                .unwrap();
+            }
+            if change.points != 0. || change.lines == 0. {
+                writeln!(out, "\n\\enlargethispage{star}{{{}pt}}", change.points).unwrap();
+            }
+        }
         "smallskip" | "medskip" | "bigskip" => writeln!(out, "\n\\par\\{name}").unwrap(),
         _ if name.starts_with("need-lines ") => {
             let (mode, n) = yu_core::typeset::pdf::mixed::japanese::imported::line_request(
