@@ -2897,6 +2897,12 @@ run_cmd do
 #print axioms Yulang.FoldChoice.fold_store
 #print axioms Yulang.FoldChoice.fold_private
 #print axioms Yulang.FoldChoice.tagged_private
+#print axioms Yulang.MappedChoice.deliver_iff
+#print axioms Yulang.MappedChoice.family_iff
+#print axioms Yulang.MappedChoice.read_collect
+#print axioms Yulang.MappedChoice.observe_map
+#print axioms Yulang.MappedChoice.independent
+#print axioms Yulang.MappedChoice.positions_iff
 #print axioms Yulang.FoldBounds.step_iff
 #print axioms Yulang.FoldBounds.fits_iff
 #print axioms Yulang.FoldBounds.interval_iff
