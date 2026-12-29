@@ -432,3 +432,69 @@ my read i=case v[i].1:
     );
     assert_eq!(run(&src).0, ["(1, 2)"]);
 }
+
+const TREE: &str = r"enum B = red int | blue (list B) | end
+my get (b:B):int = case b:
+    B::red n -> n
+    B::blue xs -> xs.fold 0 (\total child -> total + get child)
+    B::end -> 9";
+
+#[test]
+fn stored_trees_keep_old_rows_after_an_indexed_replacement() {
+    let src = format!(
+        "{TREE}
+my build i = if i == 2: B::red i else: B::blue [B::red i, B::red (i+1)]
+my entry i = {{tag:build i, id:i}}
+my v:list {{tag:B,id:int}} = [1,2].map entry
+my $w = v
+my old = $w
+my idx = 1
+&w[idx] = entry 4
+my before i = get (old[i].tag)
+my after i = get ($w[i].tag)
+(before 0, before 1, after 0, after 1, $w[idx].id)"
+    );
+    assert_eq!(run(&src).0, ["()", "(3, 2, 3, 9, 4)"]);
+}
+
+#[test]
+fn stored_trees_keep_the_declared_family_under_an_optional_alias() {
+    let src = format!(
+        "{TREE}
+type T = B
+my build i = just (if i == 2: B::red i else: B::blue [B::red (i+3)])
+my v:list (opt T) = [1,2].map build
+my $w = v
+my idx = 1
+&w[idx] = build 1
+my read i = case $w[i]: just z -> get z, _ -> 0
+(read 0, read 1)"
+    );
+    assert_eq!(run(&src).0, ["()", "(4, 4)"]);
+}
+
+#[test]
+fn stored_trees_keep_the_family_even_when_only_one_constructor_is_used() {
+    let src = format!(
+        "{TREE}
+enum C = red int | blue (list C) | end
+my build i = {{id:i, x:B::red i}}
+my v:list {{id:int,x:B}} = [1,2].map build
+my $w = v
+my idx = 1
+&w[idx] = {{id:4, x:B::red 4}}
+my read i = get ($w[i].x)
+(read 0, read 1)"
+    );
+    assert_eq!(run(&src).0, ["()", "(1, 4)"]);
+    let wrong = src.replace("x:B::red 4", "x:C::red 4");
+    let err = compile(&wrong).err().expect(&wrong);
+    assert!(
+        matches!(
+            err.cause,
+            Cause::InconsistentTypes
+                | Cause::Branch(yu_core::recursive::branch::Error::Inconsistent)
+        ),
+        "{err:?}"
+    );
+}

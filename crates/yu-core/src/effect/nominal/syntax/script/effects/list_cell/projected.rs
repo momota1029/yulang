@@ -19,6 +19,19 @@ struct Tables {
     all: Vec<usize>,
 }
 
+impl AnyPosition {
+    // Reuse an existing arrangement of slots, even when a mapper's
+    // type argument is still open. A field path alone has no layout.
+    pub(in super::super::super) fn has_slots(&self) -> bool {
+        match self {
+            Self::ProductFields { layout, .. } => !matches!(layout, rows::ProductLayout::Unknown),
+            Self::OptionPayload { payload, .. } => payload.has_slots(),
+            Self::ListElement { element, .. } => element.has_slots(),
+            Self::Item | Self::Alternatives(_) => true,
+        }
+    }
+}
+
 impl Driver<'_> {
     pub(super) fn prepare_projected(
         &mut self,

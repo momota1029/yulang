@@ -9,6 +9,61 @@ use crate::effect::nominal::Key;
 mod replay;
 
 impl Driver<'_> {
+    pub(super) fn tree_slots(&mut self, path: &[Key], owner: usize, site: &Node) -> Check<Data> {
+        let tree = self
+            .item_tree(owner, site)?
+            .ok_or_else(|| unsupported(site))?;
+        let Port::Variant(slot) = tree.port(self) else {
+            unreachable!()
+        };
+        let mut row = Data::Variant(slot, None);
+        for key in path.iter().rev() {
+            row = Tag::Enum(*key).build(row);
+        }
+        Ok(row)
+    }
+
+    pub(super) fn make_tree_item(
+        &mut self,
+        array: usize,
+        value: &Data,
+        site: &Node,
+    ) -> Check<Option<usize>> {
+        // A recursive child has one handle. Preserve any wrappers
+        // together with that handle, without reopening the child's
+        // table as another alternative of the enclosing list.
+        let mut path = Vec::new();
+        let mut source = value;
+        while let Some(owner) = self.item_owner(source) {
+            if let Some(tree) = self.item_tree(owner, site)? {
+                let (tag, slots) =
+                    self.loop_recipe(array, ItemShape::Tree(path.into(), owner), site)?;
+                let mut target = &slots;
+                while let Data::Symbol(_, Some(v)) = target {
+                    target = v;
+                }
+                let Data::Variant(dest, _) = target else {
+                    unreachable!()
+                };
+                let Port::Variant(from) = tree.pack(self, source.clone(), site)? else {
+                    unreachable!()
+                };
+                #[cfg(test)]
+                self.observe_tree_item(owner, from, *dest);
+                self.steps.push(Step::Set { to: *dest, from });
+                let to = self.opaque(Kind::Closure);
+                self.emit_control(Control::Closing(Closing::Make { tag, to }));
+                return Ok(Some(to));
+            }
+            let Data::Symbol(Tag::Enum(k), Some(next)) = source else {
+                break;
+            };
+            path.push(*k);
+            source = next;
+        }
+        Ok(None)
+    }
+
     pub(super) fn tagged_slots(
         &mut self,
         path: &[Key],

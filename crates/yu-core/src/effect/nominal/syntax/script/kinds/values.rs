@@ -33,7 +33,12 @@ impl Driver<'_> {
         let mut budget = budget;
         let scalar = |b| Term::known(C::Scalar(b));
         Some(match value {
-            Data::Variant(..) => {
+            Data::Variant(slot, _) => {
+                // A closed recursive enum carries its owner in the table.
+                // Inspecting its recipes would unfold the same type again.
+                if let Some(id) = self.stored_tree_owner(*slot) {
+                    return Some(Term::known(C::Enum(id)));
+                }
                 let mut common = Term::hole();
                 for alternative in self.choice_samples(value, site).ok()? {
                     let t =
@@ -228,7 +233,9 @@ impl Driver<'_> {
             }
             Ok(())
         };
-        if matches!(arg, Data::Variant(..)) {
+        if let Data::Variant(slot, _) = arg
+            && self.stored_tree_owner(*slot).is_none()
+        {
             self.choice_samples(arg, site)?.iter().try_for_each(check)
         } else {
             check(arg)

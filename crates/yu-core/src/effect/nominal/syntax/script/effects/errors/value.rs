@@ -112,7 +112,7 @@ impl Driver<'_> {
             let current = match &alt.body {
                 Data::Symbol(Tag::Enum(key), _) => key.owner,
                 Data::Variant(..) => {
-                    let Some(id) = self.enum_owner(&self.choice_template(alt, site)?) else {
+                    let Some(id) = self.item_owner(&self.choice_template(alt, site)?) else {
                         return Ok(None);
                     };
                     id

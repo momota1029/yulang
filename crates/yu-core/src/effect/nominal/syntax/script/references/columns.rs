@@ -65,6 +65,7 @@ impl ItemShapes {
 #[derive(Clone, PartialEq, Eq)]
 pub(in super::super) enum ItemShape {
     Row(lists::RowShape),
+    Tree(Rc<[crate::effect::nominal::Key]>, usize),
     Tagged(Rc<[crate::effect::nominal::Key]>, Option<lists::RowShape>),
     // Children have the same finite set of tags as the enclosing cell.
     // Each child is a frozen packet, never a reference to the live cell.

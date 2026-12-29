@@ -14,6 +14,8 @@ mod json;
 use entries::Pair;
 mod optional;
 mod payload;
+#[cfg(test)]
+mod stored;
 use optional::Optional;
 use payload::Payload;
 use rows::TreeArgument as Argument;
@@ -197,6 +199,45 @@ impl Driver<'_> {
             },
             cases,
         ))
+    }
+
+    // Each pass has its own table and register numbers. Persist the
+    // closed declaration alone, then rebuild the handle for this pass.
+    pub(in super::super) fn item_tree(
+        &mut self,
+        id: usize,
+        site: &Node,
+    ) -> Check<Option<Rc<Tree>>> {
+        let owner = TreeFamily::Enum(id);
+        if self.types.layout(id).0 != 0 {
+            return Ok(None);
+        }
+        let Some(fields) = self.tree_fields(owner) else {
+            return Ok(None);
+        };
+        if let Some(root) = self.effects.tree_owners.get(&owner) {
+            return Ok(Some(self.effects.trees[root].clone()));
+        }
+        self.install_tree(owner, fields, None, None, site)
+    }
+
+    pub(in super::super::super) fn stored_tree_owner(&self, slot: usize) -> Option<usize> {
+        // Only a closed declaration with no type arguments has
+        // one canonical table throughout this pass.
+        let tree = self.effects.trees.get(&self.effects.origin(slot))?;
+        let TreeFamily::Enum(id) = tree.owner else {
+            return None;
+        };
+        (self.effects.tree_owners.get(&tree.owner) == Some(&tree.root)).then_some(id)
+    }
+
+    pub(in super::super) fn item_owner(&self, v: &Data) -> Option<usize> {
+        if let Data::Variant(i, _) = v
+            && let Some(id) = self.stored_tree_owner(*i)
+        {
+            return Some(id);
+        }
+        self.enum_owner(v)
     }
 
     // The parent recipe's scratch is dead outside the Set ... Make
@@ -525,7 +566,7 @@ impl Driver<'_> {
 }
 
 impl Tree {
-    pub(super) fn port(&self, d: &mut Driver<'_>) -> Port {
+    pub(in super::super) fn port(&self, d: &mut Driver<'_>) -> Port {
         let slot = d.opaque(Kind::Closure);
         d.effects.origins.insert(slot, self.root);
         Port::Variant(slot)

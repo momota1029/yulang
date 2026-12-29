@@ -86,6 +86,7 @@ impl Driver<'_> {
         };
         let slots = match &shape {
             ItemShape::Row(row) => self.item_slots(row, site)?,
+            ItemShape::Tree(path, owner) => self.tree_slots(path, *owner, site)?,
             ItemShape::Tagged(path, payload) => self.tagged_slots(path, payload.as_ref(), site)?,
             ItemShape::Children(ChildLayout::Just) => {
                 let payload = Data::Choice(child());
@@ -129,7 +130,7 @@ impl Driver<'_> {
         let &(array, index) = self.effects.item_owners.get(&tag)?;
         match &self.effects.item_cells[&array].recipes[index].shape {
             ItemShape::Children(children) => Some(children),
-            ItemShape::Row(_) | ItemShape::Tagged(..) => None,
+            ItemShape::Row(_) | ItemShape::Tagged(..) | ItemShape::Tree(..) => None,
         }
     }
 
@@ -240,6 +241,9 @@ impl Driver<'_> {
         }
         if let Some(plan) = self.effects.item_cells[&array].projected.clone() {
             return self.pack_projected(&plan, value, site).map(Some);
+        }
+        if let Some(item) = self.make_tree_item(array, value, site)? {
+            return Ok(Some(item));
         }
         // A nullary constructor needs no scalar slot. In a tagged
         // mixture an invented payload could become a spurious arm.
