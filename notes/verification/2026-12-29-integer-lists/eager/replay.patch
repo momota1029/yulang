@@ -1,0 +1,214 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/calls.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/calls.rs
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/calls.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/calls.rs
+@@ -179,14 +178,0 @@
+-        // Count tail calls only after a scan has advanced several
+-        // elements. Once hot it can take over at the first suffix.
+-        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+-        if !TRACE
+-            && tail
+-            && !self.debugging
+-            && let Some(&Instr::ListCase(_, Src::Local(i), ListTest::Exact(0), _)) =
+-                self.p.code.get(self.pc)
+-            && let Some(V::List(skip, _)) = self.regs.get(self.base + i as usize)
+-            && (*skip >= 4
+-                || *skip == 1 && self.lanes.as_ref().is_some_and(|e| e.lists.ready(target)))
+-        {
+-            return self.list_cycle();
+-        }
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/direct.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/direct.rs
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/direct.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/direct.rs
+@@ -171,0 +172,2 @@
++                #[cfg(all(feature = "jit", target_pointer_width = "64"))]
++                V::Empty | V::List(..) if !TRACE => return self.list_cycle(),
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes.rs
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes.rs
+@@ -226 +226 @@
+-    pub(super) lists: cycles::lists::Cache,
++    lists: cycles::lists::Cache,
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists.rs
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists.rs
+@@ -6,2 +5,0 @@
+-// Never an address. Only a tail scan can request another window.
+-const MORE: i64 = -1;
+@@ -11 +9 @@
+-pub(in super::super::super) struct Cache(Vec<Site>, Vec<i64>);
++pub(in super::super) struct Cache(Vec<Site>, Vec<i64>);
+@@ -21,2 +19,2 @@
+-    // A strict tail transfer installed its new arguments. The
+-    // machine still owns the entire window if lowering declines.
++    // Called only at the first list encountered while packing a direct
++    // entry. The normal VM still owns the entire argument window.
+@@ -31 +29,5 @@
+-        if frame.root != *id || frame.local.1 != 0 || fun.pc != self.pc {
++        if frame.root != *id
++            || frame.local.1 != 0
++            || fun.pc != self.pc
++            || !matches!(self.p.code.get(fun.pc), Some(Instr::ListCase(..)))
++        {
+@@ -43,4 +44,0 @@
+-    pub(in super::super::super) fn ready(&self, id: u32) -> bool {
+-        self.0.iter().any(|s| s.id == id && s.code.is_some())
+-    }
+-
+@@ -59,4 +56,0 @@
+-                || args
+-                    .iter()
+-                    .enumerate()
+-                    .any(|(i, x)| i != list && !matches!(x, V::Small(_)))
+@@ -94,4 +88,7 @@
+-            if i != list {
+-                let V::Small(n) = arg else { return None };
+-                bank[i] = *n;
+-            }
++            bank[i] = if i == list {
++                pack(arg, bank)?
++            } else if let V::Small(n) = arg {
++                *n
++            } else {
++                return None;
++            };
+@@ -99,5 +96,4 @@
+-        // SAFETY: the opaque 64-bit entry cannot retain its unique bank.
+-        // Each positive list reference comes from a complete pair or a
+-        // previously checked tail. Zero and MORE never reach a load.
+-        // Refill overwrites old pairs only at a header with no remaining
+-        // reference to them. All other header parameters are scalars.
++        // SAFETY: the 64-bit entry takes a unique bank and cannot retain
++        // it. pack writes only complete pairs. The emitted code can read a
++        // pair only via a nonzero reference returned by pack or loaded
++        // from a preceding pair. Only the final scalar leaves the bank.
+@@ -106,21 +102,6 @@
+-        let mut at = 0;
+-        loop {
+-            let Some(link) = pack(&args[list], bank, &mut at) else {
+-                // A late mismatch must not replay a long prefix at
+-                // every subsequent tail call in the ordinary machine.
+-                if at != 0 {
+-                    site.code = None;
+-                }
+-                return None;
+-            };
+-            bank[list] = link;
+-            match unsafe { run(bank.as_mut_ptr()) } {
+-                1 => return Some(V::Small(bank[0])),
+-                3 => return Some(V::Bit(bank[0] != 0)),
+-                // Spine.reload. The saved header, not a temporary, must
+-                // point exactly to the first unread element.
+-                0 if bank[list] == MORE => continue,
+-                _ => {
+-                    site.code = None;
+-                    return None;
+-                }
++        match unsafe { run(bank.as_mut_ptr()) } {
++            1 => Some(V::Small(bank[0])),
++            3 => Some(V::Bit(bank[0] != 0)),
++            _ => {
++                site.code = None;
++                None
+@@ -132,3 +113,3 @@
+-// Spine.split, Spine.bounds and Spine.progress. A positive reference
+-// is the byte offset just after a pair (head, older reference).
+-fn pack(arg: &V, bank: &mut [i64], at: &mut usize) -> Option<i64> {
++// Spine.split and Spine.bounds. A reference is the byte offset just
++// after a pair (head, older reference). Zero is the empty list.
++fn pack(arg: &V, bank: &mut [i64]) -> Option<i64> {
+@@ -137,0 +119 @@
++    let mut last = 0;
+@@ -139,20 +121 @@
+-    if let V::List(0, seq) = arg
+-        && let value::Sequence::One(V::Small(n), _) = &**seq
+-    {
+-        bank[next] = *n;
+-        bank[next + 1] = 0;
+-        return Some((8 * (next + 2)) as i64);
+-    }
+-    let (src, n) = Source::from(arg)?;
+-    if n > MAX_CELLS {
+-        return None;
+-    }
+-    // A short-circuit test may finish after the very first pair.
+-    // Grow geometrically, keeping the same bounded scratch space.
+-    let room = (8 + 3 * *at).min(LIMIT);
+-    let end = n.min(*at + room);
+-    let mut last = if end == n { 0 } else { MORE };
+-    for i in (*at..end).rev() {
+-        let Word::Int(x) = src.word(i)? else {
+-            return None;
+-        };
++    let mut push = |x| {
+@@ -162,0 +126,16 @@
++    };
++    if let V::List(0, seq) = arg
++        && let value::Sequence::One(V::Small(n), _) = &**seq
++    {
++        push(*n);
++    } else {
++        let (src, n) = Source::from(arg)?;
++        if n > LIMIT {
++            return None;
++        }
++        for i in (0..n).rev() {
++            let Word::Int(x) = src.word(i)? else {
++                return None;
++            };
++            push(x);
++        }
+@@ -164 +142,0 @@
+-    *at = end;
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists/tests.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists/tests.rs
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists/tests.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists/tests.rs
+@@ -47 +47 @@
+-        assert!(matches!(add(flat(&[1; LIMIT + 1])), Some(V::Small(n)) if n == LIMIT as i64));
++        assert!(add(flat(&[1; LIMIT + 1])).is_none());
+@@ -93 +93 @@
+-        "my values = (0..<80).map: \\i -> 1\nfor i in 0..<256:\n    my _ = add(i,values)\nsay: add(9223372036854775750,values)",
++        "for i in 0..<256:\n    my _ = add(i,[1,2,3])\nsay: add(9223372036854775805,[1,2,3])",
+@@ -99 +99 @@
+-    assert_eq!(program.run(16).unwrap(), b"9223372036854775830\n");
++    assert_eq!(program.run(16).unwrap(), b"9223372036854775811\n");
+@@ -101,33 +100,0 @@
+-}
+-
+-#[test]
+-fn refill_keeps_the_header_and_does_not_expose_a_negative_sentinel() {
+-    let src = r#"my scan(i, xs, q) = case xs:
+-    [] -> 0
+-    [x, ..rest] -> if x == q: i else: scan(i+1,rest,q)
+-say: scan(1,[4,5],5)"#;
+-    let seq = flat(&(1..=1024).collect::<Vec<_>>());
+-    let args = [V::Small(-1), seq.clone(), V::Small(1)];
+-    check(src, &args, |cache, p, c, id| {
+-        for q in [1, 8, 9, 40, 41, 168, 169, 424, 425, 1024, 1025] {
+-            let args = [V::Small(-1), seq.clone(), V::Small(q)];
+-            let expected = if q > 1024 { 0 } else { q - 2 };
+-            assert!(matches!(cache.list(p,c,id,&args),Some(V::Small(x)) if x == expected));
+-        }
+-        let mut items = vec![V::Small(1); 64];
+-        items.push(V::Bit(false));
+-        let mixed = V::list(items.into(), value::Elements::Plain);
+-        let mut test = |q| cache.list(p, c, id, &[V::Small(5), mixed.clone(), V::Small(q)]);
+-        assert!(matches!(test(1), Some(V::Small(5))));
+-        assert!(test(2).is_none());
+-        assert!(cache.0[0].code.is_none());
+-    });
+-}
+-
+-#[test]
+-fn overflow_after_refill_disables_the_attempt() {
+-    let args = [V::Small(i64::MAX - 500), flat(&[1; 600])];
+-    check(SUM, &args, |cache, p, c, id| {
+-        assert!(cache.list(p, c, id, &args).is_none());
+-        assert!(cache.0[0].code.is_none());
+-    });
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lower.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lower.rs
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lower.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lower.rs
+@@ -275,3 +274,0 @@
+-                    // MORE must exit before any address calculation.
+-                    let unread = f.ins().icmp_imm_s(IntCC::SignedLessThan, link, 0);
+-                    emit::reject(f, self.fail, unread);
