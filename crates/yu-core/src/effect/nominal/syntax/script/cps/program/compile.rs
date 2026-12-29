@@ -88,6 +88,7 @@ pub(super) fn script(
         top: 0,
     };
     c.file_declarations()?;
+    c.ordered_declarations()?;
     c.module(root, source)?;
     c.emit(Instr::End);
     c.library_bodies()?;

@@ -492,9 +492,9 @@ impl Compiler<'_> {
                 // same spelling. A qualified path has already been resolved.
                 Src::Bit(name == "true")
             } else if !self.names.contains_key(name)
-                && let Some(unary) = self.variant(None, name)
+                && let Some((key, unary)) = self.bare_variant(head, name)?
             {
-                self.constructor(&variants::qualified(None, name), unary)
+                self.constructor(&key, unary)
             } else if !self.names.contains_key(name)
                 && matches!(name, "return" | "last" | "next" | "redo" | "sub")
             {

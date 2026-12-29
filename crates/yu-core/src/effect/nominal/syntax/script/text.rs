@@ -29,6 +29,26 @@ struct ConsoleScope {
 }
 
 impl Modules {
+    // Resolve only constructors opened by the bundled module itself.
+    // Inherited prelude names have their usual unqualified lowering.
+    pub(super) fn opened_family<'a>(
+        &'a self,
+        module: &str,
+        site: &Node,
+        name: &str,
+    ) -> Check<Option<&'a str>> {
+        let Some(scope) = self.enum_scopes.get(module) else {
+            return Ok(None);
+        };
+        if !scope.opens_constructor(name) {
+            return Ok(None);
+        }
+        let key = scope
+            .resolve(site, None)?
+            .ok_or_else(|| unsupported(site))?;
+        Ok(Some(scope.enum_name(key.owner)))
+    }
+
     // Imported bodies retain their defining type environment. In
     // particular a caller's enum glob cannot capture a library pattern.
     pub(super) fn types_at<'a>(
