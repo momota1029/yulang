@@ -327,11 +327,21 @@ pub(super) fn place(
         if !glue.is_empty() {
             let bottom = bottom - insertion(rows, a, &rows[b - 1]);
             let mut room = bottom - y + tex::allowed_depth(&rows[b - 1], book.style);
-            let closing = if b == n && policy.pages == BreakAlgorithm::Tex {
+            let mut closing = if b == n && policy.pages == BreakAlgorithm::Tex {
                 glue.closing
             } else {
                 0
             };
+            let end_list = closing != 0
+                && paragraphs[rows[b - 1].paragraph].article_skip
+                    == super::ArticleSkip::BibliographyItem
+                && rows[b - 1].baseline - base + rows[b - 1].down + closing
+                    > bottom - y + glue.flex(a, b).1;
+            if end_list {
+                // The list penalty won before the closing glue and
+                // eject. Fit the remaining skips as on a normal sheet.
+                closing = 0;
+            }
             if closing != 0 {
                 let used = rows[b - 1].baseline - base + rows[b - 1].down;
                 let minimum = used.saturating_sub(glue.flex(a, b).1);
@@ -361,7 +371,9 @@ pub(super) fn place(
                 && policy.pages == BreakAlgorithm::Tex
                 && final_note.is_none()
                 && rows[b - 1].table.is_none()
-                && rows[b - 1].baseline - base + rows[b - 1].down > bottom - y + glue.flex(a, b).1;
+                && (end_list
+                    || rows[b - 1].baseline - base + rows[b - 1].down
+                        > bottom - y + glue.flex(a, b).1);
             if compact {
                 let used = rows[b - 1].baseline - base + rows[b - 1].down;
                 room = used.saturating_sub(glue.flex(a, b).1);

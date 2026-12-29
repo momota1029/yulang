@@ -64,9 +64,9 @@ impl PageSearch {
         }
     }
 
-    pub(super) fn choose(&mut self, end: usize) {
+    pub(super) fn choose(&mut self, end: usize, cost: i32) {
         for mut item in self.page.drain(..) {
-            item["chosen"] = Value::Bool(item["end"] == end);
+            item["chosen"] = Value::Bool(item["end"] == end && item["cost"] == cost);
             record(item);
         }
     }

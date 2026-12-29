@@ -102,14 +102,10 @@ pub(in super::super) fn paginate(
             let last = &rows[end - 1];
             let notes = insertion(rows, first, last);
             let goal = glue.goals.sheet(height, first, end).0.checked_sub(notes);
-            let tail = if end == rows.len() && glue.closing > 0 {
-                // The final vertical skip transfers the full preceding
-                // depth into page_total before the eject penalty.
-                last.down + glue.closing
-            } else {
-                last.down - allowed_depth(last, style)
-            };
-            let total = top + (last.baseline - start.baseline) + tail;
+            let line = top + (last.baseline - start.baseline) + last.down;
+            let listed = line - allowed_depth(last, style);
+            let closing = end == rows.len() && glue.closing > 0;
+            let total = if closing { line + glue.closing } else { listed };
             // A need-lines request can end this sheet, but never
             // reserves space above the first row of the next one.
             let mut forced = end == stop;
@@ -134,40 +130,50 @@ pub(in super::super) fn paginate(
             if ams && last.note_rule.0 as usize > first {
                 stretch += tex_pitch(11_000);
             }
-            let fits =
-                goal.is_some_and(|target| top <= target && total <= target.saturating_add(shrink));
-            let cost = penalty.zip(goal).filter(|_| fits).map(|(penalty, target)| {
-                if forced {
-                    penalty
-                } else {
-                    page_cost(total, target, stretch, shrink, penalty)
+            let mut consider = |total, penalty: Option<i32>| {
+                let fits = goal
+                    .is_some_and(|target| top <= target && total <= target.saturating_add(shrink));
+                let cost = penalty.zip(goal).filter(|_| fits).map(|(penalty, target)| {
+                    if forced && penalty == -10_000 {
+                        penalty
+                    } else {
+                        page_cost(total, target, stretch, shrink, penalty)
+                    }
+                });
+                #[cfg(feature = "layout-trace")]
+                trace.consider(
+                    first,
+                    end,
+                    last.paragraph,
+                    total,
+                    goal,
+                    stretch,
+                    shrink,
+                    penalty,
+                    cost,
+                );
+                if let Some(cost) = cost
+                    && cost <= least
+                {
+                    least = cost;
+                    best = Some(end);
                 }
-            });
-            #[cfg(feature = "layout-trace")]
-            trace.consider(
-                first,
-                end,
-                last.paragraph,
-                total,
-                goal,
-                stretch,
-                shrink,
-                penalty,
-                cost,
-            );
-            if let Some(cost) = cost
-                && cost <= least
-            {
-                least = cost;
-                best = Some(end);
+                fits
+            };
+            // The list ends at \@endparpenalty, before \topsep and
+            // \vfil transfer the last depth into the page total. Both
+            // cuts have the same line count but may fit differently.
+            if ams && closing && ps[last.paragraph].article_skip == ArticleSkip::BibliographyItem {
+                consider(listed, Some(-51));
             }
+            let fits = consider(total, penalty);
             if forced || !fits && penalty.is_some() {
                 break;
             }
         }
         let end = best?;
         #[cfg(feature = "layout-trace")]
-        trace.choose(end);
+        trace.choose(end, least);
         lines.push(u32::try_from(end - first).ok()?);
         first = end;
     }

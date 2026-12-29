@@ -1035,6 +1035,42 @@ See \bib("one") and \bib_at("two", "Part 2") for the details.
             raise ValueError((name, text))
 
 
+def check_last_item(root, yulang, extra):
+    tex = r"""\documentclass{amsart}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::print::*
+amsart(manuscript::get())
+
+...
+
+"""
+    # With the default AMS line spacing, the last list penalty falls at 584.4pt. The forced eject
+    # exceeds 587pt after adding the last depth and the list glue.
+    tex += rf"\enlargethispage{{{extra}pt}}" + "\n"
+    yu += f"\\enlarge_page(points={extra})\n\n"
+    lines = "".join(f"Sample line number {i}.\n\n" for i in range(45))
+    tex += lines + r"""\begin{thebibliography}{9}
+\bibitem{one} A. Young, A first example.
+\bibitem{two} B. Spring, A second example.
+\end{thebibliography}
+\end{document}
+"""
+    yu += lines + r"""\reference_list(widest="9", "References"):
+    \bibitem("one", "1")A. Young, A first example.
+
+    \bibitem("two", "2")B. Spring, A second example.
+"""
+    _, reference, _ = roundtrip_positions(root, yulang, tex, yu, 700)
+    if len(reference) != (2 if extra == 0 else 1):
+        raise ValueError("Fixture did not exercise the final list break")
+
+
 def check_page_height(root, yulang, amount, unit, compact):
     # Place the request well inside the first page. Subsequent sheets
     # retain the ordinary height even after the first break moves.
@@ -2132,6 +2168,9 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             check(Path(tmp), Path(path).resolve(), 181, sections=True, custom=custom)
     if args.optical:
+        for extra in (0, 2):
+            with tempfile.TemporaryDirectory() as tmp:
+                check_last_item(Path(tmp), Path(path).resolve(), extra)
         for amount, unit, compact in [("2", "lines", False), ("10", "points", False),
                                       ("-1.5", "lines", True)]:
             with tempfile.TemporaryDirectory() as tmp:
