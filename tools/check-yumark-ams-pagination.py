@@ -864,6 +864,26 @@ def check_accent_styles(root, yulang, size, lmodern):
             raise ValueError(f"Missing \\{command} in returned article")
 
 
+def check_accented_operators(root, yulang):
+    # A large operator under a math accent is already boxed.
+    # Its subscript must clear that box, not a single text letter.
+    tex = TEX[:TEX.index(r"\title")] + r"""\begin{document}
+We form the completed sum of finite-dimensional factors.
+\[
+ V=\widehat{\bigoplus}_{j\geq 0} V_j,\qquad H=\widehat{\bigotimes}_{s\in S} H_s.
+\]
+The next baseline also records the depth of the index.
+\end{document}
+"""
+    yu = YUMARK[:YUMARK.index(r"\title")] + r"""We form the completed sum of finite-dimensional factors.
+
+$$ V=widehat(plus.o.big)_(j >= 0)V_j, wide H=widehat(times.o.big)_(s in S)H_s. $$
+
+The next baseline also records the depth of the index.
+"""
+    roundtrip_positions(root, yulang, tex, yu, 91)
+
+
 def check_statement_color(root, yulang):
     tex = r"""\documentclass{amsart}
 \usepackage{xcolor}
@@ -2498,6 +2518,7 @@ if __name__ == "__main__":
         for case in (check_starred_labels, check_appendix_contents, check_numeric_bibliography,
                      check_citation_brackets,
                      check_tjm, check_address, check_proof_fill, check_statement_color,
+                     check_accented_operators,
                      check_paragraph_table, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_lower_arrows, check_list_displays):

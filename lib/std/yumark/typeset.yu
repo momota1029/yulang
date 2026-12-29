@@ -1570,7 +1570,11 @@ my tex_op(f: metrics, size, level, text, op_box: box) =
         my radius = half: scaled em height
         my x = if integrals > 0: 0 else: std::int::div(width-op_box.width, 2)
         my id = if x == 0: op_box.id else: drawing::store: "shift " + at op_box.id x 0
-        box {id:id,width:width,up:radius+axis,down:radius-axis,slot:op_box.slot}
+        // A large operator has already been boxed by TeX's make_op.
+        // In particular, the subscript of an accented direct sum
+        // clears the full box. Keep the integral slot for its slant.
+        my slot = if integrals > 0: op_box.slot else: (-1)
+        box {id:id,width:width,up:radius+axis,down:radius-axis,slot:slot}
     else: op_box
 // A prose family (italic or sans) can enclose a literal in a formula.
 // Only use an optical face when the host could shape this exact string.
