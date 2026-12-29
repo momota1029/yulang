@@ -119,8 +119,11 @@ pub(super) struct Measure {
 }
 
 impl Measure {
-    pub(super) fn shortfall(&self, slack: f64) -> f64 {
-        let remaining = slack + self.margins;
+    pub(super) fn shortfall(&self, slack: f64, final_line: bool) -> f64 {
+        // In pdfTeX's total_pw the last candidate ends in \parfillskip.
+        // Its nonzero glue hides the last glyph from find_protchar_right.
+        // post_line_break later looks past that glue when packing the line.
+        let remaining = slack + if final_line { self.left } else { self.margins };
         let unit = self.width / 1000.;
         // pdfTeX charges half a step when the line can be set using
         // expansion alone. This matters near a fitness threshold.
@@ -173,8 +176,9 @@ fn quantized_text_stretch_uses_actual_glue_and_leaves_short_final_lines_alone() 
         stretch: 20.,
         shrink: 10.,
     };
-    assert_eq!(line.shortfall(0.), 0.125);
-    assert_eq!(line.shortfall(-10.), -4.);
+    assert_eq!(line.shortfall(0., false), 0.125);
+    assert_eq!(line.shortfall(-10., false), -4.);
+    assert_eq!(line.shortfall(-10., true), -4.75);
     let (left, amount, ratio, used) = line.pack(glue, 311.45, false);
     assert_eq!((left, amount), (0.25, 10));
     assert!((ratio + 0.005).abs() < 1e-8);

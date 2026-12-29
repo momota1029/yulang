@@ -445,7 +445,7 @@ fn choose(
             let slack = available + f64::from(extra) - total.width;
             let slack = optics
                 .line(a, &points[j])
-                .map_or(slack, |m| m.shortfall(slack));
+                .map_or(slack, |m| m.shortfall(slack, j == n));
             let overflow = -slack - total.shrink;
             if overflow > 0.001 {
                 // WEB "Prepare to deactivate node r". The last possible

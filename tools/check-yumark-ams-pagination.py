@@ -2114,6 +2114,55 @@ $$ lr(|| dot ||)_2,quad N=lr(|| dot ||)_p,quad M=abs(dot). $$
     print("AMS set relation, fixed integral and ordinary versus paired bars OK")
 
 
+def check_nested_spacing(root, yulang):
+    # The two medium spaces around a binary operator are still elastic
+    # when its parentheses are inside the argument of another function.
+    text = (r"We use the family $N((n-1)t,2t)$ in this argument. "
+            r"The second coordinate determines the scale and the first coordinate "
+            r"depends on the dimension. Next take $F[x+(y-1)]$ and compare it "
+            r"with $G((x+y)z,t)$ for every positive real number in this interval.")
+    tex = r"""\documentclass{amsart}
+\usepackage{microtype}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+""" + text + "\n\\end{document}"
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(microtype=true, manuscript::get())
+
+...
+
+""" + text + "\n"
+    roundtrip_positions(root, yulang, tex, yu, 150)
+
+
+def check_final_protrusion(root, yulang):
+    # The period can protrude when the line is packed. While choosing
+    # the breaks, pdfTeX sees parfillskip as the last item instead.
+    text = ("A proof of this estimate needs only the definition of the norm and "
+            "the triangle inequality. Another application of this result gives "
+            "the required formula of the family.")
+    tex = r"""\documentclass{amsart}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype}
+\usepackage[hidelinks]{hyperref}
+\begin{document}
+""" + text + "\n\\end{document}"
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::print::*
+amsart(lmodern=true, microtype=true, manuscript::get())
+
+...
+
+""" + text + "\n"
+    _, ref, _ = roundtrip_positions(root, yulang, tex, yu, 115)
+    assert any(line["key"] == "family" for line in ref[0]["lines"]), ref
+
+
 def check_ligature_breaks(root, yulang):
     # An unbroken word keeps its original ligatures. Near the right
     # margin the same ff/ffi can become f- followed by f or fi.
@@ -3003,7 +3052,7 @@ if __name__ == "__main__":
                      check_paragraph_table, check_table_row_alignment, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_runin_counter,
-                     check_ligature_breaks, check_lower_arrows,
+                     check_ligature_breaks, check_nested_spacing, check_final_protrusion, check_lower_arrows,
                      check_list_displays, check_list_points):
             with tempfile.TemporaryDirectory() as tmp:
                 case(Path(tmp), Path(path).resolve())
