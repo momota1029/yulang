@@ -128,25 +128,49 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             smallvec![Fact::Prefix, input]
         };
         let mut analysis = Analysis::new(self);
-        let result = analysis.call(id, Up::Values(up), slots, 0)?;
-        let Span(lo, hi) = match (MAP, result) {
-            (true, Fact::Number(span)) | (false, Fact::Appended(span)) => span,
+        let result = match (MAP, analysis.call(id, Up::Values(up), slots, 0)?) {
+            (true, item) => item,
+            (false, Fact::Appended(span)) => Fact::Number(span),
             _ => return None,
         };
-        if lo.checked_add((len - 1) as i64)? != hi {
+        let (base, word) = match result {
+            Fact::Number(Span(lo, hi)) if lo == hi => (Base::Int, lo),
+            Fact::Truth(b) => (Base::Bool, i64::from(b)),
+            Fact::Real(bits) => (Base::Float, bits as i64),
+            Fact::Number(Span(lo, hi)) if lo.checked_add((len - 1) as i64)? == hi => {
+                if TRACE {
+                    self.report.calls += analysis.calls * len;
+                    self.report.range_elements += len;
+                }
+                return Some(V::List(
+                    0,
+                    Rc::new(value::Sequence::Range {
+                        first: lo.into(),
+                        len,
+                    }),
+                ));
+            }
+            _ => return None,
+        };
+        // Only the result is repeated. The analysis has already checked
+        // every instruction, including unused work, over the entire input.
+        if len > lanes::MAX_CELLS {
             return None;
         }
+        let mut words = Vec::new();
+        words.try_reserve_exact(len).ok()?;
+        words.resize(len, word);
         if TRACE {
             self.report.calls += analysis.calls * len;
-            self.report.range_elements += len;
+            self.report.grouped_steps += len;
+            self.report.certified_steps += len;
+            if MAP {
+                self.report.mapped += len;
+            } else {
+                self.report.reduced += len;
+            }
         }
-        Some(V::List(
-            0,
-            Rc::new(value::Sequence::Range {
-                first: lo.into(),
-                len,
-            }),
-        ))
+        Some(V::packed(base, words, None))
     }
 }
 
@@ -183,7 +207,7 @@ enum Fact {
     // Finite is the unique item of a validation loop. Dot is the
     // unique product of a row and the fixed vector in a row map.
     Finite,
-    Zero,
+    Real(u64),
     Row,
     Vector,
     Fixed,
@@ -209,7 +233,7 @@ impl Fact {
         match v {
             V::Small(x) => Some(Self::constant(*x)),
             V::Bit(b) => Some(Self::Truth(*b)),
-            V::Float(bits) if f64::from_bits(*bits) == 0.0 => Some(Self::Zero),
+            V::Float(bits) => Some(Self::Real(*bits)),
             _ => None,
         }
     }
@@ -219,9 +243,13 @@ impl Fact {
         match (self, op, rhs) {
             (Self::Prefix, Add, Self::One(x)) => return Some(Self::Appended(x)),
             (Self::Finite, Sub, Self::Finite) | (Self::Dot, Sub, Self::Dot) => {
-                return Some(Self::Zero);
+                return Some(Self::Real(0));
             }
-            (Self::Zero, Eq, Self::Zero) => return Some(Self::Truth(true)),
+            (Self::Real(x), Eq, Self::Real(y))
+                if f64::from_bits(x) == 0.0 && f64::from_bits(y) == 0.0 =>
+            {
+                return Some(Self::Truth(true));
+            }
             _ => (),
         }
         let (Self::Number(a), Self::Number(b)) = (self, rhs) else {
@@ -342,7 +370,7 @@ impl<'a, 'p, const TRACE: bool> Analysis<'a, 'p, TRACE> {
                 // An inline finiteness test can carry a widening
                 // instruction even when its input is already binary64.
                 Widen(d, src, Src::Minimum(Base::Float), _) => {
-                    let v @ (Fact::Dot | Fact::Finite | Fact::Zero) = read(src)? else {
+                    let v @ (Fact::Dot | Fact::Finite | Fact::Real(_)) = read(src)? else {
                         return None;
                     };
                     (d, v)
@@ -356,7 +384,9 @@ impl<'a, 'p, const TRACE: bool> Analysis<'a, 'p, TRACE> {
                             ()
                         }
                         (Fact::Fixed | Fact::Vector, Shape::Dense(Base::Float))
-                        | (Fact::Finite | Fact::Zero | Fact::Dot, Shape::Number(Base::Float)) => (),
+                        | (Fact::Finite | Fact::Real(_) | Fact::Dot, Shape::Number(Base::Float)) => {
+                            ()
+                        }
                         _ => return None,
                     }
                     (d, v)

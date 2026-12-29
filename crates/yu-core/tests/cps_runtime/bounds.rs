@@ -147,3 +147,33 @@ run [0.0,-0.0,1e308,-1e308,0.0/0.0,2.0,3.0,4.0,5.0]"#;
     let t = check(src, "9\n7\n9\n");
     assert_eq!(t.checked_steps, 9);
 }
+
+#[test]
+fn constant_results_retain_length_and_element_type() {
+    let t = check(
+        r#"my fill n v = (0..<n).map: \_ -> v
+say: fill 0 5
+say: fill 1 8
+say: fill 4 (-9223372036854775808)
+say: fill 3 (-0.0)
+say: fill 4 true
+say: (2..<5).map: \i -> i<5
+say: (0..<5).fold []: \a i -> a+[9]"#,
+        "[]\n[8]\n[-9223372036854775808, -9223372036854775808, -9223372036854775808, -9223372036854775808]\n[-0.0, -0.0, -0.0]\n[true, true, true, true]\n[true, true, true]\n[9, 9, 9, 9, 9]\n",
+    );
+    assert_eq!(t.certified_steps, 19);
+    assert_eq!(t.range_elements, 0);
+}
+
+#[test]
+fn repeating_a_result_must_still_preserve_each_callback_effect() {
+    check(
+        r#"my f i =
+    say i
+    3
+say: (3..<6).map f
+say: (0..<4).map: \i -> if i == 1: 8 else: 3
+say: (2..<5).map: \_ -> 9223372036854775808"#,
+        "3\n4\n5\n[3, 3, 3]\n[3, 8, 3, 3]\n[9223372036854775808, 9223372036854775808, 9223372036854775808]\n",
+    );
+}
