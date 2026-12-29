@@ -79,7 +79,7 @@ pub proof({title = (if current().english: "Proof" else: "証明"), ink = current
     my tail = if not $automatic: [] else if $inline: end.items else: (p.render_block end).items
     if editor_latex: latex_proof title true body
     else if current().english:
-        my end = span {font:standard,kind:"statement-end",content:"proof",target:cite "" ""}
+        my end = span {font:current(),kind:"statement-end",content:"proof",target:cite "" ""}
         case marked:
             [first,..rest] ->
                 my intro = span {font:first.font,kind:first.kind,content:"proof",target:first.target}

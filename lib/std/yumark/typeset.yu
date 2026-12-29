@@ -10,6 +10,7 @@ act typography:
 pub faces {heavy=(-1),slanted=(-1),both=(-1)} regular = family {regular,heavy,slanted,both}
 pub single n = faces {} n
 my black = rgb {red:0, green:0, blue:0}
+my same_ink(a: rgb, b: rgb) = a.red == b.red and a.green == b.green and a.blue == b.blue
 my normal = para {align:"auto", indent:0, before:0}
 pub standard = style {fonts:single 0, formula:0, size:11, heavy:false, slanted:false, ink:black, paragraph:normal, english:false}
 my pack(s: style) = {
@@ -3100,7 +3101,7 @@ impl RenderInline paper citation:
 // punctuation and a square at the end are not proof delimiters.
 our latex_proof = latex_named_proof ""
 our latex_named_proof name title mark (body: rows) =
-    my head = span {font:standard,kind:"proof-start",content:title,target:cite (if mark: "auto" else: "manual") name}
+    my head = span {font:current(),kind:"proof-start",content:title,target:cite (if mark: "auto" else: "manual") name}
     rows {items:[head] + body.items + [plain standard "proof-end" ""],}
 // A counter alias changes the name of a reference without starting a
 // second sequence. Keep the two identities together in the heading tag
@@ -3113,7 +3114,7 @@ our statement_family(series: str, alias: str) =
         if bad or space: builtin::abort "invalid theorem counter alias"
         series+"@"+field alias
 our latex_statement family caption ref style title (body: rows) =
-    my head = span {font:standard,kind:"theorem-start",content:caption,target:cite family ref}
+    my head = span {font:current(),kind:"theorem-start",content:caption,target:cite family ref}
     my note = span {font:standard,kind:"theorem-info",content:title,target:cite style ""}
     rows {items:[head,note] + body.items + [plain standard "theorem-end" ""],}
 our latex_note (note: phrase) =
@@ -4604,6 +4605,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
     // original style for LaTeX, which manages these counters itself.
     my $enumerations = [0]
     my $after_statement = ""
+    my $statement_ink = black
     my $after_display = false
     my $continuation = -1
     my $author_count = 0
@@ -4772,6 +4774,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             &after_display = false
             &after = maximum $after (if part.content == "proof": 6 else: scaled leading 500)
             &after_statement = if part.content == "proof": "proof" else: "theorem"
+            &statement_ink = part.font.ink
         if kind == "paper" or kind == "statement-end": counter_event part
         my joining = not initial and i == $continuation
         if (block or item) and not joining:
@@ -4808,6 +4811,10 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             if ams:
                 if not ($after_statement == "") and not front and $after > 0:
                     print_job::line: "article-part after-" + $after_statement
+                    // A color push or pop on the vertical list hides
+                    // the last skip from the next \addvspace.
+                    if (statement or division) and not same_ink $statement_ink part.font.ink:
+                        print_job::line "article-part separate-skips"
                 if part.content == "proof": print_job::line "article-part proof"
                 else if caption: print_job::line: "article-part " + part.content
                 else if first.kind == "heading": print_job::line "article-part theorem"
@@ -4940,6 +4947,7 @@ our table_target(line:float, pt:float, p:span) =
 
 my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
     my $js = false
+    my $inks = [black]
     for part in doc.items:
         if not (part.kind == "enter" or part.kind == "leave"):
             if not(metadata == "") and (part.kind == "paragraph" or part.kind == "display" or part.kind == "drawing"):
@@ -4978,12 +4986,18 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
                 print_job::line: "|" + design.show
             // Non-slide articles, including AMS title notes, can carry
             // explicit text and math colors. Slides use slide-style.
-            if metadata == "" and (styled_text or part.kind == "display" or ($js and part.kind == "step-heading")):
+            my opening = ams and (part.kind == "theorem-start" or part.kind == "proof-start")
+            if metadata == "" and (opening or styled_text or part.kind == "display" or ($js and part.kind == "step-heading")):
                 my ink = part.font.ink
-                if not (ink.red == 0 and ink.green == 0 and ink.blue == 0):
+                if not same_ink ink $inks[0]:
                     print_job::line "article-ink 0 "
                     print_job::line ""
                     print_job::line: "|" + at ink.red ink.green ink.blue
+                if opening: &inks = [ink] + $inks
+            if ams and (part.kind == "theorem-end" or part.kind == "proof-end"):
+                case $inks:
+                    [_,..rest] -> &inks = rest
+                    _ -> builtin::abort "unmatched statement color"
             // Local text emphasis also applies inside a positioned slide
             // (including a column declared with >{\bfseries} in a table).
             my styled = ($js or not(metadata == "")) and part.kind == "text"

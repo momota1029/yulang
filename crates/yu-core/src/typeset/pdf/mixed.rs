@@ -267,6 +267,9 @@ pub struct Paragraph {
     /// Outgoing skip of a theorem or proof that may span several
     /// paragraphs. Its flexibility survives an equal incoming skip.
     pub article_after: ArticleSkip,
+    /// A color boundary on the vertical list hides the previous skip
+    /// from LaTeX's \addvspace at the next statement or section.
+    pub article_separate_skips: bool,
     article_head_space: Option<usize>,
     article_control_space: Option<usize>,
     article_corrections: Vec<usize>,

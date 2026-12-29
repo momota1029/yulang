@@ -864,6 +864,61 @@ def check_accent_styles(root, yulang, size, lmodern):
             raise ValueError(f"Missing \\{command} in returned article")
 
 
+def check_statement_color(root, yulang):
+    tex = r"""\documentclass{amsart}
+\usepackage{xcolor}
+\newtheorem{theorem}{Theorem}
+\begin{document}
+\begin{theorem}\label{first}The bound holds.\end{theorem}
+{\color{blue}
+\begin{proof}
+The two cases give
+\[ x=y. \]
+Thus the bound follows.
+\end{proof}
+}
+\section{Conclusion}
+This paragraph has the original color.
+\end{document}"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::theorem::*
+use std::mark::ams::article::*
+use std::mark::print::*
+my theorem = newtheorem("Theorem", "theorem", "document")
+amsart(manuscript::get())
+
+...
+
+\theorem(ref="first"):
+    The bound holds.
+
+\textcolor(0,0,255):
+    \proof:
+        The two cases give
+
+        $$ x=y. $$
+
+        Thus the bound follows.
+
+# Conclusion
+
+This paragraph has the original color.
+"""
+    source, _, _ = roundtrip_positions(root, yulang, tex, yu, 98)
+    if (source.count(r"\color[RGB]{0,0,255}") != 1
+            or "\\begingroup\\color[RGB]{0,0,255}\n\\begin{proof}" not in source
+            or "\\end{proof}\n\\endgroup" not in source):
+        raise ValueError(source)
+    for pdf in ("ref.pdf", "article.pdf", "returned.pdf"):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        chars = list(ET.fromstring(xml).iter("char"))
+        blue = "".join(ch.get("c") for ch in chars if ch.get("color") == "#0000ff")
+        if ("Proof" not in blue or "□" not in blue or "Conclusion" in blue
+                or not any(c in blue for c in "x𝑥")):
+            raise ValueError((pdf, blue))
+
+
 def check_proof_fill(root, yulang):
     # The final line fits with the square by shrinking the word spaces.
     # A cut on the far side of the fill strands it at the left margin.
@@ -2410,7 +2465,7 @@ if __name__ == "__main__":
             with tempfile.TemporaryDirectory() as tmp:
                 check_fixed_fences(Path(tmp), Path(path).resolve(), size, lm, mt)
         for case in (check_starred_labels, check_appendix_contents, check_numeric_bibliography,
-                     check_tjm, check_address, check_proof_fill,
+                     check_tjm, check_address, check_proof_fill, check_statement_color,
                      check_paragraph_table, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_lower_arrows, check_list_displays):

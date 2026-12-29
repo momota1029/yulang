@@ -282,18 +282,20 @@ impl Skips {
                 };
                 // An \enlargethispage insertion hides the previous
                 // \lastskip. The next \addvspace must retain both gaps.
-                let mut skip =
-                    if insertion && outgoing.0 != 0 && p.article_skip == ArticleSkip::Section {
-                        (
-                            outgoing.0 + incoming.0,
-                            outgoing.1 + incoming.1,
-                            outgoing.2 + incoming.2,
-                        )
-                    } else if outgoing.0 > 0 && outgoing.0 >= incoming.0 {
-                        outgoing
-                    } else {
-                        incoming
-                    };
+                let mut skip = if outgoing.0 != 0
+                    && (p.article_separate_skips
+                        || insertion && p.article_skip == ArticleSkip::Section)
+                {
+                    (
+                        outgoing.0 + incoming.0,
+                        outgoing.1 + incoming.1,
+                        outgoing.2 + incoming.2,
+                    )
+                } else if outgoing.0 > 0 && outgoing.0 >= incoming.0 {
+                    outgoing
+                } else {
+                    incoming
+                };
                 if let Some(list) = previous.and_then(|i| paragraphs[i].article_list.as_ref())
                     && list.after.0 > skip.0
                 {

@@ -136,6 +136,7 @@ pub(super) struct Article<'a> {
     role: &'a str,
     next: &'a str,
     after: ArticleSkip,
+    separate_skips: bool,
 }
 
 impl<'a> Article<'a> {
@@ -169,6 +170,7 @@ impl<'a> Article<'a> {
             role: "",
             next: "",
             after: ArticleSkip::Fixed,
+            separate_skips: false,
         }
     }
 
@@ -304,6 +306,8 @@ impl<'a> Article<'a> {
             self.after = ArticleSkip::Proof;
         } else if name == "after-theorem" {
             self.after = ArticleSkip::Theorem;
+        } else if name == "separate-skips" {
+            self.separate_skips = true;
         } else {
             self.next = name;
         }
@@ -313,6 +317,7 @@ impl<'a> Article<'a> {
         let first_work = self.role == "references";
         self.role = std::mem::take(&mut self.next);
         p.article_after = std::mem::take(&mut self.after);
+        p.article_separate_skips = std::mem::take(&mut self.separate_skips);
         p.article_fonts(self.optical, self.role == "title");
         if let Some(label) = self.role.strip_prefix("work ") {
             p.article_skip = ArticleSkip::BibliographyItem;

@@ -223,6 +223,14 @@ struct Span<'a> {
     english: Option<Arc<English>>,
 }
 impl<'a> Span<'a> {
+    // The class paints the heading and proof mark itself. Put the
+    // color declaration outside the environment so it covers both.
+    fn statement_color(&self, body: &mut String) {
+        if let Some([r, g, b]) = self.article_ink {
+            write!(body, "\n\\begingroup\\color[RGB]{{{r},{g},{b}}}").unwrap();
+        }
+    }
+
     fn colored(&self, body: String) -> String {
         if let Some([r, g, b]) = self.article_ink {
             format!(r"\textcolor[RGB]{{{r},{g},{b}}}{{{body}}}")
@@ -1582,6 +1590,7 @@ impl Paper {
                     if let Some(n) = claim {
                         structure.claim(n, &env, body)?;
                     }
+                    part.statement_color(body);
                     write!(body, "\n\\begin{{{env}}}{note}{label}").unwrap();
                     // amsthm defers a head until the first paragraph. If
                     // another theorem starts there, hyperref would emit the
@@ -1607,11 +1616,12 @@ impl Paper {
                             body.push_str(&text);
                         }
                     }
-                    environments.push(env);
+                    environments.push((env, part.article_ink.is_some()));
                 }
                 "proof-start" => {
                     let caption = structure.proof_caption(part.name)?;
                     let note = structured::note(&mut spans, index, data, Some(&caption))?;
+                    part.statement_color(body);
                     writeln!(body, "\n\\begin{{proof}}{note}").unwrap();
                     if part.family == "manual"
                         && !spans
@@ -1621,11 +1631,12 @@ impl Paper {
                     {
                         body.push_str("\\renewcommand{\\qedsymbol}{}\n");
                     }
-                    environments.push("proof".to_owned());
+                    environments.push(("proof".to_owned(), part.article_ink.is_some()));
                     in_proof = true;
                 }
                 "proof-end" | "theorem-end" => {
-                    let env = environments.pop().ok_or("unmatched end of environment")?;
+                    let (env, colored) =
+                        environments.pop().ok_or("unmatched end of environment")?;
                     if (env == "proof") != (kind == "proof-end") {
                         return Err("mismatched environment".into());
                     }
@@ -1633,7 +1644,10 @@ impl Paper {
                         body.push('\n');
                     }
                     writeln!(body, "\\end{{{env}}}").unwrap();
-                    in_proof = environments.iter().any(|s| s == "proof");
+                    if colored {
+                        body.push_str("\\endgroup\n");
+                    }
+                    in_proof = environments.iter().any(|(s, _)| s == "proof");
                 }
                 "statement-end" if part.family == "paragraph-start" => body.push_str("\n\n"),
                 "paper" => {
