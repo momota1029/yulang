@@ -487,6 +487,9 @@ fn display_skips(
         let medium = u64::from(leading.get()) * 7 / 20;
         let start = ranges[i].start;
         let after_display = i > 0 && paragraphs[i - 1].display_math;
+        let after_section = i > 0
+            && paragraphs[i - 1].keep_next
+            && paragraphs[i - 1].article_skip == super::ArticleSkip::Section;
         let continued = after_display && p.article_skip == super::ArticleSkip::AlignmentRow;
         // TeX omits the display skip on the side occupied by a detached
         // number. That extra baseline stays inside the indivisible row.
@@ -507,14 +510,21 @@ fn display_skips(
             super::ArticleSkip::Alignment | super::ArticleSkip::AlignmentRow
         ) && !p.left_label
             && i > 0
-            && (!paragraphs[i - 1].keep_next || p.article_summary)
+            && (!paragraphs[i - 1].keep_next || p.article_summary || after_section)
             && rows[start - 1].table.is_none()
-            && (after_display || shaped[i - 1].edges[1] + 2. <= shaped[i].edges[0]);
+            && (after_section
+                || after_display
+                || shaped[i - 1].edges[1] + 2. <= shaped[i].edges[0]);
         if continued {
             rows[start].before = u64::from(leading.get()) / 4;
         } else {
             let natural = below + if short || offset < 0. { 0 } else { medium };
-            if rows[start].before <= natural {
+            if after_section {
+                // The heading skip precedes the empty line that opens
+                // display math in vertical mode. Keep the two skips
+                // independent, including the zero-width short skip.
+                skips[i] = u8::from(offset >= 0.);
+            } else if rows[start].before <= natural {
                 rows[start].before = natural;
                 skips[i] = u8::from(below != 0) + u8::from(offset >= 0.);
             }

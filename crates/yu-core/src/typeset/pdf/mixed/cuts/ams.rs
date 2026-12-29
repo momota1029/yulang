@@ -230,6 +230,26 @@ impl Skips {
                     }
                     ArticleSkip::Theorem if before == half.max(rounded) => theorem,
                     ArticleSkip::Proof if before == 6_000.max(rounded) => proof,
+                    _ if p.display_math && after_head => {
+                        // A display opens a paragraph after \section.
+                        // The empty first line has no height or depth.
+                        // It still takes an interline skip on each side.
+                        let first = lead.saturating_sub(depth).max(tex_pitch(1000));
+                        let pitch = row.pitch.map_or(lead, |v| u64::from(v.get()));
+                        let second = pitch.saturating_sub(row.up).max(tex_pitch(1000));
+                        let above = if p.left_label || p.article_skip == ArticleSkip::Alignment {
+                            display * medium
+                        } else {
+                            0
+                        };
+                        row.exact_gap = true;
+                        let head = if before <= half {
+                            class_pitch / 2
+                        } else {
+                            before
+                        };
+                        (head + first + second + above, display * medium, 0)
+                    }
                     _ if display != 0 && p.article_summary => (before, 0, 0),
                     _ if display != 0 => (before, display * medium, 0),
                     ArticleSkip::Fixed if before == rounded => outgoing,

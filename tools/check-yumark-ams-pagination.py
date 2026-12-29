@@ -900,6 +900,57 @@ Write the next coefficient.
             raise ValueError(f"Missing {command} in returned article")
 
 
+def check_vertical_displays(root, yulang, size=10):
+    tex = r"""\documentclass[SIZEpt]{amsart}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+\section{Statement}
+\[ x+y=z. \]
+Write down a consequence of this equation.
+\section{A longer expression}
+\[ \frac{a+b}{c+d}=\sum_{i=1}^n a_i. \]
+Write down the resulting identity.
+\section{Two lines}
+\begin{align*}
+ x&\equiv y \pmod n,\\
+ a&\equiv b \pmod {p^2}.
+\end{align*}
+Write down both congruences.
+\end{document}
+""".replace("SIZE", str(size))
+    yu = r"""use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::article::*
+use std::mark::ams::math::{*, pmod}
+amsart(size=SIZE, manuscript::get())
+
+...
+
+# Statement
+
+$$ x+y=z. $$
+
+Write down a consequence of this equation.
+
+# A longer expression
+
+$$ frac(a+b,c+d)=sum_(i=1)^n a_i. $$
+
+Write down the resulting identity.
+
+# Two lines
+
+$$
+    x & equiv y pmod(n), \
+    a & equiv b pmod(p^2).
+$$
+
+Write down both congruences.
+""".replace("SIZE", str(size))
+    return roundtrip_positions(root, yulang, tex, yu, 80, project=text_lines)
+
+
 def check_paragraph_table(root, yulang):
     tex = r"""\documentclass{amsart}
 \usepackage{booktabs,array}
@@ -2090,7 +2141,7 @@ if __name__ == "__main__":
                 with tempfile.TemporaryDirectory() as tmp:
                     check_accent_styles(Path(tmp), Path(path).resolve(), size, lmodern)
         for case in (check_starred_labels, check_appendix_contents, check_numeric_bibliography,
-                     check_paragraph_table, check_congruences,
+                     check_paragraph_table, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_lower_arrows, check_list_displays):
             with tempfile.TemporaryDirectory() as tmp:
