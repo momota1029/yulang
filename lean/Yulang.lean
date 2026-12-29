@@ -2100,6 +2100,7 @@ import Yulang.RecursiveColumns
 import Yulang.RecursivePackets
 import Yulang.DisjointInputs
 import Yulang.ReturnedArguments
+import Yulang.EqualityInputs
 import Yulang.SequenceUpdates
 import Yulang.SequenceSources
 import Yulang.BranchInputs

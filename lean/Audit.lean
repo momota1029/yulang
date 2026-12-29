@@ -241,6 +241,11 @@ import Lean
 #print axioms Yulang.ReturnedArguments.inputs
 #print axioms Yulang.ReturnedArguments.Replay.check_iff
 #print axioms Yulang.ReturnedArguments.Replay.sound
+#print axioms Yulang.EqualityInputs.origins
+#print axioms Yulang.EqualityInputs.fits_iff
+#print axioms Yulang.EqualityInputs.persists
+#print axioms Yulang.EqualityInputs.check_iff
+#print axioms Yulang.EqualityInputs.uniform
 #print axioms Yulang.SequenceUpdates.initial
 #print axioms Yulang.SequenceUpdates.visible_iff
 #print axioms Yulang.SequenceUpdates.selected_iff
