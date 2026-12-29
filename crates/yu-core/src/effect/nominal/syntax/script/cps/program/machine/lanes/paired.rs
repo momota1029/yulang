@@ -1,13 +1,17 @@
-//! Two read-only list cursors and an initially empty output. A pure
+//! Two read-only cursors and an initially empty output. A pure
 //! function supplies its own decisions for empty inputs and comparisons.
 //! No order of the inputs or convention for equal heads is assumed.
 use super::*;
 use std::cmp::Ordering;
 
 mod lower;
+mod split;
 
 #[derive(Default)]
-pub(super) struct Cache(Vec<EntryPlan>);
+pub(super) struct Cache {
+    pairs: Vec<EntryPlan>,
+    splits: Vec<split::Entry>,
+}
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(in super::super) fn direct_lists(&mut self) -> Run<()> {
@@ -17,7 +21,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             && args
                 .iter()
                 .enumerate()
-                .all(|(i, v)| i == empty || matches!(v, V::List(..)) && !v.mobile())
+                .all(|(i, v)| i == empty || matches!(v, V::Small(_) | V::List(..)) && !v.mobile())
             && self
                 .calls
                 .last()
@@ -50,21 +54,28 @@ struct EntryPlan {
 
 impl Cache {
     fn run(&mut self, p: &Program, id: u32, output: usize, args: &[V]) -> Option<V> {
-        let entry = if let Some(entry) = self.0.iter().find(|e| e.id == id && e.output == output) {
-            entry
-        } else {
-            if self.0.len() == 8 {
-                return None;
-            }
-            self.0.push(EntryPlan {
-                id,
-                output,
-                plan: lower::plan(p, id, output),
-            });
-            self.0.last()?
-        };
-        let plan = entry.plan.as_ref()?;
         let (a, b) = inputs(output);
+        match (&args[a], &args[b]) {
+            (xs @ V::List(..), V::Small(n)) => return self.split(p, id, [a, b, output], xs, *n),
+            (V::Small(n), xs @ V::List(..)) => return self.split(p, id, [b, a, output], xs, *n),
+            (V::List(..), V::List(..)) => (),
+            _ => return None,
+        }
+        let entry =
+            if let Some(entry) = self.pairs.iter().find(|e| e.id == id && e.output == output) {
+                entry
+            } else {
+                if self.pairs.len() == 8 {
+                    return None;
+                }
+                self.pairs.push(EntryPlan {
+                    id,
+                    output,
+                    plan: lower::plan(p, id, output),
+                });
+                self.pairs.last()?
+            };
+        let plan = entry.plan.as_ref()?;
         plan.run([Cursor::new(&args[a])?, Cursor::new(&args[b])?])
     }
 }

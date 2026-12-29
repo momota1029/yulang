@@ -3,7 +3,7 @@
 //! A register stores an origin, never an example value or a guessed key.
 use super::*;
 
-pub(super) fn plan(p: &Program, id: u32, out: usize) -> Option<Plan> {
+pub(super) fn start(p: &Program, id: u32) -> Option<usize> {
     let fun = p.functions.get(id as usize)?;
     let tail = CallMode {
         tail: true,
@@ -19,18 +19,24 @@ pub(super) fn plan(p: &Program, id: u32, out: usize) -> Option<Plan> {
     {
         return None;
     }
+    Some(fun.pc)
+}
+
+pub(super) fn plan(p: &Program, id: u32, out: usize) -> Option<Plan> {
+    let pc = start(p, id)?;
     let (a, b) = inputs(out);
     let trace = |has, order| {
         Path {
             p,
             id,
             has,
-            order,
+            kind: KindOfPath::Compare(order),
             a,
             b,
             out,
         }
-        .trace(fun.pc)
+        .trace(pc)?
+        .compare()
     };
     let pair = |order| trace([true, true], order);
     let plan = Plan {
@@ -52,11 +58,17 @@ pub(super) fn plan(p: &Program, id: u32, out: usize) -> Option<Plan> {
         .then_some(plan)
 }
 
+#[derive(Clone, Copy)]
+enum KindOfPath {
+    Compare(Ordering),
+    Split { positive: bool },
+}
+
 struct Path<'a> {
     p: &'a Program,
     id: u32,
     has: [bool; 2],
-    order: Ordering,
+    kind: KindOfPath,
     a: usize,
     b: usize,
     out: usize,
@@ -64,6 +76,11 @@ struct Path<'a> {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Term {
+    Count,
+    Zero,
+    UnitStep,
+    Previous,
+    Pair(bool),
     Input(usize),
     Head(usize),
     Tail(usize),
@@ -75,15 +92,92 @@ enum Term {
     Dead,
 }
 
+enum Exit {
+    Again(Term, Term, Term),
+    Done(Term),
+}
+
+impl Exit {
+    fn compare(self) -> Option<Action> {
+        use Term::*;
+        match self {
+            Self::Again(a, b, output) => {
+                let mut advance = [false; 2];
+                for (i, value) in [a, b].into_iter().enumerate() {
+                    advance[i] = match value {
+                        Input(j) if i == j => false,
+                        Tail(j) if i == j => true,
+                        _ => return None,
+                    };
+                }
+                let emit = match output {
+                    Out => None,
+                    Added(i) => Some(i),
+                    _ => return None,
+                };
+                // Cursors.consume also rules out a step at empty/empty.
+                advance
+                    .contains(&true)
+                    .then_some(Action::Step { emit, advance })
+            }
+            Self::Done(Out) => Some(Action::Finish(None)),
+            Self::Done(Appended(i)) => Some(Action::Finish(Some(i))),
+            _ => None,
+        }
+    }
+}
+
+pub(super) fn split(p: &Program, id: u32, [a, b, out]: [usize; 3]) -> Option<bool> {
+    use Term::*;
+    let pc = start(p, id)?;
+    let trace = |more, positive| {
+        Path {
+            p,
+            id,
+            has: [more, false],
+            kind: KindOfPath::Split { positive },
+            a,
+            b,
+            out,
+        }
+        .trace(pc)
+    };
+    // For a nonnegative counter this is the only possible transition.
+    // The head is opaque. No comparison of elements is needed or allowed.
+    let Exit::Again(Tail(0), Previous, Added(0)) = trace(true, true)? else {
+        return None;
+    };
+    let Exit::Done(Pair(swap)) = trace(true, false)? else {
+        return None;
+    };
+    for positive in [false, true] {
+        let Exit::Done(Pair(order)) = trace(false, positive)? else {
+            return None;
+        };
+        if order != swap {
+            return None;
+        }
+    }
+    Some(swap)
+}
+
 impl Path<'_> {
-    fn trace(&self, mut pc: usize) -> Option<Action> {
+    fn trace(&self, mut pc: usize) -> Option<Exit> {
         use Term::*;
         let p = self.p;
         let mut slots = SmallVec::<[Term; 12]>::from_elem(Out, 3);
         slots[self.a] = Input(0);
-        slots[self.b] = Input(1);
+        slots[self.b] = match self.kind {
+            KindOfPath::Compare(_) => Input(1),
+            KindOfPath::Split { .. } => Count,
+        };
         for _ in 0..64 {
             let mut read = |src: Src| {
+                match src {
+                    Src::Small(0) => return Some(Zero),
+                    Src::Small(1) => return Some(UnitStep),
+                    _ => (),
+                }
                 let (Src::Local(i) | Src::Take(i)) = src else {
                     return None;
                 };
@@ -116,26 +210,54 @@ impl Path<'_> {
                     continue;
                 }
                 Instr::Build(dst, index) => {
-                    let Product::List(items) = p.products.get(index as usize)? else {
-                        return None;
+                    let value = match p.products.get(index as usize)? {
+                        Product::List(items) => match items.as_slice() {
+                            [] if !self.has[0] && matches!(self.kind, KindOfPath::Split { .. }) => {
+                                Input(0)
+                            }
+                            &[(x, false)] => {
+                                let Head(i) = read(x)? else { return None };
+                                One(i)
+                            }
+                            _ => return None,
+                        },
+                        Product::Tuple(args) if matches!(self.kind, KindOfPath::Split { .. }) => {
+                            let &[x, y] = args.slice(p) else { return None };
+                            Pair(match (read(x)?, read(y)?) {
+                                (Out, Input(0)) => false,
+                                (Input(0), Out) => true,
+                                _ => return None,
+                            })
+                        }
+                        _ => return None,
                     };
-                    let &[(x, false)] = items.as_slice() else {
-                        return None;
-                    };
-                    let Head(i) = read(x)? else {
-                        return None;
-                    };
-                    (dst, One(i))
+                    (dst, value)
                 }
                 Instr::Binary(dst, op, x, y) => {
                     let value = match (read(x)?, op, read(y)?) {
                         (Out, Arithmetic::Add, One(i)) => Added(i),
                         (Out, Arithmetic::Add, Input(i)) => Appended(i),
+                        (Count, op, rhs) => {
+                            let KindOfPath::Split { positive } = self.kind else {
+                                return None;
+                            };
+                            match (op, rhs) {
+                                (Arithmetic::Sub, UnitStep) if positive => Previous,
+                                (Arithmetic::Eq, Zero) | (Arithmetic::Less, UnitStep) => {
+                                    Bit(!positive)
+                                }
+                                (Arithmetic::Greater, Zero) => Bit(positive),
+                                _ => return None,
+                            }
+                        }
                         (Head(i), op, Head(j)) => {
+                            let KindOfPath::Compare(order) = self.kind else {
+                                return None;
+                            };
                             let cmp = match i.cmp(&j) {
                                 Ordering::Equal => Ordering::Equal,
-                                Ordering::Less => self.order,
-                                Ordering::Greater => self.order.reverse(),
+                                Ordering::Less => order,
+                                Ordering::Greater => order.reverse(),
                             };
                             Bit(match op {
                                 Arithmetic::Less => cmp.is_lt(),
@@ -177,32 +299,13 @@ impl Path<'_> {
                     if args.len() != 3 {
                         return None;
                     }
-                    let mut advance = [false; 2];
-                    for (i, pos) in [self.a, self.b].into_iter().enumerate() {
-                        advance[i] = match read(args[pos])? {
-                            Input(j) if i == j => false,
-                            Tail(j) if i == j => true,
-                            _ => return None,
-                        };
-                    }
-                    let emit = match read(args[self.out])? {
-                        Out => None,
-                        Added(i) => Some(i),
-                        _ => return None,
-                    };
-                    // Cursors.consume. The same test also rules out a
-                    // step in the empty/empty state.
-                    return advance
-                        .contains(&true)
-                        .then_some(Action::Step { emit, advance });
+                    return Some(Exit::Again(
+                        read(args[self.a])?,
+                        read(args[self.b])?,
+                        read(args[self.out])?,
+                    ));
                 }
-                Instr::Return(x) => {
-                    return Some(Action::Finish(match read(x)? {
-                        Out => None,
-                        Appended(i) => Some(i),
-                        _ => return None,
-                    }));
-                }
+                Instr::Return(x) => return Some(Exit::Done(read(x)?)),
                 _ => return None,
             };
             let keep = dst.checked_sub(1)? as usize;
