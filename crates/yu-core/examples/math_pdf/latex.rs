@@ -1855,6 +1855,27 @@ impl Paper {
                         .push(listing::environment(part, code_caption.take())?);
                 }
                 "paragraph" => {
+                    // An amsart document has no ArticlePage. Consume only
+                    // the centered lines here so a following proof or
+                    // ordinary paragraph keeps its own scope.
+                    if structure.ams.is_some() && part.family == "layout" && part.name == "center" {
+                        let mut lines = take_lines(&mut spans, index, true)?;
+                        while let [p, tail @ ..] = spans {
+                            if p.kind != "paragraph" || p.family != "layout" || p.name != "center" {
+                                break;
+                            }
+                            spans = tail;
+                            lines.push_str("\\par\n");
+                            lines.push_str(&take_lines(&mut spans, index, true)?);
+                        }
+                        if !lines.trim().is_empty() {
+                            start_line(body);
+                            writeln!(body, "\\begin{{center}}\n{lines}\n\\end{{center}}").unwrap();
+                        }
+                        heading = None;
+                        noindent = false;
+                        continue;
+                    }
                     if part.family == "layout"
                         && matches!(part.name, "summary-title" | "section-star")
                         && let Some(page) = page.as_ref()
@@ -2840,6 +2861,25 @@ mod tests {
         );
         assert!(doc.contains("\\author{Alex\\\\\n  {}*Institute}"), "{doc}");
         assert!(doc.contains("First\\newline\nLast"), "{doc}");
+    }
+
+    #[test]
+    fn ams_center_ends_before_normal_prose() {
+        let doc = export(concat!(
+            "amsart 0 \n\n|11 letter 0 document left\n",
+            "paragraph 1 layout\ncenter\n|\ntext 1 \n\n|First\n",
+            "line-break 1 \n\n|\ntext 1 \n\n|[expanded]\n",
+            "paragraph 1 layout\ncenter\n|\ntext 1 \n\n|Second\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Outside\n",
+        ))
+        .unwrap();
+        assert_eq!(doc.matches(r"\begin{center}").count(), 1, "{doc}");
+        let (inside, tail) = doc.split_once(r"\end{center}").unwrap();
+        assert!(
+            inside.ends_with("\n  First\\\\\n  {}[expanded]\\par\n  Second\n"),
+            "{doc}"
+        );
+        assert!(tail.trim_start().starts_with("Outside"), "{doc}");
     }
 
     #[test]
