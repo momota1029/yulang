@@ -1,0 +1,14 @@
+early-65536.yu local=0 native=0 checked=1 certified=0 streamed=1 compiled=65519 copied=0
+end-65536.yu local=0 native=0 checked=65534 certified=0 streamed=65534 compiled=65519 copied=0
+guard-65536.yu local=0 native=0 checked=65535 certified=0 streamed=0 compiled=102382 copied=0
+middle-65536.yu local=0 native=0 checked=32767 certified=0 streamed=32767 compiled=65519 copied=0
+order-down-65536.yu local=0 native=0 checked=131070 certified=65536 streamed=0 compiled=167900 copied=10
+order-scattered-65536.yu local=1048326 native=1048324 checked=65615 certified=65536 streamed=79 compiled=65536 copied=10
+order-sorted-65536.yu local=0 native=0 checked=131071 certified=65536 streamed=65535 compiled=65536 copied=10
+pair-127.yu local=0 native=0 checked=0 certified=0 streamed=0 compiled=0 copied=0
+pair-262144.yu local=0 native=0 checked=262143 certified=0 streamed=262143 compiled=262127 copied=0
+pair-32768.yu local=0 native=0 checked=32767 certified=0 streamed=32767 compiled=0 copied=0
+pair-4096.yu local=0 native=0 checked=4095 certified=0 streamed=4095 compiled=0 copied=0
+pair-65536.yu local=0 native=0 checked=65535 certified=0 streamed=65535 compiled=65519 copied=0
+scalar-65536.yu local=0 native=0 checked=65535 certified=0 streamed=65535 compiled=65519 copied=0
+signed-65536.yu local=0 native=0 checked=65535 certified=0 streamed=65535 compiled=0 copied=0

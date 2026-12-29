@@ -1,0 +1,14 @@
+prepared-pair-127  0.022 (0.021–0.043) → 0.024 (0.022–0.057)  +6.96%  paired +0.001 ms  shorter 3/16  resampled [-5.30, +15.51]%
+prepared-pair-4096  0.013 (0.013–0.017) → 0.007 (0.006–0.024)  -49.91%  paired -0.007 ms  shorter 15/16  resampled [-51.16, -47.86]%
+prepared-pair-32768  0.049 (0.046–0.073) → 0.028 (0.026–0.040)  -43.73%  paired -0.021 ms  shorter 16/16  resampled [-44.59, -40.95]%
+prepared-pair-65536  0.396 (0.275–0.521) → 0.078 (0.059–0.129)  -80.23%  paired -0.305 ms  shorter 16/16  resampled [-82.91, -78.83]%
+prepared-pair-262144  0.818 (0.573–0.964) → 0.266 (0.227–0.366)  -67.47%  paired -0.532 ms  shorter 16/16  resampled [-68.57, -60.10]%
+prepared-early-65536  0.028 (0.021–0.071) → 0.019 (0.015–0.037)  -32.75%  paired -0.008 ms  shorter 14/16  resampled [-38.82, -29.91]%
+prepared-middle-65536  0.509 (0.374–0.705) → 0.070 (0.053–0.106)  -86.26%  paired -0.427 ms  shorter 16/16  resampled [-87.64, -83.41]%
+prepared-end-65536  0.446 (0.298–0.702) → 0.081 (0.067–0.159)  -81.81%  paired -0.342 ms  shorter 16/16  resampled [-83.21, -76.50]%
+prepared-signed-65536  0.260 (0.243–0.768) → 0.050 (0.040–0.110)  -80.60%  paired -0.214 ms  shorter 16/16  resampled [-83.48, -77.93]%
+prepared-scalar-65536  0.327 (0.293–0.481) → 0.037 (0.027–0.078)  -88.67%  paired -0.295 ms  shorter 16/16  resampled [-90.43, -86.55]%
+prepared-guard-65536  0.402 (0.340–0.783) → 0.394 (0.352–0.883)  -1.88%  paired +0.002 ms  shorter 8/16  resampled [-5.64, -0.11]%
+prepared-order-sorted-65536  0.438 (0.358–0.583) → 0.080 (0.072–0.112)  -81.75%  paired -0.361 ms  shorter 16/16  resampled [-83.52, -81.17]%
+prepared-order-down-65536  1.154 (1.010–1.464) → 1.103 (0.964–1.487)  -4.35%  paired -0.037 ms  shorter 9/16  resampled [-10.18, +3.01]%
+prepared-order-scattered-65536  10.914 (9.428–14.212) → 10.752 (9.137–14.686)  -1.48%  paired +0.046 ms  shorter 8/16  resampled [-2.91, +5.22]%
