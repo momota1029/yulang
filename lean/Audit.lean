@@ -326,6 +326,14 @@ import Lean
 #print axioms Yulang.DeclaredReads.accepts_iff
 #print axioms Yulang.DeclaredReads.same_owner
 #print axioms Yulang.DeclaredReads.owner_iff
+#print axioms Yulang.StoredDeclarations.step_iff
+#print axioms Yulang.StoredDeclarations.wrap_iff
+#print axioms Yulang.StoredDeclarations.absent
+#print axioms Yulang.StoredDeclarations.carry
+#print axioms Yulang.StoredDeclarations.required_iff
+#print axioms Yulang.StoredDeclarations.invariant
+#print axioms Yulang.StoredDeclarations.conflict
+#print axioms Yulang.StoredDeclarations.check_iff
 #print axioms Yulang.DisjointInputs.residual_iff
 #print axioms Yulang.DisjointInputs.later
 #print axioms Yulang.DisjointInputs.rejected

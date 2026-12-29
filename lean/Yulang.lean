@@ -2108,6 +2108,7 @@ import Yulang.OptionalRows
 import Yulang.TaggedRows
 import Yulang.TaggedCases
 import Yulang.DeclaredReads
+import Yulang.StoredDeclarations
 import Yulang.ReturnedArguments
 import Yulang.ReturnedLayouts
 import Yulang.ReturnedViews
