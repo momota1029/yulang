@@ -1,0 +1,16 @@
+lua-probe	1	1.37	0
+xe-probe	1	1.77	0
+letter	1	1.55	0
+probe1	40	75.84	0
+revisions	38	17.93	0
+words-after	1	29.74	0
+verified	24	20.46	0
+words-before	1	128.37	0
+full-visits	6	119.70	0
+Command exited with non-zero status 1
+samples	69	42.93	1
+final	472	343.56	0
+Command exited with non-zero status 2
+examples	66	38.00	2
+main2-visits	2	103.21	0
+outputs	66	50.88	0
