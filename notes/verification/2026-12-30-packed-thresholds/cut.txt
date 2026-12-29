@@ -1,0 +1,16 @@
+    23.87%  [.] lanes::portable::compact::wide::run
+    11.12%  [.] <Machine<false>>::run::<execute<false>::{closure#0}>
+     7.53%  [.] _int_malloc
+     2.19%  [.] malloc
+     1.93%  [.] unlink_chunk.isra.0
+     1.74%  [.] yu_traverse
+     1.58%  [.] <real::lower::Builder>::lower
+     1.57%  [.] _int_free_merge_chunk
+     1.47%  [.] <value::V as core::clone::Clone>::clone
+     1.38%  [.] cfree@GLIBC_2.2.5
+     1.03%  [.] <value::V>::widen
+     0.99%  [.] <yu_core::effect::nominal::syntax::script::Driver>::apply
+     0.98%  [.] core::ptr::drop_glue::<value::V>
+     0.95%  [.] __memmove_avx_unaligned_erms
+     0.86%  [.] <lanes::lower::Builder>::push
+     0.74%  [.] <Machine<false>>::cell
