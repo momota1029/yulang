@@ -103,7 +103,7 @@ impl Body {
                     Arithmetic::Mul => x * y,
                     _ => unreachable!(),
                 };
-                (z.bits() <= 4096).then_some(z)
+                (self.op != Arithmetic::Mul || z.bits() <= 4096).then_some(z)
             },
         )
     }
@@ -141,12 +141,15 @@ impl Body {
         // The machine has charged the outer call. The longest path
         // takes the shorter step every time, including the final leaf.
         const LIMIT: usize = 128;
-        if height == 0 || height > LIMIT as u64 {
+        if height == 0 || height > 65_536 {
             return None;
         }
         let height = height as usize;
         if height.checked_mul(self.cost)? > remaining {
             return None;
+        }
+        if height > LIMIT {
+            return self.window(arg, stop, height, join);
         }
         if height == 1 {
             return join(
@@ -202,6 +205,66 @@ impl Body {
             }
         }
         Some(row[0].clone())
+    }
+
+    // IntegerSubproblems.line on the finest progression needed by
+    // these shifts. Some intermediate points may be unreachable.
+    // A checked failure there only declines this optimization.
+    fn window<T: From<i64> + Clone + Default>(
+        &self,
+        arg: i64,
+        stop: i64,
+        height: usize,
+        join: impl Fn(T, T) -> Option<T>,
+    ) -> Option<T> {
+        let l = self.first.unsigned_abs();
+        let r = self.second.unsigned_abs();
+        let stride = num_integer::gcd(l, r);
+        let count = arg.abs_diff(stop).div_ceil(stride);
+        if count > 65_536 {
+            return None;
+        }
+        let count = count as usize;
+        let shift = |d: u64| (d / stride).min(count as u64) as usize;
+        let (a, b) = (shift(l), shift(r));
+        // An edge at least count long always goes straight to a leaf.
+        // The other edges only read the following width entries.
+        let distance = |d: usize| if d < count { d } else { 1 };
+        let width = distance(a).max(distance(b)).next_power_of_two();
+        // Add and subtract grow by at most one bit per level.
+        // Products are checked separately at every join.
+        let bits = if self.op == Arithmetic::Mul {
+            4096
+        } else {
+            64 + height
+        };
+        if width > 4096 || width * bits > 1 << 24 {
+            return None;
+        }
+        let mask = width - 1;
+        let step = if arg > stop {
+            -(stride as i64)
+        } else {
+            stride as i64
+        };
+        let mut row = SmallVec::<[T; 4]>::new();
+        row.try_reserve_exact(width).ok()?;
+        row.resize_with(width, T::default);
+        for i in (0..count).rev() {
+            // The last internal point lies between arg and stop.
+            // The shifts and bound are i32 and count is bounded above.
+            let x = arg + step * i as i64;
+            let child = |d: usize, delta: i64| {
+                if i + d < count {
+                    row[(i + d) & mask].clone()
+                } else {
+                    T::from(self.leaf.unwrap_or(x + delta))
+                }
+            };
+            let z = join(child(a, self.first), child(b, self.second))?;
+            row[i & mask] = z;
+        }
+        Some(std::mem::take(&mut row[0]))
     }
 }
 

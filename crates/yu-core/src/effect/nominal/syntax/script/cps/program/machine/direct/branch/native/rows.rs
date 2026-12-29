@@ -70,7 +70,7 @@ fn the_range_check_applies_to_each_join_and_each_depth_charge() {
     b.op = Arithmetic::Sub;
     b.first = -2;
     assert_eq!(b.run(256, Arithmetic::Eq, false, 0, 128), Some(0));
-    assert_eq!(b.run(258, Arithmetic::Eq, false, 0, 129), None);
+    assert_eq!(b.run(258, Arithmetic::Eq, false, 0, 129), Some(0));
     assert_eq!(b.run(255, Arithmetic::Eq, false, 0, 128), None);
     b.second = 1;
     assert_eq!(b.run(4, Arithmetic::Less, false, 2, 128), None);
@@ -132,5 +132,89 @@ fn retry_large_joins_without_relaxing_depth_or_unbounded_products() {
     assert_eq!(
         b.wide(-218, Arithmetic::Greater, false, 0, 330),
         values.pop()
+    );
+}
+
+#[test]
+fn a_wrapped_slot_retains_both_children_until_the_join() {
+    // Independent full table, including the arguments that overshoot
+    // the stop. Try both directions and non-commuting subtractions.
+    for dir in [1i64, -1] {
+        for (d, e) in [
+            (1i64, 1i64),
+            (1, 2),
+            (2, 3),
+            (5, 3),
+            (3, 12),
+            (15, 9),
+            (7, 7000),
+        ] {
+            let cmp = if dir < 0 {
+                Arithmetic::Less
+            } else {
+                Arithmetic::Greater
+            };
+            let stop = -11i64 + dir;
+            for n in [129, 137, 258] {
+                let gap = (n - 1) * d.min(e) + 1;
+                let b = Body {
+                    first: dir * d,
+                    second: dir * e,
+                    op: Arithmetic::Sub,
+                    leaf: None,
+                    cost: 2,
+                    ret: 0,
+                };
+                let mut full = vec![BigInt::from(stop)];
+                for k in 1..=gap {
+                    let child = |s: i64| {
+                        if s >= k {
+                            BigInt::from(stop + dir * (s - k))
+                        } else {
+                            full[(k - s) as usize].clone()
+                        }
+                    };
+                    full.push(child(d) - child(e));
+                }
+                let x = stop - dir * gap;
+                let budget = 2 * n as usize;
+                assert_eq!(
+                    b.wide(x, cmp, false, -11, budget),
+                    full.pop(),
+                    "{dir} {d} {e} {n}"
+                );
+                assert_eq!(b.wide(x, cmp, false, -11, budget - 1), None);
+            }
+        }
+    }
+}
+
+#[test]
+fn exact_growth_and_memory_limits_are_independent_of_the_call_budget() {
+    let mut b = Body {
+        first: -2,
+        second: -2,
+        op: Arithmetic::Add,
+        leaf: Some(-1),
+        cost: 1,
+        ret: 0,
+    };
+    let run = |b: &Body, n| b.wide(n, Arithmetic::Eq, false, 0, usize::MAX);
+    assert_eq!(run(&b, 10_000), Some(-(BigInt::from(1) << 5000usize)));
+    assert_eq!(run(&b, 10_001), None);
+    assert_eq!(run(&b, 131_074), None);
+    assert_eq!(run(&b, i64::MAX - 1), None);
+    b.op = Arithmetic::Mul;
+    b.leaf = Some(-2);
+    assert_eq!(run(&b, 260), None);
+    b.leaf = Some(-1);
+    assert_eq!(run(&b, 260), Some(BigInt::from(1)));
+    b.op = Arithmetic::Sub;
+    b.second = -8193;
+    assert_eq!(b.run(16_548, Arithmetic::Less, false, 1, usize::MAX), None);
+    b.second = i64::from(i32::MIN);
+    assert_eq!(
+        b.run(16_548, Arithmetic::Less, false, 1, usize::MAX),
+        Some(8273)
     );
 }
