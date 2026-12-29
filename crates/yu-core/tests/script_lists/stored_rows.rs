@@ -83,3 +83,161 @@ for i in 1..<4: &v[0]=B::red i
     );
     assert_eq!(run(&src).0, ["()", "([B::red 3], [B::blue])"]);
 }
+
+#[test]
+fn mapped_constructors_can_be_selected_by_a_pattern_or_a_callback() {
+    let src = format!(
+        r#"{DECLARATIONS}
+my xs:list int=[1,2,3]
+my v:list B=xs.map: \i -> if i==2: B::blue else: B::red i
+my read b = case b:
+    B::red n -> n
+    B::blue -> 0
+my first = case v:
+    [B::red n,.._] -> n
+    _ -> 0
+(v,v.map read,read v[1],read v[0],first,v.fold 0 (\s b->s+read b))"#
+    );
+    assert_eq!(
+        run(&src).0,
+        ["([B::red 1, B::blue, B::red 3], [1, 0, 3], 0, 1, 1, 4)"]
+    );
+}
+
+#[test]
+fn each_instantiation_retains_the_payload_and_its_owner() {
+    let src = r#"enum Pair 'a=hit 'a|miss
+my f xs=xs.map (\x->Pair::hit x)
+my a:list (Pair int)=f []
+my b:list (Pair int)=f [2,3]
+my c:list (Pair bool)=f [false,true]
+(a,b,c)"#;
+    assert_eq!(
+        run(src).0,
+        ["([], [Pair::hit 2, Pair::hit 3], [Pair::hit false, Pair::hit true])"]
+    );
+    for seq in ["[]", "[1,2]", "(1..<3)"] {
+        reject(&format!(
+            r#"my a:list B={seq}.map (\i -> C::red i)
+a"#
+        ));
+        reject(&format!(
+            r#"my a:list B={seq}.map (\i -> B::red i)
+my b:list C=a
+b"#
+        ));
+        reject(&format!(
+            r#"enum Pair 'a=hit 'a|miss
+my a:list (Pair int)={seq}.map (\i -> Pair::hit true)
+a"#
+        ));
+    }
+}
+
+#[test]
+fn nested_options_and_payload_tuples_keep_their_tag_order() {
+    let src = r#"enum Pair=hit int int|miss
+type T=opt (opt Pair)
+my build i=if i==1: nil elsif i==2: just nil elsif i==3: just (just Pair::miss) else: just (just (Pair::hit i (i+1)))
+my v:list T=[1,2,3,4].map build
+my read i=case v[i]:
+    nil -> 10
+    just nil -> 20
+    just (just Pair::miss) -> 30
+    just (just (Pair::hit n m)) -> n+m
+(read 0,read 1,read 2,read 3)"#;
+    assert_eq!(run(src).0, ["(10, 20, 30, 9)"]);
+}
+
+#[test]
+fn constructor_rows_learn_the_first_loop_write_without_losing_a_snapshot() {
+    for ty in ["", ":array B", ":list B"] {
+        let src = format!(
+            r#"{DECLARATIONS}
+my build i=if i==2: B::blue else: B::red i
+my read b=case b: B::red n->n, B::blue->0
+my f xs=
+    my $v{ty}=[]
+    for i in xs: &v=[.. $v,build i]
+    my old = $v
+    &v[0]=B::blue
+    (old.map read,$v.map read)
+f [1,2,3]"#
+        );
+        assert_eq!(run(&src).0, ["([1, 0, 3], [0, 0, 3])"]);
+    }
+    reject(
+        r#"my $v:array B=[]
+for i in [1,2]: &v = $v+[B::red i]
+$v"#,
+    );
+    reject(
+        r#"my $v:array B=[]
+for i in [1,2]: &v=[.. $v,C::red i]
+$v"#,
+    );
+}
+
+#[test]
+fn stored_rows_read_before_any_constructor_has_been_written() {
+    for ty in ["", ":array B"] {
+        let src = format!(
+            r#"{DECLARATIONS}
+my $v{ty}=[]
+for i in [1,2,3]:
+    my n=case $v: [B::red x,.._]->x, _->0
+    &v=[.. $v,B::red (i+n)]
+$v"#
+        );
+        assert_eq!(run(&src).0, ["()", "[B::red 1, B::red 3, B::red 4]"]);
+    }
+    let src = format!(
+        r#"{DECLARATIONS}
+my $v=[]
+for i in [1,2,3]:
+    if i==2: &v=[.. $v]
+    else: &v=[.. $v,B::red i]
+$v"#
+    );
+    assert_eq!(run(&src).0, ["()", "[B::red 1, B::red 3]"]);
+}
+
+#[test]
+fn stored_rows_append_runs_and_replace_a_nonempty_seed() {
+    let src = format!(
+        r#"{DECLARATIONS}
+my build i=if i==2: B::blue else: B::red i
+my $v=[]
+my $w=[build 1,build 1,build 1]
+for i in [1,2,3]:
+    &v=[.. $v, .. [i].map build]
+    &w[i-1]=build i
+($v,$w)"#
+    );
+    assert_eq!(
+        run(&src).0,
+        [
+            "()",
+            "([B::red 1, B::blue, B::red 3], [B::red 1, B::blue, B::red 3])"
+        ]
+    );
+}
+
+#[test]
+fn a_copy_of_an_initial_constructor_can_observe_later_writers() {
+    for ty in ["", ":array B", ":list B", ":list any"] {
+        let src = format!(
+            r#"{DECLARATIONS}
+my $p{ty}=[B::red 7]
+my $q{ty}=[B::blue]
+my $r{ty}=[B::blue]
+for i in 1..<4:
+    my old = $r
+    &r[0]=$q[0]
+    &q[0]=$p[0]
+    &p[0]=if i==1: B::blue else: B::red i
+($p,$q,$r)"#
+        );
+        assert_eq!(run(&src).0, ["()", "([B::red 3], [B::red 2], [B::blue])"]);
+    }
+}

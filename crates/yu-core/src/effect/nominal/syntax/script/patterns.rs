@@ -1052,6 +1052,12 @@ impl Driver<'_> {
             found.total = coverage.full(self, pat);
             return Ok(found);
         }
+        if let Data::Choice(slot) = subject
+            && self.nested_constructor(pat)?.is_some()
+            && let Some(v) = self.stored_variant(*slot, pat)?
+        {
+            return self.match_pattern(env, &v, pat);
+        }
         if let Data::Range(r) = subject
             && self.nested_constructor(pat)?.is_some()
         {

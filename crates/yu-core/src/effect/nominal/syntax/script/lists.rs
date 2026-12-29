@@ -534,7 +534,9 @@ impl Driver<'_> {
     // on a later iteration. Such a slot cannot inherit this fact.
     fn empty_result(&self, op: &ListOp) -> bool {
         match op {
-            ListOp::FieldPresence { source: i, .. }
+            // A spread copies its input and preserves zero length.
+            ListOp::Flatten(i)
+            | ListOp::FieldPresence { source: i, .. }
             | ListOp::Half { source: i, .. }
             | ListOp::Trim { source: i, .. } => self.known_empty(*i),
             ListOp::Append(a, b) | ListOp::Select { yes: a, no: b, .. } => {

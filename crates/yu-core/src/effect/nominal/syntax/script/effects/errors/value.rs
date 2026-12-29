@@ -94,6 +94,62 @@ impl Catalog {
 }
 
 impl Driver<'_> {
+    // The outer packet selects the actual writer. After opening it an
+    // indexed read has an ordinary variant, just like a finite row.
+    // Only combine constructors from the same nominal declaration.
+    pub(in super::super::super) fn stored_variant(
+        &mut self,
+        slot: usize,
+        site: &Node,
+    ) -> Check<Option<Data>> {
+        let Some(arms) = self.effects.closures.get(&self.effects.origin(slot)) else {
+            return Ok(None);
+        };
+        let mut owner = None;
+        for alt in arms.iter() {
+            // arm.body refers to field offsets. Resolve those offsets
+            // through the packing layout before looking up nested tags.
+            let current = match &alt.body {
+                Data::Symbol(Tag::Enum(key), _) => key.owner,
+                Data::Variant(..) => {
+                    let Some(id) = self.enum_owner(&self.choice_template(alt, site)?) else {
+                        return Ok(None);
+                    };
+                    id
+                }
+                _ => return Ok(None),
+            };
+            if owner.is_some_and(|id| id != current) {
+                return Ok(None);
+            }
+            owner = Some(current);
+        }
+        if owner.is_none() {
+            return Ok(None);
+        }
+        self.dispatch(slot, site, |_, v| Ok(v)).map(Some)
+    }
+
+    pub(in super::super) fn enum_owner(&self, value: &Data) -> Option<usize> {
+        let first = match value {
+            Data::Symbol(..) => value,
+            Data::Variant(slot, _) => {
+                let root = self.effects.origin(*slot);
+                if self.effects.trees.contains_key(&root) {
+                    return None;
+                }
+                &self.effects.closures.get(&root)?.first()?.body
+            }
+            _ => return None,
+        };
+        let Data::Symbol(Tag::Enum(key), _) = first else {
+            return None;
+        };
+        let owner = key.owner;
+        self.all_tags(value, |tag| matches!(tag, Tag::Enum(k) if k.owner == owner))
+            .then_some(owner)
+    }
+
     pub(in super::super::super) fn all_tags(
         &self,
         value: &Data,
@@ -492,8 +548,11 @@ impl Driver<'_> {
         // Constructor arguments may themselves fail to match. With
         // an unconditional fallback the usual ordered matcher can test
         // every payload before committing to any arm.
-        if wild && super::super::super::patterns::nested_arms(self, arms) {
-            return self.caller_case(env, Data::Symbol(tag, payload), arms, true);
+        if super::super::super::patterns::nested_arms(self, arms) {
+            if wild {
+                return self.caller_case(env, Data::Symbol(tag, payload), arms, true);
+            }
+            return self.product_case(env, tag, payload, arms, site);
         }
         let fallback = selected.ok_or_else(|| error(site, Cause::NonExhaustiveCase))?;
         self.tag_arms(env, payload, guarded, fallback, None, site)

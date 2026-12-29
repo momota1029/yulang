@@ -11,7 +11,12 @@ use std::{
 
 // One declaration can be specialized repeatedly, including at unrelated
 // types. A scalar write also occupies its position in the sequence.
-type Slot = Rc<OnceCell<lists::RowShape>>;
+#[derive(Clone)]
+pub(in super::super) enum First {
+    Row(lists::RowShape),
+    Stored,
+}
+type Slot = Rc<OnceCell<First>>;
 pub(in super::super) type Layouts = rustc_hash::FxHashMap<Node, VecDeque<Layout>>;
 
 // A copy can run before the source's first write, then run again on
@@ -60,6 +65,7 @@ impl ItemShapes {
 #[derive(Clone, PartialEq, Eq)]
 pub(in super::super) enum ItemShape {
     Row(lists::RowShape),
+    Tagged(Rc<[crate::effect::nominal::Key]>, Option<lists::RowShape>),
     // Children have the same finite set of tags as the enclosing cell.
     // Each child is a frozen packet, never a reference to the live cell.
     Children(ChildLayout),
@@ -119,7 +125,10 @@ impl Prelude {
                 // actual write. An empty column needs a complete query.
                 if result.is_err() {
                     found.borrow_mut().retain(|_, queue| {
-                        queue.retain(|layout| matches!(layout, Layout::Items(_)));
+                        queue.retain(|layout| match layout {
+                            Layout::Items(_) => true,
+                            Layout::Columns(slot) => matches!(slot.get(), Some(First::Stored)),
+                        });
                         !queue.is_empty()
                     });
                 }
@@ -133,11 +142,13 @@ impl Prelude {
 pub(super) struct Pending {
     layout: Slot,
     empty: Data,
+    region: usize,
+    read: OnceCell<Node>,
     written: OnceCell<Data>,
 }
 
 impl Pending {
-    fn new(layouts: &RefCell<Layouts>, site: &Node, empty: &Data) -> Box<Self> {
+    fn new(layouts: &RefCell<Layouts>, site: &Node, empty: &Data, region: usize) -> Box<Self> {
         let layout = Slot::default();
         layouts
             .borrow_mut()
@@ -147,6 +158,8 @@ impl Pending {
         Box::new(Self {
             layout,
             empty: empty.clone(),
+            region,
+            read: OnceCell::new(),
             written: OnceCell::new(),
         })
     }
@@ -179,13 +192,28 @@ impl Driver<'_> {
         }
     }
 
+    pub(super) fn stored_writers(&self, value: &Data) -> bool {
+        match value {
+            Data::List(xs) => {
+                !xs.is_empty()
+                    && xs
+                        .iter()
+                        .all(|v| self.all_tags(v, |t| matches!(t, Tag::Enum(_))))
+            }
+            Data::Segments(parts) => parts
+                .iter()
+                .any(|p| matches!(p.source, lists::Run::Items(_))),
+            _ => false,
+        }
+    }
+
     pub(super) fn cell_columns(
         &self,
         env: &Env,
         site: &Node,
         value: &Data,
         annotation: Option<&Node>,
-    ) -> (Option<lists::RowShape>, Option<Box<Pending>>) {
+    ) -> (Option<First>, Option<Box<Pending>>) {
         if annotation.is_some() {
             return (None, None);
         }
@@ -210,7 +238,7 @@ impl Driver<'_> {
             } else {
                 lists::has_optional_field(&shape)
             };
-            return (needed.then_some(shape), None);
+            return (needed.then_some(First::Row(shape)), None);
         }
         // The input file (including linked user modules) has a stable
         // site across checks. Never relayout an annotated location.
@@ -225,7 +253,10 @@ impl Driver<'_> {
                 Some(Layout::Columns(slot)) => (slot.get().cloned(), None),
                 _ => (None, None),
             },
-            Some(Planning::Collect(layouts)) => (None, Some(Pending::new(layouts, site, value))),
+            Some(Planning::Collect(layouts)) => (
+                None,
+                Some(Pending::new(layouts, site, value, self.labels.len())),
+            ),
             None => (None, None),
         }
     }
@@ -235,13 +266,28 @@ impl Driver<'_> {
         if let Some(pending) = &loc.pending
             && pending.slots().is_none()
         {
+            let _ = pending.read.set(site.clone());
             return Ok(pending.empty.clone());
         }
         if let Some(center) = &loc.projection {
             return self.copy_cell_value(slots, center, CopyCell::Read, site);
         }
         if let Data::Segments(parts) = slots {
-            return self.snapshot_boxed_list(parts, site);
+            // The isolated run needs the read site, but there is no
+            // constructor for a list pattern to inspect yet. Use zero
+            // elements until the first write has supplied a recipe.
+            let vacant = matches!(self.cell_planning, Some(Planning::Collect(_)))
+                && matches!(&**parts,[lists::Segment{source:lists::Run::Items(i),..}]
+                    if self.vacant_item_table(*i))
+                && loc
+                    .annotation
+                    .as_ref()
+                    .is_some_and(|ty| self.stored_list_annotation(ty));
+            let current = self.snapshot_boxed_list(parts, site)?;
+            if vacant {
+                return Ok(Data::List(lists::Items::accumulator()));
+            }
+            return Ok(current);
         }
         self.cell_snapshot(slots, site)
     }
@@ -257,14 +303,33 @@ impl Driver<'_> {
             return Ok(());
         };
         if pending.slots().is_some()
-            || (whole && matches!(rhs, Data::Sequence(i) if self.general_empty(*i)))
+            || (whole
+                && (matches!(rhs, Data::Sequence(i) if self.known_empty(*i))
+                    || matches!(rhs,Data::List(v) if v.is_empty())))
         {
             return Ok(());
         }
         let slots = if whole && let Data::Columns(cols) = rhs {
             let blank = self.empty_columns(cols.shape.clone());
             let slots = self.snapshot(&blank, site)?;
-            let _ = pending.layout.set(cols.shape.clone());
+            let _ = pending.layout.set(First::Row(cols.shape.clone()));
+            slots
+        } else if whole && self.stored_writers(rhs) {
+            // The first read may already have appeared in a loop, while
+            // the initializer had no observable elements. Collect its
+            // recipe at that read, with the declaration's original scope.
+            let _ = pending.layout.set(First::Stored);
+            let slots = self.boxed_list_cell_at(
+                &pending.empty,
+                rows::AnyPosition::Alternatives(None),
+                site,
+                pending.region,
+            )?;
+            if let Some(read) = pending.read.get()
+                && let Data::Segments(parts) = &slots
+            {
+                self.snapshot_boxed_list(parts, read)?;
+            }
             slots
         } else {
             loc.slots.clone()
