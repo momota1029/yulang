@@ -1,0 +1,2 @@
+'PushOne.visible' depends on axioms: [propext, Quot.sound]
+'PushOne.shared' depends on axioms: [propext]

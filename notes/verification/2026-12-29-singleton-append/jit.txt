@@ -1,0 +1,17 @@
+prepared-generate-16  0.009 (0.008–0.015) → 0.008 (0.006–0.014)  -17.66%  paired -0.002 ms  shorter 15/16  resampled [-23.29, -14.47]%
+prepared-generate-256  0.095 (0.062–0.123) → 0.070 (0.047–0.127)  -26.27%  paired -0.026 ms  shorter 15/16  resampled [-39.56, -13.80]%
+prepared-generate-4096  1.213 (1.003–1.860) → 0.899 (0.722–1.288)  -25.89%  paired -0.309 ms  shorter 16/16  resampled [-38.59, -17.85]%
+prepared-generate-10000  2.934 (2.456–4.318) → 1.942 (1.763–3.012)  -33.82%  paired -0.852 ms  shorter 16/16  resampled [-37.15, -18.36]%
+prepared-split-16  0.003 (0.003–0.004) → 0.003 (0.002–0.003)  -8.79%  paired -0.000 ms  shorter 15/16  resampled [-11.08, -6.54]%
+prepared-split-256  0.064 (0.060–0.083) → 0.051 (0.048–0.067)  -19.93%  paired -0.012 ms  shorter 15/16  resampled [-20.67, -17.30]%
+prepared-split-4096  0.906 (0.660–1.184) → 0.695 (0.518–0.899)  -23.33%  paired -0.178 ms  shorter 15/16  resampled [-34.04, -19.19]%
+prepared-split-10000  1.876 (1.476–2.645) → 1.260 (1.154–2.120)  -32.85%  paired -0.367 ms  shorter 14/16  resampled [-34.98, -12.30]%
+prepared-merge-16  0.007 (0.006–0.017) → 0.006 (0.006–0.007)  -9.51%  paired -0.001 ms  shorter 15/16  resampled [-13.36, -7.79]%
+prepared-merge-256  0.098 (0.097–0.139) → 0.084 (0.082–0.101)  -14.42%  paired -0.014 ms  shorter 15/16  resampled [-14.91, -13.73]%
+prepared-merge-4096  1.704 (1.602–2.148) → 1.438 (1.317–2.132)  -15.57%  paired -0.278 ms  shorter 15/16  resampled [-22.92, -13.43]%
+prepared-merge-10000  3.961 (3.847–5.148) → 3.329 (3.177–4.903)  -15.95%  paired -0.654 ms  shorter 15/16  resampled [-18.40, -12.95]%
+prepared-all-16  0.047 (0.045–0.059) → 0.045 (0.043–0.146)  -4.61%  paired -0.002 ms  shorter 14/16  resampled [-6.34, -2.67]%
+prepared-all-256  1.259 (1.174–1.406) → 1.117 (1.043–1.296)  -11.34%  paired -0.140 ms  shorter 16/16  resampled [-12.30, -9.75]%
+prepared-all-4096  27.819 (26.795–31.946) → 24.168 (22.970–31.454)  -13.13%  paired -3.441 ms  shorter 15/16  resampled [-13.94, -12.15]%
+prepared-all-10000  83.455 (72.621–99.988) → 70.507 (62.942–87.192)  -15.51%  paired -10.503 ms  shorter 16/16  resampled [-17.05, -12.04]%
+prepared-sort-4096  29.611 (25.462–36.843) → 26.793 (23.028–32.109)  -9.52%  paired -2.893 ms  shorter 16/16  resampled [-17.86, -7.39]%
