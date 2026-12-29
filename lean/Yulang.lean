@@ -232,6 +232,7 @@ import Yulang.IndexedUpdate
 import Yulang.CompoundAndMap
 import Yulang.FoldChoice
 import Yulang.MappedChoice
+import Yulang.MappedColumns
 import Yulang.FoldBounds
 import Yulang.FoldGraph
 import Yulang.ColumnSum

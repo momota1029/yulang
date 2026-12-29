@@ -2916,6 +2916,17 @@ run_cmd do
 #print axioms Yulang.MappedChoice.observe_map
 #print axioms Yulang.MappedChoice.independent
 #print axioms Yulang.MappedChoice.positions_iff
+#print axioms Yulang.MappedColumns.read_store
+#print axioms Yulang.MappedColumns.push_store
+#print axioms Yulang.MappedColumns.aligned_store
+#print axioms Yulang.MappedColumns.aligned_iff
+#print axioms Yulang.MappedColumns.view_packet
+#print axioms Yulang.MappedColumns.recover_injective
+#print axioms Yulang.MappedColumns.represents_iff
+#print axioms Yulang.MappedColumns.view_emit
+#print axioms Yulang.MappedColumns.stored_fold
+#print axioms Yulang.MappedColumns.observe_fold
+#print axioms Yulang.MappedColumns.observe_map
 #print axioms Yulang.FoldBounds.step_iff
 #print axioms Yulang.FoldBounds.fits_iff
 #print axioms Yulang.FoldBounds.interval_iff
