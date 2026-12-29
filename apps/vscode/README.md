@@ -7,9 +7,9 @@ on your **extension host**. A local Windows window uses the Windows package. A w
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
-## Work with LaTeX in 0.3.26
+## Work with LaTeX in 0.3.27
 
-[Get the VSIX for your extension host](https://github.com/momota1029/yuami/releases/tag/v0.2.0-preview.25).
+[Get the VSIX for your extension host](https://github.com/momota1029/yuami/releases/tag/v0.2.0-preview.26).
 For TeX input, install [Fuzukue 3 preview.14 or later](https://github.com/momota1029/fuzukue/releases/tag/v3.0.0-preview.14)
 on that host as well. The extension finds its bundled `fuzukue-v3-server`
 in the default installation directory. Set `yumark.sync.serverPath` to the
@@ -52,6 +52,19 @@ Replaced originals are kept under `Fuzukue-backups/`.
   save of an existing pair. It never creates a new pair on save.
 - Sync operates on local files. You decide which changes to commit or share.
   [Workflow and limits](https://github.com/momota1029/fuzukue/blob/main/docs/tex-sync.md)
+
+## New in 0.3.27
+
+Set a whole expression in sans serif with `sans(x_i+y)`. In
+`sans(x_i+cal(P))`, the subscript inherits the surrounding style and
+`cal(P)` keeps its calligraphic face. The exported LaTeX reads
+`\mathsf{x_{i} + \mathcal{P}}`. A literal name such as `sans(Cov)`
+still works. The PDF renderer also follows paragraphs that continue
+after a deferred figure or table when using a reference layout.
+
+Use Fuzukue v3 preview.27 or later for the corresponding TeX import
+and synchronization fixes. Update the extension and the synchronization
+server on the machine that opens the project.
 
 ## New in 0.3.26
 
