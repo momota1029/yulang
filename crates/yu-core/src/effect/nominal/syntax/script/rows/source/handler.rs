@@ -1688,6 +1688,10 @@ pub(super) fn solve_body(
                     g.note_strict_binding_field(dot.value, &dot.key, &dot.node);
                 }
                 g.note_result_field_view(dot.value, &dot.key, dot.result);
+                // Both named and positional fields of an anonymous
+                // product share one value. Connect any local alias now,
+                // before selecting a member on that alias in the next wave.
+                dot.share_field_uses(g);
                 match dot.key {
                     Field::Name(name) => g.require_field(dot.value, name, dot.result),
                     Field::Index(i) => {
@@ -1699,7 +1703,6 @@ pub(super) fn solve_body(
                         if !g.project_position(slot, items.len()) {
                             return Some(false);
                         }
-                        dot.share_field_uses(g);
                     }
                 }
                 g.include(dot.action, dot.now);
