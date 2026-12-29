@@ -32,7 +32,6 @@ probe("effect/nominal/syntax/script/cache/print.rs", "        let bytes = self.s
 path=root/"recursive/branch.rs"
 src=path.read_text().replace("            executable: image.link().ok()?,","""            executable: {
                 let verified = image.link().ok()?;
-                eprintln!("stage\\tlink\\t{}", elapsed.elapsed().as_nanos());
                 verified
             },""")
 path.write_text(src)
