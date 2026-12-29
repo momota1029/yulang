@@ -236,7 +236,7 @@ impl Graph {
             }
             // An append may be the only path from a supplied element
             // to an invalid field read. Follow the full pending stream.
-            self.product_error = self.product_conflict(self.pending.iter().copied());
+            self.product_error = self.append_product_conflict(&carriers);
             return self
                 .product_error
                 .as_ref()
@@ -469,6 +469,7 @@ impl Graph {
                     && (self.ports[receiver].upper.is_some()
                         || (self.members.is_empty() && self.projections.is_empty()))
                 {
+                    self.blame_reference_operator(receiver);
                     return Some(false);
                 }
                 self.request(receiver, out, op);

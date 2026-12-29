@@ -1,0 +1,209 @@
+[
+  {
+    "name": "demanded option",
+    "header": "our f(x:opt 'e,y:()->['e] int)=1",
+    "expect": "Type/Row",
+    "entry": "say f(just 77,\\()->2)",
+    "web": true,
+    "linked": false,
+    "skip": 0
+  },
+  {
+    "name": "dormant reverse",
+    "header": "our f(y:()->['e] int,x:opt 'e)=1",
+    "expect": "Row/Type",
+    "entry": "say 3",
+    "web": true,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "nested list in option",
+    "header": "our f(x:opt (list ('e)),y:()->['e] int)=1",
+    "expect": "Type/Row",
+    "entry": "say 3",
+    "web": true,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "nested option",
+    "header": "our f(x:opt (opt 'e),y:()->['e] int)=1",
+    "expect": "Type/Row",
+    "entry": "say 3",
+    "web": true,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "option inside list",
+    "header": "our f(x:list (opt 'e),y:()->['e] int)=1",
+    "expect": "Type/Row",
+    "entry": "say 3",
+    "web": true,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "qualified option",
+    "header": "our f(x:std::data::opt::opt 'e,y:()->['e] int)=1",
+    "expect": "Type/Row",
+    "entry": "say 3",
+    "web": true,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "success payload",
+    "header": "our f(x:result 'e str,y:()->['e] int)=1",
+    "expect": "Type/Row",
+    "entry": "say 3",
+    "web": false,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "error payload",
+    "header": "our f(y:()->['e] int,x:result str 'e)=1",
+    "expect": "Row/Type",
+    "entry": "say 3",
+    "web": false,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "qualified result",
+    "header": "our f(x:std::data::result::result str 'e,y:()->['e] int)=1",
+    "expect": "Type/Row",
+    "entry": "say 3",
+    "web": false,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "user enum",
+    "header": "enum token 'v = item 'v | none\nour f(x:token 'e,y:()->['e] int)=1",
+    "expect": "Type/Row",
+    "entry": "say 3",
+    "web": true,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "positional payload",
+    "header": "enum token 'v = item('v) | none\nour f(x:token 'e,y:()->['e] int)=1",
+    "expect": "Type/Row",
+    "entry": "say 3",
+    "web": true,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "imported enum",
+    "header": "mod m:\n    pub enum token 'v = item 'v | none\nuse m::token as choice\nour f(x:choice 'e,y:()->['e] int)=1",
+    "expect": "Type/Row",
+    "entry": "say 3",
+    "web": false,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "imported qualified enum",
+    "header": "mod m:\n    pub enum token 'v = item 'v | none\nour f(x:m::token 'e,y:()->['e] int)=1",
+    "expect": "Type/Row",
+    "entry": "say 3",
+    "web": false,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "structure formal",
+    "header": "struct record 'e {v:opt 'e,run:()->['e] int}",
+    "expect": "Type/Row",
+    "entry": "say 3",
+    "web": false,
+    "linked": true,
+    "skip": 1
+  },
+  {
+    "name": "distinct names",
+    "header": "our f(x:opt 'v,y:()->['e] int)=1",
+    "expect": "accept",
+    "entry": "say f(just 77,\\()->2)",
+    "web": true,
+    "linked": false,
+    "skip": 0
+  },
+  {
+    "name": "different declarations",
+    "header": "our f(x:opt 'e)=1\nour g(y:()->['e] int)=1",
+    "expect": "accept",
+    "entry": "say 3",
+    "web": true,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "independent fields",
+    "header": "struct record {v:opt 'e -> int,run:()->['e] int}",
+    "expect": "accept",
+    "entry": "say 3",
+    "web": true,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "phantom",
+    "header": "enum token 'v = none\nour f(x:token 'e,y:()->['e] int)=1",
+    "expect": "accept",
+    "entry": "say 3",
+    "web": false,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "shadowing opt",
+    "header": "mod m:\n    pub enum opt 'v = none\n    pub f(x:opt 'e,y:()->['e] int)=1",
+    "expect": "accept",
+    "entry": "say 3",
+    "web": false,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "local enum list",
+    "header": "mod m:\n    pub enum list 'v = item 'v | none\n    pub f(x:list 'e,y:()->['e] int)=1",
+    "expect": "Type/Row",
+    "entry": "say 3",
+    "web": false,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "local enum array",
+    "header": "mod m:\n    pub enum array 'v = item 'v | none\n    pub f(x:array 'e,y:()->['e] int)=1",
+    "expect": "Type/Row",
+    "entry": "say 3",
+    "web": false,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "local list struct",
+    "header": "mod m:\n    pub struct list 'v {run:()->['v] int}\n    pub f(x:list 'e,y:()->['e] int)=1",
+    "expect": "accept",
+    "entry": "say 3",
+    "web": false,
+    "linked": true,
+    "skip": 0
+  },
+  {
+    "name": "local phantom list",
+    "header": "mod m:\n    pub enum list 'v = none\n    pub f(x:list 'e,y:()->['e] int)=1",
+    "expect": "accept",
+    "entry": "say 3",
+    "web": false,
+    "linked": true,
+    "skip": 0
+  }
+]

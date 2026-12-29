@@ -130,3 +130,26 @@ my bad = minibatch_state {centers:start.centers,counts:[..[1,-2]],steps:1}
         );
     }
 }
+
+#[test]
+fn public_import_and_seeded_draw_preserve_the_starting_state() {
+    // Compile the same public scripts as the CLI and Playground, not copies
+    // of the training body. Importing the module must not need a call site.
+    macro_rules! fixture {
+        ($name:literal, $ext:literal) => {
+            include_str!(concat!(
+                "../../../../notes/verification/minibatch-import/",
+                $name,
+                $ext
+            ))
+        };
+    }
+    for (source, expected) in [
+        (fixture!("import", ".yu"), fixture!("import", ".stdout")),
+        (fixture!("seeded", ".yu"), fixture!("seeded", ".stdout")),
+    ] {
+        let mut output = Vec::new();
+        execute(source, &mut output).unwrap();
+        assert_eq!(String::from_utf8(output).unwrap(), expected);
+    }
+}
