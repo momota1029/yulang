@@ -175,13 +175,10 @@ impl Image {
     }
 
     pub fn entries(&self) -> impl Iterator<Item = (usize, &Entry)> {
-        self.bodies.iter().enumerate().flat_map(|(i, b)| {
-            b.entries
-                .each_ref()
-                .into_iter()
-                .enumerate()
-                .filter_map(move |(a, e)| Some((STRIDE * i + a, e.as_ref()?)))
-        })
+        self.bodies
+            .iter()
+            .enumerate()
+            .flat_map(|(i, b)| b.entries.indexed().map(move |(a, e)| (STRIDE * i + a, e)))
     }
 
     pub fn entry(&self, i: usize, a: Base) -> Option<&Entry> {
@@ -258,17 +255,23 @@ pub(super) fn check_order(
         return Err(bad(0));
     }
     let first = bodies - initializers;
-    let mut seen = vec![false; bodies];
+    // Each initializer is a root exactly once and can never be a
+    // callee, so only the public prefix needs visited bits. Validate
+    // every target before indexing that prefix, even on a repeated call.
+    let mut seen = vec![false; first];
     let mut todo = Vec::new();
+    let mut expand = |i, ready, todo: &mut Vec<usize>| {
+        let start = todo.len();
+        if !visit(i, ready, todo) || todo[start..].iter().any(|&to| to >= first) {
+            return Err(bad(i));
+        }
+        Ok(())
+    };
     for ready in 0..initializers {
-        todo.push(first + ready);
+        expand(first + ready, ready, &mut todo)?;
         while let Some(i) = todo.pop() {
-            if std::mem::replace(&mut seen[i], true) {
-                continue;
-            }
-            let start = todo.len();
-            if !visit(i, ready, &mut todo) || todo[start..].iter().any(|&to| to >= first) {
-                return Err(bad(i));
+            if !std::mem::replace(&mut seen[i], true) {
+                expand(i, ready, &mut todo)?;
             }
         }
     }
@@ -289,6 +292,7 @@ impl Image {
         }
         self.ordered()?;
         let mut check = Check::default();
+        check.globals.reserve(self.initializers);
         for body in self.bodies.iter().skip(self.public()) {
             check.globals.push(
                 body.entries[Base::Bool as usize]
@@ -297,27 +301,23 @@ impl Image {
                     .mask(),
             );
         }
-        for (pc, e) in self.entries() {
-            let function = pc / STRIDE;
-            let input = KINDS[pc % STRIDE];
-            let mut used = 0;
-            let out = check.scan::<true>(
-                &self.layouts,
-                &self.bodies[function].code,
-                input,
-                |slot, arg| {
+        for (function, body) in self.bodies.iter().enumerate() {
+            for (index, e) in body.entries.indexed() {
+                let input = KINDS[index];
+                let mut used = 0;
+                let out = check.scan::<true>(&self.layouts, &body.code, input, |slot, arg| {
                     if slot != used {
                         return None;
                     }
                     used += 1;
                     self.result(*e.calls.get(slot)?, arg)
-                },
-            );
-            if !e.valid(&self.layouts)
-                || used != e.calls.len()
-                || !out.is_some_and(|out| out.subset(&e.mask()))
-            {
-                return Err(LinkError { function, input });
+                });
+                if !e.valid(&self.layouts)
+                    || used != e.calls.len()
+                    || !out.is_some_and(|out| out.subset(&e.mask()))
+                {
+                    return Err(LinkError { function, input });
+                }
             }
         }
         Ok(Executable(self))
@@ -339,5 +339,48 @@ impl Image {
             }
         }
         Some(out)
+    }
+}
+
+#[cfg(test)]
+mod readiness {
+    use super::*;
+
+    #[test]
+    fn public_worklist_visits_the_same_bodies_and_finds_the_same_first_failure() {
+        // Every directed graph with two public bodies and two initializers,
+        // including cycles, shared descendants and illegal private calls.
+        for graph in 0..=u16::MAX {
+            let edges = |i: usize| (0..4).filter(move |&j| graph & (1 << (4 * i + j)) != 0);
+            let mut expected = Vec::new();
+            let mut seen = [false; 4];
+            let mut failure = None;
+            'roots: for ready in 0..2 {
+                let mut todo = vec![2 + ready];
+                while let Some(i) = todo.pop() {
+                    if std::mem::replace(&mut seen[i], true) {
+                        continue;
+                    }
+                    expected.push((i, ready));
+                    for j in edges(i) {
+                        if j >= 2 {
+                            failure = Some(LinkError {
+                                function: i,
+                                input: Base::Bool,
+                            });
+                            break 'roots;
+                        }
+                        todo.push(j);
+                    }
+                }
+            }
+            let mut got = Vec::new();
+            let result = check_order(4, 2, |i, ready, todo| {
+                got.push((i, ready));
+                todo.extend(edges(i));
+                true
+            });
+            assert_eq!((got, result.err()), (expected, failure), "graph {graph}");
+        }
     }
 }

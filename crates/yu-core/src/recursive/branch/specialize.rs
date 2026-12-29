@@ -253,6 +253,16 @@ impl Check {
         input: Base,
         call: impl FnMut(usize, Union) -> Option<Mask>,
     ) -> Option<Mask> {
+        // A single producer followed immediately by Return cannot
+        // branch, call or stop. The operand stack starts with just
+        // the input. The caller still validates the declared result
+        // and the exact number of calls, including on a short body.
+        match code {
+            [I::Push(v), I::Return] => return Some(Mask::Scalar(Union::atom(v.kind()))),
+            [I::Capture(i), I::Return] => return self.globals.get(*i).cloned(),
+            [I::Load(0), I::Return] => return Some(Mask::Scalar(Union::atom(input))),
+            _ => {}
+        }
         self.scan_with::<COMPACT>(layouts, code, input, call, |check, i| {
             check.globals.get(i).cloned()
         })
@@ -369,5 +379,47 @@ impl Check {
             self.stack.push(out);
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod short_scans {
+    use super::super::{Nominal, Value};
+    use super::*;
+
+    #[test]
+    fn short_scans_agree_with_the_stack_on_every_input_kind() {
+        let layouts = Layouts::default();
+        let mut check = Check::default();
+        check.globals.push(Mask::Scalar(Union::NEVER));
+        check.globals.push(Mask::Named(Nominal {
+            owner: 17,
+            columns: vec![Union::ALL],
+        }));
+        for code in [
+            [I::Push(Value::Num(8.into())), I::Return],
+            [I::Push(Value::Bit(false)), I::Return],
+            [I::Capture(0), I::Return],
+            [I::Capture(1), I::Return],
+            [I::Capture(2), I::Return],
+            [I::Load(0), I::Return],
+            [I::Load(1), I::Return],
+            [I::Return, I::Return],
+        ] {
+            for input in KINDS {
+                let scan = check.scan::<true>(&layouts, &code, input, |_, _| unreachable!());
+                let stack = check.scan_with::<true>(
+                    &layouts,
+                    &code,
+                    input,
+                    |_, _| unreachable!(),
+                    |c, i| c.globals.get(i).cloned(),
+                );
+                assert_eq!(
+                    scan.map(|m| m.entry(vec![])),
+                    stack.map(|m| m.entry(vec![]))
+                );
+            }
+        }
     }
 }
