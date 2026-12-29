@@ -1,0 +1,7 @@
+all-state  27.933 (24.942–30.007) → 0.020 (0.014–0.035)  -99.93%  paired -27.908 ms  shorter 16/16  resampled [-99.93, -99.91]%
+all-exit  13.281 (11.078–16.887) → 14.401 (11.687–16.352)  +8.44%  paired +0.626 ms  shorter 4/16  resampled [+7.03, +9.19]%
+all-nondet  32.277 (27.812–35.105) → 32.797 (29.211–35.002)  +1.61%  paired +0.148 ms  shorter 7/16  resampled [-1.02, +3.45]%
+all-fib  1.060 (0.896–1.249) → 1.075 (0.915–1.273)  +1.45%  paired +0.009 ms  shorter 7/16  resampled [-2.55, +15.12]%
+all-tak  1.740 (1.297–1.902) → 1.771 (1.138–1.979)  +1.80%  paired +0.023 ms  shorter 7/16  resampled [-6.12, +5.09]%
+all-collatz  2.717 (2.075–3.393) → 2.657 (2.120–3.609)  -2.20%  paired +0.033 ms  shorter 6/16  resampled [-5.20, +2.11]%
+all-mandel  5.341 (3.917–6.044) → 5.127 (4.135–6.641)  -4.00%  paired -0.202 ms  shorter 10/16  resampled [-6.25, +6.51]%
