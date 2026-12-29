@@ -293,15 +293,101 @@ our quantile_at(p: float, n: int, at) =
             ratio ((unit-r)*units(a)+r*units(b)) (unit*unit)
     else:
         my (k,t) = short_position q n
-        my a = at k
-        if t == 0.0: a
-        else: interpolate_value a (at (k+1)) t
+        short_value k t at
+
+my short_value k t at =
+    my a = at k
+    if t == 0.0: a
+    else: interpolate_value a (at (k+1)) t
 
 our quantile_sorted(p: float, xs: list float) =
     quantile_at p (nonempty xs) (\i -> xs[i])
 
 -- 確率 p に対応する分位点を線形補間で求める。p は 0 から 1 の範囲で指定する。
-pub quantile p xs = quantile_sorted p: sorted xs
+pub quantile p xs =
+    my n = builtin::length xs
+    // Keep the short-input, long-position and nearly ordered cases
+    // on the same stable path as multiple probabilities.
+    if n < 2048 or n > 9007199254740992 or not (mixed_keys xs n):
+        quantile_sorted p: sorted xs
+    else:
+        check_values xs
+        my (k,t) = short_position (probability p) n
+        if t == 0.0 and k == 0: earliest_min xs
+        else if k == n-1: latest_max xs
+        else:
+            my (ys,i) = narrow xs k (if t == 0.0: k else: k+1)
+            short_value i t (\j -> ys[j])
+
+// A sample can only decide which algorithm to use. One rise or
+// one drop is common for a pair of runs, already cheap to merge.
+my mixed_keys xs n =
+    my step = builtin::int_div n 17
+    my $up = 0
+    my $down = 0
+    for i in 1..<17:
+        my a = xs[(i-1)*step]
+        my b = xs[i*step]
+        if a < b: &up += 1
+        if b < a: &down += 1
+    $up > 1 and $down > 1
+
+// Rank positions [first,finish] are equal or adjacent. Each stable
+// partition retains their relative positions after subtracting base.
+// Charge every partition against the original size. On bad pivots
+// sort the remaining part, retaining the O(n log n) worst case.
+my narrow (xs:list float) first finish =
+    my n = builtin::length xs
+    my $remaining = 8*n
+    my $base = 0
+    my $values = xs
+    for _ in 0..<n:
+        my ys = $values
+        my m = builtin::length ys
+        if m < 128 or m > $remaining:
+            &values = sorted ys
+            last
+        &remaining -= m
+        my step = builtin::int_div m 4
+        my pivot = pivot_value ys[step] ys[2*step] ys[3*step]
+        my left = ys.fold []: \a x -> if x < pivot: a+[x] else: a
+        my lo = $base + builtin::length left
+        if finish < lo: &values = left
+        else:
+            my right = ys.fold []: \a x -> if x > pivot: a+[x] else: a
+            my hi = $base + m - builtin::length right
+            if not (first < hi):
+                &values = right
+                &base = hi
+            else:
+                // The interval intersects [lo,hi). Only its immediate
+                // neighbours can also be needed. A zero tie can contain
+                // distinct signs, so keep the matching original bits.
+                my zeroes = if pivot == 0.0: ys.fold [] (\a x -> if x == pivot: a+[x] else: a) else: []
+                my at j =
+                    if j < lo: latest_max left
+                    else if not (j < hi): earliest_min right
+                    else if pivot == 0.0: zeroes[j-lo]
+                    else: pivot
+                &values = if first == finish: [at first] else: [at first, at finish]
+                &base = first
+                last
+    ($values, first-$base)
+
+// Stable ties keep the first minimum and the last maximum.
+my earliest_min xs = xs.fold xs[0]: \a b -> if b < a: b else: a
+my latest_max xs = xs.fold xs[0]: \a b -> if a > b: a else: b
+
+my pivot_value a b c =
+    if a < b:
+        if b < c: b
+        else if a < c: c
+        else: a
+    else:
+        if a < c: a
+        else if b < c: c
+        else: b
+
 -- 数値列を一度だけ並べ替え、確率の列 ps と同じ順に分位点を返す。
 pub quantiles(ps: list float, xs: list float) =
     my values = sorted xs

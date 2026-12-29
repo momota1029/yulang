@@ -255,6 +255,35 @@ frequencies []"#;
 }
 
 #[test]
+fn single_quantiles_retain_stable_zeros_neighbours_and_extreme_values() {
+    let values = roots(
+        r#"use std::stats::*
+my ps = [0.0,0.125,0.25,0.5,0.75,1.0]
+my single xs = ps.map: \p -> quantile p xs
+my zeros = (0..<4097).map: \i ->
+    my k = builtin::int_mod (i*i*13+19*i) 17
+    if k < 4: 1.0*(k-4)
+    else if k > 12: 1.0*(k-12)
+    else if builtin::int_mod i 2 == 0: 0.0
+    else: -0.0
+single zeros
+quantiles ps zeros
+my peak = (0..<4096).map: \i -> (if i < 2048: i else: 4095-i)*0.5
+single peak
+quantiles ps peak
+my extremes = (0..<4096).map: \i -> if builtin::int_mod i 2 == 0: -1.0e308 else: 1.0e308
+median extremes
+(zeros[0],zeros[4096],peak[2048],extremes[4] < 0.0)"#,
+    );
+    assert_eq!(values.len(), 6);
+    assert_eq!(values[0], "[-4.0, -0.0, 0.0, 0.0, 1.0, 3.0]");
+    assert_eq!(values[0], values[1]);
+    assert_eq!(values[2], values[3]);
+    assert_eq!(values[4], "0.0");
+    assert_eq!(values[5], "(-4.0, 0.0, 1023.5, true)");
+}
+
+#[test]
 fn stable_merges_preserve_ties_across_complete_and_partial_runs() {
     let mut source = String::from("use std::stats::*\n");
     let mut expected = Vec::new();
@@ -656,6 +685,12 @@ fn rejects_invalid_inputs_before_recycling_or_dropping_observations() {
         ("", "pearson [1,2] [4]", "unequal column lengths"),
         ("", "pearson [1,1] [2,3]", "constant sample"),
         ("", "quantile 1.1 [1,2]", "probability outside"),
+        ("", "quantile 1.1 []", "empty sample"),
+        (
+            "",
+            r#"quantile 1.1: (0..<4096).map: \i -> if i == 1789: 0.0/0.0 else: 1.0*(builtin::int_mod i 17)"#,
+            "expected finite",
+        ),
         ("", "weighted_mean [1,-1] [1,2]", "negative weight"),
         ("", "sorted [0.0/0.0]", "expected finite"),
         ("", "order [0,1,1.0/0.0]", "expected finite"),
