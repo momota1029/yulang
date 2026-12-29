@@ -141,9 +141,10 @@ pub rect_at(x:float,y:float,width:float,height:float,c:rgb) =
 struct margins {left:float,top:float,right:float,bottom:float}
 pub crop(left:float,top:float,right:float,bottom:float) =
     margins {left:left,top:top,right:right,bottom:bottom}
+my crop_values(trim:margins) =
+    mp(1000.0*trim.left)+" "+mp(1000.0*trim.top)+" "+mp(1000.0*trim.right)+" "+mp(1000.0*trim.bottom)
 pub image_at({trim = crop(0,0,0,0),fit = "stretch"},x:float,y:float,width:float,height:float,name:str) =
-    my edges = mp(1000.0*trim.left)+" "+mp(1000.0*trim.top)+" "+mp(1000.0*trim.right)+" "+mp(1000.0*trim.bottom)
-    canvas_item "slide-picture" (region(x,y,width,height)+" "+fit+" "+edges+" "+name)
+    canvas_item "slide-picture" (region(x,y,width,height)+" "+fit+" "+crop_values(trim)+" "+name)
 
 // Notes remain attached to their frame, outside the printable page.
 pub speaker_notes(d: _ -> [typography] rows) =
