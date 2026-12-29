@@ -154,12 +154,13 @@ impl Driver<'_> {
         if requests.is_none() {
             self.effects.deferred.push((self.steps.len(), index));
         }
-        if let Some(events) = requests {
+        if let Some(events) = requests.filter(|events| !events.is_empty()) {
+            let caller = site.ancestors().last();
             for event in events.iter() {
                 let parent = self.effects.catalog.ops[event.operation].mark.parent;
                 let mut q = event.clone();
                 q.pc = self.steps.len();
-                q.site = site.clone();
+                q.locate_at_call(caller.as_ref(), site);
                 let mut skip = Vec::new();
                 hidden.extend(
                     self.effects

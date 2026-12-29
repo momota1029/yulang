@@ -111,7 +111,7 @@ impl Driver<'_> {
         result: Data,
         site: &Node,
     ) -> Check<Data> {
-        self.recursive_requests(&frame, site)?;
+        self.recursive_requests(&frame)?;
         let out = if let Some(product) = frame.product_result {
             product.pack(self, result, site)?
         } else {
@@ -151,7 +151,7 @@ impl Driver<'_> {
         self.open_result(out, None, site)
     }
 
-    fn recursive_requests(&mut self, frame: &Loop, site: &Node) -> Check<()> {
+    fn recursive_requests(&mut self, frame: &Loop) -> Check<()> {
         // A recursive call is not an independent producer. Discard
         // its provisional events after routing through local arms.
         // Below we republish the body's escaping row at each call PC,
@@ -191,7 +191,10 @@ impl Driver<'_> {
             {
                 return Err(self.effects.catalog.unhandled(q.operation, &q.site));
             }
-            let (group, order) = row
+            // §5.3. A shallow resume can leave only the copy at the
+            // recursive call unhandled. Keep a send site with its row
+            // so the diagnostic still points to the operation.
+            let (group, order, _) = row
                 .entry((
                     q.operation,
                     q.hidden.clone(),
@@ -205,19 +208,19 @@ impl Driver<'_> {
                     } else {
                         self.effects.ports.fresh(sig)
                     };
-                    (ports, graph::Before::default())
+                    (ports, graph::Before::default(), q.site.clone())
                 });
             order.include(&before);
             self.effects.ports.link(q.ports, *group);
         }
-        for (_, order) in row.values_mut() {
+        for (_, order, _) in row.values_mut() {
             order.include(&before_call);
         }
         // A callback inside another callback can bypass the new
         // handlers altogether. Include that route at the outer join.
         for call in &frame.returns {
             self.effects.sends.extend(row.iter().map(
-                |((operation, hidden, protected, packet, assumed_by), (ports, before))| {
+                |((operation, hidden, protected, packet, assumed_by), (ports, before, site))| {
                     Occurrence {
                         assumed_by: *assumed_by,
                         packet: *packet,

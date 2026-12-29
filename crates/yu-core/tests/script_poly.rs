@@ -89,6 +89,33 @@ fn evaluation_survives_erasure_and_skips_uncalled_bodies() {
 }
 
 #[test]
+fn a_shared_request_retains_the_local_send_or_the_importing_call() {
+    let body = "act ask:
+    our load: () -> int
+pub f(x:'a, n:int):int = if n == 0: 0 else: ask::load()+f(x,n-1)
+";
+    let call = "f(true,1)";
+    for code in [call, "catch (f(true,1)): ask::load(), k -> k 10"] {
+        let src = format!("{body}{code}");
+        let err = compile(&src).err().unwrap();
+        assert!(matches!(err.cause, Cause::Unhandled(_)), "{err:?}");
+        assert_eq!(err.range.start, body.find("ask::load").unwrap());
+        assert_eq!(&src[err.range], "ask");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("main.yu");
+    std::fs::write(dir.path().join("ops.yu"), body).unwrap();
+    let src = format!("use mod ops::*\n{call}");
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_at(src.clone().into(), Some(&entry), false)
+        .err()
+        .unwrap();
+    assert!(matches!(err.cause, Cause::Unhandled(_)), "{err:?}");
+    assert_eq!(&src[err.range], "(true,1)");
+}
+
+#[test]
 fn each_resume_restores_the_recursive_suffix_but_not_the_handler() {
     let once = r#"act ask:
     our get: () -> int

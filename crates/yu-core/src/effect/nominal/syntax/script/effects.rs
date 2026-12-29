@@ -134,6 +134,16 @@ struct Occurrence {
     site: Node,
 }
 
+impl Occurrence {
+    // A request in the caller's document still has its own location,
+    // even when the call runs a previously compiled body.
+    fn locate_at_call(&mut self, caller: Option<&Node>, site: &Node) {
+        if self.site.ancestors().last().as_ref() != caller {
+            self.site = site.clone();
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Ty {
     ProductReply(usize),
@@ -212,9 +222,7 @@ impl Effects {
         if body.ancestors().last() != caller {
             for send in &mut self.sends[first..] {
                 // A forced argument can already point into the caller.
-                if send.site.ancestors().last() != caller {
-                    send.site = site.clone();
-                }
+                send.locate_at_call(caller.as_ref(), site);
             }
         }
     }

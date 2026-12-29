@@ -108,6 +108,32 @@ $count";
 }
 
 #[test]
+fn an_unhandled_recursive_request_keeps_the_send_site_after_resumption() {
+    let pre = "act ask:
+    our load: () -> int
+my f n = if n == 0: 0 else: ask::load()+f(n-1)
+";
+    for tail in [
+        "f 1",
+        "say: catch (f 1):\n    ask::load(), k -> k 10",
+        "my g n = catch (f n): ask::load(), k -> k 10\ng 2",
+    ] {
+        let src = format!("{pre}{tail}");
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(src.clone().into())
+            .err()
+            .unwrap();
+        assert!(matches!(err.cause, Cause::Unhandled(_)), "{src}: {err:?}");
+        assert_eq!(err.operation.as_deref(), Some("ask::load"));
+        let start = pre.find("ask::load").unwrap();
+        assert_eq!(err.range, start..start + "ask".len(), "{src}");
+    }
+    let wrapped = format!("{pre}my h(a:[ask] _) = catch a: ask::load(), k -> h (k 10)\nh (f 3)");
+    assert_eq!(compile(&wrapped).run(&mut Vec::new(), 8).unwrap(), ["30"]);
+}
+
+#[test]
 fn recursive_requests_still_require_reinstallation_if_another_can_follow() {
     let twice = r"act ask:
     our get: () -> int
