@@ -2102,6 +2102,7 @@ import Yulang.VacantColumns
 import Yulang.FieldInputs
 import Yulang.FieldArguments
 import Yulang.CallbackArguments
+import Yulang.ForwardedArguments
 import Yulang.RecursivePackets
 import Yulang.DisjointInputs
 import Yulang.OptionInputs
@@ -2110,6 +2111,7 @@ import Yulang.TaggedRows
 import Yulang.TaggedCases
 import Yulang.DeclaredReads
 import Yulang.StoredDeclarations
+import Yulang.CapturedFields
 import Yulang.StoredTrees
 import Yulang.ReturnedArguments
 import Yulang.ProducerStages

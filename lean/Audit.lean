@@ -258,6 +258,10 @@ import Lean
 #print axioms Yulang.CallbackArguments.all_lists_iff
 #print axioms Yulang.CallbackArguments.twice
 #print axioms Yulang.CallbackArguments.forwarding
+#print axioms Yulang.ForwardedArguments.origin_iff
+#print axioms Yulang.ForwardedArguments.Route.same
+#print axioms Yulang.ForwardedArguments.Route.singleton
+#print axioms Yulang.ForwardedArguments.at_call
 #print axioms Yulang.RecursivePackets.step_in
 #print axioms Yulang.RecursivePackets.step_out
 #print axioms Yulang.RecursivePackets.closed_iff
@@ -344,6 +348,10 @@ import Lean
 #print axioms Yulang.StoredDeclarations.invariant
 #print axioms Yulang.StoredDeclarations.conflict
 #print axioms Yulang.StoredDeclarations.check_iff
+#print axioms Yulang.CapturedFields.least
+#print axioms Yulang.CapturedFields.interval_iff
+#print axioms Yulang.CapturedFields.reopen
+#print axioms Yulang.CapturedFields.sibling
 #print axioms Yulang.StoredTrees.check_iff
 #print axioms Yulang.StoredTrees.exact
 #print axioms Yulang.StoredTrees.compose
