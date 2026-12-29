@@ -266,3 +266,46 @@ say: walk(2,-9)"#;
         }
     }
 }
+
+#[test]
+fn a_divisibility_test_only_refines_its_own_value_on_success() {
+    let src = r#"my walk(n:int,x:int,y:int):int =
+    if n == 0: x
+    else if std::int::mod x 8 == 0: walk(n-1,std::int::div ARG DIV,y)
+    else: walk(n-1,std::int::div x 8,y)
+say: walk(2,-17,-11)"#;
+    for (arg, d) in [
+        ("x", 8),
+        ("x", 2),
+        ("x", 16),
+        ("x", 3),
+        ("y", 2),
+        ("(x+1)", 4),
+    ] {
+        let code = src.replace("ARG", arg).replace("DIV", &d.to_string());
+        let (mut cache, id) = warm(&code, &[Word::Int(0); 3]);
+        assert!(cache.0[0].code.is_some(), "{code}");
+        for x in (-128..=128).chain([i64::MIN, i64::MIN + 1, i64::MAX]) {
+            for count in [1, 5] {
+                let mut z = x;
+                for _ in 0..count {
+                    z = if z % 8 == 0 {
+                        let value = match arg {
+                            "x" => z,
+                            "y" => -11,
+                            _ => z + 1,
+                        };
+                        value / d
+                    } else {
+                        z / 8
+                    };
+                }
+                let actual = cache.run(1024, id, &mut [count, x, -11].map(Word::Int));
+                assert!(
+                    matches!(actual,Some(Word::Int(got)) if got==z),
+                    "{x} {arg} {d} {count}"
+                );
+            }
+        }
+    }
+}
