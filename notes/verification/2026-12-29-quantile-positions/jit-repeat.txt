@@ -1,0 +1,4 @@
+prepared-q8-scattered-65536  13.649 (10.595–16.292) → 7.785 (5.979–11.129)  -42.97%  paired -5.585 ms  shorter 48/48  resampled [-46.86, -37.91]%
+prepared-q12-scattered-65536  14.826 (10.565–17.910) → 14.173 (10.718–17.907)  -4.40%  paired -0.291 ms  shorter 29/48  resampled [-11.13, +1.52]%
+prepared-q16-scattered-65536  13.676 (10.414–18.704) → 13.762 (10.344–17.220)  +0.63%  paired -0.052 ms  shorter 26/48  resampled [-6.24, +6.54]%
+prepared-median-scattered-65536  1.690 (1.362–2.457) → 1.673 (1.370–2.551)  -1.02%  paired +0.030 ms  shorter 18/48  resampled [-14.62, +12.68]%

@@ -1,0 +1,8 @@
+prepared-iqr-scattered-65536  40.016 (34.102–55.637) → 1.451 (1.296–2.226)  -96.37%  paired -38.418 ms  shorter 48/48  resampled [-96.46, -95.71]%
+prepared-iqr-ties-65536  34.660 (31.196–44.951) → 0.487 (0.355–1.192)  -98.59%  paired -34.146 ms  shorter 48/48  resampled [-98.70, -98.51]%
+prepared-q1-scattered-65536  38.692 (34.066–46.623) → 0.610 (0.551–1.052)  -98.42%  paired -38.024 ms  shorter 48/48  resampled [-98.46, -98.24]%
+prepared-q1-ties-65536  35.509 (32.157–43.492) → 0.284 (0.219–0.447)  -99.20%  paired -35.166 ms  shorter 48/48  resampled [-99.26, -99.09]%
+prepared-q2-scattered-65536  36.147 (34.073–47.497) → 1.377 (1.265–2.338)  -96.19%  paired -34.822 ms  shorter 48/48  resampled [-96.31, -96.02]%
+prepared-q2-ties-65536  34.091 (31.752–44.603) → 0.669 (0.510–1.279)  -98.04%  paired -33.355 ms  shorter 48/48  resampled [-98.17, -97.97]%
+prepared-q4-scattered-65536  40.479 (34.269–51.335) → 2.639 (2.251–3.969)  -93.48%  paired -38.124 ms  shorter 48/48  resampled [-93.87, -93.26]%
+prepared-median-scattered-65536  0.883 (0.770–1.503) → 0.875 (0.766–1.552)  -0.91%  paired +0.009 ms  shorter 21/48  resampled [-17.66, +8.36]%
