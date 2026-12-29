@@ -340,6 +340,16 @@ import Lean
 #print axioms Yulang.ReturnedViews.checked_call
 #print axioms Yulang.ReturnedViews.Replay.sound
 #print axioms Yulang.ReturnedViews.Replay.rejected
+#print axioms Yulang.ClosureFolds.executes
+#print axioms Yulang.ClosureFolds.dispatch_iff
+#print axioms Yulang.ClosureFolds.fold_value
+#print axioms Yulang.ClosureFolds.covers_cons
+#print axioms Yulang.ClosureFolds.least
+#print axioms Yulang.ClosureFolds.all_prefixes
+#print axioms Yulang.ClosureFolds.more_writes
+#print axioms Yulang.ClosureFolds.apply_saved
+#print axioms Yulang.ClosureFolds.Replay.exact
+#print axioms Yulang.ClosureFolds.Replay.sound
 #print axioms Yulang.EqualityInputs.origins
 #print axioms Yulang.EqualityInputs.fits_iff
 #print axioms Yulang.EqualityInputs.persists
