@@ -1,8 +1,9 @@
 # Direct value parameters in ordinary type annotations
 
 In `struct box 'a {v:'a}` the parameter is the type of a field.
-A dormant declaration using `box missing_type` or a cast to
-`box (missing_type int)` cannot turn that name into an inference hole.
+A dormant declaration using `box missing_type`, `box (list missing_type)`
+or a cast to `box (missing_type int)` cannot turn that name into an
+inference hole.
 Also, one variable in an ordinary signature cannot serve both as the
 argument of this box and as an effect row.
 
@@ -17,7 +18,15 @@ fresh input, a UTF-8 edit and restoration. The Rust module tests also
 exercise a renamed physical-module import and a called field projection.
 
 Only a saturated application of the resolved structure with a positively
-identified direct field parameter supplies this witness. It checks the
-written argument head, not arbitrary names below that head. It does not
-assign value kind to phantom, row or higher-kinded parameters, add
-argument arity checks, or infer new compound types.
+identified direct field parameter supplies this witness. Within such an
+argument, the same name check follows further direct field parameters,
+standard sequence elements and visible tuple or named record components.
+An earlier required record field hides a later field of the same name;
+an optional field does not. Lexically shadowed type constructors retain
+their own parameter positions. Resolution uses each written name's source
+scope, including renamed module imports.
+
+The check does not assign value kind to phantom, row or higher-kinded
+parameters, inspect arbitrary alias arguments or record spreads, add
+arity or kind checks, or infer new compound types. In particular, these
+name checks do not establish executable support for all nested annotations.

@@ -390,6 +390,16 @@ fn direct_value_arguments_resolve_written_names_at_the_annotation() {
         "our f((x:box (absent::t), y))=7",
         r"our f = \(x:box (absent::t)) -> 7",
         "our f(x)=x as box (std::control::var::missing_type)",
+        "our f(x:box (list missing_type))=7",
+        "our f(x)=x as box (list missing_type)",
+        "our f(x:box (array missing_type))=7",
+        "our f(x:box (box missing_type))=7",
+        "our f(x:box (int,missing_type))=7",
+        "our f(x:box {a?:int,a:missing_type})=7",
+        "our f(x)=x as box (list (absent::t))",
+        "our f(x)=x as box (list (std::control::var::missing_type))",
+        "our f((x:box (list missing_type),y))=7",
+        r"our f=\(x:box (list missing_type))->7",
     ] {
         let file = format!("{shape}{body}\nsay 3");
         let (bad, site) = if body.contains("absent::t") {
@@ -429,10 +439,68 @@ fn direct_value_arguments_resolve_written_names_at_the_annotation() {
         "mod s;\nour f(x:s::box missing_type)=7\nsay 3",
         "use mod s::{box as cell}\nour f(x:cell missing_type)=7\nsay 3",
         "use mod s::{box as list}\nour f(x:list (missing_type int))=7\nsay 3",
+        "mod s;\nour f(x:s::box (list missing_type))=7\nsay 3",
+        "use mod s::{box as cell}\nour f(x:cell (list missing_type))=7\nsay 3",
+        "use mod s::{box as list}\nstruct box 'a {v:'a}\nour f(x:box (list missing_type))=7\nsay 3",
     ] {
         let issue = refused(main, Some("pub struct box 'a {v:'a}"));
         assert_eq!(issue.cause, Cause::Unknown("missing_type".into()), "{main}");
         assert_eq!(&main[issue.range], "missing_type");
+    }
+}
+
+#[test]
+fn nested_value_names_follow_resolved_and_visible_arguments() {
+    let shape = "struct box 'a {v:'a}\n";
+    for (before, body) in [
+        (
+            "struct list 'a {v:'a}\n",
+            "our f(x:box (list missing_type))=7",
+        ),
+        (
+            "struct array 'a {v:'a}\n",
+            "our f(x:box (array missing_type))=7",
+        ),
+    ] {
+        let file = format!("{before}{shape}{body}\nsay 3");
+        for (main, child) in [
+            (file.as_str(), None),
+            ("mod s;\nsay 3", Some(file.as_str())),
+        ] {
+            let issue = refused(main, child);
+            assert_eq!(issue.cause, Cause::Unknown("missing_type".into()));
+            assert_eq!(&file[issue.range], "missing_type");
+        }
+    }
+    for (before, body) in [
+        ("", "our f(x:box (list (list int)))=7"),
+        ("", "our f(x:box (list 'a))=7"),
+        ("", "our f(x:box (list _))=7"),
+        ("", "our f(x:box (int,bool))=7"),
+        ("", "our f(x:box {a:int,a:missing_type})=7"),
+        ("", "our f(x)=x as box {a:int,a:missing_type}"),
+        ("", "our f(x:box (ref 'e int),y:()->['e] int)=7"),
+        (
+            "struct list 'e {f:()->['e] int}\n",
+            "our f(x:box (list 'e),y:()->['e] int)=7",
+        ),
+        (
+            "struct spare 'h 'a {v:'a}\n",
+            "our f(x:box (spare list int))=7",
+        ),
+        (
+            "struct wrap 'h 'a {v:'h 'a}\n",
+            "our f(x:box (wrap list int))=7",
+        ),
+        ("type seq 'a=list 'a\n", "our f(x:box (seq int))=7"),
+        (
+            "mod owner:\n    pub type item=int\n",
+            "our f(x:box (list (owner::item)))=7",
+        ),
+    ] {
+        let file = format!("{before}{shape}{body}");
+        prints(&format!("{file}\nsay 3"), None, "3\n");
+        prints("mod s;\nsay 3", Some(&file), "3\n");
     }
 }
 

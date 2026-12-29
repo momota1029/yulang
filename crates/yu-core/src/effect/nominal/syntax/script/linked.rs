@@ -14,6 +14,47 @@ pub(super) struct Headers<'a> {
     entries: Vec<Option<(Published<'a>, Data)>>,
 }
 
+// The closed product's visible members are all value positions. A
+// spread/tail needs the record reader; an earlier required field hides
+// later occurrences of that field (§4.3).
+fn written_product_members(ty: &Node) -> Option<smallvec::SmallVec<[Node; 4]>> {
+    if !has_tokens(ty, []) {
+        return None;
+    }
+    if let Ok(group) = one(ty, K::ParenthesizedTypeGroup) {
+        return Some(
+            group
+                .children()
+                .filter(|n| n.kind() == K::TypeExpression)
+                .collect(),
+        );
+    }
+    let record = one(ty, K::NamedRecordType).ok()?;
+    let mut members = smallvec::SmallVec::new();
+    if record
+        .children()
+        .any(|n| n.kind() == K::RecordTypeSpreadItem)
+    {
+        return Some(members);
+    }
+    let mut required = rustc_hash::FxHashSet::default();
+    for field in record.children().filter(|n| n.kind() == K::TypeRecordField) {
+        let Ok((name, optional)) = product::field_name(&field) else {
+            continue;
+        };
+        if required.contains(&name) {
+            continue;
+        }
+        if !optional {
+            required.insert(name);
+        }
+        if let Ok(member) = one(&field, K::TypeExpression) {
+            members.push(member);
+        }
+    }
+    Some(members)
+}
+
 impl<'a> Headers<'a> {
     pub(super) fn take(&mut self, i: usize) -> Option<(Published<'a>, Data)> {
         self.entries.get_mut(i.checked_sub(self.start)?)?.take()
@@ -290,39 +331,11 @@ impl<'link> Driver<'link> {
             // A directly written product can have written value names
             // even when the body is never demanded. Keep source order and
             // do not turn a grouped type or a record tail into a field.
-            if has_tokens(&item, []) {
-                if let Ok(group) = one(&item, K::ParenthesizedTypeGroup) {
-                    for member in group.children().filter(|n| n.kind() == K::TypeExpression) {
-                        self.check_inline_value_names(position, &member, false)?;
-                    }
-                    return Ok(());
+            if let Some(members) = written_product_members(&item) {
+                for member in members {
+                    self.check_inline_value_names(position, &member, false)?;
                 }
-                if let Ok(record) = one(&item, K::NamedRecordType) {
-                    // Leave spread/tail annotations to their own reader.
-                    if record
-                        .children()
-                        .any(|n| n.kind() == K::RecordTypeSpreadItem)
-                    {
-                        return Ok(());
-                    }
-                    let mut required = rustc_hash::FxHashSet::default();
-                    for field in record.children().filter(|n| n.kind() == K::TypeRecordField) {
-                        let Ok((name, optional)) = product::field_name(&field) else {
-                            continue;
-                        };
-                        if required.contains(&name) {
-                            // An earlier required field hides this value type (§4.3).
-                            continue;
-                        }
-                        if !optional {
-                            required.insert(name);
-                        }
-                        if let Ok(member) = one(&field, K::TypeExpression) {
-                            self.check_inline_value_names(position, &member, false)?;
-                        }
-                    }
-                    return Ok(());
-                }
+                return Ok(());
             }
             // This preflight only enters unambiguous value applications.
             // Rows, arrows, aliases, arbitrary constructor arguments and
@@ -550,10 +563,18 @@ impl<'link> Driver<'link> {
     }
 
     // Ordinary nested binders and lambdas may not have had the
-    // namespace preflight of a direct parameter. Resolve this head in
-    // its original source module without traversing its arguments.
+    // namespace preflight of a direct parameter. Follow only positions
+    // known to hold a value type, resolving names at their written sites.
     fn check_direct_value_names(&self, ty: &Node, at: Option<modules::At<'_>>) -> Check<()> {
-        for actual in kinds::direct_value_arguments(self, ty) {
+        let mut pending: smallvec::SmallVec<[Node; 4]> =
+            kinds::direct_value_arguments(self, ty).collect();
+        pending.reverse();
+        while let Some(actual) = pending.pop() {
+            let actual = product::transparent_type_group(&actual, false).unwrap_or(actual);
+            if let Some(members) = written_product_members(&actual) {
+                pending.extend(members.into_iter().rev());
+                continue;
+            }
             if !has_tokens(&actual, [K::Identifier])
                 || actual
                     .children()
@@ -579,6 +600,20 @@ impl<'link> Driver<'link> {
             }
             self.check_signature_head_name(&actual, true)
                 .map_err(|issue| self.locate(&actual, issue))?;
+            // A standard sequence has exactly one value argument. A
+            // nominal application supplies evidence per declared slot;
+            // an unknown or higher-kinded slot supplies no such evidence.
+            if kinds::standard_list_head(self, &actual) {
+                if let Ok(arg) = self.annotation_list_argument(&actual)
+                    && let Ok(element) = one(&arg, K::TypeExpression)
+                {
+                    pending.push(element);
+                }
+            } else {
+                let start = pending.len();
+                pending.extend(kinds::direct_value_arguments(self, &actual));
+                pending[start..].reverse();
+            }
         }
         Ok(())
     }

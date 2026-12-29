@@ -9,6 +9,11 @@ const shape = "// 種 🦋\nstruct box 'a {v:'a}\n";
 for (const [body, good, bad, label] of [
   ['our f(x:box int)=7\nsay 3', 'int', 'missing_type', 'Unknown("missing_type")'],
   ['our f(x)=x as box int\nsay 3', 'int', '(missing_type int)', 'Unknown("missing_type")'],
+  ['our f(x:box (list int))=7\nsay 3', 'int', 'missing_type', 'Unknown("missing_type")'],
+  ['our f(x)=x as box (array int)\nsay 3', 'int', 'missing_type', 'Unknown("missing_type")'],
+  ['our f(x:box (box int))=7\nsay 3', 'int', 'missing_type', 'Unknown("missing_type")'],
+  ['our f(x:box (bool,int))=7\nsay 3', 'int', 'missing_type', 'Unknown("missing_type")'],
+  ['our f(x:box {a?:bool,a:int})=7\nsay 3', 'int', 'missing_type', 'Unknown("missing_type")'],
   ["our f(x:box 'a,y:()->['e] int)=7\nsay 3", "'a", "'e", 'InconsistentKinds '],
 ]) {
   const src = shape + body;
