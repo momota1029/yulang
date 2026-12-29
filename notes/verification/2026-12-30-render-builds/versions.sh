@@ -5,25 +5,25 @@ test ! -e "$w"
 mkdir -p "$w/main2"
 git archive 6dabce7411fdfd20e07397b6629914d87dc3942b | tar -xf - -C "$w/main2"
 cp -a "$w/main2" "$w/full"
-git diff --binary b4861bbffa^ b4861bbffa -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary 7bbb38d76f^ 7bbb38d76f -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary 03a66a1ac9^ 03a66a1ac9 -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary 92dac2e755^ 92dac2e755 -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary da1019daaf^ da1019daaf -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary 4253833a80^ 4253833a80 -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary f768515a38^ f768515a38 -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary 424c3795d5^ 424c3795d5 -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary 1d614be806^ 1d614be806 -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary 6224ec5ca8^ 6224ec5ca8 -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary db286e3d52^ db286e3d52 -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary 3c823eaeb7^ 3c823eaeb7 -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary 023a6f08e2^ 023a6f08e2 -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary 4c9b26b2ea^ 4c9b26b2ea -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary e703969e5c^ e703969e5c -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary 326b34b249^ 326b34b249 -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary f29a0d7460^ f29a0d7460 -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary 48d3f69ec6^ 48d3f69ec6 -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary e2b8475541^ e2b8475541 -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary a18cd48d1c^ a18cd48d1c -- crates lib | git -C "$w/full" apply --no-index
-git diff --binary 6b7c7976a6^ 6b7c7976a6 -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary 0d5321c7a9^ 0d5321c7a9 -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary 1c5ef33e7d^ 1c5ef33e7d -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary 3c8cd3ff75^ 3c8cd3ff75 -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary 6827e8c4bf^ 6827e8c4bf -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary 793b31a8c7^ 793b31a8c7 -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary 6bfcb4c5de^ 6bfcb4c5de -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary df7abfb76b^ df7abfb76b -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary cd12a6de3e^ cd12a6de3e -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary 4cf1325f73^ 4cf1325f73 -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary 284aefba53^ 284aefba53 -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary 150e717409^ 150e717409 -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary 51e8f5f914^ 51e8f5f914 -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary af06a19160^ af06a19160 -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary 5f2018fb6f^ 5f2018fb6f -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary b39d29ac0d^ b39d29ac0d -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary d75f095e2e^ d75f095e2e -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary 09e1787cc7^ 09e1787cc7 -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary 9bc20abd6b^ 9bc20abd6b -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary 21dbaaee86^ 21dbaaee86 -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary ec0c5c8149^ ec0c5c8149 -- crates lib | git -C "$w/full" apply --no-index
+git diff --binary 8f07eb8ba1^ 8f07eb8ba1 -- crates lib | git -C "$w/full" apply --no-index
 printf '%s\n' "$w"
