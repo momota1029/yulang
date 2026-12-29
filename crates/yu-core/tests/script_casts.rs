@@ -381,6 +381,69 @@ fn an_inferred_parameter_has_one_type_for_all_of_its_uses() {
     }
 }
 
+#[test]
+fn a_deferred_read_only_converts_the_anonymous_argument() {
+    check(
+        "struct U {raw:int}
+struct R {x:int}
+cast(x:U): int = x.raw + 10
+my inc(n:int)=n+1
+my g p=(inc p.x,p.x+1)
+my r={x:U {raw:7}, y:0}
+(g r,g (R {x:2}),r.x.raw)",
+        &[],
+        &["((18, 18), (3, 3), 7)"],
+    );
+    refused("struct R {x:int}\nmy f(p:{x:int})=p.x\nf (R {x:2})");
+    refused("my f(xs:list {x:int,y:int})=xs[0].x\nmy vs:list {x:user_id,y:int}=[{x:u,y:0}]\nf vs");
+}
+
+#[test]
+fn an_omission_probe_keeps_the_cast_at_the_call_site() {
+    let src = "struct U {raw:int}
+my inc(n:int)=n+1
+my xs:list {x:U,y:int}=[{x:U {raw:7},y:0}]
+my r=xs[0]
+my send(v:{x:U,y:int},f)=f v
+my g p=(inc p.x,p.x+1)
+mod a:
+    cast(x:U): int = x.raw + 10
+    pub f()=(g(r),send(r,g))
+a::f()";
+    check(
+        src,
+        &[("a::f", "() -> ((int, int), (int, int))")],
+        &["((18, 18), (18, 18))"],
+    );
+}
+
+#[test]
+fn a_mapped_record_uses_the_rules_where_the_callback_was_passed() {
+    let src = "struct U {raw:int}
+cast(x:U): int = x.raw + 100
+my inc(n:int)=n+1
+my g p=(inc p.x,p.x+1)
+mod a:
+    cast(x:U): int = x.raw + 10
+    pub f (xs:list {x:U,y:int})=xs.map g
+my vs:list {x:U,y:int}=[{x:U {raw:7},y:0}]
+(a::f vs,vs.map g,vs[0].x.raw)";
+    let types = &[("a::f", "list {x: U, y: int} -> list (int, int)")];
+    check(src, types, &["([(18, 18)], [(108, 108)], 7)"]);
+    let private = src.replace("cast(x:U): int = x.raw + 100\n", "");
+    check(
+        &private.replace(",vs.map g", ""),
+        types,
+        &["([(18, 18)], 7)"],
+    );
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(private.into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+}
+
 #[path = "script_casts/construction.rs"]
 mod construction;
 

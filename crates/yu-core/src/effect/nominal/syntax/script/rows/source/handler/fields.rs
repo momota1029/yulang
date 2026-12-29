@@ -156,7 +156,7 @@ pub(super) fn resolve(
         } else if solved.products.contains_key(&source) {
             #[cfg(test)]
             inputs::record(g, solved, source, row);
-            g.flow(source, row);
+            g.connect_record_read(solved, source, row);
         } else {
             later.push((source, row));
         }

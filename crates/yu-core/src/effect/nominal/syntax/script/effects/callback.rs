@@ -1099,6 +1099,7 @@ enum Endpoint {
     // An ascription of the residual callable, checked when this argument
     // has been supplied. Its leading row belongs to this call.
     Returned(Node),
+    Fields(Rc<rows::Expected>),
     Top,
     Port(Ty),
     Structure(usize),
@@ -1811,7 +1812,7 @@ impl Driver<'_> {
 
     fn endpoint_payload(v: Option<Endpoint>, ty: &Node) -> Check<Option<rows::Payload>> {
         v.map(|t| match t {
-            Endpoint::Returned(_) => Err(unsupported(ty)),
+            Endpoint::Returned(_) | Endpoint::Fields(_) => Err(unsupported(ty)),
             Endpoint::Top => Ok(rows::Payload::Top),
             Endpoint::Port(t) => t.payload().ok_or_else(|| unsupported(ty)),
             Endpoint::Structure(id) => Ok(rows::Payload::Record(id)),
@@ -1920,6 +1921,25 @@ impl Driver<'_> {
             }
             _ => None,
         }
+    }
+
+    // The supplied callback can be invoked in a module without
+    // access to the caller's rules. Retain the structural conversion
+    // on the incoming side of that particular callback.
+    pub(in super::super) fn record_callback(&self, arg: Data, site: &Node) -> Data {
+        if self.decisions.record_callbacks.contains(site)
+            && let Some((f, i)) = arg.definition()
+            && let Some(expected @ rows::Expected::Product(_)) =
+                f.inferred.get().and_then(|s| s.expected_input(i))
+        {
+            let input = Endpoint::Fields(Rc::new(expected));
+            return Data::Callback(Rc::new(Callback {
+                checks: vec![(Some(input), None, self.boundary(site))],
+                stored_view: true,
+                ..Callback::plain(arg)
+            }));
+        }
+        arg
     }
 
     // §6.5. An unannotated parameter has the type its body determined.
@@ -2040,6 +2060,12 @@ impl Driver<'_> {
         };
         match *ty {
             Endpoint::Returned(ref t) => self.bind_arrow_in(value, t, site, module),
+            Endpoint::Fields(ref expected) => {
+                let outer = self.writer.replace(module);
+                let result = self.enter_inferred(value, expected, false, site);
+                self.writer = outer;
+                result
+            }
             Endpoint::Top => Ok(value),
             Endpoint::Port(port) => Ok(self.typed_port(value, port, site)?.data(Some(port))),
             Endpoint::Enum(owner) => {

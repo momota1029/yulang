@@ -409,6 +409,9 @@ impl Driver<'_> {
             .operand_plans
             .extend(g.operand_sites.drain(..));
         self.decisions
+            .record_callbacks
+            .extend(g.record_callbacks.drain(..));
+        self.decisions
             .receiver_plans
             .extend(g.receiver_sites.drain(..));
         // Only explicit suffixes consult this table. Quotation calls
