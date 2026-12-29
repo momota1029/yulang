@@ -67,9 +67,14 @@ impl Graph {
     fn captured_structure(&self, value: Id) -> Option<&Head> {
         let (head, params) = self.variants.get(&value)?;
         let layout = head.layout.as_ref()?;
-        (matches!(head.owner, Nominal::Projected(_))
-            && self.products.get(params)?.len() == layout.arity)
-            .then_some(head)
+        // RoleAtUse.declared_fields. A reopened result can already
+        // name its structure while the parameter product still comes
+        // through a pending edge. A nullary declaration needs no slots.
+        let complete = self
+            .products
+            .get(params)
+            .map_or(layout.arity == 0, |slots| slots.len() == layout.arity);
+        (matches!(head.owner, Nominal::Projected(_)) && complete).then_some(head)
     }
 
     pub(in super::super) fn capture_owner(&self, value: Id) -> Option<CaptureOwner> {
