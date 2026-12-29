@@ -3,6 +3,28 @@
 use super::*;
 
 #[test]
+fn an_unread_function_does_not_open_its_qualified_library_dependencies() {
+    check("my unused x = std::int::mod x 3\nsay 1", "1\n");
+    check(
+        r#"my keys n seed =
+    if n == 0: seed
+    else: keys (n-1) (std::int::mod (std::int::div seed 3) 5)
+my inc x = x+1
+say: inc 9"#,
+        "10\n",
+    );
+}
+
+#[test]
+fn reading_a_function_as_a_value_keeps_its_dependencies() {
+    check("my rem x = std::int::mod x 3\nmy f = rem\nsay: f 7", "1\n");
+    check(
+        "my go x = if x==0: 7 else: again1 (x-1)\nmy again1 x=go x\nmy run=go\nsay: run 8",
+        "7\n",
+    );
+}
+
+#[test]
 fn config_parses_in_memory() {
     examples(&["playground/config"]);
 }
