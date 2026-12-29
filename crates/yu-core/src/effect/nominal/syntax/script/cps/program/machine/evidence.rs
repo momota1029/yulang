@@ -2,6 +2,7 @@
 //! Each packet owns only the part of the dynamic context above the cut.
 //! A Join replaces the selected delimiter on each shallow resumption.
 use super::*;
+mod guards;
 mod induction;
 
 impl Transport {
@@ -189,8 +190,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         } else {
             if TRACE {
                 self.report.scanned += 1;
+                self.scan(key, self.marks.len())
+            } else {
+                self.nearest(key).and_then(|i| self.restricted(key, i))
             }
-            self.scan(key, self.marks.len())
         };
         target.ok_or(RuntimeError::Unhandled(key))
     }
@@ -330,7 +333,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         };
         // GuardedLookup.checked. No refresh or reply before checking
         // that the usual search selects this very installation.
-        if !self.unrestricted(key) && self.scan(key, self.marks.len()) != Some(i) {
+        if !self.unrestricted(key) && self.restricted(key, i) != Some(i) {
             return Ok(None);
         }
         // Immediate.response. Rejection leaves even the installation
