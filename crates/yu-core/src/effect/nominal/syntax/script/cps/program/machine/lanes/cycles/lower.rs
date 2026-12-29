@@ -1,6 +1,6 @@
-//! Lower every reachable arm or decline the site. Only a return or
-//! an ordinary self tail call can terminate a path. Checked operations
-//! share an exit dominated by the immutable header, never a temporary.
+//! Lower every reachable arm or decline the site. Only pure paths
+//! enter the graph. When a child needs a return, the stack belongs
+//! exclusively to this attempt and failure abandons it entirely.
 use super::*;
 use cranelift_codegen::ir::{
     AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, UserFuncName, Value as Reg,
@@ -10,6 +10,14 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_jit::JITModule;
 use cranelift_module::{FuncId, Linkage, Module};
 use native::emit;
+mod stack;
+use stack::Stack;
+
+#[derive(Clone, Copy)]
+struct Cursor {
+    remaining: Reg,
+    top: Option<Reg>,
+}
 
 pub(super) fn compile(
     module: &mut JITModule,
@@ -39,6 +47,12 @@ pub(super) fn compile(
     let bank = f.block_params(entry)[0];
     let remaining = f.append_block_param(head, I64);
     let mut initial = vec![BlockArg::from(f.ins().iconst(I64, 1 << 20))];
+    let (stack, top) = if site.nested {
+        let (stack, top) = Stack::new(&mut f, bank, head, &mut initial);
+        (Some(stack), Some(top))
+    } else {
+        (None, None)
+    };
     let mut params = Vec::with_capacity(site.kinds.len());
     for (i, &kind) in site.kinds.iter().enumerate() {
         let x = f
@@ -58,18 +72,29 @@ pub(super) fn compile(
         bank,
         head,
         fail,
-        remaining,
+        stack,
         budget: 96,
         returns: 0,
         edges: 0,
     };
-    tree.path(&mut f, p.functions[site.id as usize].pc, params.clone(), 0)?;
-    if tree.edges == 0 || tree.returns == 0 {
+    tree.path(
+        &mut f,
+        p.functions[site.id as usize].pc,
+        params.clone(),
+        Cursor { remaining, top },
+        0,
+    )?;
+    if tree.returns == 0 || (!site.nested && tree.edges == 0) {
         return None;
     }
+    if let Some(stack) = tree.stack {
+        stack.finish(&mut f, bank)?;
+    }
     f.switch_to_block(fail);
-    for (i, Val(_, x)) in params.into_iter().enumerate() {
-        f.ins().store(MemFlagsData::new(), x, bank, (8 * i) as i32);
+    if !site.nested {
+        for (i, Val(_, x)) in params.into_iter().enumerate() {
+            f.ins().store(MemFlagsData::new(), x, bank, (8 * i) as i32);
+        }
     }
     let resume = f.ins().iconst(I64, 0);
     f.ins().return_(&[resume]);
@@ -90,7 +115,7 @@ struct Tree<'a> {
     bank: Reg,
     head: Block,
     fail: Block,
-    remaining: Reg,
+    stack: Option<Stack>,
     budget: usize,
     returns: usize,
     edges: usize,
@@ -104,6 +129,7 @@ impl Tree<'_> {
         f: &mut FunctionBuilder,
         mut pc: usize,
         mut slots: Vec<Val>,
+        mut cursor: Cursor,
         depth: usize,
     ) -> Option<()> {
         if depth > 8 {
@@ -183,32 +209,73 @@ impl Tree<'_> {
                     let no = f.create_block();
                     f.ins().brif(b, yes, &[], no, &[]);
                     f.switch_to_block(yes);
-                    self.path(f, pc + 1, slots.clone(), depth + 1)?;
+                    self.path(f, pc + 1, slots.clone(), cursor, depth + 1)?;
                     f.switch_to_block(no);
-                    return self.path(f, to, slots, depth + 1);
+                    return self.path(f, to, slots, cursor, depth + 1);
                 }
                 Instr::Call {
+                    dest,
                     function: Src::Function(id),
                     args,
-                    tail: true,
-                    edge: Edge::Ordinary,
-                    ..
+                    tail,
+                    edge,
                 } if id == self.site.id && args.count as usize == self.site.kinds.len() => {
-                    let mut next = vec![BlockArg::from(f.ins().iadd_imm_s(self.remaining, -1))];
+                    let mut values = SmallVec::<[BlockArg; MAX_ARGS]>::new();
                     for (&src, &target) in args.slice(self.p).iter().zip(&self.site.kinds) {
                         let Val(kind, value) = read(f, src)?;
                         if kind != target {
                             return None;
                         }
-                        next.push(value.into());
+                        values.push(value.into());
                     }
-                    // All sources come from the old window, including swaps.
+                    let mut next = vec![BlockArg::from(f.ins().iadd_imm_s(cursor.remaining, -1))];
+                    if tail {
+                        if edge != Edge::Ordinary
+                            || self.p.functions[id as usize].enter(
+                                self.p,
+                                id,
+                                Some(id),
+                                CallMode { tail, edge },
+                            ) != (0, id)
+                        {
+                            return None;
+                        }
+                        if let Some(top) = cursor.top {
+                            next.push(top.into());
+                        }
+                        // All sources come from the old window, including swaps.
+                        next.extend(values);
+                        f.ins().jump(self.head, &next);
+                        self.edges += 1;
+                        return Some(());
+                    }
+                    let mode = CallMode { tail, edge };
+                    if !matches!(edge, Edge::Ordinary | Edge::Invoke)
+                        || self.p.functions[id as usize].enter(self.p, id, Some(id), mode)
+                            != (1, id)
+                    {
+                        return None;
+                    }
+                    let keep = dest.checked_sub(1)? as usize;
+                    let prefix = slots.get_mut(..keep)?;
+                    let (top, resume) =
+                        self.stack
+                            .as_mut()?
+                            .push(f, self.fail, cursor.top?, prefix)?;
+                    next.push(top.into());
+                    next.extend(values);
                     f.ins().jump(self.head, &next);
-                    self.edges += 1;
-                    return Some(());
+                    let (result, restored) = Stack::restore(f, resume, prefix);
+                    cursor = restored;
+                    (dest, result)
                 }
                 Instr::Return(x) => {
-                    let Val(kind, result) = read(f, x)?;
+                    let value @ Val(kind, result) = read(f, x)?;
+                    if let Some(stack) = &self.stack {
+                        stack.leave(f, value, cursor)?;
+                        self.returns += 1;
+                        return Some(());
+                    }
                     f.ins().store(MemFlagsData::new(), result, self.bank, 0);
                     let tag = match kind {
                         Kind::Int => 1,
