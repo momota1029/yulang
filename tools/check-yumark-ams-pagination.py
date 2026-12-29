@@ -305,7 +305,7 @@ def inline_formulas(tex):
         text = text.replace(key, original if tex else native)
     if tex:
         return text.replace(":", "\\colon ").replace("@", "\\to ").replace("DOT", "\\cdot ")
-    return text.replace("@", " arrow.r ").replace("~", "\u00a0").replace("DOT", "dot")
+    return text.replace(":", " colon ").replace("@", " arrow.r ").replace("~", "\u00a0").replace("DOT", "dot")
 
 
 def theorem_article(tex, yu, size, rich):
@@ -862,6 +862,44 @@ def check_accent_styles(root, yulang, size, lmodern):
                     "hookrightarrow", "hookleftarrow", "longmapsto"):
         if "\\" + command not in returned:
             raise ValueError(f"Missing \\{command} in returned article")
+
+
+def check_colons(root, yulang, size=11, lmodern=False):
+    # The literal relation uses 5mu on each side and disappears as glue
+    # in scripts. A mapping colon retains its explicit skips in scripts.
+    tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
+    if lmodern:
+        tex += "\\usepackage[T1]{fontenc}\\usepackage{lmodern}\n"
+    tex += r"""\begin{document}
+Define $f:X\to Y$ and $g\colon X\to Y$ on the same space.
+
+Let $U_{1:k}$ and $U_{a\colon b}$ denote two intervals.
+
+Use the sets $\{x:x\in A\}$ and $\{y\colon y\in B\}$ here.
+\[ f:X\to Y,\qquad g\colon(X,d)\to Y \]
+Take the next maps. Compare $F^{a:b}$ and $G^{a\colon b}$.
+\end{document}
+"""
+    yu = """use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(size=SIZE, lmodern=LM, manuscript::get())
+
+...
+
+Define $ f:X arrow.r Y $ and $ g colon X arrow.r Y $ on the same space.
+
+Let $ U_(1:k) $ and $ U_(a colon b) $ denote two intervals.
+
+Use the sets $ lr(brace.l x:x in A brace.r) $ and $ lr(brace.l y colon y in B brace.r) $ here.
+
+$$ f:X arrow.r Y, wide g colon (X,d) arrow.r Y $$
+
+Take the next maps. Compare $ F^(a:b) $ and $ G^(a colon b) $.
+""".replace("SIZE", str(size)).replace("LM", str(lmodern).lower())
+    source, _, _ = roundtrip_positions(root, yulang, tex, yu, 120)
+    if source.count(r"\colon") != 5 or source.count(" : ") != 5:
+        raise ValueError(source)
 
 
 def check_fixed_fences(root, yulang, size, lmodern, mathtools):
@@ -2297,6 +2335,9 @@ if __name__ == "__main__":
             for lmodern in (False, True):
                 with tempfile.TemporaryDirectory() as tmp:
                     check_accent_styles(Path(tmp), Path(path).resolve(), size, lmodern)
+        for size, lmodern in [(8, False), (11, False), (12, True)]:
+            with tempfile.TemporaryDirectory() as tmp:
+                check_colons(Path(tmp), Path(path).resolve(), size, lmodern)
         for size, lm, mt in [(8, False, True), (10, False, False), (11, True, True), (12, True, True)]:
             with tempfile.TemporaryDirectory() as tmp:
                 check_fixed_fences(Path(tmp), Path(path).resolve(), size, lm, mt)

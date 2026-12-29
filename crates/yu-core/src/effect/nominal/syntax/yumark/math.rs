@@ -846,6 +846,12 @@ impl Output {
             }
             "mapsto" => ("mo", "↦"),
             "slash" => ("mo", "/"),
+            // amsmath's mapping sign has explicit 2mu and 6mu skips.
+            // Keep the distinction from a literal relation in MathML.
+            "colon" => {
+                self.push("<mo lspace='0.111111em' rspace='0.333333em'>:</mo>");
+                return Ok(());
+            }
             "mid" => ("mo", "∣"),
             "sum" => ("mo", "∑"),
             "product" => ("mo", "∏"),

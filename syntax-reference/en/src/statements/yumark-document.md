@@ -323,6 +323,12 @@ upLaTeX horizontal metrics. Omitting the option keeps the existing automatic
 font selection. TeX export records the requested engine on the first line.
 Use dvipdfmx to turn the resulting DVI file into a PDF.
 
+In an AMS article, the colon in `$ f:X arrow.r Y $` is a relation, like
+TeX's literal `:`. Write `$ f colon X arrow.r Y $` for `\colon`.
+It keeps 2mu on the left and 6mu on the right even in scripts.
+In older manuscripts, change `:` to `colon` where the previous mapping
+spacing is intended. The symbols `:=` and `=:` each remain a single atom.
+
 With `amsart(mathtools=true, manuscript::get())`, both `underbrace` and
 `overbrace` leave 0.7ex between the expression and the brace and 0.5ex
 outside it. The default is 3pt on each side. TeX export loads `mathtools`

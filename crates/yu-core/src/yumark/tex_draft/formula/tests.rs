@@ -135,7 +135,10 @@ fn translates_math_tokens_without_accidental_names() {
             r"\left(\overline{x}_{i+1}^{n}\right)",
             "(overline(x)_(i+1)^(n))",
         ),
-        (r"\mathcal{L}\colon A\to\mathbb R", "cal(L):A→bb(R)"),
+        (r"\mathcal{L}\colon A\to\mathbb R", "cal(L) colon A→bb(R)"),
+        (r"f:X\to Y", "f:X→Y"),
+        (r"f\colon X\to Y", "f colon X→Y"),
+        (r"f\colon(X,d)\to Y", "f colon (X,d)→Y"),
         (
             r"\sup_{i\in I}\operatorname{op}_1",
             r#"limits("sup")_(i∈I)op("op")_1"#,

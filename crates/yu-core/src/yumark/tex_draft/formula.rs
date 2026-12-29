@@ -134,6 +134,7 @@ impl<'s> Formula<'s, '_> {
     fn emit(&mut self, text: &str) {
         let out = &mut self.out.text;
         if out.ends_with(char::is_alphanumeric) && text.starts_with(char::is_alphanumeric)
+            || text == "colon" && out.ends_with([')', ']', '′'])
             || out.ends_with(['<', '>', '!', ':']) && text.starts_with('=')
             || out.ends_with('=') && text.starts_with(':')
             || out.ends_with(['-', '=']) && text == ">"

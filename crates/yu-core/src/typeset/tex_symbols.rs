@@ -211,7 +211,7 @@ pub(crate) fn atom(name: &str) -> Option<&'static str> {
         "times" => "×",
         "cdot" => "⋅",
         "circ" => "∘",
-        "colon" => ":",
+        "colon" => "colon",
         "coloneqq" => ":=",
         "mid" => "mid",
         "mapsto" => "mapsto",

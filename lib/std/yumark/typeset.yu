@@ -983,6 +983,16 @@ my atom_gap(level: int, left, right) =
 my tex_quad(pt: int) =
     my design = tex_design pt
     if design == 0: 1472 else if design == 1: 1278 else if design == 2: 1171 else if design == 3: 1063 else if design == 4: 1028 else: 1000
+my math_quad(f: metrics, level: int) =
+    my size = em_at f level
+    if not (is_ams f.alphabet): size
+    else: scaled size: tex_quad: tex_points f.design (maximum 0 (level-1))
+// \quad and \qquad use the text font's dimension 6, including in
+// scripts. cmr12 and ec-lmr12 are narrower than a 12pt symbol quad.
+my text_quad(f: metrics) =
+    if not (is_ams f.alphabet): 1000
+    else if not (f.design < 11500) and f.design < 16500: 979
+    else: tex_quad f.design
 my math_gap(f: metrics, level: int, left, right) =
     // A matched (...) is reduced as one row. On its left it still
     // behaves like an opening delimiter, notably after a named operator.
@@ -1632,7 +1642,8 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
     else if tag == "mi" or tag == "mn" or tag == "mo":
         if text.len == 0: builtin::abort: "empty " + tag
         my slide = f.tex and not (f.alphabet == "" or is_ams f.alphabet)
-        my atom = if slide and text == "…": "inner"
+        my atom = if tag == "mo" and text == ":" and is_ams f.alphabet: "rel"
+            else if slide and text == "…": "inner"
             else if f.tex and not (tag == "mn"): tex_atom text else if tag == "mo": atom_class text else: "ord"
         my op = atom == "op" or atom == "limits"
         my leaf = if op:
@@ -1993,6 +2004,7 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
             "mtext data-ref='link-page'" -> "link-page"
             "mn" -> raw
             "mo" -> raw
+            "mo lspace='0.111111em' rspace='0.333333em'" -> "mo"
             "mo stretchy='false'" -> "mo"
             "mrow" -> raw
             "mrow displaystyle='true' scriptlevel='0'" -> "mrow"
@@ -2038,6 +2050,17 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
         my fixed = delimiter_size raw
         my q = if raw == "mo stretchy='false'":
             frame {tag:"mo",level:level,tight:cramped p,a:empty,b:empty,c:empty,atom:"plain-fence",mark:text,cols:0,rows:0}
+        else if raw == "mo lspace='0.111111em' rspace='0.333333em'":
+            // Unlike ordinary relation glue the skips in \colon survive
+            // even in scripts, at the start, or next to a closing fence.
+            if not (text == ":"): builtin::abort "expected a mapping colon"
+            my em = math_quad f level
+            my glyph = token f level "mo" ":"
+            my left = std::int::div(em+4,9)
+            my right = std::int::div(em+1,3)
+            my id = pair glyph.id left 0 (drawing::store "blank") 0 0
+            my b = box {id:id,width:left+glyph.width+right,up:glyph.up,down:glyph.down,slot:(-1)}
+            frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
         else if raw == "mo fence='false'":
             if not (text == "|" or text == "‖"): builtin::abort "expected a vertical bar"
             my b = token f level "mo" text
@@ -2099,18 +2122,13 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
 // A self-closing space consumes a child slot, even when it is the
 // entire numerator or script. In a row keep the actual preceding atom
 // for automatic spacing, unary classification and break opportunities.
-my add_space(f: metrics, p: frame, units: int) =
+my add_space(f: metrics, p: frame, units: int, text: bool) =
     if p.tag == "mtable": builtin::abort "expected matrix row"
     if p.tag == "mtr": builtin::abort "expected matrix cell"
     // Math spaces are expressed in eighteenth-em units (mu). A bare
     // negative kern must not turn a complete box into a negative width.
     my level = next_level p
-    my size = em_at f level
-    // Thin, medium, thick and negative spaces are in math units.
-    // A quad uses a text em, even when the formula is in script style.
-    my em = if not (is_ams f.alphabet): size
-        else if units < 18: scaled size: tex_quad: tex_points f.design (maximum 0 (level-1))
-        else: 1000
+    my em = if text and is_ams f.alphabet: text_quad f else: math_quad f level
     my width = if units < 0:
         if p.tag == "mrow": maximum(0 - p.a.width, 0 - std::int::div(3 * em + 9, 18))
         else: 0
@@ -2383,6 +2401,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     my $tall = false
     my $cells = []
     my adjust = wrap and f.tex and (f.alphabet == "" or is_ams f.alphabet)
+    my two_quads = 2 * text_quad f
     my $left = 0
     my $right = 0
     my $outer_row = false
@@ -2424,7 +2443,8 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 my prior = $top
                 &parts = $parts + break_info height prior "wide" $whole $space
                 &whole = prefix_box $whole $space prior
-                &space = if level == 0: 1000 else: std::int::div(mu*1000+9,18)
+                my em = math_quad f level
+                &space = if level == 0: em else: std::int::div(mu*em+9,18)
                 &top = resume_row level prior
                 &skip = true
         my parent = $top
@@ -2470,9 +2490,9 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             if units == 36 and can_break(parent, wrap, $parents, $implicit) and i+1 < count and not closes_next(parent.tag, words, i, count):
                 &parts = $parts + break_info height parent "wide" $whole $space
                 &whole = prefix_box $whole $space parent
-                &space = 2000
+                &space = two_quads
                 &top = resume_row level parent
-            else: &top = add_space f parent units
+            else: &top = add_space f parent units (units == 36 or word == "mspace width='1em'/>")
             next
         my closing = closes parent.tag word
         my atom = if closing: parent
@@ -2561,8 +2581,8 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         else: prev
         if f.tex and not $tall and tall_atom p: &tall = true
         my reduced = reduce_frame f pending p $cells $tall
-        if adjust and $space == 2000 and prev.a.id < 0 and can_break(reduced, wrap, $parents, $implicit):
-            &space = 2000 + math_gap f level prev.atom reduced.atom
+        if adjust and $space == two_quads and prev.a.id < 0 and can_break(reduced, wrap, $parents, $implicit):
+            &space = two_quads + math_gap f level prev.atom reduced.atom
         if p.tag == "mtd":
             my blank = blank_case p prev $parents
             my b = if blank: empty else: cell p
@@ -4904,7 +4924,7 @@ our table_target(line:float, pt:float, p:span) =
     if found and prefix == "": cite "layout" ("table measured "+line.show+" "+pt.show+" "+spec)
     else: p.target
 
-my latex_rows(doc: rows, metadata: str, text_size:int, line:float) =
+my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
     my $js = false
     for part in doc.items:
         if not (part.kind == "enter" or part.kind == "leave"):
@@ -4968,12 +4988,17 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float) =
             my (name,_) = if part.kind == "display": display_fields part else: (t.name,[])
             print_job::line: field name
             my text = if skip: t.level.show else: (part.content.split "\r\n").join "\n"
-            print_job::line: "|" + (text.split "\n").join "\n|"
+            // AMS uses TeX's plain relation everywhere, even in a map.
+            // Explicit mapping signs already carry their own spacing.
+            my content = if ams and (part.kind == "inline" or part.kind == "display"):
+                (text.split "<mo>:</mo>").join "<mo form='infix'>:</mo>"
+            else: text
+            print_job::line: "|" + (content.split "\n").join "\n|"
 
 our latex_source_with manuscript base metadata =
     latex_header metadata
     my doc = with_style((paper {site:"",}).render manuscript, base)
-    latex_rows doc metadata base.size 0.0
+    latex_rows doc metadata base.size 0.0 false
 our latex_source manuscript = latex_source_with manuscript standard ""
 // Source sites travel with the credit, so a selection in a footnote
 // still points to its argument in the title block. Do not reorder text
@@ -5074,7 +5099,7 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
             print_job::line "amsart 1 "
             print_job::line ""
             print_job::line: "|" + field ams
-        latex_rows doc "" base.size line
+        latex_rows doc "" base.size line (not (ams == ""))
     else:
         my english = kind == "english-article" and (flow or web)
         my mathtools = english and "mathtools" == any (ams.split " ")

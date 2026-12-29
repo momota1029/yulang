@@ -335,6 +335,12 @@ TeX出力ではそれぞれ `\needspace` と `\Needspace` に対応し、`fill=t
 AMS 論文の設定を保つ。指定を省いた場合は `"auto"` で、従来のフォント選択を使う。
 TeX への書き出しでは指定したエンジンを先頭のコメントに記録し、DVI を dvipdfmx で PDF にする。
 
+AMS 論文では、`$ f:X arrow.r Y $` の `:` は TeX の `:` と同じ関係記号になる。
+写像の `\colon` に対応する書き方は `$ f colon X arrow.r Y $`。
+後者は左に 2mu、右に 6mu の空きを入れる。この空きは添字の中でも残る。
+従来の原稿で写像の空きを保ちたい箇所は `:` を `colon` に書き換える。
+`:=` と `=:` はそれぞれ 1 個の記号として扱う。
+
 `amsart(mathtools=true, manuscript::get())` は、`underbrace` と `overbrace`
 の波括弧と式の間を 0.7ex、外側を 0.5ex にする。省略時は両方とも 3pt。
 指定した場合は、TeX に書き出すときにも `mathtools` を読み込む。

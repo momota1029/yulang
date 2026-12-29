@@ -34,6 +34,18 @@ fn all_measured_symbols_have_a_tex_spelling() {
 }
 
 #[test]
+fn explicit_ams_colon_spacing_overrides_context() {
+    let punct = "<mo lspace='0.111111em' rspace='0.333333em'>:</mo>";
+    let relation = "<mo form='infix'>:</mo>";
+    let map = format!("<mi>f</mi>{relation}<mi>X</mi><mo>→</mo><mi>Y</mi>");
+    assert_eq!(formula(&map).unwrap(), r"f : X \to Y");
+    let sub = format!("<msub><mi>U</mi><mrow><mi>a</mi>{punct}<mi>b</mi></mrow></msub>");
+    assert_eq!(formula(&sub).unwrap(), r"U_{a \colon b}");
+    assert!(formula(&punct.replace("0.111111", "0.5")).is_err());
+    assert!(formula(&relation.replace(':', "+")).is_err());
+}
+
+#[test]
 fn a_mapping_colon_is_distinct_from_a_set_condition_or_an_index_range() {
     let map = "<mi>f</mi><mo>:</mo><mi>X</mi><mo>→</mo><mi>Y</mi>";
     assert_eq!(formula(map).unwrap(), r"f \colon X \to Y");

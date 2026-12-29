@@ -89,6 +89,15 @@ fn validate(n: Element<'_>) -> Result<(), String> {
     if tag == "mo" && (n.has_attribute("minsize") || n.has_attribute("maxsize")) {
         return fixed_delimiter(n).map(|_| ());
     }
+    if tag == "mo"
+        && n.text() == Some(":")
+        && ((n.attributes().len() == 1 && n.attribute("form") == Some("infix"))
+            || (n.attributes().len() == 2
+                && n.attribute("lspace") == Some("0.111111em")
+                && n.attribute("rspace") == Some("0.333333em")))
+    {
+        return Ok(());
+    }
     for attr in n.attributes() {
         match (tag, attr.name(), attr.value()) {
             ("mtable", "data-array", _) if n.attributes().len() == 1 => (),

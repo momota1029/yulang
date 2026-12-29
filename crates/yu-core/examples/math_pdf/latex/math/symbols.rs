@@ -5,6 +5,14 @@ pub(super) fn token(n: Element<'_>, text: &str) -> Tex {
         return Err("empty MathML token".into());
     }
     if n.has_tag_name("mo") && text == ":" {
+        if n.attribute("form") == Some("infix") {
+            return Ok(":".into());
+        }
+        if n.has_attribute("lspace") {
+            return Ok(r"\colon".into());
+        }
+        // Unmarked colons from other document classes keep their
+        // contextual spacing.
         // In a set comprehension TeX's plain colon has relation spacing.
         // fixed(...) adds a single mrow inside the paired delimiters.
         let braced = |row: Element<'_>| {
