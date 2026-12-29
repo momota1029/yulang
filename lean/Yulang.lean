@@ -236,6 +236,7 @@ import Yulang.MappedColumns
 import Yulang.ColumnOrigins
 import Yulang.ColumnApplications
 import Yulang.ColumnCaptures
+import Yulang.ColumnPaths
 import Yulang.ProductWitness
 import Yulang.FoldBounds
 import Yulang.FoldGraph
