@@ -2093,6 +2093,8 @@ import Yulang.ArrayVariance
 import Yulang.SequenceBounds
 import Yulang.SequenceScheme
 import Yulang.SequencePartial
+import Yulang.SequenceHole
+import Yulang.ComparisonInputs
 import Yulang.SequenceUpdates
 import Yulang.SequenceSources
 import Yulang.BranchInputs
