@@ -344,6 +344,11 @@ import Lean
 #print axioms Yulang.StoredDeclarations.invariant
 #print axioms Yulang.StoredDeclarations.conflict
 #print axioms Yulang.StoredDeclarations.check_iff
+#print axioms Yulang.StoredTrees.check_iff
+#print axioms Yulang.StoredTrees.exact
+#print axioms Yulang.StoredTrees.compose
+#print axioms Yulang.StoredTrees.traverse
+#print axioms Yulang.StoredTrees.packet
 #print axioms Yulang.DisjointInputs.residual_iff
 #print axioms Yulang.DisjointInputs.later
 #print axioms Yulang.DisjointInputs.rejected
@@ -360,6 +365,13 @@ import Lean
 #print axioms Yulang.ReturnedArguments.inputs
 #print axioms Yulang.ReturnedArguments.Replay.check_iff
 #print axioms Yulang.ReturnedArguments.Replay.sound
+#print axioms Yulang.ProducerStages.complete
+#print axioms Yulang.ProducerStages.order
+#print axioms Yulang.ProducerStages.split
+#print axioms Yulang.ProducerStages.Replay.check_iff
+#print axioms Yulang.ProducerStages.Replay.earlier
+#print axioms Yulang.ProducerStages.Replay.enter
+#print axioms Yulang.ProducerStages.Replay.deliver
 #print axioms Yulang.ReturnedLayouts.full_iff
 #print axioms Yulang.ReturnedLayouts.agree_iff
 #print axioms Yulang.ReturnedLayouts.possible

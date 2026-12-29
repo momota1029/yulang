@@ -35,7 +35,7 @@ impl Selection {
         if let Some(center) = ItemCenter::read(&ty, None, g.option_owner) {
             return Some(Self::Solved(Rc::new(center).position()?));
         }
-        (choice_in(&ty) || joined_inputs(&ty)).then(|| {
+        (choice_in(&ty) || joined_inputs(&ty) || ty.has_stored_tag(g.option_owner)).then(|| {
             Self::Open(Rc::new(Mapper {
                 ty,
                 input,
@@ -222,7 +222,7 @@ impl AnyPosition {
             return Rc::new(center).position();
         }
         let explicit = choice_in(ty);
-        if !explicit && !joined_inputs(ty) {
+        if !explicit && !joined_inputs(ty) && !ty.has_stored_tag(option) {
             return None;
         }
         // The tag carries its entire alternative. For a companion

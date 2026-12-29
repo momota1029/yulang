@@ -243,7 +243,7 @@ impl Graph {
             && self.display_sites.is_empty()
             && self.keyed_sites.is_empty()
             && self.operand_sites.is_empty()
-            && self.record_callbacks.is_empty()
+            && self.callback_inputs.is_empty()
             && self.receiver_sites.is_empty()
             && self.settled_buffers.is_empty()
             && self.buffered.is_empty())

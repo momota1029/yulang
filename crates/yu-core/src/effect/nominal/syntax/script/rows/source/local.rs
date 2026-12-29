@@ -548,7 +548,7 @@ impl Graph {
         self.display_sites.extend(source.display_sites);
         self.keyed_sites.extend(source.keyed_sites);
         self.operand_sites.extend(source.operand_sites);
-        self.record_callbacks.extend(source.record_callbacks);
+        self.callback_inputs.extend(source.callback_inputs);
         self.receiver_sites.extend(source.receiver_sites);
         self.settled_buffers.extend(source.settled_buffers);
         self.settled_buffers.extend(

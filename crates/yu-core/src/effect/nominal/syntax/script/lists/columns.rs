@@ -297,6 +297,24 @@ impl Columns {
         d.write(&Data::Columns(self.clone()), result, site)
     }
 
+    // A flat product has one equally long column per leaf, including
+    // the markers for units and empty records. A nonempty subrange
+    // therefore performs the original checked index, at the same site.
+    pub(in super::super) fn flat_part<'a>(
+        &'a self,
+        offset: usize,
+        part: &'a RowShape,
+    ) -> Option<ColumnView<'a>> {
+        let width = part.width();
+        if width == 0 || !self.shape.flat() {
+            return None;
+        }
+        Some(ColumnView {
+            shape: part,
+            slots: self.slots.get(offset..offset + width)?,
+        })
+    }
+
     pub(in super::super) fn read(
         &self,
         driver: &mut Driver<'_>,
@@ -304,6 +322,30 @@ impl Columns {
         walk: bool,
         site: &Node,
     ) -> Check<Data> {
+        ColumnView {
+            shape: &self.shape,
+            slots: &self.slots,
+        }
+        .read_at(driver, key, walk, site)
+    }
+}
+
+pub(in super::super) struct ColumnView<'a> {
+    shape: &'a RowShape,
+    slots: &'a [usize],
+}
+
+impl ColumnView<'_> {
+    pub(in super::super) fn read(
+        self,
+        driver: &mut Driver<'_>,
+        key: usize,
+        site: &Node,
+    ) -> Check<Data> {
+        self.read_at(driver, key, false, site)
+    }
+
+    fn read_at(self, driver: &mut Driver<'_>, key: usize, walk: bool, site: &Node) -> Check<Data> {
         fn row(
             tree: &RowShape,
             driver: &mut Driver<'_>,
@@ -387,9 +429,9 @@ impl Columns {
             })
         }
         row(
-            &self.shape,
+            self.shape,
             driver,
-            &mut self.iter().copied(),
+            &mut self.slots.iter().copied(),
             key,
             walk,
             site,
@@ -676,6 +718,15 @@ impl Driver<'_> {
                 result.push(i);
                 continue;
             };
+            // An absent option or an empty nested list has no payload
+            // to allocate. A live scalar still cannot stand for a tag.
+            if self.enum_item_depth(&ty) == Some(0) {
+                if !self.unpinned_empty(i) {
+                    return Err(mismatch(site));
+                }
+                result.push(i);
+                continue;
+            }
             let target = self
                 .types
                 .aliases
@@ -834,6 +885,10 @@ fn annotation(
             },
         )?;
         return Ok(RowShape::List(Rc::new(child)));
+    }
+    if matches!(fields, Leaves::Typed { .. }) && d.enum_item_depth(ty) == Some(0) {
+        fields.push(Some(ty));
+        return Ok(RowShape::Leaf);
     }
     if scope.aliases.linked_scalar_at(ty).is_some() {
         fields.push(Some(ty));

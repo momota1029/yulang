@@ -519,7 +519,11 @@ impl Driver<'_> {
         };
         // An open sibling has no portable type for the next root.
         // Keep its existing column or per-position storage in that case.
-        let top_list = top_list.filter(rows::AnyPosition::closed);
+        let declared = annotation.and_then(|ty| {
+            let arg = self.annotation_list_argument(ty).ok()?;
+            self.stored_item_position(&one(&arg, K::TypeExpression).ok()?)
+        });
+        let top_list = declared.or_else(|| top_list.filter(rows::AnyPosition::closed));
         let projection = self.decisions.top_cells.get(site).cloned().or_else(|| {
             let ty = annotation?;
             let grouped = product::transparent_type_group(ty, false);

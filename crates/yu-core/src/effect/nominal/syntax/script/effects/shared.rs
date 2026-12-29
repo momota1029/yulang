@@ -69,6 +69,17 @@ impl Driver<'_> {
                 self.fresh_port(Ty::Scalar(Base::Bool)).slot().unwrap()
             }
         };
+        self.close_procedure(owner, first, value);
+        Ok(Summary {
+            after: self.steps.len(),
+            sends: self.effects.sends.split_off(start),
+            calls: std::mem::take(&mut self.effects.deferred),
+        })
+    }
+
+    // ScriptCall.enter and ScriptCall.deliver use the same private
+    // window for a named procedure and a closure producer.
+    pub(super) fn close_procedure(&mut self, owner: usize, first: usize, value: usize) {
         self.emit_control(Control::Yield(owner));
         let limit = self.cells.len();
         self.steps[owner] = Step::Handler(Box::new(Control::Procedure(Code {
@@ -84,11 +95,6 @@ impl Driver<'_> {
             after: self.steps.len(),
             clauses: Vec::new(),
         })));
-        Ok(Summary {
-            after: self.steps.len(),
-            sends: self.effects.sends.split_off(start),
-            calls: std::mem::take(&mut self.effects.deferred),
-        })
     }
 
     fn live_cell(&mut self, b: Base) -> Data {

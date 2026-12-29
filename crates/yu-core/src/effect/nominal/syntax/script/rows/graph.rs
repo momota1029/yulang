@@ -375,7 +375,7 @@ pub(super) struct Graph {
     pub display_sites: Vec<Node>,
     pub keyed_sites: Vec<Node>,
     pub operand_sites: Vec<Node>,
-    pub record_callbacks: Vec<Node>,
+    pub callback_inputs: Vec<(Node, Rc<Expected>)>,
     pub receiver_sites: Vec<(Node, Arc<str>)>,
     list_sites: PortMap<bool>,
     sequence_consumers: PortSet,
@@ -1122,7 +1122,7 @@ impl Graph {
         {
             self.record_call(supplied.input, Some(site));
         }
-        let result = self.call(f, x, arg, now);
+        let result = self.apply_argument(f, x, arg, now, Some(site));
         // A staged fold may have received its seed in an earlier
         // graph. Its shape can first appear on the callback domain,
         // once the application and its back edge have both been solved.
@@ -1144,10 +1144,21 @@ impl Graph {
     }
 
     pub fn call(&mut self, f: Id, x: Id, arg: Option<Id>, now: Id) -> Id {
+        self.apply_argument(f, x, arg, now, None)
+    }
+
+    fn apply_argument(
+        &mut self,
+        f: Id,
+        x: Id,
+        arg: Option<Id>,
+        now: Id,
+        site: Option<&Node>,
+    ) -> Id {
         #[cfg(test)]
         let source = routes::observations::application::start(self, f, x, arg, now);
         let a = self.callable(f);
-        let checked = self.expected_argument(f, x, a);
+        let checked = self.expected_argument(f, x, a, site);
         #[cfg(test)]
         let before = source.map(|s| s.call(self, a, checked.unwrap_or(x)));
         if let Some(checked) = checked {

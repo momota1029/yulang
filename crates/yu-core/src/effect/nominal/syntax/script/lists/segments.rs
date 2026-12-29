@@ -244,7 +244,7 @@ impl Driver<'_> {
             Data::Choice(slot) => self.dispatch(*slot, site, |d, value| {
                 // Length and offset checks already exclude this arm. It
                 // contributes no element layout to the producer join.
-                if matches!(&value, Data::List(xs) if xs.is_empty()) {
+                if d.empty_run(&value) {
                     return Ok(Data::Never(None));
                 }
                 let item = d.read_run(&value, offset.clone(), walk, opaque, site)?;
@@ -296,6 +296,23 @@ impl Driver<'_> {
         }
     }
 
+    // An empty decoder table in a captured run cannot contribute an
+    // item any more than an empty literal can. Keep the run's length
+    // test for mixed selections and omit precisely its item arm.
+    fn empty_run(&self, value: &Data) -> bool {
+        match value {
+            Data::List(xs) => xs.is_empty(),
+            Data::Segments(parts) => self.vacant_runs(parts),
+            _ => false,
+        }
+    }
+
+    fn vacant_runs(&self, parts: &[Segment]) -> bool {
+        parts
+            .iter()
+            .all(|p| matches!(p.source, Run::Items(i) if self.closed_vacant_items(i)))
+    }
+
     pub(super) fn selected_list(
         &mut self,
         source: Data,
@@ -307,7 +324,7 @@ impl Driver<'_> {
         };
         let mut all_empty = true;
         let size = self.dispatch(slot, site, |d, value| {
-            all_empty &= matches!(&value, Data::List(xs) if xs.is_empty());
+            all_empty &= d.empty_run(&value);
             let len = match &value {
                 Data::Segments(xs) => length(xs),
                 Data::List(xs) => number(xs.len()),
@@ -347,9 +364,21 @@ impl Driver<'_> {
             // Check and freeze each row with the declared element type.
             let arg = self.annotation_list_argument(ty)?;
             let item = one(&arg, K::TypeExpression)?;
+            // A projected table with no reachable tag cannot have
+            // supplied an element. Preserve the vacant child when
+            // capturing this row at its annotation.
+            if self.vacant_runs(&parts) {
+                return Ok(Data::List(Items::literal(Vec::new(), parts[0].top.clone())));
+            }
             return self.expect_boxed_items(parts, &item, site, header);
         }
+        let arg = self.annotation_list_argument(ty)?;
+        let item = one(&arg, K::TypeExpression)?;
+        let declared = self.stored_item_position(&item);
         for part in Rc::make_mut(&mut parts) {
+            if let Some(top) = &declared {
+                part.top = Some(top.clone());
+            }
             let Run::List(value) = &mut part.source else {
                 return Err(mismatch(site));
             };

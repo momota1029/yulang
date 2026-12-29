@@ -28,16 +28,27 @@ impl Driver<'_> {
     // A loop can revisit an Open emitted before its writes. Declare
     // the packet tags up front. All registers and the actual write
     // checks belong to this driver, including on repeated instantiations.
-    pub(super) fn prepare_loop_items(&mut self, array: usize, site: &Node) -> Check<()> {
+    pub(super) fn prepare_loop_items(
+        &mut self,
+        array: usize,
+        site: &Node,
+        nested_list: bool,
+    ) -> Check<()> {
         let (mut shapes, collecting) = self.loop_item_shapes(site);
         let lifetime = self.effects.item_cells.get_mut(&array).unwrap();
         lifetime.prepared = true;
+        let placeholder = !nested_list || collecting.is_some();
         lifetime.collecting = collecting;
         let root = self.effects.origin(array);
         let mut cases = self.effects.closures[&root].to_vec();
         // A read can precede all writes in the isolated pass. Once a
         // table is known, a scalar alternative needs a real producer.
-        if (shapes.is_empty() && cases.is_empty()) || cases.iter().any(|alt| scalar(&alt.body)) {
+        // A projected list can be empty on every iteration. Its
+        // parent already supplies the layout. A speculative scalar
+        // used in the isolated pass is not a tag in the final table.
+        if (shapes.is_empty() && cases.is_empty() && placeholder)
+            || cases.iter().any(|alt| scalar(&alt.body))
+        {
             shapes.push(ItemShape::Row(RowShape::Leaf));
         }
         for alt in &cases {
@@ -196,6 +207,28 @@ impl Driver<'_> {
         Ok((recipe.tag, recipe.slots.clone()))
     }
 
+    fn vacant_variant(&self, value: &Data) -> bool {
+        let Data::Variant(i, _) = value else {
+            return false;
+        };
+        let Some([just, nil]) = self.lib.option_tags() else {
+            return false;
+        };
+        let Some(cases) = self.effects.closures.get(&self.effects.origin(*i)) else {
+            return false;
+        };
+        !cases.is_empty()
+            && cases.iter().all(|arm| {
+                let mut v = &arm.body;
+                while let Data::Symbol(Tag::Enum(k), Some(x)) = v
+                    && *k == just
+                {
+                    v = x;
+                }
+                matches!(v, Data::Symbol(Tag::Enum(k), None) if *k == nil)
+            })
+    }
+
     pub(super) fn make_loop_item(
         &mut self,
         array: usize,
@@ -217,7 +250,11 @@ impl Driver<'_> {
             };
             leaf = inner;
         }
-        if let Some(row) = lists::packet_shape(self, value, site) {
+        // A nil-only choice has no evidence for a scalar payload.
+        // Keep its tags without synthesizing a matching just arm.
+        if !self.vacant_variant(value)
+            && let Some(row) = lists::packet_shape(self, value, site)
+        {
             let (tag, slots) = self.loop_recipe(array, ItemShape::Row(row), site)?;
             self.write_packet(&slots, value.clone(), site)?;
             let to = self.opaque(Kind::Closure);

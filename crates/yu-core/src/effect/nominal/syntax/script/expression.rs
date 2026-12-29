@@ -1222,7 +1222,7 @@ impl Driver<'_> {
                 }
                 K::IndexTail => {
                     rest = &rest[1..];
-                    self.index_tail(env, v, t)
+                    self.index_tail(env, v, t, &mut rest, receivers.last())
                 }
                 K::SuffixOperatorUse => {
                     rest = &rest[1..];
@@ -1352,7 +1352,14 @@ impl Driver<'_> {
 
     // Keep the key and index temporaries off the recursive call path
     // through ordinary applications, including nested fold callbacks.
-    fn index_tail(&mut self, env: &mut Env, value: Data, tail: &Node) -> Check<Data> {
+    fn index_tail(
+        &mut self,
+        env: &mut Env,
+        value: Data,
+        tail: &Node,
+        rest: &mut &[Node],
+        receiver: Option<&effects::Receiver>,
+    ) -> Check<Data> {
         let key = single(&one(tail, K::IndexItem)?)?;
         if let Data::Record(_, fields) = &value
             && !self.decisions.keyed_plans.contains(tail)
@@ -1361,8 +1368,68 @@ impl Driver<'_> {
             self.single_argument(env, field.clone(), key, tail)
         } else {
             let index = self.expr(env, &key)?;
+            if let Data::Columns(cols) = &value
+                && let Some((field, more)) = rest.split_first()
+                && field.kind() == K::FieldTail
+                && !receiver.is_some_and(|r| r.tail == rest.len())
+                && let Some(part) = self.indexed_part(cols, field)
+            {
+                let index = self.scalar_input(index, &key).int(&key)?;
+                let slot = self.slot(index);
+                let result = part.read(self, slot, tail)?;
+                if matches!(cols.shape, lists::RowShape::Record(..))
+                    && let Some(facts) = &mut self.cps
+                {
+                    facts.select(field, cps::Selection::Field);
+                }
+                *rest = more;
+                return Ok(result);
+            }
             self.index_value(env, value, index, tail, &key)
         }
+    }
+
+    // Match only a plain product selection. A preselected conversion,
+    // dictionary, formatting role or reference needs the whole receiver.
+    fn indexed_part<'a>(
+        &self,
+        cols: &'a lists::Columns,
+        field: &Node,
+    ) -> Option<lists::ColumnView<'a>> {
+        use lists::RowShape;
+        match &cols.shape {
+            RowShape::Tuple(items) => {
+                let i = product::index(field)?;
+                let part = items.get(i)?;
+                let offset = items[..i].iter().map(RowShape::width).sum();
+                cols.flat_part(offset, part)
+            }
+            RowShape::Record(owner, fields)
+                if owner.as_deref() != Some(references::OWNER)
+                    && self.named_fields_visible(owner.as_deref(), field)
+                    && !self.decisions.receiver_plans.contains_key(field)
+                    && !self.decisions.keyed_plans.contains(field)
+                    && !self.decisions.display_plans.contains(field) =>
+            {
+                let green = field.green();
+                let name = identifier_token(&green, K::FieldTail)?;
+                let mut offset = 0;
+                for (label, part) in fields.iter() {
+                    if label == name {
+                        return cols.flat_part(offset, part);
+                    }
+                    offset += part.width();
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    fn named_fields_visible(&self, owner: Option<&str>, site: &Node) -> bool {
+        owner.is_none_or(|name| {
+            self.bundled.visible(name, site) && !self.shapes.get(name).is_some_and(|s| s.positional)
+        })
     }
 
     // Finish resolving the head before descending into arguments. Otherwise
@@ -1590,12 +1657,7 @@ impl Driver<'_> {
         } else if let Data::Label(label) = &v {
             Some(Member::Label(label.clone()))
         } else if let Data::Record(owner, fields) = &v
-            && owner
-                .as_deref()
-                .is_none_or(|name| self.bundled.visible(name, t))
-            && !owner
-                .as_ref()
-                .is_some_and(|name| self.shapes.get(name).is_some_and(|s| s.positional))
+            && self.named_fields_visible(owner.as_deref(), t)
             && let Some(x) = fields.get(key)
         {
             if matches!(x, Data::Optional(_)) {

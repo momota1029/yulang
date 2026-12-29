@@ -121,13 +121,15 @@ mod items;
 mod packed;
 mod segments;
 mod stored;
+#[cfg(test)]
+mod vacant;
 pub(super) use items::{Entry, Items};
 pub(super) use packed::Packed;
 pub(super) use segments::{Run, Segment, length as segments_length};
 pub(super) mod pattern;
 pub(super) use columns::{
-    Columns, Completion, RecordLayout, has_optional_field, has_record_view, opaque_shape,
-    packet_shape, shape as row_shape,
+    ColumnView, Columns, Completion, RecordLayout, has_optional_field, has_record_view,
+    opaque_shape, packet_shape, shape as row_shape,
 };
 
 // A monomorphic operation has already fixed the element representation.
@@ -142,6 +144,9 @@ pub(super) enum Writer {
     // An immutable result known to have length zero. It still owns
     // its builder and retains a single element center.
     EmptyBuild(usize),
+    // A unique frozen packet can retain zero length without lending
+    // its producer's builder to the newly opened slot.
+    EmptyCapture(Option<Base>),
     // A bare [] is never pinned in place. Each constraint first
     // creates its own alias, so the original stays polymorphic.
     Empty,
@@ -151,7 +156,7 @@ impl Writer {
     pub(super) fn builder(self) -> Option<usize> {
         match self {
             Self::Build(pc) | Self::View(pc) | Self::EmptyBuild(pc) => Some(pc),
-            Self::Empty | Self::Fixed(_) => None,
+            Self::Empty | Self::EmptyCapture(_) | Self::Fixed(_) => None,
         }
     }
 }
@@ -270,6 +275,7 @@ impl Driver<'_> {
             || aliases.unit(&item)
             // A nested list has a full element annotation, not a scalar tag.
             || self.is_list_annotation(&item)
+            || self.enum_item_depth(&item).is_some()
             || self.declared_column(&item).is_some()
             || self.closed_record_owner(&item).is_some()
             || self.option_column_argument(&item).is_some()
@@ -357,7 +363,7 @@ impl Driver<'_> {
         };
         let writer = if matches!(&op, ListOp::Pack(v) if v.is_empty()) {
             Writer::Empty
-        } else if self.empty_result(&op) {
+        } else if self.empty_result(&op, None) {
             Writer::EmptyBuild(self.steps.len())
         } else {
             Writer::Build(self.steps.len())
@@ -532,24 +538,23 @@ impl Driver<'_> {
     // Compute a length fact once per writer. An Alias may also
     // initialize an update slot (e.g. a fold seed), which can change
     // on a later iteration. Such a slot cannot inherit this fact.
-    fn empty_result(&self, op: &ListOp) -> bool {
+    fn empty_result(&self, op: &ListOp, assuming: Option<usize>) -> bool {
+        let empty = |i| Some(i) == assuming || self.known_empty(i);
         match op {
             // A spread copies its input and preserves zero length.
             ListOp::Flatten(i)
             | ListOp::FieldPresence { source: i, .. }
             | ListOp::Half { source: i, .. }
-            | ListOp::Trim { source: i, .. } => self.known_empty(*i),
-            ListOp::Append(a, b) | ListOp::Select { yes: a, no: b, .. } => {
-                self.known_empty(*a) && self.known_empty(*b)
-            }
-            ListOp::Concat(ids) => ids.iter().all(|i| self.known_empty(*i)),
+            | ListOp::Trim { source: i, .. } => empty(*i),
+            ListOp::Append(a, b) | ListOp::Select { yes: a, no: b, .. } => empty(*a) && empty(*b),
+            ListOp::Concat(ids) => ids.iter().all(|i| empty(*i)),
             ListOp::Segment { values, window, .. }
                 if !matches!(
                     window,
                     crate::recursive::branch::lists::RowWindow::Replace { .. }
                 ) =>
             {
-                self.known_empty(*values)
+                empty(*values)
             }
             _ => false,
         }
@@ -558,7 +563,7 @@ impl Driver<'_> {
     pub(super) fn known_empty(&self, i: usize) -> bool {
         matches!(
             self.list_writer(i),
-            Some(Writer::Empty | Writer::EmptyBuild(_))
+            Some(Writer::Empty | Writer::EmptyBuild(_) | Writer::EmptyCapture(_))
         )
     }
 
@@ -573,16 +578,84 @@ impl Driver<'_> {
         matches!(self.list_writer(i), Some(Writer::Empty))
     }
 
+    // Only a fresh alias can inherit the source length. An accumulator
+    // also needs a proof that every update preserves zero length.
+    fn empty_alias(&self, slot: usize) -> Option<usize> {
+        let Writer::Build(pc) = self.list_writer(slot)? else {
+            return None;
+        };
+        let Step::List(inst) = &self.steps[pc] else {
+            return None;
+        };
+        let ListOp::Alias(from) = inst.op else {
+            return None;
+        };
+        self.known_empty(from).then_some(pc)
+    }
+
     pub(super) fn mark_list_view(&mut self, value: &Data) {
-        let Some(first) = arrays::Uses::sequence_register(value) else {
+        let mut mark = |i: usize| {
+            let clear = self.empty_alias(i);
+            if let Event::List {
+                writer: Some(w), ..
+            } = &mut self.publish[i]
+                && let Writer::Build(pc) = *w
+            {
+                *w = if clear.is_some() {
+                    Writer::EmptyBuild(pc)
+                } else {
+                    Writer::View(pc)
+                };
+            }
+        };
+        if let Data::Columns(cols) = value {
+            for &i in cols.iter() {
+                mark(i);
+            }
+        } else if let Some(first) = arrays::Uses::sequence_register(value) {
+            mark(first);
+        }
+    }
+
+    fn preserves_empty(&self, to: usize, from: usize) -> bool {
+        if from == to || self.known_empty(from) {
+            return true;
+        }
+        let Some(Writer::Build(pc)) = self.list_writer(from) else {
+            return false;
+        };
+        matches!(&self.steps[pc], Step::List(inst) if self.empty_result(&inst.op, Some(to)))
+    }
+
+    // VacantColumns.exact. The private columns of a fold receive
+    // writes through Step::Set in write_joined. Check the actual
+    // sources after column completion. Each candidate assumes only
+    // its own emptiness, never that of another mutable lane.
+    pub(super) fn finish_column_fold(&mut self, state: &Data, start: usize) {
+        let Data::Columns(cols) = state else {
             return;
         };
-        if let Event::List {
-            writer: Some(w), ..
-        } = &mut self.publish[first]
-            && let Writer::Build(pc) = *w
-        {
-            *w = Writer::View(pc);
+        let mut kept: HashMap<_, _> = cols
+            .iter()
+            .filter_map(|&i| self.empty_alias(i).map(|pc| (i, pc)))
+            .collect();
+        if kept.is_empty() {
+            return;
+        }
+        for step in &self.steps[start..] {
+            if let Step::Set { to, from } = *step
+                && kept.contains_key(&to)
+                && !self.preserves_empty(to, from)
+            {
+                kept.remove(&to);
+            }
+        }
+        #[cfg(test)]
+        vacant::record(self, cols, start, &kept);
+        for (i, pc) in kept {
+            if let Event::List { writer, .. } = &mut self.publish[i] {
+                *writer = Some(Writer::EmptyBuild(pc));
+            }
         }
     }
 
@@ -620,6 +693,7 @@ impl Driver<'_> {
     pub(super) fn fixed_list(&self, i: usize) -> Option<Base> {
         match self.list_writer(i)? {
             Writer::Empty => None,
+            Writer::EmptyCapture(b) => b,
             Writer::Fixed(base) => Some(base),
             Writer::View(pc) | Writer::Build(pc) | Writer::EmptyBuild(pc) => {
                 let Step::List(writer) = &self.steps[pc] else {
@@ -638,7 +712,10 @@ impl Driver<'_> {
                 Err(mismatch(site))
             };
         }
-        if matches!(self.list_writer(i), None | Some(Writer::Empty)) {
+        if matches!(
+            self.list_writer(i),
+            None | Some(Writer::Empty | Writer::EmptyCapture(_))
+        ) {
             let from = i;
             i = self.emit_list(ListOp::Alias(i), Expr::Read(i + 1));
             self.list_links.push((from, i));

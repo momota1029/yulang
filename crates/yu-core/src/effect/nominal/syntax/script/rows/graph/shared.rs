@@ -127,9 +127,12 @@ impl Ports {
                 pending.push(center);
                 let kind = g.family(i);
                 let fixed = kind.head() != Container::Array || g.ports[i].array_required;
+                // The invariant item stores the selected view, which
+                // can be list even when [] supplied an array. Reopen
+                // an unconstrained producer with a lower bound only.
                 Shape::List {
                     center,
-                    kind,
+                    kind: if fixed { kind } else { Container::Literal },
                     fixed,
                     demand: g.list_sites.get(&i) == Some(&false)
                         || g.ports[center].item_origin == ItemOrigin::Declaration,
@@ -139,7 +142,9 @@ impl Ports {
                 Shape::Variant {
                     head: head.clone(),
                     item: *item,
-                    demand: g.enum_demand(i),
+                    // A declared variant reopens with its written
+                    // owner even when the literal supplied only nil.
+                    demand: g.enum_demand(i) || g.declared_variants.contains(&i),
                     declared: g.declared_variants.contains(&i),
                     open_payload: g.option_head(head)
                         && g.ports[i].item_origin == ItemOrigin::Construction

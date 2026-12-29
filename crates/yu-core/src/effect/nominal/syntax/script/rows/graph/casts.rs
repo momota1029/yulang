@@ -6,6 +6,7 @@ use super::super::super::casts::Module;
 use super::*;
 use product::Product;
 use std::collections::BTreeMap;
+mod callbacks;
 mod construction;
 #[cfg(test)]
 mod role_arguments;
@@ -48,8 +49,9 @@ enum Callee {
     },
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Argument {
+    callback: Option<Node>,
     value: Id,
     domain: Id,
     module: Module,
@@ -215,11 +217,18 @@ impl Graph {
 
     /// The port to connect to the domain of the arrow `a` at `f`. None
     /// while the method that decides the expected type is not selected.
-    pub(super) fn expected_argument(&mut self, f: Id, value: Id, a: Arrow) -> Option<Id> {
+    pub(super) fn expected_argument(
+        &mut self,
+        f: Id,
+        value: Id,
+        a: Arrow,
+        site: Option<&Node>,
+    ) -> Option<Id> {
         let module = self.module();
         let known = match self.casts.as_mut().and_then(|c| c.methods.get_mut(&f)) {
             Some(Callee::Open(arguments)) => {
                 arguments.push(Argument {
+                    callback: site.filter(|_| self.ports[value].arrow.is_some()).cloned(),
                     value,
                     domain: a.input,
                     module,
@@ -236,7 +245,7 @@ impl Graph {
             self.await_method(a.output);
             self.select_method(a.output, output);
         }
-        Some(self.expected(value, known.map_or(a.input, |(input, _)| input)))
+        Some(self.call_boundary(value, known.map_or(a.input, |(input, _)| input), site))
     }
 
     /// `f` is the method at `method`. Its declared inputs become the
@@ -260,7 +269,9 @@ impl Graph {
         let known = Callee::Known { input, output };
         self.casts.as_mut().unwrap().methods.insert(f, known);
         for argument in arguments {
-            let checked = self.in_module(argument.module, |g| g.expected(argument.value, input));
+            let checked = self.in_module(argument.module, |g| {
+                g.call_boundary(argument.value, input, argument.callback.as_ref())
+            });
             self.flow(checked, argument.domain);
         }
         self.select_result(f, output);
@@ -487,8 +498,9 @@ impl Graph {
         let checked = self.in_module(module, |g| g.expected(source, row));
         if checked != source
             && let Some(site) = callback
+            && let Some(input) = self.in_module(module, |g| g.callback_domain(row, DEPTH))
         {
-            self.record_callbacks.push(site);
+            self.callback_inputs.push((site, Rc::new(input)));
         }
         self.flow(checked, row);
     }

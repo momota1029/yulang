@@ -2,6 +2,8 @@
 //! saved by an earlier installation. Its environment is data, so one
 //! dispatch site works for every depth of the captured chain.
 use super::*;
+mod stages;
+pub(in super::super) use stages::Stage;
 
 impl Driver<'_> {
     // Returning to an earlier iteration would jump out of a recursive
@@ -113,6 +115,12 @@ impl Driver<'_> {
             return self.invoke_recursive(index, local, params, site, local.condition.is_none());
         }
 
+        if linked && let Some((family, stage)) = self.effects.producer(root) {
+            if stage.product.is_some() != product {
+                return Err(mismatch(site));
+            }
+            return stage.apply(self, family, from, scope.body, arg, site);
+        }
         if let Some(c) = &mut self.cps {
             c.dispatch(site);
         }
@@ -133,6 +141,7 @@ impl Driver<'_> {
                 _ => self.snapshot(&arg, site)?,
             }
         };
+        let parameters_end = self.cells.len();
         let mut product_result = None;
         if let Some(mut signature) = self.effects.returns.signature(root, arity) {
             if signature.inputs > arity {
@@ -206,6 +215,13 @@ impl Driver<'_> {
             }
             Ok(out)
         });
+        if let Ok(Data::Closure(slot)) = &result
+            && linked
+            && scope.body.condition.is_none()
+            && self.effects.can_stage(*slot, parameters_end)
+        {
+            return self.finish_stage(*slot, parameters_end, site);
+        }
         self.end_loop(result, site)
     }
 }

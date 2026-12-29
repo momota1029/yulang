@@ -4,6 +4,8 @@
 use super::*;
 
 mod centers;
+#[cfg(test)]
+mod declarations;
 
 impl Scheme {
     pub(in super::super::super) fn returns_any_list(&self, arity: usize) -> bool {
@@ -165,6 +167,33 @@ impl ItemLeaf for RowShape {
     }
 }
 
+impl Ty {
+    // A user enum and all its leading prelude options travel as
+    // one tagged value. An option above a list still owns its tag.
+    fn stored_tag(&self, option: Option<usize>) -> bool {
+        let mut ty = self;
+        while let Ty::Enum(head, item) = ty {
+            match head.owner {
+                Nominal::Enum(id) if Some(id) == option => ty = item,
+                Nominal::Enum(_) | Nominal::MultiEnum(_) => return true,
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    pub(super) fn has_stored_tag(&self, option: Option<usize>) -> bool {
+        match self {
+            Self::Product(fields, _) => fields.values().any(|p| p.has_stored_tag(option)),
+            Self::List(_, item, ..) => item.has_stored_tag(option),
+            Self::Enum(head, item) if matches!(head.owner, Nominal::Enum(id) if Some(id)==option) => {
+                item.has_stored_tag(option)
+            }
+            _ => self.stored_tag(option),
+        }
+    }
+}
+
 impl<L: ItemLeaf> ItemCenter<L> {
     pub(super) fn layout(
         ty: &Ty,
@@ -206,6 +235,9 @@ impl<L: ItemLeaf> ItemCenter<L> {
                     Some(Self::Union(rows.into()))
                 }
             }
+            // Only the open layout is an encoding. The type of the
+            // stored value still carries its declared constructor.
+            Ty::Enum(..) if open && ty.stored_tag(option) => Some(Self::Any),
             Ty::Enum(head, item)
                 if let Nominal::Enum(id) = head.owner
                     && option == Some(id) =>
@@ -760,6 +792,31 @@ impl Graph {
     // Joins follow positive fields and option payloads. Only storage
     // can descend into invariant lists once their centers are solved.
     pub(super) fn top_paths_from(&self, roots: impl Iterator<Item = Id>, storage: bool) -> PortSet {
+        self.paths_from(roots, storage, |id| self.ports[id].top)
+    }
+
+    pub(in super::super) fn stored_leaf(&self, id: Id) -> bool {
+        self.variants.get(&id).is_some_and(|(head, _)| {
+            !self.option_head(head)
+                && matches!(head.owner, Nominal::Enum(_) | Nominal::MultiEnum(_))
+        })
+    }
+
+    // Trace nested tags once for all candidates, including shared
+    // subproducts. An ordinary option needs no additional tag table.
+    pub(in super::super) fn stored_paths(&self, roots: impl Iterator<Item = Id>) -> PortSet {
+        if !self.variants.keys().any(|&id| self.stored_leaf(id)) {
+            return PortSet::default();
+        }
+        self.paths_from(roots, true, |id| self.stored_leaf(id))
+    }
+
+    fn paths_from(
+        &self,
+        roots: impl Iterator<Item = Id>,
+        storage: bool,
+        leaf: impl Fn(Id) -> bool,
+    ) -> PortSet {
         let branch = |id| self.projects_top(id) || storage && self.lists.contains_key(&id);
         let mut parents = PortMap::<ProductLinks>::default();
         let mut visit = Vec::new();
@@ -780,7 +837,7 @@ impl Graph {
                 .flat_map(|xs| xs.values());
             let items = self.lists.get(&id).filter(|_| storage);
             for child in fields.chain(items).copied().chain(self.option_payload(id)) {
-                if self.ports[child].top {
+                if leaf(child) {
                     tops.push(id);
                 } else if branch(child) {
                     parents
@@ -801,6 +858,20 @@ impl Graph {
         }
 
         marked
+    }
+
+    // A declared enum needs its own tag table. Only the storage
+    // projection is opaque. Never export it as an unrestricted type.
+    pub(in super::super) fn stored_position(&self, id: Id) -> Option<AnyPosition> {
+        let types = self.selection_types(&[id])?;
+        let layout =
+            ItemCenter::<RowShape>::layout(types.first()?, self.option_owner, true, &|vars, b| {
+                if !vars.is_empty() || b == Bound::NEVER {
+                    return None;
+                }
+                b.shape().map(ItemCenter::Fixed)
+            })?;
+        Rc::new(layout).position()
     }
 
     pub(in super::super) fn solve_item_position(&mut self, id: Id) -> Option<AnyPosition> {
@@ -1518,6 +1589,8 @@ impl Centers {
         if self.parent.is_empty() {
             return true;
         }
+        #[cfg(test)]
+        let before = declarations::before(g, &self);
         let mut rows = Vec::new();
         for item in g.lists.values_mut() {
             let root = self.root(*item);
@@ -1525,8 +1598,18 @@ impl Centers {
                 g.ports[root].item_origin =
                     g.ports[root].item_origin.max(g.ports[*item].item_origin);
             }
-            if root != *item && g.declared_record_presence.contains_key(item) {
+            if root != *item
+                && (g.declared_record_presence.contains_key(item)
+                    || g.declared_variants.contains(item))
+            {
                 rows.push((*item, root));
+            }
+            if root != *item
+                && !g.shared.is_empty()
+                && (g.declared_record_presence.contains_key(&root)
+                    || g.declared_variants.contains(&root))
+            {
+                rows.push((root, *item));
             }
             *item = root;
         }
@@ -1537,6 +1620,17 @@ impl Centers {
         while let Some((from, to)) = rows.pop() {
             if from == to || !seen.insert((from, to)) {
                 continue;
+            }
+            // A list annotation fixes the owner of every written
+            // variant even where an option has no live payload. Carry
+            // the declaration to the shared product before capturing
+            // its fields for another root.
+            if g.declared_variants.contains(&from)
+                && let (Some((a, x)), Some((b, y))) = (g.variants.get(&from), g.variants.get(&to))
+                && a.owner == b.owner
+            {
+                g.declared_variants.insert(to);
+                rows.push((*x, *y));
             }
             let Some(row) = g.declared_record_presence.get(&from).cloned() else {
                 continue;
@@ -1549,14 +1643,30 @@ impl Centers {
                 return false;
             }
             for key in row.written.keys() {
-                if let (Some(x), Some(y)) = (
-                    g.declared_field_port(from, key),
-                    g.declared_field_port(to, key),
-                ) && g.declared_record_presence.contains_key(&x)
+                let Some(x) = g.declared_field_port(from, key) else {
+                    continue;
+                };
+                if !g.declared_record_presence.contains_key(&x) && !g.declared_variants.contains(&x)
+                {
+                    continue;
+                }
+                // A reopened weak record can have two field ports. The
+                // original one carries the declaration, but the aligned
+                // one is what the next capture will save.
+                let original = g.declared_field_port(to, key);
+                if let Some(y) = original {
+                    rows.push((x, y));
+                }
+                if let Some(&y) = g.products.get(&to).and_then(|p| p.get(key))
+                    && Some(y) != original
                 {
                     rows.push((x, y));
                 }
             }
+        }
+        #[cfg(test)]
+        if let Some(before) = before {
+            before.finish(g);
         }
         true
     }
