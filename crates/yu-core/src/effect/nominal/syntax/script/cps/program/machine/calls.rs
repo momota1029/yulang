@@ -98,6 +98,30 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
     }
 
+    // The caller has already checked saturation and an ordinary edge.
+    // A charged function can still have a free edge back to the same
+    // root. No activation from the old window survives as a new local.
+    #[inline]
+    pub(super) fn strict_target(&self, id: u32, f: &Function, tail: bool) -> Option<u32> {
+        if f.strict.is_some() {
+            return f.strict;
+        }
+        if !tail
+            || self.debugging
+            || !(1..=4).contains(&f.arity)
+            || f.erased | f.delayed != 0
+            || !matches!(f.entry, Entry::Code)
+            || self.calls.last()?.root != id
+        {
+            return None;
+        }
+        let mode = CallMode {
+            tail,
+            edge: Edge::Ordinary,
+        };
+        (f.enter(self.p, id, Some(id), mode) == (0, id)).then_some(id)
+    }
+
     // An ordinary, saturated strict call with no protection or depth
     // charge writes directly into the destination window. Snapshot
     // every actual first, including those already inside that window.
@@ -152,6 +176,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         self.regs.push(V::Function(target));
         self.regs.extend(args);
         self.pc = self.p.functions[target as usize].pc;
+        // Count tail calls only after a scan has advanced several
+        // elements. Once hot it can take over at the first suffix.
+        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+        if !TRACE
+            && tail
+            && !self.debugging
+            && let Some(&Instr::ListCase(_, Src::Local(i), ListTest::Exact(0), _)) =
+                self.p.code.get(self.pc)
+            && let Some(V::List(skip, _)) = self.regs.get(self.base + i as usize)
+            && (*skip >= 4
+                || *skip == 1 && self.lanes.as_ref().is_some_and(|e| e.lists.ready(target)))
+        {
+            return self.list_cycle(false);
+        }
         Ok(())
     }
 

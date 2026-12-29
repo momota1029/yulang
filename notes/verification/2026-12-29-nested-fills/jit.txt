@@ -1,0 +1,12 @@
+all-sieve-1000  0.171 (0.160–0.226) → 0.014 (0.011–0.018)  -91.99%  paired -0.158 ms  shorter 16/16  resampled [-92.43, -91.62]%
+all-sieve-10000  2.019 (1.562–2.361) → 0.140 (0.105–0.190)  -93.08%  paired -1.880 ms  shorter 16/16  resampled [-93.65, -92.60]%
+all-sieve-100000  16.450 (15.691–18.622) → 1.079 (0.893–1.466)  -93.44%  paired -15.434 ms  shorter 16/16  resampled [-93.60, -93.32]%
+all-sieve-400000  64.338 (61.558–72.448) → 3.015 (2.734–3.471)  -95.31%  paired -61.346 ms  shorter 16/16  resampled [-95.41, -95.16]%
+prepared-dense-4096  1.659 (1.379–1.984) → 0.173 (0.160–0.244)  -89.59%  paired -1.489 ms  shorter 16/16  resampled [-89.91, -89.28]%
+prepared-stride-4096  0.790 (0.653–1.029) → 0.030 (0.027–0.090)  -96.16%  paired -0.759 ms  shorter 16/16  resampled [-96.26, -95.86]%
+prepared-reverse-4096  1.135 (1.006–1.814) → 0.081 (0.071–0.134)  -92.86%  paired -1.052 ms  shorter 16/16  resampled [-93.81, -92.43]%
+prepared-dense-40000  7.210 (6.532–9.054) → 3.343 (2.900–4.651)  -53.64%  paired -3.959 ms  shorter 16/16  resampled [-56.59, -51.11]%
+prepared-stride-40000  2.497 (2.211–2.775) → 0.787 (0.716–1.043)  -68.48%  paired -1.676 ms  shorter 16/16  resampled [-69.86, -67.85]%
+prepared-reverse-40000  3.810 (3.190–5.283) → 1.073 (0.775–1.280)  -71.84%  paired -2.821 ms  shorter 16/16  resampled [-76.00, -68.54]%
+prepared-empty-40000  6.574 (6.338–7.633) → 0.378 (0.323–0.525)  -94.25%  paired -6.196 ms  shorter 16/16  resampled [-94.90, -93.97]%
+prepared-flat-40000  0.386 (0.323–0.490) → 0.359 (0.291–0.544)  -6.85%  paired -0.036 ms  shorter 11/16  resampled [-9.92, -4.30]%

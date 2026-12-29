@@ -1,0 +1,6 @@
+prepared-median-sorted-65536  0.402 (0.346–0.644) → 0.413 (0.366–1.459)  +2.85%  paired +0.008 ms  shorter 17/48  resampled [-3.03, +7.50]%
+prepared-median-same-65536  0.446 (0.341–0.905) → 0.486 (0.370–0.814)  +9.08%  paired +0.009 ms  shorter 22/48  resampled [-0.90, +12.01]%
+prepared-median-down-65536  1.182 (0.873–2.121) → 1.135 (0.901–2.936)  -3.97%  paired +0.021 ms  shorter 21/48  resampled [-9.03, +7.77]%
+prepared-median-late-65536  1.092 (0.952–2.413) → 1.223 (0.950–2.127)  +11.94%  paired +0.027 ms  shorter 16/48  resampled [-0.35, +15.32]%
+prepared-median-scattered-65536  10.590 (9.339–14.294) → 1.627 (1.296–2.665)  -84.64%  paired -9.084 ms  shorter 48/48  resampled [-86.64, -83.50]%
+prepared-median-ties-65536  9.500 (7.861–12.093) → 1.069 (0.784–1.512)  -88.75%  paired -8.492 ms  shorter 48/48  resampled [-89.89, -87.61]%

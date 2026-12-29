@@ -1,0 +1,12 @@
+prepared-two-127  0.021 (0.021–0.039) → 0.021 (0.021–0.022)  -1.36%  paired -0.000 ms  shorter 12/16  resampled [-2.07, +0.04]%
+prepared-two-4096  0.008 (0.007–0.010) → 0.005 (0.004–0.006)  -34.55%  paired -0.003 ms  shorter 16/16  resampled [-37.97, -33.59]%
+prepared-two-32768  0.193 (0.160–0.262) → 0.018 (0.016–0.020)  -90.79%  paired -0.174 ms  shorter 16/16  resampled [-90.88, -90.29]%
+prepared-two-65536  0.319 (0.238–0.433) → 0.063 (0.037–0.101)  -80.24%  paired -0.267 ms  shorter 16/16  resampled [-84.45, -78.64]%
+prepared-two-262144  0.615 (0.497–0.860) → 0.301 (0.202–0.401)  -51.01%  paired -0.321 ms  shorter 16/16  resampled [-62.13, -45.09]%
+prepared-finite-65536  0.067 (0.055–0.106) → 0.063 (0.056–0.090)  -5.11%  paired -0.001 ms  shorter 9/16  resampled [-10.61, +7.59]%
+prepared-certified-65536  0.011 (0.006–0.015) → 0.010 (0.007–0.015)  -10.97%  paired -0.002 ms  shorter 10/16  resampled [-26.54, -3.10]%
+prepared-real-65536  0.022 (0.020–0.049) → 0.023 (0.019–0.042)  +5.20%  paired +0.001 ms  shorter 5/16  resampled [+3.01, +26.83]%
+prepared-three-65536  0.356 (0.271–0.553) → 0.064 (0.053–0.125)  -81.87%  paired -0.287 ms  shorter 16/16  resampled [-82.09, -79.50]%
+prepared-four-65536  0.355 (0.313–0.550) → 0.087 (0.068–0.149)  -75.42%  paired -0.271 ms  shorter 16/16  resampled [-78.81, -72.36]%
+prepared-sum-65536  0.042 (0.032–0.065) → 0.040 (0.032–0.059)  -3.46%  paired -0.000 ms  shorter 11/16  resampled [-6.83, +5.54]%
+prepared-difference-65536  0.083 (0.070–0.132) → 0.092 (0.069–0.123)  +11.49%  paired +0.005 ms  shorter 5/16  resampled [-4.11, +22.29]%

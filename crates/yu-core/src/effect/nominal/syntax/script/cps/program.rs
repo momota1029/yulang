@@ -567,4 +567,13 @@ enum Instr {
     Close(usize),
     Missing,
     End,
+    ListCase(u32, Src, ListTest, usize),
+}
+
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
+enum ListTest {
+    Exact(u32),
+    AtLeast(u32),
+    HeadTail,
 }

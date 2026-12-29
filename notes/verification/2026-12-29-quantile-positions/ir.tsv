@@ -1,0 +1,13 @@
+version	task	instructions
+before	median-sorted-4096	278616
+before	median-late-4096	1140773
+before	iqr-scattered-4096	23266668
+before	q2-ties-4096	23365067
+before	q4-scattered-4096	23410970
+before	q8-scattered-4096	23681964
+after	median-sorted-4096	242139
+after	median-late-4096	1102391
+after	iqr-scattered-4096	13381522
+after	q2-ties-4096	10347584
+after	q4-scattered-4096	23380656
+after	q8-scattered-4096	23658145

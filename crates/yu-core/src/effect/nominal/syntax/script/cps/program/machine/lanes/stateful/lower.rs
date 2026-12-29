@@ -3,6 +3,8 @@
 //! Only forward branches are expanded. Bound both the depth and total work.
 use super::*;
 
+mod fill;
+
 const LIMIT: usize = 256;
 const MAX_BRANCHES: usize = 12;
 
@@ -33,6 +35,9 @@ struct Path {
     locals: SmallVec<[Name; 8]>,
     stores: SmallVec<[(Slot, Slot); MAX_FIELDS]>,
     indexed: Option<(Slot, Slot, Slot)>,
+    // Reads that dominate this path. Branches inherit the prefix,
+    // never a sibling's reads. Slots are single-assignment until Commit.
+    reads: [Option<(Slot, Slot, Slot)>; MAX_ARRAYS],
     facts: [u64; 2],
     calls: usize,
 }
@@ -74,6 +79,7 @@ pub(super) fn build(
         fuel: LIMIT,
         slots: 2,
         plan: Plan {
+            inner: None,
             inputs: vec![],
             vectors: SmallVec::new(),
             literals: vec![],
@@ -85,6 +91,7 @@ pub(super) fn build(
         locals: smallvec::smallvec![Name::Number(ITEM, Kind::Int)],
         stores: SmallVec::new(),
         indexed: None,
+        reads: [None; MAX_ARRAYS],
         facts: [0; 2],
         calls: 0,
     };
@@ -192,6 +199,25 @@ impl Builder<'_> {
         Some(())
     }
 
+    // No reads are lowered after an indexed store. A previous read
+    // from this column with this same index slot has therefore succeeded
+    // with the same word, even when its local name has gone out of scope.
+    fn lookup(&mut self, path: &mut Path, id: Slot, index: Slot) -> Option<Slot> {
+        if let Some(&(_, _, out)) = path
+            .reads
+            .iter()
+            .flatten()
+            .find(|&&(a, i, _)| a == id && i == index)
+        {
+            return Some(out);
+        }
+        let out = self.slot()?;
+        self.plan.code.push(Op::Lookup(out, id, index));
+        path.reads.rotate_right(1);
+        path.reads[0] = Some((id, index, out));
+        Some(out)
+    }
+
     fn binary(&mut self, path: &Path, op: Arithmetic, x: Src, y: Src) -> Option<Name> {
         let (a, t) = self.read(path, x)?.scalar()?;
         let b = self.read(path, y)?.at(t)?;
@@ -240,6 +266,19 @@ impl Builder<'_> {
             .iter()
             .find(|&&(i, _)| i == bit)
             .map(|&(_, x)| x != 0)
+    }
+
+    fn commit(&mut self, path: Path, indexed: Option<Indexed>) -> Option<()> {
+        let exit = Exit {
+            writes: path.stores,
+            indexed,
+            calls: path.calls,
+        };
+        self.plan
+            .code
+            .push(Op::Commit(self.plan.exits.len() as u16));
+        self.plan.exits.push(exit);
+        Some(())
     }
 
     fn path(&mut self, mut pc: usize, mut path: Path, depth: usize) -> Option<()> {
@@ -291,8 +330,7 @@ impl Builder<'_> {
                         return None;
                     };
                     let index = self.read(&path, i)?.at(Kind::Int)?;
-                    let out = self.slot()?;
-                    self.plan.code.push(Op::Lookup(out, id, index));
+                    let out = self.lookup(&mut path, id, index)?;
                     (dst, Name::Number(out, kind))
                 }
                 Instr::Not(dst, x) => {
@@ -359,17 +397,15 @@ impl Builder<'_> {
                     pc = target;
                     continue;
                 }
-                Instr::Leave(Src::Unit) => {
-                    let exit = Exit {
-                        writes: path.stores,
-                        indexed: path.indexed,
-                        calls: path.calls,
+                Instr::Range(..) => {
+                    let Some(fill) = self.fill(&path, pc - 1) else {
+                        break;
                     };
-                    self.plan
-                        .code
-                        .push(Op::Commit(self.plan.exits.len() as u16));
-                    self.plan.exits.push(exit);
-                    return Some(());
+                    return self.commit(path, Some(Indexed::Range(fill)));
+                }
+                Instr::Leave(Src::Unit) => {
+                    let one = path.indexed.map(|(id, i, x)| Indexed::One(id, i, x));
+                    return self.commit(path, one);
                 }
                 // In particular, a Send goes back through Step, Enter
                 // and the original visibility and continuation protocol.

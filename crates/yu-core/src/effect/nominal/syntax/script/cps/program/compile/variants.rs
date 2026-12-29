@@ -13,6 +13,39 @@ pub(super) fn qualified(owner: Option<&str>, name: &str) -> String {
 }
 
 impl Compiler<'_> {
+    // Imported map bodies and the Fold implementation share the
+    // same private enum. Never open it in the script's namespace.
+    pub(super) fn ordered_declarations(&mut self) -> Check<()> {
+        const MAP: &str = "std::data::map";
+        if let Some(root) = self.bundled.loaded.get(MAP) {
+            for item in root.children().filter(|n| n.kind() == K::EnumDeclaration) {
+                self.declare_enum_as(&item, format!("{MAP}::{}", identifier(&item)?))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn opened_family(&self, site: &Node, name: &str) -> Check<Option<String>> {
+        let Some(module) = self.library.owner.as_deref() else {
+            return Ok(None);
+        };
+        let Some(family) = self.bundled.opened_family(module, site, name)? else {
+            return Ok(None);
+        };
+        let full = format!("{module}::{family}");
+        if !self.variants.contains_key(&full) {
+            return Err(unsupported(site));
+        }
+        Ok(Some(full))
+    }
+
+    pub(super) fn bare_variant(&self, site: &Node, name: &str) -> Check<Option<(String, bool)>> {
+        let owner = self.opened_family(site, name)?;
+        Ok(self
+            .variant(owner.as_deref(), name)
+            .map(|unary| (qualified(owner.as_deref(), name), unary)))
+    }
+
     pub(super) fn declare_enum(&mut self, n: &Node) -> Check<()> {
         self.declare_enum_as(n, identifier(n)?)
     }
@@ -212,6 +245,7 @@ impl Compiler<'_> {
                     return Ok(false);
                 };
                 let full;
+                let opened;
                 let (owner, name) = if let Some(path) =
                     parts.next_if(|part| part.kind() == K::PatternPathTail)
                 {
@@ -223,7 +257,8 @@ impl Compiler<'_> {
                     full = owner;
                     (Some(self.variant_owner(&full)), identifier(&leaf)?)
                 } else {
-                    (None, name.to_string())
+                    opened = self.opened_family(&head, name)?;
+                    (opened.as_deref(), name.to_string())
                 };
                 // A bare binding under e.g. 'err err' can have the
                 // spelling of a unary prelude constructor.

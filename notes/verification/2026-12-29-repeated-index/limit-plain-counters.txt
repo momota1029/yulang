@@ -1,0 +1,13 @@
+choose-65536.yu local=65536 native=0 stops=0 checked=0 grouped=0 copied=0
+four-1024.yu local=1024 native=0 stops=0 checked=0 grouped=0 copied=0
+four-65536.yu local=65536 native=0 stops=0 checked=0 grouped=0 copied=0
+four-8192.yu local=8192 native=0 stops=0 checked=0 grouped=0 copied=0
+one-65536.yu local=65536 native=0 stops=0 checked=0 grouped=0 copied=0
+order-down-65536.yu local=1048576 native=0 stops=1 checked=65536 grouped=131055 copied=10
+order-late-65536.yu local=0 native=0 stops=0 checked=131070 grouped=131070 copied=10
+order-scattered-65536.yu local=1048326 native=0 stops=0 checked=65593 grouped=131129 copied=10
+order-ties-1024.yu local=10238 native=0 stops=0 checked=1025 grouped=2049 copied=10
+order-ties-65536.yu local=1048574 native=0 stops=0 checked=65537 grouped=131073 copied=10
+order-ties-8192.yu local=106494 native=0 stops=0 checked=8193 grouped=16385 copied=10
+wide-1024.yu local=0 native=0 stops=0 checked=0 grouped=0 copied=0
+wide-8192.yu local=0 native=0 stops=0 checked=0 grouped=0 copied=0

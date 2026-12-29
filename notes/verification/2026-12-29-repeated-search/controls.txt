@@ -1,0 +1,5 @@
+all-fib  1.192 (0.954–1.300) → 1.330 (0.945–1.678)  +11.56%  paired +0.147 ms  shorter 2/48  resampled [+9.63, +14.82]%
+all-queens  4.536 (2.990–5.091) → 4.334 (3.464–5.224)  -4.44%  paired -0.203 ms  shorter 34/48  resampled [-6.60, -2.38]%
+all-collatz  3.361 (2.104–3.981) → 3.338 (2.132–3.661)  -0.68%  paired +0.013 ms  shorter 23/48  resampled [-2.34, +3.01]%
+all-tak  1.843 (1.192–2.344) → 1.911 (1.186–2.344)  +3.72%  paired +0.037 ms  shorter 17/48  resampled [+1.09, +6.28]%
+all-msort  73.561 (56.525–82.424) → 72.827 (54.494–81.817)  -1.00%  paired -0.696 ms  shorter 29/48  resampled [-3.94, +2.15]%

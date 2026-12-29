@@ -1,0 +1,6 @@
+order-late-65536  0.936 (0.823–1.260) → 0.950 (0.795–1.248)  +1.47%  paired -0.008 ms  shorter 9/16  resampled [-5.73, +9.60]%
+order-split32768-65536  1.099 (0.890–2.557) → 1.020 (0.850–1.629)  -7.26%  paired -0.073 ms  shorter 12/16  resampled [-17.08, -0.31]%
+order-again-65536  4.335 (3.444–6.204) → 4.266 (3.345–4.927)  -1.61%  paired -0.193 ms  shorter 11/16  resampled [-4.08, +2.50]%
+order-initial-65536  9.756 (8.567–12.349) → 9.676 (8.596–11.096)  -0.82%  paired -0.174 ms  shorter 10/16  resampled [-5.67, +4.74]%
+order-ties-65536  8.357 (8.106–9.761) → 8.434 (8.061–11.918)  +0.92%  paired +0.145 ms  shorter 4/16  resampled [-0.22, +2.39]%
+order-scattered-65536  10.782 (10.379–12.477) → 10.821 (10.503–11.949)  +0.36%  paired -0.010 ms  shorter 8/16  resampled [-0.93, +1.22]%

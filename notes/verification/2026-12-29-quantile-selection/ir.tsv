@@ -1,0 +1,15 @@
+version	task	instructions
+before	median-scattered-4096	23199311
+before	median-ties-4096	23289191
+before	median-sorted-4096	257684
+before	median-peak-4096	11597269
+before	low-scattered-4096	23174291
+before	quarter-scattered-4096	23198874
+before	high-scattered-4096	23174192
+after	median-scattered-4096	6281540
+after	median-ties-4096	10742025
+after	median-sorted-4096	278634
+after	median-peak-4096	256129
+after	low-scattered-4096	105791
+after	quarter-scattered-4096	1147019
+after	high-scattered-4096	163743

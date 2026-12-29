@@ -66,7 +66,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let bound =
             traversal::bind::<TRACE>(self.p, id, up, &self.globals, seeds.len(), prefix.is_some())?;
         let engine = self.lanes.get_or_insert_with(Default::default);
-        let block = engine.aligned(&bound, source, 0..len, seeds, prefix)?;
+        let block = engine.aligned(&bound, source, 0..len, seeds, Goal::Values(prefix))?;
         if TRACE {
             self.report.grouped_steps += len;
             block.route.count(&mut self.report, len);
@@ -85,6 +85,13 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     }
 }
 
+pub(super) enum Goal<'a> {
+    Values(Option<&'a V>),
+    // An internal prefix length, or the original bit vector if the
+    // predicate cannot be evaluated directly on the inputs.
+    First,
+}
+
 impl Engine {
     pub(super) fn aligned(
         &mut self,
@@ -92,8 +99,12 @@ impl Engine {
         source: &Source,
         window: std::ops::Range<usize>,
         initial: &[Word],
-        prefix: Option<&V>,
+        goal: Goal<'_>,
     ) -> Option<Completed> {
+        let prefix = match goal {
+            Goal::Values(prefix) => prefix,
+            Goal::First => None,
+        };
         let len = window.len();
         let (cols, item) = Axis::prepare(source, window.start, len)?;
         let mut grid = Grid {
@@ -162,6 +173,19 @@ impl Engine {
             return None;
         }
         let env = code.arguments(&words)?;
+        if matches!(goal, Goal::First)
+            && backwards == 0
+            && let Some(n) = portable::first(&code, &grid, &env)
+        {
+            // As for the full mask, the caller charges just the
+            // committed prefix, excluding the marked item.
+            return Some(Completed {
+                result: V::Small(i64::try_from(n).ok()?),
+                route: Route::Streamed(0),
+                calls: code.counts.0.checked_mul(len)?,
+                tails: code.counts.1.checked_mul(len)?,
+            });
+        }
         if backwards != 0 {
             // A borrowed backwards slice is still in storage order.
             // Neither native execution nor exact column descriptions

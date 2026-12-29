@@ -9,12 +9,14 @@ use value::{Partial, Transport, V};
 mod batch;
 mod bounds;
 mod calls;
+mod comparison;
 mod debug;
 pub use debug::{DebugFrame, DebugStop, DebugValue};
 mod direct;
 mod evidence;
 mod lanes;
 mod lines;
+mod lists;
 mod numbers;
 mod numeric;
 mod products;
@@ -308,6 +310,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     }
                 }
                 Case(src, arm, miss) => self.case(src, &self.p.cases[arm as usize], miss)?,
+                ListCase(dst, src, test, miss) => self.list_case(dst, src, test, miss)?,
                 Jump(to) => self.pc = to,
                 Gather(dst, args) => {
                     let values = self.gather::<[V; 4]>(args)?;
@@ -349,8 +352,9 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         )?;
                         continue;
                     }
-                    if TRACE && matches!(op, Arithmetic::Add) {
-                        self.count_append(&left, &right)?;
+                    if matches!(op, Arithmetic::Add) && left.is_list() && right.is_list() {
+                        self.append_lists(dst, left, right)?;
+                        continue;
                     }
                     self.write(dst, value::binary(op, left, right)?);
                 }
@@ -398,8 +402,23 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     self.write(dst, self.read(leader)?.sibling(id)?);
                 }
                 Argument(dst, f, x, ready) => {
-                    let delayed = self.read(f)?.delayed(self.p);
+                    let callee = self.read(f)?;
                     let value = self.read(x)?;
+                    if !TRACE
+                        && !self.debugging
+                        && ready
+                        && let Some(bit) = self.adjacent_comparison(dst, f, &callee, &value)
+                    {
+                        #[cfg(test)]
+                        {
+                            self.report.strict_calls += 1;
+                        }
+                        self.write(dst, bit);
+                        self.pc += 3;
+                        continue;
+                    }
+                    let delayed = callee.delayed(self.p);
+                    drop(callee);
                     match (delayed, ready) {
                         (true, true) => self.write(dst, V::Ready(Rc::new(value))),
                         (false, false) => {
@@ -441,8 +460,8 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     if let V::Function(id) = callee
                         && edge == Edge::Ordinary
                         && let f = &self.p.functions[id as usize]
-                        && let Some(target) = f.strict
                         && f.arity == args.count as usize
+                        && let Some(target) = self.strict_target(id, f, tail)
                         && self.used <= self.depth
                         && self.calls.last().is_none_or(|r| r.root != SCALAR)
                     {

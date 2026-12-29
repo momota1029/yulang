@@ -16,7 +16,60 @@ pub(super) struct Miss {
     pub(super) private: Option<Node>,
 }
 
+enum Subject {
+    Value(Src),
+    Fields(smallvec::SmallVec<[Src; 4]>),
+}
+
+fn tuple_pattern(pattern: &Node) -> Option<Node> {
+    let mut parts = pattern.children();
+    let head = parts.next()?;
+    (pattern.kind() == K::Pattern
+        && head.kind() == K::ParenthesizedPattern
+        && parts.next().is_none()
+        && product::comma(&head))
+    .then_some(head)
+}
+
 impl Compiler<'_> {
+    // CaseFields.split. A tuple of existing locals is already stable
+    // across failed arms. Keep the box if the subject required any
+    // other instruction or an arm can bind or convert the whole tuple.
+    fn subject(&mut self, block: &Node, start: usize, dst: u32, x: Src) -> Subject {
+        let plain = Subject::Value(x);
+        let [Instr::Build(out, index)] = self.p.code[start..] else {
+            return plain;
+        };
+        if self.debug.is_some() || out != dst || x != Src::Local(dst) {
+            return plain;
+        }
+        let Product::Tuple(args) = self.p.products[index as usize] else {
+            return plain;
+        };
+        let fields = args.slice(&self.p);
+        if !fields
+            .iter()
+            .all(|src| matches!(src, Src::Local(i) if *i < dst))
+            || !block
+                .children()
+                .filter(|a| a.kind() == K::CaseArm)
+                .all(|arm| {
+                    arm.first_child()
+                        .and_then(|p| tuple_pattern(&p))
+                        .is_some_and(|p| p.children().count() == fields.len())
+                })
+        {
+            return plain;
+        }
+        let subject = Subject::Fields(smallvec::SmallVec::from_slice(fields));
+        debug_assert_eq!(self.p.products.len(), index as usize + 1);
+        debug_assert_eq!(self.p.operands.len(), (args.first + args.count) as usize);
+        self.p.code.pop();
+        self.p.products.pop();
+        self.p.operands.truncate(args.first as usize);
+        self.top = dst;
+        subject
+    }
     pub(super) fn case(&mut self, n: &Node, d: usize) -> Check<Src> {
         use crate::effect::nominal::syntax::{branch::decision::Case, script::labels};
         let case = Case::read(n)?;
@@ -40,6 +93,7 @@ impl Compiler<'_> {
             return value;
         }
         let dst = self.top;
+        let start = self.p.code.len();
         let x = self.expr(&case.subject, d)?;
         if case.label.is_some() || self.facts.separate.contains(&case.block) {
             let name = case
@@ -51,15 +105,16 @@ impl Compiler<'_> {
             let id = self.reserve(&params);
             self.p.functions[id as usize].depth = Depth::Separate;
             let f = self.function_code(id, &params, name.as_deref(), None, d, |c| {
-                c.case_arms(&case.block, Src::Local(1), c.top, d + 1)
+                c.case_arms(&case.block, Subject::Value(Src::Local(1)), c.top, d + 1)
             })?;
             Ok(self.call(dst, f, &[x]))
         } else {
-            self.case_arms(&case.block, x, dst, d)
+            let subject = self.subject(&case.block, start, dst, x);
+            self.case_arms(&case.block, subject, dst, d)
         }
     }
 
-    fn case_arms(&mut self, block: &Node, x: Src, dst: u32, d: usize) -> Check<Src> {
+    fn case_arms(&mut self, block: &Node, subject: Subject, dst: u32, d: usize) -> Check<Src> {
         let fixed = self.top;
         let mut joins = Vec::new();
         for arm in block.children().filter(|a| a.kind() != K::CaseArmSeparator) {
@@ -75,12 +130,22 @@ impl Compiler<'_> {
                 [p, g, rhs] if g.kind() == K::CaseGuard => (p, Some(g), rhs),
                 _ => return Err(unsupported(&arm)),
             };
-            // Only this outer pattern may consume the subject. Aliases
-            // or guards may still inspect it after a nested match.
-            if x == Src::Local(dst) && fixed == dst + 1 && guard.is_none() {
-                failures.private = Some(pat.clone());
+            match &subject {
+                Subject::Value(x) => {
+                    // Only this outer pattern may consume the subject. Aliases
+                    // or guards may still inspect it after a nested match.
+                    if *x == Src::Local(dst) && fixed == dst + 1 && guard.is_none() {
+                        failures.private = Some(pat.clone());
+                    }
+                    self.pattern(pat, *x, &mut failures, d)?;
+                }
+                Subject::Fields(fields) => {
+                    let tuple = tuple_pattern(pat).ok_or_else(|| unsupported(pat))?;
+                    for (part, &x) in tuple.children().zip(fields) {
+                        self.pattern(&part, x, &mut failures, d + 2)?;
+                    }
+                }
             }
-            self.pattern(pat, x, &mut failures, d)?;
             if let Some(g) = guard {
                 let cond = self.predicate(d, |c| c.expr(&one(g, K::OperatorChain)?, d + 1))?;
                 failures.sites.push(self.emit(Instr::Unless(cond, 0)));
@@ -240,13 +305,24 @@ impl Compiler<'_> {
             .position(|n| n.kind() == K::ListPatternSpreadItem);
         let arity = parts.len() as i32 - i32::from(spread.is_some());
         let fixed = self.top;
-        let n = self.project(self.top, x, Projection::Length);
-        if spread.is_some() {
-            self.test(n, Arithmetic::Greater, Src::Small(arity - 1), fail)
+        let gate = self.p.code.len();
+        if self.debug.is_none() {
+            let test = if spread.is_some() {
+                ListTest::AtLeast(arity as u32)
+            } else {
+                ListTest::Exact(arity as u32)
+            };
+            fail.sites
+                .push(self.emit(Instr::ListCase(fixed, x, test, 0)));
         } else {
-            self.test(n, Arithmetic::Eq, Src::Small(arity), fail)
+            let n = self.project(self.top, x, Projection::Length);
+            if spread.is_some() {
+                self.test(n, Arithmetic::Greater, Src::Small(arity - 1), fail)
+            } else {
+                self.test(n, Arithmetic::Eq, Src::Small(arity), fail)
+            }
+            self.top = fixed;
         }
-        self.top = fixed;
         for (i, item) in parts.iter().enumerate() {
             let (key, pat) = match spread {
                 Some(s) if i == s => {
@@ -264,6 +340,31 @@ impl Compiler<'_> {
             };
             let v = self.project(self.top, x, key);
             self.pattern(&pat, v, fail, d + 1)?;
+        }
+        // Collapse only two adjacent projections. A nested test, cast,
+        // or user operation in the head must precede the tail projection.
+        if spread == Some(1)
+            && arity == 1
+            && let [
+                Instr::ListCase(_, _, ListTest::AtLeast(1), _),
+                Instr::Project(a, l, i),
+                Instr::Project(b, r, j),
+            ] = self.p.code[gate..]
+            && a == fixed
+            && b == fixed + 1
+            && l == x
+            && r == x
+            && i + 1 == j
+            && j as usize + 1 == self.p.projections.len()
+            && matches!(
+                self.p.projections.as_slice(),
+                [.., Projection::Item(0), Projection::Rest(1, 0),]
+            )
+        {
+            self.p.code.truncate(gate);
+            self.p.projections.truncate(self.p.projections.len() - 2);
+            let fused = self.emit(Instr::ListCase(fixed, x, ListTest::HeadTail, 0));
+            debug_assert_eq!(fused, gate);
         }
         Ok(())
     }

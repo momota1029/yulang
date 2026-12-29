@@ -1,0 +1,16 @@
+prepared-order-inner-127  0.531 (0.501–0.623) → 0.079 (0.071–0.111)  -85.19%  paired -0.455 ms  shorter 16/16  resampled [-86.24, -84.55]%
+prepared-order-inner-8192  2.535 (2.271–3.742) → 0.150 (0.133–0.271)  -94.07%  paired -2.392 ms  shorter 16/16  resampled [-94.56, -93.66]%
+prepared-order-inner-65535  4.743 (4.454–6.734) → 1.133 (1.025–1.442)  -76.12%  paired -3.604 ms  shorter 16/16  resampled [-76.51, -73.82]%
+prepared-order-inner-65536  4.714 (4.497–5.905) → 1.128 (1.061–1.388)  -76.07%  paired -3.615 ms  shorter 16/16  resampled [-76.97, -75.31]%
+prepared-order-inner-65537  5.024 (4.639–6.918) → 1.132 (1.068–1.844)  -77.47%  paired -3.908 ms  shorter 16/16  resampled [-78.29, -76.57]%
+prepared-order-inner-131072  9.661 (7.931–12.198) → 1.517 (1.241–2.117)  -84.30%  paired -7.879 ms  shorter 16/16  resampled [-85.06, -81.67]%
+prepared-order-turn-65536  4.860 (4.645–7.752) → 1.374 (1.185–1.739)  -71.72%  paired -3.571 ms  shorter 16/16  resampled [-76.29, -68.72]%
+prepared-order-turnties-65536  5.535 (4.831–6.781) → 4.030 (3.625–5.577)  -27.19%  paired -1.395 ms  shorter 16/16  resampled [-31.75, -18.25]%
+prepared-order-rise-65536  5.160 (4.401–6.716) → 1.369 (1.106–1.706)  -73.46%  paired -3.930 ms  shorter 16/16  resampled [-76.75, -72.08]%
+prepared-order-noise-65536  5.822 (4.941–8.641) → 3.980 (3.785–5.926)  -31.64%  paired -1.565 ms  shorter 15/16  resampled [-35.11, -23.68]%
+prepared-order-short-65536  4.787 (4.414–7.512) → 1.484 (1.187–1.950)  -68.99%  paired -3.423 ms  shorter 16/16  resampled [-75.86, -67.58]%
+prepared-order-initial-65536  10.129 (8.079–13.178) → 9.093 (8.209–10.820)  -10.23%  paired -1.584 ms  shorter 11/16  resampled [-14.28, -6.07]%
+prepared-order-down-65536  0.961 (0.861–1.360) → 0.910 (0.841–1.359)  -5.23%  paired -0.032 ms  shorter 11/16  resampled [-12.61, +1.65]%
+prepared-order-blocks-65536  1.424 (1.260–1.930) → 1.364 (1.245–1.870)  -4.27%  paired -0.023 ms  shorter 10/16  resampled [-10.30, +6.30]%
+prepared-order-ties-65536  8.554 (7.196–11.439) → 8.826 (7.242–11.654)  +3.17%  paired +0.283 ms  shorter 4/16  resampled [-0.39, +16.21]%
+prepared-order-scattered-65536  10.632 (9.629–14.635) → 10.729 (9.641–12.677)  +0.91%  paired -0.027 ms  shorter 9/16  resampled [-6.51, +3.59]%

@@ -772,3 +772,91 @@ fn annotated_tuple_paths_keep_original_input_and_check_dormant_arms() {
     };
     assert_eq!(issue.cause, Cause::InconsistentTypes);
 }
+
+#[test]
+fn local_tuple_arms_keep_the_inputs_across_misses_and_repeated_guards() {
+    let r = check(
+        r#"act pick:
+    our get: () -> int
+my both(a:[pick] _) = catch a:
+    pick::get(), k -> (k 1) + (k 2)
+    v -> v
+my choose xs n = case (xs, n):
+    ([], _) -> 0
+    ([x, ..], a) if x == pick::get() -> a+x
+    ([y, ..], b) -> b*y
+say: both: choose [1,2] 7"#,
+        "15\n",
+    );
+    assert_eq!((r.captures, r.resumes), (1, 2));
+}
+
+#[test]
+fn tuple_patterns_can_repeat_locals_and_fall_back_to_the_entire_value() {
+    check(
+        r#"my first xs = case (xs, xs):
+    ([], _) -> []
+    (_, []) -> []
+    ([x, ..rest], [y, ..]) -> rest + [x+y]
+my fallback a b = case (a, b):
+    (0, _) -> (b,a)
+    both -> both
+my echo x =
+    say x
+    x
+my ordered a b = case (echo a, echo b):
+    (x, y) -> y-x
+say: first [3,4,5]
+say: first []
+say: fallback 1 2
+say: fallback 0 7
+say: ordered 4 9"#,
+        "[4, 5, 6]\n[]\n(1, 2)\n(7, 0)\n4\n9\n5\n",
+    );
+}
+
+#[test]
+fn list_lengths_distinguish_empty_exact_spread_and_failed_head_tests() {
+    check(
+        r#"my shape xs = case xs:
+    [] -> 0
+    [a] -> a
+    [0, ..rest] -> builtin::length rest
+    [a, ..middle, b] -> a + b + builtin::length middle
+say: shape []
+say: shape [6]
+say: shape [0,2,3,4]
+say: shape [3,2,1,6]
+my rev xs ys = case xs:
+    [] -> ys
+    [x, ..rest] -> rev rest ([x] + ys)
+say: rev [2,4,6,8] []
+my code a b = case (a,b):
+    ([], _) -> 2
+    (_, []) -> 3
+    ([x,..xs],[y,..ys]) -> x + y + builtin::length xs + builtin::length ys
+say: code [7,8] [1,2,3]
+say: code [2,3] []
+say: code [] [2]"#,
+        "0\n6\n3\n11\n[8, 6, 4, 2]\n11\n3\n2\n",
+    );
+}
+
+#[test]
+fn a_failed_resumed_list_guard_retains_the_original_suffix() {
+    let r = check(
+        r#"act branch:
+    our choose: () -> bool
+my both(x:[branch] _) = catch x:
+    branch::choose(), k -> k true + k false
+    v -> v
+my pick xs = case xs:
+    [] -> []
+    [h, ..t] if branch::choose() -> t + [h+1]
+    [h, ..t] -> [h] + t
+say: both: pick [5,6,7]
+say: both: pick [9]"#,
+        "[6, 7, 6, 5, 6, 7]\n[10, 9]\n",
+    );
+    assert_eq!((r.captures, r.resumes), (2, 4));
+}

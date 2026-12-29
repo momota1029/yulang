@@ -1,0 +1,12 @@
+old definitely lost: 0 bytes in 0 blocks
+old indirectly lost: 0 bytes in 0 blocks
+old possibly lost: 51,113 bytes in 501 blocks
+old ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+dynamic definitely lost: 0 bytes in 0 blocks
+dynamic indirectly lost: 0 bytes in 0 blocks
+dynamic possibly lost: 51,113 bytes in 501 blocks
+dynamic ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+adaptive definitely lost: 0 bytes in 0 blocks
+adaptive indirectly lost: 0 bytes in 0 blocks
+adaptive possibly lost: 51,113 bytes in 501 blocks
+adaptive ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)

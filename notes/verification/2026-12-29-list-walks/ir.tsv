@@ -1,0 +1,13 @@
+version	task	instructions
+ir0	generate-4096	13229047
+ir0	split-4096	8117611
+ir0	merge-4096	26078832
+ir0	sort-4096	411833558
+before	generate-4096	13229047
+before	split-4096	8117611
+before	merge-4096	26078832
+before	sort-4096	411833558
+after	generate-4096	13229047
+after	split-4096	8117611
+after	merge-4096	21139678
+after	sort-4096	354604284

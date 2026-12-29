@@ -20,7 +20,13 @@ my grow k v l r =
     node (h + 1) (1 + count l + count r) k v l r
 
 my balance k v l r =
-    if height l > height r + 1:
+    my (a, nl) = case l:
+        empty_node -> (0,0)
+        node h n _ _ _ _ -> (h,n)
+    my (b, nr) = case r:
+        empty_node -> (0,0)
+        node h n _ _ _ _ -> (h,n)
+    if a > b + 1:
         case l:
             empty_node -> grow k v l r
             node _ _ a b ll lr ->
@@ -29,7 +35,7 @@ my balance k v l r =
                         empty_node -> grow k v l r
                         node _ _ c d x y -> grow c d (grow a b ll x) (grow k v y r)
                 else: grow a b ll (grow k v lr r)
-    elsif height r > height l + 1:
+    elsif b > a + 1:
         case r:
             empty_node -> grow k v l r
             node _ _ a b rl rr ->
@@ -38,15 +44,17 @@ my balance k v l r =
                         empty_node -> grow k v l r
                         node _ _ c d x y -> grow c d (grow k v l x) (grow a b y rr)
                 else: grow a b (grow k v l rl) rr
-    else: grow k v l r
+    else:
+        my h = if a < b: b else: a
+        node (h + 1) (1 + nl + nr) k v l r
 
 my put lt t k v =
     case t:
         empty_node -> node 1 1 k v empty_node empty_node
-        node _ _ x y l r ->
+        node h n x y l r ->
             if lt k x: balance x y (put lt l k v) r
             elsif lt x k: balance x y l (put lt r k v)
-            else: grow k v l r
+            else: node h n k v l r
 
 my lookup lt t k =
     case t:

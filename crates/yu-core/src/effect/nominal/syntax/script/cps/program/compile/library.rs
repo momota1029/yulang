@@ -397,6 +397,8 @@ fn supported(path: &str, hosts: bool) -> bool {
                 | "std::text::regex"
                 | "std::int"
                 | "std::data::list"
+                | "std::data::map"
+                | "std::data::set"
                 | "std::data::opt"
                 | "std::data::result"
                 | "std::data::range"

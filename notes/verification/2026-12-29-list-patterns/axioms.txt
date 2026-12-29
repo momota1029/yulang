@@ -1,0 +1,3 @@
+'PatternList.combine' depends on axioms: [propext]
+'PatternList.view' depends on axioms: [propext]
+'PatternList.spread' depends on axioms: [propext, Classical.choice, Quot.sound]

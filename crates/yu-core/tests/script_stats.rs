@@ -255,6 +255,66 @@ frequencies []"#;
 }
 
 #[test]
+fn quantiles_share_the_input_order_and_preserve_the_requested_order() {
+    let values = roots(
+        r#"use std::stats::*
+quantiles [] []
+my ps = [1.0,0.25,0.0,0.5,0.75,0.25,0.125,0.875,0.5]
+my xs = (0..<32769).map: \i ->
+    my k = builtin::int_mod (i*i*13+19*i) 17
+    if k < 4: 1.0*(k-4)
+    else if k > 12: 1.0*(k-12)
+    else if builtin::int_mod i 2 == 0: 0.0
+    else: -0.0
+quantiles ps xs
+quantiles [1.0,0.25,0.0,0.5,0.75,0.25,0.125,0.875] xs
+quantiles [0.75,0.25] xs
+iqr xs
+(quantile 0.75 xs) - (quantile 0.25 xs)
+quantiles [0.75,0.25,0.25] [7.0,2.0,9.0,3.0,1.0]"#,
+    );
+    assert_eq!(values.len(), 7);
+    assert_eq!(values[0], "[]");
+    assert_eq!(
+        values[1],
+        "[3.0, -0.0, -4.0, 0.0, 1.0, -0.0, 0.0, 2.0, 0.0]"
+    );
+    assert_eq!(values[2], "[3.0, -0.0, -4.0, 0.0, 1.0, -0.0, 0.0, 2.0]");
+    assert_eq!(values[3], "[1.0, -0.0]");
+    assert_eq!(values[4], values[5]);
+    assert_eq!(values[6], "[7.0, 2.0, 2.0]");
+}
+
+#[test]
+fn single_quantiles_retain_stable_zeros_neighbours_and_extreme_values() {
+    let values = roots(
+        r#"use std::stats::*
+my ps = [0.0,0.125,0.25,0.5,0.75,1.0]
+my single xs = ps.map: \p -> quantile p xs
+my zeros = (0..<4097).map: \i ->
+    my k = builtin::int_mod (i*i*13+19*i) 17
+    if k < 4: 1.0*(k-4)
+    else if k > 12: 1.0*(k-12)
+    else if builtin::int_mod i 2 == 0: 0.0
+    else: -0.0
+single zeros
+quantiles ps zeros
+my peak = (0..<4096).map: \i -> (if i < 2048: i else: 4095-i)*0.5
+single peak
+quantiles ps peak
+my extremes = (0..<4096).map: \i -> if builtin::int_mod i 2 == 0: -1.0e308 else: 1.0e308
+median extremes
+(zeros[0],zeros[4096],peak[2048],extremes[4] < 0.0)"#,
+    );
+    assert_eq!(values.len(), 6);
+    assert_eq!(values[0], "[-4.0, -0.0, 0.0, 0.0, 1.0, 3.0]");
+    assert_eq!(values[0], values[1]);
+    assert_eq!(values[2], values[3]);
+    assert_eq!(values[4], "0.0");
+    assert_eq!(values[5], "(-4.0, 0.0, 1023.5, true)");
+}
+
+#[test]
 fn stable_merges_preserve_ties_across_complete_and_partial_runs() {
     let mut source = String::from("use std::stats::*\n");
     let mut expected = Vec::new();
@@ -280,6 +340,30 @@ fn stable_prefixes_and_ranks_keep_each_original_position() {
         vec![0.0, -0.0, 0.0, -0.0],
         vec![-2.0, -2.0, 0.0, -0.0, 1.0, 2.0, 2.0],
         vec![1.0, 5.0, 3.0, 2.0, 1.0],
+        // Descending runs, including a plateau before the first drop,
+        // partial final ties, signed zero and a late turn.
+        vec![2.0, 1.0],
+        vec![11.0, 8.0, 7.0, 3.0, 0.0, -1.0],
+        vec![9.0, 9.0, 8.0, 6.0, 6.0, 6.0, 3.0, 3.0],
+        vec![9.0, 5.0, 0.0, -0.0, -0.0, -2.0, -2.0],
+        vec![9.0, 4.0, 4.0, 3.0, 1.0, 2.0],
+        vec![8.0, 4.0, 0.0, 3.0, 3.0, -2.0],
+        // One inversion. Check each end, both left and right
+        // exhaustion, and ties that span the two runs.
+        vec![4.0, -1.0, 1.0, 2.0, 3.0, 4.0, 6.0],
+        vec![0.0, 1.0, 2.0, 3.0, 4.0, 4.0, 0.0],
+        vec![0.0, 3.0, 5.0, 6.0, 0.0, 1.0, 3.0, 5.0, 6.0],
+        vec![2.0, 2.0, 4.0, -1.0, 0.0, 0.0],
+        // The ends pass, but the suffix has an interior inversion.
+        vec![1.0, 2.0, 0.0, 2.0, 3.0, 1.0, 4.0, 5.0],
+        // Two decreasing runs with equal keys across the turn.
+        vec![5.0, 4.0, 2.0, 1.0, 5.0, 4.0, 2.0, 1.0],
+        vec![9.0, 5.0, 4.0, 2.0, 4.0],
+        vec![7.0, 3.0, 6.0, 3.0, 2.0, 0.0],
+        // A plateau in the reversed prefix and an unsorted tail.
+        vec![5.0, 5.0, 4.0, 1.0, -0.0, 0.0, 2.0, 1.0, 2.0],
+        vec![5.0, 3.0, 2.0, 1.0, 4.0, 2.0, 2.0, 1.0],
+        vec![7.0, 4.0, 6.0, 4.0, 1.0, 2.0, 0.0],
     ];
     for split in [1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33] {
         let mut xs: Vec<_> = (0..split).map(|i| (i / 3) as f64).collect();
@@ -632,6 +716,16 @@ fn rejects_invalid_inputs_before_recycling_or_dropping_observations() {
         ("", "pearson [1,2] [4]", "unequal column lengths"),
         ("", "pearson [1,1] [2,3]", "constant sample"),
         ("", "quantile 1.1 [1,2]", "probability outside"),
+        ("", "quantile 1.1 []", "empty sample"),
+        ("", "quantiles [] [0.0/0.0]", "expected finite"),
+        ("", "quantiles [1.5] []", "empty sample"),
+        ("", "iqr []", "empty sample"),
+        ("", "quantiles [0.5,1.5] [1,2]", "probability outside"),
+        (
+            "",
+            r#"quantile 1.1: (0..<4096).map: \i -> if i == 1789: 0.0/0.0 else: 1.0*(builtin::int_mod i 17)"#,
+            "expected finite",
+        ),
         ("", "weighted_mean [1,-1] [1,2]", "negative weight"),
         ("", "sorted [0.0/0.0]", "expected finite"),
         ("", "order [0,1,1.0/0.0]", "expected finite"),

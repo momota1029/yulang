@@ -2,6 +2,8 @@
 //! the loop only through its header state or a fully checked commit.
 use super::super::native::{Function, address, emit};
 use super::*;
+
+mod fill;
 use cranelift_codegen::ir::{
     AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, UserFuncName, Value as Reg,
     condcodes::IntCC,
@@ -38,7 +40,7 @@ impl Site {
         if let Some(code) = &self.compiled {
             // FirstColumn.tail: only a committed write may turn a
             // deferred range into a slice. Never replay this item,
-            // even if the chosen arm did not write or a reader is lazy.
+            // even if the chosen arm did not write.
             if window.len > 1
                 && memory
                     .iter()
@@ -49,9 +51,10 @@ impl Site {
                 }
                 start = 1;
             }
+            let prior = if TRACE { plan.inner_steps(window) } else { 0 };
             if let Some(n) = code.run(window, memory, start) {
                 if TRACE {
-                    report.local_native_steps += n;
+                    report.local_native_steps += n + plan.inner_steps(window) - prior;
                 }
                 return start + n;
             }
@@ -68,52 +71,105 @@ impl Site {
 struct Buffer {
     data: *mut i64,
     len: usize,
+    first: i64,
 }
 
 type Entry = unsafe extern "C" fn(*mut i64, i64, usize, *const Buffer) -> usize;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Read,
+    ReadInt,
+    Write,
+    WriteItem,
+}
+
 struct Executable {
     function: Function,
-    writes: SmallVec<[bool; MAX_ARRAYS]>,
+    access: SmallVec<[Access; MAX_ARRAYS]>,
 }
 
 impl Executable {
     fn new<const TRACE: bool>(plan: &Plan) -> Option<Self> {
-        let writes = plan.vectors.iter().map(|v| v.written).collect();
-        let function = Function::new(|module| compile::<TRACE>(module, plan))?;
-        Some(Self { function, writes })
+        let mut access = plan
+            .vectors
+            .iter()
+            .map(|v| match (v.written, v.kind) {
+                (true, _) => Access::Write,
+                (false, Kind::Int) => Access::ReadInt,
+                _ => Access::Read,
+            })
+            .collect::<SmallVec<[_; MAX_ARRAYS]>>();
+        // A missing store, a different column or any other index on
+        // a successful path rules out a common bound for this window.
+        if let Some(Indexed::One(id, ITEM, _)) = plan.exits.first()?.indexed
+            && plan.exits.iter().all(
+                |exit| matches!(exit.indexed, Some(Indexed::One(other, ITEM, _)) if other == id),
+            )
+        {
+            let mode = access.get_mut(id as usize)?;
+            if *mode != Access::Write {
+                return None;
+            }
+            *mode = Access::WriteItem;
+        }
+        let function = Function::new(|module| compile::<TRACE>(module, plan, &access))?;
+        Some(Self { function, access })
     }
 
     fn run(&self, window: &mut Window, memory: &mut Memory<'_>, start: usize) -> Option<usize> {
-        if memory.len() != self.writes.len() {
+        if memory.len() != self.access.len() {
             return None;
-        }
-        let mut buffers = SmallVec::<[Buffer; MAX_ARRAYS]>::new();
-        for (column, &written) in memory.iter_mut().zip(&self.writes) {
-            let (data, len) = match column {
-                memory::Column::Read(xs) if !written => (xs.as_ptr().cast_mut(), xs.len()),
-                memory::Column::Write(xs) => (xs.as_mut_ptr(), xs.len()),
-                // Keep a lazy range virtual until a successful store.
-                _ => return None,
-            };
-            buffers.push(Buffer { data, len });
         }
         // start is an existing item, bounded by Window::new.
         let first = window.first.checked_add(i64::try_from(start).ok()?)?;
-        let len = window.len.checked_sub(start)?;
+        let mut count = window.len.checked_sub(start)?;
+        let mut buffers = SmallVec::<[Buffer; MAX_ARRAYS]>::new();
+        for (column, &mode) in memory.iter_mut().zip(&self.access) {
+            let (data, len, first) = match (mode, column) {
+                (Access::Read | Access::ReadInt, memory::Column::Read(xs)) => {
+                    (xs.as_ptr().cast_mut(), xs.len(), 0)
+                }
+                (Access::Write | Access::WriteItem, memory::Column::Write(xs)) => {
+                    if mode == Access::WriteItem {
+                        // CommonStore.exact. For first < 0 the unsigned
+                        // value exceeds every slice length and gives 0.
+                        count = count.min(xs.len().saturating_sub(first as usize));
+                    }
+                    (xs.as_mut_ptr(), xs.len(), 0)
+                }
+                (
+                    Access::ReadInt,
+                    memory::Column::Range {
+                        first,
+                        len,
+                        owner: None,
+                    },
+                ) => (std::ptr::null_mut(), *len, *first),
+                // A writable range still needs a successful checked store.
+                _ => return None,
+            };
+            buffers.push(Buffer { data, len, first });
+        }
         let ptr = self.function.pointer()?;
         // SAFETY: compile emits four 64-bit arguments and a 64-bit
         // prefix length. It checks all bank and table offsets and emits
-        // stores only for writable entries. Each element access checks
-        // its index against the length of the same live slice. Column
-        // binding excluded aliases and detached snapshots. The code
+        // stores only for writable entries. WriteItem uses first+pos
+        // with pos < count, bounded above by this live slice's length.
+        // Other accesses check their own live column. Only ReadInt
+        // accepts null, branching to addition instead of the load.
+        // Binding excluded aliases and detached snapshots. The code
         // borrows the table only for this synchronous call.
         let entry = unsafe { std::mem::transmute::<*const u8, Entry>(ptr) };
-        Some(unsafe { entry(window.slots.as_mut_ptr(), first, len, buffers.as_ptr()) })
+        Some(unsafe { entry(window.slots.as_mut_ptr(), first, count, buffers.as_ptr()) })
     }
 }
 
-fn compile<const TRACE: bool>(module: &mut JITModule, plan: &Plan) -> Option<FuncId> {
+fn compile<const TRACE: bool>(
+    module: &mut JITModule,
+    plan: &Plan,
+    access: &[Access],
+) -> Option<FuncId> {
     let target = module.target_config();
     if target.pointer_type() != I64 {
         return None;
@@ -136,7 +192,7 @@ fn compile<const TRACE: bool>(module: &mut JITModule, plan: &Plan) -> Option<Fun
     f.switch_to_block(entry);
     let [bank, first, count, table] = *f.block_params(entry).first_chunk::<4>()?;
     let mut columns = SmallVec::<[ColumnRegs; MAX_ARRAYS]>::new();
-    for (id, v) in plan.vectors.iter().enumerate() {
+    for (id, &mode) in access.iter().enumerate() {
         let base = id.checked_mul(size_of::<Buffer>())?;
         let mut field = |offset| {
             let at = i32::try_from(base.checked_add(offset)?).ok()?;
@@ -145,7 +201,12 @@ fn compile<const TRACE: bool>(module: &mut JITModule, plan: &Plan) -> Option<Fun
         columns.push(ColumnRegs {
             data: field(std::mem::offset_of!(Buffer, data))?,
             len: field(std::mem::offset_of!(Buffer, len))?,
-            written: v.written,
+            first: if mode == Access::ReadInt {
+                Some(field(std::mem::offset_of!(Buffer, first))?)
+            } else {
+                None
+            },
+            mode,
         });
     }
     let zero = f.ins().iconst(I64, 0);
@@ -166,12 +227,12 @@ fn compile<const TRACE: bool>(module: &mut JITModule, plan: &Plan) -> Option<Fun
             args.push(value.into());
         }
     }
-    if TRACE {
-        carried.push(PRIMITIVES);
-        let calls = f
+    for slot in plan.inner.into_iter().chain(TRACE.then_some(PRIMITIVES)) {
+        carried.push(slot);
+        let count = f
             .ins()
-            .load(I64, MemFlagsData::new(), bank, 8 * i32::from(PRIMITIVES));
-        args.push(calls.into());
+            .load(I64, MemFlagsData::new(), bank, 8 * i32::from(slot));
+        args.push(count.into());
     }
     let pos = f.append_block_param(head, I64);
     for &slot in &carried {
@@ -183,7 +244,23 @@ fn compile<const TRACE: bool>(module: &mut JITModule, plan: &Plan) -> Option<Fun
     f.ins().brif(more, body, &[], done, &[]);
     f.switch_to_block(body);
     slots[ITEM as usize] = Some(f.ins().iadd(first, pos));
+    let shared = if plan.exits.len() > 1 {
+        columns
+            .iter()
+            .position(|c| c.mode == Access::WriteItem)
+            .map(|id| {
+                let store = f.create_block();
+                // The word to store followed by the next scalar values.
+                for _ in 0..=carried.len() {
+                    f.append_block_param(store, I64);
+                }
+                (id as Slot, store)
+            })
+    } else {
+        None
+    };
     let loop_body = Body {
+        shared,
         head,
         done,
         pos,
@@ -191,6 +268,21 @@ fn compile<const TRACE: bool>(module: &mut JITModule, plan: &Plan) -> Option<Fun
         carried: &carried,
     };
     loop_body.emit(&mut f, plan, slots)?;
+    if let Some((id, store)) = shared {
+        f.switch_to_block(store);
+        let at = address(&mut f, columns[id as usize].data, slots[ITEM as usize]?);
+        let value = f.block_params(store)[0];
+        f.ins().store(MemFlagsData::new(), value, at, 0);
+        let mut args = Vec::with_capacity(carried.len() + 1);
+        args.push(BlockArg::from(f.ins().iadd_imm_s(pos, 1)));
+        args.extend(
+            f.block_params(store)[1..]
+                .iter()
+                .copied()
+                .map(BlockArg::from),
+        );
+        f.ins().jump(head, &args);
+    }
     f.switch_to_block(done);
     // A miss and a normal end both publish exactly the header values.
     for &slot in &carried {
@@ -229,10 +321,12 @@ fn split(
 struct ColumnRegs {
     data: Reg,
     len: Reg,
-    written: bool,
+    first: Option<Reg>,
+    mode: Access,
 }
 
 struct Body<'a> {
+    shared: Option<(Slot, Block)>,
     head: Block,
     done: Block,
     pos: Reg,
@@ -241,18 +335,39 @@ struct Body<'a> {
 }
 
 impl Body<'_> {
-    fn checked(&self, f: &mut FunctionBuilder, id: Slot, index: Reg, write: bool) -> Option<Reg> {
+    fn checked(&self, f: &mut FunctionBuilder, id: Slot, index: Reg) -> Option<&ColumnRegs> {
         let column = self.columns.get(id as usize)?;
-        if write && !column.written {
-            return None;
-        }
-        // LoopBinding.checked. Negative i64 indices also fail this
-        // unsigned comparison, since a live slice fits in isize bytes.
+        // Both a live slice and a range validated by Column::bind have
+        // length at most 2^63. A negative index fails this unsigned test.
         let bad = f
             .ins()
             .icmp(IntCC::UnsignedGreaterThanOrEqual, index, column.len);
         emit::reject(f, self.done, bad);
-        Some(address(f, column.data, index))
+        Some(column)
+    }
+
+    fn load(&self, f: &mut FunctionBuilder, id: Slot, index: Reg) -> Option<Reg> {
+        let column = self.checked(f, id, index)?;
+        let load = |f: &mut FunctionBuilder| {
+            let at = address(f, column.data, index);
+            f.ins().load(I64, MemFlagsData::new(), at, 0)
+        };
+        let Some(first) = column.first else {
+            return Some(load(f));
+        };
+        // RangeInput.indexed and fits. Column::bind checked the last
+        // word at this invocation. Never load a range's null address.
+        let slice = f.create_block();
+        let join = f.create_block();
+        let word = f.append_block_param(join, I64);
+        let range = f.ins().icmp_imm_s(IntCC::Equal, column.data, 0);
+        let value = f.ins().iadd(first, index);
+        f.ins().brif(range, join, &[value.into()], slice, &[]);
+        f.switch_to_block(slice);
+        let x = load(f);
+        f.ins().jump(join, &[x.into()]);
+        f.switch_to_block(join);
+        Some(word)
     }
 
     // Lowering lays out each branch as two closed subtrees. The
@@ -295,8 +410,7 @@ impl Body<'_> {
                     }
                 }
                 Op::Lookup(dst, id, i) => {
-                    let at = self.checked(f, id, reg(i)?, false)?;
-                    slots[dst as usize] = Some(f.ins().load(I64, MemFlagsData::new(), at, 0));
+                    slots[dst as usize] = Some(self.load(f, id, reg(i)?)?);
                 }
                 Op::Unless(c, target) => split(f, &mut pending, target, reg(c)?, slots),
                 Op::Commit(_) | Op::Stop => {
@@ -322,9 +436,24 @@ impl Body<'_> {
 
     fn commit(&self, f: &mut FunctionBuilder, slots: &Registers, exit: &Exit) -> Option<()> {
         let mut args = Vec::with_capacity(self.carried.len() + 1);
-        args.push(BlockArg::from(f.ins().iadd_imm_s(self.pos, 1)));
+        let next = match (self.shared, exit.indexed) {
+            (Some((id, _)), Some(Indexed::One(dst, ITEM, word))) if dst == id => {
+                slots[word as usize]?
+            }
+            (Some(_), _) => return None,
+            (None, _) => f.ins().iadd_imm_s(self.pos, 1),
+        };
+        args.push(BlockArg::from(next));
+        let inner = match exit.indexed {
+            Some(Indexed::Range(fill)) => Some((fill.count, self.fill(f, slots, fill)?)),
+            _ => None,
+        };
         for &slot in self.carried {
-            let value = if slot == PRIMITIVES {
+            let value = if let Some((s, count)) = inner
+                && slot == s
+            {
+                count
+            } else if slot == PRIMITIVES {
                 f.ins().iadd_imm_s(slots[slot as usize]?, exit.calls as i64)
             } else {
                 let src = exit
@@ -336,8 +465,18 @@ impl Body<'_> {
             };
             args.push(value.into());
         }
-        if let Some((id, i, x)) = exit.indexed {
-            let at = self.checked(f, id, slots[i as usize]?, true)?;
+        if let Some((_, store)) = self.shared {
+            f.ins().jump(store, &args);
+            return Some(());
+        }
+        if let Some(Indexed::One(id, i, x)) = exit.indexed {
+            let index = slots[i as usize]?;
+            let column = match self.columns.get(id as usize)?.mode {
+                Access::WriteItem if i == ITEM => &self.columns[id as usize],
+                Access::Write => self.checked(f, id, index)?,
+                _ => return None,
+            };
+            let at = address(f, column.data, index);
             // No guard or effect can intervene between this store and
             // the publication of the next iteration's scalar values.
             f.ins()

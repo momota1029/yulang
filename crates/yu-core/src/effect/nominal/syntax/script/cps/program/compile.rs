@@ -88,6 +88,7 @@ pub(super) fn script(
         top: 0,
     };
     c.file_declarations()?;
+    c.ordered_declarations()?;
     c.module(root, source)?;
     c.emit(Instr::End);
     c.library_bodies()?;
@@ -100,7 +101,10 @@ pub(super) fn script(
     }
     c.views.solve(&mut c.p);
     for (key, site) in c.projections {
-        if !c.fields.contains(&key) {
+        // A reference to an accessor such as map::size need not bring the
+        // constructor into the program. Accept its private fields only
+        // against the checked layout in their own module.
+        if !c.fields.contains(&key) && !c.bundled.local_library_field(&facts.shapes, &key, &site) {
             return Err(unsupported(&site));
         }
     }
@@ -259,6 +263,7 @@ impl Compiler<'_> {
         let pc = self.p.code.len();
         match &mut self.p.code[site] {
             Instr::Jump(next)
+            | Instr::ListCase(_, _, _, next)
             | Instr::Unless(_, next)
             | Instr::Case(_, _, next)
             | Instr::Step(_, _, _, next) => *next = pc,

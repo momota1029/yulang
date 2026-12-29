@@ -43,17 +43,24 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let mut delta = Report::default();
         while done < len {
             let n = width.min(len - done);
-            let block = engine.aligned(&bound, source, done..done + n, seed.as_slice(), None)?;
-            let committed = if action == Action::First {
-                let (Source::Bits(flags), count) = Source::from(&block.result)? else {
-                    return None;
-                };
-                if count != n {
-                    return None;
-                }
-                flags.iter().position(|&f| f != 0).unwrap_or(n)
+            let goal = if action == Action::First {
+                gather::Goal::First
             } else {
-                n
+                gather::Goal::Values(None)
+            };
+            let block = engine.aligned(&bound, source, done..done + n, seed.as_slice(), goal)?;
+            let committed = match (action, &block.result) {
+                (Action::First, V::Small(k)) => usize::try_from(*k).ok().filter(|&k| k <= n)?,
+                (Action::First, flags) => {
+                    let (Source::Bits(flags), count) = Source::from(flags)? else {
+                        return None;
+                    };
+                    if count != n {
+                        return None;
+                    }
+                    flags.iter().position(|&f| f != 0).unwrap_or(n)
+                }
+                _ => n,
             };
             if TRACE {
                 block.route.count(&mut delta, committed);

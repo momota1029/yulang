@@ -1,0 +1,4 @@
+prepared-packed-131072  0.721 (0.586–0.972) → 0.799 (0.657–0.920)  +10.73%  paired +0.072 ms  shorter 3/16  resampled [-7.62, +14.27]%
+prepared-range-131072  1.615 (1.470–2.175) → 0.664 (0.607–0.760)  -58.87%  paired -0.911 ms  shorter 16/16  resampled [-60.55, -57.33]%
+prepared-switch-131072  1.985 (1.811–2.632) → 0.999 (0.943–1.295)  -49.68%  paired -0.983 ms  shorter 16/16  resampled [-50.92, -46.54]%
+prepared-order-late-65536  3.133 (2.770–4.878) → 3.382 (3.017–5.137)  +7.95%  paired +0.323 ms  shorter 4/16  resampled [-5.08, +13.40]%

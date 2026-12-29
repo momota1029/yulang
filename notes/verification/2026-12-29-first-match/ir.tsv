@@ -1,0 +1,11 @@
+version	task	instructions
+before	pair-4096	118410
+before	early-4096	95043
+before	signed-4096	135987
+before	scalar-4096	110071
+before	order-sorted-4096	125125
+after	pair-4096	55104
+after	early-4096	15297
+after	signed-4096	60152
+after	scalar-4096	32740
+after	order-sorted-4096	66207

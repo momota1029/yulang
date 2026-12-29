@@ -1,0 +1,9 @@
+version	task	instructions
+before	generate-4096	13229047
+before	split-4096	8117611
+before	merge-4096	21139678
+before	sort-4096	354604284
+after	generate-4096	10371323
+after	split-4096	6732232
+after	merge-4096	18465707
+after	sort-4096	318919728

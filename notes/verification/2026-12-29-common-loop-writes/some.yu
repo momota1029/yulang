@@ -1,0 +1,6 @@
+my $out = (0..<33000).map: \i -> 2*i
+my $seen = 0
+for i in (-5)..<33005:
+    if not (i < 0) and i < 33000: &out[i] = i+1
+    &seen += 1
+say: ($seen, $out[0], $out[32999])

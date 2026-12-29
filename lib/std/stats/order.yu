@@ -12,19 +12,125 @@ pub order(xs: list float) =
         if xs[i] < xs[i-1]:
             &prefix = i
             last
+    // A descending input can have only equal keys before the first
+    // drop. The remaining keys cannot finish above the first low key.
     if $prefix == n: [..(0..<n)]
-    else: merge_from $prefix xs
+    else if xs[0] == xs[$prefix-1] and not (xs[$prefix] < xs[n-1]):
+        my $rise = n
+        my $strict = $prefix == 1
+        for i in ($prefix+1)..<n:
+            if xs[i-1] < xs[i]:
+                &rise = i
+                last
+            if xs[i-1] == xs[i]: &strict = false
+        if $rise < n:
+            if $strict: descending_pair $prefix $rise xs
+            else: use_prefix $prefix $rise xs
+        else if $strict: (0..<n).map: \i -> n-1-i
+        else: reverse_groups n xs
+    else: order_suffix $prefix xs
+
+// With a long descending prefix, reverse just that prefix and
+// preserve the identity on the suffix. Skip only complete pairs.
+my use_prefix prefix mid xs =
+    my n = builtin::length xs
+    if mid < n-mid: merge_from prefix xs
+    else: merge_runs mid true xs
+
+// The first run is strictly decreasing. Check for a second strict
+// run, looking at its ends before inspecting the interior.
+my descending_pair prefix mid xs =
+    my n = builtin::length xs
+    if mid+1 < n and not (xs[n-1] < xs[mid] and xs[mid+1] < xs[mid] and xs[n-1] < xs[n-2]):
+        use_prefix prefix mid xs
+    else:
+        my $pair = true
+        for i in (mid+2)..<(n-1):
+            if not (xs[i] < xs[i-1]):
+                &pair = false
+                last
+        if $pair: merge_backward mid xs
+        else: use_prefix prefix mid xs
+
+// Take the smaller remaining key at the back of either run. On a
+// tie the left run owns the earlier index, even in reverse order.
+my merge_backward mid xs =
+    my n = builtin::length xs
+    my $i = mid
+    my $j = n
+    my $ids:array int = [..(0..<n)]
+    for k in 0..<n:
+        if $i > 0 and ($j == mid or not (xs[$j-1] < xs[$i-1])):
+            &i -= 1
+            &ids[k] = $i
+        else:
+            &j -= 1
+            &ids[k] = $j
+    $ids
+
+// Within [0,limit), a tied run [lo,hi) moves to [limit-hi,limit-lo).
+// Mark the run with lo, then count up from lo within its new bounds.
+my reverse_groups limit xs =
+    my n = builtin::length xs
+    my $ids:array int = [..(0..<n)]
+    my $left = 0
+    for i in 0..<limit:
+        if i > 0 and xs[i] < xs[i-1]: &left = i
+        &ids[limit-1-i] = $left
+    my $previous = -1
+    my $offset = 0
+    for k in 0..<limit:
+        my first = $ids[k]
+        if not (first == $previous):
+            &previous = first
+            &offset = first-k
+        &ids[k] = k+$offset
+    $ids
+
+// The first run ends at prefix. If the suffix has no further
+// inversion we can merge the two runs directly, whatever their sizes.
+my order_suffix prefix xs =
+    my n = builtin::length xs
+    if prefix+1 < n and (xs[prefix+1] < xs[prefix] or xs[n-1] < xs[n-2] or xs[n-1] < xs[prefix]):
+        merge_from prefix xs
+    else:
+        my $pair = true
+        // The guard covered the two outer adjacencies.
+        for i in (prefix+2)..<(n-1):
+            if xs[i] < xs[i-1]:
+                &pair = false
+                last
+        if $pair: merge_pair prefix xs
+        else: merge_from prefix xs
+
+// Here i + j = mid + k, so at least one of the two candidates
+// remains while k < n. On equality use the first run.
+my merge_pair mid xs =
+    my n = builtin::length xs
+    my $i = 0
+    my $j = mid
+    my $ids:array int = [..(0..<n)]
+    for k in 0..<n:
+        if $i < mid and ($j == n or not (xs[$j] < xs[$i])):
+            &ids[k] = $i
+            &i += 1
+        else:
+            &ids[k] = $j
+            &j += 1
+    $ids
 
 // Compare in the source type to preserve exact integer coordinates.
 // On ties the left index wins.
 our stable_order xs = merge_from 0 xs
 
-my merge_from prefix xs =
+my merge_from prefix xs = merge_runs prefix false xs
+
+my merge_runs prefix flipped xs =
     my n = builtin::length xs
-    // A merge writes exactly n indices. Reuse two indexed buffers so
-    // no pass repeatedly copies the already merged prefix.
-    my $ids: array int = [..(0..<n)]
-    my $out: array int = [..(0..<n)]
+    // Both buffers start with the same sorted prefix and the original
+    // indices beyond it. Only the suffix past complete pairs changes.
+    my $ids: array int = if flipped: reverse_groups prefix xs else: [..(0..<n)]
+    my $out: array int = if flipped: $ids else: [..(0..<n)]
     my $width = 1
     for _ in 0..<n:
         if not ($width < n): last
@@ -33,30 +139,33 @@ my merge_from prefix xs =
         // skipped prefix only shrinks as the span doubles.
         my span = 2*$width
         my base = if prefix < span: 0 else: builtin::int_div(prefix,span)*span
-        my $left = base
+        // Left and right cursors satisfy i + j = mid + k. Thus i
+        // cannot exceed k. If i reaches mid, j is exactly k. Clamp
+        // the right bound once per pair for a short final run.
         my $i = base
-        my $j = base+$width
+        my $mid = base+$width
+        my $j = $mid
+        my $stop = if base+span < n: base+span else: n
         for k in base..<n:
-            my mid = $left+$width
-            my end = mid+$width
             my take_left =
-                if not ($i < mid and $i < n): false
-                else if not ($j < end and $j < n): true
+                if $i == $mid: false
+                else if not ($j < $stop): true
                 else:
                     my a = $ids[$i]
                     my b = $ids[$j]
-                    my right_first = xs[b] < xs[a]
-                    not right_first
+                    not (xs[b] < xs[a])
             if take_left:
                 &out[k] = $ids[$i]
                 &i += 1
             else:
                 &out[k] = $ids[$j]
                 &j += 1
-            if $i == mid and $j == end:
-                &left = end
+            if k+1 == $stop:
+                my end = $stop
+                &stop = if end+span < n: end+span else: n
                 &i = end
-                &j = end+$width
+                &mid = end+$width
+                &j = $mid
         my previous = $ids
         &ids = $out
         &out = previous
@@ -184,25 +293,127 @@ our quantile_at(p: float, n: int, at) =
             ratio ((unit-r)*units(a)+r*units(b)) (unit*unit)
     else:
         my (k,t) = short_position q n
-        my a = at k
-        if t == 0.0: a
-        else: interpolate_value a (at (k+1)) t
+        short_value k t at
+
+my short_value k t at =
+    my a = at k
+    if t == 0.0: a
+    else: interpolate_value a (at (k+1)) t
 
 our quantile_sorted(p: float, xs: list float) =
     quantile_at p (nonempty xs) (\i -> xs[i])
 
 -- 確率 p に対応する分位点を線形補間で求める。p は 0 から 1 の範囲で指定する。
-pub quantile p xs = quantile_sorted p: sorted xs
--- 数値列を一度だけ並べ替え、確率の列 ps と同じ順に分位点を返す。
+pub quantile p xs =
+    my at = quantile_reader 1 xs
+    at p
+
+// Each extra selection can visit the whole input. Bound their number
+// even for very large samples, otherwise share a single stable order.
+my select_count count n =
+    if count == 1: n > 2047
+    else if count < 4: n > 4095
+    else if count < 7: n > 16383
+    else: count < 9 and n > 32767
+
+my quantile_reader count (xs:list float) =
+    my n = builtin::length xs
+    if count > 0 and not (n > 9007199254740992) and select_count count n and mixed_keys xs n:
+        check_values xs
+        \p -> select_point xs n p
+    else:
+        // Positions.read. Validate even for zero requests. An empty
+        // sample is an error only when a position is actually requested.
+        my ids = order xs
+        \p -> quantile_at p (nonempty xs) (\i -> xs[ids[i]])
+
+my select_point xs n p =
+    my (k,t) = short_position (probability p) n
+    if t == 0.0 and k == 0: earliest_min xs
+    else if k == n-1: latest_max xs
+    else:
+        my (ys,i) = narrow xs k (if t == 0.0: k else: k+1)
+        short_value i t (\j -> ys[j])
+
+// A sample can only decide which algorithm to use. One rise or
+// one drop is common for a pair of runs, already cheap to merge.
+my mixed_keys xs n =
+    my step = builtin::int_div n 17
+    my $up = 0
+    my $down = 0
+    for i in 1..<17:
+        my a = xs[(i-1)*step]
+        my b = xs[i*step]
+        if a < b: &up += 1
+        if b < a: &down += 1
+    $up > 1 and $down > 1
+
+// Rank positions [first,finish] are equal or adjacent. Each stable
+// partition retains their relative positions after subtracting base.
+// Charge every partition against the original size. On bad pivots
+// sort the remaining part, retaining the O(n log n) worst case.
+my narrow (xs:list float) first finish =
+    my n = builtin::length xs
+    my $remaining = 8*n
+    my $base = 0
+    my $values = xs
+    for _ in 0..<n:
+        my ys = $values
+        my m = builtin::length ys
+        if m < 128 or m > $remaining:
+            &values = sorted ys
+            last
+        &remaining -= m
+        my step = builtin::int_div m 4
+        my pivot = pivot_value ys[step] ys[2*step] ys[3*step]
+        my left = ys.fold []: \a x -> if x < pivot: a+[x] else: a
+        my lo = $base + builtin::length left
+        if finish < lo: &values = left
+        else:
+            my right = ys.fold []: \a x -> if x > pivot: a+[x] else: a
+            my hi = $base + m - builtin::length right
+            if not (first < hi):
+                &values = right
+                &base = hi
+            else:
+                // The interval intersects [lo,hi). Only its immediate
+                // neighbours can also be needed. A zero tie can contain
+                // distinct signs, so keep the matching original bits.
+                my zeroes = if pivot == 0.0: ys.fold [] (\a x -> if x == pivot: a+[x] else: a) else: []
+                my at j =
+                    if j < lo: latest_max left
+                    else if not (j < hi): earliest_min right
+                    else if pivot == 0.0: zeroes[j-lo]
+                    else: pivot
+                &values = if first == finish: [at first] else: [at first, at finish]
+                &base = first
+                last
+    ($values, first-$base)
+
+// Stable ties keep the first minimum and the last maximum.
+my earliest_min xs = xs.fold xs[0]: \a b -> if b < a: b else: a
+my latest_max xs = xs.fold xs[0]: \a b -> if a > b: a else: b
+
+my pivot_value a b c =
+    if a < b:
+        if b < c: b
+        else if a < c: c
+        else: a
+    else:
+        if a < c: a
+        else if b < c: c
+        else: b
+
+-- 確率の列 ps と同じ順に分位点を返す。重複した確率も元の位置に残す。
 pub quantiles(ps: list float, xs: list float) =
-    my values = sorted xs
-    ps.map: \p -> quantile_sorted p values
+    my at = quantile_reader (builtin::length ps) xs
+    ps.map: \p -> at p
 
 -- 空でない列の中央値を返す。件数が偶数なら、昇順に並べた中央の 2 個の平均を返す。
 pub median xs = quantile 0.5 xs
 pub iqr xs =
-    my values = sorted xs
-    quantile_sorted 0.75 values - quantile_sorted 0.25 values
+    my at = quantile_reader 2 xs
+    (at 0.75) - (at 0.25)
 
 pub mad(xs: list float) =
     my m = median xs

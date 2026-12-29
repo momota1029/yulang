@@ -765,3 +765,164 @@ say: ids.map: \i -> xs[i]"#
         );
     }
 }
+
+#[test]
+fn direct_comparisons_resume_before_the_write_across_search_windows() {
+    let t = check(
+        r#"my run n jump =
+    my xs = (0..<n).map: \i -> if i==jump: 0 else: i
+    my $pos = n
+    for i in 1..<n:
+        if xs[i] < xs[i-1]:
+            &pos = i
+            last
+    say $pos
+run 4102 4096
+run 4102 4097
+run 4102 4101
+run 4102 4102
+run 521 2"#,
+        "4096\n4097\n4101\n4102\n2\n",
+    );
+    let committed = 4095 + 4096 + 4100 + 4101 + 1;
+    assert_eq!(t.checked_steps, committed);
+    assert_eq!(t.streamed_steps, committed);
+}
+
+#[test]
+fn first_comparison_preserves_nan_negation_signed_zero_and_rebound_values() {
+    let t = check(
+        r#"my run xs limit =
+    my $where = 0
+    for i in 0..<521:
+        if not (xs[i] < limit):
+            &where = i
+            last
+    say $where
+my xs = (0..<521).map: \i -> if i==490: 0.0/0.0 else if i==452: -0.0 else: -1.0
+run xs 1.0
+run xs 0.0
+run xs (0.0/0.0)
+run xs (-1.0)"#,
+        "490\n452\n0\n0\n",
+    );
+    assert_eq!(t.checked_steps, 490 + 452);
+    assert_eq!(t.streamed_steps, 490 + 452);
+}
+
+#[test]
+fn an_earlier_guard_still_runs_before_a_direct_comparison() {
+    let t = check(
+        r#"my run xs =
+    my $found = 521
+    for i in 1..<521:
+        my _ = xs[i] + 9223372036854775807
+        if xs[i-1] < xs[i]:
+            &found = i
+            last
+    say $found
+run: (0..<521).map: \i -> if i==493: 1 else: 0"#,
+        "493\n",
+    );
+    assert_eq!(t.streamed_steps, 0);
+}
+
+#[test]
+fn a_single_packed_check_keeps_the_seed_and_reads_the_current_limit() {
+    let t = check(
+        r#"my verify xs limit =
+    for x in xs:
+        if limit < x: builtin::abort "too large"
+my xs = (0..<521).map: \i -> if i == 126: 12 else: i-250
+verify xs 270
+verify xs 271
+my ys = (0..<521).map: \i -> 1.0/(i-249.5)
+for x in ys:
+    if not (x-x == 0.0): builtin::abort "nonfinite"
+for i in 0..<521:
+    if not (-0.0 == ys[i]-ys[i]): builtin::abort "difference"
+say: (xs[520], ys[520] > 0.0)"#,
+        "(270, true)\n",
+    );
+    assert_eq!(t.checked_steps, 4 * 521);
+    assert_eq!(t.streamed_steps, 4 * 521);
+}
+
+#[test]
+fn failed_packed_checks_replay_the_first_error_and_keep_prior_output() {
+    use yu_core::effect::nominal::syntax::script::RunError;
+    let lib = Prelude::standard().unwrap();
+    for (bad, check) in [
+        ("1.0/0.0", "x-x == 0.0"),
+        ("(-1.0)/0.0", "0.0 == x-x"),
+        ("0.0/0.0", "x-x == (-0.0)"),
+        ("-1.0", "0.0 < x"),
+        ("1.25", "x-1.0 == 0.0"),
+    ] {
+        let src = format!(
+            r#"my xs = (0..<521).map: \i -> if i==505: {bad} else: 1.0
+say "before"
+for x in xs:
+    if not ({check}): builtin::abort "bad"
+say "after""#
+        );
+        let p = lib.compile_cps_program_at(src.into(), None).unwrap();
+        let mut out = Vec::new();
+        assert!(
+            matches!(p.run_to(&mut out, 65536), Err(RunError::Abort(ref m)) if m.as_ref() == "bad"),
+            "{check} on {bad}"
+        );
+        assert_eq!(out, b"before\n");
+    }
+    let p = lib
+        .compile_cps_program_at(
+            r#"my xs = (0..<521).map: \i -> if i==438: -1 else: i
+for x in xs:
+    if x < 0: builtin::abort "first"
+    if x > 509: builtin::abort "later""#
+                .into(),
+            None,
+        )
+        .unwrap();
+    assert_eq!(p.run(65536), Err(RuntimeError::Abort("first".into())));
+}
+
+#[test]
+fn all_total_guards_share_one_unchanged_result() {
+    let t = check(
+        r#"my xs = (0..<521).map: \i -> 1.0/(i-239.5)
+for x in xs:
+    if x < -5.0: builtin::abort "low"
+    if x > 5.0: builtin::abort "high"
+    if not (x-x == 0.0): builtin::abort "not finite"
+say: xs[240]"#,
+        "2.0\n",
+    );
+    assert_eq!(t.checked_steps, 521);
+    assert_eq!(t.streamed_steps, 521);
+}
+
+#[test]
+fn an_earlier_row_can_fail_a_later_guard_first() {
+    use yu_core::effect::nominal::syntax::script::RunError;
+    let lib = Prelude::standard().unwrap();
+    let p = lib
+        .compile_cps_program_at(
+            r#"my xs = (0..<521).map: \i -> if i == 290: 999 else if i == 510: -2 else: 0
+say "before"
+for x in xs:
+    if x < 0: builtin::abort "negative"
+    if x > 700: builtin::abort "large"
+say "after""#
+                .into(),
+            None,
+        )
+        .unwrap();
+    let mut out = Vec::new();
+    assert!(matches!(p.run_to(&mut out,65536),Err(RunError::Abort(ref m)) if m.as_ref()=="large"));
+    assert_eq!(out, b"before\n");
+    assert_eq!(
+        p.observe(65536).unwrap_err(),
+        RuntimeError::Abort("large".into())
+    );
+}

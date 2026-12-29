@@ -65,11 +65,14 @@ pub(super) fn run<const TRACE: bool>(
                 Op::Stop => return done,
                 Op::Commit(exit) => {
                     let exit = &plan.exits[exit as usize];
-                    if let Some((which, i, x)) = exit.indexed
-                        && memory[which as usize]
-                            .write(bank[i as usize], bank[x as usize])
-                            .is_none()
-                    {
+                    let written = match exit.indexed {
+                        Some(Indexed::One(which, i, x)) => {
+                            memory[which as usize].write(bank[i as usize], bank[x as usize])
+                        }
+                        Some(Indexed::Range(fill)) => fill.commit(bank, memory),
+                        None => Some(()),
+                    };
+                    if written.is_none() {
                         return done;
                     }
                     if TRACE {
@@ -99,4 +102,40 @@ pub(super) fn run<const TRACE: bool>(
         }
     }
     end
+}
+
+impl Fill {
+    fn commit(self, bank: &mut Bank, memory: &mut Memory<'_>) -> Option<()> {
+        let word = |slot: Slot| bank[slot as usize];
+        let first = word(self.first);
+        let end = word(self.end);
+        if first > end || (!self.inclusive && first == end) {
+            return Some(());
+        }
+        let last = end - i64::from(!self.inclusive);
+        let n = last.checked_sub(first)?.checked_add(1)?;
+        let count = word(self.count).checked_add(n)?;
+        if count > MAX_CELLS as i64 {
+            return None;
+        }
+        let stride = word(self.stride);
+        let start = first.checked_mul(stride)?;
+        let finish = last.checked_mul(stride)?;
+        let col = &mut memory[self.column as usize];
+        let value = word(self.value);
+        // StridedWrites.endpoints: the last index and a successful
+        // first write suffice even for a decreasing or constant index.
+        col.get(finish)?;
+        col.write(start, value)?;
+        let memory::Column::Write(xs) = col else {
+            unreachable!()
+        };
+        let mut at = start;
+        for _ in 1..n {
+            at += stride;
+            xs[at as usize] = value;
+        }
+        bank[self.count as usize] = count;
+        Some(())
+    }
 }

@@ -169,8 +169,23 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 V::Bit(b) => Word::Bit(b),
                 V::Unit => Word::Unit,
                 V::Function(id) => Word::Function(id),
+                #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+                V::Empty | V::List(..) if !TRACE => return self.list_cycle(true),
                 _ => return Ok(()),
             })
+        }
+        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+        if !TRACE
+            && let Some(engine) = &mut self.lanes
+            && let [Word::Function(id), args @ ..] = regs.as_mut_slice()
+            && self
+                .calls
+                .last()
+                .is_some_and(|r| r.root == *id && r.local.1 == 0)
+            && self.p.functions[*id as usize].pc == self.pc
+            && let Some(result) = engine.cycles.run(self.depth - self.used, *id, args)
+        {
+            return self.returned(result.expand());
         }
         // Observation counts intermediate register windows and all leaf
         // frames. Keep it on the ordinary one-instruction dispatch.
@@ -180,6 +195,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             (0, self.pc)
         };
         let regs = &mut self.words;
+        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+        let mut nested = 10_240usize;
         let mut warmup = 8;
         let code = &self.p.code;
         if TRACE {
@@ -325,6 +342,15 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         if warmup > 0 && cost == 0 && frame.root == root && edge == Edge::Ordinary {
                             warmup -= 1;
                             if warmup == 0 {
+                                #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+                                if !TRACE && base == 0 && root == id && args.count >= 2 {
+                                    self.lanes.get_or_insert_with(Default::default).cycles.warm(
+                                        self.p,
+                                        &self.constants,
+                                        id,
+                                        &regs[next + 1..],
+                                    );
+                                }
                                 integer::repeat::<TRACE>(
                                     self.p,
                                     callee.pc,
@@ -341,6 +367,39 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         frame.root = root;
                         frame.local = (0, 0);
                     } else {
+                        // The caller's arguments and root are still live.
+                        // Success replaces this one child. On a miss, the
+                        // normal push below sees the original child inputs.
+                        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+                        if !TRACE && args.count >= 2 {
+                            // Only inspect the root at the threshold. After
+                            // a miss, wrapping keeps the check off the hot
+                            // path for the rest of this direct execution.
+                            nested = nested.wrapping_sub(1);
+                            if nested == 0
+                                && root == id
+                                && next > base
+                                && matches!(regs[base], Word::Function(f) if f == id)
+                                && let Some(answer) = self
+                                    .lanes
+                                    .get_or_insert_with(Default::default)
+                                    .cycles
+                                    .subtree(
+                                        self.p,
+                                        &self.constants,
+                                        id,
+                                        &mut regs[next + 1..],
+                                        self.depth - self.used,
+                                    )
+                            {
+                                self.used -= cost;
+                                regs.truncate(next);
+                                regs.push(answer);
+                                pc += 1;
+                                nested = 1;
+                                continue;
+                            }
+                        }
                         self.calls.push(Return {
                             width: dest,
                             root,

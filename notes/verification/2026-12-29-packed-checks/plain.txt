@@ -1,0 +1,16 @@
+prepared-finite-127  0.000 (0.000–0.001) → 0.000 (0.000–0.001)  +0.43%  paired -0.000 ms  shorter 9/16  resampled [-8.19, +4.15]%
+prepared-finite-4096  0.004 (0.004–0.006) → 0.004 (0.003–0.012)  -11.42%  paired -0.001 ms  shorter 14/16  resampled [-14.89, -7.54]%
+prepared-finite-32768  0.025 (0.024–0.056) → 0.023 (0.022–0.028)  -10.72%  paired -0.002 ms  shorter 15/16  resampled [-12.33, -9.80]%
+prepared-finite-65536  0.050 (0.047–0.070) → 0.045 (0.044–0.051)  -10.95%  paired -0.006 ms  shorter 16/16  resampled [-13.17, -7.12]%
+prepared-finite-262144  0.226 (0.214–0.266) → 0.200 (0.186–0.265)  -11.56%  paired -0.025 ms  shorter 15/16  resampled [-16.28, -9.63]%
+prepared-real-65536  0.031 (0.029–0.042) → 0.013 (0.013–0.016)  -57.26%  paired -0.018 ms  shorter 16/16  resampled [-58.08, -56.53]%
+prepared-integer-65536  0.050 (0.048–0.089) → 0.034 (0.033–0.070)  -30.92%  paired -0.016 ms  shorter 16/16  resampled [-42.13, -22.53]%
+prepared-two-65536  0.053 (0.049–0.091) → 0.056 (0.053–0.104)  +6.72%  paired +0.005 ms  shorter 2/16  resampled [+3.93, +8.59]%
+prepared-difference-65536  0.072 (0.069–0.113) → 0.050 (0.047–0.063)  -30.16%  paired -0.021 ms  shorter 16/16  resampled [-31.33, -28.07]%
+prepared-sum-65536  0.042 (0.031–0.063) → 0.037 (0.030–0.054)  -12.09%  paired -0.000 ms  shorter 11/16  resampled [-33.48, +22.50]%
+prepared-certified-65536  0.001 (0.001–0.003) → 0.001 (0.001–0.003)  -0.10%  paired -0.000 ms  shorter 10/16  resampled [-4.10, +14.36]%
+prepared-order-sorted-65536  0.066 (0.059–0.080) → 0.065 (0.061–0.084)  -1.39%  paired +0.001 ms  shorter 7/16  resampled [-4.58, +15.26]%
+prepared-order-late-65536  0.797 (0.772–0.837) → 0.807 (0.778–0.986)  +1.33%  paired +0.008 ms  shorter 7/16  resampled [-0.23, +2.44]%
+prepared-order-down-65536  0.258 (0.218–0.343) → 0.262 (0.233–0.312)  +1.48%  paired +0.001 ms  shorter 7/16  resampled [-2.75, +4.31]%
+prepared-order-ties-65536  31.613 (29.236–36.435) → 30.379 (29.148–36.226)  -3.90%  paired -0.317 ms  shorter 9/16  resampled [-5.00, +3.27]%
+prepared-median-sorted-65536  0.115 (0.094–0.137) → 0.114 (0.093–0.137)  -1.36%  paired +0.004 ms  shorter 6/16  resampled [-8.50, +6.57]%

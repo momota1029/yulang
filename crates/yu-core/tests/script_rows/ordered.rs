@@ -3,10 +3,28 @@
 use super::*;
 use std::collections::BTreeMap;
 
-fn output(src: &str) -> String {
+fn interpreter(src: &str) -> String {
     let mut out = Vec::new();
     compile(src).run(&mut out, 512).unwrap();
     String::from_utf8(out).unwrap()
+}
+
+fn output(src: &str) -> String {
+    let (script, program) = Prelude::standard()
+        .unwrap()
+        .compile_cps_at(src.into(), None)
+        .unwrap_or_else(|e| panic!("{src}\n{e:?}"));
+    let mut expected = Vec::new();
+    script.run(&mut expected, 512).unwrap();
+    assert_eq!(program.run(512).unwrap(), expected, "{src}");
+    assert_eq!(program.observe(512).unwrap().0, expected, "{src}");
+    String::from_utf8(expected).unwrap()
+}
+
+#[test]
+fn a_library_accessor_need_not_construct_a_value() {
+    assert_eq!(output("my size = std::data::map::size\nsay 7"), "7\n");
+    assert_eq!(output("my size = std::data::set::size\nsay 9"), "9\n");
 }
 
 #[test]
@@ -159,7 +177,7 @@ say: s.map: \x -> x+1
 say: (each s).list
 for x in s: say x"#;
     assert_eq!(
-        output(src),
+        interpreter(src),
         concat!(
             "[(3, 30), (2, 20), (1, 10)]\n[3, 2, 1]\n(2, 20)\n7\n",
             "(3, 30)\n(2, 20)\n(1, 10)\n60\n6\n6\n[4, 3, 2]\n[3, 2, 1]\n3\n2\n1\n"
@@ -224,7 +242,11 @@ my put a b c d = 0
 my lt a b = a < b
 my d = std::data::map::insert (std::data::map::empty lt) 7 42
 say: std::data::map::get d 7"#;
-    assert_eq!(output(src), "just 42\n");
+    assert_eq!(interpreter(src), "just 42\n");
+    // Qualified constructors with the same spelling must stay distinct
+    // even when both families occur in the register program.
+    let qualified = src.replace("use tree::*", "say: tree::empty_node\nsay: tree::node");
+    assert_eq!(output(&qualified), "empty_node\nnode\njust 42\n");
     let p = Prelude::standard().unwrap();
     for bad in [
         "use std::data::map::*\nsay: std::data::map::tree::empty_node",

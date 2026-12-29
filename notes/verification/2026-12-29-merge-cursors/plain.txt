@@ -1,0 +1,13 @@
+prepared-order-ties-1024  0.477 (0.441–0.622) → 0.390 (0.360–0.531)  -18.31%  paired -0.093 ms  shorter 15/16  resampled [-22.08, -10.11]%
+prepared-order-ties-8192  5.041 (4.392–6.630) → 3.990 (3.634–5.255)  -20.85%  paired -0.871 ms  shorter 16/16  resampled [-25.32, -18.15]%
+prepared-order-ties-65535  49.856 (44.246–54.928) → 39.623 (34.357–43.424)  -20.53%  paired -11.431 ms  shorter 16/16  resampled [-23.60, -16.11]%
+prepared-order-ties-65536  47.511 (42.089–53.041) → 37.442 (34.102–44.700)  -21.19%  paired -9.500 ms  shorter 16/16  resampled [-25.86, -15.06]%
+prepared-order-ties-65537  56.926 (48.483–65.863) → 42.831 (38.135–54.951)  -24.76%  paired -13.953 ms  shorter 16/16  resampled [-28.40, -18.52]%
+prepared-order-scattered-65536  60.435 (53.020–66.658) → 47.021 (43.367–53.553)  -22.20%  paired -13.206 ms  shorter 16/16  resampled [-25.63, -18.98]%
+prepared-order-down-65536  43.748 (35.814–52.070) → 34.807 (30.895–42.819)  -20.44%  paired -9.325 ms  shorter 16/16  resampled [-21.78, -16.07]%
+prepared-order-late-65536  5.781 (4.298–6.450) → 4.225 (3.213–5.124)  -26.92%  paired -1.176 ms  shorter 16/16  resampled [-29.40, -20.42]%
+prepared-order-split32768-65536  22.101 (17.653–25.655) → 16.539 (13.313–20.439)  -25.17%  paired -4.691 ms  shorter 15/16  resampled [-26.34, -23.76]%
+prepared-order-sorted-65536  0.195 (0.140–0.268) → 0.160 (0.139–0.263)  -17.88%  paired -0.013 ms  shorter 10/16  resampled [-23.61, -6.68]%
+prepared-rank-ties-65536  58.170 (51.886–65.477) → 48.054 (42.485–55.628)  -17.39%  paired -9.422 ms  shorter 16/16  resampled [-19.28, -7.45]%
+prepared-rank-scattered-65536  58.655 (50.985–69.282) → 49.179 (42.298–57.499)  -16.16%  paired -10.303 ms  shorter 15/16  resampled [-23.78, -15.19]%
+prepared-median-ties-65536  52.596 (46.275–60.050) → 41.666 (39.346–51.460)  -20.78%  paired -9.120 ms  shorter 15/16  resampled [-25.16, -16.74]%

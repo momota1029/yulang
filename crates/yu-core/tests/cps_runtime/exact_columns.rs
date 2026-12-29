@@ -26,11 +26,10 @@ say: mean xs > 0.0"#;
                 assert_eq!(t.certified_steps, certified, "{denom} {t:?}");
                 assert_eq!(t.checked_steps, 35001);
                 assert!(t.reduced >= 35001 && t.grouped_steps > 3 * 34950);
-                // Both engines now read a rounded sum and its residual
-                // in one stream. Only the finite check can be certified
-                // before touching the data. At least the seeded block
-                // and the final incomplete block are still sequential.
-                assert_eq!(t.streamed_steps, 35001, "{denom} {t:?}");
+                // One stream for the ordered sum and its residual,
+                // another for the finite check only if its denominator
+                // interval could not certify it without reading the data.
+                assert_eq!(t.streamed_steps, 2 * 35001 - certified, "{denom} {t:?}");
                 assert!((128..35001).contains(&t.rounded_steps), "{denom} {t:?}");
                 assert_eq!(t.rounded_steps % 128, 0);
                 #[cfg(all(feature = "jit", target_pointer_width = "64"))]

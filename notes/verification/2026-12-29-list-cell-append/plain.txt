@@ -1,0 +1,10 @@
+prepared-fill-64  0.060 (0.058–0.081) → 0.023 (0.021–0.027)  -61.14%  paired -0.037 ms  shorter 16/16  resampled [-62.20, -60.78]%
+prepared-fill-256  0.633 (0.484–0.716) → 0.110 (0.075–0.132)  -82.58%  paired -0.520 ms  shorter 16/16  resampled [-83.66, -81.48]%
+prepared-fill-1024  7.157 (6.102–9.700) → 0.312 (0.228–0.382)  -95.64%  paired -6.839 ms  shorter 16/16  resampled [-96.10, -95.51]%
+prepared-fill-4096  121.143 (110.632–129.668) → 1.394 (0.866–1.518)  -98.85%  paired -119.733 ms  shorter 16/16  resampled [-98.98, -98.81]%
+prepared-fill_state-64  0.088 (0.070–0.104) → 0.041 (0.023–0.052)  -53.55%  paired -0.046 ms  shorter 16/16  resampled [-54.34, -48.82]%
+prepared-fill_state-256  0.647 (0.479–0.766) → 0.148 (0.084–0.167)  -77.18%  paired -0.498 ms  shorter 16/16  resampled [-78.57, -76.40]%
+prepared-fill_state-1024  7.906 (7.057–9.611) → 0.562 (0.335–0.647)  -92.89%  paired -7.387 ms  shorter 16/16  resampled [-93.71, -92.65]%
+prepared-fill_state-4096  127.828 (118.800–136.457) → 2.144 (1.899–3.471)  -98.32%  paired -125.401 ms  shorter 16/16  resampled [-98.39, -98.20]%
+prepared-front-1024  9.293 (8.392–14.896) → 0.376 (0.339–0.598)  -95.95%  paired -8.926 ms  shorter 16/16  resampled [-96.30, -95.86]%
+prepared-pair-1024  17.055 (15.104–22.441) → 0.485 (0.412–0.688)  -97.16%  paired -16.515 ms  shorter 16/16  resampled [-97.54, -97.08]%

@@ -1,0 +1,4 @@
+prepared-order-ties-65536  29.000 (26.896–37.312) → 29.071 (27.205–44.208)  +0.25%  paired +0.049 ms  shorter 24/48  resampled [-2.15, +2.79]%
+prepared-order-scattered-65536  36.387 (29.746–42.201) → 36.417 (29.912–42.082)  +0.08%  paired +0.220 ms  shorter 22/48  resampled [-1.88, +4.65]%
+prepared-finite-65536  0.052 (0.050–0.092) → 0.048 (0.047–0.090)  -8.28%  paired -0.004 ms  shorter 43/48  resampled [-9.28, -7.58]%
+prepared-two-65536  0.053 (0.051–0.112) → 0.058 (0.054–0.290)  +8.00%  paired +0.004 ms  shorter 10/48  resampled [+2.12, +10.83]%

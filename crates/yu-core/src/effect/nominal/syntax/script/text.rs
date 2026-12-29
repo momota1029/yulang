@@ -29,6 +29,36 @@ struct ConsoleScope {
 }
 
 impl Modules {
+    pub(super) fn local_library_field(&self, shapes: &Shapes, name: &str, site: &Node) -> bool {
+        self.structures.iter().any(|(owner, (root, public))| {
+            !public
+                && shapes
+                    .get(owner)
+                    .is_some_and(|s| s.ordered.iter().any(|(n, _)| n == name))
+                && site.ancestors().last().as_ref() == Some(root)
+        })
+    }
+
+    // Resolve only constructors opened by the bundled module itself.
+    // Inherited prelude names have their usual unqualified lowering.
+    pub(super) fn opened_family<'a>(
+        &'a self,
+        module: &str,
+        site: &Node,
+        name: &str,
+    ) -> Check<Option<&'a str>> {
+        let Some(scope) = self.enum_scopes.get(module) else {
+            return Ok(None);
+        };
+        if !scope.opens_constructor(name) {
+            return Ok(None);
+        }
+        let key = scope
+            .resolve(site, None)?
+            .ok_or_else(|| unsupported(site))?;
+        Ok(Some(scope.enum_name(key.owner)))
+    }
+
     // Imported bodies retain their defining type environment. In
     // particular a caller's enum glob cannot capture a library pattern.
     pub(super) fn types_at<'a>(
@@ -725,14 +755,7 @@ impl Driver<'_> {
     // Only the defining module can project a private representation.
     // Elsewhere the fast path must still reject access to e.g. bytes.data.
     pub(super) fn local_library_field(&self, name: &str, site: &Node) -> bool {
-        self.bundled
-            .structures
-            .iter()
-            .any(|(owner, (root, public))| {
-                !public
-                    && self.shapes[owner].ordered.iter().any(|(n, _)| n == name)
-                    && site.ancestors().last().as_ref() == Some(root)
-            })
+        self.bundled.local_library_field(&self.shapes, name, site)
     }
 
     // A bundled module may use a private constructor by its local

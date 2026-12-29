@@ -228,3 +228,59 @@ say: r.get()"#
         RuntimeError::Abort(reason.into())
     );
 }
+
+#[test]
+fn repeated_appends_retire_the_cell_only_after_reading_the_item() {
+    let r = check(
+        r#"my fill n =
+    my $xs = []
+    for i in 1..n: &xs = $xs + [i]
+    (builtin::length $xs, $xs[0], $xs[n-1])
+say: fill 512"#,
+        "(512, 1, 512)\n",
+    );
+    assert_eq!(r.copied_items, 0);
+    assert_eq!(r.reused_lists, 511);
+
+    check(
+        r#"my $xs = [0,1,2]
+my before = $xs
+&xs = $xs + $xs
+my twice = $xs
+&xs = [9] + $xs
+&xs = $xs + [$xs[0],$xs[6]]
+say: (before,twice,$xs)"#,
+        "([0, 1, 2], [0, 1, 2, 0, 1, 2], [9, 0, 1, 2, 0, 1, 2, 9, 2])\n",
+    );
+}
+
+#[test]
+fn appends_use_the_evaluated_left_side_across_a_store_or_a_resumption() {
+    check(
+        r#"my $xs = [1,2]
+my change () =
+    &xs = [99]
+    7
+&xs = $xs + [change()]
+say $xs
+my $rows = [[4,5]]
+&rows[0] = $rows[0] + [6]
+say $rows"#,
+        "[1, 2, 7]\n[[4, 5, 6]]\n",
+    );
+    let r = check(
+        r#"act pick:
+    our get: () -> int
+my choose(x: [pick] _) = catch x:
+    pick::get(), k -> k 3 + k 8
+    v -> v
+my run () =
+    my $xs = [1,2]
+    &xs = $xs + [pick::get()]
+    &xs = $xs + [9]
+    $xs
+say: choose: run ()"#,
+        "[1, 2, 3, 9, 1, 2, 8, 9]\n",
+    );
+    assert_eq!(r.resumes, 2);
+}

@@ -1,0 +1,104 @@
+== stop-10-0
+build 0 65527
+build 1 65521
+stop 1 65534 8 1
+stop 1 65533 7 2
+== stop-10-1
+build 0 65527
+build 1 65521
+stop 1 65534 8 1
+stop 1 65533 7 1
+stop 1 65532 6 1
+== stop-10-2
+build 0 65527
+build 1 65521
+stop 1 65534 8 2
+stop 1 65532 7 2
+== stop-10-4
+build 0 65527
+build 1 65521
+stop 1 65534 8 4
+== stop-10-8
+build 0 65527
+build 1 65521
+stop 1 65534 8 8
+== stop-11-0
+build 0 65524
+build 1 65525
+stop 1 65534 8 1
+stop 1 65533 7 2
+stop 1 65531 6 4
+stop 1 65527 5 8
+== stop-11-1
+build 0 65524
+build 1 65525
+stop 1 65534 8 1
+stop 1 65533 7 1
+stop 1 65532 6 1
+stop 1 65531 5 1
+stop 1 65530 4 1
+stop 1 65529 3 1
+stop 1 65528 2 1
+stop 1 65527 1 1
+disable 1 65526 0 4
+== stop-11-2
+build 0 65524
+build 1 65525
+stop 1 65534 8 2
+stop 1 65532 7 2
+stop 1 65530 6 2
+stop 1 65528 5 2
+stop 1 65526 4 2
+== stop-11-4
+build 0 65524
+build 1 65525
+stop 1 65534 8 4
+stop 1 65530 7 4
+stop 1 65526 6 4
+== stop-11-8
+build 0 65524
+build 1 65525
+stop 1 65534 8 8
+stop 1 65526 7 8
+== stop-12-3
+build 0 65524
+build 1 65514
+stop 1 65533 8 3
+stop 1 65530 7 3
+stop 1 65527 6 3
+stop 1 65524 5 3
+stop 1 65521 4 3
+stop 1 65518 3 3
+== stop-12-4
+build 0 65524
+build 1 65514
+stop 1 65533 8 4
+stop 1 65529 7 4
+stop 1 65525 6 4
+stop 1 65521 5 4
+stop 1 65517 4 4
+== stop-12-5
+build 0 65524
+build 1 65514
+stop 1 65533 8 5
+stop 1 65528 7 5
+stop 1 65523 6 5
+stop 1 65518 5 5
+== stop-12-6
+build 0 65524
+build 1 65514
+stop 1 65533 8 6
+stop 1 65527 7 6
+stop 1 65521 6 6
+== stop-12-7
+build 0 65524
+build 1 65514
+stop 1 65533 8 7
+stop 1 65526 7 7
+stop 1 65519 6 7
+== stop-12-8
+build 0 65524
+build 1 65514
+stop 1 65533 8 8
+stop 1 65525 7 8
+stop 1 65517 6 8

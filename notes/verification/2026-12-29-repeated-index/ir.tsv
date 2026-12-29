@@ -1,0 +1,11 @@
+version	task	instructions
+limit	one-1024	127581
+limit	four-1024	365859
+limit	wide-1024	21909840
+limit	choose-1024	342776
+limit	order-ties-1024	5283583
+shared	one-1024	127543
+shared	four-1024	261325
+shared	wide-1024	1696212
+shared	choose-1024	325411
+shared	order-ties-1024	4979439

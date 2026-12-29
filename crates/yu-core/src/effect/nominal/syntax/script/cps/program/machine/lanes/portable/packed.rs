@@ -3,6 +3,8 @@
 //! every result in order, with a rounding between the two operations.
 use super::*;
 mod residual;
+mod search;
+pub(in super::super) use search::{check, first};
 
 // Finish the plan for all fields before reading any elements. An
 // independent field can stream through the original operands alone.
@@ -72,11 +74,7 @@ pub(super) fn run(
         if n.kind != Kind::Real {
             return None;
         }
-        Some(match n.op {
-            Expr::Fixed(x) => Input::One(x),
-            Expr::Capture(k) => Input::One(env[k as usize]),
-            _ => Input::Many(column(code, grid, i)?),
-        })
+        Input::read(n.op, grid, env)
     };
     let pair = (read(x)?, read(y)?);
     out.try_reserve_exact(grid.width).ok()?;
@@ -166,10 +164,24 @@ enum Input<'a> {
     Many(&'a [i64]),
 }
 
+impl<'a> Input<'a> {
+    fn read(op: Expr, grid: &'a Grid, env: &[i64; real::SLOTS]) -> Option<Self> {
+        Some(match op {
+            Expr::Fixed(v) => Self::One(v),
+            Expr::Capture(k) => Self::One(env[k as usize]),
+            _ => Self::Many(values(grid, op)?),
+        })
+    }
+}
+
 // No unselected or dead instruction may carry a guard, integer
 // overflow or a conversion that could force scalar replay.
 fn total(code: &Kernel) -> Option<()> {
-    for node in &code.nodes {
+    total_nodes(code, &code.nodes)
+}
+
+fn total_nodes(code: &Kernel, nodes: &[Node]) -> Option<()> {
+    for node in nodes {
         match node.op {
             Expr::Seed(_)
             | Expr::Column(_)
@@ -178,6 +190,7 @@ fn total(code: &Kernel) -> Option<()> {
             | Expr::Fixed(_)
             | Expr::Choose(..)
             | Expr::Not(_) => (),
+            Expr::Binary(Arithmetic::Eq | Arithmetic::Less | Arithmetic::Greater, ..) => (),
             Expr::Binary(_, x, _) if code.nodes[x as usize].kind == Kind::Real => (),
             _ => return None,
         }
@@ -190,7 +203,11 @@ fn column<'a>(code: &Kernel, grid: &'a Grid, i: Slot) -> Option<&'a [i64]> {
     if node.kind != Kind::Real {
         return None;
     }
-    let xs = match node.op {
+    values(grid, node.op)
+}
+
+fn values<'a>(grid: &'a Grid, op: Expr) -> Option<&'a [i64]> {
+    let xs = match op {
         Expr::Column(k) => grid.columns.get(k as usize)?,
         Expr::Item => {
             let Axis::Values(xs) = &grid.cols else {

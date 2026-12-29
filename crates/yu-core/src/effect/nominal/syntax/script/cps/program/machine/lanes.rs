@@ -5,6 +5,8 @@ use batch::Source;
 use direct::Word;
 use std::borrow::Cow;
 
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+mod cycles;
 mod exact;
 mod gather;
 mod loops;
@@ -218,6 +220,10 @@ pub(super) struct Engine {
     native: native::Cache,
     #[cfg(all(feature = "jit", target_pointer_width = "64"))]
     pub(super) tails: super::direct::integer::Cache,
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    pub(super) cycles: cycles::Cache,
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    pub(super) lists: cycles::lists::Cache,
 }
 
 pub(super) struct Completed {
@@ -356,6 +362,10 @@ impl Engine {
     ) -> Option<(State, Route)> {
         if let Some(final_state) = self.columns.fold(code, grid, env, start) {
             return Some((final_state, Route::Certified));
+        }
+        if let Some(ok) = portable::check(code, grid, env) {
+            // AllRows.replay. A failed check publishes no partial state.
+            return ok.then_some((start, Route::Streamed(0)));
         }
         if code.fold
             && let Some(result) = portable::fields(code, grid, start, &self.columns)

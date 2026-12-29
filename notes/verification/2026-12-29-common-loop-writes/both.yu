@@ -1,0 +1,12 @@
+my run n =
+    my $out:array int = [..(0..<n)]
+    my saved = $out
+    my $count = 0
+    for i in 7..<(n+1):
+        if i == n: last
+        if builtin::int_mod i 2 == 0: &out[i] = i+1
+        else: &out[i] = 0-i
+        &count += 1
+    say: ($count, $out[6], $out[7], $out[n-1], saved[n-1])
+run 33011
+run 33018

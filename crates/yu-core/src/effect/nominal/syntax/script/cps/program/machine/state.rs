@@ -46,6 +46,49 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         Ok(())
     }
 
+    // ListCell.retire. Both operands have already been evaluated.
+    // Look up the *current* cell, not the source of either operand.
+    // It and its reference must survive the impending register write.
+    fn list_target(&self, dst: u32) -> Option<usize> {
+        let &Instr::Store(r, Src::Local(result), path) = self.p.code.get(self.pc)? else {
+            return None;
+        };
+        if self.debugging || result != dst || !self.p.updates.get(path as usize)?.is_empty() {
+            return None;
+        }
+        match r {
+            Src::Local(i) if i < dst => (),
+            Src::Up(_) if dst > 0 => (),
+            Src::Global(_) => (),
+            _ => return None,
+        }
+        let i = self.cell(r).ok()?;
+        (i < self.base + dst as usize && self.regs[i].is_list()).then_some(i)
+    }
+
+    pub(super) fn append_lists(&mut self, dst: u32, left: V, right: V) -> Run<()> {
+        let target = self.list_target(dst);
+        if let Some(i) = target {
+            // Only dead temporaries and the value about to be replaced
+            // lose ownership. Slices, aliases and frozen resumptions
+            // still participate in the normal Rc::get_mut checks.
+            self.regs.truncate(self.base + dst as usize);
+            self.regs[i] = V::Unit;
+        }
+        if TRACE {
+            self.count_append(&left, &right)?;
+        }
+        let result = left.append(right)?;
+        if let Some(i) = target {
+            // A list is never a numeric widening target. Publish both
+            // locations before the next dispatch, including after Store.
+            self.regs[i] = result.clone();
+            self.pc += 1;
+        }
+        self.write(dst, result);
+        Ok(())
+    }
+
     pub(super) fn patch(&self, mut root: V, value: V, path: u32) -> Run<V> {
         let steps = &self.p.updates[path as usize];
         let mut slot = &mut root;

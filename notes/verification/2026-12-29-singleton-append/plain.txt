@@ -1,0 +1,17 @@
+prepared-generate-16  0.004 (0.004–0.006) → 0.003 (0.003–0.011)  -22.34%  paired -0.001 ms  shorter 15/16  resampled [-24.29, -21.73]%
+prepared-generate-256  0.061 (0.052–0.080) → 0.043 (0.038–0.054)  -29.48%  paired -0.018 ms  shorter 16/16  resampled [-34.22, -21.78]%
+prepared-generate-4096  0.828 (0.810–0.889) → 0.622 (0.603–0.653)  -24.88%  paired -0.210 ms  shorter 16/16  resampled [-27.01, -24.54]%
+prepared-generate-10000  2.123 (2.005–2.330) → 1.527 (1.468–1.623)  -28.10%  paired -0.591 ms  shorter 16/16  resampled [-29.01, -26.49]%
+prepared-split-16  0.002 (0.002–0.003) → 0.002 (0.002–0.003)  -14.55%  paired -0.000 ms  shorter 15/16  resampled [-16.99, -13.22]%
+prepared-split-256  0.037 (0.033–0.055) → 0.027 (0.026–0.028)  -28.72%  paired -0.009 ms  shorter 16/16  resampled [-30.35, -22.62]%
+prepared-split-4096  0.535 (0.510–0.590) → 0.423 (0.406–0.448)  -20.78%  paired -0.112 ms  shorter 16/16  resampled [-22.47, -19.47]%
+prepared-split-10000  1.428 (1.283–2.130) → 1.080 (1.023–1.571)  -24.40%  paired -0.370 ms  shorter 16/16  resampled [-35.55, -21.06]%
+prepared-merge-16  0.006 (0.006–0.008) → 0.005 (0.005–0.006)  -14.61%  paired -0.001 ms  shorter 16/16  resampled [-16.45, -14.07]%
+prepared-merge-256  0.103 (0.093–0.133) → 0.087 (0.079–0.183)  -15.39%  paired -0.018 ms  shorter 14/16  resampled [-20.85, -7.22]%
+prepared-merge-4096  1.913 (1.517–2.448) → 1.415 (1.242–1.944)  -26.06%  paired -0.395 ms  shorter 16/16  resampled [-27.84, -17.56]%
+prepared-merge-10000  3.776 (3.595–5.028) → 3.254 (3.063–4.052)  -13.84%  paired -0.547 ms  shorter 16/16  resampled [-17.58, -11.28]%
+prepared-all-16  0.043 (0.042–0.049) → 0.040 (0.039–0.047)  -7.54%  paired -0.003 ms  shorter 15/16  resampled [-8.21, -6.60]%
+prepared-all-256  1.078 (1.035–1.132) → 0.945 (0.921–0.983)  -12.35%  paired -0.130 ms  shorter 16/16  resampled [-14.49, -10.81]%
+prepared-all-4096  25.810 (24.404–32.704) → 22.322 (21.274–26.123)  -13.51%  paired -3.459 ms  shorter 16/16  resampled [-15.09, -5.20]%
+prepared-all-10000  67.341 (65.013–82.559) → 58.899 (56.250–70.885)  -12.54%  paired -8.799 ms  shorter 16/16  resampled [-14.38, -5.31]%
+prepared-sort-4096  24.696 (23.129–34.120) → 21.806 (20.057–24.682)  -11.70%  paired -3.230 ms  shorter 16/16  resampled [-18.39, -9.26]%
