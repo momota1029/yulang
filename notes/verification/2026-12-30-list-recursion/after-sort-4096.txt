@@ -1,0 +1,25 @@
+    31.64%  [.] <Machine<false>>::run::<execute<false>::{closure#0}>
+    29.95%  [.] <lanes::paired::Plan>::append
+     5.16%  [.] <batch::Source>::word
+     3.31%  [.] <lanes::paired::divide::Tree>::visit
+     3.16%  [.] <Machine<false>>::number_operand
+     2.31%  [.] <alloc::vec::Vec<value::V> as alloc::vec::spec_extend::SpecExtend<value::V, core::array::iter::IntoIter<value::V, 3
+     2.16%  [.] <isize as core::fmt::Display>::fmt
+     2.16%  [.] <Machine<false>>::consume
+     2.08%  [.] <value::V>::render
+     1.92%  [.] core::ptr::drop_glue::<value::V>
+     1.77%  [.] __memmove_avx_unaligned_erms
+     1.54%  [.] <value::V as core::clone::Clone>::clone
+     1.15%  [.] <alloc::vec::Vec<value::V>>::truncate
+     1.00%  [.] core::ptr::drop_glue::<value::V>
+     0.85%  [.] <core::fmt::Formatter>::pad_integral
+     0.85%  [.] <value::Elements>::add
+     0.77%  [.] core::ptr::drop_glue::<value::V>
+     0.69%  [.] <alloc::collections::vec_deque::VecDeque<value::V>>::push_back_mut
+     0.69%  [.] <value::Sequence>::get
+     0.69%  [.] _int_malloc
+     0.62%  [.] <core::fmt::Formatter>::pad_integral::write_prefix
+     0.62%  [.] core::fmt::write
+     0.38%  [.] <alloc::string::String as core::fmt::Write>::write_str
+     0.38%  [.] <lanes::paired::Cache>::divide
+     0.38%  [.] <value::packed::Packed>::get
