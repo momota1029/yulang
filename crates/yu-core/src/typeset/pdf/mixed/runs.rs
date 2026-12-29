@@ -18,6 +18,9 @@ pub(super) enum Content {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Run {
     pub points: Option<super::FontPoints>,
+    // Preserve the difference between a typewriter word and a path even
+    // when the two share the same font, size and color.
+    pub typewriter: bool,
     pub start: usize,
     pub face: usize,
     pub size: Option<f32>,
@@ -25,6 +28,35 @@ pub(super) struct Run {
 }
 
 impl Paragraph {
+    /// Keep newly appended words in an ordinary typewriter face together.
+    /// Font fallback and script sizing may already have split this span.
+    pub fn typewriter_from(&mut self, start: usize) {
+        if start >= self.text.len() || !self.text.is_char_boundary(start) {
+            return;
+        }
+        let Some(mut first) = self
+            .runs
+            .partition_point(|r| r.start <= start)
+            .checked_sub(1)
+        else {
+            return;
+        };
+        if self.runs[first..]
+            .iter()
+            .any(|r| r.content != Content::Text)
+        {
+            return;
+        }
+        let run = self.runs[first];
+        if run.start < start {
+            first += 1;
+            self.runs.insert(first, Run { start, ..run });
+        }
+        for r in &mut self.runs[first..] {
+            r.typewriter = true;
+        }
+    }
+
     /// A reference name with an automatically changed initial has a TeX
     /// group around that letter. Keep the bytes and link range intact, but
     /// prevent ligatures and kerning across the two group boundaries.
@@ -249,6 +281,32 @@ pub(super) fn continues_word(text: &str, next: usize) -> bool {
         .and_then(|s| s.chars().next_back())
         .is_some_and(|c| c.is_alphanumeric() || c == '\u{fffc}')
         && tail.starts_with(char::is_alphanumeric)
+}
+
+#[test]
+fn typewriter_does_not_change_adjacent_code_or_fallback_faces() {
+    let mut p = Paragraph::default();
+    p.styled_text("example/", 10, None);
+    let start = p.byte_len();
+    p.styled_text("λ:a-only", 10, None);
+    p.typewriter_from(start);
+    p.styled_text("/more", 10, None);
+    p.fallback_faces(|face, text| if text == "λ" { 9 } else { face });
+    let runs: Vec<_> = p
+        .runs
+        .iter()
+        .map(|r| (r.start, r.face, r.typewriter))
+        .collect();
+    assert_eq!(
+        runs,
+        [
+            (0, 10, false),
+            (8, 9, true),
+            (10, 10, true),
+            (17, 10, false)
+        ]
+    );
+    assert_eq!(p.plain_text(), "example/λ:a-only/more");
 }
 
 #[test]

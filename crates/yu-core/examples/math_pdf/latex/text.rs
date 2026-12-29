@@ -102,9 +102,17 @@ pub(super) fn code(text: &str) -> Tex {
 }
 
 pub(super) fn typewriter(text: &str) -> Tex {
+    typewriter_text(text, true)
+}
+
+pub(super) fn fixed_typewriter(text: &str) -> Tex {
+    typewriter_text(text, false)
+}
+
+fn typewriter_text(text: &str, allow_breaks: bool) -> Tex {
     let mut out = String::from(r"\texttt{");
     for word in text.split_inclusive(char::is_whitespace) {
-        let long = word.len() >= 32 && word.is_ascii();
+        let long = allow_breaks && word.len() >= 32 && word.is_ascii();
         let mut start = 0;
         for (i, c) in word.char_indices() {
             let at = i + c.len_utf8();
@@ -127,6 +135,21 @@ pub(super) fn typewriter(text: &str) -> Tex {
     }
     out.push('}');
     Ok(out)
+}
+
+#[test]
+fn typewriter_and_url_breaks_are_independent() {
+    let name = "sec:auxiliary-claim";
+    assert_eq!(code(name).unwrap(), r"\nolinkurl{sec:auxiliary-claim}");
+    assert_eq!(
+        fixed_typewriter(name).unwrap(),
+        r"\texttt{sec:auxiliary-claim}"
+    );
+    let path = "path/to/revision_2026--A/another-document.tex";
+    assert_eq!(
+        fixed_typewriter(path).unwrap(),
+        r"\texttt{path/to/revision\_2026-{}-A/another-document.tex}"
+    );
 }
 
 #[test]

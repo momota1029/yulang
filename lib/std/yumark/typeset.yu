@@ -1015,9 +1015,14 @@ my math_gap(f: metrics, level: int, left, right) =
     else: gap
 // fontmath.ltx builds these relations from two pieces with a -3mu join.
 // Retain one editable symbol and one relation for inter-atom spacing.
+my arrow_piece(f: metrics, level: int, s: str) =
+    my b = token f level "mo" s
+    // \relbar is \smash- because the minus inherits the height of +.
+    // Keep its ink and advance, but only the arrowhead sets the limits.
+    if s == "−": box {id:b.id,width:b.width,up:0,down:0,slot:b.slot} else: b
 my joined_arrow(f: metrics, level: int, a: str, b: str) =
-    my left = token f level "mo" a
-    my right = token f level "mo" b
+    my left = arrow_piece f level a
+    my right = arrow_piece f level b
     my pt = tex_points f.design: maximum 0: level-1
     my overlap = std::int::div(scaled (em_at f level) (tex_quad pt) + 3, 6)
     beside left (0-overlap) right
@@ -4197,7 +4202,9 @@ my write_part(english: bool, body_em: int, part: span, scales: (int,int,str), bl
     // A bare address exports as a typeset URL. A link with the
     // author's own caption keeps the caption's face.
     my address = part.target.family == "web-url" and part.content == part.target.name
-    if not web and part.kind == "text" and (part.target.family == "literal" or address):
+    if not web and part.kind == "text" and part.target.family == "typewriter":
+        print_job::line: "style typewriter " + size.show
+    else if not web and part.kind == "text" and (part.target.family == "literal" or address):
         print_job::line: "style mono " + size.show
     else: print_job::line: "style " + xy slot size
     my linked_number = part.kind == "auto-ref" and part.target.family == "tex-plain-number" and not (part.target.name == "")

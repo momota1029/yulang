@@ -21,6 +21,7 @@ pub(super) struct Ams {
     options: Vec<String>,
     pub(super) japanese: Option<yu_core::typeset::pdf::mixed::book::ArticleJapanese>,
     pub(super) mathtools: bool,
+    pub(super) xurl: bool,
     pub(super) size: u8,
     margin: f64,
     leading: f64,
@@ -91,6 +92,10 @@ impl Ams {
             ["mathtools", rest @ ..] => (true, rest),
             _ => (false, options),
         };
+        let (xurl, options) = match options {
+            ["xurl", rest @ ..] => (true, rest),
+            _ => (false, options),
+        };
         let (lmodern, field) = match options {
             [] => (false, None),
             ["lmodern"] => (true, None),
@@ -153,6 +158,7 @@ impl Ams {
             options,
             japanese,
             mathtools,
+            xurl,
             size,
             margin,
             leading,

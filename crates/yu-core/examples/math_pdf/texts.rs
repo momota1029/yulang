@@ -654,6 +654,7 @@ pub(super) fn extended(commands: &str) -> bool {
                         | "article-part keywords"
                 )))
             || s.starts_with("style mono ")
+            || s.starts_with("style typewriter ")
             || s.starts_with("layout js-v1 ")
             || s.starts_with("layout slide-v1 ")
             || s.starts_with("layout beamer-v1 ")
@@ -796,6 +797,9 @@ mod tests {
         assert!(!super::english_article("language-start en\n"));
         assert!(!super::english_article("paragraph\ntext english-article\n"));
         assert!(super::extended("paragraph\nstyle mono 10\ntext path\n"));
+        assert!(super::extended(
+            "paragraph\nstyle typewriter 10\ntext path\n"
+        ));
         assert!(!super::extended("paragraph\ntext style mono 10\n"));
         assert!(super::extended("english-article\nmtext 3 700\n"));
         assert!(!super::extended("paragraph\ntext mtext 3 700\n"));

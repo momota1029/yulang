@@ -154,7 +154,7 @@ pub amsart({
     leading=0.0, indent=12, ragged_bottom=false, emergency_stretch=0.0,
     caption_indent=36.0, above_caption_skip=12.0, below_caption_skip=12.0,
     in_text_sep = -1.0, text_float_sep = -1.0, float_sep = -1.0,
-    mathtools=false, lmodern=false, microtype=false, protrusion = microtype, expansion = microtype
+    mathtools=false, xurl=false, lmodern=false, microtype=false, protrusion = microtype, expansion = microtype
 }, manuscript) =
     if not (equations == "document" or equations == "section"): builtin::abort "amsart equations must be document or section"
     if not (tags == "left" or tags == "right"): builtin::abort "amsart tags must be left or right"
@@ -204,7 +204,8 @@ pub amsart({
     my lengths = if captions == "": floats else if floats == "": captions else: captions+" "+floats
     my language = if japanese == "auto": lengths
         else: (if lengths == "": "" else: lengths+" ") + "japanese=" + japanese
-    my local = if not mathtools: language else if language == "": "mathtools" else: language+" mathtools"
+    my mathematics = if not mathtools: language else if language == "": "mathtools" else: language+" mathtools"
+    my local = if not xurl: mathematics else if mathematics == "": "xurl" else: mathematics+" xurl"
     my depth = if margin > 0.0: height-2.0*margin*mm else: (if a4: 632.0 else: 584.0)*pt
     my cols = nearest measure
     my rows = nearest depth

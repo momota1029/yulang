@@ -867,6 +867,51 @@ def check_accent_styles(root, yulang, size, lmodern):
             raise ValueError(f"Missing \\{command} in returned article")
 
 
+def check_long_arrow_limits(root, yulang):
+    # \relbar uses a smashed minus. Its taller plus-sign metrics must not
+    # lift an overscript or add lineskip after the preceding text line.
+    yu = YUMARK[:YUMARK.index(r"\title")].replace(
+        "std::mark::ams::*", "std::mark::ams::article::*\nuse std::mark::ams::math::*").replace(
+        "write_article manuscript::get()", "amsart(manuscript::get())")
+    tex = TEX[:TEX.index(r"\title")] + "\\begin{document}\n"
+    text = ("A preliminary observation on the sequence of probability measures. "
+            "For every test function we have $ X R Y $ and $ Y L X $. "
+            "The conclusion holds at each point of continuity.")
+    tex += text.replace(" R ", r" \overset{\mathrm P}{\longrightarrow} ").replace(
+        " L ", r" \overset{\mathrm d}{\longleftarrow} ") + "\n\\end{document}\n"
+    yu += text.replace(" R ", ' overset("P",arrow.r.long) ').replace(
+        " L ", ' overset("d",arrow.l.long) ')
+    source, _, _ = roundtrip_positions(root, yulang, tex, yu, 125)
+    if r"\longrightarrow" not in source or r"\longleftarrow" not in source:
+        raise ValueError("Lost the annotated long arrows in returned TeX")
+
+
+def check_typewriter_words(root, yulang):
+    # Keep a texttt identifier whole even when \nolinkurl could put the
+    # prefix on the preceding line. Both forms may occur in one paragraph.
+    yu = YUMARK[:YUMARK.index(r"\title")].replace(
+        "std::mark::ams::*", "std::mark::ams::article::*\nuse std::mark::print::*").replace(
+        "write_article manuscript::get()", "amsart(size=11, manuscript::get())")
+    tex = TEX[:TEX.index(r"\title")].replace("10pt", "11pt")
+    text = ("The arguments in the preceding sections use a second assertion in "
+            "TOOL and then establish the particular case of CLAIM. "
+            "Keep the previous assertion in mind for the following example.")
+    name = "sec:auxiliary-claim"
+    yu += text.replace("TOOL", rf'\typewriter("{name}")').replace("CLAIM", rf'\code("{name}")')
+    tex += "\\usepackage{hyperref}\n\\begin{document}\n"
+    tex += text.replace("TOOL", rf"\texttt{{{name}}}").replace("CLAIM", rf"\nolinkurl{{{name}}}")
+    tex += "\n\\end{document}\n"
+    for extended in (False, True):
+        reference = tex.replace("{hyperref}", "{hyperref,xurl}") if extended else tex
+        article = yu.replace("amsart(", "amsart(xurl=true, ") if extended else yu
+        source, _, _ = roundtrip_positions(root, yulang, reference, article, 150)
+        if (r"\usepackage{xurl}" in source) != extended:
+            raise ValueError("Unexpected URL break policy in returned article")
+        for command in ("texttt", "nolinkurl"):
+            if rf"\{command}{{{name}}}" not in source:
+                raise ValueError("Missing typewriter form " + command)
+
+
 def check_text_accents(root, yulang):
     # The accents should not change the design sizes of the surrounding
     # lines. Exercise uppercasing in the running title as well as prose.
@@ -2765,7 +2810,8 @@ if __name__ == "__main__":
         for case in (check_starred_labels, check_appendix_contents, check_numeric_bibliography,
                      check_citation_brackets,
                      check_tjm, check_address, check_proof_fill, check_statement_color,
-                     check_accented_operators, check_text_accents, check_scripted_fences,
+                     check_accented_operators, check_text_accents, check_typewriter_words,
+                     check_scripted_fences, check_long_arrow_limits,
                      check_paragraph_table, check_table_row_alignment, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_lower_arrows,

@@ -261,6 +261,8 @@ pub struct Paragraph {
     pub article_ink: bool,
     article_japanese: Option<book::ArticleJapanese>,
     pub lmodern: bool,
+    /// Extend the URL alphabet and add stretch in qualified names.
+    pub xurl: bool,
     pub article_skip: ArticleSkip,
     /// Includes all paragraphs and displays of the boxed AMS abstract.
     article_summary: bool,
@@ -555,6 +557,7 @@ impl Paragraph {
         }
         if !self.runs.last().is_some_and(|r| {
             matches!(r.content, Content::Text)
+                && !r.typewriter
                 && r.face == face
                 && r.size == size
                 && r.points == self.font_points
@@ -564,6 +567,7 @@ impl Paragraph {
                 start: self.text.len(),
                 face,
                 size,
+                typewriter: false,
                 content: Content::Text,
             });
         }
@@ -675,6 +679,7 @@ impl Paragraph {
             start,
             face,
             size,
+            typewriter: false,
             content: Content::Page(self.slots.len()),
         });
         self.text.push('\u{fffc}');
@@ -696,6 +701,7 @@ impl Paragraph {
             start: self.text.len(),
             face: 0,
             size,
+            typewriter: false,
             content: Content::Object(object),
         });
         self.text.push('\u{fffc}');
@@ -711,6 +717,7 @@ impl Paragraph {
             start: 0,
             face,
             size,
+            typewriter: false,
             content: Content::Grid,
         });
         p.text.push('\u{fffc}');

@@ -68,6 +68,7 @@ impl Paragraph {
             start: self.text.len(),
             face: 0,
             size,
+            typewriter: false,
             content: Content::Glue(self.glues.len()),
         });
         self.glues.push(glue);

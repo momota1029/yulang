@@ -47,12 +47,35 @@ impl Typewriter {
     }
 }
 
+// url.sty puts the token in math mode. xurl additionally gives letters
+// and numbers the binary class. TeX demotes a binary after a binary,
+// relation or opening atom, before a relation and at either end.
+fn breaks(token: &str, extended: bool) -> impl Iterator<Item = (u8, bool, bool)> + '_ {
+    let mut prev = false;
+    token.bytes().enumerate().map(move |(i, c)| {
+        if !extended {
+            return (c, matches!(c, b'/' | b'_' | b'.' | b':' | b','), false);
+        }
+        let next = token.as_bytes().get(i + 1);
+        let cut = c == b':'
+            || (i > 0
+                && !prev
+                && token.as_bytes()[i - 1] != b'['
+                && !matches!(next, None | Some(b':'))
+                && (c.is_ascii_alphanumeric() || b"/_.,+]".contains(&c)));
+        let space = prev || cut;
+        prev = cut;
+        (c, cut, space)
+    })
+}
+
 pub(super) fn extend(
     p: &Paragraph,
     g: &Glyphs,
     points: &mut Vec<Boundary>,
     metrics: &mut [Metric],
     scale: f32,
+    em: &impl Fn(usize) -> f64,
 ) {
     let Some(mono) = p.composition.mono else {
         return;
@@ -63,7 +86,10 @@ pub(super) fn extend(
     let mut extra = vec![];
     let mut adjusted = false;
     for (i, run) in p.runs.iter().enumerate() {
-        if !matches!(run.content, Content::Text) || mono.resize(run.face, 10.).is_none() {
+        if run.typewriter
+            || !matches!(run.content, Content::Text)
+            || mono.resize(run.face, 10.).is_none()
+        {
             continue;
         }
         let end = p.runs.get(i + 1).map_or(p.text.len(), |next| next.start);
@@ -71,11 +97,18 @@ pub(super) fn extend(
         let Some(token) = Typewriter::identifier(content) else {
             continue;
         };
-        for (pos, c) in token.bytes().enumerate() {
-            if !matches!(c, b'/' | b'_' | b'.' | b':' | b',' | b'-')
-                || pos == 0
-                || pos + 1 == token.len()
+        for (pos, (c, cut, stretch)) in breaks(token, p.xurl).enumerate() {
+            if stretch
+                && pos > 0
+                && let Some(at) = g.boundary(run.start + pos)
+                && at > 0
+                && at <= metrics.len()
             {
+                // \Urlmuskip is zero plus one mu in xurl.
+                metrics[at - 1].after.stretch += em(at - 1) / 18.;
+                adjusted = true;
+            }
+            if (!cut && !matches!(c, b'-' | b',')) || pos == 0 || pos + 1 == token.len() {
                 continue;
             }
             let byte = run.start + pos + 1;
@@ -86,10 +119,12 @@ pub(super) fn extend(
                 // url.sty assigns relation and binary-operator penalties
                 // to punctuation. A hyphen belongs to the path itself.
                 // Keep its existing break only as an overflow fallback.
-                let penalty = match c {
-                    b':' => 500.,
-                    b'-' => 10_000.,
-                    _ => 700.,
+                let penalty = if !cut {
+                    10_000.
+                } else if c == b':' {
+                    500.
+                } else {
+                    700.
                 };
                 metrics[at].penalty = metrics[at].penalty.max(penalty * penalty);
                 // \set@mathnolig appends an empty subscript to chars
@@ -98,7 +133,9 @@ pub(super) fn extend(
                     metrics[at - 1].after.width += f64::from(0.5 * super::super::PT / scale);
                     adjusted = true;
                 }
-                extra.push((byte, at, c));
+                if cut || c == b'-' {
+                    extra.push((byte, at, c));
+                }
             }
         }
     }
@@ -129,6 +166,20 @@ pub(super) fn extend(
         merged.push(point);
     }
     *points = merged;
+}
+
+#[test]
+fn extended_url_spacing_follows_the_math_classes() {
+    let points = breaks("ab:cd-ef_g.h", true).collect::<Vec<_>>();
+    let at = |cut: bool| {
+        points
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &(_, c, s))| (if cut { c } else { s }).then_some(i))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(at(true), [2, 4, 6, 8, 10]);
+    assert_eq!(at(false), (2..12).collect::<Vec<_>>());
 }
 
 #[test]

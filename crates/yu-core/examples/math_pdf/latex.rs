@@ -745,6 +745,7 @@ fn inline_fragment(
         // A URL split at a measured line boundary still points to the
         // complete address. Only the label is a typewriter fragment.
         "text" if split_address => text::typewriter(data)?,
+        "text" if s.family == "typewriter" => text::fixed_typewriter(data)?,
         // A quoted line of typewriter text has the same pitch and
         // advances as \ttfamily, including punctuation in a file name.
         // OT1 \_ builds a narrow rule instead of a full-width character.
@@ -2623,7 +2624,12 @@ impl Paper {
                 writeln!(out, r"\setcounter{{secnumdepth}}{{{depth}}}").unwrap();
             }
         }
-        if document.contains(r"\nolinkurl{") {
+        // AMS identifier widths follow url.sty, as loaded by hyperref.
+        // xurl adds stretch between letters on the line,
+        // even in a short identifier that never needs a discretionary.
+        if self.structure.ams.as_ref().is_some_and(|a| a.xurl) {
+            out.push_str("\\usepackage{xurl}\n");
+        } else if self.structure.ams.is_none() && document.contains(r"\nolinkurl{") {
             out.push_str("\\IfFileExists{xurl.sty}{\\usepackage{xurl}}{}\n");
         }
         if document.contains(r"\begin{multicols}") {

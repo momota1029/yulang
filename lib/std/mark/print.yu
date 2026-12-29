@@ -167,6 +167,10 @@ pub graphic({width=100.0, points=0.0, height=0.0, height_percent=0.0}, name: str
 pub code({size=0},s: str) =
     my face = if size == 0: current() else: change current() {size:size,}
     phrase {items:[span {font:face,kind:"text",content:s,target:cite "literal" ""}],}
+// Ordinary typewriter text keeps words intact. A qualified name in a
+// \texttt argument has no URL breaks at colons, slashes or hyphens.
+pub typewriter(s: str) =
+    phrase {items:[span {font:current(),kind:"text",content:s,target:cite "typewriter" ""}],}
 // Tab stops start at the code margin, independently of the line number.
 // Only expand the visual line. The listing sent to LaTeX keeps its tabs.
 my code_columns(line: str, stop: int) =

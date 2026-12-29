@@ -308,6 +308,7 @@ impl Scene {
         let mut paragraphs = Vec::<Paragraph>::new();
         let mut bookmarks = bookmarks::Bookmarks::default();
         let mut ams_japanese = None;
+        let mut xurl = false;
         let mut open = false;
         let mut link = None;
         let mut lists = list::Lists::default();
@@ -338,6 +339,7 @@ impl Scene {
         let mut block = Block::default();
         let mut auto = true;
         let mut face = 0;
+        let mut typewriter = false;
         let mut size = None;
         let mut point_fonts = FontSizes::default();
         let mut display_group = None;
@@ -475,6 +477,8 @@ impl Scene {
                         yu_core::typeset::pdf::mixed::book::ArticleJapanese::parse(name)
                             .map_err(fail)?,
                     );
+                } else if role == "xurl" {
+                    xurl = true;
                 } else if role == "heading-end" {
                     bookmarks.whole(&paragraphs);
                 } else if role == "italic-correction" {
@@ -886,7 +890,8 @@ impl Scene {
                 };
                 let effective = point_fonts.current().map_or(design, |s| s.size);
                 size = Some(effective);
-                face = if name == "mono" {
+                typewriter = name == "typewriter";
+                face = if name == "mono" || typewriter {
                     // Older font bundles and custom body pairs still render
                     // the literal with their ordinary face.
                     fonts.mono.map_or(0, |m| m.at(effective))
@@ -1387,12 +1392,17 @@ impl Scene {
                     .filter(|_| open)
                     .ok_or_else(|| fail("text outside paragraph"))?;
                 p.set_ink(ink);
+                let start = p.byte_len();
                 if let Some(class) = &article {
+                    p.xurl = xurl;
                     class.text(p, text, face, size, None);
                 } else if let Some(ref extra) = fallback {
                     extra.text(p, text, face, size);
                 } else {
                     p.styled_text(text, face, size);
+                }
+                if typewriter {
+                    p.typewriter_from(start);
                 }
                 literal = Some(text);
             } else if line == "newline" {

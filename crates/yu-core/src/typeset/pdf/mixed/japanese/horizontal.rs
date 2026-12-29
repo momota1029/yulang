@@ -1184,6 +1184,22 @@ pub(in super::super) fn layout(
             continue;
         }
         let visible = g.boundary(piece.visible)?;
+        // A printed hyphen in a typewriter label is not discretionary.
+        // Preserve hard breaks, spaces and boundaries between different
+        // scripts. URL-style punctuation breaks are handled separately.
+        if !piece.hard
+            && piece.visible == piece.end
+            && visible > 0
+            && visible < owners.len()
+            && piece.end > 0
+            && piece.end < p.text.len()
+            && p.runs[owners[visible - 1]].typewriter
+            && p.runs[owners[visible]].typewriter
+            && p.text.as_bytes()[piece.end - 1].is_ascii_graphic()
+            && p.text.as_bytes()[piece.end].is_ascii_graphic()
+        {
+            continue;
+        }
         // xeCJK cancels the space to the right of a full-width mark
         // exactly at a line break. Inside the line it keeps that glue.
         let trim = if p.composition.xe
@@ -1221,7 +1237,7 @@ pub(in super::super) fn layout(
         });
     }
     if article {
-        identifiers::extend(p, g, &mut points, &mut metrics, scale);
+        identifiers::extend(p, g, &mut points, &mut metrics, scale, &em);
     }
     // Both margins and the sheet's outer width were rounded down for
     // the integral placement grid. Use the original measure for breaks.

@@ -2192,6 +2192,7 @@ impl PageStyle {
                         face: 0,
                         size: Some(pt * quad),
                         points: r.points,
+                        typewriter: r.typewriter,
                         content: Content::Text,
                     });
                     last = None;
