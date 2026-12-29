@@ -1,0 +1,14 @@
+ 36.14% [.] <lanes::paired::words::Choice>::append - -
+ 11.53% [.] <isize as core::fmt::Display>::fmt - -
+ 11.21% [.] <value::V>::render - -
+ 8.72% [.] <lanes::paired::divide::Tree>::visit - -
+ 8.41% [.] lanes::paired::builder::run - -
+ 5.61% [.] __memmove_avx_unaligned_erms - -
+ 3.43% [.] <core::fmt::Formatter>::pad_integral::write_prefix - -
+ 3.12% [.] <core::fmt::Formatter>::pad_integral - -
+ 2.49% [.] <value::Sequence>::get - -
+ 2.18% [.] core::fmt::write - -
+ 1.56% [.] <alloc::string::String as core::fmt::Write>::write_str - -
+ 1.56% [.] <value::V>::at - -
+ 1.25% [.] core::ptr::drop_glue::<value::V> - -
+ 0.62% [.] __memcmp_avx2_movbe - -

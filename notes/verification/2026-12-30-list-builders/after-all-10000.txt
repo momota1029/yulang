@@ -1,0 +1,9 @@
+ 51.07% [.] <lanes::paired::words::Choice>::append - -
+ 14.27% [.] <lanes::paired::divide::Tree>::visit - -
+ 14.27% [.] <lanes::portable::Workspace>::run - -
+ 8.70% [.] lanes::paired::builder::run - -
+ 6.28% [.] __memmove_avx_unaligned_erms - -
+ 1.43% [.] lanes::portable::compute - -
+ 0.71% [.] _int_malloc - -
+ 0.43% [.] <Machine<false>>::run::<execute<false>::{closure#0}> - -
+ 0.43% [.] <lanes::paired::lower::Path>::trace - -
