@@ -854,18 +854,20 @@ pub(in super::super) fn layout(
         // The break before amsthm's end-of-proof box has penalty 9999.
         // Its stretch and the following rule box are a single suffix.
         // Cutting between them would put a detached square at the left.
-        let mut penalty = match run.content {
-            Content::Glue(k) if p.glues[k].keep => {
-                if i > 0
-                    && matches!(p.runs[owners[i - 1]].content,
-                    Content::Glue(n) if p.glues[n].keep && p.glues[n].stretch.limit.is_none())
-                {
-                    f64::INFINITY
-                } else {
-                    9_999. * 9_999.
-                }
-            }
-            _ => 0.,
+        // A jsclasses rule is another glue node. The AMS square
+        // is text, and U+FFFC admits a break on that side too.
+        let keep = matches!(run.content, Content::Glue(k) if p.glues[k].keep);
+        let mut penalty = if i > 0
+            && let Content::Glue(n) = p.runs[owners[i - 1]].content
+            && p.glues[n].keep
+            && p.glues[n].stretch.limit.is_none()
+            && (keep || (p.article_ink && p.glues[n].width > 0 && run.content == Content::Text))
+        {
+            f64::INFINITY
+        } else if keep {
+            9_999. * 9_999.
+        } else {
+            0.
         };
         let after_label = class == Open && item_start == Some(item.text_range.start);
         let mut before = if after_label && p.composition.xe {

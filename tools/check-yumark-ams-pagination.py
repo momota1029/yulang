@@ -864,6 +864,38 @@ def check_accent_styles(root, yulang, size, lmodern):
             raise ValueError(f"Missing \\{command} in returned article")
 
 
+def check_proof_fill(root, yulang):
+    # The final line fits with the square by shrinking the word spaces.
+    # A cut on the far side of the fill strands it at the left margin.
+    text = "The same estimate follows on the full interval. This proves the claimed bounds."
+    tex = TEX[:TEX.index(r"\title")] + r"""\begin{document}
+\begin{proof}
+We have
+\[ a=b. \]
+TEXT
+\end{proof}
+
+Here is the conclusion.
+\end{document}
+"""
+    yu = "use std::mark::ams::theorem::*\n" + YUMARK[:YUMARK.index(r"\title")] + r"""\proof:
+    We have
+
+    $$ a=b. $$
+
+    TEXT
+
+Here is the conclusion.
+"""
+    roundtrip_positions(root, yulang, tex.replace("TEXT", text), yu.replace("TEXT", text), 86)
+    ref = proof_marks(root, "ref.pdf")
+    for name in ("article.pdf", "returned.pdf"):
+        actual = proof_marks(root, name)
+        if (len(ref) != 1 or len(actual) != 1 or
+                max(abs(a - b) for a, b in zip(ref[0], actual[0])) > .2):
+            raise ValueError((name, ref, actual))
+
+
 def check_set_tag(root, yulang, right=False):
     # 337.53pt plus 13.99pt for the number and a 10.95pt quad exceeds
     # 360pt. The only shrinkable spaces are inside the two sets.
@@ -2378,7 +2410,7 @@ if __name__ == "__main__":
             with tempfile.TemporaryDirectory() as tmp:
                 check_fixed_fences(Path(tmp), Path(path).resolve(), size, lm, mt)
         for case in (check_starred_labels, check_appendix_contents, check_numeric_bibliography,
-                     check_tjm, check_address,
+                     check_tjm, check_address, check_proof_fill,
                      check_paragraph_table, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_lower_arrows, check_list_displays):
