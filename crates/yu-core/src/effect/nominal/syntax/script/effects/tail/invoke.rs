@@ -4,10 +4,17 @@
 use super::*;
 use crate::{effect::nominal::syntax::script::lists, recursive::branch::handlers::Call};
 
+#[cfg(test)]
+mod arguments;
+#[cfg(test)]
+mod packets;
+
 pub(super) struct Use {
     dest: usize,
     pc: usize,
     nested: bool,
+    #[cfg(test)]
+    arguments: Option<(usize, usize)>,
 }
 
 impl Driver<'_> {
@@ -51,6 +58,11 @@ impl Driver<'_> {
         let owner = frame.entry - 1;
         let between = self.effects.active[frame.active.len()..].to_vec();
         let nested = !between.is_empty();
+        #[cfg(test)]
+        let arguments = match params.first() {
+            Some((Data::Closure(i), _)) => Some((*i, self.cells.len())),
+            _ => None,
+        };
         let mut args = Vec::with_capacity(params.len());
         for (arg, to) in params {
             let from = match arg {
@@ -87,13 +99,17 @@ impl Driver<'_> {
             }
         }
         let port = match self.effects.tails[index].product_result.clone() {
-            Some(product) => product.port(self),
+            Some(product) => product.port(self, site)?,
             None => Port::Pending(self.pending(lists::center(&[]))),
         };
         let dest = port.slot().unwrap();
-        self.effects.tails[index]
-            .returns
-            .push(Use { dest, pc, nested });
+        self.effects.tails[index].returns.push(Use {
+            dest,
+            pc,
+            nested,
+            #[cfg(test)]
+            arguments,
+        });
         self.emit_control(Control::Invoke(Call {
             owner,
             args,
@@ -107,12 +123,13 @@ impl Driver<'_> {
 
     pub(super) fn finish_recursive(
         &mut self,
-        frame: Loop,
+        mut frame: Loop,
         result: Data,
         site: &Node,
     ) -> Check<Data> {
-        self.recursive_requests(&frame)?;
-        let out = if let Some(product) = frame.product_result {
+        #[cfg(test)]
+        let trace = (self.steps.len(), frame.returns.len());
+        let (out, keys) = if let Some(product) = frame.product_result.take() {
             product.pack(self, result, site)?
         } else {
             let out = self.port(result, site)?;
@@ -120,12 +137,13 @@ impl Driver<'_> {
             else {
                 return Err(unsupported(site));
             };
-            for call in frame.returns {
+            for call in &frame.returns {
                 self.same_layout(value, call.dest, site)?;
                 self.weak.ties.push((value, call.dest));
             }
-            out
+            (out, Vec::new())
         };
+        self.recursive_requests(&frame)?;
         let value = out.slot().unwrap();
         let owner = frame.entry - 1;
         self.emit_control(Control::Yield(owner));
@@ -148,7 +166,15 @@ impl Driver<'_> {
             clauses: Vec::new(),
         };
         self.steps[owner] = Step::Handler(Box::new(Control::Enter(code)));
-        self.open_result(out, None, site)
+        #[cfg(test)]
+        arguments::observe(self, &frame);
+        let mut value = self.open_result(out, None, site)?;
+        for key in keys.into_iter().rev() {
+            value = Data::Restricted(key, Rc::new(value));
+        }
+        #[cfg(test)]
+        packets::observe(self, trace, &value);
+        Ok(value)
     }
 
     fn recursive_requests(&mut self, frame: &Loop) -> Check<()> {

@@ -2,6 +2,9 @@
 //! instance. Shape closure selects the receiver before scalar solving.
 use super::*;
 
+#[cfg(test)]
+mod inputs;
+
 impl Graph {
     pub(in super::super) fn option_head(&self, head: &Head) -> bool {
         matches!(head.owner, Nominal::Enum(id) if self.option_owner == Some(id))
@@ -11,65 +14,118 @@ impl Graph {
     // lower bounds instead of ordinary edges. Reconnect just the ones
     // needed by an Eq demand, including indexed and nested arguments.
     // Other consumers retain the original directed union.
-    pub(super) fn equality_bounds(
-        &mut self,
-        shapes: &mut shape::Classes,
-        carriers: &[Option<Arithmetic>],
-    ) -> Option<()> {
-        if self.product_bounds.is_empty() {
-            return Some(());
+    pub(super) fn equality_bounds(&mut self, shapes: &mut shape::Classes) -> Option<bool> {
+        let alternatives = self
+            .defaults
+            .iter()
+            .filter(|c| !c.thunk && c.missing.is_none());
+        if self.product_bounds.is_empty() && alternatives.clone().next().is_none() {
+            return Some(true);
         }
-        let root = |i| shapes.representative(i);
+        // An occurrence of x in an equality needs the values flowing
+        // *to* x. A sibling branch can consume x while also receiving
+        // an unrelated list or option. Sharing x's skeleton with that
+        // join does not make the sibling supply the equality.
         let mut incoming = PortMap::<Vec<Id>>::default();
-        for &(source, target) in &self.pending {
-            if carriers[target] == Some(Arithmetic::Eq) {
-                incoming.entry(root(target)).or_default().push(root(source));
+        let mut structured = PortSet::default();
+        for (from, to) in alternatives.map(|c| (c.from, c.to)).chain(
+            self.product_bounds
+                .iter()
+                .flat_map(|(&to, inputs)| inputs.iter().map(move |&from| (from, to))),
+        ) {
+            if self.provided.contains(&from)
+                || self.enum_sites.get(&from) == Some(&true)
+                || self.list_sites.get(&from) == Some(&true)
+            {
+                structured.insert(to);
+            }
+        }
+        for (source, targets) in self
+            .directed_demands(self.pending.iter().copied())
+            .into_iter()
+            .enumerate()
+        {
+            for target in targets {
+                incoming.entry(target).or_default().push(source);
             }
         }
         for (source, key, item) in &self.elements {
             if key.as_ref().is_none_or(|k| k.declaration.is_none())
                 && let Some(child) = shapes.list(*source)
             {
-                incoming.entry(root(*item)).or_default().push(root(child));
+                incoming.entry(*item).or_default().push(child);
             }
-        }
-        let mut lower = PortMap::<Vec<Id>>::default();
-        for &id in self.product_bounds.keys() {
-            lower.entry(root(id)).or_default().push(id);
         }
         let start = self.pending.len();
         let mut todo: Vec<_> = self
             .operators
             .iter()
-            .filter_map(|&(id, _, op)| (op == Arithmetic::Eq).then_some(root(id)))
+            .filter_map(|&(id, _, op)| (op == Arithmetic::Eq).then_some(id))
             .collect();
+        #[cfg(test)]
+        let mut report = inputs::Report::start(self, &incoming, &todo, &structured);
         let mut seen = PortSet::default();
         while let Some(id) = todo.pop() {
             if !seen.insert(id) {
                 continue;
             }
-            if let Some(inputs) = incoming.remove(&id) {
-                todo.extend(inputs);
+            if let Some(inputs) = incoming.get(&id) {
+                todo.extend_from_slice(inputs);
             }
-            for target in lower.remove(&id).into_iter().flatten() {
-                if self.product_bounds[&target].iter().all(|&s| {
+            #[cfg(test)]
+            let first = todo.len();
+            if let Some(sources) = self.product_bounds.get(&id)
+                && sources.iter().all(|&s| {
                     shapes.list(s).is_some()
                         || shapes
                             .variant(s)
                             .is_some_and(|(h, _)| self.equality_head(h))
-                }) {
-                    for source in self.product_bounds.remove(&target)? {
-                        todo.push(root(source));
-                        self.flow(source, target);
-                    }
+                })
+            {
+                for source in self.product_bounds.remove(&id)? {
+                    todo.push(source);
+                    self.flow(source, id);
                 }
             }
-            self.equality_arguments(shapes, id, |child| todo.push(root(child)));
+            self.equality_arguments(shapes, id, |child| todo.push(child));
+            #[cfg(test)]
+            if let Some(report) = &mut report {
+                report.request(id, &todo[first..]);
+            }
+        }
+        // An Eq receiver needs one dictionary. A scalar and a
+        // collection may flow to the very same operand (x or [x]).
+        // Contradiction is already witnessed on the directed inputs,
+        // even if identifying their shapes would make a cyclic type.
+        todo.extend(structured.into_iter().filter(|i| seen.contains(i)));
+        #[cfg(test)]
+        if let Some(report) = &mut report {
+            report.select(&todo);
+        }
+        seen.clear();
+        while let Some(id) = todo.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if self.ports[id].lower != Bound::NEVER {
+                #[cfg(test)]
+                if let Some(report) = report {
+                    report.finish(true);
+                }
+                return Some(false);
+            }
+            if let Some(inputs) = incoming.remove(&id) {
+                todo.extend(inputs);
+            }
+        }
+        #[cfg(test)]
+        if let Some(report) = report {
+            report.finish(false);
         }
         if self.pending.len() > start {
             shapes.close_stream(self.pending.range(start..).copied(), &self.spreads)?;
         }
-        Some(())
+        Some(true)
     }
 
     // Use the declared prerequisites even when the comparison of a

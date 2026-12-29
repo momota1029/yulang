@@ -290,3 +290,89 @@ fn incompatible_fixed_centers_and_unrelated_constructors_are_rejected() {
         assert!(lib.compile_script(bad.into()).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn an_equality_operand_does_not_require_its_other_consumers_to_support_eq() {
+    for (alt, annotation, ty, result) in [
+        ("[3]", "", "int -> array (int | array int)", "([2], [[3]])"),
+        ("[n]", "", "int -> array (int | array int)", "([2], [[1]])"),
+        (
+            "just n",
+            ":list any",
+            "int -> list any",
+            "([2], [opt::just 1])",
+        ),
+    ] {
+        let src =
+            format!("pub select (n:int){annotation}=[if n==2: n else: {alt}]\n(select 2,select 1)");
+        check(&src, &[("select", ty)]);
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 128).unwrap(),
+            [result],
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn a_projection_supplies_every_branch_to_the_equality_operand() {
+    let lib = Prelude::standard().unwrap();
+    for access in ["a[0]", "r.x"] {
+        let bad = format!(
+            "pub h (b:bool) (n:int)=
+    my x=if b: n else: [3]
+    my a=[x]
+    my r={{x:x,}}
+    {access} == {access}
+42"
+        );
+        let err = lib.inspect_script(bad.clone().into()).err().expect(&bad);
+        assert!(
+            matches!(err.cause, Cause::InconsistentTypes),
+            "{bad}: {err:?}"
+        );
+        assert!(lib.compile_script(bad.clone().into()).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_mixed_receiver_needs_a_single_dictionary_even_before_the_first_call() {
+    let lib = Prelude::standard().unwrap();
+    for (alt, cmp) in [
+        ("[n]", "x == x"),
+        ("[n]", "x == [n]"),
+        ("[n]", "[x][0] == n"),
+        ("just n", "x.eq x"),
+        ("(n,n)", "r.x == r.x"),
+        ("{a:n,}", "same x"),
+    ] {
+        let bad = format!(
+            "pub h (b:bool) (n:int)=
+    my x=if b: n else: {alt}
+    my r={{x:x,}}
+    my same y=y==y
+    {cmp}
+42"
+        );
+        let error = lib.inspect_script(bad.clone().into()).err().expect(&bad);
+        assert!(
+            matches!(error.cause, Cause::InconsistentTypes),
+            "{bad}: {error:?}"
+        );
+        assert!(lib.compile_script(bad.clone().into()).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_neighboring_field_can_still_be_compared() {
+    let src = "pub h (b:bool) (n:int)=
+    my x=if b: n else: [n]
+    my r={x:x,n:n,ys:[n]}
+    r.ys[0] == r.n
+(h true 2,h false 3)";
+    check(src, &[("h", "bool -> int -> bool")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["(true, true)"]
+    );
+}

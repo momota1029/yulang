@@ -235,6 +235,12 @@ pub(super) enum Return {
         staging: Data,
     },
     Tree(Rc<Tree>),
+    // A call can capture its predecessor before the body has supplied
+    // the complete table. The seed names that table across activations.
+    Function {
+        seed: usize,
+        signature: rows::ReturnedSignature,
+    },
 }
 
 impl Driver<'_> {
@@ -247,7 +253,29 @@ impl Driver<'_> {
         if let Some(plan) = self.tree_result(f, local, site)? {
             return Ok(Some(plan));
         }
-        let Some(staging) = self.result_staging(f, local) else {
+        // A method scheme starts with the receiver, which is absent
+        // from the explicit parameter list.
+        let inputs = f.params.len() + usize::from(f.receiver.is_some());
+        if let Some(signature) = f.inferred.get().and_then(|s| s.returned_signature(inputs)) {
+            let seed = self.opaque(crate::recursive::branch::handlers::Kind::Closure);
+            self.effects.closures.insert(seed, Rc::new([]));
+            return Ok(Some(Return::Function { seed, signature }));
+        }
+        let staging = if f
+            .inferred
+            .get()
+            .is_some_and(|scheme| scheme.returns_any_list(inputs))
+        {
+            // RecursivePackets.least. Forwarding a previous return
+            // contributes no new recipes to the result table.
+            self.boxed_list_cell(
+                &Data::List(lists::Items::accumulator()),
+                rows::AnyPosition::Item,
+                site,
+            )?
+        } else if let Some(value) = self.result_staging(f, local) {
+            value
+        } else {
             return Ok(None);
         };
         let recipe = Rc::from([self.recipe(staging.clone(), site)?]);
@@ -321,42 +349,74 @@ impl Driver<'_> {
             }
             cursor = parent;
         }
+        let product = self.tuple_result(fields.len(), site)?;
+        self.effects.tails.last_mut().unwrap().product_result = Some(product);
+        Ok(())
+    }
+
+    pub(super) fn tuple_result(&mut self, width: usize, site: &Node) -> Check<Return> {
         let staging = Data::Tuple(
-            fields
-                .iter()
+            (0..width)
                 .map(|_| Data::Pending(self.pending(lists::center(&[]))))
                 .collect(),
         );
         let recipe = Rc::from([self.recipe(staging.clone(), site)?]);
-        self.effects.tails.last_mut().unwrap().product_result =
-            Some(Return::Product { recipe, staging });
-        Ok(())
+        Ok(Return::Product { recipe, staging })
     }
 }
 
 impl Return {
-    pub(super) fn port(&self, d: &mut Driver<'_>) -> Port {
-        let recipe = match self {
-            Self::Product { recipe, .. } => recipe,
-            Self::Tree(tree) => return tree.port(d),
-        };
+    pub(super) fn port(&self, d: &mut Driver<'_>, site: &Node) -> Check<Port> {
+        match self {
+            Self::Product { recipe, .. } => Ok(Self::product_port(d, recipe)),
+            Self::Tree(tree) => Ok(tree.port(d)),
+            Self::Function { seed, signature } => {
+                // Only a real recursive invocation can contribute new
+                // callers to the final set of returned closures.
+                d.effects.returns.open_function(*seed, *signature, site)?;
+                let slot = d.opaque(crate::recursive::branch::handlers::Kind::Closure);
+                d.effects.origins.insert(slot, *seed);
+                Ok(Port::Closure(slot))
+            }
+        }
+    }
+
+    fn product_port(d: &mut Driver<'_>, recipe: &Rc<[escape::Alternative]>) -> Port {
         let slot = d.opaque(crate::recursive::branch::handlers::Kind::Closure);
         d.effects.closures.insert(slot, recipe.clone());
         Port::Product(slot)
     }
 
-    pub(super) fn pack(self, d: &mut Driver<'_>, result: Data, site: &Node) -> Check<Port> {
+    pub(super) fn pack(
+        self,
+        d: &mut Driver<'_>,
+        result: Data,
+        site: &Node,
+    ) -> Check<(Port, Vec<usize>)> {
         use crate::recursive::branch::handlers::Closing;
         let (recipe, staging) = match &self {
             Self::Product { recipe, staging } => (recipe, staging),
-            Self::Tree(tree) => return tree.pack(d, result, site),
+            Self::Tree(tree) => return Ok((tree.pack(d, result, site)?, Vec::new())),
+            Self::Function { seed, .. } => {
+                let out = d.port(result, site)?;
+                let Port::Closure(slot) = out else {
+                    return Err(unsupported(site));
+                };
+                let root = d.effects.origin(slot);
+                let weak = d.complete_returns(*seed, root, site)?;
+                return Ok((out, weak));
+            }
         };
-        d.write(staging, result, site)?;
-        let port = self.port(d);
+        if let Data::Segments(parts) = staging {
+            d.write_boxed_list(parts, None, result, site)?;
+        } else {
+            d.write(staging, result, site)?;
+        }
+        let port = Self::product_port(d, recipe);
         d.emit_control(Control::Closing(Closing::Make {
             tag: recipe[0].tag,
             to: port.slot().unwrap(),
         }));
-        Ok(port)
+        Ok((port, Vec::new()))
     }
 }

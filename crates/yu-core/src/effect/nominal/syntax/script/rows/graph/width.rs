@@ -863,6 +863,18 @@ impl Graph {
         );
     }
 
+    pub(super) fn directed_demands(
+        &self,
+        edges: impl IntoIterator<Item = (Id, Id)>,
+    ) -> Vec<Vec<Id>> {
+        let mut after = vec![vec![]; self.ports.len()];
+        for (s, t) in edges {
+            after[s].push(t);
+        }
+        self.propagate_structured_demands(&mut after);
+        after
+    }
+
     // §4.7b. Relate product and arrow bounds even when the undirected shape
     // equations fail before align_products can visit their children.
     // Each new structured origin meets every outgoing edge, and a newly
@@ -1006,11 +1018,7 @@ impl Graph {
         {
             return None;
         }
-        let mut after = vec![vec![]; self.ports.len()];
-        for (s, t) in edges {
-            after[s].push(t);
-        }
-        self.propagate_structured_demands(&mut after);
+        let after = self.directed_demands(edges);
         #[derive(Clone, Copy, Eq, PartialEq, Hash)]
         enum Shape {
             Scalar,

@@ -281,7 +281,11 @@ impl Target<'_> {
                 let strict = Source {
                     items: None,
                     linked: None,
-                    flat: false,
+                    // RegisterCalls.linked_entries. A direct compilation
+                    // also has one lexical table if the checker did not
+                    // need nested scopes. The module pass rules out
+                    // shadowing and patterns before deferring a body.
+                    flat: source.linked.is_none(),
                     ..source
                 };
                 *out = Some(Program::compile(lib, root, strict, &facts, None));

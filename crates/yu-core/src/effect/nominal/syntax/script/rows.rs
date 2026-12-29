@@ -804,6 +804,12 @@ impl Bound {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct ReturnedSignature {
+    pub inputs: usize,
+    pub tuple: Option<usize>,
+}
+
 pub(super) enum PureResult {
     Scalar,
     ClosedNominal,
@@ -925,6 +931,31 @@ impl Scheme {
             }
             _ => None,
         }
+    }
+
+    pub(super) fn returned_signature(&self, arity: usize) -> Option<ReturnedSignature> {
+        let mut result = self.after_inputs(arity)?;
+        let mut inputs = 0;
+        while let Ty::Arrow(_, _, out) = result {
+            inputs += 1;
+            result = out;
+        }
+        if inputs == 0 {
+            return None;
+        }
+        let tuple = match result {
+            Ty::Product(fields, _)
+                if product::tuple(fields)
+                    && !fields.is_empty()
+                    && fields
+                        .values()
+                        .all(|t| matches!(t, Ty::Input(..) | Ty::Output(..) | Ty::List(..))) =>
+            {
+                Some(fields.len())
+            }
+            _ => None,
+        };
+        Some(ReturnedSignature { inputs, tuple })
     }
 
     fn after_inputs(&self, count: usize) -> Option<&Ty> {

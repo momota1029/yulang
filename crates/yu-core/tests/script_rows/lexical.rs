@@ -81,6 +81,33 @@ f (M {h:H {n:[7]}})";
 }
 
 #[test]
+fn a_checked_result_keeps_its_nominal_head_while_the_method_receiver_is_open() {
+    let src = r#"struct Matrix {rows:int} with:
+    our m.view = m
+my check(m:Matrix) =
+    if m.rows < 1: builtin::abort "empty"
+    m
+our count data =
+    my m = check data.view
+    my pick () = m.rows
+    pick()
+count (Matrix {rows:7})"#;
+    assert_eq!(compile(src).run(&mut Vec::new(), 64).unwrap(), ["7"]);
+    let nested = src.replace(
+        "my pick () = m.rows",
+        "my pick () = {my read () = m.rows; read()}",
+    );
+    assert_eq!(compile(&nested).run(&mut Vec::new(), 64).unwrap(), ["7"]);
+    let invalid = src.replace("pick () = m.rows", "pick () = if m.rows: 1 else: 0");
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(invalid.into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+}
+
+#[test]
 fn lifted_paths_to_declared_structures_keep_their_container_and_tuple_width() {
     let lib = Prelude::standard().unwrap();
     for (annotation, value, path, rendered) in [

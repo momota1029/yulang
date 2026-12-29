@@ -4,7 +4,7 @@
 use super::super::super::branch::condition::SavedGroup;
 use super::*;
 use crate::recursive::branch::handlers::Closing;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(super) struct Tables {
@@ -12,13 +12,15 @@ pub(super) struct Tables {
     // of a bare resume. Joins containing that slot inherit its additions.
     roots: HashMap<usize, usize>,
     pending: HashMap<usize, Family>,
-    linked: HashSet<usize>,
+    linked: HashMap<usize, usize>,
+    recursive: HashMap<usize, rows::ReturnedSignature>,
     expanding: Vec<(usize, Node)>,
 }
 
 #[derive(Default)]
 struct Family {
     aliases: Vec<usize>,
+    partials: Vec<usize>,
     calls: Vec<Call>,
     weak: Vec<usize>,
 }
@@ -35,6 +37,7 @@ struct Call {
     gate: usize,
     after: usize,
     output: Option<Port>,
+    deferred: bool,
     callee: Data,
     invoke: Invocation,
     env: Env,
@@ -54,6 +57,26 @@ impl Tables {
         Ok(())
     }
 
+    pub fn open_function(
+        &mut self,
+        seed: usize,
+        sig: rows::ReturnedSignature,
+        site: &Node,
+    ) -> Check<()> {
+        self.open(seed, site)?;
+        self.recursive.insert(seed, sig);
+        Ok(())
+    }
+
+    pub fn result_tuple(&self, root: usize, arity: usize) -> Option<usize> {
+        let info = self.recursive.get(&root)?;
+        if info.inputs == arity {
+            info.tuple
+        } else {
+            None
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.roots.is_empty()
     }
@@ -63,7 +86,11 @@ impl Tables {
     }
 
     pub fn linked(&self, root: usize) -> bool {
-        self.linked.contains(&root)
+        self.linked.contains_key(&root)
+    }
+
+    pub fn arity(&self, root: usize) -> usize {
+        self.linked.get(&root).copied().unwrap_or(1)
     }
 
     pub fn enter(&mut self, root: usize, site: &Node, recursive: bool) -> Check<bool> {
@@ -162,28 +189,64 @@ impl Driver<'_> {
         };
         let gate = self.steps.len();
         self.steps.push(Step::Jump(gate + 1));
-        let value = invoke.emit(self, from, env, callee, site)?;
-        // Both blocks write the same result register. Never read a slot
-        // initialized by the unselected block, even for a constant body.
-        let (output, result) = match value {
-            Data::Scalar(..) | Data::Inferred(..) | Data::Sequence(_) | Data::Pending(_) => {
-                let p = self.port(value, site)?;
-                let i = p.slot().ok_or_else(|| mismatch(site))?;
-                let out = self.copy_port(p, Expr::Read(i + 1));
-                self.steps.push(Step::Set {
-                    to: out.slot().unwrap(),
-                    from: i,
-                });
-                (Some(out), out.data(None))
+        let early = self
+            .effects
+            .returns
+            .recursive
+            .get(&root)
+            .copied()
+            .filter(|_| self.effects.closures[&root].is_empty());
+        let (output, result) = if let Some(sig) = early {
+            // The call occurs in the producer's body. Its targets are
+            // determined only after all return expressions are compiled.
+            let supplied = if matches!(&invoke, Invocation::C) {
+                apply::Arguments::read(site)?.items.len().max(1)
+            } else {
+                1
+            };
+            let out = if supplied < sig.inputs {
+                let slot = self.opaque(Kind::Closure);
+                self.effects.closures.insert(slot, Rc::new([]));
+                let tables = &mut self.effects.returns;
+                tables.roots.insert(slot, seed);
+                tables.recursive.insert(
+                    slot,
+                    rows::ReturnedSignature {
+                        inputs: sig.inputs - supplied,
+                        ..sig
+                    },
+                );
+                tables.pending.get_mut(&seed).unwrap().partials.push(slot);
+                Port::Closure(slot)
+            } else {
+                Port::Pending(self.pending(lists::center(&[])))
+            };
+            (Some(out), out.data(None))
+        } else {
+            let value = invoke.emit(self, from, env, callee, site)?;
+            // Both blocks write the same result register. Never read a slot
+            // initialized by the unselected block, even for a constant body.
+            match value {
+                Data::Scalar(..) | Data::Inferred(..) | Data::Sequence(_) | Data::Pending(_) => {
+                    let p = self.port(value, site)?;
+                    let i = p.slot().ok_or_else(|| mismatch(site))?;
+                    let out = self.copy_port(p, Expr::Read(i + 1));
+                    self.steps.push(Step::Set {
+                        to: out.slot().unwrap(),
+                        from: i,
+                    });
+                    (Some(out), out.data(None))
+                }
+                Data::Tuple(ref items) if items.is_empty() => (Some(Port::Unit), value),
+                _ => (None, value),
             }
-            Data::Tuple(ref items) if items.is_empty() => (Some(Port::Unit), value),
-            _ => (None, value),
         };
         let call = Call {
             from,
             gate,
             after: self.steps.len(),
             output,
+            deferred: early.is_some(),
             invoke,
             callee: callee.clone(),
             env: env.clone(),
@@ -206,6 +269,20 @@ impl Driver<'_> {
             .calls
             .push(call);
         Ok(result)
+    }
+
+    fn link_returns(&mut self, root: usize, complete: Rc<[escape::Alternative]>) {
+        // ReturnedArguments.saturated. These ordinary binders
+        // introduce no computation between strict arguments. A
+        // shorter alternative must run before the next argument.
+        let arity = complete
+            .iter()
+            .map(|arm| bindings::values::returned_width(&arm.body))
+            .min()
+            .unwrap_or(1)
+            .max(1);
+        self.effects.closures.insert(root, complete);
+        self.effects.returns.linked.insert(root, arity);
     }
 
     pub(super) fn complete_returns(
@@ -245,22 +322,37 @@ impl Driver<'_> {
                     .collect();
                 table.into_values().collect()
             };
-            self.effects.closures.insert(root, complete);
-            self.effects.returns.linked.insert(root);
+            self.link_returns(root, complete);
             extra.insert(root, added);
+        }
+        let skip = (!family.calls.is_empty() && self.effects.returns.recursive.contains_key(&seed))
+            .then(|| {
+                let pc = self.steps.len();
+                self.steps.push(Step::Jump(usize::MAX));
+                pc
+            });
+        // Consumers of an earlier partial see its completed table,
+        // in the order the calls were encountered in the body.
+        for slot in family.partials {
+            self.effects.returns.roots.remove(&slot);
         }
         for call in family.calls {
             let root = self.effects.origin(call.from);
-            if let Some(added) = extra.get(&root) {
-                self.additional_returns(added, call, site)?;
+            if call.deferred {
+                self.additional_returns(None, call, site)?;
+            } else if let Some(added) = extra.get(&root) {
+                self.additional_returns(Some(added), call, site)?;
             }
+        }
+        if let Some(skip) = skip {
+            self.patch(skip);
         }
         Ok(family.weak)
     }
 
     fn additional_returns(
         &mut self,
-        added: &[escape::Alternative],
+        added: Option<&[escape::Alternative]>,
         c: Call,
         site: &Node,
     ) -> Check<()> {
@@ -273,18 +365,24 @@ impl Driver<'_> {
         let Some(out) = c.output else {
             return Err(unsupported(&c.site));
         };
-        let route = Closing::Route {
-            from: c.from,
-            tags: added.iter().map(|v| v.tag).collect(),
-            target: self.steps.len(),
+        let slot = if let Some(added) = added {
+            let route = Closing::Route {
+                from: c.from,
+                tags: added.iter().map(|v| v.tag).collect(),
+                target: self.steps.len(),
+            };
+            self.steps[c.gate] = Step::Handler(Box::new(Control::Closing(route)));
+            let slot = self.opaque(Kind::Closure);
+            self.effects.closures.insert(slot, Rc::from(added));
+            self.steps.push(Step::Set {
+                to: slot,
+                from: c.from,
+            });
+            slot
+        } else {
+            self.patch(c.gate);
+            c.from
         };
-        self.steps[c.gate] = Step::Handler(Box::new(Control::Closing(route)));
-        let slot = self.opaque(Kind::Closure);
-        self.effects.closures.insert(slot, Rc::from(added));
-        self.steps.push(Step::Set {
-            to: slot,
-            from: c.from,
-        });
         let depth = std::mem::replace(&mut self.depth, c.depth);
         let region = self.region.replace(c.region);
         // Preserve condition lookup. A new request to a condition that
@@ -299,6 +397,11 @@ impl Driver<'_> {
         let actual = self.port(result?, &c.site)?;
         match (actual, out) {
             (Port::Unit, Port::Unit) | (Port::Never, _) => (),
+            (Port::Closure(from), Port::Closure(to)) if c.deferred => {
+                let arms = self.effects.closures[&self.effects.origin(from)].clone();
+                self.link_returns(to, arms);
+                self.steps.push(Step::Set { to, from });
+            }
             (
                 Port::Scalar(from, _) | Port::Sequence(from) | Port::Pending(from),
                 Port::Scalar(to, _) | Port::Sequence(to) | Port::Pending(to),

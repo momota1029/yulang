@@ -601,6 +601,7 @@ impl Data {
                 | Self::Fold(_)
                 | Self::Keyed(_, _)
                 | Self::Closure(_)
+                | Self::ReturnedArgs(..)
                 | Self::Resume(_)
                 | Self::Lambda(..)
                 | Self::Thunk(..)

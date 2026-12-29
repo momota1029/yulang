@@ -5,6 +5,13 @@ use super::*;
 
 mod centers;
 
+impl Scheme {
+    pub(in super::super::super) fn returns_any_list(&self, arity: usize) -> bool {
+        matches!(self.after_inputs(arity), Some(Ty::List(_, item, _, ListHead::Known(kind, _)))
+            if !kind.numeric() && matches!(item.as_ref(), Ty::Top))
+    }
+}
+
 impl ItemCenter {
     pub(in super::super::super) fn scalar_target(&self) -> Option<Base> {
         match self {

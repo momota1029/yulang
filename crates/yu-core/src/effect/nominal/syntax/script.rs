@@ -1803,6 +1803,8 @@ enum Data {
     Resume(Rc<effects::Resumption>),
     Queue(usize),
     Closure(usize),
+    // A strict prefix saved before dispatching a recursive result.
+    ReturnedArgs(usize, Rc<Vec<Data>>),
     Variant(usize, Option<Rc<effects::Visibility>>),
     // A value whose branches have different representations. The slot
     // keeps which branch ran. Only a use that treats every member on its

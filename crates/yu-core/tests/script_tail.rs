@@ -472,3 +472,179 @@ top(run(prog ()))"
         }
     }
 }
+
+#[test]
+fn recursive_any_rows_preserve_the_tags_of_both_calls() {
+    let src = r"my walk (n:int): list any = if n == 0: [] else:
+    walk (n-1) + [if n == 1: n else: (n,[n])] + walk (n-1)
+my xs=walk 2
+my ys=walk 1
+(xs,ys,walk 0,xs[1],xs.map (\x -> x))";
+    assert_eq!(
+        roots(src),
+        ["([1, (2, [2]), 1], [1], [], (2, [2]), [1, (2, [2]), 1])"]
+    );
+}
+
+#[test]
+fn a_forwarded_any_row_survives_a_list_pattern() {
+    let src = r"my walk (n:int): list any =
+    if n == 0: [0]
+    else:
+        my ys=walk(n-1)
+        case ys:
+            [v, .._] -> [v,just (n,n+1)]
+            _ -> []
+walk 3";
+    assert_eq!(roots(src), ["[0, opt::just (3, 4)]"]);
+
+    let bad = r"my walk (n:int): list any = if n == 0: [] else: walk(n-1)+[(n,n)]
+my xs=walk 2
+xs[0].0";
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .is_err()
+    );
+}
+
+#[test]
+fn recursive_any_rows_can_include_the_scalar_used_for_the_stop_test() {
+    let src = "my walk (n:int):list any =
+    if n==0: []
+    else: walk(n-1) + [if n==2: n else: [n]]
+walk 3";
+    assert_eq!(roots(src), ["[[1], 2, [3]]"]);
+}
+
+#[test]
+fn a_recursive_reader_returns_a_callable_at_each_depth() {
+    let src = r"my split_reader levels (xs:list float) =
+    if levels == 0:
+        \k t -> xs[k]+t
+    else:
+        my lower = split_reader (levels-1) xs
+        \k t -> lower k t
+my read = split_reader 2 [7.0]
+say: read 0 2.0
+my second=split_reader(3,[9.0,5.0])
+my first=second 0
+my last=second 1
+(first 2.0,last 2.0,first 5.0,read 0 1.0)";
+    let mut out = Vec::new();
+    let values = compile(src).run(&mut out, 128).unwrap();
+    assert_eq!(out, b"9.0\n");
+    assert_eq!(values.last().unwrap(), "(11.0, 7.0, 14.0, 8.0)");
+    let bad = format!("{src}\nlast \"bad\"");
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .is_err()
+    );
+}
+
+#[test]
+fn a_returned_function_moves_the_closure_and_arguments_together() {
+    let src = |n| {
+        format!(
+            r"my swap (n:int)=
+    if n==0: (\x -> \y -> (x,y))
+    else:
+        my lower=swap(n-1)
+        \x y -> lower y x
+my f=swap {n}
+f 4 7"
+        )
+    };
+    let even = compile(&src(200));
+    let odd = compile(&src(2001));
+    assert_eq!(even.control_words(), odd.control_words());
+    assert_eq!(even.run(&mut Vec::new(), 4096).unwrap(), ["(4, 7)"]);
+    assert_eq!(odd.run(&mut Vec::new(), 4096).unwrap(), ["(7, 4)"]);
+}
+
+#[test]
+fn a_recursive_body_can_call_its_predecessor_before_returning() {
+    let src = r"my f (n:int)=
+    if n==0: (\x -> x+1)
+    else:
+        my lower=f(n-1)
+        my a=lower n
+        my b=lower (n-1)
+        \x -> a+b+x
+my g=f 3
+(g 4, g 0)";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["(27, 23)"]
+    );
+}
+
+#[test]
+fn a_recursive_body_can_save_a_partial_application_for_the_next_closure() {
+    let src = r"my f (n:int)=
+    if n==0: (\x y z -> x+y-z)
+    else:
+        my lower=f(n-1)
+        my a=lower n
+        \x y z -> (a x z) - y
+my g=f 3
+g 4 3 2";
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["-9"]);
+}
+
+#[test]
+fn effects_in_supplied_arguments_happen_once_before_the_returned_body() {
+    let src = r"my f (n:int)=
+    if n==0: (\x y -> {say 0; x-y})
+    else:
+        my lower=f(n-1)
+        \x y -> {say n; lower y x}
+my h=f 3
+my p=h {say 101; 4}
+say 102
+say: p {say 103; 3}";
+    let mut out = Vec::new();
+    compile(src).run(&mut out, 128).unwrap();
+    assert_eq!(out, b"101\n102\n103\n3\n2\n1\n0\n-1\n");
+}
+
+#[test]
+fn a_call_before_the_table_is_complete_keeps_its_source_order() {
+    let src = r"my f (n:int)=
+    if n==0: (\x -> {say x; x+1})
+    else:
+        my lower=f(n-1)
+        say n+10
+        my v=lower n
+        say n+20
+        \x -> {say n+30; v+x}
+my h=f 3
+say: h 4";
+    let mut out = Vec::new();
+    compile(src).run(&mut out, 128).unwrap();
+    assert_eq!(out, b"11\n1\n21\n12\n31\n22\n13\n32\n23\n33\n11\n");
+}
+
+#[test]
+fn the_handler_at_the_returned_call_receives_the_effect() {
+    let src = r"act ask:
+    our load: () -> int
+my f (n:int)=
+    if n==0: (\x -> ask::load()+x)
+    else:
+        my lower=f(n-1)
+        \x -> lower (x+1)
+my h=f 2";
+    let handled = format!("{src}\ncatch (h 4):\n    ask::load(), k -> k 5");
+    assert_eq!(compile(&handled).run(&mut Vec::new(), 128).unwrap(), ["11"]);
+    let unhandled = format!("{src}\nh 4");
+    let error = Prelude::standard()
+        .unwrap()
+        .compile_script(unhandled.into())
+        .err()
+        .unwrap();
+    assert!(matches!(error.cause, Cause::Unhandled(_)));
+}
