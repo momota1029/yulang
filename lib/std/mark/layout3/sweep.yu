@@ -1,3 +1,7 @@
+use std::mark::layout3::frame::*
+use std::stats::numeric::root
+use std::mark::drawing::{cos_deg,sin_deg}
+
 // A section lies in local XY. Its local +Z follows the centreline.
 // Width and thickness are full diameters in mm.
 pub struct section3 {frame:frame3, width:float, thickness:float}

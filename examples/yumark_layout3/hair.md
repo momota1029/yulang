@@ -92,7 +92,7 @@ blender -b --factory-startup --python-exit-code 1 -P "$src/verify_hair.py" -- "$
 ## 座標と検査
 
 - [頭の曲面](scalp.yu)は楕円体の上半分を `part × (z / rz)²` だけ X 方向へずらす。`level3` の 0 が表面で、負なら内側。値は距離を表さない。
-- [断面](sweep.yu)の局所 X は幅、Y は厚み、Z は毛先に向かう接線。最初の Y は面の外向き法線に合わせる。次の接線への最短回転で枠を運ぶので、直線や変曲点も扱える。長さゼロの区間は `bad_direction`、折り返しは `reversal` になる。
+- [断面](../../lib/std/mark/layout3/sweep.yu)の局所 X は幅、Y は厚み、Z は毛先に向かう接線。最初の Y は面の外向き法線に合わせる。次の接線への最短回転で枠を運ぶので、直線や変曲点も扱える。長さゼロの区間は `bad_direction`、折り返しは `reversal` になる。
 - JSON の `head` に両極と緯線、`locks` に名前、指定値、実測長と断面列を出す。各 `sections` の要素に中心 `center`、三軸を列の順に並べた `basis`、全幅 `width`、厚み `thickness`、16 頂点の `rim` がある。[変換](sweep_mesh.py)は隣の断面の同じ番号を結び、mm を m に直す。
 - [数値検査](measure_hair.py)は NumPy を使う。`python3 "$src/measure_hair.py" "$out/hair.json"` で束ごとの誤差と根元の間隔を得る。根元同士を結ぶ直線に投影した隙間は正、重なりは負。`normal_deg` は進行方向で隣り合う側面の法線の最大角度。両端のふたは含まない。
 - [読み戻し](verify_hair.py)は両形式で頂点と接続を調べ、三角形の交差で根元の接触を確かめる。位置の許容差は 0.001 mm、軸のずれは 0.00001。根元側の最初の 4 分の 1 では支持面への食い込みを許す。それより先は、面の内部も含めて支持面の外側にあるかを調べる。

@@ -1,3 +1,22 @@
+use std::stats::numeric::root
+
+// Positions in mm. X goes right, Y goes back, Z goes up.
+// Keep the parent's coordinate system even when a child sticks out.
+pub error layout_error:
+    empty_group
+    bad_name str
+    bad_size str
+    bad_color str
+    bad_gap float
+    bad_position str
+    bad_direction str
+    parallel str
+    reversal str
+    unreachable_length str
+    missing str
+    duplicate str
+    occupied_group str
+
 // Local X, Y, Z axes are columns. Front is minus Y in the resting pose.
 pub struct point3 {x:float, y:float, z:float}
 pub struct basis3 {right:point3, back:point3, up:point3}

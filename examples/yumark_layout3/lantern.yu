@@ -1,9 +1,4 @@
-use std::stats::numeric::root
-use std::mark::drawing::{cos_deg,sin_deg}
-mod layout3;
-use layout3::*
-mod views3;
-use views3::*
+use std::mark::layout3::*
 mod lantern3;
 use lantern3::*
 

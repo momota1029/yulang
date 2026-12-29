@@ -1,3 +1,6 @@
+use std::mark::layout3::frame::*
+use std::mark::drawing::{cos_deg,sin_deg}
+
 // A rectified orthographic view. All views use the same +Z direction.
 // The horizontal axis is +X at zero degrees and +Y at ninety degrees.
 // Scale is mm per drawing unit. The origin projects to (offset,horizon).
