@@ -369,11 +369,12 @@ impl List {
                     let mut note = escape(prefix)?;
                     note.push_str(&super::take_text(&mut &tail[..count], index)?);
                     if !note.is_empty() {
-                        if note.contains(']') {
-                            note = format!("{{{note}}}");
-                        }
                         *rest = &tail[count + 1..];
-                        return Ok(Some(format!(r"\cite[{note}]{{{}}}", names.join(","))));
+                        return Ok(Some(format!(
+                            r"\cite{}{{{}}}",
+                            super::cite_option(note),
+                            names.join(",")
+                        )));
                     }
                 }
             }
@@ -446,7 +447,7 @@ mod tests {
             1,
         );
         let out = export(&located).unwrap();
-        assert!(out.contains(r"\cite[{補題[2]}]{first,other}"), "{out}");
+        assert!(out.contains(r"\cite[{{補題[2]}}]{first,other}"), "{out}");
         for (align, command) in [
             ("left", r"\raggedright"),
             ("right", r"\raggedleft"),

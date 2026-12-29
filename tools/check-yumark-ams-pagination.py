@@ -1196,6 +1196,37 @@ Second paragraph.
         raise ValueError("Missing paragraph column alignment")
 
 
+def check_citation_brackets(root, yulang):
+    (root / "refs.bib").write_text("@misc{one, title={The first book}}\n")
+    tex = r"""\documentclass{amsart}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\begin{document}
+See \cite[{{Part [A]}}]{one} and \cite[{{\textcolor[RGB]{0,0,255}{Lemma 1} and Part 2}}]{one}.
+\bibliographystyle{amsplain}
+\begin{thebibliography}{1}
+\bibitem{one} \textit{The first book}.
+\end{thebibliography}
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::bibliography::*
+use std::mark::print::*
+amsart(manuscript::get())
+
+...
+
+See \bib_at("one", "Part [A]") and \bib_note("one")[\textcolor(0,0,255)[Lemma 1] and Part 2].
+
+\bibtex("amsplain", "refs.bib")
+"""
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 37)
+    if returned.count(r"\cite[{{") != 2 or r"\textcolor[RGB]" not in returned:
+        raise ValueError(returned)
+
+
 def check_numeric_bibliography(root, yulang):
     (root / "refs.bib").write_text("@misc{one, title={The first book}}\n@misc{two, title={The second book}}\n")
     tex = r"""\documentclass{amsart}
@@ -2465,6 +2496,7 @@ if __name__ == "__main__":
             with tempfile.TemporaryDirectory() as tmp:
                 check_fixed_fences(Path(tmp), Path(path).resolve(), size, lm, mt)
         for case in (check_starred_labels, check_appendix_contents, check_numeric_bibliography,
+                     check_citation_brackets,
                      check_tjm, check_address, check_proof_fill, check_statement_color,
                      check_paragraph_table, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,

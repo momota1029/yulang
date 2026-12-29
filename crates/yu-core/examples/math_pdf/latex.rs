@@ -826,15 +826,7 @@ fn inline_fragment(
         }
         "citation" => {
             let (name, note) = match data.split_once('\t') {
-                Some((name, note)) => {
-                    let note = escape(note)?;
-                    let option = if note.contains(']') {
-                        format!("[{{{note}}}]")
-                    } else {
-                        format!("[{note}]")
-                    };
-                    (name, option)
-                }
+                Some((name, note)) => (name, cite_option(escape(note)?)),
                 None => (data.as_str(), String::new()),
             };
             index.cite(name);
@@ -900,6 +892,19 @@ fn inline_fragment(
     }
     Ok(Some(body))
 }
+
+// latex.ltx scans a citation's optional argument twice. The first
+// scan (\@citex@checkblank) strips an outer group before forwarding
+// to \@citex. Preserve a group for the second scan, even when the
+// bracket belongs to a command such as \textcolor[RGB].
+fn cite_option(note: String) -> String {
+    if note.contains(']') {
+        format!("[{{{{{note}}}}}]")
+    } else {
+        format!("[{note}]")
+    }
+}
+
 fn named_size(s: &Span, index: &Index) -> Option<&'static str> {
     if !(matches!(s.kind, "text" | "inline" | "page")
         || s.kind == "line-break" && !s.text.is_empty()
@@ -936,12 +941,11 @@ fn inline_run(
             return Err("expected inline citation note".into());
         }
         *tail = &tail[end + 1..];
-        let note = if note.contains(']') {
-            format!("{{{note}}}")
-        } else {
-            note
-        };
-        return Ok(Some(format!(r"\cite[{note}]{{{}}}", key(&first.text))));
+        return Ok(Some(format!(
+            r"\cite{}{{{}}}",
+            cite_option(note),
+            key(&first.text)
+        )));
     }
     // \hyperref[sec:proof]{Lemma \ref*{lem:key} and $x$} has one
     // destination. Keep the unlinked number and the formula inside
@@ -3133,7 +3137,7 @@ mod tests {
         ))
         .unwrap();
         assert!(
-            located.contains(r"\cite[Thm. 2]{x}\cite[{[A] \& B}]{x}"),
+            located.contains(r"\cite[Thm. 2]{x}\cite[{{[A] \& B}}]{x}"),
             "{located}"
         );
         assert_eq!(located.matches(r"\bibitem{x}").count(), 1);
@@ -3143,7 +3147,7 @@ mod tests {
             "catalogue 1 \n\n|\nwork 1 \n\n|x\t[1]\tOne\n"
         ))
         .unwrap();
-        assert!(mixed.contains(r"\cite[{Sec. [a] \& 3}]{x}."), "{mixed}");
+        assert!(mixed.contains(r"\cite[{{Sec. [a] \& 3}}]{x}."), "{mixed}");
         assert!(export("citation 1 citation-note\n\n|x\n").is_err());
         assert!(export("citation 1 \n\n|x\ncatalogue 1 \n\n|\n").is_err());
     }
