@@ -74,7 +74,40 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
             Product::List(xs) => {
                 if let &[(src, false)] = xs.as_slice() {
-                    return Ok(V::single(self.read(src)?));
+                    // Read the item first: it may itself keep the left
+                    // input alive. A sole owner can append it directly
+                    // instead of allocating and immediately opening [item].
+                    let item = self.read(src)?;
+                    if !self.debugging
+                        && let Some(&Instr::Binary(
+                            target,
+                            Arithmetic::Add,
+                            Src::Take(left),
+                            Src::Local(right) | Src::Take(right),
+                        )) = self.p.code.get(self.pc)
+                        && target == dst
+                        && right == dst
+                        && left < dst
+                        && let slot = &mut self.regs[self.base + left as usize]
+                        && let V::List(skip, seq) = slot
+                        && let Some(value::Sequence::Flat(items, kind)) = Rc::get_mut(seq)
+                        && (*skip as usize) < items.len()
+                    {
+                        // PushOne.visible. An empty view still returns
+                        // the right singleton with its own element kind.
+                        if *skip != 0 {
+                            items.drain(..*skip as usize);
+                            *skip = 0;
+                        }
+                        kind.add(&item, false);
+                        items.push_back(item);
+                        self.pc += 1;
+                        if TRACE {
+                            self.report.reused_lists += 1;
+                        }
+                        return Ok(std::mem::replace(slot, V::Unit));
+                    }
+                    return Ok(V::single(item));
                 }
                 if let &[(src, true)] = xs.as_slice() {
                     return self.read(src)?.sequence();

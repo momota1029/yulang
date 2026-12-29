@@ -829,3 +829,29 @@ say: (1..<5).fold [0] add"#,
         "[5, 6, 8, 9, 10]\n[4, 5, 6]\n[11]\n1\n2\n3\n4\n[0, 1, 2, 3, 4]\n",
     );
 }
+
+#[test]
+fn appending_a_single_element_preserves_views_and_pending_resumptions() {
+    check(
+        r#"my walk xs n = case xs:
+    [] -> [n]
+    [_, ..tail] -> tail + [n]
+my xs = [1,2,3,4]
+say: (walk xs 7, xs, walk [5] 6)
+say: walk [3,4,5] 8
+my pair xs = (xs+[8], xs+[9])
+say: pair [3,4]"#,
+        "([2, 3, 4, 7], [1, 2, 3, 4], [6])\n[4, 5, 8]\n([3, 4, 8], [3, 4, 9])\n",
+    );
+    let r = check(
+        r#"act pick:
+    our get: () -> int
+my choices(x: [pick] _) = catch x:
+    pick::get(), k -> k 7 + k 9
+    v -> v
+my add xs = xs + [pick::get()]
+say: choices: add [1,2]"#,
+        "[1, 2, 7, 1, 2, 9]\n",
+    );
+    assert_eq!(r.resumes, 2);
+}
