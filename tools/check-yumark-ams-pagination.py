@@ -714,8 +714,8 @@ amsart(size=SIZE, manuscript::get())
     if revised:
         # latexdiff stores the small title and new address in the preamble.
         # Check the advances inside both spans, including the last letter.
-        tex = tex.replace(r"\title{Notes", r"\title{\textcolor[RGB]{255,0,0}{{\scriptsize Prior}} Notes")
-        yu = yu.replace(r"\title: Notes", r"\title: \red[\scriptsize[Prior]] Notes")
+        tex = tex.replace(r"\title{Notes", r"\title{\textcolor[RGB]{255,0,0}{{\scriptsize Prior}} {\sf Next} Notes")
+        yu = yu.replace(r"\title: Notes", r"\title: \red[\scriptsize[Prior]] \textnormal[\sans_serif[Next]] Notes")
         tex = tex.replace(r"South hall\\New contact", r"\textsf{South hall}\\\textsf{New contact}")
         yu = yu.replace(r"\blue[South hall\newline()New contact]",
                         r"\blue[\sans_serif[South hall]]\newline()\blue[\sans_serif[New contact]]")
@@ -738,7 +738,7 @@ amsart(size=SIZE, manuscript::get())
             ch = chars[text.index(word)]
             result.append((ch.get("color"), float(ch.get("x")), float(ch.get("y"))))
         if revised:
-            for word in ("PRIOR", "South", "New"):
+            for word in ("PRIOR", "NEXT", "South", "New"):
                 start = text.index(word)
                 for ch in chars[start:start + len(word)]:
                     result.append((ch.get("color"), float(ch.get("x")), float(ch.get("y"))))

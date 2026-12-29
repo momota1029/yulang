@@ -616,6 +616,7 @@ fn text_rule(name: &str) -> Option<&'static str> {
         "strong" => r"\textbf{",
         "italic" => r"\textit{",
         "sans" => r"\textsf{",
+        "normal" => r"\textnormal{",
         "under" => r"\uline{",
         "double" => r"\uuline{",
         "wave" => r"\uwave{",
@@ -2949,6 +2950,14 @@ mod tests {
         let out = export(spans).unwrap();
         assert!(out.contains(r"\emph{one \textbf{two} three}"), "{out}");
         assert!(!out.contains("{ulem}"));
+        let reset = spans
+            .replace("emph\n|", "normal\n|")
+            .replace("strong\n|", "sans\n|");
+        assert!(
+            export(&reset)
+                .unwrap()
+                .contains(r"\textnormal{one \textsf{two} three}")
+        );
         let broken = spans.replacen("end\n|", "italic\n|", 1);
         assert!(export(&broken).is_err());
     }

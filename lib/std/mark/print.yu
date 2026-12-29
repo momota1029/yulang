@@ -94,6 +94,11 @@ pub emph(d: _ -> [typography] phrase) =
 pub sans_serif(d: _ -> [typography] phrase) =
     if editor_latex: latex_phrase("sans", in_text d)
     else: with_body(in_text d, 10)
+// Reset family, series and shape together, keeping the size and color.
+// A nested family can then select regular sans even in a bold AMS title.
+pub textnormal(d: _ -> [typography] phrase) =
+    if editor_latex: latex_phrase("normal", in_text d)
+    else: with_style(in_text d, change current() {fonts:single 0,heavy:false,slanted:false})
 pub textcolor(r:int,g:int,b:int,d: _ -> [typography] _) = color(fragment d,rgb {red:r, green:g, blue:b})
 pub literal(s: str) = (paper {site:"",}).render_inline s
 pub chars = literal
