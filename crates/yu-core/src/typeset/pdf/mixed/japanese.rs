@@ -63,7 +63,7 @@ impl PanelMetrics {
 // compositor. No input field is interpreted as a TeX command.
 pub mod imported {
     pub use super::formula_index::Columns as FormulaIndex;
-    pub use super::graph::{Node, Path, Pen, Position, Tip, diagram};
+    pub use super::graph::{Node, Path, Pen, Position, Tip, diagram, diagram_at_magnification};
     pub use super::headings::{HeadingStyle, heading_style};
     pub use super::items::{ListSpec, Sequence};
     pub use super::listing::Margins as ListingMargins;

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check mixed Japanese and English lines against upLaTeX, without a guide.
 
-Needs upLaTeX, dvipdfmx and mutool. Set YULANG to the binary to test
+Needs upLaTeX, TikZ, dvipdfmx and mutool. Set YULANG to the binary to test
 and YUMARK_FONTS to the directory containing the preview fonts.
 """
 import os
@@ -247,6 +247,66 @@ $$ y=z $$
         raise ValueError((height, a, b))
 
 
+def check_sketch(root, tool, size, scale):
+    # jsclasses already magnifies the exported coordinates and the line
+    # width. A second magnification makes the 4 cm leg 4.8 cm at 12 pt.
+    tex = rf"""\documentclass[uplatex,dvipdfmx,{size}pt]{{jsarticle}}
+\usepackage{{tikz}}
+\begin{{document}}
+図形を描く。
+
+\begin{{figure}}[htbp]\centering
+\begin{{tikzpicture}}
+\draw (0,0) -- (4,0);
+\draw (0,0) -- (0,3);
+\end{{tikzpicture}}
+\caption{{直角を挟む辺}}
+\end{{figure}}
+\end{{document}}
+"""
+    yu = (r"use std::mark::sketch::{*, sketch, segment}" + "\n"
+          + YU.split("jsarticle(")[0] + rf"""jsarticle(size={size}, manuscript::get())
+...
+図形を描く。
+
+\figure_block(place="htbp"):
+    \sketch(scale={scale}):
+        \segment((0, 0), (4, 0))
+
+        \segment((0, 0), (0, 3))
+
+    \figcaption:
+        直角を挟む辺
+""")
+    (root / "original.tex").write_text(tex, encoding="utf8")
+    (root / "article.yu").write_text(yu, encoding="utf8")
+    for name in ("native.pdf", "export.tex"):
+        run(root, tool, "article.yu", "-o", name)
+    source = (root / "export.tex").read_text(encoding="utf8")
+    if r"\draw (0,0) -- (4,0);" not in source or r"\draw (0,0) -- (0,3);" not in source:
+        raise ValueError(("expected editable centimetre coordinates", source))
+    for name in ("original", "export"):
+        run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", name + ".tex")
+        run(root, "dvipdfmx", "-q", name + ".dvi")
+
+    def drawing(name):
+        trace = run(root, "mutool", "draw", "-q", "-F", "trace", "-o", "-", name, "1")
+        values = []
+        for path in ET.fromstring(trace).iter("stroke_path"):
+            a, b, c, d, e, f = map(float, path.get("transform").split())
+            for point in path:
+                x, y = float(point.get("x")), float(point.get("y"))
+                values.extend([a*x + c*y + e, b*x + d*y + f])
+            values.append(abs(d) * float(path.get("linewidth")))
+        return values
+
+    expected = drawing("original.pdf")
+    for name in ("native.pdf", "export.pdf"):
+        got = drawing(name)
+        if len(expected) != 10 or len(got) != 10 or any(abs(x-y) > .05 for x, y in zip(expected, got)):
+            raise ValueError((size, name, expected, got))
+
+
 def check_arrays(root, tool, inline):
     # jsclasses keeps its 16pt text pitch inside inline math, but uses
     # 12pt in everydisplay. The same array has different row heights.
@@ -375,6 +435,9 @@ def main():
     for height, first in [(54, 7), (59, 8), (62, 8)]:
         with TemporaryDirectory() as folder:
             check_display_page(Path(folder), str(Path(tool).resolve()), height, first)
+    for size, scale in [(11, 1.095), (12, 1.2)]:
+        with TemporaryDirectory() as folder:
+            check_sketch(Path(folder), str(Path(tool).resolve()), size, scale)
     for inline in (False, True):
         with TemporaryDirectory() as folder:
             check_arrays(Path(folder), str(Path(tool).resolve()), inline)

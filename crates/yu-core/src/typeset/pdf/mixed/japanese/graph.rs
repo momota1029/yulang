@@ -19,7 +19,7 @@ pub enum Position {
     Baseline(P),
     Pin(P, P, f32),
     Relative(usize, P, P),
-    OnEdge(usize, f32),
+    OnEdge(usize, P),
     Matrix(usize, usize, P, f32),
     Along(usize, f32),
 }
@@ -73,7 +73,7 @@ pub(super) struct Label {
 }
 pub(super) struct Builder(Plan);
 
-struct Input<'a>(std::str::SplitAsciiWhitespace<'a>);
+struct Input<'a>(std::str::SplitAsciiWhitespace<'a>, f32);
 type Parsed<T> = Result<T, &'static str>;
 const INVALID: &str = "invalid diagram specification";
 impl<'a> Input<'a> {
@@ -87,8 +87,11 @@ impl<'a> Input<'a> {
             .filter(|n| (lo..=hi).contains(n))
             .ok_or(INVALID)
     }
+    fn length(&mut self, lo: i32, hi: i32) -> Parsed<f32> {
+        Ok(self.number(lo, hi)? as f32 * self.1)
+    }
     fn dim(&mut self) -> Parsed<f32> {
-        Ok(self.number(-2_000_000, 2_000_000)? as f32 * 0.001)
+        self.length(-2_000_000, 2_000_000)
     }
     fn point(&mut self) -> Parsed<P> {
         Ok([self.dim()?, self.dim()?])
@@ -98,8 +101,8 @@ impl<'a> Input<'a> {
     }
     fn pen(&mut self) -> Parsed<Pen> {
         let rgb = |v: i32| [(v >> 16) as u8, (v >> 8) as u8, v as u8];
-        let radius = self.number(0, 144000)? as f32 * 0.001;
-        let width = self.number(0, 12000)? as f32 * 0.001;
+        let radius = self.length(0, 144000)?;
+        let width = self.length(0, 12000)?;
         let ink = rgb(self.number(0, 0xffffff)?);
         let f = self.number(-1, 0xffffff)?;
         Ok(Pen {
@@ -113,9 +116,24 @@ impl<'a> Input<'a> {
 
 /// Parse one imported drawing without measuring, reshaping, or running TeX.
 pub fn diagram(paths: &str, labels: &[&str]) -> Parsed<(Vec<Path>, Vec<Node>)> {
-    let mut builder = Builder::read(0, paths)?;
+    diagram_at_magnification(paths, labels, 1.)
+}
+
+/// Decode physical millipoints before a document class applies its own
+/// magnification. Angles, directions, node indices and font roles do
+/// not represent lengths.
+pub fn diagram_at_magnification(
+    paths: &str,
+    labels: &[&str],
+    mag: f32,
+) -> Parsed<(Vec<Path>, Vec<Node>)> {
+    if !mag.is_finite() || mag <= 0. || !(2000. / mag).is_finite() {
+        return Err(INVALID);
+    }
+    let unit = 0.001 / mag;
+    let mut builder = Builder::read_in(0, paths, unit)?;
     for (i, text) in labels.iter().enumerate() {
-        builder.node(i, text)?;
+        builder.node_in(i, text, unit)?;
     }
     let Plan { paths, nodes, .. } = builder.0;
     for path in &paths {
@@ -135,6 +153,9 @@ pub fn diagram(paths: &str, labels: &[&str]) -> Parsed<(Vec<Path>, Vec<Node>)> {
 
 impl Builder {
     pub fn read(start: usize, text: &str) -> Parsed<Self> {
+        Self::read_in(start, text, 0.001)
+    }
+    fn read_in(start: usize, text: &str, unit: f32) -> Parsed<Self> {
         let left = text.strip_prefix("left|");
         let text = left.unwrap_or(text);
         let mut paths = vec![];
@@ -142,7 +163,7 @@ impl Builder {
             if paths.len() == 96 {
                 return Err(INVALID);
             }
-            let mut s = Input(part.split_ascii_whitespace());
+            let mut s = Input(part.split_ascii_whitespace(), unit);
             paths.push(match s.word()? {
                 shape @ ("line" | "stealth") => Path::Edge(
                     s.index()?,
@@ -170,29 +191,28 @@ impl Builder {
                     [s.number(-1, 1)? as f32, s.number(-1, 1)? as f32],
                     s.point()?,
                     s.number(0, 1)? != 0,
-                    s.number(0, 144000)? as f32 * 0.001,
+                    s.length(0, 144000)?,
                     s.number(0, 4)? as u8,
                     s.pen()?,
                 ),
                 "trace" => Path::Trace(
                     s.point()?,
                     s.point()?,
-                    s.number(0, 144000)? as f32 * 0.001,
+                    s.length(0, 144000)?,
                     s.number(0, 4)? as u8,
                     s.pen()?,
                 ),
                 "brace" => Path::Brace(
                     s.point()?,
                     s.point()?,
-                    s.number(1, 144000)? as f32 * 0.001,
+                    s.length(1, 144000)?,
                     s.dim()?,
                     s.pen()?,
                 ),
                 "box" => Path::Panel(s.point()?, s.point()?, s.pen()?),
-                "canvas" if paths.is_empty() => Path::Canvas([
-                    s.number(1, 2_000_000)? as f32 * 0.001,
-                    s.number(1, 2_000_000)? as f32 * 0.001,
-                ]),
+                "canvas" if paths.is_empty() => {
+                    Path::Canvas([s.length(1, 2_000_000)?, s.length(1, 2_000_000)?])
+                }
                 "segment" => Path::Segment(s.point()?, s.point()?, s.number(0, 1)? != 0, s.pen()?),
                 "double-arrow" => {
                     Path::DoubleArrow(s.point()?, s.point()?, s.number(0, 1)? != 0, s.pen()?)
@@ -203,7 +223,7 @@ impl Builder {
                     s.point()?,
                     s.point()?,
                     s.point()?,
-                    s.number(0, 144000)? as f32 * 0.001,
+                    s.length(0, 144000)?,
                     s.pen()?,
                 ),
                 "oval" => {
@@ -224,9 +244,7 @@ impl Builder {
                     let points = (0..count).map(|_| s.point()).collect::<Parsed<Vec<_>>>()?;
                     Path::Plot(points, split, flags & 1 == 1, flags & 2 == 2, s.pen()?)
                 }
-                "circle" => {
-                    Path::Circle(s.point()?, s.number(1, 1_000_000)? as f32 * 0.001, s.pen()?)
-                }
+                "circle" => Path::Circle(s.point()?, s.length(1, 1_000_000)?, s.pen()?),
                 _ => return Err(INVALID),
             });
             if s.0.next().is_some() {
@@ -241,7 +259,10 @@ impl Builder {
         }))
     }
     pub fn node(&mut self, first: usize, text: &str) -> Parsed<()> {
-        let mut s = Input(text.split_ascii_whitespace());
+        self.node_in(first, text, 0.001)
+    }
+    fn node_in(&mut self, first: usize, text: &str, unit: f32) -> Parsed<()> {
+        let mut s = Input(text.split_ascii_whitespace(), unit);
         let plan = &mut self.0;
         if plan.nodes.len() == 96 {
             return Err(INVALID);
@@ -251,11 +272,8 @@ impl Builder {
             "matrix" => Position::Matrix(
                 s.number(0, 23)? as usize,
                 s.number(0, 23)? as usize,
-                [
-                    s.number(0, 288000)? as f32 * 0.001,
-                    s.number(0, 288000)? as f32 * 0.001,
-                ],
-                s.number(0, 144000)? as f32 * 0.001,
+                [s.length(0, 288000)?, s.length(0, 288000)?],
+                s.length(0, 144000)?,
             ),
             "along" => {
                 let index = s.index()?;
@@ -299,7 +317,7 @@ impl Builder {
                 let dir = [s.number(-1, 1)? as f32, s.number(-1, 1)? as f32];
                 Position::Relative(index, dir, s.point()?)
             }
-            "labelabove" | "labelbelow" | "labelcenter" => {
+            "labelabove" | "labelbelow" | "labelleft" | "labelright" | "labelcenter" => {
                 let index = s.index()?;
                 if !matches!(plan.paths.get(index), Some(Path::Edge(..))) || s.dim()? != 0. {
                     return Err(INVALID);
@@ -307,9 +325,11 @@ impl Builder {
                 Position::OnEdge(
                     index,
                     match mode {
-                        "labelabove" => -1.,
-                        "labelbelow" => 1.,
-                        _ => 0.,
+                        "labelabove" => [0., -1.],
+                        "labelbelow" => [0., 1.],
+                        "labelleft" => [-1., 0.],
+                        "labelright" => [1., 0.],
+                        _ => [0.; 2],
                     },
                 )
             }
@@ -317,7 +337,7 @@ impl Builder {
         };
         let min = s.point()?;
         let pad = s.number(-1, 144000)?;
-        let pad = (pad >= 0).then_some(pad as f32 * 0.001);
+        let pad = (pad >= 0).then_some(pad as f32 * unit);
         let pen = s.pen()?;
         let mut dashed = false;
         let mut wrap = None;
@@ -326,7 +346,7 @@ impl Builder {
             dashed = s.number(0, 1)? == 1;
             let w = s.number(0, 2_000_000)?;
             if w > 0 {
-                wrap = Some((w as f32 * 0.001).max(1.));
+                wrap = Some(w.max(1000) as f32 * unit);
             }
         }
         let mut lines = vec![];
@@ -334,10 +354,7 @@ impl Builder {
             if lines.len() >= 12 {
                 return Err(INVALID);
             }
-            lines.push((
-                s.number(5, 48)? as u8,
-                s.number(-72000, 288000)? as f32 * 0.001,
-            ));
+            lines.push((s.number(5, 48)? as u8, s.length(-72000, 288000)?));
         }
         if lines.is_empty() {
             return Err(INVALID);
@@ -805,7 +822,7 @@ fn bezier(points: &mut Vec<P>, a: P, u: P, v: P, b: P) {
     }
 }
 
-fn plot(points: &mut Vec<P>, samples: &[P], smooth: bool) {
+fn plot(points: &mut Vec<P>, samples: &[P], smooth: bool, control: &mut impl FnMut(P)) {
     if !smooth || samples.len() < 3 {
         points.extend_from_slice(samples);
         return;
@@ -820,7 +837,10 @@ fn plot(points: &mut Vec<P>, samples: &[P], smooth: bool) {
     points.push(samples[0]);
     for i in 1..samples.len() {
         let (a, b) = (samples[i - 1], samples[i]);
-        bezier(points, a, add(a, tangent(i - 1)), sub(b, tangent(i)), b);
+        let (u, v) = (add(a, tangent(i - 1)), sub(b, tangent(i)));
+        control(u);
+        control(v);
+        bezier(points, a, u, v, b);
     }
 }
 
@@ -975,6 +995,15 @@ fn draw(
         }
     }
     for path in &plan.paths {
+        // PGF's path constructor includes the control points in the
+        // picture size, even if the curve never touches them. Keep the
+        // box independent of the sampling resolution used for drawing.
+        let mut include_control = |c: P, pen: Pen| {
+            include(Rect {
+                c,
+                half: [pen.width * 0.5; 2],
+            })
+        };
         match *path {
             Path::Panel(a, b, pen) => {
                 let d = mul(sub(a, b), 0.5);
@@ -1040,17 +1069,21 @@ fn draw(
             Path::Plot(ref samples, split, smooth, closed, pen) => {
                 let mut points = Vec::new();
                 let (a, b) = samples.split_at(split);
-                plot(&mut points, a, smooth);
-                plot(&mut points, b, smooth);
+                plot(&mut points, a, smooth, &mut |p| include_control(p, pen));
+                plot(&mut points, b, smooth, &mut |p| include_control(p, pen));
                 paths.push(pen.path(points, closed));
             }
             Path::Cubic(a, u, v, b, head, pen) => {
+                include_control(u, pen);
+                include_control(v, pen);
+                include_control(b, pen);
                 let end = latex_tip(&mut paths, v, b, head, pen);
                 let mut points = vec![a];
                 bezier(&mut points, a, u, v, end);
                 paths.push(pen.path(points, false));
             }
             Path::Oval(c, [rx, ry], pen) => {
+                include(Rect { c, half: [rx, ry] }.outer(pen.width * 0.5));
                 let n = ((rx.max(ry) * 100.).sqrt().ceil() as usize).clamp(32, 512);
                 let points = (0..n)
                     .map(|i| {
@@ -1061,6 +1094,13 @@ fn draw(
                 paths.push(pen.path(points, true));
             }
             Path::Circle(c, radius, pen) => {
+                include(
+                    Rect {
+                        c,
+                        half: [radius; 2],
+                    }
+                    .outer(pen.width * 0.5),
+                );
                 let steps = ((radius * 100.).sqrt().ceil() as usize).clamp(24, 256);
                 let points = (0..steps)
                     .map(|i| {
@@ -1071,6 +1111,9 @@ fn draw(
                 paths.push(pen.path(points, true));
             }
             Path::Quadratic(a, control, b, pen) => {
+                // The TikZ writer elevates a quadratic to a cubic.
+                include_control(mul(add(a, mul(control, 2.)), 1. / 3.), pen);
+                include_control(mul(add(b, mul(control, 2.)), 1. / 3.), pen);
                 let dd = add(sub(a, control), sub(b, control));
                 let steps = ((dd[0].hypot(dd[1]) * 10.).sqrt().ceil() as usize).clamp(4, 256);
                 let points = (0..=steps)
@@ -1170,7 +1213,7 @@ fn draw(
             let node = |i: usize| items.get(i).map(|v| v.rect.outer(v.pad));
             let mid = edge(&mut paths, node(a)?, node(b)?, flags, angle, pen, head);
             for (item, spec) in items.iter_mut().zip(&plan.nodes) {
-                if let Position::OnEdge(k, sign) = spec.pos
+                if let Position::OnEdge(k, [x, y]) = spec.pos
                     && index == k
                 {
                     let sep = if item.pad > 0. {
@@ -1178,7 +1221,10 @@ fn draw(
                     } else {
                         pen.width * 0.5
                     };
-                    item.rect.c = add(mid, [0., sign * (item.rect.half[1] + sep)]);
+                    item.rect.c = add(
+                        mid,
+                        [x * (item.rect.half[0] + sep), y * (item.rect.half[1] + sep)],
+                    );
                     include(item.rect.outer(item.pad));
                     spec.panel(item.rect, &mut paths);
                 }

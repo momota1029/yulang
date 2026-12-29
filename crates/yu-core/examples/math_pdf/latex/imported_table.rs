@@ -238,6 +238,7 @@ fn columns_for(
 
 pub(super) enum Placement<'a> {
     Body,
+    CenteredFloat,
     AfterRunIn,
     Centered,
     Slide {
@@ -282,15 +283,30 @@ pub(super) fn render(
         Placement::AfterRunIn | Placement::Centered => spec.centered && spec.long.is_none(),
         _ => false,
     };
-    let mut out = String::from(if center {
+    // A centered float is already a local paragraph with its own
+    // alignment. Only add a group if we change lengths or font size.
+    let native = slide || ams.is_some() || index.metrics.is_some_and(|m| m.native_mag.is_some());
+    let pt = 72. / 72.27;
+    let default_padding = if ams.is_some() { 5. } else { 6. };
+    let set_padding = !native || (padding - default_padding * pt).abs() > 0.001;
+    let set_stroke = !native || (spec.stroke / mag - 0.4 * pt).abs() > 0.001;
+    let in_float = matches!(placement, Placement::CenteredFloat) && spec.long.is_none();
+    let plain = in_float
+        && !set_padding
+        && !set_stroke
+        && spec.size == 10
+        && spec.scale == 1.
+        && spec.stretch == 1.;
+    let mut out = String::from(if plain {
+        ""
+    } else if center {
         "\n\\begin{center}\n"
     } else if matches!(placement, Placement::AfterRunIn) {
         "\\leavevmode\\par\n\\begingroup\n"
     } else {
         "\n\\par\\begingroup\n"
     });
-    let boxed = !center && spec.centered && spec.width != 100;
-    let native = slide || ams.is_some() || index.metrics.is_some_and(|m| m.native_mag.is_some());
+    let boxed = !center && !in_float && spec.centered && spec.width != 100;
     if let Placement::Slide { base, current, .. } = placement
         && spec.scale == 1.
     {
@@ -306,7 +322,9 @@ pub(super) fn render(
         && spec.scale == 1.
         && let Some(name) = super::article::size_command(spec.size)
     {
-        writeln!(out, "\\{name}").unwrap();
+        if !plain {
+            writeln!(out, "\\{name}").unwrap();
+        }
     } else {
         // An explicit size without a LaTeX size command, and a scaled
         // tabular, still use the AMS strut rather than the grid leading.
@@ -325,9 +343,7 @@ pub(super) fn render(
     }
     // Let the class supply ordinary tabcolsep and rule defaults. Lengths
     // in the measured table are rounded to one thousandth of a PDF point.
-    let pt = 72. / 72.27;
-    let default_padding = if ams.is_some() { 5. } else { 6. };
-    if !native || (padding - default_padding * pt).abs() > 0.001 {
+    if set_padding {
         writeln!(out, r"\setlength{{\tabcolsep}}{{{padding:.5}bp}}").unwrap();
     }
     if slide && spec.stretch != 1. {
@@ -340,7 +356,7 @@ pub(super) fn render(
         )
         .unwrap();
     }
-    if !native || (spec.stroke / mag - 0.4 * pt).abs() > 0.001 {
+    if set_stroke {
         writeln!(
             out,
             r"\setlength{{\arrayrulewidth}}{{{:.4}bp}}",
@@ -381,7 +397,7 @@ pub(super) fn render(
         if matches!(placement, Placement::LongCaption(..)) {
             return Err("longtable caption before ordinary tabular".into());
         }
-        if !center {
+        if !center && !in_float {
             out.push_str(r"\noindent");
         }
         if flexible {
@@ -529,7 +545,9 @@ pub(super) fn render(
             out.push_str("%\n}");
         }
     }
-    if center {
+    if plain {
+        super::groups::end_object(&mut out, spans);
+    } else if center {
         out.push_str("\n\\end{center}\n");
     } else {
         out.push_str("\\par\\endgroup\n");

@@ -350,6 +350,32 @@ amsart(caption_indent=18.5, above_caption_skip=7.5,
 保持する。ネイティブ PDF では、LaTeX が図表を別の段落の前後に移動した場合に
 掲載ページや周囲の行の位置が異なることがある。
 
+### 図の座標と線幅
+
+`sketch` の既定の座標は右と上が正で、単位は cm。線幅は TeX pt を使う。
+ラベルのない線画も本文中に領域を取り、色や太さを変えて再編集できる。
+
+```text
+\figure_block(place="htbp"):
+    \sketch:
+        \segment((0, 0), (4, 0))
+
+        \segment((0, 0), (0, 3))
+
+        \segment((0, 3), (4, 0))
+
+    \figcaption(ref="fig_triangle"):
+        A right triangle.
+```
+
+`std::mark::sketch::{*, sketch, segment}` を読み込んで使う。
+この例の1本目は LaTeX で `\draw (0,0) -- (4,0);` になる。
+`jsarticle` のクラス倍率は書き出す前に物理寸法から除く。
+固定した枠のある図や節点を参照する図では、基準点の座標を bp で記録する。
+接続線のラベルは `\on_connector(side="left", 1)` のように、
+接続線の番号と `left`、`right`、`above`、`below`、`center` を指定できる。
+ベジェ曲線は PGF と同じく、制御点が曲線の外側にあっても図の領域に含める。
+
 ## AMS の引用段落
 
 `quote` はその文書の番号付きリストから測った左右の余白を、

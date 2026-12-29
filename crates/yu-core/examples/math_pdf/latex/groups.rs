@@ -6,14 +6,37 @@ pub(super) enum Group {
     Same,
     Spaced,
     Quote(&'static str),
-    Float(&'static str),
+    Float(&'static str, bool),
 }
 
 pub(super) fn active(stack: &[Group]) -> Option<&'static str> {
     stack.iter().rev().find_map(|group| match group {
-        Group::Float(env) => Some(env.trim_end_matches('*')),
+        Group::Float(env, _) => Some(env.trim_end_matches('*')),
         _ => None,
     })
+}
+
+pub(super) fn centered_float(stack: &[Group]) -> bool {
+    matches!(stack.last(), Some(Group::Float(_, true)))
+}
+
+// A caption or the end of a float already ends horizontal mode. Other
+// content needs a paragraph break, notably two consecutive sketches.
+pub(super) fn end_object(out: &mut String, rest: &[super::Span]) {
+    out.push('\n');
+    if let Some(next) = rest.first()
+        && !(next.family == "layout"
+            && matches!(
+                next.name,
+                "endgroup"
+                    | "caption"
+                    | "colon-caption"
+                    | "caption-star-figure"
+                    | "caption-star-table"
+            ))
+    {
+        out.push('\n');
+    }
 }
 
 fn valid(placement: &str) -> bool {
@@ -81,7 +104,7 @@ impl Group {
         if centered {
             out.push_str("\\centering\n");
         }
-        Ok(Self::Float(env))
+        Ok(Self::Float(env, centered))
     }
 
     pub(super) fn close(self, out: &mut String) {
@@ -89,7 +112,7 @@ impl Group {
             Self::Same => {}
             Self::Spaced => out.push_str(SKIP),
             Self::Quote(env) => writeln!(out, "\n\\end{{{env}}}").unwrap(),
-            Self::Float(env) => {
+            Self::Float(env, _) => {
                 if !out.ends_with('\n') {
                     out.push('\n');
                 }

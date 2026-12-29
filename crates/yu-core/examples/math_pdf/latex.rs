@@ -1403,10 +1403,15 @@ impl Paper {
                     // A standalone picture is a centered display. An in-text
                     // float gets its vertical space from the surrounding group.
                     let left = spec.starts_with("left|");
+                    let boxed = !left && !groups.is_empty() && !groups::centered_float(&groups);
                     if left {
                         body.push_str("\n\\par\\noindent ");
                     } else if groups.is_empty() {
-                        body.push_str("\n\\begin{center}");
+                        body.push_str("\n\\begin{center}\n");
+                    } else if boxed {
+                        body.push_str("\n\\par\\noindent\\makebox[\\linewidth][c]{%\n");
+                    } else if !body.ends_with('\n') {
+                        body.push_str("\n\\par\n");
                     }
                     body.push_str(&imported_diagram::render(
                         spec,
@@ -1416,8 +1421,12 @@ impl Paper {
                     )?);
                     if left {
                         body.push_str("\\par\n");
+                    } else if boxed {
+                        body.push_str("%\n}\\par\n");
                     } else if groups.is_empty() {
-                        body.push_str("\\end{center}\n");
+                        body.push_str("\n\\end{center}\n");
+                    } else {
+                        groups::end_object(body, &spans);
                     }
                     continue;
                 }
@@ -1425,6 +1434,8 @@ impl Paper {
                     close_lists(&mut lists, 0, body);
                     if imported_table::long(spec) {
                         imported_table::before_longtable(body, index);
+                    } else if groups::centered_float(&groups) && !body.ends_with('\n') {
+                        body.push_str("\n\\par\n");
                     }
                     body.push_str(&imported_table::render(
                         spec,
@@ -1434,6 +1445,8 @@ impl Paper {
                         structure.ams.as_ref().map(|a| a.size),
                         if follows_title {
                             imported_table::Placement::AfterRunIn
+                        } else if groups::centered_float(&groups) {
+                            imported_table::Placement::CenteredFloat
                         } else if page.as_ref().is_some_and(ArticlePage::is_native)
                             && groups.is_empty()
                         {

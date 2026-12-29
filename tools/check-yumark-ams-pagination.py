@@ -837,6 +837,10 @@ The first line.
     source = (root / "returned.tex").read_text()
     if source.count(r"\caption{") != 3 or not all(rf"\label{{item{i}}}" in source for i in range(3)):
         raise ValueError("missing structured float caption or label")
+    if objects:
+        if (source.count(r"\draw (0,0) -- (4,0);") != 2
+                or r"\begin{tabular}{lr}" not in source or r"\makebox" in source):
+            raise ValueError(("expected ordinary centered TikZ and tabular environments", source))
     if any((line in source) != custom for line in lengths):
         raise ValueError("incorrect caption settings in TeX")
     trace = runpy.run_path(str(Path(__file__).with_name("tex-layout") / "ams_trace.py"))

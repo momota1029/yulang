@@ -34,7 +34,8 @@ pub(super) fn render(
         }
         labels.push(lines);
     }
-    let (paths, nodes) = imported::diagram(spec, &specs)?;
+    let mag = index.metrics.and_then(|m| m.native_mag).unwrap_or(1.);
+    let (paths, nodes) = imported::diagram_at_magnification(spec, &specs, mag)?;
     let mut text = Vec::new();
     for (node, lines) in nodes.iter().zip(labels) {
         if node.lines.len() != lines.len() {
@@ -55,11 +56,30 @@ pub(super) fn render(
         }
         text.push(label);
     }
-    let mut out = String::from(
-        "\n\\par\\noindent\\makebox[\\linewidth][c]{%\n\\begin{tikzpicture}[x=1bp,y=-1bp]\n",
-    );
+    // Ordinary sketches can use TikZ's own axes. A fixed canvas or
+    // labels have a physical origin and attachment points in PDF bp.
+    let ordinary = nodes.is_empty()
+        && paths.iter().all(|path| {
+            matches!(
+                path,
+                Path::Trace(_, _, 0., _, _)
+                    | Path::Segment(_, _, false, _)
+                    | Path::Panel(..)
+                    | Path::Circle(..)
+                    | Path::Oval(..)
+                    | Path::Plot(..)
+                    | Path::Quadratic(..)
+                    | Path::Cubic(_, _, _, _, 0., _)
+            )
+        });
+    let mut out = String::from(if ordinary {
+        "\\begin{tikzpicture}\n"
+    } else {
+        "\\begin{tikzpicture}[x=1bp,y=-1bp]\n"
+    });
+    let coordinate = |p| if ordinary { cm_point(p, mag) } else { point(p) };
     for path in &paths {
-        shape(&mut out, path);
+        shape(&mut out, path, coordinate);
     }
     matrix(&mut out, &nodes, &text)?;
     for (i, node) in nodes.iter().enumerate() {
@@ -121,7 +141,7 @@ pub(super) fn render(
     for (i, path) in paths.iter().enumerate() {
         edge(&mut out, i, path, &nodes, &text, em)?;
     }
-    out.push_str("\\end{tikzpicture}%\n}\\par\n");
+    out.push_str("\\end{tikzpicture}");
     Ok(out)
 }
 
@@ -129,8 +149,40 @@ fn point([x, y]: Point) -> String {
     format!("({x:.4},{y:.4})")
 }
 
+// A sketch stores signed millipoints. Choose the shortest centimetre
+// literal that would round to the same coordinate on import.
+fn cm_point([x, y]: Point, mag: f32) -> String {
+    let cm = |value: f32| {
+        // Compare in the original physical units. Rounding 124157 mp
+        // again after dividing by 1.095 would turn 4 cm into 3.99997.
+        let mp = (f64::from(value) * f64::from(mag) * 1000.).round();
+        let unit = 72_000. / 2.54 * f64::from(mag);
+        let mut scale = 1.;
+        for digits in 0..=6 {
+            let candidate = (mp / unit * scale).round() / scale;
+            if (candidate * unit).round() == mp {
+                return if candidate == 0. {
+                    "0".into()
+                } else {
+                    format!("{candidate:.digits$}")
+                };
+            }
+            scale *= 10.;
+        }
+        format!("{:.7}", mp / unit)
+    };
+    format!("({},{})", cm(x), cm(-y))
+}
+
 fn color([r, g, b]: [u8; 3]) -> String {
-    format!("{{rgb,255:red,{r};green,{g};blue,{b}}}")
+    match [r, g, b] {
+        [0, 0, 0] => "black".into(),
+        [255, 255, 255] => "white".into(),
+        [255, 0, 0] => "red".into(),
+        [0, 255, 0] => "green".into(),
+        [0, 0, 255] => "blue".into(),
+        _ => format!("{{rgb,255:red,{r};green,{g};blue,{b}}}"),
+    }
 }
 
 fn pen(style: Pen) -> String {
@@ -176,7 +228,37 @@ fn style(node: &Node) -> String {
     style
 }
 
-fn shape(out: &mut String, path: &Path) {
+fn command(p: Pen, extra: &str) -> String {
+    if p.radius != 0. || (p.width > 0. && p.fill.is_some()) {
+        return format!("\\path[{}{extra}]", pen(p));
+    }
+    let (cmd, ink) = if p.width > 0. {
+        ("draw", p.ink)
+    } else if let Some(fill) = p.fill {
+        ("fill", fill)
+    } else {
+        ("path", [0; 3])
+    };
+    let mut options = String::new();
+    if ink != [0; 3] {
+        let name = color(ink);
+        if name.starts_with('{') {
+            options.push_str("color=");
+        }
+        options.push_str(&name);
+    }
+    if p.width > 0. && (p.width - 0.4 * 72. / 72.27).abs() > 0.0006 {
+        write!(options, ",line width={:.4}bp", p.width).unwrap();
+    }
+    options.push_str(extra);
+    if options.is_empty() {
+        format!("\\{cmd}")
+    } else {
+        format!("\\{cmd}[{}]", options.trim_start_matches(','))
+    }
+}
+
+fn shape(out: &mut String, path: &Path, point: impl Fn(Point) -> String + Copy) {
     let result = match *path {
         Path::Canvas(dim) => writeln!(
             out,
@@ -185,8 +267,8 @@ fn shape(out: &mut String, path: &Path) {
         ),
         Path::Panel(a, b, p) => writeln!(
             out,
-            r"\path[{}] {} rectangle {};",
-            pen(p),
+            "{} {} rectangle {};",
+            command(p, ""),
             point(a),
             point(b)
         ),
@@ -202,18 +284,12 @@ fn shape(out: &mut String, path: &Path) {
         }
         Path::Segment(a, b, arrow, p) => {
             let head = if arrow { ",-Latex" } else { "" };
-            writeln!(
-                out,
-                r"\path[{}{head}] {} -- {};",
-                pen(p),
-                point(a),
-                point(b)
-            )
+            writeln!(out, "{} {} -- {};", command(p, head), point(a), point(b))
         }
         Path::Oval(c, [x, y], p) => writeln!(
             out,
-            r"\path[{}] {} ellipse[x radius={x:.4}bp,y radius={y:.4}bp];",
-            pen(p),
+            "{} {} ellipse[x radius={x:.4}bp,y radius={y:.4}bp];",
+            command(p, ""),
             point(c)
         ),
         Path::Plot(ref samples, split, smooth, closed, p) => {
@@ -228,16 +304,17 @@ fn shape(out: &mut String, path: &Path) {
                 format!("{} -- ", plot(a))
             };
             let end = if closed { " -- cycle" } else { "" };
-            writeln!(out, r"\path[{}] {first}{}{end};", pen(p), plot(b))
+            writeln!(out, "{} {first}{}{end};", command(p, ""), plot(b))
         }
         Path::Cubic(a, u, v, b, head, p) => {
-            let mut opts = pen(p);
+            let mut opts = String::new();
             if head > 0. {
                 write!(opts, ",-{{Latex[length={head:.4}bp]}}").unwrap();
             }
             writeln!(
                 out,
-                r"\path[{opts}] {} .. controls {} and {} .. {};",
+                "{} {} .. controls {} and {} .. {};",
+                command(p, &opts),
                 point(a),
                 point(u),
                 point(v),
@@ -246,8 +323,8 @@ fn shape(out: &mut String, path: &Path) {
         }
         Path::Circle(c, r, p) => writeln!(
             out,
-            r"\path[{}] {} circle[radius={r:.4}bp];",
-            pen(p),
+            "{} {} circle[radius={r:.4}bp];",
+            command(p, ""),
             point(c)
         ),
         Path::Quadratic(a, c, b, p) => {
@@ -255,8 +332,8 @@ fn shape(out: &mut String, path: &Path) {
             let control = |[x, y]: Point| point([(x + 2. * c[0]) / 3., (y + 2. * c[1]) / 3.]);
             writeln!(
                 out,
-                r"\path[{}] {} .. controls {} and {} .. {};",
-                pen(p),
+                "{} {} .. controls {} and {} .. {};",
+                command(p, ""),
                 point(a),
                 control(a),
                 control(b),
@@ -264,7 +341,7 @@ fn shape(out: &mut String, path: &Path) {
             )
         }
         Path::Trace(a, b, head, pattern, p) => {
-            let mut options = pen(p);
+            let mut options = String::new();
             if head > 0. {
                 write!(options, ",-{{Latex[length={head:.4}bp]}}").unwrap();
             }
@@ -275,7 +352,13 @@ fn shape(out: &mut String, path: &Path) {
                 4 => ",densely dotted",
                 _ => "",
             });
-            writeln!(out, r"\path[{options}] {} -- {};", point(a), point(b))
+            writeln!(
+                out,
+                "{} {} -- {};",
+                command(p, &options),
+                point(a),
+                point(b)
+            )
         }
         Path::Brace(a, b, h, raise, p) => writeln!(
             out,
@@ -475,10 +558,14 @@ fn edge(
                     "anchor=center"
                 }
             }
-            Position::OnEdge(n, s) if n == i => {
-                if s < 0. {
+            Position::OnEdge(n, [x, y]) if n == i => {
+                if x < 0. {
+                    "left"
+                } else if x > 0. {
+                    "right"
+                } else if y < 0. {
                     "above"
-                } else if s > 0. {
+                } else if y > 0. {
                     "below"
                 } else {
                     "anchor=center"
@@ -502,6 +589,52 @@ fn edge(
 #[cfg(test)]
 mod tests {
     use super::super::export;
+    use super::{Path, Position, imported};
+
+    #[test]
+    fn centered_figures_keep_separate_tikz_paragraphs_and_default_units() {
+        let sketch = concat!(
+            "statement-end 1 layout\ngraph trace 0 0 113386 -85039 0 0 0 399 0 -1\n|\n",
+            "statement-end 1 layout\nendgraph\n|\n",
+        );
+        let tex = export(&format!(
+            "amsart 0 \n\n|11 letter 0 document left\nstatement-end 1 layout\ngroup figure centered htbp\n|\n{sketch}{sketch}statement-end 1 layout\nendgroup\n|\n"
+        )).unwrap();
+        let figure = tex.split_once(r"\begin{figure}").unwrap().1;
+        assert_eq!(
+            figure.matches(r"\draw (0,0) -- (4,3);").count(),
+            2,
+            "{figure}"
+        );
+        assert!(
+            figure.contains("\\end{tikzpicture}\n\n  \\begin{tikzpicture}"),
+            "{figure}"
+        );
+        assert!(!figure.contains(r"\makebox"));
+        assert!(!tex.contains(r"\usetikzlibrary"));
+    }
+
+    #[test]
+    fn class_magnification_affects_lengths_but_not_angles_or_indices() {
+        let spec = "trace 0 0 136063 -102047 3600 2 0 478 255 -1";
+        let labels = ["pin 24000 48000 1 -1 30000 0 0 600 0 0 0 -1 10 2400"];
+        let (paths, nodes) = imported::diagram_at_magnification(spec, &labels, 1.2).unwrap();
+        let Path::Trace(_, end, head, 2, pen) = paths[0] else {
+            panic!()
+        };
+        assert_eq!(super::cm_point(end, 1.2), "(4,3)");
+        assert_eq!(super::cm_point([124.157 / 1.095, 0.], 1.095), "(4,0)");
+        assert!((pen.width - 0.3983).abs() < 0.0001 && (head - 3.).abs() < 0.001);
+        assert_eq!(pen.ink, [0, 0, 255]);
+        let Position::Pin(p, [1., -1.], angle) = nodes[0].pos else {
+            panic!()
+        };
+        assert!((p[0] - 20.).abs() < 0.001 && (p[1] - 40.).abs() < 0.001);
+        assert!((angle.to_degrees() - 30.).abs() < 0.001);
+        assert_eq!(nodes[0].lines[0].0, 10);
+        assert!((nodes[0].lines[0].1 - 2.).abs() < 0.001);
+        assert!(imported::diagram_at_magnification(spec, &labels, 0.).is_err());
+    }
 
     #[test]
     fn matrix_arrows_use_explicit_math_axis_anchors() {
