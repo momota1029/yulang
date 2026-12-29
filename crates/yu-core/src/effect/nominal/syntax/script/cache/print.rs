@@ -130,27 +130,37 @@ impl Request<'_> {
             // Only the new revision's lock can be published to the caller.
             let mut previous = lock.as_deref().map(Lock::for_replay);
             manifest.replay(&self.path, manifest.text, previous.as_mut())?;
-            let revision = |text: &str, mut plan: Option<&mut Lock>| {
-                let surface = lib
-                    .surface_for_lock(Arc::from(text), Some(file), plan.as_deref_mut())
-                    .ok()?;
+            let before = lib
+                .surface_for_lock(Arc::from(manifest.text), Some(file), previous.as_mut())
+                .ok()?;
+            let surface = lib
+                .surface_for_lock(Arc::from(self.text), Some(file), staged.as_mut())
+                .ok()?;
+            let local = manifest.modules.is_empty()
+                && manifest.searches.is_empty()
+                && Inputs::local_projection(&before, &surface);
+            let revision = |surface, text: &str, plan: Option<&mut Lock>| {
+                if local {
+                    let (key, inputs) = Inputs::local_plan(surface, text)?;
+                    return Some((key, inputs, None));
+                }
                 let link = lib
-                    .link_with_lock(&surface, Some(file), false, None, None, plan)
+                    .link_with_lock(surface, Some(file), false, None, None, plan)
                     .ok()??;
                 let current = self.input_manifest(&link)?;
                 if current.resolved != manifest.resolved || current.modules != manifest.modules {
                     return None;
                 }
-                let (key, inputs) = Inputs::printable(&surface, text, &link)?;
-                Some((key, inputs, surface, link))
+                let (key, inputs) = Inputs::printable(surface, text, &link)?;
+                Some((key, inputs, Some(link)))
             };
-            let (old, ..) = revision(manifest.text, previous.as_mut())?;
-            let (new, inputs, surface, link) = revision(self.text, staged.as_mut())?;
+            let (old, ..) = revision(&before, manifest.text, previous.as_mut())?;
+            let (new, inputs, link) = revision(&surface, self.text, staged.as_mut())?;
             if old != new {
                 return None;
             }
             strings = BTreeSet::new();
-            render::math_literals(&surface.root, Some(&link), |s| {
+            render::math_literals(&surface.root, link.as_ref(), |s| {
                 strings.insert(s.to_owned());
             });
             Some((window, inputs))

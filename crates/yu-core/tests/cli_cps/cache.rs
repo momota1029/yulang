@@ -360,3 +360,49 @@ The equation is $x=1$.
     assert_eq!(save("code.tex", "new").0, b"code.tex\n[new]\n44\n");
     assert_ne!(modified(&image), stamp);
 }
+
+#[cfg(feature = "pdf")]
+#[test]
+fn local_print_edits_check_the_whole_plan_and_preserve_the_new_sites() {
+    let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(manuscript::get())
+
+...
+
+\title: Intro to intervals
+
+# A map
+
+The equation is $x=1$.
+"#;
+    let p = Project::new(source);
+    let render = |entry: &str, reuse| {
+        p.write("main.yu", entry);
+        let target = p.root.path().join("now.tex");
+        if target.exists() {
+            fs::remove_file(&target).unwrap();
+        }
+        let out = p.run(&["main.yu", "-o", "now.tex"], reuse);
+        assert!(out.status.success(), "{out:?}");
+        (out.stdout, out.stderr, fs::read_to_string(&target).unwrap())
+    };
+    let initial = render(source, true);
+    let image = p.mark();
+    let stamp = modified(&image);
+    let next = source
+        .replace("Intro to intervals", "Notes")
+        .replace("x=1", "w=234");
+    let revised = render(&next, true);
+    assert_ne!(revised, initial);
+    assert_eq!(revised, render(&next, false));
+    assert_eq!(modified(&image), stamp);
+
+    // A changed prefix must not inherit the original program.
+    let added = next.replace("amsart(manuscript", "say 91\namsart(manuscript");
+    let changed = render(&added, true);
+    assert_eq!(changed.0, b"91\n");
+    assert_eq!(changed, render(&added, false));
+    assert_ne!(modified(&image), stamp);
+}

@@ -28,6 +28,35 @@ impl Inputs {
         Some((Plan(key), inputs))
     }
 
+    // The archived window was made from a linked, printable document.
+    // For an entry with no file searches, module inputs or band routes,
+    // all imported programs belong to this build. An identical prefix
+    // selects them again. Require identical projection decisions as well
+    // as the editor's complete syntax key for the variable tail.
+    pub(in super::super) fn local_projection(old: &Surface, new: &Surface) -> bool {
+        let simple = |s: &surface::Sites| {
+            s.embeds.is_empty()
+                && s.anchors.is_empty()
+                && !s.infixes.active()
+                && !s.infixes.has_imports()
+        };
+        let (a, b) = (&old.sites, &new.sites);
+        simple(a)
+            && simple(b)
+            && a.control_names == b.control_names
+            && a.local_libraries == b.local_libraries
+            && a.needs_pattern_checks == b.needs_pattern_checks
+            && a.pattern_type_starts == b.pattern_type_starts
+            && a.case_blocks == b.case_blocks
+            && a.parser_actions == b.parser_actions
+    }
+
+    pub(in super::super) fn local_plan(surface: &Surface, text: &str) -> Option<(Plan, Self)> {
+        let mut inputs = Self::default();
+        let key = Key::extract(surface, text, None, &mut inputs)?;
+        Some((Plan(key), inputs))
+    }
+
     pub(in super::super) fn window(&self) -> Window {
         Window {
             first: self.first,
