@@ -231,6 +231,9 @@ import Lean
 #print axioms Yulang.DisjointInputs.residual_iff
 #print axioms Yulang.DisjointInputs.later
 #print axioms Yulang.DisjointInputs.rejected
+#print axioms Yulang.DisjointInputs.Supplies.compatible_iff
+#print axioms Yulang.DisjointInputs.Supplies.values_iff
+#print axioms Yulang.DisjointInputs.Supplies.check_iff
 #print axioms Yulang.ReturnedArguments.positive
 #print axioms Yulang.ReturnedArguments.width_iff
 #print axioms Yulang.ReturnedArguments.gather_append

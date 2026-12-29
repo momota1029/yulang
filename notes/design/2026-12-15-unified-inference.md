@@ -1793,6 +1793,14 @@ Rust の制約グラフからの下限の抽出や実行時の列の配置はこ
 条件を加えてもこの同値は保たれる。呼び出しで引数を供給する辺は残す。
 一階の値への対応と、演算子やフィールドを解決して得る辺の正しさは前提である。
 
+[`DisjointInputs.Supplies.compatible_iff`](../../lean/Yulang/DisjointInputs.lean) は
+任意の下界を加えた場合を扱う。たとえば `list (opt int)` を初期値とする
+`fold` の途中で `just [i]` を加えると、`opt` の引数が整数という上界を持つ一方、
+そこへ配列も届く。構造を持つ値を供給する位置を記録したとき、
+そこにスカラーの要求が届くことと、この二分類だけで解がなくなることは同値である。
+`Supplies.check_iff` は、型を開いた後に判明した上界と、保留していた供給元を照合する。
+値を供給しない `never` は構造を持つ値の供給元に含めない。
+
 [`ReturnedArguments.dispatch`](../../lean/Yulang/ReturnedArguments.lean) は、
 [§3.4](../../spec/03-expressions.md) のカリー化されたラムダを再帰呼び出しから受け取る場合を扱う。
 たとえば `\k t -> lower k t` で `lower` が一段前の戻り値なら、呼び出す関数と

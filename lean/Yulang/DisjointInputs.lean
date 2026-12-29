@@ -157,4 +157,57 @@ theorem rejected (ok : check edges a b candidates found = true) (hit : i ∈ fou
   rintro ⟨u,m,h⟩
   exact (((check_forced _ _ _ _ _).mp ok i).mp hit).2 u m v h
 
+/-! A structured lower bound can have been saved before the annotation
+gave the receiver a scalar upper bound. Each supplied value then has to
+belong to its receiver as well as to the type of its source. -/
+
+namespace Supplies
+
+def Compatible (es : List Edge) (as' bs : List Nat) (lower : Nat → Ty F) :=
+  ∃ u, Models es as' bs u ∧ ∀ j, Ty.Le (lower j) (u j)
+
+theorem compatible_iff {lower : Nat → Ty F} :
+    Compatible edges a b lower ↔
+    ∀ j, (Reached edges a j → Ty.Le (lower j) scalar) ∧
+         (Reached edges b j → Ty.Le (lower j) structured) := by
+  constructor
+  · rintro ⟨_,m,le⟩ j
+    exact ⟨fun r v h => (greatest m j v (le j v h)).1 r,
+           fun r v h => (greatest m j v (le j v h)).2 r⟩
+  · intro h
+    exact ⟨largest edges a b, model ..,
+      fun j v hv => ⟨fun r => (h j).1 r v hv, fun r => (h j).2 r v hv⟩⟩
+
+/-- Only the presence of a structured value at each listed port is
+assumed. Other ports have no lower bound in this test. -/
+def values (sources : List Nat) (j : Nat) : Ty F :=
+  fun v => j ∈ sources ∧ structured v
+
+theorem values_iff (F : Type) (sources : List Nat) :
+    Compatible edges a b (values (F := F) sources) ↔
+      ∀ j ∈ sources, ¬ Reached edges a j := by
+  rw [compatible_iff]
+  constructor
+  · intro h j m r
+    have contra := (h j).1 r (.pair (.literal .unit) (.literal .unit))
+      ⟨m,fun v => v⟩
+    exact contra
+  · intro safe j
+    exact ⟨fun r _ hv => False.elim (safe _ hv.1 r),fun _ _ hv => hv.2⟩
+
+def check (es : List Edge) (as' sources : List Nat) (conflict : Bool) : Bool :=
+  conflict == !SequenceSources.check es as' sources []
+
+theorem check_iff (F : Type) (es : List Edge) (as' bs sources : List Nat) (conflict : Bool) :
+    check es as' sources conflict = true ↔
+      (conflict = false ↔ Compatible es as' bs (values (F := F) sources)) := by
+  have h : SequenceSources.check es as' sources [] = true ↔
+      ∀ j ∈ sources, ¬ Reached es as' j := by
+    rw [SequenceSources.check_iff]
+    simp [and_comm]
+  rw [check, beq_iff_eq, values_iff, ← h]
+  cases conflict <;> cases SequenceSources.check es as' sources [] <;> decide
+
+end Supplies
+
 end Yulang.DisjointInputs
