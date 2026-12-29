@@ -107,7 +107,7 @@ enum Reuse<'a, 'b> {
     Document(&'a mut document::Inputs),
     Items(&'a [Node]),
     #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
-    Print(&'a cache::print::Capture),
+    Print(&'a cache::print::Capture, Option<&'a mut document::Inputs>),
     Editor(&'a mut rows::CheckedHeaders),
 }
 
@@ -773,12 +773,12 @@ impl Prelude {
     ) -> Result<Option<Script>, Diagnostic> {
         #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
         let save = match &reuse {
-            Some(Reuse::Print(data)) => Some(*data),
+            Some(Reuse::Print(data, _)) => Some(*data),
             _ => None,
         };
         let (revision, document, items, editor) = match reuse {
             #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
-            Some(Reuse::Print(_)) => (None, None, None, None),
+            Some(Reuse::Print(_, inputs)) => (None, inputs, None, None),
             Some(Reuse::Components(revision)) => (Some(revision), None, None, None),
             Some(Reuse::Document(inputs)) => (None, Some(inputs), None, None),
             Some(Reuse::Items(items)) => (None, None, Some(items), None),
@@ -996,10 +996,16 @@ impl Prelude {
         // file. Runtime bindings still execute in their original order.
         let mut roles = Vec::new();
         let render_role = d.load_manuscript(tail.is_some())?;
+        #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+        let mut window = None;
         if let Some(inputs) = document
             && d.effects.manuscript.is_some()
         {
             inputs.install(&mut d);
+            #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+            if save.is_some() {
+                window = Some(inputs.window());
+            }
         }
         if let Some(link) = link {
             d.effects.catalog.install_names(link.effect_names());
@@ -1708,7 +1714,7 @@ impl Prelude {
         }
         #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
         if let Some(output) = save {
-            let _ = output.record(&code, &d.steps, &d.publish, &d.effects.host_sites);
+            let _ = output.record(&code, &d.steps, &d.publish, &d.effects.host_sites, window);
         }
         let mut script = Script::new(code, d.steps, d.publish);
         script.schemes = exports::finish(public, &d.stored, report, d.deferred.is_some());

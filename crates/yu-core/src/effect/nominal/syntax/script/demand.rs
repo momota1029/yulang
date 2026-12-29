@@ -193,12 +193,12 @@ impl<'a> RunInput<'a> {
     #[must_use]
     pub fn for_print(mut self) -> Self {
         if self.render
-            && matches!(self.input, Input::Check(_))
+            && let Input::Check(lib) = self.input
             && !self.lock.as_ref().is_some_and(|l| l.requires_full_check())
             && let Some(file) = self.file
             && let Some(request) = cache::Request::new(file, self.text)
         {
-            if let Some(image) = request.load_print(self.lock.as_deref_mut()) {
+            if let Some(image) = request.load_print(lib, file, self.lock.as_deref_mut()) {
                 self.input = Input::Printed(Box::new(image));
             }
             self.request = Some(request);
@@ -295,7 +295,28 @@ impl<'a> RunInput<'a> {
         let compile = |items: Option<&[Node]>, inspection: Option<Inspection<'_>>| {
             let reuse = items.map(Reuse::Items);
             #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
-            let reuse = reuse.or_else(|| capture.as_ref().map(Reuse::Print));
+            if let Some(capture) = &capture
+                && let Some(linked) = &link
+                && let Some((_, mut inputs)) = document::Inputs::printable(&surface, text, linked)
+            {
+                // As in ManuscriptSession, a specialized expression may
+                // require a literal. Discard that attempt's diagnostics,
+                // then let the ordinary compiler decide in a fresh entry.
+                let entry = Entry::new(file, Some(text));
+                if let Ok(Some(script)) = lib.compile_body(
+                    surface.clone(),
+                    &link,
+                    &entry,
+                    false,
+                    None,
+                    None,
+                    Some(Reuse::Print(capture, Some(&mut inputs))),
+                ) {
+                    return Ok((Some(script), entry.warnings.take()));
+                }
+            }
+            #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+            let reuse = reuse.or_else(|| capture.as_ref().map(|c| Reuse::Print(c, None)));
             let entry = Entry::new(file, Some(text));
             let compiled = lib.compile_body(
                 surface.clone(),

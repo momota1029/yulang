@@ -340,8 +340,23 @@ The equation is $x=1$.
     assert_eq!(save("third.tex", "three").0, b"third.tex\n[three]\n43\n");
     assert_ne!(modified(&image), stamp);
 
+    let stamp = modified(&p.mark());
     p.write("main.yu", &source.replace("A short note", "A longer note"));
     let (_, edited) = save("edited.tex", "four");
     assert!(edited.contains("A longer note"));
     assert!(!edited.contains("A short note"));
+    assert_eq!(modified(&image), stamp);
+
+    // Preserve the checked prefix across a different number of plain
+    // paragraphs. Re-read the arguments and the linked value each time.
+    p.write("main.yu", &format!("{source}\nAnother paragraph.\n"));
+    let (out, extra) = save("extra.tex", "more");
+    assert_eq!(out, b"extra.tex\n[more]\n43\n");
+    assert!(extra.contains("Another paragraph."));
+    assert_eq!(modified(&image), stamp);
+
+    let fresh = source.replace("say paper_serial", "say: paper_serial + 1");
+    p.write("main.yu", &fresh);
+    assert_eq!(save("code.tex", "new").0, b"code.tex\n[new]\n44\n");
+    assert_ne!(modified(&image), stamp);
 }

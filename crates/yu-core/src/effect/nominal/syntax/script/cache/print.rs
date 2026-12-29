@@ -1,12 +1,16 @@
 //! The print CLI may reuse checked code, never output. The ordinary
 //! renderer receives the current arguments, resources, fonts and host.
 use super::super::{Event, Kind, Program, Script, Step};
-use super::super::{HashMap, host};
+use super::super::{
+    HashMap, Prelude,
+    document::{Inputs, print::Window},
+    host, render,
+};
 use super::{Buffer, Lock, Manifest, Request, saved};
 use crate::effect::nominal::syntax::SourceFile;
 use std::{cell::OnceCell, collections::BTreeSet, io::Write, sync::Arc};
 
-const VERSION: &[u8] = concat!("YUPRINT3", env!("YULANG_IMAGE_BUILD")).as_bytes();
+const VERSION: &[u8] = concat!("YUPRINT4", env!("YULANG_IMAGE_BUILD")).as_bytes();
 
 #[derive(Default)]
 pub(in super::super) struct Capture(OnceCell<Buffer>);
@@ -65,6 +69,7 @@ impl Capture {
         steps: &[Step],
         events: &[Event],
         sites: &HashMap<usize, host::Location>,
+        window: Option<Window>,
     ) -> Option<()> {
         let mut out = Buffer(Vec::new());
         let slots = events
@@ -76,7 +81,7 @@ impl Capture {
             .map(|(&pc, site)| (pc, site.labels()))
             .collect::<Vec<_>>();
         labels.sort_unstable_by_key(|&(pc, _)| pc);
-        postcard::to_io(&(steps, &slots, &labels), &mut out).ok()?;
+        postcard::to_io(&(window, steps, &slots, &labels), &mut out).ok()?;
         code.image().save_print(&mut out)?;
         self.0.set(out).ok()
     }
@@ -104,13 +109,52 @@ impl Request<'_> {
         self.slot.replace(&out.0)
     }
 
-    pub(in super::super) fn load_print(&self, lock: Option<&mut Lock>) -> Option<Checked> {
+    pub(in super::super) fn load_print(
+        &self,
+        lib: &Prelude,
+        file: &std::path::Path,
+        lock: Option<&mut Lock>,
+    ) -> Option<Checked> {
         let bytes = self.slot.read()?;
         let source = bytes.strip_prefix(VERSION)?;
-        let ((manifest, strings), code): ((Manifest<'_>, _), _) =
+        let ((manifest, mut strings), code): ((Manifest<'_>, _), _) =
             postcard::take_from_bytes(source).ok()?;
         let mut staged = lock.as_deref().map(Lock::for_replay);
-        manifest.replay(&self.path, self.text, staged.as_mut())?;
+        let (window, code): (Option<Window>, _) = postcard::take_from_bytes(code).ok()?;
+        let edit = if manifest.text == self.text {
+            manifest.replay(&self.path, self.text, staged.as_mut())?;
+            None
+        } else {
+            let window = window?;
+            // Recheck the archived revision's complete set of inputs.
+            // Only the new revision's lock can be published to the caller.
+            let mut previous = lock.as_deref().map(Lock::for_replay);
+            manifest.replay(&self.path, manifest.text, previous.as_mut())?;
+            let revision = |text: &str, mut plan: Option<&mut Lock>| {
+                let surface = lib
+                    .surface_for_lock(Arc::from(text), Some(file), plan.as_deref_mut())
+                    .ok()?;
+                let link = lib
+                    .link_with_lock(&surface, Some(file), false, None, None, plan)
+                    .ok()??;
+                let current = self.input_manifest(&link)?;
+                if current.resolved != manifest.resolved || current.modules != manifest.modules {
+                    return None;
+                }
+                let (key, inputs) = Inputs::printable(&surface, text, &link)?;
+                Some((key, inputs, surface, link))
+            };
+            let (old, ..) = revision(manifest.text, previous.as_mut())?;
+            let (new, inputs, surface, link) = revision(self.text, staged.as_mut())?;
+            if old != new {
+                return None;
+            }
+            strings = BTreeSet::new();
+            render::math_literals(&surface.root, Some(&link), |s| {
+                strings.insert(s.to_owned());
+            });
+            Some((window, inputs))
+        };
         let ((mut steps, actions, sites), image): (Instructions, _) =
             postcard::take_from_bytes(code).ok()?;
         let program = Program::from_print_image(image, actions.len())?;
@@ -123,6 +167,9 @@ impl Request<'_> {
             .into_iter()
             .map(|(pc, labels)| (pc, host::Location::Printed(Box::new(labels))))
             .collect();
+        if let Some((window, inputs)) = edit {
+            script = window.bind(script, &inputs)?;
+        }
         script.render_sources = manifest
             .modules
             .into_iter()

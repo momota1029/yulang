@@ -27,6 +27,11 @@ fn plain(p: &Paragraph) -> Option<(&str, std::ops::Range<usize>)> {
 }
 
 impl Columns {
+    #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+    pub(super) fn len(&self) -> usize {
+        self.values.len()
+    }
+
     pub(super) fn collect(&mut self, doc: &Node, file: usize, ps: &mut Vec<Paragraph>) {
         let mut texts = Vec::new();
         let mut sites = Vec::new();
