@@ -12,7 +12,39 @@ const MORE: i64 = -1;
 const INPUT: usize = HEADER + FRAMES * FRAME;
 
 #[derive(Default)]
-pub(in super::super::super) struct Cache(Vec<Site>, Vec<i64>);
+pub(in super::super::super) struct Cache(Vec<Site>, Vec<i64>, Option<Root>);
+
+// One key for the most recent outer search. No heap values, pointers
+// or computed answers are retained. The program fixes each arity.
+#[derive(PartialEq)]
+struct Root {
+    id: u32,
+    remaining: usize,
+    list: usize,
+    scalars: [i64; MAX_ARGS],
+}
+
+impl Root {
+    fn new(id: u32, remaining: usize, args: &[V]) -> Option<Self> {
+        let mut scalars = [0; MAX_ARGS];
+        let mut list = None;
+        for (i, x) in args.iter().enumerate() {
+            let slot = scalars.get_mut(i)?;
+            match x {
+                V::Small(v) => *slot = *v,
+                V::Empty if list.is_none() => list = Some(i),
+                V::List(skip, xs) if list.is_none() && xs.len() == *skip as usize => list = Some(i),
+                _ => return None,
+            }
+        }
+        Some(Self {
+            id,
+            remaining,
+            list: list?,
+            scalars,
+        })
+    }
+}
 
 struct Site {
     id: u32,
@@ -43,7 +75,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let parent = self.calls.iter().rev().nth(1).map(|f| f.root);
         if tree {
             if parent != Some(*id) {
-                cycles.restart(*id);
+                cycles.restart(*id, self.depth - self.used, args);
             }
         } else if let Some(parent) = parent
             && parent != *id
@@ -65,12 +97,19 @@ impl Cache {
         self.0.iter().any(|s| s.id == id && s.code.is_some())
     }
 
-    // A second request shares the code, not the depth of a failed
-    // subtree in the first one. A failed guard never restores code.
-    fn restart(&mut self, id: u32) {
+    // A search with the same empty spine, scalar parameters and
+    // depth can skip a few levels that exhausted the worker last
+    // time. Replaying a deep cutoff can leave most shorter branches
+    // in the interpreter. No guard failure restores code.
+    fn restart(&mut self, id: u32, remaining: usize, args: &[V]) {
+        let next = Root::new(id, remaining, args);
+        let same = next.is_some() && self.2 == next;
+        self.2 = next;
         for s in &mut self.0 {
             if s.id == id {
-                s.max_remaining = usize::MAX;
+                if !same || remaining.saturating_sub(s.max_remaining) > 2 * STEP {
+                    s.max_remaining = usize::MAX;
+                }
                 s.retries = RETRIES;
             }
         }

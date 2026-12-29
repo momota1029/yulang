@@ -241,15 +241,55 @@ fn fuel_exhaustion_retains_the_code_only_for_deeper_calls() {
         assert!(
             matches!(cache.list(p,c,id,20-STEP,&smaller),Some(V::Small(x)) if x==visit(4,&[17,-3],2))
         );
-        cache.restart(id + 1);
+        cache.restart(id + 1, 20, &smaller);
         assert!(cache.list(p, c, id, 20, &smaller).is_none());
-        cache.restart(id);
+        cache.restart(id, 20, &smaller);
         assert_eq!(cache.0[0].retries, RETRIES);
         assert!(cache.list(p, c, id, 20, &smaller).is_some());
         assert!(cache.list(p, c, id, 3, &smaller).is_none());
-        cache.restart(id);
+        cache.restart(id, 20, &smaller);
         assert!(cache.list(p, c, id, 20, &smaller).is_none());
         assert!(cache.0[0].code.is_none());
+    });
+}
+
+#[test]
+fn only_an_identical_empty_root_keeps_a_previously_learned_limit() {
+    let args = [V::Small(17), flat(&[]), V::Small(2)];
+    check(BRANCHES, &args, |cache, p, c, id| {
+        cache.restart(id, 20, &args);
+        assert!(cache.list(p, c, id, 20, &args).is_none());
+        assert_eq!(cache.0[0].max_remaining, 20 - STEP);
+        let same = [V::Small(17), V::Empty, V::Small(2)];
+        cache.restart(id, 20, &same);
+        assert_eq!(cache.0[0].max_remaining, 20 - STEP);
+        assert_eq!(cache.0[0].retries, RETRIES);
+        assert!(cache.list(p, c, id, 20, &args).is_none());
+        assert_eq!(cache.0[0].retries, RETRIES);
+        cache.0[0].max_remaining = 20 - 2 * STEP;
+        cache.restart(id, 20, &args);
+        assert_eq!(cache.0[0].max_remaining, 20 - 2 * STEP);
+        cache.0[0].max_remaining -= 1;
+        cache.restart(id, 20, &args);
+        assert_eq!(cache.0[0].max_remaining, usize::MAX);
+        assert!(cache.list(p, c, id, 20, &args).is_none());
+        cache.restart(id, 21, &args);
+        assert_eq!(cache.0[0].max_remaining, usize::MAX);
+        assert!(cache.list(p, c, id, 21, &args).is_none());
+        let small = [V::Small(3), V::Empty, V::Small(-1)];
+        cache.restart(id, 21, &small);
+        assert!(matches!(cache.list(p,c,id,21,&small),Some(V::Small(x)) if x==visit(3,&[],-1)));
+        assert!(Root::new(id, 21, &[V::Empty, V::Empty]).is_none());
+        assert!(Root::new(id, 21, &[flat(&[1])]).is_none());
+        let V::List(_, xs) = flat(&[17]) else {
+            unreachable!()
+        };
+        assert!(Root::new(id, 21, &[V::List(1, xs)]) == Root::new(id, 21, &[V::Empty]));
+        assert!(Root::new(id, 21, &vec![V::Small(1); MAX_ARGS + 1]).is_none());
+        assert!(
+            Root::new(id, 21, &[V::Empty, V::Small(0)])
+                != Root::new(id, 21, &[V::Small(0), V::Empty])
+        );
     });
 }
 
