@@ -9,6 +9,7 @@ use value::{Partial, Transport, V};
 mod batch;
 mod bounds;
 mod calls;
+mod comparison;
 mod debug;
 pub use debug::{DebugFrame, DebugStop, DebugValue};
 mod direct;
@@ -401,8 +402,23 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     self.write(dst, self.read(leader)?.sibling(id)?);
                 }
                 Argument(dst, f, x, ready) => {
-                    let delayed = self.read(f)?.delayed(self.p);
+                    let callee = self.read(f)?;
                     let value = self.read(x)?;
+                    if !TRACE
+                        && !self.debugging
+                        && ready
+                        && let Some(bit) = self.adjacent_comparison(dst, f, &callee, &value)
+                    {
+                        #[cfg(test)]
+                        {
+                            self.report.strict_calls += 1;
+                        }
+                        self.write(dst, bit);
+                        self.pc += 3;
+                        continue;
+                    }
+                    let delayed = callee.delayed(self.p);
+                    drop(callee);
                     match (delayed, ready) {
                         (true, true) => self.write(dst, V::Ready(Rc::new(value))),
                         (false, false) => {
