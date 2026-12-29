@@ -4574,6 +4574,9 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             if english:
                 my group = part.target.name
                 if group == "end":
+                    // A paragraph outside the list does not continue the
+                    // last item's display. Explicit noindent still applies.
+                    &after_display = false
                     case $enumerations:
                         [_,..rest] -> &enumerations = rest
                         _ -> builtin::abort "end outside list"

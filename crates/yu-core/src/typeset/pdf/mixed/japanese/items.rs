@@ -203,7 +203,9 @@ pub(super) fn article(
                 margins[0] + indent as f32 * PT
             };
             let gap = (pitch * 175.).round() as u64;
-            p.composition.side = Some(left + outer);
+            if !p.display_math || p.article_summary {
+                p.composition.side = Some(left + outer);
+            }
             p.composition.left_only = false;
             p.block.indent = if q.first { 0 } else { indent };
             p.block.align = Alignment::Justify;
@@ -268,8 +270,13 @@ pub(super) fn article(
             };
         }
         let Level { em, left, top } = levels[level];
-        p.composition.side = Some(left);
-        p.composition.left_only = true;
+        // amsart installs \fullwidthdisplay in \everydisplay, restoring
+        // the whole column even in a list. The abstract disables it.
+        // Keep the list's vertical skips on both sides of the formula.
+        if !p.display_math || p.article_summary {
+            p.composition.side = Some(left);
+            p.composition.left_only = true;
+        }
         if headed {
             p.composition.hanging = true;
         }

@@ -1140,6 +1140,80 @@ The final line is unchanged.
         raise ValueError(returned)
 
 
+def check_list_displays(root, yulang):
+    # amsart resets displayindent and displaywidth in everydisplay.
+    # At the second equation this also changes the short-skip test.
+    tex = r"""\documentclass[10pt]{amsart}
+\usepackage{enumitem}
+\newtheorem{result}{Result}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+Let us give two conditions.
+\begin{enumerate}[leftmargin=3em]
+  \item The first inequality is
+  \[
+    A+B=C.
+  \]
+  This also follows from the second assumption.
+  \item The converse inequality is
+  \[
+    A=C-B.
+  \]
+\end{enumerate}
+
+The two inequalities give equality.
+
+\begin{result}
+\begin{enumerate}[leftmargin=2em,label=\textup{(\alph*)}]
+  \item The sum of two distances always satisfies
+  \[
+    d(x,y)+d(y,z)\ge d(x,z).
+  \]
+  \item Equality is possible on a line.
+\end{enumerate}
+\end{result}
+The final paragraph is unchanged.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::*
+use std::mark::ams::theorem::*
+my result = newtheorem("Result", "result", "document")
+amsart(size=10, manuscript::get())
+
+...
+
+Let us give two conditions.
+
+\enumerate(margin=3):
+    1. The first inequality is
+
+    $$ A+B=C. $$
+
+    This also follows from the second assumption.
+
+    2. The converse inequality is
+
+    $$ A=C-B. $$
+
+The two inequalities give equality.
+
+\result:
+    \enumerate(label="(a)", margin=2):
+        1. The sum of two distances always satisfies
+
+        $$ d(x,y)+d(y,z) ≥ d(x,z). $$
+
+        2. Equality is possible on a line.
+
+The final paragraph is unchanged.
+"""
+    roundtrip_positions(root, yulang, tex, yu, 245)
+
+
 def check_display_policy(root, yulang):
     # The first equation overflows by 2.15pt after shrinking both
     # medium spaces in each (x +/- b), including inside scripted pairs.
@@ -1704,7 +1778,7 @@ if __name__ == "__main__":
             check(Path(tmp), Path(path).resolve(), 181, sections=True, custom=custom)
     if args.optical:
         for case in (check_starred_labels, check_display_policy, check_array_styles,
-                     check_inline_fences, check_heading_list, check_lower_arrows):
+                     check_inline_fences, check_heading_list, check_lower_arrows, check_list_displays):
             with tempfile.TemporaryDirectory() as tmp:
                 case(Path(tmp), Path(path).resolve())
         for forbid in (False, True):
