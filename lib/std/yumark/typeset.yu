@@ -4872,10 +4872,11 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                     &last_title = cues-1
                     &body_start = end+1
                     for j in cues..<end:
-                        my p = document.items[j]
+                        my p: span = document.items[j]
                         if p.kind == "statement-end":
-                            print_command: "layout " + field p.target.name
-                            case p.target.name.split " ":
+                            my name: str = p.target.name
+                            print_command: "layout " + field name
+                            case name.split " ":
                                 ["body", pt, _] -> &body_design = number pt
                                 _ -> ()
                         if p.kind == "caption":
@@ -4922,6 +4923,9 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             else: original
         // Only body spans participate in paragraph, outline and gap handling.
         my kind = if initial: "" else: part.kind
+        my target: citation = part.target
+        my target_name: str = target.name
+        my target_family: str = target.family
         if english and part.kind == "paper":
             my (_,flags,_) = builtin::str_partition part.content "\t"
             my (lm,_,_) = builtin::str_partition flags " lmodern"
@@ -4930,15 +4934,15 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
         // titles. The ordinary display list needs just the measured box.
         if kind == "paragraph" or kind == "whole": &in_heading = false
         else if is_heading kind: &in_heading = true
-        else if kind == "statement-end" and part.target.family == "layout":
-            if part.target.name == any ["runin-title","noindent-title"]: &in_runin = true
-            if part.target.name == "end-bookmark": &in_heading = false
-            else if part.target.name.starts_with("inline-bookmark "): &in_heading = true
+        else if kind == "statement-end" and target_family == "layout":
+            if target_name == any ["runin-title","noindent-title"]: &in_runin = true
+            if target_name == "end-bookmark": &in_heading = false
+            else if target_name.starts_with "inline-bookmark ": &in_heading = true
         else if $in_heading and kind == "inline" and not web:
             print_command: "bookmark-math " + field part.content
-        if not (kind == "enter" or kind == "leave" or (kind == "caption" and part.target.family == "texpoint") or ($after_runin and kind == "text" and part.content == "")):
-            &after_runin = part.target.family == "runin-gap"
-        if $in_runin and part.target.family == "runin-gap":
+        if not (kind == "enter" or kind == "leave" or (kind == "caption" and target_family == "texpoint") or ($after_runin and kind == "text" and part.content == "")):
+            &after_runin = target_family == "runin-gap"
+        if $in_runin and target_family == "runin-gap":
             &in_runin = false
             if not web: print_command "layout runin-end"
         my edge = boundary kind
@@ -4955,20 +4959,20 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             &listing = false
         // Optional non-printing layout metadata on structural spans. Links
         // and equation labels keep their own namespace and cannot emit it.
-        if (block or item or kind == "paper" or kind == "statement-end") and part.target.family == "layout":
+        if (block or item or kind == "paper" or kind == "statement-end") and target_family == "layout":
             my (style,_) = display_fields part
             print_command: "layout " + field style
             if kind == "paper" or beamer: &tex_metrics = design_scale style
             if kind == "statement-end" and not web:
-                case part.target.name.split " ":
+                case target_name.split " ":
                     ["body", pt, _] -> &body_design = number pt
                     ["tabular", pt, .._] -> &table_em = number pt
                     ["table", "measured", _, _, pt, .._] -> &table_em = number pt
                     ["endtable"] -> &table_em = 0
                     _ -> ()
-        if kind == "statement-end" and part.target.family == "list":
+        if kind == "statement-end" and target_family == "list":
             if english:
-                my group = part.target.name
+                my group = target_name
                 if group == "end":
                     // A paragraph outside the list does not continue the
                     // last item's display. Explicit noindent still applies.
@@ -4981,14 +4985,16 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                     &enumerations = [$enumerations[0] + delta] + $enumerations
             // The class's built-in labels inherit the body font. Explicit
             // label formats use textup in the AMS LaTeX writer.
-            my inherit = english and part.target.name.starts_with "ams " and part.font.fonts.regular == 2
-            if not web: print_command: "layout sequence " + (if inherit: "italic 1 " else: "") + field part.target.name
-        if kind == "statement-end" and part.target.family == "paragraph-start":
+            my font: style = part.font
+            my inherit = english and target_name.starts_with "ams " and font.fonts.regular == 2
+            if not web: print_command: "layout sequence " + (if inherit: "italic 1 " else: "") + field target_name
+        if kind == "statement-end" and target_family == "paragraph-start":
             &after_display = false
-        if kind == "statement-end" and part.target.family == "abstract-end" and english and print_article:
-            print_job::line: "article-part end-abstract " + part.font.paragraph.indent.show
+        if kind == "statement-end" and target_family == "abstract-end" and english and print_article:
+            my font: style = part.font
+            print_job::line: "article-part end-abstract " + font.paragraph.indent.show
             &after_display = false
-        if kind == "statement-end" and part.target.family == "" and english and print_article:
+        if kind == "statement-end" and target_family == "" and english and print_article:
             &after_display = false
             &after = maximum $after (if part.content == "proof": 6 else: scaled leading 500)
             &after_statement = if part.content == "proof": "proof" else: "theorem"
@@ -5000,7 +5006,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             my first = if kind == "paragraph" or headed_list: first_item document.items i else: part
             my ams = english and print_article
             my division = is_heading first.kind
-            &manual_work = ams and part.target.family == "manual-work"
+            &manual_work = ams and target_family == "manual-work"
             my runin = first.kind == "statement-end" and first.target.family == "runin-title"
             my minor = ams and division and first.target.level > 1
             if minor:
@@ -5050,17 +5056,17 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                 print_job::line: "section-level " + first.target.level.show
         if item:
             my marker =
-                if not (part.target.family == "sequence"): ""
-                else if english and part.target.name == "ams" and $enumerations[0] == 2: " (a)"
-                else if english and part.target.name == "ams" and $enumerations[0] == 3: " (i)"
-                else if english and part.target.name == "ams" and $enumerations[0] == 4: " (A)"
-                else: " " + field part.target.name
+                if not (target_family == "sequence"): ""
+                else if english and target_name == "ams" and $enumerations[0] == 2: " (a)"
+                else if english and target_name == "ams" and $enumerations[0] == 3: " (i)"
+                else if english and target_name == "ams" and $enumerations[0] == 4: " (A)"
+                else: " " + field target_name
             print_job::line: "item " + field part.content + marker
             &listing = true
         if print_article and kind == "work":
             write_para: opening part.font.paragraph $after
             &after = 0
-        if kind == "work": &work = english and print_article and part.target.family == "formatted"
+        if kind == "work": &work = english and print_article and target_family == "formatted"
         else if kind == "end-work": &work = false
         if $minor_heading and (kind == "division" or kind == "text" or kind == "inline"):
             my s = part.content
@@ -5085,7 +5091,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                 &after = 0
                 if kind == "slide-start":
                     &frame_number = $frame_number + 1
-                    if part.target.family == "screen": &jot = part.target.level
+                    if target_family == "screen": &jot = target.level
                 write_boundary part $frame_number
             else:
                 if english and print_article and $depth > 0 and reference_head original.kind original.target:
@@ -5101,10 +5107,10 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             write_outline part document.items $headings gap english leading $tex_metrics
             &after = if ams: 32 else if builtin::length $headings > 0: 0 else: $after
         else if kind == "statement-end": ()
-        else if english and print_article and part.target.family == "caption-separator":
+        else if english and print_article and target_family == "caption-separator":
             print_job::line "article-part caption-stop"
-        else if english and print_article and part.target.family == "heading-option" and part.target.name == any ["space","stop"]:
-            print_job::line: "article-part label-" + part.target.name
+        else if english and print_article and target_family == "heading-option" and target_name == any ["space","stop"]:
+            print_job::line: "article-part label-" + target_name
         else:
             my size = if initial: 0 else: body_em
             // The host selects the body or cell size later. Use its
@@ -5113,20 +5119,20 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             // size overrides and restore the body design after a table.
             my formula = kind == "inline" or kind == "display"
             my design = if $in_runin: em else if $table_em > 0: $table_em else: $body_design
-            my close = $manual_work and part.target.family == "manual-close"
+            my close = $manual_work and target_family == "manual-close"
             my effective =
                 // The AMS bibliography uses footnotesize for all runs,
                 // including the formulae measured before reordering.
                 if $work or $manual_work or (english and print_article and kind == "work"):
                     my font = change part.font {size:em-2,}
                     my text = if close: "]" else: part.content
-                    span {font:font,kind:part.kind,content:text,target:part.target}
+                    span {font:font,kind:part.kind,content:text,target:target}
                 else if $minor_heading and not ($minor_design == em) and part.font.size == em:
                     my font = change part.font {size:$minor_design,}
-                    span {font:font,kind:part.kind,content:part.content,target:part.target}
+                    span {font:font,kind:part.kind,content:part.content,target:target}
                 else if formula and not (design == em) and part.font.size == em:
                     my font = change part.font {size:design,}
-                    span {font:font,kind:part.kind,content:part.content,target:part.target}
+                    span {font:font,kind:part.kind,content:part.content,target:target}
                 else: part
             // amsart uses a 10.95pt text size at 11pt. Keep the face
             // in the formula identity so edits invalidate measured boxes.
@@ -5137,7 +5143,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             // A table of contents replays the heading, but only the body
             // owns the PDF destination (including multi-span headings).
             if original.kind == "listed-section" or (english and kind == "section"):
-                my rank = if part.target.family == "part": -1 else if part.target.family == "chapter": 0 else: part.target.level
+                my rank = if target_family == "part": -1 else if target_family == "chapter": 0 else: target.level
                 print_command: "bookmark " + rank.show
             // The bibliography resolver supplies the heading itself.
             // Give that paragraph the same private destination as a
@@ -5147,7 +5153,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                 print_job::line: "parent-anchor " + key h.target
                 print_job::line "parent-tag "
             write_part english size effective scales: write_block english left leading em $jot effective scales
-            if english and print_article and part.target.family == "tex-emph-corrected":
+            if english and print_article and target_family == "tex-emph-corrected":
                 print_job::line "article-part italic-correction"
             if close: print_job::line "article-part work-gap"
     if $listing: print_job::line "list-end"
