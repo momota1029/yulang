@@ -255,6 +255,37 @@ frequencies []"#;
 }
 
 #[test]
+fn quantiles_share_the_input_order_and_preserve_the_requested_order() {
+    let values = roots(
+        r#"use std::stats::*
+quantiles [] []
+my ps = [1.0,0.25,0.0,0.5,0.75,0.25,0.125,0.875,0.5]
+my xs = (0..<32769).map: \i ->
+    my k = builtin::int_mod (i*i*13+19*i) 17
+    if k < 4: 1.0*(k-4)
+    else if k > 12: 1.0*(k-12)
+    else if builtin::int_mod i 2 == 0: 0.0
+    else: -0.0
+quantiles ps xs
+quantiles [1.0,0.25,0.0,0.5,0.75,0.25,0.125,0.875] xs
+quantiles [0.75,0.25] xs
+iqr xs
+(quantile 0.75 xs) - (quantile 0.25 xs)
+quantiles [0.75,0.25,0.25] [7.0,2.0,9.0,3.0,1.0]"#,
+    );
+    assert_eq!(values.len(), 7);
+    assert_eq!(values[0], "[]");
+    assert_eq!(
+        values[1],
+        "[3.0, -0.0, -4.0, 0.0, 1.0, -0.0, 0.0, 2.0, 0.0]"
+    );
+    assert_eq!(values[2], "[3.0, -0.0, -4.0, 0.0, 1.0, -0.0, 0.0, 2.0]");
+    assert_eq!(values[3], "[1.0, -0.0]");
+    assert_eq!(values[4], values[5]);
+    assert_eq!(values[6], "[7.0, 2.0, 2.0]");
+}
+
+#[test]
 fn single_quantiles_retain_stable_zeros_neighbours_and_extreme_values() {
     let values = roots(
         r#"use std::stats::*
@@ -686,6 +717,10 @@ fn rejects_invalid_inputs_before_recycling_or_dropping_observations() {
         ("", "pearson [1,1] [2,3]", "constant sample"),
         ("", "quantile 1.1 [1,2]", "probability outside"),
         ("", "quantile 1.1 []", "empty sample"),
+        ("", "quantiles [] [0.0/0.0]", "expected finite"),
+        ("", "quantiles [1.5] []", "empty sample"),
+        ("", "iqr []", "empty sample"),
+        ("", "quantiles [0.5,1.5] [1,2]", "probability outside"),
         (
             "",
             r#"quantile 1.1: (0..<4096).map: \i -> if i == 1789: 0.0/0.0 else: 1.0*(builtin::int_mod i 17)"#,
