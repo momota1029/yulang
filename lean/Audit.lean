@@ -165,6 +165,14 @@ import Lean
 #print axioms Yulang.SequenceHole.fresh_cap
 #print axioms Yulang.SequenceHole.open_payload
 #print axioms Yulang.SequenceHole.bare_pair
+#print axioms Yulang.WeakOperators.determined
+#print axioms Yulang.WeakOperators.exact
+#print axioms Yulang.WeakOperators.unique
+#print axioms Yulang.WeakOperators.pending
+#print axioms Yulang.WeakOperators.wrapper_iff
+#print axioms Yulang.WeakOperators.aliases
+#print axioms Yulang.WeakOperators.checked
+#print axioms Yulang.WeakOperators.unresolved
 #print axioms Yulang.ComparisonInputs.residual_iff
 #print axioms Yulang.ComparisonInputs.wait_iff
 #print axioms Yulang.ComparisonInputs.reject_iff
