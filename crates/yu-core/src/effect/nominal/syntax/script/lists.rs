@@ -560,6 +560,13 @@ impl Driver<'_> {
         )
     }
 
+    // §4.7. The graph shares a computed result's element center.
+    // It can have a zero-length structural view at a solved use even
+    // though the result itself cannot be generalized like a bare [].
+    pub(super) fn unpinned_empty(&self, i: usize) -> bool {
+        self.known_empty(i) && self.fixed_list(i).is_none()
+    }
+
     pub(super) fn general_empty(&self, i: usize) -> bool {
         matches!(self.list_writer(i), Some(Writer::Empty))
     }
@@ -794,10 +801,10 @@ impl Driver<'_> {
         branch: Option<usize>,
     ) {
         match (&mut *a, &mut *b) {
-            (Data::Sequence(i), Data::Columns(xs)) if self.general_empty(*i) => {
+            (Data::Sequence(i), Data::Columns(xs)) if self.unpinned_empty(*i) => {
                 *a = self.empty_columns(xs.shape.clone());
             }
-            (Data::Columns(xs), Data::Sequence(i)) if self.general_empty(*i) => {
+            (Data::Columns(xs), Data::Sequence(i)) if self.unpinned_empty(*i) => {
                 *b = self.empty_columns(xs.shape.clone());
             }
             (Data::Columns(x), Data::Columns(y)) if x.shape != y.shape => {

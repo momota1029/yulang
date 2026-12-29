@@ -20,7 +20,7 @@ impl Completion {
             Self::Literal => d.general_empty(i),
             // A written type fixes the shared center (§4.7). Its empty
             // view can be built without changing the original writer.
-            Self::Annotated => d.known_empty(i) && d.fixed_list(i).is_none(),
+            Self::Annotated => d.unpinned_empty(i),
         }
     }
 }

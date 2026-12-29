@@ -1471,6 +1471,13 @@ impl Driver<'_> {
             if !arg.is_sequence() {
                 return Err(mismatch(site));
             }
+            // Branches can select different stored sequences. Open
+            // each run before checking its declared constructor owner.
+            if let Data::Segments(parts) = &arg
+                && self.enum_item_depth(&item).is_some()
+            {
+                return self.expect_segments(parts.clone(), ty, site, header);
+            }
             if let Ok(center) = lists::ungroup_element(item.clone()) {
                 // The two center flows check invariance. A hole keeps the
                 // inferred representation, including a scalar register.
@@ -1530,10 +1537,10 @@ impl Driver<'_> {
             if let Some(depth) = self.enum_item_depth(&item) {
                 return self.demand_stored_rows(arg, &item, depth, site, header);
             }
-            // A literal [] has no element to supply its product layout.
+            // An empty result has no element to supply its product layout.
             // Consult the annotation even for a bare name such as `point`
             // in `list point`. Scalar annotations still use one register.
-            let empty = matches!(arg, Data::Sequence(i) if self.general_empty(i));
+            let empty = matches!(arg, Data::Sequence(i) if self.unpinned_empty(i));
             if matches!(arg, Data::Columns(_))
                 || (empty || item.first_child().is_some())
                     && self.annotation_scalar_element(ty).is_err()
