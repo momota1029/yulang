@@ -63,6 +63,23 @@ YUMARK_AMS {"kind":"row","paragraph":0,"start":2,"end":4}
         with self.assertRaisesRegex(ValueError, "layout-trace"):
             native_log(b"")
 
+    def test_float_probe_does_not_replace_an_accepted_plan(self):
+        head = b'YUMARK_AMS {"kind":"frame","height":50}\n'
+        row = b'YUMARK_AMS {"kind":"row","paragraph":0,"start":2,"end":4}\n'
+        plan = b'YUMARK_AMS {"kind":"page-plan"}\n'
+        full = b"""YUMARK_AMS {"kind":"page-search","method":"tex"}
+YUMARK_AMS {"kind":"candidate","first":0,"end":2}
+YUMARK_AMS {"kind":"candidate","first":2,"end":4}
+"""
+        other = b'YUMARK_AMS {"kind":"page-search","method":"yumark"}\n'
+        first = head + other + plan + full + plan + other + row
+        result = native_log(first)
+        self.assertEqual(result["method"], "tex")
+        self.assertEqual([page[0]["end"] for page in result["candidates"]], [2, 4])
+        result = native_log(first + head + other + row)
+        self.assertEqual(result["method"], "yumark")
+        self.assertEqual(result["candidates"], [])
+
     def test_unmatched_rows_are_counted_on_both_sides(self):
         def sheet(y):
             return dict(width=500, height=700, lines=[dict(key="abc", positions=[1, 2, 3], y=y)])

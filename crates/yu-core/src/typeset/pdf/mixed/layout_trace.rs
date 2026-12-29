@@ -14,6 +14,14 @@ pub(super) fn record(value: Value) {
     let _ = writeln!(std::io::stderr().lock(), "YUMARK_AMS {value}");
 }
 
+// A carry probe paginates just the pages around a float. A rejected
+// trial can even contain a complete set of breaks for the wrong order.
+pub(super) fn accepted() {
+    if enabled() {
+        record(serde_json::json!({"kind":"page-plan"}));
+    }
+}
+
 pub(super) fn japanese() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("YUMARK_TRACE_JS").is_some_and(|v| v == "1"))

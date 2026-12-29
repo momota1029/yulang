@@ -225,6 +225,8 @@ impl Plan {
         let mut page = 0;
         let mut start = 0;
         let mut at = 0;
+        #[cfg(feature = "layout-trace")]
+        super::super::layout_trace::accepted();
         // Revisit the break plan only after a move, and bound the cost
         // even on a manuscript with a float on every sheet.
         let mut budget = rows.len().saturating_mul(8).max(65_536);
@@ -272,6 +274,8 @@ impl Plan {
             if let Some(next) = next.filter(|p| p.lines.len() <= layout.lines.len()) {
                 shift.place(&mut self.original);
                 *layout = next;
+                #[cfg(feature = "layout-trace")]
+                super::super::layout_trace::accepted();
                 *glue = next_glue;
                 for (r, t) in rows.iter_mut().zip(trial) {
                     *r = t;
