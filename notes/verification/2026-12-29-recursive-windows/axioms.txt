@@ -1,0 +1,2 @@
+'RecursiveWindows.same' depends on axioms: [propext]
+'RecursiveWindows.arguments' depends on axioms: [propext]
