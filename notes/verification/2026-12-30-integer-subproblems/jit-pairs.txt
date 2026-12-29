@@ -1,0 +1,5 @@
+all-tak  1.901 (1.222–2.045) → 1.905 (1.168–2.060)  +0.21%  paired +0.035 ms  shorter 5/16  resampled [-0.06, +12.36]%
+all-collatz  1.324 (1.016–1.520) → 1.356 (1.095–1.668)  +2.40%  paired +0.045 ms  shorter 5/16  resampled [-6.84, +3.32]%
+all-mandel  1.435 (1.027–1.633) → 1.455 (1.170–1.851)  +1.35%  paired +0.002 ms  shorter 8/16  resampled [-2.19, +3.97]%
+all-queens  3.885 (2.908–4.421) → 3.688 (3.405–4.392)  -5.08%  paired -0.159 ms  shorter 12/16  resampled [-10.18, +5.84]%
+all-trees  14.112 (10.884–16.805) → 14.514 (11.028–16.553)  +2.85%  paired +0.281 ms  shorter 4/16  resampled [+0.66, +12.11]%
