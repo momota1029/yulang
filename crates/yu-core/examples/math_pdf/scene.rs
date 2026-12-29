@@ -1680,6 +1680,12 @@ impl Scene {
         }
         paragraphs.extend(notes);
         if scene.book.as_ref().is_some_and(|b| b.lmodern) {
+            if roman
+                && !super::texts::english_article(commands)
+                && super::texts::grid_roman(commands)
+            {
+                article::Fallback::latin(&mut paragraphs, bodies);
+            }
             for p in &mut paragraphs {
                 p.lmodern = p.article_ink;
             }

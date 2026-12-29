@@ -1,6 +1,8 @@
-use std::mark::typeset::*
+use std::mark::typeset::{*, line_balance}
 use std::mark::article::*
 use std::mark::*
+
+pub use line_balance
 
 pub figure(title: _ -> [typography, label] _, body: _ -> [typography] _) =
     illustrated "figure" "図" title body
@@ -8,15 +10,31 @@ pub figure(title: _ -> [typography, label] _, body: _ -> [typography] _) =
 // One-column horizontal A4. Measure the grid in full-width characters
 // and lines, and take the first-line indent in characters.
 pub write_japanese(
-    {path = output_path(), chars = 42, lines = 38, em = 10, leading = 17, indent = 1, running = "組版研究"},
+    {
+        path = output_path(), chars = 42, lines = 38, em = 10, leading = 17, indent = 1, running = "組版研究",
+        english=false, equations = "section", lmodern=false,
+        layout = "yumark", line_breaks = "auto", page_breaks = "auto", hyphen_pages=false,
+        broken_penalty = if hyphen_pages: 0 else: 10000,
+        pretolerance=100, tolerance=200, line_penalty=10, hyphen_penalty=50,
+        explicit_hyphen_penalty=50, relation_penalty=500, binary_penalty=700,
+        adjacent_demerits=10000, double_hyphen_demerits=10000, final_hyphen_demerits=5000,
+        overfull = "auto", balance=line_balance {}, hyphen_limit = -1,
+        club_penalty=10000, widow_penalty=10000, display_widow_penalty=10000
+    },
     manuscript
 ) = {
     my area = a4(em=em, lines=lines, leading=leading, chars, 1)
-    my base = body_style area: indent*em
-    my sheet = stock area {}
-    my pages() = page_setup(
-        area=measure_grid area, left=fixed_head running, right = "section",
-        position = "center", hide_head=true, sheet
+    if not (equations == "document" or equations == "section"): builtin::abort "write_japanese equations must be document or section"
+    my original = body_style area: indent*em
+    my base = change original {english:english}
+    my policy = breaking(
+        line_breaks=line_breaks, page_breaks=page_breaks, broken_penalty=broken_penalty,
+        pretolerance=pretolerance, tolerance=tolerance, line_penalty=line_penalty,
+        hyphen_penalty=hyphen_penalty, explicit_hyphen_penalty=explicit_hyphen_penalty,
+        relation_penalty=relation_penalty, binary_penalty=binary_penalty,
+        adjacent_demerits=adjacent_demerits, double_hyphen_demerits=double_hyphen_demerits,
+        final_hyphen_demerits=final_hyphen_demerits, overfull=overfull, balance=balance, hyphen_limit=hyphen_limit, lmodern=lmodern,
+        club_penalty=club_penalty, widow_penalty=widow_penalty, display_widow_penalty=display_widow_penalty, layout
     )
-    article_output(path, manuscript, base, article_block, just:with_style pages() base, area.leading)
+    grid_article(path, manuscript, area, base, policy, fixed_head running, "section", "center", true, equations == "document")
 }

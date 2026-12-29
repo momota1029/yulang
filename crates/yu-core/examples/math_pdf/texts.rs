@@ -426,6 +426,18 @@ pub(super) fn english_article(commands: &str) -> bool {
     commands.lines().next() == Some("english-article")
 }
 
+// Only the layout field can request Latin Modern. A running head or
+// ordinary text may contain the same word. Do not infer it from language.
+pub(super) fn grid_roman(commands: &str) -> bool {
+    commands
+        .lines()
+        .find_map(|s| s.strip_prefix("paper "))
+        .and_then(|p| p.split_once('\t'))
+        .is_some_and(|(spec, _)| {
+            spec.contains(" grid ") && spec.split_ascii_whitespace().any(|s| s == "lmodern")
+        })
+}
+
 // The order is shared by native publishers, the editor and the Wasm
 // constructor extension. Seven user-supplied faces need not be this set.
 pub(super) const ROMAN: [(&str, &str); 5] = [
@@ -757,6 +769,17 @@ mod tests {
                 size != 10
             );
         }
+    }
+
+    #[test]
+    fn roman_in_a_grid_is_an_independent_paper_setting() {
+        assert!(super::grid_roman(
+            "paper 10 grid 2 breaks tex yumark lmodern\tnone\n"
+        ));
+        assert!(!super::grid_roman(
+            "language-start en\npaper 10 grid 2\tfixed lmodern\ntext lmodern"
+        ));
+        assert!(!super::grid_roman("text paper 10 grid 2 lmodern\tnone"));
     }
 
     #[test]

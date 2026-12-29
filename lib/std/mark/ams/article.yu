@@ -1,7 +1,8 @@
-use std::mark::typeset::*
+use std::mark::typeset::{*, line_balance}
 use std::mark::article::{*, center, article_summary, article_block, article_runin, list_item, description_list, term, list_group, bullet_list, note, contents, figure_block, table_block, figcaption, tablecaption, theorem_note, newtheorem, paragraph_group}
 use std::mark::page::{*, newpage, clearpage, thispagestyle, vspace, vskip, noindent}
 
+pub use line_balance
 pub use list_item
 pub use term
 pub description = description_list

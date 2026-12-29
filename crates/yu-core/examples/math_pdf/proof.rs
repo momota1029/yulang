@@ -809,7 +809,10 @@ impl Layout<'_> {
         let lines = &mut *self.lines;
         let bodies = if texts::extended(commands) {
             &fonts.bodies[..]
-        } else if texts::english_article(commands) || texts::extra_latin(commands) {
+        } else if texts::english_article(commands)
+            || texts::grid_roman(commands)
+            || texts::extra_latin(commands)
+        {
             &fonts.bodies[..fonts.bodies.len().min(7)]
         } else {
             &fonts.bodies[..2]

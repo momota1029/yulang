@@ -41,6 +41,34 @@ pub(super) fn complete_runs(
 }
 
 impl<'a> Fallback<'a> {
+    // The ordinary grid uses its configured Japanese pair, even for
+    // ASCII, unless the author requests Latin Modern. The class and
+    // break policy are independent of the selected Latin face.
+    pub fn latin(paragraphs: &mut [Paragraph], bodies: &'a [impl AsRef<[u8]>]) {
+        use unicode_script::{Script, UnicodeScript};
+        let Some(faces) = bodies.get(..7).and_then(Self::new) else {
+            return;
+        };
+        for p in paragraphs {
+            p.map_text_faces(|id, cluster| {
+                let Some((_, font)) = faces.0.get(id) else {
+                    return id;
+                };
+                let latin = cluster.chars().next().is_some_and(|ch| {
+                    ch.is_ascii_graphic()
+                        || ch == ' '
+                        || (ch.script() == Script::Latin && !matches!(ch, 'Ａ'..='Ｚ'|'ａ'..='ｚ'))
+                        || matches!(ch, '–' | '—' | '“' | '”' | '‘' | '’' | '‐' | '\u{a0}')
+                });
+                if latin && cluster.chars().all(|ch| font.glyph_index(ch).is_some()) {
+                    id + 2
+                } else {
+                    id
+                }
+            });
+        }
+    }
+
     pub fn new(bodies: &'a [impl AsRef<[u8]>]) -> Option<Self> {
         if !texts::has_roman(bodies) {
             return None;

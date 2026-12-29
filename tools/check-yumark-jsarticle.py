@@ -309,6 +309,42 @@ def check_overlined_set(root, tool):
             raise ValueError((name, ref, other))
 
 
+def check_japanese_grid(root, tool):
+    # Use the same imports as the ordinary Fuzukue manuscript. The
+    # author sets indent in full-width characters and leading in bp.
+    source = r"""use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+write_japanese(running="図と式", em=11, chars=35, leading=19, lines=34, indent=2,
+               broken_penalty=250, line_penalty=20, widow_penalty=500,
+               OPTIONS manuscript::get())
+...
+和文の途中にLatinと数字12を置く。
+
+An increasing sequence of functions.
+"""
+    exports = []
+    for modern, options in [(False, ""), (True, 'lmodern=true, page_breaks="tex",'),
+                            (True, 'english=true, lmodern=true, balance=line_balance(hyphen=5000),')]:
+        (root / "article.yu").write_text(source.replace("OPTIONS", options), encoding="utf8")
+        for name in ("article.pdf", "returned.tex"):
+            run(root, tool, "article.yu", "-o", name)
+        exports.append((root / "returned.tex").read_text(encoding="utf8"))
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", "article.pdf")
+        fonts = {ch.get("c"): f.get("name") for f in ET.fromstring(xml).iter("font")
+                 for ch in f.iter("char")}
+        latin = "LMRoman" if modern else "HaranoAji"
+        if ("HaranoAji" not in fonts["和"] or any(latin not in fonts[c] for c in "LA")):
+            raise ValueError((options, fonts))
+    if len(set(exports)) != 1:
+        raise ValueError("local grid choices changed the exported TeX")
+    for marker in ("textwidth=385bp,textheight=638bp", r"\setlength{\parindent}{22bp}",
+                   r"\linepenalty=20", r"\brokenpenalty=250", r"\widowpenalty=500"):
+        if marker not in exports[0]:
+            raise ValueError(("missing grid setting", marker))
+    print("Japanese grid, independent Latin faces and TeX settings OK")
+
+
 def main():
     tool = shutil.which(os.environ.get("YULANG", "yulang"))
     if not tool:
@@ -321,6 +357,8 @@ def main():
         raise ValueError(f"expected a different break at 2em, saw {first}")
     with TemporaryDirectory() as folder:
         check_division_limit(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_japanese_grid(Path(folder), str(Path(tool).resolve()))
     for setting, cost, count in [("", 10000, 8), ("hyphen_pages=true,", 0, 9),
                                  ("broken_penalty=9849,", 9849, 9),
                                  ("broken_penalty=9850,", 9850, 8)]:

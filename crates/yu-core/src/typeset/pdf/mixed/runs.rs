@@ -34,9 +34,20 @@ impl Paragraph {
 
     /// With a known body size, give literal numeric subscripts a script
     /// run. Picture labels already have their script size from the slide.
-    pub fn fallback_runs(
+    pub fn fallback_runs(&mut self, body: Option<f32>, choose: impl FnMut(usize, &str) -> usize) {
+        self.choose_faces(body, false, choose);
+    }
+
+    /// Reassign a script in a mixed-language paragraph, including ASCII.
+    /// Object, link, script and color ranges still address the same bytes.
+    pub fn map_text_faces(&mut self, choose: impl FnMut(usize, &str) -> usize) {
+        self.choose_faces(None, true, choose);
+    }
+
+    fn choose_faces(
         &mut self,
         body: Option<f32>,
+        include_ascii: bool,
         mut choose: impl FnMut(usize, &str) -> usize,
     ) {
         use unicode_segmentation::UnicodeSegmentation;
@@ -48,12 +59,12 @@ impl Paragraph {
             }
             let end = self.runs.get(i + 1).map_or(self.text.len(), |r| r.start);
             let text = &self.text[run.start..end];
-            if text.is_ascii() {
+            if !include_ascii && text.is_ascii() {
                 continue;
             }
             let mut current = (run.face, run.size);
             for (offset, cluster) in text.grapheme_indices(true) {
-                let next = if cluster.is_ascii() {
+                let next = if !include_ascii && cluster.is_ascii() {
                     (run.face, run.size)
                 } else if label::subscript(cluster) && (picture || body.is_some()) {
                     if picture {
