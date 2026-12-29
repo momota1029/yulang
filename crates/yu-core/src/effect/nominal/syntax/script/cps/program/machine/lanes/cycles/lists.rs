@@ -3,6 +3,8 @@
 use super::*;
 
 const LIMIT: usize = 256;
+const RETRIES: u8 = 8;
+const STEP: usize = 3;
 pub(super) const EXHAUSTED: i64 = 4;
 // Never an address. Only a tail scan can request another window.
 const MORE: i64 = -1;
@@ -17,7 +19,7 @@ struct Site {
     list: usize,
     pending: usize,
     // A large tree may exceed the bounded worker even when its
-    // children fit. Only retry below every previously failed level.
+    // children fit. Retry below previous failures in this descent.
     max_remaining: usize,
     retries: u8,
     code: Option<Code>,
@@ -38,6 +40,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return Ok(());
         }
         let cycles = &mut self.lanes.get_or_insert_with(Default::default).lists;
+        let parent = self.calls.iter().rev().nth(1).map(|f| f.root);
+        if tree {
+            if parent != Some(*id) {
+                cycles.restart(*id);
+            }
+        } else if let Some(parent) = parent
+            && parent != *id
+            && cycles.defer(parent, args)
+        {
+            return Ok(());
+        }
         if let Some(result) =
             cycles.list(self.p, &self.constants, *id, self.depth - self.used, args)
         {
@@ -50,6 +63,26 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 impl Cache {
     pub(in super::super::super) fn ready(&self, id: u32) -> bool {
         self.0.iter().any(|s| s.id == id && s.code.is_some())
+    }
+
+    // A second request shares the code, not the depth of a failed
+    // subtree in the first one. A failed guard never restores code.
+    fn restart(&mut self, id: u32) {
+        for s in &mut self.0 {
+            if s.id == id {
+                s.max_remaining = usize::MAX;
+                s.retries = RETRIES;
+            }
+        }
+    }
+
+    // A pending outer search can include this short scan in its
+    // own body. Leave long scans and ready first suffixes alone.
+    fn defer(&self, parent: u32, args: &[V]) -> bool {
+        self.0.iter().any(|s| s.id == parent && s.pending != 0)
+            && args
+                .iter()
+                .any(|x| matches!(x,V::List(skip,xs) if *skip>=4 && xs.len()<=32))
     }
 
     fn list(
@@ -85,7 +118,7 @@ impl Cache {
                 list,
                 pending: warmup(fun),
                 max_remaining: usize::MAX,
-                retries: 8,
+                retries: RETRIES,
                 code: None,
             });
             i
@@ -149,7 +182,9 @@ impl Cache {
                 // arguments still own the whole tree. A deeper entry
                 // gets fresh fuel and a freshly initialized stack.
                 EXHAUSTED if nested && remaining > 0 && site.retries != 0 => {
-                    site.max_remaining = remaining - 1;
+                    // SearchGate.descends. Nearby calls can still
+                    // include most of the same oversized subtree.
+                    site.max_remaining = remaining.saturating_sub(STEP);
                     site.retries -= 1;
                     return None;
                 }

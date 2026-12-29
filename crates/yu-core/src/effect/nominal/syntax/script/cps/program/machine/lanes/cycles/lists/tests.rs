@@ -232,16 +232,43 @@ fn fuel_exhaustion_retains_the_code_only_for_deeper_calls() {
     let args = [V::Small(17), flat(&[17, -3]), V::Small(2)];
     check(BRANCHES, &args, |cache, p, c, id| {
         assert!(cache.list(p, c, id, 20, &args).is_none());
-        assert_eq!(cache.0[0].max_remaining, 19);
+        assert_eq!(cache.0[0].max_remaining, 20 - STEP);
         assert!(cache.0[0].code.is_some());
         let smaller = [V::Small(4), args[1].clone(), args[2].clone()];
-        for same_or_shallower in [20, 21] {
+        for same_or_shallower in (21 - STEP)..=21 {
             assert!(cache.list(p, c, id, same_or_shallower, &smaller).is_none());
         }
         assert!(
-            matches!(cache.list(p,c,id,19,&smaller),Some(V::Small(x)) if x==visit(4,&[17,-3],2))
+            matches!(cache.list(p,c,id,20-STEP,&smaller),Some(V::Small(x)) if x==visit(4,&[17,-3],2))
         );
+        cache.restart(id + 1);
+        assert!(cache.list(p, c, id, 20, &smaller).is_none());
+        cache.restart(id);
+        assert_eq!(cache.0[0].retries, RETRIES);
+        assert!(cache.list(p, c, id, 20, &smaller).is_some());
         assert!(cache.list(p, c, id, 3, &smaller).is_none());
+        cache.restart(id);
+        assert!(cache.list(p, c, id, 20, &smaller).is_none());
         assert!(cache.0[0].code.is_none());
+    });
+}
+
+#[test]
+fn only_short_helpers_wait_while_the_outer_search_is_cold() {
+    let args = [V::Small(4), flat(&[17, -3]), V::Small(2)];
+    check(BRANCHES, &args, |cache, p, c, id| {
+        let V::List(_, seq) = flat(&[1; 8]) else {
+            unreachable!()
+        };
+        let short = V::List(4, seq.clone());
+        assert!(cache.defer(id, std::slice::from_ref(&short)));
+        assert!(!cache.defer(id + 1, std::slice::from_ref(&short)));
+        assert!(!cache.defer(id, &[V::List(1, seq)]));
+        let V::List(_, long) = flat(&[1; 33]) else {
+            unreachable!()
+        };
+        assert!(!cache.defer(id, &[V::List(4, long)]));
+        assert!(cache.list(p, c, id, 20, &args).is_some());
+        assert!(!cache.defer(id, &[short]));
     });
 }
