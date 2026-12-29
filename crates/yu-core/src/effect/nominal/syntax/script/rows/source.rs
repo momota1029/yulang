@@ -2746,7 +2746,6 @@ impl<'a, 'lib> Source<'a, 'lib> {
             let order =
                 matches!(op, Infix::Less | Infix::Greater).then(|| graph::Comparison::Order {
                     site: Some(origin.clone()),
-                    reopened: false,
                     methods: None,
                 });
             handler::operator(self.d, self.g, a, b, op, site, order)

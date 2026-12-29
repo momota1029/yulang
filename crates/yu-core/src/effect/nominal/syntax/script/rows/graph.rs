@@ -217,7 +217,6 @@ pub(super) enum Comparison {
     Equality,
     Order {
         site: Option<Node>,
-        reopened: bool,
         // Only methods visible at the written operator can override
         // its primitive domain when a later call supplies the receiver.
         methods: Option<Arc<[String]>>,

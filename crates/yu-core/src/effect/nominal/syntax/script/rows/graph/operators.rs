@@ -140,7 +140,6 @@ impl Graph {
             b,
             Comparison::Order {
                 site: site.cloned(),
-                reopened: true,
                 methods,
             },
         ));
@@ -386,26 +385,6 @@ impl Graph {
             let left = bounds[scc.index[a]];
             let lower = left.join(bounds[scc.index[b]]);
             let structural = structured[scc.index[a]] || structured[scc.index[b]];
-            // A selector probe can run before the callback has any
-            // suppliers. Such ports do not belong to this interface.
-            // A reopened requirement already has a set of suppliers,
-            // even if a projected argument's edge still awaits selection.
-            if self.probing
-                && matches!(
-                    kind,
-                    Comparison::Order {
-                        reopened: false,
-                        ..
-                    }
-                )
-                && lower == Bound::NEVER
-                && !live[scc.index[a]]
-                && !live[scc.index[b]]
-                && self.leaf(a)
-                && self.leaf(b)
-            {
-                return None;
-            }
             // A visible method may determine a different result type.
             // The right operand alone cannot select the builtin until
             // the receiver rules out nominal dispatch.
@@ -436,6 +415,9 @@ impl Graph {
                 if structural {
                     return None;
                 }
+                // A selector probe can reach a fold callback before
+                // either supplier is wired. Keep the order obligation
+                // until the accumulator and item have their bounds.
                 if lower == Bound::NEVER && matches!(kind, Comparison::Order { .. }) {
                     self.comparisons.push((a, b, kind));
                     continue;

@@ -150,10 +150,16 @@ my pair = {say \"pair\"; (1,2)}
                 .iter()
                 .any(|s| s.name == "bump" && s.ty.is_some())
         );
+        assert!(
+            analysis
+                .symbols
+                .iter()
+                .any(|s| s.name == "least" && s.ty.as_deref() == Some("list float -> float"))
+        );
     }
-    // Only echo has a published scheme at the cut. The read of seed
-    // must still be solved after the initializer on both revisions.
-    assert_eq!(reused(&session), 1);
+    // echo and least have published schemes at the cut. The read of
+    // seed in bump still waits for the initializer on both revisions.
+    assert_eq!(reused(&session), 2);
     assert_eq!(
         session.headers.as_ref().unwrap().pass.reused_declarations,
         3

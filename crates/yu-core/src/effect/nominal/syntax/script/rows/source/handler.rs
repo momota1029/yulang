@@ -1313,7 +1313,6 @@ fn ordinary_infix(d: &Driver<'_>, g: &mut Graph) -> Option<bool> {
                     .collect();
                 graph::Comparison::Order {
                     site: Some(call.node),
-                    reopened: false,
                     methods: Some(methods),
                 }
             }),
