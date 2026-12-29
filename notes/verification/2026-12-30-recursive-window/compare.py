@@ -1,6 +1,7 @@
 """Check every digit after taking the timestamps."""
 from pathlib import Path
 import csv
+import os
 import random
 import statistics
 import subprocess
@@ -61,6 +62,8 @@ def compare(folder, binary, bases, blocks=3):
                 "Node": ["node", D / "linear.js", str(n)],
                 "Python": [sys.executable, "-B", __file__, "--python", str(n)],
             }
+            if previous := os.environ.get("YUAMI_PREVIOUS"):
+                cmds["previous"] = [previous, *cmds["Yuami"][1:]]
             samples = {k: [] for k in cmds}
             names = list(cmds)
             for block in range(blocks):
