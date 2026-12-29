@@ -72,17 +72,17 @@ impl<'a> Group<'a> {
         if start != 1 && env == "enumerate" {
             opts.push(format!("start={start}"));
         }
-        if margin > 0. {
-            opts.push(format!("leftmargin={margin}em"));
+        if let Some(margin) = margin {
+            opts.push(format!("leftmargin={margin}"));
         }
         if compact {
             opts.push("nosep".into());
         }
-        if around >= 0. {
-            opts.push(format!("topsep={around}em"));
+        if let Some(around) = around {
+            opts.push(format!("topsep={around}"));
         }
-        if spacing >= 0. {
-            opts.push(format!("itemsep={spacing}em"));
+        if let Some(spacing) = spacing {
+            opts.push(format!("itemsep={spacing}"));
         }
         super::super::start_line(out);
         write!(out, "\\begin{{{env}}}").unwrap();

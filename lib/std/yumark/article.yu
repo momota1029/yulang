@@ -82,9 +82,15 @@ pub list_item(info: {depth:int, kind:str, number:int, first:bool}, body: _ -> [t
     my data = (info.depth - 1).show + " " + mark
     my head = span {font:current(),kind:kind,content:data,target:cite "" ""}
     rows {items:[head] + value.items,}
+my list_length(em:float, pt:float, default:float) =
+    if pt == (-1.0): em.show
+    else:
+        if pt < 0.0 or pt > 500.0 or not (em == default): builtin::abort "invalid or conflicting list lengths"
+        pt.show+"pt"
+
 // A display or a second paragraph can interrupt a Markdown list. Keep
 // one editable sequence and count its own items, including after edits.
-our list_group(label: str, start: int, margin: float, spacing: float, compact: bool, around: float, d: _ -> [typography] rows) =
+our measured_list(label: str, start: int, margin: float, spacing: float, compact: bool, around: float, margin_pt: float, spacing_pt: float, around_pt: float, d: _ -> [typography] rows) =
     if not (label == any ["bullet","description","decimal","ams","(i)","(I)","(a)","(A)","(1)","1.","1)","a.","A."]):
         builtin::abort "unsupported list label"
     if start < 1 or start > 100000 or margin < 0.0 or margin > 50.0 or spacing < (-1.0) or spacing > 50.0:
@@ -92,7 +98,10 @@ our list_group(label: str, start: int, margin: float, spacing: float, compact: b
     if around < (-1.0) or around > 50.0: builtin::abort "invalid list spacing"
     my body = fragment d
     my edge name = span {font:current(),kind:"statement-end",content:"",target:cite "list" name}
-    my options = label+" "+start.show+" "+margin.show+" "+spacing.show+" "+compact.show+" "+around.show
+    my left = list_length margin margin_pt 0.0
+    my gap = list_length spacing spacing_pt (-1.0)
+    my top = list_length around around_pt (-1.0)
+    my options = label+" "+start.show+" "+left+" "+gap+" "+compact.show+" "+top
     my $parts = [edge options]
     my $n = start
     for p in body.items:
@@ -105,6 +114,8 @@ our list_group(label: str, start: int, margin: float, spacing: float, compact: b
         else: &parts = $parts + [p]
     if $n == start: builtin::abort "empty list"
     rows {items:$parts + [edge "end"],}
+our list_group(label: str, start: int, margin: float, spacing: float, compact: bool, around: float, d: _ -> [typography] rows) =
+    measured_list label start margin spacing compact around (-1.0) (-1.0) (-1.0) d
 pub numbered_list({label = "decimal", start=1, margin=0.0, spacing=(-1.0), compact=false, around=(-1.0), upright=false}, d: _ -> [typography] rows) =
     my body = list_group label start margin spacing compact around d
     if not upright: body

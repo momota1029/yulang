@@ -13,14 +13,59 @@ pub(super) struct Item {
     start: u32,
 }
 
-/// User-facing sizes are in em. Resolve them once the current body size
-/// and the jsclasses Japanese character width are known.
+/// An em belongs to the actual text face at the start of the list.
+/// A point retains its physical size, including inside a theorem.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ListLength {
+    Em(f32),
+    Pt(f32),
+}
+
+impl ListLength {
+    fn read(raw: Option<&str>, margin: bool) -> Result<Option<Self>, &'static str> {
+        let raw = raw.ok_or("missing list length")?;
+        if let Some(number) = raw.strip_suffix("pt") {
+            return number
+                .parse::<f32>()
+                .ok()
+                .filter(|v| (0.0..=500.).contains(v))
+                .map(|n| Some(Self::Pt(n)))
+                .ok_or("invalid list length");
+        }
+        // The original numeric format uses zero for class margins
+        // and negative values for class spacing.
+        let low = if margin { 0. } else { -1. };
+        let n = raw
+            .parse::<f32>()
+            .ok()
+            .filter(|v| (low..=50.).contains(v))
+            .ok_or("invalid list length")?;
+        Ok((n > 0. || !margin && n == 0.).then_some(Self::Em(n)))
+    }
+
+    pub(super) fn bp(self, em: f32) -> f32 {
+        match self {
+            Self::Pt(n) => n * PT,
+            Self::Em(n) => n * em,
+        }
+    }
+}
+
+impl std::fmt::Display for ListLength {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Pt(n) => write!(f, "{n}pt"),
+            Self::Em(n) => write!(f, "{n}em"),
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub struct Sequence {
-    pub margin: f32,
-    pub spacing: f32,
+    pub margin: Option<ListLength>,
+    pub spacing: Option<ListLength>,
     pub compact: bool,
-    pub around: f32,
+    pub around: Option<ListLength>,
 }
 
 impl Sequence {
@@ -37,9 +82,11 @@ impl Sequence {
             .filter(|q| (0.5..=2.).contains(q))
             .ok_or("invalid list body em")?;
         let (_, _, mut group) = Self::read(spec)?;
-        group.margin *= q;
-        group.spacing *= q;
-        group.around *= q;
+        for field in [&mut group.margin, &mut group.spacing, &mut group.around] {
+            if let Some(ListLength::Em(value)) = field {
+                *value *= q;
+            }
+        }
         Ok((group, shape == "italic"))
     }
 
@@ -51,18 +98,16 @@ impl Sequence {
             .and_then(|s| s.parse::<u32>().ok())
             .filter(|n| (1..=100000).contains(n))
             .ok_or("invalid list start")?;
-        let length = |s: Option<&str>, low| {
-            s.and_then(|v| v.parse::<f32>().ok())
-                .filter(|v| (low..=50.).contains(v))
-                .ok_or("invalid list length")
-        };
-        let margin = length(args.next(), 0.)?;
-        let spacing = length(args.next(), -1.)?;
+        let margin = ListLength::read(args.next(), true)?;
+        let spacing = ListLength::read(args.next(), false)?;
         let compact = args
             .next()
             .and_then(|s| s.parse::<bool>().ok())
             .ok_or("invalid list spacing")?;
-        let around = args.next().map_or(Ok(-1.), |s| length(Some(s), -1.))?;
+        let around = match args.next() {
+            Some(s) => ListLength::read(Some(s), false)?,
+            None => None,
+        };
         if args.next().is_some() {
             return Err("extra list settings");
         }
@@ -79,8 +124,8 @@ impl Sequence {
     }
 
     pub(super) fn top(self, em: f32, default: f32) -> f32 {
-        if self.around >= 0. {
-            self.around * em
+        if let Some(length) = self.around {
+            length.bp(em)
         } else if self.compact {
             0.
         } else {
@@ -93,6 +138,7 @@ impl Sequence {
 pub(super) struct Member {
     pub group: Sequence,
     pub outer: f32,
+    pub outer_bp: f32,
     pub outer_default: u8,
     pub depth: u8,
     pub closing: Option<u8>,
@@ -102,17 +148,13 @@ pub(super) struct Member {
 
 impl Member {
     pub fn left(&self, em: f32, default: f32) -> f32 {
-        let local = if self.group.margin > 0. {
-            self.group.margin * em
-        } else {
-            default
-        };
-        local + self.outer * em + f32::from(self.outer_default) * default
+        let local = self.group.margin.map_or(default, |length| length.bp(em));
+        local + self.outer * em + self.outer_bp + f32::from(self.outer_default) * default
     }
 
     pub fn label(&self, label: String, left: f32, em: f32, sep: f32) -> Item {
-        let sep = if self.group.spacing >= 0. {
-            self.group.spacing * em
+        let sep = if let Some(length) = self.group.spacing {
+            length.bp(em)
         } else if self.group.compact {
             0.
         } else {
@@ -248,8 +290,8 @@ pub(super) fn article(
                 };
             let outer = level.checked_sub(1).map_or(0., |i| levels[i].left);
             let left = outer
-                + if seq.group.margin > 0. {
-                    seq.group.margin * em
+                + if let Some(length) = seq.group.margin {
+                    length.bp(em)
                 } else {
                     margins.get(level).copied().unwrap_or(10. * PT)
                         + if level == 0 { indent as f32 * PT } else { 0. }
@@ -258,7 +300,7 @@ pub(super) fn article(
                 .group
                 .top(em, if level == 0 { pitch * 0.175 } else { 0. });
             let gap = (top * 1000.).round() as u64;
-            let plus = if seq.group.around < 0. && !seq.group.compact {
+            let plus = if seq.group.around.is_none() && !seq.group.compact {
                 gap
             } else {
                 0
@@ -289,7 +331,8 @@ pub(super) fn article(
         } else if seq.first {
             top
         } else if p.item.is_some() {
-            ((seq.group.spacing.max(0.) * em * 1000.).round() as u64, 0)
+            let space = seq.group.spacing.map_or(0., |length| length.bp(em));
+            ((space * 1000.).round() as u64, 0)
         } else {
             (0, 0)
         };
@@ -326,11 +369,33 @@ fn enumitem_lengths_follow_the_body_even_with_an_upright_label() {
     assert!(italics);
     let (upright, italics) = Sequence::in_body("upright-body 1.1 (a) 1 2 0.25 false 0.4").unwrap();
     assert!(!italics && upright == adjusted);
-    assert_eq!(upright.margin, normal.margin * 1.1);
-    assert_eq!(upright.spacing, normal.spacing * 1.1);
-    assert_eq!(upright.around, normal.around * 1.1);
+    for (a, b) in [
+        (upright.margin, normal.margin),
+        (upright.spacing, normal.spacing),
+        (upright.around, normal.around),
+    ] {
+        assert_eq!(a.unwrap().bp(1.), b.unwrap().bp(1.) * 1.1);
+    }
     for quad in ["0", "2.1", "NaN", ""] {
         assert!(Sequence::in_body(&format!("italic {quad} (a) 1 2 0.25 false 0.4")).is_err());
+    }
+}
+
+#[test]
+fn point_lengths_do_not_scale_with_the_list_body() {
+    let (group, italic) = Sequence::in_body("italic 1.1 ams 1 2 3pt false 5pt").unwrap();
+    assert!(italic);
+    for em in [8., 10.95, 12.] {
+        assert_eq!(group.margin.unwrap().bp(em), 2.2 * em);
+        assert_eq!(group.spacing.unwrap().bp(em), 3. * PT);
+        assert_eq!(group.top(em, 8.), 5. * PT);
+    }
+    assert_eq!(group.around.unwrap().to_string(), "5pt");
+    let (_, _, zero) = Sequence::read("ams 1 0pt -1 false 0pt").unwrap();
+    assert_eq!(zero.margin, Some(ListLength::Pt(0.)));
+    assert_eq!(zero.top(11., 4.), 0.);
+    for bad in ["NaNpt", "infpt", "-1pt", "501pt", "1ptpt"] {
+        assert!(Sequence::read(&format!("ams 1 0 {bad} false")).is_err());
     }
 }
 

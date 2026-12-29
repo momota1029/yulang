@@ -1219,6 +1219,72 @@ Second paragraph.
         raise ValueError("Missing paragraph column alignment")
 
 
+def check_list_points(root, yulang):
+    tex = r"""\documentclass[11pt]{amsart}
+\usepackage{enumitem}
+\setlist[enumerate]{leftmargin=2em,itemsep=3pt,topsep=5pt}
+\newtheorem{result}{Result}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+Each function satisfies all the following conditions.
+\begin{enumerate}
+\item The first value is positive.
+\item The second value is negative.
+\begin{enumerate}[leftmargin=21pt,itemsep=2.5pt,topsep=1pt]
+\item The values stay positive on the first interval.
+\item The values stay negative on the second interval.
+\end{enumerate}
+\end{enumerate}
+\begin{result}
+The same dimensions are in effect here.
+\begin{enumerate}
+\item The first estimate holds for every finite interval.
+\item The second estimate follows immediately.
+\end{enumerate}
+\end{result}
+
+The argument does not depend on the choice of interval.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::theorem::*
+my result = newtheorem("Result", "result", "document")
+amsart(size=11, manuscript::get())
+
+...
+
+Each function satisfies all the following conditions.
+
+\enumerate(margin=2, spacing_pt=3, around_pt=5):
+    1. The first value is positive.
+
+    2. The second value is negative.
+
+    \enumerate(margin_pt=21, spacing_pt=2.5, around_pt=1):
+        1. The values stay positive on the first interval.
+
+        2. The values stay negative on the second interval.
+
+\result:
+    The same dimensions are in effect here.
+
+    \enumerate(margin=2, spacing_pt=3, around_pt=5):
+        1. The first estimate holds for every finite interval.
+
+        2. The second estimate follows immediately.
+
+The argument does not depend on the choice of interval.
+"""
+    printed, _, _ = roundtrip_positions(root, yulang, tex, yu, 180)
+    if printed.count("leftmargin=2em,topsep=5pt,itemsep=3pt") != 2:
+        raise ValueError("Lost mixed list units")
+    if "leftmargin=21pt,topsep=1pt,itemsep=2.5pt" not in printed:
+        raise ValueError("Lost absolute list lengths")
+
+
 def check_table_row_alignment(root, yulang):
     tex = r"""\documentclass{amsart}
 \usepackage{booktabs,array}
@@ -2632,7 +2698,8 @@ if __name__ == "__main__":
                      check_accented_operators,
                      check_paragraph_table, check_table_row_alignment, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
-                     check_inline_fences, check_heading_list, check_lower_arrows, check_list_displays):
+                     check_inline_fences, check_heading_list, check_lower_arrows,
+                     check_list_displays, check_list_points):
             with tempfile.TemporaryDirectory() as tmp:
                 case(Path(tmp), Path(path).resolve())
         for forbid in (False, True):

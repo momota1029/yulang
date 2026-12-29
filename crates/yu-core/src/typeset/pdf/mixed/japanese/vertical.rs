@@ -858,9 +858,9 @@ impl PageStyle {
                 let list_top = |block: &super::BlockStyle| {
                     if self.xe == 0
                         && (matches!(block.size, 8 | 9)
-                            || block
-                                .sequence
-                                .is_some_and(|s| s.outer > 0. || s.outer_default != 0))
+                            || block.sequence.is_some_and(|s| {
+                                s.outer > 0. || s.outer_bp > 0. || s.outer_default != 0
+                            }))
                     {
                         0.
                     } else {

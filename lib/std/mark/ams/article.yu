@@ -1,14 +1,18 @@
 use std::mark::typeset::{*, line_balance}
-use std::mark::article::{*, center, article_summary, article_block, article_runin, list_item, description_list, term, list_group, bullet_list, note, contents, float_block, figcaption, tablecaption, theorem_note, newtheorem, paragraph_group}
+use std::mark::article::{*, center, article_summary, article_block, article_runin, list_item, term, measured_list, note, contents, float_block, figcaption, tablecaption, theorem_note, newtheorem, paragraph_group}
 use std::mark::page::{*, newpage, clearpage, thispagestyle, vspace, vskip, noindent}
 
 pub use line_balance
 pub use list_item
 pub use term
-pub description = description_list
-pub itemize = bullet_list
-pub enumerate({label = "ams", start=1, margin=0.0, spacing=(-1.0), compact=false, around=(-1.0)}, d: _ -> [typography] rows) =
-    list_group label start margin spacing compact around d
+// Keep the same em defaults, with independent point lengths for
+// enumitem's leftmargin, itemsep and topsep.
+pub description({margin=0.0, spacing=(-1.0), compact=false, around=(-1.0), margin_pt=(-1.0), spacing_pt=(-1.0), around_pt=(-1.0)}, d: _ -> [typography] rows) =
+    measured_list "description" 1 margin spacing compact around margin_pt spacing_pt around_pt d
+pub itemize({margin=0.0, spacing=(-1.0), compact=false, around=(-1.0), margin_pt=(-1.0), spacing_pt=(-1.0), around_pt=(-1.0)}, d: _ -> [typography] rows) =
+    measured_list "bullet" 1 margin spacing compact around margin_pt spacing_pt around_pt d
+pub enumerate({label = "ams", start=1, margin=0.0, spacing=(-1.0), compact=false, around=(-1.0), margin_pt=(-1.0), spacing_pt=(-1.0), around_pt=(-1.0)}, d: _ -> [typography] rows) =
+    measured_list label start margin spacing compact around margin_pt spacing_pt around_pt d
 pub use note
 pub use contents
 pub figure_block = float_block true "figure"

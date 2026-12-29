@@ -92,7 +92,7 @@ pub mod imported {
     pub use super::formula_index::Columns as FormulaIndex;
     pub use super::graph::{Node, Path, Pen, Position, Tip, diagram, diagram_at_magnification};
     pub use super::headings::{HeadingStyle, heading_style};
-    pub use super::items::{ListSpec, Sequence};
+    pub use super::items::{ListLength, ListSpec, Sequence};
     pub use super::listing::Margins as ListingMargins;
     pub use super::parallel::PaneSpec;
     pub use super::table::{
@@ -526,12 +526,11 @@ impl Layout {
             .filter(|(i, _)| *i == index)
             .ok_or("heading must start a list")?;
         let label = p.item.take().ok_or("missing list marker")?;
-        let left = if group.margin > 0. {
-            group.margin
-        } else if js.xe > 0 {
-            2.5
-        } else {
-            3. * js.zw / js.em
+        let left = match group.margin {
+            Some(items::ListLength::Em(n)) => n,
+            Some(items::ListLength::Pt(n)) => n * PT / js.em,
+            None if js.xe > 0 => 2.5,
+            None => 3. * js.zw / js.em,
         };
         let sep = if js.xe > 0 { 0.5 } else { 0.5 * js.zw / js.em };
         p.text_box(&format!("em {} right", (left - sep).max(0.)), None)?;
@@ -783,12 +782,13 @@ impl Layout {
                 if text == "end" {
                     let (start, group) = self.sequences.pop().ok_or("end outside list")?;
                     let mut outer = 0.;
+                    let mut outer_bp = 0.;
                     let mut outer_default = 0;
                     for (_, g) in &self.sequences {
-                        if g.margin > 0. {
-                            outer += g.margin;
-                        } else {
-                            outer_default += 1;
+                        match g.margin {
+                            Some(items::ListLength::Em(n)) => outer += n,
+                            Some(items::ListLength::Pt(n)) => outer_bp += n * PT,
+                            None => outer_default += 1,
                         }
                     }
                     let italic = self.blocks.get(&start).is_some_and(|b| b.italic_label);
@@ -802,6 +802,7 @@ impl Layout {
                         let seq = b.sequence.get_or_insert(items::Member {
                             group,
                             outer,
+                            outer_bp,
                             outer_default,
                             depth,
                             closing: None,
