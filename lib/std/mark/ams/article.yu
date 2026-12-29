@@ -138,7 +138,7 @@ my nearest(x: float) =
         else: &lo = mid
     $lo
 pub amsart({
-    size=10, paper = "letter", margin=0.0, equations = "document", tags = "left",
+    size=10, paper = "letter", margin=0.0, equations = "document", tags = "left", japanese = "auto",
     layout = "tex", line_breaks = "auto", page_breaks = "auto", hyphen_pages=false,
     broken_penalty = if hyphen_pages: 0 else: 10000,
     club_penalty=10000, widow_penalty=10000, display_widow_penalty=50,
@@ -154,6 +154,7 @@ pub amsart({
 }, manuscript) =
     if not (equations == "document" or equations == "section"): builtin::abort "amsart equations must be document or section"
     if not (tags == "left" or tags == "right"): builtin::abort "amsart tags must be left or right"
+    if not (japanese == any ["auto","platex","uplatex"]): builtin::abort "amsart japanese must be auto, platex or uplatex"
     my continuous = equations == "document"
     my left_tags = tags == "left"
     if size < 8 or size > 12: builtin::abort "amsart size outside 8..12"
@@ -197,6 +198,8 @@ pub amsart({
         if caption_indent == 36.0 and above_caption_skip == 12.0 and below_caption_skip == 12.0: ""
         else: "captions="+caption_indent.show+","+above_caption_skip.show+","+below_caption_skip.show
     my lengths = if captions == "": floats else if floats == "": captions else: captions+" "+floats
+    my local = if japanese == "auto": lengths
+        else: (if lengths == "": "" else: lengths+" ") + "japanese=" + japanese
     my depth = if margin > 0.0: height-2.0*margin*mm else: (if a4: 632.0 else: 584.0)*pt
     my cols = nearest measure
     my rows = nearest depth
@@ -213,8 +216,8 @@ pub amsart({
         if editor_latex:
             my class = size.show+" "+paper+" "+margin.show+" "+equations+" "+tags
             my spacing = pitch.show+" "+indent.show+" "+policy.broken_penalty.show+" "+ragged_bottom.show+" "+emergency_stretch.show
-            my extras = if lengths == "": "" else: " "+lengths
+            my extras = if local == "": "" else: " "+local
             class+" "+spacing+policy.penalties+extras+policy.optical
-        else: lengths
+        else: local
     grid_output("english-article",output_path(),manuscript,base,article_block,just:with_style pages() base,nearest pitch,continuous,left_tags,options,"",measure)
 pub write_article manuscript = amsart {} manuscript

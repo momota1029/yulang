@@ -5,6 +5,7 @@
 //! type 2 (comma) can shrink before a letter; type 4 (full stop) cannot.
 //! Keep the shared shaper's clusters and legal break points.
 mod identifiers;
+mod mincho;
 mod optical;
 pub(super) mod optimum;
 
@@ -41,6 +42,10 @@ pub(super) fn xspace(c: char, before: bool) -> bool {
         '+' | '%' | '§' => true,
         _ => western(c),
     }
+}
+
+pub(in super::super) fn ideographic(text: &str) -> bool {
+    kind(text).japanese()
 }
 
 fn kind(s: &str) -> Kind {
@@ -638,7 +643,14 @@ pub(in super::super) fn layout(
     {
         return None;
     }
-    let quad = f64::from(p.composition.quad / scale);
+    let pt = 72. / 72.27 / f64::from(scale);
+    let quad = if p.article_japanese.is_some() {
+        // The format fixes \xkanjiskip at the initial 10pt size,
+        // before amsart selects the class's actual design.
+        9.6222 * pt
+    } else {
+        f64::from(p.composition.quad / scale)
+    };
     let article = !p.composition.xe && p.slide_format.is_none();
     // The same blank also marks structural separations (a reference
     // label, heading, table column or title). Only body text has an
@@ -666,6 +678,8 @@ pub(in super::super) fn layout(
     };
     let mut metrics = Vec::with_capacity(g.items.len());
     let mut prev = Other;
+    let mincho = p.article_japanese == Some(super::super::book::ArticleJapanese::Ptex);
+    let mut prev_cell = None;
     let mut sum = SpaceBox::default();
     // A Latin-only bibliography item still has a hanging label. In a
     // ragged list, a full word can move to the next line without paying
@@ -706,7 +720,7 @@ pub(in super::super) fn layout(
                 } else {
                     kind(text)
                 };
-                if p.article_ink && k.japanese() {
+                if p.article_ink && p.article_japanese.is_none() && k.japanese() {
                     // AMS uses the original glyph bearings. Japanese
                     // intercharacter spacing needs a configured JFM.
                     return None;
@@ -820,6 +834,15 @@ pub(in super::super) fn layout(
             Content::Grid => return None,
         };
         let mut offset = class.offset();
+        let cell = if mincho && class.japanese() {
+            let ch = p.text[item.text_range.clone()].chars().next()?;
+            let cell = mincho::Cell::new(ch);
+            offset = cell.offset(ch);
+            after.width = unit * cell.advance();
+            Some(cell)
+        } else {
+            None
+        };
         let cut = if class == Object {
             p.inline_cuts
                 .binary_search_by_key(&run.start, |space| space.byte)
@@ -978,7 +1001,12 @@ pub(in super::super) fn layout(
             };
             let after_skip = i > 0
                 && (matches!(p.runs[owners[i - 1]].content, Content::Glue(_)) || left == Space);
-            if article
+            if mincho
+                && let Some(glue) =
+                    mincho::glue(prev_cell, cell, left, right, before_skip, after_skip, zw)
+            {
+                glue
+            } else if article
                 && let Some(boundary) = boundary(
                     left,
                     right,
@@ -990,6 +1018,29 @@ pub(in super::super) fn layout(
                 )
             {
                 boundary
+            } else if p.article_japanese.is_some() {
+                match (left, right) {
+                    (Ja | Half | Dash, Latin | Object) | (Latin | Object, Ja | Half | Dash) => {
+                        SpaceBox {
+                            width: quad * 0.25,
+                            stretch: pt,
+                            shrink: pt,
+                        }
+                    }
+                    _ if left.japanese() && right.japanese() => {
+                        let jfm = right.before(left, zw, quad);
+                        if !mincho && (jfm.width != 0. || left == Dash && right == Dash) {
+                            jfm
+                        } else {
+                            SpaceBox {
+                                width: 0.,
+                                stretch: pt * 0.4,
+                                shrink: pt * 0.5,
+                            }
+                        }
+                    }
+                    _ => right.before(left, zw, quad),
+                }
             } else if luaja {
                 right.luatexja(left, zw, 72. / 72.27 / f64::from(scale))
             } else if let Some(body) = p.composition.lua_skip {
@@ -1056,6 +1107,7 @@ pub(in super::super) fn layout(
             penalty,
         });
         prev = class;
+        prev_cell = cell;
     }
     if !any && p.inline_cuts.is_empty() && !tex_paragraph && !japanese_text {
         return None;

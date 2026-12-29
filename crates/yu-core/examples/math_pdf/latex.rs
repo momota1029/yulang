@@ -2431,7 +2431,10 @@ impl Paper {
             "chapter"
         };
         let js = self.page.as_ref().is_some_and(ArticlePage::jsclasses);
-        let fonts = if ja {
+        let ptex = self.structure.ams.as_ref().and_then(|a| a.japanese);
+        let fonts = if ptex.is_some() {
+            String::new()
+        } else if ja {
             let mut face = format!(
                 r"\setCJKmainfont[{scale}BoldFont=HaranoAjiGothic-Medium.otf,ItalicFont=HaranoAjiMincho-Regular.otf,BoldItalicFont=HaranoAjiGothic-Medium.otf]{{HaranoAjiMincho-Regular.otf}}"
             );
@@ -2481,7 +2484,13 @@ impl Paper {
 \usepackage{lmodern}"
                 .to_owned()
         };
-        let engine = if ja { "xelatex" } else { "pdflatex" };
+        let engine = if let Some(mode) = ptex {
+            mode.engine()
+        } else if ja {
+            "xelatex"
+        } else {
+            "pdflatex"
+        };
         let mut out = if let Some(layout) = slides {
             let mut out = beamer::preamble(ja, engine, layout, &self.body);
             if let Some(style) = self.index.beamer_cites {

@@ -905,7 +905,19 @@ pub(super) fn reflow<'a>(
             {
                 let size = run.size.unwrap_or(geo.settings.size);
                 let text = &p.text[glyph.text_range.clone()];
-                let tex = if !p.composition.xe
+                let tex = if let Some(mode) = p.article_japanese
+                    && run.face < 2
+                    && super::japanese::horizontal::ideographic(text)
+                {
+                    let (a, d) = match mode {
+                        super::book::ArticleJapanese::Uptex => cell(size, 880),
+                        super::book::ArticleJapanese::Ptex => {
+                            let em = 1000. * f64::from(size) / 0.962216;
+                            (0.777588 * em, 0.138855 * em)
+                        }
+                    };
+                    Some((a.round() as u64, d.round() as u64))
+                } else if !p.composition.xe
                     && p.slide_format.as_ref().is_some_and(|s| s.themed())
                     && text
                         .chars()

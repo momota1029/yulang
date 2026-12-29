@@ -307,6 +307,7 @@ impl Scene {
         let mut pending_note: Option<footnote::Pending> = None;
         let mut paragraphs = Vec::<Paragraph>::new();
         let mut bookmarks = bookmarks::Bookmarks::default();
+        let mut ams_japanese = None;
         let mut open = false;
         let mut link = None;
         let mut lists = list::Lists::default();
@@ -469,7 +470,12 @@ impl Scene {
                 let class = article
                     .as_mut()
                     .ok_or_else(|| fail("article role outside English article"))?;
-                if role == "heading-end" {
+                if let Some(name) = role.strip_prefix("japanese=") {
+                    ams_japanese = Some(
+                        yu_core::typeset::pdf::mixed::book::ArticleJapanese::parse(name)
+                            .map_err(fail)?,
+                    );
+                } else if role == "heading-end" {
                     bookmarks.whole(&paragraphs);
                 } else if role == "run-in" {
                     class.run_in(
@@ -1742,6 +1748,12 @@ impl Scene {
         if fonts.extra {
             let body = scene.book.as_ref().map(|book| book.settings.size);
             article::complete_runs(bodies, &mut paragraphs, body);
+        }
+        if let Some(mode) = ams_japanese {
+            let base = scene.book.as_ref().map_or(10., |b| b.settings.size);
+            for p in &mut paragraphs {
+                p.article_japanese(mode, base);
+            }
         }
         Ok((scene, paragraphs, labels))
     }

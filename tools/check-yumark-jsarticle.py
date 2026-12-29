@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check mixed Japanese and English lines against upLaTeX, without a guide.
 
-Needs upLaTeX, TikZ, dvipdfmx and mutool. Set YULANG to the binary to test
+Needs pLaTeX, upLaTeX, TikZ, dvipdfmx and mutool. Set YULANG to the binary to test
 and YUMARK_FONTS to the directory containing the preview fonts.
 """
 import os
@@ -420,6 +420,81 @@ An increasing sequence of functions.
     print("Japanese grid, independent Latin faces and TeX settings OK")
 
 
+def check_ams_japanese(root, tool, engine, size):
+    # amsart keeps its Latin optical sizes. min10 and upjisr-h use
+    # different widths, side bearings, and line heights for the same text.
+    body = ("深く，次に進む．終わり，つづく．小さいっを置く。"
+            "条件「仮定」と・の間。カタカナ，東京へ行く。")
+    text = "最初にABCを取る．" + body + "このとき$x$を固定する．" + body
+    tex = r"""\RequirePackage{textcase}
+\RequirePackage{plautopatch}
+\documentclass[SIZEpt,dvipdfmx]{amsart}
+\usepackage[haranoaji,noalphabet]{pxchfon}
+\usepackage[hidelinks]{hyperref}
+\usepackage{pxjahyper}
+\begin{document}
+\title{和文の比較}
+\author{Example}
+\maketitle
+\section{準備}
+TEXT
+
+最後の行と数式$y=x$の間隔を調べる．
+\end{document}
+""".replace("SIZE", str(size)).replace("TEXT", text)
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::article::*
+amsart(size=SIZE, japanese="ENGINE", manuscript::get())
+
+...
+
+\title: 和文の比較
+\author: Example
+
+# 準備
+
+TEXT
+
+最後の行と数式$ y=x $の間隔を調べる．
+""".replace("SIZE", str(size)).replace("ENGINE", engine).replace("TEXT", text.replace("$x$", "$ x $"))
+    (root / "original.tex").write_text(tex)
+    (root / "article.yu").write_text(yu)
+    for name in ("native.pdf", "export.tex"):
+        run(root, tool, "article.yu", "-o", name)
+    out = (root / "export.tex").read_text()
+    for value in ("% !TeX program = " + engine, r"\RequirePackage{textcase}",
+                  "]{amsart}", r"\usepackage{pxjahyper}", r"\section{準備}"):
+        if value not in out:
+            raise ValueError((engine, value, out[:480]))
+    for name in ("original", "export"):
+        for _ in range(2):
+            run(root, engine, "-kanji=utf8", "-no-guess-input-enc", "-no-shell-escape",
+                "-interaction=batchmode", "-halt-on-error", name + ".tex")
+        run(root, "dvipdfmx", "-q", name + ".dvi")
+
+    def letters(filename):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", filename)
+        result = [(ch.get("c"), float(ch.get("x")), float(ch.get("y")))
+                  for ch in ET.fromstring(xml).iter("char") if 0x3000 <= ord(ch.get("c")[0]) <= 0xffff]
+        title = "".join(c for c, _, _ in result)
+        if "和文の比較" not in title or "最後の行" not in title:
+            raise ValueError((engine, filename, title))
+        return result
+
+    expected = letters("original.pdf")
+    for name in ("native.pdf", "export.pdf"):
+        actual = letters(name)
+        if len(actual) != len(expected) or len(actual) < 80:
+            raise ValueError((engine, name, len(expected), len(actual)))
+        worst = max((max(abs(x-u), abs(y-v)), k, c, d, (x,y), (u,v))
+                    for k, ((c,x,y), (d,u,v)) in enumerate(zip(expected, actual)))
+        print(f"{engine} {name}: {len(actual)} Japanese characters, max difference {worst[0]:.3f} bp")
+        if [x[0] for x in actual] != [x[0] for x in expected] or worst[0] > 0.2:
+            raise ValueError((engine, name, worst))
+
+
 def main():
     tool = shutil.which(os.environ.get("YULANG", "yulang"))
     if not tool:
@@ -434,6 +509,9 @@ def main():
         check_division_limit(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_japanese_grid(Path(folder), str(Path(tool).resolve()))
+    for engine, size in (("platex", 10), ("uplatex", 11)):
+        with TemporaryDirectory() as folder:
+            check_ams_japanese(Path(folder), str(Path(tool).resolve()), engine, size)
     for setting, cost, count in [("", 10000, 8), ("hyphen_pages=true,", 0, 9),
                                  ("broken_penalty=9849,", 9849, 9),
                                  ("broken_penalty=9850,", 9850, 8)]:

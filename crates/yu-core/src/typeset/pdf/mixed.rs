@@ -257,6 +257,7 @@ pub struct Paragraph {
     /// Measure Latin lines by their glyphs, with the top skip supplied
     /// by the article at page breaks.
     pub article_ink: bool,
+    article_japanese: Option<book::ArticleJapanese>,
     pub lmodern: bool,
     pub article_skip: ArticleSkip,
     /// Includes all paragraphs and displays of the boxed AMS abstract.
@@ -360,6 +361,24 @@ impl FontPoints {
 }
 
 impl Paragraph {
+    /// Keep the proportional text and formula designs of amsart.
+    /// Only the Japanese runs use the class's full-width cell.
+    pub fn article_japanese(&mut self, mode: book::ArticleJapanese, normal: f32) {
+        if !self.article_ink {
+            return;
+        }
+        self.article_japanese = Some(mode);
+        for run in &mut self.runs {
+            if run.face < 2
+                && matches!(run.content, Content::Text)
+                && japanese::horizontal::ideographic(&self.text[run.start..])
+            {
+                let size = run.size.unwrap_or(normal * 72. / 72.27);
+                run.size = Some(size * 0.96222);
+            }
+        }
+    }
+
     /// Signed PDF millipoints following a hard break. Unlike a new
     /// paragraph this leaves the role, indent and footnote anchor intact.
     pub fn space_after_break(&mut self, gap: i32) -> Result<(), &'static str> {

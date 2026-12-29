@@ -47,6 +47,11 @@ amsart(size=11, page_breaks="yumark", emergency_stretch=1.5, manuscript::get())
 The first observation applies to every bounded interval.
 ```
 
+和文を含む AMS 原稿では `amsart(japanese="platex", manuscript::get())` または
+`japanese="uplatex"` で和文のフォントメトリックを選ぶ。既定値は `"auto"`。
+`check-yumark-jsarticle.py` はこの2種類を元の TeX と比べ、書き戻した TeX も
+同じエンジンと dvipdfmx で組む。句読点、拗促音、欧文・数式との境界の座標を調べる。
+
 通常の文書で改ページだけを変える場合は `std::mark::article::*` を読み込み、
 `article(page_breaks="tex", manuscript::get())` と書く。
 文書クラス、用紙、書体、数式番号、定理や証明の構造はそのまま残る。

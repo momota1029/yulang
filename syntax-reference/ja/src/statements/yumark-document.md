@@ -328,6 +328,13 @@ TeX には `\footnote{…}` または `\footnote[7]{…}` を出力する。
 TeX出力ではそれぞれ `\needspace` と `\Needspace` に対応し、`fill=true` で `\Needspace*` を選べる。
 行数は1から1024までの整数を指定する。片面の和文クラスでは `\titlepage:` の次のページを本文の1ページ目と数える。
 
+和文を含む AMS 論文には、例えば
+`amsart(size=11, japanese="uplatex", manuscript::get())` と書ける。
+`japanese="platex"` は pLaTeX の明朝・ゴシック用の字幅と文字間隔を使う。
+`"uplatex"` は upLaTeX の横組みの字幅を使う。どちらも欧文・数式と節番号には
+AMS 論文の設定を保つ。指定を省いた場合は `"auto"` で、従来のフォント選択を使う。
+TeX への書き出しでは指定したエンジンを先頭のコメントに記録し、DVI を dvipdfmx で PDF にする。
+
 `\enlarge_page(lines=2)` は、その位置を含むページだけ本文を2行分長くする。
 `\enlarge_page(points=-3)` は3 TeX ポイント短くする。`lines` は本文の行送りに従う。
 TeX 出力では `\enlargethispage{2\baselineskip}` と `\enlargethispage{-3pt}` に対応する。

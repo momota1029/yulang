@@ -18,6 +18,7 @@ pub(super) struct Structure {
 
 pub(super) struct Ams {
     options: Vec<String>,
+    pub(super) japanese: Option<yu_core::typeset::pdf::mixed::book::ArticleJapanese>,
     pub(super) size: u8,
     margin: f64,
     leading: f64,
@@ -73,6 +74,15 @@ impl Ams {
                 (FloatSettings::parse(&field["floats=".len()..])?, rest)
             }
             _ => (FloatSettings::default(), options),
+        };
+        let (japanese, options) = match options.split_first() {
+            Some((field, rest)) if field.starts_with("japanese=") => {
+                let mode = yu_core::typeset::pdf::mixed::book::ArticleJapanese::parse(
+                    &field["japanese=".len()..],
+                )?;
+                (Some(mode), rest)
+            }
+            _ => (None, options),
         };
         let (lmodern, field) = match options {
             [] => (false, None),
@@ -134,6 +144,7 @@ impl Ams {
         };
         Ok(Self {
             options,
+            japanese,
             size,
             margin,
             leading,
@@ -154,12 +165,22 @@ impl Ams {
     }
 
     pub(super) fn preamble(&self, engine: &str, fonts: &str, document: &str) -> String {
-        let options = if self.options.is_empty() {
+        let mut class = self.options.clone();
+        if self.japanese.is_some() {
+            class.push("dvipdfmx".into());
+        }
+        let options = if class.is_empty() {
             String::new()
         } else {
-            format!("[{}]", self.options.join(","))
+            format!("[{}]", class.join(","))
         };
-        let mut out = format!("% !TeX program = {engine}\n\\documentclass{options}{{amsart}}\n");
+        let mut out = format!("% !TeX program = {engine}\n");
+        if self.japanese.is_some() {
+            // amsart uses \MakeTextUppercase when available. Primitive
+            // \uppercase can corrupt Japanese titles and running heads.
+            out.push_str("\\RequirePackage{textcase}\n\\RequirePackage{plautopatch}\n");
+        }
+        writeln!(out, "\\documentclass{options}{{amsart}}").unwrap();
         // amsart initializes its math fonts before xeCJK loads fontspec.
         // A second initialization can leave the abstract without operators.
         if engine == "xelatex" {
@@ -167,8 +188,11 @@ impl Ams {
         }
         if !fonts.is_empty() {
             writeln!(out, "{fonts}").unwrap();
-        } else if self.lmodern && engine == "pdflatex" {
+        } else if self.lmodern && engine != "xelatex" {
             out.push_str("\\usepackage{lmodern}\n");
+        }
+        if self.japanese.is_some() {
+            out.push_str("\\usepackage[haranoaji,noalphabet]{pxchfon}\n");
         }
         if self.margin > 0. {
             writeln!(out, "\\usepackage[margin={}mm]{{geometry}}", self.margin).unwrap();
@@ -212,6 +236,9 @@ impl Ams {
             },
         );
         out.push_str("\\usepackage[hidelinks]{hyperref}\n");
+        if self.japanese.is_some() {
+            out.push_str("\\usepackage{pxjahyper}\n");
+        }
         // Only the last pass of the TeX paragraph breaker uses this glue.
         // A long inline expression can then move to the following line.
         if self.emergency_stretch > 0. {

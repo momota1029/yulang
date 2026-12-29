@@ -316,6 +316,13 @@ and `\Needspace` respectively. Use `fill=true` for `\Needspace*`. The count is
 an integer from 1 through 1024. In one-sided Japanese classes the first page
 after `\titlepage:` is numbered 1.
 
+An AMS article can keep its Latin type, math and numbering while selecting
+Japanese spacing with `amsart(size=11, japanese="uplatex", manuscript::get())`.
+Use `"platex"` for the pLaTeX min/goth metrics or `"uplatex"` for the
+upLaTeX horizontal metrics. Omitting the option keeps the existing automatic
+font selection. TeX export records the requested engine on the first line.
+Use dvipdfmx to turn the resulting DVI file into a PDF.
+
 `\enlarge_page(lines=2)` adds two lines to the text area on the current page.
 `\enlarge_page(points=-3)` shortens it by three TeX points. Line counts follow
 the body leading. TeX export writes `\enlargethispage{2\baselineskip}` and

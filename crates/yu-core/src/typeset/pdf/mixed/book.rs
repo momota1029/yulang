@@ -4,6 +4,31 @@
 pub use super::super::words::Patterns as HyphenPatterns;
 use super::{Error, Settings};
 
+/// The Japanese metrics used with an AMS article. Both formats keep
+/// the AMS paper, heading, baseline and page-breaking rules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArticleJapanese {
+    Ptex,
+    Uptex,
+}
+
+impl ArticleJapanese {
+    pub fn parse(value: &str) -> Result<Self, &'static str> {
+        match value {
+            "platex" => Ok(Self::Ptex),
+            "uplatex" => Ok(Self::Uptex),
+            _ => Err("unknown AMS Japanese engine"),
+        }
+    }
+
+    pub fn engine(self) -> &'static str {
+        match self {
+            Self::Ptex => "platex",
+            Self::Uptex => "uplatex",
+        }
+    }
+}
+
 /// A signed change to one page goal, before the next paragraph.
 /// Keep the two units separate until the current baseline is known.
 #[derive(Clone, Copy, Debug, PartialEq)]
