@@ -72,7 +72,14 @@ impl Cache {
         };
         let mut out = Vec::with_capacity(n);
         let mut work = Vec::with_capacity(n);
-        tree.visit(&words, &mut out, &mut work, fuel, 0)?;
+        tree.visit(
+            &words,
+            &mut out,
+            &mut work,
+            fuel,
+            0,
+            words::Choice::read(&tree.join),
+        )?;
         Some(output(out))
     }
 }
@@ -88,6 +95,7 @@ impl Tree {
         work: &mut Vec<i64>,
         fuel: usize,
         level: u32,
+        choice: Option<words::Choice>,
     ) -> Option<()> {
         if xs.len() < self.stop {
             out.extend_from_slice(xs);
@@ -107,6 +115,7 @@ impl Tree {
             out,
             fuel.checked_sub(self.child_cost[first])?,
             level + 1,
+            choice,
         )?;
         let mid = work.len();
         self.visit(
@@ -115,14 +124,21 @@ impl Tree {
             out,
             fuel.checked_sub(self.child_cost[1 - first])?,
             level + 1,
+            choice,
         )?;
         // Divide.buffers. Only data above start belongs to this call.
         let (a, b) = work[start..].split_at(mid - start);
-        let mut pair = [Cursor::words(a), Cursor::words(b)];
-        if self.right_first != self.right_input {
-            pair.swap(0, 1);
+        let (x, y) = if self.right_first == self.right_input {
+            (a, b)
+        } else {
+            (b, a)
+        };
+        if let Some(choice) = choice {
+            choice.append(x, y, out);
+        } else {
+            self.join
+                .append([Cursor::words(x), Cursor::words(y)], out)?;
         }
-        self.join.append(pair, out)?;
         work.truncate(start);
         Some(())
     }

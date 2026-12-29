@@ -7,6 +7,7 @@ use std::cmp::Ordering;
 mod divide;
 mod lower;
 mod split;
+mod words;
 
 #[derive(Default)]
 pub(super) struct Cache {
@@ -135,7 +136,15 @@ impl Plan {
             return None;
         }
         let mut out = Vec::with_capacity(size);
-        self.append(inputs, &mut out)?;
+        if let (Source::Words(a), Source::Words(b)) = (&inputs[0].src, &inputs[1].src)
+            && let Some(choice) = words::Choice::read(self)
+        {
+            let a = a.get(a.len().checked_sub(inputs[0].remaining())?..)?;
+            let b = b.get(b.len().checked_sub(inputs[1].remaining())?..)?;
+            choice.append(a, b, &mut out);
+        } else {
+            self.append(inputs, &mut out)?;
+        }
         debug_assert!(out.len() <= size);
         Some(output(out))
     }
@@ -203,12 +212,7 @@ impl<'a> Cursor<'a> {
         if let V::List(0, seq) = input
             && let value::Sequence::One(V::Small(n), _) = &**seq
         {
-            return Some(Self {
-                src: Source::Words(&[]),
-                next: 0,
-                end: 0,
-                head: Some(*n),
-            });
+            return Some(Self::words(std::slice::from_ref(n)));
         }
         let (src, end) = Source::from(input)?;
         let mut cursor = Self {
