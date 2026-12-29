@@ -10,11 +10,28 @@ use super::super::{book::FloatSettings, japanese::TopPlacement, tex_pitch};
 use std::ops::Range;
 
 struct Shift {
-    span: Range<usize>,
-    rotate: usize,
+    // Source ranges in call order and the first row on the new page.
+    boxes: Vec<Range<usize>>,
     top: usize,
-    // Each box begins its own vertical list on a shared page.
-    offsets: Vec<usize>,
+}
+
+impl Shift {
+    fn place<T>(&self, rows: &mut [T]) {
+        // Pack the boxes together at the first call without changing
+        // the relative order of any intervening lines of body text.
+        let first = self.boxes[0].start;
+        let mut end = first;
+        for span in &self.boxes {
+            rows[end..span.end].rotate_right(span.len());
+            end += span.len();
+        }
+        let count = end - first;
+        if self.top < first {
+            rows[self.top..end].rotate_right(count);
+        } else {
+            rows[first..self.top + count].rotate_left(count);
+        }
+    }
 }
 
 type Gap = (u64, Option<NonZeroU32>);
@@ -56,13 +73,15 @@ impl Plan {
         rows: &[Row],
         ps: &[Paragraph],
         start: usize,
-        at: usize,
-        end: usize,
+        boxes: &[Range<usize>],
         stop: usize,
     ) -> Option<usize> {
-        let mut probe = Vec::with_capacity(at - start + stop - end);
+        let mut probe = Vec::with_capacity(stop - start);
         let notes = prefix(rows, start);
-        for i in (start..at).chain(end..stop) {
+        for i in start..stop {
+            if boxes.iter().any(|span| span.contains(&i)) {
+                continue;
+            }
             let mut r = rows[i].clone();
             (r.before, r.pitch) = self.original[i];
             r.extra -= notes;
@@ -79,7 +98,7 @@ impl Plan {
             &[],
             &glue,
         )?;
-        (*layout.lines.first()? as usize).checked_sub(at - start)
+        (*layout.lines.first()? as usize).checked_sub(boxes[0].start - start)
     }
 
     fn candidate(
@@ -116,14 +135,16 @@ impl Plan {
         {
             return None;
         }
+        if at == 0 && site == at && placement == TopPlacement::IfNeeded {
+            return None;
+        }
         // amsart allows up to four top floats on 97% of the page.
-        // Keep adjacent top-only calls in source order. Never join
-        // two boxes across a text paragraph or a reserved row.
-        let mut offsets = Vec::new();
-        let mut after = site;
+        // A second top-only call can follow text that still fits on
+        // the preceding sheet. Probe it there before joining the boxes.
+        let mut boxes = Vec::new();
+        let mut first = site;
         let mut extent = 0;
-        let stop = loop {
-            let first = after;
+        loop {
             let stop = (first..limit)
                 .find(|&i| fixed(i) || i != first && begins(i))
                 .unwrap_or(limit);
@@ -131,7 +152,7 @@ impl Plan {
                 let p = rows[i].paragraph;
                 ps[p].composition.float_end && rows.get(i + 1).is_none_or(|r| r.paragraph != p)
             })?;
-            after = last + 1;
+            let after = last + 1;
             if first != site {
                 extent += tex_pitch(u64::from(self.lengths.between.unwrap_or(12_000)));
             }
@@ -143,49 +164,41 @@ impl Plan {
             {
                 return None;
             }
-            offsets.push(first - site);
-            if offsets.len() == 4
-                || after >= page.end
-                || after != stop
-                || fixed(after)
-                || placement != TopPlacement::Preferred
-                || !begins(after)
-                || ps[rows[after].paragraph].composition.float_top != Some(TopPlacement::Preferred)
+            boxes.push(first..after);
+            let deferred = site == at && at != 0;
+            let (top, cut) = if deferred {
+                let n = self.carry(rows, ps, start, &boxes, stop)?;
+                let cut = at + n + boxes.iter().map(Range::len).sum::<usize>();
+                // A new penalty can move the best break back into
+                // the text between the calls. Do not split that text
+                // around a group of floats.
+                if cut < after {
+                    return None;
+                }
+                (at + n, cut)
+            } else {
+                (at, after)
+            };
+            if boxes.len() < 4
+                && cut == stop
+                && stop < page.end
+                && !fixed(stop)
+                && begins(stop)
+                && ps[rows[stop].paragraph].composition.float_top == Some(TopPlacement::Preferred)
             {
-                break stop;
+                first = stop;
+                continue;
             }
-        };
-        if site != at {
-            // [t] has room on the call's own page. Put it above the text.
-            return Some(Shift {
-                span: at..after,
-                rotate: site - at,
-                top: at,
-                offsets,
-            });
-        }
-        let n = if at == 0 {
-            if placement == TopPlacement::IfNeeded {
+            if site == at
+                && (cut >= rows.len()
+                    || rows[cut].locked
+                    || begins(cut)
+                    || ps[rows[cut].paragraph].composition.starts_page())
+            {
                 return None;
             }
-            0
-        } else {
-            self.carry(rows, ps, start, at, after, stop)?
-        };
-        let cut = after + n;
-        if cut >= rows.len()
-            || rows[cut].locked
-            || begins(cut)
-            || ps[rows[cut].paragraph].composition.starts_page()
-        {
-            return None;
+            return Some(Shift { boxes, top });
         }
-        Some(Shift {
-            span: at..cut,
-            rotate: after - at,
-            top: at + n,
-            offsets,
-        })
     }
 
     pub(super) fn defer(
@@ -214,15 +227,10 @@ impl Plan {
             page += 1;
             start = at;
             at = end;
-            let Some(Shift {
-                span,
-                rotate,
-                top,
-                offsets,
-            }) = shift
-            else {
+            let Some(shift) = shift else {
                 continue;
             };
+            let top = shift.top;
             let Some(left) = budget.checked_sub(rows.len()) else {
                 break;
             };
@@ -232,18 +240,20 @@ impl Plan {
             };
             boundaries.insert(index, top);
             let mut trial = rows.to_vec();
-            trial[span.clone()].rotate_left(rotate);
-            self.original[span.clone()].rotate_left(rotate);
-            for offset in offsets {
-                trial[top + offset].top_float = true;
-                trial[top + offset].locked |= offset != 0;
-            }
             for (r, &gap) in trial.iter_mut().zip(&self.original) {
                 (r.before, r.pitch) = gap;
+            }
+            shift.place(&mut trial);
+            let mut first = top;
+            for span in &shift.boxes {
+                trial[first].top_float = true;
+                trial[first].locked |= first != top;
+                first += span.len();
             }
             let next_glue = self.measure(&mut trial, ps)?;
             let next = tex::paginate(&trial, ps, height, AMS, &boundaries, requests, &next_glue);
             if let Some(next) = next.filter(|p| p.lines.len() <= layout.lines.len()) {
+                shift.place(&mut self.original);
                 *layout = next;
                 *glue = next_glue;
                 for (r, t) in rows.iter_mut().zip(trial) {
@@ -259,7 +269,6 @@ impl Plan {
                     page += 1;
                 }
             } else {
-                self.original[span].rotate_right(rotate);
                 boundaries.remove(index);
             }
         }

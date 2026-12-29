@@ -620,6 +620,15 @@ amsart(size=12, SETTINGmanuscript::get())
 
 Continuation with $sqrt(25)$ after the figure.
 
+\figure_block(place="t"):
+    \sketch:
+        \segment((0, 0), (1, 1))
+
+    \figcaption(ref="diagonal"):
+        The diagonal.
+
+Another line with $sqrt(36)$ after the second figure.
+
 "#;
     std::thread::Builder::new()
         .stack_size(32 << 20)
@@ -638,19 +647,26 @@ Continuation with $sqrt(25)$ after the figure.
                 )];
                 let frame = s.build(rev, files, true, None).unwrap();
                 assert_eq!(frame.count, 2);
-                // This formula follows the diagram in the source. It can
-                // land on the preceding page only with deferred floats.
+                // The first formula sits between two calls and the second
+                // follows both. Check their individual source ranges after
+                // moving the figures together to the top of the next page.
                 let expected = usize::from(setting.contains("yumark"));
                 let mut pages = vec![];
                 for i in 0..2 {
                     let page = s.page(rev, i).unwrap();
-                    if page.entries.iter().any(|entry| {
-                        entry.kind == "embedding" && &source[entry.source.clone()] == "$sqrt(25)$"
-                    }) {
-                        pages.push(i as usize);
+                    for formula in ["$sqrt(25)$", "$sqrt(36)$"] {
+                        if page.entries.iter().any(|entry| {
+                            entry.kind == "embedding" && &source[entry.source.clone()] == formula
+                        }) {
+                            pages.push((i as usize, formula));
+                        }
                     }
                 }
-                assert_eq!(pages, [expected], "{setting}");
+                assert_eq!(
+                    pages,
+                    [(expected, "$sqrt(25)$"), (expected, "$sqrt(36)$")],
+                    "{setting}"
+                );
                 let view = s.canvas(rev, 1..2, None, &mut Default::default()).unwrap();
                 (view, s.pdf(rev).unwrap())
             };

@@ -798,11 +798,13 @@ The first line.
     selected = list(range(len(captions)))
     tail = "The last line.\n"
     page = 1
+    separated = False
     if float_case:
         # Leave room for the text of a paragraph after a call to a
         # figure that cannot fit. At 12 pt the last line fits exactly.
         index, place, count, page = float_case
-        selected = [0, 2] if index == "pair" else [index]
+        separated = index == "separated"
+        selected = [0, 2] if separated or index == "pair" else [index]
         objects = True
         first = "\n\n".join(f"Text before the float number {i}." for i in range(1, count+1))
         # The depth of the previous line matters when the text column
@@ -817,9 +819,17 @@ The first line.
         tex = tex.replace(r"\begin{document}", "\\usepackage{tikz}\n\\begin{document}")
         yu = ("use std::mark::sketch::{*, sketch, segment}\n"
               "use std::mark::tabular::{*, table, row}\n" + yu)
+    placements = []
     for i in selected:
         value = captions[i]
         kind, cmd = ("table", "tablecaption") if i == 2 else ("figure", "figcaption")
+        if separated and i == 2:
+            # A heading and its paragraph still fit before either box.
+            # The next page starts with both floats in source order.
+            tex += "\\section{In between}\nA line between the two calls.\n\n"
+            yu += "# In between\n\nA line between the two calls.\n\n"
+            place = "t"
+        placements.append(rf"\begin{{{kind}}}[{place}]")
         tex += rf"\begin{{{kind}}}[{place}]\centering"
         yu += f'\\{kind}_block(place="{place}"):\n'
         if objects and kind == "figure":
@@ -863,7 +873,7 @@ The first line.
     source = (root / "returned.tex").read_text()
     if (source.count(r"\caption{") != len(selected)
             or not all(rf"\label{{item{i}}}" in source for i in selected)
-            or source.count(f"}}[{place}]") < len(selected)):
+            or any(source.count(key) != n for key, n in Counter(placements).items())):
         raise ValueError("missing structured float caption or label")
     figures = sum(i != 2 for i in selected)
     if objects:
@@ -1158,6 +1168,8 @@ if __name__ == "__main__":
             with tempfile.TemporaryDirectory() as tmp:
                 check_captions(Path(tmp), Path(path).resolve(), 10, custom=True,
                                float_case=("pair", "t", 4, 1), fixed=fixed)
+        with tempfile.TemporaryDirectory() as tmp:
+            check_captions(Path(tmp), Path(path).resolve(), 10, float_case=("separated", "htbp", 40, 2))
         with tempfile.TemporaryDirectory() as tmp:
             check_captions(Path(tmp), Path(path).resolve(), 11, custom=True, objects=True, fixed=(6.25, 18.5, 4))
         with tempfile.TemporaryDirectory() as tmp:
