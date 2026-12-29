@@ -123,6 +123,9 @@ pub(super) fn method_rows(
 impl Dot {
     fn apply_fold(&self, g: &mut Graph) {
         g.fold_method(self.value, self.result);
+        // Neither the seed nor the step has a written cast target.
+        // Both constrain the accumulator in the next selection wave.
+        g.release_role_arguments(self.result);
         g.include(self.action, self.now);
     }
 
@@ -209,6 +212,12 @@ impl Dot {
             g.include(self.action, self.now);
             (method.input, method.output, method.latent)
         };
+        // §6.5. A role key supplies evidence for selecting the
+        // associated result. It has no written expectation of its own.
+        // Connect its arguments before probing a dot on that result,
+        // even in a module with conversions. select_formal above has
+        // already handled any declared ordinary argument.
+        g.release_role_arguments(self.result);
         // A dot captures the receiver. Brackets also supply the key,
         // so they run the same contract in the current computation.
         let rows =
