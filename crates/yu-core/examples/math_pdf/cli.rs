@@ -62,7 +62,7 @@ impl Renderer {
         };
         let mut options = vec!["--flow".into(), fonts::SYMBOLS.into()];
         let metrics = table.values().collect();
-        if !strings.is_empty() || texts::slide_math(source) {
+        if !strings.is_empty() || texts::slide_math(source) || texts::sans_math(source) {
             flow::for_formula_text(&mut bodies, source);
         }
         let texts = texts::Texts::prepare_flow(&bodies, &mut options, strings, source);

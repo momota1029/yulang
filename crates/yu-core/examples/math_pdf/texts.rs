@@ -65,7 +65,8 @@ impl Texts {
         source: &str,
     ) -> Self {
         let slides = args.first().is_some_and(|mode| mode == "--flow") && slide_math(source);
-        if !strings.is_empty()
+        let capitals = sans_math(source);
+        if (!strings.is_empty() || capitals)
             && !slides
             && !japanese_article(source)
             && ams_text(source)
@@ -96,6 +97,13 @@ impl Texts {
                 }
                 if sans_text(source) {
                     slots.extend([("2".to_owned(), 2), ("10".to_owned(), 10)]);
+                }
+                if capitals {
+                    // OT1 has eleven upright Greek capitals which have no
+                    // regular sans-serif counterpart in Unicode math.
+                    for (design, slot) in [(8, 14), (9, 9), (10, 10), (12, 8)] {
+                        slots.push((format!("sg{design}"), slot));
+                    }
                 }
             }
             return Self::measure(
@@ -221,6 +229,9 @@ impl Texts {
                     .chain('a'..='z')
                     .map(|c| c.to_string())
                     .collect();
+                &alphabet
+            } else if name.starts_with("sg") {
+                alphabet = "ΓΔΘΛΞΠΣΥΦΨΩ".chars().map(|c| c.to_string()).collect();
                 &alphabet
             } else {
                 &strings
@@ -397,6 +408,12 @@ pub(super) fn needs_roman(source: &str) -> bool {
 
 pub(super) fn sans_text(source: &str) -> bool {
     source.contains("sans_serif") || source.contains(r"\tex_sans[")
+}
+
+// The argument can come from a macro. A standalone formula need not
+// contain any quoted text to request an optical Greek capital.
+pub(super) fn sans_math(source: &str) -> bool {
+    ams_text(source) && (source.contains("sans") || source.contains("mathsf"))
 }
 
 pub(super) fn ams_text(source: &str) -> bool {
@@ -794,6 +811,29 @@ mod tests {
         );
         let extended = read(&faces);
         assert!(extended.contains("ti8:y<") && extended.contains("rm9:abc<"));
+    }
+
+    #[test]
+    #[ignore = "requires YUMARK_FONTS including the Latin Modern Sans optical faces"]
+    fn sans_greek_capitals_use_the_available_optical_faces_without_prose_literals() {
+        let dir = std::path::PathBuf::from(std::env::var_os("YUMARK_FONTS").unwrap());
+        let mut faces = vec![Vec::new(), Vec::new()];
+        faces.extend(super::ROMAN.map(|(name, _)| std::fs::read(dir.join(name)).unwrap()));
+        let prepare = |faces: &[Vec<u8>], formula: &str| {
+            let mut args = vec!["--flow".to_owned(), "symbols".to_owned()];
+            let source = format!("amsart(manuscript::get())\n...\n$ {formula} $");
+            super::Texts::prepare_flow(faces, &mut args, Default::default(), &source)
+        };
+        assert!(prepare(&faces, "sans(x+Gamma)").runs.is_empty());
+        faces.extend(super::JAPANESE.map(|(name, _)| std::fs::read(dir.join(name)).unwrap()));
+        assert!(prepare(&faces, "Gamma").runs.is_empty());
+        for formula in ["sans(x+Gamma)", "mathsf(Gamma_i)"] {
+            let texts = prepare(&faces, formula);
+            assert_eq!(texts.runs.len(), 44);
+            for slot in [8, 9, 10, 14] {
+                assert!(texts.runs.iter().any(|(i, s, _)| *i == slot && s == "Γ"));
+            }
+        }
     }
 
     #[test]

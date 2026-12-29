@@ -549,7 +549,7 @@ impl Preview {
             args.to_mut()
                 .splice(1..1, ["--mpages".into(), self.math_samples.clone()]);
         }
-        let texts = if literals.is_empty() && !slides {
+        let texts = if literals.is_empty() && !slides && !texts::sans_math(source) {
             texts::Texts::default()
         } else {
             texts::Texts::prepare_flow(bodies, args.to_mut(), literals, source)

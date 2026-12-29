@@ -1278,6 +1278,8 @@ Letters $\mathsf{XYZ_i+x}$ and $\mathsf{Cov+Map}$. A number $\mathsf{1234}$.
 Pairs $\mathsf{AV+To}$ and $\mathsf{f_{i}+Wa}$ with $\Kw{AV+To}$.
 
 Keep $\mathsf{\alpha}$ apart from $\mathsf{alpha}$ and $\mathsf{\sin x+y}$.
+
+Greek $\mathsf{\Gamma_i+\alpha+\Lambda}$ and $\Kw{\Gamma_{\Theta}+x}$ with $\Gamma$.
 \end{document}
 """
     yu = r"""use std::mark::format::*
@@ -1303,9 +1305,11 @@ Letters $ sans(X Y Z_i+x) $ and $ sans(Cov+Map) $. A number $ sans(1234) $.
 Pairs $ sans(AV+To) $ and $ sans(f_(i)+Wa) $ with $ Kw(A V+T o) $.
 
 Keep $ sans(lr(alpha)) $ apart from $ sans(alpha) $ and $ sans(sin x+y) $.
+
+Greek $ sans(Gamma_i+alpha+Lambda) $ and $ Kw(Gamma_Theta+x) $ with $ Gamma $.
 """
     yu = yu.replace("SIZE", str(size) + (", lmodern=true" if lmodern else ""))
-    source, _, _ = roundtrip_positions(root, yulang, tex, yu, 190)
+    source, _, _ = roundtrip_positions(root, yulang, tex, yu, 210)
     for term in (r"\mathsf{x_{i} + y}", r"\mathsf{x_{i} + \mathcal{P}}"):
         if source.count(term) != 2:
             raise ValueError(source)

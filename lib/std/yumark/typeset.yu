@@ -1880,6 +1880,19 @@ my heavy_token(text: str) =
 my latin_letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 my sans_letters = "𝖠𝖡𝖢𝖣𝖤𝖥𝖦𝖧𝖨𝖩𝖪𝖫𝖬𝖭𝖮𝖯𝖰𝖱𝖲𝖳𝖴𝖵𝖶𝖷𝖸𝖹𝖺𝖻𝖼𝖽𝖾𝖿𝗀𝗁𝗂𝗃𝗄𝗅𝗆𝗇𝗈𝗉𝗊𝗋𝗌𝗍𝗎𝗏𝗐𝗑𝗒𝗓𝟢𝟣𝟤𝟥𝟦𝟧𝟨𝟩𝟪𝟫"
 my sans_token(text: str) = alphabet_token text latin_letters sans_letters
+// OT1 capital Greek letters follow the current math family. The
+// lowercase OML letters keep the math italic face. The bundled LM Sans
+// designs have the CMSS advances and a common cap height of .694 em.
+my sans_capital(f: metrics, level, text: str) =
+    my pt = level_points f: maximum 0 (level-1)
+    my name = if pt < 8500: "sg8" else if pt < 9500: "sg9" else if pt < 11500: "sg10" else: "sg12"
+    my entry = locate_text (name + ":" + text) 0: builtin::length text_pool
+    if entry == "": token f level "mi" text
+    else:
+        my size = em_at f level
+        my b = measured_text size entry
+        my base = style_slot f level: find_slot text
+        box {id:b.id,width:b.width,up:scaled(size,694),down:0,slot:base}
 my extra_tag(raw: str) =
     if raw.len > 17 and (std::text::str::index_range_raw raw 0 15) == "mtd columnspan=": "mtd"
     else if raw.len < 20: raw
@@ -2140,6 +2153,9 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             frame {tag:"mtext",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
         else if raw == "mi mathvariant='script'":
             my b = script_capital f level text
+            frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
+        else if sans and raw == "mi" and f.tex and is_ams f.alphabet and text == any ["Γ","Δ","Θ","Λ","Ξ","Π","Σ","Υ","Φ","Ψ","Ω"]:
+            my b = sans_capital f level text
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
         else if (prefix and not integral) or not (named == ""):
             my b = operator_box f level text
