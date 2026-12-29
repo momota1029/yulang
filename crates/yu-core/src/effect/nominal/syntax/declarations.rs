@@ -30,6 +30,8 @@ struct Definition {
     name: String,
     parameters: Vec<String>,
     layout: Vec<Option<usize>>,
+    // A parameter used as the entire payload of at least one variant.
+    direct_values: Box<[bool]>,
     tags: HashMap<String, usize>,
     // Script constructors can carry closed products as well as a
     // type parameter. Closed fields contribute no parameter index.
@@ -225,8 +227,13 @@ impl Scope {
         if layout.is_empty() {
             return Err(unsupported(node));
         }
+        let mut direct_values = vec![false; params.len()].into_boxed_slice();
+        for &slot in layout.iter().flatten() {
+            direct_values[slot] = true;
+        }
         self.owners.insert(key, self.offset() + self.types.len());
         self.types.push(Arc::new(Definition {
+            direct_values,
             name,
             parameters: {
                 let mut ordered = vec![String::new(); params.len()];
@@ -306,6 +313,7 @@ impl Scope {
             name,
             parameters: vec!["'a".into()],
             layout: vec![None, Some(0), None],
+            direct_values: Box::new([true]),
             tags: [("empty".into(), 0), ("leaf".into(), 1), ("node".into(), 2)].into(),
             fixed: vec![false, false, true],
             products: true,
@@ -499,6 +507,10 @@ impl Scope {
     pub(super) fn layout(&self, owner: usize) -> (usize, &[Option<usize>]) {
         let def = self.def(owner);
         (def.parameters.len(), &def.layout)
+    }
+
+    pub(super) fn direct_enum_values(&self, owner: usize) -> &[bool] {
+        &self.def(owner).direct_values
     }
 
     pub(super) fn enums(&self) -> std::ops::Range<usize> {

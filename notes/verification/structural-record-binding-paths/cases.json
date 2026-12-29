@@ -1,0 +1,13 @@
+[
+  {"name":"field then spread", "source":"my a=(:s {a:1,b:2})\nmy b=case a: :s {a:x,..«x»}->1, _->0\nsay b", "before":"1"},
+  {"name":"spread then field", "source":"my a=(:s {a:1,b:2})\nmy b=case a: :s {..x,a:«x»}->1, _->0\nsay b", "before":"1"},
+  {"name":"dormant foreign tag", "source":"my a=(:t {a:1,b:2})\nmy b=case a: :s {a:x,..«x»}->1, _->0\nsay b", "before":"0"},
+  {"name":"nested whole-record projection", "source":"my a=(:s {a:1,b:2})\nmy b=case a: :s {a:x,..{b:«x»}}->1, _->0\nsay b", "before":"1"},
+  {"name":"tuple sibling", "source":"my a=(:s ({a:1,b:2},9))\nmy b=case a: :s ({a:y,..x},«x»)->1, _->0\nsay b", "before":"1"},
+  {"name":"untagged control", "source":"my b=case {a:1,b:2}: {a:x,..«x»}->1, _->0\nsay b"},
+  {"name":"spread sees original record", "source":"my a=(:s {a:1,b:2})\nmy b=case a: :s {a:x,..all}->(x,all.a,all.b), _->(0,0,0)\nsay b", "stdout":"(1, 1, 2)"},
+  {"name":"distinct nested bindings", "source":"my a=(:s {a:1,b:2})\nmy b=case a: :s {a:x,..{b:y}}->(x,y), _->(0,0)\nsay b", "stdout":"(1, 2)"},
+  {"name":"wildcard spread", "source":"my a=(:s {a:1,b:2})\nmy b=case a: :s {a:x,.._}->x, _->0\nsay b", "stdout":"1"},
+  {"name":"reuse in separate arms", "source":"my a=(:s {a:1,b:2})\nmy b=case a: :s {a:x,..all} if false->0, :s {a:x,..all}->x+all.b, _->0\nsay b", "stdout":"3"},
+  {"name":"reuse in separate alternatives", "source":"my a=(:s {a:1,b:2})\nmy b=case a: :s ({a:x,.._}|{b:x,.._})->x, _->0\nsay b", "stdout":"1"}
+]
