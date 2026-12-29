@@ -165,6 +165,11 @@ import Lean
 #print axioms Yulang.SequenceHole.fresh_cap
 #print axioms Yulang.SequenceHole.open_payload
 #print axioms Yulang.SequenceHole.bare_pair
+#print axioms Yulang.RoleArguments.check_iff
+#print axioms Yulang.RoleArguments.supply
+#print axioms Yulang.RoleArguments.exact
+#print axioms Yulang.RoleArguments.stages
+#print axioms Yulang.RoleArguments.projection
 #print axioms Yulang.WeakOperators.determined
 #print axioms Yulang.WeakOperators.exact
 #print axioms Yulang.WeakOperators.unique
