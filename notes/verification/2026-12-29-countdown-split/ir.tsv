@@ -1,0 +1,13 @@
+version	task	instructions
+before	split-4096	3764416
+before	half-4096	3777193
+before	swapped-4096	3777193
+before	seeded-4096	3812195
+before	sort-4096	81559540
+before	all-4096	90688703
+after	split-4096	18107
+after	half-4096	6017
+after	swapped-4096	6030
+after	seeded-4096	3812195
+after	sort-4096	38361883
+after	all-4096	47490124
