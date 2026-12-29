@@ -2,6 +2,8 @@
 //! A probe may supply a previously unknown head. Its private ports are
 //! never referenced by the live graph.
 use super::*;
+#[cfg(test)]
+mod inputs;
 
 pub(super) enum Declared<'a> {
     Typed(&'a str, &'a Arc<attached::Layout>, &'a Node),
@@ -10,23 +12,35 @@ pub(super) enum Declared<'a> {
 
 impl<'a> Declared<'a> {
     pub(super) fn read(d: &'a Driver<'_>, solved: &Graph, dot: &Dot, name: &str) -> Option<Self> {
-        Self::at(d, solved, dot.value, dot, name)
+        Self::at(
+            d,
+            solved,
+            dot.value,
+            |owner| d.bundled.visible(owner, &dot.node),
+            name,
+        )
     }
 
-    fn at(d: &'a Driver<'_>, solved: &Graph, value: Id, dot: &Dot, name: &str) -> Option<Self> {
+    fn at(
+        d: &'a Driver<'_>,
+        solved: &Graph,
+        value: Id,
+        visible: impl Fn(&str) -> bool,
+        name: &str,
+    ) -> Option<Self> {
         if let Some(owner) = solved.declared_owner(value)
             && let Some((owner, layout)) = d.attached.layouts.get_key_value(owner)
             && !layout.positional
             && (layout.arity == 0 || layout.nested())
             && (layout.fields.is_none() || text::opaque(owner.as_str()).is_some())
-            && d.bundled.visible(owner, &dot.node)
+            && visible(owner)
             && let Some(ty) = d.shapes.get(owner).and_then(|shape| shape.types.get(name))
         {
             return Some(Self::Typed(owner, layout, ty));
         }
         if let Some((head, column)) = solved.declared_field(value, name)
             && (!matches!(head.owner, Nominal::Opaque(_)) || d.bundled.has_structure(&head.name))
-            && d.bundled.visible(&head.name, &dot.node)
+            && visible(&head.name)
         {
             return Some(Self::Column(head, column));
         }
@@ -40,19 +54,35 @@ impl<'a> Declared<'a> {
         dot: &Dot,
         write: bool,
     ) -> Option<()> {
+        self.project(d, g, dot.value, dot.result, Some(dot), write)
+    }
+
+    fn project(
+        self,
+        d: &Driver<'_>,
+        g: &mut Graph,
+        value: Id,
+        result: Id,
+        local: Option<&Dot>,
+        write: bool,
+    ) -> Option<()> {
         match self {
             Self::Typed(owner, layout, ty) => {
                 let field = if layout.arity == 0 && !layout.arrows {
                     let receiver = products::nominal(d, g, layout.id, false)?;
-                    g.flow(dot.value, receiver);
+                    g.flow(value, receiver);
                     if write {
                         let target = products::closed_field(d, g, ty, false)?;
-                        g.flow(dot.result, target);
+                        g.flow(result, target);
                     }
                     products::closed_field(d, g, ty, true)?
                 } else {
-                    let write_target = write.then_some(dot.result);
-                    data_fields::project(d, g, dot.value, owner, layout, ty, write_target)?
+                    let write_target = write.then_some(result);
+                    data_fields::project(d, g, value, owner, layout, ty, write_target)?
+                };
+                let Some(dot) = local else {
+                    g.flow(field, result);
+                    return Some(());
                 };
                 if !write {
                     if d.shapes.get(owner)?.quantified(ty) {
@@ -72,6 +102,9 @@ impl<'a> Declared<'a> {
                 g.include(dot.action, dot.now);
             }
             Self::Column(head, column) => {
+                let Some(dot) = local else {
+                    return g.project_field(value, head, column, result);
+                };
                 if let Some((index, row)) = dot.index {
                     let field = g.port();
                     g.project_field(dot.value, head, column, field)?;
@@ -88,6 +121,48 @@ impl<'a> Declared<'a> {
         }
         Some(())
     }
+}
+
+// FieldInputs.instantiate. Use the lexical site at which a field was
+// read, and the receiver at this particular application. The original
+// read already accounted for its immediate effects. Keep unresolved
+// receivers until another selection can no longer supply a declaration.
+pub(super) fn resolve(
+    d: &Driver<'_>,
+    g: &mut Graph,
+    solved: &Graph,
+    reads: &mut Vec<(Id, Id)>,
+) -> Option<bool> {
+    let mut later = Vec::new();
+    for (source, row) in reads.drain(..) {
+        if let Some(owner) = solved.declared_owner(source) {
+            let sites = g.field_reads[&row].clone();
+            for (key, site) in sites.iter() {
+                let Field::Name(name) = key else { return None };
+                let visible = d.bundled.public_layout(owner) || site.permits(owner);
+                let field = Declared::at(d, solved, source, |_| visible, name);
+                #[cfg(test)]
+                inputs::nominal(d, owner, site, name, field.is_some());
+                let Some(field) = field else {
+                    // No accessible declaration satisfies this request.
+                    // Feed the failed field demand to ordinary width
+                    // checking so the diagnostic retains both shapes.
+                    g.flow(source, row);
+                    break;
+                };
+                let result = *g.products[&row].get(key)?;
+                field.project(d, g, source, result, None, false)?;
+            }
+        } else if solved.products.contains_key(&source) {
+            #[cfg(test)]
+            inputs::record(g, solved, source, row);
+            g.flow(source, row);
+        } else {
+            later.push((source, row));
+        }
+    }
+    *reads = later;
+    Some(true)
 }
 
 impl Dot {
@@ -163,7 +238,13 @@ pub(super) fn through_inputs(
             return None;
         }
         let source = g.field_producer(&inputs, dot.value)?;
-        fields.push(Declared::at(d, g, source, dot, name)?);
+        fields.push(Declared::at(
+            d,
+            g,
+            source,
+            |owner| d.bundled.visible(owner, &dot.node),
+            name,
+        )?);
     }
     let mut candidate = g.snapshot();
     for (dot, field) in dots.iter().zip(fields) {

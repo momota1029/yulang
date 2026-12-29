@@ -382,6 +382,8 @@ pub(super) struct Graph {
     pub field_writes: PortSet,
     pub tuple_reads: Vec<Id>,
     pub positions: Vec<Position<Id>>,
+    pub field_reads: PortMap<defaults::FieldReads>,
+    pub pending_reads: Vec<(Id, Id)>,
     product_inputs: PortMap<ProductLinks>,
     pub provided: PortSet,
     pub spreads: std::collections::BTreeMap<Id, product::Spread<Id>>,

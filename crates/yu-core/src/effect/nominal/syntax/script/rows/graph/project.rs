@@ -1554,6 +1554,11 @@ impl Boundary {
                     id: i,
                     enum_parameters: None,
                     retain_field_view,
+                    reads: if !pos && !g.optional.contains_key(&i) {
+                        g.field_reads.get(&i).cloned()
+                    } else {
+                        None
+                    },
                     input: !pos,
                     declaration: None,
                     open: g.open_records.contains(&i),

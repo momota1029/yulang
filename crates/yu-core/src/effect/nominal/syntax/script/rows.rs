@@ -1684,8 +1684,13 @@ impl Instance<'_> {
                     id
                 } else {
                     let actual = *self.records.entry(layout.id).or_insert_with(|| g.port());
-                    g.flow(actual, id);
-                    g.declared_input(actual, id);
+                    if let Some(reads) = &layout.reads {
+                        g.field_reads.insert(id, reads.clone());
+                        g.pending_reads.push((actual, id));
+                    } else {
+                        g.flow(actual, id);
+                        g.declared_input(actual, id);
+                    }
                     if layout.auto {
                         g.automatic.insert(actual);
                     }

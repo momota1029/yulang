@@ -217,12 +217,9 @@ impl Graph {
             .copied()
             .filter(|(_, t)| carriers[*t].is_none());
         if shapes.close_stream(edges.clone(), &self.spreads).is_none() {
-            // A failed operator probe can already witness competing
-            // item contracts, independently of the skipped carriers.
-            // Restore any boundaries before diagnosing such a clash.
-            if self.lists.is_empty() {
-                return None;
-            }
+            // A failed probe can already witness a fixed record
+            // requirement, even with no sequence and no choice of
+            // primitive yet. Restore any boundaries before diagnosing.
             if self.has_top {
                 shapes = self.initial_shapes();
                 if shapes.close_stream(edges, &self.spreads).is_some() {

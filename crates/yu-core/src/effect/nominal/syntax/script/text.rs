@@ -20,7 +20,34 @@ pub(super) struct Modules {
     private: HashMap<&'static str, HashMap<String, Data>>,
     exports: HashMap<&'static str, HashMap<String, Data>>,
     structures: NameMap<(Node, bool)>,
+    private_layouts: HashMap<Node, Arc<Vec<String>>>,
     local_layouts: NameMap<Vec<(Node, String)>>,
+}
+
+// Function interfaces outlive their syntax trees. Retain only the
+// private nominal identities visible at the definition of a read.
+#[derive(Clone, Debug)]
+pub(super) struct FieldScope(Option<Arc<Vec<String>>>);
+
+impl FieldScope {
+    // Every occurrence of a repeated read must see the declaration.
+    // Combining two copies of a helper must not double its interface.
+    pub(super) fn intersect(&mut self, other: &Self) {
+        let Some(left) = self.0.as_mut() else { return };
+        let Some(right) = &other.0 else {
+            self.0 = None;
+            return;
+        };
+        if !Arc::ptr_eq(left, right) {
+            Arc::make_mut(left).retain(|key| right.contains(key));
+        }
+    }
+
+    pub(super) fn permits(&self, owner: &str) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|names| names.iter().any(|k| k == owner))
+    }
 }
 
 #[derive(Clone)]
@@ -187,6 +214,16 @@ impl Modules {
         (item.kind() == K::BindingStatement && item.parent().as_ref() == Some(root)).then_some(item)
     }
 
+    pub(super) fn field_scope(&self, site: &Node) -> FieldScope {
+        FieldScope(if self.private_layouts.is_empty() {
+            None
+        } else {
+            site.ancestors()
+                .last()
+                .and_then(|root| self.private_layouts.get(&root).cloned())
+        })
+    }
+
     pub(super) fn private_layout(&mut self, name: String, module: Node) {
         self.register_layout(name, module, false);
     }
@@ -223,6 +260,10 @@ impl Modules {
             .entry(local.to_owned())
             .or_default()
             .push((module.clone(), key.clone()));
+        if !public {
+            Arc::make_mut(self.private_layouts.entry(module.clone()).or_default())
+                .push(key.clone());
+        }
         self.structures.insert(key, (module, public));
     }
 
