@@ -4,6 +4,9 @@
 use super::*;
 use crate::{effect::nominal::syntax::script::lists, recursive::branch::handlers::Call};
 
+#[cfg(test)]
+mod packets;
+
 pub(super) struct Use {
     dest: usize,
     pc: usize,
@@ -112,6 +115,8 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         self.recursive_requests(&frame)?;
+        #[cfg(test)]
+        let trace = (self.steps.len(), frame.returns.len());
         let out = if let Some(product) = frame.product_result {
             product.pack(self, result, site)?
         } else {
@@ -148,7 +153,10 @@ impl Driver<'_> {
             clauses: Vec::new(),
         };
         self.steps[owner] = Step::Handler(Box::new(Control::Enter(code)));
-        self.open_result(out, None, site)
+        let value = self.open_result(out, None, site)?;
+        #[cfg(test)]
+        packets::observe(self, trace, &value);
+        Ok(value)
     }
 
     fn recursive_requests(&mut self, frame: &Loop) -> Check<()> {

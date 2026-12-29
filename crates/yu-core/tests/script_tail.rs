@@ -472,3 +472,39 @@ top(run(prog ()))"
         }
     }
 }
+
+#[test]
+fn recursive_any_rows_preserve_the_tags_of_both_calls() {
+    let src = r"my walk (n:int): list any = if n == 0: [] else:
+    walk (n-1) + [if n == 1: n else: (n,[n])] + walk (n-1)
+my xs=walk 2
+my ys=walk 1
+(xs,ys,walk 0,xs[1],xs.map (\x -> x))";
+    assert_eq!(
+        roots(src),
+        ["([1, (2, [2]), 1], [1], [], (2, [2]), [1, (2, [2]), 1])"]
+    );
+}
+
+#[test]
+fn a_forwarded_any_row_survives_a_list_pattern() {
+    let src = r"my walk (n:int): list any =
+    if n == 0: [0]
+    else:
+        my ys=walk(n-1)
+        case ys:
+            [v, .._] -> [v,just (n,n+1)]
+            _ -> []
+walk 3";
+    assert_eq!(roots(src), ["[0, opt::just (3, 4)]"]);
+
+    let bad = r"my walk (n:int): list any = if n == 0: [] else: walk(n-1)+[(n,n)]
+my xs=walk 2
+xs[0].0";
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .is_err()
+    );
+}

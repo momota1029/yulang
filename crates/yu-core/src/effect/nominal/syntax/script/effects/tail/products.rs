@@ -247,7 +247,21 @@ impl Driver<'_> {
         if let Some(plan) = self.tree_result(f, local, site)? {
             return Ok(Some(plan));
         }
-        let Some(staging) = self.result_staging(f, local) else {
+        let staging = if f
+            .inferred
+            .get()
+            .is_some_and(|scheme| scheme.returns_any_list(f.params.len()))
+        {
+            // RecursivePackets.least. Forwarding a previous return
+            // contributes no new recipes to the result table.
+            self.boxed_list_cell(
+                &Data::List(lists::Items::accumulator()),
+                rows::AnyPosition::Item,
+                site,
+            )?
+        } else if let Some(value) = self.result_staging(f, local) {
+            value
+        } else {
             return Ok(None);
         };
         let recipe = Rc::from([self.recipe(staging.clone(), site)?]);
@@ -351,7 +365,11 @@ impl Return {
             Self::Product { recipe, staging } => (recipe, staging),
             Self::Tree(tree) => return tree.pack(d, result, site),
         };
-        d.write(staging, result, site)?;
+        if let Data::Segments(parts) = staging {
+            d.write_boxed_list(parts, None, result, site)?;
+        } else {
+            d.write(staging, result, site)?;
+        }
         let port = self.port(d);
         d.emit_control(Control::Closing(Closing::Make {
             tag: recipe[0].tag,
