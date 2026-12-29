@@ -632,12 +632,9 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                 Replace(dst, x) => self.regs[self.base + dst as usize] = self.read(x)?,
                 Push(dst, x) => {
                     let v = self.read(x)?;
-                    let V::List(0, items) = &mut self.regs[self.base + dst as usize] else {
-                        return Err(Invalid);
-                    };
-                    let value::Sequence::Flat(items, has) = Rc::make_mut(items) else {
-                        return Err(Invalid);
-                    };
+                    let (items, has) = self.regs[self.base + dst as usize]
+                        .push_buffer()
+                        .ok_or(Invalid)?;
                     has.add(&v, items.is_empty());
                     items.push_back(v);
                 }

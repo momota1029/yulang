@@ -121,13 +121,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         // Use the original Push buffer. It belongs to this invocation,
         // and an ordinary Step may still capture it after a partial run.
         let mut output = if MAP {
-            let V::List(0, xs) = &mut self.regs[dst] else {
+            let Some(buffer) = self.regs[dst].push_buffer() else {
                 return Ok(());
             };
-            let value::Sequence::Flat(xs, has) = Rc::make_mut(xs) else {
-                return Ok(());
-            };
-            Some((xs, has))
+            Some(buffer)
         } else {
             None
         };
