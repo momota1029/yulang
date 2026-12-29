@@ -243,7 +243,9 @@ impl Graph {
         }
         let initial = self.pending.len();
         if self.operators.iter().any(|d| d.2 == Arithmetic::Eq) {
-            self.equality_bounds(&mut shapes)?;
+            if !self.equality_bounds(&mut shapes)? {
+                return Some(OperatorShapes::Conflict);
+            }
             self.select_equality(&shapes, &mut carriers);
         }
         let reconnected = self.pending.len() != initial;
