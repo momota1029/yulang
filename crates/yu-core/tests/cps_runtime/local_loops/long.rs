@@ -119,12 +119,21 @@ fn invalid_addresses_and_zero_divisors_leave_the_original_failure() {
             "&a[i] = $b[33006-i]",
             "index -1 out of bounds for length 33007",
         ),
+        (
+            "&a[i] = $r[i]",
+            "index 33007 out of bounds for length 33007",
+        ),
+        (
+            "&a[i] = $r[33006-i]",
+            "index -1 out of bounds for length 33007",
+        ),
         ("&a[i] = builtin::int_div 40 (33000-i)", "division by zero"),
         ("&a[i] = builtin::int_mod 40 (33000-i)", "division by zero"),
     ] {
         let src = format!(
             r#"my $a = (0..<35000).map: \i -> i*i
 my $b = (0..<33007).map: \i -> 2*i
+my $r:array int = [..(17..<33024)]
 say "before"
 for i in 0..<35000:
     {op}
@@ -296,4 +305,29 @@ for i in 0..<32768:
     &out[i] = $start
 say: ($out[2], $out[3], $out[9], $out[10], $out[32767], $start)"#;
     with_native(src, "(0, 3, 3, 10, 32763, 32763)\n", 32768, 0, 32767);
+}
+
+#[test]
+fn range_and_packed_readers_share_the_same_site_without_stale_origins() {
+    let src = r#"my reverse(xs:list int, n:int) =
+    my $out:array int = [..(0..<n)]
+    my saved = $out
+    for i in 0..<n:
+        &out[i] = xs[n-1-i]
+    say: ($out[0], $out[n-1], saved[n-1])
+my squares = (0..<32769).map: \i -> i*i
+reverse([..(-7..<32761)],32768)
+reverse(squares,32769)
+reverse([..(9223372036854743040..9223372036854775807)],32768)
+reverse([..((-9223372036854775808)..<(-9223372036854743040))],32768)"#;
+    with_native(
+        src,
+        "(32760, -7, 32767)\n\
+         (1073741824, 0, 32768)\n\
+         (9223372036854775807, 9223372036854743040, 32767)\n\
+         (-9223372036854743041, -9223372036854775808, 32767)\n",
+        131073,
+        0,
+        131069,
+    );
 }
