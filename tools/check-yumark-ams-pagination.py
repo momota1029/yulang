@@ -774,7 +774,7 @@ def segments(root, name, page=1):
     return edges
 
 
-def roundtrip_positions(root, yulang, tex, yu, minimum):
+def roundtrip_positions(root, yulang, tex, yu, minimum, *, project=lambda pages: pages):
     (root / "ref.tex").write_text(tex)
     (root / "article.yu").write_text(yu)
     for name in ("article.pdf", "returned.tex"):
@@ -784,12 +784,80 @@ def roundtrip_positions(root, yulang, tex, yu, minimum):
             run(root, "pdflatex", "-no-shell-escape", "-interaction=batchmode", "-halt-on-error", name)
     trace = runpy.run_path(str(Path(__file__).with_name("tex-layout") / "ams_trace.py"))
     rows = trace["pdf_rows"]
-    ref = rows(root / "ref.pdf")
+    ref = project(rows(root / "ref.pdf"))
     for name in ("article.pdf", "returned.pdf"):
-        summary = trace["compare"](ref, rows(root / name), .2)
+        summary = trace["compare"](ref, project(rows(root / name)), .2)
         if summary["first"] or summary["compared"] < minimum:
             raise ValueError((name, summary))
     return (root / "returned.tex").read_text(), ref, trace
+
+
+def accent_article(size, lmodern):
+    # A tall accent next to a deep script can replace baselineskip
+    # with lineskip. The following baseline tests the actual height.
+    tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
+    if lmodern:
+        tex += "\\usepackage[T1]{fontenc}\\usepackage{lmodern}\n"
+    tex += "\\begin{document}\n"
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::math::{*, dot}
+amsart(size=SIZE, manuscript::get())
+
+...
+
+""".replace("SIZE", str(size))
+    if lmodern:
+        yu = yu.replace("amsart(", "amsart(lmodern=true, ")
+    accents = [
+        ("tilde", "tilde"), ("hat", "hat"), ("bar", "bar"), ("vec", "arrow"),
+        ("check", "check"), ("acute", "acute"), ("grave", "grave"), ("breve", "breve"),
+        ("mathring", "ring"), ("dot", "dot"), ("ddot", "ddot"),
+    ]
+    for command, name in accents:
+        tex += (rf"Fix a mapping $f_{{\{command}{{X}}}}$ of the two sets." + "\n\n"
+                rf"Let $\{command}{{X}}$ and $\{command}{{x}}$ be given." + "\n\n")
+        tex += (rf"Write $\{command}{{X}}_i$ and $\{command}{{x}}^2$ for the next pair." + "\n\n")
+        yu += (f"Fix a mapping $ f_({name}(X)) $ of the two sets.\n\n"
+               f"Let $ {name}(X) $ and $ {name}(x) $ be given.\n\n")
+        yu += f"Write $ {name}(X)_i $ and $ {name}(x)^2 $ for the next pair.\n\n"
+    tex += (r"Write $W\hookrightarrow X\hookleftarrow Z$ between sets." + "\n\n"
+            r"Write $x\mapsto f(x)$ and $W\longmapsto X$ for the rules." + "\n\n"
+            r"Let $v_{x\mapsto X}$ and $v_{y\hookrightarrow Y}$ be given." + "\n\n")
+    yu += ("Write $ W arrow.r.hook X arrow.l.hook Z $ between sets.\n\n"
+           "Write $ x mapsto f(x) $ and $ W arrow.r.bar.long X $ for the rules.\n\n"
+           "Let $ v_(x mapsto X) $ and $ v_(y arrow.r.hook Y) $ be given.\n\n")
+    return tex + "\\end{document}\n", yu
+
+
+def text_lines(pages):
+    # A combining accent and the OT1 spacing accent need not have
+    # the same Unicode value. Compare the glyphs of the body text
+    # and the trailing sentence, including their baseline.
+    import unicodedata
+    result = []
+    for page in pages:
+        lines = []
+        for line in page["lines"]:
+            key = line["key"]
+            if not key.startswith(("fix", "let", "write")):
+                continue
+            pairs = [(c, x) for k, x in zip(key, line["positions"])
+                     for c in unicodedata.normalize("NFD", k) if "a" <= c <= "z"]
+            lines.append(dict(line, key="".join(c for c, _ in pairs),
+                              positions=[x for _, x in pairs]))
+        result.append(dict(page, lines=lines))
+    return result
+
+
+def check_accent_styles(root, yulang, size, lmodern):
+    tex, yu = accent_article(size, lmodern)
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 750, project=text_lines)
+    for command in ("vec", "hat", "tilde", "mathring", "check", "dot", "breve", "bar",
+                    "acute", "grave", "ddot", "hookrightarrow", "hookleftarrow", "longmapsto"):
+        if "\\" + command not in returned:
+            raise ValueError(f"Missing \\{command} in returned article")
 
 
 def check_starred_labels(root, yulang):
@@ -1782,6 +1850,10 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             check(Path(tmp), Path(path).resolve(), 181, sections=True, custom=custom)
     if args.optical:
+        for size in range(8, 13):
+            for lmodern in (False, True):
+                with tempfile.TemporaryDirectory() as tmp:
+                    check_accent_styles(Path(tmp), Path(path).resolve(), size, lmodern)
         for case in (check_starred_labels, check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_lower_arrows, check_list_displays):
             with tempfile.TemporaryDirectory() as tmp:

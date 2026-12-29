@@ -317,6 +317,8 @@ my newtx_slot(f: metrics, level: int, base: int) =
     else:
         my pt = if level < 2: f.design else: newtx_points f.design (level-1)
         first + (if pt < 6300: 2 else if pt < 8600: 1 else: 0)
+my style_slot(f: metrics, level, base) =
+    if level < 2: base else: data[f.offset+stack_info(f)+6+2*base+level-2]
 my token(f: metrics, level, tag: str, s: str) =
     my size = em_at f level
     // MathML treats ∂ as an operator. TeX uses the same OML font as
@@ -329,7 +331,7 @@ my token(f: metrics, level, tag: str, s: str) =
     for i in 0..<text.len:
         my ch = std::text::str::index_range_raw text i: i+1
         my base = find_slot ch
-        my slot = if level < 2: base else: data[f.offset+stack_info(f)+6+2*base+level-2]
+        my slot = style_slot f level base
         my alt = if f.alphabet == "newtx": newtx_slot f level base else: (-1)
         my next = if alt < 0: glyph f size slot else:
             my b = glyph f size alt
@@ -369,7 +371,21 @@ my accent_variant(f: metrics, size, width, i, narrow) =
             my advance = metric f size: metrics+4*j
             if not (advance > width): &best = j
         $best
-my decorate(f: metrics, size, a: box, mark) = {
+// Small accents use the OT1 text design (the vector uses OML).
+// TFM heights in 1/100000 em, in tex_design order. In particular the
+// spacing of a tilde differs between Computer Modern and Latin Modern.
+my cm_accent design lm i =
+    if i == 9: [72245,72028,71873,71695,71556,71444,71278][design]
+    else if i == 10:
+        if lm: [62972,61850,61800,61300,63272,62972,62973][design]
+        else: [58055,57870,57420,57361,57068,56778,56481][design]
+    else if i == 8 or i == (-6) or i == (-5):
+        if lm: [62972,64444,64443,64444,63272,62972,62973][design]
+        else: [67976,67527,67262,67064,66909,66786,66369][design]
+    else if lm: if design == 6: 69867 else: 68889
+    else if i == (-9): 62847
+    else: 69444
+my decorate(f: metrics, size, level, a: box, mark) = {
     my start = decoration f
     if mark == "‾" or mark == "_":
         my above = mark == "‾"
@@ -404,15 +420,33 @@ my decorate(f: metrics, size, a: box, mark) = {
             "̄" -> 10
             _ -> builtin::abort "missing or unsupported math accent"
         my narrow = data[f.offset+start+i]
-        my slot = if mark == "widehat" or mark == "widetilde":
+        my wide = mark == "widehat" or mark == "widetilde"
+        my slot = if wide:
             accent_variant f size a.width i narrow
         else: narrow
         if slot < 0: builtin::abort: "missing math accent " + mark
         my b = glyph f size slot
         my x = anchor f size a - anchor f size b
-        my rise = maximum 0: a.up - metric f size start
-        my id = pair a.id 0 0 b.id x: 0-rise
-        box {id:id,width:a.width,up:maximum(a.up, rise+b.up),down:maximum(a.down, b.down-rise),slot:(-1)}
+        if f.tex and is_ams f.alphabet and not (wide or i == (-4) or i == (-3)):
+            // make_math_accent stacks a zero-depth accent with an
+            // overlap of min(nucleus height, x-height). Position the
+            // OpenType mark at that top without changing the depth.
+            my design = tex_design: tex_points f.design: maximum 0: level-1
+            my h = cm_accent design (f.alphabet == "ams-lmodern") i
+            my delta = maximum 0: a.up - std::int::div(size*43056+50000,100000)
+            my up = maximum a.up: delta + std::int::div(size*h+50000,100000)
+            my id = pair a.id 0 0 b.id x: b.up-up
+            // For a single character TeX attaches scripts to the
+            // nucleus before stacking the accent. Preserve the italic
+            // correction and character shifts without exposing the
+            // nucleus's glyph anchor to a second accent.
+            my placed = if a.slot < 0: (-1)
+                else: (-2) - metric f size: glyph_index(f,a.slot)+3
+            box {id:id,width:a.width,up:up,down:a.down,slot:placed}
+        else:
+            my rise = maximum 0: a.up - metric f size start
+            my id = pair a.id 0 0 b.id x: 0-rise
+            box {id:id,width:a.width,up:maximum(a.up, rise+b.up),down:maximum(a.down, b.down-rise),slot:(-1)}
 }
 
 my edge_of(f: metrics, size, a: box, shift) = {
@@ -929,6 +963,28 @@ my joined_arrow(f: metrics, level: int, a: str, b: str) =
     my pt = tex_points f.design: maximum 0: level-1
     my overlap = std::int::div(scaled (em_at f level) (tex_quad pt) + 3, 6)
     beside left (0-overlap) right
+// The OML hooks at 0x2c and 0x2d have equal widths. fontmath.ltx
+// overlaps each with the shaft by 3mu. The bar of \mapsto takes no
+// additional space. Center a single searchable outline on that width.
+my cm_arrow(f: metrics, level, s: str) =
+    my b = token f level "mo" s
+    if not (is_ams f.alphabet): b
+    else:
+        my size = em_at f level
+        my pt = tex_points f.design: maximum 0: level-1
+        my index = tex_design pt
+        my advance = metric f size: glyph_index f: style_slot f level: find_slot "→"
+        my join = std::int::div(scaled size (tex_quad pt) + 3, 6)
+        my width = if s == "↦": advance
+            else if s == "⟼":
+                my shaft = metric f size: glyph_index f: style_slot f level: find_slot "−"
+                advance + shaft - join
+            else:
+                my hook = [458,380,339,295,285,278,272][index]
+                advance + scaled(size,hook) - join
+        my x = half: width-b.width
+        my id = if x == 0: b.id else: drawing::store: "shift " + at b.id x 0
+        box {id:id,width:width,up:b.up,down:b.down,slot:(-1)}
 // mathtools centers an ordinary colon on the math axis, then joins
 // it to the equals sign with a -1.2mu kern. Keep one relation atom.
 my definition_sign(f: metrics, level: int, reverse: bool) =
@@ -947,6 +1003,10 @@ my tex_relation(f: metrics, level: int, tag: str, s: str) = case s:
     "⟹" -> joined_arrow f level "=" "⇒"
     "⟸" -> joined_arrow f level "⇐" "="
     "⟺" -> joined_arrow f level "⇐" "⇒"
+    "↪" -> cm_arrow f level s
+    "↩" -> cm_arrow f level s
+    "↦" -> cm_arrow f level s
+    "⟼" -> cm_arrow f level s
     _ -> token f level tag s
 my push(f: metrics, p: frame, child: box, kind) = {
     my a = p.a
@@ -1402,7 +1462,7 @@ my frame_rule(f: metrics, a: box) =
     my id = pair(pair horizontal 0 0 verticals 0 0, 0, 0, a.id, gap, 0)
     box {id:id,width:w,up:u,down:d,slot:(-1)}
 my finish_atom(f: metrics, p: frame, size, a: box, b: box) = {
-    if b.id < 0 and is_annotation p: decorate f size a p.mark
+    if b.id < 0 and is_annotation p: decorate f size p.level a p.mark
     else if b.id < 0:
         case p.tag:
             "menclose" -> if p.mark == "box": frame_rule f a else: cancel_mark f size a
