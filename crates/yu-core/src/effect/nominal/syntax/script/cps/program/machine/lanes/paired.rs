@@ -4,6 +4,7 @@
 use super::*;
 use std::cmp::Ordering;
 
+mod divide;
 mod lower;
 mod split;
 
@@ -11,10 +12,36 @@ mod split;
 pub(super) struct Cache {
     pairs: Vec<EntryPlan>,
     splits: Vec<split::Entry>,
+    trees: Vec<divide::Entry>,
 }
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(in super::super) fn direct_lists(&mut self) -> Run<()> {
+        if let [V::Function(id), a, b] = &self.regs[self.base..]
+            && let Some((first, n, xs)) = match (a, b) {
+                (V::Small(n), v @ V::List(..)) => Some((true, *n, v)),
+                (v @ V::List(..), V::Small(n)) => Some((false, *n, v)),
+                _ => None,
+            }
+            && n >= 16
+            && let Ok(n) = usize::try_from(n)
+            && self
+                .calls
+                .last()
+                .is_some_and(|r| r.root == *id && r.local.1 == 0)
+            && self.p.functions[*id as usize].pc == self.pc
+            && let Some(result) = self
+                .lanes
+                .get_or_insert_with(Default::default)
+                .paired
+                .divide(self.p, *id, first, xs, n, self.depth - self.used)
+        {
+            #[cfg(test)]
+            {
+                self.report.reduced += 1;
+            }
+            return self.returned(result);
+        }
         if let [V::Function(id), args @ ..] = &self.regs[self.base..]
             && args.len() == 3
             && let Some(empty) = args.iter().position(|v| matches!(v, V::Empty))
@@ -100,7 +127,7 @@ enum Action {
 }
 
 impl Plan {
-    fn run(&self, mut inputs: [Cursor; 2]) -> Option<V> {
+    fn run(&self, inputs: [Cursor; 2]) -> Option<V> {
         // Cursors.bounded. Every step consumes at least one item, so
         // the output including a final suffix fits in the initial sum.
         let size = inputs[0].remaining().checked_add(inputs[1].remaining())?;
@@ -108,6 +135,12 @@ impl Plan {
             return None;
         }
         let mut out = Vec::with_capacity(size);
+        self.append(inputs, &mut out)?;
+        debug_assert!(out.len() <= size);
+        Some(output(out))
+    }
+
+    fn append(&self, mut inputs: [Cursor; 2], out: &mut Vec<i64>) -> Option<()> {
         loop {
             let action = match (inputs[0].head, inputs[1].head) {
                 (Some(a), Some(b)) => self.pair[(a.cmp(&b) as i8 + 1) as usize],
@@ -134,15 +167,18 @@ impl Plan {
                             inputs[i].advance()?;
                         }
                     }
-                    debug_assert!(out.len() <= size);
-                    return Some(if out.is_empty() {
-                        V::Empty
-                    } else {
-                        V::packed(Base::Int, out, None)
-                    });
+                    return Some(());
                 }
             }
         }
+    }
+}
+
+fn output(out: Vec<i64>) -> V {
+    if out.is_empty() {
+        V::Empty
+    } else {
+        V::packed(Base::Int, out, None)
     }
 }
 
@@ -154,6 +190,15 @@ struct Cursor<'a> {
 }
 
 impl<'a> Cursor<'a> {
+    fn words(data: &'a [i64]) -> Self {
+        Self {
+            src: Source::Words(data),
+            next: usize::from(!data.is_empty()),
+            end: data.len(),
+            head: data.first().copied(),
+        }
+    }
+
     fn new(input: &'a V) -> Option<Self> {
         if let V::List(0, seq) = input
             && let value::Sequence::One(V::Small(n), _) = &**seq
