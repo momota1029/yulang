@@ -226,9 +226,7 @@ our twice_ranks(xs: list float) =
     // Finite sorted endpoints can agree only for a single run.
     if n > 0 and xs[ids[0]] == xs[ids[n-1]]:
         my value = n+1
-        my $out = ids
-        for i in 0..<n: &out[i] = value
-        $out
+        (0..<n).map: \_ -> value
     else:
         my $out = ids
         // Store each run's first position at its original index. The
