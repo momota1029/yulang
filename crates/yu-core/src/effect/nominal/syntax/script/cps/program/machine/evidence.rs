@@ -165,12 +165,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         visible.select()
     }
 
+    fn unrestricted(&self, key: usize) -> bool {
+        self.crossings == self.allowed[self.p.parents[key] as usize]
+    }
+
+    fn nearest(&self, key: usize) -> Option<usize> {
+        self.columns[key].last().map(|&rank| self.positions[rank])
+    }
+
     fn find(&mut self, key: usize) -> Run<usize> {
         if TRACE {
             self.report.requests += 1
         }
-        let target = if self.crossings == self.allowed[self.p.parents[key] as usize] {
-            let candidate = self.columns[key].last().map(|&rank| self.positions[rank]);
+        let target = if self.unrestricted(key) {
+            let candidate = self.nearest(key);
             if TRACE {
                 self.report.indexed += 1;
                 if self.scan(key, self.marks.len()) != candidate {
@@ -290,10 +298,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         ) {
             return Ok(None);
         }
-        let Ok(value) = payload.expand().widen(self.p.ports[key].argument.as_ref()) else {
-            return Ok(None);
-        };
-        let Ok(i) = self.find(key) else {
+        // The innermost installation is only a candidate here.
+        // Reject a nontransferable arm without walking its boundaries
+        // twice, once in this window and again after expansion.
+        let Some(i) = self.nearest(key) else {
             return Ok(None);
         };
         let Mark::Handler {
@@ -307,7 +315,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             .iter()
             .find(|arm| arm.operation == key)
             .ok_or(Invalid)?;
-        if !arm.keep {
+        if !arm.keep || arm.transfer.is_none() {
             return Ok(None);
         }
         let Some(id) = self.transfer_id(arm, at, self.detached(i, at, width), 0) else {
@@ -315,6 +323,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         };
         let t = &self.p.transfers[id as usize];
         if t.retained {
+            return Ok(None);
+        }
+        let Ok(value) = payload.expand().widen(self.p.ports[key].argument.as_ref()) else {
+            return Ok(None);
+        };
+        // GuardedLookup.checked. No refresh or reply before checking
+        // that the usual search selects this very installation.
+        if !self.unrestricted(key) && self.scan(key, self.marks.len()) != Some(i) {
             return Ok(None);
         }
         // Immediate.response. Rejection leaves even the installation
