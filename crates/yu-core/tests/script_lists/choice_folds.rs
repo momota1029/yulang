@@ -605,3 +605,34 @@ v.map (\r -> r.b.0)"
         );
     }
 }
+
+#[test]
+fn a_known_tuple_width_survives_a_field_demand_on_its_item() {
+    for body in [
+        r"xs.map (\i -> if b: ({a:(i,2),b:i.k}) else: ({a:(i,4,5),b:i.k}))",
+        r"my pick i=case b: true -> ({a:(i,2),b:i.k}), false -> ({a:(i,4,5),b:i.k})
+    xs.map pick",
+    ] {
+        let src = format!("pub f(b:bool) xs=\n    {body}");
+        check_fold(
+            &src,
+            "bool -> 'a -> list {a: (({k: 'b}, int) | ({k: 'b}, int, int)), b: 'b} where 'a: Fold(item = {k: 'b})",
+            r"my p=f true [({k:1,}),({k:2,})]
+my q=f false [({k:4,}),({k:5,})]
+(p.map (\r -> r.b+1),q.map (\r -> r.b+1))",
+            "([2, 3], [5, 6])",
+        );
+        let bad = format!(
+            r"{src}
+my z=f false [({{k:1,}})]
+z.map (\r -> r.a.0)"
+        );
+        assert_eq!(
+            compile(&bad).err().expect(&bad).cause,
+            Cause::InconsistentTypes
+        );
+        // Splitting the arities must keep the input requirement.
+        let missing = format!("{src}\nf true [({{j:1,}})]");
+        assert!(compile(&missing).is_err(), "{missing}");
+    }
+}

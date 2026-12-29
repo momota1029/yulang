@@ -3,6 +3,9 @@
 //! joins as separate lower bounds, not structural equations.
 use super::*;
 
+#[cfg(test)]
+mod witnesses;
+
 fn incompatible(a: &Product<Id>, b: &Product<Id>) -> bool {
     let (a_tuple, b_tuple) = (product::tuple(a), product::tuple(b));
     a_tuple != b_tuple || a_tuple && a.len() != b.len()
@@ -22,6 +25,7 @@ type Relations = rustc_hash::FxHashMap<(Id, Id, usize), Relation>;
 
 fn relation(
     shapes: &shape::JoinProbe<'_>,
+    supplied: &[bool],
     x: Id,
     y: Id,
     depth: usize,
@@ -40,13 +44,17 @@ fn relation(
     if let Some(&known) = memo.get(&key) {
         return Some(known);
     }
-    let found = match (shapes.product(x), shapes.product(y)) {
+    // ProductWitness.probe_iff. A disagreement needs just one
+    // path of supplied heads. A sibling known only from a demand
+    // neither blocks that path nor provides evidence on another.
+    let head = |i: Id| shapes.product(i).filter(|_| supplied[i]);
+    let found = match (head(x), head(y)) {
         (None, None) => Relation::Same,
         (Some(a), Some(b)) if incompatible(a, b) => Relation::Disagree,
         (Some(a), Some(b)) if a.keys().eq(b.keys()) => {
             let mut found = Relation::Same;
             for (&u, &v) in a.values().zip(b.values()) {
-                match relation(shapes, u, v, depth, memo, budget)? {
+                match relation(shapes, supplied, u, v, depth, memo, budget)? {
                     Relation::Disagree => {
                         found = Relation::Disagree;
                         break;
@@ -62,39 +70,6 @@ fn relation(
     };
     memo.insert(key, found);
     Some(found)
-}
-
-// A shape learned only from a demand on an open parameter is not a
-// supplied fixed-product witness. In particular, do not turn an open
-// record's required fields into a closed result type.
-fn supplied_tree(
-    shapes: &shape::JoinProbe<'_>,
-    i: Id,
-    depth: usize,
-    supplied: &[bool],
-    memo: &mut rustc_hash::FxHashMap<(Id, usize), bool>,
-    budget: &mut usize,
-) -> Option<bool> {
-    *budget = budget.checked_sub(1)?;
-    let i = shapes.representative(i);
-    let Some(fields) = shapes.product(i) else {
-        return Some(true);
-    };
-    if !supplied[i] || depth == 0 {
-        return Some(false);
-    }
-    if let Some(&known) = memo.get(&(i, depth)) {
-        return Some(known);
-    }
-    let mut yes = true;
-    for &j in fields.values() {
-        if !supplied_tree(shapes, j, depth - 1, supplied, memo, budget)? {
-            yes = false;
-            break;
-        }
-    }
-    memo.insert((i, depth), yes);
-    Some(yes)
 }
 
 impl Graph {
@@ -195,7 +170,6 @@ impl Graph {
         // graph of unrelated record widths, decline this pass before
         // removing any edges rather than doing quadratic work.
         let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
-        let mut supplied_memo = rustc_hash::FxHashMap::default();
         let mut blocked = Vec::new();
         let mut work = Vec::new();
         for (s, row) in edges.active() {
@@ -203,17 +177,9 @@ impl Graph {
             if targets.is_empty() || shapes.product(s).is_none() {
                 continue;
             }
-            let Some(known) = supplied_tree(
-                &shapes,
-                s,
-                FIELD_DEPTH,
-                &supplied,
-                &mut supplied_memo,
-                &mut budget,
-            ) else {
-                return;
-            };
-            if known {
+            // Every source entering the worklist needs a closed
+            // head. Width inferred from an open demand is insufficient.
+            if supplied[s] {
                 work.extend(targets.iter().map(|&t| (s, t)));
             } else {
                 blocked.extend_from_slice(targets);
@@ -231,10 +197,19 @@ impl Graph {
             }
             let mut same = false;
             for &k in &edges[t].kinds {
-                let Some(found) = relation(&shapes, k, s, FIELD_DEPTH, &mut memo, &mut budget)
-                else {
+                let Some(found) = relation(
+                    &shapes,
+                    &supplied,
+                    k,
+                    s,
+                    FIELD_DEPTH,
+                    &mut memo,
+                    &mut budget,
+                ) else {
                     return;
                 };
+                #[cfg(test)]
+                witnesses::capture(&shapes, &supplied, k, s, found);
                 match found {
                     Relation::Disagree => {
                         mixed[t] = true;
@@ -258,9 +233,8 @@ impl Graph {
             .enumerate()
             .filter_map(|(i, &mixed)| mixed.then_some(i))
             .collect();
-        // Both supplied_tree and relation above are bounded by depth
-        // and the work budget even for cyclic equations. Validate the
-        // skeleton before a proposed split can affect the original graph.
+        // Depth and budget bound comparisons even on cyclic equations.
+        // Validate the skeleton before applying a proposed split.
         if seeds.is_empty() || shapes.acyclic().is_none() {
             return;
         }
@@ -551,6 +525,45 @@ mod tests {
         g.split_fixed_product_joins();
         assert_eq!(g.pending, before);
         assert!(g.product_bounds.is_empty());
+    }
+
+    #[test]
+    fn an_open_sibling_cannot_supply_or_hide_a_disagreement() {
+        for disagree in [false, true] {
+            let mut g = Graph::default();
+            let input = g.port();
+            let demand = g.port();
+            let k = g.port();
+            g.product(demand, [(Field::Name("k".into()), k)].into(), false);
+            g.flow(input, demand);
+            let other = tuple(&mut g, 2);
+            let a = tuple(&mut g, 1);
+            let b = tuple(&mut g, if disagree { 2 } else { 1 });
+            let left = g.port();
+            let right = g.port();
+            // At position 0 the record is only a demand, so its
+            // difference from the tuple cannot warrant a split.
+            g.product(
+                left,
+                [(Field::Index(0), input), (Field::Index(1), a)].into(),
+                true,
+            );
+            g.product(
+                right,
+                [(Field::Index(0), other), (Field::Index(1), b)].into(),
+                true,
+            );
+            let out = g.join_branch_values(left, right);
+            let before = g.pending.clone();
+            g.split_fixed_product_joins();
+            if disagree {
+                assert_eq!(g.product_bounds[&out], [left, right]);
+                assert!(g.pending.contains(&(input, demand)));
+            } else {
+                assert_eq!(g.pending, before);
+                assert!(g.product_bounds.is_empty());
+            }
+        }
     }
 
     #[test]
