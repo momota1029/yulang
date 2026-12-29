@@ -630,6 +630,7 @@ impl Driver<'_> {
         }
         let entered = self.effects.crossings;
         let release = part.local.visible.returning_to(&env.visible, entered);
+        let arg = self.record_callback(arg, site);
         self.bind_supplied(scope, &mut part, arg, site)?;
         let f = &part.def;
         part.local

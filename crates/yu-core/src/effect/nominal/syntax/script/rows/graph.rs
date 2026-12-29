@@ -373,6 +373,7 @@ pub(super) struct Graph {
     pub display_sites: Vec<Node>,
     pub keyed_sites: Vec<Node>,
     pub operand_sites: Vec<Node>,
+    pub record_callbacks: Vec<Node>,
     pub receiver_sites: Vec<(Node, Arc<str>)>,
     list_sites: PortMap<bool>,
     sequence_consumers: PortSet,
@@ -1101,6 +1102,14 @@ impl Graph {
                 // Keep that known demand at the actual lexical call.
                 self.note_source_product_domain(supplied.input, site);
             }
+        }
+        // A supplied callback can have a deferred record demand even
+        // when the receiving method has yet to expose its arrow.
+        if !self.field_reads.is_empty()
+            && self.has_casts()
+            && let Some(supplied) = self.ports[x].arrow
+        {
+            self.record_call(supplied.input, Some(site));
         }
         let result = self.call(f, x, arg, now);
         // A staged fold may have received its seed in an earlier

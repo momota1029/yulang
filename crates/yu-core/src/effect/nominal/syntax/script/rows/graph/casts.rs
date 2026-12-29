@@ -24,6 +24,9 @@ pub(super) struct Boundaries {
     // The declared shape of an input, whose own port is shared by every
     // use of the argument.
     written: HashMap<Id, Id>,
+    // An inferred field requirement is structural only at a record.
+    // Keep the module of the application until the receiver is known.
+    read_modules: HashMap<Id, (Module, Option<Node>)>,
     // The two values that meet at a branch.
     branches: HashMap<Id, [Id; 2]>,
     // Callees that an unresolved method supplies, by their port.
@@ -94,6 +97,7 @@ impl Graph {
                     module: d.casts.module(site),
                     enums: d.types.enums().filter(|&i| d.covariant_enum(i)).collect(),
                     written: HashMap::new(),
+                    read_modules: HashMap::new(),
                     branches: HashMap::new(),
                     methods: HashMap::new(),
                     pending: Vec::new(),
@@ -467,7 +471,49 @@ impl Graph {
         casts.rules.accepts_head(casts.module, c).then_some(term)
     }
 
+    // FieldArguments.exact. For a C-style call the omission plan
+    // can first expose the argument in the probe. Only copy source
+    // metadata for the original row, never one of the probe's ports.
+    pub(in super::super) fn connect_record_read(&mut self, solved: &Graph, source: Id, row: Id) {
+        let Some((module, callback)) = self
+            .casts
+            .as_mut()
+            .and_then(|c| c.read_modules.remove(&row))
+            .or_else(|| solved.casts.as_ref()?.read_modules.get(&row).cloned())
+        else {
+            self.flow(source, row);
+            return;
+        };
+        let checked = self.in_module(module, |g| g.expected(source, row));
+        if checked != source
+            && let Some(site) = callback
+        {
+            self.record_callbacks.push(site);
+        }
+        self.flow(checked, row);
+    }
+
+    // An inferred record input might instead be satisfied by a
+    // declared struct. Delay only this conversion, keeping the module
+    // of the application separate from the field's visibility scope.
+    pub(super) fn record_call(&mut self, target: Id, callback: Option<&Node>) -> bool {
+        let written = self.written(target);
+        if written == target || !self.field_reads.contains_key(&written) {
+            return false;
+        }
+        let Some(casts) = self.casts.as_mut() else {
+            return false;
+        };
+        casts
+            .read_modules
+            .insert(written, (casts.module, callback.cloned()));
+        true
+    }
+
     fn enter(&mut self, value: Id, target: Id) -> Id {
+        if self.record_call(target, None) {
+            return value;
+        }
         self.settle(value);
         if let Some(to) = self.ground_name(target, true) {
             let casts = self.casts.as_ref().unwrap();

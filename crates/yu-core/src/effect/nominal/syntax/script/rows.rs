@@ -165,6 +165,7 @@ pub(super) struct Decisions {
     pub(super) keyed_plans: rustc_hash::FxHashSet<Node>,
     // Methods whose receiver type is the expected type of the operand.
     pub(super) operand_plans: rustc_hash::FxHashSet<Node>,
+    pub(super) record_callbacks: rustc_hash::FxHashSet<Node>,
     // The type a receiver of several types enters at each method.
     pub(super) receiver_plans: rustc_hash::FxHashMap<Node, Arc<str>>,
     pub(super) reference_keys: std::cell::RefCell<HashMap<Node, u64>>,
@@ -502,6 +503,7 @@ enum Ty {
 
 /// The conversions an inferred input can require (§6.5). Everything
 /// polymorphic or invariant is absent.
+#[derive(Clone, PartialEq, Eq)]
 pub(super) enum Expected {
     Name(Arc<str>),
     Product(std::collections::BTreeMap<String, Expected>),
@@ -1740,8 +1742,8 @@ impl Instance<'_> {
                         g.pending_reads.push((actual, id));
                     } else {
                         g.flow(actual, id);
-                        g.declared_input(actual, id);
                     }
+                    g.declared_input(actual, id);
                     if layout.auto {
                         g.automatic.insert(actual);
                     }
