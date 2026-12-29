@@ -19,7 +19,7 @@ def prepare(folder, key, mode):
         if not split:
             raise ValueError(path)
         code = body.removeprefix("use std::time::*\n") + f"say: queens({n},{n},[],1)\n"
-        answer = {4: 2, 6: 4, 7: 40, 8: 92, 9: 352, 10: 724, 11: 2680}[n]
+        answer = {4: 2, 6: 4, 7: 40, 8: 92, 9: 352, 10: 724, 11: 2680, 12: 14200}[n]
     elif name == "visit":
         code = f"""my weight(a, xs) = case xs:
     [] -> a
