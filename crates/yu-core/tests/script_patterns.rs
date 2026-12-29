@@ -1672,3 +1672,23 @@ case (\x -> x+1): f -> f 1"#;
     );
     assert!(compile("case [1,2]: y:int -> y").is_err());
 }
+
+#[test]
+fn grouped_sole_rest_binders_preserve_the_entire_list() {
+    let program = include_str!("fixtures/grouped-rest-list-parameter.yu");
+    assert_eq!(
+        run(program).1,
+        "[]\n[1, 2]\n[3, 4]\n19\n7\n17\n[5, 6]\n([8, 9], 42)\n"
+    );
+    for source in [
+        "our f ([..(xs)]) = xs\nsay: f 8",
+        "our f ([..(_)]) = 1\nsay: f false",
+        "our f ([..(xs)]:list int) = xs\nsay: f [false]",
+        "our f ([..(xs,)]) = xs\nsay: f []",
+        "our f ([..(true)]) = 1\nsay: f []",
+        "our f ([..(nil)]) = 1\nsay: f []",
+        "enum color = red | blue\nuse color::*\nour f ([..(red)]) = 1\nsay: f []",
+    ] {
+        assert!(compile(source).is_err(), "{source}");
+    }
+}

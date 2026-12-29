@@ -22,7 +22,10 @@ fn main() {
                 .into_iter()
                 .map(|(n, t)| format!("{n}: {}\n", t.as_deref().unwrap_or("…")))
                 .collect::<String>()),
-            Err(e) => Err(format!("{:?}: {:?}", e.range, e.cause)),
+            Err(e) => {
+                let source = e.source.as_deref().unwrap_or(path);
+                Err(format!("{}:{:?}: {}", source.display(), e.range, e.summary()))
+            }
         };
         println!("{}", serde_json::to_string(&(output, stats)).unwrap());
     }

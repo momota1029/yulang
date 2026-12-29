@@ -328,6 +328,28 @@ say 3";
 }
 
 #[test]
+fn unused_inline_ascriptions_are_checked_by_the_shared_front_end() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    for source in [
+        "our p()={my unused=(1 as ((missing_type)));2}\nsay 3",
+        "our p()=(1 as missing_type int)\nsay 3",
+        "our p()=([] as list (missing_type int))\nsay 3",
+        "our f(x:missing_type int)=7\nsay 3",
+        "our f(x):missing_type int=x\nsay 3",
+    ] {
+        let Err(Error::Script(issue)) = Prelude::standard()
+            .unwrap()
+            .compile_cps_program_at(source.into(), None)
+        else {
+            panic!("expected a source diagnostic for {source}");
+        };
+        assert_eq!(issue.cause, Cause::Unknown("missing_type".into()));
+        assert_eq!(&source[issue.range], "missing_type");
+    }
+    check("our p()=(41 as int)+1\nsay: p()", "42\n");
+}
+
+#[test]
 fn unused_local_annotation_names_are_checked() {
     check("our p()={my x:((int))=41;x+1}\nsay: p()", "42\n");
     let prelude = Prelude::standard().unwrap();

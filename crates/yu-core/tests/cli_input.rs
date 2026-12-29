@@ -650,6 +650,217 @@ say 3",
 }
 
 #[test]
+fn lexical_reference_annotations_are_checked_before_output() {
+    let fixture = include_str!("fixtures/lexical-reference-annotation.yu");
+    let good = cli(&["run", "-e", fixture]);
+    assert!(good.status.success(), "{good:?}");
+    assert_eq!(good.stdout, b"local\nstart\n");
+    for scope in [
+        "struct ref 'e 'a { own: 'a }",
+        "mod foreign:\n    pub struct ref 'e 'a { own: 'a }\nuse foreign::ref",
+        "mod foreign:\n    pub struct box 'e 'a { own: 'a }\nuse foreign::box as ref",
+    ] {
+        let bad = format!("{scope}\nmy $s = \"x\"\nmy actual: ref _ str = &s\nsay 3");
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("shadow-ref.yu");
+        std::fs::write(&path, &bad).unwrap();
+        let checked = cli(&["check", "--types-full", path.to_str().unwrap()]);
+        assert!(!checked.status.success(), "{bad}: {checked:?}");
+        assert!(checked.stdout.is_empty(), "{bad}: {checked:?}");
+        let run = cli(&["run", "-e", &bad]);
+        assert!(!run.status.success(), "{bad}: {run:?}");
+        assert!(run.stdout.is_empty(), "{bad}: {run:?}");
+    }
+
+    // A separately linked band has its own lexical scope.
+    let root = tempfile::tempdir().unwrap();
+    let entry = root.path().join("main.yu");
+    std::fs::write(
+        root.path().join("reader.yu"),
+        r#"use std::prelude::ref as rtype
+pub read() = {my $s = "x"; my actual: rtype _ str = &s; actual.get()}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        &entry,
+        "mod reader;\nstruct ref 'e 'a { own: 'a }\nsay: reader::read()",
+    )
+    .unwrap();
+    let checked = cli(&["check", "--types-full", entry.to_str().unwrap()]);
+    assert!(checked.status.success(), "{checked:?}");
+    let run = cli(&["run", entry.to_str().unwrap()]);
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(run.stdout, b"x\n");
+    // A child file inherits its parent type name unless it explicitly imports another.
+    std::fs::write(
+        root.path().join("reader.yu"),
+        r#"pub read() = {my $s = "x"; my actual: ref _ str = &s; actual.get()}"#,
+    )
+    .unwrap();
+    let bad = cli(&["check", "--types-full", entry.to_str().unwrap()]);
+    assert!(!bad.status.success(), "{bad:?}");
+    let run = cli(&["run", entry.to_str().unwrap()]);
+    assert!(!run.status.success() && run.stdout.is_empty(), "{run:?}");
+}
+
+#[test]
+fn unused_inline_ascription_reports_written_name_before_output() {
+    for body in [
+        "our p()={my unused=(1 as ((missing_type)));2}",
+        "our p()=(1 as missing_type int)",
+        "our p()=([] as list (missing_type int))",
+        "our p()=(1, 2) as (int, missing_type int)",
+        "our f(x:missing_type int)=7",
+        "our f(x):missing_type int=x",
+        "our f(x:list (missing_type int))=7",
+        "our p()=(1, 2) as (int, missing_type)",
+        "our p()=({x:1,y:2,} as {x:int,y:missing_type})",
+        "our p()=((1, 2), 3) as ((int, missing_type), int)",
+        "our p()=[] as list (int, missing_type)",
+        "our p()=({x:1,y:[2],} as {x:int,y:list missing_type})",
+        "our p()=({x:1,} as {x?:int,x:missing_type})",
+    ] {
+        let source = format!("// 型 🦋\n{body}\nsay 3");
+        let start = source.find("missing_type").unwrap();
+        let end = start + "missing_type".len();
+        for flags in [
+            &["run"][..],
+            #[cfg(feature = "cps-experiment")]
+            &["run", "--experimental-cps"][..],
+        ] {
+            let out = cli(&[flags, &["-e", &source]].concat());
+            assert!(!out.status.success(), "{source}: {out:?}");
+            assert!(out.stdout.is_empty());
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains(&format!(
+                    "<eval>.yu:{start}..{end}: Unknown(\"missing_type\")"
+                )),
+                "{source}: {out:?}"
+            );
+        }
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("inline-product.yu");
+        std::fs::write(&path, &source).unwrap();
+        let out = cli(&["check", "--types-full", path.to_str().unwrap()]);
+        assert!(!out.status.success(), "{source}: {out:?}");
+        assert!(out.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(&format!(
+                "inline-product.yu:{start}..{end}: Unknown(\"missing_type\")"
+            )),
+            "{source}: {out:?}"
+        );
+    }
+}
+
+#[test]
+fn unused_qualified_inline_heads_report_before_output() {
+    // The existing outer TypeExpression span includes the leading space
+    // after `as`; nested members and path tails start at the written token.
+    for (body, name, spelling) in [
+        ("our p(x)=x as (int,absent::item)", "absent", "absent::item"),
+        ("our p(x)=x as {a:absent::item}", "absent", "absent::item"),
+        (
+            "our p(x)=x as {a?:int,a:absent::item}",
+            "absent",
+            "absent::item",
+        ),
+        (
+            "our p(x)=x as list (int,absent::item)",
+            "absent",
+            "absent::item",
+        ),
+        (
+            "our p(x)=x as (int,std::control::var::absent)",
+            "absent",
+            "::absent",
+        ),
+        (
+            "our p(x)=x as (int,std::data::list::absent)",
+            "absent",
+            "::absent",
+        ),
+        (
+            "our p()=(1 as absent::item int)",
+            "absent",
+            " absent::item int",
+        ),
+        (
+            "our p(x)=x as absent::ref _ int",
+            "absent",
+            " absent::ref _ int",
+        ),
+        (
+            "our p()=([] as list (absent::item int))",
+            "absent",
+            "absent::item int",
+        ),
+        (
+            "our p()=(1,2) as (int,absent::item int)",
+            "absent",
+            "absent::item int",
+        ),
+        (
+            "our p()=({x:1,} as {x:absent::item int})",
+            "absent",
+            "absent::item int",
+        ),
+        (
+            "our p()=({x:1,} as {x?:int,x:absent::item int})",
+            "absent",
+            "absent::item int",
+        ),
+        (
+            "our p(x)=x as std::control::var::absent int",
+            "absent",
+            "::absent",
+        ),
+        (
+            "our p(x)=x as std::data::list::absent int",
+            "absent",
+            "::absent",
+        ),
+    ] {
+        let source = format!("// 型 🦋\n{body}\nsay 3");
+        let start = source.rfind(spelling).unwrap();
+        let end = start + spelling.len();
+        for flags in [
+            &["run"][..],
+            #[cfg(feature = "cps-experiment")]
+            &["run", "--experimental-cps"][..],
+        ] {
+            let out = cli(&[flags, &["-e", &source]].concat());
+            assert!(
+                !out.status.success() && out.stdout.is_empty(),
+                "{source}: {out:?}"
+            );
+            assert!(
+                String::from_utf8_lossy(&out.stderr)
+                    .contains(&format!("<eval>.yu:{start}..{end}: Unknown(\"{name}\")")),
+                "{source}: {out:?}"
+            );
+        }
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("model.yu");
+        std::fs::write(&path, &source).unwrap();
+        let entry = root.path().join("main.yu");
+        std::fs::write(&entry, "mod model;\nsay 3\n").unwrap();
+        for args in [&["check", "--types-full"][..], &["run"][..]] {
+            let out = cli(&[args, &[entry.to_str().unwrap()]].concat());
+            assert!(
+                !out.status.success() && out.stdout.is_empty(),
+                "{source}: {out:?}"
+            );
+            assert!(
+                String::from_utf8_lossy(&out.stderr)
+                    .contains(&format!("model.yu:{start}..{end}: Unknown(\"{name}\")")),
+                "{source}: {out:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn direct_named_lambda_checks_local_type_before_output() {
     let good = cli(&[
         "run",
@@ -1635,4 +1846,97 @@ n.say
     let types = cli(&["check", "--types", path]);
     assert!(types.status.success(), "{types:?}");
     assert_eq!(String::from_utf8_lossy(&types.stderr), message);
+}
+
+#[test]
+fn closed_reference_arithmetic_reports_the_original_single_argument_tail() {
+    let root = tempfile::tempdir().unwrap();
+    let direct = root.path().join("direct.yu");
+    for (source, argument) in [
+        ("my $n=0\n&n.add 1", "1"),
+        ("my $n=0\n1.add &n", "&n"),
+        ("my $n=0\n&n.add(1)", "(1)"),
+        ("my $n=0\n&n.add()", "()"),
+        ("my $n=0\n&n.add: 1", ": 1"),
+        ("my $n=0\n&n.add (1+2)", "(1+2)"),
+        ("my $n=0\n&n.add /*foo*/ 1", "1"),
+        ("my $n=0\n(&n).add 1", "1"),
+        ("my $n=0\n{&n.add 1}", "1"),
+        ("my $n=0\nmy r = &n\nr.add 1", "1"),
+    ] {
+        let start = source.rfind(argument).unwrap();
+        let diagnostic = format!("{start}..{}: InconsistentTypes", start + argument.len());
+        let out = cli(&["run", "-e", source]);
+        assert!(!out.status.success(), "{source}: {out:?}");
+        assert!(out.stdout.is_empty(), "{source}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(&format!("<eval>.yu:{diagnostic}")),
+            "{source}: {out:?}"
+        );
+        std::fs::write(&direct, source).unwrap();
+        let out = cli(&["check", "--types-full", direct.to_str().unwrap()]);
+        assert!(!out.status.success(), "{source}: {out:?}");
+        assert!(out.stdout.is_empty(), "{source}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(&format!("direct.yu:{diagnostic}")),
+            "{source}: {out:?}"
+        );
+    }
+
+    let linked = "my $n=0\nour bad = &n.add 1\n";
+    let child = root.path().join("child.yu");
+    let entry = root.path().join("main.yu");
+    std::fs::write(child, linked).unwrap();
+    std::fs::write(&entry, "mod child;\nsay 3\n").unwrap();
+    let start = linked.rfind('1').unwrap();
+    let diagnostic = format!("child.yu:{start}..{}: InconsistentTypes", start + 1);
+    for flags in ["check", "run"] {
+        let out = cli(&[flags, entry.to_str().unwrap()]);
+        assert!(!out.status.success(), "{out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(&diagnostic),
+            "{out:?}"
+        );
+    }
+}
+
+#[test]
+fn reference_arithmetic_diagnostic_preserves_other_selection_and_shape_checks() {
+    for (source, expected) in [
+        ("my $n=0\nmy read = &n.get\n&n = 2\nsay: read()", "2\n"),
+        ("my $n=0\nsay: $n.add 1", "1\n"),
+        (
+            "struct point {x:int} with:\n    pub p.add b = p.x + b\nmy x=point {x:2}\nsay: x.add 3",
+            "5\n",
+        ),
+        ("cast(x:str): int=4\nsay: (3).add \"x\"", "7\n"),
+    ] {
+        let out = cli(&["run", "-e", source]);
+        assert!(out.status.success(), "{source}: {out:?}");
+        assert_eq!(out.stdout, expected.as_bytes(), "{source}");
+    }
+    for (source, issue) in [
+        ("true.add 1", "0..10"),
+        ("my $n=0\n&n.get 1", "8..16"),
+        ("my $n=0\n(&n) + 1", "8..16"),
+    ] {
+        let out = cli(&["run", "-e", source]);
+        assert!(
+            !out.status.success() && out.stdout.is_empty(),
+            "{source}: {out:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&out.stderr)
+                .contains(&format!("<eval>.yu:{issue}: InconsistentTypes")),
+            "{source}: {out:?}"
+        );
+    }
+    let out = cli(&["run", "-e", "my $n=0\n&n.add(1,2)"]);
+    assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("type shape `int` is not compatible with required shape `function`"),
+        "{out:?}"
+    );
 }
