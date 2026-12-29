@@ -213,6 +213,12 @@ import Lean
 #print axioms Yulang.EmptyColumns.Change.exact
 #print axioms Yulang.EmptyColumns.Replay.check_iff
 #print axioms Yulang.EmptyColumns.Replay.packed_iff
+#print axioms Yulang.VacantColumns.Op.zero_iff
+#print axioms Yulang.VacantColumns.Op.mono
+#print axioms Yulang.VacantColumns.Write.exact
+#print axioms Yulang.VacantColumns.exact
+#print axioms Yulang.VacantColumns.complete
+#print axioms Yulang.VacantColumns.Replay.exact
 #print axioms Yulang.FieldInputs.select_iff
 #print axioms Yulang.FieldInputs.record_only
 #print axioms Yulang.FieldInputs.hidden
