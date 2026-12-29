@@ -2530,18 +2530,15 @@ impl Paper {
 \renewcommand{\refname}{参考文献}"
                 };
             format!("\\usepackage{{xeCJK}}\n{face}{names}")
-        } else if self.structure.ams.is_some()
-            && document.is_ascii()
-            && !self.index.t1_literal
-            && self
-                .statements
-                .titles()
-                .chain(self.structure.titles())
-                .all(|c| c.is_ascii())
-        {
-            // Keep amsart's optical text and math designs when the
-            // manuscript does not require an extended text encoding.
-            String::new()
+        } else if let Some(ams) = &self.structure.ams {
+            ams.pdftex_fonts(
+                document
+                    .chars()
+                    .chain(self.front.chars())
+                    .chain(self.statements.titles())
+                    .chain(self.structure.titles()),
+                self.index.t1_literal,
+            )
         } else {
             r"\usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}

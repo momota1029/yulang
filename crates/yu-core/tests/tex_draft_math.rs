@@ -2288,7 +2288,33 @@ Now we are done.}
     let tex = render_latex(yu);
     assert!(!tex.contains("{lmodern}"), "{tex}");
     let accented = render_latex(&yu.replace("First.", "Café."));
-    assert!(accented.contains(r"\usepackage[T1]{fontenc}"), "{accented}");
+    assert!(accented.contains("Café."), "{accented}");
+    assert!(
+        !accented.contains("{fontenc}") && !accented.contains("{lmodern}"),
+        "{accented}"
+    );
+    let extended = render_latex(
+        &yu.replace("Intervals", "«Þing»")
+            .replace("First.", "Sąsiedztwo."),
+    );
+    for piece in [
+        r"\RequirePackage{textcase}",
+        r"\usepackage[T1,OT1]{fontenc}",
+        r"\DeclareTextAccentDefault{\k}{T1}",
+        r"\DeclareTextSymbolDefault{\TH}{T1}",
+        r"\DeclareTextSymbolDefault{\guillemetleft}{T1}",
+        r"\DeclareTextSymbolDefault{\guillemetright}{T1}",
+    ] {
+        assert!(extended.contains(piece), "{extended}");
+    }
+    assert!(!extended.contains("{lmodern}"), "{extended}");
+    let modern = render_latex(
+        &yu.replace("amsart(", "amsart(lmodern=true, ")
+            .replace("First.", "Café ą."),
+    );
+    assert!(modern.contains(r"\usepackage[T1]{fontenc}"), "{modern}");
+    assert_eq!(modern.matches(r"\usepackage{lmodern}").count(), 1);
+    assert!(!modern.contains("DeclareTextAccentDefault"), "{modern}");
     for piece in [
         r"\documentclass[11pt,a4paper,reqno]{amsart}",
         r"\numberwithin{equation}{section}",

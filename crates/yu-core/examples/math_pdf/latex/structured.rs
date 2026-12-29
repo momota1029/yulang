@@ -3,6 +3,7 @@ use super::{Class, Index, Span, Tex, escape, take_lines, take_text};
 use std::{collections::BTreeMap, fmt::Write};
 use yu_core::typeset::pdf::mixed::book::{CaptionSettings, FloatSettings};
 
+mod fonts;
 mod styles;
 
 #[derive(Default)]
@@ -35,6 +36,7 @@ pub(super) struct Ams {
     lmodern: bool,
     sections: bool,
     maketitle: bool,
+    unicode_title: bool,
     credits: String,
 }
 
@@ -166,6 +168,7 @@ impl Ams {
             lmodern,
             sections,
             maketitle: false,
+            unicode_title: false,
             credits: String::new(),
         })
     }
@@ -181,10 +184,13 @@ impl Ams {
             format!("[{}]", class.join(","))
         };
         let mut out = format!("% !TeX program = {engine}\n");
+        // amsart uses \MakeTextUppercase when available. Primitive
+        // \uppercase may change the bytes of UTF-8 titles and running heads.
+        if self.japanese.is_some() || (engine == "pdflatex" && self.unicode_title) {
+            out.push_str("\\RequirePackage{textcase}\n");
+        }
         if self.japanese.is_some() {
-            // amsart uses \MakeTextUppercase when available. Primitive
-            // \uppercase can corrupt Japanese titles and running heads.
-            out.push_str("\\RequirePackage{textcase}\n\\RequirePackage{plautopatch}\n");
+            out.push_str("\\RequirePackage{plautopatch}\n");
         }
         writeln!(out, "\\documentclass{options}{{amsart}}").unwrap();
         // amsart initializes its math fonts before xeCJK loads fontspec.
@@ -194,9 +200,6 @@ impl Ams {
         }
         if !fonts.is_empty() {
             writeln!(out, "{fonts}").unwrap();
-        } else if self.lmodern && engine != "xelatex" {
-            // The native Latin Modern bank uses EC (T1) metrics.
-            out.push_str("\\usepackage[T1]{fontenc}\n\\usepackage{lmodern}\n");
         }
         if self.japanese.is_some() {
             out.push_str("\\usepackage[haranoaji,noalphabet]{pxchfon}\n");
@@ -319,6 +322,8 @@ impl Ams {
         let command = match part.family {
             "title" | "author" => {
                 self.maketitle = true;
+                self.unicode_title |=
+                    part.family == "title" && (!text.is_ascii() || !part.name.is_ascii());
                 let short = optional(&escape(part.name)?);
                 format!("{}{short}", part.family)
             }
