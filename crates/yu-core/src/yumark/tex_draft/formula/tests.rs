@@ -363,11 +363,21 @@ fn thin_space_and_paired_norms_keep_scripts_and_delimiter_sizes() {
 }
 
 #[test]
-fn alphabets_require_literal_letters_or_one_known_greek_symbol() {
+fn alphabet_arguments_keep_literal_words_and_scoped_sans_expressions() {
     for (tex, expected) in [
         (r"\mathfrak{g}\mathbf{X}_i", "frak(g)bold(X)_i"),
         (r"\mathbf{a2}+\mathscr{AB}", "bold(a2)+scr(AB)"),
         (r"\mathsf{Az9}", "sans(Az9)"),
+        (r"\mathsf{alpha}", "sans(alpha)"),
+        (r"\mathsf{\alpha}", "sans(lr(α))"),
+        (r"\mathsf\Gamma", "sans(lr(Γ))"),
+        (r"\mathsf{\alpha\beta}", "sans(lr(α β))"),
+        (r"\mathsf{\sum}", "sans(lr(sum))"),
+        (r"\mathsf{\sin}", "sans(op(\"sin\"))"),
+        (r"\mathsf\sin", "sans(op(\"sin\"))"),
+        (r"\mathsf{x,y}", "sans(x,y)"),
+        (r"\mathsf{x_i+y+\mathcal{P}}", "sans(x_i+y+cal(P))"),
+        (r"\mathsf{\frac{a}{2}+b}z", "sans(frac(a,2)+b)z"),
         (r"\boldsymbol{\alpha}+\boldsymbol\Gamma", "𝜶+𝜞"),
         (r"\boldsymbol{\epsilon}+\boldsymbol{\varphi}", "𝝐+𝝋"),
         (r"\boldsymbol{Az0}", "lr(𝑨 𝒛 𝟎)"),
@@ -391,6 +401,9 @@ fn alphabets_require_literal_letters_or_one_known_greek_symbol() {
         r"\mathbf{\alpha}",
         r"\mathbf{#1}",
         r"\mathfrak{x_1}",
+        r"\mathsf{}",
+        r"\mathsf{a+{b}",
+        r"\mathsf{\unknown}",
         r"\widehat{}",
     ] {
         assert!(simple(invalid).is_err(), "{invalid}");

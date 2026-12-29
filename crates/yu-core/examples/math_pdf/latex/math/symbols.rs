@@ -120,7 +120,25 @@ pub(super) fn token(n: Element<'_>, text: &str) -> Tex {
     if chars.next().is_some() {
         return Err("expected one MathML symbol".into());
     }
+    if n.has_tag_name("mi")
+        && (matches!(first, '𝖠'..='𝗓' | '𝟢'..='𝟫') || n.attribute("class") == Some("normal"))
+        && in_sans(n)
+    {
+        // The outer row emits one \mathsf command. Bare letters left
+        // by normal(x) must still opt out of that family in TeX.
+        if let Some(("mathsf", base)) = yu_core::typeset::alphabet::unstyled(first) {
+            return Ok(base.to_string());
+        }
+        if n.attribute("class") == Some("normal") && first.is_ascii_alphanumeric() {
+            return Ok(format!(r"\mathnormal{{{first}}}"));
+        }
+    }
     symbol(first)
+}
+
+fn in_sans(n: Element<'_>) -> bool {
+    n.ancestors()
+        .any(|p| p.has_tag_name("mrow") && p.attribute("class") == Some("sans"))
 }
 
 // A multi-letter alphabet call has its own row of single-character
@@ -140,7 +158,10 @@ pub(super) fn alphabet(items: &[Element<'_>]) -> Option<String> {
             return c.is_ascii_uppercase().then_some(("mathscr", c));
         }
         if c.is_ascii() {
-            return None;
+            return (n.attribute("class") == Some("normal")
+                && c.is_ascii_alphanumeric()
+                && in_sans(n))
+            .then_some(("mathnormal", c));
         }
         let (family, base) = yu_core::typeset::alphabet::unstyled(c)?;
         base.is_ascii_alphanumeric().then_some((family, base))
@@ -148,7 +169,7 @@ pub(super) fn alphabet(items: &[Element<'_>]) -> Option<String> {
 
     let (first, rest) = items.split_first()?;
     let (name, c) = letter(*first)?;
-    let mut value = format!("\\{name}{{{c}");
+    let mut value = c.to_string();
     for &item in rest {
         let (other, c) = letter(item)?;
         if name != other {
@@ -156,8 +177,11 @@ pub(super) fn alphabet(items: &[Element<'_>]) -> Option<String> {
         }
         value.push(c);
     }
-    value.push('}');
-    Some(value)
+    if name == "mathsf" && in_sans(*first) {
+        Some(value)
+    } else {
+        Some(format!("\\{name}{{{value}}}"))
+    }
 }
 
 pub(super) fn symbol(c: char) -> Tex {

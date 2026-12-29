@@ -467,6 +467,37 @@ fn fixed_spaces_and_left_aligned_stack_keep_their_role_in_sets() {
 }
 
 #[test]
+fn sans_styles_an_expression_without_replacing_an_explicit_alphabet() {
+    let out = output(r#"say ('$sans(x_i+y+frac(A,2)+cal(P)+bb(R)+op("Cov")) z$).mathml"#);
+    assert!(
+        out.contains("<mrow class='sans'><msub><mi>𝗑</mi><mi>𝗂</mi></msub><mo>+</mo><mi>𝗒</mi>"),
+        "{out}"
+    );
+    assert!(
+        out.contains("<mfrac><mrow><mi>𝖠</mi></mrow><mrow><mi>𝟤</mi></mrow></mfrac>"),
+        "{out}"
+    );
+    assert!(out.contains("<mi>𝒫</mi><mo>+</mo><mi>ℝ</mi>"), "{out}");
+    assert!(out.contains(">Cov</mo></mrow><mi>z</mi>"), "{out}");
+    assert_eq!(
+        output(r#"say ('$mathsf(x_i+y)$).mathml"#),
+        output(r#"say ('$sans(x_i+y)$).mathml"#)
+    );
+    assert!(
+        output(r#"say ('$sans(Cov) sans(in)$).mathml"#)
+            .contains("<mi>𝖢</mi><mi>𝗈</mi><mi>𝗏</mi></mrow><mrow><mi>𝗂</mi><mi>𝗇</mi>")
+    );
+    let log = output(
+        r#"my read s = { say s; '$cal(P)$ }
+say ('$sans(\read("first")+x^\read("second"))$).mathml"#,
+    );
+    assert!(
+        log.starts_with("first\nsecond\n") && log.matches("<mi>𝒫</mi>").count() == 2,
+        "{log}"
+    );
+}
+
+#[test]
 fn script_alphabet_spacing_and_accent_widths_are_distinct() {
     let out = output(
         r#"say ('$𝒜 thin scr(A) frak(g) bold(x) bold(2)$).mathml

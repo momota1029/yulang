@@ -1200,6 +1200,29 @@ $\mathit{hi}\smallsetminus\mathnormal{ab}\complement\cancel{x+y}$",
 }
 
 #[test]
+fn sans_keeps_a_single_scope_across_scripts_and_nested_alphabets() {
+    let source = r"\section{Test}
+Maps $\mathsf{x_i+y+\mathcal{P}}$ and $\mathsf{\frac{A}{2}+\mathbb{R}}$.
+An override $\mathsf{x+\mathnormal{ABC}}$.
+The word $\mathsf{Cov}$ stays a word.";
+    let d = draft(source);
+    let yu = d["source"].as_str().unwrap();
+    for expr in ["sans(x_i+y+cal(P))", "sans(frac(A,2)+bb(R))", "sans(Cov)"] {
+        assert!(yu.contains(expr), "{yu}");
+    }
+    let latex = render_latex(yu);
+    for expr in [
+        r"\mathsf{x_{i} + y + \mathcal{P}}",
+        r"\mathsf{\frac{A}{2} + \mathbb{R}}",
+        r"\mathsf{x + \mathnormal{ABC}}",
+        r"\mathsf{Cov}",
+    ] {
+        assert!(latex.contains(expr), "{latex}");
+    }
+    assert_eq!(latex.matches(r"\mathsf{").count(), 4, "{latex}");
+}
+
+#[test]
 fn native_alphabets_and_annotation_keep_the_local_macro_meaning() {
     for (definition, expected, export) in [
         (r"\mathcal{N}", "cal(N)", r"\mathcal{N}"),

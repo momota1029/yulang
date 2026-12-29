@@ -30,14 +30,17 @@ pub(in super::super) enum Part {
 }
 
 #[derive(Default)]
-struct Output(Vec<Part>);
+struct Output {
+    parts: Vec<Part>,
+    sans: bool,
+}
 
 impl Output {
     fn push(&mut self, s: &str) {
-        if let Some(Part::Text(t)) = self.0.last_mut() {
+        if let Some(Part::Text(t)) = self.parts.last_mut() {
             t.push_str(s);
         } else {
-            self.0.push(Part::Text(s.into()));
+            self.parts.push(Part::Text(s.into()));
         }
     }
     fn token(&mut self, tag: &str, text: &str) {
@@ -175,7 +178,7 @@ pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
             }
             if gather {
                 out.table(g, &inner, ",", "&", key.map(|k| (k, branches)))?;
-                return Ok(out.0);
+                return Ok(out.parts);
             }
             if branches {
                 return Err(unsupported(g));
@@ -199,7 +202,7 @@ pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
     } else {
         out.row(&body, &xs)?;
     }
-    Ok(out.0)
+    Ok(out.parts)
 }
 
 impl Output {
@@ -446,8 +449,14 @@ impl Output {
         self.math_row(n, xs, auto, false)
     }
 
-    fn math_row(&mut self, n: &Node, mut xs: &[Item], mut auto: bool, paired: bool) -> Check<()> {
+    fn math_row(&mut self, n: &Node, xs: &[Item], auto: bool, paired: bool) -> Check<()> {
         self.push("<mrow>");
+        self.row_body(n, xs, auto, paired)?;
+        self.push("</mrow>");
+        Ok(())
+    }
+
+    fn row_body(&mut self, n: &Node, mut xs: &[Item], mut auto: bool, paired: bool) -> Check<()> {
         let items = xs;
         while !xs.is_empty() {
             let offset = items.len() - xs.len();
@@ -486,7 +495,6 @@ impl Output {
                 self.factor(n, left, false)?;
             }
         }
-        self.push("</mrow>");
         Ok(())
     }
 
@@ -600,9 +608,38 @@ impl Output {
         Ok(())
     }
 
+    fn letters(&mut self, g: &Node, op: &str, letters: &str) -> Check<()> {
+        if letters.len() > 1 {
+            self.push("<mrow>");
+        }
+        for byte in letters.bytes() {
+            if op == "scr" && byte.is_ascii_uppercase() {
+                self.push("<mi mathvariant='script'>");
+                self.push(char::from(byte).encode_utf8(&mut [0; 4]));
+                self.push("</mi>");
+            } else {
+                let glyph =
+                    crate::typeset::alphabet::styled(op, byte).ok_or_else(|| unsupported(g))?;
+                if op == "normal" {
+                    // Keep an explicit reset distinct from a plain variable,
+                    // even when a macro later embeds this value inside sans.
+                    self.push("<mi class='normal'>");
+                    self.push(glyph.encode_utf8(&mut [0; 4]));
+                    self.push("</mi>");
+                } else {
+                    self.token("mi", glyph.encode_utf8(&mut [0; 4]));
+                }
+            }
+        }
+        if letters.len() > 1 {
+            self.push("</mrow>");
+        }
+        Ok(())
+    }
+
     fn primary(&mut self, n: &Node, x: Primary<'_>, strip: bool) -> Check<()> {
         match x {
-            Primary::Embed(e) => self.0.push(Part::Embed(one(e, K::OperatorChain)?)),
+            Primary::Embed(e) => self.parts.push(Part::Embed(one(e, K::OperatorChain)?)),
             Primary::Symbol(s) => self.atom(n, s)?,
             Primary::OrdinaryBar(s) => {
                 self.push("<mo fence='false'>");
@@ -612,6 +649,20 @@ impl Output {
             Primary::Group(op, g) => {
                 let inner = items(g);
                 match op {
+                    // Keep the literal word convention, even for names like
+                    // "in". A compound argument has ordinary math syntax.
+                    // Only unstyled atoms inherit the face, so cal(P), text
+                    // and operators retain their own meanings.
+                    "sans" if !inner.iter().all(|item| {
+                        matches!(item, T(t) if t.text().bytes().all(|c| c.is_ascii_alphanumeric()))
+                    }) => {
+                        let saved = self.sans;
+                        self.sans = true;
+                        self.push("<mrow class='sans'>");
+                        self.row_body(g, &inner, false, false)?;
+                        self.push("</mrow>");
+                        self.sans = saved;
+                    }
                     "scr" | "frak" | "bold" | "bb" | "cal" | "mono" | "sans" | "italic"
                     | "normal" => {
                         // Compose bold and italic on literal letters. Keep
@@ -647,23 +698,7 @@ impl Output {
                             self.token("mi", glyph.encode_utf8(&mut [0; 4]));
                             return Ok(());
                         }
-                        if letters.len() > 1 {
-                            self.push("<mrow>")
-                        }
-                        for byte in letters.bytes() {
-                            if op == "scr" && byte.is_ascii_uppercase() {
-                                self.push("<mi mathvariant='script'>");
-                                self.push(char::from(byte).encode_utf8(&mut [0; 4]));
-                                self.push("</mi>");
-                            } else {
-                                let glyph = crate::typeset::alphabet::styled(op, byte)
-                                    .ok_or_else(|| unsupported(g))?;
-                                self.token("mi", glyph.encode_utf8(&mut [0; 4]));
-                            }
-                        }
-                        if letters.len() > 1 {
-                            self.push("</mrow>")
-                        }
+                        self.letters(g, op, &letters)?;
                     }
                     "op" | "limits" => {
                         let [T(t)] = inner.as_slice() else {
@@ -862,11 +897,17 @@ impl Output {
             "\\$" => ("mo", "$"),
             "sin" | "cos" | "tan" | "log" | "exp" | "lim" | "min" | "max" => ("mi", s),
             _ if let Some(text) = text_atom(s) => ("mtext", text),
+            _ if self.sans && s.bytes().all(|c| c.is_ascii_digit()) => {
+                return self.letters(n, "sans", s);
+            }
             _ if s.as_bytes()[0].is_ascii_digit() => ("mn", s),
             _ if let Some(value) = yumark_math_symbol(s) => {
                 let tag = if value.is_alphabetic() { "mi" } else { "mo" };
                 self.token(tag, value.encode_utf8(&mut [0; 4]));
                 return Ok(());
+            }
+            _ if self.sans && s.bytes().all(|c| c.is_ascii_alphanumeric()) => {
+                return self.letters(n, "sans", s);
             }
             _ if s.chars().count() > 1 => return Err(error(n, Cause::Unknown(s.into()))),
             _ if s.starts_with(char::is_alphabetic) => ("mi", s),

@@ -1,8 +1,8 @@
-use super::{Formula, symbols};
+use super::{End, Formula, symbols};
 
 impl Formula<'_, '_> {
-    // A font command accepts literal letters only. The sole control-word
-    // form is an unshadowed Greek symbol inside \boldsymbol.
+    // Keep a literal \mathsf{Cov} together. A compound argument instead
+    // follows the ordinary formula grammar, including scripts and macros.
     pub(super) fn simple_argument(
         &mut self,
         name: &str,
@@ -11,6 +11,40 @@ impl Formula<'_, '_> {
     ) -> Result<(), String> {
         self.space();
         let invalid = || format!("invalid argument: {command}");
+        if name == "mathsf" {
+            let compound = self
+                .rest()
+                .strip_prefix('{')
+                .and_then(|s| s.split_once('}'))
+                .is_some_and(|(arg, _)| !arg.bytes().all(|b| b.is_ascii_alphanumeric()));
+            if compound || self.rest().starts_with('\\') {
+                self.emit("sans(");
+                let start = self.out.text.len();
+                let first_use = self.out.uses.len();
+                if self.consume("{") {
+                    // A row can contain literal commas.
+                    self.row(End::Brace, depth + 1)?;
+                } else {
+                    self.argument(depth + 1, false, command)?;
+                }
+                // Keep the row only where the keyboard spelling would
+                // be read as a literal word (e.g. alpha or sum). Calls
+                // such as op("sin") already disambiguate themselves.
+                let body = &self.out.text[start..];
+                if body.chars().all(|c| c.is_alphanumeric() || c == ' ')
+                    && body.split_whitespace().any(|s| s.len() > 1)
+                {
+                    self.out.text.insert_str(start, "lr(");
+                    for usage in &mut self.out.uses[first_use..] {
+                        usage.yu_start += 3;
+                        usage.yu_end += 3;
+                    }
+                    self.emit(")");
+                }
+                self.emit(")");
+                return Ok(());
+            }
+        }
         let arg = if self.consume("{") {
             let (arg, _) = self.rest().split_once('}').ok_or_else(invalid)?;
             self.at += arg.len() + 1;

@@ -1257,6 +1257,63 @@ Take the next maps. Compare $ F^(a:b) $ and $ G^(a colon b) $.
         raise ValueError(source)
 
 
+def check_sans_expressions(root, yulang, size, lmodern):
+    tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
+    if lmodern:
+        tex += "\\usepackage[T1]{fontenc}\\usepackage{lmodern}\n"
+    tex += r"""\newcommand{\Kw}[1]{\mathsf{#1}}
+\begin{document}
+Compare $\mathsf{x_i+y}$ and $\mathsf{Cov}$ with $z$.
+
+A map $\mathsf{x_i+\mathcal{P}}$ and a digit $\mathsf{u_{a+2}}$.
+
+Next take $\Kw{x_i+y}$ and $\Kw{x_i+\mathcal{P}}$ with $z$.
+
+An explicit face $\mathsf{x+\mathnormal{y}+\mathbb R}$ and $n$.
+
+Nested $\mathsf{A_{i_{k}}+y}$, $\mathsf{A^{ij}+B_2}$ and $\mathsf{\frac{x_i+\mathcal P}{27}}$.
+
+Letters $\mathsf{XYZ_i+x}$ and $\mathsf{Cov+Map}$. A number $\mathsf{1234}$.
+
+Pairs $\mathsf{AV+To}$ and $\mathsf{f_{i}+Wa}$ with $\Kw{AV+To}$.
+
+Keep $\mathsf{\alpha}$ apart from $\mathsf{alpha}$ and $\mathsf{\sin x+y}$.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+my Kw arg = '$sans(\arg;)$
+amsart(size=SIZE, manuscript::get())
+
+...
+
+Compare $ sans(x_i+y) $ and $ sans(Cov) $ with $ z $.
+
+A map $ sans(x_i+cal(P)) $ and a digit $ sans(u_(a+2)) $.
+
+Next take $ Kw(x_i+y) $ and $ Kw(x_i+cal(P)) $ with $ z $.
+
+An explicit face $ sans(x+normal(y)+bb(R)) $ and $ n $.
+
+Nested $ sans(A_(i_(k))+y) $, $ sans(A^(i j)+B_2) $ and $ sans(frac(x_i+cal(P),27)) $.
+
+Letters $ sans(X Y Z_i+x) $ and $ sans(Cov+Map) $. A number $ sans(1234) $.
+
+Pairs $ sans(AV+To) $ and $ sans(f_(i)+Wa) $ with $ Kw(A V+T o) $.
+
+Keep $ sans(lr(alpha)) $ apart from $ sans(alpha) $ and $ sans(sin x+y) $.
+"""
+    yu = yu.replace("SIZE", str(size) + (", lmodern=true" if lmodern else ""))
+    source, _, _ = roundtrip_positions(root, yulang, tex, yu, 190)
+    for term in (r"\mathsf{x_{i} + y}", r"\mathsf{x_{i} + \mathcal{P}}"):
+        if source.count(term) != 2:
+            raise ValueError(source)
+    if r"\mathsf{x + \mathnormal{y} + \mathbb{R}}" not in source:
+        raise ValueError(source)
+
+
+
 def check_fixed_fences(root, yulang, size, lmodern, mathtools):
     # Compare the visible glyph and the height of the invisible strut.
     # A blank line before a display would change the display skips.
@@ -3166,6 +3223,8 @@ if __name__ == "__main__":
             for lmodern in (False, True):
                 with tempfile.TemporaryDirectory() as tmp:
                     check_accent_styles(Path(tmp), Path(path).resolve(), size, lmodern)
+                with tempfile.TemporaryDirectory() as tmp:
+                    check_sans_expressions(Path(tmp), Path(path).resolve(), size, lmodern)
         for right in (False, True):
             with tempfile.TemporaryDirectory() as tmp:
                 check_set_tag(Path(tmp), Path(path).resolve(), right)

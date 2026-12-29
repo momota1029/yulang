@@ -1028,6 +1028,7 @@ fn validate(fragment: &str) -> Result<(), String> {
         } else if matches!(
             tag,
             "mrow"
+                | "mrow class='sans'"
                 | "mover accent='true'"
                 | "munder accentunder='true'"
                 | "mo stretchy='true'"
@@ -1035,6 +1036,7 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mo class='brace' stretchy='true'"
                 | "mo class='wide' stretchy='true'"
                 | "mi mathvariant='script'"
+                | "mi class='normal'"
                 | "mover accent='false'"
                 | "munder accentunder='false'"
                 | "mo form='prefix' movablelimits='true'"

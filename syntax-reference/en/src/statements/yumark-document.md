@@ -479,6 +479,10 @@ In math, `*` denotes an operator and `"*"` quotes the character.
 `mathcal(F)` and `mathbb(R)` are aliases for `cal(F)` and `bb(R)`.
 Use `bold(X)` for an upright bold variable and `bold(italic(X))` for a
 bold italic one. Greek forms include `bold(Gamma)` and `bold(theta.alt)`.
+Use `sans(Cov)` for a word or `sans(x_i+y)` for an expression. In
+`sans(x_i+frac(y,2)+cal(P))` the subscript `i` and denominator `2` also
+use the sans serif face. The inner `cal(P)` keeps its own alphabet.
+`mathsf` is an alias for `sans`.
 `root(3,x)` takes the index first and the radicand second.
 
 ```text

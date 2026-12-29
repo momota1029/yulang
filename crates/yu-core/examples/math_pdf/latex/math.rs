@@ -122,6 +122,8 @@ fn validate(n: Element<'_>) -> Result<(), String> {
             | ("mo", "movablelimits" | "stretchy", "true" | "false")
             | ("mo", "class", "brace" | "wide")
             | ("mi", "mathvariant", "script")
+            | ("mi", "class", "normal")
+            | ("mrow", "class", "sans")
             | ("mover", "accent", "true" | "false")
             | ("munder", "accentunder", "true" | "false")
             | ("mrow", "displaystyle", "true" | "false")
@@ -216,6 +218,10 @@ fn render(n: Element<'_>) -> Tex {
             }
         }
         "mtext" => Ok(format!("\\text{{{}}}", human_text(text)?)),
+        "mrow" if n.attribute("class") == Some("sans") => {
+            let body = row::typeset(n, &children(n))?;
+            Ok(format!(r"\mathsf{{{body}}}"))
+        }
         "formula" | "mrow" => row::typeset(n, &children(n)),
         "mpadded" => {
             let style = n

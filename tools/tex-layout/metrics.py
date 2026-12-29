@@ -84,6 +84,9 @@ def lookup():
     for c in ascii_letters+digits+"+=!?:;()[]":
         add("cmr", c, ord(c))
     add("cmr", "ΓΔΘΛΞΠΣΥΦΨΩ", 0)
+    add("cmss", "𝖠𝖡𝖢𝖣𝖤𝖥𝖦𝖧𝖨𝖩𝖪𝖫𝖬𝖭𝖮𝖯𝖰𝖱𝖲𝖳𝖴𝖵𝖶𝖷𝖸𝖹", 65)
+    add("cmss", "𝖺𝖻𝖼𝖽𝖾𝖿𝗀𝗁𝗂𝗃𝗄𝗅𝗆𝗇𝗈𝗉𝗊𝗋𝗌𝗍𝗎𝗏𝗐𝗑𝗒𝗓", 97)
+    add("cmss", "𝟢𝟣𝟤𝟥𝟦𝟧𝟨𝟩𝟪𝟫", 48)
     add("cmmi", "𝐴𝐵𝐶𝐷𝐸𝐹𝐺𝐻𝐼𝐽𝐾𝐿𝑀𝑁𝑂𝑃𝑄𝑅𝑆𝑇𝑈𝑉𝑊𝑋𝑌𝑍", 65)
     add("cmmi", "𝑎𝑏𝑐𝑑𝑒𝑓𝑔ℎ𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧", 97)
     add("cmmi", "𝛼𝛽𝛾𝛿𝜖𝜁𝜂𝜃𝜄𝜅𝜆𝜇𝜈𝜉𝜋𝜌𝜎𝜏𝜐𝜙𝜒𝜓𝜔𝜀𝜗𝜛𝜚𝜍𝜑", 11)
@@ -354,11 +357,14 @@ def generate():
         # a matching optical font file is installed.
         sizes = (5, 7, 7, 10, 10, 10, 10) if font in ("msam", "msbm", "eufm") else (
             5, 6, 7, 8, 9, 10, large)
+        if font == "cmss":
+            # Both ot1cmss.fd and ot1lmss.fd stop at the 8 pt design.
+            sizes = (8, 8, 8, 8, 9, 10, 12)
         records = [tfm(font+str(n))[index] for n in sizes]
         yield f"        '{ch}' => {records},"
         # OT1 operators and bold OML use distinct shapes in lmodern.
         # Normal OML and OMS metrics coincide at this precision.
-        name = {"cmr": "rm-lmr", "cmbx": "rm-lmbx", "cmmib": "lmmib",
+        name = {"cmr": "rm-lmr", "cmss": "rm-lmss", "cmbx": "rm-lmbx", "cmmib": "lmmib",
                 "cmmi": "lmmi", "cmsy": "lmsy"}.get(font)
         if name:
             designs = (5, 7, 7, 10, 10, 10, 10) if font == "cmmib" else sizes

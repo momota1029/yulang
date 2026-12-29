@@ -1860,19 +1860,26 @@ my script_capital(f: metrics, level, text: str) =
     else:
         my b = glyph f size: first+before.len
         box {id:b.id,width:b.width,up:b.up,down:b.down,slot:(-1)}
-// Select actual heavy glyphs before measuring, including in scripts.
-my heavy_token(text: str) =
-    my plain = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ΓΔΘΛΞΠΣΥΦΨΩαβγδεζηθικλμνξοπρςστυφχψωϵϑϕϱϖ"
-    my bold = "𝑨𝑩𝑪𝑫𝑬𝑭𝑮𝑯𝑰𝑱𝑲𝑳𝑴𝑵𝑶𝑷𝑸𝑹𝑺𝑻𝑼𝑽𝑾𝑿𝒀𝒁𝒂𝒃𝒄𝒅𝒆𝒇𝒈𝒉𝒊𝒋𝒌𝒍𝒎𝒏𝒐𝒑𝒒𝒓𝒔𝒕𝒖𝒗𝒘𝒙𝒚𝒛𝟎𝟏𝟐𝟑𝟒𝟓𝟔𝟕𝟖𝟗𝜞𝜟𝜣𝜦𝜩𝜫𝜮𝜰𝜱𝜳𝜴𝜶𝜷𝜸𝜹𝜺𝜻𝜼𝜽𝜾𝜿𝝀𝝁𝝂𝝃𝝄𝝅𝝆𝝇𝝈𝝉𝝊𝝋𝝌𝝍𝝎𝝐𝝑𝝓𝝔𝝕"
+my alphabet_token(text: str, plain: str, glyphs: str) =
     my $out = ""
     for i in 0..<text.len:
         my ch = std::text::str::index_range_raw text i: i+1
         my (found, before, _) = builtin::str_partition plain ch
         my glyph = if found:
-            std::text::str::index_range_raw bold before.len: before.len+1
+            std::text::str::index_range_raw glyphs before.len: before.len+1
         else: ch
         &out = $out + glyph
     $out
+// Select actual heavy glyphs before measuring, including in scripts.
+my heavy_token(text: str) =
+    my plain = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ΓΔΘΛΞΠΣΥΦΨΩαβγδεζηθικλμνξοπρςστυφχψωϵϑϕϱϖ"
+    my bold = "𝑨𝑩𝑪𝑫𝑬𝑭𝑮𝑯𝑰𝑱𝑲𝑳𝑴𝑵𝑶𝑷𝑸𝑹𝑺𝑻𝑼𝑽𝑾𝑿𝒀𝒁𝒂𝒃𝒄𝒅𝒆𝒇𝒈𝒉𝒊𝒋𝒌𝒍𝒎𝒏𝒐𝒑𝒒𝒓𝒔𝒕𝒖𝒗𝒘𝒙𝒚𝒛𝟎𝟏𝟐𝟑𝟒𝟓𝟔𝟕𝟖𝟗𝜞𝜟𝜣𝜦𝜩𝜫𝜮𝜰𝜱𝜳𝜴𝜶𝜷𝜸𝜹𝜺𝜻𝜼𝜽𝜾𝜿𝝀𝝁𝝂𝝃𝝄𝝅𝝆𝝇𝝈𝝉𝝊𝝋𝝌𝝍𝝎𝝐𝝑𝝓𝝔𝝕"
+    alphabet_token text plain bold
+// An embedded expression is already parsed when it enters a sans row.
+// Only plain Latin variables and digits inherit the surrounding family.
+my latin_letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+my sans_letters = "𝖠𝖡𝖢𝖣𝖤𝖥𝖦𝖧𝖨𝖩𝖪𝖫𝖬𝖭𝖮𝖯𝖰𝖱𝖲𝖳𝖴𝖵𝖶𝖷𝖸𝖹𝖺𝖻𝖼𝖽𝖾𝖿𝗀𝗁𝗂𝗃𝗄𝗅𝗆𝗇𝗈𝗉𝗊𝗋𝗌𝗍𝗎𝗏𝗐𝗑𝗒𝗓𝟢𝟣𝟤𝟥𝟦𝟧𝟨𝟩𝟪𝟫"
+my sans_token(text: str) = alphabet_token text latin_letters sans_letters
 my extra_tag(raw: str) =
     if raw.len > 17 and (std::text::str::index_range_raw raw 0 15) == "mtd columnspan=": "mtd"
     else if raw.len < 20: raw
@@ -2037,10 +2044,11 @@ my caption_reference(f: metrics, level, raw: str, page: bool) =
     else:
         my id = drawing::store: "mlink " + mark + " " + key
         box {id:id,width:b.width,up:b.up,down:b.down,slot:(-1)}
-my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
+my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split ">":
     [raw,text] -> {
         my tag = case raw:
             "mi" -> raw
+            "mi class='normal'" -> "mi"
             "mi mathvariant='script'" -> "mi"
             "mtext data-number='ref'" -> "ref"
             "mtext data-number='ref*'" -> "ref*"
@@ -2054,6 +2062,7 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
             "mo lspace='0.111111em' rspace='0.333333em'" -> "mo"
             "mo stretchy='false'" -> "mo"
             "mrow" -> raw
+            "mrow class='sans'" -> "mrow"
             "mrow displaystyle='true' scriptlevel='0'" -> "mrow"
             "mrow displaystyle='false' scriptlevel='0'" -> "mrow"
             "mrow displaystyle='false' scriptlevel='1'" -> "mrow"
@@ -2083,7 +2092,8 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
         if tag == "mtr" and not (p.tag == "mtable"): builtin::abort "unexpected matrix row"
         my value =
             if tag == "mo": operator_glyph text
-            else if heavy and (raw == "mi" or raw == "mn"): heavy_token text
+            else if sans and (raw == "mn" or (raw == "mi" and text.len == 1)): sans_token text
+            else if heavy and (tag == "mi" or raw == "mn"): heavy_token text
             else: text
         my level = case raw:
             "mrow displaystyle='true' scriptlevel='0'" -> 0
@@ -2094,6 +2104,13 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
             _ -> next_level p
         my prefix = raw == "mo form='prefix' movablelimits='true'" or raw == "mo form='prefix' movablelimits='false'"
         my integral = raw == "mo form='prefix' movablelimits='true'" and text == "∫"
+        // Bare named functions have the same TeX spelling as op and
+        // limits. Their argument still needs the operator's thin space.
+        my named = if f.tex and is_ams f.alphabet and raw == "mi" and text.len > 1:
+            if text == any ["sin","cos","tan","log","exp"]: "op"
+            else if text == any ["lim","min","max"]: "limits"
+            else: ""
+        else: ""
         my fixed = delimiter_size raw
         my q = if raw == "mo stretchy='false'":
             frame {tag:"mo",level:level,tight:cramped p,a:empty,b:empty,c:empty,atom:"plain-fence",mark:text,cols:0,rows:0}
@@ -2124,9 +2141,9 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
         else if raw == "mi mathvariant='script'":
             my b = script_capital f level text
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
-        else if prefix and not integral:
+        else if (prefix and not integral) or not (named == ""):
             my b = operator_box f level text
-            my atom = if raw == "mo form='prefix' movablelimits='true'": "limits" else: "op"
+            my atom = if raw == "mo form='prefix' movablelimits='true'" or named == "limits": "limits" else: "op"
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:atom,mark:"",cols:0,rows:0}
         else if tag == "mpadded" or tag == "overprint": highlight_frame p raw text
         else: open_tag f level cramped(p) tag value
@@ -2190,7 +2207,7 @@ my add_space(f: metrics, p: frame, units: int, text: bool) =
 my expects_accent(p: frame) = is_annotation p and not (has_note p) and p.a.id > (-1)
 // A combining accent and the preceding '>' form one grapheme.
 // Match the complete token instead of splitting that grapheme.
-my open_child(f: metrics, p: frame, word: str, heavy) =
+my open_child(f: metrics, p: frame, word: str, heavy, sans) =
     if is_annotation p and p.mark == "note" and p.a.id < 0 and (word == "mo stretchy='true'>→" or word == "mo stretchy='true'>←" or word == "mo stretchy='true'>↦"):
         my mark = if word == "mo stretchy='true'>→": "→" else if word == "mo stretchy='true'>↦": "↦" else: "←"
         frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}
@@ -2219,7 +2236,7 @@ my open_child(f: metrics, p: frame, word: str, heavy) =
         my below = mark == "_" or mark == "⏟"
         if not (p.mark == "" and ((p.tag == "munder") == below)): builtin::abort "unexpected math accent"
         frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}
-    else: open_element f p word heavy
+    else: open_element f p word heavy sans
 my cell(p: frame) = {
     if p.a.id < 0: builtin::abort "empty mtd"
     if p.b.id > (-1): builtin::abort "extra child in mtd"
@@ -2266,7 +2283,60 @@ my punctuation_steps(s: str, slash: bool) =
         else if c: if slash: 4 else: 6
         else if slash and (s == "N" or s == "X"): 3
         else: 0
-my pair_kern(f: metrics, p: frame, words: list str, i) =
+// The OT1 sans designs share the CMR kern unit, with a different set
+// of pairs. cmss8 and rm-lmss8 are the smallest optical designs.
+my sans_steps(left: str, right: str, lm) =
+    my round = if right == any ["C","G","O","Q"]: true else: false
+    my lower = if right == any ["a","e","o"]: true else: false
+    my extra = if lm and right == any ["c","d","g","n","p","s","v","w","z"]: true else: false
+    if left == "A" or left == "L":
+        if right == "V" or right == "W": (-4)
+        else if right == "T" or right == "Y": (-3)
+        else if left == "A" and (round or right == "U" or right == "t" or (lm and right == any ["c","d","e","o","q","u","v","w","y"])): (-1)
+        else: 0
+    else if left == "T" or left == "Y":
+        if lower or extra or right == any ["A","r","u"] or (left == "T" and right == "y") or (lm and right == any ["x","y"]): (-3) else: 0
+    else if left == any ["F","V","W"]:
+        if right == "A": (-3)
+        else if round or lower or extra or right == "r" or right == "u" or (lm and (right == "m" or right == "y")): (-1)
+        else: 0
+    else if left == "P": if right == "A": (-3) else if lower: (-1) else: 0
+    else if (left == "D" or left == "O") and right == any ["A","V","W","X","Y"]: (-1)
+    else if left == "K" and (right == "C" or right == "G" or right == "Q" or (if lm: right == "o" or right == "v" else: right == "O")): (-1)
+    else if left == "X" and round: (-1)
+    else if left == "I" and right == "I": 1
+    else if left == "g" and right == "j": if lm: 3 else: 1
+    else if left == any ["a","b","o","p"]:
+        if right == any ["r","w","y"] or (right == "x" and not (left == "a")): (-1)
+        else if not (left == "a") and right == any ["c","d","e","o","q"]: 1
+        else: 0
+    else if (left == "w" and (lower or right == "c")) or (left == "y" and lower): (-1)
+    else if left == "k" and (right == "c" or right == "e" or right == "o" or (not lm and right == "a")): (-1)
+    else if lm and ((left == "k" and (right == "V" or right == "W")) or (left == "e" and right == "V")): (-3)
+    else if (left == "t" and (right == "w" or right == "y")) or (left == "u" and right == "w") or (lm and left == "R" and right == "u"): (-1)
+    else: 0
+my sans_letter(text: str, inherit) =
+    my (found, before, _) = builtin::str_partition sans_letters text
+    if found: std::text::str::index_range_raw latin_letters before.len: before.len+1
+    else if inherit and tex_word text: text else: ""
+my sans_pair(f: metrics, p: frame, words: list str, i, inherit) =
+    my left = sans_letter p.mark false
+    if left == "": p else:
+        // TeX's make_ord sees the next nucleus even if it has scripts.
+        my next = words[i+2]
+        my base = if next == any ["msub>","msup>","msubsup>"] and i+3 < builtin::length words: words[i+3] else: next
+        my right = if base.len == 4 and (base.starts_with "mi>" or base.starts_with "mn>"):
+            sans_letter (std::text::str::index_range_raw base 3 4) inherit
+        else: ""
+        if right == "": p else:
+            my size = em_at f p.level
+            my design = maximum 3: level_index f: maximum 0: p.level-1
+            my kern = kern_units size design: sans_steps left right (f.alphabet == "ams-lmodern")
+            my a = p.a
+            my italic = metric f size: glyph_index(f,a.slot)+3
+            my k = box {id:a.id,width:maximum(0,a.width-italic+kern),up:a.up,down:a.down,slot:a.slot}
+            frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
+my pair_kern(f: metrics, p: frame, words: list str, i, sans, row) =
     if not f.tex or not (i+2 < builtin::length words): p
     // In one text-font family TeX treats consecutive ordinary letters
     // as a word. Keep the italic correction on the last variable only.
@@ -2286,7 +2356,11 @@ my pair_kern(f: metrics, p: frame, words: list str, i) =
             else if next == any ["mi>A","mi>M","mi>N","mi>Z"]: 2
             else: 0
         else: 0
-        if steps == 0: p else:
+        if steps == 0:
+            if row and p.tag == "mi" and p.mark.len == 1 and p.a.slot > (-1) and is_ams f.alphabet and next.starts_with "m":
+                sans_pair f p words i sans
+            else: p
+        else:
             my pt = level_points f: maximum 0: p.level-1
             my design = if f.alphabet == "newtx": 5 else: tex_design pt
             my n = kern_units (em_at f p.level) design steps
@@ -2488,6 +2562,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     my $whole = empty
     my $space = 0
     my $heavy = 0
+    my $sans_depth = 0
     my $top = start "mrow" level false
     my $parents: list surrounding = []
     my $tall = false
@@ -2595,7 +2670,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         my closing = closes parent.tag word
         my atom = if closing: parent
             else if ($right > 0 and (i == $left or i == $right)) or (group_child and set_delimiter word): row_delimiter f level word
-            else: pair_kern(f, open_child(f, parent, word, $heavy > 0), words, i)
+            else: pair_kern(f, open_child(f, parent, word, $heavy > 0, $sans_depth > 0), words, i, $sans_depth > 0, parent.tag == "mrow")
         // A set-builder colon is a relation. A fixed brace pair has
         // one extra row around its contents. Do not change a colon in
         // a nested function or in the rest of the formula.
@@ -2612,6 +2687,8 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 _ -> ()
         if not closing and not closes_next(p.tag, words, i, count):
             &parents = [surrounding {outer:parent,tall:$tall}] + $parents
+            if word == "mrow class='sans'>" and $sans_depth == 0:
+                &sans_depth = builtin::length $parents
             &tall = false
             // Inner aligned uses the same empty ordinary atom as a
             // top-level alignment at the start of each right cell.
@@ -2624,6 +2701,8 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             &implicit = false
             start "mrow" level false
         else if closing:
+            if $sans_depth > 0 and builtin::length $parents == $sans_depth:
+                &sans_depth = 0
             my (ancestor,rest) = pop_frame $parents
             &parents = rest
             &tall = $tall or ancestor.tall

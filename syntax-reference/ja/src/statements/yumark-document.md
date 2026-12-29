@@ -469,8 +469,11 @@ price = "$7"
 ### 数式とコメント
 
 数式中の書体は `bb(R)`、`cal(N)`、`scr(F)`、`frak(g)`、`sans(A)`、`mono(X)`、
-`bold(x)`、`italic(hi)`、`normal(x)` のように指定する。引数は対応する英数字の列で、
+`bold(x)`、`italic(hi)`、`normal(x)` のように指定する。引数には対応する英数字の列を使う。
 `cal` と `scr` は英大文字、`frak` は英字を取る。`normal` は通常の数式用文字を使う。
+`sans` は `sans(Cov)` のような文字列のほか、`sans(x_i+y)` のような式も取る。
+`sans(x_i+frac(y,2)+cal(P))` では添字の `i` と分母の `2` もサンセリフ体になり、
+`P` には指定した `cal` が使われる。`mathsf` は `sans` の別名である。
 `cancel(x+y)` は式全体に右上がりの取り消し線を引く。
 
 `$ cal(F) subset.eq bb(R), alpha * x^* $` のように記号を名前で入力できる。
