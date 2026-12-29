@@ -117,3 +117,17 @@ fn invalid_runs_and_masks_have_explicit_errors() {
         );
     }
 }
+
+#[test]
+fn run_folds_accept_each_nominal_column_and_wider_records() {
+    let program = r#"my count s v n = s+n
+fold_runs 0 count (runs [1,2] [2,1])
+fold_runs 0 count (numeric_runs [2.0,1.0] [3,1])
+fold_runs 0 count (logical_runs [true,false] [2,3])
+fold_runs 0 count (label_runs ["a","b"] [5,1])
+fold_runs [] (\s v n -> s+[(v,n)]) {values:["a","b"],lengths:[2,3],other:true}"#;
+    assert_eq!(
+        roots(&format!("{USE}{program}")),
+        ["3", "4", "5", "6", r#"[("a", 2), ("b", 3)]"#]
+    );
+}

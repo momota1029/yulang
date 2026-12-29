@@ -123,3 +123,15 @@ fn time_order_bounds_and_comparability_are_checked() {
         );
     }
 }
+
+#[test]
+fn restricted_means_accept_both_nominal_curves_and_wider_records() {
+    close(
+        r#"use std::stats::survival::*
+my record = {times:[1.0,2.0],survival:[0.5,0.25],extra:true}
+restricted_mean 2 record
+restricted_mean 2 (step_survival record.times record.survival)
+restricted_mean 2 (kaplan_meier [1,2] [true,false])"#,
+        &[1.5, 1.5, 1.5],
+    );
+}
