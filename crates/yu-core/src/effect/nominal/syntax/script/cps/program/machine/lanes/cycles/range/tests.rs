@@ -115,3 +115,26 @@ fn range_list_does_not_wrap_its_last_elements() {
         .replace("n-1,x+2", "n-1,x");
     check(&large, "291\n", 0);
 }
+
+#[test]
+fn carried_unordered_values_and_signed_zero_only_control_integer_results() {
+    let src = r#"my classify(n:int,x:float):int =
+    if n == 0:
+        if x == x: 1
+        else: 5
+    else: classify(n-1,x-x)
+my total y =
+    my $s = 0
+    for i in 0..<144: &s = $s + classify(2,y)
+    $s
+say: total 0.0
+say: total (0.0/0.0)
+say: total (1.0/0.0)
+say: total (-0.0)
+"#;
+    check(src, "144\n720\n720\n144\n", 4 * 144);
+    let zeros = src
+        .replace("x == x", "1.0 / x < 0.0")
+        .replace("n-1,x-x", "n-1,x*1.0");
+    check(&zeros, "720\n720\n720\n144\n", 4 * 144);
+}

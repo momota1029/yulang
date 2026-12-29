@@ -240,7 +240,12 @@ impl Tree<'_> {
                     } else {
                         let result = match (a, b) {
                             (INT, INT) => emit::integer(f, self.fail, op, x, y)?,
-                            (REAL, REAL) => emit::float(f, op, x, y, true),
+                            // DiscreteExit.same. A private tail loop returns
+                            // through Join::leave (integer or bit) or discards
+                            // the whole attempt. No operation there can read
+                            // NaN payload bits. A standalone loop may return
+                            // real values or export its registers on failure.
+                            (REAL, REAL) => emit::float(f, op, x, y, self.join.is_none()),
                             _ => return None,
                         };
                         let kind = match op {
