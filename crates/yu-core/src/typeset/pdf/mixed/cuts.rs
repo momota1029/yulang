@@ -275,9 +275,10 @@ pub(super) fn place(
         } else {
             None
         };
+        let margin = (book.bottom.max(0.) * 1000.) as u64;
         let depth = final_note
             .map_or(0, |style| style.final_depth())
-            .min((book.bottom.max(0.) * 1000.) as u64);
+            .min(margin);
         let ragged = book.policy().ragged_bottom;
         if !glue.is_empty() {
             let bottom = region.bottom - insertion(rows, a, &rows[b - 1]);
@@ -338,12 +339,21 @@ pub(super) fn place(
             let mut top = region.bottom + depth - (last.extra - prefix(rows, a));
             if let Some(style) = final_note
                 && book.style == PageStyle::AmsArticle
-                && ragged
-                && !forced
             {
-                // \raggedbottom puts the fill *below* the insertion.
-                top = top
-                    .min(last.baseline + last.down + u64::from(style.skip()) + style.rule_height());
+                let natural =
+                    last.baseline + last.down + u64::from(style.skip()) + style.rule_height();
+                // \raggedbottom puts the fill below the insertion. At a
+                // forced break \vfil already absorbs it above the notes.
+                if ragged && !forced {
+                    top = top.min(natural);
+                }
+                if policy.pages == BreakAlgorithm::Tex {
+                    // The page builder charged the insertion but not its
+                    // rule. Once shrink is exhausted, TeX preserves the
+                    // minimum gap and lets the output box run long. Do
+                    // not move the notes outside the physical sheet.
+                    top = top.max(natural.min(top + margin.saturating_sub(depth)));
+                }
             }
             for (r, notes) in attached.iter().enumerate().take(b).skip(a) {
                 let offset = top + (prefix(rows, r) - prefix(rows, a));

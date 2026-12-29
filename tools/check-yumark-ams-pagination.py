@@ -737,6 +737,24 @@ amsart(size=SIZE, manuscript::get())
     print(f"{size} pt colored credits and local line spacing OK")
 
 
+def credit_rule(root, name):
+    # This fixture has exactly one drawing. pdfTeX strokes a line and
+    # Yumark fills a rectangle, so compare their physical centre lines.
+    data = run(root, "mutool", "draw", "-q", "-F", "trace", "-o", "-", name, "1")
+    paths = [p for p in ET.fromstring(data).iter() if p.tag in ("stroke_path", "fill_path")]
+    if len(paths) != 1:
+        raise ValueError((name, "expected one footnote rule", len(paths)))
+    path = paths[0]
+    a, b, c, d, e, f = map(float, path.get("transform").split())
+    points = [(float(p.get("x")), float(p.get("y"))) for p in path
+              if p.tag in ("moveto", "lineto")]
+    xs = [a*x + c*y + e for x, y in points]
+    ys = [b*x + d*y + f for x, y in points]
+    thickness = (abs(d) * float(path.get("linewidth")) if path.tag == "stroke_path"
+                 else max(ys) - min(ys))
+    return min(xs), max(xs), (min(ys) + max(ys)) / 2, thickness
+
+
 def proof_marks(root, file):
     xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", file)
     return [(i, float(ch.get("x")), float(ch.get("y")))
@@ -748,7 +766,7 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
           inline=False, statements=False, rich=False, lists=False, wide=False, literals=False,
           multiline=False, quoted=False, authors=False, spacing=None, lmodern=False,
           no_abstract=False, extensions=False, runin=False, manual=False, relations=False,
-          paragraph=None, abstract=None):
+          paragraph=None, abstract=None, credit=0):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -756,6 +774,13 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         tex = tex.replace("10pt", f"{optical}pt")
         yu = yu.replace("std::mark::ams::*", "std::mark::ams::article::*").replace(
             "write_article manuscript::get()", f"amsart(size={optical}, manuscript::get())")
+    if credit:
+        # The rule is absent from the page builder's goal. It is inserted
+        # by the output routine and can overflow after the cut is fixed.
+        notes = [f"Row {i} of the author credits." for i in range(1, credit + 1)]
+        tex = tex.replace(r"\begin{document}", "\\thanks{" + r"\\".join(notes) + "}\n\\begin{document}")
+        yu = "use std::mark::print::*\n" + yu.replace(
+            r"\abstract:", "\\thanks:\n    " + r"\newline()".join(notes) + "\n\n\\abstract:")
     if no_abstract:
         # The title's last trivlist contributes flexible glue only when
         # the article has no abstract. A second heading splits that glue.
@@ -861,6 +886,15 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
             expected = 3500
         if extensions:
             expected = 190
+        if credit:
+            expected = 2400
+            log = (root / "ref.log").read_text(errors="replace")
+            if (r"Overfull \vbox" in log) != (credit == 3 and optical in (10, 11)):
+                raise SystemExit(f"{optical} pt did not exercise the expected credit placement")
+            ref = credit_rule(root, "ref.pdf")
+            got = credit_rule(root, "article.pdf")
+            if max(abs(x-y) for x, y in zip(ref, got)) > .08:
+                raise SystemExit(f"{optical} pt footnote rule differs: {ref} vs {got}")
         if multiline or quoted or authors or spacing or runin or manual or relations or paragraph or abstract:
             if abstract:
                 expected = 350
@@ -945,6 +979,9 @@ if __name__ == "__main__":
         for size in range(8, 13):
             with tempfile.TemporaryDirectory() as tmp:
                 check_tags(Path(tmp), Path(path).resolve(), size)
+        for size, lines in [(10, 1), (10, 3), (11, 3), (12, 3)]:
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 63, credit=lines, optical=size)
         for size in (10, 11, 12):
             with tempfile.TemporaryDirectory() as tmp:
                 check_credits(Path(tmp), Path(path).resolve(), size)

@@ -1733,7 +1733,11 @@ pub fn layout_book_deferred<T: BookTarget>(
                         (p.article_note == Some(true)).then(|| footnotes::Style::ams(10))
                     })
                 {
-                    let (above, width, weight) = note.rule(geo.width.get() as f32 * geo.scale);
+                    let (above, width, weight) = note.rule(
+                        geo.width.get() as f32 * geo.scale,
+                        row.up,
+                        ranges[row.paragraph].len() == 1,
+                    );
                     canvas.rule(left(index, row), y - above, width, weight, [0; 3])?;
                     ruled[usize::from(row.right)] = true;
                 }

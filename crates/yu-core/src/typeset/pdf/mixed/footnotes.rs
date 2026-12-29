@@ -254,9 +254,16 @@ impl Style {
         self.strut().1
     }
 
-    pub(super) fn rule(self, width: f32) -> (f32, f32, f32) {
+    pub(super) fn rule(self, width: f32, ascent: u64, single: bool) -> (f32, f32, f32) {
         match self.kind {
-            Kind::Ams(_) => (11.4 * PT, 60. * PT, 0.4 * PT),
+            Kind::Ams(_) => {
+                // Anchor the rule to the top of the insertion. The
+                // final strut of a one-line note (or a tall first line)
+                // can raise the first box above \footnotesep.
+                let height = ascent.max(self.insertion_strut(single).0);
+                let above = (self.rule_height() + height) as f32 * 0.001 + 0.4 * PT;
+                (above, 60. * PT, 0.4 * PT)
+            }
             Kind::Japanese { em, .. } => (0.7 * self.pitch + 0.30 * em, 0.4 * width, 0.04 * em),
             Kind::Standard(_) => (0.7 * self.pitch + 3. * PT, 0.4 * width, 0.4 * PT),
         }
