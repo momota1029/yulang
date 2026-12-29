@@ -1,0 +1,5 @@
+prepared-difference-4096  0.005 (0.004–0.007) → 0.005 (0.004–0.006)  +0.49%  paired +0.000 ms  shorter 18/48  resampled [-1.17, +2.18]%
+prepared-difference-65536  0.052 (0.050–0.068) → 0.051 (0.050–0.107)  -0.67%  paired -0.000 ms  shorter 32/48  resampled [-1.59, +0.23]%
+prepared-difference-262144  0.354 (0.256–0.604) → 0.359 (0.256–0.527)  +1.46%  paired +0.006 ms  shorter 20/48  resampled [-7.44, +7.38]%
+prepared-finite-65536  0.051 (0.049–0.083) → 0.050 (0.049–0.083)  -1.28%  paired -0.001 ms  shorter 36/48  resampled [-2.06, -0.73]%
+prepared-two-65536  0.061 (0.057–0.133) → 0.030 (0.029–0.059)  -50.12%  paired -0.030 ms  shorter 48/48  resampled [-51.43, -49.25]%

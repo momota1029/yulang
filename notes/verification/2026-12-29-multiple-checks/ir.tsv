@@ -1,0 +1,13 @@
+version	task	instructions
+before	two-4096	82905
+before	three-4096	117010
+before	four-4096	149723
+before	finite-4096	71526
+before	real-4096	30546
+before	sum-4096	32039
+after	two-4096	57260
+after	three-4096	83655
+after	four-4096	110729
+after	finite-4096	71586
+after	real-4096	30619
+after	sum-4096	32039
