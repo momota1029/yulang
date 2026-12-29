@@ -22,6 +22,12 @@ fn output(src: &str) -> String {
 }
 
 #[test]
+fn a_library_accessor_need_not_construct_a_value() {
+    assert_eq!(output("my size = std::data::map::size\nsay 7"), "7\n");
+    assert_eq!(output("my size = std::data::set::size\nsay 9"), "9\n");
+}
+
+#[test]
 fn comparison_order_survives_rotations_and_successor_selection() {
     let src = r#"use std::data::map::*
 my lt x y =
