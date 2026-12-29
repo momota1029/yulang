@@ -4413,17 +4413,17 @@ my opening(p: para, gap: int) =
 my is_heading(kind: str) = kind == "section" or kind == "listed-section" or kind == "division" or kind == "plain-division"
 my outline_depth(h: span) =
     if h.target.family == "depth": h.target.level else: 0
-my independent_entry(h: span) = h.kind == "statement-end" and h.target.family == "contents-entry"
+my independent_entry(kind: str, target: citation) = kind == "statement-end" and target.family == "contents-entry"
 // amsart's thebibliography starts with a starred section, whether the
 // entries are hand-written or produced from a bibliography database.
-my reference_head(h: span) =
-    h.kind == "catalogue" or (h.kind == "paragraph" and h.target.family == "manual-references" and not (h.target.name == ""))
+my reference_head(kind: str, target: citation) =
+    kind == "catalogue" or (kind == "paragraph" and target.family == "manual-references" and not (target.name == ""))
 my outline_entry(h: span, i: int) =
-    if reference_head h:
+    if reference_head h.kind h.target:
         my label = cite_at "section" ("@contents/" + i.show) 1
         my title = if h.kind == "catalogue": "References" else: h.target.name
         span {font:h.font,kind:"listed-section",content:title,target:label}
-    else if independent_entry h:
+    else if independent_entry h.kind h.target:
         my label = cite_at h.target.name ("@contents/" + i.show) h.target.level
         span {font:h.font,kind:"listed-section",content:h.content,target:label}
     else if not (h.target.name == ""): h
@@ -4457,8 +4457,8 @@ my write_outline(item: span, sections: list span, indexes: list int, gap: int, e
         &before = 0
     for i in indexes:
         my head = sections[i]
-        my listed = head.kind == "listed-section" or independent_entry head or reference_head head
-        if reference_head head and not ams: next
+        my listed = head.kind == "listed-section" or independent_entry head.kind head.target or reference_head head.kind head.target
+        if reference_head head.kind head.target and not ams: next
         if not english and head.kind == "section" and head.content == "": next
         if depth == 0:
             if head.target.name == "" and not listed: next
@@ -4697,8 +4697,11 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
         my kind = document.items[i].kind
         if kind == "paper": &has_paper = true
         if kind == "columns": &has_columns = true
-        if is_heading kind or independent_entry document.items[i]: &headings = $headings + [i]
-        if english and not web and reference_head document.items[i]: &headings = $headings + [i]
+        // The index only needs the kind and citation columns. Read the
+        // font and content later, for entries that reach the outline.
+        my target = document.items[i].target
+        if is_heading kind or independent_entry kind target: &headings = $headings + [i]
+        if english and not web and reference_head kind target: &headings = $headings + [i]
         // amsart already writes a TOC entry for a starred heading. An
         // explicit addcontentsline contributes a second entry, just as in
         // its .toc file. Only the heading in the body owns the destination.
@@ -4761,7 +4764,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             next
         if not (web or beamer or initial):
             if i > $last_title and i < $body_start and not (original.kind == "enter" or original.kind == "leave"): next
-            if independent_entry original:
+            if independent_entry original.kind original.target:
                 my h = outline_entry original i
                 print_job::line: "parent-anchor " + key h.target
                 print_job::line "parent-tag "
@@ -4990,7 +4993,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                     if part.target.family == "screen": &jot = part.target.level
                 write_boundary part $frame_number
             else:
-                if english and print_article and $depth > 0 and reference_head original:
+                if english and print_article and $depth > 0 and reference_head original.kind original.target:
                     my h = outline_entry original i
                     print_job::line: "parent-anchor " + key h.target
                     print_job::line "parent-tag "
@@ -5230,10 +5233,13 @@ my collect_numbers(doc: rows) =
 
 my math_references(doc: rows, continuous) =
     my $used = false
-    for part in doc.items:
-        if part.kind == "inline" or part.kind == "display":
-            my (has,_,_) = builtin::str_partition part.content math_reference_token
-            if has: &used = true
+    for i in 0..<(builtin::length doc.items):
+        my kind = doc.items[i].kind
+        if kind == "inline" or kind == "display":
+            my (has,_,_) = builtin::str_partition doc.items[i].content math_reference_token
+            if has:
+                &used = true
+                last
     if $used: with_counters(collect_numbers doc, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0)
     else: []
 
