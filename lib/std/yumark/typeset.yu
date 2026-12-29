@@ -2154,7 +2154,11 @@ my flexible_norm(words: list str, i: int, count: int) =
                 if j == begin: last
                 if not $script: &elastic = true
             else if not (atom == "ord" or atom == "punct"): last
-    ($right,outer,inner)
+    // A row which begins with a pair, such as {(s,i) | s >= r_i},
+    // can have the same prefix shape as a norm with a grouped argument.
+    // Only a matched bar owns those rows. Otherwise skipping the two
+    // presumed row edges can consume the final script's closing tag.
+    if $right > 0: ($right,outer,inner) else: (0,false,false)
 my row_delimiter(f: metrics, level, word: str) =
     my (_,_,text) = builtin::str_partition word ">"
     my size = em_at f level

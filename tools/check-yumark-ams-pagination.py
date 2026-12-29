@@ -292,11 +292,14 @@ def inline_formulas(tex):
         # break inside |f-g| in text style. The fraction stays indivisible.
         "The distance between the two maps can be written as $ DISTANCE $ "
         "for every pair of functions on this space.\n\n"
-        "The sets $ POWER $ and $ TALL $ have distinct boundaries.\n")
+        "The sets $ POWER $ and $ TALL $ have distinct boundaries.\n\n"
+        "Take $ PAIRS $ and $ DUAL $ in the product.\n")
     for key, original, native in [
             ("DISTANCE", r"\inf\{\varepsilon\geq0\mid\pi(\{|f-g|>\varepsilon\})\leq\varepsilon\}",
              'limits("inf")lr(brace.l epsilon >= 0 mid pi (lr(brace.l |f-g|>epsilon brace.r)) <= epsilon brace.r)'),
             ("POWER", r"\{x\mid |x-a|\leq b^{q+1}\}", "lr(brace.l x mid abs(x-a) <= b^(q+1) brace.r)"),
+            ("PAIRS", r"A_i=\{(s,i)\mid s\geq r_i\}", "A_i=lr(brace.l (s,i) mid s >= r_i brace.r)"),
+            ("DUAL", r"B=\{(x,y)\mid x<y^2\}", "B=lr(brace.l (x,y) mid x<y^2 brace.r)"),
             ("TALL", r"\left\{x\mid x>\frac{1}{2}\right\}", "lr(brace.l x mid x > frac(1,2) brace.r)")]:
         text = text.replace(key, original if tex else native)
     if tex:
