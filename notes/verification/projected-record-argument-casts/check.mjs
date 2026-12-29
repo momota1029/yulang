@@ -19,6 +19,15 @@ const moduleText = `mod ids:
     our g p = (use_int p.x, p.x + 1)
 `;
 const call = '\nmy r = {x:uid {raw:7}, y:2}\nsay: (g r,r.x.raw)';
+const nested = `struct uid {raw:int}
+cast(x:uid): int = x.raw
+my use_int(n:int)=n+1
+my g p=(use_int p.a.x,p.a.x+1)
+my r={a:{x:uid {raw:7},y:3},z:2}
+`;
+const nestedModule = moduleText.replaceAll('p.x', 'p.a.x');
+const nestedCall = '\nmy r={a:{x:uid {raw:7},},z:2}\nsay: (g r,r.a.x.raw)';
+const nestedSource = nested + 'say: (g r,r.a.x.raw)';
 const cases = [
   ['two reads, source unchanged', common + 'say: (g r,r.x.raw)', '((8, 8), 7)'],
   ['alias', common + 'my s=r\nsay: (g s,r.x.raw)', '((8, 8), 7)'],
@@ -37,6 +46,28 @@ const cases = [
   ['no compatible rule', common + 'say: g {x:"bad",}', null],
   ['invariant reference', common + 'my use_ref(q:ref _ int)=q.get()\nmy read p=use_ref p.x\nsay: {my $cell=uid {raw:7};read {x:&cell,}}', null],
   ['invariant list', common + 'my ints(xs:list int)=xs\nmy read p=ints p.x\nmy xs:list uid=[uid {raw:7}]\nsay: read {x:xs,}', null],
+  ['nested record, source unchanged', nestedSource, '((8, 8), 7)'],
+  ['nested alias', nested + 'my s=r\nsay: (g s,r.a.x.raw)', '((8, 8), 7)'],
+  ['nested siblings', nested + 'my h p=(use_int p.a.x,use_int p.b.y)\nsay: h {a:r.a,b:{y:uid {raw:3},}}', '(8, 4)'],
+  ['two fields in nested record', nested + 'my h p=(use_int p.a.x,use_int p.a.y)\nsay: h {a:{x:r.a.x,y:uid {raw:3}}}', '(8, 4)'],
+  ['three replayed levels', nested + 'my h p=(use_int p.a.b.x,p.a.b.x+1)\nsay: h {a:{b:r.a,},}', '(8, 8)'],
+  ['nested and direct fields', nested + 'my h p=(use_int p.a.x,use_int p.b)\nsay: h {a:r.a,b:uid {raw:3}}', '(8, 4)'],
+  ['nested wildcard imports', nestedModule + 'use ids::*' + nestedCall, '((8, 8), 7)'],
+  ['nested named imports', nestedModule + 'use ids::{uid,g}' + nestedCall, null],
+  ['nested caller rule', nestedModule + 'use ids::{uid,g}\ncast(x:uid): int=5' + nestedCall, '((6, 6), 7)'],
+  ['nested two call scopes', nestedModule + '    pub inside()=g {a:{x:uid {raw:7},},z:2}\nuse ids::{uid,g,inside}\ncast(x:uid): int=5\nmy r={a:{x:uid {raw:7},},z:2}\nsay: (g r,inside(),r.a.x.raw)', '((6, 6), (8, 8), 7)'],
+  ['nested nominal reader', nested + 'struct P {x:int}\nsay: g {a:P {x:7},}', '(8, 8)'],
+  ['outer nominal reader', nested + 'struct P {a:{x:int}}\nsay: g (P {a:{x:7,}})', '(8, 8)'],
+  ['nested nominal mismatch', nested + 'struct P {x:uid}\nsay: g {a:P {x:r.a.x},}', null],
+  ['outer nominal mismatch', nested + 'struct P {a:{x:uid}}\nsay: g (P {a:{x:r.a.x,}})', null],
+  ['nominal inner and castable sibling', nested + 'struct P {x:int}\nmy h p=(use_int p.a.x,use_int p.b)\nsay: h {a:P {x:7},b:uid {raw:3}}', '(8, 4)'],
+  ['nominal inner mismatch and castable sibling', nested + 'struct P {x:uid}\nmy h p=(use_int p.a.x,use_int p.b)\nsay: h {a:P {x:r.a.x},b:uid {raw:3}}', null],
+  ['nested invariant list', nested + 'my f (x:list int)=x\nmy h p=f p.a.x\nmy xs:list uid=[r.a.x]\nsay: h {a:{x:xs,},}', null],
+  ['nested invariant reference', nested + 'my f (x:ref _ int)=x.get()\nmy h p=f p.a.x\nsay: {my $c=r.a.x; h {a:{x:&c,},}}', null],
+  ['nested missing field', nested + 'say: g {a:{y:7,},}', null],
+  ['nested incompatible field', nested + 'say: g {a:{x:"bad",},}', null],
+  ['nested anonymous branch', nested + 'my choose b=if b: r else: {a:{x:2,y:3},z:2}\nsay: (g (choose true),g (choose false))', '((8, 8), (3, 3))'],
+  ['anonymous branch within record', nested + 'my choose b={a:if b: r.a else: {x:2,y:3},z:2}\nsay: (g (choose true),g (choose false))', '((8, 8), (3, 3))'],
 ];
 
 let Playground;
@@ -79,8 +110,7 @@ for (const [name, source, output] of cases) {
     }
   } catch (e) { console.error(name + ': ' + e.message); ++failed; }
 }
-if (Playground && !failed) {
-  const source = cases[0][1];
+if (Playground && !failed) for (const source of [cases[0][1], nestedSource]) {
   const at = source.indexOf('raw:7') + 4;
   const p = new Playground();
   const fresh = code => {

@@ -241,3 +241,55 @@ fn inferred_record_field_casts_belong_to_the_caller() {
         }
     }
 }
+
+#[test]
+fn nested_record_reads_reopen_their_own_argument_boundaries() {
+    let declarations = "struct uid {raw:int}
+cast(x:uid): int = x.raw
+my use_int(n:int)=n+1
+my g p=(use_int p.a.x,p.a.x+1)
+my r={a:{x:uid {raw:7},y:3},z:2}";
+    let prelude = Prelude::standard().unwrap();
+    for (body, expected) in [
+        ("(g r,r.a.x.raw)", Some("((8, 8), 7)")),
+        (
+            "my h p=(use_int p.a.x,use_int p.b.y)\nh {a:r.a,b:{y:uid {raw:3},}}",
+            Some("(8, 4)"),
+        ),
+        (
+            "my h p=(use_int p.a.b.x,p.a.b.x+1)\nh {a:{b:r.a,},}",
+            Some("(8, 8)"),
+        ),
+        ("struct P {x:uid}\ng {a:P {x:r.a.x},}", None),
+        ("struct P {a:{x:uid}}\ng (P {a:{x:r.a.x,}})", None),
+        (
+            "struct P {x:int}\nmy h p=(use_int p.a.x,use_int p.b)\nh {a:P {x:7},b:uid {raw:3}}",
+            Some("(8, 4)"),
+        ),
+        (
+            "my f (x:list int)=x\nmy h p=f p.a.x\nmy xs:list uid=[r.a.x]\nh {a:{x:xs,},}",
+            None,
+        ),
+        (
+            "my f (x:ref _ int)=x.get()\nmy h p=f p.a.x\n{my $c=r.a.x; h {a:{x:&c,},}}",
+            None,
+        ),
+    ] {
+        let source = format!("{declarations}\n{body}");
+        let script = prelude.compile_script(source.clone().into());
+        if let Some(expected) = expected {
+            let script = script.unwrap_or_else(|e| panic!("{source}\n{e:?}"));
+            assert_eq!(
+                script.run(&mut Vec::new(), 200).unwrap(),
+                [expected],
+                "{source}"
+            );
+        } else {
+            assert_eq!(
+                script.err().expect(&source).cause,
+                Cause::InconsistentTypes,
+                "{source}"
+            );
+        }
+    }
+}

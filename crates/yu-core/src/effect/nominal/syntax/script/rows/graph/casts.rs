@@ -72,7 +72,7 @@ enum Side {
     /// at this port when no conversion applies.
     Operand(Id),
     /// An actual argument at a replayable field input; holds its result port.
-    FieldInput(Id),
+    FieldInput { result: Id, depth: usize },
 }
 
 enum Applied {
@@ -219,21 +219,45 @@ impl Graph {
         }
     }
 
-    fn call_input(&mut self, value: Id, formal: Id) -> Id {
-        let Some(&row) = self
-            .casts
-            .as_ref()
-            .and_then(|c| c.field_inputs.get(&self.written(formal)))
-        else {
-            return self.expected(value, formal);
+    fn read_row(&self, input: Id) -> Option<Id> {
+        self.casts
+            .as_ref()?
+            .field_inputs
+            .get(&self.written(input))
+            .copied()
+    }
+
+    // Only adjacent replayed reads can defer another record boundary.
+    // A replay row is a named product: opening it registered no nominal
+    // declaration, and cast_term does not recognize anonymous products.
+    // Keep invariant positions and all other types on the ordinary path.
+    fn read_convertible(&self, row: Id, depth: usize) -> bool {
+        let Some(depth) = depth.checked_sub(1) else {
+            return false;
         };
-        if !self.convertible(row, DEPTH) {
+        self.fields(row).is_some_and(|fields| {
+            fields.values().any(|&field| match self.read_row(field) {
+                Some(row) => self.read_convertible(row, depth),
+                None => self.convertible(field, depth),
+            })
+        })
+    }
+
+    fn call_input(&mut self, value: Id, formal: Id) -> Id {
+        match self.read_row(formal) {
+            Some(row) => self.defer_read(value, row, DEPTH),
+            None => self.expected(value, formal),
+        }
+    }
+
+    fn defer_read(&mut self, value: Id, row: Id, depth: usize) -> Id {
+        if !self.read_convertible(row, depth) {
             return value;
         }
         // Delay this *argument*, not the shared formal or its projection.
         // A late selection must use the cast rules of this particular call.
         let result = self.port();
-        self.delay(value, row, Side::FieldInput(result));
+        self.delay(value, row, Side::FieldInput { result, depth });
         result
     }
 
@@ -523,21 +547,36 @@ impl Graph {
         let Some(fields) = self.fields(target) else {
             return value;
         };
-        self.enter_fields(value, target, fields)
+        self.enter_fields(value, target, fields, None)
     }
 
-    fn enter_fields(&mut self, value: Id, target: Id, fields: Product<Id>) -> Id {
+    fn enter_fields(
+        &mut self,
+        value: Id,
+        target: Id,
+        fields: Product<Id>,
+        read_depth: Option<usize>,
+    ) -> Id {
         // Demanding the parts of the join would equate its branches first.
         if let Some(&[left, right]) = self.casts.as_ref().unwrap().branches.get(&value) {
-            let left = self.enter(left, target);
+            let branch = |g: &mut Self, arm| match read_depth {
+                Some(depth) => g.defer_read(arm, target, depth),
+                None => g.enter(arm, target),
+            };
+            let left = branch(self, left);
             self.flow(left, target);
-            return self.enter(right, target);
+            return branch(self, right);
         }
         let parts = fields.keys().map(|k| (k.clone(), self.port())).collect();
         let domain = self.product_like(target, &parts, false);
         self.flow(value, domain);
         for (key, &to) in &fields {
-            let checked = self.enter(parts[key], to);
+            let replay = read_depth
+                .and_then(|depth| self.read_row(to).map(|row| (row, depth.saturating_sub(1))));
+            let checked = match replay {
+                Some((row, depth)) => self.defer_read(parts[key], row, depth),
+                None => self.enter(parts[key], to),
+            };
             self.flow(checked, to);
         }
         self.product_like(target, &fields, true)
@@ -713,13 +752,15 @@ impl Graph {
                 g.casts.as_mut().unwrap().module = module;
             }
             match side {
-                Side::FieldInput(result) => {
+                Side::FieldInput { result, depth } => {
                     // A nominal receiver keeps its identity and its lexical
                     // declaration lookup, even when it has the same labels.
                     if evidence.declared_owner(value).is_none()
                         && evidence.record_kind(value) == Some(true)
+                        && let Some(fields) = self.fields(target)
                     {
-                        let checked = self.enter(value, target);
+                        self.settle(value);
+                        let checked = self.enter_fields(value, target, fields, Some(depth));
                         self.flow(checked, result);
                         continue;
                     }
@@ -752,7 +793,7 @@ impl Graph {
                             Applied::Structural => {}
                         }
                         if let Some(fields) = self.fields(target) {
-                            let checked = self.enter_fields(value, target, fields);
+                            let checked = self.enter_fields(value, target, fields, None);
                             self.flow(checked, target);
                             continue;
                         }
@@ -947,7 +988,10 @@ impl Graph {
         match p.side {
             Side::Result => self.flow(p.value, p.target),
             Side::Input => self.flow(p.target, p.value),
-            Side::Operand(ordinary) | Side::FieldInput(ordinary) => self.flow(p.value, ordinary),
+            Side::Operand(ordinary)
+            | Side::FieldInput {
+                result: ordinary, ..
+            } => self.flow(p.value, ordinary),
         }
     }
 
