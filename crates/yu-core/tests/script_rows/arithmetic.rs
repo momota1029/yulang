@@ -639,3 +639,68 @@ custom()"#;
         ["true", "true", "false", "true"]
     );
 }
+
+#[test]
+fn a_delayed_order_constrains_every_operand_even_in_a_discarded_call() {
+    let lib = Prelude::standard().unwrap();
+    for symbol in ["<", ">"] {
+        for expr in [
+            "cmp 1 \"text\"",
+            "cmp true false",
+            "cmp 1 (2,3)",
+            "cmp [1] 2",
+            "cmp () ()",
+            "by cmp 1 \"bad\"",
+            "{my f = cmp 1; f \"bad\"}",
+            "{my r = {op:cmp,x:1}; r.op r.x \"bad\"}",
+            "{my r = (cmp,1); r.0 r.1 \"bad\"}",
+        ] {
+            let src =
+                format!("my cmp x y = x {symbol} y\nmy by f x y = f x y\nmy hidden() = {expr}\n42");
+            let err = lib
+                .compile_script(src.clone().into())
+                .err()
+                .unwrap_or_else(|| panic!("{src}"));
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+    let good = r#"my cmp x y = x < y
+my by f x y = f x y
+my f = cmp 1
+(f 2.5, by cmp "a" "b", cmp 3 2)"#;
+    assert_eq!(
+        compile(good).run(&mut Vec::new(), 128).unwrap(),
+        ["(true, true, false)"]
+    );
+}
+
+#[test]
+fn a_known_right_operand_does_not_choose_the_builtin_over_a_method() {
+    let src = r#"struct point {x:int} with:
+    pub p.lt b = b
+my cmp x y = x < y
+my before x = cmp x 3
+before (point {x:1})"#;
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["3"]);
+}
+
+#[test]
+fn only_a_visible_method_on_the_actual_receiver_can_replace_primitive_order() {
+    let lib = Prelude::standard().unwrap();
+    for args in ["(other {x:1}) 3", "(just 1) 3", "1 (2,3)", "1 \"bad\""] {
+        let src = format!(
+            "struct point {{x:int}} with:
+    pub p.lt y = y
+struct other {{x:int}}
+my cmp x y = x < y
+my f x y = cmp x y
+my hidden() = f {args}
+42"
+        );
+        let err = lib
+            .compile_script(src.clone().into())
+            .err()
+            .unwrap_or_else(|| panic!("{src}"));
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+}

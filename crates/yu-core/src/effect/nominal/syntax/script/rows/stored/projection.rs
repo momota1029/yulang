@@ -83,6 +83,7 @@ impl Scheme {
             || !self.pure_rows.is_empty()
             || !self.demands.is_empty()
             || !self.displays.is_empty()
+            || !self.orders.is_empty()
             || !self.arithmetic.is_empty()
             || self.template.is_some()
             || self.value_record_presence.is_some()

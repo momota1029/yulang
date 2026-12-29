@@ -282,3 +282,28 @@ say: size original"#
         )
     );
 }
+
+#[test]
+fn an_unannotated_comparator_preserves_integer_keys_in_an_uncalled_function() {
+    let lib = Prelude::standard().unwrap();
+    let prefix = "use std::data::map::*\nmy lt x y = x < y\nmy d = from_list lt [(1,2),(3,4)]";
+    for expr in [
+        "get d \"bad\"",
+        "insert d \"bad\" 2",
+        "remove d \"bad\"",
+        "contains d \"bad\"",
+        "{my f = get d; f \"bad\"}",
+        "get d (1,2)",
+    ] {
+        let src = format!("{prefix}\nmy hidden() = {expr}\n42");
+        let err = lib
+            .compile_script(src.clone().into())
+            .err()
+            .unwrap_or_else(|| panic!("{src}"));
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+    assert_eq!(
+        output(&format!("{prefix}\nmy f = get d\nsay: f 3")),
+        "just 4\n"
+    );
+}

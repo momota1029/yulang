@@ -75,7 +75,7 @@ impl Inputs {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Arithmetic, Base, Bound};
+    use super::super::{Arithmetic, Base, Bound, Comparison};
     use super::*;
 
     #[test]
@@ -177,7 +177,7 @@ mod tests {
             }
             g.ports[input].before.extend([a, b]);
             g.request(input, out, Arithmetic::Div);
-            g.comparisons.push((out, out, None));
+            g.comparisons.push((out, out, Comparison::Equality));
             assert_eq!(g.resolve_operators(), Some(true));
             assert_eq!(g.ports[input].before.as_slice(), [a, b]);
             assert_eq!(g.ports[out].before.as_slice(), [input]);

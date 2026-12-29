@@ -50,15 +50,6 @@ pub(super) fn ordered(mut roles: Vec<Requirement>) -> Option<Vec<Requirement>> {
     Some(roles)
 }
 
-// A lower bound outside both primitive domains cannot be widened to
-// either one. The empty lower bound is still compatible with both.
-fn incompatible_order(lower: Bound) -> bool {
-    !lower.range
-        && !lower.unit
-        && lower.meet(Bound::scalar(Base::Float)) != lower
-        && lower.meet(Bound::scalar(Base::Str)) != lower
-}
-
 impl Graph {
     // Before adding the infix edges, this probe would have no nominal
     // head to select and no constraint that could fail. Checking absence
@@ -121,12 +112,38 @@ impl Graph {
 
     // A literal can select the comparison domain immediately. A Fold
     // item (e.g. any xs) can supply the same evidence after shape closure.
-    pub(in super::super) fn comparison(&mut self, a: Id, b: Id, order_site: Option<Node>) -> Id {
+    pub(in super::super) fn comparison(&mut self, a: Id, b: Id, kind: Comparison) -> Id {
         let lower = self.ports[a].lower.join(self.ports[b].lower);
-        if self.comparison_bound(a, b, lower).is_none() {
-            self.comparisons.push((a, b, order_site));
+        if (matches!(
+            kind,
+            Comparison::Order {
+                methods: Some(_),
+                ..
+            }
+        ) && self.ports[a].lower == Bound::NEVER)
+            || self.comparison_bound(a, b, lower).is_none()
+        {
+            self.comparisons.push((a, b, kind));
         }
         self.literal(Bound::scalar(Base::Bool))
+    }
+
+    pub(in super::super) fn reopen_order(
+        &mut self,
+        a: Id,
+        b: Id,
+        site: Option<&Node>,
+        methods: Option<Arc<[String]>>,
+    ) {
+        self.comparisons.push((
+            a,
+            b,
+            Comparison::Order {
+                site: site.cloned(),
+                reopened: true,
+                methods,
+            },
+        ));
     }
 
     fn comparison_bound(&mut self, a: Id, b: Id, lower: Bound) -> Option<()> {
@@ -365,20 +382,67 @@ impl Graph {
             }
             bounds[i] = lower;
         }
-        for (a, b, order_site) in std::mem::take(&mut self.comparisons) {
-            if !self.leaf(a) || !self.leaf(b) {
+        for (a, b, kind) in std::mem::take(&mut self.comparisons) {
+            let left = bounds[scc.index[a]];
+            let lower = left.join(bounds[scc.index[b]]);
+            let structural = structured[scc.index[a]] || structured[scc.index[b]];
+            // A selector probe can run before the callback has any
+            // suppliers. Such ports do not belong to this interface.
+            // A reopened requirement already has a set of suppliers,
+            // even if a projected argument's edge still awaits selection.
+            if self.probing
+                && matches!(
+                    kind,
+                    Comparison::Order {
+                        reopened: false,
+                        ..
+                    }
+                )
+                && lower == Bound::NEVER
+                && !live[scc.index[a]]
+                && !live[scc.index[b]]
+                && self.leaf(a)
+                && self.leaf(b)
+            {
                 return None;
             }
-            let lower = bounds[scc.index[a]].join(bounds[scc.index[b]]);
-            if self.comparison_bound(a, b, lower).is_some() {
-                continue;
-            }
-            if let Some(site) = order_site
-                && !structured[scc.index[a]]
-                && !structured[scc.index[b]]
-                && incompatible_order(lower)
+            // A visible method may determine a different result type.
+            // The right operand alone cannot select the builtin until
+            // the receiver rules out nominal dispatch.
+            if let Comparison::Order {
+                methods: Some(owners),
+                ..
+            } = &kind
+                && left == Bound::NEVER
             {
-                self.order_error = Some(site);
+                if self
+                    .declared_owner(a)
+                    .is_some_and(|name| owners.iter().any(|s| s == name))
+                {
+                    return None;
+                }
+                if self.leaf(a) {
+                    if !self.leaf(b) || structural {
+                        return None;
+                    }
+                    self.comparisons.push((a, b, kind));
+                    continue;
+                }
+            }
+            if self.leaf(a) && self.leaf(b) {
+                if self.comparison_bound(a, b, lower).is_some() {
+                    continue;
+                }
+                if structural {
+                    return None;
+                }
+                if lower == Bound::NEVER && matches!(kind, Comparison::Order { .. }) {
+                    self.comparisons.push((a, b, kind));
+                    continue;
+                }
+            }
+            if let Comparison::Order { site, .. } = kind {
+                self.order_error = site;
                 return Some(false);
             }
             return None;

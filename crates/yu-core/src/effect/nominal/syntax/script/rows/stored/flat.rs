@@ -108,6 +108,7 @@ impl Interface {
             || !s.callback_sources.is_empty()
             || !s.fresh_callbacks.is_empty()
             || !s.scalar_bindings.is_empty()
+            || !s.orders.is_empty()
             || !s.arithmetic.is_empty()
             || s.higher.is_some()
             || s.constructor_demands.is_some()

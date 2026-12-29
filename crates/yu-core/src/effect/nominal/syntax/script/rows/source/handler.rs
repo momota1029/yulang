@@ -1283,11 +1283,12 @@ pub(super) fn operator(
     right: Id,
     op: Infix,
     site: u32,
-    node: Option<Node>,
+    order: Option<graph::Comparison>,
 ) -> Option<Id> {
-    let order = matches!(op, Infix::Less | Infix::Greater);
-    if order || (op == Infix::Eq && d.attached.arithmetic("eq").is_none()) {
-        Some(g.comparison(left, right, node.filter(|_| order)))
+    if let Some(order) = order {
+        Some(g.comparison(left, right, order))
+    } else if op == Infix::Eq && d.attached.arithmetic("eq").is_none() {
+        Some(g.comparison(left, right, graph::Comparison::Equality))
     } else {
         g.arithmetic(left, right, op, site)
     }
@@ -1303,7 +1304,19 @@ fn ordinary_infix(d: &Driver<'_>, g: &mut Graph) -> Option<bool> {
             call.right,
             call.op,
             call.site,
-            Some(call.node),
+            matches!(call.op, Infix::Less | Infix::Greater).then(|| {
+                let methods = d
+                    .methods
+                    .named(call.op.method().unwrap())
+                    .filter(|(owner, f)| d.shapes.contains_key(*owner) && f.visible_at(&call.node))
+                    .map(|(owner, _)| owner.clone())
+                    .collect();
+                graph::Comparison::Order {
+                    site: Some(call.node),
+                    reopened: false,
+                    methods: Some(methods),
+                }
+            }),
         )?;
         g.flow(output, call.result);
     }

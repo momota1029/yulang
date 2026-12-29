@@ -326,6 +326,22 @@ impl Graph {
         env.division_outputs(self);
         let elements = env.elements(self, &mut left, shared, keep)?;
         let arithmetic = env.arithmetic(self, &mut left)?;
+        let mut orders = Vec::new();
+        for &(a, b, ref kind) in &self.comparisons {
+            let (xs, left) = env.scalar(self, a);
+            let (ys, right) = env.scalar(self, b);
+            let Comparison::Order { methods, .. } = kind else {
+                return None;
+            };
+            if left != Bound::NEVER || xs.is_empty() || (ys.is_empty() && right == Bound::NEVER) {
+                return None;
+            }
+            orders.push(Order {
+                inputs: [xs.into_boxed_slice(), ys.into_boxed_slice()],
+                right_lower: right,
+                methods: methods.clone(),
+            });
+        }
         let displays = env.displays(self, &mut left)?;
         let mut pending = Vec::new();
         if let Some(calls) = self.result_calls.as_deref() {
@@ -493,6 +509,7 @@ impl Graph {
             elements: Requirements::All(elements),
             displays,
             arithmetic: super::operators::ordered(arithmetic)?,
+            orders,
             dispatch: None,
             forwarding: self.exported_links(root, |i| env.scalar(self, i).0),
             saved: None,

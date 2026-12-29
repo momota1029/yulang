@@ -203,7 +203,7 @@ my median_runs interpolate active (ws:array int) holes total baseline entries =
 // Compare twice each center with total mass. Using unit boundary
 // weights gives the median of integer repetitions, including the mean
 // of the two adjacent observations in a tie. Never expand the counts.
-my ordered_median interpolate (total:int) runs order =
+my ordered_median interpolate (total:int) (runs:list weighted_run) order =
     my $prior = 0
     my $right = 0
     my $value = 0
@@ -248,7 +248,7 @@ my middle_from interpolate deviation active (ws:array int) holes total =
             my center = units med
             my base = int_abs center
             // A stored value twice the center also belongs to this run.
-            my distance a e =
+            my distance a (e:weighted_point) =
                 my d = int_abs(e.x-center)
                 if d == base: a else: a+[weighted_point {pos:e.pos,x:d}]
             middle base (entries.fold [] distance)

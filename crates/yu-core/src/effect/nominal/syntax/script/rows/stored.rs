@@ -241,6 +241,7 @@ impl Store {
             // Its result is consumed in the original graph.
             if !wanted.contains(&Arc::as_ptr(s))
                 && !matches!(s.ty, Ty::Arrow(..))
+                && s.orders.is_empty()
                 && s.arithmetic.is_empty()
                 && s.elements.is_empty()
                 && s.displays.is_empty()
@@ -385,6 +386,11 @@ impl Store {
                 .iter()
                 .any(|e| e.key.as_ref().is_some_and(|k| k.declaration.is_none()))
         {
+            return None;
+        }
+        // A primitive order without a selected domain has no §7
+        // notation. Keep it in the internal scheme for later callers.
+        if !public.orders.is_empty() {
             return None;
         }
         // §7 has no notation for an unresolved ordinal. A use of a

@@ -1,6 +1,7 @@
 //! Inspect strict scalar definitions and their solved interfaces independently.
 mod code;
 pub(in super::super) mod events;
+pub(in super::super) mod orders;
 pub(in super::super) mod partial;
 mod runs;
 mod sequences;

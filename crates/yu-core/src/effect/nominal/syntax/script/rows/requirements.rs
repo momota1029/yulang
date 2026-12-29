@@ -154,6 +154,7 @@ impl Scheme {
             weak_names: Box::default(),
             displays: Vec::new(),
             arithmetic: Vec::new(),
+            orders: self.orders.clone(),
             dispatch: self.dispatch.clone(),
             forwarding: self.forwarding.clone(),
             saved: self.saved.clone(),

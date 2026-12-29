@@ -306,12 +306,22 @@ pub struct Scheme {
     elements: Requirements,
     displays: Vec<FormatRequirement>,
     arithmetic: Vec<Requirement>,
+    // ComparisonInputs.staged. Both operands have one primitive domain.
+    // Preserve all suppliers until either side selects it.
+    orders: Vec<Order>,
     dispatch: Option<Box<graph::representations::Bindings>>,
     forwarding: Option<Box<graph::representations::Links>>,
     // A value prefix can retain a strict subset of the original slots.
     saved: Option<Arc<stored::Paths>>,
     has_origins: bool,
     template: Option<Box<Template>>,
+}
+
+#[derive(Clone, Debug)]
+struct Order {
+    inputs: [Box<[Id]>; 2],
+    right_lower: Bound,
+    methods: Option<Arc<[String]>>,
 }
 
 #[derive(Debug)]
@@ -1028,6 +1038,12 @@ impl Scheme {
             instance.open_row(g, atoms, (row, row), &[], &[]);
             g.pure_rows.push(row);
         }
+        for order in &self.orders {
+            let [left, right] = &order.inputs;
+            let a = instance.join(g, left, Bound::NEVER);
+            let b = instance.join(g, right, order.right_lower);
+            g.reopen_order(a, b, site, order.methods.clone());
+        }
         for demand in &self.arithmetic {
             let carrier = instance.value(g, demand.carrier);
             g.supply(carrier, demand.lower);
@@ -1133,7 +1149,10 @@ impl Scheme {
             None => instance.open(g, &self.ty, true),
         };
         #[cfg(test)]
-        graph::source_probe::partial::opened(g, site, root);
+        {
+            graph::source_probe::partial::opened(g, site, root);
+            graph::source_probe::orders::opened(g, site, root);
+        }
         if let (Some(requests), Some(node)) = (&self.result_requirements, site) {
             for r in requests.iter() {
                 r.open(node, root, g, &mut instance);

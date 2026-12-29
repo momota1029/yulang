@@ -89,8 +89,11 @@ impl Driver<'_> {
                 .and_then(|k| self.stored.values.get(k))
                 .or_else(|| self.stored.binding(value))
                 .or_else(|| value.row_definition()?.inferred.get())?;
-            (s.stored.is_none() && s.captures.is_none() && s.arithmetic.is_empty())
-                .then(|| (Identity(s.clone()), value))
+            (s.stored.is_none()
+                && s.captures.is_none()
+                && s.orders.is_empty()
+                && s.arithmetic.is_empty())
+            .then(|| (Identity(s.clone()), value))
         };
         let (callee, value) = input(&head, true)?;
         let prefix = self.remaining_prefix(value)?;

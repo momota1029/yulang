@@ -212,6 +212,18 @@ pub(super) struct FieldUses {
     pub reads: Vec<Id>,
 }
 
+#[derive(Clone)]
+pub(super) enum Comparison {
+    Equality,
+    Order {
+        site: Option<Node>,
+        reopened: bool,
+        // Only methods visible at the written operator can override
+        // its primitive domain when a later call supplies the receiver.
+        methods: Option<Arc<[String]>>,
+    },
+}
+
 #[derive(Clone, Default)]
 pub(super) struct Graph {
     // Evaluation evidence attached to source occurrences, never ordinary
@@ -285,7 +297,7 @@ pub(super) struct Graph {
     pub(super) local_rows: Vec<(Vec<Id>, Id, Id)>,
     pub(super) pure_rows: Vec<Id>,
     probing: bool,
-    comparisons: Vec<(Id, Id, Option<Node>)>,
+    comparisons: Vec<(Id, Id, Comparison)>,
     pub order_error: Option<Node>,
     #[cfg(test)]
     pub(super) local_report: Option<Box<str>>,

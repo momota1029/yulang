@@ -2729,8 +2729,6 @@ impl<'a, 'lib> Source<'a, 'lib> {
             .named(op.method()?)
             .any(|(owner, f)| self.d.shapes.contains_key(owner) && f.visible_at(origin))
             .then(|| origin.clone());
-        let order_site =
-            (node.is_none() && matches!(op, Infix::Less | Infix::Greater)).then(|| origin.clone());
         if let Some(node) = node {
             let result = self.g.port();
             self.g.pending_infix.push(graph::InfixCall {
@@ -2745,7 +2743,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
             });
             Some(result)
         } else {
-            handler::operator(self.d, self.g, a, b, op, site, order_site)
+            let order =
+                matches!(op, Infix::Less | Infix::Greater).then(|| graph::Comparison::Order {
+                    site: Some(origin.clone()),
+                    reopened: false,
+                    methods: None,
+                });
+            handler::operator(self.d, self.g, a, b, op, site, order)
         }
     }
 

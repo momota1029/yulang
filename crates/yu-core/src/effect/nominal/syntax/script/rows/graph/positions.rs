@@ -34,6 +34,7 @@ impl Graph {
                 || s.captures.is_some()
                 || !s.elements.is_empty()
                 || !s.displays.is_empty()
+                || !s.orders.is_empty()
                 || !s.arithmetic.is_empty()
                 || !matches!(s.template.as_deref(), Some(Template::Positions(_)))
             {

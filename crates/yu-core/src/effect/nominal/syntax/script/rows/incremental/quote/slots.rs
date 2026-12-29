@@ -33,6 +33,7 @@ fn scalar(d: &Driver<'_>, position: usize, site: &Node, name: &str) -> Option<Ba
             || !s.elements.is_empty()
             || s.captures.is_some()
             || s.stored.is_some()
+            || !s.orders.is_empty()
             || !s.arithmetic.is_empty()
             || !s.displays.is_empty())
     {

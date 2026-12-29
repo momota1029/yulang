@@ -39,6 +39,7 @@ fn portable(s: &Scheme) -> bool {
         && s.callback_sources.is_empty()
         && s.fresh_callbacks.is_empty()
         && s.scalar_bindings.is_empty()
+        && s.orders.is_empty()
         && s.arithmetic.is_empty()
         && s.displays.is_empty()
         && s.elements.is_empty()
