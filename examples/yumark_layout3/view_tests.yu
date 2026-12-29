@@ -1,0 +1,158 @@
+use std::stats::numeric::root
+use std::mark::drawing::{cos_deg,sin_deg}
+mod layout3;
+use layout3::*
+mod views3;
+use views3::*
+mod lantern3;
+use lantern3::*
+
+mod test drawings:
+    my success(body:[layout_error] _) = case (layout_error::wrap body):
+        ok value -> value
+        err e -> builtin::abort e.show
+    my near(a:float,b:float) = assert (abs3(a-b) < 1.0e-7)
+    my same(a:point3,b:point3) =
+        near a.x b.x
+        near a.y b.y
+        near a.z b.z
+    my front() = success: sheet3 0 100 90 0.5
+    my side() = success: sheet3 90 34 72 2
+    my uv(u:float,v:float) = mark2 {u,v}
+    my edge(a:float,b:float,row:float) = span2 {a,b,row}
+    my cut(f,s) = trace_cut3 "ring" front() f side() s 0
+    my base() = success: cut (edge 78 154 62) (edge 27 39 65)
+    my top() = ellipse3 {center:xyz 5 1 34,rx:3,ry:4}
+    my rings cs = shell3 cs 4
+
+    my registered_origin =
+        my p = success: project_mark3 front() (xyz 0 0 0)
+        near p.u 100
+        near p.v 90
+
+    my scale_and_direction =
+        my p = success: project_mark3 side() (xyz 5 (-12) 7)
+        near p.u 28
+        near p.v 68.5
+
+    my exact =
+        my t = success: trace_mark3 "tip" front() (uv 116 62) side() (uv 33 65) 0
+        same t.point (xyz 8 (-2) 14)
+        near t.mismatch 0
+
+    my elevation_average =
+        my t = success: trace_mark3 "tip" front() (uv 116 62) side() (uv 33 66) 2
+        same t.point (xyz 8 (-2) 13)
+        near t.mismatch 2
+
+    my oblique =
+        my p = xyz (-51.5) 24.5 8
+        my a = success: sheet3 (-22.5) 513 201 0.6
+        my b = success: sheet3 114 200 51 1.3
+        my x = success: project_mark3 a p
+        my y = success: project_mark3 b p
+        same p (success: trace_mark3 "tip" a x b y 0.01).point
+        same p (success: trace_mark3 "tip" b y a x 0.01).point
+
+    my wrong_level =
+        case (layout_error::wrap: trace_mark3 "mark" front() (uv 1 62) side() (uv 3 66) 1.999):
+            err (layout_error::bad_position name) -> "mark" assert_eq name
+            _ -> assert false
+
+    my invalid_limit =
+        case (layout_error::wrap: trace_mark3 "mark" front() (uv 1 62) side() (uv 3 65) (-1)):
+            err (layout_error::bad_size name) -> "mark" assert_eq name
+            _ -> assert false
+
+    my degenerate_baseline =
+        for yaw in [0.0,180.0,0.000001,360.0]:
+            my b = success: sheet3 yaw 0 0 1
+            case (layout_error::wrap: trace_mark3 "nose" front() (uv 1 2) b (uv 3 4) 20):
+                err (layout_error::parallel name) -> "nose" assert_eq name
+                _ -> assert false
+
+    my invalid_scale =
+        for s in [0.0,-0.5]:
+            case (layout_error::wrap: sheet3 0 0 0 s):
+                err (layout_error::bad_size name) -> "sheet" assert_eq name
+                _ -> assert false
+
+    my unchecked_record =
+        my a = view3 {degrees:90, offset:20, horizon:84, scale:0}
+        case (layout_error::wrap: project_mark3 a (xyz 1 2 3)):
+            err (layout_error::bad_size _) -> assert true
+            _ -> assert false
+
+    my ellipse =
+        my c = base()
+        same c.center (xyz 8 (-2) 14)
+        near c.rx 19
+        near c.ry 12
+
+    my reject_empty_intervals =
+        for s in [edge 7 7 65,edge 7 5 65]:
+            case (layout_error::wrap: cut (edge 78 154 62) s):
+                err (layout_error::bad_size name) -> "ring" assert_eq name
+                _ -> assert false
+
+    my reject_skew_section =
+        my a = success: sheet3 41 0 0 1
+        my u = edge 1 2 5
+        case (layout_error::wrap: trace_cut3 "eye" front() u a u 1):
+            err (layout_error::bad_direction name) -> "eye" assert_eq name
+            _ -> assert false
+
+    my angular_order =
+        my bands = success: rings [top(),base()]
+        2 assert_eq (builtin::length bands)
+        4 assert_eq (builtin::length bands[1])
+        same bands[1][0] (xyz 8 (-14) 14)
+        same bands[1][1] (xyz 27 (-2) 14)
+        same bands[1][2] (xyz 8 10 14)
+        same bands[1][3] (xyz (-11) (-2) 14)
+
+    my projected_extrema =
+        my bands = success: rings [top(),base()]
+        my xy = success: bands[1].map: \p -> project_mark3 front() p
+        my yz = success: bands[1].map: \p -> project_mark3 side() p
+        near xy[3].u 78
+        near xy[1].u 154
+        near yz[0].u 27
+        near yz[2].u 39
+
+    my unordered_levels =
+        for pair in [[base(),top()],[top(),top()]]:
+            case (layout_error::wrap: rings pair):
+                err (layout_error::bad_position name) -> "shell" assert_eq name
+                _ -> assert false
+
+    my missing_ring = case (layout_error::wrap: rings [top()]):
+        err (layout_error::bad_size name) -> "shell" assert_eq name
+        _ -> assert false
+
+    my too_few_sides = case (layout_error::wrap: shell3 [top(),base()] 3):
+        err (layout_error::bad_size name) -> "shell" assert_eq name
+        _ -> assert false
+
+    my invalid_radius =
+        my bad = ellipse3 {center:xyz 0 0 0,rx:(-2),ry:3}
+        case (layout_error::wrap: rings [top(),bad]):
+            err (layout_error::bad_size name) -> "shell" assert_eq name
+            _ -> assert false
+
+    my two_profiles =
+        my a = success: lantern3 1 32
+        my b = success: lantern3 0.625 32
+        15 assert_eq (builtin::length a)
+        near (a[7][8].x-a[7][24].x) 86.4
+        near (a[7][16].y-a[7][0].y) 64
+        near (b[7][16].y-b[7][0].y) 40
+        for i in 0..<builtin::length(a):
+            for j in 0..<32:
+                near a[i][j].x b[i][j].x
+                near a[i][j].z b[i][j].z
+                near (0.625*a[i][j].y) b[i][j].y
+
+    my reject_flat_lantern = case (layout_error::wrap: lantern3 0 16):
+        err (layout_error::bad_size name) -> "row-0" assert_eq name
+        _ -> assert false

@@ -1,0 +1,113 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::drawing::*
+use std::stats::numeric::root
+mod layout3;
+use layout3::*
+mod views3;
+use views3::*
+mod lantern3;
+use lantern3::*
+
+my read(body:[layout_error] _) = case (layout_error::wrap body):
+    ok value -> value
+    err e -> builtin::abort e.show
+
+my dark = ink 56 39 65
+my pale = ink 243 236 224
+my blue = ink 28 114 131
+my red = ink 197 58 74
+my muted = ink 174 164 169
+
+my patterns = drawing 40800 14600:
+    my view(a:view3, marks:list (float,float,float), x:float, depth:float, label:str) =
+        text_at(size=1120,ink=dark,pt(x,1110),label)
+        my flat(u:float,v:float) = pt(x+107*depth*(u-a.offset)*a.scale,7780+107*(v-a.horizon)*a.scale)
+        my left = marks.map: \row ->
+            my (k,l,r) = row
+            flat l k
+        my right = (0..<builtin::length(marks)).map: \i ->
+            my (k,l,r) = marks[builtin::length(marks)-1-i]
+            flat r k
+        fill pale: polygon: left+right
+        paint pen(width=52,dark): polygon: left+right
+        paint pen(width=41,dash=140,gap=130,muted): line(pt(x,2120),pt(x,13440))
+        for row in marks:
+            my (k,l,r) = row
+            my color = if k == a.horizon: red else: blue
+            paint pen(width=44,color): line(flat l k, flat r k)
+            fill color: circle(flat l k,131)
+            fill color: circle(flat r k,131)
+    view (read: front_sheet()) face_ink 6950 1 "共通の正面図"
+    view (read: side_sheet()) side_ink 21000 1 "Ａ　横から"
+    view (read: side_sheet()) side_ink 34200 0.625 "Ｂ　奥行きを縮める"
+
+my forms = drawing 40800 20900:
+    my draw(depth:float, center:float, label:str) =
+        my grid = read: lantern3 depth 32
+        my camera = read: sheet3 45 0 0 1
+        my place(p:point3) =
+            my flat = read: project_mark3 camera p
+            my away = p.y*cos_deg(45)-p.x*sin_deg(45)
+            pt(center+138*flat.u,11750+138*(flat.v*cos_deg(22)-away*sin_deg(22)))
+        text_at(size=1120,ink=dark,pt(center,990),label)
+        for n in 0..<(builtin::length(grid)-1):
+            my i = builtin::length(grid)-2-n
+            my upper = grid[i].map place
+            my lower = grid[i+1].map place
+            for j in 0..<32:
+                my k = if j == 31: 0 else: j+1
+                my a = upper[j]
+                my b = lower[j]
+                my c = lower[k]
+                my d = upper[k]
+                if (b.x-a.x)*(d.y-a.y) < (b.y-a.y)*(d.x-a.x):
+                    my shade = if i == 0 or i == 13: dark
+                        else if j < 4: ink 255 197 137
+                        else if j < 8: ink 240 121 91
+                        else: ink 195 85 93
+                    fill shade: polygon [a,b,c,d]
+                    paint pen(width=31,dark): line(b,c)
+                    paint pen(width=29,dark): line(a,b)
+        my top = grid[0].map place
+        fill red: polygon top
+        paint pen(width=55,dark): polygon top
+    draw 1 10600 "Ａ　奥行き 64 mm"
+    draw 0.625 30900 "Ｂ　奥行き 40 mm"
+
+my alternatives = drawing 40800 10200:
+    my view(x:float, curved:bool, label:str) =
+        my project(a:float,b:float) = pt(x+118*a,4420+118*b)
+        my xy = if curved:
+            (0..<64).map: \i ->
+                my a = 360.0*i/64
+                project (43.2*cos_deg a) (32*sin_deg a)
+            else: [project (-43.2) (-32),project 43.2 (-32),project 43.2 32,project (-43.2) 32]
+        fill pale: polygon xy
+        paint pen(width=62,blue): polygon xy
+        paint pen(width=40,dash=155,gap=101,muted): line(project (-54) 0,project 54 0)
+        paint pen(width=40,dash=155,gap=101,muted): line(project 0 (-35),project 0 35)
+        for p in [project (-43.2) 0, project 43.2 0, project 0 (-32),project 0 32]:
+            fill red: circle(p,183)
+        text_at(size=996,ink=dark,pt(x,9470),label)
+    view 10600 true "Ａの中央の断面"
+    view 30900 false "同じ幅と奥行きの長方形"
+
+write_japanese(running="二つの図から立体へ", manuscript::get())
+
+...
+
+\title: 正面図が同じ二つの提灯
+
+正面と横の図で高さをそろえ、一段ずつ両端を読む。赤い線の段を正面から見ると、横幅はどちらも86.4 mmになる。横から見ると、Ａは64 mm、Ｂは40 mmある。
+
+\patterns;
+
+各段の四つの端に触れる楕円を置き、上下の同じ方向の点を結ぶ。どちらも15段、１周32点で組み立てた。下の図は、同じ角度から見下ろしたところ。
+
+\forms;
+
+二つの図から決まるのは、各段の幅と奥行きまで。例えば、楕円と長方形は正面と横に同じ幅の線を描く。角の丸みを絵から知るには、斜めからの図が役に立つ。
+
+\alternatives;
