@@ -542,18 +542,24 @@ impl Output {
         }
         if matches!(op, "xrightarrow" | "xleftarrow" | "xmapsto") {
             // Upper note first, even if both notes contain effectful holes.
+            let lower_only = second.is_some() && matches!(first, [T(t)] if t.text() == r#""""#);
             if second.is_some() {
                 self.push("<munder accentunder='false'>");
             }
-            self.push("<mover accent='false'><mo stretchy='true'>");
+            if !lower_only {
+                self.push("<mover accent='false'>");
+            }
+            self.push("<mo stretchy='true'>");
             self.push(match op {
                 "xrightarrow" => "→",
                 "xmapsto" => "↦",
                 _ => "←",
             });
             self.push("</mo>");
-            self.row(n, first)?;
-            self.push("</mover>");
+            if !lower_only {
+                self.row(n, first)?;
+                self.push("</mover>");
+            }
             if let Some(lower) = second {
                 self.row(n, lower)?;
                 self.push("</munder>");

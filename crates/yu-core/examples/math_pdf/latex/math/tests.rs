@@ -237,6 +237,11 @@ fn accents_and_notes_use_tex_argument_order() {
         .unwrap(),
         r"\xleftarrow[{b}]{a}"
     );
+    assert_eq!(
+        formula("<munder accentunder='false'><mo stretchy='true'>→</mo><mi>n</mi></munder>")
+            .unwrap(),
+        r"\xrightarrow[{n}]{}"
+    );
     let brace =
         "<munder accentunder='true'><mi>x</mi><mo class='brace' stretchy='true'>⏟</mo></munder>";
     assert_eq!(

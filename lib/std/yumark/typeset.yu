@@ -697,7 +697,7 @@ my wide_arrow(f: metrics, size, mark, top: box, bottom: box) = {
 my math_arrow(f: metrics, size, mark, top: box, bottom: box) = {
     my need = maximum size: maximum top.width bottom.width + scaled size 600
     my arrow = recenter(metric f size 0, wide f size mark need)
-    my upper = annotated(arrow, top, metric f size 29, true)
+    my upper = if top.id < 0: arrow else: annotated(arrow, top, metric f size 29, true)
     if bottom.id < 0: upper else: annotated(upper, bottom, metric f size 31, false)
 }
 
@@ -1337,7 +1337,8 @@ my finish(f: metrics, p: frame) = {
     else if b.id < 0 and (p.tag == "mi" or p.tag == "mn" or p.tag == "mo" or p.tag == "mtext"): a
     else:
         my size = em_at f p.level
-        if is_arrow p: wide_arrow f size p.mark a b
+        if is_arrow p and p.tag == "munder" and b.id < 0: wide_arrow f size p.mark empty a
+        else if is_arrow p: wide_arrow f size p.mark a b
         else: finish_annotation f p size a b
 }
 my overprint(p: frame, size, a: box, b: box) =
@@ -1618,7 +1619,7 @@ my add_child(f: metrics, parent: frame, p: frame, tall) =
         push(f, start parent.tag parent.level parent.tight, body, kind)
     else: add_script_or_atom f parent p
 my reduce_frame(f: metrics, parent: frame, p: frame, cells: list int, tall) = {
-    if parent.mark == "note" and parent.a.id < 0 and parent.tag == "mover" and p.tag == "mo" and p.a.id < 0:
+    if parent.mark == "note" and parent.a.id < 0 and is_annotation parent and p.tag == "mo" and p.a.id < 0:
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
     else if parent.tag == "munder" and parent.mark == "note" and parent.a.id < 0 and is_arrow p:
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
@@ -2006,7 +2007,7 @@ my expects_accent(p: frame) = is_annotation p and not (has_note p) and p.a.id > 
 // A combining accent and the preceding '>' form one grapheme.
 // Match the complete token instead of splitting that grapheme.
 my open_child(f: metrics, p: frame, word: str, heavy) =
-    if p.tag == "mover" and p.mark == "note" and p.a.id < 0 and (word == "mo stretchy='true'>→" or word == "mo stretchy='true'>←" or word == "mo stretchy='true'>↦"):
+    if is_annotation p and p.mark == "note" and p.a.id < 0 and (word == "mo stretchy='true'>→" or word == "mo stretchy='true'>←" or word == "mo stretchy='true'>↦"):
         my mark = if word == "mo stretchy='true'>→": "→" else if word == "mo stretchy='true'>↦": "↦" else: "←"
         frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}
     else if expects_accent p:
@@ -3507,7 +3508,8 @@ struct aligned {left:box,right:box,gap:int}
 my cell_gap(s: str) = {
     my (found,before,tail) = builtin::str_partition s "<mo>"
     my (arrow,prefix,_) = builtin::str_partition s "<mover accent='false'><mo stretchy='true'>"
-    if arrow and (prefix == "<mrow>" or prefix == "<mrow><munder accentunder='false'>"): atom_gap 0 "ord" "rel"
+    if s.starts_with "<mrow><munder accentunder='false'><mo stretchy='true'>": atom_gap 0 "ord" "rel"
+    else if arrow and (prefix == "<mrow>" or prefix == "<mrow><munder accentunder='false'>"): atom_gap 0 "ord" "rel"
     else if found and (before == "" or before == "<mrow>"):
         my (_,op,_) = builtin::str_partition tail "</mo>"
         atom_gap 0 "ord": atom_class:operator_glyph op

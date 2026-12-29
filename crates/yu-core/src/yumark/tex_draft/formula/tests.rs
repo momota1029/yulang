@@ -105,6 +105,8 @@ fn double_bars_letters_and_arrow_labels_keep_their_roles() {
         (r"a\|f(x)\|^2", "a lr(|| f(x) ||)^2"),
         (r"\xrightarrow P0", "xrightarrow(P)0"),
         (r"Q\xrightarrow[i]\mu P", "Q xrightarrow(μ,i)P"),
+        (r"Q\xrightarrow[i]{}P", r#"Q xrightarrow("",i)P"#),
+        (r"Q\xleftarrow[j] { }P", r#"Q xleftarrow("",j)P"#),
         (r"\Bbbk\gets A\rightrightarrows B", "bb(k)←A⇉B"),
         (r"x\not\Rightarrow y", "x⇏y"),
         ("L²+λ₀−α²³≤∞", "L^2+λ_0-α^23≤∞"),

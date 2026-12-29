@@ -1096,6 +1096,50 @@ The final line is unchanged.
             raise ValueError(returned)
 
 
+def check_lower_arrows(root, yulang):
+    # An empty upper label does not turn a variable arrow into a fixed one.
+    tex = r"""\documentclass[11pt]{amsart}
+\usepackage{mathtools}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+For a positive integer $n$, the two statements $A_n\xrightarrow[n\to\infty]{} A$ and $A_n\xrightarrow[n\to\infty]{\triangle}A$ need not be equivalent.
+\[
+X \xrightarrow[i]{} Y \xleftarrow[n\to\infty]{} Z,\qquad U \xrightarrow[f]{g} V \xleftarrow{h} W.
+\]
+The lower limit also belongs to the arrow when it begins a cell.
+\begin{align*}
+A_n &\xrightarrow[n\to\infty]{} A,\\
+B_n &\xleftarrow[n\to\infty]{} B.
+\end{align*}
+The final line is unchanged.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(size=11, manuscript::get())
+
+...
+
+For a positive integer $ n $, the two statements $ A_n xrightarrow("",n → ∞) A $ and $ A_n xrightarrow(△,n → ∞) A $ need not be equivalent.
+
+$$ X xrightarrow("",i) Y xleftarrow("",n → ∞) Z,wide U xrightarrow(g,f) V xleftarrow(h) W. $$
+
+The lower limit also belongs to the arrow when it begins a cell.
+
+$$
+    A_n & xrightarrow("",n → ∞) A, \
+    B_n & xleftarrow("",n → ∞) B.
+$$
+
+The final line is unchanged.
+"""
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 155)
+    if returned.count(r"\xrightarrow[") != 5 or r"\underset" in returned:
+        raise ValueError(returned)
+
+
 def check_display_policy(root, yulang):
     # The first equation overflows by 2.15pt after shrinking both
     # medium spaces in each (x +/- b), including inside scripted pairs.
@@ -1659,7 +1703,8 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             check(Path(tmp), Path(path).resolve(), 181, sections=True, custom=custom)
     if args.optical:
-        for case in (check_starred_labels, check_display_policy, check_array_styles, check_inline_fences, check_heading_list):
+        for case in (check_starred_labels, check_display_policy, check_array_styles,
+                     check_inline_fences, check_heading_list, check_lower_arrows):
             with tempfile.TemporaryDirectory() as tmp:
                 case(Path(tmp), Path(path).resolve())
         for forbid in (False, True):

@@ -265,7 +265,18 @@ impl Formula<'_, '_> {
         } else {
             None
         };
-        self.argument(depth + 1, false, &format!("\\{name}"))?;
+        // \xrightarrow[n\to\infty]{} still stretches to fit the lower
+        // label. Quote its empty upper argument explicitly in Yumark.
+        self.space();
+        if lower.is_some()
+            && let Some(rest) = self.rest().strip_prefix('{')
+            && let Some(tail) = rest.trim_start().strip_prefix('}')
+        {
+            self.at = self.s.len() - tail.len();
+            self.emit(r#""""#);
+        } else {
+            self.argument(depth + 1, false, &format!("\\{name}"))?;
+        }
         if let Some((start, range, text)) = lower {
             if !range.is_empty() && self.out.uses.len() > range.end {
                 // Two macro call sequences must stay in source order for

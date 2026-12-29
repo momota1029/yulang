@@ -47,6 +47,8 @@ pub(super) fn typeset(node: Element<'_>, parts: &[Element<'_>]) -> Tex {
                     render(upper[1])?
                 ));
             }
+        } else if under && let Some(arrow) = arrow(base) {
+            return Ok(format!("\\{arrow}[{{{}}}]{{}}", render(note)?));
         } else if !under && let Some(arrow) = arrow(base) {
             return Ok(format!("\\{arrow}{{{}}}", render(note)?));
         }
