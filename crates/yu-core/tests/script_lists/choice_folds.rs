@@ -232,3 +232,81 @@ fn the_back_edge_cannot_hide_a_fixed_sequence_conflict() {
         );
     }
 }
+
+#[test]
+fn mapping_a_choice_keeps_the_callback_order_and_runs_no_probe() {
+    check_fold(
+        r"pub f(xs:list int)=
+    my $n=0
+    my step i={&n=$n*10+i; if i==1: (i,2) else: (i,4,5)}
+    my r=xs.map step
+    ($n,r)",
+        "list int -> (int, list ((int, int) | (int, int, int)))",
+        "(f [],f [1,2,3],f [2,1])",
+        "((0, []), (123, [(1, 2), (2, 4, 5), (3, 4, 5)]), (21, [(2, 4, 5), (1, 2)]))",
+    );
+    check_fold(
+        r"pub f(xs:list int)=xs.fold [] (\a i -> a + [if i==1: (i,2) else: (i,4,5)])",
+        "list int -> list ((int, int) | (int, int, int))",
+        "(f [],f [1,2,3])",
+        "([], [(1, 2), (2, 4, 5), (3, 4, 5)])",
+    );
+}
+
+#[test]
+fn a_mapped_option_can_change_tuple_width_without_boxing_its_sibling() {
+    let body = "if b: ({a:just (i,2),n:i}) else: ({a:just (i,4,5),n:i})";
+    for declaration in [
+        format!("my pick i={body}"),
+        format!(r"my pick=(\i -> {body})"),
+    ] {
+        let src = format!("pub f(b:bool) xs=\n    {declaration}\n    xs.map pick");
+        check_fold(
+            &src,
+            "bool -> 'a -> list {a: opt (('b, int, int) | ('b, int)), n: 'b} where 'a: Fold(item = 'b)",
+            r"my u=f false [1,2]
+my v=f true [(1,2),(3,4)]
+(u.map (\r -> r.n+1),v.map (\r -> r.n.0),u[1].a,v[1].a)",
+            "([2, 3], [1, 3], opt::just (2, 4, 5), opt::just ((3, 4), 2))",
+        );
+        let bad = format!(
+            r"{src}
+my z=f true [1,2]
+case z[0].a:
+    just p -> p.0
+    none -> 0"
+        );
+        assert_eq!(
+            compile(&bad).err().expect(&bad).cause,
+            Cause::InconsistentTypes
+        );
+    }
+}
+
+#[test]
+fn a_tagged_inner_array_is_selected_before_repacking_its_elements() {
+    let src = r"pub f(b:bool) xs=xs.map (\i -> if b: [[(i,2)]] else: [[(i,4,5)]])";
+    check_fold(
+        src,
+        "bool -> 'a -> list (array (array (('b, int) | ('b, int, int)))) where 'a: Fold(item = 'b)",
+        "(f true [1],f false [2,3])",
+        "([[[(1, 2)]]], [[[(2, 4, 5)]], [[(3, 4, 5)]]])",
+    );
+    let bad = format!("{src}\nmy z=f true [1,2]\nz[0][0][0].0");
+    assert_eq!(
+        compile(&bad).err().expect(&bad).cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn a_tag_on_the_mapped_payload_does_not_relax_an_inner_list_interval() {
+    let bad = r#"pub f(b:bool)(x:list int)(y:list str)(xs:list int)=
+    my pick i=if b: ({a:just (i,2),n:x}) else: ({a:just (i,4,5),n:y})
+    xs.map pick
+f true [1] ["s"] [0]"#;
+    assert_eq!(
+        compile(bad).err().expect(bad).cause,
+        Cause::InconsistentTypes
+    );
+}

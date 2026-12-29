@@ -56,19 +56,30 @@ pub(super) use graph::{ColumnPlan, PortableColumns};
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum AnyPosition {
     Item,
-    Alternatives(Rc<[ItemCenter]>),
+    // A mapper may have a known choice of layouts and an open
+    // payload type. Only a closed choice can reopen a type center.
+    Alternatives(Option<Rc<[ItemCenter]>>),
     OptionPayload {
         owner: usize,
         payload: Rc<Self>,
     },
     ProductFields {
         paths: Rc<[AnyPath]>,
-        center: Option<Rc<ItemCenter>>,
+        layout: ProductLayout,
     },
     ListElement {
         kind: Container,
         element: Rc<Self>,
     },
+}
+
+// A known arrangement of slots may still contain uninstantiated
+// mapper inputs. Only a solved layout can be used as type evidence.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum ProductLayout {
+    Solved(Rc<ItemCenter>),
+    Open(Rc<ItemCenter<lists::RowShape>>),
+    Unknown,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -86,7 +97,7 @@ impl AnyPosition {
         matches!(
             self,
             Self::ProductFields {
-                center: Some(_),
+                layout: ProductLayout::Solved(_),
                 ..
             }
         ) && matches!(plan, Self::ProductFields { paths, .. }
@@ -99,9 +110,10 @@ impl AnyPosition {
 
     pub(super) fn closed(&self) -> bool {
         match self {
-            Self::Item | Self::Alternatives(_) => true,
+            Self::Item => true,
+            Self::Alternatives(parts) => parts.is_some(),
             Self::OptionPayload { payload, .. } => payload.closed(),
-            Self::ProductFields { center, .. } => center.is_some(),
+            Self::ProductFields { layout, .. } => matches!(layout, ProductLayout::Solved(_)),
             Self::ListElement { element, .. } => element.closed(),
         }
     }
@@ -111,13 +123,21 @@ impl AnyPosition {
 // declaration graphs. Never retain a graph port or reopen a weak
 // variable as a fresh type at every write.
 #[derive(Clone, PartialEq, Eq)]
-pub(super) enum ItemCenter {
+pub(super) enum ItemCenter<L = Bound> {
     Any,
     Union(Rc<[Self]>),
     Opt(usize, Rc<Self>),
-    Fixed(Bound),
+    Fixed(L),
     List(Container, Rc<Self>),
     Product(Product<Self>, std::collections::BTreeSet<Field>),
+}
+
+// Layouts and solved bounds share a tree, but a layout can never
+// supply a type to bind_item. This holds at nested list boundaries too.
+pub(super) trait ItemLeaf: Sized {
+    fn shape(&self) -> Option<lists::RowShape>;
+    fn opaque(parts: Option<&Rc<[ItemCenter<Self>]>>) -> AnyPosition;
+    fn product(center: Rc<ItemCenter<Self>>) -> ProductLayout;
 }
 
 // Site decisions of the source solver. They belong to this image's
@@ -1375,6 +1395,17 @@ impl Instance<'_> {
                 {
                     self.reference_writes(g, write, read);
                 }
+                // A positive just contributes a payload lower bound,
+                // just like its source constructor. A sibling just
+                // may supply a product of a different width.
+                let value =
+                    if pos && g.option_head(head) && matches!(item.as_ref(), Ty::Product(..)) {
+                        let payload = g.port();
+                        g.alternative(value, payload);
+                        payload
+                    } else {
+                        value
+                    };
                 g.variant(head.clone(), value, pos)
             }
             Ty::List(i, item, upper, kind) => {
@@ -1478,6 +1509,11 @@ impl Instance<'_> {
             }
             Ty::Union(parts) => {
                 let result = g.port();
+                // Opening the alternatives of a published scheme
+                // must also restore their common join site.
+                if pos && parts.len() > 1 {
+                    g.note_branch_join(result);
+                }
                 for part in parts {
                     let lower = self.open(g, part, true);
                     if matches!(part, Ty::List(..) | Ty::Product(..)) {

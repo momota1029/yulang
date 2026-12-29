@@ -326,6 +326,9 @@ impl Source<'_, '_> {
                     scope.template(scheme, bindings::values::value_prefix(&f.params));
                 template.lambda_value = !f.params.is_empty();
                 let port = template.capture_port(self.g);
+                if let [Param::Pattern { node, .. }] = f.params.as_slice() {
+                    self.g.captured_reply(node, port);
+                }
                 self.g.locals.insert(port, Rc::new(template));
                 env.insert(name.clone(), port);
                 if self.d.selections.is_some()

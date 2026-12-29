@@ -164,13 +164,38 @@ impl Graph {
     // Retain the function parameters feeding these occurrences, but do
     // not publish unrelated obligations as part of a member's type.
     pub(in super::super) fn selection_types(&self, ports: &[Id]) -> Option<Vec<Ty>> {
+        let env = self.selection_boundary(ports, None)?;
+        Some(ports.iter().map(|&id| env.read(self, id, true)).collect())
+    }
+
+    // A closure-local free parameter may occur only in the result
+    // of a mapper, not on any exported arrow. Keep its dependency
+    // across calls without generalizing a concrete item again.
+    pub(super) fn selection_reply(&self, input: Id, output: Id) -> Option<(Ty, Option<Id>)> {
+        let free = self.leaf(input) && self.receiver_bound(self.value_root(input)) == Bound::NEVER;
+        let env = self.selection_boundary(&[output], free.then_some(input))?;
+        let variable = if free && let Ty::Input(i, _) = env.read(self, input, false) {
+            Some(i)
+        } else {
+            None
+        };
+        Some((env.read(self, output, true), variable))
+    }
+
+    fn selection_boundary(&self, ports: &[Id], input: Option<Id>) -> Option<Boundary> {
         let mut env = Boundary::default();
         let mut left = self.projection_budget();
-        for &root in self.members.iter().chain(ports) {
+        for &root in &self.members {
             env.scan(self, root, true, &mut left, 0)?;
         }
+        if let Some(input) = input {
+            env.scan(self, input, false, &mut left, 0)?;
+        }
+        for &port in ports {
+            env.scan(self, port, true, &mut left, 0)?;
+        }
         env.correlate(self);
-        Some(ports.iter().map(|&id| env.read(self, id, true)).collect())
+        Some(env)
     }
 
     pub(in super::super) fn argument_demand(&self, port: Id) -> Option<Ty> {

@@ -438,7 +438,7 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<usize> {
         if let rows::AnyPosition::ProductFields {
-            center: Some(center),
+            layout: rows::ProductLayout::Solved(center),
             ..
         } = top
         {

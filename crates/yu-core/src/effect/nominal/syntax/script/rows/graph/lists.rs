@@ -116,37 +116,80 @@ impl ItemCenter {
         input: Option<(Id, &AnyPosition)>,
         option: Option<usize>,
     ) -> Option<Self> {
+        Self::layout(ty, option, false, &|vars, b| {
+            if let Some((id, position)) = input
+                && b == Bound::NEVER
+                && vars == [id]
+            {
+                return position.center();
+            }
+            (vars.is_empty() && b != Bound::NEVER).then_some(Self::Fixed(b))
+        })
+    }
+}
+
+impl ItemLeaf for Bound {
+    fn shape(&self) -> Option<RowShape> {
+        match *self {
+            Bound::UNIT => Some(RowShape::Unit),
+            b if !b.unit && !b.range => Some(RowShape::Leaf),
+            _ => None,
+        }
+    }
+    fn opaque(parts: Option<&Rc<[ItemCenter]>>) -> AnyPosition {
+        match parts {
+            Some(parts) => AnyPosition::Alternatives(Some(parts.clone())),
+            None => AnyPosition::Item,
+        }
+    }
+    fn product(center: Rc<ItemCenter>) -> ProductLayout {
+        ProductLayout::Solved(center)
+    }
+}
+
+impl ItemLeaf for RowShape {
+    fn shape(&self) -> Option<RowShape> {
+        Some(self.clone())
+    }
+    fn opaque(_: Option<&Rc<[ItemCenter<Self>]>>) -> AnyPosition {
+        AnyPosition::Alternatives(None)
+    }
+    fn product(center: Rc<ItemCenter<Self>>) -> ProductLayout {
+        ProductLayout::Open(center)
+    }
+}
+
+impl<L: ItemLeaf> ItemCenter<L> {
+    pub(super) fn layout(
+        ty: &Ty,
+        option: Option<usize>,
+        open: bool,
+        output: &impl Fn(&[Id], Bound) -> Option<Self>,
+    ) -> Option<Self> {
+        let read = |ty: &Ty| Self::layout(ty, option, open, output);
         match ty {
             Ty::Top => Some(Self::Any),
+            Ty::Union(_) if open => Some(Self::Any),
             Ty::Union(members) => Some(Self::Union(
-                members
-                    .iter()
-                    .map(|ty| Self::read(ty, input, option))
-                    .collect::<Option<_>>()?,
+                members.iter().map(read).collect::<Option<_>>()?,
             )),
             Ty::Enum(head, item)
                 if let Nominal::Enum(id) = head.owner
                     && option == Some(id) =>
             {
-                Some(Self::Opt(id, Rc::new(Self::read(item, input, option)?)))
+                Some(Self::Opt(id, Rc::new(read(item)?)))
             }
-            Ty::Output(vars, Bound::NEVER)
-                if let Some((id, position)) = input
-                    && vars.as_slice() == [id] =>
-            {
-                position.center()
-            }
+            Ty::Output(vars, b) => output(vars, *b),
             // The literal head is an array lower bound. Retain that
             // direction without introducing a new array requirement.
             Ty::List(_, item, _, ListHead::Known(kind, _)) if !kind.numeric() => {
-                Some(Self::List(*kind, Rc::new(Self::read(item, input, option)?)))
+                Some(Self::List(*kind, Rc::new(read(item)?)))
             }
-            Ty::Output(vars, b) if vars.is_empty() && *b != Bound::NEVER => Some(Self::Fixed(*b)),
             Ty::Product(fields, layout) if !layout.open && layout.spread.is_none() => {
                 Some(Self::Product(
                     fields
                         .iter()
-                        .map(|(k, v)| Some((k.clone(), Self::read(v, input, option)?)))
+                        .map(|(k, v)| Some((k.clone(), read(v)?)))
                         .collect::<Option<_>>()?,
                     layout.optional.clone(),
                 ))
@@ -166,14 +209,14 @@ impl ItemCenter {
         self.collect_fields(&mut Vec::new(), &mut paths);
         (!paths.is_empty()).then(|| AnyPosition::ProductFields {
             paths: paths.into(),
-            center: Some(self.clone()),
+            layout: L::product(self.clone()),
         })
     }
 
     fn field_position(&self) -> Option<AnyPosition> {
         match self {
-            Self::Any => Some(AnyPosition::Item),
-            Self::Union(parts) => Some(AnyPosition::Alternatives(parts.clone())),
+            Self::Any => Some(L::opaque(None)),
+            Self::Union(parts) => Some(L::opaque(Some(parts))),
             Self::Opt(owner, item) => Some(AnyPosition::OptionPayload {
                 owner: *owner,
                 payload: Rc::new(item.position()?),
@@ -205,9 +248,7 @@ impl ItemCenter {
         Some(match self {
             Self::Any | Self::Union(_) => return None,
             Self::Opt(_, item) => RowShape::Opt(Rc::new(item.column_shape()?)),
-            Self::Fixed(Bound::UNIT) => RowShape::Unit,
-            Self::Fixed(b) if !b.unit && !b.range => RowShape::Leaf,
-            Self::Fixed(_) => return None,
+            Self::Fixed(b) => b.shape()?,
             Self::List(_, item) => RowShape::List(Rc::new(item.column_shape()?)),
             Self::Product(fields, _) if product::tuple(fields) => RowShape::Tuple(
                 fields
@@ -235,7 +276,8 @@ impl ItemCenter {
             ),
         })
     }
-
+}
+impl ItemCenter {
     pub(in super::super) fn bind(&self, g: &mut Graph) -> Id {
         self.bind_at(g, false)
     }
@@ -301,11 +343,15 @@ impl AnyPosition {
     pub(in super::super::super) fn center(&self) -> Option<ItemCenter> {
         Some(match self {
             Self::Item => ItemCenter::Any,
-            Self::Alternatives(parts) => ItemCenter::Union(parts.clone()),
+            Self::Alternatives(parts) => ItemCenter::Union(parts.clone()?),
             Self::OptionPayload { owner, payload } => {
                 ItemCenter::Opt(*owner, Rc::new(payload.center()?))
             }
-            Self::ProductFields { center, .. } => center.as_deref()?.clone(),
+            Self::ProductFields {
+                layout: ProductLayout::Solved(center),
+                ..
+            } => center.as_ref().clone(),
+            Self::ProductFields { .. } => return None,
             Self::ListElement { kind, element } => {
                 ItemCenter::List(*kind, Rc::new(element.center()?))
             }
@@ -316,7 +362,11 @@ impl AnyPosition {
         Some(match self {
             Self::Item => ItemCenter::Any.bind(g),
             Self::Alternatives(_) | Self::OptionPayload { .. } => self.center()?.bind_at(g, true),
-            Self::ProductFields { center, .. } => center.as_ref()?.bind_at(g, true),
+            Self::ProductFields {
+                layout: ProductLayout::Solved(center),
+                ..
+            } => center.bind_at(g, true),
+            Self::ProductFields { .. } => return None,
             Self::ListElement { kind, element } => {
                 let inner = element.bind_item(g)?;
                 g.sequence(inner, true, *kind)
@@ -762,7 +812,7 @@ impl Graph {
         }
         Some(AnyPosition::ProductFields {
             paths: paths.into(),
-            center: None,
+            layout: ProductLayout::Unknown,
         })
     }
 

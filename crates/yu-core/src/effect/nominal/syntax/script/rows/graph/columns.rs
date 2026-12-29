@@ -10,6 +10,7 @@ pub(in super::super::super) enum ColumnPlan {
     Fixed(RowShape),
     Scalar(Bound),
     Dynamic(AnyPosition),
+    Mapper(Rc<Mapper>),
     // A polymorphic step joins multiple inputs at an unknown layout.
     JoinedInputs,
     Open,
@@ -58,7 +59,54 @@ fn joined_inputs(ty: &Ty) -> bool {
     }
 }
 
+fn choice_in(ty: &Ty) -> bool {
+    match ty {
+        Ty::Union(_) => true,
+        Ty::Product(fields, _) => fields.values().any(choice_in),
+        Ty::Enum(_, item) | Ty::List(_, item, ..) => choice_in(item),
+        _ => false,
+    }
+}
+
+pub(in super::super::super) struct Mapper {
+    ty: Ty,
+    input: Option<Id>,
+    option: Option<usize>,
+}
+
 impl AnyPosition {
+    fn mapper(
+        ty: &Ty,
+        input: Option<Id>,
+        item: Option<&Self>,
+        shape: Option<&RowShape>,
+        option: Option<usize>,
+    ) -> Option<Self> {
+        if let Some(center) = ItemCenter::read(ty, input.zip(item), option) {
+            return Rc::new(center).position();
+        }
+        if !choice_in(ty) {
+            return None;
+        }
+        // MappedChoice.observe_map. At an open choice a tag carries
+        // the entire alternative. Preserve the surrounding slots, and
+        // substitute the actual columns only at exact item occurrences.
+        let layout = ItemCenter::<RowShape>::layout(ty, option, true, &|vars, b| {
+            if vars.is_empty() && b != Bound::NEVER {
+                return b.shape().map(ItemCenter::Fixed);
+            }
+            if let Some(id) = input
+                && vars == [id]
+                && b == Bound::NEVER
+                && let Some(row) = shape
+            {
+                return Some(ItemCenter::Fixed(row.clone()));
+            }
+            Some(ItemCenter::Any)
+        })?;
+        Rc::new(layout).position()
+    }
+
     fn fold_slots(&self) -> bool {
         match self {
             Self::Alternatives(_) => true,
@@ -87,6 +135,7 @@ impl ColumnPlan {
     pub fn list_position(
         &self,
         item: Option<&AnyPosition>,
+        shape: Option<&RowShape>,
         reply: impl Fn(&str) -> Option<AnyPosition>,
     ) -> Option<AnyPosition> {
         let Self::List(_, row) = self else {
@@ -94,13 +143,18 @@ impl ColumnPlan {
         };
         match &**row {
             Self::Source(Origin::Reply(name)) => reply(name),
-            plan => plan.reply_position(item),
+            plan => plan.reply_position(item, shape),
         }
     }
 
-    pub fn reply_position(&self, item: Option<&AnyPosition>) -> Option<AnyPosition> {
+    pub fn reply_position(
+        &self,
+        item: Option<&AnyPosition>,
+        shape: Option<&RowShape>,
+    ) -> Option<AnyPosition> {
         match self {
             Self::Dynamic(top) => Some(top.clone()),
+            Self::Mapper(m) => AnyPosition::mapper(&m.ty, m.input, item, shape, m.option),
             Self::Source(Origin::Item) => item.cloned(),
             Self::List(..) | Self::Tuple(_) | Self::Record(_) => {
                 Rc::new(self.specialize(item?)?).position()
@@ -207,7 +261,7 @@ impl ColumnPlan {
                 *open = true;
                 RowShape::Leaf
             }),
-            Self::Dynamic(_) | Self::JoinedInputs | Self::Open => {
+            Self::Dynamic(_) | Self::Mapper(_) | Self::JoinedInputs | Self::Open => {
                 *open = true;
                 RowShape::Leaf
             }
@@ -360,6 +414,7 @@ enum Target {
     Tree,
     Cell,
     Reply,
+    Captured,
 }
 
 #[derive(Clone)]
@@ -376,7 +431,7 @@ impl Site {
     // accumulator. Neither an ordinary empty literal nor a cell is a step.
     fn step_item(&self, g: &Graph) -> Option<Id> {
         match self.target {
-            Target::Reply => Some(self.input),
+            Target::Reply | Target::Captured => Some(self.input),
             Target::Value if self.item.is_some() => g.lists.get(&self.input).copied(),
             _ => None,
         }
@@ -406,6 +461,20 @@ impl Graph {
             bindings,
             target: Target::Value,
         });
+    }
+
+    // A local closure can have a solved reply without an exported
+    // scheme. Retain just its mapped choice at the definition site.
+    pub(in super::super) fn captured_reply(&mut self, node: &Node, function: Id) {
+        if let Some(arrow) = self.ports[function].arrow {
+            self.column_sites.push(Site {
+                node: node.clone(),
+                input: arrow.output,
+                item: Some(arrow.input),
+                bindings: None,
+                target: Target::Captured,
+            });
+        }
     }
 
     // The last two arguments of a step are the accumulator and
@@ -572,7 +641,7 @@ impl Graph {
         } else {
             PortSet::default()
         };
-        let mut closed = PortMap::default();
+        let mut replies = rustc_hash::FxHashMap::default();
         let mut accumulators = PortMap::default();
         let edges = std::cell::OnceCell::new();
         for node in sites.into_iter().chain(cells) {
@@ -596,7 +665,7 @@ impl Graph {
                 self.column_plans.push((site, plan));
                 continue;
             }
-            if target != Target::Reply
+            if !matches!(target, Target::Reply | Target::Captured)
                 && !self.lists.contains_key(&id)
                 && !self.products.contains_key(&id)
             {
@@ -607,29 +676,52 @@ impl Graph {
             // list or an option, even when no field was declared any.
             let position = projection.and_then(|port| {
                 if self.ports[port].top {
-                    return Some(AnyPosition::Item);
+                    return Some(ColumnPlan::Dynamic(AnyPosition::Item));
                 }
-                if !dynamic.contains(&port)
-                    && (self.product_bounds.is_empty()
-                        || !self.projects_top(port) && !self.lists.contains_key(&port))
-                {
+                if !dynamic.contains(&port) && self.product_bounds.is_empty() {
                     return None;
                 }
-                closed
-                    .entry(port)
-                    .or_insert_with(|| self.item_center(port)?.position())
+                replies
+                    .entry((port, item))
+                    .or_insert_with(|| {
+                        // An alias of a whole choice has no product
+                        // head. Only the incoming value edges can
+                        // contribute alternatives at such a leaf.
+                        if !self.projects_top(port) && !self.lists.contains_key(&port) {
+                            let mut choice = false;
+                            self.receiver_evidence(self.value_root(port), |k| {
+                                choice |= self.product_bounds.contains_key(&k)
+                            });
+                            if !choice {
+                                return None;
+                            }
+                        }
+                        let (ty, input) = self.selection_reply(item?, port)?;
+                        if let Some(center) = ItemCenter::read(&ty, None, self.option_owner) {
+                            return Some(ColumnPlan::Dynamic(Rc::new(center).position()?));
+                        }
+                        choice_in(&ty).then(|| {
+                            ColumnPlan::Mapper(Rc::new(Mapper {
+                                ty,
+                                input,
+                                option: self.option_owner,
+                            }))
+                        })
+                    })
                     .clone()
             });
-            if let Some(position) = position {
-                let plan = ColumnPlan::Dynamic(position);
+            if let Some(plan) = position {
                 self.column_plans.push((
                     site,
-                    if target == Target::Reply {
+                    if matches!(target, Target::Reply | Target::Captured) {
                         plan
                     } else {
                         ColumnPlan::List(self.family(id), Rc::new(plan))
                     },
                 ));
+                continue;
+            }
+            if target == Target::Captured {
                 continue;
             }
             let mut inputs = Inputs {
@@ -775,6 +867,7 @@ impl Scheme {
         &self,
         arity: usize,
         item: Option<&AnyPosition>,
+        shape: Option<&RowShape>,
         option: Option<usize>,
     ) -> Option<AnyPosition> {
         let mut ty = &self.ty;
@@ -787,10 +880,10 @@ impl Scheme {
             ty = out;
         }
         let input = match last {
-            Some(Ty::Input(id, _)) => item.map(|position| (*id, position)),
+            Some(Ty::Input(id, _)) => Some(*id),
             _ => None,
         };
-        Rc::new(ItemCenter::read(ty, input, option)?).position()
+        AnyPosition::mapper(ty, input, item, shape, option)
     }
 
     pub(in super::super::super) fn callback_row(

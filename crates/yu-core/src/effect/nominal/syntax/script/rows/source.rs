@@ -2217,7 +2217,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
                         .map(|n| n.kind())
                         .eq([K::IdentifierPattern])
                 {
-                    template.capture_port(s.g)
+                    let port = template.capture_port(s.g);
+                    if let Some(node) = &bare
+                        && node.kind() == K::LambdaExpression
+                        && lambda::parameters(node).count() == 1
+                    {
+                        s.g.captured_reply(node, port);
+                    }
+                    port
                 } else {
                     template.instantiate(s.g)
                 };

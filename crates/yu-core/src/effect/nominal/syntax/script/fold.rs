@@ -29,26 +29,49 @@ fn domain(function: &Data) -> Option<(&Node, Option<&Env>)> {
     }
 }
 
+fn item_columns(source: &Data) -> Option<&lists::RowShape> {
+    match source {
+        Data::Range(_) | Data::Sequence(_) => Some(&lists::RowShape::Leaf),
+        Data::Columns(cols) => Some(&cols.shape),
+        _ => None,
+    }
+}
+
 impl Driver<'_> {
     fn callback_position(
         &self,
         f: &Data,
         item: Option<&rows::AnyPosition>,
+        shape: Option<&lists::RowShape>,
     ) -> Option<rows::AnyPosition> {
         match f {
             Data::Callback(c) if self.converted_output(c).is_none() => {
-                self.callback_position(&c.callee, item)
+                self.callback_position(&c.callee, item, shape)
             }
-            Data::Restricted(_, f) => self.callback_position(f, item),
-            Data::Lambda(_, n, 0) => self.decisions.column_plans.get(n)?.reply_position(item),
+            Data::Restricted(_, f) => self.callback_position(f, item, shape),
+            Data::Lambda(_, n, 0) => self
+                .decisions
+                .column_plans
+                .get(n)?
+                .reply_position(item, shape),
             _ => {
                 let (def, start) = f.definition()?;
                 if def.params.len() != start + 1 || def.receiver.is_some() {
                     return None;
                 }
+                if let [bindings::Param::Pattern { node, .. }] = def.params.as_slice()
+                    && let Some(position) = self
+                        .decisions
+                        .column_plans
+                        .get(node)
+                        .and_then(|plan| plan.reply_position(item, shape))
+                {
+                    return Some(position);
+                }
                 def.inferred.get()?.callback_position(
                     def.params.len(),
                     item,
+                    shape,
                     self.attached.option_owner,
                 )
             }
@@ -77,13 +100,14 @@ impl Driver<'_> {
         let item = source
             .list_position()
             .or(packed.then_some(&rows::AnyPosition::Item));
+        let shape = item_columns(source);
         let mut open_run = packed;
         for (key, closure) in std::iter::once((site, None)).chain(domain(arg)) {
             let Some(plan) = self.decisions.column_plans.get(key) else {
                 continue;
             };
-            if let Some(top) = plan.list_position(item, |name| {
-                self.callback_position(closure?.get(name)?, item)
+            if let Some(top) = plan.list_position(item, shape, |name| {
+                self.callback_position(closure?.get(name)?, item, shape)
             }) {
                 return Some(top);
             }
@@ -252,11 +276,7 @@ impl Driver<'_> {
         }
         for (key, closure) in std::iter::once((site, None)).chain(domain(arg)) {
             if let Some(plan) = self.decisions.column_plans.get(key) {
-                let item = match &*source {
-                    Data::Range(_) | Data::Sequence(_) => Some(&lists::RowShape::Leaf),
-                    Data::Columns(cols) => Some(&cols.shape),
-                    _ => None,
-                };
+                let item = item_columns(source);
                 let mut open = false;
                 let shape = plan.resolve(
                     item,

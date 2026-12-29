@@ -33,7 +33,11 @@ impl Driver<'_> {
                 self.option_slots(Data::Choice(arg), site)?
             }
             AnyPosition::ProductFields {
-                center: Some(center),
+                layout: rows::ProductLayout::Solved(center),
+                ..
+            } => self.structured_slots(center, site, &mut Some((array, &mut children)))?,
+            AnyPosition::ProductFields {
+                layout: rows::ProductLayout::Open(center),
                 ..
             } => self.structured_slots(center, site, &mut Some((array, &mut children)))?,
             AnyPosition::ListElement { element, .. } => {
@@ -114,9 +118,9 @@ impl Driver<'_> {
         self.structured_slots(center, site, &mut None)
     }
 
-    fn structured_slots(
+    fn structured_slots<L: rows::ItemLeaf>(
         &mut self,
-        center: &ItemCenter,
+        center: &ItemCenter<L>,
         site: &Node,
         projection: &mut Option<(usize, &mut Tables)>,
     ) -> Check<Data> {
@@ -194,6 +198,14 @@ impl Driver<'_> {
     fn write_projected(&mut self, target: &Data, value: &Data, site: &Node) -> Check<()> {
         match (target, value) {
             (Data::Choice(to), _) => self.write_any_cell(*to, value.clone(), site)?,
+            // The tag chooses a list, not a list element. Select the
+            // inner list before packing it into the destination table.
+            (Data::Segments(_), Data::Choice(slot)) => {
+                self.dispatch(*slot, site, |d, inner| {
+                    d.write_projected(target, &inner, site)?;
+                    Ok(Data::unit())
+                })?;
+            }
             (Data::Segments(parts), _) => {
                 let (to, end, top) = location(parts, site)?;
                 let (from, size) = self.box_items(
