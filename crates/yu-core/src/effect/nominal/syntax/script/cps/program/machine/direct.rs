@@ -172,6 +172,19 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 _ => return Ok(()),
             })
         }
+        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+        if !TRACE
+            && let Some(engine) = &self.lanes
+            && let [Word::Function(id), args @ ..] = regs.as_mut_slice()
+            && self
+                .calls
+                .last()
+                .is_some_and(|r| r.root == *id && r.local.1 == 0)
+            && self.p.functions[*id as usize].pc == self.pc
+            && let Some(result) = engine.cycles.run(*id, args)
+        {
+            return self.returned(result.expand());
+        }
         // Observation counts intermediate register windows and all leaf
         // frames. Keep it on the ordinary one-instruction dispatch.
         let (mut base, mut pc) = if !TRACE && let [Word::Function(id), Word::Int(arg)] = regs[..] {
@@ -325,6 +338,15 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         if warmup > 0 && cost == 0 && frame.root == root && edge == Edge::Ordinary {
                             warmup -= 1;
                             if warmup == 0 {
+                                #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+                                if !TRACE && base == 0 && root == id && args.count >= 2 {
+                                    self.lanes.get_or_insert_with(Default::default).cycles.warm(
+                                        self.p,
+                                        &self.constants,
+                                        id,
+                                        &regs[next + 1..],
+                                    );
+                                }
                                 integer::repeat::<TRACE>(
                                     self.p,
                                     callee.pc,

@@ -4,7 +4,7 @@ use super::*;
 use cranelift_codegen::ir::{Type, condcodes::FloatCC, immediates::Ieee64, types::F64};
 
 impl Kind {
-    pub(super) fn ty(self) -> Type {
+    pub(in super::super) fn ty(self) -> Type {
         if self == Kind::Real { F64 } else { I64 }
     }
 }

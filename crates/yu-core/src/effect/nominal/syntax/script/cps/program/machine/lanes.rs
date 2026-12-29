@@ -5,6 +5,8 @@ use batch::Source;
 use direct::Word;
 use std::borrow::Cow;
 
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+mod cycles;
 mod exact;
 mod gather;
 mod loops;
@@ -218,6 +220,8 @@ pub(super) struct Engine {
     native: native::Cache,
     #[cfg(all(feature = "jit", target_pointer_width = "64"))]
     pub(super) tails: super::direct::integer::Cache,
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    pub(super) cycles: cycles::Cache,
 }
 
 pub(super) struct Completed {
