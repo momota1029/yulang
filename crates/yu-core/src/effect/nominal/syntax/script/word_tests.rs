@@ -336,3 +336,51 @@ catch (ask::read 4):
     }
 }
 mod selection;
+
+fn indexed_reads(script: &Script) -> usize {
+    use crate::recursive::branch::lists::Op;
+    script
+        .steps
+        .iter()
+        .filter(|step| matches!(step, Step::List(inst) if matches!(inst.op, Op::Read(..))))
+        .count()
+}
+
+#[test]
+fn indexed_product_evaluates_its_key_once_and_reads_only_the_selected_columns() {
+    let script = compile(
+        r#"struct row {position:(int,int),key:int,name:str}
+my items = [row {position:(1,2),key:7,name:"a"},row {position:(3,4),key:9,name:"b"}]
+my at i =
+    say: i
+    i
+items[at 1].key
+items[at 0].name"#,
+    );
+    let (output, values) = observe(&script, 128);
+    assert_eq!(output, b"1\n0\n");
+    assert_eq!(values.unwrap(), ["9", "\"a\""]);
+    assert_eq!(indexed_reads(&script), 2);
+
+    let pair = compile("my xs = [(1,(2,3)),(4,(5,6))]\nxs[1].1");
+    assert_eq!(observe(&pair, 128).1.unwrap(), ["(5, 6)"]);
+    assert_eq!(indexed_reads(&pair), 2);
+
+    let updated = compile("my $xs = [(1,(2,3)),(4,(5,6))]\n&xs[0] = (7,(8,9))\n$xs[0].1");
+    assert_eq!(observe(&updated, 128).1.unwrap(), ["()", "(8, 9)"]);
+
+    let nested = compile("my xs = [(1,[2,3]),(4,[5])]\nxs[1].1[0]");
+    assert_eq!(observe(&nested, 128).1.unwrap(), ["5"]);
+}
+
+#[test]
+fn indexed_unit_still_checks_both_bounds() {
+    for index in [-1, 2] {
+        let script = compile(&format!("my xs = [(1,()),(4,())]\nxs[{index}].1"));
+        assert_eq!(indexed_reads(&script), 1);
+        let err = script.run(&mut Vec::new(), 128).unwrap_err();
+        assert!(
+            matches!(err, RunError::Abort(msg) if &*msg == format!("index {index} out of bounds for length 2"))
+        );
+    }
+}

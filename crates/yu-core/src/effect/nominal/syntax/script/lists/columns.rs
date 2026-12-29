@@ -297,6 +297,24 @@ impl Columns {
         d.write(&Data::Columns(self.clone()), result, site)
     }
 
+    // A flat product has one equally long column per leaf, including
+    // the markers for units and empty records. A nonempty subrange
+    // therefore performs the original checked index, at the same site.
+    pub(in super::super) fn flat_part<'a>(
+        &'a self,
+        offset: usize,
+        part: &'a RowShape,
+    ) -> Option<ColumnView<'a>> {
+        let width = part.width();
+        if width == 0 || !self.shape.flat() {
+            return None;
+        }
+        Some(ColumnView {
+            shape: part,
+            slots: self.slots.get(offset..offset + width)?,
+        })
+    }
+
     pub(in super::super) fn read(
         &self,
         driver: &mut Driver<'_>,
@@ -304,6 +322,30 @@ impl Columns {
         walk: bool,
         site: &Node,
     ) -> Check<Data> {
+        ColumnView {
+            shape: &self.shape,
+            slots: &self.slots,
+        }
+        .read_at(driver, key, walk, site)
+    }
+}
+
+pub(in super::super) struct ColumnView<'a> {
+    shape: &'a RowShape,
+    slots: &'a [usize],
+}
+
+impl ColumnView<'_> {
+    pub(in super::super) fn read(
+        self,
+        driver: &mut Driver<'_>,
+        key: usize,
+        site: &Node,
+    ) -> Check<Data> {
+        self.read_at(driver, key, false, site)
+    }
+
+    fn read_at(self, driver: &mut Driver<'_>, key: usize, walk: bool, site: &Node) -> Check<Data> {
         fn row(
             tree: &RowShape,
             driver: &mut Driver<'_>,
@@ -387,9 +429,9 @@ impl Columns {
             })
         }
         row(
-            &self.shape,
+            self.shape,
             driver,
-            &mut self.iter().copied(),
+            &mut self.slots.iter().copied(),
             key,
             walk,
             site,
