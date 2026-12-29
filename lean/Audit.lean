@@ -2965,6 +2965,12 @@ run_cmd do
 #print axioms Yulang.ColumnPaths.check_iff
 #print axioms Yulang.ColumnPaths.verified
 #print axioms Yulang.ColumnPaths.same_parent
+#print axioms Yulang.ColumnPaths.missing_iff
+#print axioms Yulang.ColumnPaths.present_iff
+#print axioms Yulang.ColumnPaths.decided
+#print axioms Yulang.ColumnPaths.read_iff
+#print axioms Yulang.ColumnPaths.no_early_packet
+#print axioms Yulang.ColumnPaths.separate_packets
 #print axioms Yulang.ProductWitness.probe_iff
 #print axioms Yulang.ProductWitness.unknown_left
 #print axioms Yulang.ProductWitness.preserves
