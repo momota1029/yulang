@@ -2238,19 +2238,22 @@ impl Paper {
                 "display" => {
                     let tex = display::render(data, index)?;
                     start_line(body);
-                    // Scope a display's font around the complete AMS
-                    // environment, never inside a formula or its label.
+                    // A single group scopes size and ink around the
+                    // environment, including all rows and their tags.
                     let size = part.article_size;
+                    if size.is_some() || part.article_ink.is_some() {
+                        body.push_str("\\begingroup");
+                    }
                     if let Some(n) = size {
                         if let Some(command) = article::size_command(n) {
-                            writeln!(body, "\\begingroup\\{command}").unwrap();
+                            writeln!(body, "\\{command}").unwrap();
                         } else {
-                            writeln!(
-                                body,
-                                "\\begingroup\\fontsize{{{n}bp}}{{\\baselineskip}}\\selectfont"
-                            )
-                            .unwrap();
+                            writeln!(body, "\\fontsize{{{n}bp}}{{\\baselineskip}}\\selectfont")
+                                .unwrap();
                         }
+                    }
+                    if let Some([r, g, b]) = part.article_ink {
+                        writeln!(body, "\\color[RGB]{{{r},{g},{b}}}").unwrap();
                     }
                     // Let amsthm place the mark on the equation line, including
                     // when a tag already occupies the right margin.
@@ -2274,7 +2277,7 @@ impl Paper {
                     } else {
                         writeln!(body, "{tex}").unwrap();
                     }
-                    if size.is_some() {
+                    if size.is_some() || part.article_ink.is_some() {
                         body.push_str("\\endgroup\n");
                     }
                 }
@@ -2878,6 +2881,34 @@ mod tests {
         assert!(export("text 1 tex-missing-input\nname\n|??\n").is_err());
         let encoded = export("text 1 tex-missing-ref\nx}\\input{a\n|??\n").unwrap();
         assert!(!encoded.contains(r"\input{"));
+    }
+
+    #[test]
+    fn display_ink_and_size_stay_local_to_one_equation() {
+        let tex = export(concat!(
+            "amsart 0 \n\n|10 letter 0 document left\n",
+            "text 1 \n\n|Before\n",
+            "article-size 0 \n\n|7\narticle-ink 0 \n\n|255 0 0\n",
+            "display 1 \n\n|<mi>x</mi>\n",
+            "text 1 \n\n|between\n",
+            "article-ink 0 \n\n|0 0 255\ndisplay 1 \n\n|<mi>y</mi>\n",
+            "text 1 \n\n|after\n",
+        ))
+        .unwrap();
+        assert_eq!(tex.matches(r"\usepackage{xcolor}").count(), 1, "{tex}");
+        assert!(
+            tex.contains("\\begingroup\\scriptsize\n\\color[RGB]{255,0,0}\n\\begin{equation*}"),
+            "{tex}"
+        );
+        assert!(
+            tex.contains("\\begingroup\\color[RGB]{0,0,255}\n\\begin{equation*}"),
+            "{tex}"
+        );
+        assert_eq!(
+            tex.matches("\\end{equation*}\n\\endgroup").count(),
+            2,
+            "{tex}"
+        );
     }
 
     #[test]

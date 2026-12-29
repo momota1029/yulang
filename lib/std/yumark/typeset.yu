@@ -4964,7 +4964,7 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
                 print_job::line: "|" + design.show
             // Non-slide articles, including AMS title notes, can carry
             // explicit text and math colors. Slides use slide-style.
-            if metadata == "" and (styled_text or ($js and part.kind == "step-heading")):
+            if metadata == "" and (styled_text or part.kind == "display" or ($js and part.kind == "step-heading")):
                 my ink = part.font.ink
                 if not (ink.red == 0 and ink.green == 0 and ink.blue == 0):
                     print_job::line "article-ink 0 "
