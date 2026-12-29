@@ -5,6 +5,7 @@
 use super::*;
 use native::Function as Code;
 
+pub(super) mod lists;
 mod lower;
 
 const MAX_ARGS: usize = 8;

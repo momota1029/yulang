@@ -222,6 +222,8 @@ pub(super) struct Engine {
     pub(super) tails: super::direct::integer::Cache,
     #[cfg(all(feature = "jit", target_pointer_width = "64"))]
     pub(super) cycles: cycles::Cache,
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    pub(super) lists: cycles::lists::Cache,
 }
 
 pub(super) struct Completed {

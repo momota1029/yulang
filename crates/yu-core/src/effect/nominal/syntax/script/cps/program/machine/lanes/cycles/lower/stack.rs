@@ -85,7 +85,7 @@ impl Stack {
                 .load(kind.ty(), MemFlagsData::new(), top, (8 * (i + 1)) as i32);
         }
         (
-            Val(Kind::Int, answer),
+            Val(INT, answer),
             Cursor {
                 remaining,
                 top: Some(top),
@@ -94,7 +94,7 @@ impl Stack {
     }
 
     pub(super) fn leave(&self, f: &mut FunctionBuilder, value: Val, cursor: Cursor) -> Option<()> {
-        let Val(Kind::Int, x) = value else {
+        let Val(INT, x) = value else {
             return None;
         };
         f.ins().jump(

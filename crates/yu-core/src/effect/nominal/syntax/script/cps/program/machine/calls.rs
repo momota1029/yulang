@@ -176,6 +176,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         self.regs.push(V::Function(target));
         self.regs.extend(args);
         self.pc = self.p.functions[target as usize].pc;
+        // Count tail calls only after a scan has advanced several
+        // elements. Once hot it can take over at the first suffix.
+        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+        if !TRACE
+            && tail
+            && !self.debugging
+            && let Some(&Instr::ListCase(_, Src::Local(i), ListTest::Exact(0), _)) =
+                self.p.code.get(self.pc)
+            && let Some(V::List(skip, _)) = self.regs.get(self.base + i as usize)
+            && (*skip >= 4
+                || *skip == 1 && self.lanes.as_ref().is_some_and(|e| e.lists.ready(target)))
+        {
+            return self.list_cycle();
+        }
         Ok(())
     }
 

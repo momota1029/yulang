@@ -25,8 +25,64 @@ pub(super) fn compile(
     constants: &[V],
     site: &Site,
 ) -> Option<FuncId> {
+    let target = Target {
+        id: site.id,
+        kinds: site.kinds.iter().copied().map(Tag::Scalar).collect(),
+        nested: site.nested,
+    };
+    generate(module, p, constants, &target)
+}
+
+pub(super) fn list(
+    module: &mut JITModule,
+    p: &Program,
+    constants: &[V],
+    id: u32,
+    list: usize,
+) -> Option<FuncId> {
+    let mut kinds = SmallVec::from_elem(INT, p.functions[id as usize].arity);
+    *kinds.get_mut(list)? = Tag::List;
+    generate(
+        module,
+        p,
+        constants,
+        &Target {
+            id,
+            kinds,
+            nested: false,
+        },
+    )
+}
+
+struct Target {
+    id: u32,
+    kinds: SmallVec<[Tag; MAX_ARGS]>,
+    nested: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tag {
+    Scalar(Kind),
+    // The reference is never a source-level integer, even at zero.
+    List,
+}
+
+const INT: Tag = Tag::Scalar(Kind::Int);
+const BIT: Tag = Tag::Scalar(Kind::Bit);
+const REAL: Tag = Tag::Scalar(Kind::Real);
+
+impl Tag {
+    fn ty(self) -> cranelift_codegen::ir::Type {
+        match self {
+            Tag::Scalar(k) => k.ty(),
+            Tag::List => I64,
+        }
+    }
+}
+
+fn generate(module: &mut JITModule, p: &Program, constants: &[V], site: &Target) -> Option<FuncId> {
     let target = module.target_config();
-    if target.pointer_type() != I64 || !(2..=MAX_ARGS).contains(&site.kinds.len()) {
+    if target.pointer_type() != I64 || !(1..=MAX_ARGS).contains(&site.kinds.len()) {
         return None;
     }
     let mut ctx = module.make_context();
@@ -106,12 +162,12 @@ pub(super) fn compile(
 }
 
 #[derive(Clone, Copy)]
-struct Val(Kind, Reg);
+struct Val(Tag, Reg);
 
 struct Tree<'a> {
     p: &'a Program,
     constants: &'a [V],
-    site: &'a Site,
+    site: &'a Target,
     bank: Reg,
     head: Block,
     fail: Block,
@@ -139,12 +195,12 @@ impl Tree<'_> {
             self.budget = self.budget.checked_sub(1)?;
             let read = |f: &mut FunctionBuilder, src| match src {
                 Src::Local(i) | Src::Take(i) => slots.get(i.checked_sub(1)? as usize).copied(),
-                Src::Small(i) => Some(Val(Kind::Int, f.ins().iconst(I64, i64::from(i)))),
-                Src::Bit(b) => Some(Val(Kind::Bit, f.ins().iconst(I64, i64::from(b)))),
+                Src::Small(i) => Some(Val(INT, f.ins().iconst(I64, i64::from(i)))),
+                Src::Bit(b) => Some(Val(BIT, f.ins().iconst(I64, i64::from(b)))),
                 Src::Const(i) => Some(match *self.constants.get(i as usize)? {
-                    V::Small(n) => Val(Kind::Int, f.ins().iconst(I64, n)),
-                    V::Bit(b) => Val(Kind::Bit, f.ins().iconst(I64, i64::from(b))),
-                    V::Float(bits) => Val(Kind::Real, f.ins().f64const(Ieee64::with_bits(bits))),
+                    V::Small(n) => Val(INT, f.ins().iconst(I64, n)),
+                    V::Bit(b) => Val(BIT, f.ins().iconst(I64, i64::from(b))),
+                    V::Float(bits) => Val(REAL, f.ins().f64const(Ieee64::with_bits(bits))),
                     _ => return None,
                 }),
                 _ => None,
@@ -153,12 +209,12 @@ impl Tree<'_> {
                 Instr::Binary(dst, op, x, y) => {
                     let (Val(a, x), Val(b, y)) = (read(f, x)?, read(f, y)?);
                     let result = match (a, b) {
-                        (Kind::Int, Kind::Int) => emit::integer(f, self.fail, op, x, y)?,
-                        (Kind::Real, Kind::Real) => emit::float(f, op, x, y, true),
+                        (INT, INT) => emit::integer(f, self.fail, op, x, y)?,
+                        (REAL, REAL) => emit::float(f, op, x, y, true),
                         _ => return None,
                     };
                     let kind = match op {
-                        Arithmetic::Less | Arithmetic::Greater | Arithmetic::Eq => Kind::Bit,
+                        Arithmetic::Less | Arithmetic::Greater | Arithmetic::Eq => BIT,
                         _ => a,
                     };
                     (dst, Val(kind, result))
@@ -169,40 +225,72 @@ impl Tree<'_> {
                     let &[x, y] = args.slice(self.p) else {
                         return None;
                     };
-                    let (Val(Kind::Int, x), Val(Kind::Int, y)) = (read(f, x)?, read(f, y)?) else {
+                    let (Val(INT, x), Val(INT, y)) = (read(f, x)?, read(f, y)?) else {
                         return None;
                     };
-                    (dst, Val(Kind::Int, emit::divide(f, self.fail, kind, x, y)))
+                    (dst, Val(INT, emit::divide(f, self.fail, kind, x, y)))
                 }
                 Instr::Cast(dst, x, id) => {
                     let value = read(f, x)?;
                     let Shape::Number(base) = self.p.conversions[id as usize] else {
                         return None;
                     };
-                    if base != value.0.base() {
+                    if !matches!(value.0, Tag::Scalar(k) if base == k.base()) {
                         return None;
                     }
                     (dst, value)
                 }
                 Instr::Widen(dst, x, Src::Minimum(Base::Float), _) => {
-                    let value @ Val(Kind::Real, _) = read(f, x)? else {
+                    let value @ Val(REAL, _) = read(f, x)? else {
                         return None;
                     };
                     (dst, value)
                 }
                 Instr::Not(dst, x) => {
-                    let Val(Kind::Bit, b) = read(f, x)? else {
+                    let Val(BIT, b) = read(f, x)? else {
                         return None;
                     };
-                    (dst, Val(Kind::Bit, f.ins().bxor_imm_u(b, 1)))
+                    (dst, Val(BIT, f.ins().bxor_imm_u(b, 1)))
                 }
                 Instr::Copy(dst, x) => (dst, read(f, x)?),
+                Instr::ListCase(dst, src @ Src::Local(_), ListTest::Exact(0), miss)
+                    if miss > pc
+                        && matches!(self.p.code.get(miss),
+                        Some(&Instr::ListCase(d,x,ListTest::HeadTail,_)) if d == dst && x == src) =>
+                {
+                    let Val(Tag::List, link) = read(f, src)? else {
+                        return None;
+                    };
+                    let keep = dst.checked_sub(1)? as usize;
+                    if keep > slots.len() {
+                        return None;
+                    }
+                    slots.truncate(keep);
+                    let nonempty = f.create_block();
+                    let empty = f.create_block();
+                    f.ins().brif(link, nonempty, &[], empty, &[]);
+                    f.switch_to_block(empty);
+                    self.path(f, pc + 1, slots.clone(), cursor, depth + 1)?;
+                    f.switch_to_block(nonempty);
+                    // MORE must exit before any address calculation.
+                    let unread = f.ins().icmp_imm_s(IntCC::SignedLessThan, link, 0);
+                    emit::reject(f, self.fail, unread);
+                    // Spine.split. Only the nonempty arm dereferences
+                    // the checked pair. The suffix is another link.
+                    let end = f.ins().iadd(self.bank, link);
+                    slots.push(Val(INT, f.ins().load(I64, MemFlagsData::new(), end, -16)));
+                    slots.push(Val(
+                        Tag::List,
+                        f.ins().load(I64, MemFlagsData::new(), end, -8),
+                    ));
+                    return self.path(f, miss + 1, slots, cursor, depth + 1);
+                }
                 Instr::Jump(to) if to > pc => {
                     pc = to;
                     continue;
                 }
                 Instr::Unless(x, to) if to > pc => {
-                    let Val(Kind::Bit, b) = read(f, x)? else {
+                    let Val(BIT, b) = read(f, x)? else {
                         return None;
                     };
                     let yes = f.create_block();
@@ -278,9 +366,10 @@ impl Tree<'_> {
                     }
                     f.ins().store(MemFlagsData::new(), result, self.bank, 0);
                     let tag = match kind {
-                        Kind::Int => 1,
-                        Kind::Real => 2,
-                        Kind::Bit => 3,
+                        INT => 1,
+                        REAL => 2,
+                        BIT => 3,
+                        Tag::List => return None,
                     };
                     let done = f.ins().iconst(I64, tag);
                     f.ins().return_(&[done]);
