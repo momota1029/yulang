@@ -23,10 +23,12 @@ pub order(xs: list float) =
                 &down = false
                 last
             if xs[i-1] == xs[i]: &strict = false
+        // The suffix starts at or above its last key. If it rises,
+        // it must also drop somewhere, so a single merge cannot suffice.
         if not $down: merge_from $prefix xs
         else if $strict: (0..<n).map: \i -> n-1-i
         else: reverse_groups xs
-    else: merge_from $prefix xs
+    else: order_suffix $prefix xs
 
 // In reverse order, a tied run [lo,hi) occupies [n-hi,n-lo).
 // Mark the run with lo, then count up from lo within its new bounds.
@@ -45,6 +47,38 @@ my reverse_groups xs =
             &previous = first
             &offset = first-k
         &ids[k] = k+$offset
+    $ids
+
+// The first run ends at prefix. If the suffix has no further
+// inversion we can merge the two runs directly, whatever their sizes.
+my order_suffix prefix xs =
+    my n = builtin::length xs
+    if prefix+1 < n and (xs[prefix+1] < xs[prefix] or xs[n-1] < xs[n-2] or xs[n-1] < xs[prefix]):
+        merge_from prefix xs
+    else:
+        my $pair = true
+        // The guard covered the two outer adjacencies.
+        for i in (prefix+2)..<(n-1):
+            if xs[i] < xs[i-1]:
+                &pair = false
+                last
+        if $pair: merge_pair prefix xs
+        else: merge_from prefix xs
+
+// Here i + j = mid + k, so at least one of the two candidates
+// remains while k < n. On equality use the first run.
+my merge_pair mid xs =
+    my n = builtin::length xs
+    my $i = 0
+    my $j = mid
+    my $ids:array int = [..(0..<n)]
+    for k in 0..<n:
+        if $i < mid and ($j == n or not (xs[$j] < xs[$i])):
+            &ids[k] = $i
+            &i += 1
+        else:
+            &ids[k] = $j
+            &j += 1
     $ids
 
 // Compare in the source type to preserve exact integer coordinates.

@@ -288,6 +288,14 @@ fn stable_prefixes_and_ranks_keep_each_original_position() {
         vec![9.0, 5.0, 0.0, -0.0, -0.0, -2.0, -2.0],
         vec![9.0, 4.0, 4.0, 3.0, 1.0, 2.0],
         vec![8.0, 4.0, 0.0, 3.0, 3.0, -2.0],
+        // One inversion. Check each end, both left and right
+        // exhaustion, and ties that span the two runs.
+        vec![4.0, -1.0, 1.0, 2.0, 3.0, 4.0, 6.0],
+        vec![0.0, 1.0, 2.0, 3.0, 4.0, 4.0, 0.0],
+        vec![0.0, 3.0, 5.0, 6.0, 0.0, 1.0, 3.0, 5.0, 6.0],
+        vec![2.0, 2.0, 4.0, -1.0, 0.0, 0.0],
+        // The ends pass, but the suffix has an interior inversion.
+        vec![1.0, 2.0, 0.0, 2.0, 3.0, 1.0, 4.0, 5.0],
     ];
     for split in [1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33] {
         let mut xs: Vec<_> = (0..split).map(|i| (i / 3) as f64).collect();
