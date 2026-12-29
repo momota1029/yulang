@@ -7,17 +7,19 @@ pub order(xs: list float) =
     // With finite keys, no adjacent inversion means the original
     // indices are already stable. Stop at the first inversion.
     my n = builtin::length xs
-    my $ascending = true
+    my $prefix = n
     for i in 1..<n:
         if xs[i] < xs[i-1]:
-            &ascending = false
+            &prefix = i
             last
-    if $ascending: [..(0..<n)]
-    else: stable_order xs
+    if $prefix == n: [..(0..<n)]
+    else: merge_from $prefix xs
 
 // Compare in the source type to preserve exact integer coordinates.
 // On ties the left index wins.
-our stable_order xs =
+our stable_order xs = merge_from 0 xs
+
+my merge_from prefix xs =
     my n = builtin::length xs
     // A merge writes exactly n indices. Reuse two indexed buffers so
     // no pass repeatedly copies the already merged prefix.
@@ -26,10 +28,15 @@ our stable_order xs =
     my $width = 1
     for _ in 0..<n:
         if not ($width < n): last
-        my $left = 0
-        my $i = 0
-        my $j = $width
-        for k in 0..<n:
+        // Both buffers still hold the original indices in the
+        // complete pairs of runs before the first inversion. The
+        // skipped prefix only shrinks as the span doubles.
+        my span = 2*$width
+        my base = if prefix < span: 0 else: builtin::int_div(prefix,span)*span
+        my $left = base
+        my $i = base
+        my $j = base+$width
+        for k in base..<n:
             my mid = $left+$width
             my end = mid+$width
             my take_left =
