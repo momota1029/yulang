@@ -280,6 +280,14 @@ fn stable_prefixes_and_ranks_keep_each_original_position() {
         vec![0.0, -0.0, 0.0, -0.0],
         vec![-2.0, -2.0, 0.0, -0.0, 1.0, 2.0, 2.0],
         vec![1.0, 5.0, 3.0, 2.0, 1.0],
+        // Descending runs, including a plateau before the first drop,
+        // partial final ties, signed zero and a late turn.
+        vec![2.0, 1.0],
+        vec![11.0, 8.0, 7.0, 3.0, 0.0, -1.0],
+        vec![9.0, 9.0, 8.0, 6.0, 6.0, 6.0, 3.0, 3.0],
+        vec![9.0, 5.0, 0.0, -0.0, -0.0, -2.0, -2.0],
+        vec![9.0, 4.0, 4.0, 3.0, 1.0, 2.0],
+        vec![8.0, 4.0, 0.0, 3.0, 3.0, -2.0],
     ];
     for split in [1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33] {
         let mut xs: Vec<_> = (0..split).map(|i| (i / 3) as f64).collect();

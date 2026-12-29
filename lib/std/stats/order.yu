@@ -12,8 +12,40 @@ pub order(xs: list float) =
         if xs[i] < xs[i-1]:
             &prefix = i
             last
+    // A descending input can have only equal keys before the first
+    // drop. Check the ends before scanning the remaining adjacencies.
     if $prefix == n: [..(0..<n)]
+    else if xs[0] == xs[$prefix-1] and not (xs[$prefix] < xs[n-1]) and not (xs[n-2] < xs[n-1]):
+        my $down = true
+        my $strict = $prefix == 1
+        for i in ($prefix+1)..<n:
+            if xs[i-1] < xs[i]:
+                &down = false
+                last
+            if xs[i-1] == xs[i]: &strict = false
+        if not $down: merge_from $prefix xs
+        else if $strict: (0..<n).map: \i -> n-1-i
+        else: reverse_groups xs
     else: merge_from $prefix xs
+
+// In reverse order, a tied run [lo,hi) occupies [n-hi,n-lo).
+// Mark the run with lo, then count up from lo within its new bounds.
+my reverse_groups xs =
+    my n = builtin::length xs
+    my $ids:array int = [..(0..<n)]
+    my $left = 0
+    for i in 0..<n:
+        if i > 0 and xs[i] < xs[i-1]: &left = i
+        &ids[n-1-i] = $left
+    my $previous = -1
+    my $offset = 0
+    for k in 0..<n:
+        my first = $ids[k]
+        if not (first == $previous):
+            &previous = first
+            &offset = first-k
+        &ids[k] = k+$offset
+    $ids
 
 // Compare in the source type to preserve exact integer coordinates.
 // On ties the left index wins.
