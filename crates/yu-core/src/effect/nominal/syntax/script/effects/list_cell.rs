@@ -134,6 +134,7 @@ impl Driver<'_> {
         source: Data,
         seed: &Data,
         top: rows::AnyPosition,
+        start: usize,
         site: &Node,
         mut step: impl FnMut(&mut Self, Data, Data) -> Check<Data>,
     ) -> Check<Data> {
@@ -142,7 +143,7 @@ impl Driver<'_> {
             unreachable!()
         };
         let (array, end, top) = location(parts, site)?;
-        self.traverse(source, site, |d, item, _| {
+        self.traverse_from(source, site, start, |d, item, _| {
             d.prepare_item_read(array, top, site)?;
             let next = step(d, state.clone(), item)?;
             if matches!(next, Data::Never(_)) {

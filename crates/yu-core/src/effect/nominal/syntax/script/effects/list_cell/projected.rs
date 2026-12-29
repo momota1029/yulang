@@ -198,9 +198,12 @@ impl Driver<'_> {
     fn write_projected(&mut self, target: &Data, value: &Data, site: &Node) -> Check<()> {
         match (target, value) {
             (Data::Choice(to), _) => self.write_any_cell(*to, value.clone(), site)?,
-            // The tag chooses a list, not a list element. Select the
-            // inner list before packing it into the destination table.
-            (Data::Segments(_), Data::Choice(slot)) => {
+            // The tag selects an entire structured value. Select it
+            // before projecting its children into their own tables.
+            (
+                Data::Segments(_) | Data::Variant(..) | Data::Tuple(_) | Data::Record(None, _),
+                Data::Choice(slot),
+            ) => {
                 self.dispatch(*slot, site, |d, inner| {
                     d.write_projected(target, &inner, site)?;
                     Ok(Data::unit())

@@ -521,6 +521,71 @@ fn two_optional_depths_leave_a_nil_input_with_a_never_payload() {
 }
 
 #[test]
+fn a_fold_keeps_mixed_payloads_and_consumes_each_element_once() {
+    for (expr, expected) in [
+        (
+            "if i==2: just i else: just [i]",
+            "[opt::just 2, opt::just [3], opt::just [4], opt::just 2]",
+        ),
+        (
+            "if i==2: just [] else: just [(i,i)]",
+            "[opt::just [], opt::just [(3, 3)], opt::just [(4, 4)], opt::just []]",
+        ),
+    ] {
+        for step in ["step", r"(\a i -> a+[BODY])"] {
+            let code = format!(
+                "my a:list (opt any)=[]\nmy step a i=a+[{expr}]\n[2,3,4,2].fold a {}",
+                step.replace("BODY", expr)
+            );
+            assert_eq!(run(&code), [expected], "{code}");
+        }
+    }
+    let trace = r"my a:list (opt any)=[]
+my step a i =
+    say: i
+    a+[if i==2: just i else: just (i,i)]
+[2,3,4,2].fold a step";
+    let mut out = Vec::new();
+    let roots = compile(trace).run(&mut out, 64).unwrap();
+    assert_eq!(out, b"2\n3\n4\n2\n");
+    assert_eq!(
+        roots,
+        ["[opt::just 2, opt::just (3, 3), opt::just (4, 4), opt::just 2]"]
+    );
+    let src = r"my xs:list any=[]
+my f (b:bool) a x=a+[if b: x else: (x,2)]
+my h x=f false xs x
+[2,3].map h";
+    assert_eq!(run(src), ["[[(2, 2)], [(3, 2)]]"]);
+    let lib = Prelude::standard().unwrap();
+    for other in ["[i]", "{x:i,y:i}"] {
+        let code = format!(
+            "my a:list (opt int)=[]\nmy step a i=a+[if i==2: just i else: just {other}]\n[2,3,4,2].fold a step"
+        );
+        assert!(lib.compile_script(code.clone().into()).is_err(), "{code}");
+    }
+}
+
+#[test]
+fn appending_a_mixed_row_to_an_array_requires_a_fresh_array_for_assignment() {
+    let src = r"my $a:array (opt any)=[]
+for i in [2,3,4,2]: &a=$a+[if i==2: just i else: just (i,i)]
+$a";
+    let lib = Prelude::standard().unwrap();
+    assert!(lib.compile_script(src.into()).is_err());
+    let copy = src
+        .replace("&a=$a", "&a=[..($a")
+        .replace("]\n$a", "])]\n$a");
+    assert_eq!(
+        run(&copy),
+        [
+            "()",
+            "[opt::just 2, opt::just (3, 3), opt::just (4, 4), opt::just 2]"
+        ]
+    );
+}
+
+#[test]
 fn generic_folds_specialize_from_the_item_without_running_it_twice() {
     let source = r#"my flatten ms = ms.fold [] (\acc m -> acc+m)
 my copy xs = xs.fold [] (\acc x -> acc+[x])
