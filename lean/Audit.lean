@@ -211,6 +211,14 @@ import Lean
 #print axioms Yulang.EmptyColumns.reinstantiate
 #print axioms Yulang.EmptyColumns.Replay.check_iff
 #print axioms Yulang.EmptyColumns.Replay.packed_iff
+#print axioms Yulang.FieldInputs.select_iff
+#print axioms Yulang.FieldInputs.record_only
+#print axioms Yulang.FieldInputs.hidden
+#print axioms Yulang.FieldInputs.same_payload
+#print axioms Yulang.FieldInputs.project_iff
+#print axioms Yulang.FieldInputs.least
+#print axioms Yulang.FieldInputs.instantiate
+#print axioms Yulang.FieldInputs.Replay.check_iff
 #print axioms Yulang.RecursivePackets.step_in
 #print axioms Yulang.RecursivePackets.step_out
 #print axioms Yulang.RecursivePackets.closed_iff
