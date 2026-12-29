@@ -287,7 +287,18 @@ def inline_formulas(tex):
         # A centered dot can be a placeholder. The last two expressions
         # have a binary operator followed by punctuation or a relation.
         "Compare $ f(X;-DOT) $ and $ g(X;DOT) $ with $ x DOT y $.\n\n"
-        "Let $ a+ $ denote the end. Compare $ (a+,b) $ and $ a+=b $ here.\n")
+        "Let $ a+ $ denote the end. Compare $ (a+,b) $ and $ a+=b $ here.\n\n"
+        # The two sets are ordinary braces. The list is long enough to
+        # break inside |f-g| in text style. The fraction stays indivisible.
+        "The distance between the two maps can be written as $ DISTANCE $ "
+        "for every pair of functions on this space.\n\n"
+        "The sets $ POWER $ and $ TALL $ have distinct boundaries.\n")
+    for key, original, native in [
+            ("DISTANCE", r"\inf\{\varepsilon\geq0\mid\pi(\{|f-g|>\varepsilon\})\leq\varepsilon\}",
+             'limits("inf")lr(brace.l epsilon >= 0 mid pi (lr(brace.l |f-g|>epsilon brace.r)) <= epsilon brace.r)'),
+            ("POWER", r"\{x\mid |x-a|\leq b^{q+1}\}", "lr(brace.l x mid abs(x-a) <= b^(q+1) brace.r)"),
+            ("TALL", r"\left\{x\mid x>\frac{1}{2}\right\}", "lr(brace.l x mid x > frac(1,2) brace.r)")]:
+        text = text.replace(key, original if tex else native)
     if tex:
         return text.replace(":", "\\colon ").replace("@", "\\to ").replace("DOT", "\\cdot ")
     return text.replace("@", " arrow.r ").replace("~", "\u00a0").replace("DOT", "dot")
@@ -769,6 +780,7 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
     if manual:
         tex, yu = manual_list(tex, yu, rich)
     if inline:
+        yu = "use std::mark::ams::math::{*, align}\n" + yu
         tex += inline_formulas(True)
         yu += inline_formulas(False)
     if statements:

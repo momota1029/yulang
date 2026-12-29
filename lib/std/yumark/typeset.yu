@@ -2071,6 +2071,50 @@ my flexible_pair(words: list str, i: int, count: int, inline: bool) =
                 if atom == "bin" or (inline and atom == "rel"): &elastic = true
                 else if not (atom == "ord" or atom == "punct" or atom == "rel"): last
         $right
+my set_opener(word: str) =
+    word == "mo>{" or word == "mo stretchy='false'>{" or word == "mo>(" or word == "mo>[" or word == "mo>|" or word == "mo>‖"
+my set_delimiter(word: str) =
+    set_opener word or word == "mo>}" or word == "mo stretchy='false'>}" or word == "mo>)" or word == "mo>]"
+// A short set in prose is an ordinary math list in the LaTeX
+// exporter. The rows around { ... ( { |f-g| > e } ) ... } do not
+// prevent a break after the minus sign. Check the entire group before
+// exposing a cut. Scripts stay in their own frames, and tall material
+// or an explicitly sized delimiter still needs the original enclosure.
+my flexible_set(words: list str, i: int, count: int) =
+    my $right = 0
+    if i+8 < count and (words[i+1] == "mo>{" or words[i+1] == "mo stretchy='false'>{") and words[i+2] == "/mo>":
+        my $depth = 1
+        my $script = false
+        my $elastic = false
+        for j in (i+3)..<count:
+            my w = words[j]
+            if w == "mrow>":
+                // Only flatten a pair or its argument. Other grouped
+                // subexpressions may intentionally suppress math breaks.
+                if not $script and not ((j+1 < count and set_opener words[j+1]) or (words[j-1] == "/mo>" and set_opener words[j-2])): last
+                &depth = $depth+1
+                next
+            if w == "/mrow>":
+                &depth = $depth-1
+                if $depth == 0:
+                    if $elastic and words[j-1] == "/mo>" and (words[j-2] == "mo>}" or words[j-2] == "mo stretchy='false'>}"): &right = j-2
+                    last
+                next
+            if w.starts_with "mi>" or w.starts_with "mi mathvariant=" or w.starts_with "mn>" or w == "/mi>" or w == "/mn>" or w == "/mo>": next
+            if w == "msub>" or w == "msup>" or w == "msubsup>":
+                if $script: last
+                &script = true
+                next
+            if w == "/msub>" or w == "/msup>" or w == "/msubsup>":
+                &script = false
+                next
+            if set_delimiter w: next
+            if not (w.starts_with "mo>"): last
+            my (_,_,text) = builtin::str_partition w ">"
+            my atom = tex_atom: operator_glyph text
+            if atom == "limits" or atom == "op" or atom == "colon" or atom == "open" or atom == "close": last
+            if not $script and (atom == "bin" or atom == "rel"): &elastic = true
+    $right
 // In an ordinary TeX norm, the final script belongs to the closing
 // bar. The top-level binary operators in the body remain breakable.
 // A function adds a row around the pair, and a math argument can add
@@ -2112,7 +2156,7 @@ my flexible_norm(words: list str, i: int, count: int) =
             else if not (atom == "ord" or atom == "punct"): last
     ($right,outer,inner)
 my row_delimiter(f: metrics, level, word: str) =
-    my text = if word == "mo>(": "(" else if word == "mo>)": ")" else if word == "mo>[": "[" else if word == "mo>‖": "‖" else if word == "mo>|": "|" else: "]"
+    my (_,_,text) = builtin::str_partition word ">"
     my size = em_at f level
     my b = fence_box f size text 0 (metric f size 0) false
     frame {tag:"mo",level:level,tight:false,a:b,b:empty,c:empty,atom:atom_class text,mark:"fixed",cols:0,rows:0}
@@ -2145,6 +2189,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     my $right = 0
     my $outer_row = false
     my $inner_row = false
+    my $set_end = 0
     my $script = ""
     my words = m.mathml.split "<"
     my count = builtin::length words
@@ -2160,6 +2205,8 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         my skip = $skip
         &skip = false
         if skip or word.len == 0: next
+        my set_child = i < $set_end and builtin::length $parents == (if $implicit: 0 else: 1)
+        if set_child and (word == "mrow>" or word == "/mrow>"): next
         if $right > 0:
             if i < $left or i == $right+2 or ($outer_row and i == $right+3): next
             if $inner_row and (i == $left+2 or i+1 == $right): next
@@ -2175,12 +2222,14 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             if row or (level == 1 and scripted):
                 my start = if row: i else: i+1
                 my (bar_end,extra,argument) = if level == 1: flexible_norm words start count else: (0,false,false)
-                my end = if bar_end > 0 or not row: bar_end else: flexible_pair words i count (level == 1)
+                my pair = if bar_end > 0 or not row: bar_end else: flexible_pair words i count (level == 1)
+                my end = if pair > 0 or not row or not (level == 1): pair else: flexible_set words i count
                 if end > 0:
+                    if pair == 0: &set_end = end
                     &left = if bar_end > 0 and extra: start+2 else: start+1
                     &right = end
                     &outer_row = bar_end > 0 and extra
-                    &inner_row = bar_end == 0 or argument
+                    &inner_row = (pair > 0 and bar_end == 0) or argument
                     &script = if row: "" else: word
                     next
         my units = case word:
@@ -2208,7 +2257,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             next
         my closing = closes parent.tag word
         my atom = if closing: parent
-            else if $right > 0 and (i == $left or i == $right): row_delimiter f level word
+            else if ($right > 0 and (i == $left or i == $right)) or (set_child and set_delimiter word): row_delimiter f level word
             else: pair_kern(f, open_child(f, parent, word, $heavy > 0), words, i)
         // A set-builder colon is a relation. A fixed brace pair has
         // one extra row around its contents. Do not change a colon in
