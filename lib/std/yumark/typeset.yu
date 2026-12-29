@@ -2866,6 +2866,24 @@ my adjust_float(name, value, relative, names, nums) = {
     my (_,chapters,counts) = named_count ("texchap-"+name) value relative keys values
     (chapters,counts)
 }
+// TeX resets subordinate counters on a step, even when an explicit
+// assignment later restores the same printed section number. Reusing
+// that prefix must never resurrect the old theorem series.
+my reset_statements(parent, names: list str, nums: list int) = {
+    my chapter = parent == "chapter" or parent == "appendix-chapter"
+    my $keys = []
+    my $values = []
+    for i in 0..<builtin::length names:
+        my key = names[i]
+        if key.starts_with "texsec-": next
+        if key.starts_with "texchap-":
+            if chapter: next
+            // A local exercise series leaves the chapter's floats alone.
+            if parent == "interlude" and not (key == "texchap-figure" or key == "texchap-table"): next
+        &keys = $keys + [key]
+        &values = $values + [nums[i]]
+    ($keys,$values)
+}
 // TeX theorem environments may share a counter or own one. Keep
 // these counters in the composition pass, so editing a converted
 // manuscript also updates labels and forward references.
@@ -2878,10 +2896,7 @@ my tex_statement_count(kind: str, ch, sec, th, names: list str, nums: list int, 
             else if scope == "texchap" and series == "" and not (book == "") and ch == 0: "0."
             else if scope == "texchap": hierarchy ch 0 appendix book series
             else: ""
-        // Changing the chapter by assignment changes the prefix only.
-        // Chapter-local caption numbers restart when a chapter is stepped.
-        my key = if kind == "texchap-figure" or kind == "texchap-table": kind else: prefix + kind
-        my (number,keys,next) = named_count key 1 true names nums
+        my (number,keys,next) = named_count kind 1 true names nums
         (prefix + ordinal number (scope == "texalpha"), th, keys, next)
     else: (hierarchy ch sec appendix book series + th.show, th+1, names, nums)
 }
@@ -2891,7 +2906,8 @@ my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, na
     numbering::interlude label, k ->
         // Unnumbered interludes have a local section series. Keep the
         // containing chapter so the next numbered chapter still advances.
-        with_counters k() ch 0 1 1 1 1 [] names nums appendix book label continuous parts
+        my (keys,values) = reset_statements "interlude" names nums
+        with_counters k() ch 0 1 1 1 1 [] keys values appendix book label continuous parts
     numbering::adjust (name, value, relative), k ->
         // Assignment leaves descendants untouched. Only stepping a parent
         // resets them. Display and float state stores the *next* number.
@@ -2939,10 +2955,8 @@ my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, na
         my next = if reset or family == "section" or family == "chapter": [] else: path
         my local = if reset or family == "chapter": "" else: series
         my count = if family == "part": parts+1 else: parts
-        my (keys,values) = if family == "chapter" or family == "appendix-chapter":
-            my (_,a,figures) = named_count "texchap-figure" 0 false names nums
-            my (_,b,tables) = named_count "texchap-table" 0 false a figures
-            (b,tables)
+        my (keys,values) = if reset or family == "chapter" or family == "section":
+            reset_statements family names nums
         else: (names,nums)
         with_counters k(label) c s e t f b next keys values prefix book local continuous count
     numbering::nested level, k ->

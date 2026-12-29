@@ -510,6 +510,120 @@ Above.
 }
 
 #[test]
+fn theorem_counters_reset_on_steps_even_when_a_revision_reuses_the_same_number() {
+    with_book("mark-revision-counter", |book| {
+        let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::article::*
+use std::mark::print::*
+my thm = newtheorem("Theorem", "shared", "section")
+my lem = newtheorem("Lemma", "shared", "section")
+my note = newtheorem("Note", "note", "document")
+amsart(manuscript::get())
+...
+
+# First
+
+\thm:
+    First.
+
+\note:
+    Note one.
+
+\set_counter("section", 4)
+
+\lem:
+    Same series.
+
+# Deleted
+
+\add_counter("section", -1)
+
+\thm(ref="replacement"):
+    New series.
+
+\note:
+    Note two.
+
+\lem:
+    Shared.
+
+# Next
+
+\lem:
+    Reset.
+"#;
+        let out = output(&book.compile(source).unwrap(), &["--html".into()]);
+        for label in [
+            "Theorem 1.1",
+            "Note 1",
+            "Lemma 4.2",
+            "Theorem 4.1",
+            "Note 2",
+            "Lemma 5.1",
+        ] {
+            assert!(out.contains(label), "missing {label} in {out}");
+        }
+        assert_eq!(out.matches("Lemma 4.2").count(), 2, "{out}");
+    });
+}
+
+#[test]
+fn a_chapter_assignment_preserves_the_series_and_an_interlude_keeps_float_counters() {
+    with_book("mark-interlude-series", |book| {
+        let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+my ex = newtheorem("Exercise", "exercise", "chapter")
+ltjsbook(manuscript::get())
+...
+
+\chapter_title(numbered=true)[First]
+
+\ex:
+    Initial.
+
+\set_counter("chapter", 4)
+
+\ex:
+    Another.
+
+\set_counter("table", 2)
+
+\interlude("X")
+
+\ex:
+    Local.
+
+\tablecaption(chapter=true):
+    Results
+
+\chapter_title(numbered=true)[Next]
+
+\ex:
+    Next.
+
+\tablecaption(chapter=true):
+    New results
+"#;
+        let out = output(&book.compile(source).unwrap(), &["--html".into()]);
+        for label in [
+            "Exercise 1.1",
+            "Exercise 4.2",
+            "Exercise X.1",
+            "表X.3",
+            "Exercise 5.1",
+            "表5.1",
+        ] {
+            assert!(out.contains(label), "missing {label} in {out}");
+        }
+    });
+}
+
+#[test]
 fn caption_counters_follow_assignments_and_chapter_steps() {
     with_book("mark-caption-steps", |book| {
         let source = r#"use std::mark::format::*
