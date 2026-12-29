@@ -68,8 +68,21 @@ impl Driver<'_> {
         let result = self.opaque(Kind::Closure);
         let visit = Visit::Copy { target, result };
         if !self.has_item_children(from, site)? {
-            self.dispatch(from, site, |d, item| {
-                d.visit_leaf(visit, item, site)?;
+            self.dispatch_tagged(from, site, |d, tag, item| {
+                // A slice can select an old packet from this very
+                // table. Preserve it directly. Re-encoding the empty
+                // seed's scalar stand-in would report a fresh writer
+                // in the isolated pass even for a self-copy.
+                if d.effects
+                    .item_owners
+                    .get(&tag)
+                    .is_some_and(|&(owner, _)| owner == target)
+                    && !matches!(item, Data::Symbol(_, None))
+                {
+                    d.steps.push(Step::Set { to: result, from });
+                } else {
+                    d.visit_leaf(visit, item, site)?;
+                }
                 Ok(Data::unit())
             })?;
         } else {

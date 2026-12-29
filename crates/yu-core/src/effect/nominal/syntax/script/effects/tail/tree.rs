@@ -254,26 +254,6 @@ impl Driver<'_> {
         Ok(())
     }
 
-    fn enum_owner(&self, value: &Data) -> Option<usize> {
-        let first = match value {
-            Data::Symbol(..) => value,
-            Data::Variant(slot, _) => {
-                let root = self.effects.origin(*slot);
-                if self.effects.trees.contains_key(&root) {
-                    return None;
-                }
-                &self.effects.closures.get(&root)?.first()?.body
-            }
-            _ => return None,
-        };
-        let Data::Symbol(Tag::Enum(key), _) = first else {
-            return None;
-        };
-        let owner = key.owner;
-        self.all_tags(value, |tag| matches!(tag, Tag::Enum(k) if k.owner == owner))
-            .then_some(owner)
-    }
-
     fn install_tree(
         &mut self,
         owner: TreeFamily,

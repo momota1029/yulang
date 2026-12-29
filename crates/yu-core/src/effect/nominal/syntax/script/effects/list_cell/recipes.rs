@@ -7,6 +7,8 @@ use crate::recursive::branch::handlers::Source;
 use lists::RowShape;
 use references::ItemShape;
 
+mod tagged;
+
 pub(super) enum ProductSource<'a> {
     Fields(&'a [usize]),
     Array(usize),
@@ -28,10 +30,16 @@ impl Driver<'_> {
     // checks belong to this driver, including on repeated instantiations.
     pub(super) fn prepare_loop_items(&mut self, array: usize, site: &Node) -> Check<()> {
         let (mut shapes, collecting) = self.loop_item_shapes(site);
-        self.effects.item_cells.get_mut(&array).unwrap().collecting = collecting;
+        let lifetime = self.effects.item_cells.get_mut(&array).unwrap();
+        lifetime.prepared = true;
+        lifetime.collecting = collecting;
         let root = self.effects.origin(array);
         let mut cases = self.effects.closures[&root].to_vec();
-        shapes.push(ItemShape::Row(RowShape::Leaf));
+        // A read can precede all writes in the isolated pass. Once a
+        // table is known, a scalar alternative needs a real producer.
+        if (shapes.is_empty() && cases.is_empty()) || cases.iter().any(|alt| scalar(&alt.body)) {
+            shapes.push(ItemShape::Row(RowShape::Leaf));
+        }
         for alt in &cases {
             if let Data::Tuple(xs) = &alt.body
                 && xs.iter().all(scalar)
@@ -67,6 +75,7 @@ impl Driver<'_> {
         };
         let slots = match &shape {
             ItemShape::Row(row) => self.item_slots(row, site)?,
+            ItemShape::Tagged(path, payload) => self.tagged_slots(path, payload.as_ref(), site)?,
             ItemShape::Children(ChildLayout::Just) => {
                 let payload = Data::Choice(child());
                 let [just, _] = self.lib.option_tags().ok_or_else(|| mismatch(site))?;
@@ -109,7 +118,7 @@ impl Driver<'_> {
         let &(array, index) = self.effects.item_owners.get(&tag)?;
         match &self.effects.item_cells[&array].recipes[index].shape {
             ItemShape::Children(children) => Some(children),
-            ItemShape::Row(_) => None,
+            ItemShape::Row(_) | ItemShape::Tagged(..) => None,
         }
     }
 
@@ -168,6 +177,11 @@ impl Driver<'_> {
     fn loop_recipe(&mut self, array: usize, shape: ItemShape, site: &Node) -> Check<(usize, Data)> {
         let cell = &self.effects.item_cells[&array];
         if let Some(r) = cell.recipes.iter().find(|r| r.shape == shape) {
+            if matches!(shape, ItemShape::Row(RowShape::Leaf))
+                && let Some(plan) = &cell.collecting
+            {
+                plan.learn(shape);
+            }
             return Ok((r.tag, r.slots.clone()));
         }
         // Only the isolated pass can extend a table. All subsequent
@@ -194,6 +208,15 @@ impl Driver<'_> {
         if let Some(plan) = self.effects.item_cells[&array].projected.clone() {
             return self.pack_projected(&plan, value, site).map(Some);
         }
+        // A nullary constructor needs no scalar slot. In a tagged
+        // mixture an invented payload could become a spurious arm.
+        let mut leaf = value;
+        while let Data::Symbol(Tag::Enum(_), payload) = leaf {
+            let Some(inner) = payload else {
+                return self.make_tagged_item(array, value, site);
+            };
+            leaf = inner;
+        }
         if let Some(row) = lists::packet_shape(self, value, site) {
             let (tag, slots) = self.loop_recipe(array, ItemShape::Row(row), site)?;
             self.write_packet(&slots, value.clone(), site)?;
@@ -201,14 +224,14 @@ impl Driver<'_> {
             self.emit_control(Control::Closing(Closing::Make { tag, to }));
             return Ok(Some(to));
         }
-        // An option may contain a snapshot of this same cell. The
-        // selected constructor alone determines which child to pack.
+        if let Data::Symbol(Tag::Enum(_), _) = value
+            && let Some(from) = self.make_tagged_item(array, value, site)?
+        {
+            return Ok(Some(from));
+        }
+        // Only the live constructor can supply its payload.
         if let Data::Variant(slot, origin) = value
-            && let Some([just, nil]) = self.lib.option_tags()
-            && self.all_tags(
-                value,
-                |t| matches!(t, Tag::Enum(k) if *k == just || *k == nil),
-            )
+            && self.all_tags(value, |t| matches!(t, Tag::Enum(_)))
         {
             let to = self.opaque(Kind::Closure);
             self.dispatch_variant(*slot, origin.clone(), site, |d, arm| {

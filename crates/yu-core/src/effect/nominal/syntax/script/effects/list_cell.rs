@@ -16,6 +16,9 @@ pub(super) struct Lifetime {
     first_region: usize,
     loop_read: Option<usize>,
     read: bool,
+    // A nonempty initial table can already cover every read
+    // without any additional writer. Consume its plan only once.
+    prepared: bool,
     recipes: Vec<Recipe>,
     collecting: Option<ItemShapes>,
     projected: Option<projected::Projected>,
@@ -34,6 +37,7 @@ impl Lifetime {
             first_region,
             loop_read: None,
             read: false,
+            prepared: false,
             recipes: Vec::new(),
             collecting: None,
             projected: None,
@@ -119,10 +123,20 @@ impl Driver<'_> {
         top: rows::AnyPosition,
         site: &Node,
     ) -> Check<Data> {
+        self.boxed_list_cell_at(value, top, site, self.labels.len())
+    }
+
+    pub(in super::super) fn boxed_list_cell_at(
+        &mut self,
+        value: &Data,
+        top: rows::AnyPosition,
+        site: &Node,
+        first_region: usize,
+    ) -> Check<Data> {
         let (array, end) = self.box_items(value, &top, Packing::Initial, site)?;
         self.effects
             .item_cells
-            .insert(array, Lifetime::new(self.labels.len()));
+            .insert(array, Lifetime::new(first_region));
         Ok(list(array, end, top))
     }
 
@@ -311,6 +325,10 @@ impl Driver<'_> {
         Ok((array, end))
     }
 
+    pub(in super::super) fn vacant_item_table(&self, array: usize) -> bool {
+        self.effects.closures[&self.effects.origin(array)].is_empty()
+    }
+
     pub(in super::super) fn prepare_item_read(
         &mut self,
         array: usize,
@@ -319,7 +337,7 @@ impl Driver<'_> {
     ) -> Check<()> {
         // An empty initial table still needs a decoding layout, e.g.
         // for an index or traversal emitted before the first write.
-        let empty = self.effects.closures[&self.effects.origin(array)].is_empty();
+        let empty = self.vacant_item_table(array);
         let lifetime = self
             .effects
             .item_cells
@@ -338,7 +356,7 @@ impl Driver<'_> {
                     children.extend_from_slice(&next.children);
                 }
             }
-        } else if lifetime.recipes.is_empty()
+        } else if !lifetime.prepared
             && (empty
                 || lifetime.loop_read.is_some()
                 || !self.effects.active.is_empty()
@@ -458,9 +476,21 @@ impl Driver<'_> {
         };
         // A choice may have joined several cells. Each contributes
         // later writes to the next iteration, even through a slice.
+        let origin = self.effects.origin(from);
         if let Some(dest) = &self.effects.item_cells[&target].collecting
-            && let Some(arms) = self.effects.closures.get(&self.effects.origin(from))
+            && let Some(arms) = self.effects.closures.get(&origin)
         {
+            // An initial constructor may still be a captured value,
+            // with no recipe tag yet. Its table can acquire writers
+            // later in the same loop.
+            if let Some(src) = self
+                .effects
+                .item_cells
+                .get(&origin)
+                .and_then(|c| c.collecting.as_ref())
+            {
+                src.copy_to(dest);
+            }
             for arm in arms.iter() {
                 if let Some((owner, _)) = self.effects.item_owners.get(&arm.tag)
                     && let Some(src) = &self.effects.item_cells[owner].collecting

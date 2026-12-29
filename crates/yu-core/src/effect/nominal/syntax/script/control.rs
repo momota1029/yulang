@@ -264,7 +264,13 @@ impl Driver<'_> {
             }
             return self.scoped_expr(local, &arm.body);
         }
-        let subject = self.expr(env, &case.subject)?;
+        let mut subject = self.expr(env, &case.subject)?;
+        if case.label.is_none()
+            && let Data::Choice(slot) = subject
+            && let Some(v) = self.stored_variant(slot, &case.subject)?
+        {
+            subject = v;
+        }
         if case.label.is_none()
             && let Some(plan) = tagged_case::Case::read(self, &case.subject, &case.block)
             && plan.needs_lowering(&subject)
