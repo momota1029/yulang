@@ -361,6 +361,10 @@ impl Engine {
         if let Some(final_state) = self.columns.fold(code, grid, env, start) {
             return Some((final_state, Route::Certified));
         }
+        if let Some(ok) = portable::check(code, grid, env) {
+            // AllRows.replay. A failed check publishes no partial state.
+            return ok.then_some((start, Route::Streamed(0)));
+        }
         if code.fold
             && let Some(result) = portable::fields(code, grid, start, &self.columns)
         {

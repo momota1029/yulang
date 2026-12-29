@@ -7,13 +7,40 @@ pub(in super::super::super) fn first(
     grid: &Grid,
     env: &[i64; real::SLOTS],
 ) -> Option<usize> {
-    use Arithmetic::*;
     if code.fold || code.outputs.len() != 1 || code.result() != Kind::Bit || grid.height != 1 {
         return None;
     }
     total(code)?;
-    let mut test = code.outputs[0];
-    let mut wanted = true;
+    find(code, grid, env, code.outputs[0], true)
+}
+
+// A guard-only fold returns its seed. Require exactly one guard at
+// the end, even on paths that never contribute to the output.
+pub(in super::super::super) fn check(
+    code: &Kernel,
+    grid: &Grid,
+    env: &[i64; real::SLOTS],
+) -> Option<bool> {
+    if !code.fold || code.outputs.as_slice() != [0] || grid.height != 1 {
+        return None;
+    }
+    let (last, before) = code.nodes.split_last()?;
+    let Expr::Check(test, expected) = last.op else {
+        return None;
+    };
+    total_nodes(code, before)?;
+    let bad = find(code, grid, env, test, !expected)?;
+    Some(bad == grid.width)
+}
+
+fn find(
+    code: &Kernel,
+    grid: &Grid,
+    env: &[i64; real::SLOTS],
+    mut test: Slot,
+    mut wanted: bool,
+) -> Option<usize> {
+    use Arithmetic::*;
     let (op, x, y) = loop {
         match code.nodes[test as usize].op {
             Expr::Choose(c, a, b) => {
@@ -33,6 +60,20 @@ pub(in super::super::super) fn first(
         }
     };
     let input = |i: Slot| Input::read(code.nodes[i as usize].op, grid, env);
+    // Preserve subtraction even with identical operands. Infinities
+    // give NaN and must fail this comparison against zero.
+    if op == Eq && code.nodes[x as usize].kind == Kind::Real {
+        for (diff, zero) in [(x, y), (y, x)] {
+            if let Expr::Fixed(z) = code.nodes[zero as usize].op
+                && f64::from_bits(z as u64) == 0.0
+                && let Expr::Binary(Sub, a, b) = code.nodes[diff as usize].op
+            {
+                return scan(input(a)?, input(b)?, wanted, |x, y| {
+                    real_word(Eq, real_word(Sub, x, y), 0) != 0
+                });
+            }
+        }
+    }
     let a = input(x)?;
     let b = input(y)?;
     // Dispatch once per comparison. Negation comes after

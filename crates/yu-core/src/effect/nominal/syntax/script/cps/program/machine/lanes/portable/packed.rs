@@ -4,7 +4,7 @@
 use super::*;
 mod residual;
 mod search;
-pub(in super::super) use search::first;
+pub(in super::super) use search::{check, first};
 
 // Finish the plan for all fields before reading any elements. An
 // independent field can stream through the original operands alone.
@@ -177,7 +177,11 @@ impl<'a> Input<'a> {
 // No unselected or dead instruction may carry a guard, integer
 // overflow or a conversion that could force scalar replay.
 fn total(code: &Kernel) -> Option<()> {
-    for node in &code.nodes {
+    total_nodes(code, &code.nodes)
+}
+
+fn total_nodes(code: &Kernel, nodes: &[Node]) -> Option<()> {
+    for node in nodes {
         match node.op {
             Expr::Seed(_)
             | Expr::Column(_)

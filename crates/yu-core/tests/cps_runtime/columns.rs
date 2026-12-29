@@ -826,3 +826,63 @@ run: (0..<521).map: \i -> if i==493: 1 else: 0"#,
     );
     assert_eq!(t.streamed_steps, 0);
 }
+
+#[test]
+fn a_single_packed_check_keeps_the_seed_and_reads_the_current_limit() {
+    let t = check(
+        r#"my verify xs limit =
+    for x in xs:
+        if limit < x: builtin::abort "too large"
+my xs = (0..<521).map: \i -> if i == 126: 12 else: i-250
+verify xs 270
+verify xs 271
+my ys = (0..<521).map: \i -> 1.0/(i-249.5)
+for x in ys:
+    if not (x-x == 0.0): builtin::abort "nonfinite"
+for i in 0..<521:
+    if not (-0.0 == ys[i]-ys[i]): builtin::abort "difference"
+say: (xs[520], ys[520] > 0.0)"#,
+        "(270, true)\n",
+    );
+    assert_eq!(t.checked_steps, 4 * 521);
+    assert_eq!(t.streamed_steps, 4 * 521);
+}
+
+#[test]
+fn failed_packed_checks_replay_the_first_error_and_keep_prior_output() {
+    use yu_core::effect::nominal::syntax::script::RunError;
+    let lib = Prelude::standard().unwrap();
+    for (bad, check) in [
+        ("1.0/0.0", "x-x == 0.0"),
+        ("(-1.0)/0.0", "0.0 == x-x"),
+        ("0.0/0.0", "x-x == (-0.0)"),
+        ("-1.0", "0.0 < x"),
+        ("1.25", "x-1.0 == 0.0"),
+    ] {
+        let src = format!(
+            r#"my xs = (0..<521).map: \i -> if i==505: {bad} else: 1.0
+say "before"
+for x in xs:
+    if not ({check}): builtin::abort "bad"
+say "after""#
+        );
+        let p = lib.compile_cps_program_at(src.into(), None).unwrap();
+        let mut out = Vec::new();
+        assert!(
+            matches!(p.run_to(&mut out, 65536), Err(RunError::Abort(ref m)) if m.as_ref() == "bad"),
+            "{check} on {bad}"
+        );
+        assert_eq!(out, b"before\n");
+    }
+    let p = lib
+        .compile_cps_program_at(
+            r#"my xs = (0..<521).map: \i -> if i==438: -1 else: i
+for x in xs:
+    if x < 0: builtin::abort "first"
+    if x > 509: builtin::abort "later""#
+                .into(),
+            None,
+        )
+        .unwrap();
+    assert_eq!(p.run(65536), Err(RuntimeError::Abort("first".into())));
+}
