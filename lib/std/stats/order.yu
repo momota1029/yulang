@@ -21,8 +21,8 @@ our stable_order xs = merge_from 0 xs
 
 my merge_from prefix xs =
     my n = builtin::length xs
-    // A merge writes exactly n indices. Reuse two indexed buffers so
-    // no pass repeatedly copies the already merged prefix.
+    // Both buffers start as the identity. Each pass rewrites only
+    // the suffix after the complete pairs that can be skipped.
     my $ids: array int = [..(0..<n)]
     my $out: array int = [..(0..<n)]
     my $width = 1
@@ -33,30 +33,33 @@ my merge_from prefix xs =
         // skipped prefix only shrinks as the span doubles.
         my span = 2*$width
         my base = if prefix < span: 0 else: builtin::int_div(prefix,span)*span
-        my $left = base
+        // Left and right cursors satisfy i + j = mid + k. Thus i
+        // cannot exceed k. If i reaches mid, j is exactly k. Clamp
+        // the right bound once per pair for a short final run.
         my $i = base
-        my $j = base+$width
+        my $mid = base+$width
+        my $j = $mid
+        my $stop = if base+span < n: base+span else: n
         for k in base..<n:
-            my mid = $left+$width
-            my end = mid+$width
             my take_left =
-                if not ($i < mid and $i < n): false
-                else if not ($j < end and $j < n): true
+                if $i == $mid: false
+                else if not ($j < $stop): true
                 else:
                     my a = $ids[$i]
                     my b = $ids[$j]
-                    my right_first = xs[b] < xs[a]
-                    not right_first
+                    not (xs[b] < xs[a])
             if take_left:
                 &out[k] = $ids[$i]
                 &i += 1
             else:
                 &out[k] = $ids[$j]
                 &j += 1
-            if $i == mid and $j == end:
-                &left = end
+            if k+1 == $stop:
+                my end = $stop
+                &stop = if end+span < n: end+span else: n
                 &i = end
-                &j = end+$width
+                &mid = end+$width
+                &j = $mid
         my previous = $ids
         &ids = $out
         &out = previous
