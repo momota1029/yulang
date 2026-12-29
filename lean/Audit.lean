@@ -203,6 +203,14 @@ import Lean
 #print axioms Yulang.RecursiveColumns.run_eq
 #print axioms Yulang.RecursiveColumns.exact_iff
 #print axioms Yulang.RecursiveColumns.inorder
+#print axioms Yulang.EmptyColumns.outer
+#print axioms Yulang.EmptyColumns.allocation
+#print axioms Yulang.EmptyColumns.zero_iff
+#print axioms Yulang.EmptyColumns.count
+#print axioms Yulang.EmptyColumns.silent_iff
+#print axioms Yulang.EmptyColumns.reinstantiate
+#print axioms Yulang.EmptyColumns.Replay.check_iff
+#print axioms Yulang.EmptyColumns.Replay.packed_iff
 #print axioms Yulang.RecursivePackets.step_in
 #print axioms Yulang.RecursivePackets.step_out
 #print axioms Yulang.RecursivePackets.closed_iff
