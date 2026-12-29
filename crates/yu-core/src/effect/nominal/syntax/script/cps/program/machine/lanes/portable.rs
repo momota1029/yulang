@@ -10,7 +10,7 @@ mod packed;
 mod scans;
 use binary::{binary, real_word};
 pub(super) use grid::fill_grid;
-pub(super) use packed::{append, facing, fields, map};
+pub(super) use packed::{append, facing, fields, first, map};
 
 const WIDTH: usize = 128;
 type Column = [i64; WIDTH];

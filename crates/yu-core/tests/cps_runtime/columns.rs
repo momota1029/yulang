@@ -765,3 +765,64 @@ say: ids.map: \i -> xs[i]"#
         );
     }
 }
+
+#[test]
+fn direct_comparisons_resume_before_the_write_across_search_windows() {
+    let t = check(
+        r#"my run n jump =
+    my xs = (0..<n).map: \i -> if i==jump: 0 else: i
+    my $pos = n
+    for i in 1..<n:
+        if xs[i] < xs[i-1]:
+            &pos = i
+            last
+    say $pos
+run 4102 4096
+run 4102 4097
+run 4102 4101
+run 4102 4102
+run 521 2"#,
+        "4096\n4097\n4101\n4102\n2\n",
+    );
+    let committed = 4095 + 4096 + 4100 + 4101 + 1;
+    assert_eq!(t.checked_steps, committed);
+    assert_eq!(t.streamed_steps, committed);
+}
+
+#[test]
+fn first_comparison_preserves_nan_negation_signed_zero_and_rebound_values() {
+    let t = check(
+        r#"my run xs limit =
+    my $where = 0
+    for i in 0..<521:
+        if not (xs[i] < limit):
+            &where = i
+            last
+    say $where
+my xs = (0..<521).map: \i -> if i==490: 0.0/0.0 else if i==452: -0.0 else: -1.0
+run xs 1.0
+run xs 0.0
+run xs (0.0/0.0)
+run xs (-1.0)"#,
+        "490\n452\n0\n0\n",
+    );
+    assert_eq!(t.checked_steps, 490 + 452);
+    assert_eq!(t.streamed_steps, 490 + 452);
+}
+
+#[test]
+fn an_earlier_guard_still_runs_before_a_direct_comparison() {
+    let t = check(
+        r#"my run xs =
+    my $found = 521
+    for i in 1..<521:
+        my _ = xs[i] + 9223372036854775807
+        if xs[i-1] < xs[i]:
+            &found = i
+            last
+    say $found
+run: (0..<521).map: \i -> if i==493: 1 else: 0"#,
+        "493\n",
+    );
+    assert_eq!(t.streamed_steps, 0);
+}
