@@ -1,0 +1,7 @@
+jit-before-counter	1	0.18	0
+jit-after-counter	1	0.20	0
+jit	17	34.78	0
+jit-cli	13	2.72	0
+jit-pairs	11	46.03	0
+memcheck	1	6.77	0
+repeat	19	53.95	0
