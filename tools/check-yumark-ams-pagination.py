@@ -1040,6 +1040,55 @@ def check_final_color_space(root, yulang):
         raise ValueError("The two paragraphs no longer exercise the alternate final break")
 
 
+def check_end_display_ink(root, yulang):
+    # A color pop in vertical mode hides the glue after an AMS display
+    # from \addvspace. Two consecutive theorem environments expose it.
+    tex = r"""\documentclass{amsart}
+\usepackage{xcolor}
+\newtheorem{theorem}{Theorem}
+\begin{document}
+\begin{theorem}\label{first}The first equality is
+\[ \textcolor{blue}{x=y.} \]
+\end{theorem}
+\begin{theorem}\label{second}The other equality is
+\[ {\color{red} a=b.} \]
+\end{theorem}
+The next paragraph has the original color.
+\end{document}"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::theorem::*
+use std::mark::ams::article::*
+use std::mark::print::*
+my theorem = newtheorem("Theorem", "theorem", "document")
+amsart(manuscript::get())
+
+...
+
+\theorem(ref="first"):
+    The first equality is
+
+    \textcolor(0,0,255):
+        $$ x=y. $$
+
+\theorem(ref="second"):
+    The other equality is
+
+    \textcolor(255,0,0):
+        $$ a=b. $$
+
+The next paragraph has the original color.
+"""
+    roundtrip_positions(root, yulang, tex, yu, 87)
+    for pdf in ("ref.pdf", "article.pdf", "returned.pdf"):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        chars = list(ET.fromstring(xml).iter("char"))
+        for ink, symbol in (("#0000ff", "x𝑥"), ("#ff0000", "a𝑎")):
+            text = "".join(ch.get("c") for ch in chars if ch.get("color") == ink)
+            if not any(c in text for c in symbol) or "The" in text:
+                raise ValueError((pdf, ink, text))
+
+
 def check_statement_color(root, yulang):
     tex = r"""\documentclass{amsart}
 \usepackage{xcolor}
@@ -2848,6 +2897,7 @@ if __name__ == "__main__":
         for case in (check_starred_labels, check_appendix_contents, check_numeric_bibliography,
                      check_citation_brackets,
                      check_tjm, check_address, check_proof_fill, check_statement_color,
+                     check_end_display_ink,
                      check_final_color_space, check_overlaid_relations,
                      check_accented_operators, check_text_accents, check_typewriter_words,
                      check_scripted_fences, check_long_arrow_limits,

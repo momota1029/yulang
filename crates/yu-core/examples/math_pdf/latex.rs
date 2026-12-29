@@ -2297,12 +2297,23 @@ impl Paper {
                     }
                 }
                 "display" => {
-                    let tex = display::render(data, index)?;
                     start_line(body);
-                    // A single group scopes size and ink around the
-                    // environment, including all rows and their tags.
+                    let qed = (page.is_some() || in_proof)
+                        && spans.first().is_some_and(|end| {
+                            end.kind == "statement-end"
+                                && end.family == "layout"
+                                && end.name.starts_with("qed-line ")
+                        });
+                    // Size must be set before entering math, and a final
+                    // proof mark has to inherit the display's ink.
                     let size = part.article_size;
-                    if size.is_some() || part.article_ink.is_some() {
+                    let mut ink = part.article_ink;
+                    let tex = if ink.is_some() && size.is_none() && !qed {
+                        display::render_with_ink(data, index, false, &mut ink)?
+                    } else {
+                        display::render(data, index)?
+                    };
+                    if size.is_some() || ink.is_some() {
                         body.push_str("\\begingroup");
                     }
                     if let Some(n) = size {
@@ -2313,16 +2324,12 @@ impl Paper {
                                 .unwrap();
                         }
                     }
-                    if let Some([r, g, b]) = part.article_ink {
+                    if let Some([r, g, b]) = ink {
                         writeln!(body, "\\color[RGB]{{{r},{g},{b}}}").unwrap();
                     }
                     // Let amsthm place the mark on the equation line, including
                     // when a tag already occupies the right margin.
-                    if (page.is_some() || in_proof)
-                        && let Some((end, rest)) = spans.split_first()
-                        && end.kind == "statement-end"
-                        && end.family == "layout"
-                        && end.name.starts_with("qed-line ")
+                    if qed
                         && (tex.starts_with(r"\begin{equation}")
                             || tex.starts_with(r"\begin{equation*}"))
                         && let Some(pos) = tex.rfind("\n\\end{")
@@ -2334,11 +2341,11 @@ impl Paper {
                             writeln!(body, "\\pushQED{{\\qed}}{start}\\qedhere{finish}\\popQED")
                                 .unwrap();
                         }
-                        spans = rest;
+                        spans = &spans[1..];
                     } else {
                         writeln!(body, "{tex}").unwrap();
                     }
-                    if size.is_some() || part.article_ink.is_some() {
+                    if size.is_some() || ink.is_some() {
                         body.push_str("\\endgroup\n");
                     }
                 }
@@ -3046,13 +3053,17 @@ mod tests {
             tex.contains("\\begingroup\\scriptsize\n\\color[RGB]{255,0,0}\n\\begin{equation*}"),
             "{tex}"
         );
+        // Restore the untagged equation's ink inside math so amsthm
+        // can still inspect the display skip in vertical mode.
         assert!(
-            tex.contains("\\begingroup\\color[RGB]{0,0,255}\n\\begin{equation*}"),
+            tex.contains(
+                "\\begin{equation*}\n  \\textcolor[RGB]{0,0,255}{y}\n\\end{equation*}\nafter"
+            ),
             "{tex}"
         );
         assert_eq!(
             tex.matches("\\end{equation*}\n\\endgroup").count(),
-            2,
+            1,
             "{tex}"
         );
     }

@@ -8,6 +8,17 @@ pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
 }
 
 pub(super) fn render_as(xml: &str, index: &mut Index, in_frame: bool) -> Result<String, String> {
+    render_with_ink(xml, index, in_frame, &mut None)
+}
+
+/// Consume the ink only when one math group can include everything.
+/// Tags, alignment cells and equation numbers need the outer scope.
+pub(super) fn render_with_ink(
+    xml: &str,
+    index: &mut Index,
+    in_frame: bool,
+    ink: &mut Option<[u8; 3]>,
+) -> Result<String, String> {
     let doc = Document::parse(xml).map_err(|e| format!("invalid display MathML: {e}"))?;
     let root = doc.root_element();
     if !root.has_tag_name("mtable") {
@@ -18,7 +29,15 @@ pub(super) fn render_as(xml: &str, index: &mut Index, in_frame: bool) -> Result<
         if row.aside.is_some() {
             return Err("intertext must be between equation rows".into());
         }
-        let body = format!("{}{}", row.cells[0], row.tag(index)?);
+        // A color pop after the display would hide the last vertical
+        // skip from amsthm's \addvspace at the end of a statement.
+        let body = if !row.numbered()
+            && let Some([r, g, b]) = ink.take()
+        {
+            format!(r"\textcolor[RGB]{{{r},{g},{b}}}{{{}}}", row.cells[0])
+        } else {
+            format!("{}{}", row.cells[0], row.tag(index)?)
+        };
         // A manual tag supplies its own anchor. Starting a numbered
         // equation first creates a second, unused destination with the
         // number that the next automatic equation will receive.
@@ -374,7 +393,7 @@ fn tag_text(mut text: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Index, render};
+    use super::{Index, render, render_with_ink};
 
     fn table(attr: &str, lines: &[&[&str]]) -> String {
         let mut xml = format!("<mtable {attr} columnspacing='0em' columnalign='right left'>");
@@ -386,6 +405,22 @@ mod tests {
             xml.push_str("</mtr>");
         }
         format!("{xml}</mtable>")
+    }
+
+    #[test]
+    fn tagged_and_aligned_displays_leave_the_color_scope_to_the_caller() {
+        let a = "<mi>a</mi>";
+        for xml in [
+            format!("<mrow>{a}<numbered>1</numbered></mrow>"),
+            format!("<mrow>{a}<tag>A</tag></mrow>"),
+            format!("<mrow>{a}<label>row</label></mrow>"),
+            table("", &[&[a, a], &[a, a]]),
+        ] {
+            let mut ink = Some([9, 80, 156]);
+            let tex = render_with_ink(&xml, &mut Index::default(), false, &mut ink).unwrap();
+            assert_eq!(ink, Some([9, 80, 156]), "{tex}");
+            assert!(!tex.contains(r"\textcolor"), "{tex}");
+        }
     }
 
     #[test]
