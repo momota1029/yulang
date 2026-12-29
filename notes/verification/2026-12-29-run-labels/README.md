@@ -35,6 +35,7 @@
 
 [連長の例](../../../crates/yu-core/tests/script_stats/bioc_vectors.rs)と
 [生存曲線の例](../../../crates/yu-core/tests/script_stats/survival.rs)で関連 12 件を検査した。
+`2b6e0a0cfd` に今回の変更を載せた状態で、追加 2 件を含む `script_stats` 全 652 件も通った。
 
 ```bash
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
