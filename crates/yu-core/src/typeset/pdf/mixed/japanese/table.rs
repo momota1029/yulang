@@ -128,7 +128,7 @@ pub fn table(settings: &str) -> Result<(Spec, Vec<Col>), &'static str> {
 
 /// Match amsart's sliding @typesizes table. Size names in a table are
 /// relative to the class option, just as in the surrounding article.
-pub(super) fn ams_dimensions(base: u8, size: u8) -> (f32, f32) {
+pub fn ams_dimensions(base: u8, size: u8) -> (f32, f32) {
     let offset = match size {
         5..=10 => i16::from(size) - 10,
         12 => 1,

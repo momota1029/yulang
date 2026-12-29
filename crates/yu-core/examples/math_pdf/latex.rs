@@ -1431,7 +1431,7 @@ impl Paper {
                         &mut spans,
                         index,
                         ArticlePage::metrics(page.as_ref()),
-                        structure.ams.is_some(),
+                        structure.ams.as_ref().map(|a| a.size),
                         if follows_title {
                             imported_table::Placement::AfterRunIn
                         } else if page.as_ref().is_some_and(ArticlePage::is_native)
@@ -1737,7 +1737,7 @@ impl Paper {
                             &mut spans,
                             index,
                             ArticlePage::metrics(page.as_ref()),
-                            structure.ams.is_some(),
+                            structure.ams.as_ref().map(|a| a.size),
                             imported_table::Placement::LongCaption(&name, caption.trim(), &label),
                         )?);
                         continue;

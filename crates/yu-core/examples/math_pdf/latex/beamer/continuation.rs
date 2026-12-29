@@ -244,7 +244,7 @@ pub(super) fn write(
                     &mut rest,
                     &mut paper.index,
                     (f32::from(current), f32::from(current) * 1.2),
-                    false,
+                    None,
                     Placement::Slide {
                         base,
                         current,

@@ -254,7 +254,7 @@ pub(super) fn render(
     spans: &mut &[Span],
     index: &mut Index,
     (em, leading): (f32, f32),
-    ams: bool,
+    ams: Option<u8>,
     placement: Placement<'_>,
 ) -> Tex {
     let (spec, columns) = imported::table(settings)?;
@@ -290,7 +290,7 @@ pub(super) fn render(
         "\n\\par\\begingroup\n"
     });
     let boxed = !center && spec.centered && spec.width != 100;
-    let native = slide || ams || index.metrics.is_some_and(|m| m.native_mag.is_some());
+    let native = slide || ams.is_some() || index.metrics.is_some_and(|m| m.native_mag.is_some());
     if let Placement::Slide { base, current, .. } = placement
         && spec.scale == 1.
     {
@@ -308,7 +308,13 @@ pub(super) fn render(
     {
         writeln!(out, "\\{name}").unwrap();
     } else {
-        let (size, pitch) = imported::dimensions(spec.size, em, leading);
+        // An explicit size without a LaTeX size command, and a scaled
+        // tabular, still use the AMS strut rather than the grid leading.
+        let (size, pitch) = if let Some(base) = ams {
+            imported::ams_table_dimensions(base, spec.size)
+        } else {
+            imported::dimensions(spec.size, em, leading)
+        };
         writeln!(
             out,
             r"\linespread{{1}}\fontsize{{{:.5}bp}}{{{:.5}bp}}\selectfont",
@@ -320,7 +326,7 @@ pub(super) fn render(
     // Let the class supply ordinary tabcolsep and rule defaults. Lengths
     // in the measured table are rounded to one thousandth of a PDF point.
     let pt = 72. / 72.27;
-    let default_padding = if ams { 5. } else { 6. };
+    let default_padding = if ams.is_some() { 5. } else { 6. };
     if !native || (padding - default_padding * pt).abs() > 0.001 {
         writeln!(out, r"\setlength{{\tabcolsep}}{{{padding:.5}bp}}").unwrap();
     }
@@ -563,6 +569,21 @@ mod tests {
         assert!(with_body.contains(r"\makebox[\linewidth][c]"));
         let last = export(heading).unwrap();
         assert!(last.contains("\\paragraph[Summary]{Values}\n\\leavevmode"));
+    }
+
+    #[test]
+    fn explicit_table_size_uses_ams_baseline_skip() {
+        let input = concat!(
+            "amsart 0 \n\n|11 letter 0 document left\n",
+            "statement-end 1 layout\ntable measured 400 1 11 1 4 4 4 0.4 1 1 grid l,r\n|\n",
+            "statement-end 1 layout\nrow none none\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Side\nparagraph 1 \n\n|\ntext 1 \n\n|Length\n",
+            "statement-end 1 layout\nendtable\n|\n",
+        );
+        let tex = export(input).unwrap();
+        // A literal 11 pt uses a 13 pt strut even though the class
+        // interprets \normalsize in the same document as 10.95 pt.
+        assert!(tex.contains(r"\fontsize{10.95890bp}{12.95143bp}"), "{tex}");
     }
 
     #[test]
