@@ -1,0 +1,12 @@
+order-blocks-65536.yu local=1048574 native=0 stops=0 checked=65538 grouped=131074 copied=10
+order-down-127.yu local=0 native=0 stops=0 checked=127 grouped=127 copied=10
+order-down-131072.yu local=2228224 native=0 stops=1 checked=131072 grouped=262127 copied=10
+order-down-65536.yu local=1048576 native=0 stops=1 checked=65536 grouped=131055 copied=10
+order-down-8192.yu local=106496 native=0 stops=1 checked=8192 grouped=16367 copied=10
+order-initial-65536.yu local=1048576 native=0 stops=1 checked=65536 grouped=131072 copied=10
+order-inner-65536.yu local=1048576 native=0 stops=1 checked=65536 grouped=131055 copied=10
+order-late-65536.yu local=0 native=0 stops=0 checked=131070 grouped=131070 copied=10
+order-rise-65536.yu local=1048576 native=0 stops=1 checked=65536 grouped=131055 copied=10
+order-scattered-65536.yu local=1048326 native=0 stops=0 checked=65593 grouped=131129 copied=10
+order-sorted-65536.yu local=0 native=0 stops=0 checked=131071 grouped=196607 copied=10
+order-ties-65536.yu local=1048574 native=0 stops=0 checked=65537 grouped=131073 copied=10
