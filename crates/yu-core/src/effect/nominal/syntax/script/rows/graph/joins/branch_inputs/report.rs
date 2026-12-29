@@ -21,7 +21,11 @@ pub(in super::super) struct Report {
     candidates: Vec<(Edge, Edge)>,
 }
 
-pub(super) fn begin(edges: &JoinGraph, demanded: &[bool]) -> Option<Report> {
+pub(super) fn begin(
+    edges: &JoinGraph,
+    demanded: &[bool],
+    projections: impl Iterator<Item = Id> + Clone,
+) -> Option<Report> {
     REPORTS.with_borrow(Option::is_some).then(|| Report {
         edges: edges
             .active()
@@ -29,13 +33,22 @@ pub(super) fn begin(edges: &JoinGraph, demanded: &[bool]) -> Option<Report> {
             .collect(),
         needs: edges
             .active()
-            .filter_map(|(i, _)| demanded[i].then_some(i))
+            .filter_map(|(i, _)| {
+                (demanded[i] || projections.clone().any(|id| id == i)).then_some(i)
+            })
             .collect(),
         ..Report::default()
     })
 }
 
 impl Report {
+    pub(super) fn blocked(&mut self, edges: &JoinGraph, blocked: impl Fn(Id) -> bool) {
+        self.blocked = edges
+            .active()
+            .filter_map(|(i, _)| blocked(i).then_some(i))
+            .collect();
+    }
+
     pub(super) fn input(&mut self, port: Id) {
         self.inputs.push(port);
     }
@@ -44,20 +57,11 @@ impl Report {
         self.candidates.push((edge, roots));
     }
 
-    pub(in super::super) fn finish(
-        mut self,
-        g: &Graph,
-        edges: &JoinGraph,
-        demanded: &[bool],
-        marked: &[bool],
-    ) {
+    pub(in super::super) fn finish(mut self, g: &Graph, edges: &JoinGraph, marked: &[bool]) {
         if self.candidates.is_empty() {
             return;
         }
         for (i, _) in edges.active() {
-            if demanded[i] {
-                self.blocked.push(i);
-            }
             if marked[edges.slots[i]] {
                 self.marked.push(i);
             }

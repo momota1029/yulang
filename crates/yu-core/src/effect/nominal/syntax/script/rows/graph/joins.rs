@@ -1096,7 +1096,7 @@ impl Graph {
         });
         #[cfg(test)]
         if let Some(r) = evidence {
-            r.finish(self, &edges, &demanded, &inputs.marked);
+            r.finish(self, &edges, &inputs.marked);
         }
         for sources in shared {
             let common = self.port();

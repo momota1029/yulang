@@ -23,11 +23,16 @@ impl Graph {
         demanded: &mut [bool],
         work: &mut Vec<Id>,
     ) -> Inputs {
-        for &id in &self.tuple_reads {
-            demanded[shapes.representative(id)] = true;
-        }
+        // A projection constrains an otherwise free branch input.
+        // It does not give incompatible concrete heads a common shape.
+        // Keep those heads as alternatives for the projection check.
+        let projections = self
+            .tuple_reads
+            .iter()
+            .map(|&id| shapes.representative(id))
+            .filter(|&id| edges.slots[id] != 0);
         #[cfg(test)]
-        let mut evidence = report::begin(edges, demanded);
+        let mut evidence = report::begin(edges, demanded, projections.clone());
         work.extend(
             edges
                 .active()
@@ -42,6 +47,24 @@ impl Graph {
             }
         }
 
+        let mut projected = Vec::new();
+        if !self.products.is_empty() {
+            work.extend(projections);
+        }
+        if !work.is_empty() {
+            projected.resize(edges.rows.len(), false);
+            while let Some(t) = work.pop() {
+                if !demanded[t] && !std::mem::replace(&mut projected[edges.slots[t]], true) {
+                    work.extend_from_slice(&edges[t].incoming);
+                }
+            }
+        }
+        let blocked =
+            |i: Id| demanded[i] || projected.get(edges.slots[i]).copied().unwrap_or(false);
+        #[cfg(test)]
+        if let Some(report) = &mut evidence {
+            report.blocked(edges, blocked);
+        }
         let mut marked = vec![false; edges.rows.len()];
         if !self.products.is_empty() {
             let mut visited = PortSet::default();
@@ -57,7 +80,7 @@ impl Graph {
                         if let Some(r) = &mut evidence {
                             r.input(input);
                         }
-                        if !demanded[input] {
+                        if !blocked(input) {
                             work.push(input);
                         }
                     }

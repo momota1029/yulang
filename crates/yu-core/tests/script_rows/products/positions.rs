@@ -466,3 +466,14 @@ fn an_open_input_and_a_product_are_independent_until_the_result_is_projected() {
         reject(&format!("my f b a=if b: (1,2) else: a\n{read}"));
     }
 }
+
+#[test]
+fn a_projection_on_a_mixed_list_and_scalar_is_rejected_before_use() {
+    for items in ["[x,y,0]", "[0]+[x]+[y]", "[x,just 1,y]"] {
+        for read in ["xs[0].0", r"xs.map (\v -> v.0)"] {
+            reject(&format!(
+                "pub f(x:list int)(y:list int)=\n    my xs={items}\n    {read}\n0"
+            ));
+        }
+    }
+}
