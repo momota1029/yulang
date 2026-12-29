@@ -351,8 +351,9 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         )?;
                         continue;
                     }
-                    if TRACE && matches!(op, Arithmetic::Add) {
-                        self.count_append(&left, &right)?;
+                    if matches!(op, Arithmetic::Add) && left.is_list() && right.is_list() {
+                        self.append_lists(dst, left, right)?;
+                        continue;
                     }
                     self.write(dst, value::binary(op, left, right)?);
                 }
