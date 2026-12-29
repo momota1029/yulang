@@ -340,21 +340,44 @@ fn align<'a>(
             return None;
         };
         *budget = budget.checked_sub(n)?;
-        let read = |i| {
-            let row = rows.get(skip + i)?;
-            let value = match (field, row) {
-                (Projection::Named(name), _) => row.named_field(name).ok()?,
-                (Projection::Item(k), V::Tuple(xs, _)) => xs.get(*k)?,
+        // Rows with the same layout share one field number. Never
+        // assume that later records use the first row's field order.
+        let first = rows.get(skip + start)?;
+        let resolved = match (field, first) {
+            (Projection::Named(name), V::Struct(data, _)) => {
+                Some((&data.layout, data.layout.field(name).ok()?))
+            }
+            _ => None,
+        };
+        let read = |row: &V| {
+            let value = match (field, row, resolved) {
+                (Projection::Named(_), V::Struct(data, _), Some((layout, i)))
+                    if Arc::ptr_eq(layout, &data.layout) =>
+                {
+                    data.fields.get(i)?
+                }
+                (Projection::Named(name), _, _) => row.named_field(name).ok()?,
+                (Projection::Item(k), V::Tuple(xs, _), _) => xs.get(*k)?,
+                (Projection::Item(k), V::Struct(data, _), _) => data.fields.get(*k)?,
                 _ => return None,
             };
             Word::number(value)
         };
-        let sample = read(start)?;
+        let sample = read(first)?;
         let kind = Kind::of(sample)?;
         let mut data = Vec::new();
         data.try_reserve_exact(n).ok()?;
-        for i in 0..n {
-            data.push(kind.pack(read(index(i)?)?)?);
+        if matches!((indices, offset), (Axis::Range(_), Offset::Forward(_))) {
+            // The first and last checked addresses bound the entire
+            // increasing unit-stride window, including a deque wrap.
+            let last = index(n.checked_sub(1)?)?;
+            for row in rows.range(skip + start..=skip + last) {
+                data.push(kind.pack(read(row)?)?);
+            }
+        } else {
+            for i in 0..n {
+                data.push(kind.pack(read(rows.get(skip + index(i)?)?)?)?);
+            }
         }
         return Some((sample, Cow::Owned(data), false));
     }
