@@ -6,13 +6,14 @@ out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 lake build --wfail Yulang.MethodReplay Yulang.SequenceProbe Yulang.SequenceSlots \
   Yulang.FoldGraph Yulang.BranchInputs Yulang.SequenceCenters Yulang.WeakProducts Yulang.ColumnCaptures \
-  Yulang.ProductWitness Yulang.ColumnPaths Yulang.SequencePartial Yulang.ComparisonInputs
+  Yulang.ProductWitness Yulang.ColumnPaths Yulang.SequencePartial Yulang.ComparisonInputs Yulang.PacketLayouts
 lake env lean --trust=0 --run RunRustGraph.lean
 file="$out/Graph.lean"
 sequences="$out/Sequences.lean"
 schemes="$out/Schemes.lean"
 partial="$out/Partial.lean"
 orders="$out/Orders.lean"
+packets="$out/Packets.lean"
 sources="$out/Sources.lean"
 folds="$out/Folds.lean"
 branches="$out/Branches.lean"
@@ -28,12 +29,12 @@ YULANG_COLUMN_APPLICATIONS="$column_applications" \
 YULANG_COLUMN_ORIGINS="$column_origins" \
 YULANG_WEAK_PRODUCTS="$weak_products" \
 YULANG_CENTER_REPORT="$centers" YULANG_BRANCH_REPORT="$branches" \
-YULANG_ORDER_INPUTS="$orders" YULANG_PARTIAL_SEQUENCES="$partial" YULANG_FOLD_REPORT="$folds" \
+YULANG_PACKET_LAYOUTS="$packets" YULANG_ORDER_INPUTS="$orders" YULANG_PARTIAL_SEQUENCES="$partial" YULANG_FOLD_REPORT="$folds" \
 YULANG_SEQUENCE_SCHEMES="$schemes" YULANG_SEQUENCE_SOURCES="$sources" YULANG_SEQUENCE_REPORT="$sequences" YULANG_GRAPH_REPORT="$file" \
   cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core \
     --features syntax --lib -- recursive::graph check_sequence_views check_sequence_sources \
       check_fold_graphs check_branch_inputs check_sequence_centers check_weak_products check_column_origins \
-      check_column_applications check_product_witnesses check_column_paths check_sequence_schemes check_partial_sequences check_comparison_sources
+      check_column_applications check_product_witnesses check_column_paths check_sequence_schemes check_partial_sequences check_comparison_sources check_packet_layouts
 test "$(grep -c '^example : Partition.Replay.check .* = true := by decide +kernel' "$file")" -eq 7
 test "$(grep -c '^example : MethodWave.Replay.check .* = true := by decide +kernel' "$file")" -eq 2
 test "$(grep -c ' = false := by decide +kernel' "$file")" -eq 10
@@ -50,6 +51,7 @@ check_reports "$sequences" sequence 3
 check_reports "$schemes" "sequence scheme" 5
 check_reports "$partial" "partially applied sequence" 4
 check_reports "$orders" "comparison input" 4
+check_reports "$packets" "packet layout" 2
 test "$(grep -c '^example : check .* = true := by decide +kernel' "$sources")" -gt 0
 test "$(grep -c '^example : check .* = false := by decide +kernel' "$sources")" -eq 2
 test "$(grep -c '^example : Yulang.SequenceSlots.check .* = true := by decide +kernel' "$sources")" -gt 0

@@ -3,6 +3,9 @@
 //! of payload representation.
 use super::*;
 
+#[cfg(test)]
+mod packets;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in super::super::super) enum Completion {
     Literal,
@@ -285,6 +288,39 @@ pub(super) fn complete_row(
     site: &Node,
 ) -> Option<()> {
     complete_value(d, tree, value, mode, site, false)
+}
+
+// PacketLayouts.check_iff. A loop packet reuses its slots across
+// iterations without running the column encoder. A merged option
+// layout can replace an empty payload, never an occupied scalar.
+// Validate it without emitting steps or reading inactive registers.
+pub(in super::super::super) fn packet_shape(
+    d: &mut Driver<'_>,
+    value: &Data,
+    site: &Node,
+) -> Option<RowShape> {
+    fn merged_payload(tree: &RowShape) -> bool {
+        match tree {
+            RowShape::Opt(child) => **child != RowShape::Leaf,
+            RowShape::Tuple(fields) => fields.iter().any(merged_payload),
+            RowShape::Record(_, fields) => fields.iter().any(|(_, t)| merged_payload(t)),
+            _ => false,
+        }
+    }
+    let tree = super::shape(d, value, site)?;
+    let accepted = !merged_payload(&tree)
+        || complete_value(
+            d,
+            &tree,
+            &mut value.clone(),
+            Completion::Literal,
+            site,
+            true,
+        )
+        .is_some();
+    #[cfg(test)]
+    packets::observe(d, value, site, accepted.then_some(&tree));
+    accepted.then_some(tree)
 }
 
 // A stored constructor can have several possible payloads. Check all

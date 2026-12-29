@@ -126,7 +126,7 @@ pub(super) use segments::{Run, Segment, length as segments_length};
 pub(super) mod pattern;
 pub(super) use columns::{
     Columns, Completion, RecordLayout, has_optional_field, has_record_view, opaque_shape,
-    shape as row_shape,
+    packet_shape, shape as row_shape,
 };
 
 // A monomorphic operation has already fixed the element representation.

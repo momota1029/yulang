@@ -194,7 +194,7 @@ impl Driver<'_> {
         if let Some(plan) = self.effects.item_cells[&array].projected.clone() {
             return self.pack_projected(&plan, value, site).map(Some);
         }
-        if let Some(row) = lists::row_shape(self, value, site) {
+        if let Some(row) = lists::packet_shape(self, value, site) {
             let (tag, slots) = self.loop_recipe(array, ItemShape::Row(row), site)?;
             self.write_packet(&slots, value.clone(), site)?;
             let to = self.opaque(Kind::Closure);

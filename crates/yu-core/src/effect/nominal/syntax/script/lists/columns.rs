@@ -4,7 +4,7 @@ use super::*;
 mod empty;
 mod optional;
 use crate::recursive::branch::lists::{LengthPath, RowWindow};
-pub(in super::super) use empty::Completion;
+pub(in super::super) use empty::{Completion, packet_shape};
 
 #[derive(Clone, PartialEq, Eq)]
 pub(in super::super) struct Columns {

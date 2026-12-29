@@ -419,3 +419,39 @@ my h=f a
 h b";
     assert_eq!(run(same).0, ["[opt::just 1, opt::just 2]"]);
 }
+
+#[test]
+fn a_loop_packet_keeps_the_selected_option_payload_in_each_iteration() {
+    let item = "if i == 2: just i elsif i == 3: just (i,3) else: nil";
+    let expected = "[opt::just 2, opt::just (3, 3), opt::nil, opt::just 2]";
+    let fold = format!("[2,3,4,2].fold xs (\\a i -> a+[{item}])");
+    assert_eq!(run(&format!("my xs:list any=[]\n{fold}")).0, [expected]);
+    let update = format!("my $xs:list any=[]\nfor i in [2,3,4,2]:\n    &xs = $xs + [{item}]\n$xs");
+    assert_eq!(run(&update).0, ["()", expected]);
+    assert!(compile(&format!("my xs:list (opt int)=[]\n{fold}")).is_err());
+}
+
+#[test]
+fn an_empty_arm_leaves_room_for_a_product_but_a_scalar_occupies_its_slot() {
+    for (item, expected) in [
+        (
+            "if i == 2: nil else: just (i,i)",
+            "[opt::nil, opt::just (3, 3), opt::nil]",
+        ),
+        (
+            "if i == 2: just [i] else: just i",
+            "[opt::just [2], opt::just 3, opt::just [2]]",
+        ),
+        (
+            "if i == 2: just (just i) else: just (just (i,i))",
+            "[opt::just(opt::just 2), opt::just(opt::just (3, 3)), opt::just(opt::just 2)]",
+        ),
+        (
+            "(i, if i == 2: just i else: just (i,i))",
+            "[(2, opt::just 2), (3, opt::just (3, 3)), (2, opt::just 2)]",
+        ),
+    ] {
+        let src = format!("my xs:array any=[]\n[2,3,2].fold xs (\\a i -> a+[{item}])");
+        assert_eq!(run(&src).0, [expected], "{src}");
+    }
+}
