@@ -65,7 +65,7 @@ my adf_regression(d: int, lag: int, start: int, data) =
     my n = data.n
     my x = data.values
     my dx = data.changes
-    my add (rows,response) t =
+    my add (rows,response) (t:int) =
         my past = (1..lag).fold [x[t]]: \a j -> a+[dx[t-j]]
         my i = (1.0+t-start)/(n-start-1)
         my times = if d < 2: [] else if d == 2: [i] else: [i,i*i]
