@@ -4,7 +4,16 @@ use std::stats::numeric::{*, unit, units, ratio}
 // aligned columns all use the same ordering, even for repeated values.
 pub order(xs: list float) =
     check_values xs
-    stable_order xs
+    // With finite keys, no adjacent inversion means the original
+    // indices are already stable. Stop at the first inversion.
+    my n = builtin::length xs
+    my $ascending = true
+    for i in 1..<n:
+        if xs[i] < xs[i-1]:
+            &ascending = false
+            last
+    if $ascending: [..(0..<n)]
+    else: stable_order xs
 
 // Compare in the source type to preserve exact integer coordinates.
 // On ties the left index wins.
