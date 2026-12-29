@@ -1,0 +1,15 @@
+version	task	instructions
+before	empty-4096	8801252
+before	one-4096	9620864
+before	boxes-4096	7615315
+before	arithmetic-4096	121702
+before	identity-4096	47379
+before	merge-4096	9548879
+before	sort-4096	187075273
+after	empty-4096	7444738
+after	one-4096	9629056
+after	boxes-4096	6750554
+after	arithmetic-4096	121426
+after	identity-4096	47110
+after	merge-4096	9556943
+after	sort-4096	184460139
