@@ -25,6 +25,38 @@ pub(super) struct Run {
 }
 
 impl Paragraph {
+    /// A reference name with an automatically changed initial has a TeX
+    /// group around that letter. Keep the bytes and link range intact, but
+    /// prevent ligatures and kerning across the two group boundaries.
+    pub fn isolate_initial(&mut self, start: usize) {
+        use unicode_segmentation::UnicodeSegmentation;
+        let Some(cluster) = self
+            .text
+            .get(start..)
+            .and_then(|s| s.graphemes(true).next())
+        else {
+            return;
+        };
+        let end = start + cluster.len();
+        let next = self.runs.partition_point(|r| r.start <= start);
+        // Only split newly appended text. Reservations in earlier runs
+        // refer to run numbers, which must remain stable.
+        if next == 0
+            || self.runs[next - 1..]
+                .iter()
+                .any(|r| !matches!(r.content, Content::Text))
+        {
+            return;
+        }
+        let run = self.runs[next - 1];
+        if end < self.runs.get(next).map_or(self.text.len(), |r| r.start) {
+            self.runs.insert(next, Run { start: end, ..run });
+        }
+        if start > run.start {
+            self.runs.insert(next, Run { start, ..run });
+        }
+    }
+
     /// Apply font fallback after the class has selected its final faces.
     /// Keep each grapheme together, retain byte-based links and colors, and
     /// update the run numbers used for page and deferred text reservations.
@@ -762,11 +794,14 @@ pub(super) fn reflow<'a>(
         0
     };
     let caption_margin = 2 * caption_side;
-    if tex_lines && p.text.contains(['–', '—']) {
-        super::glue::join(&mut pieces, |end| super::latin::at_dash(&p.text, end));
+    let tex_dash = tex_lines && p.text.contains(['–', '—']);
+    if tex_dash {
+        super::glue::join(&mut pieces, |end| super::latin::before_dash(&p.text, end));
     }
     if geo.breaks.line_settings.explicit_hyphen == 10_000 || division_limit == 0 {
-        super::glue::join(&mut pieces, |end| continues_word(&p.text, end));
+        super::glue::join(&mut pieces, |end| {
+            continues_word(&p.text, end) || tex_dash && super::latin::after_dash(&p.text, end)
+        });
     }
     let horizontal = if (area.is_none() || p.slide_format.is_some())
         && (marker.is_none() || tex_lines && p.article_list.is_some())
@@ -1087,11 +1122,13 @@ pub(super) fn reflow<'a>(
         }
         skipped += below;
         // Carry the chosen line break across both page searches. A
-        // synthetic hyphen isn't a text glyph and a dash isn't a split.
+        // synthetic hyphen has no source bytes. TeX also marks a break
+        // after the final hyphen of a dash ligature as discretionary.
         let divided_word = line_no > 0
             && p.slide.is_none()
             && (shaped.hyphens.binary_search_by_key(&a, |h| h.0).is_ok()
-                || continues_word(&p.text, line.source.start));
+                || continues_word(&p.text, line.source.start)
+                || tex_dash && super::latin::after_dash(&p.text, line.source.start));
         let broken_penalty = if divided_word {
             geo.breaks.broken_penalty
         } else {
@@ -1135,6 +1172,7 @@ pub(super) fn reflow<'a>(
             // page break opens a paragraph and never reaches this case.
             locked: line_no > 0 && (p.keep_whole || broken_penalty >= 10_000),
             top_float: false,
+            float_head: None,
             exact_gap: false,
             divided_word,
             page_penalty: broken_penalty,

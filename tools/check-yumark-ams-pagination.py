@@ -769,6 +769,126 @@ def segments(root, name, page=1):
     return edges
 
 
+def check_dashes(root, yulang, *, forbid=False):
+    # Here TeX selects an empty discretionary after each ligature. It
+    # must not add a hyphen to the dash, even if the word spans pages.
+    text = ("The comparison of the lengths of the four intervals obtained from the "
+            "North--South projection. The projections of the last two points agree "
+            "for every triangle in the family.")
+    body = text + "\n\n" + text.replace("--", "---")
+    tex = r"""\documentclass{amsart}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+OPTIONS
+\begin{document}
+BODY
+\end{document}
+"""
+    yu = """use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(OPTIONSmanuscript::get())
+
+...
+
+BODY
+"""
+    source = tex.replace("OPTIONS", r"\exhyphenpenalty=10000" if forbid else "")
+    draft = yu.replace("OPTIONS", "explicit_hyphen_penalty=10000, " if forbid else "")
+    (root / "ref.tex").write_text(source.replace("BODY", body))
+    (root / "article.yu").write_text(draft.replace("BODY", body))
+    run(root, "pdflatex", "-no-shell-escape", "-interaction=batchmode", "-halt-on-error", "ref.tex")
+    run(root, yulang, "article.yu", "-o", "article.pdf")
+    trace = runpy.run_path(str(Path(__file__).with_name("tex-layout") / "ams_trace.py"))
+    rows = trace["pdf_rows"]
+    summary = trace["compare"](rows(root / "ref.pdf"), rows(root / "article.pdf"), .1)
+    if summary["first"] or summary["compared"] < 275:
+        raise ValueError(("compound dash", forbid, summary))
+    for name in ("ref.pdf", "article.pdf"):
+        text = run(root, "mutool", "draw", "-q", "-F", "txt", "-o", "-", name).decode()
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        ends = [line.split("North", 1)[1] for line in lines if "North" in line]
+        if [s[0:1] for s in ends] != ["–", "—"] or any(
+                not s[1:].startswith("South") if forbid else len(s) != 1 for s in ends):
+            raise ValueError(("ink after dash", name, forbid, ends))
+    print(f"AMS compound dashes, forbid={forbid} OK")
+
+
+def check_reference_names(root, yulang, lower, upper, linked, *, figure=False, place="htbp", skip=None):
+    # "Table" is about 0.83 pt wider at 10 pt when cleveref uppercases
+    # the T in its own group. The ordinary word must retain its pair kern.
+    commands, settings = [], []
+    for name, cmd, option in [(lower, "crefname", ""), (upper, "Crefname", ", capital=true")]:
+        if name:
+            commands.append(rf"\{cmd}{{table}}{{{name}}}{{{name}s}}")
+            settings.append(rf'\ref_name("table", "{name}", plural="{name}s"{option})')
+    if linked:
+        settings.insert(0, r"\ref_style(linked=true)")
+    tex = r"""\documentclass{amsart}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\usepackage[hidelinks]{hyperref}
+\usepackage[OPTIONS]{cleveref}
+NAMES
+\begin{document}
+\begin{table}[htbp]\centering\caption{Values.}\label{data}\end{table}
+
+Table and \Cref{data} appear here.
+
+Compare \cref{data} with Table.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::print::*
+amsart(manuscript::get())
+
+...
+
+NAMES
+
+\table_block(place="htbp"):
+    \tablecaption(ref="data"):
+        Values.
+
+Table and \Cref:data; appear here.
+
+Compare \cref:data; with Table.
+"""
+    # A float at the very start of the document changes topskip and
+    # prevdepth. Check the first baseline of both caption and body.
+    package = r"\usepackage{float}" if place == "H" else ""
+    if skip is not None:
+        package += rf"\abovecaptionskip={skip}pt\belowcaptionskip={skip}pt"
+        yu = yu.replace("amsart(", f"amsart(above_caption_skip={skip}, below_caption_skip={skip}, ")
+    if figure:
+        tex = tex.replace("{table}", "{figure}")
+        yu = yu.replace("table_block", "figure_block").replace("tablecaption", "figcaption")
+    tex = tex.replace("htbp", place).replace("OPTIONS", "nameinlink" if linked else "")
+    tex = tex.replace("NAMES", "\n".join([*commands, package]))
+    yu = yu.replace("htbp", place)
+    (root / "ref.tex").write_text(tex)
+    (root / "article.yu").write_text(yu.replace("NAMES", "\n\n".join(settings)))
+    for name in ("article.pdf", "returned.tex"):
+        run(root, yulang, "article.yu", "-o", name)
+    source = (root / "returned.tex").read_text()
+    names = [s for s in source.splitlines() if s.startswith((r"\crefname{", r"\Crefname{"))]
+    if names != commands or r"\Cref{data}" not in source or r"\cref{data}" not in source:
+        raise ValueError(("incorrect reference declarations", commands, names))
+    for name in ("ref.tex", "returned.tex"):
+        for _ in range(2):
+            run(root, "pdflatex", "-no-shell-escape", "-interaction=batchmode", "-halt-on-error", name)
+    trace = runpy.run_path(str(Path(__file__).with_name("tex-layout") / "ams_trace.py"))
+    rows = trace["pdf_rows"]
+    ref = rows(root / "ref.pdf")
+    for name in ("article.pdf", "returned.pdf"):
+        summary = trace["compare"](ref, rows(root / name), .1)
+        if summary["first"] or summary["compared"] < 50:
+            raise ValueError((commands, linked, name, summary))
+    print(f"AMS reference names {lower}/{upper}, nameinlink={linked}, {figure=}, {place=}, {skip=} OK")
+
+
 def check_captions(root, yulang, size, custom=False, objects=False, float_case=None, fixed=None):
     # A short caption can be wider than the measure of a multi-line
     # caption. Include both cases and consecutive figures to check skips.
@@ -986,8 +1106,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
     if spacing:
         tex, yu = optical_spacing(tex, yu, spacing, lmodern)
     if dash:
-        # A line could end at the dash under Unicode line breaking.
-        # TeX ligatures do not create a discretionary there.
+        # The dash costs an explicit hyphen penalty even as a ligature.
+        # This title fits in two balanced lines without paying it.
         title = f"A Metric Pairing and a Comparison of North{dash}South Projections"
         tex = tex.replace("Notes on intervals", title)
         yu = yu.replace("Notes on intervals", title)
@@ -1147,6 +1267,18 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             check(Path(tmp), Path(path).resolve(), 181, sections=True, custom=custom)
     if args.optical:
+        for forbid in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                check_dashes(Path(tmp), Path(path).resolve(), forbid=forbid)
+        for lower, upper, linked in [(None, None, False), ("Table", None, False),
+                                     ("table", None, True), (None, "Table", True),
+                                     ("tab.", "Table", False)]:
+            with tempfile.TemporaryDirectory() as tmp:
+                check_reference_names(Path(tmp), Path(path).resolve(), lower, upper, linked)
+        for figure, place, skip in [(True, "htbp", None), (False, "t", 0), (True, "H", 4)]:
+            with tempfile.TemporaryDirectory() as tmp:
+                check_reference_names(Path(tmp), Path(path).resolve(), None, None, False,
+                                      figure=figure, place=place, skip=skip)
         for dash in ("-", "--", "---"):
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 2, optical=10, dash=dash)

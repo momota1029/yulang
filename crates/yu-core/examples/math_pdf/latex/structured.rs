@@ -472,7 +472,7 @@ impl Structure {
         out: &mut String,
         names: &super::super::scene::references::names::Names,
     ) -> Result<(), String> {
-        use super::super::scene::references::names::{capital, counter};
+        use super::super::scene::references::names::counter;
         let options: Vec<_> = [
             (names.linked, "nameinlink"),
             (names.capitalize, "capitalise"),
@@ -489,24 +489,39 @@ impl Structure {
             write!(out, "[{}]", options.join(",")).unwrap();
         }
         out.push_str("{cleveref}\n");
-        let mut declare = |env: &str, one: &str, many: &str| -> Result<(), String> {
-            writeln!(
-                out,
-                r"\crefname{{{env}}}{{{}}}{{{}}}",
-                escape(one)?,
-                escape(many)?
-            )
-            .unwrap();
-            writeln!(
-                out,
-                r"\Crefname{{{env}}}{{{}}}{{{}}}",
-                escape(&capital(one))?,
-                escape(&capital(many))?
-            )
-            .unwrap();
+        // Leaving a variant unspecified matters. cleveref will derive it
+        // from the other form, grouping its initial token in the process.
+        let mut declare = |env: &str, key: &str, synthesize: bool| -> Result<(), String> {
+            for (cmd, forms) in [("crefname", &names.entries), ("Crefname", &names.capitals)] {
+                let fallback;
+                let (one, many) = if let Some(pair) = forms.get(key) {
+                    pair
+                } else if synthesize {
+                    let upper = cmd == "Crefname";
+                    fallback = (
+                        names.prefix(upper, key, false),
+                        names.prefix(upper, key, true),
+                    );
+                    &fallback
+                } else {
+                    continue;
+                };
+                writeln!(
+                    out,
+                    r"\{cmd}{{{env}}}{{{}}}{{{}}}",
+                    escape(one)?,
+                    escape(many)?
+                )
+                .unwrap();
+            }
             Ok(())
         };
-        for (key, (one, many)) in &names.entries {
+        for key in names
+            .entries
+            .keys()
+            .chain(names.capitals.keys())
+            .collect::<std::collections::BTreeSet<_>>()
+        {
             if matches!(
                 key.as_str(),
                 "chapter"
@@ -518,7 +533,7 @@ impl Structure {
                     | "table"
                     | "part"
             ) {
-                declare(key, one, many)?;
+                declare(key, key, false)?;
             }
         }
         let mut owners = std::collections::BTreeSet::new();
@@ -527,19 +542,15 @@ impl Structure {
                 continue;
             }
             let key = counter(&s.family);
-            if let Some((one, many)) = names.entries.get(key) {
-                declare(&s.name, one, many)?;
+            if names.entries.contains_key(key) || names.capitals.contains_key(key) {
+                declare(&s.name, key, false)?;
             } else if !key.is_empty()
                 && (s.name != environment(&s.title) || s.family.contains('@') && key != s.name)
             {
                 // Theorem A and Theorem 1.1 can have different counters
                 // but the same caption. cleveref has no defaults for a
                 // renamed environment. Match the PDF writer's names.
-                declare(
-                    &s.name,
-                    &names.prefix(false, &s.family, false),
-                    &names.prefix(false, &s.family, true),
-                )?;
+                declare(&s.name, key, true)?;
             }
         }
         Ok(())
@@ -667,6 +678,22 @@ fn counter_aliases_keep_distinct_labels_and_share_one_section_reset() {
 }
 
 #[test]
+fn cleveref_keeps_specified_and_automatic_forms_distinct() {
+    use super::super::scene::references::names::Names;
+    let mut names = Names::default();
+    names.read("ref-name table\tTable\tTables").unwrap();
+    names
+        .read("ref-name figure\tPanel\tPanels\tcapital")
+        .unwrap();
+    let mut tex = String::new();
+    Structure::default().cleveref(&mut tex, &names).unwrap();
+    assert!(tex.contains(r"\crefname{table}{Table}{Tables}"));
+    assert!(!tex.contains(r"\Crefname{table}"));
+    assert!(tex.contains(r"\Crefname{figure}{Panel}{Panels}"));
+    assert!(!tex.contains(r"\crefname{figure}"));
+}
+
+#[test]
 fn cleveref_names_belong_to_the_counter_even_with_duplicate_captions() {
     use super::super::scene::references::names::Names;
     let mut manuscript = Structure::default();
@@ -685,6 +712,9 @@ fn cleveref_names_belong_to_the_counter_even_with_duplicate_captions() {
     let mut names = Names::default();
     names
         .read("ref-name introthm\tmain result\tmain results")
+        .unwrap();
+    names
+        .read("ref-name introthm\tMain result\tMain results\tcapital")
         .unwrap();
     names.read("ref-name appendix\t付録定理\t付録定理").unwrap();
     let mut tex = String::new();

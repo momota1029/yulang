@@ -2,10 +2,22 @@
 //! original UTF-8 paragraph. Inline objects are represented by U+FFFC.
 use std::{collections::BTreeMap, sync::Arc};
 
+mod plain;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+enum Patterns {
+    #[default]
+    Auto,
+    Yumark,
+    Tex,
+    Ams,
+}
+
 /// American English patterns with optional per-document overrides.
 /// Clones share the same immutable exception dictionary.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Hyphenation {
+    patterns: Patterns,
     exceptions: Option<Arc<BTreeMap<String, Vec<u8>>>>,
 }
 
@@ -45,8 +57,34 @@ impl Hyphenation {
             }
         }
         Ok(Self {
+            patterns: Patterns::Auto,
             exceptions: (!entries.is_empty()).then(|| Arc::new(entries)),
         })
+    }
+
+    /// Override the pattern set for one language group. This does not
+    /// change the line breaker, or export implicit breaks as explicit ones.
+    pub fn with_patterns(mut self, name: &str) -> Result<Self, String> {
+        self.patterns = match name {
+            "auto" => Patterns::Auto,
+            "yumark" => Patterns::Yumark,
+            "tex" => Patterns::Tex,
+            "ams" => Patterns::Ams,
+            _ => return Err(format!("unsupported English hyphenation patterns {name:?}")),
+        };
+        Ok(self)
+    }
+
+    pub(super) fn for_layout(&self, tex: bool, ams: bool) -> Self {
+        let mut selected = self.clone();
+        if self.patterns == Patterns::Auto {
+            selected.patterns = match (tex, ams) {
+                (false, _) => Patterns::Yumark,
+                (true, false) => Patterns::Tex,
+                (true, true) => Patterns::Ams,
+            };
+        }
+        selected
     }
 
     /// Emit candidate byte boundaries in increasing order. The caller
@@ -62,12 +100,19 @@ impl Hyphenation {
             {
                 return;
             } else {
-                standard_exception(key)
+                match self.patterns {
+                    Patterns::Ams => plain::ams_exception(key).or_else(|| standard_exception(key)),
+                    _ => standard_exception(key),
+                }
             };
             if let Some(points) = points {
                 for &point in points {
                     emit(offset + usize::from(point));
                 }
+                return;
+            }
+            if matches!(self.patterns, Patterns::Tex | Patterns::Ams) {
+                plain::points(key, |at| emit(offset + at));
                 return;
             }
             let mut at = 0;
@@ -97,9 +142,13 @@ impl Hyphenation {
         // Keep a whole token intact for classification. Splitting into
         // letter runs first would hyphenate parts of URLs and identifiers.
         // Han and kana are boundaries in mixed prose even without spaces.
+        // TeX does not rehyphenate the two halves of a compound joined
+        // by -- or ---. Its existing discretionary is still available.
+        let tex = matches!(self.patterns, Patterns::Tex | Patterns::Ams);
         let separator = |c: char| {
             c.is_whitespace()
-                || matches!(c, '\u{fffc}' | '、' | '。' | '，' | '．' | '—' | '–'
+                || (!tex && matches!(c, '—' | '–'))
+                || matches!(c, '\u{fffc}' | '、' | '。' | '，' | '．'
                 | '\u{3041}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}'
                 | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{323af}')
         };
@@ -211,6 +260,37 @@ mod tests {
         let exceptions = "as-so-ciate as-so-ciates dec-li-na-tion oblig-a-tory phil-an-thropic
 present presents project projects reci-procity re-cog-ni-zance ref-or-ma-tion ret-ri-bu-tion ta-ble";
         assert_eq!(marked(&h, &exceptions.replace('-', "")), exceptions);
+    }
+
+    #[test]
+    fn line_algorithm_class_and_author_have_independent_hyphenation_rules() {
+        let h = Hyphenation::new("en", "").unwrap();
+        let input = "Gaussian geometric nonempty every";
+        let tex = "Gaus-sian ge-o-met-ric nonempty ev-ery";
+        let ams = "Gauss-ian geo-met-ric nonempty ev-ery";
+        let yumark = "Gauss-ian geo-met-ric non-empty every";
+        assert_eq!(marked(&h.for_layout(false, true), input), yumark);
+        assert_eq!(marked(&h.for_layout(true, false), input), tex);
+        assert_eq!(marked(&h.for_layout(true, true), input), ams);
+        for (key, expected) in [("tex", tex), ("ams", ams), ("yumark", yumark)] {
+            let selected = h.clone().with_patterns(key).unwrap();
+            assert_eq!(marked(&selected.for_layout(true, false), input), expected);
+            assert_eq!(marked(&selected.for_layout(false, true), input), expected);
+        }
+        let author = Hyphenation::new("en-US", "Gaussian non-emp-ty").unwrap();
+        assert_eq!(
+            marked(&author.for_layout(true, true), "Gaussian nonempty"),
+            "Gaussian non-emp-ty"
+        );
+        assert!(h.with_patterns("missing").is_err());
+    }
+
+    #[test]
+    fn tex_avoids_extra_hyphenation_in_a_ligature_compound() {
+        let input = "curvature–dimension tropical—geometry";
+        let h = Hyphenation::default();
+        assert_eq!(marked(&h.for_layout(true, true), input), input);
+        assert_ne!(marked(&h.for_layout(false, true), input), input);
     }
 
     #[test]

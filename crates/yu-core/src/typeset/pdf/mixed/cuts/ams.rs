@@ -167,6 +167,7 @@ impl Skips {
         while let Some(row) = rows.next() {
             // A placement trial may have changed the neighboring box.
             row.exact_gap = false;
+            row.float_head = None;
             let prior = sum;
             let p = &paragraphs[row.paragraph];
             let before = row.before;
@@ -275,6 +276,30 @@ impl Skips {
                     _ => None,
                 };
                 let after_table = tabular && !left && p.article_skip.caption();
+                if entered && (previous.is_none() || row.top_float) {
+                    // TeX measures the entire vbox against \topskip,
+                    // including the internal space above a figure caption
+                    // or below a table caption. A top float is outside
+                    // that text column and has no topskip of its own.
+                    let mut head = tex_pitch(u64::from(above.unwrap_or_default()));
+                    if !row.top_float
+                        && p.composition.float_end
+                        && rows
+                            .peek()
+                            .is_none_or(|next| next.paragraph != row.paragraph)
+                    {
+                        let tail = match p.article_skip {
+                            ArticleSkip::TableCaption(style) => style.below,
+                            ArticleSkip::FigureCaption(style) if p.composition.float_here => {
+                                style.below
+                            }
+                            _ => 0,
+                        };
+                        let height = head + row.up + row.down + tex_pitch(u64::from(tail));
+                        head += tex_pitch(10_000).saturating_sub(height);
+                    }
+                    row.float_head = Some(head as u32);
+                }
                 if left && at_top && (!entered || row.top_float) {
                     // LaTeX builds a separate text column below the top
                     // box. Its first line gets a fresh topskip, not the
@@ -282,6 +307,7 @@ impl Skips {
                     sum = prior;
                     let gap = if row.top_float {
                         tex_pitch(u64::from(floats.between.unwrap_or(12_000)))
+                            + u64::from(row.float_head.unwrap_or(0))
                     } else {
                         let top = super::top_skip(row, super::PageStyle::AmsArticle);
                         tex_pitch(u64::from(floats.text_float.unwrap_or(15_000))) + top - row.up
@@ -316,11 +342,15 @@ impl Skips {
                             outer_depth = Some(0);
                             tex_pitch(1000)
                         } else {
-                            outer_depth.get_or_insert(depth);
+                            // An in-text insertion before the first
+                            // paragraph leaves \prevdepth unset.
+                            if previous.is_some() && !left {
+                                outer_depth = Some(depth);
+                            }
                             0
                         }
                     } else if left {
-                        interline(outer_depth.take().unwrap_or(0))
+                        outer_depth.take().map_or(0, interline)
                     } else if after_table
                         || row.table.is_some()
                         || rows

@@ -135,6 +135,8 @@ impl Plan {
         {
             return None;
         }
+        // No preceding page to carry text to. An initial [htbp] box
+        // stays in the text column and still uses \intextsep.
         if at == 0 && site == at && placement == TopPlacement::IfNeeded {
             return None;
         }
@@ -189,9 +191,11 @@ impl Plan {
                 first = stop;
                 continue;
             }
+            // A top-only box at the start of the document needs no
+            // permutation. A lock on the following row remains valid.
             if site == at
                 && (cut >= rows.len()
-                    || rows[cut].locked
+                    || (deferred && rows[cut].locked)
                     || begins(cut)
                     || ps[rows[cut].paragraph].composition.starts_page())
             {

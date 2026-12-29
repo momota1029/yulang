@@ -38,6 +38,11 @@ write_latex manuscript::get()
 定理と補題が共通のカウンターを使う場合、名前はそのカウンターに従う。
 例えば `\ref_name("theorem", "定理")` で定理の系列を「定理」と呼べる。
 単数と複数で呼び方が異なる場合は `\ref_name("theorem", "result", plural="results")` とする。
+文頭の呼び方を独立に指定するなら、さらに
+`\ref_name("theorem", "Main result", plural="Main results", capital=true)` を置く。
+前者は LaTeX の `\crefname`、後者は `\Crefname` に対応する。
+片方だけ指定した場合、もう片方の先頭文字は自動で変換される。
+このとき先頭文字と次の文字の間のカーニングも `cleveref` に合わせる。
 
 `\Cref("second, first, third")` のように複数のラベルを書ける。
 既定では種類ごとに番号を並べ、連続する 3 件以上を範囲で示す。

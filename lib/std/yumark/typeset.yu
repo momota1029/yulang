@@ -2714,9 +2714,10 @@ my language_field(s: str) =
     my (tab,_,_) = builtin::str_partition s "\t"
     if tab or s == "": builtin::abort "empty language or hyphenation exception, or embedded tab"
     field s
-pub language({exceptions=[]}, name: str, body: paper -> [typography] rows) =
+pub language({exceptions = [], patterns = "auto"}, name: str, body: paper -> [typography] rows) =
     for word in exceptions: language_field word
-    my settings = ([language_field name] + exceptions).join "\t"
+    my tag = if patterns == "auto": language_field name else: (language_field name)+" "+(language_field patterns)
+    my settings = ([tag] + exceptions).join "\t"
     localized {settings:settings, body:body}
 my localize(f: paper, d: localized) =
     my content = d.body f

@@ -1305,7 +1305,8 @@ impl Scene {
                 } else {
                     face
                 };
-                for (mut text, target) in labels.parts(op, value).map_err(|e| fail(&e))? {
+                for part in labels.parts(op, value).map_err(|e| fail(&e))? {
+                    let (mut text, target) = (part.text, part.target);
                     if op == "ref" {
                         layout.contents_number(paragraph, &mut text);
                     }
@@ -1320,7 +1321,11 @@ impl Scene {
                     };
                     p.set_ink(color);
                     if let Some(class) = &article {
+                        let start = p.byte_len();
                         class.text(p, &text, face, size, target.map(|to| to.paragraph));
+                        if part.separate_initial {
+                            p.isolate_initial(start);
+                        }
                     } else if let Some(to) = target {
                         p.reference(&text, ref_face, size, to.paragraph);
                     } else {

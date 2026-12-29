@@ -25,6 +25,7 @@ fn body(n: usize) -> Vec<Row> {
             locked: false,
             divided_word: false,
             top_float: false,
+            float_head: None,
             exact_gap: false,
             expansion: 0,
             page_penalty: 0,

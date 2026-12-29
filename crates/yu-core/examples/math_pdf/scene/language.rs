@@ -9,7 +9,8 @@ pub(crate) struct Languages(Vec<Arc<English>>);
 impl Languages {
     pub fn push(&mut self, settings: &str) -> Result<(), String> {
         let mut fields = settings.split('\t');
-        let language = fields.next().unwrap();
+        let tag = fields.next().unwrap();
+        let (language, patterns) = tag.split_once(' ').unwrap_or((tag, "auto"));
         let mut exceptions = String::new();
         for word in fields {
             if word.is_empty() || word.contains(char::is_whitespace) {
@@ -21,7 +22,7 @@ impl Languages {
             exceptions.push_str(word);
         }
         self.0.push(Arc::new(English {
-            hyphenation: Some(Hyphenation::new(language, &exceptions)?),
+            hyphenation: Some(Hyphenation::new(language, &exceptions)?.with_patterns(patterns)?),
         }));
         Ok(())
     }
@@ -114,6 +115,33 @@ mod tests {
         assert!(paragraphs[3].english.is_none());
         assert!(paragraphs.iter().all(|p| p.plain_text() == "YuMark"));
         assert!(paragraphs[1].block.align == super::super::Alignment::Left);
+    }
+
+    #[test]
+    fn scoped_patterns_restore_the_previous_dictionary() {
+        let mut languages = super::Languages::default();
+        let points = |stack: &super::Languages| {
+            let mut result = Vec::new();
+            let h = stack.current().unwrap().hyphenation.as_ref().unwrap();
+            h.points("Gaussian nonempty", |i| result.push(i));
+            result
+        };
+        languages.push("en tex").unwrap();
+        assert_eq!(points(&languages), [4]);
+        languages.push("en-US ams").unwrap();
+        assert_eq!(points(&languages), [5]);
+        languages.push("en yumark").unwrap();
+        assert_eq!(points(&languages), [5, 12]);
+        languages.pop().unwrap();
+        assert_eq!(points(&languages), [5]);
+        languages.pop().unwrap();
+        assert_eq!(points(&languages), [4]);
+        assert!(languages.push("en unknown").is_err());
+        assert!(languages.push("en tex\tbad word").is_err());
+        assert!(languages.push("en ams\tGauss-ian\tGaussian").is_err());
+        assert_eq!(points(&languages), [4]);
+        languages.pop().unwrap();
+        languages.finish().unwrap();
     }
 
     #[test]

@@ -14,6 +14,33 @@ On the first day our lighthouse keeper checks the instruments.
 例外のハイフンは改行できる位置を示す。上の例では lighthouse を light と house の間でだけ
 分けられる。instruments は途中で分けない。本文に書いた day-by-day のハイフンは原文に含まれる。
 
+### 段落ごとに英語の分綴規則を選ぶ
+
+既定値の `patterns="auto"` は行分割に従う。Yumark 式は従来の英語辞書、
+TeX 式は Plain TeX の英語パターンを使う。`amsart` の TeX 式ではさらに
+クラス固有の分綴位置を使う。改ページ方式を変えても分綴規則は変わらない。
+
+```yu
+\language("en", patterns="ams", exceptions=["Gaussian"]){
+
+Every nonempty family contains a Gaussian measure.
+
+}
+```
+
+この段落では `every` を `ev-ery` に分けられる。`nonempty` はそのまま保つ。
+`Gaussian` は通常 `Gauss-ian` だが、例外に指定したので途中で分けない。
+個別の `exceptions` はどの方式でも優先する。
+
+| `patterns` | every | nonempty | Gaussian |
+| --- | --- | --- | --- |
+| `"yumark"` | every | non-empty | Gauss-ian |
+| `"tex"` | ev-ery | nonempty | Gaus-sian |
+| `"ams"` | ev-ery | nonempty | Gauss-ian |
+
+この表のハイフンは改行候補を示す。実際に分けたときだけ PDF の行末に印字する。
+HTML と LaTeX は出力先の分綴機能を使い、本文に自動の候補を書き込まない。
+
 [標準書体](../yumark_slides/README.md)を用意し、リポジトリのルートで実行する。
 
 ```sh

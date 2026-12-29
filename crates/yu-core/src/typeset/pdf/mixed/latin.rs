@@ -45,25 +45,38 @@ pub(super) fn is_mark(text: &str) -> bool {
     text.len() == 3 && text.chars().next().and_then(mark).is_some()
 }
 
-// TeX's -- and --- are ligatures. They do not add a discretionary
-// on either side like a printed hyphen. Keep the surrounding spaces
-// and non-Latin boundaries available to the line breaker.
-pub(super) fn at_dash(text: &str, end: usize) -> bool {
+// TeX tests the last input character for a hyphen *before* packing a
+// ligature (the wrapup macro in tex.web). With -- and --- this leaves
+// one discretionary after the dash, never before it.
+fn adjacent(c: char) -> bool {
+    c.is_ascii_graphic() || super::spacing::western(c) || c == '\u{fffc}'
+}
+
+pub(super) fn before_dash(text: &str, end: usize) -> bool {
     let (left, right) = text.split_at(end);
-    let adjacent = |c: char| c.is_ascii_graphic() || super::spacing::western(c) || c == '\u{fffc}';
-    (left.ends_with(['–', '—']) && right.starts_with(adjacent))
-        || (right.starts_with(['–', '—']) && left.ends_with(adjacent))
+    right.starts_with(['–', '—']) && left.ends_with(adjacent)
+}
+
+pub(super) fn after_dash(text: &str, end: usize) -> bool {
+    let (left, right) = text.split_at(end);
+    left.strip_suffix(['–', '—'])
+        .is_some_and(|s| s.ends_with(adjacent))
+        && right.starts_with(adjacent)
 }
 
 #[test]
-fn only_unspaced_western_dashes_bind_their_neighbors() {
-    for (a, b) in [
-        ("South–", "North"),
-        ("2025", "–26"),
-        ("café", "—a"),
-        ("a—", "\u{fffc}"),
+fn unspaced_western_ligatures_only_allow_a_break_after_the_dash() {
+    for (a, mid, b) in [
+        ("South", "–", "North"),
+        ("2025", "–", "26"),
+        ("café", "—", "a"),
+        ("a", "—", "\u{fffc}"),
     ] {
-        assert!(at_dash(&format!("{a}{b}"), a.len()));
+        let text = format!("{a}{mid}{b}");
+        assert!(before_dash(&text, a.len()));
+        assert!(!after_dash(&text, a.len()));
+        assert!(!before_dash(&text, a.len() + mid.len()));
+        assert!(after_dash(&text, a.len() + mid.len()));
     }
     for (a, b) in [
         ("North-", "South"),
@@ -73,7 +86,8 @@ fn only_unspaced_western_dashes_bind_their_neighbors() {
         ("語", "—字"),
         ("a—", ""),
     ] {
-        assert!(!at_dash(&format!("{a}{b}"), a.len()));
+        assert!(!before_dash(&format!("{a}{b}"), a.len()));
+        assert!(!after_dash(&format!("{a}{b}"), a.len()));
     }
 }
 

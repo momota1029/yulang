@@ -71,7 +71,8 @@ The first observation applies to every bounded interval.
 TeX 式の本文では、その位置にかかる他のペナルティと合算する。
 Yumark 式の一段組は最小ページ数を維持し、100 を一行分の余白の二乗に換算して
 候補を比べる。段組みでは 10000 の禁止を適用する。
-本文内のダッシュや、空白や手動改行の直前のハイフンには適用しない。
+空白や手動改行の直前のハイフンには適用しない。空白なしで語をつなぐダッシュは
+TeX 式の行分割に限って同じ扱いになる。
 
 ### 段落の先頭・末尾を守る
 
@@ -120,6 +121,20 @@ TeX 式で両端をそろえるときは、まず自動分綴なしで段落全�
 収まらないときは辞書による分綴を加え、必要に応じて `emergency_stretch` を使う。
 最初の試行を省くには `pretolerance=-1`、分綴を使う前に広い語間を許すには
 `pretolerance=5000` と指定する。和文では禁則に従って候補を絞る。
+
+TeX 式の英文では [Plain TeX のパターン表](../../crates/yu-core/src/typeset/pdf/words/hyphen.tex)
+を組み込んで参照する。原本のコメントと例外一覧を含めた無変更のファイルで、
+組版時に TeX を起動する必要はない。AMS 論文では `amsart` 固有の英単語を優先する。
+同じ単語を pdfLaTeX の `article` と `amsart` で調べた結果のうち、分綴位置が
+変わるものだけを [一覧](../../crates/yu-core/src/typeset/pdf/words/amsart.txt) に収めた。
+照合に使ったクラスは American Mathematical Society の `amsart` v2.20.6。
+`python3 tools/tex-layout/ams_hyphens.py` で手元の TeX Live と再照合できる。
+個々の段落では [英語の分綴規則と例外](../../examples/yumark_english/README.md) を指定できる。
+
+空白なしでつないだ `North--South` と `North---South` は、TeX 式では
+ダッシュの後ろだけに改行候補を置く。行末にはダッシュだけを印字し、追加の
+ハイフンは出さない。この候補にも `explicit_hyphen_penalty` を使い、
+そこで改行した行の直後には `broken_penalty` を適用する。
 
 | Yumark | TeX | 初期値 | 範囲 | 役割 |
 | --- | --- | ---: | ---: | --- |

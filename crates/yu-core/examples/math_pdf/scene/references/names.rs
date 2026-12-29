@@ -10,6 +10,7 @@ pub(crate) struct Names {
     pub unsorted: bool,
     pub uncompressed: bool,
     pub entries: BTreeMap<String, (String, String)>,
+    pub capitals: BTreeMap<String, (String, String)>,
 }
 
 pub(crate) fn counter(family: &str) -> &str {
@@ -41,10 +42,15 @@ impl Names {
             };
             let key = field()?;
             let pair = (field()?.to_owned(), field()?.to_owned());
-            if parts.next().is_some() || self.entries.contains_key(key) {
+            let forms = match parts.next() {
+                None => &mut self.entries,
+                Some("capital") => &mut self.capitals,
+                _ => return Err("unknown reference name form"),
+            };
+            if parts.next().is_some() || forms.contains_key(key) {
                 return Err("duplicate or extra reference name");
             }
-            self.entries.insert(key.to_owned(), pair);
+            forms.insert(key.to_owned(), pair);
             return Ok(());
         }
         let mut flags = command.split_ascii_whitespace();
@@ -65,10 +71,35 @@ impl Names {
     }
 
     pub(crate) fn prefix(&self, upper: bool, family: &str, plural: bool) -> String {
+        self.name(upper, family, plural).0
+    }
+
+    // cleveref's other variant applies MakeUppercase/MakeLowercase to
+    // the initial token in a group. Even an already capitalized initial
+    // loses its pair kern there. Explicitly named forms keep the kern.
+    fn name(&self, upper: bool, family: &str, plural: bool) -> (String, bool) {
         let key = counter(family);
-        let mut noun = if let Some((one, many)) = self.entries.get(key) {
-            if plural { many } else { one }.to_owned()
+        let (direct, other) = if upper {
+            (&self.capitals, &self.entries)
         } else {
+            (&self.entries, &self.capitals)
+        };
+        if let Some((one, many)) = direct.get(key) {
+            return (if plural { many } else { one }.to_owned(), false);
+        }
+        if let Some((one, many)) = other.get(key) {
+            let text = if plural { many } else { one };
+            if upper {
+                return (capital(text), true);
+            }
+            if self.capitalize {
+                return (text.clone(), false);
+            }
+            let mut chars = text.chars();
+            let first = chars.next().expect("non-empty reference name");
+            return (format!("{}{}", first.to_lowercase(), chars.as_str()), true);
+        }
+        let mut noun = {
             let name = match key {
                 "figure" if !self.full && !upper => {
                     if plural {
@@ -96,7 +127,7 @@ impl Names {
         if upper || self.capitalize {
             noun = capital(&noun);
         }
-        noun
+        (noun, false)
     }
 }
 
@@ -116,7 +147,21 @@ pub(crate) fn keys(list: &str) -> impl Iterator<Item = Result<&str, String>> {
 }
 
 type Number<'a> = (String, &'a Label<'a>);
-type Part<'a> = (String, Option<&'a Label<'a>>);
+pub(crate) struct Part<'a> {
+    pub text: String,
+    pub target: Option<&'a Label<'a>>,
+    pub separate_initial: bool,
+}
+
+impl<'a> Part<'a> {
+    fn new(text: String, target: Option<&'a Label<'a>>) -> Self {
+        Self {
+            text,
+            target,
+            separate_initial: false,
+        }
+    }
+}
 
 fn consecutive(left: &str, right: &str) -> bool {
     fn split(value: &str) -> Option<(&str, u32)> {
@@ -181,18 +226,18 @@ fn append<'a>(
         } else {
             format!("{prefix}{number}")
         };
-        out.push((text, Some(target)));
+        out.push(Part::new(text, Some(target)));
         return;
     }
     if !prefix.is_empty() {
-        out.push((prefix, None));
+        out.push(Part::new(prefix, None));
     }
     if parens {
-        out.push(("(".into(), None));
+        out.push(Part::new("(".into(), None));
     }
-    out.push((number.clone(), Some(target)));
+    out.push(Part::new(number.clone(), Some(target)));
     if parens {
-        out.push((")".into(), None));
+        out.push(Part::new(")".into(), None));
     }
 }
 
@@ -201,8 +246,13 @@ impl Index<'_> {
     /// optional name, and excluding separators and surrounding prose.
     pub fn parts(&self, op: &str, value: &str) -> Result<Vec<Part<'_>>, String> {
         let mut parts = Vec::new();
-        if op == "plain-number" {
-            return Ok(vec![(self.link("number-ref", value)?.0, None)]);
+        if matches!(op, "plain-number" | "plain-name") {
+            let kind = if op == "plain-name" {
+                "named"
+            } else {
+                "number-ref"
+            };
+            return Ok(vec![Part::new(self.link(kind, value)?.0, None)]);
         }
         if op == "paren-ref" {
             append(
@@ -216,7 +266,7 @@ impl Index<'_> {
         }
         if !matches!(op, "Cref" | "cref") {
             let (text, target) = self.link(op, value)?;
-            return Ok(vec![(text, Some(target))]);
+            return Ok(vec![Part::new(text, Some(target))]);
         }
         // Sort by the actual position of the numbered object. This also
         // orders 1.9 before 1.10 and keeps appendices after the last chapter.
@@ -242,13 +292,13 @@ impl Index<'_> {
             }
             let spans = ranges(&numbers, !self.names.uncompressed);
             let plural = spans.len() > 1 || spans[0].0 != spans[0].1;
-            let name = self.names.prefix(g == 0 && op == "Cref", kind, plural);
+            let (name, separate_initial) = self.names.name(g == 0 && op == "Cref", kind, plural);
             if g != 0 {
-                parts.push((conjunction(g, count, true).into(), None));
+                parts.push(Part::new(conjunction(g, count, true).into(), None));
             }
             for (i, &(first, last)) in spans.iter().enumerate() {
                 if i != 0 {
-                    parts.push((conjunction(i, spans.len(), false).into(), None));
+                    parts.push(Part::new(conjunction(i, spans.len(), false).into(), None));
                 }
                 let prefix = if i == 0 {
                     format!("{name}\u{a0}")
@@ -256,9 +306,11 @@ impl Index<'_> {
                     String::new()
                 };
                 let eq = kind == "equation";
+                let start = parts.len();
                 append(&mut parts, &numbers[first], prefix, eq, self.names.linked);
+                parts[start].separate_initial = i == 0 && separate_initial;
                 if first != last {
-                    parts.push((" to\u{a0}".into(), None));
+                    parts.push(Part::new(" to\u{a0}".into(), None));
                     append(
                         &mut parts,
                         &numbers[last],
@@ -286,6 +338,19 @@ fn reference_terms_follow_the_counter_in_both_cases() {
     assert!(names.read("ref-name section\t\tSections").is_err());
     assert!(names.read("ref-style raw").is_err());
     assert!(names.read("ref-name theorem\ta\tb").is_err());
+    names.read("ref-name table\tTable\tTables").unwrap();
+    assert_eq!(names.name(true, "table", true), ("Tables".into(), true));
+    assert_eq!(names.name(false, "table", false), ("Table".into(), false));
+    names.read("ref-name table\tTab.\tTabs.\tcapital").unwrap();
+    assert_eq!(names.name(true, "table", false), ("Tab.".into(), false));
+    assert!(names.read("ref-name table\ta\tb\tcapital").is_err());
+    assert!(names.read("ref-name figure\tF\tFs\tother").is_err());
+    names
+        .read("ref-name figure\tPanel\tPanels\tcapital")
+        .unwrap();
+    assert_eq!(names.name(false, "figure", true), ("panels".into(), true));
+    names.read("ref-style capitalize").unwrap();
+    assert_eq!(names.name(false, "figure", false), ("Panel".into(), false));
 }
 
 #[test]
@@ -302,14 +367,16 @@ fn lists_are_sorted_by_destination_and_keep_independent_links() {
     let mut labels = Index::read(source).unwrap();
     fn render(index: &Index<'_>, list: &str) -> (String, Vec<(String, usize)>) {
         let parts = index.parts("Cref", list).unwrap();
-        let text = parts.iter().map(|(s, _)| s.as_str()).collect();
+        let text = parts.iter().map(|p| p.text.as_str()).collect();
         let targets = parts
             .into_iter()
-            .filter_map(|(s, l)| l.map(|l| (s, l.paragraph)))
+            .filter_map(|p| p.target.map(|l| (p.text, l.paragraph)))
             .collect();
         (text, targets)
     }
     let list = "c, s, a, e, b";
+    assert!(labels.parts("Cref", list).unwrap()[0].separate_initial);
+    assert!(!labels.parts("cref", list).unwrap()[0].separate_initial);
     let (text, targets) = render(&labels, list);
     assert_eq!(
         text,
@@ -330,6 +397,9 @@ fn lists_are_sorted_by_destination_and_keep_independent_links() {
         "Claims\u{a0}2.10, 2.11 and\u{a0}3.1"
     );
     labels.names.read("ref-style linked full").unwrap();
+    let linked = labels.parts("Cref", list).unwrap();
+    assert!(linked[0].separate_initial && linked[0].target.is_some());
+    assert!(!linked[1..].iter().any(|p| p.separate_initial));
     let (text, targets) = render(&labels, "e,c,a");
     assert_eq!(
         text,

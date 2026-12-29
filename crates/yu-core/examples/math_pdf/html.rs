@@ -518,12 +518,8 @@ fn with_images(
             | "plain-number" | "plain-name" | "paren-ref" | "Cref" | "cref"
                 if open.is_some() =>
             {
-                let parts = if op == "plain-name" {
-                    vec![(labels.link("named", value)?.0, None)]
-                } else {
-                    labels.parts(op, value)?
-                };
-                for (text, target) in parts {
+                for part in labels.parts(op, value)? {
+                    let (text, target) = (part.text, part.target);
                     boundary.text(&mut out, &text, size);
                     if let Some(target) = target {
                         write!(

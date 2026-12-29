@@ -419,6 +419,9 @@ fn note_style(p: &Paragraph) -> Option<super::footnotes::Style> {
 }
 
 fn top_skip(row: &Row, style: PageStyle) -> u64 {
+    if let Some(head) = row.float_head {
+        return row.up + u64::from(head);
+    }
     if style == PageStyle::AmsArticle && !row.top_float {
         // amsart's \normaltopskip is fixed even if the author changes
         // the body size or leading. A taller box supplies its own ascent.

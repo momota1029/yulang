@@ -293,9 +293,12 @@ pub paren_ref name = phrase {items:[span {font:current(),kind:"auto-ref",content
 // theorem needs no edit to the surrounding sentence or to the link.
 pub Cref name = phrase {items:[span {font:current(),kind:"auto-ref",content:name,target:cite "Cref" ""}],}
 pub cref name = phrase {items:[span {font:current(),kind:"auto-ref",content:name,target:cite "cref" ""}],}
-pub ref_name({plural = ""}, family: str, name: str) =
+// A single form supplies the other one by changing its initial. Supply
+// both when the name at the start of a sentence has a different spelling.
+pub ref_name({plural = "", capital = false}, family: str, name: str) =
     my many = if plural == "": name else: plural
-    my tag = "ref-name "+family+"\t"+name+"\t"+many
+    my form = if capital: "\tcapital" else: ""
+    my tag = "ref-name "+family+"\t"+name+"\t"+many+form
     rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "layout" tag}],}
 pub ref_style({linked = false, capitalize = false, full = false, sort = true, compress = true}) =
     my target = if linked: " linked" else: ""

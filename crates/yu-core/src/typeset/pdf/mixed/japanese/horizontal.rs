@@ -417,7 +417,8 @@ fn choose(
             }
             let split = points[j].dash.is_some()
                 || points[j].hyphenated
-                    && super::super::runs::continues_word(&p.text, points[j].byte);
+                    && (super::super::runs::continues_word(&p.text, points[j].byte)
+                        || super::super::latin::after_dash(&p.text, points[j].byte));
             let prior = if split { divided.or(parents) } else { parents };
             if prior.is_some_and(|p| !p[0].0.is_finite()) {
                 continue;
@@ -1160,7 +1161,8 @@ pub(in super::super) fn layout(
                 && (!any || japanese_text)
                 && !piece.hard
                 && piece.visible == piece.end
-                && p.text[..piece.end].ends_with(['-', '‐']),
+                && (p.text[..piece.end].ends_with(['-', '‐'])
+                    || tex_paragraph && super::super::latin::after_dash(&p.text, piece.end)),
             dash: None,
         });
     }
@@ -1261,8 +1263,9 @@ pub(in super::super) fn layout(
                     } else {
                         &p.text
                     };
+                let selected = patterns.for_layout(true, p.article_ink);
                 let cuts = english::discretionary_points(
-                    patterns, p, words, g, owners, shapers, &em, checks,
+                    &selected, p, words, g, owners, shapers, &em, checks,
                 );
                 checks = checks.saturating_sub(cuts.len());
                 add_discretionaries(&mut points, cuts, |at| {
