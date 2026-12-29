@@ -714,6 +714,36 @@ read (rtype {run: \f -> {f 7; ()}})"#;
     fn unused_qualified_inline_heads_are_checked_before_execution() {
         let mut engine = Playground::new();
         for (body, name, spelling) in [
+            (
+                "our p(x)=x as std::text::regex::captures int",
+                "captures",
+                "::captures",
+            ),
+            (
+                "our p(x)=x as std::text::regex::absent int",
+                "absent",
+                "::absent",
+            ),
+            (
+                "our p(x:std::text::regex::captures int)=x",
+                "captures",
+                "::captures",
+            ),
+            (
+                "our p(x)=x as (int,std::text::regex::captures)",
+                "captures",
+                "::captures",
+            ),
+            (
+                "our p(x)=x as std::text::path::of_bytes int",
+                "of_bytes",
+                "::of_bytes",
+            ),
+            (
+                "our p(x)=x as std::text::path::absent int",
+                "absent",
+                "::absent",
+            ),
             ("our p(x)=x as (int,absent::item)", "absent", "absent::item"),
             ("our p(x)=x as {a:absent::item}", "absent", "absent::item"),
             (

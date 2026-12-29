@@ -36,6 +36,14 @@ ARITY_BAD = [
     ("our p()=([] as list)\nsay 3", "list"),
 ]
 QUALIFIED_BAD = [
+    ("our p(x)=x as std::text::regex::captures int\nsay 3", "captures", "::captures"),
+    ("our p(x)=x as std::text::regex::absent int\nsay 3", "absent", "::absent"),
+    ("our p(x:std::text::regex::captures int)=x\nsay 3", "captures", "::captures"),
+    ("our p(x)=x as (int,std::text::regex::captures)\nsay 3", "captures", "::captures"),
+    ("our p(x)=x as std::text::path::of_bytes int\nsay 3", "of_bytes", "::of_bytes"),
+    ("our p(x)=x as std::text::path::absent int\nsay 3", "absent", "::absent"),
+    ("our p()=if true: 1 else: std::text::regex::not_exported()\nsay 3", "not_exported", "::not_exported"),
+    ("our p()=std::text::path::not_exported()\nsay 3", "not_exported", "::not_exported"),
     ("our p(x)=x as (int,absent::item)\nsay 3", "absent", "absent::item"),
     ("our p(x)=x as {a:absent::item}\nsay 3", "absent", "absent::item"),
     ("our p(x)=x as {a?:int,a:absent::item}\nsay 3", "absent", "absent::item"),
@@ -55,6 +63,11 @@ QUALIFIED_BAD = [
     ("mod owner:\n    pub my box=3\nour p(x)=x as owner::box int\nsay 3", "box", "::box"),
 ]
 GOOD = [
+    ("our p(p:std::text::path::path)=p.show\nmy q=std::text::path::of_bytes (std::text::str::to_bytes \"abc\")\nsay: p(q)", "abc\n"),
+    ("say: std::text::regex::is_match \"a\" \"abc\"", "ok true\n"),
+    ("mod std:\n    pub mod text:\n        pub mod regex:\n            pub struct captures 'a {v:'a}\nour p(x)=x as std::text::regex::captures int\nsay 3", "3\n"),
+    ("mod std:\n    pub mod text:\n        pub mod path:\n            pub struct of_bytes 'a {v:'a}\nour p(x)=x as std::text::path::of_bytes int\nsay 3", "3\n"),
+    ("mod std:\n    pub mod text:\n        pub mod regex:\n            pub not_exported()=7\nsay: std::text::regex::not_exported()", "7\n"),
     ("our p()=({x:1,} as {x:int,x:absent::item})\nsay 3", "3\n"),
     ("mod owner:\n    pub type scalar=int\nour p()=(1,2) as (int,owner::scalar)\nsay 3", "3\n"),
     ("mod std:\n    pub mod control:\n        pub mod var:\n            pub type scalar=int\nour p(x)=x as (int,std::control::var::scalar)\nsay 3", "3\n"),

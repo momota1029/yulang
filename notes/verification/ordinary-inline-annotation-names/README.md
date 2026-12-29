@@ -38,3 +38,14 @@ generic alias, reference and collection programs are tested alongside absent
 namespace heads and closed standard-module members. Associated-output
 resolution is also checked in an ordinary entry, without requiring nested
 module support for role declarations.
+
+The bundled standard regex and path leaf modules have complete source-derived
+export tables. `std::text::regex::captures` and `std::text::path::of_bytes`
+are value declarations, not types; a dormant annotation such as
+`our p(x)=x as std::text::regex::captures int` is therefore rejected at
+`::captures`. A missing value in a dormant branch is rejected at its own
+qualified name. Ordinary regex calls and `std::text::path::path` remain
+valid, as do local modules that shadow `std`. The same name check applies
+in linked files and on Playground edits. This is name resolution in the
+resolved-declaration premise of §6, not a new typing rule or an end-to-end
+Rust-to-Lean proof. Incomplete host or prelude export tables remain deferred.

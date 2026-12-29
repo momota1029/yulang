@@ -101,4 +101,90 @@ for(const [body,original,replacement,spelling] of [
   assert.equal(restored.error,null,source);
   for(const k of ['stdout','roots','types'])assert.deepEqual(restored[k],initial[k],source);
 }
+for(const [body,name,spelling] of [
+  [
+    "our p(x)=x as std::text::regex::captures int",
+    "captures",
+    "::captures"
+  ],
+  [
+    "our p(x)=x as std::text::regex::absent int",
+    "absent",
+    "::absent"
+  ],
+  [
+    "our p(x:std::text::regex::captures int)=x",
+    "captures",
+    "::captures"
+  ],
+  [
+    "our p(x)=x as (int,std::text::regex::captures)",
+    "captures",
+    "::captures"
+  ],
+  [
+    "our p(x)=x as std::text::path::of_bytes int",
+    "of_bytes",
+    "::of_bytes"
+  ],
+  [
+    "our p(x)=x as std::text::path::absent int",
+    "absent",
+    "::absent"
+  ],
+  [
+    "our p()=if true: 1 else: std::text::regex::not_exported()",
+    "not_exported",
+    "::not_exported"
+  ],
+  [
+    "our p()=std::text::path::not_exported()",
+    "not_exported",
+    "::not_exported"
+  ]
+]){
+  const source='// 型 🦋\n'+body+'\nsay 3';
+  const p=new Playground();
+  try{
+    const r=JSON.parse(p.run(source));
+    assert.equal(r.error?.message,`Unknown("${name}")`,source);
+    assert.equal(Buffer.from(source).subarray(r.error.start,r.error.end).toString(),spelling,source);
+    assert.equal(r.stdout,'');assert.deepEqual(r.roots,[]);
+  }finally{p.free();}
+}
+for(const [body,original,replacement,expected] of [
+  ['our p(p:std::text::path::path)=p.show\nmy q=std::text::path::of_bytes (std::text::str::to_bytes "abc")\nsay: p(q)','::path)=','::of_bytes)=','abc\n'],
+  ['say: std::text::regex::is_match "a" "abc"','::is_match','::not_exported','ok true\n'],
+]){
+  const source='// 型 🦋\n'+body, idx=source.indexOf(original), start=Buffer.byteLength(source.slice(0,idx));
+  const p=new Playground();
+  try{
+    const initial=JSON.parse(p.run(source));assert.equal(initial.error,null,source);assert.equal(initial.stdout,expected);
+    const changed=source.slice(0,idx)+replacement+source.slice(idx+original.length);
+    const fresh=JSON.parse(new Playground().run(changed)),edited=JSON.parse(p.run_edit(start,start+Buffer.byteLength(original),replacement));
+    assert.deepEqual(edited.error,fresh.error,changed);
+    const name=replacement.slice(2).split(')')[0];
+    assert.equal(edited.error.message,`Unknown("${name}")`,changed);
+    assert.equal(Buffer.from(changed).subarray(edited.error.start,edited.error.end).toString(),'::'+name);
+    assert.equal(edited.stdout,'');assert.deepEqual(edited.roots,[]);
+    const restored=JSON.parse(p.run_edit(start,start+Buffer.byteLength(original),original));
+    assert.equal(restored.error,null);for(const k of ['stdout','roots','types'])assert.deepEqual(restored[k],initial[k],source);
+  }finally{p.free();}
+}
+for(const [source,stdout] of [
+  [
+    "mod std:\n    pub mod text:\n        pub mod regex:\n            pub struct captures 'a {v:'a}\nour p(x)=x as std::text::regex::captures int\nsay 3",
+    "3\n"
+  ],
+  [
+    "mod std:\n    pub mod text:\n        pub mod path:\n            pub struct of_bytes 'a {v:'a}\nour p(x)=x as std::text::path::of_bytes int\nsay 3",
+    "3\n"
+  ],
+  [
+    "mod std:\n    pub mod text:\n        pub mod regex:\n            pub not_exported()=7\nsay: std::text::regex::not_exported()",
+    "7\n"
+  ]
+]){
+  const p=new Playground();try{const r=JSON.parse(p.run(source));assert.equal(r.error,null,source);assert.equal(r.stdout,stdout);}finally{p.free();}
+}
 console.log('PASS ordinary inline annotation names and arities, UTF-8 fresh/edit/restore');

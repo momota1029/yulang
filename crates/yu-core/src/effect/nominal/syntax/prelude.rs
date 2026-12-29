@@ -517,7 +517,11 @@ impl Prelude {
             return None;
         }
         let (key, module) = Module::values(path)?;
-        if !matches!(module, Module::Time | Module::Bytes | Module::List) || key != path {
+        if !matches!(
+            module,
+            Module::Time | Module::Bytes | Module::List | Module::Regex | Module::Path
+        ) || key != path
+        {
             return None;
         }
         let cached = self.modules.direct_exports.lock().ok()?.get(key).cloned();

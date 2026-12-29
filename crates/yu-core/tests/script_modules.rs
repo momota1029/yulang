@@ -167,6 +167,36 @@ fn ordinary_inline_ascriptions_resolve_dormant_type_names() {
 fn unused_qualified_inline_heads_keep_the_namespace_check() {
     let prelude = Prelude::standard().unwrap();
     for (body, name, spelling) in [
+        (
+            "our p(x)=x as std::text::regex::captures int",
+            "captures",
+            "::captures",
+        ),
+        (
+            "our p(x)=x as std::text::regex::absent int",
+            "absent",
+            "::absent",
+        ),
+        (
+            "our p(x:std::text::regex::captures int)=x",
+            "captures",
+            "::captures",
+        ),
+        (
+            "our p(x)=x as (int,std::text::regex::captures)",
+            "captures",
+            "::captures",
+        ),
+        (
+            "our p(x)=x as std::text::path::of_bytes int",
+            "of_bytes",
+            "::of_bytes",
+        ),
+        (
+            "our p(x)=x as std::text::path::absent int",
+            "absent",
+            "::absent",
+        ),
         ("our p(x)=x as (int,absent::item)", "absent", "absent::item"),
         ("our p(x)=x as {a:absent::item}", "absent", "absent::item"),
         (
@@ -2367,6 +2397,48 @@ fn a_closed_standard_member_is_checked_in_the_original_child_file() {
         .compile_at(use_child.into(), Some(&entry), false)
         .unwrap();
     assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["8"]);
+}
+
+#[test]
+fn closed_text_module_heads_keep_the_child_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("main.yu");
+    let child = dir.path().join("piece.yu");
+    let source = "mod piece;\n7";
+    fs::write(&entry, source).unwrap();
+    let prelude = Prelude::standard().unwrap();
+    for (body, name) in [
+        ("our f(x)=x as std::text::regex::captures int", "captures"),
+        ("our f(x:std::text::regex::captures int)=x", "captures"),
+        ("our f(x)=x as std::text::path::of_bytes int", "of_bytes"),
+        (
+            "pub f()=if true: 1 else: std::text::regex::not_exported()",
+            "not_exported",
+        ),
+        ("pub f()=std::text::path::not_exported()", "not_exported"),
+    ] {
+        let body = format!("// 型 🦋\n{body}");
+        fs::write(&child, &body).unwrap();
+        let err = prelude
+            .compile_at(source.into(), Some(&entry), false)
+            .err()
+            .unwrap();
+        assert_eq!(err.cause, Cause::Unknown(name.into()), "{body}");
+        assert_eq!(err.source.as_deref(), Some(child.as_path()));
+        assert_eq!(&body[err.range], format!("::{name}"));
+    }
+    for (module, leaf) in [("regex", "captures"), ("path", "of_bytes")] {
+        let body = format!(
+            "mod std:\n    pub mod text:\n        pub mod {module}:\n            pub struct {leaf} 'a {{v:'a}}\nour f(x)=x as std::text::{module}::{leaf} int\npub done()=8"
+        );
+        fs::write(&child, &body).unwrap();
+        let use_child = "mod piece;\npiece::done()";
+        fs::write(&entry, use_child).unwrap();
+        let actual = prelude
+            .compile_at(use_child.into(), Some(&entry), false)
+            .unwrap();
+        assert_eq!(actual.run(&mut Vec::new(), 100).unwrap(), ["8"]);
+    }
 }
 
 #[test]
