@@ -311,9 +311,20 @@ impl Builder<'_> {
                     }
                     (dst, Name::Number(out, Kind::Bit))
                 }
-                // A conditional statement with no else builds an empty
-                // tag. No numeric operand can use the tag itself.
-                Instr::Tag(dst, _, None) => (dst, Name::Unused),
+                // A statement without an else constructs nil or just ().
+                // Preserve the payload's effects. As with a unit, any
+                // consumer needing the tag will decline this path.
+                Instr::Tag(dst, _, payload)
+                    if match payload {
+                        None | Some(Src::Unit) => true,
+                        Some(src @ (Src::Local(i) | Src::Take(i))) if i >= self.first => {
+                            matches!(self.read(&path, src), Some(Name::Unused))
+                        }
+                        _ => false,
+                    } =>
+                {
+                    (dst, Name::Unused)
+                }
                 Instr::Unless(x, target) if target >= pc && target < self.end => {
                     let flag = self.read(&path, x)?.at(Kind::Bit)?;
                     if let Some(yes) = self.known(&path, flag) {

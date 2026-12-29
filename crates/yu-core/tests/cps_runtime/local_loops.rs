@@ -368,3 +368,15 @@ say: (xs[1], kept[14], $a[0], $a[14])"#,
     );
     assert_eq!((stats.local_steps, stats.local_stops), (15, 0));
 }
+
+#[test]
+fn conditional_statement_keeps_the_returned_tag_when_observed() {
+    check(
+        r#"my $n = 0
+for i in 0..<4:
+    my result = if i == 2: &n = $n+1
+    say result
+say $n"#,
+        "nil\nnil\njust ()\nnil\n1\n",
+    );
+}

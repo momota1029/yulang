@@ -286,3 +286,14 @@ for i in -17000..<18000:
 say: ($a, $b, $count)"#;
     run(src, "(false, true, 18000)\n", 35000, 0);
 }
+
+#[test]
+fn discarded_conditional_result_preserves_the_store_on_every_match() {
+    let src = r#"my $out:array int = [..(0..<32768)]
+my $start = 0
+for i in 0..<32768:
+    if builtin::int_mod i 7 == 3: &start = i
+    &out[i] = $start
+say: ($out[2], $out[3], $out[9], $out[10], $out[32767], $start)"#;
+    with_native(src, "(0, 3, 3, 10, 32763, 32763)\n", 32768, 0, 32767);
+}
