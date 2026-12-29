@@ -1057,20 +1057,21 @@ my definition_sign(f: metrics, level: int, reverse: bool) =
     my colon = recenter(metric f size 0, token f level "mo" ":")
     my equal = token f level "mo" "="
     if reverse: beside equal (0-overlap) colon else: beside colon (0-overlap) equal
-my tex_relation(f: metrics, level: int, tag: str, s: str) = case s:
-    "≔" -> if f.alphabet == "newtx": token f level tag s else: definition_sign f level false
-    "≕" -> if f.alphabet == "newtx": token f level tag s else: definition_sign f level true
-    "⟶" -> joined_arrow f level "−" "→"
-    "⟵" -> joined_arrow f level "←" "−"
-    "⟷" -> joined_arrow f level "←" "→"
-    "⟹" -> joined_arrow f level "=" "⇒"
-    "⟸" -> joined_arrow f level "⇐" "="
-    "⟺" -> joined_arrow f level "⇐" "⇒"
-    "↪" -> cm_arrow f level s
-    "↩" -> cm_arrow f level s
-    "↦" -> cm_arrow f level s
-    "⟼" -> cm_arrow f level s
-    _ -> token f level tag s
+// Select just the pieces first. The two glyphs are built once,
+// in left-to-right order, at the common call to joined_arrow.
+my tex_relation(f: metrics, level: int, tag: str, s: str) =
+    my (left,right) = case s:
+        "⟶" -> ("−","→")
+        "⟵" -> ("←","−")
+        "⟷" -> ("←","→")
+        "⟹" -> ("=","⇒")
+        "⟸" -> ("⇐","=")
+        "⟺" -> ("⇐","⇒")
+        _ -> ("","")
+    if not (left == ""): joined_arrow f level left right
+    else if (s == "≔" or s == "≕") and not (f.alphabet == "newtx"): definition_sign f level (s == "≕")
+    else if s == "↪" or s == "↩" or s == "↦" or s == "⟼": cm_arrow f level s
+    else: token f level tag s
 my push(f: metrics, p: frame, child: box, kind) = {
     my a = p.a
     my atom = normalize_atom p.atom: if p.tag == "mrow" and kind == "limits": "op" else: kind
@@ -2445,6 +2446,23 @@ my note_atom(words: list str, end: int) =
             if not (words[j] == "mrow>"): &alone = false
         my (ok,tag,text) = builtin::str_partition words[op] ">"
         if ok and $alone and tag == "mo": tex_atom: operator_glyph text else: ""
+// A flexible pair, norm or set postpones only an empty script tag.
+// Reopen it at the closing delimiter with the actual parent style.
+// Keep the same child checks and size lookup as open_child/open_tag.
+my reopen_script(f: metrics, p: frame, word: str) =
+    if expects_accent p: builtin::abort "unsupported math accent"
+    if p.tag == "mtable": builtin::abort "expected matrix row"
+    if p.tag == "mtr": builtin::abort "expected matrix cell"
+    my tag = case word:
+        "msub>" -> "msub"
+        "msup>" -> "msup"
+        "msubsup>" -> "msubsup"
+        _ -> builtin::abort: "invalid MathML " + word
+    my level = next_level p
+    my tight = cramped p
+    my _ = em_at f level
+    start tag level tight
+
 my math_parts(f: metrics, level, m: math, wrap, height) =
     my $parts = ""
     my $whole = empty
@@ -2487,7 +2505,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 my prior = $top
                 &parents = [surrounding {outer:prior,tall:$tall}] + $parents
                 &tall = false
-                &top = open_child f prior $script ($heavy > 0)
+                &top = reopen_script f prior $script
         // amsmath permits a cut immediately before the congruence
         // suffix. The initial kern disappears when that cut is taken.
         if word == "mrow>" and i+1 < count and can_break($top, wrap, $parents, $implicit):
