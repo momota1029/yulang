@@ -4,6 +4,9 @@
 use super::*;
 use batch::Source;
 
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+mod tail;
+
 struct Unary {
     test: Arithmetic,
     bound: i32,
@@ -147,7 +150,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let (cost, root) = f.enter(self.p, id, parent, CallMode::default());
         let budget = self.depth.checked_sub(self.used)?.checked_sub(cost)?;
         let mut offset = 0;
-        let call = if let Some(ref fold) = fold {
+        let (target, root, budget) = if let Some(ref fold) = fold {
             if let Some(list) = fold.index {
                 let Source::Range(start) = xs else {
                     return None;
@@ -173,9 +176,21 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 edge: fold.edge,
             };
             let (cost, root) = child.enter(self.p, fold.callee, Some(root), mode);
-            Unary::read(self.p, fold.callee, root, budget.checked_sub(cost)?)?
+            (fold.callee, root, budget.checked_sub(cost)?)
         } else {
-            Unary::read(self.p, id, root, budget)?
+            (id, root, budget)
+        };
+        let branch = Unary::read(self.p, target, root, budget);
+        #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
+        let branch = branch?;
+        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+        let mut tail = if branch.is_none() && len >= 1024 {
+            let call = tail::Tail::read(self.p, &self.constants, target, root, budget)?;
+            let engine = self.lanes.get_or_insert_with(Default::default);
+            call.begin(engine, self.p, &self.constants, len);
+            Some((call, engine))
+        } else {
+            None
         };
         let mut out = Vec::new();
         if MAP {
@@ -192,7 +207,15 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             let y = match *slot {
                 Some((key, value)) if x == key => value,
                 _ => {
-                    let value = call.at(x)?;
+                    #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
+                    let value = branch.at(x)?;
+                    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+                    let value = if let Some(ref call) = branch {
+                        call.at(x)?
+                    } else {
+                        let (call, engine) = tail.as_mut()?;
+                        call.at(engine, x)?
+                    };
                     *slot = Some((x, value));
                     value
                 }

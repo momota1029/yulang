@@ -52,3 +52,33 @@ fn an_overflowing_fold_restarts_with_the_initial_seed() {
         0,
     );
 }
+
+#[test]
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+fn closed_tail_arguments_preserve_constant_slots_and_repeated_inputs() {
+    let sum = (0i64..1031).map(|i| 4 + 7 * i).sum::<i64>();
+    check(
+        r#"my more(n:int,a:int,b:int):int =
+    if n == 0: a
+    else: more(n-1,a+b,b)
+my step n = more(n,4,7)
+say: (0..<1031).fold 3: \s i -> s + step i"#,
+        &format!("{}\n", 3 + sum),
+        1031,
+    );
+}
+
+#[test]
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+fn failed_inner_arithmetic_abandons_the_private_arguments() {
+    check(
+        r#"my twice(n:int,a:int):int =
+    if n == 0: a
+    else: twice(n-1,a+a)
+my cost n = twice(n,3)
+my xs = (0..<1031).map: \i -> if i < 1029: 1 else: 63
+say: xs.fold 1: \s n -> s + cost n"#,
+        &format!("{}\n", 1 + 6 * 1029 + (6i128 << 63)),
+        0,
+    );
+}

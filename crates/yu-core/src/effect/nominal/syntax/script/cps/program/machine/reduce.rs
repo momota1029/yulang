@@ -57,7 +57,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if f.arity != (if MAP { 1 } else { 2 }) {
             return Ok(());
         }
-        if !f.numeric
+        // A wrapper over a closed tail loop may itself be numeric.
+        if (!f.numeric
+            || (cfg!(all(feature = "jit", target_pointer_width = "64"))
+                && matches!(f.entry, Entry::Code)
+                && matches!(self.p.code[f.pc], Instr::Call { .. })))
             && !TRACE
             && (!MAP || self.regs[dst].len().ok() == Some(0))
             && let Some(done) = self.recursive_items::<MAP>(id, up, sequence, value)

@@ -59,12 +59,23 @@ impl Cache {
     // Count distinct hot entries, not just iterations. A single long
     // integer path already has a cheap loop in direct::integer.
     pub(in super::super) fn warm(&mut self, p: &Program, constants: &[V], id: u32, args: &[Word]) {
+        self.warm_many(p, constants, id, args, 1);
+    }
+
+    pub(in super::super) fn warm_many(
+        &mut self,
+        p: &Program,
+        constants: &[V],
+        id: u32,
+        args: &[Word],
+        entries: usize,
+    ) {
         let Some(index) = self.site(p, id, args) else {
             return;
         };
         let site = &mut self.0[index];
         if site.pending != 0 {
-            site.pending -= 1;
+            site.pending = site.pending.saturating_sub(entries);
             if site.pending == 0 {
                 site.code = Code::new(|m| lower::compile(m, p, constants, site));
             }
