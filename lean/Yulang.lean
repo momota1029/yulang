@@ -2086,6 +2086,7 @@ import Yulang.ArrayVariance
 import Yulang.SequenceBounds
 import Yulang.SequenceUpdates
 import Yulang.SequenceSources
+import Yulang.BranchInputs
 import Yulang.SequenceSlots
 import Yulang.SequenceProbe
 import Yulang.DenseArithmetic
