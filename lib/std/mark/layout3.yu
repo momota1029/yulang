@@ -17,7 +17,7 @@ use std::mark::layout3::sweep::{
     measure3, place_sweep3
 }
 use std::mark::layout3::camera::{
-    camera3, image3, aim3, lens3, project_lens3, lift_lens3, retreat3
+    camera3, image3, aim3, lens3, project_lens3, lift_lens3, pin_lens3, retreat3, retreat_pinned3
 }
 use std::mark::layout3::mesh::{
     mesh3, shell_mesh3, sweep_mesh3
@@ -83,7 +83,9 @@ pub use aim3
 pub use lens3
 pub use project_lens3
 pub use lift_lens3
+pub use pin_lens3
 pub use retreat3
+pub use retreat_pinned3
 
 pub use mesh3
 pub use shell_mesh3
