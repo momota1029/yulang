@@ -1,0 +1,7 @@
+struct row {position:(int,int),key:int,name:str}
+my items = [row {position:(1,2),key:7,name:"a"},row {position:(3,4),key:9,name:"b"}]
+my at i =
+    say: i
+    i
+items[at 1].key
+items[at 0].name
