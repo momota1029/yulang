@@ -249,6 +249,12 @@ import Lean
 #print axioms Yulang.FieldInputs.least
 #print axioms Yulang.FieldInputs.instantiate
 #print axioms Yulang.FieldInputs.Replay.check_iff
+#print axioms Yulang.CompanionInputs.no_field
+#print axioms Yulang.CompanionInputs.exact_iff
+#print axioms Yulang.CompanionInputs.annotated
+#print axioms Yulang.CompanionInputs.immediate
+#print axioms Yulang.CompanionInputs.interval_iff
+#print axioms Yulang.CompanionInputs.Replay.check_iff
 #print axioms Yulang.FieldArguments.ordinary
 #print axioms Yulang.FieldArguments.nominal
 #print axioms Yulang.FieldArguments.invariant_list
@@ -401,6 +407,14 @@ import Lean
 #print axioms Yulang.ReturnedLayouts.independent
 #print axioms Yulang.ReturnedLayouts.Replay.sound
 #print axioms Yulang.ReturnedLayouts.Replay.fallback
+#print axioms Yulang.MutualReturns.prepend
+#print axioms Yulang.MutualReturns.back
+#print axioms Yulang.MutualReturns.exact_iff
+#print axioms Yulang.MutualReturns.reachable
+#print axioms Yulang.MutualReturns.cycle
+#print axioms Yulang.MutualReturns.productive
+#print axioms Yulang.MutualReturns.unique
+#print axioms Yulang.MutualReturns.no_scalar
 #print axioms Yulang.ReturnedViews.stage_iff
 #print axioms Yulang.ReturnedViews.connect_iff
 #print axioms Yulang.ReturnedViews.exact

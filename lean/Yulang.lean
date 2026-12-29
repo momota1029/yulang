@@ -2101,6 +2101,7 @@ import Yulang.RecursiveColumns
 import Yulang.EmptyColumns
 import Yulang.VacantColumns
 import Yulang.FieldInputs
+import Yulang.CompanionInputs
 import Yulang.FieldArguments
 import Yulang.CallbackArguments
 import Yulang.ForwardedArguments
@@ -2117,6 +2118,7 @@ import Yulang.StoredTrees
 import Yulang.ReturnedArguments
 import Yulang.ProducerStages
 import Yulang.ReturnedLayouts
+import Yulang.MutualReturns
 import Yulang.ReturnedViews
 import Yulang.ClosureFolds
 import Yulang.ClosureCopies
