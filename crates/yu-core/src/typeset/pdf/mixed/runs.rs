@@ -1131,6 +1131,7 @@ pub(super) fn reflow<'a>(
             // Bind only the two lines of the broken word. A manual
             // page break opens a paragraph and never reaches this case.
             locked: line_no > 0 && (p.keep_whole || broken_penalty >= 10_000),
+            top_float: false,
             divided_word,
             page_penalty: broken_penalty,
             note_rule: (0, 0),

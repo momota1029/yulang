@@ -2586,6 +2586,17 @@ impl Paper {
         }
         self.statements.declare(&mut out, class)?;
         self.structure.declare(&mut out, class)?;
+        // Loading bm leaves a different \@tempcnta at the start of
+        // the document. With amsart and float.sty's [H] that can
+        // switch the caption skip from below the text to above it.
+        if self.structure.ams.is_some()
+            && ![&document, &self.front, &out]
+                .iter()
+                .any(|s| s.contains(r"\bm"))
+            && let Some(i) = out.find(",bm}")
+        {
+            out.replace_range(i..i + ",bm".len(), "");
+        }
         // The table writer budgets one stroke width per vertical rule,
         // including its explicit half-stroke corrections. Plain LaTeX
         // tabular overlaps this width with the gutters.

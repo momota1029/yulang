@@ -722,6 +722,8 @@ struct Row {
     // Absolute left edge in points and line measure in body font units.
     area: Option<(f32, u32)>,
     locked: bool,
+    // The first row of a box placed above the page's text area.
+    top_float: bool,
     // Retain the actual break even when the current page penalty is zero.
     divided_word: bool,
     // Horizontal expansion of eligible Latin text, in thousandths.
@@ -1144,7 +1146,14 @@ pub fn layout_book_deferred<T: BookTarget>(
         ams_align::place(paragraphs, &mut shaped, &ranges, &mut rows, &geo);
     }
     (trace.phase)(BookPhase::Lines);
-    let height = NonZeroU32::new((book.height() * 1000.).floor() as u32).ok_or(Error::Geometry)?;
+    let frame = book.height() * 1000.;
+    let height = NonZeroU32::new(if book.style == book::PageStyle::AmsArticle {
+        // A difference of two rounded baselines can round up by a millibp.
+        frame.ceil() as u32
+    } else {
+        frame.floor() as u32
+    })
+    .ok_or(Error::Geometry)?;
     let pitch = s.leading * 1000.;
     let leading = NonZeroU32::new(if book.style == book::PageStyle::AmsArticle {
         pitch.round() as u32
@@ -2226,6 +2235,7 @@ mod tests {
             right: false,
             area: None,
             locked: false,
+            top_float: false,
             divided_word: false,
             expansion: 0,
             page_penalty: 0,

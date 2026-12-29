@@ -4,6 +4,7 @@ use super::book::{Book, BreakAlgorithm, PageStyle, ParagraphPenalties};
 use super::{Error, NonZeroU32, Paragraph, Row, pagination, runs::Shaped, typeset};
 use std::ops::Range;
 pub(super) mod ams;
+mod floats;
 pub(super) mod tex;
 
 #[derive(Clone, Copy)]
@@ -158,9 +159,16 @@ pub(super) fn place(
             .filter(|(_, p)| p.composition.starts_page())
             .map(|(i, _)| ranges[i].start)
             .collect();
+        let mut floats = None;
         if book.style == PageStyle::AmsArticle {
             let displays = display_skips(paragraphs, shaped, ranges, &mut rows[..n], body, leading);
+            ams::distribute_pitch(&mut rows[..n], book.settings.leading, leading);
             let class_pitch = super::tex_pitch((book.settings.size.round() as u64 + 2) * 1000);
+            let defer = policy.pages == BreakAlgorithm::Tex
+                && paragraphs[..body]
+                    .iter()
+                    .any(|p| p.composition.float_top.is_some());
+            let original = defer.then(|| floats::gaps(&rows[..n]));
             glue = ams::Skips::measure(
                 paragraphs,
                 &mut rows[..n],
@@ -170,6 +178,14 @@ pub(super) fn place(
                 &displays,
             );
             ams::keep_floats(paragraphs, &mut rows[..n], metrics)?;
+            if let Some(original) = original {
+                floats = Some(floats::Plan {
+                    original,
+                    displays,
+                    class_pitch,
+                    metrics,
+                });
+            }
         }
         let requests: Vec<_> = paragraphs[..body]
             .iter()
@@ -193,7 +209,7 @@ pub(super) fn place(
         paragraph_costs(&mut rows[..n], edges, |i| {
             paragraphs[i].display_math && !paragraphs[i].composition.starts_page()
         });
-        let layout = with_starts(
+        let mut layout = with_starts(
             &mut rows[..n],
             lengths,
             metrics,
@@ -208,6 +224,16 @@ pub(super) fn place(
                 pagination::Fragments::Priced
             },
         )?;
+        if let Some(plan) = floats {
+            plan.defer(
+                &mut rows[..n],
+                paragraphs,
+                &starts,
+                &requests,
+                &mut glue,
+                &mut layout,
+            )?;
+        }
         let mut end = 0;
         layout
             .lines
@@ -392,7 +418,7 @@ fn note_style(p: &Paragraph) -> Option<super::footnotes::Style> {
 }
 
 fn top_skip(row: &Row, style: PageStyle) -> u64 {
-    if style == PageStyle::AmsArticle {
+    if style == PageStyle::AmsArticle && !row.top_float {
         // amsart's \normaltopskip is fixed even if the author changes
         // the body size or leading. A taller box supplies its own ascent.
         row.up.max(super::tex_pitch(10_000))

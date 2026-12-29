@@ -754,8 +754,8 @@ amsart(size=SIZE, manuscript::get())
     print(f"{size} pt colored credits and local line spacing (revised={revised}) OK")
 
 
-def segments(root, name):
-    data = run(root, "mutool", "draw", "-q", "-F", "trace", "-o", "-", name, "1")
+def segments(root, name, page=1):
+    data = run(root, "mutool", "draw", "-q", "-F", "trace", "-o", "-", name, str(page))
     edges = []
     for path in ET.fromstring(data).iter("stroke_path"):
         a, b, c, d, e, f = map(float, path.get("transform").split())
@@ -769,7 +769,7 @@ def segments(root, name):
     return edges
 
 
-def check_captions(root, yulang, size, custom=False, objects=False):
+def check_captions(root, yulang, size, custom=False, objects=False, float_case=None):
     # A short caption can be wider than the measure of a multi-line
     # caption. Include both cases and consecutive figures to check skips.
     captions = [
@@ -794,14 +794,31 @@ amsart(size=SIZE, manuscript::get())
 The first line.
 
 """
+    place = "htbp"
+    selected = list(range(len(captions)))
+    tail = "The last line.\n"
+    page = 1
+    if float_case:
+        # Leave room for the text of a paragraph after a call to a
+        # figure that cannot fit. At 12 pt the last line fits exactly.
+        index, place, count, page = float_case
+        selected = [index]
+        objects = True
+        first = "\n\n".join(f"Text before the float number {i}." for i in range(1, count+1))
+        tail = "\n\n".join(f"Text after the float number {i}." for i in range(1, 20)) + "\n"
+        tex = tex.replace("The first line.", first + "\n")
+        yu = yu.replace("The first line.", first)
+        if place == "H":
+            tex = tex.replace(r"\begin{document}", "\\usepackage{float}\n\\begin{document}")
     if objects:
         tex = tex.replace(r"\begin{document}", "\\usepackage{tikz}\n\\begin{document}")
         yu = ("use std::mark::sketch::{*, sketch, segment}\n"
               "use std::mark::tabular::{*, table, row}\n" + yu)
-    for i, value in enumerate(captions):
+    for i in selected:
+        value = captions[i]
         kind, cmd = ("table", "tablecaption") if i == 2 else ("figure", "figcaption")
-        tex += rf"\begin{{{kind}}}[htbp]\centering"
-        yu += f'\\{kind}_block(place="htbp"):\n'
+        tex += rf"\begin{{{kind}}}[{place}]\centering"
+        yu += f'\\{kind}_block(place="{place}"):\n'
         if objects and kind == "figure":
             tex += "\n\\begin{tikzpicture}\n"
             yu += "    \\sketch:\n"
@@ -828,18 +845,21 @@ The first line.
     if custom:
         tex = tex.replace(r"\begin{document}", "\n".join(lengths + [r"\begin{document}"]))
         yu = yu.replace("amsart(", "amsart(caption_indent=18.5, above_caption_skip=7.5, below_caption_skip=0, ")
-    (root / "ref.tex").write_text(tex.replace("SIZE", str(size)) + "The last line.\n\\end{document}\n")
-    (root / "article.yu").write_text(yu.replace("SIZE", str(size)) + "The last line.\n")
+    (root / "ref.tex").write_text(tex.replace("SIZE", str(size)) + tail + "\\end{document}\n")
+    (root / "article.yu").write_text(yu.replace("SIZE", str(size)) + tail)
     for name in ("article.pdf", "returned.tex"):
         run(root, yulang, "article.yu", "-o", name)
     for name in ("ref.tex", "returned.tex"):
         run(root, "pdflatex", "-no-shell-escape", "-interaction=batchmode", "-halt-on-error", name)
     source = (root / "returned.tex").read_text()
-    if source.count(r"\caption{") != 3 or not all(rf"\label{{item{i}}}" in source for i in range(3)):
+    if (source.count(r"\caption{") != len(selected)
+            or not all(rf"\label{{item{i}}}" in source for i in selected)
+            or source.count(f"}}[{place}]") < len(selected)):
         raise ValueError("missing structured float caption or label")
+    figures = sum(i != 2 for i in selected)
     if objects:
-        if (source.count(r"\draw (0,0) -- (4,0);") != 2
-                or r"\begin{tabular}{lr}" not in source or r"\makebox" in source):
+        if (source.count(r"\draw (0,0) -- (4,0);") != figures
+                or (r"\begin{tabular}{lr}" in source) != (2 in selected) or r"\makebox" in source):
             raise ValueError(("expected ordinary centered TikZ and tabular environments", source))
     if any((line in source) != custom for line in lengths):
         raise ValueError("incorrect caption settings in TeX")
@@ -850,12 +870,12 @@ The first line.
         summary = trace["compare"](ref, rows(root / name), .5)
         if summary["first"] or summary["compared"] < 210:
             raise ValueError((size, name, summary))
-        if objects:
-            before, after = segments(root, "ref.pdf"), segments(root, name)
-            if (len(before) != 6 or len(after) != 6
+        if objects and figures:
+            before, after = segments(root, "ref.pdf", page), segments(root, name, page)
+            if (len(before) != 3*figures or len(after) != 3*figures
                     or any(abs(a-b) > .05 for r, s in zip(before, after) for a, b in zip(r, s))):
                 raise ValueError((name, "unlabelled diagrams differ", before, after))
-    print(f"{size} pt AMS figure and table captions {'(custom) ' if custom else ''}OK")
+    print(f"{size} pt AMS figure and table captions [{place}] {'(custom) ' if custom else ''}OK")
 
 
 def credit_rule(root, name):
@@ -1107,6 +1127,10 @@ if __name__ == "__main__":
         for custom in (False, True):
             with tempfile.TemporaryDirectory() as tmp:
                 check_captions(Path(tmp), Path(path).resolve(), 11, custom=custom, objects=True)
+        for case in [(1, "htbp", 36, 2), (2, "htbp", 36, 2),
+                     (1, "t", 14, 1), (2, "t", 14, 1), (1, "H", 14, 1), (2, "H", 14, 1)]:
+            with tempfile.TemporaryDirectory() as tmp:
+                check_captions(Path(tmp), Path(path).resolve(), 12 if case[1] == "htbp" else 10, float_case=case)
         for size, lines in [(10, 1), (10, 3), (11, 3), (12, 3)]:
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 63, credit=lines, optical=size)

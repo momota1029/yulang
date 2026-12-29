@@ -250,7 +250,8 @@ pub struct BlockStyle {
     author_columns: bool,
     pub(super) float_start: bool,
     pub(super) float_end: bool,
-    float_here: bool,
+    pub(super) float_top: Option<TopPlacement>,
+    pub(super) float_here: bool,
     centered: bool,
     tied: bool,
     body_change: Option<(u8, u32)>,
@@ -434,9 +435,19 @@ impl BlockStyle {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TopPlacement {
+    Preferred,
+    IfNeeded,
+}
+
 enum ParagraphGroup {
     SamePage,
-    Float { centered: bool, here: bool },
+    Float {
+        centered: bool,
+        here: bool,
+        top: Option<TopPlacement>,
+    },
 }
 
 #[derive(Default)]
@@ -756,16 +767,21 @@ impl Layout {
                 return Ok(());
             }
             "group" => {
-                let here = text.strip_prefix("here ");
-                let text = here.unwrap_or(text);
+                let (text, here, top) = match text.split_once(' ') {
+                    Some(("here", rest)) => (rest, true, None),
+                    Some(("top", rest)) => (rest, false, Some(TopPlacement::Preferred)),
+                    Some(("auto", rest)) => (rest, false, Some(TopPlacement::IfNeeded)),
+                    _ => (text, false, None),
+                };
                 if self.groups.len() >= 48 {
                     return Err("invalid paragraph group");
                 }
                 let group = match text {
-                    "same" if here.is_none() => ParagraphGroup::SamePage,
+                    "same" if !here && top.is_none() => ParagraphGroup::SamePage,
                     "centered" | "float" => ParagraphGroup::Float {
                         centered: text == "centered",
-                        here: here.is_some(),
+                        here,
+                        top,
                     },
                     _ => return Err("invalid paragraph group"),
                 };
@@ -776,9 +792,17 @@ impl Layout {
                 let (first, group) = self.groups.pop().ok_or("endgroup without group")?;
                 for i in first..index {
                     let b = self.blocks.entry(i).or_default();
-                    if let ParagraphGroup::Float { centered, here } = group {
+                    if let ParagraphGroup::Float {
+                        centered,
+                        here,
+                        top,
+                    } = group
+                    {
                         b.float_start |= i == first;
                         b.float_end |= i + 1 == index;
+                        if i == first && top.is_some() {
+                            b.float_top = top;
+                        }
                         b.float_here |= here;
                         b.centered |= centered;
                     }

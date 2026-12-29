@@ -3,6 +3,25 @@
 //! skips without remeasuring a paragraph or moving any ink.
 use super::super::{ArticleSkip, NonZeroU32, Paragraph, Row, tex_pitch};
 
+// At 12pt, topskip + 41 baselines is exactly the AMS frame (584pt).
+// Rounding each 14pt step to 13.948bp independently loses a whole
+// line. Round the accumulated pitch and keep explicit local pitches.
+pub(super) fn distribute_pitch(rows: &mut [Row], pitch: f32, leading: NonZeroU32) {
+    let delta = f64::from(pitch) * 1000. - f64::from(leading.get());
+    let mut remainder = 0.;
+    for row in rows.iter_mut().skip(1) {
+        if row.pitch.is_some() || row.table.is_some() {
+            continue;
+        }
+        remainder += delta;
+        let offset = remainder.round();
+        if offset != 0. {
+            row.pitch = NonZeroU32::new(leading.get().saturating_add_signed(offset as i32));
+            remainder -= offset;
+        }
+    }
+}
+
 // Protect a float as a unit only after measuring the complete box. An
 // oversized tabular must retain the page cuts chosen by the row builder.
 pub(super) fn keep_floats(
@@ -142,9 +161,11 @@ impl Skips {
         let mut previous = None;
         let mut depth = 0;
         let mut outer_depth = None;
+        let mut at_top = false;
         let mut tabular = false;
         let mut rows = rows.iter_mut().peekable();
         while let Some(row) = rows.next() {
+            let prior = sum;
             let p = &paragraphs[row.paragraph];
             let before = row.before;
             if row.table.is_none() && previous != Some(row.paragraph) {
@@ -231,16 +252,40 @@ impl Skips {
                 let prev = previous.map(|i| &paragraphs[i]);
                 let entered = p.composition.float_start;
                 let left = prev.is_some_and(|v| v.composition.float_end);
+                // float.sty's [H] bypasses the placement code which
+                // normally sets amsart's figure flag in \@tempcnta.
+                // Its caption receives the trailing table skip.
                 let below = match prev.map(|v| v.article_skip) {
                     Some(ArticleSkip::TableCaption(style)) => Some(style.below),
+                    Some(ArticleSkip::FigureCaption(style))
+                        if prev.is_some_and(|v| v.composition.float_here) =>
+                    {
+                        Some(style.below)
+                    }
                     _ => None,
                 };
                 let above = match p.article_skip {
-                    ArticleSkip::FigureCaption(style) => Some(style.above),
+                    ArticleSkip::FigureCaption(style) => Some(if p.composition.float_here {
+                        0
+                    } else {
+                        style.above
+                    }),
                     _ => None,
                 };
                 let after_table = tabular && !left && p.article_skip.caption();
-                if entered || left || above.is_some() || below.is_some() || after_table {
+                if left && at_top && !entered {
+                    // LaTeX builds a separate text column below the top
+                    // box. Its first line gets a fresh topskip, not the
+                    // preceding paragraph's depth or interline glue.
+                    sum = prior;
+                    let top = super::top_skip(row, super::PageStyle::AmsArticle);
+                    let tail = tex_pitch(u64::from(below.unwrap_or_default()));
+                    row.before = (tex_pitch(15_000) + top - row.up + tail)
+                        .saturating_sub(u64::from(clearance));
+                    row.pitch = NonZeroU32::new(1);
+                    outer_depth = None;
+                    at_top = false;
+                } else if entered || left || above.is_some() || below.is_some() || after_table {
                     let sides = u64::from(entered) + u64::from(left);
                     row.before += tex_pitch(12_000) * sides;
                     for gap in [above, below].into_iter().flatten() {
@@ -254,8 +299,15 @@ impl Skips {
                             .unwrap_or_else(|| tex_pitch(1000))
                     };
                     let glue = if entered {
+                        at_top = row.top_float;
                         outer_depth.get_or_insert(depth);
-                        0
+                        // [H] is an ordinary tall vbox in the vertical
+                        // list. Its entry has a lineskip before the box.
+                        if p.composition.float_here {
+                            tex_pitch(1000)
+                        } else {
+                            0
+                        }
                     } else if left {
                         interline(outer_depth.take().unwrap_or(0))
                     } else if after_table

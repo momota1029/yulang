@@ -226,7 +226,15 @@ our float_block grouped kind {place = "", centered = true, wide = false} (d: _ -
         paragraph_group(name + " " + align + " " + place, body)
     else if grouped:
         my mode = if centered: "centered" else: "float"
-        paragraph_group((if place == "H": "here "+mode else: mode), body)
+        // LaTeX adds t to an isolated h. The AMS page builder can
+        // then defer the box while filling the earlier page with text.
+        my top = place == "" or place.contains("t") or place == "h" or place == "h!" or place == "!h"
+        my location =
+            if place == "H": "here "
+            else if top and place.contains("h"): "auto "
+            else if top: "top "
+            else: ""
+        paragraph_group(location + mode, body)
     else: body
 pub figure_block = float_block false "figure"
 pub table_block = float_block false "table"
