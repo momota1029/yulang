@@ -2,6 +2,8 @@
 //! the loop only through its header state or a fully checked commit.
 use super::super::native::{Function, address, emit};
 use super::*;
+
+mod fill;
 use cranelift_codegen::ir::{
     AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, UserFuncName, Value as Reg,
     condcodes::IntCC,
@@ -49,9 +51,10 @@ impl Site {
                 }
                 start = 1;
             }
+            let prior = if TRACE { plan.inner_steps(window) } else { 0 };
             if let Some(n) = code.run(window, memory, start) {
                 if TRACE {
-                    report.local_native_steps += n;
+                    report.local_native_steps += n + plan.inner_steps(window) - prior;
                 }
                 return start + n;
             }
@@ -99,11 +102,10 @@ impl Executable {
             .collect::<SmallVec<[_; MAX_ARRAYS]>>();
         // A missing store, a different column or any other index on
         // a successful path rules out a common bound for this window.
-        if let Some((id, ITEM, _)) = plan.exits.first()?.indexed
-            && plan
-                .exits
-                .iter()
-                .all(|exit| matches!(exit.indexed, Some((other, ITEM, _)) if other == id))
+        if let Some(Indexed::One(id, ITEM, _)) = plan.exits.first()?.indexed
+            && plan.exits.iter().all(
+                |exit| matches!(exit.indexed, Some(Indexed::One(other, ITEM, _)) if other == id),
+            )
         {
             let mode = access.get_mut(id as usize)?;
             if *mode != Access::Write {
@@ -225,12 +227,12 @@ fn compile<const TRACE: bool>(
             args.push(value.into());
         }
     }
-    if TRACE {
-        carried.push(PRIMITIVES);
-        let calls = f
+    for slot in plan.inner.into_iter().chain(TRACE.then_some(PRIMITIVES)) {
+        carried.push(slot);
+        let count = f
             .ins()
-            .load(I64, MemFlagsData::new(), bank, 8 * i32::from(PRIMITIVES));
-        args.push(calls.into());
+            .load(I64, MemFlagsData::new(), bank, 8 * i32::from(slot));
+        args.push(count.into());
     }
     let pos = f.append_block_param(head, I64);
     for &slot in &carried {
@@ -435,13 +437,23 @@ impl Body<'_> {
     fn commit(&self, f: &mut FunctionBuilder, slots: &Registers, exit: &Exit) -> Option<()> {
         let mut args = Vec::with_capacity(self.carried.len() + 1);
         let next = match (self.shared, exit.indexed) {
-            (Some((id, _)), Some((dst, ITEM, word))) if dst == id => slots[word as usize]?,
+            (Some((id, _)), Some(Indexed::One(dst, ITEM, word))) if dst == id => {
+                slots[word as usize]?
+            }
             (Some(_), _) => return None,
             (None, _) => f.ins().iadd_imm_s(self.pos, 1),
         };
         args.push(BlockArg::from(next));
+        let inner = match exit.indexed {
+            Some(Indexed::Range(fill)) => Some((fill.count, self.fill(f, slots, fill)?)),
+            _ => None,
+        };
         for &slot in self.carried {
-            let value = if slot == PRIMITIVES {
+            let value = if let Some((s, count)) = inner
+                && slot == s
+            {
+                count
+            } else if slot == PRIMITIVES {
                 f.ins().iadd_imm_s(slots[slot as usize]?, exit.calls as i64)
             } else {
                 let src = exit
@@ -457,7 +469,7 @@ impl Body<'_> {
             f.ins().jump(store, &args);
             return Some(());
         }
-        if let Some((id, i, x)) = exit.indexed {
+        if let Some(Indexed::One(id, i, x)) = exit.indexed {
             let index = slots[i as usize]?;
             let column = match self.columns.get(id as usize)?.mode {
                 Access::WriteItem if i == ITEM => &self.columns[id as usize],

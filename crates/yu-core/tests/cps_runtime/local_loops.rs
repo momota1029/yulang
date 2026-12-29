@@ -112,13 +112,13 @@ fn packed_marks_accept_indexed_stores_and_conditional_counts() {
     $total
 say: primes 1000"#;
     let stats = check(src, "168\n");
-    // The outer loop still owns its nested handler. The marking loops
-    // and the count should both complete in the word evaluator.
+    // Thirty outer iterations commit before the first local exit.
+    // Include the nested stores and the separate counting pass.
     let marks: usize = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31]
         .iter()
         .map(|p| 1000 / p - p + 1)
         .sum();
-    assert_eq!(stats.local_steps, marks + 999);
+    assert_eq!(stats.local_steps, marks + 30 + 999);
 }
 
 #[test]
@@ -415,4 +415,43 @@ say: choose [..(10..<19)] [..(90..<98)]"#,
         "[111, -69, 117, -67, 123, -65, 129, -63]\n",
     );
     assert_eq!((report.local_steps, report.local_stops), (8, 0));
+}
+
+#[test]
+fn strided_last_statement_preserves_snapshots_and_counts_empty_ranges() {
+    let stats = check(
+        r#"my $xs = (0..<520).map: \i -> i*i
+my old = $xs
+my $count = 0
+for i in 0..4:
+    &count = $count + i
+    for j in i..<3: &xs[j*4] = i
+for i in 1..2:
+    for j in -5..(-3): &xs[(-2)*j] = i
+say: (old[8], $xs[0], $xs[4], $xs[6], $xs[8], $xs[10], $count)"#,
+        "(64, 0, 1, 2, 2, 2, 10)\n",
+    );
+    assert_eq!(stats.local_steps, 5 + 6 + 2 + 6);
+}
+
+#[test]
+fn an_inner_failure_aborts_at_the_original_index() {
+    use yu_core::effect::nominal::syntax::script::RunError;
+    let src = r#"my $a = (0..<520).map: \_ -> true
+say "start"
+for i in 1..40000:
+    for j in 1..3: &a[i*j] = false
+say "end""#;
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    let mut out = Vec::new();
+    let err = p.run_to(&mut out, 65536).unwrap_err();
+    assert!(
+        matches!(err,RunError::Abort(ref m) if m.as_ref()=="index 522 out of bounds for length 520"),
+        "{err:?}"
+    );
+    assert_eq!(out, b"start\n");
+    assert!(p.observe(65536).is_err());
 }

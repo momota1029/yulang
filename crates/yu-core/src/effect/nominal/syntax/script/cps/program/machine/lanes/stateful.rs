@@ -82,11 +82,35 @@ enum Op {
 // swaps still refer to the input bank. Publish them simultaneously.
 struct Exit {
     writes: SmallVec<[(Slot, Slot); MAX_FIELDS]>,
-    indexed: Option<(Slot, Slot, Slot)>,
+    indexed: Option<Indexed>,
     calls: usize,
 }
 
+#[derive(Clone, Copy)]
+enum Indexed {
+    One(Slot, Slot, Slot),
+    Range(Fill),
+}
+
+#[derive(Clone, Copy)]
+struct Fill {
+    first: Slot,
+    end: Slot,
+    inclusive: bool,
+    stride: Slot,
+    column: Slot,
+    value: Slot,
+    count: Slot,
+}
+
+impl Plan {
+    fn inner_steps(&self, window: &Window) -> usize {
+        self.inner.map_or(0, |i| window.slots[i as usize] as usize)
+    }
+}
+
 struct Plan {
+    inner: Option<Slot>,
     inputs: Vec<Input>,
     vectors: SmallVec<[Vector; MAX_ARRAYS]>,
     literals: Vec<(Slot, i64)>,
@@ -214,16 +238,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             .runner(self, item, exit - 2)
             .and_then(|runner| self.run_local(runner, &mut window));
         self.lanes = Some(engine);
-        let Some(done) = result else {
+        let Some((done, inner)) = result else {
             return;
         };
         if TRACE {
             let calls = window.slots[PRIMITIVES as usize] as usize;
             self.report.calls += calls;
             self.report.primitives += calls;
-            self.report.local_steps += done;
+            self.report.local_steps += done + inner;
         }
-        self.serial += done;
+        self.serial += done + inner;
         let complete = span.end.as_ref().is_some_and(|end| {
             let Ok(end) = i64::try_from(end) else {
                 return false;
@@ -240,7 +264,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
     }
 
-    fn run_local(&mut self, runner: &mut Runner, window: &mut Window) -> Option<usize> {
+    fn run_local(&mut self, runner: &mut Runner, window: &mut Window) -> Option<(usize, usize)> {
         let plan = &runner.plan;
         let mut cells: SmallVec<[(usize, Slot, Kind); MAX_FIELDS]> = SmallVec::new();
         for &(i, value) in &plan.literals {
@@ -297,6 +321,6 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 self.regs[index] = kind.unpack(window.slots[slot as usize]).expand();
             }
         }
-        Some(done)
+        Some((done, plan.inner_steps(window)))
     }
 }

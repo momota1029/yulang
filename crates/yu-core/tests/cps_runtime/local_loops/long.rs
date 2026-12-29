@@ -389,3 +389,37 @@ for i in (-5)..<33005:
 say: ($seen, $out[0], $out[32999])"#;
     with_native(src, "(33010, 1, 33000)\n", 33010, 0, 33010);
 }
+
+#[test]
+fn nested_stores_count_only_executed_items_and_reuse_the_outer_values() {
+    run(
+        r#"my $xs = (0..<520).map: \i -> i*i
+my old = $xs
+my $n = 0
+for i in 1..40000:
+    &n = $n + 1
+    if i < 5:
+        for j in i..4: &xs[i*j] = i
+    else:
+        for j in 4..<3: &xs[j*i] = i
+say: ($n, old[12], $xs[4], $xs[12], $xs[16], $xs[20])"#,
+        "(40000, 144, 2, 3, 4, 400)\n",
+        40010,
+        0,
+    );
+}
+
+#[test]
+fn both_signs_and_zero_are_valid_inner_strides() {
+    run(
+        r#"my $xs = (0..<520).map: \i -> i*i
+for i in 1..40000:
+    for j in -7..(-4): &xs[j*(-2)] = i
+for i in 1..40000:
+    for j in -3..3: &xs[0*j] = i
+say: ($xs[0], $xs[8], $xs[13], $xs[14])"#,
+        "(40000, 40000, 169, 40000)\n",
+        40000 * (1 + 4 + 1 + 7),
+        0,
+    );
+}

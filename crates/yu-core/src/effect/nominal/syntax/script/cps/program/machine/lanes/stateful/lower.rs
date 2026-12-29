@@ -3,6 +3,8 @@
 //! Only forward branches are expanded. Bound both the depth and total work.
 use super::*;
 
+mod fill;
+
 const LIMIT: usize = 256;
 const MAX_BRANCHES: usize = 12;
 
@@ -77,6 +79,7 @@ pub(super) fn build(
         fuel: LIMIT,
         slots: 2,
         plan: Plan {
+            inner: None,
             inputs: vec![],
             vectors: SmallVec::new(),
             literals: vec![],
@@ -265,6 +268,19 @@ impl Builder<'_> {
             .map(|&(_, x)| x != 0)
     }
 
+    fn commit(&mut self, path: Path, indexed: Option<Indexed>) -> Option<()> {
+        let exit = Exit {
+            writes: path.stores,
+            indexed,
+            calls: path.calls,
+        };
+        self.plan
+            .code
+            .push(Op::Commit(self.plan.exits.len() as u16));
+        self.plan.exits.push(exit);
+        Some(())
+    }
+
     fn path(&mut self, mut pc: usize, mut path: Path, depth: usize) -> Option<()> {
         if depth > MAX_BRANCHES {
             return None;
@@ -381,17 +397,15 @@ impl Builder<'_> {
                     pc = target;
                     continue;
                 }
-                Instr::Leave(Src::Unit) => {
-                    let exit = Exit {
-                        writes: path.stores,
-                        indexed: path.indexed,
-                        calls: path.calls,
+                Instr::Range(..) => {
+                    let Some(fill) = self.fill(&path, pc - 1) else {
+                        break;
                     };
-                    self.plan
-                        .code
-                        .push(Op::Commit(self.plan.exits.len() as u16));
-                    self.plan.exits.push(exit);
-                    return Some(());
+                    return self.commit(path, Some(Indexed::Range(fill)));
+                }
+                Instr::Leave(Src::Unit) => {
+                    let one = path.indexed.map(|(id, i, x)| Indexed::One(id, i, x));
+                    return self.commit(path, one);
                 }
                 // In particular, a Send goes back through Step, Enter
                 // and the original visibility and continuation protocol.
