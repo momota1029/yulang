@@ -1,0 +1,32 @@
+// Frame all three ribbon meshes with the same lens. Units are mm. The
+// shape, the camera and the two area lights all use the drawing frame.
+use std::mark::layout3::*
+mod ribbon3;
+
+my point(p:point3) = [p.x,p.y,p.z].show
+my frame(f:frame3) =
+    my a = f.axes
+    """[%{point f.position},%{point a.right},%{point a.back},%{point a.up}]"""
+
+my shot() =
+    my offsets = [xyz (-55) 0 0,xyz 0 0 0,xyz 55 0 0]
+    my vertices(i:int,amount:float) =
+        my m = sweep_mesh3 (ribbon3::ribbon3 amount 6) 12 true
+        m.vertices.map: \p -> plus3 offsets[i] p
+    my points = (vertices 0 0)+(vertices 1 0.8)+(vertices 2 1)
+    my target = xyz 7 7 (-50)
+    my start = lens3 "camera" (xyz 51 (-144) (-31)) target world3.up 64
+    // Leave at least 2 mm of border on the 36 x 24 mm sensor.
+    my c = retreat3 "border" start 32 20 points
+    my key = aim3 "key" (xyz (-127) (-130) 122) target world3.up
+    my edge = aim3 "edge" (xyz 194 44 16) target world3.up
+    my marks = offsets.map: \p ->
+        my hit = project_lens3 "root" c p
+        [hit.mark.u,hit.mark.v,hit.depth].show
+    my roots = (offsets.map point).join(",")
+    my film = marks.join(",")
+    """{"camera":%{frame c.frame},"lens":%{c.focal},"lights":[%{frame key},%{frame edge}],"roots":[%{roots}],"film":[%{film}]}"""
+
+case (layout_error::wrap: shot()):
+    ok data -> say data
+    err e -> builtin::abort e.show

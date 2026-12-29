@@ -30,6 +30,7 @@ scripts! {
     Layout3Curve => "mark/layout3/curve.yu",
     Layout3Views => "mark/layout3/views.yu",
     Layout3Sweep => "mark/layout3/sweep.yu",
+    Layout3Camera => "mark/layout3/camera.yu",
     Layout3Mesh => "mark/layout3/mesh.yu",
     Window => "window.yu",
     Physics => "physics.yu",

@@ -1,0 +1,66 @@
+// Centred pinhole camera in mm. The local +Y axis points into the scene.
+// The optical centre is (0,0) on the image. Film u goes right, v goes down.
+use std::mark::layout3::frame::*
+use std::mark::layout3::views::mark2
+use std::stats::numeric::finite
+
+pub struct camera3 {frame:frame3, focal:float}
+pub struct image3 {mark:mark2, depth:float}
+
+// The same frame can orient a lamp. Its aperture lies in the XZ plane.
+pub aim3(name:str,eye:point3,target:point3,up:point3) =
+    if name.trim == "": fail layout_error::bad_name name
+    if not finite3 target: fail layout_error::bad_position name
+    facing3 name eye (minus3 eye target) up
+
+pub lens3(name:str,eye:point3,target:point3,up:point3,focal:float) =
+    if not (finite focal and focal > 0): fail layout_error::bad_size name
+    camera3 {frame:aim3 name eye target up,focal}
+
+my check_camera(name:str,c:camera3) =
+    if name.trim == "": fail layout_error::bad_name name
+    if not (finite c.focal and c.focal > 0): fail layout_error::bad_size name
+    if not finite3 c.frame.position: fail layout_error::bad_position name
+    if not orthonormal3 c.frame.axes: fail layout_error::bad_direction name
+
+my local_point(name:str,f:frame3,p:point3) =
+    my d = minus3 p f.position
+    my q = xyz(dot3 f.axes.right d,dot3 f.axes.back d,dot3 f.axes.up d)
+    if not finite3 q or not (q.y > 0): fail layout_error::bad_position name
+    q
+
+pub project_lens3(name:str,c:camera3,p:point3) =
+    check_camera name c
+    my q = local_point name c.frame p
+    my u = c.focal*(q.x/q.y)
+    my v = -c.focal*(q.z/q.y)
+    if not (finite u and finite v): fail layout_error::bad_position name
+    image3 {mark:mark2 {u,v},depth:q.y}
+
+// Depth is signed distance along the optical axis, not radial distance.
+pub lift_lens3(name:str,c:camera3,s:image3) =
+    check_camera name c
+    if not (finite s.depth and s.depth > 0): fail layout_error::bad_position name
+    my point = apply3 c.frame: xyz ((s.mark.u/c.focal)*s.depth) s.depth (-(s.mark.v/c.focal)*s.depth)
+    if not finite3 point: fail layout_error::bad_position name
+    point
+
+// Retreat along the optical axis until every mark fits the given gate.
+// Supply a smaller gate than the sensor to leave a margin. Never zoom in.
+pub retreat3(name:str,c:camera3,width:float,height:float,points:list point3) =
+    check_camera name c
+    if not (finite width and finite height and width > 0 and height > 0):
+        fail layout_error::bad_size name
+    if builtin::length points == 0: fail layout_error::empty_group
+    my $shift = 0.0
+    for p in points:
+        my q = local_point name c.frame p
+        my a = c.focal*(abs3(q.x)/width)*2.0-q.y
+        my b = c.focal*(abs3(q.z)/height)*2.0-q.y
+        if not (finite a and finite b): fail layout_error::bad_position name
+        if a > $shift: &shift = a
+        if b > $shift: &shift = b
+    my axes = c.frame.axes
+    my position = minus3 c.frame.position: times3 $shift axes.back
+    if not finite3 position: fail layout_error::bad_position name
+    camera3 {frame:frame3 {position,axes},focal:c.focal}

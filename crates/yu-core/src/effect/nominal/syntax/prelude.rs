@@ -159,6 +159,7 @@ impl ScriptModule {
         ("std::mark::layout3::curve", Self::Layout3Curve),
         ("std::mark::layout3::views", Self::Layout3Views),
         ("std::mark::layout3::sweep", Self::Layout3Sweep),
+        ("std::mark::layout3::camera", Self::Layout3Camera),
         ("std::mark::layout3::mesh", Self::Layout3Mesh),
         ("std::window", Self::Window),
         ("std::physics", Self::Physics),
