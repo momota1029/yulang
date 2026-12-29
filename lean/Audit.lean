@@ -360,6 +360,13 @@ import Lean
 #print axioms Yulang.ReturnedArguments.inputs
 #print axioms Yulang.ReturnedArguments.Replay.check_iff
 #print axioms Yulang.ReturnedArguments.Replay.sound
+#print axioms Yulang.ProducerStages.complete
+#print axioms Yulang.ProducerStages.order
+#print axioms Yulang.ProducerStages.split
+#print axioms Yulang.ProducerStages.Replay.check_iff
+#print axioms Yulang.ProducerStages.Replay.earlier
+#print axioms Yulang.ProducerStages.Replay.enter
+#print axioms Yulang.ProducerStages.Replay.deliver
 #print axioms Yulang.ReturnedLayouts.full_iff
 #print axioms Yulang.ReturnedLayouts.agree_iff
 #print axioms Yulang.ReturnedLayouts.possible
