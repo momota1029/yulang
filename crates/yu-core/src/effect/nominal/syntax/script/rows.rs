@@ -829,7 +829,43 @@ impl Bound {
 pub(super) struct ReturnedSignature {
     pub inputs: usize,
     parameters: Rc<[Option<Id>]>,
-    result: Arc<Ty>,
+    result: ReturnedResult,
+}
+
+#[derive(Clone)]
+enum ReturnedResult {
+    Inferred(Arc<Ty>),
+    Unary(Rc<ColumnPlan>),
+    Unprojected,
+}
+
+impl ReturnedSignature {
+    pub(super) fn stored_function(d: &Driver<'_>, mut value: &Data) -> Option<Self> {
+        while let Data::Restricted(_, f) = value {
+            value = f;
+        }
+        if let Some((f, start)) = value.definition()
+            && let Some(sig) = f.inferred.get().and_then(|s| s.returned_signature(start))
+        {
+            return Some(sig);
+        }
+        // A unary lambda's plan describes its result. For a longer
+        // prefix the plan belongs to an accumulator, not to the reply.
+        let inputs = bindings::values::returned_width(value);
+        let result = match value {
+            Data::Lambda(_, node, 0) if inputs == 1 && lambda::parameters(node).count() == 1 => {
+                let plan = d.decisions.column_plans.get(node)?;
+                ReturnedResult::Unary(Rc::new(plan.clone()))
+            }
+            _ if inputs > 1 => ReturnedResult::Unprojected,
+            _ => return None,
+        };
+        Some(Self {
+            inputs,
+            parameters: Rc::new([]),
+            result,
+        })
+    }
 }
 
 pub(super) enum PureResult {
@@ -967,7 +1003,7 @@ impl Scheme {
                 return Some(ReturnedSignature {
                     inputs: parameters.len(),
                     parameters: parameters.into(),
-                    result: out.clone(),
+                    result: ReturnedResult::Inferred(out.clone()),
                 });
             }
             ty = out;

@@ -172,6 +172,7 @@ impl Driver<'_> {
         if self.labels[targets.stop].closed {
             return Err(error(site, Cause::UnhandledLabel(op.into())));
         }
+        self.note_loop_transfer(targets.restart);
         match op {
             "last" => self.leave(Some(targets.stop), Data::unit(), site),
             "next" => self.leave(Some(targets.advance), Data::unit(), site),

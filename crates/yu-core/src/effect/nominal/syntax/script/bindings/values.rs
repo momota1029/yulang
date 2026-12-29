@@ -232,17 +232,28 @@ pub(in super::super) fn returned_width(mut value: &Data) -> usize {
         } => *known.get_or_init(|| binds_only(node)),
         _ => false,
     };
-    let Data::Lambda(_, node, start) = value else {
-        return match value {
-            Data::Function(_) | Data::Partial(_) => value.definition().map_or(0, |(def, start)| {
-                def.params[start..].iter().take_while(|p| strict(p)).count()
-            }),
-            _ => 0,
-        };
+    let (mut current, mut skip, mut width) = match value {
+        Data::Lambda(_, node, start) => (node.clone(), *start, 0),
+        Data::Function(_) | Data::Partial(_) => {
+            let Some((def, start)) = value.definition() else {
+                return 0;
+            };
+            let params = &def.params[start..];
+            let n = params.iter().take_while(|p| strict(p)).count();
+            if n != params.len()
+                || def.result.is_some()
+                || !def.clauses.is_empty()
+                || def.local_loop.is_some()
+            {
+                return n;
+            }
+            let Some(body) = direct_lambda(&def.body) else {
+                return n;
+            };
+            (body, 0, n)
+        }
+        _ => return 0,
     };
-    let mut current = node.clone();
-    let mut skip = *start;
-    let mut width = 0;
     loop {
         for param in lambda::parameters(&current).skip(skip) {
             if let lambda::Parameter::Pattern(p) = param

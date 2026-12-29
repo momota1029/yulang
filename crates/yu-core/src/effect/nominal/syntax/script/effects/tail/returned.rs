@@ -4,6 +4,20 @@
 use super::*;
 
 impl Driver<'_> {
+    // Returning to an earlier iteration would jump out of a recursive
+    // procedure. Defer this check until all alternatives have been
+    // compiled: the transfer and the recursion can be in different arms.
+    pub(in super::super::super) fn note_loop_transfer(&mut self, restart: usize) {
+        for frame in self.effects.tails.iter_mut().rev() {
+            if frame.entry <= restart {
+                break;
+            }
+            if matches!(frame.target, Target::Returned { .. }) {
+                frame.transferable = false;
+            }
+        }
+    }
+
     pub(in super::super) fn call_returned(
         &mut self,
         from: usize,
@@ -93,7 +107,10 @@ impl Driver<'_> {
             if let Some(c) = &mut self.cps {
                 c.returned(site);
             }
-            return self.invoke_recursive(index, scope.body, params, site, false);
+            // A saved loop target can outlive the loop. An actual
+            // transfer checks its lifetime and marks crossing frames.
+            let local = scope.body;
+            return self.invoke_recursive(index, local, params, site, local.condition.is_none());
         }
 
         if let Some(c) = &mut self.cps {
@@ -117,18 +134,25 @@ impl Driver<'_> {
             }
         };
         let mut product_result = None;
-        if let Some(signature) = self.effects.returns.signature(root, arity) {
-            let args = match &arg {
-                Data::Tuple(items) if arity > 1 => items.as_ref(),
-                _ => std::slice::from_ref(&arg),
-            };
-            if let Some(staging) = signature.result_slots(self, args, site)? {
-                let recipe = Rc::from([self.recipe(staging.clone(), site)?]);
-                product_result = Some(products::Return::Product {
-                    recipe,
-                    staging,
-                    packet: true,
-                });
+        if let Some(mut signature) = self.effects.returns.signature(root, arity) {
+            if signature.inputs > arity {
+                signature.inputs -= arity;
+                let seed = self.opaque(crate::recursive::branch::handlers::Kind::Closure);
+                self.effects.closures.insert(seed, Rc::new([]));
+                product_result = Some(products::Return::Function { seed, signature });
+            } else {
+                let args = match &arg {
+                    Data::Tuple(items) if arity > 1 => items.as_ref(),
+                    _ => std::slice::from_ref(&arg),
+                };
+                if let Some(staging) = signature.result_slots(self, args, site)? {
+                    let recipe = Rc::from([self.recipe(staging.clone(), site)?]);
+                    product_result = Some(products::Return::Product {
+                        recipe,
+                        staging,
+                        packet: true,
+                    });
+                }
             }
         }
         let mut local = scope.body.clone();
@@ -174,6 +198,13 @@ impl Driver<'_> {
                 v = d.supply_in(inner, v, x.clone(), site)?;
             }
             Ok(v)
+        });
+        let frame = self.effects.tails.last().unwrap();
+        let result = result.and_then(|out| {
+            if !frame.transferable && !frame.returns.is_empty() {
+                return Err(unsupported(site));
+            }
+            Ok(out)
         });
         self.end_loop(result, site)
     }

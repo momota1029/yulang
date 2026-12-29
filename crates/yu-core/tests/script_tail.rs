@@ -705,3 +705,127 @@ h 3";
     assert_eq!(compile(src).run(&mut out, 128).unwrap(), ["()"]);
     assert_eq!(out, b"1\n1\n2\n");
 }
+
+#[test]
+fn a_fold_and_a_mutable_loop_can_wrap_an_indexed_reader() {
+    for build in [
+        r"my build n=(0..<n).fold leaf: \child _ -> \ys -> \k t -> child ys k t",
+        r"my build n=
+    my $f=leaf
+    for i in 0..<n:
+        my child= $f
+        &f= \ys -> \k t -> child ys k t
+    $f",
+    ] {
+        let src = |n| {
+            format!(
+                r"my leaf (xs:list float)=\k t -> xs[k]+t
+{build}
+my f=build {n}
+f [7.0] 0 2.0"
+            )
+        };
+        let empty = compile(&src(0));
+        let wrapped = compile(&src(43));
+        assert_eq!(empty.control_words(), wrapped.control_words());
+        for script in [empty, wrapped] {
+            assert_eq!(script.run(&mut Vec::new(), 1024).unwrap(), ["9.0"]);
+        }
+    }
+}
+
+#[test]
+fn a_fold_can_retain_an_earlier_function_or_forward_a_whole_tuple() {
+    let src = r"my leaf x=x
+my f=(0..<3).fold leaf: \child i -> if i==1: child else: (\x -> (child x)+i)
+f 3";
+    assert_eq!(roots(src), ["5"]);
+    let identity = r"my g=(0..<4).fold (\x -> x): \child _ -> \v -> child v
+g (1,2)";
+    assert_eq!(roots(identity), ["(1, 2)"]);
+}
+
+#[test]
+fn a_call_within_the_loop_sees_the_current_function_and_its_captures() {
+    let src = r"my leaf x=x
+my $f=leaf
+for i in 0..<3:
+    my child= $f
+    say (child 7)
+    &f = \x -> (child x) + i
+$f 7";
+    let mut out = Vec::new();
+    assert_eq!(compile(src).run(&mut out, 128).unwrap(), ["()", "10"]);
+    assert_eq!(out, b"7\n7\n8\n");
+}
+
+#[test]
+fn copying_stored_functions_around_a_cycle_preserves_each_tag() {
+    let src = r"my a x=x+1
+my b x=2*x
+my c x=x-3
+my $f=a
+my $g=b
+my $h=c
+for i in 0..<5:
+    my u= $f
+    &f= $g
+    &g= $h
+    &h= u
+    say ($f 7,$g 7,$h 7)
+($f 7,$g 7,$h 7)";
+    let mut out = Vec::new();
+    assert_eq!(
+        compile(src).run(&mut out, 128).unwrap(),
+        ["()", "(4, 8, 14)"]
+    );
+    assert_eq!(
+        out,
+        b"(14, 4, 8)\n(4, 8, 14)\n(8, 14, 4)\n(14, 4, 8)\n(4, 8, 14)\n"
+    );
+}
+
+#[test]
+fn successive_loops_leave_the_saved_functions_intact() {
+    let src = r"my leaf x=x
+my $f=leaf
+my old= $f
+for i in 0..<3:
+    my child= $f
+    &f = \x -> (child x) + i
+my snap= $f
+for i in 1..<4:
+    my child= $f
+    &f = \x -> 2*(child x)+i
+(old 3,snap 3,$f 3)";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["()", "()", "(3, 6, 59)"]
+    );
+}
+
+#[test]
+fn a_loop_cannot_hide_a_bad_call_or_export_its_control_operations() {
+    let prelude = Prelude::standard().unwrap();
+    let bad = r"my leaf (x:int):int=x
+my $f=leaf
+for i in 0..<3:
+    &f = \(x:str) -> 9
+$f 3";
+    assert!(prelude.compile_script(bad.into()).is_err());
+    for op in ["last", "next", "redo"] {
+        let src = format!(
+            r"my leaf x=x
+my $f=leaf
+for i in 0..<3:
+    my child= $f
+    &f = \x -> {{{op}; child x}}
+$f 7"
+        );
+        let error = prelude.compile_script(src.into()).err().unwrap();
+        assert!(
+            matches!(error.cause, Cause::Unhandled(_)),
+            "{op}: {error:?}"
+        );
+    }
+}

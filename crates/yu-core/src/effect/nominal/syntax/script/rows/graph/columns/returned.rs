@@ -51,7 +51,10 @@ pub(super) fn observe(
         let Some(offset) = sig.parameters.len().checked_sub(args.len()) else {
             return;
         };
-        let Some(p) = plan(d, &sig.result, &sig.parameters[offset..]) else {
+        let ReturnedResult::Inferred(result) = &sig.result else {
+            return;
+        };
+        let Some(p) = plan(d, result, &sig.parameters[offset..]) else {
             return;
         };
         if !p.contains(".input ") {
