@@ -359,6 +359,20 @@ impl Builder {
         // visible. Do not assign another node's text to a missing line.
         let plan = Arc::new(self.0);
         let mut index = plan.start;
+        // An unlabelled sketch has a single zero-width flow box. Keep it
+        // out of the node list so it cannot affect bounds or connectors.
+        if plan.nodes.is_empty() && end == index + 1 {
+            let b = blocks.entry(index).or_default();
+            if b.role == Role::Body {
+                b.role = Role::Node;
+                b.label = Some(Label {
+                    plan,
+                    size: 10,
+                    wrap: None,
+                });
+            }
+            return;
+        }
         for node in &plan.nodes {
             if node.first != index {
                 return;
@@ -1192,8 +1206,11 @@ fn draw(
     }
     // All labels on the same diagram share a page and reserve a single
     // block in the vertical list. The first baseline is the reference.
-    let first = items.first()?;
-    let origin = first.rect.c[1] + first.baselines[0];
+    let origin = match items.first() {
+        Some(first) => first.rect.c[1] + first.baselines[0],
+        None if rows.len() == 1 => bounds.high()[1],
+        None => return None,
+    };
     // An overfull fixed frame can extend beyond a narrow column. Keep
     // its paths and labels together instead of silently dropping the paths.
     let dx = if plan.left_aligned {
@@ -1215,6 +1232,12 @@ fn draw(
         }
     }
     let mut cursor = 0;
+    if items.is_empty() {
+        let row = &mut rows[0];
+        row.up = up;
+        row.down = down;
+        row.table = Some(Box::new(Placement::graph(false, 0)));
+    }
     for (item, node) in items.iter().zip(&plan.nodes) {
         for baseline in &item.baselines {
             let row = &mut rows[cursor];

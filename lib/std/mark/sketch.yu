@@ -233,12 +233,22 @@ pub sketch({x=1.0,y=1.0,unit = "cm",scale=1.0,canvas=(0.0,0.0),top=(-1.0),align 
     my body = with_axes(d(paper {site:"",}),(dx,dy,(if top < 0.0: h else: top),scale))
     my $paths = frame
     my $content:list span = []
+    my $has_label = false
     for p in body.items:
         if p.kind == "sketch-path":
             my join = if $paths == "": "" else: "|"
             &paths = $paths+join+p.target.name
-        else: &content = $content+[p]
+        else:
+            // Source locations wrap even a single path in enter/leave.
+            if not (p.kind == any ["enter","leave"]): &has_label = true
+            &content = $content+[p]
     if $paths == "": builtin::abort "a sketch needs a path"
+    // In the native flow a labelled diagram occupies the paragraph of
+    // its first label. A paths-only diagram needs its own box in the
+    // same stream so destinations after it retain their paragraph IDs.
+    if print_flow and not $has_label:
+        my box = (paper {site:"",}).render_block(glue(0))
+        &content = $content+box.items
     my position = case align:
         "center" -> ""
         "left" -> "left|"

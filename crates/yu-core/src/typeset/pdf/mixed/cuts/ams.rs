@@ -141,7 +141,10 @@ impl Skips {
         let mut sum = Flex::default();
         let mut previous = None;
         let mut depth = 0;
-        for row in rows {
+        let mut outer_depth = None;
+        let mut tabular = false;
+        let mut rows = rows.iter_mut().peekable();
+        while let Some(row) = rows.next() {
             let p = &paragraphs[row.paragraph];
             let before = row.before;
             if row.table.is_none() && previous != Some(row.paragraph) {
@@ -216,15 +219,14 @@ impl Skips {
                 sum.plus += plus;
                 sum.minus += minus;
             }
-            // In-flow AMS floats are vboxes. Do not insert a normal
-            // baseline between a caption and its object, or on entry to
-            // the box. The outside \intextsep is flexible on *each*
-            // side. The caption skip inside is a separate rigid length.
+            // The outer vertical list retains its \prevdepth across
+            // consecutive floats. Inside each box amsart adds the rigid
+            // caption length *and* the ordinary interline glue.
             if previous != Some(row.paragraph)
                 && row
                     .table
                     .as_ref()
-                    .is_none_or(|cell| cell.first && !cell.continuation)
+                    .is_none_or(|cell| (cell.first || cell.paths.is_some()) && !cell.continuation)
             {
                 let prev = previous.map(|i| &paragraphs[i]);
                 let entered = p.composition.float_start;
@@ -237,7 +239,8 @@ impl Skips {
                     ArticleSkip::FigureCaption(style) => Some(style.above),
                     _ => None,
                 };
-                if entered || left || above.is_some() || below.is_some() {
+                let after_table = tabular && !left && p.article_skip.caption();
+                if entered || left || above.is_some() || below.is_some() || after_table {
                     let sides = u64::from(entered) + u64::from(left);
                     row.before += tex_pitch(12_000) * sides;
                     for gap in [above, below].into_iter().flatten() {
@@ -245,14 +248,32 @@ impl Skips {
                     }
                     sum.plus += tex_pitch(6_000) * sides;
                     sum.minus += tex_pitch(4_000) * sides;
-                    if entered || above.is_some() || (below.is_some() && !left) {
-                        // chain() accounts for the minimum clearance
-                        // between ink boxes once. It is inside this skip.
-                        row.before = row.before.saturating_sub(u64::from(clearance));
-                        row.pitch = NonZeroU32::new(1);
+                    let interline = |previous: u64| {
+                        u64::from(row.pitch.unwrap_or(leading).get())
+                            .checked_sub(previous + row.up)
+                            .unwrap_or_else(|| tex_pitch(1000))
+                    };
+                    let glue = if entered {
+                        outer_depth.get_or_insert(depth);
+                        0
+                    } else if left {
+                        interline(outer_depth.take().unwrap_or(0))
+                    } else if after_table
+                        || row.table.is_some()
+                        || rows
+                            .peek()
+                            .is_some_and(|next| next.paragraph == row.paragraph)
+                    {
+                        // A multi-line caption is a vbox whose reference
+                        // is its last baseline. A tall tabular is centered
+                        // on the math axis. Both force \lineskip.
+                        tex_pitch(1000)
                     } else {
-                        row.before += depth;
-                    }
+                        interline(depth)
+                    };
+                    // chain() already includes the minimum clearance once.
+                    row.before = (row.before + glue).saturating_sub(u64::from(clearance));
+                    row.pitch = NonZeroU32::new(1);
                 }
             }
             if let Some(i) = previous
@@ -262,6 +283,10 @@ impl Skips {
                 sum.plus += front_matter(row, p, &paragraphs[i], depth, lead);
             }
             sums.push(sum);
+            tabular = row
+                .table
+                .as_ref()
+                .is_some_and(|cell| cell.paths.is_none() && cell.diagram_scale.is_none());
             previous = Some(row.paragraph);
             depth = row.down;
         }

@@ -2,6 +2,7 @@
 """Compare natural page breaks and baselines in amsart and native Yumark.
 
 Requires pdflatex, mutool, and a yulang installation with Latin Modern fonts.
+The --optical figure comparisons also require TikZ.
 Set YULANG to test a particular executable and YUMARK_FONTS for its fonts.
 """
 import argparse
@@ -753,7 +754,22 @@ amsart(size=SIZE, manuscript::get())
     print(f"{size} pt colored credits and local line spacing (revised={revised}) OK")
 
 
-def check_captions(root, yulang, size, custom=False):
+def segments(root, name):
+    data = run(root, "mutool", "draw", "-q", "-F", "trace", "-o", "-", name, "1")
+    edges = []
+    for path in ET.fromstring(data).iter("stroke_path"):
+        a, b, c, d, e, f = map(float, path.get("transform").split())
+        points = [(float(p.get("x")), float(p.get("y"))) for p in path
+                  if p.tag in ("moveto", "lineto")]
+        if len(points) != 2:
+            raise ValueError((name, "expected one edge per path", points))
+        # The PDFs use opposite y directions. Compare physical endpoints.
+        pair = sorted((a*x + c*y + e, b*x + d*y + f) for x, y in points)
+        edges.append((*pair[0], *pair[1], abs(d) * float(path.get("linewidth"))))
+    return edges
+
+
+def check_captions(root, yulang, size, custom=False, objects=False):
     # A short caption can be wider than the measure of a multi-line
     # caption. Include both cases and consecutive figures to check skips.
     captions = [
@@ -778,12 +794,34 @@ amsart(size=SIZE, manuscript::get())
 The first line.
 
 """
+    if objects:
+        tex = tex.replace(r"\begin{document}", "\\usepackage{tikz}\n\\begin{document}")
+        yu = ("use std::mark::sketch::{*, sketch, segment}\n"
+              "use std::mark::tabular::{*, table, row}\n" + yu)
     for i, value in enumerate(captions):
         kind, cmd = ("table", "tablecaption") if i == 2 else ("figure", "figcaption")
-        tex += (rf"\begin{{{kind}}}[htbp]\centering\caption{{{value}}}"
-                rf"\label{{item{i}}}\end{{{kind}}}" + "\n\n")
-        yu += (f'\\{kind}_block(place="htbp"):\n'
-               f'    \\{cmd}(ref="item{i}"):\n        {value}\n\n')
+        tex += rf"\begin{{{kind}}}[htbp]\centering"
+        yu += f'\\{kind}_block(place="htbp"):\n'
+        if objects and kind == "figure":
+            tex += "\n\\begin{tikzpicture}\n"
+            yu += "    \\sketch:\n"
+            for start, end in [((0, 0), (4, 0)), ((0, 0), (0, 3)), ((0, 3), (4, 0))]:
+                tex += f"\\draw {start} -- {end};\n"
+                yu += f"        \\segment({start}, {end})\n\n"
+            tex += "\\end{tikzpicture}\n"
+        label = rf"\caption{{{value}}}\label{{item{i}}}"
+        caption = f'    \\{cmd}(ref="item{i}"):\n        {value}\n\n'
+        if objects and kind == "table":
+            tabular = "\\begin{tabular}{lr}\n"
+            rows = "    \\table[l,r]:\n"
+            for side, length in [("Side", "Length"), ("Vertical", 3), ("Horizontal", 4), ("Diagonal", 5)]:
+                tabular += f"{side} & {length}\\\\\n"
+                rows += f"        \\row[{side} & {length}]\n\n"
+            tabular += "\\end{tabular}\n"
+            label = tabular + label if custom else label + "\n" + tabular
+            caption = rows + caption if custom else caption + rows
+        tex += label + rf"\end{{{kind}}}" + "\n\n"
+        yu += caption
     lengths = [r"\setlength{\captionindent}{18.5pt}",
                r"\setlength{\abovecaptionskip}{7.5pt}",
                r"\setlength{\belowcaptionskip}{0pt}"]
@@ -808,6 +846,11 @@ The first line.
         summary = trace["compare"](ref, rows(root / name), .5)
         if summary["first"] or summary["compared"] < 210:
             raise ValueError((size, name, summary))
+        if objects:
+            before, after = segments(root, "ref.pdf"), segments(root, name)
+            if (len(before) != 6 or len(after) != 6
+                    or any(abs(a-b) > .05 for r, s in zip(before, after) for a, b in zip(r, s))):
+                raise ValueError((name, "unlabelled diagrams differ", before, after))
     print(f"{size} pt AMS figure and table captions {'(custom) ' if custom else ''}OK")
 
 
@@ -1057,6 +1100,9 @@ if __name__ == "__main__":
                 check_captions(Path(tmp), Path(path).resolve(), size)
         with tempfile.TemporaryDirectory() as tmp:
             check_captions(Path(tmp), Path(path).resolve(), 11, custom=True)
+        for custom in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                check_captions(Path(tmp), Path(path).resolve(), 11, custom=custom, objects=True)
         for size, lines in [(10, 1), (10, 3), (11, 3), (12, 3)]:
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 63, credit=lines, optical=size)
