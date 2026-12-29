@@ -323,6 +323,35 @@ mod tests {
     }
 
     #[test]
+    fn signed_bounds_and_leaves_remain_constants() {
+        let b = compiled(
+            r#"my g n =
+    if n > -3: -7
+    else: g(n+2) + g(n+11)
+say: g (-6)"#,
+        );
+        assert_eq!(b.run(-6, Arithmetic::Greater, false, -3, 2), Some(-21));
+        assert_eq!(b.run(-6, Arithmetic::Greater, false, -3, 1), None);
+        assert_eq!(b.leaf, Some(-7));
+    }
+
+    #[test]
+    fn exact_constants_do_not_change_the_wider_and_floating_negations() {
+        let source = r#"say (-0.0)
+say (-2147483648)
+say (-9223372036854775808)
+say (-9223372036854775809)
+say (-(-23))"#;
+        let program = Prelude::standard()
+            .unwrap()
+            .compile_cps_program_at(source.into(), None)
+            .unwrap();
+        let expected = b"-0.0\n-2147483648\n-9223372036854775808\n-9223372036854775809\n23\n";
+        assert_eq!(program.run(128).unwrap(), expected);
+        assert_eq!(program.observe(128).unwrap().0, expected);
+    }
+
+    #[test]
     fn the_last_use_of_an_increasing_argument_is_still_an_integer_shift() {
         let body = compiled(
             r#"our rise(n:int):int =
