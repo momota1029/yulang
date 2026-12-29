@@ -404,7 +404,9 @@ my narrow (xs:list float) first finish =
     for _ in 0..<n:
         my ys = $values
         my m = builtin::length ys
-        if m < 128 or m > $remaining:
+        // At most two positions are still needed. Keep selecting
+        // while a small interval would still cost several merge passes.
+        if m < 8 or m > $remaining:
             &values = sorted ys
             last
         &remaining -= m
