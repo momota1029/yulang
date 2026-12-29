@@ -401,3 +401,12 @@ fn capturing_a_receiver_does_not_identify_two_independent_reads() {
         assert_eq!(run(&format!("{src}\n{call}")).0, ["((1, 2), (3, 4, 5))"]);
     }
 }
+
+#[test]
+fn a_list_field_read_does_not_require_an_anonymous_record() {
+    let read = "struct p {a:list int}\nour f x=x.a[0]+1";
+    assert_eq!(run(&format!("{read}\nf (p {{a:[1]}})")).0, ["2"]);
+    assert_eq!(run(&format!("{read}\nf {{a:[2],}}")).0, ["3"]);
+    let missing = format!("{read}\nstruct q {{b:list int}}\nf (q {{b:[1]}})");
+    assert!(compile(&missing).is_err());
+}

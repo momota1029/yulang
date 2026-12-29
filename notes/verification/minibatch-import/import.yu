@@ -1,0 +1,2 @@
+use std::bioc::minibatch::*
+say 7

@@ -1,0 +1,162 @@
+[
+  {
+    "name": "uncalled",
+    "source": "struct point {x:int}\npub pick(b:point)=b.missing\nsay: 2",
+    "missing": true,
+    "before": "pick: …\n",
+    "before_stdout": "2\n"
+  },
+  {
+    "name": "called after a wider construction",
+    "source": "struct point {x:int}\npub pick(b:point)=b.missing\nsay: pick(point {x:3,missing:4,})",
+    "missing": true,
+    "before": null
+  },
+  {
+    "name": "grouped",
+    "source": "struct point {x:int}\npub pick(b:point)=((b)).missing\nsay: 2",
+    "missing": true,
+    "before": "pick: …\n",
+    "before_stdout": "2\n"
+  },
+  {
+    "name": "field of another declaration",
+    "source": "struct other {missing:int}\nstruct point {x:int}\npub pick(b:point)=b.missing\nsay: 2",
+    "missing": true,
+    "before": "pick: …\n",
+    "before_stdout": "2\n"
+  },
+  {
+    "name": "declared",
+    "source": "struct point {x:int}\npub pick(b:point)=b.x\nsay: pick(point {x:3,})",
+    "types": "pick: point -> int\n",
+    "stdout": "3\n"
+  },
+  {
+    "name": "open record",
+    "source": "pub pick(b)=b.missing\nsay: pick {missing:3,}",
+    "types": "pick: {missing: 'a} -> 'a\n",
+    "stdout": "3\n"
+  },
+  {
+    "name": "inherent method",
+    "source": "struct point {x:int} with:\n    our p.missing = p.x\npub pick(b:point)=b.missing\nsay: pick(point {x:4,})",
+    "types": "pick: point -> int\n",
+    "stdout": "4\n"
+  },
+  {
+    "name": "role method",
+    "source": "role Look 'a:\n    our a.missing: int\nstruct point {x:int}\nimpl Look point:\n    our a.missing=a.x\npub pick(b:point)=b.missing\nsay: pick(point {x:6,})",
+    "types": "pick: point -> int\n",
+    "stdout": "6\n"
+  },
+  {
+    "name": "shadowed receiver",
+    "source": "struct point {x:int}\npub pick(b:point)={my b={missing:7,}; b.missing}\nsay: pick(point {x:3,})",
+    "types": "pick: point -> int\n",
+    "stdout": "7\n"
+  },
+  {
+    "name": "opaque builtin",
+    "source": "pub pick(b:str)=b.len\nsay: pick \"test\"",
+    "types": "pick: str -> int\n",
+    "stdout": "4\n"
+  },
+  {
+    "name": "display fallback",
+    "source": "struct point {x:int} with:\n    impl Display:\n        our p.show=p.x.show\npub pick(b:point)=b.say\npick(point {x:8,})",
+    "types": "pick: point -> [out] ()\n",
+    "stdout": "8\n"
+  },
+  {
+    "name": "field after heterogeneous receiver conversion",
+    "source": "struct point {x:int}\ncast(v:int): point = point {x:v}\nmy p=point {x:3}\nmy f b = if b: p else: 8\npub pick b=(f b).x\nsay: pick true * 10 + pick false",
+    "types": "pick: bool -> int\n",
+    "stdout": "38\n"
+  },
+  {
+    "name": "block",
+    "source": "struct point {x:int}\npub pick(b:point)={b.missing}\nsay: 2",
+    "missing": true,
+    "before": "pick: …\n",
+    "before_stdout": "2\n"
+  },
+  {
+    "name": "block with a local binding",
+    "source": "struct point {x:int}\npub pick(b:point)={my n=1; b.missing}\nsay: 2",
+    "missing": true,
+    "before": "pick: …\n",
+    "before_stdout": "2\n"
+  },
+  {
+    "name": "strict value alias",
+    "source": "struct point {x:int}\npub pick(b:point)={my same=b; same.missing}\nsay: 2",
+    "missing": true,
+    "before": "pick: …\n",
+    "before_stdout": "2\n"
+  },
+  {
+    "name": "local initializer",
+    "source": "struct point {x:int}\npub pick(b:point)={my n=b.missing; n}\nsay: 2",
+    "missing": true,
+    "before": "pick: …\n",
+    "before_stdout": "2\n"
+  },
+  {
+    "name": "conditional arm",
+    "source": "struct point {x:int}\npub pick(b:point)=if true: b.missing else: 0\nsay: 2",
+    "missing": true,
+    "before": "pick: …\n",
+    "before_stdout": "2\n"
+  },
+  {
+    "name": "nested grouping",
+    "source": "struct point {x:int}\npub pick(b:point)={((b)).missing}\nsay: 2",
+    "missing": true,
+    "before": "pick: …\n",
+    "before_stdout": "2\n"
+  },
+  {
+    "name": "call argument",
+    "source": "struct point {x:int}\nour id t=t\npub pick(b:point)=id(b.missing)\nsay: 2",
+    "missing": true,
+    "before": "id: 'a -> 'a\npick: …\n",
+    "before_stdout": "2\n"
+  },
+  {
+    "name": "declared alias",
+    "source": "struct point {x:int}\npub pick(b:point)={my same=b; same.x}\nsay: pick(point {x:7,})",
+    "types": "pick: point -> int\n",
+    "stdout": "7\n"
+  },
+  {
+    "name": "declared conditional",
+    "source": "struct point {x:int}\npub pick(b:point)=if true: b.x else: 0\nsay: pick(point {x:7,})",
+    "types": "pick: point -> int\n",
+    "stdout": "7\n"
+  },
+  {
+    "name": "declared block",
+    "source": "struct point {x:int}\npub pick(b:point)={my n=1; b.x+n}\nsay: pick(point {x:7,})",
+    "types": "pick: point -> int\n",
+    "stdout": "8\n"
+  },
+  {
+    "name": "open alias",
+    "source": "pub pick(b)={my same=b; same.missing}\nsay: pick {missing:7,}",
+    "types": "pick: {missing: 'a} -> 'a\n",
+    "stdout": "7\n"
+  },
+  {
+    "name": "converted alias",
+    "source": "struct other {missing:int}\nstruct point {x:int}\ncast(v:point): other = other {missing:v.x}\npub pick(b:point)={my same=b as other; same.missing}\nsay: pick(point {x:7,})",
+    "types": "pick: point -> int\n",
+    "stdout": "7\n"
+  },
+  {
+    "name": "role method through alias",
+    "source": "role Look 'a:\n    our a.missing: int\nstruct point {x:int}\nimpl Look point:\n    our a.missing=a.x\npub pick(b:point)={my same=b; same.missing}\nsay: pick(point {x:6,})",
+    "types": "pick: point -> int\n",
+    "stdout": "6\n"
+  }
+]

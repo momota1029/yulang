@@ -1384,6 +1384,29 @@ fn a_labeled_structural_case_stays_with_its_existing_checker() {
 }
 
 #[test]
+fn structural_record_spreads_share_the_binding_path_of_the_fields() {
+    for source in [
+        "my a=(:s {a:1,b:2})\ncase a: :s {a:x,..x}->1, _->0",
+        "my a=(:t {a:1,b:2})\ncase a: :s {a:x,..x}->1, _->0",
+        "my a=(:s {a:1,b:2})\ncase a: :s {..x,a:x}->1, _->0",
+        "my a=(:s {a:1,b:2})\ncase a: :s {a:x,..{b:x}}->1, _->0",
+        "my a=(:s ({a:1,b:2},9))\ncase a: :s ({a:y,..x},x)->1, _->0",
+    ] {
+        let error = compile(source).err().expect(source);
+        let second = source.match_indices('x').nth(1).unwrap().0;
+        assert_eq!(error.cause, Cause::Duplicate("x".into()), "{source}");
+        assert_eq!(error.range, second..second + 1, "{source}");
+    }
+    let alias = "my a=(:s {a:1,b:2})\ncase a: :s ({..x} as x)->1, _->0";
+    let error = compile(alias).err().expect(alias);
+    assert_eq!(error.cause, Cause::Duplicate("x".into()));
+    assert_eq!(alias[error.range].trim(), "as x");
+
+    let separate = "my a=(:s {a:1,b:2})\ncase a: :s {a:x,..all} if false->(0,0), :s {a:x,..all}->(x,all.b), _->(0,0)";
+    assert_eq!(run(separate).0, ["(1, 2)"]);
+}
+
+#[test]
 fn sole_rest_parameter_requires_a_list_without_a_length_test() {
     let program = include_str!("fixtures/rest-list-parameter.yu");
     assert_eq!(run(program).1, "[]\n[1, 2]\n[3, 4]\n19\n7\n17\n42\n");
@@ -1671,4 +1694,24 @@ case (\x -> x+1): f -> f 1"#;
         Cause::NonExhaustiveCase
     );
     assert!(compile("case [1,2]: y:int -> y").is_err());
+}
+
+#[test]
+fn grouped_sole_rest_binders_preserve_the_entire_list() {
+    let program = include_str!("fixtures/grouped-rest-list-parameter.yu");
+    assert_eq!(
+        run(program).1,
+        "[]\n[1, 2]\n[3, 4]\n19\n7\n17\n[5, 6]\n([8, 9], 42)\n"
+    );
+    for source in [
+        "our f ([..(xs)]) = xs\nsay: f 8",
+        "our f ([..(_)]) = 1\nsay: f false",
+        "our f ([..(xs)]:list int) = xs\nsay: f [false]",
+        "our f ([..(xs,)]) = xs\nsay: f []",
+        "our f ([..(true)]) = 1\nsay: f []",
+        "our f ([..(nil)]) = 1\nsay: f []",
+        "enum color = red | blue\nuse color::*\nour f ([..(red)]) = 1\nsay: f []",
+    ] {
+        assert!(compile(source).is_err(), "{source}");
+    }
 }

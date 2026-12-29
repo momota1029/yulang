@@ -36,6 +36,12 @@ fn unused_ordinary_signatures_reject_undeclared_type_names() {
     let prelude = Prelude::standard().unwrap();
     for header in [
         "pub f(x: missing)=x",
+        "pub f(x: missing int)=7",
+        "pub f(x:{a:int,a:missing})=7",
+        "pub f(x:{a?:int,a:missing int})=7",
+        "pub f(x:{a:int,a:list missing})=7",
+        "pub f(x): missing int=x",
+        "pub f(x: list (missing int))=7",
         "pub f(x): missing=x",
         r"pub f=\(x: missing) -> x",
         "pub f(x: list (missing))=x",
@@ -53,6 +59,270 @@ fn unused_ordinary_signatures_reject_undeclared_type_names() {
                 assert_eq!(issue.range, start..start + "missing".len(), "{header}");
             }
         }
+    }
+}
+
+#[test]
+fn ordinary_inline_ascriptions_resolve_dormant_type_names() {
+    let prelude = Prelude::standard().unwrap();
+    for program in [
+        "our p()=(1 as missing_type)",
+        "our p()=(1 as missing_type int)",
+        "our p()=([] as list (missing_type int))",
+        "our p()=(1, 2) as (int, missing_type int)",
+        "our p()=({x:1,} as {x:missing_type int})",
+        "our p()={my unused=(1 as ((missing_type)));2}",
+        r"our p=\()->(1 as missing_type)",
+        "mod child:\n    our p()=(1 as missing_type)",
+        "our p()=([] as list missing_type)",
+        "our p()=([] as list (list missing_type))",
+        "our p()=([] as array missing_type)",
+        "our p()=(1, 2) as (int, missing_type)",
+        "our p()=({x:1,y:2,} as {x:int,y:missing_type})",
+        "our p()=((1, 2), 3) as ((int, missing_type), int)",
+        "our p()=[] as list (int, missing_type)",
+        "our p()=({x:1,y:[2],} as {x:int,y:list missing_type})",
+        "our p()=({x:1,} as {x?:int,x:missing_type})",
+    ] {
+        let source = format!("my missing_type=10\n{program}\nsay 3");
+        let start = source.rfind("missing_type").unwrap();
+        for diagnostic in [
+            prelude.compile_script(source.clone().into()).err().unwrap(),
+            prelude.inspect_script(source.into()).err().unwrap(),
+        ] {
+            assert_eq!(
+                diagnostic.cause,
+                Cause::Unknown("missing_type".into()),
+                "{program}"
+            );
+            assert_eq!(
+                diagnostic.range,
+                start..start + "missing_type".len(),
+                "{program}"
+            );
+        }
+    }
+    for (program, spelling) in [
+        ("our p()=(1 as int int)", "int int"),
+        ("our p()=([] as list int bool)", "list int bool"),
+        ("our p()=([] as list)", "list"),
+    ] {
+        let source = format!("{program}\nsay 3");
+        for diagnostic in [
+            prelude.compile_script(source.clone().into()).err().unwrap(),
+            prelude.inspect_script(source.clone().into()).err().unwrap(),
+        ] {
+            assert_eq!(diagnostic.cause, Cause::Arity, "{program}");
+            assert_eq!(source[diagnostic.range].trim(), spelling, "{program}");
+        }
+    }
+    for source in [
+        "type scalar=int\nour p()=(41 as scalar)+1\np()",
+        "our p()=(41 as int)+1\np()",
+    ] {
+        assert_eq!(run(source), ["42"], "{source}");
+    }
+    for source in [
+        "our p()=(1 as ((int)))\n3",
+        "our f(x:vec float)=x\n3",
+        "our f(x:mat float)=x\n3",
+        "our p(x)=x as vec float\n3",
+        "our p(x)=x as mat float\n3",
+        "mod child:\n    pub type scalar=int\nour p()=(1 as child::scalar)\n3",
+        "our p()=([] as list (list int))\n3",
+        "our p()=(1, 2) as (int, int)\n3",
+        "our p()=({x:1,y:2,} as {x:int,y:int})\n3",
+        "our p()=({missing_type:1,} as {missing_type:int})\n3",
+        "our p()=({x:1,} as {x:int,x:missing_type})\n3",
+        "our p()=({x:1,} as {x:int,x?:missing_type})\n3",
+        "our p()=(1,) as (int,)\n3",
+        "type elem=list int\nour p()=([] as list elem)\n3",
+        "type seq 'a=list 'a\nour p()=([] as seq int)\n3",
+        "our p()=([] as std::data::list::list (list int))\n3",
+        "our p()=([] as std::prelude::list int)\n3",
+        "struct list 'e {f:()->['e] int}\nour p(x)=x as list 'e\n3",
+        "struct int 'a {v:'a}\nour p(x)=x as int str\n3",
+        "struct wrap 'f 'a {v:'f 'a}\nour f(x:wrap list int)=7\n3",
+        "struct wrap 'f 'a {v:'f 'a}\nour p(x)=x as wrap list int\n3",
+        "our f(x:'f 'a)=7\n3",
+        "type seq 'a=list 'a\nour f(x:seq int)=7\n3",
+        "mod owner:\n    pub struct box 'a {v:'a}\nuse owner::box as b\nour p(x)=x as b int\n3",
+        "mod owner:\n    pub struct box 'a {v:'a}\nour p(x)=x as owner::box int\n3",
+        "our p()=({x:1,} as {x:int,x:missing_type int})\n3",
+        "our f(x:{a:int,a:missing_type int})=7\n3",
+        "our f(x:{a:int,a:list (missing_type int)})=7\n3",
+        "our f(x:{a:int,a:(int,missing_type int)})=7\n3",
+    ] {
+        assert_eq!(run(source), ["3"], "{source}");
+    }
+    for source in [
+        "our p()=([] as list int)\np()",
+        "our p()=([] as list (list int))\np()",
+    ] {
+        assert_eq!(run(source), ["[]"], "{source}");
+    }
+}
+
+#[test]
+fn unused_qualified_inline_heads_keep_the_namespace_check() {
+    let prelude = Prelude::standard().unwrap();
+    for (body, name, spelling) in [
+        (
+            "our p(x)=x as std::text::regex::captures int",
+            "captures",
+            "::captures",
+        ),
+        (
+            "our p(x)=x as std::text::regex::absent int",
+            "absent",
+            "::absent",
+        ),
+        (
+            "our p(x:std::text::regex::captures int)=x",
+            "captures",
+            "::captures",
+        ),
+        (
+            "our p(x)=x as (int,std::text::regex::captures)",
+            "captures",
+            "::captures",
+        ),
+        (
+            "our p(x)=x as std::text::path::of_bytes int",
+            "of_bytes",
+            "::of_bytes",
+        ),
+        (
+            "our p(x)=x as std::text::path::absent int",
+            "absent",
+            "::absent",
+        ),
+        ("our p(x)=x as (int,absent::item)", "absent", "absent::item"),
+        ("our p(x)=x as {a:absent::item}", "absent", "absent::item"),
+        (
+            "our p(x)=x as {a?:int,a:absent::item}",
+            "absent",
+            "absent::item",
+        ),
+        (
+            "our p(x)=x as list (int,absent::item)",
+            "absent",
+            "absent::item",
+        ),
+        (
+            "our p(x)=x as (int,std::control::var::absent)",
+            "absent",
+            "::absent",
+        ),
+        (
+            "our p(x)=x as (int,std::data::list::absent)",
+            "absent",
+            "::absent",
+        ),
+        (
+            "our p()=(1 as absent::item int)",
+            "absent",
+            "absent::item int",
+        ),
+        (
+            "our p(x)=x as absent::ref _ int",
+            "absent",
+            "absent::ref _ int",
+        ),
+        (
+            "our p()=([] as list (absent::item int))",
+            "absent",
+            "absent::item int",
+        ),
+        (
+            "our p()=(1,2) as (int,absent::item int)",
+            "absent",
+            "absent::item int",
+        ),
+        (
+            "our p()=({x:1,} as {x:absent::item int})",
+            "absent",
+            "absent::item int",
+        ),
+        (
+            "our p()=({x:1,} as {x?:int,x:absent::item int})",
+            "absent",
+            "absent::item int",
+        ),
+        (
+            "our p(x)=x as std::control::var::absent int",
+            "absent",
+            "::absent",
+        ),
+        (
+            "our p(x)=x as std::data::list::absent int",
+            "absent",
+            "::absent",
+        ),
+        (
+            "mod owner:\n    struct box 'a {v:'a}\nour p(x)=x as owner::box int",
+            "box",
+            "::box",
+        ),
+        (
+            "mod owner:\n    pub struct box 'a {v:'a}\nour p(x)=x as owner::missing int",
+            "missing",
+            "::missing",
+        ),
+        (
+            "mod owner:\n    pub my box=3\nour p(x)=x as owner::box int",
+            "box",
+            "::box",
+        ),
+    ] {
+        let source = format!("// 型 🦋\n{body}\nsay 3");
+        for issue in [
+            prelude.compile_script(source.clone().into()).err().unwrap(),
+            prelude.inspect_script(source.clone().into()).err().unwrap(),
+        ] {
+            assert_eq!(issue.cause, Cause::Unknown(name.into()), "{source}");
+            assert_eq!(source[issue.range].trim(), spelling, "{source}");
+        }
+    }
+    for (body, root, expected) in [
+        ("our p()=({x:1,} as {x:int,x:absent::item})", "3", "3"),
+        (
+            "mod owner:\n    pub type scalar=int\nour p()=(1,2) as (int,owner::scalar)",
+            "3",
+            "3",
+        ),
+        (
+            "mod std:\n    pub mod control:\n        pub mod var:\n            pub type scalar=int\nour p(x)=x as (int,std::control::var::scalar)",
+            "3",
+            "3",
+        ),
+        ("our p()=({x:1,} as {x:int,x:absent::item int})", "3", "3"),
+        ("our p()=[] as std::data::list::list int", "p()", "[]"),
+        ("our p(x)=x as std::control::var::ref _ int", "3", "3"),
+        ("our p(x)=x as std::prelude::ref _ int", "3", "3"),
+        (
+            "mod std:\n    pub mod prelude:\n        pub struct ref 'a 'b {value:'b}\nour p(x)=x as std::prelude::ref int str",
+            "3",
+            "3",
+        ),
+        (
+            "mod owner:\n    pub type seq 'a=list 'a\nour p()=[] as owner::seq int",
+            "p()",
+            "[]",
+        ),
+        (
+            "mod owner:\n    pub struct box 'a {v:'a}\nour p(x)=x as owner::box int",
+            "3",
+            "3",
+        ),
+        (
+            "role Container 'a:\n    type item\n    our a.get: item\nstruct box 'a {value:'a}\nimpl Container (box 'x):\n    type item='x\n    our b.get=b.value\nour read b = b.get",
+            "read (box {value:42})",
+            "42",
+        ),
+    ] {
+        let source = format!("{body}\n{root}");
+        assert_eq!(run(&source), [expected], "{source}");
     }
 }
 
@@ -2143,6 +2413,48 @@ fn a_closed_standard_member_is_checked_in_the_original_child_file() {
         .compile_at(use_child.into(), Some(&entry), false)
         .unwrap();
     assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["8"]);
+}
+
+#[test]
+fn closed_text_module_heads_keep_the_child_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("main.yu");
+    let child = dir.path().join("piece.yu");
+    let source = "mod piece;\n7";
+    fs::write(&entry, source).unwrap();
+    let prelude = Prelude::standard().unwrap();
+    for (body, name) in [
+        ("our f(x)=x as std::text::regex::captures int", "captures"),
+        ("our f(x:std::text::regex::captures int)=x", "captures"),
+        ("our f(x)=x as std::text::path::of_bytes int", "of_bytes"),
+        (
+            "pub f()=if true: 1 else: std::text::regex::not_exported()",
+            "not_exported",
+        ),
+        ("pub f()=std::text::path::not_exported()", "not_exported"),
+    ] {
+        let body = format!("// 型 🦋\n{body}");
+        fs::write(&child, &body).unwrap();
+        let err = prelude
+            .compile_at(source.into(), Some(&entry), false)
+            .err()
+            .unwrap();
+        assert_eq!(err.cause, Cause::Unknown(name.into()), "{body}");
+        assert_eq!(err.source.as_deref(), Some(child.as_path()));
+        assert_eq!(&body[err.range], format!("::{name}"));
+    }
+    for (module, leaf) in [("regex", "captures"), ("path", "of_bytes")] {
+        let body = format!(
+            "mod std:\n    pub mod text:\n        pub mod {module}:\n            pub struct {leaf} 'a {{v:'a}}\nour f(x)=x as std::text::{module}::{leaf} int\npub done()=8"
+        );
+        fs::write(&child, &body).unwrap();
+        let use_child = "mod piece;\npiece::done()";
+        fs::write(&entry, use_child).unwrap();
+        let actual = prelude
+            .compile_at(use_child.into(), Some(&entry), false)
+            .unwrap();
+        assert_eq!(actual.run(&mut Vec::new(), 100).unwrap(), ["8"]);
+    }
 }
 
 #[test]
