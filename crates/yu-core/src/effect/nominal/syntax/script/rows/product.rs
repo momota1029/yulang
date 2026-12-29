@@ -272,8 +272,23 @@ impl Graph {
     }
 
     pub fn require_field(&mut self, value: Id, name: String, result: Id) {
+        self.field_demand(value, name, result, None);
+    }
+
+    pub fn field_demand(
+        &mut self,
+        value: Id,
+        name: String,
+        result: Id,
+        site: Option<text::FieldScope>,
+    ) {
         let demand = self.port();
-        self.product(demand, [(Field::Name(name), result)].into(), false);
+        let key = Field::Name(name);
+        if let Some(site) = site {
+            self.field_reads
+                .insert(demand, Arc::new([(key.clone(), site)].into()));
+        }
+        self.product(demand, [(key, result)].into(), false);
         self.flow(value, demand);
     }
 }

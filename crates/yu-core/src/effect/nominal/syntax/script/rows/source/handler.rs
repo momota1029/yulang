@@ -1415,6 +1415,7 @@ pub(super) fn solve_body(
 ) -> Option<bool> {
     g.plan_constructions(d, None);
     let mut positions = Vec::new();
+    let mut reads = Vec::new();
     // The input shortcut commits a graph that has already passed the final solve.
     let mut finished = false;
     // No selection of the previous wave could add a member any more.
@@ -1423,7 +1424,10 @@ pub(super) fn solve_body(
         || !g.pending_infix.is_empty()
         || !positions.is_empty()
         || !g.positions.is_empty()
+        || !reads.is_empty()
+        || !g.pending_reads.is_empty()
     {
+        reads.append(&mut g.pending_reads);
         positions.append(&mut g.positions);
         // A name with no possible competing method already determines a
         // projection. Feed this demand into the same solve as the patterns.
@@ -1456,7 +1460,7 @@ pub(super) fn solve_body(
             }
             true
         });
-        if dots.is_empty() && positions.is_empty() {
+        if dots.is_empty() && positions.is_empty() && reads.is_empty() {
             if g.pending_infix.is_empty() {
                 break;
             }
@@ -1467,7 +1471,8 @@ pub(super) fn solve_body(
                 break;
             }
         }
-        if positions.is_empty()
+        if reads.is_empty()
+            && positions.is_empty()
             && g.pending_infix.is_empty()
             && !dots
                 .iter()
@@ -1479,7 +1484,8 @@ pub(super) fn solve_body(
             }
             break;
         }
-        if positions.is_empty()
+        if reads.is_empty()
+            && positions.is_empty()
             && g.pending_infix.is_empty()
             && let Some(fields) = fields::wave(d, g, &dots, schedule)
         {
@@ -1488,7 +1494,8 @@ pub(super) fn solve_body(
             }
             break;
         }
-        if positions.is_empty()
+        if reads.is_empty()
+            && positions.is_empty()
             && g.pending_infix.is_empty()
             && fields::through_inputs(d, g, &dots, schedule).is_some()
         {
@@ -1606,6 +1613,13 @@ pub(super) fn solve_body(
             return Some(false);
         }
         projected |= positions.len() < count;
+        if !reads.is_empty() {
+            let count = reads.len();
+            if !fields::resolve(d, g, &solved, &mut reads)? {
+                return Some(false);
+            }
+            projected |= reads.len() < count;
+        }
         for call in std::mem::take(&mut g.pending_infix) {
             if let Some(owner) = solved.declared_owner(call.left)
                 && let Some(method) = d.methods.get(owner, call.op.method()?)
@@ -1693,7 +1707,13 @@ pub(super) fn solve_body(
                 // before selecting a member on that alias in the next wave.
                 dot.share_field_uses(g);
                 match dot.key {
-                    Field::Name(name) => g.require_field(dot.value, name, dot.result),
+                    Field::Name(name) => g.field_demand(
+                        dot.value,
+                        name,
+                        dot.result,
+                        (!g.field_writes.contains(&dot.result))
+                            .then(|| d.bundled.field_scope(&dot.node)),
+                    ),
                     Field::Index(i) => {
                         let slot = graph::Position {
                             input: dot.value,
@@ -2040,6 +2060,12 @@ pub(super) fn solve_body(
             continue;
         }
         settled = false;
+        if !projected && selected.is_empty() && !reads.is_empty() {
+            for (source, row) in reads.drain(..) {
+                g.flow(source, row);
+            }
+            projected = true;
+        }
         if !projected && selected.is_empty() {
             // A plain value has no receiver computation to supply a
             // competing effect method. An open callback is different:
@@ -2068,7 +2094,8 @@ pub(super) fn solve_body(
                             !d.bundled.visible(owner, &dot.node)
                             && d.shapes.get(owner).is_some_and(|s| s.ordered.iter().any(|(key,_)|key==name))))
                 {
-                    g.require_field(dot.value, name.clone(), dot.result);
+                    g.field_demand(dot.value, name.clone(), dot.result,
+                        dot.index.is_none().then(||d.bundled.field_scope(&dot.node)));
                     g.include(dot.action, dot.now);
                     projected = true;
                     return false;
@@ -2197,7 +2224,12 @@ fn demand_field(d: &Driver<'_>, g: &mut Graph, dot: &Dot, name: &str, schedule: 
     }
     g.note_strict_binding_field(dot.value, &dot.key, &dot.node);
     g.note_result_field_view(dot.value, &dot.key, dot.result);
-    g.require_field(dot.value, name.into(), dot.result);
+    g.field_demand(
+        dot.value,
+        name.into(),
+        dot.result,
+        Some(d.bundled.field_scope(&dot.node)),
+    );
     g.include(dot.action, dot.now);
 }
 

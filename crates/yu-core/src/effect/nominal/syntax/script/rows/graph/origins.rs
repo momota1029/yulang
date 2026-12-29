@@ -128,8 +128,15 @@ impl Graph {
         {
             return None;
         }
-        let mut rows = self.pure_rows.iter().flat_map(|&r| self.visible(r));
-        rows.next().cloned()
+        // A failure of a reopened field type is an incompatible
+        // argument. Only a declaration in this body can be missing
+        // an operation from the row it declared.
+        self.pure_rows
+            .iter()
+            .filter(|r| !self.stored_rows.get(r).is_some_and(|bound| bound.reopened))
+            .flat_map(|&r| self.visible(r))
+            .next()
+            .cloned()
     }
 
     pub(super) fn bound_failure(&self, id: Id) -> Option<Box<BoundFailure>> {

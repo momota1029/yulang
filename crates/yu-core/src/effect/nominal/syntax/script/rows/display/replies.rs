@@ -6,7 +6,12 @@ impl Scheme {
     pub(super) fn observe_scheme(&self, names: &mut Names) {
         // An unconditional contribution to an empty upper bound
         // is itself empty. A filtered or conditional one need not be.
-        for atom in self.pure_rows.iter().flatten() {
+        for atom in self
+            .pure_rows
+            .iter()
+            .filter(|row| row.stored.as_ref().is_none_or(|keys| keys.is_empty()))
+            .flat_map(|row| &row.actual)
+        {
             if let Atom::Return(id, _, removed, None) = atom
                 && removed.is_empty()
             {

@@ -3,8 +3,13 @@
 //! condition until the field layout is known.
 use super::*;
 
+// The lexical site determines whether a nominal representation is
+// visible. A single receiver can be read from more than one scope.
+pub(super) type FieldReads = Arc<Product<text::FieldScope>>;
+
 #[derive(Debug)]
 pub(super) struct Layout {
+    pub reads: Option<FieldReads>,
     pub id: Id,
     pub enum_parameters: Option<Arc<kinds::Parameters>>,
     pub optional: std::collections::BTreeSet<Field>,
@@ -256,6 +261,9 @@ impl Graph {
         // No auxiliary solve may silently drop these demands.
         if !self.positions.is_empty() {
             return None;
+        }
+        for (source, row) in std::mem::take(&mut self.pending_reads) {
+            self.flow(source, row);
         }
         self.literal_alternatives();
         let mut pending = std::mem::take(&mut self.pending_calls);

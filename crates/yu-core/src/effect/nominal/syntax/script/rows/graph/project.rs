@@ -452,8 +452,14 @@ impl Graph {
             pure_rows: self
                 .pure_rows
                 .iter()
-                .map(|&r| env.row(self, r))
-                .filter(|v| !v.is_empty())
+                .filter_map(|&r| {
+                    let stored = self.stored_rows.get(&r);
+                    let actual = env.row(self, stored.map_or(r, |bound| bound.actual));
+                    (!actual.is_empty()).then(|| CheckedRow {
+                        actual,
+                        stored: stored.map(|bound| bound.allowed.clone()),
+                    })
+                })
                 .collect(),
             callback_sources: Box::default(),
             fresh_callbacks: Box::default(),
@@ -1548,6 +1554,11 @@ impl Boundary {
                     id: i,
                     enum_parameters: None,
                     retain_field_view,
+                    reads: if !pos && !g.optional.contains_key(&i) {
+                        g.field_reads.get(&i).cloned()
+                    } else {
+                        None
+                    },
                     input: !pos,
                     declaration: None,
                     open: g.open_records.contains(&i),

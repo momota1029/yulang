@@ -6,7 +6,7 @@ out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 lake build --wfail Yulang.MethodReplay Yulang.SequenceProbe Yulang.SequenceSlots \
   Yulang.FoldGraph Yulang.BranchInputs Yulang.SequenceCenters Yulang.WeakProducts Yulang.ColumnCaptures \
-  Yulang.ProductWitness Yulang.ColumnPaths Yulang.SequencePartial Yulang.ComparisonInputs Yulang.PacketLayouts Yulang.RecursivePackets Yulang.ReturnedArguments Yulang.EqualityInputs
+  Yulang.ProductWitness Yulang.ColumnPaths Yulang.SequencePartial Yulang.ComparisonInputs Yulang.PacketLayouts Yulang.RecursivePackets Yulang.FieldInputs Yulang.ReturnedArguments Yulang.EqualityInputs
 lake env lean --trust=0 --run RunRustGraph.lean
 file="$out/Graph.lean"
 sequences="$out/Sequences.lean"
@@ -15,6 +15,7 @@ partial="$out/Partial.lean"
 orders="$out/Orders.lean"
 packets="$out/Packets.lean"
 recursive_packets="$out/RecursivePackets.lean"
+field_inputs="$out/FieldInputs.lean"
 returned_arguments="$out/ReturnedArguments.lean"
 equality_inputs="$out/EqualityInputs.lean"
 sources="$out/Sources.lean"
@@ -33,6 +34,7 @@ YULANG_COLUMN_ORIGINS="$column_origins" \
 YULANG_WEAK_PRODUCTS="$weak_products" \
 YULANG_CENTER_REPORT="$centers" YULANG_BRANCH_REPORT="$branches" \
 YULANG_RECURSIVE_PACKETS="$recursive_packets" \
+YULANG_FIELD_INPUTS="$field_inputs" \
 YULANG_RETURNED_ARGUMENTS="$returned_arguments" \
 YULANG_EQUALITY_INPUTS="$equality_inputs" \
 YULANG_PACKET_LAYOUTS="$packets" YULANG_ORDER_INPUTS="$orders" YULANG_PARTIAL_SEQUENCES="$partial" YULANG_FOLD_REPORT="$folds" \
@@ -40,7 +42,7 @@ YULANG_SEQUENCE_SCHEMES="$schemes" YULANG_SEQUENCE_SOURCES="$sources" YULANG_SEQ
   cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core \
     --features syntax --lib -- recursive::graph check_sequence_views check_sequence_sources \
       check_fold_graphs check_branch_inputs check_sequence_centers check_weak_products check_column_origins \
-      check_column_applications check_product_witnesses check_column_paths check_sequence_schemes check_partial_sequences check_comparison_sources check_packet_layouts check_recursive_packets check_returned_arguments check_equality_inputs
+      check_column_applications check_product_witnesses check_column_paths check_sequence_schemes check_partial_sequences check_comparison_sources check_packet_layouts check_recursive_packets check_field_inputs check_returned_arguments check_equality_inputs
 test "$(grep -c '^example : Partition.Replay.check .* = true := by decide +kernel' "$file")" -eq 7
 test "$(grep -c '^example : MethodWave.Replay.check .* = true := by decide +kernel' "$file")" -eq 2
 test "$(grep -c ' = false := by decide +kernel' "$file")" -eq 10
@@ -59,6 +61,7 @@ check_reports "$partial" "partially applied sequence" 4
 check_reports "$orders" "comparison input" 4
 check_reports "$packets" "packet layout" 2
 check_reports "$recursive_packets" "recursive packet" 2
+check_reports "$field_inputs" "field input" 3
 check_reports "$returned_arguments" "returned argument" 4
 check_reports "$equality_inputs" "equality input" 3
 test "$(grep -c '^example : check .* = true := by decide +kernel' "$sources")" -gt 0

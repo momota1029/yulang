@@ -184,6 +184,57 @@ impl Width {
         records
     }
 
+    // A read is not a record annotation (§4.3). Before structural
+    // requirements are merged, separate inputs reached only by reads
+    // from those also used by a pattern, an annotation or a write.
+    fn projectable_inputs(&self, g: &mut Graph) {
+        if g.field_reads.is_empty() {
+            return;
+        }
+        let mut fixed = PortSet::default();
+        let mut todo: Vec<_> = g
+            .required
+            .keys()
+            .copied()
+            .filter(|i| !g.field_reads.contains_key(i))
+            .collect();
+        while let Some(i) = todo.pop() {
+            if fixed.insert(i) {
+                todo.extend(self.before.get(&i).into_iter().flatten().copied());
+            }
+        }
+        let mut origins: PortMap<defaults::FieldReads> = PortMap::default();
+        let mut seen = PortSet::default();
+        for (&source, sites) in &g.field_reads {
+            seen.clear();
+            todo.push(source);
+            while let Some(i) = todo.pop() {
+                if fixed.contains(&i) || g.provided.contains(&i) || !seen.insert(i) {
+                    continue;
+                }
+                if i != source {
+                    origins
+                        .entry(i)
+                        .and_modify(|old| {
+                            if Arc::ptr_eq(old, sites) {
+                                return;
+                            }
+                            let fields = Arc::make_mut(old);
+                            for (key, site) in sites.iter() {
+                                fields
+                                    .entry(key.clone())
+                                    .and_modify(|common| common.intersect(site))
+                                    .or_insert_with(|| site.clone());
+                            }
+                        })
+                        .or_insert_with(|| sites.clone());
+                }
+                todo.extend(self.before.get(&i).into_iter().flatten().copied());
+            }
+        }
+        g.field_reads.extend(origins);
+    }
+
     pub(super) fn finish(mut self, g: &mut Graph) -> bool {
         if self.before.is_empty() && g.defaults.is_empty() {
             return true;
@@ -203,6 +254,7 @@ impl Width {
                     .extend(items.keys().cloned());
             }
         }
+        self.projectable_inputs(g);
         // A pattern {} still requires a record, even without any keys.
         // This first walk only adds empty sets, so snapshot the initial
         // nonempty demands here, before following any incoming edges.

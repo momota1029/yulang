@@ -123,6 +123,13 @@ pub(super) enum ProductError {
     ClosureResult(Bound, Option<Box<(Node, DemandSite)>>),
 }
 
+#[derive(Clone)]
+struct StoredRow {
+    actual: Id,
+    allowed: Arc<[Key]>,
+    reopened: bool,
+}
+
 impl ProductError {
     pub fn diagnostic(self, d: &Driver<'_>, site: &Node) -> Diagnostic {
         match self {
@@ -295,6 +302,7 @@ pub(super) struct Graph {
     // Each arm closes its own row variables, just like its value variables.
     pub(super) local_rows: Vec<(Vec<Id>, Id, Id)>,
     pub(super) pure_rows: Vec<Id>,
+    stored_rows: PortMap<StoredRow>,
     probing: bool,
     comparisons: Vec<(Id, Id, Comparison)>,
     pub order_error: Option<Node>,
@@ -374,6 +382,8 @@ pub(super) struct Graph {
     pub field_writes: PortSet,
     pub tuple_reads: Vec<Id>,
     pub positions: Vec<Position<Id>>,
+    pub field_reads: PortMap<defaults::FieldReads>,
+    pub pending_reads: Vec<(Id, Id)>,
     product_inputs: PortMap<ProductLinks>,
     pub provided: PortSet,
     pub spreads: std::collections::BTreeMap<Id, product::Spread<Id>>,
@@ -870,6 +880,28 @@ impl Graph {
         } else {
             self.residual(from, keys, to);
         }
+    }
+
+    // MethodCallbacks.residual_iff. Check the residual locally, but
+    // retain the unfiltered row for the next instantiation. The caller
+    // may pass an operation even without granting access to handlers.
+    pub fn check_stored_row(&mut self, actual: Id, allowed: Arc<[Key]>, reopened: bool) {
+        let rest = if allowed.is_empty() {
+            actual
+        } else {
+            let rest = self.row();
+            self.residual(actual, allowed.to_vec(), rest);
+            rest
+        };
+        self.pure_rows.push(rest);
+        self.stored_rows.insert(
+            rest,
+            StoredRow {
+                actual,
+                allowed,
+                reopened,
+            },
+        );
     }
 
     pub fn residual(&mut self, action: Id, handled: Vec<(u64, u64)>, to: Id) -> Id {

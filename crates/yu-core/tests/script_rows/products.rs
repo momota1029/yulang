@@ -32,6 +32,61 @@ our bad () = swap (1,2) true";
 }
 
 #[test]
+fn named_reads_reopen_for_each_receiver_without_erasing_its_identity() {
+    let src = r#"struct A {x:int,y:int}
+struct B {y:bool,x:str}
+struct C 'a {x:'a}
+my get p=p.x
+pub read ()=(get (A {x:3,y:4}),get (B {y:true,x:"txt"}),get (C {x:false}),get {x:8,})
+read()"#;
+    check(src, &[("read", "() -> (int, str, bool, int)")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        [r#"(3, "txt", false, 8)"#]
+    );
+}
+
+#[test]
+fn field_reads_survive_a_nested_alias_and_a_fold_callback() {
+    let src = r"struct Cell 'a {item:'a}
+struct Point {x:int,y:int}
+my coords ps=ps.map: \c ->
+    my p=c.item
+    (p.x,p.y)
+pub read ()=coords [Cell {item:Point {x:7,y:1}}]
+read()";
+    check(src, &[("read", "() -> list (int, int)")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 512).unwrap(),
+        ["[(7, 1)]"]
+    );
+}
+
+#[test]
+fn a_read_cannot_replace_an_explicit_row_or_supply_an_absent_field() {
+    let prelude = Prelude::standard().unwrap();
+    for binding in [
+        "my get (p:{x:int})=p.x",
+        "my get {x}=x",
+        "my get p=\n    my q:{x:int}=p\n    q.x",
+        "my get p=\n    my {x}=p\n    (x,p.x)",
+        "my take (q:{x:int})=q.x\nmy get p=(take p)+p.x",
+        "my take (q:{x:int})=q.x\nmy get p=p.x+(take p)",
+        "my get p=p.missing",
+        "my get p=if p.x: 1 else: 0",
+    ] {
+        for call in ["get v", "my unused()=get v\n42", "[v].map get"] {
+            let src = format!("struct A {{x:int,y:int}}\n{binding}\nmy v=A {{x:3,y:4}}\n{call}");
+            let err = prelude
+                .compile_script(src.as_str().into())
+                .err()
+                .unwrap_or_else(|| panic!("{src}"));
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+}
+
+#[test]
 fn an_unrelated_declared_field_cannot_delay_a_record_alias_past_its_reader() {
     let src = r"struct Graph {cols:int, values:array int}
 struct Another {graph:Graph}
