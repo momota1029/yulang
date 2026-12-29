@@ -3,6 +3,8 @@
 //! constraints as annotations, even after the callee's scheme is opened.
 use yu_core::effect::nominal::syntax::{Cause, Prelude};
 
+#[path = "script_casts/callbacks.rs"]
+mod callbacks;
 #[path = "script_casts/parametric.rs"]
 mod parametric;
 

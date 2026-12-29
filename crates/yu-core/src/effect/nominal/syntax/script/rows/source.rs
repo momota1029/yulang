@@ -424,8 +424,8 @@ impl Driver<'_> {
             .operand_plans
             .extend(g.operand_sites.drain(..));
         self.decisions
-            .record_callbacks
-            .extend(g.record_callbacks.drain(..));
+            .callback_inputs
+            .extend(g.callback_inputs.drain(..));
         self.decisions
             .receiver_plans
             .extend(g.receiver_sites.drain(..));

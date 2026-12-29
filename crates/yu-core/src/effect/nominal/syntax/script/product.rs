@@ -1799,6 +1799,13 @@ impl Driver<'_> {
         ty: &Node,
         site: &Node,
     ) -> Check<Data> {
+        // A scalar read from a column can still carry a concrete static
+        // tag. Materialize it only for a nominal conversion.
+        let arg = if matches!(target, AnnotationTarget::Structure(_)) && !self.casts.is_empty() {
+            arg.represented()
+        } else {
+            arg
+        };
         let from = arg.nominal();
         let to = match target {
             AnnotationTarget::Scalar(base) => base.name(),
