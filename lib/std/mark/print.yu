@@ -361,7 +361,7 @@ pub reference_list({align = "auto", widest = ""}, title: str, d: _ -> [typograph
     my outline = if print_flow and not (title == ""): (bookmark(level=1,title)).items else: []
     my heading = if not print_flow: head.items else: head.items.map: \p ->
         if not (p.kind == "paragraph"): p
-        else: span {font:p.font,kind:p.kind,content:p.content,target:cite "manual-references" ""}
+        else: span {font:p.font,kind:p.kind,content:p.content,target:cite "manual-references" title}
     my list = fragment d
     my body = if print_flow: manual_marks widest list else: list
     reference_block align widest title (rows {items:outline+heading,}) body

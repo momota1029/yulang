@@ -469,7 +469,9 @@ impl Scene {
                 let class = article
                     .as_mut()
                     .ok_or_else(|| fail("article role outside English article"))?;
-                if role == "run-in" {
+                if role == "heading-end" {
+                    bookmarks.whole(&paragraphs);
+                } else if role == "run-in" {
                     class.run_in(
                         paragraphs
                             .last_mut()

@@ -144,7 +144,10 @@ impl<'a> Index<'a> {
                     return Err(format!("duplicate label {name:?}"));
                 }
             } else if let Some(value) = command.strip_prefix("ref-text ") {
-                if !next.starts_with("anchor ") && !next.starts_with("parent-anchor ") {
+                if !next.starts_with("anchor ")
+                    && !next.starts_with("parent-anchor ")
+                    && !next.starts_with("work-anchor ")
+                {
                     return Err("reference text without anchor".into());
                 }
                 description = Some(value);
@@ -158,9 +161,10 @@ impl<'a> Index<'a> {
             {
                 count += 1;
             } else if let Some(name) = command.strip_prefix("work-anchor ") {
-                let text = next
+                let printed = next
                     .strip_prefix("heading ")
                     .ok_or("expected citation mark")?;
+                let text = description.take().unwrap_or(printed);
                 let paragraph = count.checked_sub(1).ok_or("work outside paragraph")?;
                 works.insert(
                     name,

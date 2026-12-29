@@ -210,6 +210,7 @@ pub enum ArticleSkip {
     Abstract,
     Contents,
     TocEntry,
+    BibliographyItem,
     Section,
     Minor,
     Theorem,

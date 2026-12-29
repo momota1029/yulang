@@ -88,6 +88,15 @@ impl Mark {
         }
         title.push_str(text.get(start..span.end).ok_or("invalid bookmark range")?);
         if let Some(number) = self.number {
+            // amsart writes the printed label into the bookmark. Its
+            // unbreakable en space is an object in the paragraph, not
+            // a printable character. Keep the label (including a
+            // possible appendix name), but convert just that object.
+            if let Some((label, body)) = title.split_once(".\u{fffc}")
+                && label.strip_prefix("Appendix ").unwrap_or(label) == number
+            {
+                return Ok(format!("{label}. {body}"));
+            }
             // Chapter numbers can be lifted out of the first text run
             // by the page style. Remove only a synthetic separator.
             let text = title

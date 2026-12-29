@@ -908,6 +908,116 @@ Second paragraph.
         raise ValueError("Missing paragraph column alignment")
 
 
+def check_numeric_bibliography(root, yulang):
+    (root / "refs.bib").write_text("@misc{one, title={The first book}}\n@misc{two, title={The second book}}\n")
+    tex = r"""\documentclass{amsart}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\usepackage[hidelinks]{hyperref}
+\begin{document}
+See \cite{one} and \cite[Part 2]{two} for the details.
+\bibliographystyle{amsplain}
+\begin{thebibliography}{2}
+\bibitem{one} \textit{The first book}.
+\bibitem{two} \textit{The second book}.
+\end{thebibliography}
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::bibliography::*
+amsart(manuscript::get())
+
+...
+
+See \bib("one") and \bib_at("two", "Part 2") for the details.
+
+\bibtex("amsplain", "refs.bib")
+"""
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 50)
+    if r"\bibliographystyle{amsplain}" not in returned:
+        raise ValueError("Missing bibliography style")
+    for name in ("article.pdf", "returned.pdf"):
+        text = run(root, "mutool", "draw", "-q", "-F", "txt", "-o", "-", name).decode()
+        if "[1] and [2, Part 2]" not in text or "1. The" not in text:
+            raise ValueError((name, text))
+
+
+def check_appendix_contents(root, yulang):
+    tex = r"""\documentclass{amsart}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\usepackage[hidelinks]{hyperref}
+\begin{document}
+\tableofcontents
+\section{Main text}
+The proof is in Appendix~\ref{proof}.
+\appendix
+\section{Details}\label{proof}
+First statement.
+\subsection{Bounds}
+Second statement.
+\section{More details}
+Last statement.
+\section*{Acknowledgments}
+Thank you.
+\begin{thebibliography}{1}
+\bibitem{source} A. Author. A title.
+\end{thebibliography}
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::bibliography::*
+use std::mark::print::*
+amsart(manuscript::get())
+
+...
+
+\contents(depth=2)()
+
+# Main text
+
+The proof is in Appendix \number_ref:proof;.
+
+\appendix("section")
+
+#:proof Details
+
+First statement.
+
+## Bounds
+
+Second statement.
+
+# More details
+
+Last statement.
+
+\section_title[Acknowledgments]
+
+Thank you.
+
+\reference_list(widest="1", "References"):
+    \bibitem("source", "1")A. Author. A title.
+"""
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 140)
+    if returned.count(r"\appendix") != 1 or returned.count(r"\begin{thebibliography}") != 1:
+        raise ValueError("Expected one appendix transition and one bibliography")
+    def titles(name):
+        output = run(root, "mutool", "show", name, "outline").decode()
+        return [line.split('"')[1] for line in output.splitlines() if '"' in line]
+
+    expected = titles("ref.pdf")
+    if len(expected) != 6:
+        raise ValueError(expected)
+    for name in ("article.pdf", "returned.pdf"):
+        if titles(name) != expected:
+            raise ValueError((name, expected, titles(name)))
+
+
 def check_starred_labels(root, yulang):
     # Unlike the printed heading, the label on a starred statement
     # inherits the counter of the surrounding section or subsection.
@@ -1902,7 +2012,8 @@ if __name__ == "__main__":
             for lmodern in (False, True):
                 with tempfile.TemporaryDirectory() as tmp:
                     check_accent_styles(Path(tmp), Path(path).resolve(), size, lmodern)
-        for case in (check_starred_labels, check_paragraph_table, check_display_policy, check_array_styles,
+        for case in (check_starred_labels, check_appendix_contents, check_numeric_bibliography,
+                     check_paragraph_table, check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_lower_arrows, check_list_displays):
             with tempfile.TemporaryDirectory() as tmp:
                 case(Path(tmp), Path(path).resolve())

@@ -4,7 +4,7 @@ use super::super::texts;
 use rustybuzz::ttf_parser::Face;
 use yu_core::typeset::pdf::mixed::{
     Alignment, ArticleSkip, Flex, Glue, Paragraph, SlideFonts,
-    book::{Book, CaptionSettings, FloatSettings, Folio, Head},
+    book::{Book, CaptionSettings, FloatSettings, Folio, Head, Heading},
 };
 
 const PT: f32 = 72. / 72.27;
@@ -315,13 +315,15 @@ impl<'a> Article<'a> {
         p.article_after = std::mem::take(&mut self.after);
         p.article_fonts(self.optical, self.role == "title");
         if let Some(label) = self.role.strip_prefix("work ") {
-            let width = if let Some((sample, _)) = label.split_once('\t') {
-                self.label_width(sample) * self.notes_size()
-                    + 0.5 * Self::roman_quad(self.normal - 2)
+            p.article_skip = ArticleSkip::BibliographyItem;
+            let sample = if let Some((sample, _)) = label.split_once('\t') {
+                sample
             } else {
                 p.block.align = Alignment::Justify;
-                (self.label_width(label) + 0.5) * self.notes_size()
+                label
             };
+            let width = self.label_width(sample) * self.notes_size()
+                + 0.5 * Self::roman_quad(self.normal - 2);
             p.block.before = if first_work {
                 (self.normal + 2).div_ceil(2)
             } else {
@@ -623,10 +625,25 @@ impl<'a> Article<'a> {
                 self.role,
                 "section" | "subsection" | "subsubsection" | "toc"
             )
-            && let Some((n, _)) = text.split_once(". ")
+            && let Some((n, title)) = text.split_once(". ")
             && n.bytes()
                 .all(|b| b.is_ascii_digit() || b == b'.' || b.is_ascii_uppercase())
         {
+            // amsart switches \sectionname in \appendix. Only the
+            // generated top-level counter has this prefix: neither a
+            // bare reference nor a starred title such as "A. Notes"
+            // should acquire it. The word inherits the heading face,
+            // while the letter below remains upright.
+            if n.len() == 1
+                && n.as_bytes()[0].is_ascii_uppercase()
+                && match self.role {
+                    "toc" => target.is_some(),
+                    "section" => matches!(&p.heading, Some(Heading::Section(s)) if s == title),
+                    _ => false,
+                }
+            {
+                emit(p, "Appendix ", roman);
+            }
             // AMS separates the upright counter and the heading by an
             // unbreakable en space, regardless of the heading typeface.
             emit(

@@ -323,11 +323,15 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
     }
     let mut out = String::with_capacity(commands.len());
     let ams = super::texts::english_article(&commands) && !order.is_empty();
+    let dotted = ams && commands.lines().any(|s| s == "work-style amsplain");
     let japanese = JapaneseList::read(&commands).filter(|_| !order.is_empty() && !ams);
     let label = marks
         .get(order.len().saturating_sub(1))
         .copied()
         .unwrap_or("");
+    // amsart changes the list's labels for amsplain, but citations
+    // (with or without a locator) still have their square brackets.
+    let displayed = |s: &str| format!("{}.", s.trim_start_matches('[').trim_end_matches(']'));
     let mut targets = order.into_iter();
     for command in commands.lines() {
         if ams && command == "catalogue" {
@@ -349,7 +353,9 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
                     let digits = JapaneseList::digits(mark)?;
                     (digits <= widest).then_some((widest, digits, list.gap))
                 });
-                if ams {
+                if dotted {
+                    writeln!(out, "article-part work {}", displayed(label)).unwrap();
+                } else if ams {
                     writeln!(out, "article-part work {label}").unwrap();
                 }
                 if let Some((widest, digits, _)) = numeric {
@@ -357,9 +363,18 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
                 }
                 // The reference index reads the mark on the line
                 // immediately following the work's destination.
-                writeln!(out, "paragraph\nwork-anchor {key}\nheading {mark}").unwrap();
+                if dotted {
+                    writeln!(
+                        out,
+                        "paragraph\nref-text {mark}\nwork-anchor {key}\nheading {}",
+                        displayed(mark)
+                    )
+                    .unwrap();
+                } else {
+                    writeln!(out, "paragraph\nwork-anchor {key}\nheading {mark}").unwrap();
+                }
                 if ams {
-                    out.push_str("glue 500 0 0 1 0 0 1\n");
+                    out.push_str("article-part work-gap\n");
                 } else if let Some((_, _, gap)) = numeric {
                     writeln!(out, "glue {gap} 0 0 1 0 0 1").unwrap();
                 }
@@ -376,6 +391,7 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
                 }
             }
         } else if command != "catalogue"
+            && command != "work-style amsplain"
             && !command.starts_with("layout nocite ")
             && !command.starts_with("work-order ")
         {

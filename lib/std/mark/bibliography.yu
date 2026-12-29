@@ -163,5 +163,5 @@ my numeric_entry style b =
 pub bibtex(style:str, books) =
     case style:
         "abbrv" | "plain" | "jplain" | "amsplain" | "unsrt" ->
-            database_bibliography (numeric_entry style) books
+            styled_database_bibliography style (numeric_entry style) books
         _ -> builtin::abort "unsupported numeric bibliography style"

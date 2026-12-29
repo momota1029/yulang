@@ -2279,6 +2279,9 @@ impl Paper {
                 }
                 "catalogue" if !*catalogue => {
                     *catalogue = true;
+                    if structure.ams.is_some() && data == "amsplain" {
+                        body.push_str("\n\\bibliographystyle{amsplain}");
+                    }
                     body.push_str("\n\\YumarkBibliography{}\n");
                 }
                 "work" if *catalogue => {
