@@ -3,7 +3,7 @@
 //! A guide contains a layout digest, ranges of existing clusters and
 //! millipoint distances. It cannot add text, drawings or links. We check
 //! every row before changing the line list. All non-space clusters must
-//! occur exactly once, in order. Only native repeating table headers may
+//! occur exactly once, in native page order. Only repeating table headers may
 //! reuse a range. Stale measurements fall back to reflow.
 use super::super::{Geometry, ReservationKind, Shaper, book::PageStyle, runs::Shaped};
 use super::{Book, Content, Folios, Paragraph, Row};
@@ -230,6 +230,101 @@ fn bound_movable_page_counts() {
     assert!(!compatible_pages(127, 122, true));
 }
 
+// A deferred figure can put the end of a paragraph on the other
+// side of a table. Paragraph numbers are source identities, not an
+// ordering. Follow the actual body rows, keeping a separate glyph
+// cursor for each paragraph. Rewrapping may join rows of one run but
+// must never jump over the intervening object.
+#[derive(Clone, Copy)]
+struct Span {
+    row: usize,
+    paragraph: usize,
+    end: usize,
+}
+
+fn follow(
+    native: &mut std::iter::Peekable<impl Iterator<Item = Span>>,
+    at: &mut [usize],
+    index: usize,
+    range: std::ops::Range<usize>,
+    space: impl Fn(usize, usize, usize) -> bool,
+) -> Option<(usize, bool)> {
+    let sample = loop {
+        let &Span {
+            row,
+            paragraph,
+            end,
+        } = native.peek()?;
+        if paragraph == index && range.start < end {
+            break row;
+        }
+        // A row already covered in full is a possible repeated
+        // header. It cannot be skipped as if it were empty space.
+        if end <= at[paragraph] || !space(paragraph, at[paragraph], end) {
+            return None;
+        }
+        at[paragraph] = end;
+        native.next();
+    };
+    if range.start < at[index] {
+        native.next();
+        return (range.end <= at[index]).then_some((sample, true));
+    }
+    if !space(index, at[index], range.start) {
+        return None;
+    }
+    loop {
+        let &Span { paragraph, end, .. } = native.peek()?;
+        if paragraph != index {
+            return None;
+        }
+        if range.end < end {
+            break;
+        }
+        native.next();
+        if range.end == end {
+            break;
+        }
+    }
+    at[index] = range.end;
+    Some((sample, false))
+}
+
+#[test]
+fn a_paragraph_may_resume_after_a_deferred_float_in_native_reading_order() {
+    let rows = [(1, 3), (1, 5), (0, 1), (1, 9)];
+    let source = || {
+        rows.into_iter()
+            .enumerate()
+            .map(|(row, (paragraph, end))| Span {
+                row,
+                paragraph,
+                end,
+            })
+            .peekable()
+    };
+    let space = |p, a, b| a == b || (p, a, b) == (1, 5, 6);
+    let mut native = source();
+    let mut at = [0; 2];
+    // Reflow the first two lines together, then split the last one.
+    for (index, range, sample) in [(1, 0..5, 0), (0, 0..1, 2), (1, 6..8, 3), (1, 8..9, 3)] {
+        assert_eq!(
+            follow(&mut native, &mut at, index, range, space),
+            Some((sample, false))
+        );
+    }
+    assert!(native.next().is_none());
+    assert_eq!(at, [1, 9]);
+
+    // Neither putting the float first nor jumping over it is a reflow.
+    assert!(follow(&mut source(), &mut [0; 2], 0, 0..1, space).is_none());
+    assert!(follow(&mut source(), &mut [0; 2], 1, 0..9, space).is_none());
+    let mut native = source();
+    let mut at = [0; 2];
+    assert!(follow(&mut native, &mut at, 1, 0..4, space).is_some());
+    assert!(follow(&mut native, &mut at, 0, 0..1, space).is_none());
+}
+
 fn decode(
     src: &str,
     book: &Book,
@@ -263,9 +358,17 @@ fn decode(
         .iter()
         .map(|s| vec![0; s.glyphs.items.len()])
         .collect();
-    let mut cursor = 0usize;
-    let mut at = 0usize;
-    let mut sample = 0;
+    let mut at = vec![0usize; body];
+    let mut native = original
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.paragraph < body && !r.glyphs.is_empty())
+        .map(|(row, r)| Span {
+            row,
+            paragraph: r.paragraph,
+            end: r.glyphs.end,
+        })
+        .peekable();
     // Continued tables reuse the header's shaped glyphs. A guide may
     // place each such occurrence once, on its own sheet, in native order.
     let mut seen = std::collections::BTreeSet::new();
@@ -336,30 +439,17 @@ fn decode(
                 {
                     return None;
                 }
-                let repeated = index < cursor || index == cursor && a < at;
+                let (sample, repeated) = follow(&mut native, &mut at, index, a..b, space)?;
                 if repeated {
                     let next = headers.next()?;
                     let header = &original[next];
-                    if next <= sample
+                    if next != sample
                         || !(page_start..page_end).contains(&next)
                         || header.paragraph != index
                         || header.glyphs != (a..b)
                     {
                         return None;
                     }
-                    sample = next;
-                } else {
-                    while cursor < index {
-                        if !space(cursor, at, widths[cursor].len()) {
-                            return None;
-                        }
-                        cursor += 1;
-                        at = 0;
-                    }
-                    if !space(cursor, at, a) {
-                        return None;
-                    }
-                    at = b;
                 }
                 let mut right = x;
                 let mut k = a;
@@ -384,14 +474,6 @@ fn decode(
                 }
                 if k != b {
                     return None;
-                }
-                while sample < original.len()
-                    && (original[sample].paragraph >= body
-                        || original[sample].paragraph < index
-                        || (original[sample].paragraph == index
-                            && original[sample].glyphs.end <= a))
-                {
-                    sample += 1;
                 }
                 let mut row = original.get(sample)?.clone();
                 if row.paragraph != index || !can_move && !(page_start..page_end).contains(&sample)
@@ -478,12 +560,10 @@ fn decode(
     if headers.next().is_some() || original[page_start..].iter().any(|r| r.paragraph >= body) {
         return None;
     }
-    while cursor < body {
-        if !space(cursor, at, widths[cursor].len()) {
+    for (cursor, end) in at.into_iter().enumerate() {
+        if !space(cursor, end, widths[cursor].len()) {
             return None;
         }
-        at = 0;
-        cursor += 1;
     }
     Some(Plan {
         rows,
