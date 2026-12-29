@@ -30,20 +30,24 @@ pub(super) fn run<const TRACE: bool>(
                     };
                     bank[dst as usize] = v;
                 }
-                Op::Compare(c) => {
+                Op::Compare(c, skip) => {
                     let (a, b) = (bank[c.x as usize], bank[c.y as usize]);
-                    let Some(mut bit) = super::super::portable::apply(c.kind, c.op, a, b) else {
-                        return done;
-                    };
+                    let real = |x| f64::from_bits(x as u64);
+                    let mut bit = i64::from(match c.test {
+                        Predicate::WordEqual => a == b,
+                        Predicate::WordLess => a < b,
+                        Predicate::RealEqual => real(a) == real(b),
+                        Predicate::RealLess => real(a) < real(b),
+                    });
                     // ComparedBranch.branch: materialize both values
                     // before branching, even if one is used only later.
                     bank[c.dst as usize] = bit;
                     if let Some(dst) = c.inverse {
                         bit ^= 1;
-                        bank[dst as usize] = bit;
+                        bank[dst.get() as usize] = bit;
                     }
-                    if c.skip != 0 && bit == 0 {
-                        pc = c.skip as usize;
+                    if skip != 0 && bit == 0 {
+                        pc = skip as usize;
                     }
                 }
                 Op::Lookup(dst, which, i) => {

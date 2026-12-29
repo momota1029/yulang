@@ -195,27 +195,35 @@ impl Builder<'_> {
     fn binary(&mut self, path: &Path, op: Arithmetic, x: Src, y: Src) -> Option<Name> {
         let (a, t) = self.read(path, x)?.scalar()?;
         let b = self.read(path, y)?.at(t)?;
-        let kind = match op {
-            Arithmetic::Eq => Kind::Bit,
-            Arithmetic::Less | Arithmetic::Greater if t != Kind::Bit => Kind::Bit,
-            Arithmetic::Add | Arithmetic::Sub | Arithmetic::Mul if t == Kind::Int => Kind::Int,
+        let dst = self.slot()?;
+        use Arithmetic::*;
+        use Predicate::*;
+        // Both reads have already succeeded in source order. Only the
+        // slots change places for greater-than, including unordered reals.
+        let (test, x, y) = match (t, op) {
+            (Kind::Int, Add | Sub | Mul) => {
+                self.plan.code.push(Op::Binary(dst, op, a, b));
+                return Some(Name::Number(dst, Kind::Int));
+            }
+            (Kind::Bit | Kind::Int, Eq) => (WordEqual, a, b),
+            (Kind::Int, Less) => (WordLess, a, b),
+            (Kind::Int, Greater) => (WordLess, b, a),
+            (Kind::Real, Eq) => (RealEqual, a, b),
+            (Kind::Real, Less) => (RealLess, a, b),
+            (Kind::Real, Greater) => (RealLess, b, a),
             _ => return None,
         };
-        let dst = self.slot()?;
-        self.plan.code.push(if kind == Kind::Bit {
-            Op::Compare(Comparison {
+        self.plan.code.push(Op::Compare(
+            Comparison {
                 dst,
-                kind: t,
-                op,
-                x: a,
-                y: b,
+                test,
+                x,
+                y,
                 inverse: None,
-                skip: 0,
-            })
-        } else {
-            Op::Binary(dst, op, a, b)
-        });
-        Some(Name::Number(dst, kind))
+            },
+            0,
+        ));
+        Some(Name::Number(dst, Kind::Bit))
     }
 
     // Word slots have one definition along a path. After a short
@@ -293,12 +301,11 @@ impl Builder<'_> {
                     if let Some(x) = self.known(&path, a) {
                         path.facts[(!x) as usize] |= 1 << out;
                     }
-                    if let Some(Op::Compare(c)) = self.plan.code.last_mut()
-                        && c.skip == 0
+                    if let Some(Op::Compare(c, 0)) = self.plan.code.last_mut()
                         && c.inverse.is_none()
                         && c.dst == a
                     {
-                        c.inverse = Some(out);
+                        c.inverse = Some(NonZeroU8::new(out)?);
                     } else {
                         self.plan.code.push(Op::Not(out, a));
                     }
@@ -317,11 +324,10 @@ impl Builder<'_> {
                     }
                     // Reserve a forward edge before lowering the first
                     // child. It cannot absorb the child's first test.
-                    if let Some(Op::Compare(c)) = self.plan.code.last_mut()
-                        && c.skip == 0
-                        && c.inverse.unwrap_or(c.dst) == flag
+                    if let Some(Op::Compare(c, edge @ 0)) = self.plan.code.last_mut()
+                        && c.inverse.map_or(c.dst, NonZeroU8::get) == flag
                     {
-                        c.skip = u16::MAX;
+                        *edge = u16::MAX;
                     } else {
                         self.plan.code.push(Op::Stop);
                     }
@@ -332,7 +338,7 @@ impl Builder<'_> {
                     path.facts[0] |= 1 << flag;
                     let skip = self.plan.code.len() as u16;
                     match &mut self.plan.code[branch] {
-                        Op::Compare(c) => c.skip = skip,
+                        Op::Compare(_, edge) => *edge = skip,
                         op => *op = Op::Unless(flag, skip),
                     }
                     pc = target;

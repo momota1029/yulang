@@ -4,6 +4,7 @@
 use super::*;
 use real::IntegerDivision;
 use smallvec::SmallVec;
+use std::num::NonZeroU8;
 
 mod lower;
 mod memory;
@@ -43,18 +44,24 @@ struct Vector {
     written: bool,
 }
 
+#[derive(Clone, Copy)]
+enum Predicate {
+    WordEqual,
+    WordLess,
+    RealEqual,
+    RealLess,
+}
+
 // A comparison may immediately feed its negation and a forward
 // branch. Both results still have named destinations on either arm.
 #[derive(Clone, Copy)]
 struct Comparison {
     dst: Slot,
-    kind: Kind,
-    op: Arithmetic,
+    test: Predicate,
     x: Slot,
     y: Slot,
-    inverse: Option<Slot>,
-    // A branch can only advance, so zero means fall through.
-    skip: u16,
+    // Slot zero belongs to the input item, never a destination.
+    inverse: Option<NonZeroU8>,
 }
 
 #[derive(Clone, Copy)]
@@ -62,7 +69,9 @@ enum Op {
     Binary(Slot, Arithmetic, Slot, Slot),
     Division(Slot, IntegerDivision, Slot, Slot),
     Not(Slot, Slot),
-    Compare(Comparison),
+    // Keep the wide, forward-only target next to the byte operands.
+    // Zero means fall through.
+    Compare(Comparison, u16),
     Lookup(Slot, Slot, Slot),
     Unless(Slot, u16),
     Commit(u16),

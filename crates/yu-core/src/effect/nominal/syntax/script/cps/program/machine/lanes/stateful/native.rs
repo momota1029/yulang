@@ -269,28 +269,29 @@ impl Body<'_> {
                     slots[dst as usize] = Some(emit::divide(f, self.done, op, reg(x)?, reg(y)?));
                 }
                 Op::Not(dst, x) => slots[dst as usize] = Some(f.ins().bxor_imm_u(reg(x)?, 1)),
-                Op::Compare(c) => {
+                Op::Compare(c, skip) => {
                     let (x, y) = (reg(c.x)?, reg(c.y)?);
-                    let mut bit = if c.kind == Kind::Real {
-                        if !matches!(
-                            c.op,
-                            Arithmetic::Eq | Arithmetic::Less | Arithmetic::Greater
-                        ) {
-                            return None;
+                    let op = match c.test {
+                        Predicate::WordEqual | Predicate::RealEqual => Arithmetic::Eq,
+                        Predicate::WordLess | Predicate::RealLess => Arithmetic::Less,
+                    };
+                    let mut bit = match c.test {
+                        Predicate::RealEqual | Predicate::RealLess => {
+                            let a = f.ins().bitcast(F64, MemFlagsData::new(), x);
+                            let b = f.ins().bitcast(F64, MemFlagsData::new(), y);
+                            emit::float(f, op, a, b, false)
                         }
-                        let a = f.ins().bitcast(F64, MemFlagsData::new(), x);
-                        let b = f.ins().bitcast(F64, MemFlagsData::new(), y);
-                        emit::float(f, c.op, a, b, false)
-                    } else {
-                        emit::integer(f, self.done, c.op, x, y)?
+                        Predicate::WordEqual | Predicate::WordLess => {
+                            emit::integer(f, self.done, op, x, y)?
+                        }
                     };
                     slots[c.dst as usize] = Some(bit);
                     if let Some(dst) = c.inverse {
                         bit = f.ins().bxor_imm_u(bit, 1);
-                        slots[dst as usize] = Some(bit);
+                        slots[dst.get() as usize] = Some(bit);
                     }
-                    if c.skip != 0 {
-                        split(f, &mut pending, c.skip, bit, slots);
+                    if skip != 0 {
+                        split(f, &mut pending, skip, bit, slots);
                     }
                 }
                 Op::Lookup(dst, id, i) => {

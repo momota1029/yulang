@@ -245,6 +245,29 @@ say: ($n, $out[0], $out[33000], $out[33001])"#
 }
 
 #[test]
+fn both_comparison_orders_keep_signed_zero_and_unordered_keys() {
+    // Each group of 20 has eight positive, eight negative, three
+    // signed zero and one unordered quotient (0/0). Compare against
+    // the zero in row two so both operands are packed column reads.
+    let src = r#"my test(xs:list float) =
+    my $score = 0
+    for i in 0..<32780:
+        my x = xs[i]
+        my y = xs[2]
+        my value =
+            if x > y: 1
+            else if x == y: 2
+            else if x < y: 4
+            else: 8
+        &score = $score+value
+    say $score
+my xs = (0..<32780).map: \i -> (1.0*(builtin::int_mod i 5)-2.0)/(1.0*(builtin::int_mod i 4)-1.0)
+test xs"#;
+    check(&src.replace("32780", "20"), "54\n");
+    run(src, "88506\n", 32780, 0);
+}
+
+#[test]
 fn adjacent_branches_keep_the_comparison_and_its_negation_on_both_arms() {
     let src = r#"my $a = false
 my $b = true
