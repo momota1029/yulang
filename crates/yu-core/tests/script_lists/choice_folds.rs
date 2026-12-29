@@ -310,3 +310,58 @@ f true [1] ["s"] [0]"#;
         Cause::InconsistentTypes
     );
 }
+
+#[test]
+fn a_replacement_through_a_record_key_preserves_both_tuple_witnesses() {
+    let src = r"my f(b:bool) xs=
+    my pick i=if b: ({a:just (i,2),n:i}) else: ({a:just (i,4,5),n:i})
+    xs.map pick
+my $z=f true [1,2]
+my old = $z
+&z[0]={a:just (1,5,6),n:3}";
+    assert_eq!(
+        run(&format!(
+            r"{src}
+(old[0].a,$z[0].a,$z.map (\r -> r.n+1))"
+        ))
+        .0,
+        ["()", "(opt::just (1, 2), opt::just (1, 5, 6), [4, 3])"]
+    );
+    let bad = format!(
+        r"{src}
+$z.map (\r -> case r.a: just p -> p.0, none -> 0)"
+    );
+    assert_eq!(
+        compile(&bad).err().expect(&bad).cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn a_record_cell_can_replace_one_tuple_choice_without_pinning_the_others() {
+    let src = r"my x:list (int,int)=[(1,2)]
+my y:list (int,int,int)=[(2,3,4)]
+my $z=[{a:x[0],n:1},{a:y[0],n:2}]
+&z[0]={a:y[0],n:3}";
+    assert_eq!(
+        run(&format!("{src}\n$z")).0,
+        ["()", "[{a: (2, 3, 4), n: 3}, {a: (2, 3, 4), n: 2}]"]
+    );
+    // Even overwriting the last pair does not type earlier snapshots
+    // as triples. A fixed inner list imposes its own upper bound.
+    for bad in [
+        format!("{src}\n$z[0].a.0"),
+        format!("{src}\nmy (i,j,k) = $z[0].a\ni"),
+        r"my x:list (int,int)=[(1,2)]
+my y:list (int,int,int)=[(2,3,4)]
+my $z=[{a:x,n:1}]
+&z[0]={a:y,n:3}"
+            .into(),
+        "my $z:list {a:(int,int),n:int}=[{a:(1,2),n:1}]\n&z[0]={a:(3,4,5),n:7}".into(),
+    ] {
+        assert_eq!(
+            compile(&bad).err().expect(&bad).cause,
+            Cause::InconsistentTypes
+        );
+    }
+}

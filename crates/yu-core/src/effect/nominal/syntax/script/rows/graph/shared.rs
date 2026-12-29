@@ -5,6 +5,9 @@ use super::*;
 use project::Boundary;
 use std::collections::BTreeSet;
 
+#[cfg(test)]
+mod report;
+
 #[derive(Clone, Debug)]
 pub(super) struct Limit<T> {
     row: T,
@@ -79,12 +82,10 @@ impl Ports {
             {
                 continue;
             }
-            // A write of just (a, b) supplies its payload. Preserve
-            // that lower bound through an outer list or option, even
-            // when a later root reopens the same mutable binding.
-            if let Some(fields) = g.products.get(&i)
-                && product::tuple(fields)
-            {
+            // WeakProducts.View.witness_key. A replacement contributes
+            // values at every field. Neither a record key nor an outer
+            // option or list requires a particular tuple width.
+            if let Some(fields) = g.products.get(&i) {
                 open.extend(fields.values().copied());
             } else if let Some((head, item)) = g.variants.get(&i)
                 && g.option_head(head)
@@ -151,6 +152,8 @@ impl Ports {
             };
             ports.shapes.push((i, shape));
         }
+        #[cfg(test)]
+        report::capture(g, &ports);
         ports.rows.sort_unstable();
         ports.rows.dedup();
         ports
