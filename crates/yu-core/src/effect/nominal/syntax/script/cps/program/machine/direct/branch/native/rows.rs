@@ -218,3 +218,86 @@ fn exact_growth_and_memory_limits_are_independent_of_the_call_budget() {
         Some(8273)
     );
 }
+
+#[test]
+fn powers_keep_the_same_leaves_for_both_directions_and_signs() {
+    // Use all integral arguments, without normalizing the shifts.
+    for (a, b) in [
+        (1, 1),
+        (1, 2),
+        (2, 1),
+        (4, 6),
+        (9, 15),
+        (8, 3),
+        (7, 8),
+        (2, 9),
+    ] {
+        for dir in [-1i64, 1] {
+            let (cmp, bound) = if dir < 0 {
+                (Arithmetic::Less, 6)
+            } else {
+                (Arithmetic::Greater, 4)
+            };
+            let end = 5i64;
+            let n = 5609i64;
+            for op in [Arithmetic::Add, Arithmetic::Sub] {
+                for leaf in [Some(-3i64), None] {
+                    let body = Body {
+                        leaf,
+                        first: dir * a,
+                        second: dir * b,
+                        op,
+                        cost: 2,
+                        ret: 0,
+                    };
+                    let mut vals = Vec::<BigInt>::new();
+                    for i in 1..=n {
+                        let read = |d: i64| {
+                            if i <= d {
+                                BigInt::from(leaf.unwrap_or(end + dir * (d - i)))
+                            } else {
+                                vals[(i - d - 1) as usize].clone()
+                            }
+                        };
+                        vals.push(if op == Arithmetic::Add {
+                            read(a) + read(b)
+                        } else {
+                            read(a) - read(b)
+                        });
+                    }
+                    let budget = 2 * (n as usize).div_ceil(a.min(b) as usize);
+                    let arg = end - dir * n;
+                    assert_eq!(body.wide(arg, cmp, false, bound, budget), vals.pop());
+                    assert_eq!(body.wide(arg, cmp, false, bound, budget - 1), None);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn shifting_the_initial_block_agrees_at_every_early_power_boundary() {
+    for a in 1..=power::MAX_ORDER {
+        for b in 1..=power::MAX_ORDER {
+            let d = a.max(b);
+            for sub in [false, true] {
+                let start = |i: usize| 13 - 7 * i as i64;
+                let mut xs: Vec<BigInt> = (0..d).map(|i| BigInt::from(start(i))).collect();
+                for i in d..=257 {
+                    xs.push(if sub {
+                        &xs[i - a] - &xs[i - b]
+                    } else {
+                        &xs[i - a] + &xs[i - b]
+                    });
+                    if i <= 12
+                        || i.is_power_of_two()
+                        || (i + 1).is_power_of_two()
+                        || (i - 1).is_power_of_two()
+                    {
+                        assert_eq!(power::at(a, b, sub, i, start), xs[i]);
+                    }
+                }
+            }
+        }
+    }
+}
