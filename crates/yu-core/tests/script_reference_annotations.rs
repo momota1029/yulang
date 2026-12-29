@@ -657,6 +657,68 @@ actual.get()
 }
 
 #[test]
+fn bare_reference_annotations_respect_lexical_type_identity() {
+    let lib = Prelude::standard().unwrap();
+    for scope in [
+        "struct ref 'e 'a { own: 'a }",
+        "mod foreign:\n    pub struct ref 'e 'a { own: 'a }\nuse foreign::ref",
+        "mod foreign:\n    pub struct ref 'e 'a { own: 'a }\nuse foreign::*",
+        "mod foreign:\n    pub struct box 'e 'a { own: 'a }\nuse foreign::box as ref",
+    ] {
+        let good = format!("{scope}\nmy actual: ref int str = ref {{own: \"local\"}}\nactual.own");
+        let (script, _) = lib.inspect_script(good.clone().into()).unwrap();
+        assert_eq!(script.run(&mut vec![], 100).unwrap(), [r#""local""#]);
+        for (head, import) in [
+            ("std::prelude::ref", ""),
+            ("std::control::var::ref", ""),
+            ("rtype", "\nuse std::prelude::ref as rtype"),
+        ] {
+            let standard = format!(
+                "{scope}{import}\n{{my $buffer = \"start\"; my r: {head} _ str = &buffer; r.get()}}"
+            );
+            let (script, _) = lib.inspect_script(standard.into()).unwrap();
+            assert_eq!(script.run(&mut vec![], 100).unwrap(), [r#""start""#]);
+        }
+    }
+    // Neither a value/effect nor an unimported sibling declares this type name.
+    for scope in [
+        "my ref = 1",
+        "act ref:\n    our get: () -> int",
+        "mod foreign:\n    pub struct ref 'e 'a { own: 'a }",
+    ] {
+        let standard =
+            format!("{scope}\n{{my $s = \"x\"; my actual: ref _ str = &s; actual.get()}}");
+        let (script, _) = lib.inspect_script(standard.into()).unwrap();
+        assert_eq!(script.run(&mut vec![], 100).unwrap(), [r#""x""#]);
+    }
+    // A caller's name must not reinterpret a bundled library's annotation.
+    let bundled = r#"struct ref 'e 'a { own: 'a }
+my $doc = "one\ntwo"
+my lines = std::text::str::line_view &doc
+say ($doc)"#;
+    let mut stdout = Vec::new();
+    lib.compile_script(bundled.into())
+        .unwrap()
+        .run(&mut stdout, 100)
+        .unwrap();
+    assert_eq!(stdout, b"one\ntwo\n");
+    for scope in [
+        "struct ref 'e 'a { own: 'a }",
+        "mod foreign:\n    pub struct ref 'e 'a { own: 'a }\nuse foreign::ref",
+        "mod foreign:\n    pub struct ref 'e 'a { own: 'a }\nuse foreign::*",
+        "mod foreign:\n    pub struct box 'e 'a { own: 'a }\nuse foreign::box as ref",
+        "type ref = int",
+        "enum ref 'e 'a = own 'a",
+    ] {
+        for result in ["actual.get()", "say 3"] {
+            let bad = format!("{scope}\nmy $s = \"x\"\nmy actual: ref _ str = &s\n{result}");
+            assert!(lib.inspect_script(bad.clone().into()).is_err(), "{bad}");
+            assert!(lib.compile_script(bad.clone().into()).is_err(), "{bad}");
+        }
+    }
+}
+
+#[test]
 fn a_local_type_with_the_prelude_path_does_not_gain_reference_methods() {
     let lib = Prelude::standard().unwrap();
     let source = r#"mod std:

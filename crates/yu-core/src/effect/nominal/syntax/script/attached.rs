@@ -247,6 +247,18 @@ pub(super) enum DebugPlan {
 }
 
 impl Layout {
+    // Only a fully column-described shape uses this parameter directly as
+    // the type of a stored field. Other layouts can index parameters below
+    // containers or omit unconstrained formals.
+    pub fn has_direct_value_parameter(&self, slot: usize) -> bool {
+        self.fields.is_some()
+            && self.rows.get(slot) == Some(&false)
+            && self
+                .parameters
+                .get(slot)
+                .is_some_and(|fields| !fields.is_empty())
+    }
+
     pub fn has_list_slots(&self) -> bool {
         !self.list_slots.is_empty()
     }

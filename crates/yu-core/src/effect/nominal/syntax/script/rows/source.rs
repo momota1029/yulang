@@ -278,7 +278,8 @@ impl Driver<'_> {
             return Err(self.locate(&root, g.explain(self, stored::inconsistent(&root))));
         }
         if valid == Some(false) {
-            return Err(self.locate(&root, g.explain(self, mismatch(&root))));
+            let issue = g.explain(self, mismatch(&root));
+            return Err(self.locate(&root, g.narrow_reference_operator(&root, issue)));
         }
         if valid == Some(true) {
             g.close_uses();

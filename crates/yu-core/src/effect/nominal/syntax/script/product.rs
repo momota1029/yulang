@@ -236,14 +236,28 @@ impl Driver<'_> {
         ty: &Node,
         after_result_row: bool,
     ) -> Option<(Node, Node)> {
+        self.reference_argument_prefix(ty, after_result_row, false)
+    }
+
+    pub(super) fn reference_argument_prefix(
+        &self,
+        ty: &Node,
+        after_result_row: bool,
+        allow_arrow: bool,
+    ) -> Option<(Node, Node)> {
         // Regardless of qualification or an initial effect row, a
         // reference needs exactly these last two arguments. Reject a
         // missing one before repeating the name and import lookups.
-        if !ty
-            .green()
+        let green = ty.green();
+        let mut suffix = green
             .children()
             .rev()
             .filter_map(rowan::NodeOrToken::into_node)
+            .peekable();
+        if allow_arrow {
+            suffix.next_if(|n| n.kind() == K::TypeArrowTail.into());
+        }
+        if !suffix
             .take(2)
             .map(|n| n.kind())
             .eq([K::TypeApplyArgument.into(); 2])
@@ -270,13 +284,39 @@ impl Driver<'_> {
             {
                 return None;
             }
-        } else if !imported && name != "ref" {
-            return None;
+        } else if !imported {
+            if name != "ref" {
+                return None;
+            }
+            // The implicit prelude name loses to a resolved lexical
+            // type declaration, just as its constructor does. A flat
+            // source may lack linked annotation entries; its actual
+            // declaration table is local to the source, not a bundled
+            // library annotation with the same written spelling.
+            let scope = self.types_at(ty);
+            if self.link.is_some_and(|link| {
+                link.applied_structure_annotation(ty).is_some()
+                    || allow_arrow && link.shadows_standard_type(ty)
+                    || link.flat
+                        && matches!(link.source_of(ty), Some(None))
+                        && self.shapes.contains_key("ref")
+            }) || self.bundled.annotation("ref", ty) != "ref"
+                || scope.owner("ref").is_some()
+                || scope.aliases.contains_at(ty, "ref")
+            {
+                return None;
+            }
         }
-        let (Some(row), Some(value), None) = (parts.next(), parts.next(), parts.next()) else {
+        let (Some(row), Some(value)) = (parts.next(), parts.next()) else {
             return None;
         };
-        if row.kind() != K::TypeApplyArgument || value.kind() != K::TypeApplyArgument {
+        if allow_arrow {
+            parts.next_if(|part| part.kind() == K::TypeArrowTail);
+        }
+        if parts.next().is_some()
+            || row.kind() != K::TypeApplyArgument
+            || value.kind() != K::TypeApplyArgument
+        {
             return None;
         }
         let row = one(&row, K::TypeExpression).ok()?;
