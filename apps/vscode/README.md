@@ -7,9 +7,9 @@ on your **extension host**. A local Windows window uses the Windows package. A w
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
-## Work with LaTeX in 0.3.25
+## Work with LaTeX in 0.3.26
 
-[Get the VSIX for your extension host](https://github.com/momota1029/yuami/releases/tag/v0.2.0-preview.24).
+[Get the VSIX for your extension host](https://github.com/momota1029/yuami/releases/tag/v0.2.0-preview.25).
 For TeX input, install [Fuzukue 3 preview.14 or later](https://github.com/momota1029/fuzukue/releases/tag/v3.0.0-preview.14)
 on that host as well. The extension finds its bundled `fuzukue-v3-server`
 in the default installation directory. Set `yumark.sync.serverPath` to the
@@ -52,6 +52,18 @@ Replaced originals are kept under `Fuzukue-backups/`.
   save of an existing pair. It never creates a new pair on save.
 - Sync operates on local files. You decide which changes to commit or share.
   [Workflow and limits](https://github.com/momota1029/fuzukue/blob/main/docs/tex-sync.md)
+
+## New in 0.3.26
+
+The bundled typesetter keeps Computer Modern as the default face in
+AMS articles with accented text. Use `amsart(manuscript::get(), lmodern=true)`
+to request Latin Modern. In AMS math, `f:X` and `f colon X` preserve the
+distinct spacing of `:` and `\colon` when exporting LaTeX.
+
+For a Yumark file using `amsart`, set `layout="yumark"` to use Yumark's
+line and page breaking. The default AMS layout also improves line breaks
+in nested formulas, theorem headings and bibliographies. The preview and
+TeX export preserve math in reference titles and repeated author credits.
 
 ## New in 0.3.25
 
