@@ -36,16 +36,35 @@ impl Driver<'_> {
             .contains(&width)
             .then(|| RowShape::Tuple(vec![RowShape::Leaf; width].into()))
     }
+
     pub(in super::super::super) fn recursive_columns(
         &self,
         f: &Definition,
         env: &Env,
-        seed: &str,
+        seed: Option<&str>,
     ) -> Option<RowShape> {
         let scheme = f.inferred.get()?;
+        // A closed return layout needs no example from the caller.
+        // Reopen a polymorphic item only for this instantiation.
+        if seed.is_none() {
+            let Ty::List(_, item, _, ListHead::Known(kind, _)) =
+                scheme.after_inputs(f.params.len())?
+            else {
+                return None;
+            };
+            if kind.numeric() || matches!(&**item, Ty::Top | Ty::Union(_)) {
+                return None;
+            }
+            if let Some(row) = item.closed_row(self) {
+                return Some(row);
+            }
+        }
         let mut origins = HashMap::new();
         let mut budget = TREE_LIMIT;
-        let (mut g, _) = self.probe(env, &f.body, |source, now| {
+        // The scheme and actual_shape supply the arguments. Avoid
+        // instantiating unrelated definitions saved in the environment.
+        let scope = Env::at(env.position);
+        let (mut g, out) = self.probe(&scope, &f.body, |source, now| {
             let mut stage = scheme.instantiate(source.g);
             let mut ty = &scheme.ty;
             let mut state = None;
@@ -62,7 +81,7 @@ impl Driver<'_> {
                     return None;
                 };
                 ty = out;
-                let actual = if key == seed {
+                let actual = if seed == Some(&key) {
                     let item = source.g.port();
                     let value = source.g.list(item, true);
                     state = Some(value);
@@ -90,14 +109,26 @@ impl Driver<'_> {
                         _ => return None,
                     };
                     source.g.variant(head.clone(), payload, true)
+                } else if seed.is_none()
+                    && let Some(row) = lists::row_shape(self, value, &f.body)
+                    && !matches!(row, RowShape::Leaf | RowShape::Unit)
+                {
+                    source
+                        .g
+                        .argument_shape(self, &row, &mut origins, &mut budget)?
                 } else {
                     source.actual_shape(value, 2, &mut budget)?
                 };
                 stage = source.g.call(stage, actual, None, now);
             }
-            source.g.column_cell(&f.body, state?, state?, &origins);
+            if let Some(state) = state {
+                source.g.column_cell(&f.body, state, state, &origins);
+            }
             Some(stage)
         })?;
+        if seed.is_none() {
+            return g.applied_columns(self, out, &f.body, origins);
+        }
         g.resolve_column_plans(self);
         g.column_plans
             .iter()

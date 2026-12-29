@@ -423,7 +423,7 @@ fn unbind(env: &mut HashMap<String, Id>, pattern: &Node) {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Target {
     Value,
-    Tree,
+    Applied,
     Cell,
     Reply,
     Captured,
@@ -923,15 +923,14 @@ impl Scheme {
         d: &Driver<'_>,
         arity: usize,
     ) -> Option<RowShape> {
-        let mut ty = &self.ty;
-        for _ in 0..arity {
-            let Ty::Arrow(_, _, result) = ty else {
-                return None;
-            };
-            ty = result;
-        }
+        self.after_inputs(arity)?.closed_row(d)
+    }
+}
+
+impl Ty {
+    pub(in super::super) fn closed_row(&self, d: &Driver<'_>) -> Option<RowShape> {
         let mut left = TREE_LIMIT;
-        projected_row(d, ty, 0, &mut left)
+        projected_row(d, self, 0, &mut left)
     }
 }
 
@@ -946,7 +945,20 @@ struct Layout<'a, 'd> {
     target: Target,
 }
 
-impl Layout<'_, '_> {
+impl<'a, 'd> Layout<'a, 'd> {
+    fn applied(d: &'a Driver<'d>, site: &'a Node) -> Self {
+        Self {
+            d,
+            site,
+            inputs: PortMap::default(),
+            budget: TREE_LIMIT,
+            lists: false,
+            item: false,
+            uses_item: false,
+            target: Target::Applied,
+        }
+    }
+
     fn plan(&mut self, g: &Graph, id: Id, depth: usize) -> Option<ColumnPlan> {
         self.plan_at(g, id, depth, false)
     }
@@ -1011,7 +1023,7 @@ impl Layout<'_, '_> {
                     && g.product_inputs.contains_key(&id);
                 if !(sparse
                     || g.closed_product(id)
-                    || matches!(self.target, Target::Cell | Target::Tree)
+                    || matches!(self.target, Target::Cell | Target::Applied)
                         && g.fixed_record_sources(id))
                 {
                     return None;
@@ -1086,10 +1098,10 @@ impl Layout<'_, '_> {
         // §4.7b. A join such as nil | just [x] keeps its structural
         // lower bounds separate. Project the joined type, never the
         // first concrete arm or a sibling's unconstrained input.
-        if structured && matches!(self.target, Target::Reply | Target::Tree) {
+        if structured && matches!(self.target, Target::Reply | Target::Applied) {
             let types = g.selection_types(&[id])?;
             let ty = types.first()?;
-            if self.target == Target::Tree {
+            if self.target == Target::Applied {
                 return projected_value(self.d, ty, depth, &mut self.budget, true).map(Fixed);
             }
             return projected_row(self.d, ty, depth, &mut self.budget).map(Fixed);
@@ -1120,6 +1132,25 @@ impl Layout<'_, '_> {
 }
 
 impl Graph {
+    // The return ports already include this call's argument layouts.
+    // Resolve projected joins before freezing a row on the back edge.
+    pub(in super::super) fn applied_columns(
+        &self,
+        d: &Driver<'_>,
+        out: Id,
+        site: &Node,
+        leaves: HashMap<String, Id>,
+    ) -> Option<RowShape> {
+        let mut layout = Layout::applied(d, site);
+        layout.inputs = leaves
+            .into_iter()
+            .map(|(k, i)| (i, Origin::Binding(k)))
+            .collect();
+        layout
+            .plan(self, out, 0)?
+            .captured_item(&|_| Some(RowShape::Leaf))
+    }
+
     pub(in super::super) fn applied_tree(
         &self,
         d: &Driver<'_>,
@@ -1129,16 +1160,7 @@ impl Graph {
         path: Option<(&str, &[usize])>,
     ) -> Option<TreePort<'static>> {
         let (head, child) = self.variants.get(&out)?;
-        let mut layout = Layout {
-            d,
-            site,
-            inputs: PortMap::default(),
-            budget: TREE_LIMIT,
-            lists: false,
-            item: false,
-            uses_item: false,
-            target: Target::Tree,
-        };
+        let mut layout = Layout::applied(d, site);
         let mut shape = |i| {
             // Unknown leaves are solved by the first real value. No
             // callback or runtime comparison is run during this query.

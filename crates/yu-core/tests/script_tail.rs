@@ -213,6 +213,68 @@ go(3, :a)"
 }
 
 #[test]
+fn recursive_list_returns_allocate_all_columns_before_the_first_call() {
+    let src = "enum branch = tip | fork int int branch branch
+pub showall t = case t:
+    branch::tip -> []
+    branch::fork x y l r -> showall l + [(x,y)] + showall r
+my leaf x y = branch::fork x y branch::tip branch::tip
+showall branch::tip
+showall (branch::fork 3 4 (leaf 1 2) (leaf 5 6))";
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [("showall".into(), Some("branch -> list (int, int)".into()))]
+    );
+    assert_eq!(roots(src), ["[]", "[(1, 2), (3, 4), (5, 6)]"]);
+    assert_eq!(
+        roots(
+            "my rows n = if n==0: [] else: rows(n-1) + [{v:[n,n+1], k:n}]
+(rows 2)[0].v[1]"
+        ),
+        ["2"],
+    );
+}
+
+#[test]
+fn recursive_columns_follow_each_instantiation_through_the_option_payload() {
+    assert_eq!(
+        roots(
+            "my walk x n = if n==0: [] else: walk x (n-1) + [just (x,n)]
+walk 7 2
+walk [(5,6)] 2
+walk (just 4) 2"
+        ),
+        [
+            "[opt::just (7, 1), opt::just (7, 2)]",
+            "[opt::just ([(5, 6)], 1), opt::just ([(5, 6)], 2)]",
+            "[opt::just (opt::just 4, 1), opt::just (opt::just 4, 2)]",
+        ]
+    );
+}
+
+#[test]
+fn recursive_returns_preserve_the_declared_item_and_arity() {
+    let prelude = Prelude::standard().unwrap();
+    let src = |item| {
+        format!("my rows (n:int): list (int,int) = if n==0: [] else: rows(n-1) + [{item}]\nrows 2")
+    };
+    assert_eq!(roots(&src("(n,n)")), ["[(1, 1), (2, 2)]"]);
+    for item in [r#"(n,"s")"#, "(n,n,n)"] {
+        let wrong = src(item);
+        for error in [
+            prelude.inspect_script(wrong.as_str().into()).err(),
+            prelude.compile_script(wrong.as_str().into()).err(),
+        ] {
+            assert_eq!(error.unwrap().cause, Cause::InconsistentTypes, "{wrong}");
+        }
+    }
+}
+
+#[test]
 fn a_plain_enum_is_the_state_of_a_recursion() {
     let shapes = "enum shape = dot | circle float | rect float float
 my go(n, s) = if n == 0: 0.0 else: case s:

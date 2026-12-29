@@ -247,30 +247,33 @@ impl Driver<'_> {
         if let Some(plan) = self.tree_result(f, local, site)? {
             return Ok(Some(plan));
         }
-        let Some(scheme) = f.inferred.get() else {
+        let Some(staging) = self.result_staging(f, local) else {
             return Ok(None);
-        };
-        let Some(name) = scheme.result_input(f) else {
-            return Ok(None);
-        };
-        let value = local.get(&name);
-        let staging = match value {
-            Some(Data::Tuple(t)) if t.is_empty() => Data::unit(),
-            Some(Data::Columns(cols)) => self.empty_columns(cols.shape.clone()),
-            Some(Data::Sequence(i)) if self.general_empty(*i) => {
-                let Some(shape) = self.recursive_columns(f, local, &name) else {
-                    return Ok(None);
-                };
-                if shape == lists::RowShape::Leaf {
-                    return Ok(None);
-                }
-                *local.names.get_mut(&name).unwrap() = self.empty_columns(shape.clone());
-                self.empty_columns(shape)
-            }
-            _ => return Ok(None),
         };
         let recipe = Rc::from([self.recipe(staging.clone(), site)?]);
         Ok(Some(Return::Product { recipe, staging }))
+    }
+
+    // RecursiveColumns.run_eq. Every Invoke needs the return lanes
+    // before the first concatenation in the body, even for [].
+    fn result_staging(&mut self, f: &Definition, local: &mut Env) -> Option<Data> {
+        let seed = f.inferred.get()?.result_input(f);
+        if let Some(name) = &seed {
+            match local.get(name)? {
+                Data::Tuple(t) if t.is_empty() => return Some(Data::unit()),
+                Data::Columns(cols) => return Some(self.empty_columns(cols.shape.clone())),
+                Data::Sequence(i) if self.general_empty(*i) => (),
+                _ => return None,
+            }
+        }
+        let shape = self.recursive_columns(f, local, seed.as_deref())?;
+        if shape == lists::RowShape::Leaf {
+            return None;
+        }
+        if let Some(name) = seed {
+            *local.names.get_mut(&name)? = self.empty_columns(shape.clone());
+        }
+        Some(self.empty_columns(shape))
     }
 
     pub(in super::super::super) fn recursive_product(
