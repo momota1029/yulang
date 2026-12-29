@@ -3,5 +3,5 @@ set -euo pipefail
 v=notes/verification
 w=$(bash "$v/2026-12-29-packed-checks/versions.sh" "${1:?new directory}")
 cp -a "$w/guards" "$w/many"
-git diff --binary c94f7716bf^ c94f7716bf -- crates/yu-core/src | git -C "$w/many" apply --no-index
+git diff --binary d345f49c33^ d345f49c33 -- crates/yu-core/src | git -C "$w/many" apply --no-index
 printf '%s\n' "$w"
