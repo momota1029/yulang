@@ -2927,6 +2927,14 @@ run_cmd do
 #print axioms Yulang.MappedColumns.stored_fold
 #print axioms Yulang.MappedColumns.observe_fold
 #print axioms Yulang.MappedColumns.observe_map
+#print axioms Yulang.ColumnOrigins.Exact.fits
+#print axioms Yulang.ColumnOrigins.two_iff
+#print axioms Yulang.ColumnOrigins.exact_iff
+#print axioms Yulang.ColumnOrigins.unique
+#print axioms Yulang.ColumnOrigins.select_iff
+#print axioms Yulang.ColumnOrigins.check_iff
+#print axioms Yulang.ColumnOrigins.checked_iff
+#print axioms Yulang.ColumnOrigins.none_iff
 #print axioms Yulang.FoldBounds.step_iff
 #print axioms Yulang.FoldBounds.fits_iff
 #print axioms Yulang.FoldBounds.interval_iff

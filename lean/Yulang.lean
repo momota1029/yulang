@@ -233,6 +233,7 @@ import Yulang.CompoundAndMap
 import Yulang.FoldChoice
 import Yulang.MappedChoice
 import Yulang.MappedColumns
+import Yulang.ColumnOrigins
 import Yulang.FoldBounds
 import Yulang.FoldGraph
 import Yulang.ColumnSum
