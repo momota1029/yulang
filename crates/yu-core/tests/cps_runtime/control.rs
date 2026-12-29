@@ -855,3 +855,37 @@ say: choices: add [1,2]"#,
     );
     assert_eq!(r.resumes, 2);
 }
+
+#[test]
+fn free_recursive_edges_snapshot_permuted_and_shared_arguments() {
+    let report = check(
+        r#"my loop4 n a b c =
+    if n == 0: (a,b,c)
+    else if n == 1: loop4 0 c a a
+    else: loop4 (n-1) b c a
+my original = [5,7]
+say: loop4 5 original [1] [2,3]
+say original"#,
+        "([5, 7], [1], [1])\n[5, 7]\n",
+    );
+    assert!(report.strict_calls >= 5);
+    assert!(report.tails >= 5);
+}
+
+#[test]
+fn recursive_arguments_keep_pending_resumptions_and_captured_values() {
+    let report = check(
+        r#"act pick:
+    our get: () -> int
+my choose(x: [pick] _) = catch x:
+    pick::get(), k -> k 3 + k 8
+    v -> v
+my add n xs f =
+    if n == 0: xs
+    else: add (n-1) (xs + [f n]) f
+my run x = add 3 [x]: \i -> x+i
+say: choose: run: pick::get()"#,
+        "[3, 6, 5, 4, 8, 11, 10, 9]\n",
+    );
+    assert_eq!(report.resumes, 2);
+}

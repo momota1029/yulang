@@ -98,6 +98,30 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
     }
 
+    // The caller has already checked saturation and an ordinary edge.
+    // A charged function can still have a free edge back to the same
+    // root. No activation from the old window survives as a new local.
+    #[inline]
+    pub(super) fn strict_target(&self, id: u32, f: &Function, tail: bool) -> Option<u32> {
+        if f.strict.is_some() {
+            return f.strict;
+        }
+        if !tail
+            || self.debugging
+            || !(1..=4).contains(&f.arity)
+            || f.erased | f.delayed != 0
+            || !matches!(f.entry, Entry::Code)
+            || self.calls.last()?.root != id
+        {
+            return None;
+        }
+        let mode = CallMode {
+            tail,
+            edge: Edge::Ordinary,
+        };
+        (f.enter(self.p, id, Some(id), mode) == (0, id)).then_some(id)
+    }
+
     // An ordinary, saturated strict call with no protection or depth
     // charge writes directly into the destination window. Snapshot
     // every actual first, including those already inside that window.

@@ -444,8 +444,8 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     if let V::Function(id) = callee
                         && edge == Edge::Ordinary
                         && let f = &self.p.functions[id as usize]
-                        && let Some(target) = f.strict
                         && f.arity == args.count as usize
+                        && let Some(target) = self.strict_target(id, f, tail)
                         && self.used <= self.depth
                         && self.calls.last().is_none_or(|r| r.root != SCALAR)
                     {
