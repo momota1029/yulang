@@ -69,8 +69,9 @@ impl Body {
             condition,
             bound,
             remaining,
-            |x: i64, y: i64| match self.op {
+            |x: i64, &y: &i64, reverse| match self.op {
                 Arithmetic::Add => x.checked_add(y),
+                Arithmetic::Sub if reverse => y.checked_sub(x),
                 Arithmetic::Sub => x.checked_sub(y),
                 Arithmetic::Mul => x.checked_mul(y),
                 _ => unreachable!(),
@@ -96,9 +97,10 @@ impl Body {
             condition,
             bound,
             remaining,
-            |x: BigInt, y: BigInt| {
+            |x: BigInt, y: &BigInt, reverse| {
                 let z = match self.op {
                     Arithmetic::Add => x + y,
+                    Arithmetic::Sub if reverse => y - x,
                     Arithmetic::Sub => x - y,
                     Arithmetic::Mul => x * y,
                     _ => unreachable!(),
@@ -115,7 +117,7 @@ impl Body {
         condition: bool,
         bound: i32,
         remaining: usize,
-        join: impl Fn(T, T) -> Option<T>,
+        combine: impl Fn(T, &T, bool) -> Option<T>,
     ) -> Option<T> {
         // Locate the first integer where crossing the guard towards
         // the leaf terminates a branch.
@@ -149,8 +151,9 @@ impl Body {
             return None;
         }
         if height > LIMIT {
-            return self.window(arg, stop, height, join);
+            return self.window(arg, stop, height, combine);
         }
+        let join = |x, y| combine(x, &y, false);
         if height == 1 {
             return join(
                 self.leaf.unwrap_or(arg + self.first).into(),
@@ -215,7 +218,7 @@ impl Body {
         arg: i64,
         stop: i64,
         height: usize,
-        join: impl Fn(T, T) -> Option<T>,
+        combine: impl Fn(T, &T, bool) -> Option<T>,
     ) -> Option<T> {
         let l = self.first.unsigned_abs();
         let r = self.second.unsigned_abs();
@@ -250,7 +253,11 @@ impl Body {
         let mut row = SmallVec::<[T; 4]>::new();
         row.try_reserve_exact(width).ok()?;
         row.resize_with(width, T::default);
-        for i in (0..count).rev() {
+        let (near, far) = (a.min(b), a.max(b));
+        // Seed the suffix with all direct leaves. Equal shifts read a
+        // single cell twice, so retain both values in that case too.
+        let interior = if a == b { 0 } else { count - far };
+        for i in (interior..count).rev() {
             // The last internal point lies between arg and stop.
             // The shifts and bound are i32 and count is bounded above.
             let x = arg + step * i as i64;
@@ -261,7 +268,14 @@ impl Body {
                     T::from(self.leaf.unwrap_or(x + delta))
                 }
             };
-            let z = join(child(a, self.first), child(b, self.second))?;
+            let z = combine(child(a, self.first), &child(b, self.second), false)?;
+            row[i & mask] = z;
+        }
+        for i in (0..interior).rev() {
+            // No earlier parent can read i+far. The other child has
+            // a different slot since 0 < near < far <= width.
+            let last = std::mem::take(&mut row[(i + far) & mask]);
+            let z = combine(last, &row[(i + near) & mask], a < b)?;
             row[i & mask] = z;
         }
         Some(std::mem::take(&mut row[0]))
