@@ -2103,6 +2103,7 @@ import Yulang.RecursivePackets
 import Yulang.DisjointInputs
 import Yulang.OptionInputs
 import Yulang.OptionalRows
+import Yulang.TaggedRows
 import Yulang.ReturnedArguments
 import Yulang.EqualityInputs
 import Yulang.SequenceUpdates
