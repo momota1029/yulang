@@ -447,6 +447,7 @@ impl Graph {
                     && (self.ports[receiver].upper.is_some()
                         || (self.members.is_empty() && self.projections.is_empty()))
                 {
+                    self.blame_reference_operator(receiver);
                     return Some(false);
                 }
                 self.request(receiver, out, op);

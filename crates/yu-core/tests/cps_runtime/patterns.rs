@@ -860,3 +860,11 @@ say: both: pick [9]"#,
     );
     assert_eq!((r.captures, r.resumes), (2, 4));
 }
+
+#[test]
+fn grouped_sole_rest_binders_have_the_same_cps_binding_path() {
+    check(
+        include_str!("../fixtures/grouped-rest-list-parameter.yu"),
+        "[]\n[1, 2]\n[3, 4]\n19\n7\n17\n[5, 6]\n([8, 9], 42)\n",
+    );
+}
