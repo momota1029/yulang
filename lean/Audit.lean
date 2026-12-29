@@ -153,6 +153,17 @@ import Lean
 #print axioms Yulang.BranchInputs.independent
 #print axioms Yulang.BranchInputs.int_not_pair
 #print axioms Yulang.BranchInputs.int_branch
+#print axioms Yulang.SequenceCenters.link_iff
+#print axioms Yulang.SequenceCenters.partner_iff
+#print axioms Yulang.SequenceCenters.check_iff
+#print axioms Yulang.SequenceCenters.same_view
+#print axioms Yulang.SequenceCenters.connected
+#print axioms Yulang.SequenceCenters.model_iff
+#print axioms Yulang.SequenceCenters.forced_iff
+#print axioms Yulang.SequenceCenters.selected_iff
+#print axioms Yulang.SequenceCenters.checked
+#print axioms Yulang.SequenceCenters.Aligned.project
+#print axioms Yulang.SequenceCenters.conflict
 #print axioms Yulang.SequenceSources.child_iff
 #print axioms Yulang.SequenceSources.reserve_step
 #print axioms Yulang.SequenceSources.enough
