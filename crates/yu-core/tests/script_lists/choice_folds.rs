@@ -512,3 +512,62 @@ z.map (\r -> r.b+1)",
         "[2, 3]",
     );
 }
+
+#[test]
+fn different_inputs_can_supply_equal_layouts_at_one_call() {
+    // ColumnApplications.reusable_iff. The type variables stay
+    // independent, even for the two calls with equal physical rows.
+    let src = r"pub f(b:bool) n m xs=
+    xs.map (\i -> if b: ({a:(i,2),b:n}) else: ({a:(i,4,5),b:m}))";
+    check_fold(
+        src,
+        "bool -> 'a -> 'b -> 'c -> list {a: (('d, int) | ('d, int, int)), b: ('a | 'b)} where 'c: Fold(item = 'd)",
+        r#"my p=f true 41 13 [1,2]
+my q=f false (41,42) (13,14) [3,4]
+my r=f false 41 "s" [5,6]
+my t=f true 41 (13,14) [7,8]
+(p.map (\r -> r.b+1),q.map (\r -> r.b.1+1),r.map (\v -> v.b),t.map (\v -> v.b))"#,
+        r#"([42, 42], [15, 15], ["s", "s"], [41, 41])"#,
+    );
+    let bad = format!(
+        r#"{src}
+my p=f false 41 "s" [1,2]
+p.map (\r -> r.b+1)"#
+    );
+    assert_eq!(
+        compile(&bad).err().expect(&bad).cause,
+        Cause::Branch(yu_core::recursive::branch::Error::Inconsistent)
+    );
+    let bad = format!(
+        r"{src}
+my p=f true (1,2) (3,4,5) [1,2]
+p.map (\r -> r.b.0)"
+    );
+    assert_eq!(
+        compile(&bad).err().expect(&bad).cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn equal_columns_can_be_supplied_by_the_item_or_a_constant() {
+    check_fold(
+        r"pub f(b:bool) n xs=
+    xs.fold [] (\a i -> a+[if b: ({a:(i,2),b:n}) else: ({a:(i,4,5),b:i})])",
+        "bool -> 'a -> 'b -> list {a: (('c, int) | ('c, int, int)), b: ('a | 'c)} where 'b: Fold(item = 'c)",
+        r"my p=f true (41,42) [(5,6),(7,8)]
+my q=f false (41,42) [(5,6),(7,8)]
+(p.map (\r -> r.b.1+1),q.map (\r -> r.b.1+1))",
+        "([43, 43], [7, 9])",
+    );
+    check_fold(
+        r"pub f(b:bool) n xs=
+    my pick i=if b: ({a:(i,2),b:n}) else: ({a:(i,4,5),b:1})
+    xs.map pick",
+        "bool -> 'a -> 'b -> list {a: (('c, int) | ('c, int, int)), b: ('a | int)} where 'b: Fold(item = 'c)",
+        r"my p=f true 41 [1,2]
+my q=f false 41 [3,4]
+(p.map (\r -> r.b+1),q.map (\r -> r.b+1))",
+        "([42, 42], [2, 2])",
+    );
+}

@@ -2,6 +2,9 @@
 //! lexical site, and specialize only its storage at each application.
 use super::*;
 
+#[cfg(test)]
+mod applications;
+
 #[derive(Clone)]
 pub(super) enum Selection {
     Solved(AnyPosition),
@@ -89,6 +92,18 @@ pub(in super::super::super::super) struct Mapper {
 }
 
 impl ItemCenter<RowShape> {
+    // A captured tuple can still be a product of values while the
+    // same tuple from a loop already occupies fixed columns. Compare
+    // the physical rows, preserving every tag of an open product.
+    fn canonical(self) -> Self {
+        if !matches!(self, Self::Fixed(_) | Self::Any)
+            && let Some(row) = self.column_shape()
+        {
+            return Self::Fixed(row);
+        }
+        self
+    }
+
     // A finite list may still hold its original products directly.
     // Keep precisely the common columns, with tags where they differ.
     pub(in super::super::super::super) fn merge_rows(&mut self, other: Self) {
@@ -167,25 +182,60 @@ impl AnyPosition {
         if !choice_in(ty) {
             return None;
         }
-        // MappedColumns.observe_map. The selected tag carries its
-        // entire alternative. Outside the tag, use the columns of the
-        // actual item or closure only for that exact input variable.
-        let layout = ItemCenter::<RowShape>::layout(ty, option, true, &|vars, b| {
-            if vars.is_empty() && b != Bound::NEVER {
-                return b.shape().map(ItemCenter::Fixed);
-            }
-            let Some(id) = layout_input(vars, b) else {
-                return Some(ItemCenter::Any);
-            };
+        // The tag carries its entire alternative. For a companion
+        // column compare the actual layouts at this application.
+        let value = |id| {
             if input == Some(id)
                 && let Some(row) = item_layout(item, shape)
             {
                 return Some(row);
             }
-            Some(sibling(id).unwrap_or(ItemCenter::Any))
+            sibling(id)
+        };
+        let layout = ItemCenter::<RowShape>::layout(ty, option, true, &|vars, b| {
+            if vars.is_empty() && b != Bound::NEVER {
+                return b.shape().map(ItemCenter::Fixed);
+            }
+            let supplied = |id| {
+                let slot = value(id)?;
+                if vars.len() > 1 || b != Bound::NEVER {
+                    return Some(slot.canonical());
+                }
+                Some(slot)
+            };
+            let chosen = specialize(vars, b, &supplied);
+            #[cfg(test)]
+            applications::record(vars, b, &supplied, chosen.as_ref());
+            Some(chosen.unwrap_or(ItemCenter::Any))
         })?;
         Rc::new(layout).position()
     }
+}
+
+// ColumnApplications.checked_iff. All suppliers must agree and be
+// known. This can succeed even when no single variable is reusable
+// across applications. It does not equate those variables in the graph.
+fn specialize(
+    vars: &[Id],
+    bound: Bound,
+    value: &impl Fn(Id) -> Option<ItemCenter<RowShape>>,
+) -> Option<ItemCenter<RowShape>> {
+    let mut chosen = if bound == Bound::NEVER {
+        None
+    } else {
+        Some(ItemCenter::Fixed(bound.shape()?))
+    };
+    for &id in vars {
+        let next = value(id)?;
+        if let Some(first) = &chosen {
+            if *first != next {
+                return None;
+            }
+        } else {
+            chosen = Some(next);
+        }
+    }
+    chosen
 }
 
 impl Origin {
