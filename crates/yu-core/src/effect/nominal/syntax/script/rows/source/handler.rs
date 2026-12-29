@@ -1523,6 +1523,7 @@ pub(super) fn solve_body(
             }
             Some(false) => {
                 g.product_error = solved.product_error;
+                g.reference_operator_error = solved.reference_operator_error;
                 g.failed_bound = solved.failed_bound;
                 g.undeclared = solved.undeclared;
                 g.selection_error = solved.selection_error;
@@ -2015,12 +2016,25 @@ pub(super) fn solve_body(
             }
             waiting |= !later.is_empty();
             pending.extend(later.into_iter().map(|(dot, _)| dot));
+            let calls = if arithmetic.is_empty() {
+                Default::default()
+            } else {
+                g.reference_operator_calls(&solved)
+            };
             for (dot, op) in arithmetic {
                 let method = g.callable(dot.result);
                 if g.select_operand(dot.result, dot.value, &solved) {
                     g.operand_sites.push(dot.node.clone());
                 }
-                let output = g.arithmetic(dot.value, method.input, op.infix(), dot.site.1)?;
+                let output = g.arithmetic_member(
+                    dot.value,
+                    method.input,
+                    op.infix(),
+                    dot.site.1,
+                    &dot.node,
+                    &solved,
+                    &calls,
+                )?;
                 g.flow(output, method.output);
                 g.include(dot.action, dot.now);
                 projected = true;

@@ -1,6 +1,8 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from measure import public_changes
+from measure import public_changes, recorded_input
 
 
 def ok(text):
@@ -30,6 +32,21 @@ class PublicChanges(unittest.TestCase):
             public_changes("file", ok("a: list …\n"), ok("a: list int\n"))
         with self.assertRaises(ValueError):
             public_changes("file", ok("x: int\n"), ok("x: …\n"))
+
+
+    def test_recorded_input_preserves_verified_path_spelling(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            corpus = root / "corpus"
+            corpus.mkdir()
+            file = corpus / "main.yu"
+            file.write_text("say 1")
+            alias = root / "alias"
+            alias.symlink_to(corpus, target_is_directory=True)
+            recorded = alias / "main.yu"
+            self.assertEqual(recorded_input(root, "main.yu", {"file": str(recorded)}), recorded)
+            with self.assertRaises(ValueError):
+                recorded_input(root, "main.yu", {"file": str(alias / "other.yu")})
 
 
 if __name__ == "__main__":

@@ -569,8 +569,8 @@ impl Driver<'_> {
 
     // None leaves the entire pattern to its existing checker. In
     // particular this path does not guess bindings for constructors,
-    // parser captures or spread patterns. The expression supplying a record
-    // default is not part of the containing arm’s binder interface.
+    // parser captures or record spreads outside structural tag payloads.
+    // A record default expression does not bind names in the arm.
     fn ordinary_choice_names(&self, pat: &Node, depth: usize, in_tag: bool) -> Option<ChoiceNames> {
         let at_arm_root = depth == CHOICE_CHECK_DEPTH;
         let depth = depth.checked_sub(1)?;
@@ -662,6 +662,13 @@ impl Driver<'_> {
             }
             K::RecordPattern => {
                 for field in head.children() {
+                    if in_tag && field.kind() == K::RecordPatternSpreadItem {
+                        // The spread matches its child against the whole record.
+                        // Its bindings share the path of the named fields.
+                        let part = one(&field, K::Pattern).ok()?;
+                        names.include(self.ordinary_choice_names(&part, depth, in_tag)?, &part);
+                        continue;
+                    }
                     let field_parts = RecordField::read(&field).ok()?;
                     if let Some(part) = field_parts.pattern {
                         names.include(self.ordinary_choice_names(&part, depth, in_tag)?, &part);

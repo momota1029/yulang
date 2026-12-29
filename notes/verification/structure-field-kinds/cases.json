@@ -1,0 +1,107 @@
+[
+  [
+    "declared-forward",
+    "struct bad 'e {v:'e,run:()->['e] int}",
+    false
+  ],
+  [
+    "declared-reverse",
+    "struct bad 'e {run:()->['e] int,v:'e}",
+    false
+  ],
+  [
+    "within-field",
+    "struct bad {v:('e -> ['e] int)}",
+    false
+  ],
+  [
+    "positional",
+    "struct bad 'e ('e, ()->['e] int)",
+    false
+  ],
+  [
+    "ordinary-list",
+    "struct bad 'e {v:list 'e,run:()->['e] int}",
+    false
+  ],
+  [
+    "ordinary-result",
+    "struct bad 'e {v:result 'e int,run:()->['e] int}",
+    false
+  ],
+  [
+    "standard-ref",
+    "struct bad 'e {v:ref 'e int,w:'e}",
+    false
+  ],
+  [
+    "higher-declared",
+    "struct bad 'f 'e {v:'f int,w:'e,run:()->['e] int}",
+    false
+  ],
+  [
+    "local-independent",
+    "struct good {v:'e -> 'e,run:()->['e] int}",
+    true
+  ],
+  [
+    "higher-local-independent",
+    "struct good 'f {v:'f int,a:'e -> 'e,run:()->['e] int}",
+    true
+  ],
+  [
+    "higher-local-constructor",
+    "struct good 'f {v:'f int,a:'r -> 'r,b:'r int -> 'r int}",
+    true
+  ],
+  [
+    "repeated-value",
+    "struct good 'e {a:'e,b:'e}",
+    true
+  ],
+  [
+    "repeated-row",
+    "struct good 'e {a:()->['e] int,b:()->['e] int}",
+    true
+  ],
+  [
+    "standard-ref-row",
+    "struct good 'e {r:ref 'e int,run:()->['e] int}",
+    true
+  ],
+  [
+    "shadowed-ref",
+    "struct ref 'a 'b {first:'a,second:'b}\nstruct good 'e {r:ref 'e int,v:'e}",
+    true
+  ],
+  [
+    "qualified-homonym",
+    "mod owner:\n    pub struct ref 'a 'b {first:'a,second:'b}\nstruct good 'e {r:owner::ref 'e int,v:'e}",
+    true
+  ],
+  [
+    "imported-homonym",
+    "mod owner:\n    pub struct ref 'a 'b {first:'a,second:'b}\nuse owner::ref as cell\nstruct good 'e {r:cell 'e int,v:'e}",
+    true
+  ],
+  [
+    "shadowed-list",
+    "struct list 'e {run:()->['e] int}\nstruct good 'e {v:list 'e,run:()->['e] int}",
+    true
+  ],
+  [
+    "ref-arrow-conflict",
+    "struct bad 'e {call:ref 'e int -> 'e}",
+    false
+  ],
+  [
+    "ref-arrow-row",
+    "struct good 'e {call:ref 'e int -> ['e] int}",
+    true
+  ],
+  [
+    "shadow-ref-arrow",
+    "struct ref 'a 'b {a:'a,b:'b}\nstruct good 'e {call:ref 'e int -> 'e}",
+    true
+  ]
+]
