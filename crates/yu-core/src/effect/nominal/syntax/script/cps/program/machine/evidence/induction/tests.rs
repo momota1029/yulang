@@ -122,3 +122,46 @@ fn a_second_effect_or_modified_reply_keeps_the_original_execution() {
         0,
     );
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn keep_the_outer_grant_and_return_through_the_inner_guards() {
+    use crate::effect::nominal::syntax::script::RunTarget;
+    for (program, answer, expected) in [
+        (STATE.to_owned(), "0\n", 19),
+        (STATE.replace("i == 0", "i < 5"), "8\n", 15),
+        (TICK.to_owned(), "25\n", 11),
+        (TICK.replace("s+1", "s-2"), "-38\n", 11),
+        (
+            STATE
+                .replace("k s, s", "k (s+2), s")
+                .replace("i-2", "i-4")
+                .replace("i == 0", "i < 3"),
+            "2\n",
+            0,
+        ),
+    ] {
+        // The surrounding clock capability narrows the permissions of
+        // the suspended action. No time value enters the assertions.
+        let source = format!("{program}\nmy stamp = std::time::clock::now()\nsay 7\n");
+        Prelude::standard()
+            .unwrap()
+            .run_selected(source.into(), None, false, true, |target| {
+                let RunTarget::Registers(p) = target else {
+                    panic!("expected register code")
+                };
+                let mut report = Report::default();
+                let mut out = vec![];
+                let mut invocation = terminal::Invocation::new(&mut out, Host::Native, &[]);
+                execute::<false>(&p.0, 128, &mut report, Some(&mut invocation)).unwrap();
+                assert_eq!(out, format!("{answer}7\n").as_bytes());
+                assert_eq!(report.grouped_steps, expected, "{program}");
+                let mut traced = vec![];
+                let mut invocation = terminal::Invocation::new(&mut traced, Host::Native, &[]);
+                execute::<true>(&p.0, 128, &mut Report::default(), Some(&mut invocation)).unwrap();
+                assert_eq!(traced, out);
+                Ok(Vec::new())
+            })
+            .unwrap();
+    }
+}

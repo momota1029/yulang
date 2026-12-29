@@ -1,5 +1,5 @@
 //! Compute the first hit of a checked integer progression. Only
-//! immediate, boundary-free responses may be summarized in this way.
+//! immediate responses with a stable handler are eligible.
 use super::*;
 use linear::{Eval, Input, Transfer};
 
@@ -152,6 +152,7 @@ struct End {
     state: i64,
     result: i64,
     serial: usize,
+    guard: Option<usize>,
 }
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
@@ -189,8 +190,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         else {
             return None;
         };
-        if i + 1 != self.marks.len()
-            || at.base + 3 != self.base
+        if at.base + 3 != self.base
             || at.calls + 1 != self.calls.len()
             || self.detached(i, at, 3) != 3
         {
@@ -202,12 +202,28 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 .iter()
                 .find(|a| a.operation == key && a.keep)?;
             let t = &self.p.transfers[self.transfer_id(arm, at, 3, 0)? as usize];
-            (!t.retained && matches!(self.p.permissions[t.grant], Permission::Glob)).then_some(t)
+            (!t.retained).then_some(t)
         };
         if self.p.ports[task.get].argument.is_some() {
             return None;
         }
-        let read_step = after_read(transfer(task.get)?)?;
+        let reader = transfer(task.get)?;
+        let read_step = after_read(reader)?;
+        let grant = |t: &Transfer| {
+            (!matches!(self.p.permissions[t.grant], Permission::Glob)).then_some(t.grant)
+        };
+        let guard = grant(reader);
+        if let Some(key) = guard {
+            // The first lookup already succeeded. A new guard must
+            // permit every operation of all the remaining iterations.
+            let allows =
+                |op| self.unrestricted(op) && self.p.permissions[key].allows(self.p.parents[op]);
+            if !allows(task.get) || task.put.is_some_and(|put| !allows(put)) {
+                return None;
+            }
+        } else if i + 1 != self.marks.len() {
+            return None;
+        }
         let slot = at.base + 2;
         let V::Small(old) = self.regs[slot] else {
             return None;
@@ -219,7 +235,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let n = counter.first(task.cmp, task.bound)?;
         let (state, result, changes) = if let Some(put) = task.put {
             let t = transfer(put)?;
-            if read_step != 0
+            if grant(t) != guard
+                || read_step != 0
                 || !matches!(
                     self.p.ports[put].argument,
                     None | Some(Shape::Number(Base::Int))
@@ -244,6 +261,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         };
         Some(End {
             handler: i,
+            guard,
             slot,
             state,
             result,
@@ -251,10 +269,60 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         })
     }
 
+    // InductionEntry.together. The two existing runs are exactly the
+    // ones transfer_value would extend on each immediate response.
+    // Check every counter before changing either side of the handler.
+    fn extend_guards(&mut self, i: usize, grant: usize, steps: usize) -> Option<()> {
+        let Permission::Only(keys) = &self.p.permissions[grant] else {
+            return None;
+        };
+        let [
+            Mark::Activate(first, outer),
+            Mark::Handler { at, .. },
+            Mark::Cross(t, inner, 1),
+        ] = self.marks.get_mut(i.checked_sub(1)?..)?
+        else {
+            return None;
+        };
+        if t.grant != grant
+            || !matches!(t.edge, Crossing::Guard(x) if x == *first)
+            || *outer != *inner
+            || (*first).checked_add(*outer)? != self.activation.checked_add(1)?
+            || self.calls[at.calls].boundaries != *inner
+            || self.calls[at.calls - 1].boundaries < *outer
+            || !keys.windows(2).all(|w| w[0] < w[1])
+        {
+            return None;
+        }
+        // Both return counts and each granted crossing count are
+        // bounded by the total. Keep the exclusive end representable.
+        let last = self.activation.checked_add(steps)?;
+        last.checked_add(1)?;
+        let total = self.boundaries.checked_add(steps.checked_mul(2)?)?;
+        *inner += steps;
+        *outer += steps;
+        self.calls[at.calls].boundaries += steps;
+        self.calls[at.calls - 1].boundaries += steps;
+        self.activation = last;
+        self.boundaries = total;
+        self.crossings += steps;
+        for &key in keys {
+            self.allowed[key as usize] += steps;
+        }
+        Some(())
+    }
+
     pub(in super::super) fn state_loop(&mut self, id: u32) -> Run<bool> {
         let Some(end) = self.single_state(id) else {
             return Ok(false);
         };
+        if let Some(grant) = end.guard
+            && self
+                .extend_guards(end.handler, grant, end.serial - self.serial)
+                .is_none()
+        {
+            return Ok(false);
+        }
         let Mark::Handler { installation, .. } = &mut self.marks[end.handler] else {
             return Err(Invalid);
         };
