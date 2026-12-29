@@ -7,6 +7,7 @@ use native::Function as Code;
 
 pub(super) mod lists;
 mod lower;
+mod range;
 
 const MAX_ARGS: usize = 8;
 const WARMUP: usize = 128;
@@ -16,7 +17,7 @@ const HEADER: usize = MAX_ARGS + 1;
 const FRAMES: usize = 256;
 
 #[derive(Default)]
-pub(in super::super) struct Cache(Vec<Site>, Vec<i64>);
+pub(in super::super) struct Cache(Vec<Site>, Vec<i64>, range::Sites);
 
 impl Cache {
     fn site(&mut self, p: &Program, id: u32, args: &[Word]) -> Option<usize> {

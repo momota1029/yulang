@@ -9,14 +9,14 @@ impl Kind {
     }
 }
 
-pub(super) struct Values {
+pub(in super::super) struct Values {
     pub(super) slots: [Option<Reg>; 256],
     pub(super) columns: SmallVec<[Reg; 4]>,
     pub(super) at_exit: bool,
 }
 
 impl Values {
-    pub(super) fn new(code: &Kernel) -> Self {
+    pub(in super::super) fn new(code: &Kernel) -> Self {
         // No comparison or arithmetic operation can observe a NaN's
         // sign or payload. If every real result comes from arithmetic,
         // canonicalize once at the store. A branch or carried field
@@ -31,7 +31,12 @@ impl Values {
         }
     }
 
-    pub(super) fn result(&self, f: &mut FunctionBuilder, code: &Kernel, id: Slot) -> Option<Reg> {
+    pub(in super::super) fn result(
+        &self,
+        f: &mut FunctionBuilder,
+        code: &Kernel,
+        id: Slot,
+    ) -> Option<Reg> {
         let v = self.slots[id as usize]?;
         Some(
             if self.at_exit && code.nodes[id as usize].kind == Kind::Real {
@@ -47,14 +52,14 @@ impl Values {
 // outer header, then only the remaining operations per element.
 // Every input has already been defined in a dominating block.
 #[derive(Clone, Copy)]
-pub(super) enum Phase {
+pub(in super::super) enum Phase {
     Entry(Reg),
     Row(Reg),
     Element { header: Block, item: Reg },
 }
 
 impl Phase {
-    pub(super) fn emit(
+    pub(in super::super) fn emit(
         self,
         f: &mut FunctionBuilder,
         fail: Block,

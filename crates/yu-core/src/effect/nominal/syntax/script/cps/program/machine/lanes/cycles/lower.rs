@@ -11,6 +11,8 @@ use cranelift_jit::JITModule;
 use cranelift_module::{FuncId, Linkage, Module};
 use native::emit;
 mod calls;
+mod range;
+pub(super) use range::reduce;
 mod stack;
 use stack::Stack;
 
