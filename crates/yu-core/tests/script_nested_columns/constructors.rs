@@ -124,3 +124,86 @@ fn projected_pattern_errors_precede_optimization_of_an_empty_input() {
         );
     }
 }
+
+#[test]
+fn computed_empty_views_share_one_element_type_after_aliasing() {
+    let src = "struct B{x:int}
+my f x=[]
+my v=f 0
+my first:list B=v
+my again:list B=v+[B {x:7}]
+(first,again)";
+    assert_eq!(run(src), ["([], [B { x: 7 }])"]);
+    let src = "my f x=[]
+my w=f 0
+my v=w
+my a:list (opt (int,int))=v+[just (7,9)]
+my b:list (opt (int,int))=[just (8,10)]+w
+my c:list (opt (int,int))=[..v,just (1,2)]
+(a,b,c)";
+    assert_eq!(
+        run(src),
+        ["([opt::just (7, 9)], [opt::just (8, 10)], [opt::just (1, 2)])"]
+    );
+    let lib = Prelude::standard().unwrap();
+    for bad in [
+        "my f x=[]
+my v=f 0
+my a:list (opt (int,int))=v+[just (7,9)]
+my b:list (opt (int,bool))=[just (8,true)]+v
+(a,b)",
+        "my f x=[]
+my v=f 0
+my a:list int=v
+my b:list (opt int)=[just 7]+v
+(a,b)",
+        "struct B{x:int}
+struct C{x:int}
+my f x=[]
+my v=f 0
+my first:list B=v
+my again:list C=v+[C {x:7}]
+(first,again)",
+    ] {
+        let error = lib.compile_script(bad.into()).err().expect(bad);
+        assert!(
+            matches!(
+                error.cause,
+                Cause::InconsistentTypes
+                    | Cause::Branch(yu_core::recursive::branch::Error::Inconsistent)
+            ),
+            "{bad}: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn an_empty_branch_preserves_the_constructor_owner_of_the_join() {
+    let src = "enum B=red int | blue
+my f x=[]
+my v=f 0
+my a:list B=if true: v else: [B::red 7]
+my b:list B=if false: v else: [B::red 7]
+(a,b)";
+    assert_eq!(run(src), ["([], [B::red 7])"]);
+    let bad = "enum B=red int | blue
+enum C=red int | blue
+my f x=[]
+my v=f 0
+my a:list B=if true: v else: [B::red 7]
+my b:list C=if false: v else: [C::red 7]
+(a,b)";
+    let error = Prelude::standard()
+        .unwrap()
+        .compile_script(bad.into())
+        .err()
+        .expect(bad);
+    assert!(
+        matches!(
+            error.cause,
+            Cause::InconsistentTypes
+                | Cause::Branch(yu_core::recursive::branch::Error::Inconsistent)
+        ),
+        "{bad}: {error:?}"
+    );
+}
