@@ -505,6 +505,30 @@ fn nested_value_names_follow_resolved_and_visible_arguments() {
 }
 
 #[test]
+fn nominal_sequence_arguments_keep_the_alias_declaration_scope() {
+    let child = "pub struct box 'a {v:'a}\npub type items=array int\n";
+    for (import, annotation, constructor) in [
+        ("mod s;", "s::box (s::items)", "s::box"),
+        (
+            "use mod s::{box as cell, items as data}",
+            "cell data",
+            "cell",
+        ),
+    ] {
+        let source = format!(
+            "{import}\nmy a:array int=[7]\nour f(x:{annotation})=x.v\nsay:f({constructor} {{v:a}})"
+        );
+        prints(&source, Some(child), "[7]\n");
+        refused(&source.replace("a:array int", "a:list int"), Some(child));
+        prints(
+            &source.replace("a:array int", "a:list int"),
+            Some(&child.replace("items=array int", "items=list int")),
+            "[7]\n",
+        );
+    }
+}
+
+#[test]
 fn direct_value_arguments_share_callable_kind_witnesses() {
     for (name, args, earlier, later) in [
         ("box", "x:box 'e,y:()->['e] int", "Type", "Row"),

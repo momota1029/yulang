@@ -325,7 +325,7 @@ impl Source<'_, '_> {
         let [field] = path else {
             return None;
         };
-        let closed = self.d.attached.closed_structure(ty, self.d.link)?;
+        let closed = self.d.closed_structure_annotation(ty)?;
         if closed.layout.positional
             || !self
                 .d

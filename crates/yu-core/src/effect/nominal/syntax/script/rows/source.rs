@@ -1307,7 +1307,7 @@ fn annotate_scoped(
         }
         g.bind_list(id, center, input);
         g.set_container(id, ty);
-    } else if let Some(closed) = d.attached.closed_structure(ty, d.link) {
+    } else if let Some(closed) = d.closed_structure_annotation(ty) {
         if !closed.layout.positional
             && closed.args.iter().any(|a| {
                 matches!(
@@ -1342,6 +1342,11 @@ fn annotate_scoped(
                     let bound = Bound::scalar(base);
                     g.annotate(value, bound);
                     g.demand_site(d, value, bound, &argument, OriginKind::TypeAnnotation);
+                    value
+                }
+                attached::StructureArgument::Sequence(argument) => {
+                    let value = g.port();
+                    annotate_scoped(d, g, value, &argument, site.component(), variables)?;
                     value
                 }
             };

@@ -1467,7 +1467,7 @@ impl Driver<'_> {
         {
             return self.check_record_parameters(id, arg, ty, site);
         }
-        if let Some(closed) = self.attached.closed_structure(ty, self.link) {
+        if let Some(closed) = self.closed_structure_annotation(ty) {
             if !header
                 && closed
                     .args
@@ -1677,7 +1677,22 @@ impl Driver<'_> {
             if matches!(v, Data::Never(_)) {
                 continue;
             }
-            let attached::StructureArgument::Fixed(ty, bound) = &closed.args[*i] else {
+            let argument = &closed.args[*i];
+            if let attached::StructureArgument::Sequence(ty) = argument {
+                let mut checked = self.expect_in(v.clone(), ty, site, false)?;
+                if identifier(ty).as_deref() != Ok("array")
+                    && matches!(checked, Data::Sequence(_) | Data::Columns(_))
+                {
+                    // Like a structural record's ListView column, the
+                    // declared list view has its own register. The
+                    // original source array keeps its array capability.
+                    checked = self.snapshot(&checked, site)?;
+                    self.arrays.retain_list_view(&checked);
+                }
+                Rc::make_mut(&mut fields).insert(field.clone(), checked);
+                continue;
+            }
+            let attached::StructureArgument::Fixed(ty, bound) = argument else {
                 // The signature graph relates open columns across the whole header.
                 // No runtime conversion was requested for this represented field.
                 continue;
@@ -1744,7 +1759,7 @@ impl Driver<'_> {
         if let Some(base) = self.reference_result_annotation(ty) {
             return self.expect_reference(arg, ty, base, site);
         }
-        if let Some(closed) = self.attached.closed_structure(ty, self.link) {
+        if let Some(closed) = self.closed_structure_annotation(ty) {
             if !header
                 && closed
                     .args

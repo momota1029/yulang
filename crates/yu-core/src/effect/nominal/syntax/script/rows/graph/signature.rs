@@ -60,7 +60,7 @@ impl Graph {
                         if d.annotation_list_argument(&ty).is_err()
                             && d.option_column_argument(&ty).is_none()
                             && d.open_structure(&ty).is_none()
-                            && d.attached.closed_structure(&ty, d.link).is_none()
+                            && d.closed_structure_annotation(&ty).is_none()
                             && d.attached.aliases.applied_at(&ty).is_none()
                         {
                             return None;
