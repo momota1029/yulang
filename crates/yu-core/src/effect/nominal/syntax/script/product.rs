@@ -1283,6 +1283,9 @@ impl Driver<'_> {
         if matches!(arg, Data::Never(_)) {
             return Ok(arg);
         }
+        if self.decisions.binding_arrows.contains(ty) {
+            return self.bind_checked_arrow(arg, ty, site);
+        }
         // Reuse only the resolved target. The current value and boundary
         // still decide membership, conversions and diagnostics.
         let simple = matches!(
@@ -1659,6 +1662,9 @@ impl Driver<'_> {
         site: &Node,
         header: bool,
     ) -> Check<Data> {
+        if self.decisions.binding_arrows.contains(ty) {
+            return self.bind_checked_arrow(arg, ty, site);
+        }
         if matches!(arg, Data::Never(_))
             || identifier_text(ty).as_deref() == Ok("_")
             || self.types_at(ty).top_annotation(ty)

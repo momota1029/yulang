@@ -358,7 +358,7 @@ pub(super) struct Graph {
     cell_role_inputs: Option<Box<PortSet>>,
     pub top_lists: Vec<(Node, AnyPosition)>,
     pub top_cells: Vec<(Node, Rc<ItemCenter>)>,
-    pub binding_arrows: Vec<Node>,
+    pub binding_arrows: Vec<(Node, Id)>,
     pub binding_arrow_rows: Vec<(Id, Node, Permission)>,
     pub float_cells: rustc_hash::FxHashMap<Node, bool>,
     pub column_plans: Vec<(Node, ColumnPlan)>,
@@ -1864,7 +1864,12 @@ impl Graph {
                 .chain(self.variants.keys())
                 .any(|&i| bounded(&self.ports[i]))
         {
-            return (self.product_demands(Some(incoming)).conflict()
+            // A further curried stage cannot fit a written terminal
+            // scalar. An explicit any has no scalar upper bound.
+            return (self.binding_arrows.iter().any(|&(_, result)| {
+                let port = &self.ports[result];
+                port.upper.is_some() && port.arrow.is_some()
+            }) || self.product_demands(Some(incoming)).conflict()
                 || self.collection_conflict(shapes, Some(&expanded)))
             .then_some(false);
         }

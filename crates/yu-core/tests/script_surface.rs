@@ -541,6 +541,91 @@ fn directly_tagged_scalar_annotations_check_dormant_arms() {
 }
 
 #[test]
+fn returned_arrows_check_each_input_and_widen_only_the_terminal_result() {
+    for make in [
+        r"my make (n:int): int -> int -> float = \x y -> n+x+y",
+        r"my make (n:int): ((int) -> ((int) -> (float))) = \x -> \y -> n+x+y",
+        r"my add n x y = n+x+y
+my make (n:int): int -> int -> float = add n",
+        r"my make: int -> int -> int -> float = \n x y -> n+x+y",
+    ] {
+        let src = format!("{make}\nmy h=make 2\nmy i=h 3\n(h 4 5,i 4,i 7)");
+        assert_eq!(run(&src).0, ["(11.0, 9.0, 12.0)"]);
+    }
+    let src = r"pub split_reader levels (xs:list float): int -> float -> float =
+    if levels == 0:
+        \k t -> xs[k]+t
+    else:
+        my lower = split_reader (levels-1) xs
+        \k t -> lower k t
+my read = split_reader 2 [7.0]
+read 0 2.0";
+    assert_eq!(run(src).0, ["9.0"]);
+    for gap in ["", " "] {
+        let decl = format!("split_reader{gap}(levels:int,xs:list float)");
+        let recursive = format!("split_reader{gap}(levels-1,xs)");
+        let call = format!("split_reader{gap}(2,[7.0])");
+        let adapted = src
+            .replace("split_reader levels (xs:list float)", &decl)
+            .replace("split_reader (levels-1) xs", &recursive)
+            .replace("split_reader 2 [7.0]", &call);
+        assert_eq!(run(&adapted).0, ["9.0"]);
+    }
+}
+
+#[test]
+fn returned_arrow_rows_are_latent_at_their_own_stage() {
+    let src = r"pub make (n:int): [out] int -> [out] int -> [] float =
+    say n
+    \x -> {say x; \y -> x+y}
+my h=make 2
+say 11
+my g=h 3
+say 12
+say: g 4";
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert!(
+        types.contains(&(
+            "make".into(),
+            Some("int -> [out] int -> [out] int -> float".into())
+        )),
+        "{types:?}"
+    );
+    assert_eq!(run(src).1, "2\n11\n3\n12\n7.0\n");
+    for source in [
+        r"my make (n:int): int -> int -> int = \x y -> n
+make 2 3 false",
+        r"my make (n:int): int -> int -> int = \x (y:str) -> n
+1",
+        r"my make (n:int): [] int -> [out] int -> int = {say n; \x y -> n}
+1",
+        r"my make (n:int): int -> [] int -> [out] int = \x -> {say n; \y -> n}
+1",
+        r"my make (n:int): int -> [out] int -> [] int = \x y -> {say n; n}
+1",
+        r"my make (n:int): int -> int -> float = \x y -> y
+my g: int -> int = make 2 3
+1",
+    ] {
+        let e = compile(source).err().expect(source);
+        assert_eq!(e.cause, Cause::InconsistentTypes, "{source}: {e:?}");
+    }
+    let src = r"my make (n:int): int -> (int -> missing_type) = \x y -> n
+1";
+    let e = compile(src).err().expect(src);
+    assert_eq!(e.cause, Cause::Unknown("missing_type".into()));
+    assert_eq!(src[e.range].trim(), "missing_type");
+
+    // A deferred component still owes the result annotation a decision.
+    let src = r"my make (n:int): int -> int -> int = {my ignored=(case 'go 0: _ -> 0); \x y -> true}
+1";
+    assert!(compile(src).is_err());
+}
+
+#[test]
 fn grouped_stored_arrows_preserve_the_declared_view_and_rows() {
     let source = include_str!("fixtures/grouped-stored-arrow.yu");
     let ordinary = include_str!("fixtures/stored-arrow.yu");

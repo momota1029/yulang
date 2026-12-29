@@ -259,12 +259,27 @@ impl Driver<'_> {
                         binding.kind() == K::BindingStatement
                             && binding.children().any(|part| part.kind() == K::BindingBody)
                     }) && let Ok(pattern) = one(header, K::Pattern)
-                        && let Some(ty) = named_value_annotation(&pattern)
-                        && let Some(checked) = self.stored_arrow(&ty)
                     {
-                        checked.map_err(|e| self.locate(&ty, e))?;
-                        if !self.decisions.binding_arrows.contains(&ty) {
-                            return Err(self.locate(&ty, unsupported(&ty)));
+                        // An unused function can have a written callable
+                        // result even if its enclosing graph was deferred.
+                        let annotation = if let Some(ty) = named_value_annotation(&pattern) {
+                            self.stored_arrow(&ty).map(|check| (ty, check))
+                        } else if pattern.children().any(|p| {
+                            matches!(p.kind(), K::PatternCallTail | K::PatternMlApplicationTail)
+                        }) && let Some(tail) = pattern
+                            .last_child()
+                            .filter(|n| n.kind() == K::PatternTypeAnnotation)
+                            && let Ok(ty) = one(&tail, K::TypeExpression)
+                        {
+                            self.returned_arrow(&ty).map(|check| (ty, check))
+                        } else {
+                            None
+                        };
+                        if let Some((ty, checked)) = annotation {
+                            checked.map_err(|e| self.locate(&ty, e))?;
+                            if !self.decisions.binding_arrows.contains(&ty) {
+                                return Err(self.locate(&ty, unsupported(&ty)));
+                            }
                         }
                     }
                     walk.skip_subtree();

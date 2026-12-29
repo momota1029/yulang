@@ -707,6 +707,19 @@ enum Last {
     Operation(Key),
 }
 
+// The terminal endpoint and every input have their own annotation site.
+// The row following each arrow limits just that application.
+pub(super) struct StoredArrow {
+    pub stages: Vec<StoredStage>,
+    pub output: (Node, Payload),
+}
+
+pub(super) struct StoredStage {
+    pub ty: Node,
+    pub input: (Node, Payload),
+    pub limit: Option<(Node, Permission)>,
+}
+
 pub(super) struct Callback {
     pub input: Option<Payload>,
     pub output: Option<Payload>,
