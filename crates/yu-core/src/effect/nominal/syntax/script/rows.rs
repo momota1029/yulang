@@ -1434,7 +1434,29 @@ impl Instance<'_> {
                         && (matches!(&**item, Ty::List(..))
                             || matches!(&**item, Ty::Enum(h, _) if h.list_input_payload())
                             || matches!(&**item, Ty::Product(fields, layout) if product::tuple(fields) || layout.input));
-                    let id = self.open(g, item, !structured_input);
+                    // SequenceScheme.append_iff. Even if the result is
+                    // discarded, each new row must fit the caller's
+                    // invariant center. Reopen the construction edges
+                    // before the first occurrence populates the cache.
+                    let id = if !pos
+                        && matches!(kind, ListHead::Known(_, ItemOrigin::Construction))
+                        && let Ty::Union(parts) = item.as_ref()
+                        && parts
+                            .iter()
+                            .any(|p| matches!(p, Ty::Output(vars, _) if vars.contains(i)))
+                        && parts
+                            .iter()
+                            .any(|p| matches!(p, Ty::Product(fields, _) if !product::tuple(fields)))
+                    {
+                        let id = g.literal_center();
+                        for part in parts {
+                            let from = self.open(g, part, true);
+                            g.flow(from, id);
+                        }
+                        id
+                    } else {
+                        self.open(g, item, !structured_input)
+                    };
                     // A write can contribute a product directly or through
                     // a second input. Settle the destination's any slots
                     // before aligning its fields with either alternative.

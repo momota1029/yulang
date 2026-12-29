@@ -350,3 +350,50 @@ fn selected_options_keep_their_payload_through_nested_products_and_new_arrays() 
         );
     }
 }
+
+#[test]
+fn reopening_an_append_keeps_the_parameter_and_each_constructed_row() {
+    let lib = Prelude::standard().unwrap();
+    let add = "pub add xs x=xs+[{k:x,m:1}]";
+    let src = format!("{add}\nmy a:list {{k:int,m:int}}=[{{k:3,m:2}}]\nadd a 5");
+    let (_, types) = lib.inspect_script(src.clone().into()).unwrap();
+    let ty = "list ('a | {k: 'b, m: int}) -> 'b -> list ('a | {k: 'b, m: int})";
+    assert_eq!(types, [("add".into(), Some(ty.into()))]);
+    assert_eq!(run(&src).0, ["[{k: 3, m: 2}, {k: 5, m: 1}]"]);
+
+    let fixed = format!("{add}\nmy a:list int=[1]\nadd a 5");
+    assert_eq!(
+        compile(&fixed).err().expect(&fixed).cause,
+        Cause::InconsistentTypes
+    );
+
+    // SequenceScheme.append_iff also applies when the result is unused.
+    let dropped = r#"pub add xs x=
+    my ignored=xs+[{k:x,m:1}]
+    7
+my a:list {k:int,m:int}=[{k:3,m:2}]
+add a "bad""#;
+    assert_eq!(
+        compile(dropped).err().expect(dropped).cause,
+        Cause::Branch(yu_core::recursive::branch::Error::Inconsistent)
+    );
+}
+
+#[test]
+fn an_open_record_append_cannot_change_an_established_field_arity() {
+    let f = "pub f(b:bool) xs=xs+[if b: ({a:(1,2),n:1}) else: ({a:(3,4,5),n:7})]";
+    for head in ["list", "array"] {
+        let bad = format!("{f}\nmy a:{head} {{a:(int,int),n:int}}=[{{a:(1,2),n:2}}]\nf false a");
+        assert_eq!(
+            compile(&bad).err().expect(&bad).cause,
+            Cause::Branch(yu_core::recursive::branch::Error::Inconsistent),
+            "{bad}"
+        );
+    }
+    let fresh = format!(
+        r"{f}
+my z=f false [{{a:(8,9),n:4}}]
+z.map (\r -> r.n+1)"
+    );
+    assert_eq!(run(&fresh).0, ["[5, 8]"]);
+}

@@ -326,8 +326,9 @@ impl Source<'_, '_> {
                     scope.template(scheme, bindings::values::value_prefix(&f.params));
                 template.lambda_value = !f.params.is_empty();
                 let port = template.capture_port(self.g);
-                if let [Param::Pattern { node, .. }] = f.params.as_slice() {
-                    self.g.captured_reply(node, port, env, f.lexical_names());
+                if let Some(Param::Pattern { node, .. }) = f.params.first() {
+                    self.g
+                        .captured_columns(node, port, f.params.len(), env, f.lexical_names());
                 }
                 self.g.locals.insert(port, Rc::new(template));
                 env.insert(name.clone(), port);

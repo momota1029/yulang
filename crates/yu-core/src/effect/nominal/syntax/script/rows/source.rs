@@ -2220,14 +2220,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     let port = template.capture_port(s.g);
                     if let Some(node) = &bare
                         && node.kind() == K::LambdaExpression
-                        && lambda::parameters(node).count() == 1
+                        && let arity @ (1 | 2) = lambda::parameters(node).count()
                     {
                         let refs = s.d.lambda_references.get(s.d.link, node);
                         let names = refs
                             .iter()
                             .filter(|t| bindings::local_name(t))
                             .map(|t| t.text());
-                        s.g.captured_reply(node, port, s.params, names);
+                        s.g.captured_columns(node, port, arity, s.params, names);
                     }
                     port
                 } else {

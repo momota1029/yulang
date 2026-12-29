@@ -730,3 +730,30 @@ f false x y [1]"#
         );
     }
 }
+
+#[test]
+fn the_step_closure_supplies_a_list_field_next_to_a_tuple_choice() {
+    let step = "acc + [if b: ({a:(i,2),b:[n]}) else: ({a:(i,4,5),b:[n]})]";
+    for body in [
+        format!(r"xs.fold ys (\acc i -> {step})"),
+        format!("my step acc i={step}\n    xs.fold ys step"),
+        format!("my step=(\\acc i -> {step})\n    xs.fold ys step"),
+    ] {
+        let src = format!("pub f(b:bool) n ys xs=\n    {body}");
+        let calls = format!("{src}\nmy p=f true 41 [] [1,2]\nmy q=f false 13 [] [3,4]");
+        let good = format!(
+            r"{calls}
+(p.map (\r -> r.b[0]+1),q.map (\r -> r.b[0]+1))"
+        );
+        assert_eq!(run(&good).0, ["([42, 42], [14, 14])"], "{good}");
+        let bad = format!(
+            r"{calls}
+q.map (\r -> r.a.0)"
+        );
+        assert_eq!(
+            compile(&bad).err().expect(&bad).cause,
+            Cause::InconsistentTypes,
+            "{bad}"
+        );
+    }
+}
