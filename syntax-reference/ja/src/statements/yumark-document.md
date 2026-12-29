@@ -335,6 +335,11 @@ TeX出力ではそれぞれ `\needspace` と `\Needspace` に対応し、`fill=t
 AMS 論文の設定を保つ。指定を省いた場合は `"auto"` で、従来のフォント選択を使う。
 TeX への書き出しでは指定したエンジンを先頭のコメントに記録し、DVI を dvipdfmx で PDF にする。
 
+`amsart(mathtools=true, manuscript::get())` は、`underbrace` と `overbrace`
+の波括弧と式の間を 0.7ex、外側を 0.5ex にする。省略時は両方とも 3pt。
+指定した場合は、TeX に書き出すときにも `mathtools` を読み込む。
+大きさを指定する括弧は、例えば `$ big(paren.l) x+y big(paren.r) $` と書く。
+
 `std::mark::ams::math` の `pmod`、`pod`、`modulo` は、それぞれ
 `\pmod`、`\pod`、`\mod` に対応する。`$ a equiv b pmod(p^2) $` のように書く。
 `brack(n,k)_q` は角括弧の二項係数を表し、TeX には `\genfrac{[}{]}{0pt}{}{n}{k}` と添字を書き出す。

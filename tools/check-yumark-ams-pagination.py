@@ -864,6 +864,45 @@ def check_accent_styles(root, yulang, size, lmodern):
             raise ValueError(f"Missing \\{command} in returned article")
 
 
+def check_fixed_fences(root, yulang, size, lmodern, mathtools):
+    # Compare the visible glyph and the height of the invisible strut.
+    # A blank line before a display would change the display skips.
+    tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
+    if lmodern:
+        tex += "\\usepackage[T1]{fontenc}\\usepackage{lmodern}\n"
+    if mathtools:
+        tex += "\\usepackage{mathtools}\n"
+    tex += "\\begin{document}\n"
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::math::*
+amsart(size=SIZE, lmodern=LM, mathtools=MT, manuscript::get())
+
+...
+
+""".replace("SIZE", str(size)).replace("LM", str(lmodern).lower()).replace("MT", str(mathtools).lower())
+    for cmd in ("big", "Big", "bigg", "Bigg"):
+        tex += (rf"Fix $\{cmd}l(a+b\{cmd}r)$ for the next step." + "\n"
+                rf"\[ \{cmd}l(x+y\{cmd}r) \]" + "\n")
+        yu += (f"Fix $ {cmd}(paren.l) a+b {cmd}(paren.r) $ for the next step.\n\n"
+               f"$$ {cmd}(paren.l) x+y {cmd}(paren.r) $$\n\n")
+    tex += (r"Let us group the terms in pairs." + "\n"
+            r"\[\underbrace{\bigl(x+y\bigr)}_{n}\]" + "\n"
+            r"Write a second pair above." + "\n"
+            r"\[\overbrace{x+y}^{n}\]" + "\n"
+            r"Let the next pair follow." + "\n"
+            r"\end{document}" + "\n")
+    yu += ("Let us group the terms in pairs.\n\n"
+           "$$ underbrace(big(paren.l) x+y big(paren.r),text=n) $$\n\n"
+           "Write a second pair above.\n\n"
+           "$$ overbrace(x+y,text=n) $$\n\n"
+           "Let the next pair follow.\n")
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 152)
+    if mathtools != ("mathtools" in returned):
+        raise ValueError("Changed the brace spacing on export")
+
+
 def check_congruences(root, yulang, size=10):
     tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
     tex += "\\begin{document}\n"
@@ -2258,6 +2297,9 @@ if __name__ == "__main__":
             for lmodern in (False, True):
                 with tempfile.TemporaryDirectory() as tmp:
                     check_accent_styles(Path(tmp), Path(path).resolve(), size, lmodern)
+        for size, lm, mt in [(8, False, True), (10, False, False), (11, True, True), (12, True, True)]:
+            with tempfile.TemporaryDirectory() as tmp:
+                check_fixed_fences(Path(tmp), Path(path).resolve(), size, lm, mt)
         for case in (check_starred_labels, check_appendix_contents, check_numeric_bibliography,
                      check_tjm, check_address,
                      check_paragraph_table, check_congruences, check_vertical_displays,

@@ -19,6 +19,7 @@ pub(super) struct Structure {
 pub(super) struct Ams {
     options: Vec<String>,
     pub(super) japanese: Option<yu_core::typeset::pdf::mixed::book::ArticleJapanese>,
+    pub(super) mathtools: bool,
     pub(super) size: u8,
     margin: f64,
     leading: f64,
@@ -84,6 +85,10 @@ impl Ams {
             }
             _ => (None, options),
         };
+        let (mathtools, options) = match options {
+            ["mathtools", rest @ ..] => (true, rest),
+            _ => (false, options),
+        };
         let (lmodern, field) = match options {
             [] => (false, None),
             ["lmodern"] => (true, None),
@@ -145,6 +150,7 @@ impl Ams {
         Ok(Self {
             options,
             japanese,
+            mathtools,
             size,
             margin,
             leading,
@@ -189,7 +195,8 @@ impl Ams {
         if !fonts.is_empty() {
             writeln!(out, "{fonts}").unwrap();
         } else if self.lmodern && engine != "xelatex" {
-            out.push_str("\\usepackage{lmodern}\n");
+            // The native Latin Modern bank uses EC (T1) metrics.
+            out.push_str("\\usepackage[T1]{fontenc}\n\\usepackage{lmodern}\n");
         }
         if self.japanese.is_some() {
             out.push_str("\\usepackage[haranoaji,noalphabet]{pxchfon}\n");

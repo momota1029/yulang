@@ -149,7 +149,7 @@ my data = if web or builtin::length args < 2: [] else: case args:
             else: values
     _ -> []
 // Resolve offsets once, independent of how many formulas use the same face.
-struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,tex:bool,alphabet:str,inline_js:bool}
+struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,tex:bool,alphabet:str,inline_js:bool,mathtools:bool}
 my offsets(i: int) = {
     if i == builtin::length data: []
     else:
@@ -161,7 +161,7 @@ my offsets(i: int) = {
 my starts = offsets 0
 my measured_face(slot: int, body: int, roman: int, pt: int, design: int, tex: bool, alphabet: str) = {
     if slot < 0 or not (slot < builtin::length starts): builtin::abort "unknown math font"
-    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt,design:design,tex:tex,alphabet:alphabet,inline_js:false}
+    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt,design:design,tex:tex,alphabet:alphabet,inline_js:false,mathtools:false}
 }
 my math_face(slot: int, body: int, roman: int, pt: int, tex: bool) = measured_face slot body roman pt pt tex ""
 my face slot = math_face slot 0 0 standard.size false
@@ -1453,12 +1453,20 @@ my overprint(p: frame, size, a: box, b: box) =
 // fontmath.ltx uses four cmex brace tips, a 3pt kern on each side of
 // the mark, and a math operator with limits for the optional note.
 my tex_brace(f: metrics, size, a: box, mark: str) =
-    my width = maximum a.width (scaled size 1800)
-    my b = wide f size mark width
-    my gap = physical f 3000
-    my height = scaled size 120 + 2*gap
+    // mathtools replaces the two 3pt kerns with .7ex next to the
+    // expression and .5ex outside the brace (symbol font dimension 5).
+    // Each half consists of two tips. cmex7 has wider tips and
+    // cmex7..9 are taller than cmex10 at the same scale.
+    my design = extension_index f size
+    my em = extension_em f size
+    my width = maximum a.width (scaled em (if design == 0: 1927 else: 1800))
+    my b = wide f em mark width
+    my gap = if f.mathtools: 301 else: physical f 3000
+    my outer = if f.mathtools: 216 else: gap
+    my rule = scaled em [146,135,127,120][design]
+    my height = rule + gap + outer
     my above = mark == "⏞"
-    my y = if above: 0-a.up-half(height+b.up-b.down) else: a.down+half(height+b.up-b.down)
+    my y = if above: 0-a.up-gap-half(rule+b.up-b.down) else: a.down+gap+half(rule+b.up-b.down)
     my id = pair(a.id, half(width-a.width), 0, b.id, half(width-b.width), y)
     box {id:id,width:width,up:if above: a.up+height else: a.up,down:if above: a.down else: a.down+height,slot:(-1)}
 my finish_annotation(f: metrics, p: frame, size, a: box, b: box) = {
@@ -1831,6 +1839,20 @@ my delimiter_size(tag: str) = case tag:
     "mo minsize='2.4em' maxsize='2.4em'" -> 2400
     "mo minsize='3em' maxsize='3em'" -> 3000
     _ -> 0
+// amsmath measures a text-style \left ... \right. around a vcenter.
+// The strut also contributes to the final height if the chosen glyph
+// is shorter. In Latin Modern the extension font stays at 10pt.
+my fixed_delimiter(f: metrics, level, text, target: int) =
+    if f.tex and is_ams f.alphabet:
+        my axis = metric f 1000 0
+        my above = half target + axis
+        my below = half target - axis
+        my need = maximum (scaled target 901) (target - physical f 5000)
+        my b = fence_box f 1000 text need axis true
+        box {id:b.id,width:b.width,up:maximum above b.up,down:maximum below b.down,slot:(-1)}
+    else:
+        my size = em_at f level
+        fence_box f size text (scaled size (target-10)) (metric f size 0) true
 // A numeric subscript in a literal equation tag is one script, including
 // its trailing space. It may occur before the first ordinary character.
 my reference_digit(c: str) =
@@ -2021,8 +2043,7 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
             my b = token f level "mo" text
             frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
         else if fixed > 0:
-            my size = em_at f level
-            my b = fence_box f size text (scaled size (fixed-10)) (metric f size 0) true
+            my b = fixed_delimiter f level text fixed
             frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"fixed",cols:0,rows:0}
         else if tag == "link" or tag == "link-page":
             my b = caption_reference f level text (tag == "link-page")
@@ -2594,16 +2615,17 @@ my bind_references(source: str, refs: list str) =
                 my shown = ((escaped.join "&lt;").split ">").join "&gt;"
                 &out = $out + "<mtext data-number='" + kind + "'>" + name + "\t" + shown + "</mtext>" + after
         $out
-my compose_math(a: [math_job] _, refs: list str) = catch a:
+my compose_math(a: [math_job] _, refs: list str, mathtools: bool) = catch a:
     math_job::shape (slot,offset,body,roman,pt,level,raw,wrap,height,tex,design,alphabet), k ->
         my source = bind_references raw refs
         // jsclasses switches to narrow baselines in everydisplay.
         // Preserve the outer context when an array changes its cell style.
         my inline_js = tex and alphabet == "" and not (level == 0)
-        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,tex:tex,alphabet:alphabet,inline_js:inline_js}
+        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,tex:tex,alphabet:alphabet,inline_js:inline_js,mathtools:mathtools}
         my mode = if tex: if wrap: 3 else: 2 else: if wrap: 1 else: 0
         my first = drawing::cursor()
-        my key = ([first.show,slot.show,offset.show,body.show,roman.show,pt.show,level.show,height.show,mode.show,design.show,alphabet.len.show,alphabet,source]).join " "
+        my family = if mathtools: alphabet+"+mathtools" else: alphabet
+        my key = ([first.show,slot.show,offset.show,body.show,roman.show,pt.show,level.show,height.show,mode.show,design.show,family.len.show,family,source]).join " "
         my saved = print_job::recall key
         my result = if saved == "":
             my (b,parts) = math_parts(f, level, math {mathml:source,}, wrap, height)
@@ -2616,7 +2638,7 @@ my compose_math(a: [math_job] _, refs: list str) = catch a:
                     drawing::advance number(after)
                     (number id,number w,number u,number d,number g,parts)
                 _ -> builtin::abort "invalid formula replay"
-        compose_math(k result, refs)
+        compose_math(k result, refs, mathtools)
     v -> v
 my request_math(f: metrics, level, source, wrap, height) = {
     my (id,w,u,d,slot,parts) = math_job::shape (f.slot,f.offset,f.body,f.roman,f.pt,level,source,wrap,height,f.tex,f.design,f.alphabet)
@@ -5055,12 +5077,13 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
         latex_rows doc "" base.size line
     else:
         my english = kind == "english-article" and (flow or web)
+        my mathtools = english and "mathtools" == any (ams.split " ")
         if english and flow:
             print_job::line "english-article"
             if not (ams == ""):
                 my entries = ams.split " "
                 for i in 0..<(builtin::length entries):
-                    print_job::line: "article-part " + entries[i]
+                    if not (entries[i] == "mathtools"): print_job::line: "article-part " + entries[i]
             if not (base.paragraph.indent == 12): print_job::line: "layout ams-indent " + base.paragraph.indent.show
             if left: print_job::line "article-part left-tags"
         // A plain English grid article also uses the word dictionary.
@@ -5068,7 +5091,7 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
         my words = english or (flow and kind == "pdf" and line > 0.0 and base.english)
         if words: print_job::line "language-start en"
         my refs = if flow: math_references doc continuous else: []
-        draw_boxes(compose_math(if flow or web: with_counters(article english left beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0) else: sheet doc, refs), 0)
+        draw_boxes(compose_math(if flow or web: with_counters(article english left beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0) else: sheet doc, refs, mathtools), 0)
         if words: print_job::line "language-end" else: ()
 our article_output_with(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str) =
     grid_output kind path manuscript base format_block defaults leading continuous left ams "" 0.0

@@ -2529,6 +2529,7 @@ impl Paper {
         // mathtools changes the vertical dimensions of plain LaTeX
         // braces. Load it only for commands that depend on the package.
         if slides.is_none()
+            && !self.structure.ams.as_ref().is_some_and(|a| a.mathtools)
             && !out.contains(r"\newtagform")
             && ![r"\coloneqq", r"\eqqcolon", r"\xmapsto"]
                 .iter()
