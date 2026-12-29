@@ -22,6 +22,9 @@ pub(super) struct Boundaries {
     // The declared shape of an input, whose own port is shared by every
     // use of the argument.
     written: HashMap<Id, Id>,
+    // Replayed reads can also select a nominal declaration. Only anonymous
+    // record arguments may enter the covariant field boundary.
+    field_inputs: HashMap<Id, Id>,
     // The two values that meet at a branch.
     branches: HashMap<Id, [Id; 2]>,
     // Callees that an unresolved method supplies, by their port.
@@ -68,6 +71,8 @@ enum Side {
     /// The other operand of a method over one type. It joins the receiver
     /// at this port when no conversion applies.
     Operand(Id),
+    /// An actual argument at a replayable field input; holds its result port.
+    FieldInput(Id),
 }
 
 enum Applied {
@@ -92,6 +97,7 @@ impl Graph {
                     module: d.casts.module(site),
                     enums: d.types.enums().filter(|&i| d.covariant_enum(i)).collect(),
                     written: HashMap::new(),
+                    field_inputs: HashMap::new(),
                     branches: HashMap::new(),
                     methods: HashMap::new(),
                     pending: Vec::new(),
@@ -207,6 +213,30 @@ impl Graph {
         }
     }
 
+    pub(in super::super) fn field_read_input(&mut self, input: Id, row: Id) {
+        if let Some(casts) = &mut self.casts {
+            casts.field_inputs.insert(input, row);
+        }
+    }
+
+    fn call_input(&mut self, value: Id, formal: Id) -> Id {
+        let Some(&row) = self
+            .casts
+            .as_ref()
+            .and_then(|c| c.field_inputs.get(&self.written(formal)))
+        else {
+            return self.expected(value, formal);
+        };
+        if !self.convertible(row, DEPTH) {
+            return value;
+        }
+        // Delay this *argument*, not the shared formal or its projection.
+        // A late selection must use the cast rules of this particular call.
+        let result = self.port();
+        self.delay(value, row, Side::FieldInput(result));
+        result
+    }
+
     /// The port to connect to the domain of the arrow `a` at `f`. None
     /// while the method that decides the expected type is not selected.
     pub(super) fn expected_argument(&mut self, f: Id, value: Id, a: Arrow) -> Option<Id> {
@@ -230,7 +260,7 @@ impl Graph {
             self.await_method(a.output);
             self.select_method(a.output, output);
         }
-        Some(self.expected(value, known.map_or(a.input, |(input, _)| input)))
+        Some(self.call_input(value, known.map_or(a.input, |(input, _)| input)))
     }
 
     /// `f` is the method at `method`. Its declared inputs become the
@@ -254,7 +284,7 @@ impl Graph {
         let known = Callee::Known { input, output };
         self.casts.as_mut().unwrap().methods.insert(f, known);
         for argument in arguments {
-            let checked = self.in_module(argument.module, |g| g.expected(argument.value, input));
+            let checked = self.in_module(argument.module, |g| g.call_input(argument.value, input));
             self.flow(checked, argument.domain);
         }
         self.select_result(f, output);
@@ -683,6 +713,17 @@ impl Graph {
                 g.casts.as_mut().unwrap().module = module;
             }
             match side {
+                Side::FieldInput(result) => {
+                    // A nominal receiver keeps its identity and its lexical
+                    // declaration lookup, even when it has the same labels.
+                    if evidence.declared_owner(value).is_none()
+                        && evidence.record_kind(value) == Some(true)
+                    {
+                        let checked = self.enter(value, target);
+                        self.flow(checked, result);
+                        continue;
+                    }
+                }
                 Side::Input => {
                     if let Some(input) = self.supplied(target, value, Some(&evidence)) {
                         self.flow(input, value);
@@ -906,7 +947,7 @@ impl Graph {
         match p.side {
             Side::Result => self.flow(p.value, p.target),
             Side::Input => self.flow(p.target, p.value),
-            Side::Operand(ordinary) => self.flow(p.value, ordinary),
+            Side::Operand(ordinary) | Side::FieldInput(ordinary) => self.flow(p.value, ordinary),
         }
     }
 

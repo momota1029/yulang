@@ -1738,6 +1738,7 @@ impl Instance<'_> {
                     if let Some(reads) = &layout.reads {
                         g.field_reads.insert(id, reads.clone());
                         g.pending_reads.push((actual, id));
+                        g.field_read_input(actual, id);
                     } else {
                         g.flow(actual, id);
                         g.declared_input(actual, id);

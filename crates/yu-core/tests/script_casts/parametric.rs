@@ -205,3 +205,39 @@ fn imported_instances_use_the_writers_scope() {
         .unwrap();
     assert!(matches!(err.cause, Cause::Ambiguous(_)));
 }
+
+#[test]
+fn inferred_record_field_casts_belong_to_the_caller() {
+    let ids = "mod ids:
+    our struct uid {raw:int}
+    our cast(x:uid): int = x.raw
+    my use_int(n:int) = n + 1
+    our read p = (use_int p.x, p.x + 1)";
+    let call = "my r = {x:uid {raw:7}, y:2}\n(read r, r.x.raw)";
+    let prelude = Prelude::standard().unwrap();
+    for (imports, expected) in [
+        ("use ids::*", Some("((8, 8), 7)")),
+        ("use ids::{uid,read}", None),
+        (
+            "use ids::{uid,read}\ncast(x:uid): int = 5",
+            Some("((6, 6), 7)"),
+        ),
+    ] {
+        let source = format!("{ids}\n{imports}\n{call}");
+        let script = prelude.compile_script(source.clone().into());
+        if let Some(expected) = expected {
+            let script = script.unwrap_or_else(|e| panic!("{source}\n{e:?}"));
+            assert_eq!(
+                script.run(&mut Vec::new(), 200).unwrap(),
+                [expected],
+                "{source}"
+            );
+        } else {
+            assert_eq!(
+                script.err().expect(&source).cause,
+                Cause::InconsistentTypes,
+                "{source}"
+            );
+        }
+    }
+}
