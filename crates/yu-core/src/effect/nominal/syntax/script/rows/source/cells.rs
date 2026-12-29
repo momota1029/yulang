@@ -338,7 +338,9 @@ impl Source<'_, '_> {
         else {
             return None;
         };
-        let (annotation, attached::Upper::Scalar(base)) = &closed.args[*i] else {
+        let attached::StructureArgument::Fixed(annotation, attached::Upper::Scalar(base)) =
+            &closed.args[*i]
+        else {
             return None;
         };
         Some((annotation.clone(), *base))

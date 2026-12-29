@@ -1293,6 +1293,20 @@ assert.equal(namedHandlerRestored.error, null);
 assert.deepEqual(namedHandlerRestored.types, namedHandlerGood.types);
 assert.deepEqual(namedHandlerRestored.roots, namedHandlerGood.roots);
 
+const lexicalReferenceAnnotation = read("../../../crates/yu-core/tests/fixtures/lexical-reference-annotation.yu").toString("utf8");
+const lexicalReferenceResult = run(lexicalReferenceAnnotation);
+assert.equal(lexicalReferenceResult.error, null);
+assert.equal(lexicalReferenceResult.stdout, "local\nstart\n");
+for (const scope of [
+    "struct ref 'e 'a { own: 'a }",
+    "mod foreign:\n    pub struct ref 'e 'a { own: 'a }\nuse foreign::ref",
+]) {
+    const source = scope + '\nmy $s = "x"\nmy actual: ref _ str = &s\nsay 3';
+    const bad = run(source);
+    assert.notEqual(bad.error, null, source);
+    assert.equal(bad.stdout, "", source);
+}
+
 const referenceCenter = `type label = str
 pub read (r: std::prelude::ref 'e (label)) = r.get()
 {my $buffer = "start"; my r: std::prelude::ref _ ((label)) = &buffer; read r}`;
@@ -1793,7 +1807,23 @@ for (const source of [directRecordWithList, aliasedRecordWithList]) {
     assert.deepEqual(result.roots, ["42"]);
     assert.equal(result.stdout, "seen\n");
 }
-assert.ok(run("type bad = {values:list (list int)}\n0").error);
+const nestedAliasDeclaration = run("type bad = {values:list (list int)}\n0");
+assert.equal(nestedAliasDeclaration.error, null);
+assert.deepEqual(nestedAliasDeclaration.roots, ["0"]);
+assert.equal(nestedAliasDeclaration.stdout, "");
+for (const original of [directRecordWithList, aliasedRecordWithList]) {
+    const source = original
+        .replaceAll("list (item)", "list (list (item))")
+        .replace("values:[42]", "values:[[42]]")
+        .replace(".values[0]", ".values[0][0]");
+    const result = run(source);
+    assert.equal(result.error, null);
+    assert.deepEqual(result.types, [
+        ["carry", "{values: list (list int)} -> [out] {values: list (list int)}"],
+    ]);
+    assert.deepEqual(result.roots, ["42"]);
+    assert.equal(result.stdout, "seen\n");
+}
 
 const groupedColumns = `type item = int
 DECLpub keep(p:SHAPE): [out] SHAPE = {say "seen"; p}
@@ -1821,7 +1851,6 @@ for (const shape of [plainColumns, parenthesizedColumns]) {
 }
 for (const [source, message, at] of [
     ["my r:{x:((int))}={x:(42,),}\nr", "InconsistentTypes", "{x:(42,),}"],
-    ["type invalid = {xs:(list (list int))}\n0", "Unsupported(TypeExpression)", "list int"],
     ["act carrier:\n    our take: (int, (int)) -> int\n0", "Unsupported(ParenthesizedTypeGroup)", "(int)"],
     ["act carrier:\n    our take: () -> (int, (int))\n0", "Unsupported(ParenthesizedTypeGroup)", "(int)"],
 ]) {
@@ -1829,6 +1858,15 @@ for (const [source, message, at] of [
     assert.equal(error.message, message);
     assert.equal(Buffer.from(source).subarray(error.start, error.end).toString(), at);
 }
+
+const groupedNestedAliasDeclaration = run("type invalid = {xs:(list (list int))}\n0");
+assert.equal(groupedNestedAliasDeclaration.error, null);
+assert.deepEqual(groupedNestedAliasDeclaration.roots, ["0"]);
+assert.equal(groupedNestedAliasDeclaration.stdout, "");
+const groupedNestedAlias = run("type payload = {xs:(list (list int))}\nmy p:payload={xs:[[42]],}\np.xs[0][0]");
+assert.equal(groupedNestedAlias.error, null);
+assert.deepEqual(groupedNestedAlias.roots, ["42"]);
+assert.equal(groupedNestedAlias.stdout, "");
 
 const singletonValueColumn = `type payload = {child:{one:((int,))},maybe?:(list int,)}
 pub pass(p:payload): [out] payload = {say "passed"; p}

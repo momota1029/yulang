@@ -271,6 +271,7 @@ impl Graph {
             let mut probe = self.probe();
             if !probe.solve_defaults()? {
                 self.product_error = probe.product_error;
+                self.reference_operator_error = probe.reference_operator_error;
                 self.failed_bound = probe.failed_bound;
                 self.undeclared = probe.undeclared;
                 return Some(false);
@@ -329,6 +330,7 @@ impl Graph {
         let mut aligned = None;
         if !open.solve_cut(prefix.clone().as_mut(), &mut aligned)? {
             self.product_error = open.product_error;
+            self.reference_operator_error = open.reference_operator_error;
             self.failed_bound = open.failed_bound;
             self.undeclared = open.undeclared;
             return Some(false);

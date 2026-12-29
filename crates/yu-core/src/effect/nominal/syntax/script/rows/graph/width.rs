@@ -1019,6 +1019,57 @@ impl Graph {
             return None;
         }
         let after = self.directed_demands(edges);
+        self.product_conflict_after(&after, None)
+    }
+
+    // A failed dictionary probe has not aligned declared fields yet.
+    // It may certify a conflict caused by restoring list append, not an
+    // unrelated collision between a field read and a nominal skeleton.
+    pub(super) fn append_product_conflict(
+        &self,
+        carriers: &[Option<Arithmetic>],
+    ) -> Option<ProductError> {
+        let after = self.directed_demands(self.pending.iter().copied());
+        let mut lists = PortSet::default();
+        let mut queue: Vec<_> = self
+            .list_sites
+            .iter()
+            .filter_map(|(&i, &p)| p.then_some(i))
+            .collect();
+        while let Some(i) = queue.pop() {
+            if lists.insert(i) {
+                queue.extend(after[i].iter().copied());
+            }
+        }
+        let append_input =
+            |s: Id, t: Id| carriers[t] == Some(Arithmetic::Add) && lists.contains(&s);
+        if !self.pending.iter().any(|&(s, t)| append_input(s, t)) {
+            return None;
+        }
+        let cut = self.directed_demands(
+            self.pending
+                .iter()
+                .copied()
+                .filter(|&(s, t)| !append_input(s, t)),
+        );
+        let mut restored = HashSet::new();
+        for (s, targets) in after.iter().enumerate() {
+            let kept: HashSet<_> = cut[s].iter().copied().collect();
+            restored.extend(
+                targets
+                    .iter()
+                    .filter(|t| !kept.contains(*t))
+                    .map(|&t| (s, t)),
+            );
+        }
+        self.product_conflict_after(&after, Some(&restored))
+    }
+
+    fn product_conflict_after(
+        &self,
+        after: &[Vec<Id>],
+        restored: Option<&HashSet<(Id, Id)>>,
+    ) -> Option<ProductError> {
         #[derive(Clone, Copy, Eq, PartialEq, Hash)]
         enum Shape {
             Scalar,
@@ -1036,9 +1087,10 @@ impl Graph {
             }
         };
         // Retain the supplying port for diagnostics. Reachability is still
-        // keyed only by shape and destination.
+        // keyed by shape, destination and use of a restored append edge.
         // A tuple parameter supplies a fixed arity even before the
         // first call. Keep open record demands out of this seed set.
+        let direct = restored.is_none();
         let mut work: Vec<_> = self
             .provided
             .iter()
@@ -1047,41 +1099,42 @@ impl Graph {
                     .keys()
                     .filter(|&&i| self.item_product(i).is_some_and(product::tuple)),
             )
-            .map(|&i| (i, shape(i), i))
+            .map(|&i| (i, shape(i), i, direct))
             .collect();
         work.extend(self.enum_sites.iter().filter_map(|(&i, &provided)| {
-            provided.then_some((i, Shape::Enum(self.variants[&i].0.owner), i))
+            provided.then_some((i, Shape::Enum(self.variants[&i].0.owner), i, direct))
         }));
         // Only actual list producers supply evidence. Alignment also
         // materializes list ports on e.g. a mixed union's scalar arm.
         work.extend(
             self.list_sites
                 .iter()
-                .filter_map(|(&i, &provided)| provided.then_some((i, Shape::List, i))),
+                .filter_map(|(&i, &provided)| provided.then_some((i, Shape::List, i, direct))),
         );
         work.extend(
             self.ports
                 .iter()
                 .enumerate()
                 .filter(|(_, p)| p.lower != Bound::default())
-                .map(|(i, _)| (i, Shape::Scalar, i)),
+                .map(|(i, _)| (i, Shape::Scalar, i, direct)),
         );
         // Multiple witnesses of one shape can reach a demand. Pick their
         // representative by port order, independently of hash iteration.
-        work.sort_unstable_by_key(|&(_, _, origin)| origin);
+        work.sort_unstable_by_key(|&(_, _, origin, _)| origin);
         let mut conflict = None;
         let mut seen = HashSet::new();
-        while let Some((i, actual, origin)) = work.pop() {
-            if !seen.insert((i, actual)) {
+        while let Some((i, actual, origin, relevant)) = work.pop() {
+            if !seen.insert((i, actual, relevant)) {
                 continue;
             }
             let p = &self.ports[i];
-            if p.needs_arrow
-                || (self.enum_sites.get(&i) == Some(&false)
-                    && actual != Shape::Enum(self.variants[&i].0.owner))
-                || (actual != Shape::List && self.list_sites.get(&i) == Some(&false))
-                || (actual != Shape::Scalar && p.upper.is_some())
-                || (self.required.contains_key(&i) && actual != shape(i))
+            if relevant
+                && (p.needs_arrow
+                    || (self.enum_sites.get(&i) == Some(&false)
+                        && actual != Shape::Enum(self.variants[&i].0.owner))
+                    || (actual != Shape::List && self.list_sites.get(&i) == Some(&false))
+                    || (actual != Shape::Scalar && p.upper.is_some())
+                    || (self.required.contains_key(&i) && actual != shape(i)))
             {
                 // Only a directed tuple-to-tuple demand establishes arity.
                 // A union of different shapes alone is not a contradiction.
@@ -1143,7 +1196,14 @@ impl Graph {
                     _ => ProductError::Type,
                 });
             }
-            work.extend(after[i].iter().map(|&next| (next, actual, origin)));
+            work.extend(after[i].iter().map(|&next| {
+                (
+                    next,
+                    actual,
+                    origin,
+                    relevant || restored.is_some_and(|r| r.contains(&(i, next))),
+                )
+            }));
         }
         conflict
     }

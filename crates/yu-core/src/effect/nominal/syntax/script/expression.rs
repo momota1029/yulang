@@ -1701,7 +1701,7 @@ impl Driver<'_> {
                 Data::Scalar(base, _) => Some(*base),
                 _ => None,
             };
-            missing_projection(t, key, scalar)
+            missing_projection(t, key, scalar.map(Base::name))
         })? {
             Member::Label(labels::Label::Return { mark, id }) => {
                 if self.lib.escapes.operations.get(key) != Some(&mark) {

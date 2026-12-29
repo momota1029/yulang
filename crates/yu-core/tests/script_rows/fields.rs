@@ -506,3 +506,27 @@ read()",
         );
     }
 }
+
+#[test]
+fn a_written_structure_input_cannot_acquire_an_undeclared_field() {
+    let p = Prelude::standard().unwrap();
+    for prefix in ["", "struct other {missing:int}\n"] {
+        for receiver in ["b", "((b))"] {
+            let declaration =
+                format!("{prefix}struct point {{x:int}}\npub pick(b:point)={receiver}.missing");
+            for root in ["2", "pick(point {x:3, missing:4,})"] {
+                let src = format!("{declaration}\n{root}");
+                for err in [
+                    p.inspect_script(src.as_str().into()).err().expect(&src),
+                    p.compile_script(src.as_str().into()).err().expect(&src),
+                ] {
+                    assert_eq!(err.cause, Cause::Unknown("missing".into()), "{src}");
+                    assert_eq!(&src[err.range], ".missing", "{src}");
+                    let shape = err.shape.expect(&src);
+                    assert_eq!(shape.actual, "point");
+                    assert_eq!(shape.required, "record {missing}");
+                }
+            }
+        }
+    }
+}
