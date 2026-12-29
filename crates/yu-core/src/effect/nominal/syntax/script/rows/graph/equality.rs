@@ -11,37 +11,36 @@ impl Graph {
     // lower bounds instead of ordinary edges. Reconnect just the ones
     // needed by an Eq demand, including indexed and nested arguments.
     // Other consumers retain the original directed union.
-    pub(super) fn equality_bounds(
-        &mut self,
-        shapes: &mut shape::Classes,
-        carriers: &[Option<Arithmetic>],
-    ) -> Option<()> {
+    pub(super) fn equality_bounds(&mut self, shapes: &mut shape::Classes) -> Option<()> {
         if self.product_bounds.is_empty() {
             return Some(());
         }
-        let root = |i| shapes.representative(i);
+        // An occurrence of x in an equality needs the values flowing
+        // *to* x. A sibling branch can consume x while also receiving
+        // an unrelated list or option. Sharing x's skeleton with that
+        // join does not make the sibling supply the equality.
         let mut incoming = PortMap::<Vec<Id>>::default();
-        for &(source, target) in &self.pending {
-            if carriers[target] == Some(Arithmetic::Eq) {
-                incoming.entry(root(target)).or_default().push(root(source));
+        for (source, targets) in self
+            .directed_demands(self.pending.iter().copied())
+            .into_iter()
+            .enumerate()
+        {
+            for target in targets {
+                incoming.entry(target).or_default().push(source);
             }
         }
         for (source, key, item) in &self.elements {
             if key.as_ref().is_none_or(|k| k.declaration.is_none())
                 && let Some(child) = shapes.list(*source)
             {
-                incoming.entry(root(*item)).or_default().push(root(child));
+                incoming.entry(*item).or_default().push(child);
             }
-        }
-        let mut lower = PortMap::<Vec<Id>>::default();
-        for &id in self.product_bounds.keys() {
-            lower.entry(root(id)).or_default().push(id);
         }
         let start = self.pending.len();
         let mut todo: Vec<_> = self
             .operators
             .iter()
-            .filter_map(|&(id, _, op)| (op == Arithmetic::Eq).then_some(root(id)))
+            .filter_map(|&(id, _, op)| (op == Arithmetic::Eq).then_some(id))
             .collect();
         let mut seen = PortSet::default();
         while let Some(id) = todo.pop() {
@@ -51,20 +50,20 @@ impl Graph {
             if let Some(inputs) = incoming.remove(&id) {
                 todo.extend(inputs);
             }
-            for target in lower.remove(&id).into_iter().flatten() {
-                if self.product_bounds[&target].iter().all(|&s| {
+            if let Some(sources) = self.product_bounds.get(&id)
+                && sources.iter().all(|&s| {
                     shapes.list(s).is_some()
                         || shapes
                             .variant(s)
                             .is_some_and(|(h, _)| self.equality_head(h))
-                }) {
-                    for source in self.product_bounds.remove(&target)? {
-                        todo.push(root(source));
-                        self.flow(source, target);
-                    }
+                })
+            {
+                for source in self.product_bounds.remove(&id)? {
+                    todo.push(source);
+                    self.flow(source, id);
                 }
             }
-            self.equality_arguments(shapes, id, |child| todo.push(root(child)));
+            self.equality_arguments(shapes, id, |child| todo.push(child));
         }
         if self.pending.len() > start {
             shapes.close_stream(self.pending.range(start..).copied(), &self.spreads)?;

@@ -508,3 +508,12 @@ xs[0].0";
             .is_err()
     );
 }
+
+#[test]
+fn recursive_any_rows_can_include_the_scalar_used_for_the_stop_test() {
+    let src = "my walk (n:int):list any =
+    if n==0: []
+    else: walk(n-1) + [if n==2: n else: [n]]
+walk 3";
+    assert_eq!(roots(src), ["[[1], 2, [3]]"]);
+}
