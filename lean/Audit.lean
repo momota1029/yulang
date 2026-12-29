@@ -350,6 +350,16 @@ import Lean
 #print axioms Yulang.ClosureFolds.apply_saved
 #print axioms Yulang.ClosureFolds.Replay.exact
 #print axioms Yulang.ClosureFolds.Replay.sound
+#print axioms Yulang.ClosureCopies.Reach.trans
+#print axioms Yulang.ClosureCopies.Possible.copy
+#print axioms Yulang.ClosureCopies.Stored.possible
+#print axioms Yulang.ClosureCopies.Reach.transport
+#print axioms Yulang.ClosureCopies.necessary
+#print axioms Yulang.ClosureCopies.least
+#print axioms Yulang.ClosureCopies.Replay.explained
+#print axioms Yulang.ClosureCopies.Replay.paths
+#print axioms Yulang.ClosureCopies.Replay.exact
+#print axioms Yulang.ClosureCopies.Replay.dispatch_saved
 #print axioms Yulang.EqualityInputs.origins
 #print axioms Yulang.EqualityInputs.fits_iff
 #print axioms Yulang.EqualityInputs.persists

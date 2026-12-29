@@ -2110,6 +2110,7 @@ import Yulang.ReturnedArguments
 import Yulang.ReturnedLayouts
 import Yulang.ReturnedViews
 import Yulang.ClosureFolds
+import Yulang.ClosureCopies
 import Yulang.EqualityInputs
 import Yulang.SequenceUpdates
 import Yulang.SequenceSources
