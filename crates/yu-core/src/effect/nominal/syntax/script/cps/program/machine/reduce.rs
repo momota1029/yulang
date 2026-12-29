@@ -57,6 +57,15 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if f.arity != (if MAP { 1 } else { 2 }) {
             return Ok(());
         }
+        if !f.numeric
+            && !TRACE
+            && (!MAP || self.regs[dst].len().ok() == Some(0))
+            && let Some(done) = self.recursive_items::<MAP>(id, up, sequence, value)
+        {
+            self.regs[dst] = done;
+            self.pc = exit;
+            return Ok(());
+        }
         if matches!(value, Word::Unit) {
             if (MAP || self.regs[dst].len()? == 0)
                 && let Some(result) = self.translate_range::<MAP>(id, up, sequence)

@@ -5,7 +5,7 @@ use super::*;
 use num_bigint::BigInt;
 
 pub(super) struct Body {
-    leaf: Option<i64>,
+    pub(super) leaf: Option<i64>,
     first: i64,
     second: i64,
     op: Arithmetic,

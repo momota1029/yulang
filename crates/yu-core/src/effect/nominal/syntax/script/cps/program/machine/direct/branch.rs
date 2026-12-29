@@ -4,6 +4,7 @@
 use super::*;
 
 mod native;
+mod traverse;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     // A result wider than Word completes the call here. Otherwise
