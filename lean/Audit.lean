@@ -276,6 +276,14 @@ import Lean
 #print axioms Yulang.OptionalRows.write_iff
 #print axioms Yulang.OptionalRows.Replay.exact
 #print axioms Yulang.OptionalRows.Replay.sound
+#print axioms Yulang.TaggedRows.append
+#print axioms Yulang.TaggedRows.injective
+#print axioms Yulang.TaggedRows.options
+#print axioms Yulang.TaggedRows.read_iff
+#print axioms Yulang.TaggedRows.stable
+#print axioms Yulang.TaggedRows.traverse
+#print axioms Yulang.TaggedRows.Replay.exact
+#print axioms Yulang.TaggedRows.Replay.sound
 #print axioms Yulang.DisjointInputs.residual_iff
 #print axioms Yulang.DisjointInputs.later
 #print axioms Yulang.DisjointInputs.rejected

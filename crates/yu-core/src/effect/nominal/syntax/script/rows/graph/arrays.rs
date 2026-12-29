@@ -19,6 +19,17 @@ impl Graph {
         id
     }
 
+    // A captured location was already initialized at its written
+    // type. Like a local initializer it supplies a sequence. Keep the
+    // original required view and share its exact item center, so an
+    // indexed write is checked in the reverse direction as well.
+    pub(in super::super) fn supply_stored_sequence(&mut self, id: Id) {
+        if let Some(&item) = self.lists.get(&id) {
+            let value = self.sequence(item, true, self.family(id));
+            self.flow(value, id);
+        }
+    }
+
     // An index requires the sequence interface. It never supplies
     // a whole list to the location that contains the sequence.
     pub(in super::super) fn indexed_sequence(&mut self, item: Id) -> Id {

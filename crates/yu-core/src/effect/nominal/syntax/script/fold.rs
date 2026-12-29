@@ -285,7 +285,6 @@ impl Driver<'_> {
         // each value through this finite traversal, as for a literal.
         // A later item can differ in shape from the first.
         if let Data::List(xs) = &source
-            && xs.owner().is_none()
             && xs.top.is_none()
             && matches!(seed, Data::Sequence(i) if self.general_empty(i))
         {

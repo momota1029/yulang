@@ -16,6 +16,8 @@ mod mixed_rows;
 mod option_items;
 #[path = "script_lists/sequence_updates.rs"]
 mod sequence_updates;
+#[path = "script_lists/stored_rows.rs"]
+mod stored_rows;
 
 const FLIP: &str = r#"act flip:
     our coin: () -> bool

@@ -539,6 +539,8 @@ impl Driver<'_> {
             self.copy_cell_value(value, center, CopyCell::Allocate, site)?
         } else if let Some(top) = top_list {
             self.boxed_list_cell(value, top, site)?
+        } else if annotation.is_some_and(|ty| self.stored_list_annotation(ty)) {
+            self.boxed_list_cell(value, rows::AnyPosition::Alternatives(None), site)?
         } else if let Some(shape) = shape {
             // Preserve nonempty tag and length columns. Only a literal
             // empty child can acquire its shape from a later assignment.
