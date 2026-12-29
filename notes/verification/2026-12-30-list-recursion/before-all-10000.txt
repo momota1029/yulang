@@ -1,0 +1,26 @@
+    21.87%  [.] <Machine<false>>::run::<execute<false>::{closure#0}>
+    10.65%  [.] <Machine<false>>::call
+     9.08%  [.] <lanes::paired::Plan>::run
+     7.95%  [.] <Machine<false>>::enter
+     4.43%  [.] <Machine<false>>::direct
+     3.85%  [.] <alloc::vec::Vec<value::V> as alloc::vec::spec_from_iter::SpecFromIter<value::V, core::iter::adapters::GenericShunt
+     3.07%  [.] <lanes::paired::Cache>::split
+     2.90%  [.] <batch::Source>::word
+     2.81%  [.] <core::iter::adapters::map::Map<core::ops::range::Range<usize>, <value::V>::project::{closure#1}> as core::iter::tr
+     2.52%  [.] core::ptr::drop_glue::<value::V>
+     2.31%  [.] <lanes::paired::Cache>::run
+     1.94%  [.] <value::V as core::clone::Clone>::clone
+     1.80%  [.] <Machine<false>>::consume
+     1.70%  [.] <Machine<false>>::number_operand
+     1.52%  [.] <Machine<false>>::returned
+     1.42%  [.] <value::Sequence>::can_bound
+     1.42%  [.] malloc
+     1.41%  [.] cfree@GLIBC_2.2.5
+     1.29%  [.] <alloc::vec::Vec<value::V>>::extend_desugared::<smallvec::IntoIter<[value::V; 3]>>
+     1.15%  [.] <value::V>::project
+     1.04%  [.] <lanes::portable::Workspace>::run
+     0.93%  [.] <value::V>::flat
+     0.89%  [.] <value::Sequence>::len
+     0.81%  [.] <lanes::cycles::lists::Cache>::list
+     0.78%  [.] <value::Sequence>::get
+     0.78%  [.] <value::V>::components

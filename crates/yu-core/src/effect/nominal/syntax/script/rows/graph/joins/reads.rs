@@ -199,7 +199,7 @@ impl Graph {
             !inputs
                 .get(&to)
                 .is_some_and(|values| grouped || values.len() > 1)
-                && !(self.covariant_joins.contains(&to) && self.item_product(from).is_some())
+                && !(self.branch_join(to) && self.item_product(from).is_some())
         });
         shapes.close_stream(links, &self.spreads)?;
         // Reopen homogeneous sources first. A read of a selected

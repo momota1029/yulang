@@ -1,0 +1,42 @@
+paper-1	1	2.17	0	0.81	0.27	143912
+paper-2	1	0.30	0	0.09	0.06	100600
+short-1	1	1.77	0	0.71	0.18	145552
+short-2	1	0.30	0	0.06	0.09	95452
+math-1	1	2.10	0	0.84	0.21	146660
+math-2	1	0.46	0	0.18	0.05	103232
+long-1	1	2.42	0	1.05	0.16	169376
+long-2	1	0.88	0	0.40	0.04	137568
+Command exited with non-zero status 1
+state	38	23.69	1
+changes	208	138.41	0
+Command exited with non-zero status 1
+warning-test	1	0.09	1
+Command exited with non-zero status 1
+warning-test	1	0.08	1
+Command exited with non-zero status 1
+warning-control	1	0.12	1
+Command exited with non-zero status 1
+warning-control	1	0.06	1
+Command exited with non-zero status 1
+warning-control	1	0.05	1
+warn-parts	1	0.71	0
+Command exited with non-zero status 1
+warn-parts	1	0.05	1
+Command exited with non-zero status 1
+warn-parts	1	0.05	1
+warn-parts	1	0.78	0
+warn-parts	1	0.90	0
+Command exited with non-zero status 1
+warn-parts	1	0.08	1
+Command exited with non-zero status 1
+error-replay	1	0.11	1
+warning-replay	1	0.64	0
+revisions	38	57.10	0
+locked-first	1	0.64	0
+locked-edited	1	0.06	0
+locked-extra	1	0.07	0
+Command exited with non-zero status 1
+locked-code	1	0.31	1
+locked-code2	1	0.65	0
+short-hot	1	2.93	0
+paper-hot	1	4.20	0

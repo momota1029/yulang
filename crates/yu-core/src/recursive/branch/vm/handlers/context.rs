@@ -3,6 +3,10 @@
 use super::*;
 
 #[derive(Clone, Copy)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) struct After {
     pub end: usize,
     pub(super) raw_only: bool,

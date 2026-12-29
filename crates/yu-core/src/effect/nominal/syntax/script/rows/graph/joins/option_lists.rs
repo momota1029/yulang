@@ -238,7 +238,7 @@ impl Graph {
         let mut forwarded = PortMap::<ProductLinks>::default();
         if !self.covariant_joins.is_empty() {
             for (from, to) in self.pending.iter().copied().chain(self.delayed_items()) {
-                if self.covariant_joins.contains(&to)
+                if self.branch_join(to)
                     && let Some(item) = shapes.list(from).or_else(|| reads?.classes.list(from))
                     && self.constructor_center(item)
                 {

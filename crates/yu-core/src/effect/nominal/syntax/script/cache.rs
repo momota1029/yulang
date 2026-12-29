@@ -11,6 +11,8 @@ use std::{
     io::{self, Read},
     path::{Path, PathBuf},
 };
+#[cfg(feature = "pdf")]
+pub(super) mod print;
 mod store;
 use store::Slot;
 
@@ -95,6 +97,10 @@ impl<'a> Request<'a> {
         if link.uses_typeset() {
             return None;
         }
+        self.input_manifest(link)
+    }
+
+    fn input_manifest<'b>(&'b self, link: &'b Link) -> Option<Manifest<'b>> {
         let modules = link
             .sources
             .iter()

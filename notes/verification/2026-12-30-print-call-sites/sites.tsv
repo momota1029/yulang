@@ -1,0 +1,515 @@
+sc-defer	1	0	10079..10506	if level == 0: pt else if pt < 7500: 5000 else if pt < 9500: if
+sc-defer	1	0	116950..117372	if not (s.len == 1): 0 else: my (a,_,_) = builtin::str_partitio
+sc-defer	1	0	13787..14079	if level < 2: 1000 else if f.tex and f.design > 0: my pt =
+sc-defer	1	0	14193..14520	my tex = f.offset + data[f.offset+data[f.offset+18]-5] my entry = d
+sc-defer	1	0	144905..144951	citation {family:family,name:name,level:level}
+sc-defer	1	0	144975..144996	cite_at family name 1
+sc-defer	1	0	14561..14636	if level < 2: base else: data[f.offset+stack_info(f)+6+2*base+level-2]
+sc-defer	1	0	149196..149281	if alpha and n > 0: letter_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ",n-1) els
+sc-defer	1	0	162377..162576	{ if s == "": builtin::abort "empty equation directive" my text = (
+sc-defer	1	0	18239..18258	if a < b: a else: b
+sc-defer	1	0	195347..195933	if base == 8 and size == 10: 10950 else if base == 8 and size == 11
+sc-defer	1	0	198528..198665	{ if not (s.ends_with suffix): builtin::abort "invalid alignment table"
+sc-defer	1	0	217509..217711	my (found,_,tail) = builtin::str_partition tag key if found:
+sc-defer	1	0	25054..25293	{ my h = if upper: base.high else: base.low my k = if upper: script
+sc-defer	1	0	30064..30155	{ my i = data[f.offset+18] + slot * 4 metric(f, size, i+1) + metric
+sc-defer	1	0	44942..45108	if atom == "bin" and (prev == "" or prev == "open" or prev == "rel" or
+sc-defer	1	0	45863..46388	if left == "" or left == "open" or right == "close" or right == "punct"
+sc-defer	1	0	47166..47724	// A matched (...) is reduced as one row. On its left it still // b
+sc-defer	1	0	595..605	faces {} n
+sc-defer	1	0	6994..7013	if a > b: a else: b
+sc-defer	1	0	7081..7112	std::int::div(size*n+500, 1000)
+sc-defer	1	0	7979..8043	if f.alphabet == "ams-lmodern": physical f 10000 else: size
+sc-defer	1	0	8088..8149	if f.alphabet == "ams": scaled size f.design else: 10000
+sc-defer	1	0	8193..8299	my pt = extension_design f size if pt < 7500: 0 else if pt < 8500:
+sc-defer	1	0	8529..8550	x.show + " " + y.show
+sc-defer	1	0	8574..8596	id.show + " " + xy x y
+sc-defer	16	0	7132..7183	if n < 0: 0 - scaled(size, 0-n) else: scaled size n
+sc-defer	2	0	116304..116424	my lead = if prefix.id < 0: "" else: space.show + " " lead + dimens
+sc-defer	2	0	7352..7454	my pt = maximum 1 f.pt my raw = if f.tex: n*1000 else: n std::i
+sc-defer	5	0	15127..16526	my left = std::text::str::index_range_raw text (i-1) i // The sets
+sc-defer	5	0	30258..30483	{ my r = construction f slot my $choice = slot if r > 0 and hei
+sc-defer	5	0	8476..8504	scaled size data[f.offset+i]
+sc-defer	6	0	149974..150280	my c = if not (series == ""): series + "." else if ch > 0 or no
+sc-defer	6	0	150333..150636	{ if section > 0 and appendix == "appendix-ja-short": ordinal section t
+sc-depth	1	0	120643..120771	word == "mo>{" or word == "mo stretchy='false'>{" or word == "mo>(" or
+sc-depth	1	0	149827..149926	appendix == "appendix-section" or appendix == "appendix-ja" or appendix
+sc-depth	1	0	230903..230998	kind == "section" or kind == "listed-section" or kind == "division" or kind
+sc-depth	1	0	78410..78530	if pt < 7500: "7" else if pt < 8500: "8" else if pt < 9500: "9"
+sc-depth	1	0	8193..8299	my pt = extension_design f size if pt < 7500: 0 else if pt < 8500:
+sc-depth	1	0	8342..8442	my (weight,_,_) = cm_extension: extension_design f size scaled (ext
+sc-depth	11	0	7081..7112	std::int::div(size*n+500, 1000)
+sc-depth	11	0	8529..8550	x.show + " " + y.show
+sc-depth	2	0	144905..144951	citation {family:family,name:name,level:level}
+sc-depth	2	0	144975..144996	cite_at family name 1
+sc-depth	2	0	44942..45108	if atom == "bin" and (prev == "" or prev == "open" or prev == "rel" or
+sc-depth	2	0	45863..46388	if left == "" or left == "open" or right == "close" or right == "punct"
+sc-depth	2	0	47166..47724	// A matched (...) is reduced as one row. On its left it still // b
+sc-depth	2	0	7478..7516	name == "ams" or name == "ams-lmodern"
+sc-depth	3	0	11927..12203	{ my (found, left, _) = builtin::str_partition "abcdefghijklmnopqrstuvw
+sc-depth	3	0	12227..12700	my (found, left, _) = builtin::str_partition "ABCDEFGHIJKLMNOPQRSTUVWXY
+sc-depth	3	0	41924..41990	mark.len > 1 and (std::text::str::index_range_raw mark 0 1) == ":"
+sc-depth	3	0	7032..7049	std::int::div n 2
+sc-depth	4	0	46478..46648	my design = tex_design pt if design == 0: 1472 else if design == 1:
+sc-depth	5	0	159045..159261	{ my (lf,_,_) = builtin::str_partition s "\n" my (cr,_,_) = builtin
+sc-depth	5	0	18239..18258	if a < b: a else: b
+sc-depth	6	0	3541..3638	my (valid, n) = builtin::str_decimal s if valid: n else: builtin::a
+sc-depth	6	0	6994..7013	if a > b: a else: b
+sc-depth	6	0	8574..8596	id.show + " " + xy x y
+sc-depth	8	0	10531..10669	if pt < 5500: 0 else if pt < 6500: 1 else if pt < 7500: 2 else if p
+sc-first-failure	1	109	14193..14520	my tex = f.offset + data[f.offset+data[f.offset+18]-5] my entry = d
+sc-first-failure	1	12	198528..198665	{ if not (s.ends_with suffix): builtin::abort "invalid alignment table"
+sc-first-failure	1	12	42823..42896	case s: "&lt;" -> "<" "&gt;" -> ">" "&amp;" -> "&" _ -> s
+sc-first-failure	1	137	10709..11229	my normal = data[f.offset+18] + slot * 4 if f.tex: my tex =
+sc-first-failure	1	151	60586..61040	if f.inline_js: 1600 else if f.tex and is_ams f.alphabet: m
+sc-first-failure	1	16	95257..95469	case tag: "mo minsize='1.2em' maxsize='1.2em'" -> 1200 "mo minsize=
+sc-first-failure	1	169	47166..47724	// A matched (...) is reduced as one row. On its left it still // b
+sc-first-failure	1	18	14561..14636	if level < 2: base else: data[f.offset+stack_info(f)+6+2*base+level-2]
+sc-first-failure	1	19	14898..15060	my units = [34723,32407,30755,29514,28549,27779,27199] my v = size*
+sc-first-failure	1	20	44080..44173	case s: "∫" -> 1 "∮" -> 1 "∬" -> 2 "∭" -> 3 "⨌" -> 4
+sc-first-failure	1	20	8193..8299	my pt = extension_design f size if pt < 7500: 0 else if pt < 8500:
+sc-first-failure	1	204	42921..43913	case s: "(" -> "open" "[" -> "open" "{" -> "open" "⟨" -> "o
+sc-first-failure	1	25	181591..181730	{ my (bad,_,_) = builtin::str_partition s "\t" if bad or s == "": b
+sc-first-failure	1	26	193535..193576	letter_of("abcdefghijklmnopqrstuvwxyz",i)
+sc-first-failure	1	262	25054..25293	{ my h = if upper: base.high else: base.low my k = if upper: script
+sc-first-failure	1	287	46687..46827	my size = em_at f level if not (is_ams f.alphabet): size else:
+sc-first-failure	1	3	30192..30214	data[f.offset+34+slot]
+sc-first-failure	1	31	7272..7441	my $lo = 0 my $hi = 4096 for _ in 0..<12: my mid = buil
+sc-first-failure	1	34	93154..94070	my plain = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456
+sc-first-failure	1	36	12868..13130	my $ok = s.len > 0 for i in 0..<s.len: my ch = std::text::s
+sc-first-failure	1	36	54237..54473	my radius = maximum(a.up-axis, a.down+axis) my proportional = std::
+sc-first-failure	1	38	274532..274795	my $digits = "" for i in 0..<s.len: my c = std::text::str::
+sc-first-failure	1	42	273424..273714	my delta = if name < 11: name-10 else if name == 12: 1 else if
+sc-first-failure	1	43	53779..53980	case l: "⟨" -> r == "⟩" "⌊" -> r == "⌋" "⌈" -> r == "⌉" "{"
+sc-first-failure	1	430	197668..198232	{ my (found,before,tail) = builtin::str_partition s "<mo>" my (arro
+sc-first-failure	1	453	44195..44912	if s.len == 1: my (bin,_,_) = builtin::str_partition "∗⊠⊞⊟⊡∓÷∘∪
+sc-first-failure	1	46	46478..46648	my design = tex_design pt if design == 0: 1472 else if design == 1:
+sc-first-failure	1	480	96781..97145	my kind = if c == "-" or c == "*" or c == "∗": "bin" else: atom_class c
+sc-first-failure	1	6	14108..14142	data[f.offset+data[f.offset+18]-4]
+sc-first-failure	1	6	18566..18600	data[f.offset+data[f.offset+18]-2]
+sc-first-failure	1	66	46989..47115	if not (is_ams f.alphabet): 1000 else if not (f.design < 11500) and
+sc-first-failure	1	7	11770..11901	{ my (found, left, _) = builtin::str_partition symbols s if found:
+sc-first-failure	1	72	13244..13752	if pt < 7500: 5500 else if pt < 8500: if level == 1: 6000 else: 550
+sc-first-failure	1	72	149427..149796	{ my $left = n my $result = "" for (value,letters) in [(1000,"M
+sc-first-failure	1	82	19759..20254	if i == 9: [72245,72028,71873,71695,71556,71444,71278][design] else
+sc-first-failure	1	86	60030..60423	if unit == 0 and n > (-100001) and n < 100001: if n < 0: 0 - ph
+sc-first-failure	2	120	10079..10506	if level == 0: pt else if pt < 7500: 5000 else if pt < 9500: if
+sc-first-failure	2	16	8088..8149	if f.alphabet == "ams": scaled size f.design else: 10000
+sc-first-failure	2	16	8476..8504	scaled size data[f.offset+i]
+sc-first-failure	2	221	30258..30483	{ my r = construction f slot my $choice = slot if r > 0 and hei
+sc-first-failure	2	24	7352..7454	my pt = maximum 1 f.pt my raw = if f.tex: n*1000 else: n std::i
+sc-first-failure	2	32	7979..8043	if f.alphabet == "ams-lmodern": physical f 10000 else: size
+sc-first-failure	2	322	13787..14079	if level < 2: 1000 else if f.tex and f.design > 0: my pt =
+sc-first-failure	2	48	30064..30155	{ my i = data[f.offset+18] + slot * 4 metric(f, size, i+1) + metric
+sc-first-failure	2	69	149196..149281	if alpha and n > 0: letter_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ",n-1) els
+sc-fixedfirst	1	0	116950..117372	if not (s.len == 1): 0 else: my (a,_,_) = builtin::str_partitio
+sc-fixedfirst	1	0	162377..162576	{ if s == "": builtin::abort "empty equation directive" my text = (
+sc-fixedfirst	1	0	217509..217711	my (found,_,tail) = builtin::str_partition tag key if found:
+sc-fixedfirst	1	0	25054..25293	{ my h = if upper: base.high else: base.low my k = if upper: script
+sc-fixedfirst	1	0	595..605	faces {} n
+sc-fixedfirst	1	0	7352..7454	my pt = maximum 1 f.pt my raw = if f.tex: n*1000 else: n std::i
+sc-fixedfirst	2	0	149196..149281	if alpha and n > 0: letter_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ",n-1) els
+sc-fixedfirst	3	0	144905..144951	citation {family:family,name:name,level:level}
+sc-fixedfirst	3	0	144975..144996	cite_at family name 1
+sc-fixedfirst	3	0	47166..47724	// A matched (...) is reduced as one row. On its left it still // b
+sc-fixedfirst	3	0	8476..8504	scaled size data[f.offset+i]
+sc-fixedfirst	310	0	8529..8550	x.show + " " + y.show
+sc-fixedfirst	4	0	14193..14520	my tex = f.offset + data[f.offset+data[f.offset+18]-5] my entry = d
+sc-fixedfirst	4	0	14561..14636	if level < 2: base else: data[f.offset+stack_info(f)+6+2*base+level-2]
+sc-fixedfirst	7	0	8574..8596	id.show + " " + xy x y
+sc-inline	1	2	121272..121330	word.starts_with "mo form='prefix' movablelimits='false'>"
+sc-inline	12	48	8529..8550	x.show + " " + y.show
+sc-inline	13	52	7081..7112	std::int::div(size*n+500, 1000)
+sc-inline	4	8	7032..7049	std::int::div n 2
+sc-inline	7	28	18239..18258	if a < b: a else: b
+sc-inline	8	32	6994..7013	if a > b: a else: b
+sc-inputs	11	0	45863..46388	if left == "" or left == "open" or right == "close" or right == "punct"
+sc-inputs	198	0	6994..7013	if a > b: a else: b
+sc-inputs	2	0	114674..114714	at b.id b.width b.up + " " + b.down.show
+sc-inputs	217	0	7081..7112	std::int::div(size*n+500, 1000)
+sc-inputs	285	0	8574..8596	id.show + " " + xy x y
+sc-inputs	4	0	144975..144996	cite_at family name 1
+sc-inputs	5	0	144905..144951	citation {family:family,name:name,level:level}
+sc-inputs	6	0	44942..45108	if atom == "bin" and (prev == "" or prev == "open" or prev == "rel" or
+sc-layout	1	0	171579..171594	"fixed " + text
+sc-layout	1	0	209275..209504	my $plain = true for i in 0..<(builtin::length lines): my l
+sc-layout	1	0	267113..267320	my formula = kind == "inline" or kind == "display" my link = kind =
+sc-layout	11	0	159045..159261	{ my (lf,_,_) = builtin::str_partition s "\n" my (cr,_,_) = builtin
+sc-layout	13	0	11770..11901	{ my (found, left, _) = builtin::str_partition symbols s if found:
+sc-layout	18	0	11927..12203	{ my (found, left, _) = builtin::str_partition "abcdefghijklmnopqrstuvw
+sc-layout	2	0	123689..123800	word == "mo>‖" or word == "mo>|" or word == "mo stretchy='false'>‖" or
+sc-layout	2	0	177763..177970	case policy: nil -> "" just p -> " breaks " + p.line_breaks + " " +
+sc-layout	2	0	178164..178270	case area: nil -> "" just (em,up,w,h,trim) -> " grid " + xy em up +
+sc-layout	2	0	243451..243512	kind == "display" or kind == "statement-end" or boundary kind
+sc-layout	24	0	149827..149926	appendix == "appendix-section" or appendix == "appendix-ja" or appendix
+sc-layout	3	0	240354..240718	case kind: "slide-start" -> true "slide-title-end" -> true "sli
+sc-layout	5	0	146024..146067	kind == "list-start" or kind == "list-item"
+sc-layout	6	0	7032..7049	std::int::div n 2
+sc-layout	7	0	193535..193576	letter_of("abcdefghijklmnopqrstuvwxyz",i)
+sc-layout	9	0	12227..12700	my (found, left, _) = builtin::str_partition "ABCDEFGHIJKLMNOPQRSTUVWXY
+sc-layout	9	0	177994..178107	{ my (bad,_,_) = builtin::str_partition s "\t" if bad: builtin::abo
+sc-missing	1	0	116304..116424	my lead = if prefix.id < 0: "" else: space.show + " " lead + dimens
+sc-missing	1	0	171916..172407	if b.line < 0 or b.line > 100000000: builtin::abort "line_balance line
+sc-missing	1	0	19133..19526	my metrics = data[f.offset+18] my directory = data[f.offset+metrics
+sc-missing	1	0	86902..87198	case p.tag: "mo" -> p.mark == "fixed" or p.atom == "limits" or integral
+sc-missing	10	0	231352..231478	h.kind == "catalogue" or (h.kind == "paragraph" and h.target.family ==
+sc-missing	10	0	2523..2948	{ my f = s.fonts if s.heavy: if s.slanted: if f
+sc-missing	10	0	42542..42731	{ my lower = p.tag == "msubsup" and p.b.id < 0 my den = p.tag == "m
+sc-missing	11	0	42015..42084	p.mark == "note" or p.mark == "brace-note" or is_arrow p or stacked p
+sc-missing	12	0	41804..41895	p.tag == "mover" and p.mark.len > 6 and (std::text::str::index_range_raw p.
+sc-missing	12	0	8476..8504	scaled size data[f.offset+i]
+sc-missing	16	0	149974..150280	my c = if not (series == ""): series + "." else if ch > 0 or no
+sc-missing	19	0	215302..215471	{ my (space,_,_) = builtin::str_partition t.family " " if space or
+sc-missing	2	0	18639..18919	{ if a.slot < 0: half a.width else: my pos = data[f.offset+
+sc-missing	2	0	243336..243428	part.kind == "paragraph" and part.content == "front" and part.target.fa
+sc-missing	2	0	676..734	a.red == b.red and a.green == b.green and a.blue == b.blue
+sc-missing	2	0	89694..89936	if p.mark == "": 1 else: case builtin::str_decimals [p.mark
+sc-missing	23	0	15127..16526	my left = std::text::str::index_range_raw text (i-1) i // The sets
+sc-missing	23	0	41705..41780	is_annotation p and (p.mark == "→" or p.mark == "←" or p.mark == "↦")
+sc-missing	3	0	112510..112564	is_annotation p and not (has_note p) and p.a.id > (-1)
+sc-missing	3	0	231026..231084	if h.target.family == "depth": h.target.level else: 0
+sc-missing	3	0	654..709	g.columns * g.chars * g.em + (g.columns - 1) * g.gutter
+sc-missing	3	0	744..776	g.em + (g.lines - 1) * g.leading
+sc-missing	307	0	7132..7183	if n < 0: 0 - scaled(size, 0-n) else: scaled size n
+sc-missing	32	0	69639..69676	p.tag == "mover" or p.tag == "munder"
+sc-missing	4	0	192398..192450	r.automatic or not (r.name == "" and r.custom == "")
+sc-missing	6	0	150333..150636	{ if section > 0 and appendix == "appendix-ja-short": ordinal section t
+sc-missing	6	0	42111..42518	{ my scripted = p.a.id > (-1) and (p.tag == "msup" or p.tag == "msub" o
+sc-missing	6	0	8574..8596	id.show + " " + xy x y
+sc-missing	9	0	231117..231182	h.kind == "statement-end" and h.target.family == "contents-entry"
+sc-outside	1	0	12785..12912	page_setup( area=just (size,840,cols,rows,false), breaks=just polic
+sc-outside	1	0	171842..171883	line_costs {line,hyphen,consecutive}
+sc-outside	1	0	173382..177717	if not (layout == "tex" or layout == "yumark"): builtin::abort "layout
+sc-outside	1	0	2304..2426	page_setup {area:measure_grid layout,left:fixed_head "組版研究",right:"section"
+sc-outside	1	0	463..620	article_grid {width:595.276,height:841.89,em:em,leading:leading,chars:c
+sc-outside	1	0	8447..13479	if not (equations == "document" or equations == "section"): builtin::ab
+sc-outside	1	0	884..1527	{ if g.em < 1 or g.chars < 1 or g.lines < 1: builtin::abort "invalid te
+sc-outside	11	0	1148..1179	builtin::str_ends_with s suffix
+sc-outside	114	0	1202..1226	builtin::str_split s sep
+sc-outside	16	0	154952..155063	if not (name == key): old else if relative: old + v
+sc-outside	16	0	1897..1964	style {fonts,formula,size,heavy,slanted,ink,paragraph,english}
+sc-outside	172	0	148986..149162	{ my q = std::int::div i 26 my k = i - q*26 my letter = std::te
+sc-outside	2	0	178558..179064	{ my page = f.width.show + " " + f.height.show + " " + f.inner.show + "
+sc-outside	2	0	4888..4947	span {font:standard,kind:what,content:"",target:cite "" ""}
+sc-outside	2	0	6115..6436	{ if i == builtin::length data: [] else: if i + 34 > builti
+sc-outside	24	0	9285..9453	my id = drawing::store: "mtext " + slot + " " + em.show box
+sc-outside	25	0	1273..1642	{ my (fs,m,n,h,i,color,settings,english) = typography::read() my (r
+sc-outside	253	0	2973..3013	builtin::str_index_range_raw s start end
+sc-outside	3	0	11214..11255	n == (-1.0) or not (n < 0.0 or n > 120.0)
+sc-outside	3	0	211671..211732	measured_face slot body roman pt design (design > 0) alphabet
+sc-outside	3	0	3459..3520	case print_job::destination(): [path] -> path _ -> ""
+sc-outside	3	0	42..72	std::data::list::map_fold xs f
+sc-outside	3	0	544..579	family {regular,heavy,slanted,both}
+sc-outside	30	0	1085..1118	builtin::str_starts_with s prefix
+sc-outside	331	0	275..577	{ my step = \_ x -> case 'retry (): _ -
+sc-outside	35	0	524..656	sub::sub: for x in xs: case junction::or(): true ->
+sc-outside	386	0	732..750	builtin::str_len s
+sc-outside	4	0	1023..1053	std::text::str::repeat s count
+sc-outside	4	0	176642..176835	if name == "auto": layout else if name == "tex" or name ==
+sc-outside	4	0	3699..3731	builtin::str_repeat source count
+sc-outside	5	0	196192..196225	std::int::div(n*1000+half em, em)
+sc-outside	57	0	8924..9182	{ if not (lo < hi): "" else: my mid = half: lo+hi m
+sc-outside	58	0	95..119	builtin::str_join xs sep
+sc-outside	624	0	14..34	builtin::int_div x y
+sc-parameters	1	0	114781..114937	my kind = ancestors[0].outer.mark p.a.id < 0 and ((row.cols == 1 an
+sc-parameters	1	0	119457..120616	if not (i+8 < count) or not (words[i+2] == "/mo>" and words[i+3] == "mr
+sc-parameters	1	0	121399..123599	my $right = 0 if i+8 < count and (words[i+1] == "mo>{" or words[i+1
+sc-parameters	1	0	126793..127258	my $depth = 1 for i in 1..<end: if not (words[end-i] == "/m
+sc-parameters	1	0	141099..142425	my (used,_,_) = builtin::str_partition source math_reference_token
+sc-parameters	1	0	242571..243170	my $found = -1 my $finished = false for i in (start+1)..<(built
+sc-parameters	1	0	243562..243783	my $next = false for i in (start+1)..<(builtin::length items):
+sc-parameters	1	0	45367..45754	if not (next_at < builtin::length words): true else: my tok
+sc-parameters	2	0	115263..115435	if not can_break(parent, wrap, ancestors, implicit): "" else if is_arro
+sc-parameters	2	0	237021..238247	my $found = false my $end = start for i in (start+1)..<(builtin
+sc-parameters	2	0	59862..59906	j+1 == cols or not (cells[k+4] == (-2))
+sc-parameters	2	0	59945..59984	if cells[k] == (-2): cells[k+1] else: 0
+sc-parameters	2	0	91659..91696	i+1 < count and closes tag words[i+1]
+sc-parameters	7	0	115012..115177	wrap and builtin::length ancestors == (if implicit: 0 else: 1) and pare
+sc-record	1	0	595..605	faces {} n
+sc-record	3	0	144905..144951	citation {family:family,name:name,level:level}
+sc-record	3	0	144975..144996	cite_at family name 1
+sc-rejected	1	0	197668..198232	{ my (found,before,tail) = builtin::str_partition s "<mo>" my (arro
+sc-rejected	1	0	25054..25293	{ my h = if upper: base.high else: base.low my k = if upper: script
+sc-rejected	1	0	273424..273714	my delta = if name < 11: name-10 else if name == 12: 1 else if
+sc-rejected	1	0	46989..47115	if not (is_ams f.alphabet): 1000 else if not (f.design < 11500) and
+sc-rejected	1	0	60586..61040	if f.inline_js: 1600 else if f.tex and is_ams f.alphabet: m
+sc-rejected	12	0	44080..44173	case s: "∫" -> 1 "∮" -> 1 "∬" -> 2 "∭" -> 3 "⨌" -> 4
+sc-rejected	128	0	30064..30155	{ my i = data[f.offset+18] + slot * 4 metric(f, size, i+1) + metric
+sc-rejected	130	0	10709..11229	my normal = data[f.offset+18] + slot * 4 if f.tex: my tex =
+sc-rejected	14	0	8193..8299	my pt = extension_design f size if pt < 7500: 0 else if pt < 8500:
+sc-rejected	16	0	7979..8043	if f.alphabet == "ams-lmodern": physical f 10000 else: size
+sc-rejected	18	0	46478..46648	my design = tex_design pt if design == 0: 1472 else if design == 1:
+sc-rejected	19	0	42921..43913	case s: "(" -> "open" "[" -> "open" "{" -> "open" "⟨" -> "o
+sc-rejected	2	0	181591..181730	{ my (bad,_,_) = builtin::str_partition s "\t" if bad or s == "": b
+sc-rejected	2	0	193535..193576	letter_of("abcdefghijklmnopqrstuvwxyz",i)
+sc-rejected	2	0	46687..46827	my size = em_at f level if not (is_ams f.alphabet): size else:
+sc-rejected	2	0	54237..54473	my radius = maximum(a.up-axis, a.down+axis) my proportional = std::
+sc-rejected	2	0	7272..7441	my $lo = 0 my $hi = 4096 for _ in 0..<12: my mid = buil
+sc-rejected	21	0	8088..8149	if f.alphabet == "ams": scaled size f.design else: 10000
+sc-rejected	22	0	14193..14520	my tex = f.offset + data[f.offset+data[f.offset+18]-5] my entry = d
+sc-rejected	24	0	14561..14636	if level < 2: base else: data[f.offset+stack_info(f)+6+2*base+level-2]
+sc-rejected	247	0	10079..10506	if level == 0: pt else if pt < 7500: 5000 else if pt < 9500: if
+sc-rejected	28	0	14898..15060	my units = [34723,32407,30755,29514,28549,27779,27199] my v = size*
+sc-rejected	3	0	149427..149796	{ my $left = n my $result = "" for (value,letters) in [(1000,"M
+sc-rejected	31	0	12868..13130	my $ok = s.len > 0 for i in 0..<s.len: my ch = std::text::s
+sc-rejected	39	0	30258..30483	{ my r = construction f slot my $choice = slot if r > 0 and hei
+sc-rejected	4	0	18566..18600	data[f.offset+data[f.offset+18]-2]
+sc-rejected	46	0	14108..14142	data[f.offset+data[f.offset+18]-4]
+sc-rejected	5	0	44195..44912	if s.len == 1: my (bin,_,_) = builtin::str_partition "∗⊠⊞⊟⊡∓÷∘∪
+sc-rejected	50	0	11770..11901	{ my (found, left, _) = builtin::str_partition symbols s if found:
+sc-rejected	53	0	7352..7454	my pt = maximum 1 f.pt my raw = if f.tex: n*1000 else: n std::i
+sc-rejected	59	0	13787..14079	if level < 2: 1000 else if f.tex and f.design > 0: my pt =
+sc-rejected	6	0	47166..47724	// A matched (...) is reduced as one row. On its left it still // b
+sc-rejected	7	0	42823..42896	case s: "&lt;" -> "<" "&gt;" -> ">" "&amp;" -> "&" _ -> s
+sc-rejected	708	0	8476..8504	scaled size data[f.offset+i]
+sc-rejected	71	0	149196..149281	if alpha and n > 0: letter_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ",n-1) els
+sc-rejected	83	0	30192..30214	data[f.offset+34+slot]
+sc-rejected	89	0	13244..13752	if pt < 7500: 5500 else if pt < 8500: if level == 1: 6000 else: 550
+sc-rejected	9	0	198528..198665	{ if not (s.ends_with suffix): builtin::abort "invalid alignment table"
+sc-result	1	0	100182..100860	my (ok,name,shown) = builtin::str_partition raw "\t" if not ok or n
+sc-result	1	0	101125..102984	my (ok,key,caption) = builtin::str_partition raw " " if not ok or k
+sc-result	1	0	103043..111351	case word.split ">": [raw,text] -> { my tag = case raw:
+sc-result	1	0	111622..112478	if p.tag == "mtable": builtin::abort "expected matrix row" if p.tag
+sc-result	1	0	112747..114513	if is_annotation p and p.mark == "note" and p.a.id < 0 and (word == "mo
+sc-result	1	0	114534..114649	{ if p.a.id < 0: builtin::abort "empty mtd" if p.b.id > (-1): built
+sc-result	1	0	117429..118976	if not f.tex or not (i+2 < builtin::length words): p // In one text
+sc-result	1	0	124200..126323	my $right = 0 my outer = i+1 < count and words[i+1] == "mrow>"
+sc-result	1	0	126372..126624	my (_,_,text) = builtin::str_partition word ">" my size = em_at f l
+sc-result	1	0	127516..127972	if expects_accent p: builtin::abort "unsupported math accent" if p.
+sc-result	1	0	128031..140533	my $parts = "" my $whole = empty my $space = 0 my $heavy =
+sc-result	1	0	13511..13531	amsart {} manuscript
+sc-result	1	0	1564..1623	just (g.em,g.ascent,grid_width g,grid_height g,g.trim_open)
+sc-result	1	0	1671..1751	change standard {size:g.em,paragraph:para {align:"auto",indent:indent,befor
+sc-result	1	0	167921..168131	my s = current() my target = cite_at family name level rows {it
+sc-result	1	0	168288..168323	division "section" level name title
+sc-result	1	0	1853..1978	{ my p = part.font.paragraph if part.kind == "paragraph": p els
+sc-result	1	0	193608..193845	{ my n = numbering::step "equation" if not (name == ""): pr
+sc-result	1	0	196027..196791	my size = maximum 1 font.size my ams = english and leading > 0
+sc-result	1	0	202514..203458	my $count = 0 my $active = [] for i in 0..<(builtin::length row
+sc-result	1	0	20308..23658	{ my start = decoration f if mark == "‾" or mark == "_": my
+sc-result	1	0	203900..204147	my $line = center for j in 0..<(builtin::length row): my it
+sc-result	1	0	204432..204892	my $left = raw.width my $end = 0 for j in 0..<(builtin::length
+sc-result	1	0	205194..208345	my $measured: list (box, list aligned) = [] for row in lines:
+sc-result	1	0	2084..2125	with_style a: change current() {fonts:f,}
+sc-result	1	0	208443..208849	{ my $line = "display multline " + spacing.gap.show my last_row = b
+sc-result	1	0	208908..209228	print_job::line "align" for i in 0..<(builtin::length lines):
+sc-result	1	0	211653..214299	{ my make() = measured_face slot body roman pt design (design > 0) alph
+sc-result	1	0	214328..214869	{ my $out = empty for p in document.items: if not (p.kind =
+sc-result	1	0	2164..2187	with_family a: single n
+sc-result	1	0	217739..218530	my real = scale_value tag " design_scale=" 1000 my alphabet = case
+sc-result	1	0	225098..230533	my (scale,optical,alphabet) = scales case part.kind: "font-
+sc-result	1	0	232286..236354	{ my kind = if item.kind == "auto-outline": "auto-page-end" else: "page
+sc-result	1	0	238585..239803	my first = first_item items start my $after = 0 my $end = 0
+sc-result	1	0	239830..240189	if is_heading kind: (em, scaled em 500) else if kind == "heading":
+sc-result	1	0	240770..241394	my kind = part.kind if kind == "slide-label": print_command: "slide
+sc-result	1	0	241517..242307	if part.target.family == "manual-references": print_job::line "
+sc-result	1	0	243817..244889	my $found = false for i in 0..<(builtin::length document.items):
+sc-result	1	0	245020..266626	{ my document = if english and flow: order_credits input_rows else: inp
+sc-result	1	0	26186..26366	if pt < 5500: (919,146) else if pt < 6500: (822,146) else if pt
+sc-result	1	0	266866..267093	print_job::start "" print_job::line "latex" if not(metadata ==
+sc-result	1	0	267514..267706	my (found,prefix,spec) = builtin::str_partition p.target.name "tabular
+sc-result	1	0	267786..272543	my $js = false my $inks = [black] for part in doc.items:
+sc-result	1	0	274827..276252	my $found: list str = [] for part in doc.items: my kind = p
+sc-result	1	0	276297..276641	my $used = false for part in doc.items: if part.kind == "in
+sc-result	1	0	276807..279205	my latex = editor_latex or kind == "beamer" my beamer = kind == "be
+sc-result	1	0	3430..3516	front tag: paragraph(with_size fragment(d) n, para {align:"left",indent:0,b
+sc-result	1	0	37256..37985	my slot = find_slot "√" if not (need > size): glyph f size slot
+sc-result	1	0	38034..39176	{ if roots.share < 0 or roots.share > 1000 or roots.gap < 0 or roots.ri
+sc-result	1	0	39345..40814	my base = if display: 2 else: 20 my axis = metric f size 0 // T
+sc-result	1	0	40873..41329	my base = stack_info f + (if display: 0 else: 3) my rise = metric f
+sc-result	1	0	4392..4454	running short: with_body(center "title" d current().size 0, 1)
+sc-result	1	0	4648..4710	running short: center "author" d (notes_size current().size) 0
+sc-result	1	0	47926..48159	my left = token f level "mo" a my right = token f level "mo" b
+sc-result	1	0	48405..49267	my b = token f level "mo" s if not (is_ams f.alphabet): b else:
+sc-result	1	0	4844..5472	if editor_latex: my tag what = span {font:standard,kind:what,co
+sc-result	1	0	49464..49797	my size = em_at f level my pt = tex_points f.design: maximum 0: lev
+sc-result	1	0	49984..50498	my (left,right) = case s: "⟶" -> ("−","→") "⟵" -> ("←",
+sc-result	1	0	52817..53748	{ my size = em_at f p.level my slot = p.a.slot my italic = if s
+sc-result	1	0	58698..59339	my axis = metric f size 0 my need = if plain: 0 else if bin
+sc-result	1	0	61128..64560	my spec = std::text::str::index_range_raw mark 1 mark.len my (found
+sc-result	1	0	6263..6400	my align = if level == 1: "center" else: "left" paragraph(article_h
+sc-result	1	0	64760..65379	{ if cols < 1 or rows < 1: builtin::abort "empty matrix" my size =
+sc-result	1	0	65490..69292	{ my $widths = [] for j in 0..<cols: my $width = 0
+sc-result	1	0	6868..6910	measured_face slot body roman pt pt tex ""
+sc-result	1	0	69931..70676	if p.a.id < 0 or p.b.id > (-1): builtin::abort "expected one highlight
+sc-result	1	0	70712..71174	{ my a = p.a my b = p.b if p.tag == "mrow": finish_row f p
+sc-result	1	0	71221..71914	if b.id < 0 or p.c.id > (-1): builtin::abort "expected one overscript"
+sc-result	1	0	72104..73046	// mathtools replaces the two 3pt kerns with .7ex next to the // ex
+sc-result	1	0	73114..74005	{ if stacked p: overprint p size a b // amsmath sets the note as a
+sc-result	1	0	74049..74269	{ my slash = glyph f size: find_slot "/" my dx = half(a.width-slash
+sc-result	1	0	74454..75035	my js = f.tex and f.alphabet == "" and f.design == 10000 my rule =
+sc-result	1	0	75097..76095	{ if b.id < 0 and is_annotation p: decorate f size p.level a p.mark
+sc-result	1	0	76350..78164	if f.tex and (level < 2 or is_ams f.alphabet) and (text == any ["∑","∏"
+sc-result	1	0	79608..80586	my size = em_at f level if f.tex and tex_word text: token f level "
+sc-result	1	0	80851..81225	case entry.split " ": [slot,w,h,d,italic] -> my ext
+sc-result	1	0	81428..82231	if text == "…": my dot = token f level "mo" "." my gap
+sc-result	1	0	82293..84176	{ my size = em_at f level my p = start tag level tight if tag =
+sc-result	1	0	84380..86556	// The front end preserves upper-first evaluation by nesting msup.
+sc-result	1	0	87256..88739	my fence = parent.tag == "mrow" and p.tag == "mo" and not (p.mark == "f
+sc-result	1	0	88818..89666	{ if parent.mark == "note" and parent.a.id < 0 and is_annotation parent
+sc-result	1	0	90014..91242	{ if p.tag == "mtd" and parent.tag == "mtr": tally(parent, pare
+sc-result	1	0	91733..91947	{ my $out = xs for i in 0..<count: my old = $out my
+sc-result	1	0	92062..93056	my first = data[f.offset+stack_info(f)-1] if first < 0: builtin::ab
+sc-result	1	0	94542..95091	case raw.split "'": ["mpadded data-yu=",mark,""] ->
+sc-result	1	0	95732..96218	if f.tex and is_ams f.alphabet: my axis = metric f 1000 0
+sc-result	1	0	97403..99832	my size = em_at f level my $out = empty my $east = false my
+sc-result	10	0	145318..145486	{ if site == "" or builtin::length items == 0: items else:
+sc-result	10	0	193982..194208	{ if number_all or automatic or not (name == "") or not (parent == "")
+sc-result	11	0	937..1136	{ my f = s.fonts my c = s.ink my p = s.paragraph (f.(regula
+sc-result	12	0	9225..9652	{ my place(slot: str, w: str, h: str, d: str, em: int) = my id
+sc-result	127	0	11283..11476	{ my id = drawing::store: "sized " + f.slot.show + " " + xy slot size
+sc-result	13	0	144143..144336	{ my (id,w,u,d,slot,parts) = math_job::shape (f.slot,f.offset,f.body,f.
+sc-result	14	0	54518..54714	my x = std::int::div(width-b.width, 2) my id = if x == 0: b.id else
+sc-result	14	0	58080..58629	my slot = find_slot symbol // Angle brackets can have finite sizes
+sc-result	165	0	8695..8746	drawing::store: "pair " + at a x y + " " + at b u v
+sc-result	2	0	144628..144822	{ my w = maximum a.width b.width my y = a.down + gap + b.up my
+sc-result	2	0	150850..151313	my $label = if book == "" and series == "": hierarchy ch 0 appendix boo
+sc-result	2	0	151914..152105	{ my (_,keys,values) = named_count ("texdoc-"+name) value relative name
+sc-result	2	0	153215..154045	{ my (tagged,scope,_) = builtin::str_partition kind "-" if tagged a
+sc-result	2	0	171186..171227	rows {items:[plain current() kind data],}
+sc-result	2	0	193874..193905	print_job::line: kind + content
+sc-result	2	0	196985..197253	my top = scaled spacing.height 700 my up = maximum (top - scaled sp
+sc-result	2	0	197279..197329	{ print_job::line: "display " + dimensions b }
+sc-result	2	0	198814..199519	case cells.split("</mtd>" + rhs): [a] -> aligned {left:cell_box f a,rig
+sc-result	2	0	199560..200084	my (found,prefix,cells) = builtin::str_partition plain lhs if not f
+sc-result	2	0	200113..200343	{ my body = strip_last table "</mtr></mtable>" my (found,prefix,row
+sc-result	2	0	200384..200879	{ my $lines: list equation_row = [] for row in table_rows table:
+sc-result	2	0	201269..202281	{ // A single TeX display has the dimensions of its contents. The /
+sc-result	2	0	203488..203554	if x == 0: cell.id else: drawing::store: "shift " + at cell.id x 0
+sc-result	2	0	203602..203823	if cell.id < 0: prev else: my id = if prev.id < 0: move_cel
+sc-result	2	0	209685..211508	{ my suffix = " columnspacing='0em' columnalign='right left'><mtr>"
+sc-result	2	0	216099..216757	{ my pt = if scale > 0: formula_points font.size scale alphabet else: f
+sc-result	2	0	218708..219642	if part.kind == "paper": my (book,_,_) = builtin::str_partition
+sc-result	2	0	220222..220983	{ my n = span_number part if not (part.target.name == ""):
+sc-result	2	0	221214..224471	my (scale,optical,alphabet) = scales my formula = part.kind == "inl
+sc-result	2	0	26461..29788	{ my display = level == 0 my both = sub.id > (-1) and sup.id > (-1)
+sc-result	2	0	273755..274028	if part.font.size < 0: my name = 0-part.font.size my de
+sc-result	2	0	2867..2955	front tag: paragraph(with_size fragment(d) n, para {align:"center",indent:0
+sc-result	2	0	35229..36324	my script = scaled (em_at f 2): tex_quad: tex_points f.design 1 my
+sc-result	2	0	36388..36531	{ if f.tex and size == 1000 and (mark == "→" or mark == "←"): tex_arrow
+sc-result	2	0	36595..36911	{ my need = maximum size: maximum top.width bottom.width + scaled size
+sc-result	2	0	3910..4131	case body.items: [first,..rest] -> my head = span {font:first.f
+sc-result	2	0	69408..69609	{ if not (p.mark == ""): my l = glyph(f, em_at f p.level, find_
+sc-result	2	0	84210..84319	frame {tag:p.tag,level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"
+sc-result	2	0	91501..91604	case parents: [ancestor,..rest] -> (ancestor,rest) _ -> builtin::ab
+sc-result	20	0	217027..217064	if web: () else: print_job::line line
+sc-result	22	0	191786..192263	{ my start = "<" + kind + ">" my (found,left,tail) = builtin::str_p
+sc-result	24	0	33364..33507	{ my i = variant f size slot need if height f size i < need: assemb
+sc-result	25	0	144905..144951	citation {family:family,name:name,level:level}
+sc-result	28	0	16574..18208	my size = em_at f level // MathML treats ∂ as an operator. TeX uses
+sc-result	28	0	30673..33320	{ if r == 0: builtin::abort "missing vertical construction" my star
+sc-result	3	0	115471..115641	// Keep the left context for binary/unary classification. frame {ta
+sc-result	3	0	115689..115744	if prefix.id < 0: prev.a else: beside prefix gap prev.a
+sc-result	3	0	2003..2043	with_style a: change current() {size:n,}
+sc-result	3	0	200918..201051	{ my delta = b.up - b.down my mid = if delta < 0: 0 - half(1-delta)
+sc-result	3	0	214894..215279	{ // CRLF is one grapheme, so splitting on LF alone can leak a // p
+sc-result	3	0	217094..217234	my command = kind + " " + field content if web: print_job::line com
+sc-result	3	0	224634..224951	my t = part.target if part.kind == "display" and t.family == "layou
+sc-result	3	0	230628..230733	if p.before < 0 or not (p.before < gap): p else: para {align:p.alig
+sc-result	3	0	2589..2816	case value.items: [first,..rest] -> my head = span {font:first.
+sc-result	3	0	59533..59646	if child < 0: id else if id < 0: drawing::store: "shift " + at chil
+sc-result	3	0	644..677	xs.fold []: \out x -> out + [f x]
+sc-result	3	0	69846..69897	drawing::store: "paint " + at id r g + " " + b.show
+sc-result	3	0	78577..79560	my size = em_at f level my extra = if f.tex and is_ams f.alphabet a
+sc-result	34	0	29990..30027	vertical(half(a.up-a.down) - axis, a)
+sc-result	37	0	29815..29961	{ my id = if dy == 0: a.id else: drawing::store: "shift " + at a.id 0 d
+sc-result	4	0	145887..145932	with_style a: change current() {paragraph:p,}
+sc-result	4	0	146101..146354	case items: [p,..rest] -> my separate = p.kind == "paragraph" o
+sc-result	4	0	148459..148477	d:paper {site:"",}
+sc-result	4	0	152367..152919	{ my chapter = parent == "chapter" or parent == "appendix-chapter"
+sc-result	4	0	191430..191748	case source.split "<label>": [plain] -> (plain,"") [left,tail] -> {
+sc-result	4	0	192493..193456	{ my (source,name) = take_label raw my (unmarked,automatic) = extra
+sc-result	4	0	194661..194741	{ if not r.hidden: write_tag r.name parent i r.custom r.parens r.automa
+sc-result	4	0	25671..25966	if pt < 5500: [504,404,294,200,400,494,100] else if pt < 6500: [503
+sc-result	4	0	33695..34288	{ my directory = data[f.offset+data[f.offset+18]-3] my k = case mar
+sc-result	4	0	3492..3736	if part.kind == "paragraph" and part.content == "": if editor_l
+sc-result	4	0	34987..35173	if b.id < 0: b else: my id = if left: drawing::store("shift
+sc-result	4	0	51548..52762	{ // cmex10 big_op_spacing parameters include both an ink gap // an
+sc-result	45	0	145099..145156	span {font:s,kind:kind,content:content,target:cite "" ""}
+sc-result	5	0	145677..145766	if site == "": [p] else: [plain p.font "enter" site, p, plain p.fon
+sc-result	5	0	216794..216996	{ my (tab,_,_) = builtin::str_partition part.content "\t" if tab: b
+sc-result	5	0	217370..217451	write_ink font print_job::line: "style " + xy(text_face font, font.
+sc-result	5	0	219672..220189	if part.kind == "heading" or part.kind == "step-heading": my (a
+sc-result	5	0	236530..236745	my $found = start for i in (start+1)..<(builtin::length items):
+sc-result	5	0	274304..274365	if name == "": found else: found + [name + "\t" + value]
+sc-result	5	0	9700..9897	{ my key = slot.show + ":" + text my entry = locate_text key 0: bui
+sc-result	57	0	11593..11746	{ my x = a.width + gap my id = pair a.id 0 0 b.id x 0 box {id:i
+sc-result	6	0	151541..151859	{ my $number = value my $next = [] my $keys = [] for i in 0
+sc-result	6	0	198699..198771	if s == "<mrow></mrow>": empty else: layout_at(f, math {mathml:s,})
+sc-result	6	0	231514..232152	if reference_head h: my label = cite_at "section" ("@contents/"
+sc-result	6	0	23706..24266	{ my metrics = data[f.offset+18] my record = if a.slot < 0: 0 else:
+sc-result	6	0	34402..34732	{ my w = maximum a.width b.width my rise = a.up + gap + b.down
+sc-result	6	0	6560..6798	{ if slot < 0 or not (slot < builtin::length starts): builtin::abort "u
+sc-result	6	0	7614..7740	if pt < 7500: (49,611,143) else if pt < 8500: (45,608,125) else
+sc-result	7	0	144975..144996	cite_at family name 1
+sc-result	7	0	217263..217337	my c = font.ink print_job::line: "ink " + at c.red c.green c.blue
+sc-result	7	0	41587..41680	frame {tag:tag,level:level,tight:tight,a:empty,b:empty,c:empty,atom:"",mark
+sc-result	7	0	54975..56319	my unit = if not (need > scaled size 1201): 0 else if not (need > scale
+sc-result	7	0	56603..57379	my round = symbol == "(" or symbol == ")" my brace = symbol == "{"
+sc-result	7	0	57439..58015	my em = extension_em f size if f.tex and need > scaled size 1001:
+sc-result	8	0	194300..194616	{ my n = next_tag name parent i custom automatic if not (n == ""):
+sc-result	8	0	24450..24998	{ my index = if e.record == 0: 0 else: data[e.record+2+side] if ind
+sc-result	8	0	8623..8672	drawing::store: "stroke " + xy x y + " " + w.show
+sc-result	9	0	115929..116094	if height == 0: b else: my up = scaled height 700 b
+sc-result	9	0	144383..144445	{ my (b,_) = request_math f level m.mathml false 0 b }
+sc-result	9	0	144466..144484	typeset_math f 0 m
+sc-result	9	0	194767..194831	print_job::line: "block " + p.align + " " + xy p.indent p.before
+sc-result	9	0	50549..51344	{ my a = p.a my atom = normalize_atom p.atom: if p.tag == "mrow" an
+sc-result	99	0	11517..11559	draw_glyph f size slot: glyph_index f slot
+sc-reuse	1	0	120643..120771	word == "mo>{" or word == "mo stretchy='false'>{" or word == "mo>(" or
+sc-reuse	1	0	120801..120910	set_opener word or word == "mo>}" or word == "mo stretchy='false'>}" or
+sc-reuse	1	0	121272..121330	word.starts_with "mo form='prefix' movablelimits='false'>"
+sc-reuse	1	0	177994..178107	{ my (bad,_,_) = builtin::str_partition s "\t" if bad: builtin::abo
+sc-reuse	1	0	4301..4341	if size < 8 or size > 12: 8 else: size-2
+sc-reuse	1	0	595..605	faces {} n
+sc-reuse	1	0	8193..8299	my pt = extension_design f size if pt < 7500: 0 else if pt < 8500:
+sc-reuse	1	0	96394..96575	my (digit,before,_) = builtin::str_partition "₀₁₂₃₄₅₆₇₈₉" c if digi
+sc-reuse	106	0	8574..8596	id.show + " " + xy x y
+sc-reuse	12	0	114674..114714	at b.id b.width b.up + " " + b.down.show
+sc-reuse	124	0	159045..159261	{ my (lf,_,_) = builtin::str_partition s "\n" my (cr,_,_) = builtin
+sc-reuse	141	0	8529..8550	x.show + " " + y.show
+sc-reuse	1482	0	7081..7112	std::int::div(size*n+500, 1000)
+sc-reuse	15	0	12227..12700	my (found, left, _) = builtin::str_partition "ABCDEFGHIJKLMNOPQRSTUVWXY
+sc-reuse	177	0	10531..10669	if pt < 5500: 0 else if pt < 6500: 1 else if pt < 7500: 2 else if p
+sc-reuse	19	0	11927..12203	{ my (found, left, _) = builtin::str_partition "abcdefghijklmnopqrstuvw
+sc-reuse	194	0	18239..18258	if a < b: a else: b
+sc-reuse	2	0	44942..45108	if atom == "bin" and (prev == "" or prev == "open" or prev == "rel" or
+sc-reuse	2	0	91275..91458	my limits = (word == "/munder>" and tag == "msub") or (word == "/mover>
+sc-reuse	283	0	7032..7049	std::int::div n 2
+sc-reuse	3	0	45863..46388	if left == "" or left == "open" or right == "close" or right == "punct"
+sc-reuse	3	0	46478..46648	my design = tex_design pt if design == 0: 1472 else if design == 1:
+sc-reuse	324	0	6994..7013	if a > b: a else: b
+sc-reuse	4	0	230903..230998	kind == "section" or kind == "listed-section" or kind == "division" or kind
+sc-reuse	4	0	8342..8442	my (weight,_,_) = cm_extension: extension_design f size scaled (ext
+sc-reuse	5	0	215666..215987	if is_ams alphabet and n == 11 and scale == 995: 10950 else if scal
+sc-reuse	5	0	41924..41990	mark.len > 1 and (std::text::str::index_range_raw mark 0 1) == ":"
+sc-reuse	51	0	144975..144996	cite_at family name 1
+sc-reuse	84	0	7478..7516	name == "ams" or name == "ams-lmodern"
+sc-reuse	9	0	78410..78530	if pt < 7500: "7" else if pt < 8500: "8" else if pt < 9500: "9"
+sc-reuse	96	0	3541..3638	my (valid, n) = builtin::str_decimal s if valid: n else: builtin::a
+sc-shared	1	10	96394..96575	my (digit,before,_) = builtin::str_partition "₀₁₂₃₄₅₆₇₈₉" c if digi
+sc-shared	1	16	114674..114714	at b.id b.width b.up + " " + b.down.show
+sc-shared	1	24	91275..91458	my limits = (word == "/munder>" and tag == "msub") or (word == "/mover>
+sc-shared	1	37	94095..94490	if raw.len > 17 and (std::text::str::index_range_raw raw 0 15) == "mtd
+sc-shared	1	39	120801..120910	set_opener word or word == "mo>}" or word == "mo stretchy='false'>}" or
+sc-shared	1	64	215666..215987	if is_ams alphabet and n == 11 and scale == 995: 10950 else if scal
+sc-shared	1	9	4301..4341	if size < 8 or size > 12: 8 else: size-2
+sc-shared	2	18	149827..149926	appendix == "appendix-section" or appendix == "appendix-ja" or appendix
+sc-shared	2	26	230903..230998	kind == "section" or kind == "listed-section" or kind == "division" or kind
+sc-shared	2	32	78410..78530	if pt < 7500: "7" else if pt < 8500: "8" else if pt < 9500: "9"
+sc-shared	2	340	47166..47724	// A matched (...) is reduced as one row. On its left it still // b
+sc-shared	2	42	120643..120771	word == "mo>{" or word == "mo stretchy='false'>{" or word == "mo>(" or
+sc-shared	2	44	177994..178107	{ my (bad,_,_) = builtin::str_partition s "\t" if bad: builtin::abo
+sc-shared	2	61	8193..8299	my pt = extension_design f size if pt < 7500: 0 else if pt < 8500:
+sc-shared	2	94	8342..8442	my (weight,_,_) = cm_extension: extension_design f size scaled (ext
+sc-shared	3	15	7478..7516	name == "ams" or name == "ams-lmodern"
+sc-shared	4	124	44942..45108	if atom == "bin" and (prev == "" or prev == "open" or prev == "rel" or
+sc-shared	4	184	46478..46648	my design = tex_design pt if design == 0: 1472 else if design == 1:
+sc-shared	4	240	45863..46388	if left == "" or left == "open" or right == "close" or right == "punct"
+sc-shared	4	32	41924..41990	mark.len > 1 and (std::text::str::index_range_raw mark 0 1) == ":"
+sc-shared	4	40	11927..12203	{ my (found, left, _) = builtin::str_partition "abcdefghijklmnopqrstuvw
+sc-shared	4	88	12227..12700	my (found, left, _) = builtin::str_partition "ABCDEFGHIJKLMNOPQRSTUVWXY
+sc-shared	7	105	159045..159261	{ my (lf,_,_) = builtin::str_partition s "\n" my (cr,_,_) = builtin
+sc-shared	7	28	3541..3638	my (valid, n) = builtin::str_decimal s if valid: n else: builtin::a
+sc-shared	8	58	8574..8596	id.show + " " + xy x y
+sc-shared	9	216	10531..10669	if pt < 5500: 0 else if pt < 6500: 1 else if pt < 7500: 2 else if p

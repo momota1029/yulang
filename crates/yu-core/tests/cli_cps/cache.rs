@@ -40,6 +40,7 @@ impl Project {
             .env("HOME", &self.home)
             .env("LOCALAPPDATA", &self.home)
             .env("XDG_CACHE_HOME", &self.home)
+            .env_remove("YUAMI_CACHE")
             .env_remove("YULANG_CACHE");
         if !share {
             cmd.env("YULANG_CACHE", "off");
@@ -295,4 +296,113 @@ fn a_warning_is_repeated_by_every_run() {
         assert!(result.stderr.starts_with(b"warning: "), "{result:?}");
     }
     assert!(linked.files().is_empty());
+}
+
+#[cfg(feature = "pdf")]
+#[test]
+fn print_images_reexecute_the_writer_with_fresh_arguments_and_modules() {
+    let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use mod data::*
+say output_path()
+say args::get()
+say paper_serial
+amsart(manuscript::get())
+
+...
+
+\title: A short note
+
+# Introduction
+
+The equation is $x=1$.
+"#;
+    let p = Project::new(source);
+    p.write("data.yu", "pub paper_serial = 42\n");
+    let save = |name: &str, arg: &str| {
+        let output = p.run(&["main.yu", "-o", name, "--", arg], true);
+        assert!(output.status.success(), "{output:?}");
+        let doc = fs::read_to_string(p.root.path().join(name)).unwrap();
+        assert!(doc.contains(r"\section{Introduction}"));
+        (output.stdout, doc)
+    };
+    let (first, tex) = save("first.tex", "one");
+    assert_eq!(first, b"first.tex\n[one]\n42\n");
+    let image = p.mark();
+    let stamp = modified(&image);
+    let (second, next) = save("second.tex", "two");
+    assert_eq!(second, b"second.tex\n[two]\n42\n");
+    assert_eq!(tex, next);
+    assert_eq!(modified(&image), stamp);
+
+    p.write("data.yu", "pub paper_serial = 43\n");
+    assert_eq!(save("third.tex", "three").0, b"third.tex\n[three]\n43\n");
+    assert_ne!(modified(&image), stamp);
+
+    let stamp = modified(&p.mark());
+    p.write("main.yu", &source.replace("A short note", "A longer note"));
+    let (_, edited) = save("edited.tex", "four");
+    assert!(edited.contains("A longer note"));
+    assert!(!edited.contains("A short note"));
+    assert_eq!(modified(&image), stamp);
+
+    // Preserve the checked prefix across a different number of plain
+    // paragraphs. Re-read the arguments and the linked value each time.
+    p.write("main.yu", &format!("{source}\nAnother paragraph.\n"));
+    let (out, extra) = save("extra.tex", "more");
+    assert_eq!(out, b"extra.tex\n[more]\n43\n");
+    assert!(extra.contains("Another paragraph."));
+    assert_eq!(modified(&image), stamp);
+
+    let fresh = source.replace("say paper_serial", "say: paper_serial + 1");
+    p.write("main.yu", &fresh);
+    assert_eq!(save("code.tex", "new").0, b"code.tex\n[new]\n44\n");
+    assert_ne!(modified(&image), stamp);
+}
+
+#[cfg(feature = "pdf")]
+#[test]
+fn local_print_edits_check_the_whole_plan_and_preserve_the_new_sites() {
+    let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(manuscript::get())
+
+...
+
+\title: Intro to intervals
+
+# A map
+
+The equation is $x=1$.
+"#;
+    let p = Project::new(source);
+    let render = |entry: &str, reuse| {
+        p.write("main.yu", entry);
+        let target = p.root.path().join("now.tex");
+        if target.exists() {
+            fs::remove_file(&target).unwrap();
+        }
+        let out = p.run(&["main.yu", "-o", "now.tex"], reuse);
+        assert!(out.status.success(), "{out:?}");
+        (out.stdout, out.stderr, fs::read_to_string(&target).unwrap())
+    };
+    let initial = render(source, true);
+    let image = p.mark();
+    let stamp = modified(&image);
+    let next = source
+        .replace("Intro to intervals", "Notes")
+        .replace("x=1", "w=234");
+    let revised = render(&next, true);
+    assert_ne!(revised, initial);
+    assert_eq!(revised, render(&next, false));
+    assert_eq!(modified(&image), stamp);
+
+    // A changed prefix must not inherit the original program.
+    let added = next.replace("amsart(manuscript", "say 91\namsart(manuscript");
+    let changed = render(&added, true);
+    assert_eq!(changed.0, b"91\n");
+    assert_eq!(changed, render(&added, false));
+    assert_ne!(modified(&image), stamp);
 }

@@ -1,0 +1,16 @@
+long Typst default 12 339.247 207.345 22
+long Yuami default 12 653.32 395.826 22
+long Yuami off 12 1547.904 942.75 22
+long pdfLaTeX default 12 863.447 526.152 22
+math Typst default 12 220.302 133.355 3
+math Yuami default 12 348.535 210.35 3
+math Yuami off 12 1410.394 843.458 3
+math pdfLaTeX default 12 735.034 446.885 3
+paper Typst default 12 225.976 135.409 4
+paper Yuami default 12 250.805 151.013 4
+paper Yuami off 12 1203.211 722.304 4
+paper pdfLaTeX default 12 747.654 453.432 4
+short Typst default 12 214.613 125.246 1
+short Yuami default 12 173.132 103.603 1
+short Yuami off 12 1168.647 703.189 1
+short pdfLaTeX default 12 802.597 486.252 1

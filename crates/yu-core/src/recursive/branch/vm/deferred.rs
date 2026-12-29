@@ -9,6 +9,10 @@ use crate::{
 use std::cell::RefCell;
 
 #[derive(Clone)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) struct Body {
     pub id: usize,
     pub end: usize,

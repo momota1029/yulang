@@ -550,6 +550,8 @@ fn invoke(
         plan.as_mut(),
     )
     .map_err(prelude_error)?;
+    #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+    let input = input.for_print();
     #[cfg(not(target_family = "wasm"))]
     let mut recording = output
         .as_ref()

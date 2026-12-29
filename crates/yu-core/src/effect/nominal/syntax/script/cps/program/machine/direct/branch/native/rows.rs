@@ -218,3 +218,161 @@ fn exact_growth_and_memory_limits_are_independent_of_the_call_budget() {
         Some(8273)
     );
 }
+
+#[test]
+fn powers_keep_the_same_leaves_for_both_directions_and_signs() {
+    // Use all integral arguments, without normalizing the shifts.
+    for (a, b) in [
+        (1, 1),
+        (1, 2),
+        (2, 1),
+        (4, 6),
+        (9, 15),
+        (8, 3),
+        (7, 8),
+        (2, 9),
+    ] {
+        for dir in [-1i64, 1] {
+            let (cmp, bound) = if dir < 0 {
+                (Arithmetic::Less, 6)
+            } else {
+                (Arithmetic::Greater, 4)
+            };
+            let end = 5i64;
+            let n = 5609i64;
+            for op in [Arithmetic::Add, Arithmetic::Sub] {
+                for leaf in [Some(-3i64), None] {
+                    let body = Body {
+                        leaf,
+                        first: dir * a,
+                        second: dir * b,
+                        op,
+                        cost: 2,
+                        ret: 0,
+                    };
+                    let mut vals = Vec::<BigInt>::new();
+                    for i in 1..=n {
+                        let read = |d: i64| {
+                            if i <= d {
+                                BigInt::from(leaf.unwrap_or(end + dir * (d - i)))
+                            } else {
+                                vals[(i - d - 1) as usize].clone()
+                            }
+                        };
+                        vals.push(if op == Arithmetic::Add {
+                            read(a) + read(b)
+                        } else {
+                            read(a) - read(b)
+                        });
+                    }
+                    let budget = 2 * (n as usize).div_ceil(a.min(b) as usize);
+                    let arg = end - dir * n;
+                    assert_eq!(body.wide(arg, cmp, false, bound, budget), vals.pop());
+                    assert_eq!(body.wide(arg, cmp, false, bound, budget - 1), None);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn shifting_the_initial_block_agrees_at_every_early_power_boundary() {
+    for a in 1..=power::MAX_ORDER {
+        for b in 1..=power::MAX_ORDER {
+            let d = a.max(b);
+            for sub in [false, true] {
+                let start = |i: usize| 13 - 7 * i as i64;
+                let mut xs: Vec<BigInt> = (0..d).map(|i| BigInt::from(start(i))).collect();
+                for i in d..=257 {
+                    xs.push(if sub {
+                        &xs[i - a] - &xs[i - b]
+                    } else {
+                        &xs[i - a] + &xs[i - b]
+                    });
+                    if i <= 12
+                        || i.is_power_of_two()
+                        || (i + 1).is_power_of_two()
+                        || (i - 1).is_power_of_two()
+                    {
+                        assert_eq!(power::at(a, b, sub, i, start), xs[i]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn signed_quadratic_shifts_accept_non_unit_and_zero_seeds() {
+    let n = 8203;
+    for (a, b) in [(1, 1), (1, 2), (2, 1)] {
+        let d = a.max(b);
+        for sub in [false, true] {
+            for seed in [[0i64, 0], [1, 0], [-1, 1], [0, -11], [i64::MIN, i64::MAX]] {
+                let mut prev = BigInt::from(seed[0]);
+                let mut last = BigInt::from(seed[d - 1]);
+                for i in d..=n {
+                    let mut y = if a == 1 { last.clone() } else { prev.clone() };
+                    let rhs = if b == 1 { &last } else { &prev };
+                    if sub {
+                        y -= rhs;
+                    } else {
+                        y += rhs;
+                    }
+                    prev = last;
+                    last = y;
+                    if matches!(i, 1023 | 1024 | 1025 | 4095 | 4096 | 8203) {
+                        assert_eq!(power::at(a, b, sub, i, |j| seed[j]), last);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn prefix_and_period_match_unreduced_steps_on_both_sides_of_word_boundaries() {
+    for [x, y] in [
+        [0i64, 0],
+        [-7, 12],
+        [1, -3],
+        [i64::MIN, i64::MAX],
+        [0, i64::MIN],
+        [i64::MIN, 0],
+    ] {
+        let seed = [x, y];
+        for (a, b, sub) in [(1, 2, false), (2, 1, false), (1, 2, true), (2, 1, true)] {
+            let (mut prev, mut last) = (BigInt::from(x), BigInt::from(y));
+            for n in 2..=3100 {
+                let next = if !sub {
+                    &last + &prev
+                } else if a == 1 {
+                    &last - &prev
+                } else {
+                    &prev - &last
+                };
+                prev = last;
+                last = next;
+                if n < 201
+                    || matches!(n, 375..=377|511..=513|751..=753|1023..=1025|1503..=1505|3007..=3009)
+                {
+                    assert_eq!(power::at(a, b, sub, n, |i| seed[i]), last);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn periodic_shortcut_accounts_for_both_signs_of_every_intermediate() {
+    use super::term::Term;
+    for n in 512..524 {
+        let read = |seed: [i64; 2]| i64::long(Arithmetic::Sub, 1, 2, n, |i| seed[i]);
+        assert_eq!(read([-7, 12]), Some([-7, 12, 19, 7, -12, -19][n % 6]));
+        for seed in [[i64::MIN, 0], [0, i64::MIN], [i64::MAX, -1], [-1, i64::MAX]] {
+            assert_eq!(read(seed), None);
+        }
+        assert_eq!(i64::long(Arithmetic::Sub, 2, 1, n, |_| 1), None);
+        assert_eq!(i64::long(Arithmetic::Add, 1, 2, n, |_| 1), None);
+    }
+}

@@ -2,6 +2,10 @@
 //! return logical numbers. Pages counts the slides in a presentation,
 //! independent of its reveal steps, or the sheets of a regular document.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum Query {
     Reference,
     Page,

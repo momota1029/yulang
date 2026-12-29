@@ -100,8 +100,7 @@ impl Graph {
         if self.pending.len() < 2 || !self.has_fixed_product_join_heads() {
             return;
         }
-        let Some((first, mut joins)) = self.join_targets(|t| self.covariant_joins.contains(&t))
-        else {
+        let Some((first, mut joins)) = self.join_targets(|t| self.branch_join(t)) else {
             return;
         };
 

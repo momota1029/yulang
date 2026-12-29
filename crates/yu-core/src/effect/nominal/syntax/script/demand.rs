@@ -32,6 +32,8 @@ pub struct RunInput<'a> {
     render: bool,
     prefer_registers: bool,
     input: Input<'a>,
+    #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+    print_cache: bool,
     warn: Option<&'a mut dyn FnMut(&Warning)>,
     #[cfg(not(target_family = "wasm"))]
     request: Option<cache::Request<'a>>,
@@ -42,6 +44,8 @@ pub struct RunInput<'a> {
 enum Input<'a> {
     #[cfg(not(target_family = "wasm"))]
     Ready(Box<cps::Program>),
+    #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+    Printed(Box<cache::print::Checked>),
     Check(&'a Prelude),
 }
 
@@ -115,6 +119,8 @@ impl Prelude {
             render,
             prefer_registers,
             input: Input::Check(self),
+            #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+            print_cache: false,
             warn: None,
             #[cfg(not(target_family = "wasm"))]
             request: None,
@@ -170,12 +176,35 @@ impl<'a> RunInput<'a> {
             render,
             prefer_registers,
             input,
+            #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+            print_cache: false,
             warn: None,
             #[cfg(not(target_family = "wasm"))]
             request,
             #[cfg(not(target_family = "wasm"))]
             lock,
         })
+    }
+
+    /// Reuse the checked execution tape only for the native print CLI.
+    /// It carries no editor analysis or exported type signatures.
+    #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn for_print(mut self) -> Self {
+        if self.render
+            && let Input::Check(lib) = self.input
+            && !self.lock.as_ref().is_some_and(|l| l.requires_full_check())
+            && let Some(file) = self.file
+            && let Some(request) = cache::Request::new(file, self.text)
+        {
+            if let Some(image) = request.load_print(lib, file, self.lock.as_deref_mut()) {
+                self.input = Input::Printed(Box::new(image));
+            }
+            self.request = Some(request);
+            self.print_cache = true;
+        }
+        self
     }
 
     /// Report the advice of the checker before the program starts.
@@ -195,6 +224,8 @@ impl<'a> RunInput<'a> {
             render,
             prefer_registers,
             input,
+            #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+            print_cache,
             warn,
             #[cfg(not(target_family = "wasm"))]
             request,
@@ -205,6 +236,12 @@ impl<'a> RunInput<'a> {
             #[cfg(not(target_family = "wasm"))]
             Input::Ready(image) => {
                 return execute(RunTarget::Registers(&image)).map_err(ScriptError::Runtime);
+            }
+            #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+            Input::Printed(saved) => {
+                let cache::print::Checked { script, strings } = *saved;
+                return execute(RunTarget::Script(&script, Some(strings)))
+                    .map_err(ScriptError::Runtime);
             }
             Input::Check(lib) => lib,
         };
@@ -252,7 +289,34 @@ impl<'a> RunInput<'a> {
         } else {
             Partition::read(&surface.root)
         };
+        #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+        let capture = (print_cache && split.is_none() && literals.is_some())
+            .then(cache::print::Capture::default);
         let compile = |items: Option<&[Node]>, inspection: Option<Inspection<'_>>| {
+            let reuse = items.map(Reuse::Items);
+            #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+            if let Some(capture) = &capture
+                && let Some(linked) = &link
+                && let Some((_, mut inputs)) = document::Inputs::printable(&surface, text, linked)
+            {
+                // As in ManuscriptSession, a specialized expression may
+                // require a literal. Discard that attempt's diagnostics,
+                // then let the ordinary compiler decide in a fresh entry.
+                let entry = Entry::new(file, Some(text));
+                if let Ok(Some(script)) = lib.compile_body(
+                    surface.clone(),
+                    &link,
+                    &entry,
+                    false,
+                    None,
+                    None,
+                    Some(Reuse::Print(capture, Some(&mut inputs))),
+                ) {
+                    return Ok((Some(script), entry.warnings.take()));
+                }
+            }
+            #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+            let reuse = reuse.or_else(|| capture.as_ref().map(|c| Reuse::Print(c, None)));
             let entry = Entry::new(file, Some(text));
             let compiled = lib.compile_body(
                 surface.clone(),
@@ -261,7 +325,7 @@ impl<'a> RunInput<'a> {
                 false,
                 inspection,
                 None,
-                items.map(Reuse::Items),
+                reuse,
             );
             compiled
                 .map(|script| (script, entry.warnings.take()))
@@ -277,6 +341,17 @@ impl<'a> RunInput<'a> {
                 .map_err(ScriptError::Compile)?;
             if let Some(warn) = warn {
                 warnings.iter().for_each(warn);
+            }
+            #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+            if warnings.is_empty()
+                && let (Some(capture), Some(request), Some(link), Some(strings)) = (
+                    capture.as_ref(),
+                    request.as_ref(),
+                    link.as_ref(),
+                    literals.as_ref(),
+                )
+            {
+                let _ = request.publish_print(link, capture, strings);
             }
             // A saved image runs without a check, so it could not repeat
             // the warnings.

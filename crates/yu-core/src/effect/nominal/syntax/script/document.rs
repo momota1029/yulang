@@ -12,6 +12,8 @@ mod formulas;
 #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
 pub(super) mod panels;
 pub(super) use formulas::{FormulaRuns, InlineBodies};
+#[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+pub(super) mod print;
 mod project;
 mod prose;
 use project::Project;

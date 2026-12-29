@@ -68,7 +68,7 @@ impl Before {
             read: (*receiver, *read),
             values: g.pending.iter().skip(self.values).copied().collect(),
             rows,
-            joined: g.covariant_joins.contains(&step.output),
+            joined: g.branch_join(step.output),
             repeated: g.repeated.contains(&step.latent),
         };
         REPORTS.with_borrow_mut(|rs| rs.as_mut().unwrap().insert(report));

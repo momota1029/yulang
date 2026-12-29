@@ -1,0 +1,354 @@
+# steps	calls	time_ms	body	excerpt
+194829	331	281.18	control/flow.yu:3 pub act loop:	{ my step = \_ x -> case 'retry (): _ -
+141905	1	208.14	mark/ams/article.yu:228 pub write_article manuscript	amsart {} manuscript
+141901	1	208.03	mark/ams/article.yu:144 pub amsart({	if not (equations == "document" or equations ==
+140834	1	204.46	yumark/typeset.yu:5143 my math_references(doc: rows, continuous)	my latex = editor_latex or kind == "beamer" my
+110402	1	148.01	yumark/typeset.yu:2433 my math_parts(f: metrics, level, m: math, wrap, height)	my $parts = "" my $whole = empty my $space = 0
+50223	1	64.58	yumark/typeset.yu:2163 my open_child(f: metrics, p: frame, word: str, heavy)	if is_annotation p and p.mark == "note" and p.a
+50026	1	64.2	yumark/typeset.yu:2010 my open_element(f: metrics, p: frame, word: str, heavy)	case word.split ">": [raw,text] -> { my tag = c
+44375	1	55.47	yumark/typeset.yu:1755 my reduce_frame(f: metrics, parent: frame, p: frame, cells: list	{ if parent.mark == "note" and parent.a.id < 0
+44191	1	55.29	yumark/typeset.yu:1773 my reduce_cell(f: metrics, parent: frame, p: frame, cells: list 	{ if p.tag == "mtd" and parent.tag == "mtr": ta
+35758	1	43.33	yumark/typeset.yu:1736 my add_child(f: metrics, parent: frame, p: frame, tall)	my fence = parent.tag == "mrow" and p.tag == "m
+33939	7	42.36	yumark/typeset.yu:1183 my fence_box(f: metrics, size, symbol, need, axis, fixed)	my em = extension_em f size if f.tex and need >
+29988	28	34.66	yumark/typeset.yu:351 my token(f: metrics, level, tag: str, s: str)	my size = em_at f level // MathML treats ∂ as a
+21954	24	25.54	yumark/typeset.yu:710 my stretch(f: metrics, size, slot, need)	{ my i = variant f size slot need if height f s
+21287	14	21.53	yumark/typeset.yu:1194 my ordinary_fence(f: metrics, size, symbol, need, axis, fixed)	my slot = find_slot symbol // Angle brackets ca
+19479	1	26.65	yumark/typeset.yu:1695 my add_script_or_atom(f: metrics, parent: frame, p: frame)	// The front end preserves upper-first evaluati
+19427	99	14.51	yumark/typeset.yu:263 my glyph(f: metrics, size, slot: int)	draw_glyph f size slot: glyph_index f slot
+18742	1	25.71	yumark/typeset.yu:1452 my finish(f: metrics, p: frame)	{ my a = p.a my b = p.b if p.tag == "mrow": fin
+17947	131	10.32	yumark/typeset.yu:246 my glyph_index(f: metrics, slot: int)	my normal = data[f.offset+18] + slot * 4 if f.t
+16334	28	20.71	yumark/typeset.yu:644 my assemble(f: metrics, size, r, need, across)	{ if r == 0: builtin::abort "missing vertical c
+15540	1	25.8	yumark/typeset.yu:4615 my article(english: bool, left: bool, beamer: bool, input_rows: 	{ my document = if english and flow: order_cred
+15466	1	16.36	yumark/typeset.yu:1653 my open_tag(f: metrics, level, tight, tag: str, text: str)	{ my size = em_at f level my p = start tag leve
+15000	250	8.34	yumark/typeset.yu:233 my tex_points(pt: int, level: int)	if level == 0: pt else if pt < 7500: 5000 else
+11942	1	18.06	yumark/typeset.yu:1958 my numeric_reference(f: metrics, level, raw: str, kind: str)	my (ok,name,shown) = builtin::str_partition raw
+10221	1	15.71	yumark/typeset.yu:1495 my finish_annotation(f: metrics, p: frame, size, a: box, b: box)	{ if stacked p: overprint p size a b // amsmath
+9890	1	11.24	yumark/typeset.yu:1873 my fixed_delimiter(f: metrics, level, text, target: int)	if f.tex and is_ams f.alphabet: my axis = metri
+9862	62	8.82	yumark/typeset.yu:305 my em_at(f: metrics, level: int)	if level < 2: 1000 else if f.tex and f.design >
+9807	1	9.99	yumark/typeset.yu:1206 my enclose(f: metrics, size, l, a: box, r, binomial, level, plai	my axis = metric f size 0 my need = if plain: 0
+9693	1	15.67	yumark/typeset.yu:1903 my reference_box(f: metrics, level, shown: str, upright)	my size = em_at f level my $out = empty my $eas
+8655	28	7.8	yumark/typeset.yu:330 my roman_kern(f: metrics, level, size, text: str, i, right: str)	my left = std::text::str::index_range_raw text
+8450	2	12.5	yumark/typeset.yu:4181 my write_part(english: bool, body_em: int, part: span, scales: (	my (scale,optical,alphabet) = scales my formula
+7871	1	7.17	yumark/typeset.yu:1058 my tex_relation(f: metrics, level: int, tag: str, s: str)	my (left,right) = case s: "⟶" -> ("−","→") "⟵"
+7861	2	9.2	yumark/typeset.yu:776 my wide_arrow(f: metrics, size, mark, top: box, bottom: box)	{ if f.tex and size == 1000 and (mark == "→" or
+7805	1	10.21	yumark/typeset.yu:1532 my finish_atom(f: metrics, p: frame, size, a: box, b: box)	{ if b.id < 0 and is_annotation p: decorate f s
+7436	127	8.09	yumark/typeset.yu:259 my draw_glyph(f: metrics, size, slot: int, i: int)	{ my id = drawing::store: "sized " + f.slot.sho
+7408	7	9.55	yumark/typeset.yu:1168 my tex_assembly(f: metrics, size, symbol, need, axis, design: in	my round = symbol == "(" or symbol == ")" my br
+7091	1	9.41	yumark/typeset.yu:4243 my write_block(english: bool, left: bool, leading: int, base:int	my (scale,optical,alphabet) = scales case part.
+6480	90	4.4	yumark/typeset.yu:294 my newtx_points(pt: int, level: int)	if pt < 7500: 5500 else if pt < 8500: if level
+6116	730	3.55	yumark/typeset.yu:199 my metric(f: metrics, size, i)	scaled size data[f.offset+i]
+6089	3	9.02	yumark/typeset.yu:1590 my literal_box(f: metrics, level, text: str)	my size = em_at f level my extra = if f.tex and
+5727	2	5.79	yumark/typeset.yu:752 my tex_arrow(f: metrics, mark, top: box, bottom: box)	my script = scaled (em_at f 2): tex_quad: tex_p
+5628	323	2.8	yumark/typeset.yu:172 my signed size n	if n < 0: 0 - scaled(size, 0-n) else: scaled si
+5326	1	12.43	yumark/typeset.yu:2396 my row_delimiter(f: metrics, level, word: str)	my (_,_,text) = builtin::str_partition word ">"
+5257	1	7.57	yumark/typeset.yu:3994 my write_display(slot: int, body: int, roman: int, pt: int, sour	{ my make() = measured_face slot body roman pt
+4664	1	8.54	yumark/typeset.yu:5143 my math_references(doc: rows, continuous)	my $used = false for part in doc.items: if part
+4608	46	6.45	yumark/typeset.yu:633 my variant(f: metrics, size, slot, need)	{ my r = construction f slot my $choice = slot
+4080	20	2.91	yumark/typeset.yu:897 my atom_class(s: str)	case s: "(" -> "open" "[" -> "open" "{" -> "ope
+4056	1	4.03	yumark/typeset.yu:1608 my operator_box(f: metrics, level, text: str)	my size = em_at f level if f.tex and tex_word t
+4011	1	4.5	yumark/typeset.yu:1975 my caption_reference(f: metrics, level, raw: str, page: bool)	my (ok,key,caption) = builtin::str_partition ra
+3875	7	7.98	yumark/typeset.yu:1146 my tex_fence(f: metrics, size, symbol, need, axis, design: int)	my unit = if not (need > scaled size 1201): 0 e
+3517	4	6.46	yumark/typeset.yu:717 my wide(f: metrics, size, mark: str, need)	{ my directory = data[f.offset+data[f.offset+18
+3274	1	4.74	yumark/typeset.yu:806 my radical(f: metrics, size, display, a: box)	{ if roots.share < 0 or roots.share > 1000 or r
+3177	131	2.8	yumark/typeset.yu:628 my height(f: metrics, size, slot)	{ my i = data[f.offset+18] + slot * 4 metric(f,
+3163	2	4.44	yumark/typeset.yu:564 my scripts(f: metrics, size, small, level, tight, italic, tall, 	{ my display = level == 0 my both = sub.id > (-
+3052	28	2.59	yumark/typeset.yu:313 my newtx_slot(f: metrics, level: int, base: int)	my tex = f.offset + data[f.offset+data[f.offset
+2881	9	2.92	yumark/typeset.yu:1071 my push(f: metrics, p: frame, child: box, kind)	{ my a = p.a my atom = normalize_atom p.atom: i
+2851	165	3.77	yumark/typeset.yu:203 my pair a x y b u v	drawing::store: "pair " + at a x y + " " + at b
+2770	1	2.23	yumark/typeset.yu:1639 my slide_token(f: metrics, level, tag: str, text: str)	if text == "…": my dot = token f level "mo" "."
+2713	6	2.31	yumark/typeset.yu:959 my tex_atom(s: str)	if s.len == 1: my (bin,_,_) = builtin::str_part
+2596	76	2.48	yumark/typeset.yu:2835 my ordinal(n: int, alpha: bool)	if alpha and n > 0: letter_of("ABCDEFGHIJKLMNOP
+2565	1	2.85	yumark/typeset.yu:1108 my attach(f: metrics, p: frame, sub: box, sup: box)	{ my size = em_at f p.level my slot = p.a.slot
+2509	1	2.25	yumark/typeset.yu:1049 my definition_sign(f: metrics, level: int, reverse: bool)	my size = em_at f level my pt = tex_points f.de
+2494	172	2.64	yumark/typeset.yu:2829 my letter_of(letters: str, i: int): str	{ my q = std::int::div i 26 my k = i - q*26 my
+2443	1	2.82	yumark/typeset.yu:1019 my joined_arrow(f: metrics, level: int, a: str, b: str)	my left = token f level "mo" a my right = token
+2414	12	2.41	yumark/typeset.yu:2857 my hierarchy chapter section appendix book series	{ if section > 0 and appendix == "appendix-ja-s
+2328	22	2.09	yumark/typeset.yu:2852 my section_number ch sec appendix book series	my c = if not (series == ""): series + "." else
+2198	307	1.9	yumark/typeset.yu:201 my at(id: int, x, y)	id.show + " " + xy x y
+2193	1	2.67	yumark/typeset.yu:3878 my write_table(f: metrics, lines: list equation_row, grouped: bo	my $measured: list (box, list aligned) = [] for
+2163	1	5.8	yumark/typeset.yu:1336 my matrix(f: metrics, level, cells: list int, cols, rows, kind: 	{ if cols < 1 or rows < 1: builtin::abort "empt
+2145	13	1.45	yumark/typeset.yu:1008 my math_gap(f: metrics, level: int, left, right)	// A matched (...) is reduced as one row. On it
+2135	1	3.15	yumark/typeset.yu:792 my ams_root(f: metrics, size, need)	my slot = find_slot "√" if not (need > size): g
+2100	2	3.31	yumark/typeset.yu:780 my math_arrow(f: metrics, size, mark, top: box, bottom: box)	{ my need = maximum size: maximum top.width bot
+2042	2	3.41	yumark/typeset.yu:3966 my read_display(source: str)	{ my suffix = " columnspacing='0em' columnalign
+1775	1	1.2	yumark/typeset.yu:1028 my cm_arrow(f: metrics, level, s: str)	my b = token f level "mo" s if not (is_ams f.al
+1748	2	1.82	yumark/typeset.yu:2916 my tex_statement_count(kind: str, ch, sec, th, names: list str, 	{ my (tagged,scope,_) = builtin::str_partition
+1624	57	3.56	yumark/typeset.yu:264 my beside(a: box, gap, b: box)	{ my x = a.width + gap my id = pair a.id 0 0 b.
+1623	1	4.86	yumark/typeset.yu:4361 my write_outline(item: span, sections: list span, indexes: list 	{ my kind = if item.kind == "auto-outline": "au
+1569	1	3.77	yumark/typeset.yu:5114 my collect_numbers(doc: rows)	my $found: list str = [] for part in doc.items:
+1524	12	2.0	yumark/typeset.yu:216 my measured_text(size: int, entry: str)	{ my place(slot: str, w: str, h: str, d: str, e
+1422	4	3.69	yumark/typeset.yu:2747 pub paragraph(a: [typography] _, p: para): rows	with_style a: change current() {paragraph:p,}
+1380	10	1.11	yumark/typeset.yu:2734 my located(site: str, items)	{ if site == "" or builtin::length items == 0:
+1370	2	1.76	yumark/typeset.yu:3757 my measure_row(f: metrics, plain: str)	my (found,prefix,cells) = builtin::str_partitio
+1360	4	1.69	yumark/typeset.yu:3628 my equation_info(raw: str, fixed: bool)	{ my (source,name) = take_label raw my (unmarke
+1292	323	0.63	yumark/typeset.yu:200 my xy(x: int, y: int)	x.show + " " + y.show
+1192	4	1.46	yumark/typeset.yu:2750 my paragraphs(f: paper, items)	case items: [p,..rest] -> my separate = p.kind
+1168	4	2.12	yumark/typeset.yu:2815 pub fragment(d: _ -> [typography] _)	d:paper {site:"",}
+1158	624	0.63	int.yu:1 pub div x y	builtin::int_div x y
+1152	32	3.5	yumark/typeset.yu:286 my tex_word(s: str)	my $ok = s.len > 0 for i in 0..<s.len: my ch =
+1142	2	2.52	yumark/article.yu:51 my front(tag, value: rows)	front tag: paragraph(with_size fragment(d) n, p
+1123	1	1.33	yumark/typeset.yu:430 my decorate(f: metrics, size, level, a: box, mark)	{ my start = decoration f if mark == "‾" or mar
+1092	3	2.46	yumark/typeset.yu:50 pub with_size(a: [typography] _, n)	with_style a: change current() {size:n,}
+1086	1	1.91	mark/ams/article.yu:96 pub abstract(d: _ -> [typography] _)	if editor_latex: my tag what = span {font:stand
+1081	22	1.08	yumark/typeset.yu:3615 my extract(source: str, kind: str)	{ my start = "<" + kind + ">" my (found,left,ta
+1058	23	0.57	yumark/typeset.yu:995 my tex_quad(pt: int)	my design = tex_design pt if design == 0: 1472
+1050	4	1.51	yumark/typeset.yu:534 my kern(f: metrics, base: edge, script: edge, upper)	{ my h = if upper: base.high else: base.low my
+1022	2	1.19	yumark/typeset.yu:3743 my measure_pair(f: metrics, cells: str)	case cells.split("</mtd>" + rhs): [a] -> aligne
+1021	1	2.33	mark/ams/article.yu:91 pub title({short	running short: with_body(center "title" d curre
+988	2	1.74	yumark/typeset.yu:3776 my read_rows(table: str, fixed: bool)	{ my $lines: list equation_row = [] for row in
+988	1	3.5	yumark/typeset.yu:1478 my tex_brace(f: metrics, size, a: box, mark: str)	// mathtools replaces the two 3pt kerns with .7
+980	1	4.23	yumark/typeset.yu:1255 my array_box(f: metrics, cells: list int, base: int, cols: int, 	my spec = std::text::str::index_range_raw mark
+970	1	1.27	yumark/typeset.yu:1348 my matrix_rows(f: metrics, size, cells: list int, base, cols, ro	{ my $widths = [] for j in 0..<cols: my $width
+968	4	1.45	yumark/typeset.yu:1087 my limits(f: metrics, size, italic, a: box, sub: box, sup: box)	{ // cmex10 big_op_spacing parameters include b
+962	8	1.27	yumark/typeset.yu:517 my corner(f: metrics, e: edge, side, h, k)	{ my index = if e.record == 0: 0 else: data[e.r
+960	16	0.63	yumark/typeset.yu:983 my atom_gap(level: int, left, right)	if left == "" or left == "open" or right == "cl
+960	1	1.59	mark/ams/article.yu:94 pub author({short	running short: center "author" d (notes_size cu
+950	57	1.86	yumark/typeset.yu:207 my locate_text(key: str, lo: int, hi: int): str	{ if not (lo < hi): "" else: my mid = half: lo+
+945	35	5.48	control/junction.yu:16 pub any xs	sub::sub: for x in xs: case junction::or(): tru
+924	231	1.25	yumark/typeset.yu:171 my scaled(size: int, n: int)	std::int::div(size*n+500, 1000)
+900	1	1.19	yumark/typeset.yu:2142 my add_space(f: metrics, p: frame, units: int, text: bool)	if p.tag == "mtable": builtin::abort "expected
+895	3	1.09	data/list.yu:1 pub type list 'a with:	std::data::list::map_fold xs f
+895	3	1.04	data/list.yu:16 pub map_fold xs f	xs.fold []: \out x -> out + [f x]
+890	5	1.45	yumark/typeset.yu:225 my text_box(slot: int, size: int, text: str)	{ my key = slot.show + ":" + text my entry = lo
+880	1	0.41	yumark/typeset.yu:4584 my order_credits(document:rows)	my $found = false for i in 0..<(builtin::length
+860	8	0.89	yumark/typeset.yu:3659 my write_tag(name: str, parent: str, i: int, custom: str, parens	{ my n = next_tag name parent i custom automati
+855	3	0.96	yumark/typeset.yu:998 my math_quad(f: metrics, level: int)	my size = em_at f level if not (is_ams f.alphab
+845	1	0.82	yumark/typeset.yu:2306 my flexible_set(words: list str, i: int, count: int, inline: boo	my $right = 0 if i+8 < count and (words[i+1] ==
+843	2	0.64	yumark/typeset.yu:3723 my cell_gap(s: str)	{ my (found,before,tail) = builtin::str_partiti
+840	24	0.89	yumark/typeset.yu:216 my measured_text(size: int, entry: str)	my id = drawing::store: "mtext " + slot + " " +
+828	207	0.77	yumark/typeset.yu:169 my maximum(a: int, b: int)	if a > b: a else: b
+826	2	1.16	yumark/typeset.yu:1423 my finish_row(f: metrics, p: frame)	{ if not (p.mark == ""): my l = glyph(f, em_at
+802	2	0.83	yumark/typeset.yu:2865 my nested_number(ch, sec, path: list int, level: int, appendix, 	my $label = if book == "" and series == "": hie
+801	1	1.46	yumark/typeset.yu:3938 my write_multline(f: metrics, lines: list equation_row, spacing:	{ my $line = "display multline " + spacing.gap.
+782	1	1.25	yumark/typeset.yu:2355 my flexible_norm(words: list str, i: int, count: int)	my $right = 0 my outer = i+1 < count and words[
+752	2	0.88	mark/ams/article.yu:83 my running(short:str, body:rows)	case body.items: [first,..rest] -> my head = sp
+700	6	1.1	yumark/typeset.yu:877 my next_level(p: frame)	{ my scripted = p.a.id > (-1) and (p.tag == "ms
+698	58	1.18	yumark/typeset.yu:175 my physical(f: metrics, n: int)	my pt = maximum 1 f.pt my raw = if f.tex: n*100
+684	1	0.47	yumark/typeset.yu:1814 my script_capital(f: metrics, level, text: str)	my first = data[f.offset+stack_info(f)-1] if fi
+660	1	0.84	yumark/typeset.yu:2272 my flexible_pair(words: list str, i: int, count: int, inline: bo	if not (i+8 < count) or not (words[i+2] == "/mo
+645	1	1.7	yumark/typeset.yu:52 pub with_body(a: [typography] _, n)	with_family a: single n
+645	1	1.66	yumark/typeset.yu:51 pub with_family(a: [typography] _, f)	with_style a: change current() {fonts:f,}
+606	1	1.29	yumark/typeset.yu:4992 my latex_rows(doc: rows, metadata: str, text_size:int, line:floa	my $js = false my $inks = [black] for part in d
+605	253	0.31	text/str.yu:70 pub index_range_raw s start end	builtin::str_index_range_raw s start end
+601	10	0.93	yumark/typeset.yu:3654 my next_tag(name: str, parent: str, i: int, custom: str, automat	{ if number_all or automatic or not (name == ""
+571	1	0.97	yumark/article.yu:63 pub affiliation(d: _ -> [typography] _)	front tag: paragraph(with_size fragment(d) n, p
+558	1	1.28	yumark/typeset.yu:4479 my pending_title(items: list span, start: int)	my first = first_item items start my $after = 0
+551	29	2.8	yumark/typeset.yu:326 my kern_units(size: int, design: int, steps: int)	my units = [34723,32407,30755,29514,28549,27779
+551	1	0.53	yumark/typeset.yu:2403 my note_atom(words: list str, end: int)	my $depth = 1 for i in 1..<end: if not (words[e
+544	34	1.28	yumark/typeset.yu:627 my recenter(axis, a: box)	vertical(half(a.up-a.down) - axis, a)
+540	30	0.62	yumark/typeset.yu:321 my style_slot(f: metrics, level, base)	if level < 2: base else: data[f.offset+stack_in
+530	19	0.38	yumark/typeset.yu:4070 my key(t: citation)	{ my (space,_,_) = builtin::str_partition t.fam
+523	1	0.61	yumark/typeset.yu:2239 my pair_kern(f: metrics, p: frame, words: list str, i)	if not f.tex or not (i+2 < builtin::length word
+510	6	0.39	yumark/typeset.yu:501 my edge_of(f: metrics, size, a: box, shift)	{ my metrics = data[f.offset+18] my record = if
+497	1	0.38	yumark/typeset.yu:972 my ends_binary(words: list str, next_at: int)	if not (next_at < builtin::length words): true
+484	4	0.5	yumark/typeset.yu:3668 my row_number(r: equation_row, parent, i)	{ if not r.hidden: write_tag r.name parent i r.
+480	1	0.54	yumark/typeset.yu:1892 my reference_atom(previous: str, shown: str, i: int, c: str)	my kind = if c == "-" or c == "*" or c == "∗":
+461	64	1.27	yumark/typeset.yu:269 my find_slot(s: str)	{ my (found, left, _) = builtin::str_partition
+453	37	0.98	yumark/typeset.yu:623 my vertical(dy, a: box)	{ my id = if dy == 0: a.id else: drawing::store
+420	11	0.78	yumark/typeset.yu:876 my has_note(p: frame)	p.mark == "note" or p.mark == "brace-note" or i
+419	2	1.21	yumark/typeset.yu:3346 pub page_setup(	{ my page = f.width.show + " " + f.height.show
+412	386	0.36	text/str.yu:14 pub type str with:	builtin::str_len s
+405	3	0.37	yumark/article.yu:51 my front(tag, value: rows)	case value.items: [first,..rest] -> my head = s
+400	5	0.42	yumark/typeset.yu:2742 my located_one(site: str, p: span)	if site == "": [p] else: [plain p.font "enter"
+390	1	0.94	yumark/typeset.yu:2419 my reopen_script(f: metrics, p: frame, word: str)	if expects_accent p: builtin::abort "unsupporte
+381	18	0.57	yumark/typeset.yu:193 my extension_index(f: metrics, size: int)	my pt = extension_design f size if pt < 7500: 0
+369	2	0.63	yumark/typeset.yu:4086 my write_inline(font: style, body: int, source: str, scale: int,	{ my pt = if scale > 0: formula_points font.siz
+368	23	0.64	yumark/typeset.yu:873 my is_arrow(p: frame)	is_annotation p and (p.mark == "→" or p.mark ==
+368	6	0.63	yumark/typeset.yu:2878 my named_count(key: str, value, relative, names: list str, nums:	{ my $number = value my $next = [] my $keys = [
+356	1	1.27	yumark/typeset.yu:3276 pub breaking({	if not (layout == "tex" or layout == "yumark"):
+355	5	0.58	yumark/typeset.yu:4439 my first_item(items: list span, start: int)	my $found = start for i in (start+1)..<(builtin
+342	6	0.77	yumark/typeset.yu:4349 my outline_entry(h: span, i: int)	if reference_head h: my label = cite_at "sectio
+341	11	0.16	yumark/typeset.yu:966 my normalize_atom prev atom	if atom == "bin" and (prev == "" or prev == "op
+338	2	0.37	yumark/typeset.yu:4164 my write_heading(part: span)	{ my n = span_number part if not (part.target.n
+337	1	0.87	yumark/typeset.yu:1555 my tex_op(f: metrics, size, level, text, op_box: box)	if f.tex and (level < 2 or is_ams f.alphabet) a
+322	2	0.83	yumark/typeset.yu:4451 my point_paragraph_end(items: list span, start: int)	my $found = false my $end = start for i in (sta
+316	19	0.68	yumark/typeset.yu:189 my extension_em(f: metrics, size: int)	if f.alphabet == "ams-lmodern": physical f 1000
+308	14	0.55	yumark/typeset.yu:1139 my place_fence(b: box, width, total, axis)	my x = std::int::div(width-b.width, 2) my id =
+303	18	0.52	yumark/typeset.yu:3007 my field(s: str)	{ my (lf,_,_) = builtin::str_partition s "\n" m
+297	1	0.42	yumark/typeset.yu:1853 my highlight_frame(p: frame, raw: str, text: str)	case raw.split "'": ["mpadded data-yu=",mark,""
+291	2	0.34	yumark/typeset.yu:1242 my array_pitch(f: metrics)	if f.inline_js: 1600 else if f.tex and is_ams f
+288	4	0.58	yumark/typeset.yu:2840 my part_number(n: int)	{ my $left = n my $result = "" for (value,lette
+286	13	0.7	yumark/typeset.yu:279 my tex_italic(s: str)	my (found, left, _) = builtin::str_partition "A
+283	1	0.33	yumark/typeset.yu:829 my frac(f: metrics, size, display, a: box, b: box)	my base = if display: 2 else: 20 my axis = metr
+282	47	0.29	yumark/typeset.yu:312 my stack_info(f: metrics)	data[f.offset+data[f.offset+18]-4]
+280	10	0.89	yumark/typeset.yu:57 my text_face(s: style)	{ my f = s.fonts if s.heavy: if s.slanted: if f
+280	4	0.58	yumark/typeset.yu:2898 my reset_statements(parent, names: list str, nums: list int)	{ my chapter = parent == "chapter" or parent ==
+272	4	0.14	yumark/typeset.yu:547 my cm_script(pt: int)	if pt < 5500: [504,404,294,200,400,494,100] els
+266	6	0.34	yumark/typeset.yu:735 my annotated(a: box, b: box, gap, above)	{ my w = maximum a.width b.width my rise = a.up
+260	13	0.4	yumark/typeset.yu:952 my integral_count(s: str)	case s: "∫" -> 1 "∮" -> 1 "∬" -> 2 "∭" -> 3 "⨌"
+260	11	0.41	yumark/typeset.yu:3338 my page_text(s: str)	{ my (bad,_,_) = builtin::str_partition s "\t"
+260	10	0.7	yumark/typeset.yu:885 my cramped(p: frame)	{ my lower = p.tag == "msubsup" and p.b.id < 0
+260	10	0.61	yumark/typeset.yu:3644 my suffix_of(i: int): str	letter_of("abcdefghijklmnopqrstuvwxyz",i)
+252	84	0.23	yumark/typeset.yu:632 my construction(f: metrics, slot)	data[f.offset+34+slot]
+252	2	0.61	yumark/typeset.yu:2890 my adjust_float(name, value, relative, names, nums)	{ my (_,keys,values) = named_count ("texdoc-"+n
+244	5	0.43	yumark/typeset.yu:4114 my outline_style(font: style)	write_ink font print_job::line: "style " + xy(t
+244	2	0.48	yumark/typeset.yu:3796 my single_display(f: metrics, plain, grouped, tagged, spacing: m	{ // A single TeX display has the dimensions of
+238	22	0.38	yumark/typeset.yu:273 my math_italic(s: str)	{ my (found, left, _) = builtin::str_partition
+236	114	0.27	text/str.yu:14 pub type str with:	builtin::str_split s sep
+235	1	0.26	yumark/typeset.yu:1511 my cancel_mark(f: metrics, size, a: box)	{ my slash = glyph f size: find_slot "/" my dx
+234	26	0.09	yumark/typeset.yu:2850 my appendix_section appendix	appendix == "appendix-section" or appendix == "
+223	5	0.11	yumark/typeset.yu:4097 my page_command(kind, part: span)	{ my (tab,_,_) = builtin::str_partition part.co
+216	9	0.22	yumark/typeset.yu:243 my tex_design(pt: int)	if pt < 5500: 0 else if pt < 6500: 1 else if pt
+216	1	0.49	mark/ams/article.yu:144 pub amsart({	page_setup( area=just (size,840,cols,rows,false
+212	2	0.34	yumark/typeset.yu:4140 my counter_event(part: span)	if part.kind == "paper": my (book,_,_) = builti
+212	1	0.85	yumark/article.yu:46 my setup()	page_setup {area:measure_grid layout,left:fixed
+210	1	0.36	yumark/typeset.yu:4556 my run_in(items: list span, start: int)	my $found = -1 my $finished = false for i in (s
+204	9	0.4	yumark/typeset.yu:2212 my strut(height: int, b: box)	if height == 0: b else: my up = scaled height 7
+200	5	0.27	yumark/typeset.yu:4156 my span_number(part: span)	if part.kind == "heading" or part.kind == "step
+195	3	0.15	yumark/typeset.yu:4511 my boundary kind	case kind: "slide-start" -> true "slide-title-e
+192	24	0.3	yumark/typeset.yu:191 my extension_design(f: metrics, size: int)	if f.alphabet == "ams": scaled size f.design el
+188	1	0.24	yumark/typeset.yu:3816 my equation_columns rows	my $count = 0 my $active = [] for i in 0..<(bui
+178	1	0.3	yumark/typeset.yu:3852 my equation_line(center: box, row: list aligned, columns: list i	my $line = center for j in 0..<(builtin::length
+171	3	0.75	yumark/typeset.yu:4060 my write_text(s: str)	{ // CRLF is one grapheme, so splitting on LF a
+171	1	0.28	yumark/typeset.yu:3948 my html_equations(lines: list equation_row, parent: str)	print_job::line "align" for i in 0..<(builtin::
+171	1	0.26	yumark/typeset.yu:3696 my display_spacing(english: bool, left: bool, leading: int, font	my size = maximum 1 font.size my ams = english
+164	2	0.12	yumark/typeset.yu:2204 my break_kind(parent: frame, p: frame, wrap, ancestors: list sur	if not can_break(parent, wrap, ancestors, impli
+164	1	0.19	yumark/typeset.yu:4539 my article_role(part: span, first: span)	if part.target.family == "manual-references": p
+160	32	0.15	yumark/typeset.yu:1430 my is_annotation(p: frame)	p.tag == "mover" or p.tag == "munder"
+160	16	0.09	yumark/typeset.yu:2929 my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, pa	if not (name == key): old else if relative: old
+149	1	0.12	yumark/typeset.yu:4527 my write_boundary(part: span, frame_number: int)	my kind = part.kind if kind == "slide-label": p
+147	3	0.23	yumark/typeset.yu:2160 my expects_accent(p: frame)	is_annotation p and not (has_note p) and p.a.id
+146	2	0.12	yumark/typeset.yu:4574 my ends_byline kind	kind == "display" or kind == "statement-end" or
+142	1	0.43	yumark/typeset.yu:4046 my sheet(document: rows)	{ my $out = empty for p in document.items: if n
+141	1	0.26	yumark/typeset.yu:1519 my frame_rule(f: metrics, a: box)	my js = f.tex and f.alphabet == "" and f.design
+140	7	0.14	yumark/typeset.yu:2202 my can_break(parent: frame, wrap, ancestors: list surrounding, i	wrap and builtin::length ancestors == (if impli
+140	4	0.25	yumark/typeset.yu:3607 my take_label(source: str)	case source.split "<label>": [plain] -> (plain,
+140	1	0.32	yumark/typeset.yu:2657 my bind_references(source: str, refs: list str)	my (used,_,_) = builtin::str_partition source m
+138	2	0.11	yumark/typeset.yu:392 my anchor(f: metrics, size, a: box)	{ if a.slot < 0: half a.width else: my pos = da
+134	12	0.24	yumark/typeset.yu:874 my stacked(p: frame)	p.tag == "mover" and p.mark.len > 6 and (std::t
+133	2	0.31	yumark/typeset.yu:5092 my resolve_design(base:int, part:span)	if part.font.size < 0: my name = 0-part.font.si
+132	11	0.35	yumark/typeset.yu:3737 my strip_last(s: str, suffix: str)	{ if not (s.ends_with suffix): builtin::abort "
+132	1	0.25	yumark/typeset.yu:1434 my padded(f: metrics, p: frame)	if p.a.id < 0 or p.b.id > (-1): builtin::abort
+129	2	0.09	yumark/typeset.yu:1004 my text_quad(f: metrics)	if not (is_ams f.alphabet): 1000 else if not (f
+129	1	0.2	yumark/typeset.yu:4575 my another_author(items: list span, start: int)	my $next = false for i in (start+1)..<(builtin:
+125	3	0.29	yumark/typeset.yu:2219 my break_info(height, prev: frame, kind, prefix: box, space: int	my lead = if prefix.id < 0: "" else: space.show
+124	2	0.21	yumark/typeset.yu:3847 my place_cell(prev: box, cell: box, x, width)	if cell.id < 0: prev else: my id = if prev.id <
+120	10	0.12	yumark/typeset.yu:4347 my reference_head(h: span)	h.kind == "catalogue" or (h.kind == "paragraph"
+120	1	0.21	yumark/typeset.yu:4502 my article_gaps kind em	if is_heading kind: (em, scaled em 500) else if
+118	1	0.7	mark/ams/article.yu:118 pub heading level key title	my align = if level == 1: "center" else: "left"
+115	58	0.05	data/list.yu:1 pub type list 'a with:	builtin::str_join xs sep
+112	3	0.3	yumark/typeset.yu:2209 my prefix_box(prefix: box, gap, prev: frame)	if prefix.id < 0: prev.a else: beside prefix ga
+112	3	0.16	yumark/typeset.yu:1134 my fence_need(f: metrics, axis, a: box)	my radius = maximum(a.up-axis, a.down+axis) my
+112	1	0.2	yumark/typeset.yu:4124 my design_scale(tag: str)	my real = scale_value tag " design_scale=" 1000
+108	6	0.19	yumark/typeset.yu:181 my cm_extension(pt: int)	if pt < 7500: (49,611,143) else if pt < 8500: (
+108	2	0.06	yumark/typeset.yu:1799 my pop_frame(parents: list surrounding)	case parents: [ancestor,..rest] -> (ancestor,re
+107	1	0.11	yumark/typeset.yu:1726 my tall_atom(p: frame)	case p.tag: "mo" -> p.mark == "fixed" or p.atom
+103	1	0.13	yumark/typeset.yu:3863 my write_fields(raw: box, row: list aligned, columns: list int)	my $left = raw.width my $end = 0 for j in 0..<(
+102	3	0.22	yumark/typeset.yu:3789 my group_center(f: metrics, b: box)	{ my delta = b.up - b.down my mid = if delta <
+99	1	0.21	yumark/typeset.yu:1464 my overprint(p: frame, size, a: box, b: box)	if b.id < 0 or p.c.id > (-1): builtin::abort "e
+97	3	0.14	yumark/typeset.yu:1222 my array_add(id: int, child: int, x: int, y: int)	if child < 0: id else if id < 0: drawing::store
+96	8	0.19	yumark/typeset.yu:892 my operator_glyph(s: str)	case s: "&lt;" -> "<" "&gt;" -> ">" "&amp;" ->
+94	2	0.18	yumark/typeset.yu:196 my extension_rule(f: metrics, size: int)	my (weight,_,_) = cm_extension: extension_desig
+93	3	0.25	mark/ams/article.yu:136 my nearest(x: float)	my $lo = 0 my $hi = 4096 for _ in 0..<12: my mi
+92	2	0.08	yumark/typeset.yu:2229 my punctuation_steps(s: str, slash: bool)	if not (s.len == 1): 0 else: my (a,_,_) = built
+90	7	0.2	yumark/typeset.yu:4110 my write_ink(font: style)	my c = font.ink print_job::line: "ink " + at c.
+90	3	0.21	yumark/typeset.yu:4236 my display_fields(part: span)	my t = part.target if part.kind == "display" an
+87	30	0.05	text/str.yu:14 pub type str with:	builtin::str_starts_with s prefix
+87	1	0.08	yumark/typeset.yu:3678 my slide_leading(base:int, size:int)	if base == 8 and size == 10: 10950 else if base
+86	1	0.12	yumark/typeset.yu:1232 my array_gap(f: metrics, n: int, unit: int)	if unit == 0 and n > (-100001) and n < 100001:
+85	2	0.14	yumark/typeset.yu:5085 my ams_design(base:int, name:int)	my delta = if name < 11: name-10 else if name =
+84	4	0.11	yumark/typeset.yu:746 my arrow_label(b: box, pad: int, left: bool)	if b.id < 0: b else: my id = if left: drawing::
+82	9	0.14	yumark/typeset.yu:3671 my write_para(p: para)	print_job::line: "block " + p.align + " " + xy
+82	1	0.08	yumark/typeset.yu:419 my cm_accent design lm i	if i == 9: [72245,72028,71873,71695,71556,71444
+81	1	0.12	yumark/typeset.yu:858 my stack_box(f: metrics, size, display, a: box, b: box)	my base = stack_info f + (if display: 0 else: 3
+75	3	0.05	yumark/typeset.yu:3419 my column(s: str)	{ my (bad,_,_) = builtin::str_partition s "\t"
+74	2	0.33	yumark/typeset.yu:3073 my directive(kind: str, s: str)	{ if s == "": builtin::abort "empty equation di
+73	6	0.24	yumark/typeset.yu:163 my measured_face(slot: int, body: int, roman: int, pt: int, desi	{ if slot < 0 or not (slot < builtin::length st
+73	1	0.12	yumark/typeset.yu:1630 my variable_box(size: int, entry: str, lua: bool)	case entry.split " ": [slot,w,h,d,italic] -> my
+72	8	0.1	yumark/typeset.yu:202 my stroke(x, y, w: int)	drawing::store: "stroke " + xy x y + " " + w.sh
+69	3	0.06	yumark/typeset.yu:4103 my write_panel kind content	my command = kind + " " + field content if web:
+66	6	0.35	yumark/typeset.yu:3741 my cell_box(f: metrics, s: str)	if s == "<mrow></mrow>": empty else: layout_at(
+66	1	0.08	yumark/article.yu:16 pub stock(g: article_grid, {inner	{ if g.em < 1 or g.chars < 1 or g.lines < 1: bu
+65	2	0.18	yumark/typeset.yu:2721 my stack_boxes(gap, a: box, b: box)	{ my w = maximum a.width b.width my y = a.down
+64	1	0.1	yumark/typeset.yu:4077 my formula_points(n: int, scale: int, alphabet: str)	if is_ams alphabet and n == 11 and scale == 995
+63	2	0.14	yumark/typeset.yu:3710 my ams_strut(spacing: math_spacing, raw: box, tagged: bool)	my top = scaled spacing.height 700 my up = maxi
+62	2	0.07	yumark/typeset.yu:1802 my closes_next(tag: str, words: list str, i, count)	i+1 < count and closes tag words[i+1]
+62	1	0.12	yumark/typeset.yu:403 my accent_variant(f: metrics, size, width, i, narrow)	my metrics = data[f.offset+18] my directory = d
+60	20	0.15	yumark/typeset.yu:4102 my print_command(line: str)	if web: () else: print_job::line line
+60	4	0.17	mark/ams/article.yu:75 my title_line(part: span)	if part.kind == "paragraph" and part.content ==
+55	1	0.13	yumark/typeset.yu:3958 my inner_alignment(lines: list equation_row)	my $plain = true for i in 0..<(builtin::length
+53	2	0.4	yumark/typeset.yu:3256 my panel kind data	rows {items:[plain current() kind data],}
+51	25	1.42	yumark/typeset.yu:26 pub current()	{ my (fs,m,n,h,i,color,settings,english) = typo
+51	1	0.04	yumark/typeset.yu:2199 my blank_case(p: frame, row: frame, ancestors: list surrounding)	my kind = ancestors[0].outer.mark p.a.id < 0 an
+50	2	0.25	yumark/typeset.yu:154 my offsets(i: int)	{ if i == builtin::length data: [] else: if i +
+50	2	0.11	yumark/typeset.yu:3770 my table_rows(table: str)	{ my body = strip_last table "</mtr></mtable>"
+48	4	0.04	yumark/typeset.yu:3276 pub breaking({	if name == "auto": layout else if name == "tex"
+46	2	0.09	yumark/typeset.yu:1765 my cell_columns(p: frame)	if p.mark == "": 1 else: case builtin::str_deci
+45	2	0.08	yumark/typeset.yu:4118 my scale_value(tag: str, key: str, default_value: int)	my (found,_,tail) = builtin::str_partition tag
+45	1	0.04	yumark/typeset.yu:3267 my balance_text(b: line_costs)	if b.line < 0 or b.line > 100000000: builtin::a
+43	1	0.08	yumark/typeset.yu:1125 my matches(l: str, r: str)	case l: "⟨" -> r == "⟩" "⌊" -> r == "⌋" "⌈" ->
+42	3	0.09	yumark/typeset.yu:2198 my dimensions(b: box)	at b.id b.width b.up + " " + b.down.show
+42	3	0.06	yumark/typeset.yu:1433 my colored id r g b	drawing::store: "paint " + at id r g + " " + b.
+42	2	0.02	yumark/typeset.yu:2296 my set_opener(word: str)	word == "mo>{" or word == "mo stretchy='false'>
+42	1	0.19	yumark/typeset.yu:3200 pub subsection name title	division "section" level name title
+42	1	0.17	yumark/typeset.yu:3194 my division family level name title	my s = current() my target = cite_at family nam
+41	13	0.53	yumark/typeset.yu:2708 my request_math(f: metrics, level, source, wrap, height)	{ my (id,w,u,d,slot,parts) = math_job::shape (f
+40	5	0.05	yumark/typeset.yu:5102 my remember_number(found: list str, name: str, value: str)	if name == "": found else: found + [name + "\t"
+39	3	0.2	yumark/typeset.yu:3994 my write_display(slot: int, body: int, roman: int, pt: int, sour	measured_face slot body roman pt design (design
+39	1	0.02	yumark/typeset.yu:2298 my set_delimiter(word: str)	set_opener word or word == "mo>}" or word == "m
+38	1	0.12	yumark/typeset.yu:5106 my caption_number(s: str)	my $digits = "" for i in 0..<s.len: my c = std:
+37	3	0.05	yumark/typeset.yu:4335 my opening(p: para, gap: int)	if p.before < 0 or not (p.before < gap): p else
+37	1	0.09	yumark/typeset.yu:1846 my extra_tag(raw: str)	if raw.len > 17 and (std::text::str::index_rang
+36	9	0.04	yumark/typeset.yu:4344 my independent_entry(h: span)	h.kind == "statement-end" and h.target.family =
+36	4	0.03	yumark/typeset.yu:3627 my has_number(r: equation_row)	r.automatic or not (r.name == "" and r.custom =
+36	1	0.11	yumark/typeset.yu:1803 my pop_cells(xs: list int, count)	{ my $out = xs for i in 0..<count: my old = $ou
+36	1	0.05	yumark/typeset.yu:3645 my begin_branches(name: str)	{ my n = numbering::step "equation" if not (nam
+34	1	0.22	yumark/typeset.yu:1834 my heavy_token(text: str)	my plain = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi
+32	8	0.04	yumark/typeset.yu:386 my minimum(a: int, b: int)	if a < b: a else: b
+32	4	0.06	yumark/typeset.yu:875 my array_table(mark: str)	mark.len > 1 and (std::text::str::index_range_r
+32	2	0.1	yumark/typeset.yu:3343 my measure_text(area: opt (int, int, int, int, bool))	case area: nil -> "" just (em,up,w,h,trim) -> "
+32	2	0.04	yumark/typeset.yu:1584 my optical_design(pt: int)	if pt < 7500: "7" else if pt < 8500: "8" else i
+30	37	0.28	yumark/typeset.yu:2728 pub cite_at family name level	citation {family:family,name:name,level:level}
+30	5	0.03	yumark/typeset.yu:391 my decoration(f: metrics)	data[f.offset+data[f.offset+18]-2]
+30	3	0.1	yumark/typeset.yu:82 pub output_path()	case print_job::destination(): [path] -> path _
+30	3	0.03	mark/ams/article.yu:144 pub amsart({	n == (-1.0) or not (n < 0.0 or n > 120.0)
+30	2	0.05	yumark/typeset.yu:3846 my move_cell(cell: box, x)	if x == 0: cell.id else: drawing::store: "shift
+29	1	0.04	yumark/typeset.yu:4981 my slide_ink kind	my formula = kind == "inline" or kind == "displ
+28	16	0.15	yumark/typeset.yu:36 pub change(	style {fonts,formula,size,heavy,slanted,ink,par
+28	7	0.1	yumark/typeset.yu:86 my number(s: str)	my (valid, n) = builtin::str_decimal s if valid
+27	9	0.45	yumark/typeset.yu:2717 my layout_at f m	typeset_math f 0 m
+27	9	0.4	yumark/typeset.yu:2712 my typeset_math(f: metrics, level, m: math)	{ my (b,_) = request_math f level m.mathml fals
+26	10	0.04	yumark/typeset.yu:170 my half(n: int)	std::int::div n 2
+26	5	0.04	yumark/typeset.yu:3696 my display_spacing(english: bool, left: bool, leading: int, font	std::int::div(n*1000+half em, em)
+26	2	0.02	yumark/typeset.yu:2348 my norm_bar word	word == "mo>‖" or word == "mo>|" or word == "mo
+26	2	0.01	yumark/typeset.yu:4341 my is_heading(kind: str)	kind == "section" or kind == "listed-section" o
+25	5	0.03	yumark/typeset.yu:2748 my inlines(f: paper, items)	kind == "list-start" or kind == "list-item"
+25	1	0.03	yumark/typeset.yu:557 my cm_subarray(pt: int)	if pt < 5500: (919,146) else if pt < 6500: (822
+24	2	0.03	yumark/typeset.yu:3715 my put_display(b: box)	{ print_job::line: "display " + dimensions b }
+24	1	0.02	yumark/typeset.yu:1796 my closes(tag: str, word: str)	my limits = (word == "/munder>" and tag == "msu
+22	11	0.02	text/str.yu:14 pub type str with:	builtin::str_ends_with s suffix
+18	2	0.04	yumark/typeset.yu:1229 my array_last(cells: list int, k, j, cols)	j+1 == cols or not (cells[k+4] == (-2))
+18	1	0.06	yumark/typeset.yu:4981 my slide_ink kind	my (found,prefix,spec) = builtin::str_partition
+17	1	0.04	yumark/typeset.yu:4973 my latex_header metadata	print_job::start "" print_job::line "latex" if
+16	1	0.02	yumark/typeset.yu:1864 my delimiter_size(tag: str)	case tag: "mo minsize='1.2em' maxsize='1.2em'"
+15	3	0.02	yumark/typeset.yu:179 my is_ams(name: str)	name == "ams" or name == "ams-lmodern"
+15	3	0.02	yumark/article.yu:14 my grid_width(g: article_grid)	g.columns * g.chars * g.em + (g.columns - 1) *
+14	2	0.03	yumark/typeset.yu:3335 my breaking_text(policy: opt break_policy)	case policy: nil -> "" just p -> " breaks " + p
+14	2	0.02	yumark/typeset.yu:4572 my byline(part: span)	part.kind == "paragraph" and part.content == "f
+14	2	0.02	yumark/typeset.yu:13 my same_ink(a: rgb, b: rgb)	a.red == b.red and a.green == b.green and a.blu
+14	2	0.02	yumark/typeset.yu:1231 my array_offset(cells: list int, k)	if cells[k] == (-2): cells[k+1] else: 0
+13	1	0.05	yumark/typeset.yu:167 my math_face(slot: int, body: int, roman: int, pt: int, tex: boo	measured_face slot body roman pt pt tex ""
+12	3	0.03	yumark/typeset.yu:4342 my outline_depth(h: span)	if h.target.family == "depth": h.target.level e
+10	2	0.04	yumark/typeset.yu:1694 my tally(p: frame, cols, rows)	frame {tag:p.tag,level:p.level,tight:p.tight,a:
+10	1	0.03	yumark/typeset.yu:1886 my reference_digit(c: str)	my (digit,before,_) = builtin::str_partition "₀
+9	7	0.12	yumark/typeset.yu:872 my start tag level tight	frame {tag:tag,level:level,tight:tight,a:empty,
+9	3	0.01	yumark/article.yu:15 my grid_height(g: article_grid)	g.em + (g.lines - 1) * g.leading
+9	1	0.03	mark/ams/article.yu:90 my notes_size(size: int)	if size < 8 or size > 12: 8 else: size-2
+8	4	0.06	text/str.yu:14 pub type str with:	std::text::str::repeat s count
+8	1	0.03	yumark/typeset.yu:2193 my cell(p: frame)	{ if p.a.id < 0: builtin::abort "empty mtd" if
+8	1	0.03	yumark/article.yu:29 pub article_block(part: span)	{ my p = part.font.paragraph if part.kind == "p
+8	1	0.03	yumark/article.yu:26 pub measure_grid(g: article_grid)	just (g.em,g.ascent,grid_width g,grid_height g,
+6	18	0.3	yumark/typeset.yu:2729 pub cite family name	cite_at family name 1
+4	4	0.01	text/str.yu:89 pub repeat(source: str, count: int)	builtin::str_repeat source count
+4	2	0.01	yumark/typeset.yu:3653 my html_line kind content	print_job::line: kind + content
+2	1	0.01	yumark/typeset.yu:2305 my prefix_name(word: str)	word.starts_with "mo form='prefix' movablelimit
+1	3	0.06	yumark/typeset.yu:2206 my resume_row(level, prev: frame)	// Keep the left context for binary/unary class
+1	1	0.01	yumark/typeset.yu:3261 pub fixed_head text	"fixed " + text
+0	45	0.48	yumark/typeset.yu:2731 my plain(s: style, kind, content)	span {font:s,kind:kind,content:content,target:c
+0	11	0.27	yumark/typeset.yu:16 my pack(s: style)	{ my f = s.fonts my c = s.ink my p = s.paragrap
+0	3	0.12	yumark/typeset.yu:11 pub single n	faces {} n
+0	3	0.03	yumark/typeset.yu:10 pub faces {heavy	family {regular,heavy,slanted,both}
+0	2	0.03	mark/ams/article.yu:96 pub abstract(d: _ -> [typography] _)	span {font:standard,kind:what,content:"",target
+0	1	0.06	yumark/article.yu:27 pub body_style(g: article_grid, indent: int)	change standard {size:g.em,paragraph:para {alig
+0	1	0.02	yumark/article.yu:8 pub a4(	article_grid {width:595.276,height:841.89,em:em
+0	1	0.01	yumark/typeset.yu:3265 pub line_balance({line	line_costs {line,hyphen,consecutive}

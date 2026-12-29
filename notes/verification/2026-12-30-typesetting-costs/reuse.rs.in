@@ -1,0 +1,79 @@
+//! Render multiple independent outputs from one checked program.
+//! Substitute @CORE@ with the absolute path to the measured crate.
+#[path = "@CORE@/native/allocator.rs"]
+mod allocator;
+#[path = "@CORE@/examples/math_pdf/cli.rs"]
+mod pdf;
+use std::{fs, io, path::Path, sync::Arc, time::Instant};
+use yu_core::effect::nominal::syntax::script::{
+    PrintInputs, PrintJob, RunError, RunInput, RunTarget,
+};
+
+fn main() {
+    let source = Path::new("article.yu");
+    let times: usize = std::env::args().nth(1).unwrap().parse().unwrap();
+    let from = Instant::now();
+    let text: Arc<str> = fs::read_to_string(source).unwrap().into();
+    let input = RunInput::standard(&text, Some(source), true, false).unwrap();
+    let result = input.execute(|target| {
+        eprintln!("checked\t{}", from.elapsed().as_nanos());
+        let RunTarget::Script(script, Some(strings)) = target else {
+            panic!("expected print script")
+        };
+        for run in 0..times {
+            let out = format!("reuse-{run}.pdf");
+            let destination = &out;
+            let resource = |name: &str| {
+                fs::read_to_string(source.with_file_name(name))
+                    .map(Into::into)
+                    .map_err(|e| e.to_string())
+            };
+            let start = Instant::now();
+            let renderer = pdf::Renderer::load(strings.clone(), &text);
+            let fonts = start.elapsed().as_nanos();
+            let options = renderer
+                .as_ref()
+                .map(|r| r.options.as_slice())
+                .map_err(String::as_str);
+            let metrics = renderer
+                .as_ref()
+                .map(|r| r.metrics.as_slice())
+                .unwrap_or_default();
+            let mut documents = Vec::new();
+            let (_, boxes) = script.run_with_print_inputs(
+                &mut io::stdout().lock(),
+                131_072,
+                &[],
+                resource,
+                PrintInputs::Documents(
+                    PrintJob {
+                        destination,
+                        options,
+                        documents: &mut documents,
+                    },
+                    metrics,
+                ),
+            )?;
+            let executed = start.elapsed().as_nanos();
+            assert!(!documents.is_empty());
+            pdf::publish(
+                renderer,
+                source,
+                &text,
+                script.render_sources(),
+                boxes,
+                documents,
+                Some(destination),
+            )
+            .map_err(|e| RunError::Abort(e.into()))?;
+            let end = start.elapsed().as_nanos();
+            eprintln!(
+                "render\t{run}\t{fonts}\t{}\t{}\t{end}",
+                executed - fonts,
+                end - executed
+            );
+        }
+        Ok(Vec::new())
+    });
+    assert!(result.is_ok());
+}

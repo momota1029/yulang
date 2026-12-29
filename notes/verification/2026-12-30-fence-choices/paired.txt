@@ -1,0 +1,8 @@
+long Base default 12 933.321 924.73 22
+long Yuami default 12 906.184 891.093 22
+math Base default 12 800.336 745.841 3
+math Yuami default 12 692.001 676.49 3
+paper Base default 12 665.156 645.778 4
+paper Yuami default 12 655.238 654.278 4
+short Base default 12 687.433 651.249 1
+short Yuami default 12 617.774 600.719 1

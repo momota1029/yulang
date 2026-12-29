@@ -55,6 +55,21 @@ impl Entries {
         }
     }
 
+    // Logical indices of the stored positions, in the original order.
+    // A one-position table represents Bool even when its entry is absent.
+    pub fn indexed(&self) -> impl Iterator<Item = (usize, &Entry)> {
+        let slots = self.stored();
+        let first = if slots.len() == 1 {
+            Base::Bool as usize
+        } else {
+            0
+        };
+        slots
+            .iter()
+            .enumerate()
+            .filter_map(move |(i, e)| Some((first + i, e.as_ref()?)))
+    }
+
     // Pruning remaps or truncates call operands. A static scalar has
     // none. Separate shared operands before touching the other tables.
     pub fn call_entries_mut(&mut self) -> &mut [Option<Entry>] {
@@ -264,6 +279,12 @@ mod tests {
             let wire = serde_json::to_vec(&full).unwrap();
             let table: Entries = serde_json::from_slice(&wire).unwrap();
             assert_eq!(table.only_boolean(), bits == 1 << Base::Bool as usize);
+            assert!(
+                table.indexed().eq(full
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, entry)| Some((i, entry.as_ref()?))))
+            );
             assert_eq!(serde_json::to_vec(&table).unwrap(), wire);
         }
         assert!(size_of::<Entries>() < size_of::<Table>());

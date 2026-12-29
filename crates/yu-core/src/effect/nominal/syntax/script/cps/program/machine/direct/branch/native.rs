@@ -63,20 +63,7 @@ impl Body {
         bound: i32,
         remaining: usize,
     ) -> Option<i64> {
-        self.solve(
-            arg,
-            cmp,
-            condition,
-            bound,
-            remaining,
-            |x: i64, &y: &i64, reverse| match self.op {
-                Arithmetic::Add => x.checked_add(y),
-                Arithmetic::Sub if reverse => y.checked_sub(x),
-                Arithmetic::Sub => x.checked_sub(y),
-                Arithmetic::Mul => x.checked_mul(y),
-                _ => unreachable!(),
-            },
-        )
+        self.solve(arg, cmp, condition, bound, remaining)
     }
 
     #[cold]
@@ -91,33 +78,16 @@ impl Body {
         // Repeated products can double in bit length at every step.
         // Bound speculative work only. An oversized value resumes the
         // original code with the entire frame and its budget intact.
-        self.solve(
-            arg,
-            cmp,
-            condition,
-            bound,
-            remaining,
-            |x: BigInt, y: &BigInt, reverse| {
-                let z = match self.op {
-                    Arithmetic::Add => x + y,
-                    Arithmetic::Sub if reverse => y - x,
-                    Arithmetic::Sub => x - y,
-                    Arithmetic::Mul => x * y,
-                    _ => unreachable!(),
-                };
-                (self.op != Arithmetic::Mul || z.bits() <= 4096).then_some(z)
-            },
-        )
+        self.solve(arg, cmp, condition, bound, remaining)
     }
 
-    fn solve<T: From<i64> + Clone + Default>(
+    fn solve<T: term::Term>(
         &self,
         arg: i64,
         cmp: Arithmetic,
         condition: bool,
         bound: i32,
         remaining: usize,
-        combine: impl Fn(T, &T, bool) -> Option<T>,
     ) -> Option<T> {
         // Locate the first integer where crossing the guard towards
         // the leaf terminates a branch.
@@ -151,9 +121,9 @@ impl Body {
             return None;
         }
         if height > LIMIT {
-            return self.window(arg, stop, height, combine);
+            return self.window(arg, stop, height);
         }
-        let join = |x, y| combine(x, &y, false);
+        let join = |x: T, y: T| x.join(self.op, &y, false);
         if height == 1 {
             return join(
                 self.leaf.unwrap_or(arg + self.first).into(),
@@ -213,13 +183,7 @@ impl Body {
     // IntegerSubproblems.line on the finest progression needed by
     // these shifts. Some intermediate points may be unreachable.
     // A checked failure there only declines this optimization.
-    fn window<T: From<i64> + Clone + Default>(
-        &self,
-        arg: i64,
-        stop: i64,
-        height: usize,
-        combine: impl Fn(T, &T, bool) -> Option<T>,
-    ) -> Option<T> {
+    fn window<T: term::Term>(&self, arg: i64, stop: i64, height: usize) -> Option<T> {
         let l = self.first.unsigned_abs();
         let r = self.second.unsigned_abs();
         let stride = num_integer::gcd(l, r);
@@ -250,6 +214,18 @@ impl Body {
         } else {
             stride as i64
         };
+        // In ascending sequence order the first d positions are leaves
+        // just beyond the stopping point. The original argument is at
+        // n. Only use actual distances here, never a clamped shift.
+        let d = a.max(b);
+        let n = count + d - 1;
+        if d < count
+            && let Some(value) = T::long(self.op, a, b, n, |i| {
+                self.leaf.unwrap_or(arg + (n - i) as i64 * step)
+            })
+        {
+            return Some(value);
+        }
         let mut row = SmallVec::<[T; 4]>::new();
         row.try_reserve_exact(width).ok()?;
         row.resize_with(width, T::default);
@@ -268,14 +244,14 @@ impl Body {
                     T::from(self.leaf.unwrap_or(x + delta))
                 }
             };
-            let z = combine(child(a, self.first), &child(b, self.second), false)?;
+            let z = child(a, self.first).join(self.op, &child(b, self.second), false)?;
             row[i & mask] = z;
         }
         for i in (0..interior).rev() {
             // No earlier parent can read i+far. The other child has
             // a different slot since 0 < near < far <= width.
             let last = std::mem::take(&mut row[(i + far) & mask]);
-            let z = combine(last, &row[(i + near) & mask], a < b)?;
+            let z = last.join(self.op, &row[(i + near) & mask], a < b)?;
             row[i & mask] = z;
         }
         Some(std::mem::take(&mut row[0]))
@@ -310,6 +286,9 @@ fn shift(p: &Program, id: u32, pc: usize, slot: u32) -> Option<(i64, Edge)> {
         _ => None,
     }
 }
+
+mod power;
+mod term;
 
 #[cfg(test)]
 mod rows;

@@ -42,7 +42,7 @@ def measure(folder, libs, tasks, prepare):
                                    cfgs=("prepared_columns",) if prep else ())
             builds[prep].append(prog)
 
-    os.sched_setaffinity(0, {8})
+    os.sched_setaffinity(0, {int(os.environ.get("YUAMI_BENCH_CPU", "8"))})
     out = csv.writer(sys.stdout, lineterminator="\n")
     out.writerow(("task", "block", "first", "before_0", "before_1", "after_0", "after_1"))
     for mode, case in tasks:

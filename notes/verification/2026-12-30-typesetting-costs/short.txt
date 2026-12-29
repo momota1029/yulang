@@ -1,0 +1,40 @@
+  3.63 <script::expression::Chains>::get
+  3.37 _mi_page_malloc_zero
+  3.02 <script::Driver>::apply
+  2.35 __memmove_avx_unaligned_erms
+  2.13 <script::Driver>::emit_expression
+  1.62 mi_free
+  1.09 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
+  1.00 <core::iter::sources::successors::Successors<rowan::cursor::SyntaxNode, <rowan::cursor::SyntaxNode>::parent> as core::iter::traits::iterator::Iterator>::fold::<co
+  1.00 <script::Data>::recover_representation::<<script::Driver>::apply_scoped_representation::{closure#0}>
+  0.99 <yu_core::recursive::branch::compile::direct::Module>::emit
+  0.99 mi_theap_malloc_aligned
+  0.95 <script::rows::shape::Classes>::close
+  0.93 __memcmp_avx2_movbe
+  0.90 <script::rows::graph::Graph>::align_with_cut
+  0.79 <script::rows::graph::Graph>::split_join_bounds
+  0.69 <script::Driver>::binary
+  0.68 <yu_core::recursive::branch::compile::Solved>::link
+  0.68 rowan::cursor::free
+  0.68 <script::Data>::scalar
+  0.67 <modules::At>::lookup
+  0.64 <script::Driver>::sequence
+  0.62 <script::Driver>::merge
+  0.61 <script::Driver>::group::<alloc::boxed::Box<[rowan::api::SyntaxNode<yu_syntax::syntax_kind::YulangLanguage>]>, rowan::api::SyntaxNode<yu_syntax::syntax_kind::Yula
+  0.59 <rowan::cursor::SyntaxNode>::first_child
+  0.58 <script::rows::graph::Graph>::joined_literals
+  0.55 <script::Driver>::conditional_arms::<(usize, usize, script::Data), <script::Driver>::conditional::{closure#0}>
+  0.54 <script::rows::graph::Graph>::propagate
+  0.54 <script::Driver>::parameter
+  0.54 <script::rows::graph::width::Width>::finish
+  0.53 <yu_core::recursive::branch::Program>::group_selections::<<script::Script>::new::{closure#0}>
+  0.51 surface::project_tree::<false>
+  0.50 <script::effects::graph::Graph>::build
+  0.50 <script::flow::locals::Locals>::get
+  0.48 <rowan::cursor::SyntaxNode>::next_sibling
+  0.47 core::ptr::drop_glue::<yu_core::recursive::branch::Instruction>
+  0.46 <script::rows::graph::Graph>::propagate_upper_bounds
+  0.46 <script::rows::shape::Classes>::merge
+  0.45 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
+  0.44 script::bindings::local_binding
+  0.42 yu_core::recursive::branch::compile::direct::solve

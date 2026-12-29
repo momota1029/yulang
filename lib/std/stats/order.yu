@@ -404,9 +404,11 @@ my narrow (xs:list float) first finish =
     for _ in 0..<n:
         my ys = $values
         my m = builtin::length ys
-        // At most two positions are still needed. Keep selecting
-        // while a small interval would still cost several merge passes.
-        if m < 8 or m > $remaining:
+        // A single remaining value already has its final rank.
+        // Below four values step is zero and the first value is
+        // the pivot. Each descent still removes at least the pivot.
+        if m == 1: last
+        if m > $remaining:
             &values = sorted ys
             last
         &remaining -= m

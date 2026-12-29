@@ -14,6 +14,7 @@ mod lower;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 pub(super) mod native;
 mod nested;
+mod paired;
 mod portable;
 mod stateful;
 
@@ -212,6 +213,7 @@ impl Kernel {
 
 #[derive(Default)]
 pub(super) struct Engine {
+    paired: paired::Cache,
     local: stateful::Cache,
     templates: Vec<nested::Template>,
     portable: portable::Workspace,

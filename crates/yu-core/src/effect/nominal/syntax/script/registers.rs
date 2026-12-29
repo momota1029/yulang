@@ -423,20 +423,30 @@ impl Driver<'_> {
             (x, y) => {
                 let x = self.scalar_input(x, site);
                 let y = self.scalar_input(y, site);
-                let tag = x.scalar_tag().join(y.scalar_tag());
-                let (_, left) = x.scalar(site)?;
-                let (_, right) = y.scalar(site)?;
                 let Step::Unless { test, .. } = self.steps[branch] else {
                     unreachable!()
                 };
-                let expr = Expr::Branch(
-                    Box::new(Expr::Read(test + 1)),
-                    Box::new(left),
-                    Box::new(right),
-                );
-                Ok(tag.data(self.push(expr, Event::Private)))
+                self.select_scalar(test, x, y, site)
             }
         }
+    }
+
+    pub(super) fn select_scalar(
+        &mut self,
+        test: usize,
+        x: Data,
+        y: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        let tag = x.scalar_tag().join(y.scalar_tag());
+        let (_, left) = x.scalar(site)?;
+        let (_, right) = y.scalar(site)?;
+        let expr = Expr::Branch(
+            Box::new(Expr::Read(test + 1)),
+            Box::new(left),
+            Box::new(right),
+        );
+        Ok(tag.data(self.push(expr, Event::Private)))
     }
 
     pub(super) fn snapshot(&mut self, v: &Data, site: &Node) -> Check<Data> {

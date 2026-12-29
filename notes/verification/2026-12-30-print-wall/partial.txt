@@ -1,0 +1,114 @@
+case mode n wall_ms min max ready_ms render_ms fonts_ms execute_ms pdf_ms ready_pct render_pct
+paper cold 12 520.882 425.109 641.562 463.041 42.74 7.787 26.503 9.476 89.25 8.43
+paper off 12 467.47 381.621 636.484 411.178 40.485 6.209 25.176 9.423 88.59 8.72
+paper same 12 81.209 61.988 102.808 28.942 42.767 7.397 26.598 8.599 33.6 54.62
+paper edit 12 77.197 61.06 91.779 26.857 40.439 7.458 23.673 9.535 33.65 52.9
+long cold 12 635.654 524.004 815.915 442.622 179.419 6.277 138.78 37.385 69.37 28.83
+long off 12 669.988 516.796 819.225 453.555 206.394 9.054 149.684 40.11 67.96 29.91
+long same 12 239.224 194.17 284.597 24.784 197.076 7.314 146.856 41.929 11.19 84.01
+long edit 12 243.806 176.488 304.156 29.421 199.274 7.401 155.687 37.225 12.51 82.8
+math cold 12 556.941 413.719 753.034 441.161 94.533 5.959 81.527 5.561 81.37 16.47
+math off 12 573.639 402.54 774.593 467.889 85.813 5.728 74.219 5.921 81.97 15.96
+math same 12 122.724 92.585 152.217 26.084 87.143 7.286 73.691 6.292 20.85 70.46
+math edit 12 133.858 103.199 182.211 27.905 94.236 7.974 77.726 8.366 21.39 70.4
+short cold 12 471.341 380.79 832.599 446.964 13.123 6.727 2.988 3.46 94.61 2.81
+short off 12 435.227 389.916 531.907 413.666 13.575 6.707 3.27 3.118 94.35 2.9
+short same 12 51.236 39.064 60.952 26.006 15.807 8.133 3.744 3.691 50.07 29.79
+short edit 12 48.198 39.289 66.776 24.092 14.628 7.311 3.12 3.37 50.6 29.38
+scope case ms median_calls pct_ready
+parse paper 0.237 - 0.06
+link paper 9.391 - 2.33
+literals paper 0.011 - 0.0
+body paper 398.404 - 97.34
+load paper 1.337 - 0.33
+headers paper 0.153 - 0.03
+roles paper 0.827 - 0.2
+declarations paper 82.193 - 18.74
+statements paper 177.63 - 43.18
+group paper 117.851 - 28.11
+methods paper 1.295 - 0.33
+layouts paper 3.169 - 0.73
+assembly paper 0.001 - 0.0
+code paper 14.325 - 3.21
+rows paper 228.009 27.0 52.35
+component paper 216.717 802.0 50.04
+align paper 52.264 1243.0 12.62
+joins paper 22.917 1308.0 5.56
+width paper 7.706 1243.0 1.85
+values paper 28.122 1412.0 6.7
+dictionaries paper 1.346 1449.0 0.33
+route paper 11.822 1412.0 2.8
+demands paper 2.932 119.0 0.72
+bodies paper 134.38 6612.0 34.35
+parse long 1.121 - 0.24
+link long 10.241 - 2.4
+literals long 0.024 - 0.01
+body long 439.792 - 97.02
+load long 1.426 - 0.33
+headers long 0.15 - 0.03
+roles long 0.808 - 0.18
+declarations long 81.776 - 19.14
+statements long 190.352 - 43.02
+group long 127.111 - 28.62
+methods long 1.467 - 0.33
+layouts long 3.274 - 0.75
+assembly long 0.001 - 0.0
+code long 15.328 - 3.25
+rows long 240.026 27.0 52.33
+component long 228.323 802.0 49.92
+align long 54.432 1243.0 12.16
+joins long 23.737 1308.0 5.26
+width long 8.536 1243.0 1.83
+values long 30.222 1412.0 6.63
+dictionaries long 1.578 1449.0 0.34
+route long 12.39 1412.0 2.74
+demands long 3.201 119.0 0.73
+bodies long 150.852 6612.0 34.13
+parse math 0.217 - 0.05
+link math 10.684 - 2.29
+literals math 0.019 - 0.0
+body math 456.854 - 97.28
+load math 1.808 - 0.37
+headers math 0.174 - 0.04
+roles math 0.823 - 0.19
+declarations math 76.024 - 18.23
+statements math 211.875 - 44.64
+group math 123.729 - 27.18
+methods math 1.506 - 0.31
+layouts math 5.792 - 1.11
+assembly math 0.001 - 0.0
+code math 16.021 - 3.38
+rows math 225.685 27.0 50.84
+component math 215.775 802.0 48.54
+align math 54.63 1243.0 11.85
+joins math 23.633 1308.0 5.11
+width math 8.202 1243.0 1.83
+values math 29.614 1412.0 6.36
+dictionaries math 1.525 1449.0 0.32
+route math 12.568 1412.0 2.66
+demands math 3.089 119.0 0.66
+bodies math 172.826 7082.0 36.85
+parse short 0.131 - 0.03
+link short 10.31 - 2.62
+literals short 0.01 - 0.0
+body short 402.444 - 97.05
+load short 1.572 - 0.37
+headers short 0.144 - 0.04
+roles short 0.851 - 0.2
+declarations short 75.174 - 18.74
+statements short 175.978 - 41.25
+group short 118.496 - 28.61
+methods short 1.279 - 0.33
+layouts short 2.955 - 0.71
+assembly short 0.001 - 0.0
+code short 11.978 - 2.99
+rows short 221.62 27.0 54.03
+component short 211.25 802.0 51.53
+align short 51.038 1243.0 12.58
+joins short 22.53 1308.0 5.52
+width short 7.955 1243.0 1.93
+values short 28.173 1412.0 6.89
+dictionaries short 1.399 1449.0 0.34
+route short 11.763 1412.0 2.84
+demands short 2.972 119.0 0.71
+bodies short 134.582 6622.0 32.0

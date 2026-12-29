@@ -1,0 +1,40 @@
+  3.07 <script::expression::Chains>::get
+  2.99 _mi_page_malloc_zero
+  2.83 <script::Driver>::apply
+  2.01 __memmove_avx_unaligned_erms
+  1.63 <script::Driver>::emit_expression
+  1.28 mi_free
+  1.12 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
+  1.03 <core::iter::sources::successors::Successors<rowan::cursor::SyntaxNode, <rowan::cursor::SyntaxNode>::parent> as core::iter::traits::iterator::Iterator>::fold::<co
+  0.97 __memcmp_avx2_movbe
+  0.94 <script::Data>::recover_representation::<<script::Driver>::apply_scoped_representation::{closure#0}>
+  0.94 rowan::cursor::free
+  0.88 mi_theap_malloc_aligned
+  0.85 <script::rows::shape::Classes>::close
+  0.80 <yu_core::recursive::branch::compile::Solved>::link
+  0.79 <yu_core::recursive::branch::compile::direct::Module>::emit
+  0.75 <yu_core::recursive::branch::vm::lists::walk::Cursor>::at
+  0.70 <script::rows::graph::Graph>::split_join_bounds
+  0.65 <script::rows::graph::Graph>::align_with_cut
+  0.65 <core::iter::adapters::map::Map<core::slice::iter::Iter<script::rows::graph::Port>, <script::rows::graph::ports::Ports<script::rows::graph::Port> as core::clone::
+  0.62 yuami::invoke::{closure#16}
+  0.59 <rowan::cursor::SyntaxNode>::next_sibling
+  0.58 <script::Data>::scalar
+  0.57 <script::Driver>::parameter
+  0.56 <yu_core::recursive::branch::Program>::group_selections::<<script::Script>::new::{closure#0}>
+  0.55 <script::rows::graph::width::Width>::finish
+  0.54 surface::project_tree::<false>
+  0.54 <script::Driver>::binary
+  0.53 <rowan::cursor::SyntaxNode>::first_child
+  0.53 <script::effects::graph::Graph>::build
+  0.52 <script::Driver>::conditional_arms::<(usize, usize, script::Data), <script::Driver>::conditional::{closure#0}>
+  0.51 <script::rows::graph::Graph>::propagate_upper_bounds
+  0.50 core::ptr::drop_glue::<yu_core::recursive::branch::Instruction>
+  0.49 <modules::At>::lookup
+  0.48 <script::Driver>::merge
+  0.48 <script::Driver>::sequence
+  0.46 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
+  0.46 <script::rows::graph::Graph>::initial_shapes
+  0.45 <script::rows::shape::Classes<&(script::rows::Head, usize)>>::acyclic
+  0.44 <script::flow::locals::Locals>::get
+  0.44 yu_core::recursive::branch::compile::direct::solve
