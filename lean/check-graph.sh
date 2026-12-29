@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 lake build --wfail Yulang.MethodReplay Yulang.SequenceProbe Yulang.SequenceSlots \
-  Yulang.FoldGraph Yulang.BranchInputs Yulang.SequenceCenters Yulang.WeakProducts Yulang.ColumnApplications
+  Yulang.FoldGraph Yulang.BranchInputs Yulang.SequenceCenters Yulang.WeakProducts Yulang.ColumnCaptures
 lake env lean --trust=0 --run RunRustGraph.lean
 file="$out/Graph.lean"
 sequences="$out/Sequences.lean"
@@ -49,5 +49,5 @@ check_reports "$folds" fold 7
 check_reports "$branches" branch 5
 check_reports "$centers" center 3
 check_reports "$weak_products" "weak product" 5
-check_reports "$column_origins" "column origin" 6
+check_reports "$column_origins" "column origin" 8
 check_reports "$column_applications" "column application" 4

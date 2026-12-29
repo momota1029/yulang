@@ -177,14 +177,15 @@ impl Graph {
         &self,
         input: Id,
         output: Id,
-        leaves: &PortMap<Id>,
+        inputs: columns::SelectionInputs,
     ) -> Option<(Ty, Option<Id>)> {
         let free = self.leaf(input) && self.receiver_bound(self.value_root(input)) == Bound::NEVER;
         let mut env = self.selection_boundary(&[output], free.then_some(input))?;
         // A structural projection may already be supplied through the
         // item or another input. Only name a missing source. Check all
         // original sources before installing any of the new labels.
-        let free_paths: Vec<_> = leaves
+        let free_paths: Vec<_> = inputs
+            .labels
             .iter()
             .filter_map(|(&id, &var)| {
                 let mut provided = false;
@@ -198,6 +199,19 @@ impl Graph {
             env.values.insert(id, vec![var]);
             #[cfg(test)]
             env.sources.insert(id, vec![id]);
+        }
+        // ColumnCaptures.paths_iff. At a lexical boundary use the
+        // binding available in the closure. Earlier inputs to that
+        // binding can be absent, even when other paths still use them.
+        let mut stops = inputs.captures;
+        stops.retain(|p| !env.values.contains_key(p));
+        if !stops.is_empty() {
+            for &id in &stops {
+                env.values.insert(id, vec![id]);
+                #[cfg(test)]
+                env.sources.insert(id, vec![id]);
+            }
+            env.captures = Some(Box::new(stops));
         }
         #[cfg(test)]
         {
@@ -500,6 +514,7 @@ pub(super) struct Boundary {
     origins: HashMap<Id, Vec<Id>>,
     spread_scans: spreads::Scans,
     alternatives: HashMap<Id, Vec<Id>>,
+    captures: Option<Box<PortSet>>,
     values: HashMap<Id, Vec<Id>>,
     // Keep source slots in lockstep. folds::group may rename stored IDs.
     #[cfg(test)]
@@ -1108,19 +1123,34 @@ impl Boundary {
         let mut lower = Bound::default();
         #[cfg(test)]
         let mut visited = Vec::new();
-        self.walk.borrow_mut().values(g, g.value_root(i), |k| {
+        let add = |k: Id| {
             #[cfg(test)]
             visited.push(k);
             if let Some(ids) = self.values.get(&k) {
                 vars.extend_from_slice(ids);
             }
             lower = lower.join(g.ports[k].lower);
-        });
+        };
+        if let Some(stops) = &self.captures {
+            visit(
+                g.value_root(i),
+                |p| {
+                    if stops.contains(&p) {
+                        &[]
+                    } else {
+                        &g.ports[p].before
+                    }
+                },
+                add,
+            );
+        } else {
+            self.walk.borrow_mut().values(g, g.value_root(i), add);
+        }
         vars.sort();
         vars.dedup();
         #[cfg(test)]
         if self.mapper {
-            origins::capture(g, i, &self.values, &vars, lower);
+            origins::capture(g, i, &self.values, self.captures.as_deref(), &vars, lower);
         }
         #[cfg(test)]
         if let Some(query) = routes::observations::scc::scalar(

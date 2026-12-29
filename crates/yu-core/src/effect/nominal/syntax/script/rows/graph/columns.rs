@@ -248,6 +248,16 @@ pub(in super::super::super) enum Origin {
     Field(Rc<Origin>, product::Field),
 }
 
+impl Origin {
+    fn captured(&self) -> bool {
+        match self {
+            Self::Binding(_) => true,
+            Self::Element(parent) | Self::Field(parent, _) => parent.captured(),
+            Self::Item | Self::Reply(_) => false,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Projection {
     Element { result: Id, indexed: bool },
@@ -302,6 +312,12 @@ fn projections(g: &Graph) -> Projections {
     plan
 }
 
+#[derive(Default)]
+pub(super) struct SelectionInputs {
+    pub(super) labels: PortMap<Id>,
+    pub(super) captures: PortSet,
+}
+
 struct Inputs<'a> {
     edges: &'a std::cell::OnceCell<Projections>,
     leaves: PortMap<Origin>,
@@ -313,15 +329,30 @@ impl Inputs<'_> {
     // Repeated reads of the same coordinate can use separate ports.
     // They have a single layout at this application. Identify them
     // by the entire path from the item or binding.
-    fn labels(&self) -> PortMap<Id> {
+    fn selection(&self, g: &Graph, captured: bool) -> SelectionInputs {
         let mut names = rustc_hash::FxHashMap::default();
-        self.projected
+        let labels = self
+            .projected
             .iter()
             .map(|&id| {
                 let label = *names.entry(&self.leaves[&id]).or_insert(id);
                 (id, label)
             })
-            .collect()
+            .collect();
+        let mut captures = PortSet::default();
+        if captured {
+            for (&id, path) in &self.leaves {
+                let p = &g.ports[id];
+                if !p.before.is_empty()
+                    && !p.annotated
+                    && p.lower == Bound::NEVER
+                    && path.captured()
+                {
+                    captures.insert(id);
+                }
+            }
+        }
+        SelectionInputs { labels, captures }
     }
 
     fn add(&mut self, g: &Graph, id: Id, source: Origin, selected: bool, depth: usize) {
@@ -709,15 +740,17 @@ impl Graph {
                 if !dynamic.contains(&port) && self.product_bounds.is_empty() {
                     return None;
                 }
-                let free = edges.get_or_init(|| projections(self)).selects
+                let captured = target == Target::Captured && bindings.is_some();
+                let free = captured
+                    || edges.get_or_init(|| projections(self)).selects
                     || item.is_some_and(|i| !self.leaf(i));
                 let project = || {
                     let item = item?;
                     mapper::Selection::read(self, item, port, || {
                         if free {
-                            names.get_or_init(origins).labels()
+                            names.get_or_init(origins).selection(self, captured)
                         } else {
-                            PortMap::default()
+                            SelectionInputs::default()
                         }
                     })
                 };

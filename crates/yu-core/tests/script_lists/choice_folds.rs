@@ -571,3 +571,37 @@ my q=f false 41 [3,4]
         "([42, 42], [2, 2])",
     );
 }
+
+#[test]
+fn a_capture_stops_only_its_own_paths() {
+    // The environment of pick contains p. Its field k may originate
+    // from either parameter. A separate use of n must still see n.
+    for (right, expected) in [
+        ("p.k", "([14, 14], [14, 14])"),
+        ("n.k", "([14, 14], [42, 42])"),
+    ] {
+        let src = format!(
+            "pub f(b:bool)(which:bool) n m xs=
+    my p=if which: n else: m
+    my pick i=if b: ({{a:(i,2),b:p.k}}) else: ({{a:(i,4,5),b:{right}}})
+    xs.map pick"
+        );
+        check_fold(
+            &src,
+            "bool -> bool -> {k: 'a} -> {k: 'b} -> 'c -> list {a: (('d, int) | ('d, int, int)), b: ('a | 'b)} where 'c: Fold(item = 'd)",
+            r"my x=f true false ({k:41,}) ({k:13,}) [1,2]
+my y=f false false ({k:41,}) ({k:13,}) [3,4]
+(x.map (\r -> r.b+1), y.map (\r -> r.b+1))",
+            expected,
+        );
+        let bad = format!(
+            r"{src}
+my v=f true false ({{k:(1,2),}}) ({{k:(3,4,5),}}) [1,2]
+v.map (\r -> r.b.0)"
+        );
+        assert_eq!(
+            compile(&bad).err().expect(&bad).cause,
+            Cause::InconsistentTypes
+        );
+    }
+}

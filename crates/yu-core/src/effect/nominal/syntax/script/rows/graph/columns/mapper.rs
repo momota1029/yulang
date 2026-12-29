@@ -16,7 +16,7 @@ impl Selection {
         g: &Graph,
         item: Id,
         port: Id,
-        labels: impl FnOnce() -> PortMap<Id>,
+        inputs: impl FnOnce() -> SelectionInputs,
     ) -> Option<Self> {
         // A whole-choice alias has no product head. Such a leaf
         // needs alternatives supplied by its incoming value edges.
@@ -29,7 +29,7 @@ impl Selection {
                 return None;
             }
         }
-        let (ty, input) = g.selection_reply(item, port, &labels())?;
+        let (ty, input) = g.selection_reply(item, port, inputs())?;
         if let Some(center) = ItemCenter::read(&ty, None, g.option_owner) {
             return Some(Self::Solved(Rc::new(center).position()?));
         }
