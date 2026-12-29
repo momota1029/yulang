@@ -2944,6 +2944,14 @@ run_cmd do
 #print axioms Yulang.ColumnApplications.reusable_iff
 #print axioms Yulang.ColumnApplications.stores_iff
 #print axioms Yulang.ColumnApplications.storage_iff
+#print axioms Yulang.ColumnCaptures.edge_iff
+#print axioms Yulang.ColumnCaptures.forget
+#print axioms Yulang.ColumnCaptures.extend
+#print axioms Yulang.ColumnCaptures.paths_iff
+#print axioms Yulang.ColumnCaptures.offers_iff
+#print axioms Yulang.ColumnCaptures.preserves
+#print axioms Yulang.ColumnCaptures.uniform_iff
+#print axioms Yulang.ColumnCaptures.checked_iff
 #print axioms Yulang.FoldBounds.step_iff
 #print axioms Yulang.FoldBounds.fits_iff
 #print axioms Yulang.FoldBounds.interval_iff
