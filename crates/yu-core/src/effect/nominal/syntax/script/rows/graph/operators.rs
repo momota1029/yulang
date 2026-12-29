@@ -4,6 +4,8 @@ use super::*;
 use crate::method::demand::{Bounds, Demand, Requirements};
 
 mod inputs;
+#[cfg(test)]
+mod weak;
 
 pub(super) enum OperatorShapes {
     Conflict,
@@ -434,7 +436,13 @@ impl Graph {
             if !self.leaf(receiver) || !self.leaf(out) {
                 return None;
             }
-            let open = live[scc.index[receiver]] && self.ports[receiver].upper != Some(lower);
+            // A wrapper may expose a fresh parameter (for example a
+            // record containing the argument). It still feeds the same
+            // weak receiver. Its bound must constrain that parameter
+            // too. Missing and structured inputs remain unresolved.
+            let open = live[scc.index[receiver]]
+                && self.ports[receiver].upper != Some(lower)
+                && !self.weak_operators.contains(&receiver);
             let composite = structured[scc.index[receiver]];
             // A scalar comparison retains the domain chosen by comparison_bound,
             // even when an application supplies its evidence late (e.g. any xs).
@@ -448,6 +456,10 @@ impl Graph {
                         || (self.members.is_empty() && self.projections.is_empty()))
                 {
                     return Some(false);
+                }
+                #[cfg(test)]
+                if !composite {
+                    weak::record(self, receiver, op, lower, None);
                 }
                 self.request(receiver, out, op);
                 continue;
@@ -470,6 +482,8 @@ impl Graph {
             };
             // Both operand flows already reach the result. Its upper
             // bound propagates backwards through the same cycle.
+            #[cfg(test)]
+            weak::record(self, receiver, op, lower, Some(domain));
             self.require(out, domain);
         }
         if self.operators.len() > 1 {
