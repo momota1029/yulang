@@ -1076,6 +1076,44 @@ See \bib("b") and \bib("a"), then \bib("c").
         raise ValueError("Expected three standalone bibliography entries")
 
 
+def check_address(root, yulang, size=10):
+    tex = r"""\documentclass[SIZEpt]{amsart}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\address{School of Science, Example City}
+\email{a.writer@example.org}
+\begin{document}
+We close with two references.
+\begin{thebibliography}{9}
+\bibitem{one} A. Young, A first example.
+\bibitem{two} B. Spring, A second example.
+\end{thebibliography}
+\end{document}
+""".replace("SIZE", str(size))
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::print::*
+amsart(size=SIZE, manuscript::get())
+
+...
+
+\address: School of Science, Example City
+
+\email: a.writer@example.org
+
+We close with two references.
+
+\reference_list(widest="9", "References"):
+    \bibitem("one", "1")A. Young, A first example.
+
+    \bibitem("two", "2")B. Spring, A second example.
+""".replace("SIZE", str(size))
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 114)
+    if r"\address{" not in returned or r"\email{" not in returned:
+        raise ValueError("Expected the address and email to remain in the preamble")
+
+
 def check_last_item(root, yulang, extra):
     tex = r"""\documentclass{amsart}
 \pdfpagewidth=\paperwidth
@@ -2221,7 +2259,7 @@ if __name__ == "__main__":
                 with tempfile.TemporaryDirectory() as tmp:
                     check_accent_styles(Path(tmp), Path(path).resolve(), size, lmodern)
         for case in (check_starred_labels, check_appendix_contents, check_numeric_bibliography,
-                     check_tjm,
+                     check_tjm, check_address,
                      check_paragraph_table, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_lower_arrows, check_list_displays):

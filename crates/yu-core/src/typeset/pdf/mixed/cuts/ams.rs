@@ -201,6 +201,23 @@ impl Skips {
                         head.keep_next && head.article_skip == ArticleSkip::Section
                     });
                 let incoming = match p.article_skip {
+                    // \@setaddresses uses \footnotesize and explicitly
+                    // inserts \nobreak. Its \bigskipamount therefore adds
+                    // to the preceding list's \topsep instead of replacing it.
+                    ArticleSkip::Address | ArticleSkip::Email => {
+                        row.pitch = p.line_pitch;
+                        let mut gap = if p.article_skip == ArticleSkip::Address {
+                            7 * u64::from(p.line_pitch.unwrap_or(leading).get()) / 10
+                        } else {
+                            0
+                        };
+                        if let Some(prev) = previous.map(|i| &paragraphs[i])
+                            && prev.article_skip == ArticleSkip::BibliographyItem
+                        {
+                            gap += 7 * u64::from(prev.line_pitch.unwrap_or(leading).get()) / 40;
+                        }
+                        (gap, gap, 0)
+                    }
                     // The contents have their own heading and final
                     // \addvspace, and a zero skip between entries.
                     ArticleSkip::Contents if before == nominal * 1000 => {

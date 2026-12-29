@@ -44,6 +44,21 @@ fn penalty(rows: &[Row], ps: &[Paragraph], first: usize, end: usize, ams: bool) 
     {
         return None;
     }
+    if ams {
+        // \endlist inserts its penalty before any following address
+        // or paragraph. An email itself must stay with its address.
+        if ps[last.paragraph].article_skip == ArticleSkip::BibliographyItem
+            && matches!(
+                p.article_skip,
+                ArticleSkip::Address | ArticleSkip::Email | ArticleSkip::Fixed
+            )
+        {
+            return Some(-51);
+        }
+        if p.article_skip == ArticleSkip::Email {
+            return None;
+        }
+    }
     Some(match p.article_skip {
         ArticleSkip::Section
         | ArticleSkip::Minor

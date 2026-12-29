@@ -335,6 +335,8 @@ impl<'a> Article<'a> {
         }
         p.article_skip = match self.role {
             "author" => ArticleSkip::Author,
+            "address" => ArticleSkip::Address,
+            "email" => ArticleSkip::Email,
             "contents" => ArticleSkip::Contents,
             "toc" => ArticleSkip::TocEntry,
             "section" | "references" => ArticleSkip::Section,
@@ -432,7 +434,9 @@ impl<'a> Article<'a> {
     fn credit(&mut self, index: usize, p: &mut Paragraph) {
         p.block.align = Alignment::Justify;
         p.block.indent = 12;
-        if !matches!(self.role, "address" | "email") && index > 0 {
+        if matches!(self.role, "address" | "email") {
+            p.keep_whole = true;
+        } else if index > 0 {
             p.bottom_at = Some((self.title.unwrap_or(0), 0));
             p.block.before = 0;
             self.footnotes().credit(p, self.notes == 0);
@@ -449,7 +453,7 @@ impl<'a> Article<'a> {
         let size = Some(self.notes_size());
         match self.role {
             "date" => p.article_date_label(italic, upright, size),
-            "email" => p.styled_text("Email address: ", italic, size),
+            "email" => p.article_credit_label("Email address", italic, upright, size),
             "keywords" => {
                 p.styled_text("Key words and phrases.", italic, size);
                 fixed_space(p, 500, size);
@@ -596,6 +600,12 @@ impl<'a> Article<'a> {
                 p.styled_text(s, id, size)
             }
         };
+        if self.role == "email"
+            && face == 0
+            && let Some(mono) = self.optical.mono
+        {
+            return emit(p, text, mono.at(self.notes_size() / PT));
+        }
         if face == 10 && self.fonts.len() < 9 {
             return emit(p, text, 0);
         }

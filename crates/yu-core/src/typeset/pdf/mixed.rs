@@ -211,6 +211,8 @@ pub enum ArticleSkip {
     Contents,
     TocEntry,
     BibliographyItem,
+    Address,
+    Email,
     Section,
     Minor,
     Theorem,
@@ -401,6 +403,7 @@ impl Paragraph {
     /// Select the metric tables only for the optional faces actually loaded.
     pub fn article_fonts(&mut self, fonts: SlideFonts, title: bool) {
         self.article_metrics(fonts.italic, title);
+        self.composition.mono = fonts.mono;
         self.article_designs = [
             fonts.tiny_roman,
             fonts.footnote_roman,
@@ -412,9 +415,21 @@ impl Paragraph {
     /// amsart prints \textit{Date}: followed by a control space.
     /// The colon is upright and the space ignores its sentence factor.
     pub fn article_date_label(&mut self, italic: usize, upright: usize, size: Option<f32>) {
-        self.styled_text("Date", italic, size);
-        self.composition.italic_ends.push(self.text.len());
-        self.article_control_space = Some(self.text.len() + 1);
+        self.article_credit_label("Date", italic, upright, size);
+        // Unlike the email label's \space, this control space ignores
+        // the extra width applied after a colon.
+        self.article_control_space = Some(self.text.len() - 1);
+    }
+
+    pub fn article_credit_label(
+        &mut self,
+        name: &str,
+        italic: usize,
+        upright: usize,
+        size: Option<f32>,
+    ) {
+        self.styled_text(name, italic, size);
+        self.italic_correction();
         self.styled_text(": ", upright, size);
     }
 
