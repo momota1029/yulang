@@ -17,7 +17,7 @@ my check_keys(name:str, keys:list knot3) =
     if not finite(keys[n-1].t-keys[0].t): fail layout_error::bad_size name
     n
 
-my mix(a:point3,b:point3,t:float) =
+our mix(a:point3,b:point3,t:float) =
     xyz(interpolate_value a.x b.x t,interpolate_value a.y b.y t,interpolate_value a.z b.z t)
 
 // Blend toward the chord in parameter space. Points already following

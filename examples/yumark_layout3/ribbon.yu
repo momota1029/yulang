@@ -2,12 +2,29 @@ use std::mark::layout3::*
 mod ribbon3;
 mod wavefront;
 
-my amount = case args::get():
-    [] -> 0.8
-    ["loose"] -> 0.0
-    ["taut"] -> 1.0
-    _ -> builtin::abort "usage: yuami ribbon.yu [-- loose | taut]"
+my options() = case args::get():
+    [] -> (0.8,false)
+    ["loose"] -> (0.0,false)
+    ["taut"] -> (1.0,false)
+    ["draft"] -> (0.8,true)
+    ["loose","draft"] -> (0.0,true)
+    ["taut","draft"] -> (1.0,true)
+    _ -> builtin::abort "usage: yuami ribbon.yu [-- [loose | taut] [draft]]"
 
-case (layout_error::wrap: sweep_mesh3(ribbon3::ribbon3 amount 6,12,true)):
+my export() =
+    my (amount,draft) = options()
+    my full = ribbon3::ribbon3 amount 6
+    my sides = 12
+    my shape = if draft:
+        my rows = full.sections.map: \s -> ring3 s sides
+        my ts = (0..<builtin::length(rows)).map: \i -> i*1.0
+        // Six steps between marks. Keep all six authored rings and their frames.
+        my keep = simplify_rows3 full.name ts rows [6,12,18,24] 0.25
+        my sections = keep.map: \i -> full.sections[i]
+        sweep3 {name:full.name,sections}
+    else: full
+    sweep_mesh3 shape sides true
+
+case (layout_error::wrap: export()):
     ok mesh -> wavefront::write_obj "Ribbon" mesh
     err e -> builtin::abort e.show
