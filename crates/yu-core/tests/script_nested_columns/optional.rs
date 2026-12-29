@@ -533,3 +533,40 @@ fn a_list_and_an_opt_have_distinct_types_even_with_matching_offsets() {
         );
     }
 }
+
+#[test]
+fn a_captured_read_does_not_supply_a_row_missing_its_siblings() {
+    let body = r"enum B = red int | end
+my build i = {id:i,x:B::red i}
+my v:list {id:int,x:B} = [build 1,build 2]
+my $w = v
+my get i =
+    my f() = case $w[i].x: B::red n -> n, B::end -> 0
+    f()";
+    assert_eq!(run(&format!("{body}\n(get 0,get 1)")), ["(1, 2)"]);
+    let edited = body.replace("my get", "my k = 1\n&w[k] = build 3\nmy get");
+    assert_eq!(run(&format!("{edited}\n(get 0,get 1)")), ["()", "(1, 3)"]);
+}
+
+#[test]
+fn a_captured_read_reopens_the_nominal_child_even_in_an_unused_function() {
+    use yu_core::effect::nominal::syntax::Cause;
+    use yu_core::recursive::branch::Error;
+
+    let lib = Prelude::standard().unwrap();
+    let src = r"struct P {n:int}
+struct R {p:P}
+my build i = {id:i,x:R {p:P {n:i}}}
+my v:list {id:int,x:R} = [build 1,build 2]
+my $w = v
+my k = 1
+&w[k] = build 3
+my get i:int = $w[i].x.p.n";
+    assert_eq!(run(&format!("{src}\n(get 0,get 1)")), ["()", "(1, 3)"]);
+    let bad = src.replace("get i:int", "get i:str");
+    let issue = lib
+        .compile_script(format!("{bad}\n9").into())
+        .err()
+        .unwrap();
+    assert_eq!(issue.cause, Cause::Branch(Error::Inconsistent));
+}

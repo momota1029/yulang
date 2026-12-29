@@ -35,6 +35,8 @@ impl<T> Hash for Identity<T> {
     }
 }
 
+type Resolved = HashMap<*const Scheme, Arc<Scheme>>;
+
 #[derive(Default)]
 pub(in super::super) struct Store {
     #[cfg(test)]
@@ -51,7 +53,7 @@ pub(in super::super) struct Store {
     prefixes: HashMap<partial::PrefixKey, partial::CachedPrefix>,
     interfaces: HashMap<flat::Interface, Arc<Scheme>>,
     uses: Vec<Arc<Scheme>>,
-    resolved: HashMap<*const Scheme, Arc<Scheme>>,
+    resolved: Resolved,
     terminal: Option<Box<terminal::Solved>>,
     index_visible: bool,
 }
@@ -184,50 +186,54 @@ impl Store {
     pub(super) fn binding(&self, value: &Data) -> Option<&Arc<Scheme>> {
         self.bindings.get(&value.stored_key()?)
     }
+}
 
+impl Driver<'_> {
     // Include unused declarations and closed roots. A consumer may
     // constrain a producer that was visited much earlier in the file.
-    pub(in super::super) fn finish(
+    pub(in super::super) fn finish_stored(
         &mut self,
         site: &Node,
         public: &exports::Public,
-        catalog: &attached::Catalog,
-        effects: &effects::Catalog,
     ) -> Check<()> {
-        self.index_visible = catalog.index_method("index");
-        if self.uses.is_empty() {
+        self.stored.index_visible = self.attached.index_method("index");
+        if self.stored.uses.is_empty() {
             return Ok(());
         }
         let wanted: HashSet<_> = public
             .iter()
             .filter_map(|(_, v)| v.as_ref().map(Arc::as_ptr))
             .collect();
-        if let Some(early) = self.terminal.take() {
-            // WeakTail.same. Uses are append-only. The only possible
-            // additions here are late declaration checks or exports.
-            if early.unchanged(self.uses.len(), &wanted) {
-                return Ok(());
-            }
-            self.resolved.clear();
-            let mut latest = terminal::Selections::default();
-            self.solve(site, &wanted, catalog, effects, Some(&mut latest))?;
-            if !early.agrees(&latest) {
-                return Err(inconsistent(site));
-            }
+        let early = self.stored.terminal.take();
+        // WeakTail.same. Uses are append-only. The only possible
+        // additions here are late declaration checks or exports.
+        if early
+            .as_ref()
+            .is_some_and(|s| s.unchanged(self.stored.uses.len(), &wanted))
+        {
             return Ok(());
         }
-        self.solve(site, &wanted, catalog, effects, None)
+        let mut latest = early.as_ref().map(|_| terminal::Selections::default());
+        self.stored.resolved = self.stored.solve(site, &wanted, self, latest.as_mut())?;
+        if let (Some(early), Some(latest)) = (early, latest)
+            && !early.agrees(&latest)
+        {
+            return Err(inconsistent(site));
+        }
+        Ok(())
     }
+}
 
+impl Store {
     fn solve(
-        &mut self,
+        &self,
         site: &Node,
         wanted: &HashSet<*const Scheme>,
-        catalog: &attached::Catalog,
-        effects: &effects::Catalog,
+        d: &Driver<'_>,
         selections: Option<&mut terminal::Selections>,
-    ) -> Check<()> {
-        let mut g = Graph::with_outputs(catalog, effects);
+    ) -> Check<Resolved> {
+        let mut resolved = Resolved::new();
+        let mut g = Graph::with_outputs(&d.attached, &d.effects.catalog);
         let mut slots = Vec::new();
         let mut exports = Vec::new();
         let mut weak_ops = Vec::new();
@@ -313,9 +319,9 @@ impl Store {
         }
         g.weak_operators
             .extend(weak_ops.iter().map(|&(receiver, _, _)| receiver));
-        match g.solve_stored() {
+        match g.solve_captured(d) {
             Some(false) => return Err(inconsistent(site)),
-            None => return Ok(()),
+            None => return Ok(resolved),
             Some(true) => (),
         }
         g.check_limits(site)?;
@@ -357,10 +363,10 @@ impl Store {
             g.displays = displays;
             if let Some(mut solved) = g.generalize(root) {
                 solved.stored = s.stored;
-                self.resolved.insert(Arc::as_ptr(s), Arc::new(solved));
+                resolved.insert(Arc::as_ptr(s), Arc::new(solved));
             }
         }
-        Ok(())
+        Ok(resolved)
     }
 
     pub(in super::super) fn original<'a>(

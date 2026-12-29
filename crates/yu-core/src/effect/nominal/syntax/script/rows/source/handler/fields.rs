@@ -165,6 +165,27 @@ pub(super) fn resolve(
     Some(true)
 }
 
+impl Graph {
+    // Captures from different components meet only at the stored
+    // binding. Resolve their field sites using the same declarations
+    // as ordinary calls, including nested nominal fields.
+    pub(in super::super::super) fn solve_captured(&mut self, d: &Driver<'_>) -> Option<bool> {
+        let mut reads = std::mem::take(&mut self.pending_reads);
+        while !reads.is_empty() {
+            let before = reads.len();
+            let mut probe = self.probe();
+            if !probe.solve_stored()? || !resolve(d, self, &probe, &mut reads)? {
+                return Some(false);
+            }
+            if reads.len() == before {
+                self.pending_reads = reads;
+                break;
+            }
+        }
+        self.solve_stored()
+    }
+}
+
 impl Dot {
     fn declared<'a>(
         &self,

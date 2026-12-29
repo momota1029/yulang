@@ -131,16 +131,8 @@ impl Inspection {
             .filter_map(|(_, key)| d.export_scheme(key).map(Arc::as_ptr))
             .collect();
         let mut slots = Selections::default();
-        if d.stored
-            .solve(
-                &items[i],
-                &wanted,
-                &d.attached,
-                &d.effects.catalog,
-                Some(&mut slots),
-            )
-            .is_ok()
-        {
+        if let Ok(resolved) = d.stored.solve(&items[i], &wanted, d, Some(&mut slots)) {
+            d.stored.resolved = resolved;
             d.stored.terminal = Some(Box::new(Solved {
                 count: d.stored.uses.len(),
                 wanted,

@@ -60,6 +60,7 @@ enum Shape {
         fields: Product<Id>,
         required: BTreeSet<Field>,
         open_tuple: bool,
+        reads: Option<defaults::FieldReads>,
         optional: BTreeSet<Field>,
         declaration: Option<Arc<defaults::RecordPresence>>,
     },
@@ -163,6 +164,11 @@ impl Ports {
                     .collect();
                 Shape::Product {
                     fields: Product::clone(fields),
+                    reads: g
+                        .field_reads
+                        .get(&i)
+                        .filter(|_| !g.optional.contains_key(&i) && !g.known_record_sources(i))
+                        .cloned(),
                     open_tuple: product::tuple(fields)
                         && (g.ports[i].item_origin == ItemOrigin::Construction
                             || literals.contains(&i))
@@ -508,6 +514,7 @@ impl Captures {
                     .variants
                     .get(&target)
                     .is_some_and(|(h, _)| h.owner == head.owner),
+                Shape::Product { reads: Some(_), .. } => true,
                 Shape::Product { .. } => g.products.contains_key(&target),
             };
             if !compatible && !g.leaf(target) {
@@ -605,6 +612,7 @@ impl Captures {
                     fields,
                     required,
                     open_tuple,
+                    reads,
                     optional,
                     declaration,
                 } => {
@@ -650,6 +658,13 @@ impl Captures {
                     );
                     if !optional.is_empty() {
                         g.optional.insert(demand, optional.clone());
+                    }
+                    if let Some(sites) = reads {
+                        // A projection constrains its source. It never
+                        // supplies a replacement missing the unread keys.
+                        g.field_reads.insert(demand, sites.clone());
+                        g.pending_reads.push((target, demand));
+                        continue;
                     }
                     g.flow(target, demand);
                     g.declared_input(target, demand);

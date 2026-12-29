@@ -1595,8 +1595,7 @@ impl Prelude {
             .into_iter()
             .map(|(label, key)| (label, d.export_scheme(&key).cloned()))
             .collect();
-        d.stored
-            .finish(&root, &public, &d.attached, &d.effects.catalog)?;
+        d.finish_stored(&root, &public)?;
         entry
             .warnings
             .replace(d.entry_warnings(&root, sites.case_blocks)?);
