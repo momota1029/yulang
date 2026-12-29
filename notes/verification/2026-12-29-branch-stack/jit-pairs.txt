@@ -1,0 +1,7 @@
+all-fib  0.789 (0.733–0.909) → 0.785 (0.743–0.845)  -0.51%  paired +0.007 ms  shorter 7/16  resampled [-2.51, +1.15]%
+all-collatz  1.756 (1.685–3.748) → 1.814 (1.725–3.771)  +3.29%  paired +0.041 ms  shorter 3/16  resampled [+1.00, +4.84]%
+all-mandel  3.413 (3.317–6.307) → 3.361 (3.276–3.980)  -1.54%  paired -0.028 ms  shorter 9/16  resampled [-3.32, -0.33]%
+all-sieve  23.373 (21.239–25.028) → 23.153 (20.896–24.966)  -0.94%  paired -0.152 ms  shorter 9/16  resampled [-1.62, +0.06]%
+all-queens  24.224 (19.427–34.359) → 23.456 (18.852–27.626)  -3.17%  paired -0.464 ms  shorter 9/16  resampled [-8.98, +0.69]%
+all-trees  13.109 (11.043–15.368) → 13.453 (11.479–15.764)  +2.62%  paired +1.188 ms  shorter 4/16  resampled [+0.98, +14.29]%
+all-state  50.824 (46.551–58.472) → 49.075 (41.931–55.053)  -3.44%  paired -1.160 ms  shorter 12/16  resampled [-9.90, +2.53]%
