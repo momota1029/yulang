@@ -380,3 +380,39 @@ say $n"#,
         "nil\nnil\njust ()\nnil\n1\n",
     );
 }
+
+#[test]
+fn repeated_reads_need_one_slot_while_the_index_and_column_are_unchanged() {
+    // Separate slots for every load and sum would exceed the word bank.
+    let terms = ["xs[i]"; 36].join(" + ");
+    let src = format!(
+        r#"my repeat(xs:list int) =
+    my $out:array int = [..(0..<5)]
+    for i in 0..<5:
+        &out[i] = {terms}
+    $out
+say: repeat [..(1..<6)]"#
+    );
+    let report = check(&src, "[36, 72, 108, 144, 180]\n");
+    assert_eq!((report.local_steps, report.local_stops), (5, 0));
+}
+
+#[test]
+fn reads_follow_reassigned_indices_and_stay_on_the_selected_branch() {
+    let report = check(
+        r#"my choose(xs:list int, ys:list int) =
+    my $k = 0
+    my $out:array int = [..(0..<8)]
+    for i in 0..<8:
+        my v = xs[$k]
+        &k = i+1
+        if builtin::int_mod i 2 == 0:
+            &out[i] = v+xs[$k]+ys[i]
+        else:
+            &out[i] = xs[i]-ys[i]+v
+    $out
+say: choose [..(10..<19)] [..(90..<98)]"#,
+        "[111, -69, 117, -67, 123, -65, 129, -63]\n",
+    );
+    assert_eq!((report.local_steps, report.local_stops), (8, 0));
+}
