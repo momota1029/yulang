@@ -301,3 +301,31 @@ fn shifting_the_initial_block_agrees_at_every_early_power_boundary() {
         }
     }
 }
+
+#[test]
+fn signed_quadratic_shifts_accept_non_unit_and_zero_seeds() {
+    let n = 8203;
+    for (a, b) in [(1, 1), (1, 2), (2, 1)] {
+        let d = a.max(b);
+        for sub in [false, true] {
+            for seed in [[0i64, 0], [1, 0], [-1, 1], [0, -11], [i64::MIN, i64::MAX]] {
+                let mut prev = BigInt::from(seed[0]);
+                let mut last = BigInt::from(seed[d - 1]);
+                for i in d..=n {
+                    let mut y = if a == 1 { last.clone() } else { prev.clone() };
+                    let rhs = if b == 1 { &last } else { &prev };
+                    if sub {
+                        y -= rhs;
+                    } else {
+                        y += rhs;
+                    }
+                    prev = last;
+                    last = y;
+                    if matches!(i, 1023 | 1024 | 1025 | 4095 | 4096 | 8203) {
+                        assert_eq!(power::at(a, b, sub, i, |j| seed[j]), last);
+                    }
+                }
+            }
+        }
+    }
+}
