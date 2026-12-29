@@ -1,0 +1,13 @@
+version	task	instructions
+before	merge-4096	9556943
+before	common-4096	6302019
+before	emptying-4096	5020790
+before	descending-4096	8043644
+before	split-4096	3764388
+before	sort-4096	184460139
+after	merge-4096	349928
+after	common-4096	219744
+after	emptying-4096	263816
+after	descending-4096	321181
+after	split-4096	3764416
+after	sort-4096	81559540
