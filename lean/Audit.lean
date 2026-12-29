@@ -291,6 +291,14 @@ import Lean
 #print axioms Yulang.TaggedCases.select_preserves
 #print axioms Yulang.TaggedCases.decode_iff
 #print axioms Yulang.TaggedCases.eval_stored
+#print axioms Yulang.DeclaredReads.Step.fill_read
+#print axioms Yulang.DeclaredReads.Step.fill_source
+#print axioms Yulang.DeclaredReads.Step.sound
+#print axioms Yulang.DeclaredReads.sound
+#print axioms Yulang.DeclaredReads.image_iff
+#print axioms Yulang.DeclaredReads.accepts_iff
+#print axioms Yulang.DeclaredReads.same_owner
+#print axioms Yulang.DeclaredReads.owner_iff
 #print axioms Yulang.DisjointInputs.residual_iff
 #print axioms Yulang.DisjointInputs.later
 #print axioms Yulang.DisjointInputs.rejected
