@@ -78,6 +78,7 @@ enum Access {
     Read,
     ReadInt,
     Write,
+    WriteItem,
 }
 
 struct Executable {
@@ -87,7 +88,7 @@ struct Executable {
 
 impl Executable {
     fn new<const TRACE: bool>(plan: &Plan) -> Option<Self> {
-        let access = plan
+        let mut access = plan
             .vectors
             .iter()
             .map(|v| match (v.written, v.kind) {
@@ -96,6 +97,20 @@ impl Executable {
                 _ => Access::Read,
             })
             .collect::<SmallVec<[_; MAX_ARRAYS]>>();
+        // A missing store, a different column or any other index on
+        // a successful path rules out a common bound for this window.
+        if let Some((id, ITEM, _)) = plan.exits.first()?.indexed
+            && plan
+                .exits
+                .iter()
+                .all(|exit| matches!(exit.indexed, Some((other, ITEM, _)) if other == id))
+        {
+            let mode = access.get_mut(id as usize)?;
+            if *mode != Access::Write {
+                return None;
+            }
+            *mode = Access::WriteItem;
+        }
         let function = Function::new(|module| compile::<TRACE>(module, plan, &access))?;
         Some(Self { function, access })
     }
@@ -104,13 +119,23 @@ impl Executable {
         if memory.len() != self.access.len() {
             return None;
         }
+        // start is an existing item, bounded by Window::new.
+        let first = window.first.checked_add(i64::try_from(start).ok()?)?;
+        let mut count = window.len.checked_sub(start)?;
         let mut buffers = SmallVec::<[Buffer; MAX_ARRAYS]>::new();
         for (column, &mode) in memory.iter_mut().zip(&self.access) {
             let (data, len, first) = match (mode, column) {
                 (Access::Read | Access::ReadInt, memory::Column::Read(xs)) => {
                     (xs.as_ptr().cast_mut(), xs.len(), 0)
                 }
-                (Access::Write, memory::Column::Write(xs)) => (xs.as_mut_ptr(), xs.len(), 0),
+                (Access::Write | Access::WriteItem, memory::Column::Write(xs)) => {
+                    if mode == Access::WriteItem {
+                        // CommonStore.exact. For first < 0 the unsigned
+                        // value exceeds every slice length and gives 0.
+                        count = count.min(xs.len().saturating_sub(first as usize));
+                    }
+                    (xs.as_mut_ptr(), xs.len(), 0)
+                }
                 (
                     Access::ReadInt,
                     memory::Column::Range {
@@ -124,19 +149,17 @@ impl Executable {
             };
             buffers.push(Buffer { data, len, first });
         }
-        // start is an existing item, bounded by Window::new.
-        let first = window.first.checked_add(i64::try_from(start).ok()?)?;
-        let len = window.len.checked_sub(start)?;
         let ptr = self.function.pointer()?;
         // SAFETY: compile emits four 64-bit arguments and a 64-bit
         // prefix length. It checks all bank and table offsets and emits
-        // stores only for writable entries. Each element access checks
-        // its index against the same live column's length. Only ReadInt
+        // stores only for writable entries. WriteItem uses first+pos
+        // with pos < count, bounded above by this live slice's length.
+        // Other accesses check their own live column. Only ReadInt
         // accepts null, branching to addition instead of the load.
         // Binding excluded aliases and detached snapshots. The code
         // borrows the table only for this synchronous call.
         let entry = unsafe { std::mem::transmute::<*const u8, Entry>(ptr) };
-        Some(unsafe { entry(window.slots.as_mut_ptr(), first, len, buffers.as_ptr()) })
+        Some(unsafe { entry(window.slots.as_mut_ptr(), first, count, buffers.as_ptr()) })
     }
 }
 
@@ -181,7 +204,7 @@ fn compile<const TRACE: bool>(
             } else {
                 None
             },
-            written: mode == Access::Write,
+            mode,
         });
     }
     let zero = f.ins().iconst(I64, 0);
@@ -219,7 +242,23 @@ fn compile<const TRACE: bool>(
     f.ins().brif(more, body, &[], done, &[]);
     f.switch_to_block(body);
     slots[ITEM as usize] = Some(f.ins().iadd(first, pos));
+    let shared = if plan.exits.len() > 1 {
+        columns
+            .iter()
+            .position(|c| c.mode == Access::WriteItem)
+            .map(|id| {
+                let store = f.create_block();
+                // The word to store followed by the next scalar values.
+                for _ in 0..=carried.len() {
+                    f.append_block_param(store, I64);
+                }
+                (id as Slot, store)
+            })
+    } else {
+        None
+    };
     let loop_body = Body {
+        shared,
         head,
         done,
         pos,
@@ -227,6 +266,21 @@ fn compile<const TRACE: bool>(
         carried: &carried,
     };
     loop_body.emit(&mut f, plan, slots)?;
+    if let Some((id, store)) = shared {
+        f.switch_to_block(store);
+        let at = address(&mut f, columns[id as usize].data, slots[ITEM as usize]?);
+        let value = f.block_params(store)[0];
+        f.ins().store(MemFlagsData::new(), value, at, 0);
+        let mut args = Vec::with_capacity(carried.len() + 1);
+        args.push(BlockArg::from(f.ins().iadd_imm_s(pos, 1)));
+        args.extend(
+            f.block_params(store)[1..]
+                .iter()
+                .copied()
+                .map(BlockArg::from),
+        );
+        f.ins().jump(head, &args);
+    }
     f.switch_to_block(done);
     // A miss and a normal end both publish exactly the header values.
     for &slot in &carried {
@@ -266,10 +320,11 @@ struct ColumnRegs {
     data: Reg,
     len: Reg,
     first: Option<Reg>,
-    written: bool,
+    mode: Access,
 }
 
 struct Body<'a> {
+    shared: Option<(Slot, Block)>,
     head: Block,
     done: Block,
     pos: Reg,
@@ -379,7 +434,12 @@ impl Body<'_> {
 
     fn commit(&self, f: &mut FunctionBuilder, slots: &Registers, exit: &Exit) -> Option<()> {
         let mut args = Vec::with_capacity(self.carried.len() + 1);
-        args.push(BlockArg::from(f.ins().iadd_imm_s(self.pos, 1)));
+        let next = match (self.shared, exit.indexed) {
+            (Some((id, _)), Some((dst, ITEM, word))) if dst == id => slots[word as usize]?,
+            (Some(_), _) => return None,
+            (None, _) => f.ins().iadd_imm_s(self.pos, 1),
+        };
+        args.push(BlockArg::from(next));
         for &slot in self.carried {
             let value = if slot == PRIMITIVES {
                 f.ins().iadd_imm_s(slots[slot as usize]?, exit.calls as i64)
@@ -393,12 +453,17 @@ impl Body<'_> {
             };
             args.push(value.into());
         }
+        if let Some((_, store)) = self.shared {
+            f.ins().jump(store, &args);
+            return Some(());
+        }
         if let Some((id, i, x)) = exit.indexed {
             let index = slots[i as usize]?;
-            let column = self.checked(f, id, index)?;
-            if !column.written {
-                return None;
-            }
+            let column = match self.columns.get(id as usize)?.mode {
+                Access::WriteItem if i == ITEM => &self.columns[id as usize],
+                Access::Write => self.checked(f, id, index)?,
+                _ => return None,
+            };
             let at = address(f, column.data, index);
             // No guard or effect can intervene between this store and
             // the publication of the next iteration's scalar values.

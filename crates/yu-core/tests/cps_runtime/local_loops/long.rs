@@ -97,7 +97,6 @@ say: ($count, old[33000], $a[33000], $a[33001])"#;
 
 #[test]
 fn invalid_addresses_and_zero_divisors_leave_the_original_failure() {
-    use yu_core::effect::nominal::syntax::script::RunError;
     for (op, message) in [
         (
             "&a[i+1000] = i",
@@ -139,18 +138,42 @@ for i in 0..<35000:
     {op}
 say "after""#
         );
-        let p = Prelude::standard()
-            .unwrap()
-            .compile_cps_program_at(src.into(), None)
-            .unwrap();
-        let mut out = Vec::new();
-        let result = p.run_to(&mut out, 65536);
-        assert!(
-            matches!(result,Err(RunError::Abort(ref m)) if m.as_ref()==message),
-            "{op} {result:?}"
-        );
-        assert_eq!(out, b"before\n");
+        assert_abort(&src, message);
     }
+}
+
+#[test]
+fn common_store_stops_before_the_first_invalid_item() {
+    for (first, message) in [
+        ("(-1)", "index -1 out of bounds for length 33000"),
+        ("0", "division by zero"),
+    ] {
+        // At 33000 the right hand side fails before the assignment.
+        let src = format!(
+            r#"my $out = (0..<33000).map: \i -> i+i
+say "before"
+for i in {first}..<33002:
+    if i < 1: &out[i] = i
+    else: &out[i] = builtin::int_div 40 (33000-i)
+say "after""#
+        );
+        assert_abort(&src, message);
+    }
+}
+
+fn assert_abort(src: &str, message: &str) {
+    use yu_core::effect::nominal::syntax::script::RunError;
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    let mut out = Vec::new();
+    let result = p.run_to(&mut out, 65536);
+    assert!(
+        matches!(result,Err(RunError::Abort(ref m)) if m.as_ref()==message),
+        "{src} {result:?}"
+    );
+    assert_eq!(out, b"before\n");
 }
 
 #[test]
@@ -330,4 +353,39 @@ reverse([..((-9223372036854775808)..<(-9223372036854743040))],32768)"#;
         0,
         131069,
     );
+}
+
+#[test]
+fn both_arms_write_at_the_current_index_after_a_nonzero_start() {
+    let src = r#"my run n =
+    my $out:array int = [..(0..<n)]
+    my saved = $out
+    my $count = 0
+    for i in 7..<(n+1):
+        if i == n: last
+        if builtin::int_mod i 2 == 0: &out[i] = i+1
+        else: &out[i] = 0-i
+        &count += 1
+    say: ($count, $out[6], $out[7], $out[n-1], saved[n-1])
+run 33011
+run 33018"#;
+    let stats = with_native(
+        src,
+        "(33004, 6, -7, 33011, 33010)\n(33011, 6, -7, -33017, 33017)\n",
+        66015,
+        2,
+        66013,
+    );
+    assert_eq!(stats.primitives, 66015);
+}
+
+#[test]
+fn paths_without_a_store_can_pass_both_ends_of_the_column() {
+    let src = r#"my $out = (0..<33000).map: \i -> 2*i
+my $seen = 0
+for i in (-5)..<33005:
+    if not (i < 0) and i < 33000: &out[i] = i+1
+    &seen += 1
+say: ($seen, $out[0], $out[32999])"#;
+    with_native(src, "(33010, 1, 33000)\n", 33010, 0, 33010);
 }
