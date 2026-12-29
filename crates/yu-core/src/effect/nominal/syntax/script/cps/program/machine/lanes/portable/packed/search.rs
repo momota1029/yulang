@@ -14,23 +14,35 @@ pub(in super::super::super) fn first(
     find(code, grid, env, code.outputs[0], true)
 }
 
-// A guard-only fold returns its seed. Require exactly one guard at
-// the end, even on paths that never contribute to the output.
+// Checks.transpose. Each guard may search its own column if the
+// whole fold only validates, without changing the seed. A miss in
+// any column replays from the first row in the original order.
 pub(in super::super::super) fn check(
     code: &Kernel,
     grid: &Grid,
     env: &[i64; real::SLOTS],
 ) -> Option<bool> {
-    if !code.fold || code.outputs.as_slice() != [0] || grid.height != 1 {
+    if !code.fold
+        || code.outputs.as_slice() != [0]
+        || grid.height != 1
+        || !matches!(code.nodes.last()?.op, Expr::Check(..))
+    {
         return None;
     }
-    let (last, before) = code.nodes.split_last()?;
-    let Expr::Check(test, expected) = last.op else {
-        return None;
-    };
-    total_nodes(code, before)?;
-    let bad = find(code, grid, env, test, !expected)?;
-    Some(bad == grid.width)
+    for group in code
+        .nodes
+        .split_inclusive(|node| matches!(node.op, Expr::Check(..)))
+    {
+        let (last, before) = group.split_last()?;
+        let Expr::Check(test, expected) = last.op else {
+            return None;
+        };
+        total_nodes(code, before)?;
+        if find(code, grid, env, test, !expected)? != grid.width {
+            return Some(false);
+        }
+    }
+    Some(true)
 }
 
 fn find(

@@ -886,3 +886,43 @@ for x in xs:
         .unwrap();
     assert_eq!(p.run(65536), Err(RuntimeError::Abort("first".into())));
 }
+
+#[test]
+fn all_total_guards_share_one_unchanged_result() {
+    let t = check(
+        r#"my xs = (0..<521).map: \i -> 1.0/(i-239.5)
+for x in xs:
+    if x < -5.0: builtin::abort "low"
+    if x > 5.0: builtin::abort "high"
+    if not (x-x == 0.0): builtin::abort "not finite"
+say: xs[240]"#,
+        "2.0\n",
+    );
+    assert_eq!(t.checked_steps, 521);
+    assert_eq!(t.streamed_steps, 521);
+}
+
+#[test]
+fn an_earlier_row_can_fail_a_later_guard_first() {
+    use yu_core::effect::nominal::syntax::script::RunError;
+    let lib = Prelude::standard().unwrap();
+    let p = lib
+        .compile_cps_program_at(
+            r#"my xs = (0..<521).map: \i -> if i == 290: 999 else if i == 510: -2 else: 0
+say "before"
+for x in xs:
+    if x < 0: builtin::abort "negative"
+    if x > 700: builtin::abort "large"
+say "after""#
+                .into(),
+            None,
+        )
+        .unwrap();
+    let mut out = Vec::new();
+    assert!(matches!(p.run_to(&mut out,65536),Err(RunError::Abort(ref m)) if m.as_ref()=="large"));
+    assert_eq!(out, b"before\n");
+    assert_eq!(
+        p.observe(65536).unwrap_err(),
+        RuntimeError::Abort("large".into())
+    );
+}
