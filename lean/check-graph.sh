@@ -57,4 +57,4 @@ check_reports "$weak_products" "weak product" 5
 check_reports "$column_origins" "column origin" 8
 check_reports "$column_applications" "column application" 4
 check_reports "$product_witnesses" "product witness" 5
-check_reports "$column_paths" "column path" 5
+check_reports "$column_paths" "column path" 7

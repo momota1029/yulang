@@ -5,9 +5,9 @@ use std::{cell::RefCell, collections::BTreeSet, fmt::Write};
 
 type Slot = ItemCenter<RowShape>;
 type Row = Vec<(Vec<usize>, usize)>;
-type Report = (Vec<Row>, Row);
+type Report = (Vec<Option<Row>>, Option<Row>);
 thread_local! {
-    static REPORTS:RefCell<Option<BTreeSet<Report>>>=const {RefCell::new(None)};
+    static REPORTS: RefCell<Option<BTreeSet<Report>>> = const { RefCell::new(None) };
 }
 
 pub(super) fn record(
@@ -24,10 +24,8 @@ pub(super) fn record(
         let mut labels = Vec::new();
         let mut read = |slot: Option<Slot>| {
             let mut row = Vec::new();
-            if let Some(slot) = slot {
-                visit(slot, &mut Vec::new(), &mut labels, &mut row);
-            }
-            row
+            visit(slot?, &mut Vec::new(), &mut labels, &mut row);
+            Some(row)
         };
         let inputs = vars.iter().map(|&id| read(value(id))).collect();
         let out = read(chosen.map(|x| match x {
@@ -116,34 +114,79 @@ z.map (\r -> r.b)"
         );
         lib.compile_script(src.into()).unwrap();
     }
+    // A generic reply with no other choice to force a packet.
+    lib.compile_script(
+        r"pub f(b:bool) n xs=xs.map (\i -> if b: n else: i)
+my z=f true (41,42) [(13,(14,15))]
+z.map (\r -> r.0)"
+            .into(),
+    )
+    .unwrap();
+    // Exercise a missing input after a disagreement as well as before it.
+    let incomplete = |id| match id {
+        0 => Some(Slot::Fixed(RowShape::Leaf)),
+        1 => Some(Slot::Fixed(RowShape::Unit)),
+        _ => None,
+    };
+    for vars in [[0, 1, 2], [2, 0, 1]] {
+        let chosen = specialize(&vars, Bound::NEVER, &incomplete);
+        assert!(chosen.is_none());
+        record(&vars, Bound::NEVER, &incomplete, chosen.as_ref());
+    }
     let reports = REPORTS.with_borrow_mut(|r| r.take().unwrap());
     let partial = reports
         .iter()
-        .position(|(inputs, out)| out.len() > 1 && inputs.iter().all(|v| v.len() > out.len()))
+        .position(|(inputs, out)| {
+            out.as_ref().is_some_and(|r| {
+                r.len() > 1
+                    && inputs
+                        .iter()
+                        .all(|v| v.as_ref().is_some_and(|t| t.len() > r.len()))
+            })
+        })
         .expect("shared prefix");
     let blocked = reports
         .iter()
-        .position(|(inputs, out)| out.is_empty() && inputs.iter().all(|v| !v.is_empty()))
+        .position(|(inputs, out)| {
+            out.as_ref().is_some_and(Vec::is_empty)
+                && inputs
+                    .iter()
+                    .all(|v| v.as_ref().is_some_and(|row| !row.is_empty()))
+        })
         .expect("different roots");
+    let missing = reports
+        .iter()
+        .position(|(inputs, _)| matches!(inputs.as_slice(), [Some(_), Some(_), None]))
+        .expect("incomplete after a disagreement");
     let Ok(path) = std::env::var("YULANG_COLUMN_PATHS") else {
         return;
     };
-    let mut text = String::from("import Yulang.ColumnPaths\nopen Yulang.ColumnPaths\n");
+    let mut text = String::from(
+        "import Yulang.ColumnPaths\nopen Yulang.ColumnPaths (Row replay)\nabbrev check := replay\n",
+    );
+    let opt = |v: &Option<Row>| {
+        v.as_ref()
+            .map_or_else(|| "none".to_string(), |x| format!("(some {x:?})"))
+    };
     for (k, (inputs, out)) in reports.iter().enumerate() {
+        let inputs = inputs.iter().map(opt).collect::<Vec<_>>().join(",");
+        let out = opt(out);
         writeln!(
             text,
-            "def vs{k} : List Row := {inputs:?}
-def r{k} : Row := {out:?}
+            "def vs{k} : List (Option Row) := [{inputs}]
+def r{k} : Option Row := {out}
 example : check vs{k} r{k} = true := by decide +kernel"
         )
         .unwrap();
     }
     writeln!(
         text,
-        "example : check vs{partial} [] = false := by decide +kernel
+        "example : check vs{partial} (some []) = false := by decide +kernel
 example : check vs{partial} vs{partial}.head! = false := by decide +kernel
 example : check (vs{partial}.take 1) r{partial} = false := by decide +kernel
-example : check vs{partial} (r{partial}.take 1) = false := by decide +kernel
+example : check vs{partial} (r{partial}.map (·.take 1)) = false := by decide +kernel
+example : check vs{missing} (some []) = false := by decide +kernel
+example : check vs{blocked} none = false := by decide +kernel
 example : check vs{blocked} vs{blocked}.head! = false := by decide +kernel"
     )
     .unwrap();

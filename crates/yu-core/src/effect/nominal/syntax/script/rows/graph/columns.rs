@@ -507,7 +507,10 @@ impl Graph {
         let [earlier @ .., Param::Pattern { node, .. }, item] = f.params.as_slice() else {
             return;
         };
-        if self.lists.is_empty() && self.product_bounds.is_empty() {
+        if self.lists.is_empty()
+            && self.product_bounds.is_empty()
+            && self.covariant_joins.is_empty()
+        {
             return;
         }
         for _ in 0..earlier.len() + usize::from(f.receiver.is_some()) {
@@ -524,7 +527,7 @@ impl Graph {
         };
         // On the last arrow, every preceding parameter is a capture
         // when the function is passed as a partially applied mapper.
-        if !self.product_bounds.is_empty()
+        if (!self.product_bounds.is_empty() || !self.covariant_joins.is_empty())
             && let Param::Pattern { node, .. } = item
         {
             let mut env = params.clone();
@@ -737,7 +740,10 @@ impl Graph {
                 if self.ports[port].top {
                     return Some(mapper::Selection::Solved(AnyPosition::Item));
                 }
-                if !dynamic.contains(&port) && self.product_bounds.is_empty() {
+                if !dynamic.contains(&port)
+                    && self.product_bounds.is_empty()
+                    && self.covariant_joins.is_empty()
+                {
                     return None;
                 }
                 let captured = target == Target::Captured && bindings.is_some();
