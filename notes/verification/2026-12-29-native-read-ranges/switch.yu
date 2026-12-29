@@ -1,0 +1,12 @@
+my reverse(xs:list int, n:int) =
+    my $out:array int = [..(0..<n)]
+    my saved = $out
+    for i in 0..<n:
+        &out[i] = xs[n-1-i]
+    say: ($out[0], $out[n-1], saved[n-1])
+my squares = (0..<32769).map: \i -> i*i
+reverse(squares,32769)
+reverse([..(-7..<32761)],32768)
+reverse(squares,32769)
+reverse([..(9223372036854743040..9223372036854775807)],32768)
+reverse([..((-9223372036854775808)..<(-9223372036854743040))],32768)

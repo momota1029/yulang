@@ -1,0 +1,13 @@
+median-ties-65536.yu local=1048574 native=1048572 stops=0 checked=65537 grouped=196609 copied=10
+order-down-65536.yu local=1048576 native=1048574 stops=1 checked=65536 grouped=131055 copied=10
+order-late-65536.yu local=0 native=0 stops=0 checked=131070 grouped=131070 copied=10
+order-scattered-65536.yu local=1048326 native=1048324 stops=0 checked=65593 grouped=131129 copied=10
+order-sorted-65536.yu local=0 native=0 stops=0 checked=131071 grouped=196607 copied=10
+order-split32768-65536.yu local=0 native=0 stops=0 checked=98303 grouped=98303 copied=10
+order-ties-1024.yu local=10238 native=0 stops=0 checked=1025 grouped=2049 copied=10
+order-ties-65535.yu local=1048558 native=1048556 stops=0 checked=65536 grouped=131071 copied=10
+order-ties-65536.yu local=1048574 native=1048572 stops=0 checked=65537 grouped=131073 copied=10
+order-ties-65537.yu local=1114127 native=1114125 stops=0 checked=65538 grouped=131075 copied=10
+order-ties-8192.yu local=106494 native=65536 stops=0 checked=8193 grouped=16385 copied=10
+rank-scattered-65536.yu local=1179398 native=1179396 stops=0 checked=65593 grouped=196648 copied=10
+rank-ties-65536.yu local=1179646 native=1179644 stops=0 checked=65537 grouped=196592 copied=10
