@@ -188,3 +188,22 @@ apply big"#,
     assert_eq!(t.mapped, 33123);
     assert_eq!(t.grouped_steps, 0);
 }
+
+#[test]
+fn long_thresholds_keep_the_seed_and_the_last_incomplete_batch() {
+    let t = check(
+        r#"my keep (xs:list int) k =
+    xs.fold [99]: \a x -> if x < k: a+[x] else: a
+my xs = (0..<35003).map: \i -> 35002-i
+say: keep xs 4
+say: keep xs 0
+say: keep xs 2"#,
+        "[99, 3, 2, 1, 0]\n[99]\n[99, 1, 0]\n",
+    );
+    assert!(t.grouped_steps > 3 * 34900, "{t:?}");
+    #[cfg(all(feature = "jit", target_arch = "x86_64"))]
+    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("popcnt") {
+        // The map can still use native code.
+        assert!(t.native_steps <= 35003, "{t:?}");
+    }
+}

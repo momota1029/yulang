@@ -375,6 +375,15 @@ impl Engine {
         if grid.height > 1 && portable::fill_grid(code, grid, env, output).is_some() {
             return Some((start, Route::Portable));
         }
+        // A direct numeric threshold can select four rows at once,
+        // including the original payload bits. Try this before generating
+        // a scalar branch and cursor update for every row.
+        #[cfg(all(feature = "jit", target_arch = "x86_64"))]
+        if code.mask().is_some()
+            && portable::compact::prefer_wide(code, grid, env, output).is_some()
+        {
+            return Some((start, Route::Portable));
+        }
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
         if let Some(native) = self.native.get(code, grid) {
             return Some((native.run(grid, env, start, output)?, Route::Native));

@@ -22,11 +22,34 @@ fn words<'a>(grid: &'a Grid, op: Expr) -> Option<&'a [i64]> {
     (xs.len() == grid.width).then_some(xs)
 }
 
+#[cfg(all(feature = "jit", target_arch = "x86_64"))]
+pub(in super::super) fn prefer_wide(
+    code: &Kernel,
+    grid: &Grid,
+    env: &[i64; real::SLOTS],
+    out: &mut Vec<i64>,
+) -> Option<()> {
+    if grid.width < 16 || !is_x86_feature_detected!("avx2") || !is_x86_feature_detected!("popcnt") {
+        return None;
+    }
+    select(code, grid, env, out, true)
+}
+
 pub(super) fn run(
     code: &Kernel,
     grid: &Grid,
     env: &[i64; real::SLOTS],
     out: &mut Vec<i64>,
+) -> Option<()> {
+    select(code, grid, env, out, false)
+}
+
+fn select(
+    code: &Kernel,
+    grid: &Grid,
+    env: &[i64; real::SLOTS],
+    out: &mut Vec<i64>,
+    wide_only: bool,
 ) -> Option<()> {
     let mask = code.mask()?;
     if grid.height != 1 || grid.width == 0 {
@@ -75,6 +98,10 @@ pub(super) fn run(
         _ => (Some(slice(payload)?), 0),
     };
     if threshold.is_none() && inputs.is_empty() {
+        return None;
+    }
+    // Leave other masks, including constant truth tables, to the caller.
+    if wide_only && (threshold.is_none() || !matches!(truth & 3, 1 | 2)) {
         return None;
     }
     out.try_reserve_exact(grid.width).ok()?;
