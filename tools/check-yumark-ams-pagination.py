@@ -2114,6 +2114,55 @@ $$ lr(|| dot ||)_2,quad N=lr(|| dot ||)_p,quad M=abs(dot). $$
     print("AMS set relation, fixed integral and ordinary versus paired bars OK")
 
 
+def check_runin_counter(root, yulang):
+    # A counter adjustment leaves amsart's run-in heading pending.
+    # The first word can therefore select a smaller design for both
+    # the heading and its two en spaces. The next heading is ordinary.
+    tex = r"""\documentclass{amsart}
+\usepackage{xcolor}
+\begin{document}
+\section{Discussion}
+A preliminary observation.
+\subsection{\textcolor{red}{Profile compactness}}
+\addtocounter{subsection}{-1}
+{\scriptsize\textcolor{red}{The bound holds for every vector and all radial parameters.}}
+\subsection{Proof of the estimate}
+\setcounter{subsection}{3}
+This subsection follows the original counter.
+\subsection{Further estimates}
+This subsection follows the assigned counter.
+\end{document}"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::print::*
+amsart(manuscript::get())
+
+...
+
+# Discussion
+
+A preliminary observation.
+
+\subsection_title(numbered=true)[\textcolor(255,0,0)[Profile compactness]]
+
+\add_counter("subsection", -1)
+
+\textcolor(255,0,0)[\scriptsize[The bound holds for every vector and all radial parameters.]]
+
+\subsection_title(numbered=true)[Proof of the estimate]
+
+\set_counter("subsection", 3)
+
+This subsection follows the original counter.
+
+\subsection_title(numbered=true)[Further estimates]
+
+This subsection follows the assigned counter.
+"""
+    roundtrip_positions(root, yulang, tex, yu, 210)
+
+
 def check_heading_list(root, yulang):
     # amsthm defers a theorem heading when the first paragraph starts
     # with a list. Check both textup and inherited italic markers.
@@ -2913,7 +2962,7 @@ if __name__ == "__main__":
                      check_scripted_fences, check_long_arrow_limits,
                      check_paragraph_table, check_table_row_alignment, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
-                     check_inline_fences, check_heading_list, check_lower_arrows,
+                     check_inline_fences, check_heading_list, check_runin_counter, check_lower_arrows,
                      check_list_displays, check_list_points):
             with tempfile.TemporaryDirectory() as tmp:
                 case(Path(tmp), Path(path).resolve())

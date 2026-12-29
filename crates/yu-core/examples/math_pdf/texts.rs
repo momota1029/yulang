@@ -639,9 +639,16 @@ fn optical_body(line: &str) -> bool {
 
 pub(super) fn extended(commands: &str) -> bool {
     let article = english_article(commands);
+    let mut subsection = false;
     commands.lines().any(|s| {
+        // A run-in subsection selects the bold face in the host even
+        // for a plain style. The basic set has CMR7/8 but no CMBX7/8.
+        if let Some(role) = s.strip_prefix("article-part ") {
+            subsection = role == "subsection";
+        }
         (article
             && (optical_body(s)
+                || (subsection && matches!(s, "style 0 7" | "style 0 8"))
                 || s.starts_with("mtext ")
                 || s.starts_with("style 2 ")
                 || s.starts_with("style 10 ")
@@ -803,6 +810,13 @@ mod tests {
         assert!(!super::extended("paragraph\ntext style mono 10\n"));
         assert!(super::extended("english-article\nmtext 3 700\n"));
         assert!(!super::extended("paragraph\ntext mtext 3 700\n"));
+        for size in [7, 8] {
+            let heading = "english-article\narticle-part subsection\n";
+            assert!(super::extended(&format!("{heading}style 0 {size}\n")));
+            assert!(!super::extended(&format!(
+                "{heading}style 0 10\narticle-part run-in\nstyle 0 {size}\n"
+            )));
+        }
         for size in [8, 9, 10, 11, 12] {
             let paper = format!(
                 "paper 612 792 126 110 126 100 12 1 true false running grid {size} 840 359 582 false\tnone\tfixed grid 9 label\t\t\n"

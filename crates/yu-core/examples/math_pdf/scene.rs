@@ -493,6 +493,7 @@ impl Scene {
                             .last_mut()
                             .filter(|_| open)
                             .ok_or_else(|| fail("run-in heading outside paragraph"))?,
+                        size,
                     );
                 } else if let Some(lengths) = role.strip_prefix("captions=") {
                     class.captions =

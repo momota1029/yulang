@@ -4563,7 +4563,10 @@ my run_in(items: list span, start: int) =
     my $finished = false
     for i in (start+1)..<(builtin::length items):
         my p = items[i]
-        if $finished and not (p.kind == "leave" or p.kind == "enter"):
+        // Counter updates do not start a TeX paragraph. Keep them in
+        // the stream so the next division sees the adjusted number.
+        my counter = p.kind == "statement-end" and p.target.family == any ["add-counter","set-counter"]
+        if $finished and not (p.kind == "leave" or p.kind == "enter" or counter):
             if p.kind == "paragraph" and p.target.family == "" and p.content == "":
                 my next = first_item items i
                 if next.kind == any ["text","inline","auto-ref","number-ref","paren-ref","cref","Cref","citation","ref","font-size"]: &found = i
@@ -4659,6 +4662,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
     my $continuation = -1
     my $author_count = 0
     my $minor_heading = false
+    my $minor_design = em
     my $in_heading = false
     my $in_runin = false
     my $after_runin = false
@@ -4838,6 +4842,12 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                 &minor_heading = true
                 &final_dot = false
                 &continuation = run_in document.items i
+                // amsart defers a run-in heading to the first word.
+                // A size declaration before that word is already active.
+                &minor_design = if $continuation > i:
+                    my next = first_item document.items $continuation
+                    if next.kind == "text" or next.kind == "inline": next.font.size else: em
+                else: em
             my front = kind == "paragraph" and part.content == "front"
             // Beamer measures the preceding line before selecting a display skip.
             my caption = ams and kind == "paragraph" and part.content == any ["caption-figure","caption-table","plain-figure","plain-table"]
@@ -4894,6 +4904,9 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
         if joining: &continuation = -1
         else if $minor_heading and kind == "whole":
             print_job::line "article-part heading-end"
+            // A size local to the last word of the title ends before
+            // the punctuation and the run-in skip.
+            print_job::line: "style 0 " + $minor_design.show
             if $final_dot: print_job::line "text ."
             if $continuation > i:
                 print_job::line "article-part run-in"
@@ -4943,6 +4956,9 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                     my font = change part.font {size:em-2,}
                     my text = if close: "]" else: part.content
                     span {font:font,kind:part.kind,content:text,target:part.target}
+                else if $minor_heading and not ($minor_design == em) and part.font.size == em:
+                    my font = change part.font {size:$minor_design,}
+                    span {font:font,kind:part.kind,content:part.content,target:part.target}
                 else if formula and not (design == em) and part.font.size == em:
                     my font = change part.font {size:design,}
                     span {font:font,kind:part.kind,content:part.content,target:part.target}

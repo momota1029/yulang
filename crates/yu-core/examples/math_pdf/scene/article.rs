@@ -272,9 +272,10 @@ impl<'a> Article<'a> {
         fixed_space(p, 500, Some(self.body_quad()));
     }
 
-    pub fn run_in(&mut self, p: &mut Paragraph) {
+    pub fn run_in(&mut self, p: &mut Paragraph, size: Option<f32>) {
         self.role = "";
-        fixed_space(p, 500, Some(self.body_quad()));
+        let design = size.map_or(self.normal, |n| n as u32);
+        fixed_space(p, 500, Some(Self::roman_quad(design)));
     }
 
     // The bibliography list measures the printable label in the note
@@ -588,6 +589,7 @@ impl<'a> Article<'a> {
         } else {
             text
         };
+        let design = size.map_or(self.normal, |n| n as u32);
         let size = size.map(Self::physical_size);
         if p.byte_len() == 0
             && let Some(label) = self.role.strip_prefix("work ")
@@ -676,7 +678,7 @@ impl<'a> Article<'a> {
             if self.role == "toc" {
                 fixed_space(p, 1000, size);
             } else {
-                fixed_space(p, 500, Some(self.body_quad()));
+                fixed_space(p, 500, Some(Self::roman_quad(design)));
             }
             body = &text[n.len() + 2..];
         }
