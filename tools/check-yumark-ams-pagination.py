@@ -1079,14 +1079,24 @@ amsart(manuscript::get())
 
 The next paragraph has the original color.
 """
-    roundtrip_positions(root, yulang, tex, yu, 87)
-    for pdf in ("ref.pdf", "article.pdf", "returned.pdf"):
-        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
-        chars = list(ET.fromstring(xml).iter("char"))
-        for ink, symbol in (("#0000ff", "x𝑥"), ("#ff0000", "a𝑎")):
-            text = "".join(ch.get("c") for ch in chars if ch.get("color") == ink)
-            if not any(c in text for c in symbol) or "The" in text:
-                raise ValueError((pdf, ink, text))
+    numbered = tex.replace(
+        r"\[ \textcolor{blue}{x=y.} \]",
+        r"\begin{equation*}\textcolor{blue}{x=y.}\tag{H1}\label{prior}\end{equation*}"
+    ).replace(
+        r"\[ {\color{red} a=b.} \]",
+        r"\begin{equation}\textcolor{red}{a=b.}\label{later}\end{equation}"
+    )
+    labels = yu.replace("$$ x=y. $$", r'$$ x=y. \label("prior") \tag("H1") $$').replace(
+        "$$ a=b. $$", "$$:later\n            a=b.\n        $$")
+    for ref, doc in ((tex, yu), (numbered, labels)):
+        roundtrip_positions(root, yulang, ref, doc, 87)
+        for pdf in ("ref.pdf", "article.pdf", "returned.pdf"):
+            xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+            chars = list(ET.fromstring(xml).iter("char"))
+            for ink, symbol in (("#0000ff", "x𝑥"), ("#ff0000", "a𝑎")):
+                text = "".join(ch.get("c") for ch in chars if ch.get("color") == ink)
+                if not any(c in text for c in symbol) or "The" in text or "1" in text:
+                    raise ValueError((pdf, ink, text))
 
 
 def check_statement_color(root, yulang):

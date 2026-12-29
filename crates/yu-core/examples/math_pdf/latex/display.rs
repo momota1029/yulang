@@ -11,8 +11,19 @@ pub(super) fn render_as(xml: &str, index: &mut Index, in_frame: bool) -> Result<
     render_with_ink(xml, index, in_frame, &mut None)
 }
 
-/// Consume the ink only when one math group can include everything.
-/// Tags, alignment cells and equation numbers need the outer scope.
+// A color pop after the display would hide the last vertical skip
+// from amsthm's \addvspace. Like the native renderer, paint a single
+// formula inside math. The tag and anchor belong to the environment.
+fn equation_ink(body: String, ink: &mut Option<[u8; 3]>) -> String {
+    if let Some([r, g, b]) = ink.take() {
+        format!(r"\textcolor[RGB]{{{r},{g},{b}}}{{{body}}}")
+    } else {
+        body
+    }
+}
+
+/// Consume the ink only for a single math group. Separate display
+/// rows with their own tags still need the outer scope.
 pub(super) fn render_with_ink(
     xml: &str,
     index: &mut Index,
@@ -29,15 +40,8 @@ pub(super) fn render_with_ink(
         if row.aside.is_some() {
             return Err("intertext must be between equation rows".into());
         }
-        // A color pop after the display would hide the last vertical
-        // skip from amsthm's \addvspace at the end of a statement.
-        let body = if !row.numbered()
-            && let Some([r, g, b]) = ink.take()
-        {
-            format!(r"\textcolor[RGB]{{{r},{g},{b}}}{{{}}}", row.cells[0])
-        } else {
-            format!("{}{}", row.cells[0], row.tag(index)?)
-        };
+        let mut body = equation_ink(row.cells.remove(0), ink);
+        body.push_str(&row.tag(index)?);
         // A manual tag supplies its own anchor. Starting a numbered
         // equation first creates a second, unused destination with the
         // number that the next automatic equation will receive.
@@ -139,6 +143,7 @@ pub(super) fn render_with_ink(
         if rows.len() > 1 || aligned {
             body = environment(if aligned { "aligned" } else { "gathered" }, true, &body);
         }
+        let body = equation_ink(body, ink);
         return Ok(environment(
             "equation",
             group_number || !name.is_empty(),
@@ -408,19 +413,39 @@ mod tests {
     }
 
     #[test]
-    fn tagged_and_aligned_displays_leave_the_color_scope_to_the_caller() {
+    fn a_single_display_paints_only_its_formula_before_the_tag_and_label() {
         let a = "<mi>a</mi>";
-        for xml in [
-            format!("<mrow>{a}<numbered>1</numbered></mrow>"),
-            format!("<mrow>{a}<tag>A</tag></mrow>"),
-            format!("<mrow>{a}<label>row</label></mrow>"),
-            table("", &[&[a, a], &[a, a]]),
+        for (directives, suffix) in [
+            ("<numbered>1</numbered>", ""),
+            ("<tag>A</tag>", r"\tag{A}"),
+            ("<label>row</label>", r"\label{row}"),
+            (
+                "<plain-tag>B</plain-tag><label>p</label>",
+                r"\tag*{B}\label{p}",
+            ),
         ] {
+            let xml = format!("<mrow>{a}{directives}</mrow>");
             let mut ink = Some([9, 80, 156]);
             let tex = render_with_ink(&xml, &mut Index::default(), false, &mut ink).unwrap();
-            assert_eq!(ink, Some([9, 80, 156]), "{tex}");
-            assert!(!tex.contains(r"\textcolor"), "{tex}");
+            assert_eq!(ink, None, "{tex}");
+            assert_eq!(
+                tex.lines().nth(1).unwrap(),
+                format!(r"\textcolor[RGB]{{9,80,156}}{{a}}{suffix}")
+            );
         }
+        let mut ink = Some([9, 80, 156]);
+        let xml = table("data-split='later'", &[&[a]]);
+        let tex = render_with_ink(&xml, &mut Index::default(), false, &mut ink).unwrap();
+        assert_eq!(ink, None);
+        assert!(
+            tex.contains(r"\textcolor[RGB]{9,80,156}{a}\label{later}"),
+            "{tex}"
+        );
+        let mut ink = Some([9, 80, 156]);
+        let xml = table("", &[&[a, a], &[a, a]]);
+        let tex = render_with_ink(&xml, &mut Index::default(), false, &mut ink).unwrap();
+        assert_eq!(ink, Some([9, 80, 156]), "{tex}");
+        assert!(!tex.contains(r"\textcolor"), "{tex}");
     }
 
     #[test]
