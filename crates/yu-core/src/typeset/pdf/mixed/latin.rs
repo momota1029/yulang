@@ -45,6 +45,38 @@ pub(super) fn is_mark(text: &str) -> bool {
     text.len() == 3 && text.chars().next().and_then(mark).is_some()
 }
 
+// TeX's -- and --- are ligatures. They do not add a discretionary
+// on either side like a printed hyphen. Keep the surrounding spaces
+// and non-Latin boundaries available to the line breaker.
+pub(super) fn at_dash(text: &str, end: usize) -> bool {
+    let (left, right) = text.split_at(end);
+    let adjacent = |c: char| c.is_ascii_graphic() || super::spacing::western(c) || c == '\u{fffc}';
+    (left.ends_with(['–', '—']) && right.starts_with(adjacent))
+        || (right.starts_with(['–', '—']) && left.ends_with(adjacent))
+}
+
+#[test]
+fn only_unspaced_western_dashes_bind_their_neighbors() {
+    for (a, b) in [
+        ("South–", "North"),
+        ("2025", "–26"),
+        ("café", "—a"),
+        ("a—", "\u{fffc}"),
+    ] {
+        assert!(at_dash(&format!("{a}{b}"), a.len()));
+    }
+    for (a, b) in [
+        ("North-", "South"),
+        ("East‐", "West"),
+        ("x ", "—y"),
+        ("a–", " b"),
+        ("語", "—字"),
+        ("a—", ""),
+    ] {
+        assert!(!at_dash(&format!("{a}{b}"), a.len()));
+    }
+}
+
 fn code(face: usize, text: &str) -> Option<u8> {
     // OT1 typewriter deliberately has literal punctuation in place of
     // the roman ligatures and accents. Preserve a whole shaped cluster.

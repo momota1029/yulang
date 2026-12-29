@@ -762,6 +762,9 @@ pub(super) fn reflow<'a>(
         0
     };
     let caption_margin = 2 * caption_side;
+    if tex_lines && p.text.contains(['–', '—']) {
+        super::glue::join(&mut pieces, |end| super::latin::at_dash(&p.text, end));
+    }
     if geo.breaks.line_settings.explicit_hyphen == 10_000 || division_limit == 0 {
         super::glue::join(&mut pieces, |end| continues_word(&p.text, end));
     }

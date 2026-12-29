@@ -919,7 +919,7 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
           inline=False, statements=False, rich=False, lists=False, wide=False, literals=False,
           multiline=False, quoted=False, authors=False, spacing=None, lmodern=False,
           no_abstract=False, extensions=False, runin=False, manual=False, relations=False,
-          paragraph=None, abstract=None, credit=0):
+          paragraph=None, abstract=None, credit=0, dash=None):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -975,6 +975,12 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         tex, yu = coauthors(tex, yu)
     if spacing:
         tex, yu = optical_spacing(tex, yu, spacing, lmodern)
+    if dash:
+        # A line could end at the dash under Unicode line breaking.
+        # TeX ligatures do not create a discretionary there.
+        title = f"A Metric Pairing and a Comparison of North{dash}South Projections"
+        tex = tex.replace("Notes on intervals", title)
+        yu = yu.replace("Notes on intervals", title)
     if multiline:
         # Importers may retain blank lines in a scoped declaration. An
         # explicit line break in the same role should behave identically.
@@ -1048,7 +1054,7 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
             got = credit_rule(root, "article.pdf")
             if max(abs(x-y) for x, y in zip(ref, got)) > .08:
                 raise SystemExit(f"{optical} pt footnote rule differs: {ref} vs {got}")
-        if multiline or quoted or authors or spacing or runin or manual or relations or paragraph or abstract:
+        if dash or multiline or quoted or authors or spacing or runin or manual or relations or paragraph or abstract:
             if abstract:
                 expected = 350
             elif paragraph:
@@ -1060,6 +1066,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
             else:
                 expected = 750 if runin else 990 if spacing else 475 if quoted else 250 if authors else 100
             run(root, yulang, "article.yu", "-o", "returned.tex")
+            if dash and f"North{dash}South" not in (root / "returned.tex").read_text():
+                raise SystemExit("changed a dash in the returned title")
             if manual:
                 source = (root / "returned.tex").read_text(encoding="utf8")
                 width = "99" if rich else "12"
@@ -1129,6 +1137,9 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             check(Path(tmp), Path(path).resolve(), 181, sections=True, custom=custom)
     if args.optical:
+        for dash in ("-", "--", "---"):
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 2, optical=10, dash=dash)
         for size in range(8, 13):
             with tempfile.TemporaryDirectory() as tmp:
                 check_tags(Path(tmp), Path(path).resolve(), size)
