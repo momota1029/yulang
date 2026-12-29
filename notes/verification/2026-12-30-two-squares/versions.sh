@@ -3,5 +3,5 @@ set -euo pipefail
 v=notes/verification
 w=$(bash "$v/2026-12-30-integer-powers/versions.sh" "${1:?new directory}")
 cp -a "$w/power" "$w/squares"
-git diff --binary 1c5ef33e7d^ 1c5ef33e7d -- crates/yu-core/src | git -C "$w/squares" apply --no-index
+git diff --binary 0aa2ab359d^ 0aa2ab359d -- crates/yu-core/src | git -C "$w/squares" apply --no-index
 printf '%s\n' "$w"

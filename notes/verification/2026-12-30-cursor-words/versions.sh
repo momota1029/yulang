@@ -3,5 +3,5 @@ set -euo pipefail
 v=notes/verification
 w=$(bash "$v/2026-12-30-list-recursion/versions.sh" "${1:?new directory}")
 cp -a "$w/buffers" "$w/streams"
-git diff --binary cd12a6de3e^ cd12a6de3e -- crates/yu-core/src | git -C "$w/streams" apply --no-index
+git diff --binary 15ab52319e^ 15ab52319e -- crates/yu-core/src | git -C "$w/streams" apply --no-index
 printf '%s\n' "$w"
