@@ -82,5 +82,61 @@
   [
     "enum dye = red|blue\nuse dye::*\npub f(red:int)=1\nsay 42",
     "red"
+  ],
+  [
+    "pub f(true:())=1\nsay 42",
+    "true"
+  ],
+  [
+    "pub f(nil:())=1\nsay 42",
+    "nil"
+  ],
+  [
+    "pub f(true:())=1\nsay: f(())",
+    "true"
+  ],
+  [
+    "type single=()\npub f(true:single)=1\nsay 42",
+    "true"
+  ],
+  [
+    "type single=unit\npub f(nil:single)=1\nsay 42",
+    "nil"
+  ],
+  [
+    "pub f(0:unit)=1\nsay 42",
+    "0"
+  ],
+  [
+    "pub f((0):())=1\nsay 42",
+    "0"
+  ],
+  [
+    "pub f((0):())=1\nsay: f(())",
+    "0"
+  ],
+  [
+    "pub f((\"word\"):())=1\nsay 42",
+    "\"word\""
+  ],
+  [
+    "pub f((1..):())=1\nsay 42",
+    "1.."
+  ],
+  [
+    "pub f((..-1):unit)=1\nsay 42",
+    "..-1"
+  ],
+  [
+    "our f = \\(true:()) -> 1\nsay 42",
+    "true"
+  ],
+  [
+    "pub f(true:(()))=1\nsay 42",
+    "true"
+  ],
+  [
+    "pub f((true as x):unit)=1\nsay 42",
+    "true"
   ]
 ]

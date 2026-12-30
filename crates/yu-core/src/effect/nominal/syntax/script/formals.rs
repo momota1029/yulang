@@ -114,39 +114,56 @@ impl Driver<'_> {
                     return Ok(());
                 };
                 self.check_record_formal_defaults(&head, &ty)?;
-                // Only a written, inhabited scalar domain. Simple aliases
-                // use the same lexical scalar resolution as annotations;
-                // an unresolved alias or a compound type is not classified
-                // by its spelling.
+                // Only written, inhabited scalar and unit domains.
+                // Simple aliases use the same lexical resolution as the
+                // annotations; an unresolved alias or a compound type
+                // is not classified by its spelling.
                 // §3b.1: an as-pattern binds the original subject, not a
                 // different set of matches. Aliases do not make a literal
                 // or finite range total. Keep the same whole-domain check.
-                if !whole || !super::super::aliases::atomic(&ty) {
+                if !whole {
                     return Ok(());
                 }
-                let Some(name) = plain_identifier(&ty) else {
-                    return Ok(());
+                let ty = if super::super::aliases::atomic(&ty) {
+                    ty
+                } else {
+                    // Unit is the sole empty product, not a scalar
+                    // register. Strip grouping only for this extension.
+                    let ty = super::super::aliases::ungroup_source(ty);
+                    if !self.types_at(&ty).aliases.unit(&ty) {
+                        return Ok(());
+                    }
+                    ty
                 };
                 let types = self.types_at(&ty);
-                if types.declared_type(name)
-                    || self.attached.layouts.contains_key(name)
-                    || self
-                        .link
-                        .is_some_and(|l| l.structure_annotation(&ty).is_some())
+                if let Some(name) = plain_identifier(&ty) {
+                    if types.declared_type(name)
+                        || self.attached.layouts.contains_key(name)
+                        || self
+                            .link
+                            .is_some_and(|l| l.structure_annotation(&ty).is_some())
+                    {
+                        return Ok(());
+                    }
+                    let target = types.aliases.canonical_at(&ty, name);
+                    if target == name && types.aliases.contains_at(&ty, name) {
+                        return Ok(());
+                    }
+                    if Base::from_name(target).is_none()
+                        && !(target == "unit" && types.aliases.unit(&ty))
+                    {
+                        return Ok(());
+                    }
+                } else if !types.aliases.unit(&ty)
+                    || super::super::aliases::written_name(&ty).is_some()
                 {
+                    // Only the literal empty tuple type has no type name.
+                    // Leave qualified names to their own resolution.
                     return Ok(());
                 }
-                let target = types.aliases.canonical_at(&ty, name);
-                if target == name && types.aliases.contains_at(&ty, name) {
-                    return Ok(());
-                }
-                if Base::from_name(target).is_none() {
-                    return Ok(());
-                }
-                // A literal does not cover any of these inhabited scalar
-                // domains, whether it compares only some values or has
-                // an incompatible kind. A finite-ended integer range also
-                // cannot cover an inhabited whole scalar domain.
+                // The tests below cover neither all values of a scalar
+                // nor the sole inhabitant of unit. The unit pattern itself
+                // is not among them.
                 let refutable = match head.kind() {
                     K::IntegerPattern => true,
                     K::RangePattern => matches!(

@@ -58,5 +58,60 @@
     "enum dye=red|blue\nuse dye::*\nsay: case red: red -> 3, blue -> 7",
     "3\n",
     true
+  ],
+  [
+    "pub f(():())=1\nsay: f(())",
+    "1\n",
+    true
+  ],
+  [
+    "pub f(():unit)=1\nsay: f(())",
+    "1\n",
+    true
+  ],
+  [
+    "pub f(x:unit)=1\nsay: f(())",
+    "1\n",
+    true
+  ],
+  [
+    "pub f(x:())=x\nsay: f(())",
+    "()\n",
+    true
+  ],
+  [
+    "type single=()\npub f(():single)=1\nsay: f(())",
+    "1\n",
+    true
+  ],
+  [
+    "pub f((nil:(),x:never))=1\nsay 42",
+    "42\n",
+    true
+  ],
+  [
+    "enum unit=only\nuse unit::*\npub f(only:unit)=1\nsay 42",
+    "42\n",
+    true
+  ],
+  [
+    "struct unit {n:int}\npub f(x:unit)=x.n\nsay: f (unit {n:42,})",
+    "42\n",
+    true
+  ],
+  [
+    "enum dye:\n    red int\n    blue\nuse dye::*\npub f(red:())=1\nsay: f(())",
+    "1\n",
+    true
+  ],
+  [
+    "enum dye=red|blue\npub f(red:())=1\nsay: f(())",
+    "1\n",
+    true
+  ],
+  [
+    "enum choice=true|false\nuse choice::*\npub f(true:())=7\nsay 42",
+    "42\n",
+    true
   ]
 ]
