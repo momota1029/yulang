@@ -4,6 +4,8 @@
 use super::*;
 use batch::Source;
 
+mod fixed;
+
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 mod tail;
 
@@ -230,6 +232,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let f = &self.p.functions[id as usize];
         if !strict(f) || f.arity != if MAP { 1 } else { 2 } {
             return None;
+        }
+        if !MAP
+            && let Word::Int(seed) = acc
+            && let Some((done, _len)) = self.fixed_tree(id, up, sequence, seed)
+        {
+            #[cfg(test)]
+            {
+                self.report.grouped_steps += _len;
+            }
+            return Some(done);
         }
         let fold = if MAP {
             if !up.is_empty() {

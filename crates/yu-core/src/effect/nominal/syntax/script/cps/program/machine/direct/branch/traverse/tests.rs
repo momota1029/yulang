@@ -170,3 +170,53 @@ say: (0..<130).fold 0 \s i -> s+jump(i,9223372036854775806)"#,
         0,
     );
 }
+
+#[test]
+fn constant_decisions_in_a_private_tree_keep_the_ordinary_depth_cost() {
+    let source = r#"enum e = lit int | x | add(e,e) | mul(e,e)
+my ev t v = case t:
+    e::lit k -> k
+    e::x -> v
+    e::add(a,b) -> std::int::mod (ev a v + ev b v) 1009
+    e::mul(a,b) -> std::int::mod (ev a v * ev b v) 1009
+my t = e::mul(e::add(e::x,e::lit 3),e::x)
+say: (0..<301).fold 5 \s x -> std::int::mod (s + ev t x) 3001"#;
+    let expected = (0i64..301).fold(5, |s, i| (s + (i + 3) * i % 1009) % 3001);
+    check(source, &format!("{expected}\n"), 301);
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(source.into(), None)
+        .unwrap();
+    for depth in 1..8 {
+        assert_eq!(p.run(depth), p.observe(depth).map(|v| v.0));
+    }
+}
+
+#[test]
+fn rebind_a_fixed_tag_on_every_application_and_keep_multiplicity() {
+    let source = r#"enum t = shift int | both(t,t)
+my go x tree = case tree:
+    t::shift k -> x-k
+    t::both(a,b) -> go x a - go x b
+my one tree = (1..110).fold 0 \s x -> s+go x tree
+my a = t::shift 8
+say: one a
+say: one (t::both(a,t::shift 3))
+say: one (t::both(a,a))"#;
+    check(source, "5225\n-550\n0\n", 330);
+}
+
+#[test]
+fn an_unbounded_shared_tree_returns_to_the_ordinary_interpreter() {
+    let source = r#"enum t = leaf | both(t,t)
+my go tree x = case tree:
+    t::leaf -> x
+    t::both(a,b) -> go a x + go b x
+my branch a = t::both(a,a)
+my t0 = branch t::leaf
+my t1 = branch (branch (branch t0))
+my t2 = branch (branch (branch t1))
+my tree = branch t2
+say: (0..<80).fold 0 \s x -> s+go tree x"#;
+    check(source, "808960\n", 0);
+}
