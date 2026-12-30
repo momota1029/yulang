@@ -391,7 +391,7 @@ impl Scope {
         }
         let input = if let Some(template) = outer.locals.get(&value) {
             let mut local = template.as_ref().clone();
-            for (id, row) in &mut local.arguments {
+            for (id, row, _) in &mut local.arguments {
                 let port = self.input(outer, g, *id)?;
                 if let Some(r) = row {
                     if outer.computations.get(id) != Some(r) {
@@ -490,7 +490,7 @@ impl Scope {
     fn template(&self, scheme: Arc<Scheme>, prefix: ValuePrefix) -> stored::Local {
         stored::Local {
             scheme,
-            arguments: self.arguments.clone(),
+            arguments: self.arguments.iter().map(|&(x, r)| (x, r, None)).collect(),
             prefix,
             applied: 0,
             lambda_value: false,

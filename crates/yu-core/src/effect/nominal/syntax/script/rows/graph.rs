@@ -1118,7 +1118,7 @@ impl Graph {
         // when the receiving method has yet to expose its arrow.
         if !self.field_reads.is_empty()
             && self.has_casts()
-            && let Some(supplied) = self.ports[x].arrow
+            && let Some(supplied) = self.supplied_arrow(x)
         {
             self.record_call(supplied.input, Some(site));
         }
@@ -1147,7 +1147,7 @@ impl Graph {
         self.apply_argument(f, x, arg, now, None)
     }
 
-    fn apply_argument(
+    pub(super) fn apply_argument(
         &mut self,
         f: Id,
         x: Id,
@@ -1181,6 +1181,9 @@ impl Graph {
             }
         }
         let result = self.call_result(a.output);
+        if site.is_some() && checked == Some(x) {
+            self.note_forwarded(a, x, result);
+        }
         #[cfg(test)]
         if let Some(before) = before {
             before.finish(self, result);
@@ -1189,7 +1192,12 @@ impl Graph {
             && let Some(mut template) = self.locals.remove(&f)
         {
             let local = Rc::make_mut(&mut template);
-            local.arguments.push((x, arg));
+            // Reopening a partial application must keep the original
+            // lexical callback boundary, without replaying its effects.
+            let site = site
+                .filter(|_| self.has_casts() && self.supplied_arrow(x).is_some())
+                .cloned();
+            local.arguments.push((x, arg, site));
             local.applied += 1;
             self.locals.insert(result, template);
         }

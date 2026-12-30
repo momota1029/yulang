@@ -1855,7 +1855,7 @@ impl Driver<'_> {
         // A scalar read from a column can still carry a concrete static
         // tag. Materialize it only for a nominal conversion.
         let arg = if matches!(target, AnnotationTarget::Structure(_)) && !self.casts.is_empty() {
-            arg.represented()
+            self.cast_operand(arg)
         } else {
             arg
         };
@@ -1904,7 +1904,7 @@ impl Driver<'_> {
                 self.unconverted(site, component);
                 return Ok(value);
             }
-            Named::Other(arg) => arg,
+            Named::Other(arg) => self.cast_operand(arg),
         };
         let from = self
             .cast_type(&arg, site)

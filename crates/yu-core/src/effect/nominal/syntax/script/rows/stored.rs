@@ -475,7 +475,9 @@ impl Instance<'_> {
 #[derive(Clone)]
 pub(super) struct Local {
     pub scheme: Arc<Scheme>,
-    pub arguments: Vec<(Id, Option<Id>)>,
+    // Only a written argument can own a callback conversion. A
+    // captured port has no application site.
+    pub arguments: Vec<(Id, Option<Id>, Option<Node>)>,
     pub prefix: crate::inference::ValuePrefix,
     pub applied: usize,
     // A source lambda was generalized in its own graph. Its body result
@@ -492,8 +494,8 @@ impl Local {
         let mut f = self.scheme.instantiate_at(graph, site);
         if !self.arguments.is_empty() {
             let pure = graph.row();
-            for &(value, row) in &self.arguments {
-                f = graph.call(f, value, row, pure);
+            for (value, row, site) in &self.arguments {
+                f = graph.apply_argument(f, *value, *row, pure, site.as_ref());
             }
         }
         f
