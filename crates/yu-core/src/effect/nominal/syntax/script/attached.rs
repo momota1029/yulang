@@ -277,6 +277,14 @@ impl Layout {
         self.collection_invariance.get(slot) == Some(&true)
     }
 
+    // The type arguments that determine storage must still be checked
+    // when the module declares no conversions.
+    pub fn has_invariant_arguments(&self) -> bool {
+        self.arity != 0
+            && (self.recursive
+                || (0..self.arity).any(|i| self.invariant_parameter(i) || self.in_list(i)))
+    }
+
     pub fn in_list(&self, slot: usize) -> bool {
         self.list_slots.get(slot).is_some_and(|xs| !xs.is_empty())
     }
