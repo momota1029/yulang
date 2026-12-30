@@ -3,14 +3,27 @@
 use super::*;
 
 impl Graph {
-    pub(super) fn step(&mut self, f: &mut FunctionBuilder, pc: usize, op: Step) -> Option<()> {
+    fn charge(&self, f: &mut FunctionBuilder, n: usize) {
+        if n == 0 {
+            return;
+        }
         let count = f.use_var(self.count);
-        let used = f.ins().iadd_imm_s(count, 1);
+        let used = f.ins().iadd_imm_s(count, n as i64);
         f.def_var(self.count, used);
         let over = f
             .ins()
             .icmp_imm_s(IntCC::UnsignedGreaterThan, used, run::MAX_STEPS as i64);
         emit::reject(f, self.fail, over);
+    }
+
+    pub(super) fn step(
+        &mut self,
+        f: &mut FunctionBuilder,
+        pc: usize,
+        op: Step,
+        arms: &[Alternative],
+    ) -> Option<()> {
+        self.charge(f, 1);
         match op {
             Step::Case(x, ..) | Step::Item(x, ..) | Step::Unpack(x, ..) | Step::Length(x, _) => {
                 let data = self.read(f, x)?;
@@ -26,10 +39,22 @@ impl Graph {
                 let status = f.inst_results(call)[0];
                 let bad = f.ins().icmp_imm_s(IntCC::Equal, status, 0);
                 emit::reject(f, self.fail, bad);
-                if let Step::Case(_, _, _, miss) = op {
-                    let ok = f.ins().icmp_imm_s(IntCC::Equal, status, 1);
-                    f.ins()
-                        .brif(ok, self.branch(pc + 1)?, &[], self.branch(miss)?, &[]);
+                if let Step::Case(..) = op {
+                    // Count only the tested alternatives and any unpack
+                    // actually performed on the selected branch.
+                    for (i, arm) in arms.iter().enumerate() {
+                        let matched = f.ins().icmp_imm_s(IntCC::Equal, status, i as i64 + 1);
+                        let hit = f.create_block();
+                        let next = f.create_block();
+                        f.ins().brif(matched, hit, &[], next, &[]);
+                        f.switch_to_block(hit);
+                        self.charge(f, i + usize::from(arm.unpack.is_some()));
+                        f.ins().jump(self.branch(arm.next)?, &[]);
+                        f.switch_to_block(next);
+                    }
+                    let miss = arms.last()?.miss;
+                    self.charge(f, arms.len() - 1);
+                    f.ins().jump(self.branch(miss)?, &[]);
                     return Some(());
                 }
             }
@@ -56,6 +81,10 @@ impl Graph {
                 let changed = f.ins().icmp(IntCC::NotEqual, old.tag, v.tag);
                 emit::reject(f, self.fail, changed);
                 store(f, ptr, 0, v);
+            }
+            Step::RequireFloat(x) => {
+                let v = self.read(f, x)?;
+                self.require(f, v, FLOAT);
             }
             Step::Binary(a, op, b, dst) => {
                 let a = self.read(f, a)?;

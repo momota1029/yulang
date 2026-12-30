@@ -25,6 +25,10 @@ impl<'a, const TRACE: bool> Builder<'a, '_, TRACE> {
             return None;
         }
         self.fuel = self.fuel.checked_sub(1)?;
+        if matches!(v, V::Width(..)) {
+            self.plan.bindings.push(Binding::Width);
+            return Some(Term::Width);
+        }
         if Cell::input(v).is_some() {
             return self.fixed(Binding::Data);
         }
@@ -54,13 +58,17 @@ impl<'a, const TRACE: bool> Builder<'a, '_, TRACE> {
     }
 
     pub(super) fn strict(&self, target: Term) -> Option<u32> {
-        let (id, captures) = match target {
-            Term::Code(id) => (id, 0),
-            Term::Function(i) => (self.functions[i].id, self.functions[i].up.len()),
+        let (id, captures): (_, &[Term]) = match target {
+            Term::Code(id) => (id, &[]),
+            Term::Function(i) => (self.functions[i].id, &self.functions[i].up),
             _ => return None,
         };
         let f = self.vm.p.functions.get(id as usize)?;
-        (eligible(f) && f.lexical == captures && f.arity <= 16).then_some(id)
+        // A selected numeric dictionary follows the lexical captures.
+        // Only the guarded, representation-preserving Widen can use it.
+        let suffix = captures.get(f.lexical..)?;
+        (eligible(f) && suffix.iter().all(|x| matches!(x, Term::Width)) && f.arity <= 16)
+            .then_some(id)
     }
 
     // A true return closes this path with a tail transfer. A forced
@@ -112,6 +120,7 @@ impl<'a, const TRACE: bool> Builder<'a, '_, TRACE> {
                     self.mobile_tuple |=
                         self.tuples[*t].iter().any(|x| !matches!(x, Term::Value(_)))
                 }
+                Term::Width => return None,
                 Term::Value(_) => (),
             }
         }

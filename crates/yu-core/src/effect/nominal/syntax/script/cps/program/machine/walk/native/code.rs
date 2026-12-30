@@ -13,6 +13,7 @@ pub(super) fn compile(
     module: &mut JITModule,
     t: &Template,
     fixed: usize,
+    arms: &mut [Vec<Alternative>],
 ) -> Option<(FuncId, usize)> {
     let target = module.target_config();
     if target.pointer_type() != I64
@@ -75,7 +76,10 @@ pub(super) fn compile(
     for (pc, &op) in t.code.iter().enumerate() {
         if g.live[pc] {
             f.switch_to_block(g.sites[pc]);
-            g.step(&mut f, pc, op)?;
+            if let Step::Case(x, ..) = op {
+                arms[pc] = cases::alternatives(t, x, pc);
+            }
+            g.step(&mut f, pc, op, &arms[pc])?;
         }
     }
     if g.returns {

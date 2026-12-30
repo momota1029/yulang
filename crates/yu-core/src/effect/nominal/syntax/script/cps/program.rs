@@ -149,6 +149,8 @@ impl super::Program {
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 #[derive(Clone, Copy, Default, Debug)]
 pub struct WalkNative {
+    /// Completed portable walk instructions in this invocation.
+    pub interpreted: usize,
     pub builds: usize,
     pub build_nanos: u128,
     pub code_bytes: usize,

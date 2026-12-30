@@ -37,6 +37,7 @@ impl Slot {
 pub(super) struct View<'p, 'a> {
     p: &'p Program,
     t: &'p Template,
+    arms: &'p [Vec<Alternative>],
     data: SmallVec<[&'a V; 64]>,
 }
 
@@ -53,21 +54,41 @@ impl<'a> View<'_, 'a> {
         }
     }
 
+    fn unpack(&mut self, frame: &mut [Slot], value: &'a V, dst: u16, n: u16) -> Option<()> {
+        let V::Tuple(fields, false) = value else {
+            return None;
+        };
+        if fields.len() != n as usize {
+            return None;
+        }
+        let out = frame.get_mut(dst as usize..dst as usize + fields.len())?;
+        for (slot, field) in out.iter_mut().zip(fields.iter()) {
+            *slot = self.pack(Cell::input(field)?)?;
+        }
+        Some(())
+    }
+
     fn project(&mut self, frame: &mut [Slot], pc: usize, id: usize) -> Option<i64> {
         let value = *self.data.get(id)?;
         let (dst, field) = match (*self.t.code.get(pc)?, value) {
-            (Step::Case(_, key, dst, _), V::Variant(v, false)) => {
-                if v.0.name != self.p.cases.get(key as usize)?.name {
-                    return Some(2);
+            (Step::Case(..), V::Variant(v, false)) => {
+                for (i, arm) in self.arms.get(pc)?.iter().enumerate() {
+                    if v.0.name != self.p.cases.get(arm.key as usize)?.name {
+                        continue;
+                    }
+                    if let Some(dst) = arm.payload {
+                        let payload = v.1.as_ref()?;
+                        *frame.get_mut(dst as usize)? = self.pack(Cell::input(payload)?)?;
+                        if let Some((start, n)) = arm.unpack {
+                            self.unpack(frame, payload, start, n)?;
+                        }
+                    }
+                    return Some(i as i64 + 1);
                 }
-                let Some(dst) = dst else { return Some(1) };
-                (dst, v.1.as_ref()?)
+                return Some(-1);
             }
-            (Step::Unpack(_, dst, n), V::Tuple(fields, false)) if fields.len() == n as usize => {
-                let out = frame.get_mut(dst as usize..dst as usize + fields.len())?;
-                for (slot, field) in out.iter_mut().zip(fields.iter()) {
-                    *slot = self.pack(Cell::input(field)?)?;
-                }
+            (Step::Unpack(_, dst, n), v) => {
+                self.unpack(frame, v, dst, n)?;
                 return Some(1);
             }
             (Step::Item(_, i, dst), V::Tuple(fields, false)) => (dst, fields.get(i)?),
@@ -107,7 +128,7 @@ impl Kernel {
         p: &Program,
         remaining: usize,
         inputs: &Inputs<'_>,
-    ) -> Option<(Completed, usize)> {
+    ) -> Option<Completed> {
         if !std::ptr::eq(self.owner.as_ptr(), t) {
             return None;
         }
@@ -115,6 +136,7 @@ impl Kernel {
             p,
             t,
             data: SmallVec::new(),
+            arms: &self.arms,
         };
         let mut fixed = SmallVec::<[Slot; 16]>::new();
         for &x in &inputs.fixed {
@@ -184,14 +206,12 @@ impl Kernel {
         for (&(at, _), slot) in inputs.cells.iter().zip(cells) {
             updates.push((at, slot.word()?));
         }
-        Some((
-            Completed {
-                exit,
-                cells: updates,
-                requests: requests as usize,
-                state,
-            },
-            steps as usize,
-        ))
+        Some(Completed {
+            steps: steps as usize,
+            exit,
+            cells: updates,
+            requests: requests as usize,
+            state,
+        })
     }
 }

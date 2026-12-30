@@ -97,6 +97,7 @@ struct Builder<'a, 'p, const TRACE: bool> {
 enum Term {
     Value(Name),
     Code(u32),
+    Width,
     Function(usize),
     Tuple(usize),
 }
@@ -304,6 +305,29 @@ impl<'a, const TRACE: bool> Builder<'a, '_, TRACE> {
                 }
                 Store(r, x, path) if p.updates[path as usize].is_empty() => {
                     Step::Store(self.state(frame, r)?, self.read(frame, x)?.value()?)
+                }
+                Width(dst, key) => {
+                    // Width is pure, and only an opaque witness here. It
+                    // cannot escape as data or influence an arithmetic op.
+                    let rule = p.widths.get(key as usize)?;
+                    if rule.owner != Src::Local(0) {
+                        return None;
+                    }
+                    self.args(frame, rule.inputs)?;
+                    frame.put(dst, Term::Width)?;
+                    continue;
+                }
+                Widen(dst, x, witness, _) => {
+                    if !matches!(witness, Src::Minimum(_))
+                        && self.read(frame, witness)? != Term::Width
+                    {
+                        return None;
+                    }
+                    // Widen always leaves V::Float untouched regardless of
+                    // the selected width. For any other value retry the VM.
+                    let value = self.read(frame, x)?.value()?;
+                    frame.put(dst, Term::Value(value))?;
+                    Step::RequireFloat(value)
                 }
                 Binary(dst, op, x, y) => {
                     let a = self.read(frame, x)?.value()?;

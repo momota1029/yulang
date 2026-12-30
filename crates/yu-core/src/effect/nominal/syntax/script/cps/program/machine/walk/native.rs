@@ -17,6 +17,8 @@ use std::{
 };
 
 mod arithmetic;
+mod cases;
+use cases::Alternative;
 mod code;
 mod memory;
 use memory::Slot;
@@ -45,8 +47,12 @@ impl Heat {
         self.0.fetch_add(steps, Relaxed);
     }
 
-    fn claim(&self) -> bool {
-        self.0.load(Relaxed) >= THRESHOLD && self.0.swap(0, Relaxed) >= THRESHOLD
+    fn claim(&self, current: usize) -> bool {
+        // Prior runs justify compiling for repeated use. During a single
+        // run, require sustained work before spending a millisecond on
+        // code generation. Including other walks is conservative.
+        let threshold = THRESHOLD.saturating_add(current).min(1 << 19);
+        self.0.load(Relaxed) >= threshold && self.0.swap(0, Relaxed) >= threshold
     }
 }
 
@@ -57,6 +63,7 @@ struct Kernel {
     function: Function,
     frames: usize,
     fixed: usize,
+    arms: Vec<Vec<Alternative>>,
 }
 
 thread_local! {
@@ -78,13 +85,14 @@ fn kernel(t: &Arc<Template>, fixed: usize, report: &mut WalkNative) -> Option<Rc
     {
         return Some(k);
     }
-    if !t.heat.claim() {
+    if !t.heat.claim(report.interpreted) {
         return None;
     }
     let start = Instant::now();
     let mut bytes = 0;
+    let mut arms = vec![Vec::new(); t.code.len()];
     let function = Function::new(|module| {
-        let (id, size) = code::compile(module, t, fixed)?;
+        let (id, size) = code::compile(module, t, fixed, &mut arms)?;
         bytes = size;
         Some(id)
     })?;
@@ -106,6 +114,7 @@ fn kernel(t: &Arc<Template>, fixed: usize, report: &mut WalkNative) -> Option<Rc
         function,
         frames,
         fixed,
+        arms,
     });
     let _ = RECENT.try_with(|recent| {
         if let Ok(mut recent) = recent.try_borrow_mut() {
@@ -124,12 +133,12 @@ pub(super) fn attempt(
     report: &mut WalkNative,
 ) -> Option<Completed> {
     let k = kernel(plan, inputs.fixed.len(), report)?;
-    let Some((done, steps)) = k.run(plan, p, remaining, inputs) else {
+    let Some(done) = k.run(plan, p, remaining, inputs) else {
         report.misses += 1;
         return None;
     };
     report.calls += 1;
-    report.steps += steps;
+    report.steps += done.steps;
     report.resumed += done.requests;
     report.cuts += usize::from(!matches!(done.exit, Exit::Return(_)));
     Some(done)

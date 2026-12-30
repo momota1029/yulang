@@ -25,8 +25,13 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
         let done = {
             let mut counts = self.report.walk_native;
-            let attempt = native::attempt(&plan, self.p, remaining, &inputs, &mut counts)
-                .or_else(|| plan.run(self.p, remaining, inputs));
+            let attempt =
+                native::attempt(&plan, self.p, remaining, &inputs, &mut counts).or_else(|| {
+                    let done = plan.run(self.p, remaining, inputs)?;
+                    counts.interpreted = counts.interpreted.saturating_add(done.steps);
+                    plan.heat.record(done.steps);
+                    Some(done)
+                });
             self.report.walk_native = counts;
             attempt
         };
@@ -37,6 +42,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             cells,
             requests,
             state,
+            ..
         } = done?;
         #[cfg(test)]
         let cut = !matches!(exit, Exit::Return(_));
@@ -152,6 +158,7 @@ enum Step {
     Unpack(Name, u16, u16),
     Item(Name, usize, u16),
     Length(Name, u16),
+    RequireFloat(Name),
     Binary(Name, Arithmetic, Name, u16),
     Divide(Name, real::IntegerDivision, Name, u16),
     Not(Name, u16),
@@ -244,6 +251,8 @@ struct Inputs<'a> {
 }
 
 struct Completed {
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    steps: usize,
     exit: Exit,
     cells: Cells,
     requests: usize,

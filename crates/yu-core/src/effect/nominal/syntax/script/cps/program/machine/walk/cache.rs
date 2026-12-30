@@ -51,6 +51,7 @@ pub(super) enum Binding {
     Literal(Word),
     Root(Src),
     Data,
+    Width,
     Function(u32, usize, usize),
 }
 
@@ -113,6 +114,11 @@ impl Template {
                 Binding::Argument(i) => input.initial[i] = Cell::input(&m.regs[m.base + 1 + i])?,
                 Binding::Literal(w) => input.fixed.push(Cell::Scalar(w)),
                 Binding::Root(src) => pending.push(root(m, src)?),
+                Binding::Width => {
+                    if !matches!(pending.pop()?, V::Width(..)) {
+                        return None;
+                    }
+                }
                 Binding::Data => input.fixed.push(Cell::input(pending.pop()?)?),
                 Binding::Function(id, n, p) => {
                     let v = pending.pop()?;

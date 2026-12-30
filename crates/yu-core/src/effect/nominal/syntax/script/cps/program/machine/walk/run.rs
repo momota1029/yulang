@@ -12,13 +12,6 @@ pub(super) const MAX_STEPS: usize = 1 << 24;
 pub(super) const MAX_VALUES: usize = 1 << 18;
 
 impl Template {
-    #[inline]
-    fn finish(&self, _steps: usize, done: Completed) -> Option<Completed> {
-        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-        self.heat.record(_steps);
-        Some(done)
-    }
-
     // RecursiveFrames.stack and dispatch_exact. A miss discards this
     // entire private execution; the caller still owns the original entry.
     pub(super) fn run(
@@ -34,7 +27,7 @@ impl Template {
         let mut returns = SmallVec::<[Resume; 16]>::new();
         let mut pc = 0;
         let mut base = 0;
-        for steps in 1..=MAX_STEPS {
+        for _steps in 1..=MAX_STEPS {
             let op = self.code[pc];
             pc += 1;
             let read = |Name(i)| {
@@ -89,6 +82,12 @@ impl Template {
                     let n = primitive::length(x.text().ok()?);
                     (dst, Cell::Scalar(Word::Int(n.try_into().ok()?)))
                 }
+                Step::RequireFloat(x) => {
+                    if !matches!(read(x).number()?, Word::Float(_)) {
+                        return None;
+                    }
+                    continue;
+                }
                 Step::Binary(a, op, b, dst) => {
                     let x = read(a).number()?;
                     let y = read(b).number()?;
@@ -134,29 +133,27 @@ impl Template {
                 }
                 Step::Stop(answer) => {
                     let exit = Exit::Stop(read(answer).number()?.expand());
-                    return self.finish(
-                        steps,
-                        Completed {
-                            exit,
-                            cells: inputs.cells,
-                            requests,
-                            state,
-                        },
-                    );
+                    return Some(Completed {
+                        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+                        steps: _steps,
+                        exit,
+                        cells: inputs.cells,
+                        requests,
+                        state,
+                    });
                 }
                 Step::Abort(payload) => {
                     let Word::Int(x) = read(payload).number()? else {
                         return None;
                     };
-                    return self.finish(
-                        steps,
-                        Completed {
-                            exit: Exit::Abort(V::Small(x)),
-                            cells: inputs.cells,
-                            requests,
-                            state,
-                        },
-                    );
+                    return Some(Completed {
+                        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+                        steps: _steps,
+                        exit: Exit::Abort(V::Small(x)),
+                        cells: inputs.cells,
+                        requests,
+                        state,
+                    });
                 }
                 Step::Jump(to) => {
                     pc = to;
@@ -194,15 +191,14 @@ impl Template {
                 Step::Return(x) => {
                     let result = read(x);
                     let Some(resume) = returns.pop() else {
-                        return self.finish(
-                            steps,
-                            Completed {
-                                exit: Exit::Return(result.number()?.expand()),
-                                cells: inputs.cells,
-                                requests,
-                                state,
-                            },
-                        );
+                        return Some(Completed {
+                            #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+                            steps: _steps,
+                            exit: Exit::Return(result.number()?.expand()),
+                            cells: inputs.cells,
+                            requests,
+                            state,
+                        });
                     };
                     pc = resume.pc;
                     remaining = resume.remaining;

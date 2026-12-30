@@ -124,3 +124,16 @@ say: run t 0.25 + run t 0.125"#
     ));
     assert_eq!((r.calls, r.misses), (2, 0));
 }
+
+#[test]
+fn selected_widths_follow_the_current_float_capture() {
+    let r = compiled(&format!(
+        r#"{TREE}my run t i =
+    my weight = 0.25+0.5*i
+    my visit z v = z+weight*v
+    my a = walk t 0.0 visit
+    if a*4.0 == (1.0+2.0*i)*12: 1 else: 0
+say: (0..<7).fold 0: \s i -> s + run t i"#
+    ));
+    assert_eq!((r.calls, r.misses), (7, 0));
+}
