@@ -3,6 +3,59 @@
 use super::*;
 
 #[test]
+fn displaying_a_recursive_result_returns_the_spacing_of_each_child() {
+    let src = r#"enum tree = leaf | node(tree,int,tree)
+my put(t:tree,k:int):tree = case t:
+    tree::leaf -> tree::node(tree::leaf,k,tree::leaf)
+    tree::node(l,v,r) ->
+        if k<v: tree::node(put(l,k),v,r)
+        else: tree::node(l,v,put(r,k))
+my a=put(tree::leaf,4)
+my b=put(a,9)
+my c=put(b,1)
+say: (a,b,c)
+say: just a
+say: just b
+say: (put(b,7)).show
+say: b.debug"#;
+    let (script, program) = Prelude::standard()
+        .unwrap()
+        .compile_cps_at(src.into(), None)
+        .unwrap();
+    let mut out = Vec::new();
+    script.run(&mut out, 256).unwrap();
+    assert_eq!(program.run(256).unwrap(), out);
+    assert_eq!(program.observe(256).unwrap().0, out);
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "(node leaf 4 leaf, node(leaf, 4, node leaf 9 leaf), node(node leaf 1 leaf, 4, node leaf 9 leaf))\n\
+         just(node leaf 4 leaf)\n\
+         just node(leaf, 4, node leaf 9 leaf)\n\
+         node leaf 4 node(node leaf 7 leaf, 9, leaf)\n\
+         tree::node(tree::leaf, 4, tree::node tree::leaf 9 tree::leaf)\n"
+    );
+}
+
+#[test]
+fn root_rendering_uses_the_instantiated_tree_and_quoted_payload() {
+    let src = r#"enum chain 'a = stop | link 'a (chain 'a)
+my build (i:int): chain str =
+    if i==0: chain::stop
+    else: chain::link "a b" (build (i-1))
+build 0
+build 2
+build 3"#;
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        [
+            "chain::stop",
+            r#"chain::link("a b", chain::link "a b" chain::stop)"#,
+            r#"chain::link "a b" chain::link("a b", chain::link "a b" chain::stop)"#
+        ]
+    );
+}
+
+#[test]
 fn same_recipe_siblings_are_captured_before_the_parent() {
     let src = "enum expr = num int | add expr expr
 use expr::*

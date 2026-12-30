@@ -52,6 +52,7 @@ mod queue;
 mod recursive;
 mod reentry;
 pub(super) use reentry::Invocation;
+mod render;
 mod reply;
 mod shared;
 mod state;
@@ -95,6 +96,7 @@ pub(super) struct Effects {
     // tags, including each packet's original field layout.
     item_owners: HashMap<usize, (usize, usize)>,
     trees: HashMap<usize, Rc<tail::Tree>>,
+    renderers: Vec<render::Renderer>,
     // A data-only recipe is independent of the current captures. A
     // function payload, by contrast, keeps its own protection history.
     tree_owners: HashMap<TreeFamily, usize>,

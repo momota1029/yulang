@@ -234,6 +234,11 @@ impl Driver<'_> {
         self.install_tree(owner, fields, None, None, site)
     }
 
+    pub(in super::super::super) fn renderable_tree(&self, slot: usize) -> bool {
+        self.data_tree(slot)
+            .is_some_and(|tree| matches!(tree.owner, TreeFamily::Enum(_)))
+    }
+
     pub(in super::super::super) fn stored_tree_owner(&self, slot: usize) -> Option<usize> {
         // Only a closed declaration with no type arguments has
         // one canonical table throughout this pass.

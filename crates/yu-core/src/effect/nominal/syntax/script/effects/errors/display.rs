@@ -27,6 +27,10 @@ impl Driver<'_> {
     ) -> Check<(Expr, Option<Expr>)> {
         let (tag, arg) = match value {
             Data::ListView(xs) => return self.render_view(xs, site, mode, parents, track),
+            Data::Variant(i, _) if self.renderable_tree(*i) => {
+                let (body, space) = self.render_tree(*i, site, mode)?;
+                return Ok(wrap_shown(parents, body, space, track));
+            }
             Data::Variant(i, origin) => {
                 let rendered = self.dispatch_variant(*i, origin.clone(), site, |d, v| {
                     let shown = d.render_constructor(&v, site, mode, parents, track)?;
