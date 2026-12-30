@@ -327,6 +327,12 @@ import Lean
 #print axioms Yulang.TreeCallbacks.peel_iff
 #print axioms Yulang.TreeCallbacks.forwarded
 #print axioms Yulang.TreeCallbacks.fold_forwarded
+#print axioms Yulang.TreeCallbacks.Collected.visit_eq
+#print axioms Yulang.TreeCallbacks.Collected.size_iff
+#print axioms Yulang.TreeCallbacks.Collected.read_eq
+#print axioms Yulang.TreeCallbacks.Collected.old_prefix
+#print axioms Yulang.TreeCallbacks.Collected.at_index
+#print axioms Yulang.TreeCallbacks.Collected.dispatch_iff
 #print axioms Yulang.RecursivePackets.step_in
 #print axioms Yulang.RecursivePackets.step_out
 #print axioms Yulang.RecursivePackets.closed_iff

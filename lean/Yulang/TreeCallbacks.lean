@@ -174,4 +174,90 @@ theorem fold_forwarded {A : Type} (code : Code E F) (pass table : List Nat)
     rw [forwarded code pass table transparent e.2 (separate e (by simp))]
     exact ih _ fun f mem => separate f (by simp [mem])
 
+/-!
+A recursive fold may return its accumulator extended by new rows.
+Keep the frozen prefix and its end offset together. A step can add
+zero or more rows and can retain the entire key/packet pair, just the
+packet, or a product containing it. The step, layout and packet code
+table are inputs. Deciding whether a source-level function has this
+shape and implementing parallel register copies are outside the model.
+-/
+namespace Collected
+
+variable {A : Type}
+
+structure Buffer (A : Type) where
+  items : List A
+  size : Nat
+
+def extend (b : Buffer A) (xs : List A) : Buffer A :=
+  ⟨b.items ++ xs, b.size + xs.length⟩
+
+def visit (emit : Nat × Packet E → List A) : Tree E → Buffer A → Buffer A
+  | .tip, b => b
+  | .node k v l r, b => visit emit r (extend (visit emit l b) (emit (k, v)))
+
+theorem visit_eq (emit : Nat × Packet E → List A) (t : Tree E) (b : Buffer A) :
+    visit emit t b = extend b ((entries t).flatMap emit) := by
+  induction t generalizing b with
+  | tip => simp [visit, entries, extend]
+  | node k v l r hl hr =>
+    rw [visit, hr, hl]
+    simp [entries, extend, List.append_assoc, Nat.add_assoc]
+
+theorem size_iff (emit : Nat × Packet E → List A) (t : Tree E) (b : Buffer A) :
+    (visit emit t b).size = (visit emit t b).items.length ↔ b.size = b.items.length := by
+  rw [visit_eq]
+  simp [extend]
+
+def read (b : Buffer A) (i : Nat) : Option A :=
+  if i < b.size then b.items[i]? else none
+
+private theorem read_valid (b : Buffer A) (valid : b.size = b.items.length) (i : Nat) :
+    read b i = b.items[i]? := by
+  unfold read
+  by_cases h : i < b.size
+  · rw [ite_eq_left h]
+  · rw [ite_eq_right h, List.getElem?_eq_none (by omega)]
+
+theorem read_eq (emit : Nat × Packet E → List A) (t : Tree E) (b : Buffer A)
+    (valid : b.size = b.items.length) (i : Nat) :
+    read (visit emit t b) i = (b.items ++ (entries t).flatMap emit)[i]? := by
+  have ok := (size_iff emit t b).mpr valid
+  rw [read_valid _ ok, visit_eq]
+  rfl
+
+theorem old_prefix (emit : Nat × Packet E → List A) (t : Tree E) (b : Buffer A)
+    (valid : b.size = b.items.length) (i : Nat) (before : i < b.size) :
+    read (visit emit t b) i = read b i := by
+  rw [read_eq emit t b valid, read, ite_eq_left before, List.getElem?_append_left]
+  exact valid ▸ before
+
+def toList (t : Tree E) : Buffer (Nat × Packet E) :=
+  visit (fun p => [p]) t ⟨[], 0⟩
+
+theorem at_index (t : Tree E) (i : Nat) : read (toList t) i = (entries t)[i]? := by
+  unfold toList
+  rw [read_eq _ _ _ rfl]
+  simp
+
+/-- The selected key and all of its captures belong to the same row.
+    No dispatch is attempted when the index is outside the tree. -/
+theorem dispatch_iff (code : Code E F) (table : List Nat) (t : Tree E) (i : Nat) (k : Nat) (f : F) :
+    ((read (toList t) i).bind fun p => (dispatch code table p.2).map (p.1, ·)) = some (k, f) ↔
+      ∃ p, (entries t)[i]? = some (k, p) ∧ sites p ⊆ table ∧ value code p = f := by
+  rw [at_index]
+  cases h : (entries t)[i]? with
+  | none => simp
+  | some kv =>
+    rcases kv with ⟨j,p⟩
+    simp only [Option.bind_some, executes, List.all_eq_true, decide_eq_true_eq]
+    split
+    · simp_all [List.subset_def, and_assoc]
+    · rename_i miss
+      have notCovered : ¬sites p ⊆ table := fun covered => miss fun _ mem => covered mem
+      simp [notCovered]
+
+end Collected
+
 end Yulang.TreeCallbacks
