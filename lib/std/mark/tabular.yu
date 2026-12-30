@@ -13,6 +13,11 @@ my cell_start(align:str) =
         _ -> builtin::abort "unknown table cell alignment"
 pub cell() = rows {items:[cue "cell"],}
 pub aligned_cell(side:str) = rows {items:[cell_start side],}
+// The covered columns keep their combined measure and their outer rules.
+pub multicolumn(n:int, side:str) =
+    if n < 1 or n > 24: builtin::abort "invalid table span"
+    if not (side == "left" or side == "center" or side == "right"): builtin::abort "unknown table span alignment"
+    rows {items:[cue ("cell span "+n.show+" "+side)],}
 // The final line shares its baseline with the other cells in this row.
 pub shortstack(side:str) = rows {items:[cue ("cell stack "+side)],}
 
@@ -59,7 +64,7 @@ pub cells({above = "none", below = "none",gap=0.0,space_after=0.0}, d: _ -> [typ
             my (_,name,rest) = builtin::str_partition p.target.name " "
             if $empty and (p.target.name == "cell" or name == "cell"): &parts = $parts + [blank]
             my (_,kind,_) = builtin::str_partition rest " "
-            &empty = p.target.name == "cell" or (name == "cell" and kind == "align")
+            &empty = p.target.name == "cell" or (name == "cell" and (kind == "align" or kind == "span"))
         else if not (p.kind == "enter" or p.kind == "leave"): &empty = false
         &parts = $parts + [p]
     if $empty: &parts = $parts + [blank]

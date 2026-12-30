@@ -345,6 +345,7 @@ pub struct BlockStyle {
     pub(super) tag: Option<(usize, f32, [u8; 3])>,
     pub(super) tag_script: Option<super::label::Script>,
     pub(super) tag_zw: f32,
+    pub(super) single_tag_skip: Option<f32>,
     front: Option<(u8, u8)>,
     author_columns: bool,
     pub(super) float_start: bool,
@@ -1524,6 +1525,11 @@ impl Layout {
         js.ipa &= fonts.ipa;
         js.links = js.names.iter().map(|name| lookup(name)).collect();
         let book = book.ok_or("missing paper settings")?;
+        let shift_tags = match book.policy().line_settings.display_breaks {
+            Some(super::book::BreakAlgorithm::Tex) => true,
+            Some(super::book::BreakAlgorithm::Yumark) => false,
+            None => !js.custom && (js.xe == 0 || js.article_font.is_some()),
+        };
         js.validate(book)
             .map_err(|_| "invalid Japanese page dimensions")?;
         book.settings.margin_y = js.top;
@@ -1617,6 +1623,13 @@ impl Layout {
             if p.display_math && b.cell.is_none() {
                 b.role = Role::Display;
                 if p.end_label.is_some() && roman {
+                    b.single_tag_skip = (shift_tags
+                        && !b.ams_first
+                        && !b.ams_row
+                        && b.qed.is_none()
+                        && !p.left_label
+                        && b.full_display())
+                    .then(|| js.line_skip());
                     b.tag_zw = js.zw / js.em;
                     b.tag = Some(if js.sans_label {
                         (if extra { 9 } else { 2 }, js.em * 0.9, js.link)

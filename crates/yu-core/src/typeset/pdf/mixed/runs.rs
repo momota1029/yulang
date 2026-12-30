@@ -563,7 +563,7 @@ pub(super) fn reflow<'a>(
         && right == 0
         && marker.is_none()
         && shaped.frames.is_empty()
-        && (shaped.label.is_none() || p.ams_equation())
+        && (shaped.label.is_none() || p.tagged_equation())
         && p.composition.full_display()
         && let Some(eq) = &p.equation
     {
@@ -598,7 +598,7 @@ pub(super) fn reflow<'a>(
         *budget = budget
             .checked_sub(eq.len() - 1)
             .ok_or(typeset::Error::PieceLimit)?;
-        let single = p.ams_equation();
+        let single = p.tagged_equation();
         let gap = if single {
             let size = p.runs[0].size.unwrap_or(geo.settings.size);
             (dims[0].0 * f64::from(super::ams_align::quad(size))).ceil() as u64
@@ -1145,7 +1145,7 @@ pub(super) fn reflow<'a>(
             slack = (slack + p.slide_width_correction(room, geo.scale) as f32).max(0.);
         }
         let inset = (inset(line_no) - right) as f32 - if line_no == 0 { gutter as f32 } else { 0. }
-            + if p.ams_equation() {
+            + if p.tagged_equation() {
                 slack / 2.
             } else if shaped.wrapped.is_some() {
                 0.

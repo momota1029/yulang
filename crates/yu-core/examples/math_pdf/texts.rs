@@ -157,7 +157,12 @@ impl Texts {
             );
         };
         let mut slots = vec![("0".to_owned(), 0), ("1".to_owned(), 1)];
-        if needs_roman(source) {
+        if needs_roman(source)
+            || !slides
+                && strings
+                    .iter()
+                    .any(|s| s.chars().any(char::is_alphabetic) && !s.chars().any(japanese))
+        {
             slots.extend([
                 ("rm7".to_owned(), 6),
                 ("rm8".to_owned(), 4),
@@ -203,7 +208,7 @@ impl Texts {
             args,
             strings,
             scale,
-            false,
+            !slides,
         )
     }
 
@@ -212,7 +217,7 @@ impl Texts {
         args: &mut Vec<String>,
         strings: BTreeSet<String>,
         scale: u16,
-        ams: bool,
+        tex_metrics: bool,
     ) -> Self {
         let mut result = Self::default();
         let mut entries = Vec::new();
@@ -242,7 +247,7 @@ impl Texts {
             let Ok(mut shaper) = FormulaShaper::new(bytes) else {
                 continue;
             };
-            let optical = ams
+            let optical = tex_metrics
                 .then(|| {
                     name.strip_prefix("rm")
                         .or_else(|| name.strip_prefix("ti"))?

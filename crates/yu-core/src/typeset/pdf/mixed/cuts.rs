@@ -512,7 +512,7 @@ fn display_skips(
         let continued = after_display && p.article_skip == super::ArticleSkip::AlignmentRow;
         // TeX omits the display skip on the side occupied by a detached
         // number. That extra baseline stays inside the indivisible row.
-        let offset = if p.ams_equation() {
+        let offset = if p.tagged_equation() {
             shaped[i].tag_offset
         } else {
             0.

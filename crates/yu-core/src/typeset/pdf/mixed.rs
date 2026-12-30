@@ -1201,7 +1201,7 @@ pub fn layout_book_deferred<T: BookTarget>(
         ranges.push(start..rows.len());
         shaped.push(g);
     }
-    if book.style == book::PageStyle::AmsArticle {
+    if book.style == book::PageStyle::AmsArticle || book.composition.is_some() {
         ams_align::place(paragraphs, &mut shaped, &ranges, &mut rows, &geo);
     }
     (trace.phase)(BookPhase::Lines);

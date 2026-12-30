@@ -66,11 +66,11 @@ impl Paragraph {
         }
     }
 
-    pub(super) fn ams_equation(&self) -> bool {
-        self.article_ink
+    pub(super) fn tagged_equation(&self) -> bool {
+        (self.article_ink && self.article_skip == ArticleSkip::Fixed
+            || self.composition.single_tag_skip.is_some())
             && self.display_math
             && self.end_label.is_some()
-            && self.article_skip == ArticleSkip::Fixed
             && self.multline.is_empty()
             && self.side_inset == 0
             && self.composition.side.is_none()
@@ -96,9 +96,19 @@ fn single(p: &Paragraph, g: &mut Shaped, row: &mut Row, geo: &Geometry<'_>) {
     let size = p.runs[0].size.unwrap_or(geo.settings.size);
     let tag = *advance as f32;
     let center = row.inset;
-    let high = geo.settings.size * 0.75;
-    let low = geo.settings.size * 0.25;
-    let pitch = geo.settings.leading;
+    // A jsclasses display switches to narrow baselines. Its tag uses
+    // the local Roman face, not the fullwidth Japanese body advance.
+    let (em, pitch, line) = if let Some(skip) = p.composition.single_tag_skip {
+        let em = p.composition.tag.map_or(size, |(_, em, _)| em);
+        let pitch = p
+            .line_pitch
+            .map_or(geo.settings.leading, |n| n.get() as f32 / 1000.);
+        (em, pitch, skip)
+    } else {
+        (geo.settings.size, geo.settings.leading, PT)
+    };
+    let high = em * 0.75;
+    let low = em * 0.25;
     if 2. * center < tag + size * quad(size) / geo.scale - 1. {
         let occupied = if p.left_label {
             row.up as f32 / 1000. + low
@@ -106,7 +116,7 @@ fn single(p: &Paragraph, g: &mut Shaped, row: &mut Row, geo: &Geometry<'_>) {
             row.down as f32 / 1000. + high
         };
         let step = if occupied > pitch {
-            occupied + PT
+            occupied + line
         } else {
             pitch
         };
@@ -132,7 +142,7 @@ pub(super) fn place(
     let mut start = 0;
     while start < ps.len() {
         if ps[start].ams_fields().is_none() {
-            if ps[start].ams_equation() {
+            if ps[start].tagged_equation() {
                 single(
                     &ps[start],
                     &mut shaped[start],

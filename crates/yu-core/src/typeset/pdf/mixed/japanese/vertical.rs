@@ -184,13 +184,17 @@ impl PageStyle {
         let short = self.short_display(r, at.checked_sub(1).map(|i| &rows[i]), ps, shaped);
         // When a proof follows a display, \addvspace can replace the
         // entire below-display glue, including both flexible components.
+        let detached = !above && shaped[r.paragraph].tag_offset > 0.;
         if !above
             && let Some(next) = rows.get(at + 1).map(|row| &ps[row.paragraph].composition)
             && !matches!(next.role, Section | Subsection | SmallSection | Display)
             && let Some(gap) = self.proof_skip(next)
-            && gap > self.display_skips(&ps[r.paragraph], short).1
+            && (detached || gap > self.display_skips(&ps[r.paragraph], short).1)
         {
             return self.proof_flex();
+        }
+        if detached {
+            return (0., 0.);
         }
         if !short && let Some(flex) = self.display_flex {
             return flex;
@@ -495,7 +499,13 @@ impl PageStyle {
             // baseline sits at least \ht\@arstrutbox above the row's ink
             // boundary even when all title characters are short.
             if role == LongCaption && rest.last().is_none_or(|prev| prev.paragraph != r.paragraph) {
-                let strut = u64::from(p.line_pitch.map_or(1, NonZeroU32::get));
+                let stretch = ps
+                    .get(r.paragraph + 1)
+                    .and_then(|p| p.composition.cell)
+                    .and_then(|cell| cell.caption_stretch())
+                    .unwrap_or(1.);
+                let strut =
+                    (p.line_pitch.map_or(1, NonZeroU32::get) as f32 * stretch).round() as u64;
                 r.up = r.up.max(strut * 7 / 10);
             }
             if role == PlainCaption {
@@ -526,7 +536,11 @@ impl PageStyle {
             }
             let Some(prev) = rest.last() else {
                 if role == Display && self.xe == 0 {
-                    after_display = self.display_skips(p, !p.composition.ams_first).1;
+                    after_display = if shaped[r.paragraph].tag_offset > 0. {
+                        0.
+                    } else {
+                        self.display_skips(p, !p.composition.ams_first).1
+                    };
                 }
                 continue;
             };
@@ -590,12 +604,16 @@ impl PageStyle {
             } else {
                 u64::from(p.line_pitch.map_or(1, NonZeroU32::get))
             };
+            // The row is indivisible, but TeX computes the next
+            // baselineskip from the detached tag's own baseline.
+            let tag = mp(shaped[prev.paragraph].tag_offset);
+            let baseline = pitch + tag;
             let mut step = if self.xe == 0 {
-                pitch.max(clearance)
-            } else if extent > pitch {
+                baseline.max(clearance)
+            } else if extent > baseline {
                 clearance
             } else {
-                pitch
+                baseline
             };
             if first {
                 let parskip = p.composition.parskip;
@@ -645,7 +663,13 @@ impl PageStyle {
                         self.jot
                     } else {
                         let (above, after) = self.display_skips(p, short);
-                        after_display = after;
+                        // TeX's detached right number is the final box
+                        // of the display and replaces its below skip.
+                        after_display = if shaped[r.paragraph].tag_offset > 0. {
+                            0.
+                        } else {
+                            after
+                        };
                         above
                     };
                     v += below;
@@ -661,15 +685,17 @@ impl PageStyle {
                         } else {
                             // The empty line belongs to the current font
                             // group, before everydisplay changes its pitch.
-                            mp(self.body_pitch(p.composition.size)).max(prev.down + line)
+                            (mp(self.body_pitch(p.composition.size)) + tag).max(prev.down + line)
                         };
                         step = heading + pitch.max(r.up + line);
                         v += parskip;
                     }
                 } else if before == Display {
                     v = after_display;
-                    if let Some(fixed) = self.display_heading_pitch(p, prev.down, pitch) {
-                        step = fixed;
+                    if let Some(fixed) =
+                        self.display_heading_pitch(p, prev.down.saturating_sub(tag), pitch)
+                    {
+                        step = fixed + tag;
                     }
                     if role == Body
                         && (p.composition.new_par || self.xe == 0 && p.composition.runin)
@@ -1173,9 +1199,11 @@ impl PageStyle {
                         0.
                     } else if t.long && before == LongCaption {
                         // The caption's top-aligned parbox finishes with a
-                        // full baselineskip. No extra center environment.
+                        // full local baselineskip, outside arraystretch.
                         r.locked = true;
-                        self.leading
+                        ps[prev.paragraph]
+                            .line_pitch
+                            .map_or(self.leading, |n| n.get() as f32 / 1000.)
                     } else if t.long {
                         // longtable uses a separate \vskip\LTpre. It
                         // follows the section's after-skip, even when
@@ -1538,6 +1566,7 @@ impl PageStyle {
                 let mut best = i32::MAX;
                 let mut break_depth = 0;
                 let mut tail_shrink = 0;
+                let mut heading_skip = None;
                 let mut spare = Vec::new();
                 let mut auto_float = false;
                 // Only the first footnote on the page contributes the
@@ -1650,101 +1679,108 @@ impl PageStyle {
                             // its below skip can pay for a tighter page.
                             let pitch =
                                 u64::from(ps[r.paragraph].line_pitch.map_or(1, NonZeroU32::get));
+                            let tag = mp(shaped[prev.paragraph].tag_offset);
                             let heading = if b == Display {
-                                self.display_heading_pitch(&ps[r.paragraph], prev.down, pitch)
+                                self.display_heading_pitch(
+                                    &ps[r.paragraph],
+                                    prev.down.saturating_sub(tag),
+                                    pitch,
+                                )
                             } else {
                                 None
                             };
                             let fixed = if let Some(fixed) = heading {
-                                fixed
+                                fixed + tag
                             } else if a == Rule && b == Display {
                                 prev.down + r.up
                             } else {
-                                pitch.max(prev.down + r.up + mp(0.1 * em))
+                                (pitch + tag).max(prev.down + r.up + mp(0.1 * em))
                             };
                             let space = (r.baseline - prev.baseline).saturating_sub(fixed);
-                            let (plus, minus) =
-                                if let Some(line) = ps[r.paragraph].composition.contents {
-                                    // The primary entries use one jsc@mpt, the
-                                    // dotted lines use a fifth of that amount.
-                                    (if line.primary { 0.1 * em } else { 0.02 * em }, 0.)
-                                } else if a == Display && ps[r.paragraph].composition.ams_row {
-                                    // Inter-row jot in one align is fixed. Only the outer
-                                    // display skips can stretch or shrink with the page.
+                            let (plus, minus) = if let Some(line) =
+                                ps[r.paragraph].composition.contents
+                            {
+                                // The primary entries use one jsc@mpt, the
+                                // dotted lines use a fifth of that amount.
+                                (if line.primary { 0.1 * em } else { 0.02 * em }, 0.)
+                            } else if a == Display && ps[r.paragraph].composition.ams_row {
+                                // Inter-row jot in one align is fixed. Only the outer
+                                // display skips can stretch or shrink with the page.
+                                (0., 0.)
+                            } else if a == Display || b == Display {
+                                // A second consecutive display starts
+                                // with a short skip. Keep its stretch as
+                                // well as the full below skip of the first.
+                                // The empty line before a fresh display
+                                // is not shrinkable space. Treat its
+                                // zero above skip independently of the
+                                // space occupied by the line itself.
+                                let next = &ps[r.paragraph];
+                                let (above, shrink) = if a == Display {
+                                    let short = !next.composition.ams_first
+                                        && (b == Display || self.empty_display_line(next, b));
+                                    self.display_elasticity(next, short)
+                                } else {
                                     (0., 0.)
-                                } else if a == Display || b == Display {
-                                    // A second consecutive display starts
-                                    // with a short skip. Keep its stretch as
-                                    // well as the full below skip of the first.
-                                    // The empty line before a fresh display
-                                    // is not shrinkable space. Treat its
-                                    // zero above skip independently of the
-                                    // space occupied by the line itself.
-                                    let next = &ps[r.paragraph];
-                                    let (above, shrink) = if a == Display {
-                                        let short = !next.composition.ams_first
-                                            && (b == Display || self.empty_display_line(next, b));
-                                        self.display_elasticity(next, short)
-                                    } else {
-                                        (0., 0.)
-                                    };
-                                    let (below, reduce) = if b == Display {
+                                };
+                                let (below, reduce) =
+                                    if b == Display && shaped[prev.paragraph].tag_offset <= 0. {
                                         self.display_elasticity(&ps[prev.paragraph], false)
                                     } else {
                                         (0., 0.)
                                     };
-                                    // The empty box separates the below-display
-                                    // glue from the heading's own before-skip.
-                                    let (plus, minus) = if heading.is_some() {
-                                        self.heading_flex(next)
-                                    } else {
-                                        (0., 0.)
-                                    };
-                                    (above + below + plus, shrink + reduce + minus)
-                                } else if matches!(b, Section | Subsection | SmallSection) {
-                                    // \@nobreak suppresses the before-skip of
-                                    // an immediately following heading. The
-                                    // preceding after-skip is fixed for local
-                                    // styles, and zero for \subsubsection.
-                                    if b == SmallSection
-                                        || ps[prev.paragraph].composition.heading_style.is_some()
-                                    {
-                                        (0., 0.)
-                                    } else {
-                                        (0.036 * self.zw, 0.)
-                                    }
-                                } else if matches!(a, Section | Subsection | SmallSection) {
-                                    // The terminating proof skip is before
-                                    // the heading's null box. Both can stretch.
-                                    let proof = ps[r.paragraph].composition.after_proof.unwrap_or(0)
-                                        as f32
-                                        / 1000.;
-                                    let (plus, minus) = self.heading_flex(&ps[r.paragraph]);
-                                    (plus + proof, minus)
-                                } else if ps[r.paragraph].composition.runin
-                                    && r.paragraph != prev.paragraph
-                                    && !self.columns
-                                {
-                                    // The run-in skip has +0.5 Cdp and -0.2 Cdp.
-                                    (0.06 * self.zw, 0.024 * self.zw)
-                                } else if let Some(skip) = ps[r.paragraph]
-                                    .composition
-                                    .proof
-                                    .or(ps[r.paragraph].composition.after_proof)
-                                {
-                                    // addvspace cancels the smaller skip, including its
-                                    // stretch. A theorem's fixed topsep usually wins.
-                                    let c = &ps[r.paragraph].composition;
-                                    if (c.after_statement || a == Statement && c.proof.is_none())
-                                        && skip as u64 <= mp(c.theorem_skip(self.em, self.cv * 0.5))
-                                    {
-                                        (0., 0.)
-                                    } else {
-                                        (skip as f32 / 1000., 0.)
-                                    }
+                                // The empty box separates the below-display
+                                // glue from the heading's own before-skip.
+                                let (plus, minus) = if heading.is_some() {
+                                    self.heading_flex(next)
                                 } else {
                                     (0., 0.)
                                 };
+                                (above + below + plus, shrink + reduce + minus)
+                            } else if matches!(b, Section | Subsection | SmallSection) {
+                                // \@nobreak suppresses the before-skip of
+                                // an immediately following heading. The
+                                // preceding after-skip is fixed for local
+                                // styles, and zero for \subsubsection.
+                                if b == SmallSection
+                                    || ps[prev.paragraph].composition.heading_style.is_some()
+                                {
+                                    (0., 0.)
+                                } else {
+                                    (0.036 * self.zw, 0.)
+                                }
+                            } else if matches!(a, Section | Subsection | SmallSection) {
+                                // The terminating proof skip is before
+                                // the heading's null box. Both can stretch.
+                                let proof = ps[r.paragraph].composition.after_proof.unwrap_or(0)
+                                    as f32
+                                    / 1000.;
+                                let (plus, minus) = self.heading_flex(&ps[r.paragraph]);
+                                (plus + proof, minus)
+                            } else if ps[r.paragraph].composition.runin
+                                && r.paragraph != prev.paragraph
+                                && !self.columns
+                            {
+                                // The run-in skip has +0.5 Cdp and -0.2 Cdp.
+                                (0.06 * self.zw, 0.024 * self.zw)
+                            } else if let Some(skip) = ps[r.paragraph]
+                                .composition
+                                .proof
+                                .or(ps[r.paragraph].composition.after_proof)
+                            {
+                                // addvspace cancels the smaller skip, including its
+                                // stretch. A theorem's fixed topsep usually wins.
+                                let c = &ps[r.paragraph].composition;
+                                if (c.after_statement || a == Statement && c.proof.is_none())
+                                    && skip as u64 <= mp(c.theorem_skip(self.em, self.cv * 0.5))
+                                {
+                                    (0., 0.)
+                                } else {
+                                    (skip as f32 / 1000., 0.)
+                                }
+                            } else {
+                                (0., 0.)
+                            };
                             // \LTpre and \LTpost are each 12pt plus 4pt
                             // minus 4pt. Count the boundary only once,
                             // regardless of the number of cells in a row.
@@ -2055,7 +2091,36 @@ impl PageStyle {
                     }
                     let mut cost = page_cost(used(end), capacity, stretch, elastic, penalty);
                     let mut depth = 0;
-                    if penalty == -300 && rows[at].table.as_ref().is_some_and(|t| t.long && t.last)
+                    if self.xe == 0
+                        && !self.custom
+                        && penalty == -300
+                        && next.skip_flex != 0
+                        && next.gap > 0
+                        && rows[at].paragraph != rows[end].paragraph
+                    {
+                        // \smallskip, \medskip and \bigskip precede
+                        // \@startsection. TeX can break either before
+                        // the glue or at the subsequent heading penalty,
+                        // where the preceding depth is already committed.
+                        cost = page_cost(used(end), capacity, stretch, elastic, 0);
+                        let extra = pending_depth(&rows[at]) + next.gap as u64;
+                        let flex = u64::from(next.skip_flex).min(next.gap as u64);
+                        let after = page_cost(
+                            used(end) + extra,
+                            capacity,
+                            stretch + flex,
+                            elastic + flex,
+                            penalty,
+                        );
+                        if after <= cost && used(end) + extra <= capacity + elastic + flex {
+                            cost = after;
+                            depth = extra;
+                            if after <= best {
+                                heading_skip = Some((end, flex));
+                            }
+                        }
+                    } else if penalty == -300
+                        && rows[at].table.as_ref().is_some_and(|t| t.long && t.last)
                     {
                         // The zero penalty at the end of the table
                         // precedes LTpost. At the following heading's
@@ -2109,6 +2174,12 @@ impl PageStyle {
                 } else {
                     (used(last) + break_depth).saturating_sub(capacity)
                 };
+                if let Some((end, flex)) = heading_skip
+                    && last == end
+                    && break_depth > 0
+                {
+                    tail_shrink = flex;
+                }
                 let insertion_shrink = tail_shrink + if has_notes(last) { foot_shrink } else { 0 };
                 #[cfg(feature = "layout-trace")]
                 if layout_trace::japanese() {

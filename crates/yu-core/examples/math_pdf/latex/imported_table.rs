@@ -149,6 +149,54 @@ pub(super) fn column_spec(
     columns_for(spec, columns, mag, None, false)
 }
 
+fn boundary(
+    preamble: &mut String,
+    spec: imported::Spec,
+    count: usize,
+    i: usize,
+    mag: f32,
+    plain_tabular: bool,
+) {
+    let plain = spec.bars == 0 || spec.advance || plain_tabular;
+    let padding = if plain { spec.gap / 2. } else { 0. };
+    let space = |n: f32| format!("@{{\\hspace{{{:.5}bp}}}}", n / mag);
+    let (l, r) = if i == 0 {
+        (0., spec.left)
+    } else if i == count {
+        (spec.right, 0.)
+    } else {
+        (spec.gap / 2., spec.gap / 2.)
+    };
+    // The array package reserves stroke width; ordinary tabular
+    // overlaps the gutter instead. Divide the correction equally.
+    let bar = spec.bars & (1 << i) != 0;
+    if plain {
+        let edge = i == 0 || i == count;
+        let custom = edge && (l + r - padding).abs() > 0.0001;
+        let outer = if !custom {
+            String::new()
+        } else if l + r == 0. {
+            String::from("@{}")
+        } else {
+            space(l + r)
+        };
+        if i != 0 {
+            preamble.push_str(&outer);
+        }
+        if bar {
+            preamble.push('|');
+        }
+        if i == 0 {
+            preamble.push_str(&outer);
+        }
+    } else if bar {
+        let inset = if spec.advance { 0. } else { spec.stroke * 0.5 };
+        write!(preamble, "{}|{}", space(l - inset), space(r - inset)).unwrap();
+    } else {
+        preamble.push_str(&space(l + r));
+    }
+}
+
 fn columns_for(
     spec: imported::Spec,
     columns: &[imported::Col],
@@ -162,42 +210,7 @@ fn columns_for(
     let padding = if plain { spec.gap / 2. } else { 0. };
     let mut preamble = String::new();
     for i in 0..=columns.len() {
-        let space = |n: f32| format!("@{{\\hspace{{{:.5}bp}}}}", n / mag);
-        let (l, r) = if i == 0 {
-            (0., spec.left)
-        } else if i == columns.len() {
-            (spec.right, 0.)
-        } else {
-            (spec.gap / 2., spec.gap / 2.)
-        };
-        // The array package reserves stroke width; ordinary tabular
-        // overlaps the gutter instead. Divide the correction equally.
-        let bar = spec.bars & (1 << i) != 0;
-        if plain {
-            let edge = i == 0 || i == columns.len();
-            let custom = edge && (l + r - padding).abs() > 0.0001;
-            let outer = if !custom {
-                String::new()
-            } else if l + r == 0. {
-                String::from("@{}")
-            } else {
-                space(l + r)
-            };
-            if i != 0 {
-                preamble.push_str(&outer);
-            }
-            if bar {
-                preamble.push('|');
-            }
-            if i == 0 {
-                preamble.push_str(&outer);
-            }
-        } else if bar {
-            let inset = if spec.advance { 0. } else { spec.stroke * 0.5 };
-            write!(preamble, "{}|{}", space(l - inset), space(r - inset)).unwrap();
-        } else {
-            preamble.push_str(&space(l + r));
-        }
+        boundary(&mut preamble, spec, columns.len(), i, mag, plain_tabular);
         if let Some(col) = columns.get(i) {
             if col.width.is_some() || col.flexible {
                 // A modifier on p{...} changes alignment, not the column width.
@@ -480,7 +493,12 @@ pub(super) fn render(
                 return Err("extra table cell".into());
             }
         }
-        if cells.len() != columns.len() || cells.iter().any(Vec::is_empty) {
+        let occupied = if explicit {
+            positions.iter().map(|layout| layout.columns()).sum()
+        } else {
+            cells.len()
+        };
+        if occupied != columns.len() || cells.iter().any(Vec::is_empty) {
             return Err("edited table row has a different column count".into());
         }
         let before = Rule::read(before)?;
@@ -488,13 +506,40 @@ pub(super) fn render(
             writeln!(out, "{}", rule(before)).unwrap();
         }
         let mut terminator = r" \\";
+        let mut next = 0;
         for (i, lines) in cells.iter().enumerate() {
             if i > 0 {
                 out.push_str(" & ");
             }
             let layout = positions.get(i).copied().unwrap_or_default();
+            let start = next;
+            next += layout.columns();
+            let col = &columns[start];
+            if let CellLayout::Span(count, side) = layout {
+                // Internal rules belong to the column on their left.
+                // Preserve the boundary before the first column only
+                // once, even for adjacent multicolumn entries.
+                let mut template = String::new();
+                if start == 0 {
+                    boundary(&mut template, spec, columns.len(), 0, mag, plain_tabular);
+                }
+                template.push(match side {
+                    Alignment::Left => 'l',
+                    Alignment::Center => 'c',
+                    Alignment::Right => 'r',
+                    Alignment::Justify => return Err("invalid table span alignment".into()),
+                });
+                boundary(&mut template, spec, columns.len(), next, mag, plain_tabular);
+                let body = if lines.len() == 1 {
+                    lines[0].clone()
+                } else {
+                    format!(r"\shortstack{{{}}}", lines.join(r" \\ "))
+                };
+                write!(out, r"\multicolumn{{{count}}}{{{template}}}{{{body}}}").unwrap();
+                continue;
+            }
             if let CellLayout::Align(side) = layout
-                && (columns[i].width.is_some() || columns[i].flexible)
+                && (col.width.is_some() || col.flexible)
             {
                 out.push_str(match side {
                     Alignment::Left => r"\raggedright ",
@@ -515,7 +560,7 @@ pub(super) fn render(
                     Alignment::Justify => return Err("invalid shortstack alignment".into()),
                 };
                 write!(out, "\\shortstack[{side}]{{{}}}", lines.join(r" \\ ")).unwrap();
-            } else if lines.len() > 1 && columns[i].width.is_none() && !columns[i].flexible {
+            } else if lines.len() > 1 && col.width.is_none() && !col.flexible {
                 write!(out, "\\shortstack{{{}}}", lines.join(r" \\ ")).unwrap();
             } else if native
                 && lines.len() == 1
@@ -667,6 +712,31 @@ mod tests {
             assert!(export(&input.replace("width-100", bad)).is_err());
         }
         assert!(export(&input.replace("l,r", "l,X")).is_err());
+    }
+
+    #[test]
+    fn table_spans_consume_physical_columns_and_keep_each_edge_once() {
+        let input = concat!(
+            "amsart 0 \n\n|10 letter 0 document left\n",
+            "statement-end 1 layout\ntable measured 400 1 10 0 4 4 4 0.4 1 1 grid |l,|r,|l,|r|\n|\n",
+            "statement-end 1 layout\nrow none none\n|\n",
+            "statement-end 1 layout\ncell span 2 left\n|\nparagraph 1 \n\n|\ntext 1 \n\n|A\n",
+            "statement-end 1 layout\ncell span 2 center\n|\nparagraph 1 \n\n|\ntext 1 \n\n|B\n",
+            "statement-end 1 layout\nendtable\n|\n",
+        );
+        let tex = export(input).unwrap();
+        assert!(
+            tex.contains(r"\multicolumn{2}{|l|}{A} & \multicolumn{2}{c|}{B} \\"),
+            "{tex}"
+        );
+        let open = export(&input.replace("|l,|r,|l,|r|", "l,|r,l,|r")).unwrap();
+        assert!(
+            open.contains(r"\multicolumn{2}{l}{A} & \multicolumn{2}{c}{B} \\"),
+            "{open}"
+        );
+        for bad in ["0 left", "1 left", "3 left", "25 left", "2 other", "x left"] {
+            assert!(export(&input.replace("2 left", bad)).is_err(), "{bad}");
+        }
     }
 
     #[test]

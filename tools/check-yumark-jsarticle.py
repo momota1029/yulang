@@ -1229,6 +1229,210 @@ Last
                     raise ValueError((size, modern, mark, direct, latex))
 
 
+def check_column_spans(root, tool):
+    # The middle rule is suppressed for exactly one row, and each
+    # subsequent entry must use its physical column in the preamble.
+    tex = TEX.replace("@", "0").replace(r"\begin{document}", "\\usepackage{array}\n\\begin{document}\n\\pagestyle{empty}")
+    tex = tex.replace("BODY", r"""本文。
+
+\begin{center}
+\begin{tabular}{|p{40pt}|p{50pt}|p{60pt}|}
+\hline
+A & B & C\\\hline
+\multicolumn{2}{|l|}{Left} & \raggedleft D\tabularnewline\hline
+E & \multicolumn{2}{r|}{Right}\\\hline
+\multicolumn{3}{|c|}{Center}\\\hline
+F & G & H\\\hline
+\end{tabular}
+\end{center}
+
+終わり。""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", r"""本文。
+
+\table(grid=true)[|40pt|,50pt|,60pt|]:
+    \row(above="line")[A & B & C]
+
+    \cells(above="line"):
+        \multicolumn(2, "left")
+
+        Left
+
+        \aligned_cell("right")
+
+        D
+
+    \cells(above="line"):
+        \cell()
+
+        E
+
+        \multicolumn(2, "right")
+
+        Right
+
+    \cells(above="line"):
+        \multicolumn(3, "center")
+
+        Center
+
+    \row(above="line", below="line")[F & G & H]
+
+終わり。""")
+    a, _, result = typeset(root, tool, yu, tex)
+    for part in [r"\multicolumn{2}{|l|}{Left}", r"\multicolumn{2}{r|}{Right}",
+                 r"\multicolumn{3}{|c|}{Center}", r"\raggedleft D \tabularnewline"]:
+        if part not in result:
+            raise ValueError((part, result[-800:]))
+    check_export_rows(root, a)
+
+    # uplatex uses strokes, the native renderer fills thin rectangles.
+    # Measure the four edges of each piece of ink in PDF points.
+    def rules(pdf):
+        data = run(root, "mutool", "draw", "-q", "-F", "trace", "-o", "-", pdf)
+        boxes = []
+        for p in ET.fromstring(data).iter():
+            if p.tag not in ("stroke_path", "fill_path"):
+                continue
+            a, b, c, d, e, f = map(float, p.get("transform").split())
+            xy = [(float(pt.get("x")), float(pt.get("y"))) for pt in p
+                  if pt.tag in ("moveto", "lineto")]
+            xs, ys = zip(*[(a*x+c*y+e, b*x+d*y+f) for x, y in xy])
+            half = float(p.get("linewidth", 0)) / 2
+            dx = half if min(xs) == max(xs) else 0
+            dy = half if min(ys) == max(ys) else 0
+            boxes.append((min(xs)-dx, min(ys)-dy, max(xs)+dx, max(ys)+dy))
+        return boxes
+
+    ref = rules("original.pdf")
+    if len(ref) != 6 + 4 + 3 + 3 + 2 + 4:
+        raise ValueError(ref)
+    for pdf in ("native.pdf", "export.pdf"):
+        actual = rules(pdf)
+        for want in ref:
+            def delta(got):
+                return max(abs(x - y) for x, y in zip(got, want))
+            best = min(actual, key=delta)
+            if delta(best) > .03:
+                raise ValueError((pdf, want, best, delta(best)))
+            actual.remove(best)
+        if actual:
+            raise ValueError((pdf, actual))
+
+
+def check_single_tag(root, tool):
+    # TeX moves the number to its own baseline if the entire formula
+    # fits but the number does not. The below-display skip disappears.
+    tex = TEX.replace("@", "0").replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}\n\\pagestyle{empty}")
+    tex = tex.replace("BODY", r"""式。
+\begin{equation}\label{eq_long}
+123456789012345678901234567890123456789012345
+\end{equation}
+次の行。
+\begin{equation}\label{eq_mid}
+1234567890123456789012345678901234567890
+\end{equation}
+以上。""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, equations="document", folio="none",')
+    yu = yu.replace("BODY", r"""式。
+$$:eq_long
+    123456789012345678901234567890123456789012345
+$$
+次の行。
+$$:eq_mid
+    1234567890123456789012345678901234567890
+$$
+以上。""")
+    a, _, result = typeset(root, tool, yu, tex)
+    check_export_rows(root, a)
+
+
+def check_js_formula_text(root, tool):
+    tex = TEX.replace("@", "0").replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}\n\\pagestyle{empty}")
+    tex = tex.replace("BODY", r"""本文。
+\[
+\frac{d}{3(1+x)}\text{-neighborhood}
+\]
+次の行。
+\[
+\text{open set}\qquad\text{開集合}
+\]
+以上。""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", r"""本文。
+$$ frac(d,3(1+x))"-neighborhood" $$
+次の行。
+$$ "open set" wide "開集合" $$
+以上。""")
+    a, _, result = typeset(root, tool, yu, tex)
+    check_export_rows(root, a)
+    def origins(pdf):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return [(c.get("c"), float(c.get("x"))) for c in ET.fromstring(xml).iter("char")
+                if c.get("c") in "nht開合"]
+    ref = origins("original.pdf")
+    for doc in ("native.pdf", "export.pdf"):
+        actual = origins(doc)
+        if len(actual) != len(ref) or any(a != b or abs(x-y) > .1
+                                         for (a, x), (b, y) in zip(ref, actual)):
+            raise ValueError((doc, ref, actual))
+
+
+def check_spanning_header(root, tool):
+    # The caption shares the table's enlarged strut, followed by the
+    # caption font's own baseline. Ragged columns can leave room at
+    # the right without having to split a hyphenated name.
+    tex = TEX.replace("@", "0").replace(r"\begin{document}", "\\usepackage{longtable,array}\n\\begin{document}\n\\pagestyle{empty}")
+    tex = tex.replace("BODY", r"""本文。
+\par\small
+\renewcommand{\arraystretch}{1.12}
+\begin{longtable}{|l|>{\raggedright\arraybackslash}p{110pt}|}
+\caption{実験}\\
+\hline A & B\\\hline\endfirsthead
+\hline A & B\\\hline\endhead
+\multicolumn{2}{|l|}{Example}\\\hline
+F & Sample item root tree qm-space data.\\\hline
+\end{longtable}""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", r"""本文。
+
+\body_font(9)
+
+\longcaption:
+    実験
+
+\table(size=9, centered=false, stretch=1.12, grid=true, long="c", repeat=1)[|l,|l:110pt|]:
+    \row(above="line", below="line")[A & B]
+
+    \cells:
+        \multicolumn(2, "left")
+
+        Example
+
+    \row(above="line", below="line")[F & Sample item root tree qm-space data.]""")
+    a, _, result = typeset(root, tool, yu, tex)
+    if result.count("A & B") != 2 or r"\multicolumn{2}{|l|}{Example}" not in result:
+        raise ValueError(result[-850:])
+    check_export_rows(root, a)
+
+
+def check_named_skip_before_heading(root, tool):
+    # The section penalty follows \bigskip. At that breakpoint TeX
+    # counts both the glue and the depth of the last body line.
+    text = [f"第{i}行。" for i in range(1, 8)]
+    end = "\n\n".join([f"例{i}。" for i in range(1, 7)])
+    height = 80.5
+    tex = TEX.replace("@", "0").replace("bottom=25mm", f"height={height}mm")
+    tex = tex.replace(r"\begin{document}", "\\begin{document}\n\\pagestyle{empty}")
+    tex = tex.replace("BODY", "\n\n".join(s + r"\par\bigskip" for s in text)
+                      + "\n\n\\subsection*{実例}\n\n" + end)
+    yu = YU.replace("@", "0").replace("width=83,", f'width=83, height={height}, folio="none",')
+    yu = yu.replace("BODY", "\n\n".join(s + "\n\n\\bigskip()" for s in text)
+                    + "\n\n\\subsection_title[実例]\n\n" + end)
+    a, _, _ = typeset(root, tool, yu, tex)
+    check_export_rows(root, a)
+
+
 def check_colored_opening(root, tool):
     # Starting a paragraph with \textcolor forces horizontal mode before
     # jsclasses can remove the leading half-width on the opening bracket.
@@ -1603,6 +1807,16 @@ def main():
         check_ragged_heading(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_colored_opening(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_named_skip_before_heading(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_spanning_header(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_js_formula_text(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_single_tag(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_column_spans(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_fonts(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

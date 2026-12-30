@@ -97,6 +97,7 @@ pub(super) struct Cell {
     spec: Spec,
     row: usize,
     column: usize,
+    span: usize,
     col: Col,
     stack: Option<Alignment>,
     before: Rule,
@@ -112,11 +113,34 @@ pub enum CellLayout {
     #[default]
     Column,
     Align(Alignment),
+    Span(usize, Alignment),
     Stack(Alignment),
 }
 
 impl CellLayout {
+    pub fn columns(self) -> usize {
+        match self {
+            Self::Span(count, _) => count,
+            _ => 1,
+        }
+    }
+
     pub fn read(text: &str) -> Result<Self, &'static str> {
+        if let Some(tail) = text.strip_prefix("span ") {
+            let (count, side) = tail.split_once(' ').ok_or("invalid table span")?;
+            let count = count
+                .parse()
+                .ok()
+                .filter(|n| (1..=24).contains(n))
+                .ok_or("invalid table span")?;
+            let side = match side {
+                "left" => Alignment::Left,
+                "center" => Alignment::Center,
+                "right" => Alignment::Right,
+                _ => return Err("invalid table span alignment"),
+            };
+            return Ok(Self::Span(count, side));
+        }
         Ok(match text {
             "" => Self::Column,
             "stack left" => Self::Stack(Alignment::Left),
@@ -482,8 +506,12 @@ impl Builder {
                 }
                 cells.extend((*start..stop).map(|i| (i, CellLayout::Column)));
             }
+            let count = cells
+                .iter()
+                .map(|(_, layout)| layout.columns())
+                .sum::<usize>();
             cells.push((stop, CellLayout::Column));
-            if cells.len() != self.cols.len() + 1
+            if count != self.cols.len()
                 || cells[0].0 != *start
                 || cells.windows(2).any(|p| p[0].0 >= p[1].0)
             {
@@ -503,23 +531,37 @@ impl Builder {
             },
         ) in self.rows.into_iter().enumerate()
         {
-            for (column, mut col) in self.cols.iter().copied().enumerate() {
-                let (start, layout) = cells[column];
+            let mut column = 0;
+            for pair in cells.windows(2) {
+                let (start, layout) = pair[0];
+                let span = layout.columns();
+                let mut col = self.cols[column];
                 let stack = match layout {
                     CellLayout::Stack(side) => Some(side),
+                    CellLayout::Span(_, side) => {
+                        // As in \multicolumn, the replacement l/c/r
+                        // template does not inherit a p or X paragraph.
+                        col = Col {
+                            align: side,
+                            width: None,
+                            flexible: false,
+                        };
+                        None
+                    }
                     CellLayout::Align(side) if col.width.is_some() || col.flexible => {
                         col.align = side;
                         None
                     }
                     _ => None,
                 };
-                for index in start..cells[column + 1].0 {
+                for index in start..pair[1].0 {
                     let b = blocks.entry(index).or_default();
                     b.role = Role::Cell;
                     b.cell = Some(Cell {
                         spec: self.spec,
                         row,
                         column,
+                        span,
                         col,
                         stack,
                         before,
@@ -528,6 +570,7 @@ impl Builder {
                         space_after,
                     });
                 }
+                column += span;
             }
         }
     }
@@ -549,6 +592,9 @@ impl Cell {
     }
     pub(super) fn scale(self) -> f32 {
         self.spec.scale
+    }
+    pub(super) fn caption_stretch(self) -> Option<f32> {
+        self.spec.long.map(|_| self.spec.stretch)
     }
     pub fn width(self) -> Option<f32> {
         self.col.width
@@ -660,6 +706,45 @@ pub(super) fn margin(policy: Overfull, room: f32) -> f32 {
     if policy == Overfull::Reflow { 0. } else { room }
 }
 
+// Ordinary entries fix the minimum width of each column. A spanning
+// entry may use the gutters and the strokes it replaces. As in TeX's
+// alignment pass, carry any deficit into the last covered column, in
+// order of increasing right edge. Keep only one bound per interval.
+#[derive(Default)]
+struct Spans(BTreeMap<(usize, usize), f32>);
+
+impl Spans {
+    fn measure(&mut self, widths: &mut [f32], c: Cell, width: f32) {
+        let slot = if c.span == 1 {
+            &mut widths[c.column]
+        } else {
+            self.0.entry((c.column + c.span, c.column)).or_default()
+        };
+        *slot = slot.max(width);
+    }
+
+    fn fit(self, widths: &mut [f32], spec: Spec, flex: u32) {
+        for ((end, start), min) in self.0 {
+            // X columns have no width yet during the first pass. Apply
+            // bounds involving them after the available space is shared.
+            if flex & ((1 << end) - (1 << start)) != 0 {
+                continue;
+            }
+            let mut taken =
+                widths[start..end].iter().sum::<f32>() + (end - start - 1) as f32 * spec.gap;
+            if spec.advance {
+                taken += (spec.bars & inner_rules(start, end)).count_ones() as f32 * spec.stroke;
+            }
+            widths[end - 1] += (min - taken).max(0.);
+        }
+    }
+}
+
+// Table preambles contain at most 24 columns. Bit zero is the left edge.
+fn inner_rules(start: usize, end: usize) -> u32 {
+    (1 << end) - (1 << (start + 1))
+}
+
 // Measure each natural column once before wrapping X columns or fitting
 // a resized table. A separate shaper keeps probes out of the editor cache.
 pub(in super::super) fn fit_columns<'a, 'b: 'a>(
@@ -692,7 +777,7 @@ pub(in super::super) fn fit_columns<'a, 'b: 'a>(
             .and_then(|p| p.composition.cell)
             .filter(|c| c.spec.start == spec.start)
         {
-            count = count.max(c.column + 1);
+            count = count.max(c.column + c.span);
             if c.col.flexible {
                 flex |= 1 << c.column;
             }
@@ -704,13 +789,14 @@ pub(in super::super) fn fit_columns<'a, 'b: 'a>(
             .pane_width()
             .unwrap_or(g.width.get() as f32 * g.scale);
         let mut widths = vec![0_f32; count];
+        let mut spans = Spans::default();
         for (n, p) in ps.iter().enumerate().take(i).skip(start) {
             let c = p.composition.cell.unwrap();
             if c.col.flexible {
                 continue;
             }
             if let Some(w) = c.col.width {
-                widths[c.column] = w;
+                spans.measure(&mut widths, c, w);
                 continue;
             }
             rows.clear();
@@ -718,9 +804,10 @@ pub(in super::super) fn fit_columns<'a, 'b: 'a>(
             for r in &rows {
                 let glyphs = &shaped.glyphs;
                 let width = glyphs.position(r.glyphs.end) - glyphs.position(r.glyphs.start);
-                widths[c.column] = widths[c.column].max(width as f32 * g.scale);
+                spans.measure(&mut widths, c, width as f32 * g.scale);
             }
         }
+        spans.fit(&mut widths, spec, flex);
         let bars = if spec.advance {
             spec.stroke * spec.bars.count_ones() as f32
         } else {
@@ -796,18 +883,23 @@ pub(in super::super) fn prepare(
         };
         let spec = first.spec;
         let mut widths: Vec<f32> = vec![];
+        let mut spans = Spans::default();
         let mut b = a;
         while b < rows.len() {
             let Some(c) = cell(&rows[b]).filter(|c| c.spec.start == spec.start) else {
                 break;
             };
-            if widths.len() <= c.column {
-                widths.resize(c.column + 1, 0.);
+            if widths.len() < c.column + c.span {
+                widths.resize(c.column + c.span, 0.);
             }
-            widths[c.column] =
-                widths[c.column].max(c.col.width.unwrap_or_else(|| length(&rows[b])));
+            spans.measure(
+                &mut widths,
+                c,
+                c.col.width.unwrap_or_else(|| length(&rows[b])),
+            );
             b += 1;
         }
+        spans.fit(&mut widths, spec, 0);
         let advance = if spec.advance { spec.stroke } else { 0. };
         let offset = (advance - spec.stroke) / 2.;
         let mut width = spec.left
@@ -915,9 +1007,16 @@ pub(in super::super) fn prepare(
             let mut prev = None;
             let mut offset = 0;
             let mut descent = 0;
+            let mut covered = 0;
             for (j, r) in rows[first_line..stop].iter_mut().enumerate() {
                 let c = cell(r).unwrap();
-                let w = widths[c.column];
+                let end = c.column + c.span;
+                let w = if c.span == 1 {
+                    widths[c.column]
+                } else {
+                    covered |= inner_rules(c.column, end);
+                    positions[end - 1] + widths[end - 1] - positions[c.column]
+                };
                 let slack = (w - length(r)).max(0.);
                 let inset = positions[c.column]
                     + match c.stack.unwrap_or(c.col.align) {
@@ -1001,8 +1100,19 @@ pub(in super::super) fn prepare(
                 ),
             ];
             if !bars.is_empty() && spec.stroke > 0. {
+                // The positions vector is dense even when the table has
+                // only some vertical rules. Walk the actual set bits.
+                let positions = if spec.bars & covered == 0 {
+                    bars.clone()
+                } else {
+                    (0..=widths.len())
+                        .filter(|i| spec.bars & (1 << i) != 0)
+                        .zip(bars.iter().copied())
+                        .filter_map(|(i, x)| (covered & (1 << i) == 0).then_some(x))
+                        .collect()
+                };
                 placement.vertical = Some(Vertical {
-                    positions: bars.clone(),
+                    positions,
                     stroke: spec.stroke,
                     y: -(up as f32) * 0.001,
                     height: (up + down) as f32 * 0.001,

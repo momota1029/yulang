@@ -1324,7 +1324,7 @@ pub(in super::super) fn layout(
             // The printed mark is already present. An automatic split
             // instead has a Dash carrying the width of the inserted ink.
             hyphenated: article
-                && (!any || article_prose)
+                && (!any || article_prose || ragged_column)
                 && !piece.hard
                 && piece.visible == piece.end
                 && (p.text[..piece.end].ends_with(['-', '‐'])
@@ -1673,7 +1673,7 @@ where
             let mut width = body - indent;
             if let Some(label) = p.end_label.as_deref()
                 && p.ams_fields().is_none()
-                && !p.ams_equation()
+                && !p.tagged_equation()
             {
                 let (_, advance) =
                     p.composition

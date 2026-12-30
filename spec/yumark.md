@@ -1754,6 +1754,30 @@ HTTPS リンクは描画済みの段落内の範囲と宛先を別途与える�
 `\caption*{…}`、環境の外には `\captionof*{figure}{…}` または `\captionof*{table}{…}` を出力する。
 リンクと説明はいずれも既存の組版用の値と関数で表し、核の構文や評価規則は変えない。
 
+論文の表では、`\cells:` の中で `\cell()` の代わりに `\multicolumn(2, "left")` を置くと、
+その位置から 2 列分を一つのセルとして使う。列数は 1 から 24 までで、行の合計は
+表の列数に合わせる。横位置は `left`、`center`、`right` から選ぶ。セルの両端の
+縦線は元の列指定に従い、内側にあった縦線だけをその行で省く。後続の行の列指定は変わらない。
+
+```yu
+\table(grid=true)[|l,|c,|r|]:
+    \cells(above="line"):
+        \multicolumn(2, "left")
+
+        実験条件
+
+        \cell()
+
+        結果
+
+    \row(above="line", below="line")[A & B & C]
+```
+
+`std::mark::js` から使える。AMS では `std::mark::tabular` の表用の関数を読み込む。
+LaTeX では、表の列指定に合わせて `\multicolumn{2}{|l|}{実験条件}` と出力する。
+既存の表の構造を用い、核の構文や評価規則は変更しない。
+出典　2026-12-30 のユーザー決定（論文とスライドで同じ列結合の書き方を使う）。
+
 AMS 記事では論文クラス、見出し、定理の番号列、証明を編集後の内容から生成する。
 `\proof(title="Second proof"){…}` の表題には文字列を渡す。数式や相互参照を含むときは
 `\proof{\proof_heading[Proof of Lemma \number_ref:identity;] …}` とする。

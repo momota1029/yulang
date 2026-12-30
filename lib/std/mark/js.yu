@@ -1,7 +1,7 @@
 use std::mark::cd::{*, diagram_paths, diagram_node}
 pub use diagram_paths
 pub use diagram_node
-use std::mark::tabular::{*, table, row, cells, cell, aligned_cell, shortstack}
+use std::mark::tabular::{*, table, row, cells, cell, aligned_cell, multicolumn, shortstack}
 use std::mark::drawing::*
 use std::mark::typeset::*
 use std::mark::print::{*, reference_rows}
@@ -12,6 +12,7 @@ pub use row
 pub use cells
 pub use cell
 pub use aligned_cell
+pub use multicolumn
 pub use shortstack
 pub use list_item
 pub use term

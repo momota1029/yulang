@@ -1652,7 +1652,9 @@ my optical_text(f: metrics, key: str) =
     if modern == "": locate_text key 0 n else: modern
 my literal_box(f: metrics, level, text: str) =
     my size = em_at f level
-    my extra = if f.tex and is_ams f.alphabet and f.body == 0:
+    // In Japanese TeX classes the prose inside a formula can still be
+    // Roman. The optical face lookup fails locally for Japanese glyphs.
+    my extra = if f.tex and (is_ams f.alphabet or f.alphabet == "") and f.body == 0:
         my pt = level_points f: maximum 0 (level-1)
         my design = if pt < 5500: "5" else if pt < 6500: "6" else: optical_design pt
         optical_text f ("rm" + design + ":" + text)
