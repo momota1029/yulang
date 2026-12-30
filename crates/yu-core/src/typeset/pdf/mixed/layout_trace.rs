@@ -31,6 +31,12 @@ pub(super) fn record_js(value: Value) {
     let _ = writeln!(std::io::stderr().lock(), "YUMARK_JS {value}");
 }
 
+pub(super) fn accepted_js() {
+    if japanese() {
+        record_js(serde_json::json!({"kind":"page-plan"}));
+    }
+}
+
 // Keep one page of diagnostics until its winner is known. A failed
 // search or a later pass for page references starts a fresh trace.
 pub(super) struct PageSearch {

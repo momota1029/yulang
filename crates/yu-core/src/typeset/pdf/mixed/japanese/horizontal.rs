@@ -666,11 +666,18 @@ pub(in super::super) fn layout(
         && p.composition.role == super::Role::Body
         && p.composition.cell.is_none()
         && p.composition.listing_line.is_none();
+    // A ragged p column has infinite side glue even when all of its
+    // cells are Latin. Try whole words first, just as in a mixed cell.
+    let ragged_column = p.composition.enabled
+        && !p.composition.xe
+        && p.slide.is_none()
+        && p.composition.paragraph_column()
+        && p.block.align != Alignment::Justify;
     if pieces.is_empty()
         || first == 0
         || g.items.len() > 100_000
         || g.items.len() != owners.len()
-        || !tex_paragraph && !japanese_text && p.text.is_ascii()
+        || !tex_paragraph && !japanese_text && !ragged_column && p.text.is_ascii()
     {
         return None;
     }
@@ -715,7 +722,8 @@ pub(in super::super) fn layout(
     // A Latin-only bibliography item still has a hanging label. In a
     // ragged list, a full word can move to the next line without paying
     // justification or discretionary hyphenation costs.
-    let mut any = p.composition.term_end.is_some()
+    let mut any = ragged_column
+        || p.composition.term_end.is_some()
         || p.composition.hanging && p.block.align != Alignment::Justify;
     let mut fills = vec![];
     let item_start = p
@@ -783,7 +791,7 @@ pub(in super::super) fn layout(
                 // No break is allowed there, but justification still
                 // stretches or shrinks it. Like an explicit control space
                 // it does not take on the preceding sentence factor.
-                let tied = (tex_paragraph || japanese_text) && text == "\u{a0}";
+                let tied = (tex_paragraph || japanese_text || ragged_column) && text == "\u{a0}";
                 if k == Space && (text == " " || tied) && !p.article_title {
                     if p.article_head_space == Some(item.text_range.start) {
                         // amsthm's headsep is 5pt plus 1pt minus 1pt,

@@ -132,6 +132,10 @@ impl PageStyle {
     pub(super) fn top_line(&self, r: &Row, ps: &[Paragraph], end: &Row) -> u64 {
         let p = &ps[r.paragraph];
         let em = self.em;
+        if r.top_float {
+            // Topskip belongs to the text column, below the float.
+            return r.up + self.caption_skip(p.composition.role);
+        }
         if p.composition.cover && p.composition.role == Body {
             let pitch = p
                 .line_pitch
@@ -412,7 +416,7 @@ impl PageStyle {
             }
             let before = ps[prev.paragraph].composition.role;
             let first = prev.paragraph != r.paragraph;
-            if first && p.composition.new_page {
+            if first && (p.composition.new_page || r.top_float) {
                 breaks.push(i);
                 r.locked = false;
             }
@@ -1049,6 +1053,11 @@ impl PageStyle {
                         } else {
                             v = self.table_skip + parskip;
                         }
+                    } else if self.xe == 0 && role == Caption && p.composition.tied {
+                        // \centering is a declaration inside a table.
+                        // A deep tabular and its caption are separated
+                        // only by \abovecaptionskip and \lineskip.
+                        v = 0.5 * em + table_line;
                     } else if self.xe > 0 && p.composition.runin {
                         step = extent + mp(PT);
                         v = parskip + 3.25 * 0.431 * em;
@@ -1187,20 +1196,23 @@ impl PageStyle {
                     .saturating_add_signed((glue * 1000.).round() as i64)
                     .max(extent);
             }
+            if first && super::floats::resumes(rest, ps) {
+                // LaTeX places the float above a newly opened text
+                // column. No previous baseline carries into that column.
+                step =
+                    prev.down + self.caption_skip(before) + mp(2. * em) + self.top_line(r, ps, r);
+            }
             r.baseline = prev.baseline.checked_add(step).ok_or(Error::Overflow)?;
         }
-        // A fixed figure is one TeX vbox. The paragraph boundary before
+        // A figure is one TeX vbox. The paragraph boundary before
         // the caption is already tied, but a multi-line caption has
         // internal breakpoints too. Leave oversized groups splittable.
         let mut figure = None;
         for i in 0..rows.len() {
             let row = &rows[i];
             let b = &ps[row.paragraph].composition;
-            if !b.float_here {
-                continue;
-            }
             if b.float_start && (i == 0 || rows[i - 1].paragraph != row.paragraph) {
-                figure = Some(i);
+                figure = (b.float_here || self.can_float() && b.float_top.is_some()).then_some(i);
             }
             if b.float_end
                 && rows.get(i + 1).is_none_or(|r| r.paragraph != row.paragraph)
@@ -1220,7 +1232,7 @@ impl PageStyle {
         Ok(breaks)
     }
 
-    fn caption_skip(&self, role: Role) -> u64 {
+    pub(super) fn caption_skip(&self, role: Role) -> u64 {
         if matches!(role, PlainCaption | Caption) {
             mp(0.5 * self.em)
         } else {
@@ -1274,8 +1286,24 @@ impl PageStyle {
         goals: &super::super::cuts::Goals,
     ) -> Result<Vec<Region>, Error> {
         let capacity = u64::from(height.get());
-        let em = self.em;
         self.pairs(rows, ps, shaped, capacity)?;
+        let paginate = |rows: &mut [Row]| self.pages(rows, ps, shaped, capacity, penalties, goals);
+        if self.can_float() && ps.iter().any(|p| p.composition.float_top.is_some()) {
+            return self.place_floats(rows, ps, capacity, goals, paginate);
+        }
+        paginate(rows)
+    }
+
+    fn pages(
+        &self,
+        rows: &mut [Row],
+        ps: &[Paragraph],
+        shaped: &[Shaped],
+        capacity: u64,
+        penalties: super::super::book::ParagraphPenalties,
+        goals: &super::super::cuts::Goals,
+    ) -> Result<Vec<Region>, Error> {
+        let em = self.em;
         let mut breaks = self.chain(rows, ps, shaped, capacity, true)?;
         super::super::cuts::paragraph_costs(rows, penalties, |i| {
             let next = &ps[i].composition;
@@ -1307,7 +1335,7 @@ impl PageStyle {
                 let used = |end: usize| {
                     let r = &rows[end - 1];
                     let b = &ps[r.paragraph].composition;
-                    let below = if b.float_here
+                    let below = if (b.float_here || self.can_float())
                         && b.float_end
                         && (end == stop || rows[end].paragraph != r.paragraph)
                     {
@@ -1575,7 +1603,14 @@ impl PageStyle {
                             if extra != 0 {
                                 let available = (r.baseline - prev.baseline).saturating_sub(extent);
                                 stretch += extra;
-                                skip = (skip + extra).min(available);
+                                // A top float uses \textfloatsep (20pt
+                                // plus 2pt minus 4pt) in place of \intextsep.
+                                let shrink = if super::floats::resumes(&rows[..at], ps) {
+                                    extra + mp(self.table_skip / 6.)
+                                } else {
+                                    extra
+                                };
+                                skip = (skip + shrink).min(available);
                             }
                         }
                     }
@@ -1647,7 +1682,7 @@ impl PageStyle {
                         // centred minipage. Fixed floats include it already.
                         let here = &ps[rows[at].paragraph].composition;
                         let mut total = used(end);
-                        if !here.float_here {
+                        if !(here.float_here || self.can_float() && here.float_end) {
                             total += pending_depth(&rows[at]);
                         }
                         if let Some(style) = here.heading_style {

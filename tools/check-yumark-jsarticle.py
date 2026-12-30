@@ -104,6 +104,14 @@ def rows(root, pdf):
             x, y = float(ch.get("x")), float(ch.get("y"))
             glyph = unicodedata.normalize("NFKC", ch.get("c"))
             if not glyph.isspace() and y < 770:
+                # A zero-width continuation of fi, fl or ffi belongs
+                # to its ligature. PDF rounding can put its nominal x
+                # a few thousandths of a point past the next glyph.
+                if (glyph in ("f", "i", "l") and items and items[-1][:2] == (page, y)
+                        and items[-1][3] == "f"):
+                    quad = ch.get("quad", "").split()
+                    if len(quad) == 8 and quad[0] == quad[2]:
+                        x = items[-1][2]
                 items.append((page, y, x, glyph))
     result = []
     # MuPDF can assign the final letter of an expanded ligature the
@@ -509,6 +517,90 @@ def check_mixed_number(root, tool):
     check_export_rows(root, a)
 
 
+def check_top_float(root, tool, placement):
+    # jsclasses defers an oversized in-text figure and fills the
+    # vacated space with the following text, even inside a paragraph.
+    lead = "\n\n".join(f"前の段落{k}。" for k in range(7 if placement == "htbp" else 2))
+    tail = "後の文を読む。" * 27
+    tex = TEX.replace("@", "0").replace("bottom=25mm", "height=70mm")
+    tex = tex.replace(r"\begin{document}", "\\usepackage{tikz}\n\\begin{document}\n\\pagestyle{empty}")
+    tex = tex.replace("BODY", lead + r"""
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}
+\draw (0,0) -- (4,0);
+\draw (0,0) -- (0,2);
+\end{tikzpicture}
+\caption{直角を挟む辺}
+\end{figure}
+
+""" + tail).replace("[htbp]", "[" + placement + "]")
+    yu = "use std::mark::sketch::{*, sketch, segment}\n" + YU.replace("@", "0")
+    yu = yu.replace("width=83,", 'width=83, height=70, folio="none",')
+    yu = yu.replace("BODY", lead + r"""
+
+\figure_block(place="htbp"):
+    \sketch(scale=1):
+        \segment((0, 0), (4, 0))
+
+        \segment((0, 0), (0, 2))
+
+    \figcaption(ref="angle"):
+        直角を挟む辺
+
+""" + tail).replace('place="htbp"', f'place="{placement}"')
+    a, _, source = typeset(root, tool, yu, tex)
+    if rf"\begin{{figure}}[{placement}]" not in source or r"\label{angle}" not in source:
+        raise ValueError(source)
+    # The deferred box crosses five lines. The top-only box precedes
+    # the two paragraphs before its call on the first page.
+    index = 12 if placement == "htbp" else 0
+    if a[index][0] != int(index > 0) or "直角" not in a[index][2]:
+        raise ValueError(a)
+    check_export_rows(root, a)
+
+
+def check_float_table(root, tool):
+    tex = TEX.replace("@", "0").replace(r"\begin{document}", "\\usepackage{array}\n\\begin{document}\n\\pagestyle{empty}")
+    tex = tex.replace("BODY", r"""参考資料を示す。
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.48\textwidth}>{\raggedright\arraybackslash}p{0.4\textwidth}}
+\hline
+入力 & Locator\\
+\hline
+比較 & Definition~3.1; Lemma~2.2; Definitions~3.3,3.8\\
+対応 & Proposition~5.8; Lemma~5.12; Proposition~5.13\\
+\hline
+\end{tabular}
+\caption{固定入力}
+\end{table}
+
+本文を続ける。""")
+    yu = "use std::mark::tabular::{*, table, row}\n" + YU.replace("@", "0")
+    yu = yu.replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", r"""参考資料を示す。
+
+\table_block(place="htbp"):
+    \body_font(9)
+
+    \table(size=9, padding=3)[l:48%,l:40%]:
+        \row(above="line")[入力 & Locator]
+
+        \row(above="line")[比較 & Definition 3.1; Lemma 2.2; Definitions 3.3,3.8]
+
+        \row(below="line")[対応 & Proposition 5.8; Lemma 5.12; Proposition 5.13]
+
+    \tablecaption:
+        固定入力
+
+本文を続ける。""")
+    a, _, _ = typeset(root, tool, yu, tex)
+    check_export_rows(root, a)
+
+
 def check_colored_opening(root, tool):
     # Starting a paragraph with \textcolor forces horizontal mode before
     # jsclasses can remove the leading half-width on the opening bracket.
@@ -883,6 +975,11 @@ def main():
         check_ragged_heading(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_colored_opening(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_float_table(Path(folder), str(Path(tool).resolve()))
+    for placement in ("htbp", "t"):
+        with TemporaryDirectory() as folder:
+            check_top_float(Path(folder), str(Path(tool).resolve()), placement)
     with TemporaryDirectory() as folder:
         check_mixed_number(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

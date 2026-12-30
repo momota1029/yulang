@@ -61,7 +61,7 @@ impl Goals {
         }
     }
 
-    pub(super) fn between(&self, first: usize, end: usize) -> bool {
+    pub(in super::super) fn between(&self, first: usize, end: usize) -> bool {
         let i = self.sums.partition_point(|&(at, _, _)| at <= first);
         self.sums.get(i).is_some_and(|r| r.0 <= end)
     }

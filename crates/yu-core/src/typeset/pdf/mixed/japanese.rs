@@ -5,6 +5,7 @@ use super::{Alignment, Content, Error, NonZeroU32, Paragraph, Row, Run, book::Bo
 use std::collections::BTreeMap;
 mod columns;
 pub(super) mod decoration;
+mod floats;
 mod folios;
 pub(super) use folios::roman;
 pub(super) mod formula_index;
@@ -485,6 +486,7 @@ enum ParagraphGroup {
         centered: bool,
         here: bool,
         top: Option<TopPlacement>,
+        outer: Option<(u8, u32)>,
     },
 }
 
@@ -496,6 +498,7 @@ pub struct Layout {
     cover_start: Option<(usize, bool)>,
     pairs: Vec<parallel::Pair>,
     groups: Vec<(usize, ParagraphGroup)>,
+    body_style: Option<(u8, u32)>,
     sequences: Vec<(usize, items::Sequence)>,
     article_indent: Option<u32>,
     blocks: BTreeMap<usize, BlockStyle>,
@@ -845,6 +848,7 @@ impl Layout {
                         centered: text == "centered",
                         here,
                         top,
+                        outer: self.body_style,
                     },
                     _ => return Err("invalid paragraph group"),
                 };
@@ -853,12 +857,24 @@ impl Layout {
             }
             "endgroup" => {
                 let (first, group) = self.groups.pop().ok_or("endgroup without group")?;
+                // A size or parskip declaration in a figure or table
+                // ends with that environment. Remember the values at
+                // entry, even if a declaration precedes the group at
+                // the same paragraph index.
+                if let ParagraphGroup::Float { outer, .. } = group
+                    && outer != self.body_style
+                {
+                    self.body_style = outer;
+                    self.blocks.entry(index).or_default().body_change =
+                        Some(outer.unwrap_or((10, 0)));
+                }
                 for i in first..index {
                     let b = self.blocks.entry(i).or_default();
                     if let ParagraphGroup::Float {
                         centered,
                         here,
                         top,
+                        ..
                     } = group
                     {
                         b.float_start |= i == first;
@@ -1054,6 +1070,7 @@ impl Layout {
                     .filter(|&n| n <= 144001)
                     .ok_or("invalid paragraph spacing")?;
                 b.body_change = Some((size, gap));
+                self.body_style = b.body_change;
                 return Ok(());
             }
             "formula-entry" | "entry-math" | "entry-locator" => {
