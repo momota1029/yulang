@@ -31,6 +31,7 @@ pub(super) use ssa::PlanCache;
 mod state;
 mod transfer;
 mod walk;
+pub(super) use walk::WalkCache;
 
 #[derive(Clone, Copy)]
 struct Return {

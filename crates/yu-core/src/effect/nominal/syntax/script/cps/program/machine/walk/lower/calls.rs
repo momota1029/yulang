@@ -4,15 +4,20 @@
 use super::*;
 
 impl<'a, const TRACE: bool> Builder<'a, '_, TRACE> {
-    pub(super) fn fixed(&mut self, cell: Cell<'a>) -> Option<Term> {
-        let i = u16::try_from(self.plan.fixed.len()).ok()?;
-        let name = Name(FIXED.checked_add(i)?);
-        self.plan.fixed.push(cell);
+    fn fixed(&mut self, binding: Binding) -> Option<Term> {
+        let name = Name(FIXED.checked_add(self.fixed)?);
+        self.fixed += 1;
+        self.plan.bindings.push(binding);
         Some(Term::Value(name))
     }
 
-    pub(super) fn import(&mut self, v: &'a V) -> Option<Term> {
-        self.capture(v, 0)
+    pub(super) fn literal(&mut self, w: Word) -> Option<Term> {
+        self.fixed(Binding::Literal(w))
+    }
+
+    pub(super) fn import(&mut self, src: Src) -> Option<Term> {
+        self.plan.bindings.push(Binding::Root(src));
+        self.capture(cache::root(self.vm, src)?, 0)
     }
 
     fn capture(&mut self, v: &'a V, depth: u8) -> Option<Term> {
@@ -20,20 +25,15 @@ impl<'a, const TRACE: bool> Builder<'a, '_, TRACE> {
             return None;
         }
         self.fuel = self.fuel.checked_sub(1)?;
-        if let Some(cell) = Cell::input(v) {
-            return self.fixed(cell);
+        if Cell::input(v).is_some() {
+            return self.fixed(Binding::Data);
         }
-        // Transport cannot affect a checked calculation with scalar
-        // results. Never unwrap guarded suspensions or run operations.
-        let (target, prefix) = match v.numeric_view()? {
-            V::Partial(part) => (part.callee.numeric_view()?, self.inputs(&part.args, depth)?),
-            f => (f, Terms::new()),
-        };
-        let (id, up) = match target {
-            V::Function(id) => (*id, Terms::new()),
-            V::Closure(id, f) => (*id, self.inputs(&f.captures, depth)?),
-            _ => return None,
-        };
+        let (id, up, prefix) = cache::function(v)?;
+        self.plan
+            .bindings
+            .push(Binding::Function(id, up.len(), prefix.len()));
+        let prefix = self.inputs(prefix, depth)?;
+        let up = self.inputs(up, depth)?;
         Some(self.closure(id, up, prefix))
     }
 
@@ -104,6 +104,17 @@ impl<'a, const TRACE: bool> Builder<'a, '_, TRACE> {
             return Some(false);
         }
 
+        for (i, arg) in args.iter().enumerate() {
+            match arg {
+                Term::Code(_) | Term::Function(_) => self.plan.grants.push(f.grants + i),
+                // Tagged permissions can differ for each component.
+                Term::Tuple(t) => {
+                    self.mobile_tuple |=
+                        self.tuples[*t].iter().any(|x| !matches!(x, Term::Value(_)))
+                }
+                Term::Value(_) => (),
+            }
+        }
         let (cost, root) = f.enter(p, id, Some(frame.root), mode);
         if id == self.id {
             if root != id || callee != path[0].regs[0] {

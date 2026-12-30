@@ -1,23 +1,74 @@
 //! Resolve one recursive case analysis, including the actual callbacks,
 //! into local values and explicit continuations. Only the branch chosen
 //! at run time reads its payload. All references borrow the live VM.
-//! No real register, mark or return is consumed until scalar publication.
+//! No real register, mark or return is consumed until the final return or cut.
 use super::*;
 use direct::Word;
 
+mod cache;
+pub(in super::super) use cache::WalkCache;
 mod lower;
 mod run;
 #[cfg(test)]
 mod tests;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
-    pub(super) fn walk(&mut self, id: u32, local: u32) -> Option<V> {
+    pub(super) fn walk(&mut self, id: u32, local: u32) -> Option<Run<()>> {
         let tree = local.checked_sub(1)? as usize;
         if self.calls.last()?.root != id || !nested(self.regs.get(self.base + local as usize)?) {
             return None;
         }
-        let plan = lower::compile(self, id, tree)?;
-        let (value, cells) = plan.run(self.p, self.depth.checked_sub(self.used)?)?;
+        let remaining = self.depth.checked_sub(self.used)?;
+        let (plan, inputs, hit) = cache::resolve(self, id, tree)?;
+        let Completed {
+            exit,
+            cells,
+            requests,
+            state,
+        } = plan.run(self.p, remaining, inputs)?;
+        #[cfg(test)]
+        let cut = !matches!(exit, Exit::Return(_));
+        let outcome = match exit {
+            Exit::Return(value) => {
+                if let Some(Handler::Resume { key, .. }) = plan.handler {
+                    self.ssa_commit(key, requests, 0, state)?;
+                }
+                self.publish_walk(cells);
+                Some(self.returned(value))
+            }
+            Exit::Stop(answer) => {
+                let Handler::Resume { key, .. } = plan.handler? else {
+                    return None;
+                };
+                match self.ssa_stop(key, requests, 0, answer, |m| m.publish_walk(cells)) {
+                    Ok(false) => None,
+                    Ok(true) => Some(Ok(())),
+                    Err(e) => Some(Err(e)),
+                }
+            }
+            Exit::Abort(payload) => {
+                // No handler has run since selection. This arm cannot
+                // observe the suspended calls because it has no resumption.
+                let Handler::Abort { key, .. } = plan.handler? else {
+                    return None;
+                };
+                self.publish_walk(cells);
+                Some(self.send(0, key, payload, 0))
+            }
+        }?;
+        if !hit {
+            self.p.walks.remember(&plan);
+        }
+        #[cfg(test)]
+        {
+            self.report.walk_hits += usize::from(hit);
+            self.report.walk_sends += requests;
+            self.report.walk_cuts += usize::from(cut);
+        }
+        Some(outcome)
+    }
+
+    fn publish_walk(&mut self, cells: Cells) {
         // No more fallible work. The positions are distinct outer cells;
         // unwinding the real frame cannot invalidate any of them.
         for (pos, word) in cells {
@@ -31,7 +82,6 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 discard(std::mem::replace(arg, V::Unit));
             }
         }
-        Some(value)
     }
 }
 
@@ -95,6 +145,15 @@ enum Step {
     Not(Name, u16),
     Load(usize, u16),
     Store(usize, Name),
+    Request(Name, u16),
+    Resume {
+        reply: Name,
+        next: Name,
+        dst: u16,
+    },
+    Stop(Name),
+    Abort(Name),
+    Jump(usize),
     // Absence of a destination means the callee inherits our return.
     Descend {
         args: [Name; ARGS],
@@ -136,10 +195,49 @@ impl<'a> Cell<'a> {
 
 type Cells = SmallVec<[(usize, Word); 2]>;
 
-struct Plan<'a> {
-    cells: Cells,
+// Code and guards only. No run's roots, cells, reply counts or active
+// permissions can be retained by the immutable program.
+struct Template {
+    id: u32,
     code: Vec<Step>,
-    fixed: Vec<Cell<'a>>,
-    initial: [Cell<'a>; ARGS],
     width: usize,
+    bindings: Vec<cache::Binding>,
+    references: Vec<u16>,
+    handler: Option<Handler>,
+    grants: Vec<usize>,
+}
+
+#[derive(Clone, Copy)]
+enum Handler {
+    Resume { key: usize, table: usize },
+    Abort { key: usize, table: usize },
+}
+
+impl Handler {
+    fn key(self) -> usize {
+        match self {
+            Self::Resume { key, .. } | Self::Abort { key, .. } => key,
+        }
+    }
+}
+
+struct Inputs<'a> {
+    cells: Cells,
+    aliases: SmallVec<[usize; 2]>,
+    state: i64,
+    fixed: SmallVec<[Cell<'a>; 8]>,
+    initial: [Cell<'a>; ARGS],
+}
+
+struct Completed {
+    exit: Exit,
+    cells: Cells,
+    requests: usize,
+    state: i64,
+}
+
+enum Exit {
+    Return(V),
+    Stop(V),
+    Abort(V),
 }

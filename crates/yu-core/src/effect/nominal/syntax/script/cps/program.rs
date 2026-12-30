@@ -31,6 +31,8 @@ mod value;
 pub(super) struct Program {
     #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     ssa: machine::PlanCache,
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
+    walks: machine::WalkCache,
     code: Vec<Instr>,
     #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     rules: Vec<Arc<crate::recursive::branch::recognizer::Rule>>,
@@ -166,6 +168,12 @@ pub struct Report {
     ordered_folds: usize,
     #[cfg(test)]
     walks: usize,
+    #[cfg(test)]
+    walk_hits: usize,
+    #[cfg(test)]
+    walk_sends: usize,
+    #[cfg(test)]
+    walk_cuts: usize,
     #[cfg(test)]
     wide_folds: usize,
     #[cfg(test)]

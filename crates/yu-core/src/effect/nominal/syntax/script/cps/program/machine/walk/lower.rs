@@ -4,12 +4,14 @@
 use super::*;
 
 mod calls;
+mod effects;
+use cache::Binding;
 
 pub(super) fn compile<'a, const TRACE: bool>(
     vm: &'a Machine<'_, TRACE>,
     id: u32,
     tree: usize,
-) -> Option<Plan<'a>> {
+) -> Option<Template> {
     let f = &vm.p.functions[id as usize];
     if tree >= f.arity || f.arity > ARGS || !eligible(f) {
         return None;
@@ -20,26 +22,30 @@ pub(super) fn compile<'a, const TRACE: bool>(
         children: 0,
         id,
         params: Terms::new(),
-        plan: Plan {
-            initial: [Cell::EMPTY; ARGS],
-            fixed: Vec::new(),
+        plan: Template {
+            id,
             code: Vec::new(),
-            cells: Cells::new(),
             width: ARGS,
+            bindings: Vec::new(),
+            handler: None,
+            references: Vec::new(),
+            grants: Vec::new(),
         },
+        fixed: 0,
+        mobile_tuple: false,
         functions: Vec::new(),
         tuples: Vec::new(),
         next: ARGS as u16,
         fuel: 256,
         recursive: false,
     };
-    let callee = b.import(&vm.regs[vm.base])?;
+    let callee = b.import(Src::Local(0))?;
     for (i, arg) in vm.regs[vm.base + 1..].iter().enumerate() {
-        let param = if let Some(x) = Cell::input(arg) {
-            *b.plan.initial.get_mut(i)? = x;
+        let param = if Cell::input(arg).is_some() {
+            b.plan.bindings.push(Binding::Argument(i));
             Term::Value(Name(i as u16))
         } else {
-            b.import(arg)?
+            b.import(Src::Local(1 + i as u32))?
         };
         b.params.push(param);
     }
@@ -62,7 +68,7 @@ pub(super) fn compile<'a, const TRACE: bool>(
         b.next = next;
         b.children = children;
     }
-    b.recursive.then_some(b.plan)
+    (b.recursive && !(b.mobile_tuple && b.plan.handler.is_some())).then_some(b.plan)
 }
 
 fn eligible(f: &Function) -> bool {
@@ -75,7 +81,9 @@ struct Builder<'a, 'p, const TRACE: bool> {
     tree: usize,
     children: u128,
     params: Terms,
-    plan: Plan<'a>,
+    plan: Template,
+    fixed: u16,
+    mobile_tuple: bool,
     functions: Vec<Callable>,
     tuples: Vec<Terms>,
     next: u16,
@@ -144,23 +152,6 @@ impl Frame {
 }
 
 impl<'a, const TRACE: bool> Builder<'a, '_, TRACE> {
-    // All captures resolving to one live delimiter see the same current
-    // value, even when they came through different helper closures.
-    fn state(&mut self, frame: &Frame, src: Src) -> Option<usize> {
-        let Name(i) = self.read(frame, src)?.value()?;
-        let Cell::Data(V::Reference(id)) = self.plan.fixed[i.checked_sub(FIXED)? as usize] else {
-            return None;
-        };
-        let pos = self.vm.state_position(*id).ok()?;
-        let cells = &mut self.plan.cells;
-        if let Some(i) = cells.iter().position(|&(at, _)| at == pos) {
-            return Some(i);
-        }
-        let initial = Word::number(self.vm.regs[..self.vm.base].get(pos)?)?;
-        cells.push((pos, initial));
-        Some(cells.len() - 1)
-    }
-
     // Only specialize recursive calls on strict subvalues of the
     // scrutinee. In particular, retrying the same tree with a different
     // counter or a captured tree cannot keep this loop running.
@@ -200,11 +191,10 @@ impl<'a, const TRACE: bool> Builder<'a, '_, TRACE> {
                 self.functions[n].up.get(i as usize).copied()
             }
             Src::Function(id) => Some(Term::Code(id)),
-            Src::Small(n) => self.fixed(Cell::Scalar(Word::Int(n as i64))),
-            Src::Unit => self.fixed(Cell::EMPTY),
-            Src::Bit(b) => self.fixed(Cell::Scalar(Word::Bit(b))),
-            Src::Global(i) => self.import(self.vm.globals.get(i as usize)?.as_ref()?),
-            Src::Const(i) => self.import(self.vm.constants.get(i as usize)?),
+            Src::Small(n) => self.literal(Word::Int(n as i64)),
+            Src::Unit => self.literal(Word::Unit),
+            Src::Bit(b) => self.literal(Word::Bit(b)),
+            Src::Global(_) | Src::Const(_) => self.import(x),
             _ => None,
         }
     }
@@ -296,6 +286,14 @@ impl<'a, const TRACE: bool> Builder<'a, '_, TRACE> {
                     let fields = self.args(frame, args)?;
                     frame.put(dst, Term::Tuple(self.tuples.len()))?;
                     self.tuples.push(fields);
+                    continue;
+                }
+                Send(dst, key, payload) => {
+                    let payload = self.read(frame, payload)?.value()?;
+                    let dst = self.bind(frame, dst)?;
+                    if self.send(key, payload, dst)? {
+                        return Some(());
+                    }
                     continue;
                 }
                 Load(dst, x) => {

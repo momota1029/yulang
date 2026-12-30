@@ -8,12 +8,19 @@ struct Resume {
     remaining: usize,
 }
 
-impl Plan<'_> {
+impl Template {
     // RecursiveFrames.stack and dispatch_exact. A miss discards this
     // entire private execution; the caller still owns the original entry.
-    pub(super) fn run(mut self, p: &Program, mut remaining: usize) -> Option<(V, Cells)> {
+    pub(super) fn run(
+        &self,
+        p: &Program,
+        mut remaining: usize,
+        mut inputs: Inputs<'_>,
+    ) -> Option<Completed> {
+        let mut requests = 0;
+        let mut state = inputs.state;
         let mut values = vec![Cell::EMPTY; self.width];
-        values[..ARGS].copy_from_slice(&self.initial);
+        values[..ARGS].copy_from_slice(&inputs.initial);
         let mut returns = SmallVec::<[Resume; 16]>::new();
         let mut pc = 0;
         let mut base = 0;
@@ -24,7 +31,7 @@ impl Plan<'_> {
                 if i < FIXED {
                     values[base + i as usize]
                 } else {
-                    self.fixed[(i - FIXED) as usize]
+                    inputs.fixed[(i - FIXED) as usize]
                 }
             };
             let (dst, value) = match op {
@@ -84,10 +91,10 @@ impl Plan<'_> {
                     };
                     (dst, Cell::Scalar(Word::Int(div.checked(x, y)?)))
                 }
-                Step::Load(i, dst) => (dst, Cell::Scalar(self.cells[i].1)),
+                Step::Load(i, dst) => (dst, Cell::Scalar(inputs.cells[inputs.aliases[i]].1)),
                 Step::Store(i, x) => {
                     let next = read(x).number()?;
-                    let old = &mut self.cells[i].1;
+                    let old = &mut inputs.cells[inputs.aliases[i]].1;
                     // A representation change needs Machine::store's widening.
                     if !matches!(
                         (*old, next),
@@ -98,6 +105,45 @@ impl Plan<'_> {
                         return None;
                     }
                     *old = next;
+                    continue;
+                }
+                Step::Request(payload, dst) => {
+                    let Word::Int(_) = read(payload).number()? else {
+                        return None;
+                    };
+                    (dst, Cell::Scalar(Word::Int(state)))
+                }
+                Step::Resume { reply, next, dst } => {
+                    let value = read(reply).number()?;
+                    let Word::Int(n) = read(next).number()? else {
+                        return None;
+                    };
+                    state = n;
+                    requests += 1;
+                    (dst, Cell::Scalar(value))
+                }
+                Step::Stop(answer) => {
+                    let exit = Exit::Stop(read(answer).number()?.expand());
+                    return Some(Completed {
+                        exit,
+                        cells: inputs.cells,
+                        requests,
+                        state,
+                    });
+                }
+                Step::Abort(payload) => {
+                    let Word::Int(x) = read(payload).number()? else {
+                        return None;
+                    };
+                    return Some(Completed {
+                        exit: Exit::Abort(V::Small(x)),
+                        cells: inputs.cells,
+                        requests,
+                        state,
+                    });
+                }
+                Step::Jump(to) => {
+                    pc = to;
                     continue;
                 }
                 Step::Not(x, dst) => {
@@ -132,7 +178,12 @@ impl Plan<'_> {
                 Step::Return(x) => {
                     let result = read(x);
                     let Some(resume) = returns.pop() else {
-                        return Some((result.number()?.expand(), self.cells));
+                        return Some(Completed {
+                            exit: Exit::Return(result.number()?.expand()),
+                            cells: inputs.cells,
+                            requests,
+                            state,
+                        });
                     };
                     pc = resume.pc;
                     remaining = resume.remaining;

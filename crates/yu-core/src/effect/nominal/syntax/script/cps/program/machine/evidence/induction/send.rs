@@ -269,6 +269,7 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
         resumed: usize,
         installs: usize,
         answer: V,
+        publish: impl FnOnce(&mut Self),
     ) -> Run<bool> {
         let Some(mut target) = self.send_target(key, true) else {
             return Ok(false);
@@ -282,6 +283,7 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
         }
         // Publication has started. Any VM error from here must propagate,
         // never restart the loop with a partially unwound handler.
+        publish(self);
         while self.marks.len() > target.mark {
             self.pop().ok_or(Invalid)?;
         }
