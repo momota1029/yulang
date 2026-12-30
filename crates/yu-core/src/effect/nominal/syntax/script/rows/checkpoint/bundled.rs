@@ -4,6 +4,9 @@ use super::*;
 use crate::effect::nominal::syntax::{modules::Link, surface::Surface};
 use std::cell::RefCell;
 
+#[cfg(not(target_family = "wasm"))]
+mod image;
+
 // Rowan cursors and plans are thread-local. Bound retention to the last
 // successful environment, even when a host opens many unrelated files.
 thread_local! {
@@ -17,7 +20,7 @@ struct Context {
     local: Vec<&'static str>,
     libraries: std::collections::BTreeSet<&'static str>,
     render: Option<(&'static str, &'static str)>,
-    features: [bool; 17],
+    features: [bool; 16],
     manuscript: bool,
     waits: bool,
 }
@@ -88,8 +91,8 @@ impl ProgramPass {
                 libraries: link.libraries.clone(),
                 render: d.lib.render_site,
                 features: [
-                    sites.control_names,
-                    sites.case_blocks,
+                    d.may_use_any,
+                    // case_blocks is read only by entry_warnings after this pass.
                     sites.needs_pattern_checks,
                     sites.parser_actions,
                     *flow,
@@ -140,34 +143,25 @@ impl ProgramPass {
         self.key.waits = waits.is_some();
         let installed = LAST.with_borrow(|slot| {
             let (key, saved) = slot.as_ref()?;
-            if *key != self.key || !saved.matches(&programs) {
+            if *key != self.key {
                 return None;
             }
-            // Some calls (e.g. any in the typesetter) target a prelude
-            // scheme. Require that exact allocation in this driver.
-            let prelude: Vec<_> = d
-                .globals
-                .names
-                .values()
-                .filter_map(Data::row_definition)
-                .filter_map(|f| f.inferred.get())
-                .collect();
-            let schemes = saved
-                .headers
-                .iter()
-                .filter_map(|h| h.scheme.as_ref())
-                .chain(local_schemes(&saved.plans))
-                .chain(prelude);
-            if !graph::representations::closed_calls(schemes, &saved.plans) {
-                return None;
-            }
-            saved.install(&programs, waits.as_deref_mut());
-            d.decisions.copy_sites(&saved.plans, |_| true);
+            saved.restore(d, &programs, waits.as_deref_mut())?;
             #[cfg(test)]
             tests::restored(&saved.headers);
             Some(())
         });
         if installed.is_some() {
+            return d.infer_linked_rows(&entry, waits);
+        }
+
+        #[cfg(not(target_family = "wasm"))]
+        if let Some(saved) = image::read(&self.key, d)
+            && saved.restore(d, &programs, waits.as_deref_mut()).is_some()
+        {
+            #[cfg(test)]
+            image::restored(&saved.headers);
+            self.checked = Some(saved);
             return d.infer_linked_rows(&entry, waits);
         }
 
@@ -191,6 +185,40 @@ impl ProgramPass {
         {
             LAST.replace(Some((key, saved)));
         }
+    }
+}
+
+impl Published {
+    fn restore(
+        &self,
+        d: &mut Driver<'_>,
+        programs: &[Rc<Definition>],
+        waits: Option<&mut LinkedWaits>,
+    ) -> Option<()> {
+        if !self.matches(programs) {
+            return None;
+        }
+        // Some calls (e.g. any in the typesetter) target a prelude
+        // scheme. Require that exact allocation in this driver.
+        let prelude: Vec<_> = d
+            .globals
+            .names
+            .values()
+            .filter_map(Data::row_definition)
+            .filter_map(|f| f.inferred.get())
+            .collect();
+        let schemes = self
+            .headers
+            .iter()
+            .filter_map(|h| h.scheme.as_ref())
+            .chain(local_schemes(&self.plans))
+            .chain(prelude);
+        if !graph::representations::closed_calls(schemes, &self.plans) {
+            return None;
+        }
+        self.install(programs, waits);
+        d.decisions.copy_sites(&self.plans, |_| true);
+        Some(())
     }
 }
 

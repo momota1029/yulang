@@ -125,6 +125,10 @@ impl Graph {
 }
 
 #[derive(Debug)]
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 struct Request {
     source: Id,
     field: Option<Site>,
@@ -133,6 +137,10 @@ struct Request {
 }
 
 #[derive(Debug)]
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(super) struct Requests {
     slots: Box<[Request]>,
     pub(super) calls: HashMap<Site, Id>,
@@ -195,6 +203,10 @@ pub(super) fn requests(g: &Graph, sites: &[(Occurrence, Node)]) -> Option<Box<Re
 }
 
 #[derive(Debug, Default)]
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 struct Routes {
     fields: HashMap<Site, usize>,
     arguments: HashMap<Site, usize>,
@@ -202,6 +214,10 @@ struct Routes {
 }
 
 #[derive(Debug)]
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(super) struct Shared {
     routes: Arc<Routes>,
     sources: Box<[Vec<Id>]>,

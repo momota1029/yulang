@@ -5,6 +5,10 @@ use super::*;
 
 // Index zero is the result. Each entry refers to an earlier entry,
 // so traversing or dropping a long chain does not recurse.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(in super::super) struct Chain {
     head: Id,

@@ -11,6 +11,10 @@ pub(super) struct Plan {
 }
 
 /// Store positions rather than source nodes in the inferred receiver.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in super::super) enum FoldType {
     Column(Column),

@@ -3,6 +3,10 @@
 //! checking the dependent bodies. The method key never selects a field.
 use super::*;
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) struct Projection {
     pub parent: String,

@@ -15,6 +15,10 @@ enum Read<'a, 'd> {
     Demand,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 pub(in super::super) struct Header {
     pub inputs: Vec<Option<Term>>,

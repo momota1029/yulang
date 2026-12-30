@@ -56,7 +56,7 @@ fn statistical_functions_recheck_the_client_and_keep_the_last_good_prefix() {
     assert!(LAST.with_borrow(Option::is_none));
 }
 
-fn paper(number: usize) -> Arc<str> {
+pub(super) fn paper(number: usize) -> Arc<str> {
     format!(
         r#"use std::mark::format::*
 use std::mark::typeset::*

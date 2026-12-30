@@ -146,12 +146,13 @@ jobs:
       - name: Build Yuami, editor servers, app host and typesetter
         shell: bash
         env:
+          YUAMI_STANDARD_HEADERS: ${{ runner.temp }}/standard.headers
+          CARGO_BUILD_TARGET: ${{ matrix.target }}
           YUMARK_WEB_RUNTIME: ${{ github.workspace }}/runtime/yumark_web.wasm
           YUMARK_PAPER_RUNTIME: ${{ github.workspace }}/runtime/yumark_paper.wasm
         run: |
-          cargo build --release --locked -p yu-core -p yulang-lsp -p yulang-dap -p yumark-app \
-            --features yu-core/syntax,yu-core/pdf --bin yuami --bin yuami-lsp --bin yuami-dap \
-            --bin yumark-app --example math_pdf --target "${{ matrix.target }}"
+          bash scripts/release/build-checked.sh -p yulang-lsp -p yulang-dap -p yumark-app \
+            --bin yuami-lsp --bin yuami-dap --bin yumark-app --example math_pdf
 
       - uses: actions/download-artifact@v8
         with:
@@ -161,6 +162,7 @@ jobs:
         shell: bash
         env:
           CARGO_BUILD_TARGET: ${{ matrix.target }}
+          YUAMI_STANDARD_HEADERS: ${{ runner.temp }}/standard.headers
           YUMARK_BUNDLE_NATIVE_FONTS: "1"
           YUMARK_EDITOR_WASM: ${{ github.workspace }}/editor
           YUMARK_FONTS: ${{ github.workspace }}/preview-fonts

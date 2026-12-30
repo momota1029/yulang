@@ -565,7 +565,11 @@ impl<'link> Driver<'link> {
         // Local methods can call these functions and vice versa. The
         // receiver decides the method edge during the ordinary SCC solve.
         let mut methods: Vec<_> = self.open_methods().cloned().collect();
-        methods.sort_by_key(|f| f.body.text_range().start());
+        // Offsets are relative to one source. Methods in different
+        // modules can have exactly the same offset. Break those ties
+        // by the declaring slot, never by the method table's hash seed:
+        // saved wait edges use the order of this entire group.
+        methods.sort_by_key(|f| (f.body.text_range().start(), f.position));
         open.extend(methods);
         self.infer_impl_premises()?;
         let linked_waits = linked_waits.filter(|_| has_initializers);

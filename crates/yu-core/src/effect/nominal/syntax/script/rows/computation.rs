@@ -3,12 +3,20 @@
 //! including itself. Replaying a plan does not enumerate paths.
 use super::*;
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct GraphPlan {
     // Node 0 is the input and node 1 the output.
     pub nodes: Vec<(Vec<Id>, Transfer)>,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Transfer {
     Copy,
@@ -21,6 +29,10 @@ mod chains;
 pub(super) mod observations;
 pub(super) use chains::{ChainBuilder, OpenChains};
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Plan {
     Graph(GraphPlan),

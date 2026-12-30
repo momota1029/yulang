@@ -2,6 +2,10 @@
 //! in a shared demand. The original argument slots stay unchanged.
 use super::*;
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug, Clone, Copy)]
 pub(in super::super) enum Site {
     Operation(u32),
@@ -49,6 +53,10 @@ pub(in super::super) struct Selection {
 pub(in super::super) type Plan = Arc<[Demand]>;
 
 #[derive(Clone, Debug)]
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(in super::super) enum Operand {
     Argument(usize, Arc<str>),
     Capture(Arc<str>),
@@ -56,6 +64,10 @@ pub(in super::super) enum Operand {
 }
 
 #[derive(Debug)]
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(in super::super) struct Demand {
     pub inputs: Vec<Operand>,
     direct: bool,

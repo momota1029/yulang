@@ -3,6 +3,10 @@
 //! its parent. Only finished evidence may supply a value or row.
 use super::*;
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) enum Output {
     // The whole input, with all its parameters, as a member result.
@@ -13,6 +17,10 @@ pub(in super::super) enum Output {
     Child(usize),
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) enum Row {
     Fixed(Arc<[rows::Operation]>),
@@ -50,6 +58,10 @@ pub(in super::super) enum Found<'a, T> {
 
 // A declaration names a column by position. After substitution the
 // lookup is keyed by a concrete atom or by an open method's rigid port.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) enum InputKey {
     Unary,
