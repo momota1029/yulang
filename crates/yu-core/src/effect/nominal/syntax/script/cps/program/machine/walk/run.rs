@@ -133,6 +133,8 @@ impl Template {
                 }
                 Step::Stop(answer) => {
                     let exit = Exit::Stop(read(answer).number()?.expand());
+                    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+                    self.record_portable(_steps, values.len());
                     return Some(Completed {
                         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
                         steps: _steps,
@@ -146,6 +148,8 @@ impl Template {
                     let Word::Int(x) = read(payload).number()? else {
                         return None;
                     };
+                    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+                    self.record_portable(_steps, values.len());
                     return Some(Completed {
                         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
                         steps: _steps,
@@ -191,10 +195,13 @@ impl Template {
                 Step::Return(x) => {
                     let result = read(x);
                     let Some(resume) = returns.pop() else {
+                        let exit = Exit::Return(result.number()?.expand());
+                        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+                        self.record_portable(_steps, values.len());
                         return Some(Completed {
                             #[cfg(all(feature = "jit", target_pointer_width = "64"))]
                             steps: _steps,
-                            exit: Exit::Return(result.number()?.expand()),
+                            exit,
                             cells: inputs.cells,
                             requests,
                             state,

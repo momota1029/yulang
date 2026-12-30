@@ -137,3 +137,35 @@ say: (0..<7).fold 0: \s i -> s + run t i"#
     ));
     assert_eq!((r.calls, r.misses), (7, 0));
 }
+
+#[test]
+fn only_walks_that_fit_can_trigger_compilation() {
+    let prelude = Prelude::standard().unwrap();
+    for n in [31, 32, 127] {
+        let src = format!(
+            r#"{TREE}my add z v = z+v
+my lhs = (1..{n}).fold tree::leaf: \a v -> tree::node(a, v, tree::leaf)
+say: walk lhs 0 add"#
+        );
+        let p = prelude.compile_cps_program_at(src.into(), None).unwrap();
+        let reference = format!("{}\n", n * (n + 1) / 2).into_bytes();
+        let mut steps = 0;
+        let mut builds = 0;
+        let mut calls = 0;
+        for _ in 0..512 {
+            let (text, report) = p.evaluate_ssa(65536).unwrap();
+            assert_eq!(text, reference);
+            let r = report.walk_native;
+            steps += r.interpreted;
+            builds += r.builds;
+            calls += r.calls;
+            assert_eq!(r.misses, 0, "left branches: {n}");
+            if calls > 0 {
+                break;
+            }
+        }
+        assert!(steps >= 1 << 16);
+        let fits = usize::from(n == 31);
+        assert_eq!((builds, calls), (fits, fits), "left branches: {n}");
+    }
+}

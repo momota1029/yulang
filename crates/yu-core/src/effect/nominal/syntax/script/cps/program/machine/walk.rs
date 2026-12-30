@@ -29,7 +29,6 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 native::attempt(&plan, self.p, remaining, &inputs, &mut counts).or_else(|| {
                     let done = plan.run(self.p, remaining, inputs)?;
                     counts.interpreted = counts.interpreted.saturating_add(done.steps);
-                    plan.heat.record(done.steps);
                     Some(done)
                 });
             self.report.walk_native = counts;

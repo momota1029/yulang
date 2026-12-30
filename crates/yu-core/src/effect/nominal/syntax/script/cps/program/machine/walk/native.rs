@@ -38,6 +38,18 @@ struct Pair {
 // Credit only completed portable walks. A single short walk must
 // never pay for code generation. Failed builds also spend the credit.
 const THRESHOLD: usize = 1 << 16;
+const FRAME_LIMIT: usize = 32;
+
+impl Template {
+    pub(super) fn record_portable(&self, steps: usize, slots: usize) {
+        // The interpreter grows its window array but never shrinks it.
+        // Its final length gives the peak without inspecting the tree
+        // or adding a check to every descent.
+        if slots <= self.width * FRAME_LIMIT {
+            self.heat.record(steps);
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Heat(AtomicUsize);
@@ -108,7 +120,7 @@ fn kernel(t: &Arc<Template>, fixed: usize, report: &mut WalkNative) -> Option<Rc
             }
         )
     });
-    let frames = if nested { 32 } else { 1 };
+    let frames = if nested { FRAME_LIMIT } else { 1 };
     let k = Rc::new(Kernel {
         owner: Arc::downgrade(t),
         function,
