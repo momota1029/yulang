@@ -1994,7 +1994,28 @@ fn ordinary_unit_role_formals_preserve_the_call_and_effect_order() {
     let src = include_str!("fixtures/ordinary-unit-role-argument.yu");
     let out = cli(&["run", "-e", src]);
     assert!(out.status.success(), "{out:?}");
-    assert_eq!(out.stdout, b"6\n5\n7\n8\n10\n10\n12\n11\n12\n");
+    assert_eq!(
+        out.stdout,
+        b"6\n5\n7\n8\n10\n10\n12\n11\n12\n20\n21\n7\n10\n8\n12\n"
+    );
+    for (prefix, domain, formal, actual) in [
+        ("", "int", "true", "3"),
+        ("", "bool", "(false)", "true"),
+        ("enum color=red|blue\nuse color::*\n", "int", "(red)", "3"),
+    ] {
+        let source = format!(
+            "{prefix}role Read 'r:\n    our r.peek: {domain} -> int\nimpl Read int:\n    our r.peek {formal} = r\nsay: (7).peek({actual})"
+        );
+        let out = cli(&["run", "-e", &source]);
+        assert!(
+            !out.status.success() && out.stdout.is_empty(),
+            "{source}: {out:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("Unsupported(IdentifierPattern)"),
+            "{source}: {out:?}"
+        );
+    }
     let bad = src.replace("our r.peek: () -> int", "our r.peek: int -> int");
     let out = cli(&["run", "-e", &bad]);
     assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");

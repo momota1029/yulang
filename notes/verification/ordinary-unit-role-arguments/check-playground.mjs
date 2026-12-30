@@ -9,7 +9,7 @@ const wasm = resolve(root, 'web/playground/src/wasm');
 const api = await import(pathToFileURL(wasm + '/yu_playground.js'));
 api.initSync({ module: readFileSync(wasm + '/yu_playground_bg.wasm') });
 const src = readFileSync(resolve(root, 'crates/yu-core/tests/fixtures/ordinary-unit-role-argument.yu'), 'utf8');
-const stdout = '6\n5\n7\n8\n10\n10\n12\n11\n12\n';
+const stdout = '6\n5\n7\n8\n10\n10\n12\n11\n12\n20\n21\n7\n10\n8\n12\n';
 const fresh = source => {
   const p = new api.Playground();
   try { return JSON.parse(p.run(source)); } finally { p.free(); }
@@ -55,6 +55,37 @@ try {
     const r = fresh(source);
     assert.equal(r.error?.message, cause, name + ': ' + JSON.stringify(r));
     assert.equal(r.stdout, '', name);
+  }
+  const grouped = "role Read 'r:\n    our r.peek: int -> int\nimpl Read int:\n    our r.peek FORMAL = r + u\nsay: (7).peek(3)";
+  for (const formal of ['u', '(u)', '((u))']) {
+    const r = fresh(grouped.replace('FORMAL', formal));
+    assert.equal(r.error, null, JSON.stringify(r));
+    assert.equal(r.stdout, '10\n');
+  }
+  for (const formal of ['(u,)', '(u as v)', '(u: bool)', '(r)']) {
+    const r = fresh(grouped.replace('FORMAL', formal).replace('r + u', 'r'));
+    assert.equal(r.error?.message, 'Unsupported(Pattern)', formal + ': ' + JSON.stringify(r));
+    assert.equal(r.stdout, '', formal);
+  }
+  for (const [domain, actual] of [['int', '3'], ['bool', 'false']]) {
+    for (const formal of ['true', 'false', '(true)', '((false))']) {
+      const source = grouped.replace('int -> int', domain + ' -> int')
+        .replace('FORMAL', formal).replace('r + u', 'r').replace('peek(3)', 'peek(' + actual + ')');
+      const r = fresh(source);
+      assert.equal(r.error?.message, 'Unsupported(IdentifierPattern)', JSON.stringify(r));
+      assert.equal(r.stdout, '');
+    }
+  }
+  for (const formal of ['red', '(red)']) {
+    const source = 'enum color=red|blue\nuse color::*\n' + grouped.replace('FORMAL', formal).replace('r + u', 'r');
+    const r = fresh(source);
+    assert.equal(r.error?.message, 'Unsupported(IdentifierPattern)', JSON.stringify(r));
+    assert.equal(r.stdout, '');
+  }
+  for (const prefix of ['enum color=red|blue', 'enum color:\n    red int\n    blue\nuse color::*']) {
+    const r = fresh(prefix + '\n' + grouped.replace('FORMAL', '(red)').replace('r + u', 'r + red'));
+    assert.equal(r.error, null, JSON.stringify(r));
+    assert.equal(r.stdout, '10\n');
   }
   console.log('ordinary Unit role arguments: fixture, precise failures, and incremental edits passed');
 } finally { p.free(); }

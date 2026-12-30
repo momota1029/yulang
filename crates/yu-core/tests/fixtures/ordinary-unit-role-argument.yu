@@ -27,3 +27,11 @@ say: call()
 say: (8).alias_peek()
 say: (9).group_peek()
 say: ({say 10; 11}).echo({say 12; ()})
+
+role Combine 'r:
+    our r.combine: int -> [out] int
+impl Combine int:
+    our r.combine ((u)) = {say r; r+u}
+
+say: ({say 20; 7}).combine({say 21; 3})
+say: (8).combine 4

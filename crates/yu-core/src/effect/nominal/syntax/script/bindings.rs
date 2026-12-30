@@ -792,8 +792,17 @@ impl Driver<'_> {
                     K::BindingStatement => self.method(&item, name, position)?,
                     K::ImplDeclaration => {
                         let index = self.attached.fold_bodies.len();
-                        self.attached
-                            .attach(name, &shape, &item, &self.effects.catalog)?;
+                        self.attached.attach(
+                            name,
+                            &shape,
+                            &item,
+                            &self.effects.catalog,
+                            &|binder| {
+                                self.bundled
+                                    .types_at(binder, &self.types, &self.lib.exports)
+                                    .argument_name(binder)
+                            },
+                        )?;
                         self.install_fold(index, position)?;
                     }
                     _ => return Err(unsupported(&item)),

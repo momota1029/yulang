@@ -1367,12 +1367,20 @@ impl Prelude {
             }
             let index = d.attached.fold_bodies.len();
             d.attached
-                .implement(&d.shapes, &item, &d.effects.catalog)
+                .implement(&d.shapes, &item, &d.effects.catalog, &|binder| {
+                    d.bundled
+                        .types_at(binder, &d.types, &d.lib.exports)
+                        .argument_name(binder)
+                })
                 .map_err(|e| d.locate(&item, e))?;
             d.install_fold(index, None)?;
         }
         d.attached
-            .finish_projections(&d.shapes, &d.effects.catalog)?;
+            .finish_projections(&d.shapes, &d.effects.catalog, &|binder| {
+                d.bundled
+                    .types_at(binder, &d.types, &d.lib.exports)
+                    .argument_name(binder)
+            })?;
         d.attached.index_receivers();
         d.attached.index_outputs();
         defaults.install(&mut d)?;
