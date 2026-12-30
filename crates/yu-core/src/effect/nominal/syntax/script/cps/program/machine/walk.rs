@@ -11,11 +11,12 @@ mod run;
 mod tests;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
-    pub(super) fn walk(&mut self, id: u32) -> Option<V> {
-        if self.calls.last()?.root != id {
+    pub(super) fn walk(&mut self, id: u32, local: u32) -> Option<V> {
+        let tree = local.checked_sub(1)? as usize;
+        if self.calls.last()?.root != id || !nested(self.regs.get(self.base + local as usize)?) {
             return None;
         }
-        let plan = lower::compile(self, id)?;
+        let plan = lower::compile(self, id, tree)?;
         let (value, cells) = plan.run(self.p, self.depth.checked_sub(self.used)?)?;
         // No more fallible work. The positions are distinct outer cells;
         // unwinding the real frame cannot invalidate any of them.
@@ -31,6 +32,27 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
         }
         Some(value)
+    }
+}
+
+// Resolving a callback and both branches costs more than a terminal
+// case or a single link. Look only one level into a plain payload.
+// A tuple inside another tuple may still hide a recursive child.
+fn nested(root: &V) -> bool {
+    fn candidate(x: &V) -> bool {
+        match x {
+            V::Variant(pair, false) => matches!(pair.1, Some(V::Tuple(..) | V::Variant(..))),
+            V::Tuple(..) => true,
+            _ => false,
+        }
+    }
+    let V::Variant(pair, false) = root else {
+        return false;
+    };
+    match &pair.1 {
+        Some(V::Tuple(fields, false)) => fields.iter().take(16).any(candidate),
+        Some(payload) => candidate(payload),
+        None => false,
     }
 }
 

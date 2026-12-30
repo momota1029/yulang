@@ -177,3 +177,13 @@ fn deeply_nested_owned_links_are_released_without_the_host_stack() {
     discard(copy);
     assert_eq!(std::sync::Arc::strong_count(&tag), 1);
 }
+
+#[test]
+fn terminal_cases_and_single_links_skip_specialization() {
+    check(
+        &format!(
+            "{TREE}my push z v = z*10+v\nsay: walk tree::leaf 0 push\nsay: walk (tip 7) 0 push"
+        ),
+        0,
+    );
+}

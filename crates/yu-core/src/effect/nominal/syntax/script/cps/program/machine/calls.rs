@@ -550,11 +550,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             if !TRACE
                 && mode.edge == Edge::Ordinary
                 && caller != Some(id)
-                && matches!(
-                    self.p.code.get(self.pc),
-                    Some(Instr::Case(Src::Local(_), ..))
-                )
-                && let Some(answer) = self.walk(id)
+                && let Some(Instr::Case(Src::Local(i), ..)) = self.p.code.get(self.pc)
+                && let Some(answer) = self.walk(id, *i)
             {
                 #[cfg(test)]
                 {

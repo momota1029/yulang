@@ -8,16 +8,10 @@ mod calls;
 pub(super) fn compile<'a, const TRACE: bool>(
     vm: &'a Machine<'_, TRACE>,
     id: u32,
+    tree: usize,
 ) -> Option<Plan<'a>> {
     let f = &vm.p.functions[id as usize];
-    if !eligible(f) || !(1..=ARGS).contains(&f.arity) {
-        return None;
-    }
-    let Instr::Case(Src::Local(i), ..) = vm.p.code[f.pc] else {
-        return None;
-    };
-    let tree = i.checked_sub(1)? as usize;
-    if tree >= f.arity || !matches!(vm.regs.get(vm.base + i as usize)?, V::Variant(_, false)) {
+    if tree >= f.arity || f.arity > ARGS || !eligible(f) {
         return None;
     }
     let mut b = Builder {
