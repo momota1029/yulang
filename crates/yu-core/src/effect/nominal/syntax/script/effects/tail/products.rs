@@ -274,8 +274,8 @@ impl Driver<'_> {
                 rows::AnyPosition::Item,
                 site,
             )?
-        } else if let Some(value) = self.result_staging(f, local) {
-            value
+        } else if let Some(value) = self.result_staging(f, local, site) {
+            value?
         } else {
             return Ok(None);
         };
@@ -287,14 +287,39 @@ impl Driver<'_> {
         }))
     }
 
+    // MutualReturns.productive. A back edge can reach a forwarding
+    // definition before its first concrete return has been visited. Only
+    // a call that needs a return port requires this second layout query.
+    pub(super) fn forwarded_result(
+        &mut self,
+        index: usize,
+        f: &Definition,
+        site: &Node,
+    ) -> Check<Option<Return>> {
+        if let Some(row) = self.recursive_row(f, &self.effects.tails[index].initial) {
+            let staging = self.item_slots(&row, site)?;
+            return Ok(Some(Return::Product {
+                recipe: Rc::from([self.recipe(staging.clone(), site)?]),
+                staging,
+                packet: true,
+            }));
+        }
+        self.sum_result(index, f, site)
+    }
+
     // RecursiveColumns.run_eq. Every Invoke needs the return lanes
     // before the first concatenation in the body, even for [].
-    fn result_staging(&mut self, f: &Definition, local: &mut Env) -> Option<Data> {
+    fn result_staging(
+        &mut self,
+        f: &Definition,
+        local: &mut Env,
+        site: &Node,
+    ) -> Option<Check<Data>> {
         let seed = f.inferred.get()?.result_input(f);
         if let Some(name) = &seed {
             match local.get(name)? {
-                Data::Tuple(t) if t.is_empty() => return Some(Data::unit()),
-                Data::Columns(cols) => return Some(self.empty_columns(cols.shape.clone())),
+                Data::Tuple(t) if t.is_empty() => return Some(Ok(Data::unit())),
+                Data::Columns(cols) => return Some(Ok(self.empty_columns(cols.shape.clone()))),
                 Data::Sequence(i) if self.general_empty(*i) => (),
                 _ => return None,
             }
@@ -303,10 +328,17 @@ impl Driver<'_> {
         if shape == lists::RowShape::Leaf {
             return None;
         }
+        if !self.column_layout(&shape) {
+            return Some(self.boxed_list_cell(
+                &Data::List(lists::Items::accumulator()),
+                rows::AnyPosition::Alternatives(None),
+                site,
+            ));
+        }
         if let Some(name) = seed {
             *local.names.get_mut(&name)? = self.empty_columns(shape.clone());
         }
-        Some(self.empty_columns(shape))
+        Some(Ok(self.empty_columns(shape)))
     }
 
     pub(in super::super::super) fn recursive_product(

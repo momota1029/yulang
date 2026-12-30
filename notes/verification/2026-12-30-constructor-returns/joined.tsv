@@ -1,0 +1,88 @@
+case	checked	grouped	certified	streamed	native	result
+after-exit	-	-	-	-	-	Abort("index 521 out of bounds for length 521")
+anonymous-adjacent	520	520	0	0	0	"520\n"
+anonymous-back	521	521	0	0	0	"-131813\n"
+anonymous-early	481	481	0	481	0	"481\n"
+anonymous-firstbad	-	-	-	-	-	Abort("index -1 out of bounds for length 521")
+anonymous-fold-adjacent	0	520	0	0	0	"520\n"
+anonymous-fold-back	0	521	0	0	0	"-131813\n"
+anonymous-fold-early	0	521	0	0	0	"135981\n"
+anonymous-fold-firstbad	-	-	-	-	-	Abort("index -1 out of bounds for length 521")
+anonymous-fold-front	0	521	0	0	0	"135981\n"
+anonymous-fold-guard	0	0	0	0	0	"135981\n"
+anonymous-fold-huge	-	-	-	-	-	Abort("index 9223372036854775807 out of bounds for length 521")
+anonymous-fold-lastbad	-	-	-	-	-	Abort("index 521 out of bounds for length 521")
+anonymous-fold-repeated	0	521	0	0	0	"271962\n"
+anonymous-fold-reversebad	-	-	-	-	-	Abort("index -1 out of bounds for length 521")
+anonymous-fold-separate	0	521	0	0	0	"140149\n"
+anonymous-front	521	521	0	0	0	"135981\n"
+anonymous-guard	0	0	0	0	0	"135981\n"
+anonymous-huge	-	-	-	-	-	Abort("index 9223372036854775807 out of bounds for length 521")
+anonymous-lastbad	-	-	-	-	-	Abort("index 521 out of bounds for length 521")
+anonymous-repeated	521	521	0	0	0	"271962\n"
+anonymous-reversebad	-	-	-	-	-	Abort("index -1 out of bounds for length 521")
+anonymous-separate	521	521	0	0	0	"140149\n"
+before-exit	0	0	0	0	0	"480\n"
+bool	378	378	0	0	0	"378\n"
+duplicates	521	1025	0	0	0	"135540\n"
+float	521	521	0	521	0	"33865.0\n"
+huge-value	0	0	0	0	0	"9223372036854910789\n"
+named-adjacent	520	520	0	0	0	"520\n"
+named-back	521	521	0	0	0	"-131813\n"
+named-early	481	481	0	481	0	"481\n"
+named-firstbad	-	-	-	-	-	Abort("index -1 out of bounds for length 521")
+named-fold-adjacent	0	520	0	0	0	"520\n"
+named-fold-back	0	521	0	0	0	"-131813\n"
+named-fold-early	0	521	0	0	0	"135981\n"
+named-fold-firstbad	-	-	-	-	-	Abort("index -1 out of bounds for length 521")
+named-fold-front	0	521	0	0	0	"135981\n"
+named-fold-guard	0	0	0	0	0	"135981\n"
+named-fold-huge	-	-	-	-	-	Abort("index 9223372036854775807 out of bounds for length 521")
+named-fold-lastbad	-	-	-	-	-	Abort("index 521 out of bounds for length 521")
+named-fold-repeated	0	521	0	0	0	"271962\n"
+named-fold-reversebad	-	-	-	-	-	Abort("index -1 out of bounds for length 521")
+named-fold-separate	0	521	0	0	0	"140149\n"
+named-front	521	521	0	0	0	"135981\n"
+named-guard	0	0	0	0	0	"135981\n"
+named-huge	-	-	-	-	-	Abort("index 9223372036854775807 out of bounds for length 521")
+named-lastbad	-	-	-	-	-	Abort("index 521 out of bounds for length 521")
+named-repeated	521	521	0	0	0	"271962\n"
+named-reversebad	-	-	-	-	-	Abort("index -1 out of bounds for length 521")
+named-separate	521	521	0	0	0	"140149\n"
+rebound	1042	1042	0	0	0	"135981\n-132855\n"
+signs	0	0	0	0	0	"9223372036854643994\n"
+size-0	0	0	0	0	0	"-1\n"
+size-1	0	0	0	0	0	"0\n"
+size-17	0	0	0	0	0	"152\n"
+size-2	0	0	0	0	0	"2\n"
+size-255	0	0	0	0	0	"32639\n"
+size-256	256	256	0	0	0	"32895\n"
+size-257	257	257	0	0	0	"33152\n"
+size-4	0	0	0	0	0	"9\n"
+size-520	520	520	0	0	0	"135459\n"
+size-521	521	521	0	0	0	"135980\n"
+size-522	-	-	-	-	-	Abort("index 521 out of bounds for length 521")
+size-97	0	0	0	0	0	"4752\n"
+tuple-adjacent	520	520	0	0	0	"520\n"
+tuple-back	521	521	0	0	0	"-131813\n"
+tuple-early	481	481	0	481	0	"481\n"
+tuple-firstbad	-	-	-	-	-	Abort("index -1 out of bounds for length 521")
+tuple-fold-adjacent	0	520	0	0	0	"520\n"
+tuple-fold-back	0	521	0	0	0	"-131813\n"
+tuple-fold-early	0	521	0	0	0	"135981\n"
+tuple-fold-firstbad	-	-	-	-	-	Abort("index -1 out of bounds for length 521")
+tuple-fold-front	0	521	0	0	0	"135981\n"
+tuple-fold-guard	0	0	0	0	0	"135981\n"
+tuple-fold-huge	-	-	-	-	-	Abort("index 9223372036854775807 out of bounds for length 521")
+tuple-fold-lastbad	-	-	-	-	-	Abort("index 521 out of bounds for length 521")
+tuple-fold-repeated	0	521	0	0	0	"271962\n"
+tuple-fold-reversebad	-	-	-	-	-	Abort("index -1 out of bounds for length 521")
+tuple-fold-separate	0	521	0	0	0	"140149\n"
+tuple-front	521	521	0	0	0	"135981\n"
+tuple-guard	0	0	0	0	0	"135981\n"
+tuple-huge	-	-	-	-	-	Abort("index 9223372036854775807 out of bounds for length 521")
+tuple-lastbad	-	-	-	-	-	Abort("index 521 out of bounds for length 521")
+tuple-repeated	521	521	0	0	0	"271962\n"
+tuple-reversebad	-	-	-	-	-	Abort("index -1 out of bounds for length 521")
+tuple-separate	521	521	0	0	0	"140149\n"
+windows	519	519	0	0	0	"135978\n"

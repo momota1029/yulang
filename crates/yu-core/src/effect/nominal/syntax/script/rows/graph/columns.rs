@@ -182,6 +182,14 @@ impl ColumnPlan {
         (!open).then_some(shape)
     }
 
+    // Applied probes record one binding for each untyped scalar
+    // lane of the active call. Other unresolved origins stay open.
+    pub(in super::super) fn applied_row(&self) -> Option<RowShape> {
+        let mut open = false;
+        let row = self.resolve(None, &|_| Some(RowShape::Leaf), &|_| None, &mut open);
+        (!open).then_some(row)
+    }
+
     fn closed(&self) -> Option<RowShape> {
         let mut open = false;
         let shape = self.resolve(None, &|_| None, &|_| None, &mut open);
@@ -873,7 +881,33 @@ fn scalar_row(bound: Bound) -> Option<RowShape> {
 // Named functions and structured joins have the same solved type view.
 // Only a fully known type can supply a layout without an actual value.
 fn projected_row(d: &Driver<'_>, ty: &Ty, depth: usize, left: &mut usize) -> Option<RowShape> {
-    projected_value(d, ty, depth, left, &|_, _| None)
+    projected_value(d, ty, depth, left, None, &|_, _| None)
+}
+
+// Parameters of a projected nominal are ordered by its declaration,
+// independently of the order in which the fields were constructed.
+fn projected_fields(
+    name: &str,
+    layout: &crate::effect::nominal::syntax::script::attached::Layout,
+    mut argument: impl FnMut(usize) -> Option<RowShape>,
+) -> Option<RowShape> {
+    use crate::effect::nominal::syntax::script::attached::Column;
+    if layout.nested() || layout.recursive || layout.positional {
+        return None;
+    }
+    let fields = layout
+        .fields
+        .as_ref()?
+        .iter()
+        .map(|(key, column)| {
+            let row = match column {
+                Column::Parameter(i) => argument(*i)?,
+                Column::Fixed(_) => RowShape::Leaf,
+            };
+            Some((key.clone(), row))
+        })
+        .collect::<Option<_>>()?;
+    Some(RowShape::Record(Some(name.to_owned()), fields))
 }
 
 fn projected_value(
@@ -881,6 +915,7 @@ fn projected_value(
     ty: &Ty,
     depth: usize,
     left: &mut usize,
+    site: Option<&Node>,
     resolve: &dyn Fn(&[Id], Bound) -> Option<RowShape>,
 ) -> Option<RowShape> {
     if depth > 128 || *left == 0 {
@@ -888,22 +923,48 @@ fn projected_value(
     }
     *left -= 1;
     Some(match ty {
-        Ty::List(_, item, _, _) => {
-            RowShape::List(Rc::new(projected_value(d, item, depth + 1, left, resolve)?))
-        }
-        Ty::Enum(head, item) if head.is_option(d) => {
-            RowShape::Opt(Rc::new(projected_value(d, item, depth + 1, left, resolve)?))
-        }
-        Ty::Enum(head, _) => {
-            let Nominal::Opaque(name) = head.owner else {
-                return None;
-            };
-            opaque_shape(name)?
-        }
+        Ty::List(_, item, _, _) => RowShape::List(Rc::new(projected_value(
+            d,
+            item,
+            depth + 1,
+            left,
+            site,
+            resolve,
+        )?)),
+        Ty::Enum(head, item) if head.is_option(d) => RowShape::Opt(Rc::new(projected_value(
+            d,
+            item,
+            depth + 1,
+            left,
+            site,
+            resolve,
+        )?)),
+        Ty::Enum(head, payload) => match head.owner {
+            Nominal::Opaque(name) => opaque_shape(name)?,
+            Nominal::Projected(key) => {
+                let layout = d.attached.layouts.get(head.name.as_ref())?;
+                let site = site?;
+                if layout.id != key {
+                    return None;
+                }
+                if layout.arity == 0 {
+                    d.record_columns(&head.name, site, left)?
+                } else {
+                    let Ty::Product(args, _) = &**payload else {
+                        return None;
+                    };
+                    projected_fields(&head.name, layout, |i| {
+                        let arg = args.get(&product::Field::Index(i))?;
+                        projected_value(d, arg, depth + 1, left, Some(site), resolve)
+                    })?
+                }
+            }
+            _ => return None,
+        },
         Ty::Product(fields, layout) if product::tuple(fields) && !layout.open => {
             let rows = fields
                 .values()
-                .map(|ty| projected_value(d, ty, depth + 1, left, resolve))
+                .map(|ty| projected_value(d, ty, depth + 1, left, site, resolve))
                 .collect::<Option<_>>()?;
             RowShape::Tuple(rows)
         }
@@ -914,7 +975,7 @@ fn projected_value(
                     let product::Field::Name(name) = key else {
                         return None;
                     };
-                    let mut field = projected_value(d, ty, depth + 1, left, resolve)?;
+                    let mut field = projected_value(d, ty, depth + 1, left, site, resolve)?;
                     if layout.optional.contains(key) {
                         field = RowShape::OptionalField(Rc::new(field));
                     }
@@ -955,7 +1016,7 @@ impl ReturnedSignature {
                 (!open).then_some(shape)
             }
             ReturnedResult::Inferred(result) => {
-                projected_value(d, result, 0, &mut budget, &|ids, bound| {
+                projected_value(d, result, 0, &mut budget, Some(site), &|ids, bound| {
                     if bound != Bound::NEVER {
                         return scalar_row(bound);
                     }
@@ -1136,6 +1197,14 @@ impl<'a, 'd> Layout<'a, 'd> {
             if layout.id != key {
                 return None;
             }
+            if self.target == Target::Applied && layout.arity != 0 {
+                let args = g.products.get(child)?;
+                let row = projected_fields(&head.name, layout, |i| {
+                    let slot = args.get(&product::Field::Index(i))?;
+                    self.plan(g, *slot, depth + 1)?.applied_row()
+                })?;
+                return Some(Fixed(row));
+            }
             return self
                 .d
                 .record_columns(&head.name, self.site, &mut self.budget)
@@ -1172,9 +1241,14 @@ impl<'a, 'd> Layout<'a, 'd> {
             let types = g.selection_types(&[id])?;
             let ty = types.first()?;
             if self.target == Target::Applied {
-                return projected_value(self.d, ty, depth, &mut self.budget, &|_, b| {
-                    (b == Bound::NEVER).then_some(RowShape::Leaf)
-                })
+                return projected_value(
+                    self.d,
+                    ty,
+                    depth,
+                    &mut self.budget,
+                    Some(self.site),
+                    &|_, b| (b == Bound::NEVER).then_some(RowShape::Leaf),
+                )
                 .map(Fixed);
             }
             return projected_row(self.d, ty, depth, &mut self.budget).map(Fixed);
@@ -1214,21 +1288,19 @@ impl<'a, 'd> Layout<'a, 'd> {
 impl Graph {
     // The return ports already include this call's argument layouts.
     // Resolve projected joins before freezing a row on the back edge.
-    pub(in super::super) fn applied_columns(
+    pub(in super::super) fn applied_plan(
         &self,
         d: &Driver<'_>,
         out: Id,
         site: &Node,
         leaves: HashMap<String, Id>,
-    ) -> Option<RowShape> {
+    ) -> Option<ColumnPlan> {
         let mut layout = Layout::applied(d, site);
         layout.inputs = leaves
             .into_iter()
             .map(|(k, i)| (i, Origin::Binding(k)))
             .collect();
-        layout
-            .plan(self, out, 0)?
-            .captured_item(&|_| Some(RowShape::Leaf))
+        layout.plan(self, out, 0)
     }
 
     pub(in super::super) fn applied_tree(

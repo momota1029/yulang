@@ -919,3 +919,82 @@ say: choose: run: pick::get()"#,
     );
     assert_eq!(report.resumes, 2);
 }
+
+#[test]
+fn inclusive_comparisons_bind_each_operand_once_in_source_order() {
+    check(
+        "my tick x = {say x; x}
+say: (tick 2) >= (tick 1)
+say: (tick 3) <= (tick 3)
+say: (tick 5) <= (tick 4)",
+        "2\n1\ntrue\n3\n3\ntrue\n5\n4\nfalse\n",
+    );
+}
+
+#[test]
+fn inclusive_comparisons_preserve_unordered_values_and_both_zeros() {
+    check(
+        r#"my n = 0.0/0.0
+say: (n >= n, n >= 1.0, 1.0 >= n, n <= n, n <= 1.0, 1.0 <= n)
+say: (-0.0 >= 0.0, 0.0 <= -0.0, 1/2 <= 0.5, "abc" >= "ab")"#,
+        "(false, false, false, false, false, false)\n(true, true, true, true)\n",
+    );
+}
+
+#[test]
+fn inclusive_comparisons_in_loop_and_case_guards() {
+    check(
+        "my f n =
+    my $out: list int = []
+    for i in 0..<n:
+        if i >= 0: &out = $out + [i]
+    builtin::length $out
+say: f 4
+say: case 1: x if x <= 1 -> 42, _ -> 0",
+        "4\n42\n",
+    );
+}
+
+#[test]
+fn inclusive_comparisons_select_methods_separately_at_each_use() {
+    check(
+        "struct P {x:int} with:
+    pub p.lt q = p.x > q.x
+    pub p.gt q = p.x < q.x
+    pub p.eq q = false
+my a = P {x:4}
+my b = P {x:5}
+say: (4 >= 4, a >= b, a >= a, 4 <= 5, a <= b, b <= a)",
+        "(true, true, false, true, false, true)\n",
+    );
+}
+
+#[test]
+fn mutual_returns_keep_product_fields_across_saved_activations() {
+    check(
+        "my p i = q i\nmy q i = if i == 0: (0,1) else: p (i-1)\nsay: p 3",
+        "(0, 1)\n",
+    );
+    check(
+        r#"struct r {a:int, b:int}
+my p i = q i
+my q i = if i == 0: r {a:0,b:1} else: p (i-1)
+say: (p 3).b"#,
+        "1\n",
+    );
+    check(
+        r#"my p i = q i
+my q i = if i == 0: (1,2) else:
+    my t=p (i-1)
+    (t.0+1,t.1+1)
+say: p 256"#,
+        "(257, 258)\n",
+    );
+    check(
+        r#"my p i f = q i f
+my q i f = if i == 0: f 5 else: p (i-1) f
+my read n = p n (\i -> {say i; (i,i+1)})
+say: read 3"#,
+        "5\n(5, 6)\n",
+    );
+}

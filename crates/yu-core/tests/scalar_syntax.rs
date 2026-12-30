@@ -101,7 +101,8 @@ fn signatures_are_inferred_together_and_all_bodies_are_checked() {
 #[test]
 fn operator_dispatch_comes_from_the_imported_rhs_and_name() {
     let lib = Prelude::load(
-        STD.replace("infix (==)", "infix (===)")
+        // Rename both the binding and its uses in >= and <=.
+        STD.replace("==", "===")
             .replace("infix (-)", "infix (%%)")
             .into(),
     )

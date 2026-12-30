@@ -93,6 +93,7 @@ pub(super) fn script(
     c.emit(Instr::End);
     c.library_bodies()?;
     c.collection_equality()?;
+    c.constructor_bodies()?;
     c.members.validate(root, facts)?;
     if c.sites.len() != facts.hosts.len() {
         // A synthetic or otherwise unaccounted application could

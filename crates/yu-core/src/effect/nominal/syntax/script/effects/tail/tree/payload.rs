@@ -6,7 +6,7 @@ pub(super) enum Payload {
     Empty,
     One(Field),
     Tuple(Box<[Field]>),
-    Record(Box<[(String, Field)]>),
+    Record(Option<String>, Box<[(String, Field)]>),
     Function,
 }
 
@@ -54,7 +54,7 @@ impl Driver<'_> {
                         Some((k.clone(), field))
                     })
                     .collect::<Option<Box<[_]>>>()?;
-                return Some((vec![Payload::Record(fields)], true));
+                return Some((vec![Payload::Record(Some(name.to_string()), fields)], true));
             }
         };
         let (arity, layout) = self.types.layout(owner);
@@ -82,6 +82,49 @@ impl Driver<'_> {
                 payloads.push(Payload::Function);
                 continue;
             }
+            // A single tuple argument and several positional arguments
+            // both occupy a Data::Tuple inside the constructor. The
+            // declaration still decides arity at construction and matching.
+            if shape.positional
+                && let [(_, Some(ty))] = shape.ordered.as_slice()
+                && let Ok(group) = one(ty, K::ParenthesizedTypeGroup)
+                && product::comma(&group)
+            {
+                let fields = group
+                    .children()
+                    .map(|ty| {
+                        let field =
+                            Field::parameter(self.parameter_field(name, arity, shape, &ty).ok()?)?;
+                        recursive |=
+                            matches!(field, Field::Child | Field::Optional | Field::Children(_));
+                        Some(field)
+                    })
+                    .collect::<Option<Box<[_]>>>()?;
+                payloads.push(Payload::Tuple(fields));
+                continue;
+            }
+            if shape.positional
+                && let [(_, Some(ty))] = shape.ordered.as_slice()
+                && let Some(name) = self.closed_record_owner(ty)
+            {
+                let layout = self.attached.layouts.get(name.as_str())?;
+                if layout.recursive || layout.nested() || self.shapes.get(&name)?.positional {
+                    return None;
+                }
+                let fields = layout
+                    .fields
+                    .as_ref()?
+                    .iter()
+                    .map(|(key, column)| {
+                        let attached::Column::Fixed(base) = column else {
+                            return None;
+                        };
+                        Some((key.clone(), Field::Scalar(*base)))
+                    })
+                    .collect::<Option<_>>()?;
+                payloads.push(Payload::Record(Some(name), fields));
+                continue;
+            }
             let mut types = self.attached.parameter_fields.get(&key).map(|v| v.iter());
             let mut field = |ty: &Option<Node>| {
                 let field = if let Some(types) = &mut types {
@@ -98,6 +141,7 @@ impl Driver<'_> {
             let fields = shape.ordered.as_slice();
             payloads.push(if !shape.positional {
                 Payload::Record(
+                    None,
                     fields
                         .iter()
                         .map(|(k, ty)| Some((k.clone(), field(ty)?)))
@@ -138,7 +182,9 @@ impl Payload {
                     push(field, x)?;
                 }
             }
-            (Payload::Record(fields), Some(Data::Record(_, xs))) if fields.len() == xs.len() => {
+            (Payload::Record(owner, fields), Some(Data::Record(name, xs)))
+                if owner == name && fields.len() == xs.len() =>
+            {
                 for (name, field) in fields {
                     push(*field, xs.get(name).ok_or_else(|| mismatch(site))?)?;
                 }
@@ -153,7 +199,7 @@ impl Payload {
         match self {
             Self::One(Field::Optional) => true,
             Self::Tuple(fields) => fields.iter().any(|f| matches!(f, Field::Optional)),
-            Self::Record(fields) => fields.iter().any(|(_, f)| matches!(f, Field::Optional)),
+            Self::Record(_, fields) => fields.iter().any(|(_, f)| matches!(f, Field::Optional)),
             _ => false,
         }
     }
@@ -166,7 +212,7 @@ impl Payload {
         match self {
             Self::One(f) => field(*f),
             Self::Tuple(fields) => fields.iter().for_each(|f| field(*f)),
-            Self::Record(fields) => fields.iter().for_each(|(_, f)| field(*f)),
+            Self::Record(_, fields) => fields.iter().for_each(|(_, f)| field(*f)),
             _ => (),
         }
     }
@@ -183,17 +229,13 @@ impl Payload {
             TreeFamily::Enum(owner) => Some(Tag::Enum(Key { owner, tag })),
             TreeFamily::Struct(_) => None,
         };
-        let name = match owner {
-            TreeFamily::Enum(_) => None,
-            TreeFamily::Struct(id) => Some(d.attached.layout_by_id(id)?.0.to_string()),
-        };
         let mut slot = |f: Field| f.template(d, owner, root, optional, parameters);
         let arg = match self {
             Self::Empty => return Some(Data::Symbol(label?, None)),
             Self::One(field) => slot(*field),
             Self::Tuple(fields) => Data::Tuple(fields.iter().copied().map(slot).collect()),
-            Self::Record(fields) => Data::Record(
-                name,
+            Self::Record(name, fields) => Data::Record(
+                name.clone(),
                 Rc::new(fields.iter().map(|(k, f)| (k.clone(), slot(*f))).collect()),
             ),
             Self::Function => return None,

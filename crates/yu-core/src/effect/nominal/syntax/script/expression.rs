@@ -488,7 +488,7 @@ impl Driver<'_> {
         match g {
             Tree::Negate(op, arg) => self.negated_group(env, site, op.borrow(), arg),
             Tree::Operand(xs) => self.apply(env, xs.as_ref(), site),
-            Tree::Lazy(..) | Tree::Declared { .. } => self.operator_call(env, site, g),
+            Tree::Prelude(..) | Tree::Declared { .. } => self.operator_call(env, site, g),
             Tree::Binary(Infix::Pipe, arg, callee) => self.piped_group(env, site, arg, callee),
             Tree::Binary(Infix::ShortCircuit { stop, close_right }, a, b) => {
                 self.short_circuit_group(env, site, a, b, *stop, *close_right)
@@ -530,10 +530,24 @@ impl Driver<'_> {
         g: &Tree<N, P>,
     ) -> Check<Data> {
         let (op, mut callee, first, second) = match g {
-            Tree::Lazy(op, first, second) => {
+            Tree::Prelude(op, first, second) => {
                 let op = op.borrow();
-                let body = self.lib.lazy.body(op).ok_or_else(|| unsupported(op))?;
+                let (body, lazy) = self.lib.bodies.body(op).ok_or_else(|| unsupported(op))?;
+                let body = if !lazy && let Some(c) = &mut self.cps {
+                    c.infix_body(op, &body)
+                } else {
+                    body
+                };
                 let f = self.expr(&mut Env::default(), &body)?;
+                if !lazy {
+                    let f = self.pipe_call(env, f, first.as_ref(), site)?;
+                    return self.pipe_call(
+                        env,
+                        f,
+                        second.as_deref().ok_or_else(|| unsupported(op))?,
+                        site,
+                    );
+                }
                 (op, f, first.as_ref(), second.as_deref())
             }
             Tree::Declared {

@@ -95,7 +95,7 @@ impl<A> Scope<'_, A> {
                 Box::new(Expr::Literal(Value::Num((-1).into()))),
                 Box::new(self.condition(*arg, site)?),
             ),
-            Group::Operand(_) | Group::Lazy(..) | Group::Declared { .. } => {
+            Group::Operand(_) | Group::Prelude(..) | Group::Declared { .. } => {
                 return Err(unsupported(site));
             }
             Group::Projection(op, arg) => {

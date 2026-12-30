@@ -40,17 +40,18 @@ impl Infix {
 // Retain the declaring root for lexical lookup and the operator body for
 // both constraint generation and emission. Rowan red nodes are per image.
 #[derive(Default)]
-pub(super) struct Lazy {
+pub(super) struct Bodies {
     prefix: HashMap<String, Body>,
     infix: HashMap<String, Body>,
 }
 
 struct Body {
+    lazy: bool,
     root: rowan::GreenNode,
     index: usize,
 }
 
-impl Lazy {
+impl Bodies {
     fn insert(&mut self, prefix: bool, header: &Node, rhs: &Node) -> Result<(), Diagnostic> {
         let name = header.first_child().ok_or_else(|| unsupported(header))?;
         let symbol = tokens(&name)
@@ -63,6 +64,7 @@ impl Lazy {
         };
         let root = rhs.parent().ok_or_else(|| unsupported(rhs))?;
         let body = Body {
+            lazy: tokens(header).any(|t| t.kind() == K::LazyKw),
             root: root.green().into_owned(),
             index: rhs.index(),
         };
@@ -79,17 +81,18 @@ impl Lazy {
         self.infix.contains_key(name)
     }
 
-    pub fn body(&self, op: &Node) -> Option<Node> {
+    pub fn body(&self, op: &Node) -> Option<(Node, bool)> {
         let table = if op.kind() == K::PrefixOperatorUse {
             &self.prefix
         } else {
             &self.infix
         };
         let body = table.get(tokens(op).next()?.text())?;
-        Node::new_root(body.root.clone())
+        let rhs = Node::new_root(body.root.clone())
             .children_with_tokens()
             .nth(body.index)?
-            .into_node()
+            .into_node()?;
+        Some((rhs, body.lazy))
     }
 }
 
@@ -98,7 +101,7 @@ pub(super) fn load(
     prefixes: &mut Vec<(String, Node, Node)>,
     not: &mut std::collections::HashSet<String>,
     projections: &mut HashMap<String, String>,
-    lazy: &mut Lazy,
+    bodies: &mut Bodies,
     header: &Node,
     rhs: &Node,
 ) -> Result<(), Diagnostic> {
@@ -202,7 +205,7 @@ pub(super) fn load(
             }
         }
         (Some(K::LazyKw), Some(K::PrefixKw), Some(K::Equals)) if kinds.next().is_none() => {
-            lazy.insert(true, header, rhs)?;
+            bodies.insert(true, header, rhs)?;
         }
         (Some(K::LazyKw), Some(K::InfixKw), Some(K::Equals)) if kinds.next().is_none() => {
             let name = infix_name()?;
@@ -210,7 +213,7 @@ pub(super) fn load(
                 .find(|t| t.kind() == K::Operator)
                 .ok_or_else(|| unsupported(&name))?;
             let Ok(op) = short_circuit(rhs) else {
-                return lazy.insert(false, header, rhs);
+                return bodies.insert(false, header, rhs);
             };
             if table.insert(symbol.text().into(), op).is_some() {
                 return Err(unsupported(header));
@@ -246,6 +249,20 @@ pub(super) fn load(
                     return Err(unsupported(&body));
                 }
                 return Ok(());
+            }
+            // Standard comparisons compose existing operators. Retain
+            // the original binders and call their body on values.
+            if x != y
+                && body.children().any(|n| n.kind() == K::InfixOperatorUse)
+                && body.children().all(|n| match n.kind() {
+                    K::IdentifierExpression => identifier(&n).is_ok_and(|v| v == x || v == y),
+                    K::InfixOperatorUse => tokens(&n)
+                        .next()
+                        .is_some_and(|t| table.contains_key(t.text())),
+                    _ => false,
+                })
+            {
+                return bodies.insert(false, header, rhs);
             }
             let [recv, field, arg] = children(
                 &body,

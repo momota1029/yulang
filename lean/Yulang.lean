@@ -435,6 +435,7 @@ import Yulang.ImplHeads
 import Yulang.RoleVisibility
 import Yulang.MethodResolution
 import Yulang.MethodVisibility
+import Yulang.ProgramPaths
 import Yulang.FrozenMethods
 import Yulang.FrozenMethodExamples
 import Yulang.RoleDictionaries
@@ -2091,15 +2092,18 @@ import Yulang.FiniteBehaviorCheckedRun
 
 import Yulang.ArrayVariance
 import Yulang.SequenceBounds
+import Yulang.ReferenceCenters
 import Yulang.SequenceScheme
 import Yulang.SequencePartial
 import Yulang.SequenceHole
 import Yulang.ComparisonInputs
+import Yulang.InclusiveComparisons
 import Yulang.PacketLayouts
 import Yulang.RecursiveColumns
 import Yulang.EmptyColumns
 import Yulang.VacantColumns
 import Yulang.FieldInputs
+import Yulang.CompanionInputs
 import Yulang.FieldArguments
 import Yulang.CallbackArguments
 import Yulang.ForwardedArguments
@@ -2116,6 +2120,7 @@ import Yulang.StoredTrees
 import Yulang.ReturnedArguments
 import Yulang.ProducerStages
 import Yulang.ReturnedLayouts
+import Yulang.MutualReturns
 import Yulang.ReturnedViews
 import Yulang.ClosureFolds
 import Yulang.ClosureCopies

@@ -15,12 +15,20 @@ pub(in super::super) enum Path {
     Argument(u8, u8),
 }
 
+// A position and its immediate field identify one numeric input.
+// Only traversal-local plans have access to the source list.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in super::super) struct Read {
+    pub index: u8,
+    pub field: Option<u32>,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(in super::super) enum Kind {
     Value(u8),
     // Position holding the gathered word and the subscript used by
     // this read. A captured list can supply more than one column.
-    Column(u8, Option<u8>),
+    Column(u8, Option<Read>),
     Width(Option<Base>),
     Callable(u32),
     Prefix(u8),

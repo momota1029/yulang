@@ -7,8 +7,16 @@ use crate::effect::nominal::syntax::script::attached::DebugPlan;
 use bindings::{Definition, Param};
 use rustc_hash::FxHashSet;
 
+struct Constructor {
+    layout: usize,
+    casts: Vec<Option<Shape>>,
+    entry: Option<u32>,
+}
+
 #[derive(Default)]
 pub(super) struct Members {
+    named: FxHashMap<u32, Constructor>,
+    requested: Vec<(u32, Vec<Param>)>,
     pub(super) entries: FxHashMap<Node, u32>,
     pub(super) empty: FxHashMap<u32, usize>,
     arithmetic: FxHashMap<crate::effect::nominal::syntax::script::Arithmetic, u32>,
@@ -114,6 +122,13 @@ impl<'a> Compiler<'a> {
             }
             self.p.functions[id as usize].records = 1;
         }
+        let mut direct =
+            (!shape.positional && self.debug.is_none() && (1..=64).contains(&shape.ordered.len()))
+                .then(|| Constructor {
+                    layout: structure,
+                    casts: Vec::with_capacity(shape.ordered.len()),
+                    entry: None,
+                });
         self.function_code(id, &params, None, None, 0, |c| {
             let dst = c.top;
             let mut items = Vec::new();
@@ -124,6 +139,9 @@ impl<'a> Compiler<'a> {
                     .map(|ty| c.argument_shape(ty, 0))
                     .transpose()?
                     .flatten();
+                if let Some(plan) = &mut direct {
+                    plan.casts.push(tag.clone());
+                }
                 if shape.positional {
                     items.push(c.cast(Src::Local(i as u32 + 1), tag));
                 } else {
@@ -137,7 +155,72 @@ impl<'a> Compiler<'a> {
             let args = c.args(&items);
             Ok(c.build(dst, Product::Struct(structure, args)))
         })?;
+        if let Some(plan) = direct {
+            self.members.named.insert(id, plan);
+        }
         Ok(id)
+    }
+
+    // The record is consumed by one known constructor. Exact layout
+    // order preserves both source evaluation order and field conversions.
+    // Spreads, omitted fields, repetitions and extras keep the ordinary call.
+    pub(super) fn constructor_fields(
+        &mut self,
+        id: u32,
+        fields: &[(Option<Arc<str>>, Src)],
+    ) -> Option<u32> {
+        let plan = self.members.named.get(&id)?;
+        let keys = &self.p.layouts[plan.layout].keys;
+        if fields.len() != keys.len()
+            || !fields
+                .iter()
+                .zip(keys.iter())
+                .all(|((name, _), key)| name.as_ref() == Some(key))
+        {
+            return None;
+        }
+        let entry = if let Some(entry) = plan.entry {
+            entry
+        } else {
+            let params = (0..keys.len())
+                .map(|_| Param::transparent())
+                .collect::<Vec<_>>();
+            let entry = self.reserve(&params);
+            self.members.named.get_mut(&id)?.entry = Some(entry);
+            self.members.requested.push((id, params));
+            entry
+        };
+        self.dependency(entry);
+        Some(entry)
+    }
+
+    // Emit only the requested entries, outside the caller's lexical
+    // scope. Keep the call boundary and the constructor's transparent
+    // permissions even for fields that require no conversion.
+    pub(super) fn constructor_bodies(&mut self) -> Check<()> {
+        for (id, params) in std::mem::take(&mut self.members.requested) {
+            let plan = self
+                .members
+                .named
+                .remove(&id)
+                .expect("reserved constructor");
+            let entry = plan.entry.expect("field entry");
+            if plan.casts.iter().all(Option::is_none) {
+                self.p.functions[entry as usize].entry = Entry::Structure(plan.layout);
+            }
+            self.function_code(entry, &params, None, None, 0, |c| {
+                let dst = c.top;
+                let items = plan
+                    .casts
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, tag)| c.cast(Src::Local(i as u32 + 1), tag))
+                    .collect::<Vec<_>>();
+                let args = c.args(&items);
+                Ok(c.build(dst, Product::Struct(plan.layout, args)))
+            })?;
+        }
+        Ok(())
     }
 
     // A role fixes both ends of a callback independently of the

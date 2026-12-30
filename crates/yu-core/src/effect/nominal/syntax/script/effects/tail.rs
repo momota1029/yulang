@@ -205,6 +205,13 @@ impl Driver<'_> {
             let frame = &self.effects.tails[index];
             let params = frame.arguments(local, &self.effects, site, &staged, member)?;
             if !tail {
+                if frame.product_result.is_none()
+                    && frame.returns.is_empty()
+                    && let Origin::Function(f) = origin
+                {
+                    let result = self.forwarded_result(index, f, site)?;
+                    self.effects.tails[index].product_result = result;
+                }
                 return self.invoke_recursive(index, local, params, site, pure_call);
             }
             if !self

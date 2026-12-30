@@ -13,6 +13,19 @@ struct Report {
 
 thread_local! {
     static REPORTS: RefCell<Option<Vec<Report>>> = const { RefCell::new(None) };
+    static COMPANIONS: RefCell<Option<Vec<(bool,bool,bool)>>> = const { RefCell::new(None) };
+}
+
+pub(super) fn companion(scheme: Option<&Scheme>, selected: bool) {
+    COMPANIONS.with_borrow_mut(|reports| {
+        if let Some(reports) = reports {
+            let pure = scheme.is_some_and(|s| match &s.ty {
+                Ty::Arrow(_, effects, _) => effects.result.len() + effects.families.len() == 0,
+                _ => false,
+            });
+            reports.push((scheme.is_some(), pure, selected));
+        }
+    });
 }
 
 pub(super) fn nominal(
@@ -56,7 +69,8 @@ pub(super) fn record(g: &Graph, solved: &Graph, source: Id, row: Id) {
 #[test]
 fn check_field_inputs() {
     let lib = Prelude::standard().unwrap();
-    let mut output = String::from("import Yulang.FieldInputs\nopen Yulang.FieldInputs.Replay\n");
+    let mut output =
+        String::from("import Yulang.CompanionInputs\nopen Yulang.FieldInputs.Replay\n");
     let mut changed = false;
     let mut record = false;
     for code in [
@@ -104,6 +118,33 @@ fn check_field_inputs() {
         }
     }
     assert!(changed && record);
+    for code in [
+        "my g x=x.starts_with \"d\"\ng \"dog\"",
+        "my g x=x.trim.len\nmy h x=g x\nh \" dog \"",
+        "my g x=x.first\ng [1,2]",
+    ] {
+        COMPANIONS.set(Some(Vec::new()));
+        let (script, _) = lib.inspect_script(code.into()).unwrap();
+        let reports = COMPANIONS.take().unwrap();
+        assert!(!reports.is_empty(), "{code}");
+        script.run(&mut Vec::new(), 512).unwrap();
+        for (found, pure, selected) in reports {
+            assert!(selected, "{code}");
+            writeln!(output,"example : Yulang.CompanionInputs.Replay.check .read true {found} {pure} = {selected} := by decide +kernel").unwrap();
+        }
+    }
+    for args in [
+        ".record true true true",
+        ".read true false true",
+        ".read true true false",
+        ".read false true true",
+    ] {
+        writeln!(
+            output,
+            "example : Yulang.CompanionInputs.Replay.check {args} = false := by decide +kernel"
+        )
+        .unwrap();
+    }
     if let Ok(path) = std::env::var("YULANG_FIELD_INPUTS") {
         std::fs::write(path, output).unwrap();
     }

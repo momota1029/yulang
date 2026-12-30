@@ -295,6 +295,8 @@ enum Entry {
     Handle(usize),
     /// If the only capture is a continuation, it accepts this constant.
     Reply(Src),
+    /// Full constructor call with no conversions or guards.
+    Structure(usize),
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

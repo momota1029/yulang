@@ -34,7 +34,7 @@ pub struct Prelude {
     pub(super) standard_cmp: bool,
     pub(super) standard_flow: bool,
     pub(super) testing: Option<rowan::GreenNode>,
-    pub(super) lazy: Arc<operators::Lazy>,
+    pub(super) bodies: Arc<operators::Bodies>,
     modules: Arc<Bundled>,
     pub(super) syntax: Arc<SyntaxEnvironment>,
     pub(super) projections: Arc<HashMap<String, String>>,
@@ -620,7 +620,7 @@ impl Prelude {
         let mut standard_cmp = false;
         let mut standard_flow = false;
         let mut standard_testing = false;
-        let mut lazy = operators::Lazy::default();
+        let mut bodies = operators::Bodies::default();
         let mut infix = HashMap::new();
         let mut prefixes = Vec::new();
         let mut projections = HashMap::new();
@@ -637,7 +637,7 @@ impl Prelude {
                     &mut prefixes,
                     &mut not,
                     &mut projections,
-                    &mut lazy,
+                    &mut bodies,
                     &node,
                     &rhs,
                 )?;
@@ -679,7 +679,7 @@ impl Prelude {
                     &mut prefixes,
                     &mut not,
                     &mut projections,
-                    &mut lazy,
+                    &mut bodies,
                     &op,
                     &rhs,
                 )?;
@@ -703,7 +703,7 @@ impl Prelude {
             standard_cmp,
             standard_flow,
             testing,
-            lazy: Arc::new(lazy),
+            bodies: Arc::new(bodies),
             modules: Arc::default(),
             infix: Arc::new(infix),
             projections: Arc::new(projections),
@@ -776,7 +776,7 @@ impl Prelude {
     pub(super) fn is_negation(&self, spelling: &str) -> bool {
         !self.escapes.operations.contains_key(spelling)
             && !self.not.contains(spelling)
-            && !self.lazy.prefix(spelling)
+            && !self.bodies.prefix(spelling)
             && !self.projections.contains_key(spelling)
             && self
                 .syntax

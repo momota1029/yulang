@@ -1,0 +1,13 @@
+case,phase,calls,entries,self_us,steps,rolled_back,ambiguous_calls,unknown_calls
+short,expand,7474,435,289661.0,112328,0,0,0
+short,infer,802,619,377989.3,0,0,0,0
+paper,expand,7464,435,214793.3,112316,0,0,0
+paper,infer,802,619,305098.1,0,0,0,0
+math,expand,7934,435,264729.0,123808,0,0,0
+math,infer,802,619,279642.4,0,0,0,0
+long,expand,7464,435,223980.7,112316,0,0,0
+long,infer,802,619,264256.2,0,0,0,0
+anova,expand,6908,208,160569.8,79257,0,0,0
+anova,infer,5372,4483,779614.5,0,0,17,0
+bayes,expand,11010,184,258336.7,144182,0,3,0
+bayes,infer,5380,4483,792930.7,0,0,17,0

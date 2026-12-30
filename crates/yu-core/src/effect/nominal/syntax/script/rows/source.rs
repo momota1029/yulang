@@ -2688,8 +2688,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     self.application(f, now, |s, r| s.group(*right, r))
                 }
             }
-            Group::Lazy(op, first, second) => {
-                let body = self.d.lib.lazy.body(op)?;
+            Group::Prelude(op, first, second) => {
+                let (body, lazy) = self.d.lib.bodies.body(op)?;
                 let mut f = {
                     let params = HashMap::new();
                     let mut declaration = self.scoped(&params);
@@ -2698,7 +2698,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     declaration.expr(&body, now)?
                 };
                 for operand in [Some(first), second].into_iter().flatten() {
-                    f = self.lazy_argument(f, *operand, now)?;
+                    f = if lazy {
+                        self.lazy_argument(f, *operand, now)?
+                    } else {
+                        self.application(f, now, |s, r| s.group(*operand, r))?
+                    };
                 }
                 Some(f)
             }

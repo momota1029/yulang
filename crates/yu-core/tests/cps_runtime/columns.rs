@@ -950,3 +950,82 @@ say "after""#
         RuntimeError::Abort("large".into())
     );
 }
+
+#[test]
+fn indexed_row_fields_keep_both_the_position_and_the_projection() {
+    let report = check(
+        r#"struct rec {key:int, other:int}
+my xs = (0..<521).map: \i -> rec {key:i+1,other:7-i}
+my $s = 0
+for i in 0..<521:
+    &s = $s + (xs[i].key + xs[i].other + xs[i].key)
+say $s
+my $delta = 0
+for i in 0..<520:
+    &delta = $delta + (xs[i+1].key-xs[i].key)
+say $delta"#,
+        "140149\n520\n",
+    );
+    assert_eq!(report.checked_steps, 521 + 520);
+
+    let report = check(
+        r#"my pairs = (0..<521).map: \i -> (i+1,7-i)
+my $s = 0
+for i in 0..<521:
+    &s = $s + pairs[520-i].1
+say $s"#,
+        "-131813\n",
+    );
+    assert_eq!(report.checked_steps, 521);
+}
+
+#[test]
+fn indexed_row_fields_check_the_view_and_large_values_before_committing() {
+    let report = check(
+        r#"struct rec {key:int, other:int}
+my xs = (0..<521).map: \i -> rec {key:i+1,other:7-i}
+my ys = case xs:
+    [_,_,..rest] -> rest
+    _ -> []
+my $s = 0
+for i in 0..<519:
+    &s = $s + ys[i].key
+say $s"#,
+        "135978\n",
+    );
+    assert_eq!(report.checked_steps, 519);
+
+    check(
+        r#"struct rec {key:int, other:int}
+my xs = (0..<521).map: \i -> rec {key:if i==480: 9223372036854775809 else: i,other:7-i}
+my $s = 0
+for i in 0..<521:
+    &s = $s + xs[i].key
+say $s"#,
+        "9223372036854910789\n",
+    );
+}
+
+#[test]
+fn indexed_row_fields_do_not_report_an_unreached_error() {
+    let src = r#"struct rec {key:int, other:int}
+my xs = (0..<521).map: \i -> rec {key:i+1,other:7-i}
+my $hit = 0
+for i in 0..<521:
+    if xs[i+1].key > 481:
+        &hit = i
+        last
+say $hit"#;
+    check(src, "480\n");
+    let late = src.replace("> 481", "> 777");
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(late.into(), None)
+        .unwrap();
+    assert_eq!(
+        p.run(65536),
+        Err(RuntimeError::Abort(
+            "index 521 out of bounds for length 521".into()
+        ))
+    );
+}

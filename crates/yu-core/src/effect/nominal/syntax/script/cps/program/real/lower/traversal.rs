@@ -5,6 +5,7 @@ use super::*;
 pub(in super::super::super) struct Bound<'a> {
     pub plan: Guarded,
     pub values: Vec<&'a V>,
+    pub projections: &'a [Projection],
     pub prefix_base: Option<Base>,
     pub prepend: bool,
 }
@@ -87,6 +88,7 @@ pub(in super::super::super) fn bind<'a, const TRACE: bool>(
             inputs: b.inputs.into_boxed_slice(),
         },
         values: b.borrowed,
+        projections: &p.projections,
         prefix_base: b.traversal.as_ref()?.prefix_base,
         prepend: b.traversal.as_ref()?.prepend.unwrap_or(false),
     })
@@ -191,10 +193,13 @@ impl Builder<'_> {
         f.numeric || (self.traversal.is_some() && scalar_parameters(f, id))
     }
 
-    pub(super) fn column(&mut self, source: Src, index: Src) -> Option<Name> {
+    pub(super) fn column(&mut self, source: Src, index: Src, field: Option<u32>) -> Option<Name> {
         use inputs::Kind::Column;
         self.traversal.as_ref()?;
-        let pos = self.read(index)?.index()?;
+        let read = inputs::Read {
+            index: self.read(index)?.index()?,
+            field,
+        };
         let Name::Borrowed(i) = self.read(source)? else {
             return None;
         };
@@ -202,16 +207,16 @@ impl Builder<'_> {
         let Column(slot, index) = &mut self.inputs[i].kind else {
             return None;
         };
-        if *index.get_or_insert(pos) == pos {
+        if *index.get_or_insert(read) == read {
             return Some(Name::Value(*slot));
         }
-        // Adjacent differences can use two positions of the same
-        // immutable list. Reuse the input only at the same position.
+        // Reuse an input only at the same position and projection.
+        // Adjacent differences and distinct fields need separate slots.
         let path = self.inputs[i].path;
         for input in &self.inputs[i + 1..] {
             if input.path == path
                 && let Column(slot, Some(at)) = input.kind
-                && at == pos
+                && at == read
             {
                 return Some(Name::Value(slot));
             }
@@ -222,7 +227,7 @@ impl Builder<'_> {
         let slot = self.slot()?;
         self.inputs.push(inputs::Input {
             path,
-            kind: Column(slot, Some(pos)),
+            kind: Column(slot, Some(read)),
         });
         self.borrowed.push(self.borrowed[i]);
         Some(Name::Value(slot))

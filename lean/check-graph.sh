@@ -6,7 +6,7 @@ out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 lake build --wfail Yulang.MethodReplay Yulang.SequenceProbe Yulang.SequenceSlots \
   Yulang.FoldGraph Yulang.BranchInputs Yulang.SequenceCenters Yulang.WeakProducts Yulang.ColumnCaptures \
-  Yulang.ProductWitness Yulang.ColumnPaths Yulang.SequencePartial Yulang.ComparisonInputs Yulang.WeakOperators Yulang.RoleArguments Yulang.PacketLayouts Yulang.RecursivePackets Yulang.TaggedRows Yulang.OptionalRows Yulang.EmptyColumns Yulang.VacantColumns Yulang.StoredDeclarations Yulang.StoredTrees Yulang.OptionInputs Yulang.DisjointInputs Yulang.FieldInputs Yulang.ReturnedArguments Yulang.ReturnedLayouts Yulang.ReturnedViews Yulang.ClosureCopies Yulang.ProducerStages Yulang.EqualityInputs
+  Yulang.ProductWitness Yulang.ColumnPaths Yulang.SequencePartial Yulang.ComparisonInputs Yulang.WeakOperators Yulang.RoleArguments Yulang.PacketLayouts Yulang.RecursivePackets Yulang.TaggedRows Yulang.OptionalRows Yulang.EmptyColumns Yulang.VacantColumns Yulang.StoredDeclarations Yulang.StoredTrees Yulang.OptionInputs Yulang.DisjointInputs Yulang.FieldInputs Yulang.CompanionInputs Yulang.ReturnedArguments Yulang.ReturnedLayouts Yulang.ReturnedViews Yulang.ClosureCopies Yulang.ProducerStages Yulang.EqualityInputs
 lake env lean --trust=0 --run RunRustGraph.lean
 file="$out/Graph.lean"
 sequences="$out/Sequences.lean"
@@ -94,6 +94,9 @@ check_reports "$empty_columns" "empty column" 3
 check_reports "$option_inputs" "option input" 3
 check_reports "$disjoint_inputs" "disjoint input" 3
 check_reports "$field_inputs" "field input" 3
+test "$(grep -c '^example : Yulang.CompanionInputs.Replay.check .* = true := by decide +kernel' "$field_inputs")" -ge 3
+test "$(grep -c '^example : Yulang.CompanionInputs.Replay.check .* = false := by decide +kernel' "$field_inputs")" -eq 4
+echo "PASS deferred companion reads and 4 altered reports"
 check_reports "$returned_arguments" "returned argument" 4
 check_reports "$returned_layouts" "returned layout" 4
 check_reports "$returned_views" "returned view" 4

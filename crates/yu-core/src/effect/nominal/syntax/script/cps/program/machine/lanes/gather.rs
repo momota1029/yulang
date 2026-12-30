@@ -140,7 +140,12 @@ impl Engine {
         for (input, &v) in bound.plan.inputs.iter().zip(&bound.values) {
             match input.kind {
                 inputs::Kind::Value(k) => words[k as usize] = Word::number(v)?,
-                inputs::Kind::Column(k, index) if item == Kind::Int => {
+                inputs::Kind::Column(k, read) if item == Kind::Int => {
+                    let index = read.map(|r| r.index);
+                    let field = match read.and_then(|r| r.field) {
+                        Some(i) => Some(bound.projections.get(i as usize)?),
+                        None => None,
+                    };
                     // Prove the progression once for all aligned reads.
                     if grid.columns.is_empty()
                         && let Axis::Values(xs) = &grid.cols
@@ -149,7 +154,8 @@ impl Engine {
                         grid.cols = Axis::Range(first);
                     }
                     let offset = Offset::resolve(bound, initial.len() as u8, index)?;
-                    let (first, xs, reverse) = align(v, &grid.cols, offset, len, &mut budget)?;
+                    let (first, xs, reverse) =
+                        align(v, field, &grid.cols, offset, len, &mut budget)?;
                     if reverse {
                         backwards |= 1 << grid.columns.len();
                     }
@@ -308,6 +314,7 @@ fn consecutive(xs: &[i64]) -> Option<i64> {
 
 fn align<'a>(
     column: &'a V,
+    field: Option<&Projection>,
     indices: &Axis,
     offset: Offset,
     n: usize,
@@ -325,6 +332,55 @@ fn align<'a>(
         (k < len).then_some(k)
     };
     let start = index(0)?;
+    if let Some(field) = field {
+        // Keep the gather private until every row and scalar agrees.
+        // A failed access, variant, deferred value or large integer
+        // leaves the entire window to the interpreter.
+        let Source::Flat(rows, skip) = source else {
+            return None;
+        };
+        *budget = budget.checked_sub(n)?;
+        // Rows with the same layout share one field number. Never
+        // assume that later records use the first row's field order.
+        let first = rows.get(skip + start)?;
+        let resolved = match (field, first) {
+            (Projection::Named(name), V::Struct(data, _)) => {
+                Some((&data.layout, data.layout.field(name).ok()?))
+            }
+            _ => None,
+        };
+        let read = |row: &V| {
+            let value = match (field, row, resolved) {
+                (Projection::Named(_), V::Struct(data, _), Some((layout, i)))
+                    if Arc::ptr_eq(layout, &data.layout) =>
+                {
+                    data.fields.get(i)?
+                }
+                (Projection::Named(name), _, _) => row.named_field(name).ok()?,
+                (Projection::Item(k), V::Tuple(xs, _), _) => xs.get(*k)?,
+                (Projection::Item(k), V::Struct(data, _), _) => data.fields.get(*k)?,
+                _ => return None,
+            };
+            Word::number(value)
+        };
+        let sample = read(first)?;
+        let kind = Kind::of(sample)?;
+        let mut data = Vec::new();
+        data.try_reserve_exact(n).ok()?;
+        if matches!((indices, offset), (Axis::Range(_), Offset::Forward(_))) {
+            // The first and last checked addresses bound the entire
+            // increasing unit-stride window, including a deque wrap.
+            let last = index(n.checked_sub(1)?)?;
+            for row in rows.range(skip + start..=skip + last) {
+                data.push(kind.pack(read(row)?)?);
+            }
+        } else {
+            for i in 0..n {
+                data.push(kind.pack(read(rows.get(skip + index(i)?)?)?)?);
+            }
+        }
+        return Some((sample, Cow::Owned(data), false));
+    }
     let sample = source.word(start)?;
     if let Axis::Range(lo) = indices
         && let Source::Words(xs) | Source::Bits(xs) | Source::Reals(xs) = source

@@ -25,6 +25,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
     }
 
+    pub(super) fn structure(&self, layout: usize, fields: Vec<V>) -> V {
+        let mobile = fields.iter().any(V::mobile);
+        V::Struct(
+            Rc::new(value::Instance {
+                layout: self.p.layouts[layout].clone(),
+                fields,
+            }),
+            mobile,
+        )
+    }
+
     pub(super) fn build(&mut self, dst: u32, shape: &Product) -> Run<V> {
         match shape {
             Product::Text(args) => {
@@ -45,14 +56,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     .iter()
                     .map(|&x| self.read(x))
                     .collect::<Run<Vec<_>>>()?;
-                let mobile = fields.iter().any(V::mobile);
-                Ok(V::Struct(
-                    Rc::new(value::Instance {
-                        layout: self.p.layouts[*layout].clone(),
-                        fields,
-                    }),
-                    mobile,
-                ))
+                Ok(self.structure(*layout, fields))
             }
             Product::Tuple(xs) => Ok(V::components(self.gather(*xs)?)),
             Product::Record(fields) => {

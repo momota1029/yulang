@@ -91,6 +91,7 @@ pub(in super::super) struct Facts {
     pub(super) groups: FxHashMap<Node, Vec<crate::recursive::graph::Group>>,
     pub(super) statements: FxHashMap<Node, bindings::LocalStep>,
     pub(super) operators: FxHashMap<(Node, u32), Selection>,
+    pub(super) infix_bodies: FxHashMap<Node, Node>,
     pub(super) signatures: FxHashMap<Node, Signature>,
     pub(super) selections: FxHashMap<Node, Selection>,
     pub(super) displays: FxHashMap<Node, Selection>,
@@ -453,6 +454,27 @@ impl Capture {
         if *old != target {
             *old = None
         }
+    }
+
+    // Each composed Prelude use has its own method and width
+    // decisions. Reuse its syntax only across visits to that same use.
+    pub(in super::super) fn infix_body(&mut self, site: &Node, body: &Node) -> Node {
+        // Only the checked pair of lambdas over a flat chain gets here.
+        fn copy(g: &rowan::GreenNodeData) -> rowan::GreenNode {
+            use rowan::NodeOrToken;
+            rowan::GreenNode::new(
+                g.kind(),
+                g.children().map(|c| match c {
+                    NodeOrToken::Node(n) => NodeOrToken::Node(copy(n)),
+                    NodeOrToken::Token(t) => NodeOrToken::Token(t.to_owned()),
+                }),
+            )
+        }
+        self.facts
+            .infix_bodies
+            .entry(site.clone())
+            .or_insert_with(|| Node::new_root(copy(&body.green())))
+            .clone()
     }
 
     pub(in super::super) fn operator(&mut self, site: &Node, pos: u32, target: Option<Node>) {

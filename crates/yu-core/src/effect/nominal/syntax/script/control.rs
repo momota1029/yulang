@@ -373,8 +373,15 @@ impl Driver<'_> {
                 &|id, site| {
                     let value = match env.get(id) {
                         Some(value) => value,
+                        // The scalar helper cannot name a record
+                        // constructor. Keep the coverage result and
+                        // let the caller resolve and build this arm.
+                        None if self.local_constructor(env.position, id, site)?.is_some() => {
+                            return Err(unsupported(site));
+                        }
                         None => match self.lookup_global(env, id, site)? {
                             Some(value) => value,
+                            None if self.shapes.contains_key(id) => return Err(unsupported(site)),
                             None => return Ok(None),
                         },
                     };

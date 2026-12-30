@@ -87,6 +87,7 @@ pub(in super::super::super) fn prepare<'a, const TRACE: bool>(
                 inputs: b.inputs.into_boxed_slice(),
             },
             values: b.borrowed,
+            projections: &p.projections,
             prefix_base: None,
             prepend: false,
         },

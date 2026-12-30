@@ -67,7 +67,7 @@ pub(in super::super) enum Tree<Nodes, Op> {
     Operand(Nodes),
     Not(Box<Self>),
     Negate(Op, Box<Self>),
-    Lazy(Op, Box<Self>, Option<Box<Self>>),
+    Prelude(Op, Box<Self>, Option<Box<Self>>),
     Declared {
         op: Op,
         lazy: bool,
@@ -85,7 +85,7 @@ impl<'a> Group<'a> {
             Self::Operand(nodes) => nodes.first(),
             Self::Not(a)
             | Self::Negate(_, a)
-            | Self::Lazy(_, a, _)
+            | Self::Prelude(_, a, _)
             | Self::Declared { left: a, .. }
             | Self::Projection(_, a)
             | Self::Binary(_, a, _) => a.first(),
@@ -102,7 +102,7 @@ impl<N, P> Tree<N, P> {
             Self::Operand(ns) => Tree::Operand(nodes(ns)),
             Self::Not(a) => Tree::Not(child(a)),
             Self::Negate(p, a) => Tree::Negate(op(p), child(a)),
-            Self::Lazy(p, a, b) => Tree::Lazy(op(p), child(a), b.as_deref().map(child)),
+            Self::Prelude(p, a, b) => Tree::Prelude(op(p), child(a), b.as_deref().map(child)),
             Self::Declared {
                 op: p,
                 lazy,
@@ -130,8 +130,8 @@ impl<N: AsRef<[Node]>, P: std::borrow::Borrow<Node>> Tree<N, P> {
     pub(in super::super) fn first_node(&self) -> &Node {
         match self {
             Self::Operand(nodes) => &nodes.as_ref()[0],
-            Self::Lazy(_, a, Some(_)) | Self::Declared { left: a, .. } => a.first_node(),
-            Self::Negate(node, _) | Self::Lazy(node, _, None) | Self::Projection(node, _) => {
+            Self::Prelude(_, a, Some(_)) | Self::Declared { left: a, .. } => a.first_node(),
+            Self::Negate(node, _) | Self::Prelude(node, _, None) | Self::Projection(node, _) => {
                 node.borrow()
             }
             Self::Not(child) | Self::Binary(_, child, _) => child.first_node(),
@@ -246,7 +246,7 @@ fn group<'a>(
     let prefix = (head.kind() == K::PrefixOperatorUse).then(|| head.green());
     let mut lhs = if let Some((index, text)) = prefix.as_deref().and_then(operator)
         && (lib.not.contains(text)
-            || lib.lazy.prefix(text)
+            || lib.bodies.prefix(text)
             || lib.projections.contains_key(text)
             || lib.is_negation(text))
     {
@@ -261,8 +261,8 @@ fn group<'a>(
             declared: right,
         };
         let argument = Box::new(group(lib, link, rest, Some(right), head)?);
-        if lib.lazy.prefix(text) {
-            Group::Lazy(head, argument, None)
+        if lib.bodies.prefix(text) {
+            Group::Prelude(head, argument, None)
         } else if lib.projections.contains_key(text) {
             Group::Projection(head, argument)
         } else if lib.not.contains(text) {
@@ -324,8 +324,8 @@ fn group<'a>(
                 left: Box::new(lhs),
                 right: Box::new(rhs),
             }
-        } else if lib.lazy.infix(text) {
-            Group::Lazy(site, Box::new(lhs), Some(Box::new(rhs)))
+        } else if lib.bodies.infix(text) {
+            Group::Prelude(site, Box::new(lhs), Some(Box::new(rhs)))
         } else {
             Group::Binary(lib.binary_operator(site)?, Box::new(lhs), Box::new(rhs))
         };

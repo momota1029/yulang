@@ -704,3 +704,34 @@ my hidden() = f {args}
         assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
     }
 }
+
+#[test]
+fn inclusive_comparisons_preserve_the_ordering_domain_through_calls() {
+    let lib = Prelude::standard().unwrap();
+    for op in [">=", "<="] {
+        check(
+            &format!("our cmp (x:int) (y:int) = x {op} y\nour word x = x {op} \"a\""),
+            &[("cmp", "int -> int -> bool"), ("word", "str -> bool")],
+        );
+        for body in [r#"cmp 1 "bad""#, "cmp true false", "{my f=cmp 2; f false}"] {
+            let src = format!("my cmp x y = x {op} y\nmy bad() = {body}\n42");
+            let err = lib.compile_script(src.clone().into()).err().expect(&src);
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+}
+
+#[test]
+fn inclusive_comparisons_use_the_receivers_methods() {
+    let src = "struct P {x:int} with:
+    pub p.lt q = p.x < q.x
+    pub p.gt q = p.x > q.x
+    pub p.eq q = p.x == q.x
+my a = P {x:4}
+my b = P {x:5}
+(a <= a, a >= a, a <= b, a >= b)";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["(true, true, true, false)"]
+    );
+}

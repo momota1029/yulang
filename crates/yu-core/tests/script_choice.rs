@@ -895,3 +895,34 @@ f 8")
         ["16"]
     );
 }
+
+#[test]
+fn scalar_cases_construct_records_in_the_caller_after_checking_coverage() {
+    let src = "struct P {x:int}
+my pick i = case {say i; i}:
+    0 -> P {x:1}
+    n if n>0 -> P {x:n}
+    _ -> P {x:2}
+((pick 0).x, (pick 3).x, (pick (-1)).x)";
+    let (roots, out) = run(src);
+    assert_eq!(roots, ["(1, 3, 2)"]);
+    assert_eq!(out, "0\n3\n-1\n");
+
+    let incomplete = "struct P {x:int}\ncase 0: 0 -> P {x:1}";
+    assert_eq!(
+        compile(incomplete).err().unwrap().cause,
+        Cause::NonExhaustiveCase
+    );
+    let missing = "struct P {x:int}\ncase 0: 0 -> missing {x:1}, _ -> P {x:2}";
+    let err = compile(missing).err().unwrap();
+    assert_eq!(err.cause, Cause::Unknown("missing".into()));
+    assert_eq!(&missing[err.range], "missing");
+}
+
+#[test]
+fn scalar_case_parameters_can_still_shadow_a_struct() {
+    let src = "struct P {x:int}
+my pick P i = case i: 0 -> P 2, _ -> P 4
+pick (\\n -> 2*n) 1";
+    assert_eq!(run(src).0, ["8"]);
+}
