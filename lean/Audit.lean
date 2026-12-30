@@ -320,6 +320,9 @@ import Lean
 #print axioms Yulang.TreeCallbacks.read
 #print axioms Yulang.TreeCallbacks.serves
 #print axioms Yulang.TreeCallbacks.lookup_iff
+#print axioms Yulang.TreeCallbacks.peel_iff
+#print axioms Yulang.TreeCallbacks.forwarded
+#print axioms Yulang.TreeCallbacks.fold_forwarded
 #print axioms Yulang.RecursivePackets.step_in
 #print axioms Yulang.RecursivePackets.step_out
 #print axioms Yulang.RecursivePackets.closed_iff
