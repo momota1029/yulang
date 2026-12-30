@@ -4447,6 +4447,13 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.CommandRole.answer_closed
 #print axioms Yulang.UnifiedInference.CommandRole.call_exact
 #print axioms Yulang.UnifiedInference.CommandRole.call_sound
+#print axioms Yulang.ProgramPaths.requested_iff
+#print axioms Yulang.ProgramPaths.select_iff
+#print axioms Yulang.ProgramPaths.shadow
+#print axioms Yulang.ProgramPaths.same_export
+#print axioms Yulang.ProgramPaths.exact_iff
+#print axioms Yulang.ProgramPaths.private_hidden
+#print axioms Yulang.ProgramPaths.order
 #print axioms Yulang.UnifiedInference.MethodVisibility.accessible_iff
 #print axioms Yulang.UnifiedInference.MethodVisibility.direct_iff
 #print axioms Yulang.UnifiedInference.MethodVisibility.field_first
