@@ -189,7 +189,9 @@ impl V {
                 }
                 Self::pack(Value::Text(s.into()))
             }
-            (Op::Encode, [s]) => array(s.text()?.bytes().map(|b| Self::Small(b.into())).collect()),
+            (Op::Encode, [s]) => {
+                Self::packed(Base::Int, s.text()?.bytes().map(i64::from).collect(), None)
+            }
             (Op::DecodeLossy, [xs]) => {
                 let mut bytes = Vec::with_capacity(xs.len()?);
                 for i in 0..xs.len()? {

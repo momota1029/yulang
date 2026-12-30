@@ -57,6 +57,7 @@ struct Output {
 }
 
 struct Branch {
+    test: u8,
     depth: usize,
     patch: usize,
     arm: Arm,
@@ -243,7 +244,21 @@ impl<'a> Builder<'a> {
                         Name::Value(i) if self.up.is_some() => i,
                         _ => return None,
                     };
+                    // The short-circuit join may test the same value
+                    // again. These are immutable plan positions, not
+                    // source locals that can have been overwritten.
+                    if let Some(outer) = self.branches.last()
+                        && outer.test == cond
+                    {
+                        pc = if matches!(outer.arm, Arm::First { .. }) {
+                            pc + 1
+                        } else {
+                            to
+                        };
+                        continue;
+                    }
                     self.branches.push(Branch {
+                        test: cond,
                         depth: self.stack.len(),
                         patch: self.ops.len(),
                         arm: Arm::First {

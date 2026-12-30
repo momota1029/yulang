@@ -141,6 +141,17 @@ impl Builder<'_> {
         for (i, &src) in args.slice(self.p).iter().enumerate() {
             locals[n + 1 + i] = match self.read(src)? {
                 fields @ Name::Fields(_) if self.traversal.is_some() => fields,
+                // Keep the original path through strict calls. Each activation
+                // rebinds the captured product and validates any columns read.
+                view @ Name::Borrowed(i)
+                    if self.traversal.is_some()
+                        && matches!(
+                            self.inputs[i as usize].kind,
+                            Kind::Product | Kind::Column(..)
+                        ) =>
+                {
+                    view
+                }
                 x => Name::Value(x.index()?),
             };
         }

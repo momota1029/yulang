@@ -82,7 +82,12 @@ impl Builder<'_> {
             .last()
             .is_some_and(|b| b.depth == self.stack.len())
         {
-            let Branch { depth, patch, arm } = self.branches.pop()?;
+            let Branch {
+                test,
+                depth,
+                patch,
+                arm,
+            } = self.branches.pop()?;
             match arm {
                 Arm::First { saved, other } => {
                     // The common slots are disjoint from both arms,
@@ -100,6 +105,7 @@ impl Builder<'_> {
                     };
                     *target = to;
                     self.branches.push(Branch {
+                        test,
                         depth,
                         patch: end,
                         arm: Arm::Second(out),

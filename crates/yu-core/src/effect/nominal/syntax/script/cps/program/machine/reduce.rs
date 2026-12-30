@@ -118,6 +118,25 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             self.pc = exit;
             return Ok(());
         }
+        // A numeric caller can pass a captured column to a strict
+        // helper. Scalar specialization alone cannot bind that input.
+        if (256..=lanes::MAX_CELLS).contains(&length)
+            && up
+                .iter()
+                .any(|v| matches!(v, V::List(..) | V::Record(..) | V::Struct(..)))
+            && let Some(result) = self.with_columns(
+                id,
+                up,
+                &source,
+                length,
+                (!MAP).then_some(value).as_slice(),
+                None,
+            )
+        {
+            self.regs[dst] = result;
+            self.pc = exit;
+            return Ok(());
+        }
         // Use the original Push buffer. It belongs to this invocation,
         // and an ordinary Step may still capture it after a partial run.
         let mut output = if MAP {
