@@ -31,6 +31,21 @@ theorem replace_eq (ws : List Int64) (i : Nat) (x : Int64) :
     (ws.set i x).map Int64.toInt = (ws.map Int64.toInt).set i x.toInt :=
   List.map_set
 
+/-- A checked last element suffices for materializing a contiguous view.
+    The origin is the first visible value, after dropping any hidden prefix. -/
+theorem range_set_eq (first x : Int64) (n i : Nat)
+    (last : first.toInt + ↑(n - 1) < 2^63) :
+    (((List.range n).map (fun (j : Nat) => Int64.ofInt (first.toInt + j))).set i x).map Int64.toInt =
+      ((List.range n).map (fun (j : Nat) => first.toInt + j)).set i x.toInt := by
+  rw [replace_eq, List.map_map]
+  apply congrArg (fun ys : List Int => ys.set i x.toInt)
+  apply List.map_congr_left
+  intro j hj
+  have h := List.mem_range.mp hj
+  have lo := Int64.le_toInt first
+  dsimp only [Function.comp_apply]
+  exact Int64.toInt_ofInt_of_le (by omega) (by omega)
+
 inductive Acc where
   | word (n : Int64)
   | wide (n : Int)

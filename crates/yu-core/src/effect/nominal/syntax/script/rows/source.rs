@@ -2234,12 +2234,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
     ) -> Option<()> {
         use super::super::super::{children, expressions::strip};
         let head = pattern.first_child();
-        let cell = head.as_ref().is_some_and(|head| {
-            head.kind() == K::IdentifierPattern
-                && spellings(&head.green())
-                    .next()
-                    .is_some_and(|(k, text)| k == K::SigilIdentifier && text.starts_with('$'))
-        });
+        let cell = head.as_ref().is_some_and(references::cell_identifier);
         let bare = strip(&rhs).ok().and_then(|chain| single(&chain).ok());
         let id = self.scoped(env).ordered(*now, |s, r| {
             // A fresh cell stores the actual value. Its reads go through

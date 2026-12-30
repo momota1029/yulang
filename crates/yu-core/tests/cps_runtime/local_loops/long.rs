@@ -254,6 +254,18 @@ say: ($n, $out[0], $out[34999], saved[0], saved[34999])"#;
 }
 
 #[test]
+fn a_seeded_range_enters_the_numeric_loop_on_its_first_item() {
+    let src = r#"my $out:array int = [..(3..35003)]
+my saved = $out
+&out[0] = 42
+my seed = $out
+for i in 1..35000:
+    &out[i] = $out[i-1] + 1
+say: (saved[0], seed[0], seed[35000], $out[35000])"#;
+    run(src, "(3, 42, 35003, 35042)\n", 35000, 0);
+}
+
+#[test]
 fn first_iteration_can_skip_a_range_store_or_stop_before_it() {
     for (cut, committed, native) in [(0, 0, 0), (1, 1, 0), (33001, 33001, 0)] {
         let src = format!(

@@ -1,0 +1,82 @@
+//! A single indexed store can precede a loop over the same range.
+use super::*;
+
+#[test]
+fn seeding_a_running_total_keeps_the_numeric_loop() {
+    let report = check(
+        r#"my totals seed =
+    my $row = (0..5).map: \i -> i
+    my original = $row
+    &row[0] = seed
+    my initial = $row
+    for i in 1..5:
+        &row[i] = $row[i-1] + $row[i]
+    (original, initial, $row)
+say: totals 10"#,
+        "([0, 1, 2, 3, 4, 5], [10, 1, 2, 3, 4, 5], [10, 11, 13, 16, 20, 25])\n",
+    );
+    assert_eq!(report.range_elements, 6);
+    assert_eq!(report.local_steps, 5);
+}
+
+#[test]
+fn writes_to_a_nested_middle_view_detach_only_the_updated_row() {
+    check(
+        r#"my xs:list int = [..(-2..<5)]
+my middle = case xs:
+    [_,..ys,_] -> ys
+    _ -> []
+my $rows = [middle,middle]
+&rows[0][1] = 42
+my saved = $rows[0]
+&rows[0][2] = 9223372036854775808
+say xs
+say saved
+say $rows"#,
+        "[-2, -1, 0, 1, 2, 3, 4]\n[-1, 42, 1, 2, 3]\n\
+         [[-1, 42, 9223372036854775808, 2, 3], [-1, 0, 1, 2, 3]]\n",
+    );
+}
+
+#[test]
+fn a_small_store_preserves_a_range_with_a_wide_last_element() {
+    check(
+        r#"my $xs:list int = [..(9223372036854775806..9223372036854775808)]
+&xs[0] = 1
+say $xs"#,
+        "[1, 9223372036854775807, 9223372036854775808]\n",
+    );
+}
+
+#[test]
+fn an_indexed_store_uses_the_range_selected_by_its_rhs() {
+    check(
+        r#"my $xs:list int = [..(1..3)]
+my change () =
+    say "once"
+    &xs = [..(10..13)]
+    7
+&xs[1] = change()
+say $xs"#,
+        "once\n[10, 7, 12, 13]\n",
+    );
+}
+
+#[test]
+fn each_resumption_gets_its_own_range_update() {
+    let report = check(
+        r#"act pick:
+    our get: () -> int
+my choose(x: [pick] _) = catch x:
+    pick::get(), k -> k 3 + k 8
+    v -> v
+my run () =
+    my $xs:list int = [..(5..7)]
+    &xs[1] = pick::get()
+    &xs[0] = $xs[0] + $xs[1]
+    $xs
+say: choose: run ()"#,
+        "[8, 3, 7, 13, 8, 7]\n",
+    );
+    assert_eq!(report.resumes, 2);
+}

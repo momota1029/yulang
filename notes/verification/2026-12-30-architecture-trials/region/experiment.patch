@@ -1,0 +1,166 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine.rs
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine.rs
+@@ -24,6 +24,7 @@
+ mod products;
+ mod rebuild;
+ mod reduce;
++mod region;
+ mod reply;
+ mod results;
+ mod state;
+@@ -283,6 +284,7 @@
+
+     fn run(&mut self, mut visit: impl FnMut(&Self) -> bool) -> Run<()> {
+         use Instr::*;
++        let mut regions = region::Cache::default();
+         loop {
+             if !visit(self) {
+                 return Ok(());
+@@ -519,7 +521,10 @@
+                     };
+                     self.returned(value)?;
+                 }
+-                Enter(table, width) => self.install(table, width),
++                Enter(table, width) => {
++                    self.install(table, width);
++                    regions.after_enter(self, width);
++                }
+                 Label(dst) => {
+                     let Some(Mark::Handler { installation, .. }) = self.marks.last() else {
+                         return Err(Invalid);
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/region.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/region.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/region.rs
+@@ -0,0 +1,130 @@
++//! Pure bounded region after installation of an existing handler.
++//! On failure both the input frame and the entry PC are still current.
++use super::direct::Word;
++use super::*;
++const WIDTH: usize = 16;
++#[derive(Clone, Copy)]
++enum Step {
++    Binary(u8, Arithmetic, u8, u8),
++    Copy(u8, u8),
++    Unless(u8, u32),
++    Jump(u32),
++}
++#[derive(Default)]
++struct Plan {
++    inputs: Vec<Src>,
++    ops: Vec<Step>,
++}
++impl Plan {
++    fn read(&mut self, s: Src, w: u32) -> Option<u8> {
++        match s {
++            Src::Local(x) if x >= w => u8::try_from(x - w).ok().filter(|&v| v < WIDTH as u8),
++            Src::Local(_) | Src::Small(_) | Src::Bit(_) => {
++                let i = if let Some(i) = self.inputs.iter().position(|v| *v == s) {
++                    i
++                } else if self.inputs.len() < WIDTH {
++                    self.inputs.push(s);
++                    self.inputs.len() - 1
++                } else {
++                    return None;
++                };
++                Some((i + WIDTH) as u8)
++            }
++            _ => None,
++        }
++    }
++    fn build(p: &Program, pc: usize, w: u32) -> Option<Self> {
++        let mut plan = Self::default();
++        let dest = |i: u32| {
++            u8::try_from(i.checked_sub(w)?)
++                .ok()
++                .filter(|&v| v < WIDTH as u8)
++        };
++        for (j, &instr) in p.code.get(pc..)?.iter().take(32).enumerate() {
++            let op = match instr {
++                Instr::Copy(d, s) => Step::Copy(dest(d)?, plan.read(s, w)?),
++                Instr::Binary(d, op, a, b) => {
++                    Step::Binary(dest(d)?, op, plan.read(a, w)?, plan.read(b, w)?)
++                }
++                Instr::Unless(bit, to) if to > pc + j => {
++                    Step::Unless(plan.read(bit, w)?, (to - pc).try_into().ok()?)
++                }
++                Instr::Jump(to) if to > pc + j => Step::Jump((to - pc).try_into().ok()?),
++                _ => break,
++            };
++            plan.ops.push(op);
++        }
++        (plan.ops.len() >= 4).then_some(plan)
++    }
++    fn run<const TRACE: bool>(&self, m: &mut Machine<'_, TRACE>, width: u32) -> Option<()> {
++        if m.regs.len() != m.base + width as usize {
++            return None;
++        }
++        let mut temp = [Word::Unit; 2 * WIDTH];
++        for (i, &s) in self.inputs.iter().enumerate() {
++            temp[WIDTH + i] = m.number_operand(s)?;
++        }
++        let mut at = 0;
++        let mut top = 0;
++        while let Some(&op) = self.ops.get(at) {
++            at += 1;
++            let read = |s: u8| {
++                let i = s as usize;
++                (i >= WIDTH || i < top).then_some(temp[i])
++            };
++            let (dst, v) = match op {
++                Step::Binary(d, op, a, b) => (d, read(a)?.binary(op, read(b)?)?),
++                Step::Copy(d, x) => (d, read(x)?),
++                Step::Unless(x, to) => {
++                    let Word::Bit(t) = read(x)? else {
++                        return None;
++                    };
++                    if !t {
++                        at = to as usize;
++                    }
++                    continue;
++                }
++                Step::Jump(to) => {
++                    at = to as usize;
++                    continue;
++                }
++            };
++            if dst as usize > top {
++                return None;
++            }
++            temp[dst as usize] = v;
++            top = dst as usize + 1;
++        }
++        for &v in &temp[..top] {
++            m.regs.push(v.expand());
++        }
++        m.pc += at;
++        Some(())
++    }
++}
++#[derive(Default)]
++pub(super) struct Cache(Vec<(usize, Option<Plan>)>);
++impl Cache {
++    pub(super) fn after_enter<const TRACE: bool>(
++        &mut self,
++        m: &mut Machine<'_, TRACE>,
++        width: u32,
++    ) {
++        if TRACE || m.debugging {
++            return;
++        }
++        let pc = m.pc;
++        let index = if let Some(i) = self.0.iter().position(|t| t.0 == pc) {
++            i
++        } else {
++            if self.0.len() >= 32 {
++                return;
++            }
++            self.0.push((pc, Plan::build(m.p, pc, width)));
++            self.0.len() - 1
++        };
++        if let Some(plan) = &self.0[index].1 {
++            let _ = plan.run(m, width);
++        }
++    }
++}

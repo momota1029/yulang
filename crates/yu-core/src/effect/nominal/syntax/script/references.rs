@@ -225,6 +225,13 @@ fn tag(id: usize) -> Expr {
     Expr::Literal(Value::Num(id.into()))
 }
 
+pub(super) fn cell_identifier(head: &Node) -> bool {
+    head.kind() == K::IdentifierPattern
+        && spellings(&head.green())
+            .next()
+            .is_some_and(|(k, text)| k == K::SigilIdentifier && text.starts_with('$'))
+}
+
 // Both spellings address the same binding. Bare names remain separate.
 pub(super) fn key(id: &Node) -> Option<String> {
     let green = id.green();

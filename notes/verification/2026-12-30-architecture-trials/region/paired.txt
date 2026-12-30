@@ -1,0 +1,24 @@
+absent base 24 0.9283 0.77349 1.69514
+absent slice 24 0.90642 0.80519 1.77229
+absent paired 0.9673 10
+bfs base 24 1.62735 1.45174 2.72672
+bfs slice 24 2.04614 1.3645 2.54169
+bfs paired 1.0567 15
+long base 24 3.47264 2.56583 4.25528
+long slice 24 1.95365 1.58024 3.6259
+long paired 1.5483 23
+neighbors base 24 1.70849 1.2749 3.05038
+neighbors slice 24 1.38983 1.17545 2.18171
+neighbors paired 1.1144 17
+order base 24 1.28735 0.98658 1.5328
+order slice 24 1.32993 0.92312 1.3989
+order paired 1.0304 15
+rect base 24 1.16459 0.98648 2.11452
+rect slice 24 1.29206 0.90216 1.42033
+rect paired 1.0533 13
+reverse base 24 1.17909 0.95287 1.72136
+reverse slice 24 1.17106 0.90567 1.42918
+reverse paired 1.084 16
+same base 24 1.13884 0.82662 1.36347
+same slice 24 0.8942 0.82005 1.29091
+same paired 1.0907 17

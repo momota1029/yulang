@@ -1,0 +1,26 @@
+file phase groups candidate other open
+en header 1 266 90 184
+en ready 16 32 50 6
+en deferred 1 39 57 6
+en-full header 1 266 90 184
+en-full ready 16 32 50 6
+en-full deferred 1 39 57 6
+ja header 1 233 84 160
+ja ready 16 32 50 6
+ja deferred 1 26 46 6
+ja-full header 1 233 84 160
+ja-full ready 16 32 50 6
+ja-full deferred 1 26 46 6
+first second phase candidates_in_both
+en en-full header 266
+en en-full ready 32
+en en-full deferred 39
+ja ja-full header 233
+ja ja-full ready 32
+ja ja-full deferred 26
+en ja header 230
+en ja ready 32
+en ja deferred 26
+en-full ja-full header 230
+en-full ja-full ready 32
+en-full ja-full deferred 26

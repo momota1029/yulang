@@ -461,8 +461,13 @@ impl<'link> Driver<'link> {
         linked_waits: Option<&mut rows::LinkedWaits>,
         items: &modules::Statements,
         mut revision: Option<(&mut rows::Revision<'old>, &Node)>,
-        mut editor: Option<&mut rows::CheckedHeaders>,
+        mut pass: rows::HeaderPass<'_>,
     ) -> Check<(Headers<'link>, bool)> {
+        let predict = matches!(pass, rows::HeaderPass::Record(_));
+        let mut editor = match &mut pass {
+            rows::HeaderPass::Editor(editor) => Some(&mut **editor),
+            _ => None,
+        };
         let mut entry_literals = Vec::new();
         let mut has_initializers = false;
         let positions = if let Some((rev, _)) = &revision
@@ -477,6 +482,8 @@ impl<'link> Driver<'link> {
             // linearly instead of looking up every range separately.
             0..items.all().len()
         };
+        let mut entry_loop = false;
+        let mut entry_cell = false;
         let start = positions.start;
         let mut headers = Vec::with_capacity(positions.len());
         let hint = if self.deferred.is_some() {
@@ -506,6 +513,12 @@ impl<'link> Driver<'link> {
                 continue;
             }
             if item.kind() != K::BindingStatement {
+                if predict
+                    && item.kind() == K::ForStatement
+                    && matches!(link.source_of(item), Some(None))
+                {
+                    entry_loop = true;
+                }
                 headers.push(None);
                 continue;
             }
@@ -520,7 +533,7 @@ impl<'link> Driver<'link> {
                 .map_err(|e| link.locate(item, e))?;
                 (smallvec::smallvec![name], value, public)
             } else if let Some((names, value)) = self
-                .linked_literal(item)
+                .linked_literal(item, (predict && !entry_cell).then_some(&mut entry_cell))
                 .map_err(|e| link.locate(item, e))?
             {
                 self.check_root(item, Some(i))
@@ -562,10 +575,13 @@ impl<'link> Driver<'link> {
             && rev.prepare(self, root, items.all(), &open)
         {
             self.infer_revision(&open, rev)?;
-        } else if let Some(pass) = editor {
-            pass.check(self, &open, entry_literals, linked_waits)?;
         } else {
-            self.infer_linked_rows(&open, linked_waits)?;
+            // Predict only the cost of saving. A missed prediction
+            // still runs the isolated layout collector on demand.
+            if predict && !(entry_cell && entry_loop) {
+                pass = rows::HeaderPass::Fresh;
+            }
+            pass.check(self, &open, entry_literals, linked_waits)?;
         }
         Ok((
             Headers {
@@ -578,9 +594,25 @@ impl<'link> Driver<'link> {
 
     // Use the same scalar literal classification as the ordered path.
     // Keep annotated and nontrivial bindings on the ordinary checker.
-    fn linked_literal(&self, item: &Node) -> Check<Option<(Names, Data)>> {
+    fn linked_literal(
+        &self,
+        item: &Node,
+        layout_hint: Option<&mut bool>,
+    ) -> Check<Option<(Names, Data)>> {
         let [head, body] = children(item, [K::BindingHeader, K::BindingBody])?;
         let pattern = one(&head, K::Pattern)?;
+        // Reuse the binding pattern already opened here. A scalar
+        // accumulator in a loop needs no copy of the declaration plans.
+        if let Some(hint) = layout_hint
+            && let Some(name) = pattern.first_child()
+            && references::cell_identifier(&name)
+            && let Some(ann) = name.next_sibling()
+            && ann.kind() == K::PatternTypeAnnotation
+            && matches!(self.link.and_then(|l| l.source_of(item)), Some(None))
+            && let Ok(ty) = one(&ann, K::TypeExpression)
+        {
+            *hint = self.top_list_annotation(&ty);
+        }
         let mut names = if let Ok(binder) = single(&pattern)
             && binder.kind() == K::IdentifierPattern
             && spellings(&binder.green()).count() == 1
