@@ -506,3 +506,66 @@ read()",
         );
     }
 }
+
+#[test]
+fn a_written_structure_input_cannot_acquire_an_undeclared_field() {
+    let p = Prelude::standard().unwrap();
+    for prefix in ["", "struct other {missing:int}\n"] {
+        for receiver in ["b", "((b))"] {
+            let declaration =
+                format!("{prefix}struct point {{x:int}}\npub pick(b:point)={receiver}.missing");
+            for root in ["2", "pick(point {x:3, missing:4,})"] {
+                let src = format!("{declaration}\n{root}");
+                for err in [
+                    p.inspect_script(src.as_str().into()).err().expect(&src),
+                    p.compile_script(src.as_str().into()).err().expect(&src),
+                ] {
+                    assert_eq!(err.cause, Cause::Unknown("missing".into()), "{src}");
+                    assert_eq!(&src[err.range], ".missing", "{src}");
+                    let shape = err.shape.expect(&src);
+                    assert_eq!(shape.actual, "point");
+                    assert_eq!(shape.required, "record {missing}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn written_structure_fields_are_checked_inside_the_defining_body() {
+    let p = Prelude::standard().unwrap();
+    for body in [
+        "{b.missing}",
+        "{my n=1; b.missing}",
+        "{my same=b; same.missing}",
+        "{my n=b.missing; n}",
+        "if true: b.missing else: 0",
+        "{((b)).missing}",
+        "id(b.missing)",
+    ] {
+        let src = format!("struct point {{x:int}}\nour id t=t\npub pick(b:point)={body}\n2");
+        for err in [
+            p.inspect_script(src.as_str().into()).err().expect(&src),
+            p.compile_script(src.as_str().into()).err().expect(&src),
+        ] {
+            assert_eq!(err.cause, Cause::Unknown("missing".into()), "{src}");
+            assert_eq!(&src[err.range], ".missing", "{src}");
+            let shape = err.shape.expect(&src);
+            assert_eq!(shape.actual, "point");
+            assert_eq!(shape.required, "record {missing}");
+        }
+    }
+    for (body, expected) in [
+        ("{my same=b; same.x}", "7"),
+        ("if true: b.x else: 0", "7"),
+        ("{my n=1; b.x+n}", "8"),
+        ("{my b={missing:9,}; b.missing}", "9"),
+    ] {
+        let src = format!("struct point {{x:int}}\npub pick(b:point)={body}\npick(point {{x:7,}})");
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 200).unwrap(),
+            [expected],
+            "{src}"
+        );
+    }
+}

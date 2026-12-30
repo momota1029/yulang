@@ -155,6 +155,55 @@ array_item({data:[41]+[42],})",
 }
 
 #[test]
+fn concrete_nominal_sequence_arguments_preserve_container_and_element() {
+    for (alias, annotation, required_array) in [
+        ("", "box (list int)", false),
+        ("", "box (array int)", true),
+        ("type items=list int\n", "box items", false),
+        ("type items=array int\n", "box items", true),
+    ] {
+        for (kind, value, supplied_array, scalar_matches) in [
+            ("list int", "[7]", false, true),
+            ("array int", "[7]", true, true),
+            ("list float", "[7.0]", false, false),
+            ("array float", "[7.0]", true, false),
+        ] {
+            let prefix = format!("struct box 'a {{v:'a}}\n{alias}my a:{kind}={value}\n");
+            for body in [
+                format!("our f(x:{annotation})=x.v\nf(box {{v:a}})"),
+                format!("my b:{annotation}=box {{v:a}}\nb.v"),
+                format!("my b=box {{v:a}} as {annotation}\nb.v"),
+                format!("our f():{annotation}=box {{v:a}}\nf().v"),
+            ] {
+                let source = format!("{prefix}{body}");
+                if scalar_matches && (!required_array || supplied_array) {
+                    assert_eq!(roots(&source), ["[7]"], "{source}");
+                } else {
+                    rejects(&[&source]);
+                }
+            }
+        }
+    }
+    let prefix = r#"struct box 'a {v:'a}
+our hide(x:box (array int)):box (list int)=x
+our demand(x:array int)=x[0]
+my a:array int=[7]
+my b=hide(box {v:a})
+"#;
+    assert_eq!(roots(&format!("{prefix}(b.v,demand(a))")), ["([7], 7)"]);
+    rejects(&[
+        &format!("{prefix}demand(b.v)"),
+        "struct box 'a {v:'a}\nstruct other 'a {v:'a}\nour f(x:box (list int))=x.v\nf(other {v:[7]})",
+        "struct box 'a {v:'a}\nour f(x:box (list int))=x.v\nf(box {v:7})",
+        "struct box 'a {v:'a}\nour f(x:box (list int))=x.v\nf(box {v:[\"bad\"]})",
+    ]);
+    assert_eq!(
+        roots("struct box 'a {v:'a}\nour f(x:box (list int))=x.v\nf(box {v:[]})"),
+        ["[]"]
+    );
+}
+
+#[test]
 fn a_returned_record_uses_the_declared_sequence_view() {
     let hide = r#"pub hide(p:{data:array int}):{data:list int}=p
 pub demand(p:{data:array int})=p.data[1]

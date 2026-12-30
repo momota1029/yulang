@@ -295,7 +295,8 @@ impl Driver<'_> {
             return Err(self.locate(&root, g.explain(self, stored::inconsistent(&root))));
         }
         if valid == Some(false) {
-            return Err(self.locate(&root, g.explain(self, mismatch(&root))));
+            let issue = g.explain(self, mismatch(&root));
+            return Err(self.locate(&root, g.narrow_reference_operator(&root, issue)));
         }
         if valid == Some(true) {
             g.close_uses();
@@ -1329,25 +1330,46 @@ fn annotate_scoped(
         }
         g.bind_list(id, center, input);
         g.set_container(id, ty);
-    } else if let Some(closed) = d.attached.closed_structure(ty, d.link) {
+    } else if let Some(closed) = d.closed_structure_annotation(ty) {
         if !closed.layout.positional
-            && closed
-                .args
-                .iter()
-                .any(|(_, bound)| matches!(bound, attached::Upper::Scalar(_)))
+            && closed.args.iter().any(|a| {
+                matches!(
+                    a,
+                    attached::StructureArgument::Fixed(_, attached::Upper::Scalar(_))
+                )
+            })
         {
             g.closed_record_annotations.insert(id, ty.clone());
         }
         let tuple = g.port();
         let mut fields = Product::new();
-        for (i, (argument, bound)) in closed.args.into_iter().enumerate() {
-            let arg = match bound {
-                attached::Upper::Nominal(key) => products::nominal(d, g, key, false)?,
-                attached::Upper::Scalar(base) => {
+        for (i, argument) in closed.args.into_iter().enumerate() {
+            let arg = match argument {
+                attached::StructureArgument::Open(key) => {
+                    let port = if site.header() {
+                        g.header_variable(variables, key, input)?
+                    } else if key.is_none() {
+                        g.port()
+                    } else {
+                        // Ordinary ascriptions may contain holes, but must
+                        // not introduce named type binders.
+                        return None;
+                    };
+                    g.nominal_slot(&closed.layout, i, port, false)
+                }
+                attached::StructureArgument::Fixed(_, attached::Upper::Nominal(key)) => {
+                    products::nominal(d, g, key, false)?
+                }
+                attached::StructureArgument::Fixed(argument, attached::Upper::Scalar(base)) => {
                     let value = g.port();
                     let bound = Bound::scalar(base);
                     g.annotate(value, bound);
                     g.demand_site(d, value, bound, &argument, OriginKind::TypeAnnotation);
+                    value
+                }
+                attached::StructureArgument::Sequence(argument) => {
+                    let value = g.port();
+                    annotate_scoped(d, g, value, &argument, site.component(), variables)?;
                     value
                 }
             };

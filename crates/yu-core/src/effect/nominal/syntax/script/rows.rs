@@ -1701,7 +1701,8 @@ impl Instance<'_> {
                     for src in &layout.sources {
                         let item = match src {
                             defaults::Origin::Parameter(i) => {
-                                *self.records.entry(*i).or_insert_with(|| g.port())
+                                let source = *self.records.entry(*i).or_insert_with(|| g.port());
+                                g.record_result_source(source)
                             }
                             defaults::Origin::Literal(t) => self.open(g, t, true),
                         };
@@ -1750,7 +1751,7 @@ impl Instance<'_> {
                     let actual = *self.records.entry(layout.id).or_insert_with(|| g.port());
                     if let Some(reads) = &layout.reads {
                         g.field_reads.insert(id, reads.clone());
-                        g.pending_reads.push((actual, id));
+                        g.queue_record_read(actual, id);
                     } else {
                         g.flow(actual, id);
                     }

@@ -162,3 +162,44 @@ b.read 1";
         );
     }
 }
+
+#[test]
+fn ordinary_unit_role_arguments_are_irrefutable_at_the_declared_domain() {
+    let src = include_str!("fixtures/ordinary-unit-role-argument.yu");
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(types, [("call".into(), Some("() -> int".into()))]);
+    let mut out = Vec::new();
+    script.run(&mut out, 128).unwrap();
+    assert_eq!(out, b"6\n5\n7\n8\n10\n10\n12\n11\n12\n");
+
+    let header = "role Read 'r:\n    our r.peek: () -> int\nimpl Read int:\n    our r.peek () = r";
+    assert_eq!(
+        error(&format!("{header}\nsay: (7).peek 1")).cause,
+        Cause::InconsistentTypes
+    );
+    for signature in ["int -> int", "(() -> int) -> int"] {
+        let bad = header.replace("() -> int", signature);
+        assert_eq!(
+            error(&bad).cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::Pattern),
+            "{bad}"
+        );
+    }
+    for formal in ["r.peek =", "r.peek () _ ="] {
+        let bad = header.replace("r.peek () =", formal);
+        assert_eq!(error(&bad).cause, Cause::Arity, "{bad}");
+    }
+    for formal in ["r.peek ((),) =", "r.peek (() as v) ="] {
+        let bad = header.replace("r.peek () =", formal);
+        assert_eq!(
+            error(&bad).cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::Pattern),
+            "{bad}"
+        );
+    }
+    let pure = header.replace("() = r", "() = {say r; r}");
+    assert_eq!(error(&pure).cause, Cause::UndeclaredEffect("out".into()));
+}

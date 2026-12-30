@@ -938,7 +938,12 @@ impl Link {
             path_key = at.resolved(origin.key);
             &path_key
         };
-        let annotation = self.type_for_key(ty, parts, key, qualified && name == "std")?;
+        // An applied nominal arrow input does not have a whole-type
+        // annotation. Keep its lexical shadow of the implicit reference
+        // name so field-kind witnesses cannot mistake it for a row.
+        let shadows_std = (qualified && name == "std")
+            || (!qualified && name == "ref" && self.structures.contains_key(key));
+        let annotation = self.type_for_key(ty, parts, key, shadows_std)?;
         if hidden_alias && annotation.0.is_none() && !key.starts_with("std::") {
             return missing();
         }
@@ -1214,6 +1219,16 @@ impl Link {
             scope = frame.parent;
         }
         Ok(None)
+    }
+
+    // The written type of an ordinary lambda or nested binder may
+    // lack an initializer slot. Its namespace is still its source module.
+    pub fn source_path_scope(&self, site: &Node) -> Option<PathScope<'_>> {
+        Some(PathScope {
+            link: self,
+            owner: self.declaring_source_scope(site)?,
+            position: None,
+        })
     }
 
     pub fn path_scope(&self, position: Option<usize>, site: &Node) -> Option<PathScope<'_>> {

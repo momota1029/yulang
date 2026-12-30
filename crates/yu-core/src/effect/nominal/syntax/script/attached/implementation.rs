@@ -830,8 +830,28 @@ impl Catalog {
                 (true, Some(tail))
                     if tail.kind() == K::PatternMlApplicationTail && parts.next().is_none() =>
                 {
-                    let arg = one(&one(&tail, K::Pattern)?, K::IdentifierPattern)?;
-                    let name = identifier(&arg)?;
+                    let arg = one(&tail, K::Pattern)?;
+                    // §3.3, §3b.1. Unit is an irrefutable pattern only
+                    // for an already exact Unit value argument. A callback
+                    // accepting Unit has a function domain, not this domain.
+                    // The existing anonymous argument needs no binding;
+                    // the ordinary method contract still checks the value.
+                    let unit = !declared.receiver_input
+                        && !declared.projected_pair
+                        && declared.ordinary.as_ref().is_some_and(|ordinary| {
+                            matches!(ordinary.shape(), effects::ArgumentShape::Value(rows::Payload::Scalar(b))
+                                if b == rows::Bound::UNIT)
+                        })
+                        && one(
+                            &super::super::super::branch::decision::pattern::ungroup(&arg),
+                            K::ParenthesizedPattern,
+                        )
+                        .is_ok_and(|head| head.first_child().is_none() && !product::comma(&head));
+                    let name = if unit {
+                        "_".into()
+                    } else {
+                        identifier(&one(&arg, K::IdentifierPattern)?)?
+                    };
                     if name == receiver || receiver == "_" {
                         return Err(unsupported(&pat));
                     }

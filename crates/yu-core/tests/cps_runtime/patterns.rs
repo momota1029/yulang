@@ -717,6 +717,21 @@ fn tagged_tuple_dormant_type_error_precedes_cps_lowering() {
 }
 
 #[test]
+fn directly_nested_tag_cases_keep_their_leaf_on_both_machines() {
+    check(
+        include_str!("../fixtures/nested-tag-case.yu"),
+        "31\n11\n31\n(1, 2)\n7\n()\n8\n41\n42\n7\n7\n[3, 4]\n5\n()\n9\n",
+    );
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let prelude = Prelude::standard().unwrap();
+    let src = "our f(b:bool)=case (:outer (:inner b)): :outer (:inner true) -> 1\nsay: f true";
+    let Err(Error::Script(issue)) = prelude.compile_cps_program_at(src.into(), None) else {
+        panic!("expected uncovered Boolean payload");
+    };
+    assert_eq!(issue.cause, Cause::NonExhaustiveCase);
+}
+
+#[test]
 fn tagged_scalar_patterns_share_the_checked_payload() {
     check(
         include_str!("../fixtures/tagged-scalar-case.yu"),
@@ -859,4 +874,12 @@ say: both: pick [9]"#,
         "[6, 7, 6, 5, 6, 7]\n[10, 9]\n",
     );
     assert_eq!((r.captures, r.resumes), (2, 4));
+}
+
+#[test]
+fn grouped_sole_rest_binders_have_the_same_cps_binding_path() {
+    check(
+        include_str!("../fixtures/grouped-rest-list-parameter.yu"),
+        "[]\n[1, 2]\n[3, 4]\n19\n7\n17\n[5, 6]\n([8, 9], 42)\n",
+    );
 }

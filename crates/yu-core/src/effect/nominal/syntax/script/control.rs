@@ -2,6 +2,32 @@ use super::super::operators::Infix;
 use super::*;
 pub(super) mod tagged_case;
 
+// Only recognise a payload whose final value is syntactically Unit.
+// In particular a later, unreachable Unit pattern cannot narrow a non-Unit input.
+pub(super) fn unit_result(mut node: Node) -> bool {
+    loop {
+        match node.kind() {
+            K::ParenthesizedExpression if super::super::acts::empty_call(&node).is_ok() => {
+                return true;
+            }
+            K::OperatorChain | K::Statement => {}
+            K::ParenthesizedExpression if !product::comma(&node) => {}
+            K::BracedStatementBlockExpression if !product::record_literal(&node) => {
+                let Some(last) = node.children().filter(|s| s.kind() == K::Statement).last() else {
+                    return false;
+                };
+                node = last;
+                continue;
+            }
+            _ => return false,
+        }
+        let Ok(inner) = single(&node) else {
+            return false;
+        };
+        node = inner;
+    }
+}
+
 // Keep the assignment token's own offset: the RHS can contain other
 // operators with independent numeric and nominal dispatch decisions.
 pub(super) fn compound(tail: &Node) -> Option<(Infix, u32)> {
@@ -543,6 +569,7 @@ impl Driver<'_> {
                 false,
                 projected.into_iter().map(Ok),
                 residual,
+                patterns::ProjectedLeaf::Ordinary,
             )
         } else if guarded.is_empty() {
             // No arm admits this tag in the inferred symbol type.
