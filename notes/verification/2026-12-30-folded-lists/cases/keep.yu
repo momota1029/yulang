@@ -1,0 +1,6 @@
+my step (out, kept) i =
+    my next = out+[i]
+    if i == 4: (next,out)
+    else: (next,kept)
+my (a,b) = (0..<8).fold ([],[]) step
+say: (a,b)

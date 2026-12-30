@@ -1,0 +1,4 @@
+my step (out, n) i = (out+[i], n+i)
+my push = step ([4,5],9)
+say: push 1
+say: push 3

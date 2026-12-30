@@ -1,0 +1,6 @@
+my split (left,right) i =
+    if std::int::mod i 2 == 0: (left+[i],right)
+    else: (left,right+[i])
+my seed = ([],[])
+say: (0..<10).fold seed split
+say: seed
