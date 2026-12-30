@@ -941,7 +941,7 @@ fn draw(
             Position::Pin(p, dir, theta) => {
                 // TikZ defaults outer sep to half the current line width,
                 // including on text-only nodes whose border is invisible.
-                let sep = if d > 0. { d } else { 0.02 * js.em };
+                let sep = if d > 0. { d } else { 0.2 * js.tex_point };
                 add(
                     p,
                     rotate([dir[0] * (half[0] + sep), dir[1] * (half[1] + sep)], theta),

@@ -55,6 +55,7 @@ pub(super) fn display_margin(book: &Book) -> f32 {
 pub(super) struct PanelMetrics {
     width: f32,
     table_margin: f32,
+    tex_point: f32,
     height: f32,
     leading: f32,
     em: f32,
@@ -70,6 +71,7 @@ impl PanelMetrics {
             return Some(Self {
                 width: js.width,
                 table_margin,
+                tex_point: js.tex_point(),
                 height: js.height,
                 leading: js.leading,
                 em: js.em,
@@ -83,6 +85,7 @@ impl PanelMetrics {
             .then(|| Self {
                 width: book.width() as f32,
                 table_margin,
+                tex_point: PT,
                 height: book.height() as f32,
                 leading: book.settings.leading,
                 em: book.settings.size,
@@ -1024,7 +1027,9 @@ impl Layout {
                 let class_pt = self
                     .style
                     .as_ref()
-                    .filter(|s| s.xe == 0 && !s.english && !s.custom)
+                    // Custom heading macros do not reset jsclasses'
+                    // \jsc@mpt for tabcolsep or arrayrulewidth.
+                    .filter(|s| s.xe == 0 && !s.english)
                     .map(|s| s.em / 10.);
                 self.table = Some(table::Builder::read(index, text, class_pt)?);
                 return Ok(());
@@ -2208,6 +2213,7 @@ impl PageStyle {
                     _ => self.leading,
                 },
                 Title | Subtitle | Headline => self.cv * 25. / 16.,
+                Unit if p.composition.first_unit => self.body_pitch(14),
                 // jsclasses selects a sized baseline for the heading.
                 // baselinestretch changes it, but the class's Cvs is fixed.
                 Section | Subsection | SmallSection if self.columns => self.leading,

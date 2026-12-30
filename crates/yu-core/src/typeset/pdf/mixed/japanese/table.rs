@@ -83,7 +83,19 @@ pub struct Spec {
     /// Percentage of the live measure for a resized box. Zero keeps the
     /// natural dimensions (or the explicit scale of older documents).
     pub width: u8,
+    /// Like tabular* with \extracolsep{\fill}. Stretch the intercolumn
+    /// glue to this percentage of the measure, never the contents.
+    pub spread: u8,
     pub stretch: f32,
+}
+impl Spec {
+    fn gaps(self, start: usize, end: usize) -> f32 {
+        // The first @{\extracolsep{...}} replaces the two half-pads
+        // at that boundary. Later gaps keep their ordinary padding.
+        let gaps = end - start - 1;
+        let replaced = self.spread != 0 && start == 0 && gaps > 0;
+        (gaps - usize::from(replaced)) as f32 * self.gap
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Col {
@@ -302,8 +314,8 @@ impl Builder {
         // follows changes to the paper or margins.
         if let Some(text) = src.strip_prefix("measured ") {
             let mut table = Self::measured(start, text, false, class_pt)?;
-            if long.is_some() && table.spec.width != 0 {
-                return Err("a longtable cannot be resized as a single box");
+            if long.is_some() && (table.spec.width != 0 || table.spec.spread != 0) {
+                return Err("a longtable cannot be resized or spread as a single box");
             }
             table.spec.long = long;
             table.spec.head = head;
@@ -335,6 +347,7 @@ impl Builder {
             stroke: 0.4 * PT,
             scale: 1.,
             width: 0,
+            spread: 0,
             stretch: 1.,
         };
         let mut cols = vec![];
@@ -488,13 +501,21 @@ impl Builder {
                 color: None,
             });
         }
-        let width = match fields.next() {
-            None => 0,
-            Some(option) if !slide && scale == 1. && !cols.iter().any(|c| c.flexible) => option
-                .strip_prefix("width-")
-                .and_then(|value| value.parse::<u8>().ok())
-                .filter(|p| (1..=100).contains(p) && fields.next().is_none())
-                .ok_or("invalid table width")?,
+        let (width, spread) = match fields.next() {
+            None => (0, 0),
+            Some(option) if !slide && scale == 1. && !cols.iter().any(|c| c.flexible) => {
+                let (mode, percent) = option.split_once('-').ok_or("invalid table width")?;
+                let percent = percent
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|p| (1..=100).contains(p) && fields.next().is_none())
+                    .ok_or("invalid table width")?;
+                match mode {
+                    "width" => (percent, 0),
+                    "spread" if cols.len() >= 2 => (0, percent),
+                    _ => return Err("invalid table width"),
+                }
+            }
             Some(_) => return Err("unexpected table option"),
         };
         // jsclasses defines the default tabcolsep and arrayrulewidth
@@ -507,6 +528,7 @@ impl Builder {
             size,
             centered,
             width,
+            spread,
             long: None,
             head: 0,
             bars,
@@ -829,8 +851,7 @@ impl Spans {
             if flex & ((1 << end) - (1 << start)) != 0 {
                 continue;
             }
-            let mut taken =
-                widths[start..end].iter().sum::<f32>() + (end - start - 1) as f32 * spec.gap;
+            let mut taken = widths[start..end].iter().sum::<f32>() + spec.gaps(start, end);
             if spec.advance {
                 taken += (spec.bars & inner_rules(start, end)).count_ones() as f32 * spec.stroke;
             }
@@ -881,6 +902,11 @@ pub(in super::super) fn fit_columns<'a, 'b: 'a>(
                 flex |= 1 << c.column;
             }
             i += 1;
+        }
+        // tabular* is set at its natural font size, even when the
+        // requested width leaves no space to stretch.
+        if spec.spread != 0 {
+            continue;
         }
         let g = geometry(start);
         let available = ps[start]
@@ -1004,7 +1030,7 @@ pub(in super::super) fn prepare(
         let mut width = spec.left
             + spec.right
             + widths.iter().sum::<f32>()
-            + spec.gap * (widths.len() - 1) as f32
+            + spec.gaps(0, widths.len())
             + advance * spec.bars.count_ones() as f32;
         let p = &ps[rows[a].paragraph];
         let available = p
@@ -1024,7 +1050,13 @@ pub(in super::super) fn prepare(
             js.table_margin
         };
         let mut gap = spec.gap;
-        if width > available + room && widths.len() > 1 {
+        let mut extra = 0.;
+        if spec.spread != 0 && widths.len() > 1 {
+            let target = available * f32::from(spec.spread) / 100.;
+            extra = (target - width).max(0.) / (widths.len() - 1) as f32;
+            // An overfull alignment still has the specified rule length.
+            width = target;
+        } else if width > available + room && widths.len() > 1 {
             let cut = (width - available) / (widths.len() - 1) as f32;
             if cut <= gap * 0.5 {
                 gap -= cut;
@@ -1055,17 +1087,21 @@ pub(in super::super) fn prepare(
         let mut positions = vec![];
         let mut bars = vec![];
         let mut x = left;
+        let half_gap = |i: usize| {
+            let fixed = if spec.spread != 0 && i == 1 { 0. } else { gap };
+            (fixed + extra) / 2.
+        };
         for (i, &w) in widths.iter().enumerate() {
             if spec.bars & (1 << i) != 0 {
                 bars.push(x + offset);
                 x += advance;
             }
-            x += if i == 0 { spec.left } else { gap / 2. };
+            x += if i == 0 { spec.left } else { half_gap(i) };
             positions.push(x);
             x += w + if i + 1 == widths.len() {
                 spec.right
             } else {
-                gap / 2.
+                half_gap(i + 1)
             };
         }
         if spec.bars & (1 << widths.len()) != 0 {

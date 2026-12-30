@@ -213,7 +213,14 @@ fn columns_for(
     let padding = if plain { spec.gap / 2. } else { 0. };
     let mut preamble = String::new();
     for i in 0..=columns.len() {
-        boundary(&mut preamble, spec, columns.len(), i, mag, plain_tabular);
+        if spec.spread != 0 && i == 1 {
+            preamble.push_str(r"@{\extracolsep{\fill}}");
+            if spec.bars & (1 << i) != 0 {
+                preamble.push('|');
+            }
+        } else {
+            boundary(&mut preamble, spec, columns.len(), i, mag, plain_tabular);
+        }
         if let Some(col) = columns.get(i) {
             let paragraph = col.width.is_some() || col.flexible;
             let align = if paragraph {
@@ -329,7 +336,9 @@ pub(super) fn render(
         return Err("X columns need a single tabularx".into());
     }
     let slide = matches!(placement, Placement::Slide { .. });
-    let ratios = if slide && spec.scale == 1. {
+    // Inside a document the column fractions follow the current line
+    // width. Keep stand-alone fragments in their measured physical units.
+    let ratios = if (slide || index.metrics.is_some() || ams.is_some()) && spec.scale == 1. {
         settings.split_whitespace().find(|s| s.contains('%'))
     } else {
         None
@@ -386,7 +395,7 @@ pub(super) fn render(
     } else {
         "\n\\par\\begingroup\n"
     });
-    let boxed = !center && !in_float && spec.centered && spec.width != 100;
+    let boxed = !center && !in_float && spec.centered && spec.width != 100 && spec.spread != 100;
     if let Placement::Slide { base, current, .. } = placement
         && spec.scale == 1.
     {
@@ -468,15 +477,22 @@ pub(super) fn render(
             if boxed {
                 out.push_str("\\makebox[\\linewidth][c]{%\n");
             }
+            let fraction = match spec.width.max(spec.spread) {
+                0 | 100 => String::new(),
+                n => format!("0.{n:02}"),
+            };
             if spec.width != 0 {
-                let fraction = if spec.width == 100 {
-                    String::new()
-                } else {
-                    format!("0.{:02}", spec.width)
-                };
                 writeln!(out, r"\resizebox{{{fraction}\linewidth}}{{!}}{{%").unwrap();
             }
-            writeln!(out, "\\begin{{tabular}}{{{preamble}}}").unwrap();
+            if spec.spread != 0 {
+                writeln!(
+                    out,
+                    r"\begin{{tabular*}}{{{fraction}\linewidth}}{{{preamble}}}"
+                )
+                .unwrap();
+            } else {
+                writeln!(out, "\\begin{{tabular}}{{{preamble}}}").unwrap();
+            }
         }
     }
     let header_start = out.len();
@@ -660,7 +676,11 @@ pub(super) fn render(
     } else if flexible {
         out.push_str(r"\end{tabularx}");
     } else {
-        out.push_str(r"\end{tabular}");
+        out.push_str(if spec.spread != 0 {
+            r"\end{tabular*}"
+        } else {
+            r"\end{tabular}"
+        });
         if spec.width != 0 {
             out.push_str("%\n}");
         }
@@ -725,6 +745,36 @@ mod tests {
         // A literal 11 pt uses a 13 pt strut even though the class
         // interprets \normalsize in the same document as 10.95 pt.
         assert!(tex.contains(r"\fontsize{10.95890bp}{12.95143bp}"), "{tex}");
+    }
+
+    #[test]
+    fn spreading_uses_tabular_star_instead_of_scaling_the_text() {
+        let input = concat!(
+            "statement-end 1 layout\ntable measured 400 1 10 1 0 6 0 0.4 1 1 overlap l,l,l spread-100\n|\n",
+            "statement-end 1 layout\nrow line line\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|One\nparagraph 1 \n\n|\ntext 1 \n\n|Two\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Three\n",
+            "statement-end 1 layout\nendtable\n|\n",
+        );
+        let body = export(input).unwrap();
+        assert!(
+            body.contains(r"\begin{tabular*}{\linewidth}{@{}l@{\extracolsep{\fill}}ll@{}}"),
+            "{body}"
+        );
+        assert!(body.contains(r"\end{tabular*}"));
+        assert!(!body.contains(r"\resizebox") && !body.contains(r"\makebox[\linewidth]"));
+        let narrower = export(&input.replace("spread-100", "spread-80")).unwrap();
+        assert!(narrower.contains(r"\begin{tabular*}{0.80\linewidth}"));
+        assert!(narrower.contains(r"\makebox[\linewidth][c]"));
+        for bad in [
+            "spread-0",
+            "spread-101",
+            "spread-80 width-50",
+            "spread-10 long-l",
+        ] {
+            assert!(export(&input.replace("spread-100", bad)).is_err());
+        }
+        assert!(export(&input.replace("l,l,l", "l,X,l")).is_err());
     }
 
     #[test]

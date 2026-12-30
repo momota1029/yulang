@@ -1623,6 +1623,127 @@ More.
                 raise ValueError((option, f, pages))
 
 
+def check_fraction_pins(root, tool):
+    # The outer list reads the stretched baseline before \small. The
+    # centred picture and the table have the class's scaled \lineskip.
+    tex = r"""\documentclass[uplatex,dvipdfmx,nomag*,11pt,a4paper]{jsarticle}
+\usepackage[margin=25mm]{geometry}
+\usepackage{tikz}
+\linespread{1.06}
+\setlength{\parskip}{3pt}
+\begin{document}
+\pagestyle{empty}
+\begin{center}見出し\end{center}
+\begin{quote}\small 引用文。\end{quote}
+本文。
+\begin{center}
+\begin{tikzpicture}
+\draw[thin] (0,0)--(2,0);
+\node[above] at (1,.12) {$\frac{3}{4}$};
+\node[below] at (1,-.06) {\small $1$};
+\end{tikzpicture}
+\end{center}
+説明。
+
+\noindent\begin{tabular*}{\linewidth}{@{}l@{\extracolsep{\fill}}ll@{}}
+\hline
+甲 & 乙 & 丙 \\ 丁 & 戊 & 己 \\
+\hline
+\end{tabular*}
+
+終了。
+\end{document}"""
+    yu = r"""use std::mark::sketch::{*, sketch, segment, pin}
+use std::mark::ams::math::*
+""" + YU.split("jsarticle(")[0] + r"""jsarticle(size=11, margin=25, magnify=false, fixed=true, stretch=1.06, parskip=3, folio="none", manuscript::get())
+...
+
+\center:
+    見出し
+
+\quote(9):
+    引用文。
+
+本文。
+
+\sketch:
+    \segment((0, 0), (2, 0))
+
+    \pin(side="above", (1, 0.12))[$ frac(3,4) $]
+
+    \pin(side="below", size=9, (1, -0.06))[$ 1 $]
+
+説明。
+
+\table(spread=100, centered=false, padding=6)[l,l,l]:
+    \row(above="line")[甲 & 乙 & 丙]
+
+    \row(below="line")[丁 & 戊 & 己]
+
+終了。
+"""
+    a, _, result = typeset(root, tool, yu, tex)
+    check_export_rows(root, a)
+    picture = result.split(r"\begin{tikzpicture}")[1].split(r"\end{tikzpicture}")[0]
+    if r"\frac{3}{4}" not in picture or r"\small" not in picture or r"\fontsize" in picture:
+        raise ValueError(picture)
+
+
+def check_spread_table(root, tool):
+    # The first table replaces its first fixed gap with stretchable glue.
+    # In the second table the glue starts at the edge, giving equal gaps.
+    tex = TEX.replace("@", "0").replace(r"\begin{document}", "\\usepackage{array}\n\\begin{document}\n\\pagestyle{empty}")
+    tex = tex.replace("BODY", r"""\section*{\S4では}
+\noindent\begin{tabular*}{\linewidth}{@{}l@{\extracolsep{\fill}}ll@{}}
+\hline
+A & B & C \\
+DD & EE & FF \\
+\hline
+\end{tabular*}
+
+\begin{center}
+\begin{tabular*}{.8\linewidth}{@{\extracolsep{\fill}}lll@{}}
+\hline
+G & H & I \\
+JJ & KK & LL \\
+\hline
+\end{tabular*}
+\end{center}""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", r"""\section_title[\section_sign;4では]
+
+\table(spread=100, centered=false, padding=6)[l,l,l]:
+    \row(above="line")[A & B & C]
+
+    \row(below="line")[DD & EE & FF]
+
+\table(spread=80)[l,l,l]:
+    \row(above="line")[G & H & I]
+
+    \row(below="line")[JJ & KK & LL]""")
+    rows_tex, _, result = typeset(root, tool, yu, tex)
+    if (r"\begin{tabular*}{\linewidth}" not in result or
+            r"\begin{tabular*}{0.80\linewidth}" not in result or
+            result.count(r"@{\extracolsep{\fill}}") != 2 or r"\resizebox" in result):
+        raise ValueError(result)
+    check_export_rows(root, rows_tex)
+
+    def letters(pdf):
+        data = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return [(ch.get("c"), float(ch.get("x")), float(font.get("size")))
+                for font in ET.fromstring(data).iter("font") for ch in font.iter("char")
+                if "A" <= ch.get("c") <= "L"]
+
+    original = letters("original.pdf")
+    if len(original) != 18:
+        raise ValueError(original)
+    for name in ("native.pdf", "export.pdf"):
+        actual = letters(name)
+        for (c, x, size), (d, u, pt) in zip(original, actual, strict=True):
+            if c != d or abs(x - u) > .04 or abs(size - pt) > .01:
+                raise ValueError((name, (c, x, size), (d, u, pt)))
+
+
 def check_column_style(root, tool):
     # The default is attached to column 2 across rows. A local ink only
     # interrupts it; \multicolumn supplies its own independent template.
@@ -2333,6 +2454,10 @@ def main():
         check_compact_parskip(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_column_style(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_spread_table(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_fraction_pins(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_parskip_break(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

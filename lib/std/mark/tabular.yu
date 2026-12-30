@@ -30,10 +30,15 @@ pub shortstack(side:str) = rows {items:[cue ("cell stack "+side)],}
 // 'columns' accepts l,c,r, a percentage of the current line, or a length
 // in mm, pt, bp. A vertical bar marks a rule at either edge of a column.
 // width=100 fits the whole box to the line after measuring its contents.
+// spread=100 distributes space between columns and keeps glyphs at size.
+// The first boundary supplies the stretchable glue. Further boundaries
+// also retain any explicitly requested tabular padding.
 // Leave width at zero to keep natural size or distribute space to X columns.
 // The row separator belongs to text only. A math alignment keeps its own &.
 pub table({
-    size=10, centered=true, padding=(if current().english: 5.0 else: 6.0), left=padding, right=padding,
+    size=10, centered=true, spread=0,
+    padding=(if not (spread == 0): 0.0 else if current().english: 5.0 else: 6.0),
+    left=(if spread == 0: padding else: 0.0), right=(if spread == 0: padding else: 0.0),
     stroke=0.4, scale=1.0, stretch=1.0, grid=false, long = "", repeat=0, width=0
 }, layout: _ -> [typography] phrase, d: _ -> [typography] rows) =
     my line = layout(paper {site:"",})
@@ -49,7 +54,8 @@ pub table({
     my header = if repeat == 0: "" else: ":"+repeat.show
     my pages = if long == "": "" else: " long-"+long+header
     my fit = if width == 0: "" else: " width-"+width.show
-    my head = "tabular "+size.show+" "+mid+" "+space+" "+style+" "+columns+fit+pages
+    my fill = if spread == 0: "" else: " spread-"+spread.show
+    my head = "tabular "+size.show+" "+mid+" "+space+" "+style+" "+columns+fit+fill+pages
     rows {items:[cue head] + body.items + [cue "endtable"],}
 // gap increases the row strut. space_after follows the full depth of
 // every cell, including wrapped paragraphs. Both are in millimetres.

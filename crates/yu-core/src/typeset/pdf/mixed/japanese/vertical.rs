@@ -44,6 +44,12 @@ impl PageStyle {
         if self.xe > 0 { PT } else { 0.1 * self.em }
     }
 
+    // \bigskipamount is 12 physical TeX points before magnification.
+    // Unlike \lineskip in jsclasses this is independent of the body size.
+    pub(super) fn tex_point(&self) -> f32 {
+        self.table_skip / 12.
+    }
+
     pub(in super::super) fn blank_before(&self, index: usize, p: &Paragraph) -> bool {
         let b = &p.composition;
         if matches!(b.matter, Some(super::Matter::Front | super::Matter::Main)) {
@@ -470,14 +476,8 @@ impl PageStyle {
         let mut breaks = vec![];
 
         let em = self.em;
-        // Table lineskip and explicit point lengths use TeX's physical
-        // point, including class magnification but not a font change.
-        let point = if self.xe == 0 {
-            self.table_skip / 12.
-        } else {
-            PT
-        };
-        let table_line = point;
+        let point = self.tex_point();
+        let table_line = self.line_skip();
         let mut after_display = 0.;
         let mut after_figure = 0.;
         let mut pre_float_depth = 0;
@@ -756,12 +756,17 @@ impl PageStyle {
                         v += parskip;
                     }
                 }
+                // quote starts a list. jsclasses' \@listi evaluates
+                // \topsep at entry, with the outer \baselinestretch,
+                // before a \small inside the quotation changes pitch.
+                // center uses the previously stored trivlist skip.
+                let quote_skip = if self.xe == 0 { self.leading } else { self.cv } * 0.5;
                 if matches!(role, Center | Quote | Headline) {
                     if role == Quote && before == Quote && p.composition.quote_next {
                         v = 0.;
                     } else if matches!(before, Center | Headline) {
                         v = if role == Quote {
-                            self.cv * 0.5 + parskip
+                            quote_skip + parskip
                         } else if self.xe == 0
                             && role == Center
                             && before == Center
@@ -779,10 +784,18 @@ impl PageStyle {
                             parskip
                         };
                     } else {
-                        v += self.cv * 0.5;
+                        v += if role == Quote {
+                            quote_skip
+                        } else {
+                            self.cv * 0.5
+                        };
                     }
                 } else if matches!(before, Center | Quote | Headline) {
-                    v += self.cv * 0.5;
+                    v += if before == Quote {
+                        quote_skip
+                    } else {
+                        self.cv * 0.5
+                    };
                 }
                 if role == Picture && !p.composition.noindent {
                     // center is a trivlist. Its vertical glue follows
@@ -801,9 +814,6 @@ impl PageStyle {
                         } else {
                             0.
                         };
-                }
-                if role == Unit && p.composition.first_unit && before == Quote {
-                    v += 0.5 * em;
                 }
                 let scale = if p.composition.size == 9 { 0.9 } else { 1. };
                 if matches!(role, Sub | Claim) {
@@ -1260,10 +1270,10 @@ impl PageStyle {
                     if !heading && !inline {
                         v = v.max(topsep + parskip);
                     }
-                    step = extent + mp(PT);
+                    step = extent + mp(line_skip);
                 } else if before == Node && prev.table.is_some() {
                     step = if r.up > pitch {
-                        extent + mp(PT)
+                        extent + mp(line_skip)
                     } else {
                         prev.down + pitch
                     };
@@ -1299,7 +1309,11 @@ impl PageStyle {
                         // follows the section's after-skip, even when
                         // there is no intervening paragraph.
                         self.long_table_pre(before, v - parskip)
-                    } else if matches!(before, Section | Subsection | SmallSection) {
+                    } else if matches!(before, Section | Subsection | SmallSection)
+                        || p.composition.cell.is_some_and(|cell| !cell.centered())
+                    {
+                        // A plain alignment has no center environment's
+                        // list glue. Retain a preceding heading's own skip.
                         v + ps[prev.paragraph].composition.parskip + table_line
                     } else {
                         ps[prev.paragraph].composition.parskip + self.cv * 0.5 + table_line
@@ -1355,7 +1369,14 @@ impl PageStyle {
                             .is_some_and(|c| c.centered());
                         v = parskip + if centered { self.cv * 0.5 } else { 0. };
                     } else {
-                        v += self.cv * 0.5 + table_line;
+                        if ps[prev.paragraph]
+                            .composition
+                            .cell
+                            .is_some_and(|cell| cell.centered())
+                        {
+                            v += self.cv * 0.5;
+                        }
+                        v += table_line;
                     }
                 } else if first && role == LongCaption {
                     step = extent;
