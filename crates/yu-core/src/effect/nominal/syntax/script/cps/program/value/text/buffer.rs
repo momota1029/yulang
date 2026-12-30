@@ -41,11 +41,34 @@ impl V {
             append(out)?;
             return Ok(self);
         }
-        let mut out = Joined::default();
         let head = self.text()?;
-        reserve(&mut out.bytes, head.len().saturating_add(n))?;
+        let len = head.len().saturating_add(n);
+        let mut short = arrayvec::ArrayString::new();
+        if len <= short.capacity() {
+            short.push_str(head);
+            short.push_str(tail);
+            for value in more {
+                short.push_str(value.text()?);
+            }
+            return Ok(Self::ShortText(short));
+        }
+        let mut out = Joined::default();
+        reserve(&mut out.bytes, len)?;
         out.bytes.push_str(head);
         append(&mut out)?;
         Ok(Self::Joined(Rc::new(out)))
     }
+}
+
+#[test]
+fn joins_cross_the_small_text_limit_without_dropping_a_snapshot() {
+    let v = V::capture("ab")
+        .join_text(V::capture("cd"), &[V::capture("🦀")])
+        .unwrap();
+    assert!(matches!(v, V::ShortText(_)));
+    let grown = v.join_text(V::capture("!"), &[]).unwrap();
+    let copy = grown.clone();
+    let result = grown.join_text(V::capture("?"), &[]).unwrap();
+    assert_eq!(copy.text().unwrap(), "abcd🦀!");
+    assert_eq!(result.text().unwrap(), "abcd🦀!?");
 }

@@ -5,21 +5,37 @@
 use super::*;
 use std::cmp::Ordering::{self, Equal};
 
+mod fold;
+mod lower;
+#[cfg(test)]
+mod tests;
+
+fn parts(m: &value::Instance) -> Option<(&V, &V)> {
+    if m.layout.name.as_ref() != "std::data::map::map"
+        || !matches!(m.layout.keys.as_slice(),[first,second] if first.as_ref()=="less" && second.as_ref()=="root")
+    {
+        return None;
+    }
+    let [lt, root] = m.fields.as_slice() else {
+        return None;
+    };
+    Some((lt, root))
+}
+
+// At most one pending put/delete per edge and one drop_min per
+// successor edge. Allow for a separate replace walk and the
+// fixed calls to comparison, balance, grow, height and count.
+fn walk_budget(depth: usize, used: usize) -> Option<usize> {
+    Some((depth.checked_sub(used)?.checked_sub(12)? / 2).min(64))
+}
+
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn ordered(&self, plan: Ordered, args: &[V]) -> Option<V> {
         let (map, lt, root, key, change) = match (plan.op, args) {
             // from_list builds the root directly without a map wrapper.
             (MapOp::Put, [lt, root, key, v]) if !v.mobile() => (None, lt, root, key, Some(v)),
             (op, [V::Struct(m, true), key, rest @ ..]) => {
-                if m.layout.name.as_ref() != "std::data::map::map"
-                    || m.layout.field("less").ok()? != 0
-                    || m.layout.field("root").ok()? != 1
-                {
-                    return None;
-                }
-                let [lt, root] = m.fields.as_slice() else {
-                    return None;
-                };
+                let (lt, root) = parts(m)?;
                 let value = match (op, rest) {
                     (MapOp::Insert, [value]) if !value.mobile() => Some(value),
                     (MapOp::Get { .. } | MapOp::Remove, []) => None,
@@ -32,20 +48,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         // Only the comparator can cross an argument boundary. Check that
         // it cannot send a request, inspect its protection or capture data.
         let order = self.scalar_order(lt)?;
-        let query = match key {
-            V::Small(v) => Query::Integer(*v),
-            v => Query::Text(v.text().ok()?),
-        };
-        let layout = Layout {
-            empty: self.p.tags.get(plan.empty as usize)?,
-            node: self.p.tags.get(plan.node as usize)?,
-        };
-        // At most one pending put/delete per edge and one drop_min per
-        // successor edge. Allow for a separate replace walk and the
-        // fixed calls to comparison, balance, grow, height and count.
-        let spare = self.depth.checked_sub(self.used)?.checked_sub(12)?;
-        let mut budget = (spare / 2).min(64);
-        let mut path = SmallVec::<[(EntryRef<'_>, &V, bool); 12]>::new();
+        let query = Query::new(key)?;
+        let layout = Layout::new(self.p, plan)?;
+        let mut budget = walk_budget(self.depth, self.used)?;
+        let mut path = SmallVec::<[(&V, bool); 12]>::new();
+        let mut hit = false;
         let mut current = root;
         let mut result = loop {
             budget = budget.checked_sub(1)?;
@@ -72,6 +79,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     }
                     MapOp::Remove => break layout.replace(branch, budget)?,
                     MapOp::Insert | MapOp::Put => {
+                        hit = true;
                         break layout.make(
                             branch.height,
                             branch.size,
@@ -83,23 +91,25 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
             }
             let left = direction == order;
-            let (child, sibling) = if left {
-                (branch.left, branch.right)
-            } else {
-                (branch.right, branch.left)
-            };
             if !matches!(plan.op, MapOp::Get { .. }) {
-                path.push((branch.item, sibling, left));
+                path.push((current, left));
             }
-            current = child;
+            current = if left { branch.left } else { branch.right };
         };
-        while let Some((item, sibling, left)) = path.pop() {
+        while let Some((parent, left)) = path.pop() {
+            let branch = layout.node(parent)?;
             let (l, r) = if left {
-                (result, sibling.clone())
+                (result, branch.right.clone())
             } else {
-                (sibling.clone(), result)
+                (branch.left.clone(), result)
             };
-            result = layout.balance(item, l, r)?;
+            // OrderedTree.Update.change_exact: replacement changes
+            // neither height nor size anywhere on the return path.
+            result = if hit {
+                layout.make(branch.height, branch.size, branch.item, l, r)
+            } else {
+                layout.balance(branch.item, l, r)?
+            };
         }
         let Some(m) = map else { return Some(result) };
         Some(V::Struct(
@@ -117,7 +127,14 @@ enum Query<'a> {
     Text(&'a str),
 }
 
-impl Query<'_> {
+impl<'a> Query<'a> {
+    fn new(key: &'a V) -> Option<Self> {
+        match key {
+            V::Small(n) => Some(Self::Integer(*n)),
+            v => Some(Self::Text(v.text().ok()?)),
+        }
+    }
+
     fn compare(&self, other: &V) -> Option<Ordering> {
         match (self, other) {
             (Self::Integer(x), V::Small(y)) => Some(x.cmp(y)),
@@ -142,7 +159,14 @@ struct Branch<'a> {
     right: &'a V,
 }
 
-impl Layout<'_> {
+impl<'p> Layout<'p> {
+    fn new(p: &'p Program, plan: Ordered) -> Option<Self> {
+        Some(Self {
+            empty: p.tags.get(plan.empty as usize)?,
+            node: p.tags.get(plan.node as usize)?,
+        })
+    }
+
     fn node<'a>(&self, tree: &'a V) -> Option<Branch<'a>> {
         let V::Variant(tag, false) = tree else {
             return None;

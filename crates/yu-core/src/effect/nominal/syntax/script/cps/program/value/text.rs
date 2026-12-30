@@ -133,7 +133,9 @@ impl V {
                     _ => return Err(Invalid),
                 };
                 let pending = match pending {
-                    Self::List(0, data) if let Sequence::Block(parts) = &**data => parts.clone(),
+                    Self::List(0, data) if let Sequence::Block(Block::Lines(parts)) = &**data => {
+                        parts.clone()
+                    }
                     xs if xs.len()? == 0 => TextBlock::default(),
                     xs => TextBlock::from_fragments(
                         (0..xs.len()?)
@@ -146,19 +148,12 @@ impl V {
                     if xs.len() == 0 {
                         Self::Empty
                     } else {
-                        Self::List(0, Rc::new(Sequence::Block(xs)))
+                        Self::List(0, Rc::new(Sequence::Block(Block::Lines(xs))))
                     }
                 };
                 Self::tuple(vec![view(rows), view(rest)])
             }
-            (Op::Lines, [x]) => {
-                let s = x.text()?;
-                let mut lines = s.split_inclusive('\n').map(text).collect::<VecDeque<_>>();
-                if s.is_empty() || s.ends_with('\n') {
-                    lines.push_back(text(""))
-                }
-                array(lines)
-            }
+            (Op::Lines, [x]) => x.line_fields()?,
             (Op::Rows, [source, sep]) => source.text_rows(sep.text()?)?,
             (Op::Project, [position, table]) => table.project_column(position)?,
             (Op::Cells, [line, sep]) => {
@@ -176,24 +171,8 @@ impl V {
                     Self::column(op, items.iter())?
                 }
             }
-            (Op::Split, [s, sep]) => {
-                let values = primitive::parts(s.text()?, sep.text()?).map_or_else(
-                    || VecDeque::from([s.clone()]),
-                    |xs| xs.into_iter().map(Self::pack).collect(),
-                );
-                array(values)
-            }
-            (Op::Join, [xs, sep]) => {
-                let sep = sep.text()?;
-                let mut s = String::new();
-                for i in 0..xs.len()? {
-                    if i > 0 {
-                        s.push_str(sep)
-                    }
-                    s.push_str(xs.at(i)?.text()?);
-                }
-                Self::pack(Value::Text(s.into()))
-            }
+            (Op::Split, [s, sep]) => s.split_text(sep.text()?)?,
+            (Op::Join, [xs, sep]) => xs.join_parts(sep.text()?)?,
             (Op::Encode, [s]) => {
                 Self::packed(Base::Int, s.text()?.bytes().map(i64::from).collect(), None)
             }

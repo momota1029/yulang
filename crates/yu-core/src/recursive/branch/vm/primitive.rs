@@ -28,7 +28,7 @@ pub(crate) use float::Method as FloatMethod;
 mod regular;
 mod scalar;
 #[cfg(feature = "syntax")]
-pub(crate) use fields::{cells, length, partition, parts, plain_edge, trim};
+pub(crate) use fields::{cells, length, partition, plain_edge, split_with, trim};
 mod memo;
 #[cfg(feature = "syntax")]
 mod references;

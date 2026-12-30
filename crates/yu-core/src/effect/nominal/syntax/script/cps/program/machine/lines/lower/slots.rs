@@ -69,7 +69,7 @@ impl<'a, const TRACE: bool> Builder<'_, 'a, TRACE> {
         i
     }
 
-    fn text(&mut self, text: &'a str) -> usize {
+    pub(super) fn text(&mut self, text: &'a str) -> usize {
         let i = self.plan.texts.len();
         self.plan.texts.push(text);
         i
@@ -94,11 +94,32 @@ impl<'a, const TRACE: bool> Builder<'_, 'a, TRACE> {
         }
     }
 
+    pub(super) fn parts(&self, term: Term) -> Option<Vec<Piece>> {
+        Some(match term {
+            Term::Text(x) => vec![Piece::Text(x)],
+            Term::Decimal(x) => vec![Piece::Integer(x)],
+            Term::Concat(x) => self.plan.outputs[x].clone(),
+            _ => return None,
+        })
+    }
+
     pub(super) fn native(&mut self, op: Op, args: &[Term]) -> Option<Term> {
         use Term::*;
         // Partition and Decimal check success before exposing fields.
         // On a miss Step runs the original callback, including nil arms.
         Some(match (op, args) {
+            (op, &[Int(x), Int(y)]) => {
+                let div = real::IntegerDivision::primitive(op)?;
+                let dst = self.word(0);
+                self.plan.code.push(Action::Divide(x, div, y, dst));
+                Int(dst)
+            }
+            (Op::Split, &[Text(x), Text(sep)]) => {
+                let dst = self.plan.fields.len();
+                self.plan.fields.push(Vec::new());
+                self.plan.code.push(Action::Split(x, sep, dst));
+                Fields(dst)
+            }
             (Op::Partition, &[Text(x), Text(sep)]) => {
                 let left = self.text("");
                 let right = self.text("");

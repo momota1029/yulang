@@ -474,6 +474,10 @@ pub(super) struct Graph {
     // A written structure input belongs to its original declaration.
     // This tracks the source binding, not a constructed nominal value.
     pub written_structure_inputs: PortMap<WrittenStructureInput>,
+    // Lexically captured inputs with written named layouts retain their
+    // exact declaration through a lexical lift. This is not a new
+    // written formal or a Display witness.
+    pub captured_structure_inputs: PortSet,
     // A common input sends the computation to each alternative.
     // Permissions and subtraction belong to the individual paths.
     alternatives: HashMap<Id, Vec<Id>>,
@@ -1381,13 +1385,15 @@ impl Graph {
         // A second assignment can constrain the same cell or key. Drain
         // all forced string writes before emitting the list obligations.
         // Each productive pass removes at least one pending write.
+        let mut upper = UpperDelta::default();
+        let mut lower = write_bounds::WriteBounds::new(&evidence);
         loop {
-            evidence.propagate_upper_bounds();
+            upper.close(&mut evidence);
             let before = writes.len();
             writes.retain(|&(center, index, rhs, old, _)| {
-                if evidence.receiver_bound(index) == Bound::RANGE
+                if lower.read(&evidence, index) == Bound::RANGE
                     || evidence.ports[index].upper == Some(Bound::RANGE)
-                    || evidence.receiver_bound(center) == text
+                    || lower.read(&evidence, center) == text
                     || evidence.ports[center].upper == Some(text)
                 {
                     // The reference access already contributed its latent row.
@@ -1401,6 +1407,12 @@ impl Graph {
                         graph.require(center, text);
                         graph.supply(center, text);
                     }
+                    lower.supply_text(center, old);
+                    // As before, wait until the next round before sending
+                    // the new caps. Later writes still see direct demands.
+                    for id in [index, rhs, center].into_iter().chain(old) {
+                        upper.changed(&evidence, id);
+                    }
                     false
                 } else {
                     true
@@ -1410,6 +1422,8 @@ impl Graph {
                 break;
             }
         }
+        drop(lower);
+        drop(upper);
         // After removing forced text writes, a reduced probe must
         // establish each remaining receiver independently of the RHS.
         if deferred
@@ -1623,7 +1637,7 @@ impl Graph {
     pub(super) fn finish_values(&mut self) -> Option<bool> {
         self.settle_projections();
         let mut init = self.initializer;
-        loop {
+        let mut upper = loop {
             if !self.resolve_dictionaries()? {
                 return Some(false);
             }
@@ -1647,12 +1661,17 @@ impl Graph {
             // The operator solver can close a division behind a cycle
             // of invariant list aliases that the acyclic wave left open.
             let pending = self.operators.len();
-            if !self.resolve_operators()? {
+            let mut upper = UpperDelta::default();
+            if !self.resolve_operators(&mut upper)? {
                 return Some(false);
             }
             if self.elements.is_empty() || self.operators.len() >= pending {
-                break;
+                break upper;
             }
+        };
+        // Quantified variables can acquire new equalities in check_locals.
+        if !self.quantified.is_empty() {
+            upper = UpperDelta::default();
         }
         if !self.check_locals() {
             return Some(false);
@@ -1672,7 +1691,7 @@ impl Graph {
                 return Some(false);
             }
         }
-        let ok = self.solve_bounds()? && self.numeric_elements();
+        let ok = self.solve_bounds(upper)? && self.numeric_elements();
         // Another default may have introduced a demand since the cut.
         if ok && self.product_bounds.keys().any(|&to| !self.free_leaf(to)) {
             // A later annotation can constrain a payload after the
@@ -2069,8 +2088,8 @@ impl Graph {
                 .any(|(id, key, _)| top(*id) || key.as_ref().is_some_and(|k| top(k.port)))
     }
 
-    fn solve_bounds(&mut self) -> Option<bool> {
-        self.propagate_upper_bounds();
+    fn solve_bounds(&mut self, upper: UpperDelta) -> Option<bool> {
+        upper.finish(self);
         if self.families.is_none() {
             self.route_rows();
         }
@@ -2196,6 +2215,9 @@ pub(super) mod source_probe;
 mod stages;
 pub(super) use shots::ClausePath;
 mod upper;
+mod upper_delta;
+mod write_bounds;
+use upper_delta::UpperDelta;
 #[cfg(test)]
 mod upper_probe;
 #[cfg(test)]

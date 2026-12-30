@@ -1,6 +1,6 @@
 //! A cut and its continuation can share the aligned products when
-//! every new equation connects unstructured classes. Both value
-//! solves still run, with independent rows, bounds and diagnostics.
+//! every new equation connects unstructured classes. A simple cut can
+//! check its value bounds without duplicating the entire aligned graph.
 use super::*;
 
 pub(super) struct Cut {
@@ -21,11 +21,18 @@ impl Cut {
     }
 }
 
+// When the cut can be checked in place, the open graph itself is
+// the checkpoint. Otherwise save the alignment before the value solve.
+pub(in super::super) struct Alignment {
+    initial: usize,
+    saved: Option<Graph>,
+}
+
 impl Graph {
     pub(in super::super) fn solve_cut(
         &mut self,
         prefix: Option<&mut shape::Prefix>,
-        aligned: &mut Option<(usize, Self)>,
+        aligned: &mut Option<Alignment>,
     ) -> Option<bool> {
         // Keep phases that can rewrite the initial stream, observe
         // class identity or require another closure on the ordinary
@@ -55,16 +62,69 @@ impl Graph {
         // With product inputs, Width runs even without defaults. With
         // no structural lower bounds it never walks scalar predecessors.
         if cut.leaves && !self.product_inputs.is_empty() && self.product_bounds.is_empty() {
-            *aligned = Some((initial, self.snapshot()));
+            if self.check_leaf_cut() {
+                *aligned = Some(Alignment {
+                    initial,
+                    saved: None,
+                });
+                return Some(true);
+            }
+            *aligned = Some(Alignment {
+                initial,
+                saved: Some(self.snapshot()),
+            });
         }
         self.finish_values()
+    }
+
+    // A successful value solve on this cut could affect the decision
+    // only through the kinds of the alternative sources. They remain
+    // leaves, so include_default always adds the original edge. No
+    // conditional template or other result of this solve escapes.
+    fn check_leaf_cut(&mut self) -> bool {
+        // No selection, comparison, lexical scope, or row check may be
+        // pending. Row routing alone cannot change a port's bounds.
+        if self.has_top
+            || !self.elements.is_empty()
+            || self.role_slots.is_some()
+            || !self.operators.is_empty()
+            || !self.comparisons.is_empty()
+            || !self.rigid.is_empty()
+            || !self.local_rows.is_empty()
+            || !self.pure_rows.is_empty()
+            || !self.displays.is_empty()
+            || self.defaults.is_empty()
+            || !self
+                .defaults
+                .iter()
+                .all(|d| !d.thunk && d.missing.is_none() && self.leaf(d.from) && self.leaf(d.to))
+        {
+            return false;
+        }
+        // The only remaining obligations are the scalar intervals and
+        // numeric container bounds. Restore all caps before resuming:
+        // the cut must never publish a demand into the continuation.
+        // Fall back on failure for the ordinary diagnostics.
+        let saved: Vec<_> = self.ports.iter().map(|p| p.upper).collect();
+        #[cfg(test)]
+        let history = self.upper_uses.clone();
+        self.propagate_upper_bounds();
+        let ok = self.ports.iter().all(|p| !p.top && p.accepts_lower()) && self.numeric_elements();
+        for (port, upper) in self.ports.iter_mut().zip(saved) {
+            port.upper = upper;
+        }
+        #[cfg(test)]
+        {
+            self.upper_uses = history;
+        }
+        ok
     }
 
     pub(in super::super) fn solve_continuation(
         &mut self,
         open: Self,
         prefix: Option<&mut shape::Prefix>,
-        aligned: Option<(usize, Self)>,
+        aligned: Option<Alignment>,
     ) -> Option<bool> {
         self.defaults.clear();
         // {..r, child: s} has lower bound r.child | s. A product
@@ -77,12 +137,15 @@ impl Graph {
         for link in &open.defaults {
             self.include_default(&open, link, &reads);
         }
-        if open.defaults.iter().any(|d| d.missing.is_some()) {
+        let resumed = if open.defaults.iter().any(|d| d.missing.is_some()) {
             self.template = Some(Box::new(open));
-        }
-        let result = if let Some((count, aligned)) = aligned
-            && self.resume_defaults(count, aligned)
-        {
+            false
+        } else if let Some(alignment) = aligned {
+            self.resume_defaults(alignment.initial, alignment.saved.unwrap_or(open))
+        } else {
+            false
+        };
+        let result = if resumed {
             self.finish_values()
         } else if self.pending.len() != initial {
             self.solve_linked_bounds(prefix)
@@ -277,6 +340,49 @@ mod tests {
     }
 
     #[test]
+    fn a_leaf_cut_restores_caps_before_the_continuation() {
+        for alternative in [Base::Int, Base::Str] {
+            let (mut g, value, output) = graph();
+            g.require(output, Bound::scalar(Base::Int));
+            let other = g.literal(Bound::scalar(alternative));
+            g.alternative(other, output);
+            let mut reference = g.clone();
+            let mut open = g.snapshot();
+            let mut cut = None;
+            assert_eq!(open.solve_cut(None, &mut cut), Some(true));
+            assert!(cut.as_ref().is_some_and(|c| c.saved.is_none()));
+            assert_eq!(open.ports[value].upper, None);
+
+            // Solve both phases independently from the original graph.
+            let mut full = reference.snapshot();
+            assert_eq!(full.solve_inner(None), Some(true));
+            assert_eq!(full.ports[value].upper, Some(Bound::scalar(Base::Int)));
+            let expected = reference.solve_continuation(full, None, None);
+            assert_eq!(expected, Some(alternative == Base::Int));
+            assert_eq!(g.solve_continuation(open, None, cut), expected);
+            assert_eq!(g.ports.len(), reference.ports.len());
+            for (actual, wanted) in g.ports.iter().zip(reference.ports.iter()) {
+                assert_eq!(actual.before, wanted.before);
+                assert_eq!(actual.upper, wanted.upper);
+                assert_eq!(actual.lower, wanted.lower);
+            }
+        }
+    }
+
+    #[test]
+    fn an_incompatible_field_preserves_the_failure_of_the_cut() {
+        let (mut g, value, output) = graph();
+        g.require(output, Bound::scalar(Base::Str));
+        let other = g.literal(Bound::scalar(Base::Str));
+        g.alternative(other, output);
+        let mut cut = None;
+        assert_eq!(g.solve_cut(None, &mut cut), Some(false));
+        let saved = cut.unwrap().saved.unwrap();
+        assert_eq!(saved.ports[value].upper, None);
+        assert_eq!(g.ports[value].upper, Some(Bound::scalar(Base::Str)));
+    }
+
+    #[test]
     fn only_indirect_operator_inputs_reuse_the_cut() {
         for direct in [false, true] {
             let (mut g, _, output) = graph();
@@ -287,12 +393,12 @@ mod tests {
             let mut open = g.snapshot();
             let mut cut = None;
             assert_eq!(open.solve_cut(None, &mut cut), Some(true));
-            let (initial, aligned) = cut.unwrap();
+            let alignment = cut.unwrap();
             g.defaults.clear();
             g.flow(other, to);
             let mut full = g.clone();
             assert_eq!(full.solve(), Some(true));
-            let resumed = g.resume_defaults(initial, aligned);
+            let resumed = g.resume_defaults(alignment.initial, alignment.saved.unwrap_or(open));
             assert_eq!(resumed, !direct);
             let result = if resumed {
                 g.finish_values()

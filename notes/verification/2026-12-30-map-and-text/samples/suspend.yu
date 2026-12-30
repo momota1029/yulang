@@ -1,0 +1,7 @@
+act coin:
+    our toss: () -> bool
+my both(x: [coin] _) = catch x:
+    coin::toss(), k -> both(k true) + both(k false)
+my other f a b = f a b
+my step a b = if coin::toss(): a-b else: b+a
+say: both: other step 7 3

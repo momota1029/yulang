@@ -286,7 +286,7 @@ impl Graph {
         )
     }
 
-    pub(super) fn resolve_operators(&mut self) -> Option<bool> {
+    pub(super) fn resolve_operators(&mut self, upper: &mut UpperDelta) -> Option<bool> {
         if self.operators.is_empty() && self.comparisons.is_empty() {
             return Some(true);
         }
@@ -428,7 +428,7 @@ impl Graph {
             return None;
         }
         if !self.product_bounds.is_empty() || live.iter().any(|x| *x) {
-            self.propagate_upper_bounds();
+            *upper = self.start_upper::<true>();
         }
         let text = Bound::scalar(Base::Str);
         for (receiver, out, op) in std::mem::take(&mut self.operators) {
@@ -486,6 +486,8 @@ impl Graph {
             #[cfg(test)]
             weak::record(self, receiver, op, lower, Some(domain));
             self.require(out, domain);
+            // Division adds an edge at out even if its cap was unchanged.
+            upper.changed(self, out);
         }
         if self.operators.len() > 1 {
             // Only paths carrying a variable witness sharing. The
@@ -500,7 +502,7 @@ impl Graph {
                     .iter()
                     .any(|&j| self.ports[j].before.iter().any(|&k| live[scc.index[k]]));
             }
-            self.group_operators(|i| live[scc.index[i]]);
+            self.group_operators(|i| live[scc.index[i]], upper);
         }
         Some(true)
     }
@@ -508,7 +510,7 @@ impl Graph {
     // §6.3. Share a dictionary only through variables, never because
     // the same literal occurs twice. Equate the carriers and associated
     // results, leaving the original operands independently observable.
-    fn group_operators(&mut self, live: impl Fn(Id) -> bool) {
+    fn group_operators(&mut self, live: impl Fn(Id) -> bool, upper: &mut UpperDelta) {
         // Joining two carriers can expose another shared input to a
         // downstream role. Every further round removes a demand.
         while self.operators.len() > 1 {
@@ -560,9 +562,13 @@ impl Graph {
                     }
                     self.ports[a].before.push(x);
                     self.ports[x].before.push(a);
+                    upper.changed(self, a);
+                    upper.changed(self, x);
                     if op == Arithmetic::Div {
                         self.ports[b].before.push(y);
                         self.ports[y].before.push(b);
+                        upper.changed(self, b);
+                        upper.changed(self, y);
                     }
                 }
                 self.request(a, b, op);
@@ -584,7 +590,7 @@ fn operator_edges_can_use_and_release_a_discarded_row_buffer() {
     snapshot.rows.reserve(8);
     let storage = snapshot.rows.as_ptr();
     drop(snapshot);
-    assert_eq!(g.resolve_operators(), Some(true));
+    assert_eq!(g.resolve_operators(&mut UpperDelta::default()), Some(true));
     // Only the permanent numeric edge remains. The temporary edge was
     // removed, and neither edge was written to a live effect row.
     assert_eq!(g.ports[out].before.as_slice(), [carrier]);

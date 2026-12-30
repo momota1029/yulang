@@ -76,6 +76,18 @@ pub(super) fn begin(g: &Graph) -> Option<Sample> {
     })
 }
 
+// Execute the incremental path first, then replay the cold schedule
+// for the existing Lean observers. Compare raw masks, even on failure.
+pub(super) fn compare_resumed(g: &mut Graph, mut before: Vec<Option<Bound>>) {
+    for (p, cap) in g.ports.iter_mut().zip(&mut before) {
+        std::mem::swap(&mut p.upper, cap);
+    }
+    g.propagate_upper_bounds();
+    for (i, (p, cap)) in g.ports.iter().zip(before).enumerate() {
+        assert_eq!(p.upper, cap, "resumed upper bound at port {i}");
+    }
+}
+
 impl Sample {
     pub(super) fn finish(mut self, g: &mut Graph) {
         for p in g.ports.iter() {

@@ -1,10 +1,11 @@
-//! Share an already checked pure call by composing its input projections.
-//! PureCallDAG.dispatch_exact. Only the check driver requests this table.
+//! Share pure projections and fixed scalar checks within one driver.
+//! PureCallDAG.dispatch_exact and ScalarCheckDAG.share_exact.
 //! Ordinary application still resolves the callee and binds the arguments.
 use super::*;
 use rustc_hash::FxHashMap;
 
 mod project;
+mod scalar;
 
 // Bound the extra work of flattening products and following nested
 // projections. Decline larger candidates without limiting source programs.
@@ -16,7 +17,8 @@ pub(in super::super) struct Calls {
     // Retain the definition, not just its address. Two modules can share
     // a green tree and a source offset, but have different callees.
     ready: FxHashMap<(*const Definition, Rc<Shape>), Rc<Summary>>,
-    recording: Option<Vec<(Node, Rc<Summary>)>>,
+    recording: Option<Vec<Child>>,
+    check_only: bool,
 }
 
 #[cfg(test)]
@@ -25,22 +27,60 @@ mod tests;
 impl Calls {
     pub(in super::super) fn for_check(check: bool) -> Option<Box<Self>> {
         #[cfg(test)]
-        let check = check || tests::EXECUTE.get();
-        check.then(Box::default)
+        let enabled = check || tests::EXECUTE.get();
+        #[cfg(not(test))]
+        let enabled = check;
+        enabled.then(|| {
+            Box::new(Self {
+                check_only: check,
+                ..Self::default()
+            })
+        })
     }
+}
+
+// A parent validates only its own private steps. Each completed child
+// vouches for the interval it just emitted, including all descendants.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Position {
+    cell: usize,
+    pc: usize,
+}
+
+impl Position {
+    fn here(d: &Driver<'_>) -> Self {
+        Self {
+            cell: d.cells.len(),
+            pc: d.steps.len(),
+        }
+    }
+}
+
+struct Child {
+    site: Node,
+    summary: Rc<Summary>,
+    start: Position,
+    end: Position,
 }
 
 impl Driver<'_> {
     fn record_child(
-        parent: &mut Option<Vec<(Node, Rc<Summary>)>>,
+        parent: &mut Option<Vec<Child>>,
         site: &Node,
         child: &Rc<Summary>,
+        start: Position,
+        end: Position,
     ) {
         if let Some(chain) = parent {
             if chain.len() == MAX_TRACE {
                 *parent = None;
             } else {
-                chain.push((site.clone(), child.clone()));
+                chain.push(Child {
+                    site: site.clone(),
+                    summary: child.clone(),
+                    start,
+                    end,
+                });
             }
         }
     }
@@ -56,15 +96,35 @@ impl Driver<'_> {
             self.calls.as_mut().unwrap().recording = None;
             return self.expand_call(f, local, bound, site);
         };
+        let start = Position::here(self);
         let key = (Rc::as_ptr(f), input.shape.clone());
         let table = self.calls.as_mut().unwrap();
         if let Some(saved) = table.ready.get(&key)
+            && saved.numeric == local.numeric
             && self.depth + saved.frames <= bindings::CALL_LIMIT
         {
-            Self::record_child(&mut table.recording, site, saved);
+            let saved = saved.clone();
+            let value = match &saved.output {
+                Output::Project(p) => p.read(&input.leaves),
+                Output::Scalar(base) => {
+                    #[cfg(test)]
+                    tests::SCALARS.update(|k| k + 1);
+                    // ScalarCheckDAG. Only a fresh private type witness escapes.
+                    // No runnable script is built from a check-only driver.
+                    self.store(*base, Expr::Literal(Self::filler(*base)))
+                }
+            };
+            let end = Position::here(self);
+            Self::record_child(
+                &mut self.calls.as_mut().unwrap().recording,
+                site,
+                &saved,
+                start,
+                end,
+            );
             #[cfg(test)]
             tests::HITS.update(|k| k + 1);
-            return Ok(saved.output.read(&input.leaves));
+            return Ok(value);
         }
         // Invalidate a parent when any child cannot be certified. A
         // deeper call takes the ordinary path to preserve the error site.
@@ -72,25 +132,28 @@ impl Driver<'_> {
         tests::EXPANSIONS.update(|k| k + 1);
         let parent = table.recording.take();
         table.recording = Some(Vec::new());
-        let state = |d: &Self| {
-            (
-                d.cells.len(),
-                d.steps.len(),
-                d.effects.pending(),
-                d.weak.ties.len(),
-            )
-        };
+        let state = |d: &Self| (d.effects.pending(), d.weak.ties.len());
+        let numeric = local.numeric.clone();
         let before = state(self);
         let value = self.expand_call(f, local, bound, site);
         let children = self.calls.as_mut().unwrap().recording.take();
+        let end = Position::here(self);
         let saved = match (children, &value) {
-            (Some(children), Ok(v)) if before == state(self) => input.close(self, f, children, v),
+            (Some(children), Ok(v)) if before == state(self) => {
+                if start == end && numeric.is_none() {
+                    input.close(self, f, children, v)
+                } else if self.calls.as_ref().unwrap().check_only {
+                    input.scalar(self, f, &children, v, start, end, numeric)
+                } else {
+                    None
+                }
+            }
             _ => None,
         };
         let table = self.calls.as_mut().unwrap();
         if let Some(saved) = saved {
             table.recording = parent;
-            Self::record_child(&mut table.recording, site, &saved);
+            Self::record_child(&mut table.recording, site, &saved, start, end);
             table.ready.insert(key, saved);
         }
         value
@@ -100,7 +163,8 @@ impl Driver<'_> {
 struct Summary {
     _owner: Rc<Definition>,
     input: Rc<Shape>,
-    output: Projection,
+    numeric: Option<Rc<rows::arithmetic::Selection>>,
+    output: Output,
     frames: usize,
 }
 
@@ -115,6 +179,11 @@ enum Shape {
     List(Option<Base>),
     Empty,
     Tuple(Vec<Shape>),
+}
+
+enum Output {
+    Project(Projection),
+    Scalar(Base),
 }
 
 struct Projection {
@@ -222,7 +291,7 @@ impl Input {
             || local.names.len() != f.params.len()
             || f.params.is_empty()
             || local.role_slots.is_some()
-            || local.numeric.is_some()
+            || (local.numeric.is_some() && !d.calls.as_ref()?.check_only)
             || local.representations.is_some()
             || local.peers.is_some()
             || local.slot_stamp.is_some()
@@ -276,7 +345,7 @@ impl Input {
         self,
         d: &Driver<'_>,
         f: &Rc<Definition>,
-        children: Vec<(Node, Rc<Summary>)>,
+        children: Vec<Child>,
         result: &Data,
     ) -> Option<Rc<Summary>> {
         // A tiny input may duplicate into a large shared result. Check
@@ -310,7 +379,8 @@ impl Input {
         Some(Rc::new(Summary {
             _owner: f.clone(),
             input: self.shape,
-            output,
+            numeric: None,
+            output: Output::Project(output),
             frames,
         }))
     }

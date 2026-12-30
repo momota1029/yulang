@@ -314,7 +314,7 @@ theorem Finishes.exact {m : Nat} {s' : Buffer width} (h : Finishes g s m s') :
     | zero => omega
     | succ n => exact ih.2 _ (Nat.le_of_succ_le_succ hn)
 
-private theorem terminates (ok : Bounded g) (n : Nat)
+theorem terminates (ok : Bounded g) (n : Nat)
     (h : Correct g seed s) (enough : credit g s ≤ n) :
     ∃ m, m ≤ n ∧ Finishes g s m (execute g n s) := by
   induction n generalizing s with

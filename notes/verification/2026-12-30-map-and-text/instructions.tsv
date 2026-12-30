@@ -1,0 +1,9 @@
+case	engine	Ir	answer
+wordcount	base	18053532	8250
+log	base	12002266	52795
+score	base	27994639	39500
+replace	base	90420121	(387752, 981665)
+wordcount	plain	2535708	8250
+log	plain	2815444	52795
+score	plain	13637284	39500
+replace	plain	53481129	(387752, 981665)

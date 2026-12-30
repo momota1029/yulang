@@ -24,6 +24,21 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         };
         if !MAP
             && !TRACE
+            && !self.debugging
+            && matches!(self.regs[dst], V::Struct(_, true) | V::Variant(_, false))
+            && matches!(self.regs[self.base + position as usize], V::Small(0))
+            && let Some(result) = self.ordered_fold(&callee, sequence, &self.regs[dst])
+        {
+            #[cfg(test)]
+            {
+                self.report.ordered_folds += 1;
+            }
+            self.regs[dst] = result;
+            self.pc = exit;
+            return Ok(());
+        }
+        if !MAP
+            && !TRACE
             && let Src::Local(src) = sequence
             && let V::List(0, rows) = &self.regs[self.base + src as usize]
             && let value::Sequence::Block(block) = &**rows
@@ -34,6 +49,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let (id, up) = match &callee {
             V::Function(id) => (*id, &[][..]),
             V::Closure(id, c) if c.guard.is_none() => (*id, c.captures.as_slice()),
+            V::Crossed(..) | V::Partial(_) if !MAP && !TRACE => {
+                return self
+                    .ssa_fold(fun, acc, sequence, position, exit)
+                    .unwrap_or(Ok(()));
+            }
             _ => return Ok(()),
         };
         if !MAP
@@ -105,22 +125,18 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if !f.numeric {
             let dots = if MAP {
                 self.map_dots(id, up, sequence)
+                    .or_else(|| self.map_text(id, up, sequence, dst, position))
             } else {
                 None
             };
             if let Some(result) = dots
                 .or_else(|| self.nested::<MAP>(id, up, sequence, value))
                 .or_else(|| self.indexed::<MAP>(id, up, sequence, value))
-                .or_else(|| {
-                    if MAP {
-                        None
-                    } else {
-                        self.ssa_fold(fun, acc, sequence, position)
-                    }
-                })
             {
                 self.regs[dst] = result;
                 self.pc = exit;
+            } else if !MAP && let Some(done) = self.ssa_fold(fun, acc, sequence, position, exit) {
+                return done;
             }
             return Ok(());
         }
@@ -163,10 +179,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     V::Function(_) | V::Closure(..) | V::List(..) | V::Struct(..) | V::Record(..)
                 )
             });
-        if tried_ssa && let Some(result) = self.ssa_fold(fun, acc, input, position) {
-            self.regs[dst] = result;
-            self.pc = exit;
-            return Ok(());
+        if tried_ssa && let Some(done) = self.ssa_fold(fun, acc, input, position, exit) {
+            return done;
         }
         // Use the original Push buffer. It belongs to this invocation,
         // and an ordinary Step may still capture it after a partial run.
@@ -264,11 +278,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if !MAP
             && !tried_ssa
             && done == 0
-            && let Some(result) = self.ssa_fold(fun, acc, input, position)
+            && let Some(done) = self.ssa_fold(fun, acc, input, position, exit)
         {
-            self.regs[dst] = result;
-            self.pc = exit;
-            return Ok(());
+            return done;
         }
         if TRACE {
             if MAP {

@@ -158,5 +158,127 @@
     "source": "role Look 'a:\n    our a.missing: int\nstruct point {x:int}\nimpl Look point:\n    our a.missing=a.x\npub pick(b:point)={my same=b; same.missing}\nsay: pick(point {x:6,})",
     "types": "pick: point -> int\n",
     "stdout": "6\n"
+  },
+  {
+    "name": "captured lambda",
+    "source": "struct point {x:int}\npub pick(b:point)=\\()->b.missing\nsay 2",
+    "missing": true,
+    "before": "pick: …\n",
+    "before_stdout": "2\n"
+  },
+  {
+    "name": "captured unused local function",
+    "source": "struct point {x:int}\npub pick(b:point)={my local()=b.missing;3}\nsay 2",
+    "missing": true,
+    "before": "pick: …\n",
+    "before_stdout": "2\n"
+  },
+  {
+    "name": "captured local function called",
+    "source": "struct point {x:int}\npub pick(b:point)={my local()=b.missing;local()}\nsay 2",
+    "missing": true,
+    "before": "pick: …\n",
+    "before_stdout": "2\n"
+  },
+  {
+    "name": "captured alias before lift",
+    "source": "struct point {x:int}\npub pick(b:point)={my same=b;\\()->same.missing}\nsay 2",
+    "missing": true,
+    "before": "pick: …\n",
+    "before_stdout": "2\n"
+  },
+  {
+    "name": "captured alias within lift",
+    "source": "struct point {x:int}\npub pick(b:point)=\\()->{my same=b;same.missing}\nsay 2",
+    "missing": true,
+    "before": "pick: …\n",
+    "before_stdout": "2\n"
+  },
+  {
+    "name": "captured two lifts",
+    "source": "struct point {x:int}\npub pick(b:point)=\\()->(\\()->b.missing)\nsay 2",
+    "missing": true,
+    "before": "pick: …\n",
+    "before_stdout": "2\n"
+  },
+  {
+    "name": "captured field of another declaration",
+    "source": "struct other {missing:int}\nstruct point {x:int}\npub pick(b:point)=\\()->b.missing\nsay 2",
+    "missing": true,
+    "before": "pick: …\n",
+    "before_stdout": "2\n"
+  },
+  {
+    "name": "captured grouping",
+    "source": "struct point {x:int}\npub pick(b:point)=\\()->((b)).missing\nsay 2",
+    "missing": true,
+    "before": "pick: …\n",
+    "before_stdout": "2\n"
+  },
+  {
+    "name": "captured declared",
+    "source": "struct point {x:int}\npub pick(b:point)=\\()->b.x\nsay pick(point {x:7,})()",
+    "types": "pick: point -> () -> int\n",
+    "stdout": "7\n"
+  },
+  {
+    "name": "captured named declared",
+    "source": "struct point {x:int}\npub pick(b:point)={my local()=b.x;local()}\nsay pick(point {x:7,})",
+    "types": "pick: point -> int\n",
+    "stdout": "7\n"
+  },
+  {
+    "name": "captured nested declared",
+    "source": "struct point {x:int}\npub pick(b:point)=\\()->(\\()->b.x)\nsay pick(point {x:7,})()()",
+    "types": "pick: point -> () -> () -> int\n",
+    "stdout": "7\n"
+  },
+  {
+    "name": "captured alias before declared",
+    "source": "struct point {x:int}\npub pick(b:point)={my same=b;\\()->same.x}\nsay pick(point {x:7,})()",
+    "types": "pick: point -> () -> int\n",
+    "stdout": "7\n"
+  },
+  {
+    "name": "captured alias within declared",
+    "source": "struct point {x:int}\npub pick(b:point)=\\()->{my same=b;same.x}\nsay pick(point {x:7,})()",
+    "types": "pick: point -> () -> int\n",
+    "stdout": "7\n"
+  },
+  {
+    "name": "captured open record",
+    "source": "pub pick(b)=\\()->b.missing\nsay pick({missing:7,})()",
+    "types": "pick: {missing: 'a} -> () -> 'a\n",
+    "stdout": "7\n"
+  },
+  {
+    "name": "captured shadowed receiver",
+    "source": "struct point {x:int}\npub pick(b:point)=\\b->b.missing\nsay pick(point {x:7,})({missing:8,})",
+    "types": "pick: point -> {missing: 'a} -> 'a\n",
+    "stdout": "8\n"
+  },
+  {
+    "name": "captured inherent method",
+    "source": "struct point {x:int} with:\n    our p.missing = p.x\npub pick(b:point)=\\()->b.missing\nsay pick(point {x:4,})()",
+    "types": "pick: point -> () -> int\n",
+    "stdout": "4\n"
+  },
+  {
+    "name": "captured role method",
+    "source": "role Look 'a:\n    our a.missing: int\nstruct point {x:int}\nimpl Look point:\n    our a.missing=a.x\npub pick(b:point)=\\()->b.missing\nsay pick(point {x:6,})()",
+    "types": "pick: point -> () -> int\n",
+    "stdout": "6\n"
+  },
+  {
+    "name": "captured converted alias before",
+    "source": "struct other {missing:int}\nstruct point {x:int}\ncast(v:point): other = other {missing:v.x}\npub pick(b:point)={my same=b as other;\\()->same.missing}\nsay pick(point {x:7,})()",
+    "types": "pick: point -> () -> int\n",
+    "stdout": "7\n"
+  },
+  {
+    "name": "captured converted alias within",
+    "source": "struct other {missing:int}\nstruct point {x:int}\ncast(v:point): other = other {missing:v.x}\npub pick(b:point)=\\()->{my same=b as other;same.missing}\nsay pick(point {x:7,})()",
+    "types": "pick: point -> () -> int\n",
+    "stdout": "7\n"
   }
 ]

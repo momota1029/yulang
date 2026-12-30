@@ -44,9 +44,9 @@ impl<const T: bool> Builder<'_, '_, T> {
             self.args.inputs.push(bits);
             return Some(Term::Value(self.emit(kind, Op::Input(i))?));
         }
-        // RegisterCalls.checks_crossing: the function is only a
-        // compile-time handle. Its entire application must produce a
-        // number without sending, capturing control or exporting a value.
+        // Only a symbolic handle survives lowering. A send through
+        // this handle additionally checks its live crossings at entry,
+        // including on a cache hit (Template::permits).
         match v.numeric_view()? {
             V::Partial(p) if p.args.len() <= 16 => {
                 self.body
@@ -163,6 +163,7 @@ impl<const T: bool> Builder<'_, '_, T> {
 
     pub(super) fn apply(
         &mut self,
+        parent: &mut Continuation,
         callee: Term,
         mut args: Vec<Term>,
         mode: CallMode,
@@ -207,11 +208,12 @@ impl<const T: bool> Builder<'_, '_, T> {
         let saved = std::mem::replace(&mut self.item, 0);
         let mut k = Continuation {
             slots: vec![callee],
-            versions: vec![],
-            installs: 0,
+            versions: std::mem::take(&mut parent.versions),
+            installs: parent.installs,
         };
         k.slots.extend(args);
         let result = self.return_value(&mut k, f.pc, d + 1)?;
+        parent.versions = k.versions;
         self.item = saved;
         self.stack.pop();
         Some(result)

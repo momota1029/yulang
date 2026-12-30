@@ -1,0 +1,3 @@
+my join f x y = f x y
+my append (x:str) (y:str) = y+x
+say: join append "λ" "xy"

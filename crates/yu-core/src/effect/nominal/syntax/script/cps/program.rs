@@ -163,6 +163,8 @@ pub struct Report {
     pub ssa_stops: usize,
     pub ssa_rollbacks: usize,
     #[cfg(test)]
+    ordered_folds: usize,
+    #[cfg(test)]
     wide_folds: usize,
     #[cfg(test)]
     rebuilt: usize,

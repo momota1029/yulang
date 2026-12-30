@@ -26,6 +26,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
         }
         let (body, args) = lower::build(self, site)?;
+        body.permits(self)?;
         let body = Arc::new(body);
         if let Ok(mut plans) = self.p.ssa.0.try_lock() {
             plans.truncate(CAPACITY - 1);
@@ -37,8 +38,21 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 }
 
 impl Template {
+    // The permissions on crossed callbacks belong to this invocation.
+    fn permits<const T: bool>(&self, m: &Machine<'_, T>) -> Option<()> {
+        if let Some(h) = self.handler {
+            for (at, guard) in &self.bindings {
+                if matches!(guard, Guard::Function(..) | Guard::Partial(_)) {
+                    m.ssa_callable(h.key, &at.read(m)?)?;
+                }
+            }
+        }
+        Some(())
+    }
+
     fn rebind<const T: bool>(&self, m: &Machine<'_, T>) -> Option<Bindings> {
         // A fresh state also resets the number of resumed requests to zero.
+        self.permits(m)?;
         let mut args = Bindings::default();
         args.state.resize(self.plan.outputs.len(), 0);
         if let Some(h) = self.handler {
@@ -122,6 +136,7 @@ impl Location {
 
 pub(super) enum Guard {
     Word(Kind),
+    Seed(Kind, usize),
     Column(Kind),
     Function(u32, usize),
     Partial(usize),
@@ -131,6 +146,11 @@ pub(super) enum Guard {
 impl Guard {
     fn bind(&self, value: &V, args: &mut Bindings) -> Option<()> {
         match *self {
+            Self::Seed(expected, slot) => {
+                let (kind, bits) = Kind::pack(Word::number(value)?)?;
+                (kind == expected).then_some(())?;
+                args.state[slot] = bits;
+            }
             Self::Word(expected) => {
                 let (kind, bits) = Kind::pack(Word::number(value)?)?;
                 (kind == expected).then_some(())?;

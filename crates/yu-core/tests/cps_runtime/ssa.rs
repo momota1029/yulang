@@ -7,6 +7,9 @@ mod plans;
 #[path = "ssa/sequences.rs"]
 mod sequences;
 
+#[path = "ssa/callbacks.rs"]
+mod callbacks;
+
 #[cfg(all(feature = "jit", target_arch = "x86_64", target_os = "linux"))]
 #[path = "ssa/promotion.rs"]
 mod promotion;

@@ -1,0 +1,7 @@
+my rows f n =
+    my $xs = []
+    for i in 0..<n:
+        my x = f i i
+        &xs += [x]
+    ($xs).fold 0 \s x -> s+x
+say: rows (\x y -> x*3+y) 8192

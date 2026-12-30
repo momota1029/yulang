@@ -8,7 +8,11 @@ intersection on flags and the guarded destination updates. The stack has
 its top at the end in Rust. Each pop scans a borrowed adjacency by index
 to allow mutation of arbitrary ports, including the source. The printer,
 Rust primitives, compiler and storage remain trusted. UpperReplay checks
-the resulting order and values in actual invocations.
+the cold order and values. Upper.Delta.resume covers a second entry to
+the same loop with a smaller initial stack. The Rust caller is responsible
+for recording every new demand or edge that can still send a cap.
+UpperSinks accounts for discarding initial senders with no outgoing edge.
+Cold trace collection retains these no-op visits in their original order.
 -/
 namespace Yulang.UnifiedInference.SccProjection.Upper.Rust
 
@@ -221,14 +225,38 @@ def source : String :=
   "impl Graph {\n" ++
   "    // Send every demand to all suppliers, including unexported ports.\n" ++
   "    pub(super) fn propagate_upper_bounds(&mut self) {\n" ++
+  "        self.start_upper::<false>();\n" ++
+  "    }\n\n" ++
+  "    pub(super) fn start_upper<const RESUME: bool>(&mut self) -> UpperDelta {\n" ++
   "        #[cfg(test)]\n" ++
-  "        let mut trace = upper_probe::begin(self);\n" ++
+  "        let trace = upper_probe::begin(self);\n" ++
+  "        #[cfg(test)]\n" ++
+  "        let replay = trace.is_some();\n" ++
+  "        #[cfg(not(test))]\n" ++
+  "        let replay = false;\n" ++
   "        let mut work = Vec::new();\n" ++
+  "        let mut canonical = RESUME;\n" ++
   "        for (i, port) in self.ports.iter().enumerate() {\n" ++
-  "            if port.upper.is_some() {\n" ++
-  "                work.push(i);\n" ++
+  "            if let Some(cap) = port.upper {\n" ++
+  "                canonical = canonical && cap.scalars == cap.scalars.canonical();\n" ++
+  "                if replay || !port.before.is_empty() {\n" ++
+  "                    work.push(i);\n" ++
+  "                }\n" ++
   "            }\n" ++
   "        }\n" ++
+  "        let work = self.send_upper(\n" ++
+  "            work,\n" ++
+  "            #[cfg(test)]\n" ++
+  "            trace,\n" ++
+  "        );\n" ++
+  "        UpperDelta(canonical.then_some(work))\n" ++
+  "    }\n" ++
+  "\n" ++
+  "    pub(super) fn send_upper(\n" ++
+  "        &mut self,\n" ++
+  "        mut work: Vec<Id>,\n" ++
+  "        #[cfg(test)] mut trace: Option<upper_probe::Sample>,\n" ++
+  "    ) -> Vec<Id> {\n" ++
   "        while let Some(i) = work.pop() {\n" ++
   "            #[cfg(test)]\n" ++
   "            if let Some(t) = &mut trace {\n" ++
@@ -246,6 +274,7 @@ def source : String :=
   "        if let Some(t) = trace {\n" ++
   "            t.finish(self);\n" ++
   "        }\n" ++
+  "        work\n" ++
   "    }\n}\n"
 
 end Yulang.UnifiedInference.SccProjection.Upper.Rust

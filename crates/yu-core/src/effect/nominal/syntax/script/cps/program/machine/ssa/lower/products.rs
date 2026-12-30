@@ -145,7 +145,7 @@ impl<const T: bool> Builder<'_, '_, T> {
         let n = self.products[i].len();
         for j in 0..n {
             let x = self.products[i][j];
-            carry = self.apply(target, vec![carry, x], CallMode::default(), d + 1)?;
+            carry = self.apply(k, target, vec![carry, x], CallMode::default(), d + 1)?;
             carry.id()?;
         }
         k.slots[acc.checked_sub(self.item)? as usize] = carry;

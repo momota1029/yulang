@@ -878,12 +878,16 @@ pub(in super::super) fn layout(
                 {
                     after.width -= excess;
                 }
-                // The abstract starts with a fixed label. microtype's
-                // list patch protrudes the first word into the label
-                // separator, leaving the label itself at its own origin.
+                // An explicit item marker, like an abstract heading, is
+                // boxed before the body. microtype's list patch protrudes
+                // the first word into the gap without moving the box.
+                let label_gap = p
+                    .composition
+                    .item_label
+                    .is_some_and(|(end, _)| end == item.text_range.end);
                 if microtype.protrusion
-                    && p.article_skip == super::super::ArticleSkip::Abstract
-                    && k == 0
+                    && (label_gap
+                        || p.article_skip == super::super::ArticleSkip::Abstract && k == 0)
                     && let Some(next) = g.items.get(i + 1)
                     && let Some(run) = p.runs.get(owners[i + 1])
                     && run.content == Content::Text

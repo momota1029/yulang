@@ -1,0 +1,11 @@
+use std::time::*
+my line i = "2026-12-30 level="+(if std::int::mod i 7 == 0: "ERROR" else: "INFO")+" ms="+(std::int::mod (i*37) 500).show+" path=/a/b"
+my text = ((0..<1500).map line).join "\n"
+my f (s: str) = (s.split "\n").fold 0 \t l ->
+    my p = l.split " "
+    if p[1] == "level=ERROR":
+        case ((p[2]).split "=")[1].to_int:
+            just v -> t+v
+            nil -> t
+    else: t
+say: f text

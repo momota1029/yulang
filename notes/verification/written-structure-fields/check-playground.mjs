@@ -24,26 +24,35 @@ for (const row of cases) {
     } else {
       assert.equal(result.error, null, row.name);
       assert.equal(result.stdout, row.stdout, row.name);
+      if (row.name.startsWith('captured ')) {
+        const expected = row.types.trimEnd().split('\n').map(line => {
+          const split = line.indexOf(': ');
+          return [line.slice(0, split), line.slice(split + 2)];
+        });
+        assert.deepEqual(result.types, expected, row.name);
+      }
     }
   } finally {
     p.free();
   }
 }
 
-const source = prefix + 'struct point {x:int}\npub pick(b:point)=b.x\nsay: 2';
-const dot = Buffer.byteLength(source.slice(0, source.indexOf('.x')));
-const p = new Playground();
-try {
-  const initial = JSON.parse(p.run(source));
-  assert.equal(initial.error, null);
-  assert.equal(initial.stdout, '2\n');
-  missing(JSON.parse(p.run_edit(dot + 1, dot + 2, 'missing')), dot, 'edit');
-  // A rejected edit does not replace the last successfully compiled source.
-  const restored = JSON.parse(p.run_edit(dot + 1, dot + 2, 'x'));
-  for (const key of ['error', 'stdout', 'types', 'roots']) {
-    assert.deepEqual(restored[key], initial[key]);
+for (const body of ['b.x', '\\()->b.x']) {
+  const source = prefix + `struct point {x:int}\npub pick(b:point)=${body}\nsay: 2`;
+  const dot = Buffer.byteLength(source.slice(0, source.indexOf('.x')));
+  const p = new Playground();
+  try {
+    const initial = JSON.parse(p.run(source));
+    assert.equal(initial.error, null);
+    assert.equal(initial.stdout, '2\n');
+    missing(JSON.parse(p.run_edit(dot + 1, dot + 2, 'missing')), dot, 'edit: ' + body);
+    // A rejected edit does not replace the last successfully compiled source.
+    const restored = JSON.parse(p.run_edit(dot + 1, dot + 2, 'x'));
+    for (const key of ['error', 'stdout', 'types', 'roots']) {
+      assert.deepEqual(restored[key], initial[key]);
+    }
+  } finally {
+    p.free();
   }
-} finally {
-  p.free();
 }
 console.log(`PASS ${cases.length} Playground cases and edit/restore`);

@@ -1070,6 +1070,15 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.History.checkSweeps_iff
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.History.checkWithWrites_iff
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.History.checked_open_ground
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Rust.DropSinks.cost
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Rust.Loop.omitSinks
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Rust.DropSinks.filter
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Rust.withoutSinks_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.full
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.result
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.sparse
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.resume
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.unchanged
 #print axioms Yulang.UnifiedInference.PendingTuple.opened_iff
 #print axioms Yulang.UnifiedInference.PendingTuple.independent
 #print axioms Yulang.UnifiedInference.PendingTuple.Allocation.independent
@@ -1090,6 +1099,10 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.unpack
 #print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.supply_iff
 #print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.cost
+#print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.Delta.terminates
+#print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.Delta.reached
+#print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.Delta.raw_table
+#print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.Delta.canonical
 #print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.order
 #print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.problem_iff
 #print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.accepted_iff
@@ -2102,6 +2115,23 @@ run_cmd do
 #print axioms Yulang.ClauseCursor.reads_le
 #print axioms Yulang.ClauseCursor.retry_budget
 
+-- Incremental multiplicity and visits at handler gates
+#print axioms Yulang.VisitDeltas.bounded
+#print axioms Yulang.VisitDeltas.Cold.least
+#print axioms Yulang.VisitDeltas.pulse_one
+#print axioms Yulang.VisitDeltas.pending_iff
+#print axioms Yulang.VisitDeltas.many_iff
+#print axioms Yulang.VisitDeltas.zero_iff
+#print axioms Yulang.VisitDeltas.updated_closed
+#print axioms Yulang.VisitDeltas.update_least
+#print axioms Yulang.VisitDeltas.cold_exact
+#print axioms Yulang.VisitDeltas.trigger_iff
+#print axioms Yulang.VisitDeltas.Run.solved
+#print axioms Yulang.VisitDeltas.Run.subset_stable
+#print axioms Yulang.VisitDeltas.final_exact
+#print axioms Yulang.VisitDeltas.drain_exact
+#print axioms Yulang.VisitDeltas.Example.cycle
+
 -- Isolation of repeated activations
 #print axioms Yulang.RequestCrossing.add_mem
 #print axioms Yulang.RequestCrossing.resume_mem
@@ -2239,6 +2269,13 @@ run_cmd do
 #print axioms Yulang.PureCallDAG.dispatch_exact
 #print axioms Yulang.PureCallDAG.Forwarding.twice_exact
 #print axioms Yulang.PureCallDAG.Examples.strict_projection
+#print axioms Yulang.ScalarCheckDAG.body_replay
+#print axioms Yulang.ScalarCheckDAG.table_replay
+#print axioms Yulang.ScalarCheckDAG.read_exact
+#print axioms Yulang.ScalarCheckDAG.dispatch_exact
+#print axioms Yulang.ScalarCheckDAG.share_exact
+#print axioms Yulang.ScalarCheckDAG.record_shared
+#print axioms Yulang.ScalarCheckDAG.Examples.later_call
 #print axioms Yulang.DirectCalls.join_run
 #print axioms Yulang.DirectCalls.enter_run
 #print axioms Yulang.DirectCalls.plug_run
@@ -2333,6 +2370,9 @@ run_cmd do
 #print axioms Yulang.RegisterLoops.Callback.fold
 #print axioms Yulang.RegisterLoops.Callback.gather
 #print axioms Yulang.RegisterLoops.Callback.tail
+#print axioms Yulang.RegisterLoops.Callback.bind
+#print axioms Yulang.RegisterLoops.Callback.inline_fold
+#print axioms Yulang.RegisterLoops.Callback.unwind
 #print axioms Yulang.RegisterLoops.Uses.within
 #print axioms Yulang.RegisterLoops.Uses.at_most_once
 #print axioms Yulang.RegisterLoops.Uses.exactly_once
@@ -3130,6 +3170,8 @@ run_cmd do
 #print axioms Yulang.OrderedTree.reverse_only_after_false
 #print axioms Yulang.OrderedTree.equal_replaces_both
 #print axioms Yulang.OrderedTree.rebuild
+#print axioms Yulang.OrderedTree.Update.change_exact
+#print axioms Yulang.OrderedTree.Update.snapshots
 #print axioms Yulang.NativeRequests.handled
 #print axioms Yulang.NativeRequests.denied
 #print axioms Yulang.NativeRequests.one_suffix

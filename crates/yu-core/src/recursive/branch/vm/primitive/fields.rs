@@ -79,11 +79,28 @@ pub(super) fn each_cell<'a>(text: &'a str, sep: &str, mut emit: impl FnMut(&'a s
 }
 
 // Emit all fields if at least one complete separator is found.
-fn split_with<'a>(text: &'a str, sep: &str, mut emit: impl FnMut(&'a str)) -> bool {
+pub(crate) fn split_with<'a>(text: &'a str, sep: &str, mut emit: impl FnMut(&'a str)) -> bool {
     if sep.is_empty() {
         return false;
     }
     if let [byte] = sep.as_bytes() {
+        // For short ASCII records, repeated single-byte searches spend
+        // more time setting up the search than scanning the field.
+        // A CR or LF can be part of the same cluster as its neighbor.
+        if text.len() <= 128 && !matches!(*byte, b'\r' | b'\n') && text.is_ascii() {
+            let mut start = 0;
+            for (at, &ch) in text.as_bytes().iter().enumerate() {
+                if ch == *byte {
+                    emit(&text[start..at]);
+                    start = at + 1;
+                }
+            }
+            if start == 0 {
+                return false;
+            }
+            emit(&text[start..]);
+            return true;
+        }
         let delimiter = char::from(*byte);
         if !text.contains(delimiter) {
             return false;

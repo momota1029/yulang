@@ -1,0 +1,2 @@
+my walk n = if n == 0: 1 else: n - walk (n-1)
+say: walk 131

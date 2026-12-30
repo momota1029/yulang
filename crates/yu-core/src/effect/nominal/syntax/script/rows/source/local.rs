@@ -10,8 +10,11 @@ type Owners = OnceCell<Option<Box<Graph>>>;
 
 fn capture_owner(g: &mut Graph, input: Id, owner: &graph::CaptureOwner) {
     use graph::CaptureOwner;
-    let owner = match owner {
-        CaptureOwner::Direct(head) => head,
+    let (owner, written_layout) = match owner {
+        CaptureOwner::Direct {
+            head,
+            written_layout,
+        } => (head, *written_layout),
         CaptureOwner::Reference => {
             // Reopen the same-center contract with fresh value and row
             // ports; the lifted argument reconnects to the original
@@ -44,6 +47,9 @@ fn capture_owner(g: &mut Graph, input: Id, owner: &graph::CaptureOwner) {
         args: vec![None; layout.arity],
     };
     annotate_structure(g, input, shape, &mut HashMap::new());
+    if written_layout {
+        g.captured_structure_inputs.insert(input);
+    }
 }
 
 impl Source<'_, '_> {

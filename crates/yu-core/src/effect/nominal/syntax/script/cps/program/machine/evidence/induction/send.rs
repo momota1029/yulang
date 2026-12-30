@@ -120,6 +120,7 @@ struct Destination {
     seed: i64,
     grant: Option<usize>,
     guard_end: usize,
+    ssa: bool,
 }
 
 impl<'p, const TRACE: bool> Machine<'p, TRACE> {
@@ -197,6 +198,32 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
         Some(())
     }
 
+    // An inlined call adds no handler. A denied parameter crossing
+    // is harmless only when its own live activation lies strictly
+    // before this handler in lookup order. Require every existing
+    // crossing to grant the operation in that case, so a release
+    // cannot pair across the omitted segment.
+    pub(in super::super::super) fn ssa_callable(&self, key: usize, mut v: &V) -> Option<()> {
+        while let V::Crossed(pair, _) = v {
+            let t = pair.0;
+            if !self.p.permissions[t.grant].allows(self.p.parents[key]) {
+                let Crossing::Guard(id) = t.edge else {
+                    return None;
+                };
+                let i = self.nearest(key)?;
+                if !self.unrestricted(key)
+                    || !self.marks[i + 1..].iter().any(
+                        |m| matches!(*m, Mark::Activate(start,n) if (start..start+n).contains(&id)),
+                    )
+                {
+                    return None;
+                }
+            }
+            v = &pair.1;
+        }
+        Some(())
+    }
+
     // Both exits of a branching arm must independently prove an
     // immediate transfer to this same owner. Never install a decision
     // made here into the general VM's unconditional arm table.
@@ -243,13 +270,14 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
         installs: usize,
         answer: V,
     ) -> Run<bool> {
-        let Some(target) = self.send_target(key, true) else {
+        let Some(mut target) = self.send_target(key, true) else {
             return Ok(false);
         };
         let Mark::Handler { at, width, .. } = self.marks[target.mark] else {
             return Err(Invalid);
         };
-        if target.transfer.is_some() || self.advance_sends(&target, resumed, installs).is_none() {
+        if target.transfer.is_some() || self.advance_sends(&mut target, resumed, installs).is_none()
+        {
             return Ok(false);
         }
         // Publication has started. Any VM error from here must propagate,
@@ -290,7 +318,8 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
         else {
             return None;
         };
-        if at.base + 3 != self.base
+        if at.calls == 0
+            || at.base + 3 != self.base
             || at.calls + 1 != self.calls.len()
             || self.detached(i, at, 3) != 3
         {
@@ -341,7 +370,15 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
             }
         }
         let grant = match &self.p.permissions[permission] {
-            Permission::Glob if i + 1 == guard_end => None,
+            Permission::Glob
+                if i + 1 == guard_end
+                    || ssa
+                        && self.marks[i + 1..guard_end]
+                            .iter()
+                            .all(|m| matches!(m, Mark::Activate(..) | Mark::State { .. })) =>
+            {
+                None
+            }
             g @ Permission::Only(_) if g.allows(self.p.parents[key]) => Some(permission),
             _ => return None,
         };
@@ -356,12 +393,13 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
             seed,
             grant,
             guard_end,
+            ssa,
         })
     }
 
     fn advance_sends(
         &mut self,
-        target: &Destination,
+        target: &mut Destination,
         requests: usize,
         installs: usize,
     ) -> Option<()> {
@@ -369,7 +407,31 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
         if requests != 0
             && let Some(grant) = target.grant
         {
-            self.extend_guards(target.mark, grant, requests, target.guard_end)?;
+            if self
+                .extend_guards(target.mark, grant, requests, target.guard_end)
+                .is_none()
+            {
+                // With additional parameter owners the two runs need
+                // not be adjacent. Validate before inserting either.
+                let i = target.mark;
+                let Mark::Handler { at, .. } = self.marks[i] else {
+                    return None;
+                };
+                let Permission::Only(keys) = &self.p.permissions[grant] else {
+                    return None;
+                };
+                if !target.ssa
+                    || !keys.windows(2).all(|w| w[0] < w[1])
+                    || !self.marks[i + 1..target.guard_end].iter().all(|m| {
+                        matches!(m, Mark::Activate(..) | Mark::Cross(..) | Mark::State { .. })
+                    })
+                {
+                    return None;
+                }
+                self.activation.checked_add(requests)?.checked_add(1)?;
+                self.boundaries.checked_add(requests.checked_mul(2)?)?;
+                target.mark = self.guard_transfers(i, at, grant, requests);
+            }
         }
         self.serial = serial;
         Some(())
@@ -377,12 +439,12 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
 
     fn commit_sends(
         &mut self,
-        target: Destination,
+        mut target: Destination,
         requests: usize,
         installs: usize,
         total: i64,
     ) -> Option<()> {
-        self.advance_sends(&target, requests, installs)?;
+        self.advance_sends(&mut target, requests, installs)?;
         // An untaken arm must preserve the original handler, including
         // its delayed argument and any externally held label.
         if requests == 0 {

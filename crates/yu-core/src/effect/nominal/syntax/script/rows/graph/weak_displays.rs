@@ -2,7 +2,10 @@
 use super::*;
 
 pub(super) fn lower(g: &Graph) -> Vec<Bound> {
-    let after = representations::transpose(g);
+    gather(g, &representations::transpose(g))
+}
+
+pub(super) fn gather(g: &Graph, after: &representations::Successors) -> Vec<Bound> {
     let mut table = vec![Bound::NEVER; after.len()];
     let mut stack = Vec::new();
     for (i, port) in g.ports.iter().enumerate() {

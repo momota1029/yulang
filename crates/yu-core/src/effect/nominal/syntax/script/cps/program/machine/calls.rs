@@ -541,11 +541,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
         if fun.charged && fun.delayed == 0 && !self.debugging {
             if !TRACE
-                && mode.edge == Edge::Ordinary
+                && matches!(mode.edge, Edge::Ordinary | Edge::Scalar | Edge::Invoke)
                 && caller != Some(id)
-                && let Some(value) = self.ssa_tail(id)
+                && let Some(value) = self.ssa_recursion(id)
             {
-                return self.returned(value);
+                return value;
             }
             self.direct()?;
         }

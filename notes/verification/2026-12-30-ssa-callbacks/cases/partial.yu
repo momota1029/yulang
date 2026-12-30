@@ -1,0 +1,3 @@
+my add scale s i = s+scale*i
+my sum f n = (0..<n).fold 3 f
+say: sum (add 3) 131

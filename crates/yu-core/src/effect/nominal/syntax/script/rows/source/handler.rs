@@ -2277,7 +2277,7 @@ fn structural_field<'a>(d: &Driver<'_>, g: &Graph, dot: &'a Dot) -> Option<&'a S
             .as_ref()
             .is_some_and(|all| all.has_method(name))
         && (!d.attached.projected_fields.contains(name)
-            || missing_written_field(d, g, dot, name).is_some())
+            || missing_fixed_field(d, g, dot, name).is_some())
         && !d.local_library_field(name, &dot.node)
         && !d.effects.catalog.has_method(name))
     .then_some(name)
@@ -2285,15 +2285,14 @@ fn structural_field<'a>(d: &Driver<'_>, g: &Graph, dot: &'a Dot) -> Option<&'a S
 
 // An identically named field on another declaration is not a candidate for
 // this formal. A cast can still select that other receiver in the usual wave.
-fn missing_written_field<'a>(
-    d: &Driver<'_>,
-    g: &'a Graph,
-    dot: &Dot,
-    name: &str,
-) -> Option<&'a str> {
-    g.written_structure_inputs.get(&dot.value)?;
+fn missing_fixed_field<'a>(d: &Driver<'_>, g: &'a Graph, dot: &Dot, name: &str) -> Option<&'a str> {
+    let captured = g.captured_structure_inputs.contains(&dot.value);
+    if !captured {
+        g.written_structure_inputs.get(&dot.value)?;
+    }
     let owner = g.declared_owner(dot.value)?;
-    if d.shapes.get(owner)?.types.contains_key(name) {
+    let shape = d.shapes.get(owner)?;
+    if shape.types.contains_key(name) {
         return None;
     }
     // §4.4: a selector inside a structural projection has the same
@@ -2311,15 +2310,18 @@ fn missing_written_field<'a>(
     } else {
         None
     };
-    let declaration =
-        plain_written_structure_receiver(g, dot, projection.as_ref().unwrap_or(&dot.node))?;
-    // The exact input port also survives ordinary blocks, conditional arms
-    // and strict value aliases. Do not infer this provenance across another
-    // function or lambda, where an input may have been instantiated again.
+    let tail = projection.as_ref().unwrap_or(&dot.node);
+    if captured {
+        // The original written layout reached this exact port by
+        // lexical capture, not by probing a competing receiver.
+        return (shape.named_struct && plain_structure_receiver(tail)).then_some(owner);
+    }
+    let declaration = plain_written_structure_receiver(g, dot, tail)?;
+    // Inline lambdas share this graph, adding fresh ports for their
+    // own parameters. Their captures retain the original formal port.
+    // A separate named declaration still needs a lifted-input witness.
     let binding = dot.node.ancestors().find(|node| {
-        node.kind() == K::LambdaExpression
-            || (node.kind() == K::BindingStatement
-                && super::super::super::super::modules::function(node))
+        node.kind() == K::BindingStatement && super::super::super::super::modules::function(node)
     })?;
     if &binding != declaration {
         return None;
@@ -2329,9 +2331,9 @@ fn missing_written_field<'a>(
 
 fn demand_field(d: &Driver<'_>, g: &mut Graph, dot: &Dot, name: &str, schedule: &mut Schedule) {
     // Method selection has ruled out a competing interpretation. Do not
-    // synthesize an open record field on a formal whose written declaration
-    // already fixes all its fields.
-    if let Some(owner) = missing_written_field(d, g, dot, name) {
+    // synthesize an open record field on a written formal or lifted input
+    // whose resolved declaration already fixes all its fields.
+    if let Some(owner) = missing_fixed_field(d, g, dot, name) {
         schedule.invalid.get_or_insert_with(|| {
             d.locate(&dot.node, missing_projection(&dot.node, name, Some(owner)))
         });
@@ -2418,20 +2420,26 @@ fn tuple_with_alias(node: &Node) -> Option<(Node, Vec<String>)> {
 // establish that identity.
 fn plain_written_structure_receiver<'a>(g: &'a Graph, dot: &Dot, tail: &Node) -> Option<&'a Node> {
     let declaration = &g.written_structure_inputs.get(&dot.value)?.declaration;
-    let mut receiver = tail.prev_sibling()?;
-    if receiver.prev_sibling().is_some() {
-        return None;
-    }
+    plain_structure_receiver(tail).then_some(declaration)
+}
+
+fn plain_structure_receiver(tail: &Node) -> bool {
+    let mut receiver = match tail.prev_sibling() {
+        Some(receiver) if receiver.prev_sibling().is_none() => receiver,
+        _ => return false,
+    };
     loop {
         match receiver.kind() {
-            K::IdentifierExpression => break,
+            K::IdentifierExpression => return true,
             K::ParenthesizedExpression if !syntax::comma(&receiver) => {}
             K::OperatorChain => {}
-            _ => return None,
+            _ => return false,
         }
-        receiver = single(&receiver).ok()?;
+        let Ok(inner) = single(&receiver) else {
+            return false;
+        };
+        receiver = inner;
     }
-    Some(declaration)
 }
 
 // The Display default has a narrower contract: only the direct formal

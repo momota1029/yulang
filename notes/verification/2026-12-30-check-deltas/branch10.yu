@@ -1,0 +1,12 @@
+my f0 (x: int): int = if x < 1: x + 2 else: x - 1
+my f1 (x: int): int = f0 (f0 x)
+my f2 (x: int): int = f1 (f1 x)
+my f3 (x: int): int = f2 (f2 x)
+my f4 (x: int): int = f3 (f3 x)
+my f5 (x: int): int = f4 (f4 x)
+my f6 (x: int): int = f5 (f5 x)
+my f7 (x: int): int = f6 (f6 x)
+my f8 (x: int): int = f7 (f7 x)
+my f9 (x: int): int = f8 (f8 x)
+my f10 (x: int): int = f9 (f9 x)
+say: f10 (1+2)

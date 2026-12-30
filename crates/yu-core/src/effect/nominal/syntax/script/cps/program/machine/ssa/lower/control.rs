@@ -87,11 +87,11 @@ impl<const T: bool> Builder<'_, '_, T> {
                     self.strict(callee)?;
                     let arg = self.read(k, x)?;
                     // A strict parameter forces a suspended argument exactly
-                    // here. Only a closed, effect-free thunk can be expanded.
+                    // here. Thread any requests through the same versions.
                     let actual = if ready {
                         arg
                     } else {
-                        self.apply(arg, vec![], CallMode::default(), d)?
+                        self.apply(k, arg, vec![], CallMode::default(), d)?
                     };
                     (dst, actual)
                 }
@@ -116,7 +116,7 @@ impl<const T: bool> Builder<'_, '_, T> {
                         .iter()
                         .map(|&x| self.read(k, x))
                         .collect::<Option<_>>()?;
-                    let result = self.apply(callee, actual, CallMode { tail, edge }, d)?;
+                    let result = self.apply(k, callee, actual, CallMode { tail, edge }, d)?;
                     (dest, result)
                 }
                 Return(x) if !self.stack.is_empty() => {
@@ -155,7 +155,7 @@ impl<const T: bool> Builder<'_, '_, T> {
                     k.bind(self, slot, v)?;
                     continue;
                 }
-                Send(dst, key, x) if self.stack.is_empty() => {
+                Send(dst, key, x) => {
                     let v = self.read(k, x)?.id()?;
                     (dst, self.resume(k, key, v)?)
                 }
@@ -228,6 +228,9 @@ impl<const T: bool> Builder<'_, '_, T> {
                     let no = self.segment(&mut other, to, stop, d + 1)?;
                     if let (Exit::Returned(a), Exit::Returned(b)) = (yes, no) {
                         self.join(alternate)?;
+                        // Return both the scalar and the versions
+                        // of state live on the selected edge.
+                        self.merge_state(k, &other, test)?;
                         return Some(Exit::Returned(self.parameter(test, a, b)?));
                     }
                     if yes != no {
@@ -289,7 +292,7 @@ impl<const T: bool> Builder<'_, '_, T> {
         self.emit(self.kind(a), Op::Phi(test, a, b))
     }
 
-    fn merge(&mut self, k: &mut Continuation, other: Continuation, test: Id) -> Option<()> {
+    fn merge_state(&mut self, k: &mut Continuation, other: &Continuation, test: Id) -> Option<()> {
         if other.installs != k.installs {
             return None;
         }
@@ -299,6 +302,11 @@ impl<const T: bool> Builder<'_, '_, T> {
             let arg = self.parameter(test, yes, no)?;
             k.bind(self, slot, arg)?;
         }
+        Some(())
+    }
+
+    fn merge(&mut self, k: &mut Continuation, other: Continuation, test: Id) -> Option<()> {
+        self.merge_state(k, &other, test)?;
         let count = k.slots.len().max(other.slots.len());
         k.slots.resize(count, Term::Dead);
         for (i, x) in k.slots.iter_mut().enumerate() {

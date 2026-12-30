@@ -79,6 +79,10 @@ import Yulang.DirectedHigherOrder
 import Yulang.DirectedBounds
 import Yulang.FreshBoundaries
 import Yulang.FreshRowInference
+import Yulang.VisitDeltas
+import Yulang.UpperDelta
+import Yulang.UpperSinks
+import Yulang.LowerDelta
 import Yulang.Polymorphism
 import Yulang.RowInference
 import Yulang.RecursiveRows
@@ -161,6 +165,7 @@ import Yulang.SourceCalls
 import Yulang.BoundaryElision
 import Yulang.DirectCalls
 import Yulang.PureCallDAG
+import Yulang.ScalarCheckDAG
 import Yulang.KnownCalls
 import Yulang.SelectedCalls
 import Yulang.EffectfulCalls

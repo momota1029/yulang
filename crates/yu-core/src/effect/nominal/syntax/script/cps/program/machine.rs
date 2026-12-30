@@ -444,14 +444,15 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     if !TRACE
                         && !self.debugging
                         && ready
-                        && let Some(bit) = self.adjacent_comparison(dst, f, &callee, &value)
+                        && let Some((result, resume)) =
+                            self.adjacent_application(dst, f, &callee, &value)
                     {
                         #[cfg(test)]
                         {
                             self.report.strict_calls += 1;
                         }
-                        self.write(dst, bit);
-                        self.pc += 3;
+                        self.write(dst, result);
+                        self.pc = resume;
                         continue;
                     }
                     let delayed = callee.delayed(self.p);

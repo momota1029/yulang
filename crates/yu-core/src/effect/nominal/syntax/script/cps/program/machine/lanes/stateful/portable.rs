@@ -5,7 +5,7 @@ use super::*;
 pub(super) fn run<const TRACE: bool>(
     plan: &Plan,
     window: &mut Window,
-    memory: &mut Memory<'_>,
+    memory: &mut impl Storage,
     rows: std::ops::Range<usize>,
 ) -> usize {
     let bank = &mut window.slots;
@@ -51,10 +51,10 @@ pub(super) fn run<const TRACE: bool>(
                     }
                 }
                 Op::Lookup(dst, which, i) => {
-                    let Some(word) = memory[which as usize].get(bank[i as usize]) else {
+                    let index = bank[i as usize];
+                    if memory.lookup(bank, dst, which, index).is_none() {
                         return done;
-                    };
-                    bank[dst as usize] = word;
+                    }
                 }
                 Op::Not(dst, bit) => bank[dst as usize] = bank[bit as usize] ^ 1,
                 Op::Unless(c, no) => {
@@ -65,15 +65,7 @@ pub(super) fn run<const TRACE: bool>(
                 Op::Stop => return done,
                 Op::Commit(exit) => {
                     let exit = &plan.exits[exit as usize];
-                    let written = match exit.indexed {
-                        Some(Indexed::One(which, i, x)) => {
-                            memory[which as usize].write(bank[i as usize], bank[x as usize])
-                        }
-                        Some(Indexed::Range(fill)) => fill.commit(bank, memory),
-                        None if !exit.rows.is_empty() => rows::commit(&exit.rows, bank, memory),
-                        None => Some(()),
-                    };
-                    if written.is_none() {
+                    if memory.commit(bank, exit).is_none() {
                         return done;
                     }
                     if TRACE {
@@ -103,6 +95,32 @@ pub(super) fn run<const TRACE: bool>(
         }
     }
     end
+}
+
+// The plan fixes the storage layout before entering the loop. A read
+// defines one contiguous group of slots and a failed commit writes nothing.
+pub(super) trait Storage {
+    fn lookup(&self, bank: &mut Bank, dst: Slot, which: Slot, index: i64) -> Option<()>;
+    fn commit(&mut self, bank: &mut Bank, exit: &Exit) -> Option<()>;
+}
+
+impl Storage for Memory<'_> {
+    #[inline]
+    fn lookup(&self, bank: &mut Bank, dst: Slot, which: Slot, index: i64) -> Option<()> {
+        bank[dst as usize] = self[which as usize].get(index)?;
+        Some(())
+    }
+
+    #[inline]
+    fn commit(&mut self, bank: &mut Bank, exit: &Exit) -> Option<()> {
+        match exit.indexed {
+            Some(Indexed::One(which, i, x)) => {
+                self[which as usize].write(bank[i as usize], bank[x as usize])
+            }
+            Some(Indexed::Range(fill)) => fill.commit(bank, self),
+            None => Some(()),
+        }
+    }
 }
 
 impl Fill {

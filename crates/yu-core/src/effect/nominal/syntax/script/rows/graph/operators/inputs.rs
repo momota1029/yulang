@@ -75,7 +75,7 @@ impl Inputs {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Arithmetic, Base, Bound, Comparison};
+    use super::super::{Arithmetic, Base, Bound, Comparison, UpperDelta};
     use super::*;
 
     #[test]
@@ -137,7 +137,7 @@ mod tests {
         g.members.push(member);
         let carrier = g.literal(cap);
         g.request(carrier, carrier, Arithmetic::Add);
-        assert_eq!(g.resolve_operators(), Some(true));
+        assert_eq!(g.resolve_operators(&mut UpperDelta::default()), Some(true));
         assert_eq!(g.ports[source].upper, Some(cap));
         assert!(g.operators.is_empty());
     }
@@ -158,7 +158,7 @@ mod tests {
             // expose the receiver as an open callback parameter here.
             g.projections.push(if direct { source } else { alias });
             g.request(receiver, receiver, Arithmetic::Add);
-            assert_eq!(g.resolve_operators(), Some(true));
+            assert_eq!(g.resolve_operators(&mut UpperDelta::default()), Some(true));
             assert_eq!(g.operators.len(), usize::from(direct));
             assert_eq!(g.ports[alias].before.as_slice(), [source]);
         }
@@ -178,7 +178,7 @@ mod tests {
             g.ports[input].before.extend([a, b]);
             g.request(input, out, Arithmetic::Div);
             g.comparisons.push((out, out, Comparison::Equality));
-            assert_eq!(g.resolve_operators(), Some(true));
+            assert_eq!(g.resolve_operators(&mut UpperDelta::default()), Some(true));
             assert_eq!(g.ports[input].before.as_slice(), [a, b]);
             assert_eq!(g.ports[out].before.as_slice(), [input]);
             assert_eq!(g.ports[out].lower, Bound::scalar(Base::Rat));

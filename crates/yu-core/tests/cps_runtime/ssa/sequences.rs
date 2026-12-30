@@ -189,7 +189,7 @@ say: total xs 131",
 }
 
 #[test]
-fn sends_stay_visible_and_only_strict_arithmetic_is_inlined() {
+fn sends_stay_visible_in_the_body_and_in_the_callback() {
     let r = trial(
         r"act out:
     our give: int -> int
@@ -220,7 +220,7 @@ my xs=(0..<64).map \i -> i+1
 say: run(total (\x -> log::emit x) xs 131, 0)",
         "(131, 4297)\n",
     );
-    assert_eq!(r.ssa_steps, 0);
+    assert_eq!((r.ssa_steps, r.ssa_requests), (131, 131));
 }
 
 #[test]

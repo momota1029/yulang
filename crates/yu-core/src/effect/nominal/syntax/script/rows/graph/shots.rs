@@ -5,6 +5,7 @@ use super::*;
 
 mod dispatch;
 mod scope;
+mod visits;
 pub(in super::super) use dispatch::ClausePath;
 use dispatch::Dispatch;
 
@@ -218,31 +219,19 @@ impl Graph {
         let Some(shots) = self.shots.as_ref() else {
             return;
         };
-        if shots.visits.is_empty() {
-            return;
-        }
-        let mut groups = HashMap::<&[Key], Vec<(Id, Id)>>::new();
-        for p in &shots.visits {
-            groups
-                .entry(&p.plan.enter)
-                .or_default()
-                .push((p.action, p.gate));
-        }
-        loop {
-            let mut changed = false;
-            for (keys, sites) in &groups {
-                if sites.iter().all(|(_, gate)| self.repeated.contains(gate)) {
-                    continue;
-                }
-                let counts = self.visit_counts(keys, &shots.aliases);
-                for &(action, gate) in sites {
-                    if counts.values[action] == 2 {
-                        changed |= self.repeated.insert(gate);
-                    }
+        match shots.visits.as_slice() {
+            [] => (),
+            [p] => {
+                // With one test no other mark can enable its action.
+                if !self.repeated.contains(&p.gate)
+                    && self.visit_counts(&p.plan.enter, &shots.aliases).values[p.action] == 2
+                {
+                    self.repeated.insert(p.gate);
                 }
             }
-            if !changed {
-                break;
+            _ => {
+                let added = visits::Waves::solve(self, shots);
+                self.repeated.extend(added);
             }
         }
     }

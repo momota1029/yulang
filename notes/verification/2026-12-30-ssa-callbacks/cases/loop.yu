@@ -1,0 +1,10 @@
+act out:
+    our give: int -> int
+my sum f n =
+    my $s=3
+    for i in 0..<n: &s+=f i
+    $s
+my total(x:[out] _, s:int) = catch x:
+    out::give v, k -> total(k (v+s), s+1)
+    ans -> ans+s
+say: total(sum (\i -> out::give (i*3)) 131, 2)
