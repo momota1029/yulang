@@ -1,6 +1,9 @@
 //! Ordered reads can share a traversal only across immutable inputs.
 use super::*;
 
+#[path = "columns/computed.rs"]
+mod computed;
+
 #[test]
 fn a_short_packed_selection_keeps_both_ends_and_skips_empty_partitions() {
     let mut before = 0;

@@ -174,3 +174,22 @@ pub r p x y = replace_all p x y"#;
         }
     }
 }
+
+#[test]
+fn repeated_patterns_share_compilation_across_operations_but_never_a_subject() {
+    check(
+        r#"use std::text::regex::*
+my search (p:str) (s:str) =
+    say: is_match p s
+    say: find_all p s
+    say: replace_all p s "$0"
+search "a+" "aa"
+search "b+" "a"
+search "a+" "b"
+search "b+" "abb""#,
+        "ok true\nok [\"aa\"]\nok \"$0\"\n\
+         ok false\nok []\nok \"a\"\n\
+         ok false\nok []\nok \"b\"\n\
+         ok true\nok [\"bb\"]\nok \"a$0\"\n",
+    );
+}

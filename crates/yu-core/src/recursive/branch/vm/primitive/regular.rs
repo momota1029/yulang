@@ -177,3 +177,33 @@ fn capture_columns_distinguish_empty_from_absent() {
     assert!(matches!(&failure[0][..], [Value::Text(s)] if !s.is_empty()));
     assert!(failure[1].is_empty() && failure[2].is_empty());
 }
+
+#[test]
+fn reuse_only_successfully_compiled_bounded_patterns_in_the_current_execution() {
+    let mut state = TextState::default();
+    let first = compiled("a+", Some(&mut state)).unwrap().as_str().as_ptr();
+    assert!(compiled("b+", Some(&mut state)).unwrap().is_match("bbb"));
+    assert_eq!(
+        compiled("a+", Some(&mut state)).unwrap().as_str().as_ptr(),
+        first
+    );
+    let error = compiled("(", Some(&mut state)).unwrap_err().to_string();
+    assert_eq!(
+        error,
+        Regex::new(std::hint::black_box("("))
+            .unwrap_err()
+            .to_string()
+    );
+    let large = "q".repeat(4097);
+    assert!(matches!(
+        compiled(&large, Some(&mut state)),
+        Ok(Cow::Owned(_))
+    ));
+    assert_eq!(state.patterns.len(), 2);
+    assert!(compiled("c+", Some(&mut state)).unwrap().is_match("ccc"));
+    assert_eq!(
+        state.patterns.iter().map(Regex::as_str).collect::<Vec<_>>(),
+        ["c+", "a+"]
+    );
+    assert!(TextState::default().patterns.is_empty());
+}
