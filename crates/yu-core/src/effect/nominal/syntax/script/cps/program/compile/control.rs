@@ -180,14 +180,31 @@ impl Compiler<'_> {
             return Err(unsupported(n));
         }
         let dst = self.top;
+        let start = self.p.code.len();
+        let bound = self.bound.len();
         let seq = self.expr(&one(iter, K::OperatorChain)?, d + 1)?;
-        let seq = self.place(dst, seq);
-        let i = self.place(dst + 1, Src::Small(0));
-        self.loop_entry(columns::Loop::For);
-        let step = self.emit(Instr::Step(dst + 2, seq, i, 0));
-        self.top = dst + 3;
         let old = self.bound.len();
-        self.destructure(pat, Src::Local(dst + 2), d + 1)?;
+        let (position, step) = if self.debug.is_none()
+            && bound == old
+            && seq == Src::Local(dst)
+            && let Some((tuple, fields, width)) = self.literal_rows(start, dst, pat)
+        {
+            self.place(dst, Src::Small(0));
+            let step = self.emit(Instr::StepFields(dst, fields, width, 0));
+            self.top = dst + 1 + width;
+            for (j, part) in tuple.children().enumerate() {
+                self.destructure(&part, Src::Local(dst + 1 + j as u32), d + 3)?;
+            }
+            (dst, step)
+        } else {
+            let seq = self.place(dst, seq);
+            let i = self.place(dst + 1, Src::Small(0));
+            self.loop_entry(columns::Loop::For);
+            let step = self.emit(Instr::Step(dst + 2, seq, i, 0));
+            self.top = dst + 3;
+            self.destructure(pat, Src::Local(dst + 2), d + 1)?;
+            (dst + 1, step)
+        };
         let table = self.p.handlers.len();
         self.p.handlers.push(Handler::default());
         let redo = self.emit(Instr::Enter(table, self.top));
@@ -197,7 +214,12 @@ impl Compiler<'_> {
         self.expr(body, d + 1)?;
         self.emit(Instr::Leave(Src::Unit));
         self.close(old);
-        let next = self.emit(Instr::Binary(dst + 1, Arithmetic::Add, i, Src::Small(1)));
+        let next = self.emit(Instr::Binary(
+            position,
+            Arithmetic::Add,
+            Src::Local(position),
+            Src::Small(1),
+        ));
         self.emit(Instr::Jump(step));
         let last = self.p.code.len();
         self.patch(step);
@@ -221,6 +243,59 @@ impl Compiler<'_> {
         };
         self.top = dst;
         Ok(Src::Unit)
+    }
+
+    // RegisterCalls.tuple_window. Only the tuple fields are bound. Reuse
+    // their consecutive operands if the entire iterable is a straight-line
+    // construction from literals, so no evaluation moves into the loop.
+    fn literal_rows(&mut self, start: usize, dst: u32, pat: &Node) -> Option<(Node, Args, u32)> {
+        let [rows @ .., Instr::Build(out, list)] = &self.p.code[start..] else {
+            return None;
+        };
+        if *out != dst || rows.is_empty() || *list as usize + 1 != self.p.products.len() {
+            return None;
+        }
+        let Product::List(items) = &self.p.products[*list as usize] else {
+            return None;
+        };
+        let tuple = patterns::tuple_pattern(pat)?;
+        let width = u32::try_from(tuple.children().count()).ok()?;
+        if width == 0 || items.len() != rows.len() {
+            return None;
+        }
+        let first_product = (*list as usize).checked_sub(rows.len())?;
+        let count = u32::try_from(rows.len()).ok()?.checked_mul(width)?;
+        let first = u32::try_from(self.p.operands.len())
+            .ok()?
+            .checked_sub(count)?;
+        for (j, (op, item)) in rows.iter().zip(items).enumerate() {
+            let Instr::Build(slot, id) = *op else {
+                return None;
+            };
+            if slot != dst + j as u32
+                || *item != (Src::Local(slot), false)
+                || id as usize != first_product + j
+            {
+                return None;
+            }
+            let Product::Tuple(args) = self.p.products[id as usize] else {
+                return None;
+            };
+            if args.count != width || args.first != first + j as u32 * width {
+                return None;
+            }
+        }
+        let fields = Args { first, count };
+        if !fields
+            .slice(&self.p)
+            .iter()
+            .all(|x| matches!(x, Src::Small(_) | Src::Const(_) | Src::Bit(_) | Src::Unit))
+        {
+            return None;
+        }
+        self.p.code.truncate(start);
+        self.p.products.truncate(first_product);
+        Some((tuple, fields, width))
     }
 }
 

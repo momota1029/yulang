@@ -688,6 +688,9 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                 Map(fun, acc) => self.traverse_numeric::<true>(fun, acc)?,
                 Batch(id) => self.batch(&self.p.plans[id as usize])?,
                 Bounds => self.skip_silent_loop(),
+                StepFields(position, fields, width, end) => {
+                    self.step_fields(position, fields, width, end)?;
+                }
                 Step(dst, seq, i, end) => {
                     let V::Small(i) = self.read(i)? else {
                         return Err(Invalid);

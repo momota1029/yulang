@@ -267,7 +267,8 @@ impl Compiler<'_> {
             | Instr::ListCase(_, _, _, next)
             | Instr::Unless(_, next)
             | Instr::Case(_, _, next)
-            | Instr::Step(_, _, _, next) => *next = pc,
+            | Instr::Step(_, _, _, next)
+            | Instr::StepFields(_, _, _, next) => *next = pc,
             _ => unreachable!("not a branch"),
         }
     }

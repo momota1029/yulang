@@ -1292,3 +1292,6 @@ mod references;
 
 #[path = "cps_runtime/fields.rs"]
 mod fields;
+
+#[path = "cps_runtime/literal_rows.rs"]
+mod literal_rows;

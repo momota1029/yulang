@@ -596,6 +596,8 @@ enum Instr {
     Missing,
     End,
     ListCase(u32, Src, ListTest, usize),
+    // Position, row-major literal operands, fields per row, end.
+    StepFields(u32, Args, u32, usize),
 }
 
 #[derive(Clone, Copy, Debug)]
