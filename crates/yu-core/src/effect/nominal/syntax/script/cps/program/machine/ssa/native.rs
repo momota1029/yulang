@@ -1,0 +1,221 @@
+//! Emit a complete counted loop from the same SSA definitions as the
+//! portable evaluator. Only a successful loop writes the private result.
+use super::super::lanes::{
+    self,
+    native::{Function, emit},
+};
+use super::{Id, Kind, Op, Plan};
+use cranelift_codegen::ir::{
+    AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, UserFuncName, Value as Reg,
+    condcodes::IntCC,
+    types::{F64, I64},
+};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
+use cranelift_jit::JITModule;
+use cranelift_module::{FuncId, Linkage, Module};
+
+// None requests portable execution. A failed arithmetic check instead
+// requests the original VM with the unmodified entrance state.
+pub(super) fn run(
+    plan: &Plan,
+    start: i64,
+    len: usize,
+    inputs: &[i64],
+    state: &mut [i64],
+) -> Option<bool> {
+    if state.len() != plan.outputs.len() || !(1..=lanes::MAX_CELLS).contains(&len) {
+        return None;
+    }
+    start.checked_add((len - 1) as i64)?;
+    let function = Function::new(|module| compile(module, plan, inputs.len()))?;
+    let ptr = function.pointer()?;
+    type Entry = unsafe extern "C" fn(i64, usize, *const i64, *mut i64) -> i64;
+    // SAFETY: compile requires a 64-bit target, emits four I64 arguments
+    // and an I64 return value with the native ABI. Every load and store
+    // has a static offset checked against its live slice. State and input
+    // cannot alias. No address escapes this call or outlives function.
+    let call = unsafe { std::mem::transmute::<*const u8, Entry>(ptr) };
+    Some(unsafe { call(start, len, inputs.as_ptr(), state.as_mut_ptr()) } == 1)
+}
+
+fn offset(slot: usize) -> Option<i32> {
+    i32::try_from(slot.checked_mul(8)?).ok()
+}
+
+fn compile(module: &mut JITModule, plan: &Plan, inputs: usize) -> Option<FuncId> {
+    let target = module.target_config();
+    if target.pointer_type() != I64 {
+        return None;
+    }
+    let mut ctx = module.make_context();
+    let sig = &mut ctx.func.signature;
+    sig.params.extend([AbiParam::new(I64); 4]);
+    sig.returns.push(AbiParam::new(I64));
+    let id = module
+        .declare_function("yu_ssa", Linkage::Local, sig)
+        .ok()?;
+    ctx.func.name = UserFuncName::user(0, id.as_u32());
+    let mut context = FunctionBuilderContext::new();
+    let mut f = FunctionBuilder::new(&mut ctx.func, &mut context);
+    let entry = f.create_block();
+    let header = f.create_block();
+    let fail = f.create_block();
+    let done = f.create_block();
+    f.append_block_params_for_function_params(entry);
+    f.switch_to_block(entry);
+    let &[start, len, env, dst] = f.block_params(entry) else {
+        return None;
+    };
+    let zero = f.ins().iconst(I64, 0);
+    let mut args: Vec<BlockArg> = vec![zero.into()];
+    let pos = f.append_block_param(header, I64);
+    for i in 0..plan.outputs.len() {
+        f.append_block_param(header, I64);
+        args.push(
+            f.ins()
+                .load(I64, MemFlagsData::new(), dst, offset(i)?)
+                .into(),
+        );
+    }
+    // Captures and loop parameters dominate both arms. A cell first read
+    // on one path may supply the unchanged value on the other path.
+    let mut values = vec![None; plan.nodes.len()];
+    for (node, value) in plan.nodes.iter().zip(&mut values) {
+        *value = Some(match node.op {
+            Op::State(i) => *f.block_params(header).get(i.checked_add(1)?)?,
+            Op::Constant(bits) => f.ins().iconst(I64, bits),
+            Op::Input(i) if i < inputs => f.ins().load(I64, MemFlagsData::new(), env, offset(i)?),
+            Op::Input(_) => return None,
+            _ => continue,
+        });
+    }
+    f.ins().jump(header, &args);
+    f.switch_to_block(header);
+    let index = f.ins().iadd(start, pos);
+    body(&mut f, plan, &mut values, index, fail)?;
+    let next = f.ins().iadd_imm_s(pos, 1);
+    let more = f.ins().icmp(IntCC::UnsignedLessThan, next, len);
+    args[0] = next.into();
+    for (dst, &id) in args[1..].iter_mut().zip(&plan.outputs) {
+        *dst = (*values.get(id)?)?.into();
+    }
+    f.ins().brif(more, header, &args, done, &[]);
+    f.switch_to_block(done);
+    for (i, &id) in plan.outputs.iter().enumerate() {
+        f.ins()
+            .store(MemFlagsData::new(), values[id]?, dst, offset(i)?);
+    }
+    let one = f.ins().iconst(I64, 1);
+    f.ins().return_(&[one]);
+    f.switch_to_block(fail);
+    f.ins().return_(&[zero]);
+    f.seal_all_blocks();
+    f.finalize(target);
+    module.define_function(id, &mut ctx).ok()?;
+    module.finalize_definitions().ok()?;
+    Some(id)
+}
+
+struct Split {
+    test: Id,
+    otherwise: Block,
+    join: Block,
+    alternate: usize,
+    end: usize,
+}
+
+fn body(
+    f: &mut FunctionBuilder,
+    plan: &Plan,
+    values: &mut [Option<Reg>],
+    index: Reg,
+    fail: Block,
+) -> Option<()> {
+    let mut stack = Vec::new();
+    let mut args = Vec::<BlockArg>::new();
+    let mut pc = 0;
+    while pc < plan.nodes.len() {
+        let id = pc;
+        pc += 1;
+        let node = plan.nodes[id];
+        let reg = |i: Id| values.get(i).copied().flatten();
+        values[id] = Some(match node.op {
+            Op::Constant(_) | Op::Input(_) | Op::State(_) => continue,
+            Op::Index => index,
+            Op::Not(x) => f.ins().bxor_imm_u(reg(x)?, 1),
+            Op::Divide(op, x, y) => emit::divide(f, fail, op, reg(x)?, reg(y)?),
+            Op::Binary(op, x, y) => {
+                let (a, b) = (reg(x)?, reg(y)?);
+                if plan.nodes[x].kind == Kind::Real {
+                    let a = f.ins().bitcast(F64, MemFlagsData::new(), a);
+                    let b = f.ins().bitcast(F64, MemFlagsData::new(), b);
+                    let real = node.kind == Kind::Real;
+                    let v = emit::float(f, op, a, b, real);
+                    if real {
+                        f.ins().bitcast(I64, MemFlagsData::new(), v)
+                    } else {
+                        v
+                    }
+                } else {
+                    emit::integer(f, fail, op, a, b)?
+                }
+            }
+            Op::If(test, alternate) => {
+                let Op::Else(end) = plan.nodes.get(alternate)?.op else {
+                    return None;
+                };
+                if alternate < pc || end <= alternate || !matches!(plan.nodes.get(end)?.op, Op::End)
+                {
+                    return None;
+                }
+                let yes = f.create_block();
+                let otherwise = f.create_block();
+                let join = f.create_block();
+                stack.push(Split {
+                    test,
+                    otherwise,
+                    join,
+                    alternate,
+                    end,
+                });
+                f.ins().brif(reg(test)?, yes, &[], otherwise, &[]);
+                f.switch_to_block(yes);
+                continue;
+            }
+            Op::Else(_) | Op::End => {
+                let split = stack.last()?;
+                let left = matches!(node.op, Op::Else(_));
+                if id != (if left { split.alternate } else { split.end }) {
+                    return None;
+                }
+                // Emit only the values of this incoming edge. In particular,
+                // an overflow check in the untaken arm is never executed.
+                args.clear();
+                for n in &plan.nodes[split.end + 1..] {
+                    let Op::Phi(test, yes, no) = n.op else { break };
+                    if test != split.test {
+                        return None;
+                    }
+                    if left {
+                        f.append_block_param(split.join, I64);
+                    }
+                    args.push(reg(if left { yes } else { no })?.into());
+                }
+                f.ins().jump(split.join, &args);
+                if left {
+                    f.switch_to_block(split.otherwise);
+                } else {
+                    f.switch_to_block(split.join);
+                    for &param in f.block_params(split.join) {
+                        values[pc] = Some(param);
+                        pc += 1;
+                    }
+                    stack.pop();
+                }
+                continue;
+            }
+            Op::Phi(..) => return None,
+        });
+    }
+    stack.is_empty().then_some(())
+}

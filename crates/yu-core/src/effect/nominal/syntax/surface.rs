@@ -168,15 +168,10 @@ fn project_tree<const COLLECT: bool>(
                         .any(|part| part.kind() == K::StringEscapeUnicodeStart.into())
                     && super::format::unicode_escape(node).is_none()
                 {
-                    return Err(Diagnostic {
-                        range: frame.start..frame.start + usize::from(frame.node.text_len()),
-                        cause: Cause::Unsupported(K::StringLiteral),
-                        source: None,
-                        constructor: None,
-                        operation: None,
-                        shape: None,
-                        origins: None,
-                    });
+                    return Err(Diagnostic::new(
+                        frame.start..frame.start + usize::from(frame.node.text_len()),
+                        Cause::Unsupported(K::StringLiteral),
+                    ));
                 }
                 if node.kind() == K::Pattern.into() && frame.node.kind() == K::BindingHeader.into()
                 {
@@ -228,15 +223,10 @@ fn project_tree<const COLLECT: bool>(
                     && frame.node.kind() == K::Pattern.into()
                     && binding_pattern(&stack)
                 {
-                    return Err(Diagnostic {
-                        range: offset..offset + usize::from(node.text_len()),
-                        cause: Cause::RefutableParameter,
-                        source: None,
-                        constructor: None,
-                        operation: None,
-                        shape: None,
-                        origins: None,
-                    });
+                    return Err(Diagnostic::new(
+                        offset..offset + usize::from(node.text_len()),
+                        Cause::RefutableParameter,
+                    ));
                 }
                 stack.push(Frame::new(node, offset));
             }
@@ -247,27 +237,16 @@ fn project_tree<const COLLECT: bool>(
                         &Node::new_root(frame.node.to_owned()),
                     )
                 {
-                    return Err(Diagnostic {
-                        range: frame.start + at.start..frame.start + at.end,
-                        cause: Cause::ShallowStringLine { actual, expected },
-                        source: None,
-                        constructor: None,
-                        operation: None,
-                        shape: None,
-                        origins: None,
-                    });
+                    return Err(Diagnostic::new(
+                        frame.start + at.start..frame.start + at.end,
+                        Cause::ShallowStringLine { actual, expected },
+                    ));
                 }
                 // A source literal must round to a finite value even in
                 // code whose body is never specialized or evaluated.
                 if kind == K::FloatLiteral.into() && t.kind() == K::Float.into() {
-                    super::list::float_text(t.text()).map_err(|cause| Diagnostic {
-                        range: offset..offset + usize::from(t.text_len()),
-                        cause,
-                        source: None,
-                        constructor: None,
-                        operation: None,
-                        shape: None,
-                        origins: None,
+                    super::list::float_text(t.text()).map_err(|cause| {
+                        Diagnostic::new(offset..offset + usize::from(t.text_len()), cause)
                     })?;
                 }
                 let equation =

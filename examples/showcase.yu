@@ -6,7 +6,7 @@ struct point { x: int, y: int } with:
 
 point { x: 3, y: 4 } .norm2.say
 
-// nondeterministic search: every Pythagorean triple under 15
+// each tries every value. guard keeps the right triangles.
 {
     my a = each 1..15
     my b = each a..15

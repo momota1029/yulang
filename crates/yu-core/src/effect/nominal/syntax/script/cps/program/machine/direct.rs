@@ -62,7 +62,7 @@ impl Word {
     }
 
     #[inline(always)]
-    fn whole(x: i64, op: Arithmetic, y: i64) -> Option<Self> {
+    pub(super) fn whole(x: i64, op: Arithmetic, y: i64) -> Option<Self> {
         use Arithmetic::*;
         Some(match op {
             Add => Self::Int(x.checked_add(y)?),

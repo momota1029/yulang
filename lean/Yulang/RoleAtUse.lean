@@ -61,4 +61,31 @@ theorem declared_fields {Site Field : Type} (before after : Site → Option Nat)
       | none => simp [e] at ready
       | some tail => rw [ih tail e, ← e]; exact ready
 
+/-- A field receiver can be available at the beginning of a wave or
+    supplied by a previously selected declaration. A step certifies a
+    single producer, never a choice between alternatives. -/
+inductive Known {Site : Type} (seed : Site → Option Nat)
+    (step : Site → Nat → Site → Option Nat) : Site → Nat → Prop where
+  | initial {s i} : seed s = some i → Known seed step s i
+  | field {s i t j} : Known seed step s i → step s i t = some j → Known seed step t j
+
+/-- Any schedule built from these facts agrees with a successful solve
+    respecting the initial owners and the single-producer implications.
+    In particular, a cycle with no seed cannot justify its own choice. -/
+theorem field_worklist {Site Field : Type} (seed chosen solved : Site → Option Nat)
+    (step : Site → Nat → Site → Option Nat) (lookup : Site → Nat → Option Field)
+    (initial : ∀ s i, seed s = some i → solved s = some i)
+    (single : ∀ s i t j, solved s = some i → step s i t = some j → solved t = some j)
+    (derived : ∀ s i, chosen s = some i → Known seed step s i)
+    (sites : List Site) (fields : List Field)
+    (ready : sites.mapM (fun s => (chosen s).bind (lookup s)) = some fields) :
+    sites.mapM (fun s => (solved s).bind (lookup s)) = some fields := by
+  apply declared_fields chosen solved lookup _ sites fields ready
+  intro s i h
+  have fact := derived s i h
+  clear h
+  induction fact with
+  | initial eq => exact initial _ _ eq
+  | field _ edge ih => exact single _ _ _ _ ih edge
+
 end Yulang.UnifiedInference.QualifiedExecution.RoleAtUse

@@ -153,6 +153,10 @@ side have `k` petals each. The one in the middle has eight.
 **Edit on page** to type directly on the typeset page, then choose **PDF**
 to export your work.
 
+[Open Yumark Projects](https://yulang.momota.pw/yumark/projects/?lang=en) to organize manuscripts in folders.
+Projects are saved in this browser. To continue on another device, choose **Download ZIP**,
+include **Source files** and use **Import** on the other device.
+
 <details>
 <summary>Draw the roses yourself</summary>
 

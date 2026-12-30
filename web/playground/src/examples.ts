@@ -1,4 +1,6 @@
 import tour from "../../../examples/showcase.yu?raw";
+import dice from "../../../examples/playground/dice.yu?raw";
+import colon from "../../../examples/playground/colon.yu?raw";
 import stringMatch from "../../../examples/playground/string-match.yu?raw";
 import config from "../../../examples/playground/config.yu?raw";
 import dataMethods from "../../../examples/playground/data-methods.yu?raw";
@@ -34,10 +36,44 @@ type Example = {
     label: Record<"ja" | "en", string>;
     category: Category;
     source: string;
+    edit?: {
+        before: string;
+        target: string;
+        prompt: Record<"ja" | "en", string>;
+    };
 };
 
 export const examples: Example[] = [
-    { label: { ja: "ツアー", en: "Tour" }, category: "basics", source: tour },
+    {
+        label: { ja: "ツアー", en: "Tour" }, category: "basics", source: tour,
+        edit: {
+            before: "my c = each b..", target: "15",
+            prompt: {
+                ja: "斜辺 c の上限を 15 から 10 に変えて実行。どの組が残る？",
+                en: "Change the limit for c from 15 to 10 and run. Which triples remain?",
+            },
+        },
+    },
+    {
+        label: { ja: "サイコロの和", en: "Two Dice" }, category: "basics", source: dice,
+        edit: {
+            before: "my total = ", target: "7",
+            prompt: {
+                ja: "合計を 7 から 12 に変えて実行。出目は何通り？",
+                en: "Change the sum from 7 to 12 and run. How many pairs are left?",
+            },
+        },
+    },
+    {
+        label: { ja: "コロンと計算順序", en: "Calls with a Colon" }, category: "basics", source: colon,
+        edit: {
+            before: "my n = ", target: "2",
+            prompt: {
+                ja: "下の行では n + 3 を計算してから 2 倍する。n を 4 に変えて比べよう。",
+                en: "In the last line, double: takes all of n + 3. Try n = 4 and compare the results.",
+            },
+        },
+    },
     { label: { ja: "文字列マッチ", en: "String Match" }, category: "control", source: stringMatch },
     { label: { ja: "設定ファイル", en: "Config" }, category: "io", source: config },
     { label: { ja: "データとメソッド", en: "Data & Methods" }, category: "data", source: dataMethods },

@@ -1,0 +1,32 @@
+// Every initializer and argument is evaluated once; all alternatives
+// share the same tuple and a single lexical interface.
+my ((a,_) | (_,a)) = ({say 90; 1},2)
+say a
+my ((b,0) | (_,b)) = (1,2)
+say b
+my ((c,0) | (_,c)) = (1,0)
+say c
+my ((d,_) | (0,d)) = (3,4)
+say d
+our choose ((x,0) | (_,x)) = x + 0
+say: choose (8,0)
+say: choose (8,9)
+our first ((x,_) | (0,x)) = x + 0
+say: first (5,6)
+my select = \((x,0) | (_,x)) -> x + 0
+say: select (7,0)
+say: select (7,8)
+my shadowed = 100
+say: { my ((shadowed,_) | (_,shadowed)) = (9,8); shadowed }
+say shadowed
+
+my ((e,_,true,true) | (_,e,_,_)) = (6,7,true,true)
+say e
+my ((f,_,true,true) | (_,f,_,_)) = (6,7,true,false)
+say f
+our choose_flag ((x,_,true,true) | (_,x,_,_)) = x + 0
+say: choose_flag (3,4,true,false)
+my (((g,_) | (_,g)) as whole) = (11,12)
+say (g,whole)
+my ((h as same,0) | (_,h as same)) = (11,12)
+say (h,same)

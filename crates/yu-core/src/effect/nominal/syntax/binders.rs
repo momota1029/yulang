@@ -80,6 +80,16 @@ fn collect<const ARM: bool>(
     default: &mut dyn FnMut(&Node, &HashSet<String>),
     bind: &mut dyn FnMut(&Node),
 ) -> Result<(), Diagnostic> {
+    collect_path::<ARM>(node, seen, default, bind, false)
+}
+
+fn collect_path<const ARM: bool>(
+    node: &Node,
+    seen: &mut HashSet<String>,
+    default: &mut dyn FnMut(&Node, &HashSet<String>),
+    bind: &mut dyn FnMut(&Node),
+    boolean_tests: bool,
+) -> Result<(), Diagnostic> {
     match node.kind() {
         K::Pattern if ARM => {
             // Every alternative must bind the same names. Inspect only
@@ -112,7 +122,16 @@ fn collect<const ARM: bool>(
         K::Pattern => {
             let mut parts = node.children();
             if let Some(head) = parts.next() {
-                collect::<ARM>(&head, seen, default, bind)?;
+                // The first path summarizes an or-pattern's names.
+                // In a tuple choice, plain true/false are tests (as
+                // in the ordinary scalar matcher), not introductions.
+                // Do not change bare declaration names or field names.
+                let tests = boolean_tests
+                    || head.kind() == K::ParenthesizedPattern
+                        && node
+                            .children()
+                            .any(|n| n.kind() == K::PatternAlternationTail);
+                collect_path::<ARM>(&head, seen, default, bind, tests)?;
             }
             // An alias adds a name to this pattern, unlike an annotation
             // or the arguments following a declaration's callable name.
@@ -132,7 +151,7 @@ fn collect<const ARM: bool>(
         | K::ListPattern
         | K::ListPatternSpreadItem => {
             for child in node.children() {
-                collect::<ARM>(&child, seen, default, bind)?;
+                collect_path::<ARM>(&child, seen, default, bind, boolean_tests)?;
             }
         }
         K::IdentifierPattern | K::RecordPatternField => {
@@ -142,7 +161,13 @@ fn collect<const ARM: bool>(
                 default(&rhs, seen);
             }
             if let Some(sub) = node.children().find(|n| n.kind() == K::Pattern) {
-                return collect::<ARM>(&sub, seen, default, bind);
+                return collect_path::<ARM>(&sub, seen, default, bind, boolean_tests);
+            }
+            if boolean_tests
+                && node.kind() == K::IdentifierPattern
+                && super::plain_identifier(node).is_some_and(|s| matches!(s, "true" | "false"))
+            {
+                return Ok(());
             }
             let name = spelling(node)?;
             if name != "_" {

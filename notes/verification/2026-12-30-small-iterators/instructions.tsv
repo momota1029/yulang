@@ -1,0 +1,10 @@
+input	engine	Ir
+bfs	base	17123618
+bytes	base	3161056
+bank	base	5468597
+bfs	scalar	14065216
+bytes	scalar	3124938
+bank	scalar	5447394
+bfs	plain	10352024
+bytes	plain	3125194
+bank	plain	5439724

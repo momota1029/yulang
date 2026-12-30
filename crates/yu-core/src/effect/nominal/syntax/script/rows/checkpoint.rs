@@ -1,9 +1,11 @@
-//! Restore one whole linked header pass. A method can add an edge to
-//! an earlier component, and dispatch sites can refer back to the
-//! original callee by allocation identity. Keep the group together.
+//! Keep each connected set of headers together. A method can add an
+//! edge to an earlier component, and dispatch sites can refer back to
+//! the original callee by allocation identity. Only independent bundled
+//! programs can be restored separately from an edited entry.
 use super::*;
 use editor::Members;
 
+mod programs;
 #[cfg(test)]
 mod tests;
 
@@ -12,6 +14,9 @@ pub(in super::super) struct CheckedHeaders {
     saved: Option<Rc<Checked>>,
     preparing: Declarations,
     pub entry_functions: bool,
+    pub edited_functions: usize,
+    #[cfg(test)]
+    pub(in super::super) reused_programs: usize,
     #[cfg(test)]
     pub(in super::super) reused: usize,
     #[cfg(test)]
@@ -64,7 +69,7 @@ impl CheckedHeaders {
         d: &mut Driver<'_>,
         group: &[Rc<Definition>],
         literals: Vec<(usize, Node)>,
-        waits: Option<&mut LinkedWaits>,
+        mut waits: Option<&mut LinkedWaits>,
     ) -> Check<()> {
         let declarations = std::mem::take(&mut self.preparing);
         if !Published::eligible(d, group) {
@@ -76,6 +81,7 @@ impl CheckedHeaders {
             return d.infer_linked_rows(group, waits);
         };
         if let Some(old) = &self.saved
+            && self.edited_functions == 0
             && old.literals == literals
             && old.published.matches(group)
         {
@@ -94,15 +100,37 @@ impl CheckedHeaders {
             }
             return Ok(());
         }
-        self.saved = Published::infer(d, group, waits, self.entry_functions)?.map(|published| {
-            Rc::new(Checked {
-                declarations,
-                literals,
-                published,
-                types: types.borrow().clone(),
-                locals: locals.borrow().clone(),
-            })
-        });
+        let inputs = initial_flags(group);
+        let entry = self
+            .saved
+            .as_ref()
+            .filter(|old| self.edited_functions != 0 && old.literals == literals)
+            .and_then(|old| {
+                old.published.restore_programs(
+                    d,
+                    group,
+                    self.edited_functions,
+                    waits.as_deref_mut(),
+                )
+            });
+        #[cfg(test)]
+        if entry.is_some() {
+            self.reused_programs = group.iter().filter(|f| f.inferred.get().is_some()).count();
+        }
+        d.infer_linked_rows(entry.as_deref().unwrap_or(group), waits.as_deref_mut())?;
+        self.saved =
+            Published::capture(d, group, inputs, waits, self.entry_functions).map(|published| {
+                Rc::new(Checked {
+                    declarations: self
+                        .saved
+                        .as_ref()
+                        .map_or_else(|| Rc::new(declarations), |s| s.declarations.clone()),
+                    literals,
+                    published,
+                    types: types.borrow().clone(),
+                    locals: locals.borrow().clone(),
+                })
+            });
         Ok(())
     }
 }
@@ -130,7 +158,10 @@ impl HeaderPass<'_> {
         match self {
             Self::Editor(pass) => pass.check(d, group, literals, waits),
             Self::Record(cache) if Published::eligible(d, group) => {
-                if let Some(published) = Published::infer(d, group, waits, true)?
+                let inputs = initial_flags(group);
+                let mut waits = waits;
+                d.infer_linked_rows(group, waits.as_deref_mut())?;
+                if let Some(published) = Published::capture(d, group, inputs, waits, true)
                     && d.arrays.is_empty()
                     && !d.stored.active()
                 {
@@ -181,27 +212,20 @@ impl Published {
 
     fn install(&self, group: &[Rc<Definition>], waits: Option<&mut LinkedWaits>) {
         for (f, checked) in group.iter().zip(&self.headers) {
-            f.recursive.set(checked.recursive);
-            if let Some(s) = &checked.scheme {
-                debug_assert!(s.closed_header());
-                assert!(f.inferred.set(s.clone()).is_ok());
-            }
+            checked.install(f);
         }
         if let Some(table) = waits {
             table.restore(group, &self.waits);
         }
     }
 
-    fn infer(
-        d: &mut Driver<'_>,
+    fn capture(
+        d: &Driver<'_>,
         group: &[Rc<Definition>],
-        mut waits: Option<&mut LinkedWaits>,
+        inputs: Vec<bool>,
+        waits: Option<&mut LinkedWaits>,
         entry_functions: bool,
-    ) -> Check<Option<Self>> {
-        // The same preconditions must hold even when the answer is
-        // still pending. Its next opportunity is an initializer cut.
-        let inputs = group.iter().map(|f| f.recursive.get()).collect::<Vec<_>>();
-        d.infer_linked_rows(group, waits.as_deref_mut())?;
+    ) -> Option<Self> {
         // Local groups contain definitions, not just site keys.
         if entry_functions
             && d.link.is_some_and(|link| {
@@ -211,7 +235,7 @@ impl Published {
                     .any(|k| matches!(link.source_of(k), Some(None)))
             })
         {
-            return Ok(None);
+            return None;
         }
         if group
             .iter()
@@ -219,7 +243,7 @@ impl Published {
             .chain(local_schemes(&d.decisions))
             .any(|s| !s.closed_header())
         {
-            return Ok(None);
+            return None;
         }
         let headers: Vec<_> = group
             .iter()
@@ -233,12 +257,28 @@ impl Published {
                 scheme: f.inferred.get().cloned(),
             })
             .collect();
-        Ok(Some(Self {
+        Some(Self {
             live_calls: live_calls(&headers, &d.decisions),
             waits: waits.map(|t| t.save(group)).unwrap_or_default(),
             headers,
             plans: d.decisions.clone(),
-        }))
+        })
+    }
+}
+
+// Record the preconditions even for pending definitions. A later
+// initializer cut may publish their first inferred scheme.
+fn initial_flags(group: &[Rc<Definition>]) -> Vec<bool> {
+    group.iter().map(|f| f.recursive.get()).collect()
+}
+
+impl Header {
+    fn install(&self, f: &Definition) {
+        f.recursive.set(self.recursive);
+        if let Some(s) = &self.scheme {
+            debug_assert!(s.closed_header());
+            assert!(f.inferred.set(s.clone()).is_ok());
+        }
     }
 }
 
@@ -254,7 +294,7 @@ struct Header {
 type Declarations = rustc_hash::FxHashMap<usize, (Node, String, Definition)>;
 
 struct Checked {
-    declarations: Declarations,
+    declarations: Rc<Declarations>,
     literals: Vec<(usize, Node)>,
     published: Published,
     types: HashMap<(usize, usize), String>,

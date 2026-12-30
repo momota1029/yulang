@@ -65,15 +65,8 @@ impl Prelude {
         }
         let value = scope.resolve(self.list_rhs(&result)?)?;
         let (index, generalized) = scope.instantiate(value);
-        assemble(scope.jobs, index, generalized, lib).map_err(|range| Diagnostic {
-            range,
-            cause: Cause::InconsistentTypes,
-            constructor: None,
-            operation: None,
-            shape: None,
-            origins: None,
-            source: None,
-        })
+        assemble(scope.jobs, index, generalized, lib)
+            .map_err(|range| Diagnostic::new(range, Cause::InconsistentTypes))
     }
 
     fn list_rhs(&self, body: &Node) -> Result<Rhs, Diagnostic> {

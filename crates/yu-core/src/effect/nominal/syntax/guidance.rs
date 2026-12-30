@@ -1,7 +1,8 @@
 //! Presentation for a rejected form. Keep the existing cause and byte
 //! range available to clients. A specific explanation needs evidence
 //! from the check that rejected the program.
-use super::{Cause, Diagnostic, K, Node, unsupported};
+use super::{Cause, Diagnostic, K, Node, SyntaxDetail, unsupported};
+use yu_syntax::ExpectedSyntax;
 
 // §5.3.
 const ONE_REQUEST: &str = "If a `catch` already covers it, its arm must also handle what runs after `k`, because a handler receives one request.";
@@ -90,10 +91,26 @@ impl Diagnostic {
         }
     }
 
+    pub(super) fn syntax_hint(&self) -> Option<String> {
+        if self.cause != Cause::Syntax {
+            return None;
+        }
+        Some(match self.syntax_detail.as_deref() {
+            Some(SyntaxDetail::Expected(item)) => format!("expected {}", expected(*item)),
+            Some(SyntaxDetail::Message(message)) => (*message).into(),
+            Some(SyntaxDetail::ConflictingFixity(name)) => {
+                format!("conflicting operator fixity for `{name}`")
+            }
+            None if self.range.is_empty() => "incomplete syntax".into(),
+            None => "unexpected syntax".into(),
+        })
+    }
+
     /// Shared by the CLI, editor and preview. No parsing or formatting
     /// work is needed on the successful compilation path.
     pub fn unsupported_hint(&self) -> Option<String> {
         let form = match &self.cause {
+            Cause::Syntax => return self.syntax_hint(),
             Cause::UnknownInfix(_) => return Some(
                 "Declare or import an infix operator, or give both binding powers explicitly.".into()),
             Cause::CyclicInfixReference(_) => return Some(
@@ -196,5 +213,31 @@ impl Diagnostic {
                 "This function cannot be compiled in this position. Check the parameter types and the effects allowed by the caller.",
             _ => "This form is recognized by the parser but cannot be compiled in this context. Isolate the indicated expression to check its types and effects.",
         }.to_owned())
+    }
+}
+
+fn expected(item: ExpectedSyntax) -> &'static str {
+    use ExpectedSyntax::*;
+    match item {
+        Expression => "an expression",
+        DelimitedSequenceSeparator => "a separator",
+        OpeningBrace => "`{`",
+        Arrow => "an arrow",
+        ClosingParenthesis => "`)`",
+        ClosingBracket => "`]`",
+        ClosingBrace => "`}`",
+        Identifier => "an identifier",
+        Pattern => "a pattern",
+        TypeExpression => "a type",
+        Statement => "a statement",
+        YumarkDocument => "a Yumark document",
+        CommandArgument => "a command argument",
+        Condition => "a condition",
+        BodyIntroducer => "the start of a body",
+        Destination => "a destination",
+        ClosingDelimiter => "a closing delimiter",
+        SectionClose => "the end of a section",
+        QuoteForm => "a quoted form",
+        Terminator => "a terminator",
     }
 }

@@ -70,6 +70,14 @@ struct Held<T> {
 #[derive(Default)]
 pub(super) struct SavedWaits(Vec<(usize, Held<usize>)>);
 
+impl SavedWaits {
+    pub(super) fn confined_to(&self, kept: &[bool]) -> bool {
+        self.0
+            .iter()
+            .all(|(i, h)| kept[*i] && h.missing.is_none_or(|j| kept[j]))
+    }
+}
+
 impl LinkedWaits {
     pub(super) fn save(&self, group: &[Rc<Definition>]) -> SavedWaits {
         if self.definitions.is_empty() {

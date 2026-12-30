@@ -74,18 +74,13 @@ impl Catalog {
                     let span = target.text_range();
                     let range = usize::from(span.start())..usize::from(span.end());
                     if shape.positional || !shape.types.contains_key(&field) {
-                        return Err(Diagnostic {
+                        return Err(Diagnostic::new(
                             range,
-                            source: None,
-                            cause: Cause::UnknownDeriveField {
+                            Cause::UnknownDeriveField {
                                 owner: name.to_owned(),
                                 field,
                             },
-                            constructor: None,
-                            operation: None,
-                            shape: None,
-                            origins: None,
-                        });
+                        ));
                     }
                     (vec![field], Some(range))
                 } else {

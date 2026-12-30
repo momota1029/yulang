@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 126 108" color="#a45a31">
+<rect fill="#f8e9d6" width="126" height="108"/>
+<g fill="none" stroke="currentColor" stroke-width=".9" opacity="0.22">
+<ellipse cx="87" cy="55" rx="23" ry="15" transform="rotate(-45 87 55)"/><ellipse cx="87" cy="55" rx="29" ry="19" transform="rotate(-45 87 55)"/><ellipse cx="87" cy="55" rx="35" ry="23" transform="rotate(-45 87 55)"/><ellipse cx="87" cy="55" rx="41" ry="27" transform="rotate(-45 87 55)"/><ellipse cx="87" cy="55" rx="47" ry="31" transform="rotate(-45 87 55)"/><ellipse cx="87" cy="55" rx="53" ry="35" transform="rotate(-45 87 55)"/><ellipse cx="87" cy="55" rx="59" ry="39" transform="rotate(-45 87 55)"/><ellipse cx="87" cy="55" rx="65" ry="43" transform="rotate(-45 87 55)"/><ellipse cx="87" cy="55" rx="71" ry="47" transform="rotate(-45 87 55)"/><ellipse cx="87" cy="55" rx="77" ry="51" transform="rotate(-45 87 55)"/><ellipse cx="87" cy="55" rx="83" ry="55" transform="rotate(-45 87 55)"/><ellipse cx="87" cy="55" rx="89" ry="59" transform="rotate(-45 87 55)"/>
+</g>
+<g transform="rotate(7 63 55)">
+<rect x="25" y="15" width="79" height="106" rx="3" fill="currentColor" opacity=".14"/>
+<rect x="23" y="12" width="79" height="106" rx="3" fill="#fff"/>
+<text x="34" y="31" font-family="serif" font-weight="bold" fill="currentColor" font-size="9">Abstract</text><path d="M34 39h57M34 44h57M34 49h43M34 79h57M34 84h48" stroke="#dfc9b7" stroke-width="2.2"/><text x="41" y="68" font-family="serif" font-style="italic" fill="currentColor" font-size="13">∑ x² = 1</text>
+</g>
+</svg>

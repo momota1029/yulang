@@ -1,0 +1,10 @@
+input	requests	bytes
+bfs	4521	388584
+bound	1161	151160
+inline	4521	388584
+negative	4521	388584
+offset	147	67584
+open	51236	3747664
+pairs	12307	870976
+queue	2077	281192
+variable	12307	871024

@@ -30,6 +30,31 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
     }
 
+    // The ordinary interpreter also executes integer code between
+    // effects. Use the same checked operation as the direct path.
+    #[inline(always)]
+    pub(super) fn scalar_binary(&self, x: Src, op: Arithmetic, y: Src) -> Option<Word> {
+        let int = |src| match src {
+            Src::Small(i) => Some(i64::from(i)),
+            Src::Local(i) | Src::Take(i) => match self.regs[self.base + i as usize] {
+                V::Small(n) => Some(n),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(a) = int(x)
+            && let Some(b) = int(y)
+        {
+            return Word::whole(a, op, b);
+        }
+        self.mixed_binary(x, op, y)
+    }
+
+    #[inline(never)]
+    fn mixed_binary(&self, x: Src, op: Arithmetic, y: Src) -> Option<Word> {
+        self.number_operand(x)?.binary(op, self.number_operand(y)?)
+    }
+
     // RegisterCalls.checked_block. The caller has excluded protected
     // and depth-counted calls, including the closed scalar convention.
     pub(super) fn numeric(

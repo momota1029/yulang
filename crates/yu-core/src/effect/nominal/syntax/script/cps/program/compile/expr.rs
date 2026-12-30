@@ -308,6 +308,20 @@ impl Compiler<'_> {
             return Ok(self.call(dst, Src::Function(id), &[x, y]));
         }
         let x = self.operand_width(x, site, pos, op)?;
+        // Only after resolving the operator and its numeric dictionary.
+        // Keep a wider result and every non-integer operation on the tape.
+        if self.debug.is_none()
+            && self.top == dst
+            && let (Src::Small(a), Src::Small(b)) = (x, y)
+            && let Some(n) = match op {
+                Arithmetic::Add => a.checked_add(b),
+                Arithmetic::Sub => a.checked_sub(b),
+                Arithmetic::Mul => a.checked_mul(b),
+                _ => None,
+            }
+        {
+            return Ok(Src::Small(n));
+        }
         Ok(self.produce(dst, Instr::Binary(dst, op, x, y)))
     }
 

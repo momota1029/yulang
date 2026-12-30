@@ -28,7 +28,7 @@ async function loadEditor() {
 }
 
 let initial = prepare();
-const [{ draw, remember, region }, { archive }, { inspection }, { display, text: t }, { paperEditor }, { navigation }, { paperMotion }, { paperSurface }, editor] = await Promise.all([
+const [{ draw, remember, region }, { archive, filenames }, { inspection }, { display, text: t }, { paperEditor }, { navigation }, { paperMotion }, { paperSurface }, editor] = await Promise.all([
     import(asset("./paper.js")), import(asset("./archive.js")), import(asset("./inspect.js")), import(asset("./display.js")),
     import(asset("./paper-edit.js")), import(asset("./slides.js")), import(asset("./paper-motion.js")), import(asset("./paper-draft.js")), loadEditor(),
 ]).catch(error => {
@@ -40,7 +40,7 @@ const $ = id => document.getElementById(id);
 const source = $("source"), mirror = $("mirror"), desk = $("desk"), state = $("state");
 const files = Object.create(null), tabs = new Map();
 const {surface, project} = paperSurface(editor.Surface, files);
-let positions;
+let positions, manuscript;
 let file, worker, timer, watchdog, onEdit, busy = false, ready = false, composing = false;
 let frame, zoom, revision = 0, requested = 0, displayed = -1, started;
 const slides = navigation(t, paint);
@@ -306,7 +306,7 @@ function send() {
     const book = composing ? {...files, [file]: source.value} : files;
     worker.postMessage({revision, files: book, preedit: Boolean(composing), viewport: viewport(),
         full: !frame, spelling: editing.spelling(),
-        english: document.documentElement.lang === "en", reset: testing && document.body.hasAttribute("data-reset")});
+        english: (manuscript?.lang ?? document.documentElement.lang) === "en", reset: testing && document.body.hasAttribute("data-reset")});
     status(t("組版中", "Typesetting"), "busy");
     $("run").textContent = t("停止", "Stop");
     watchdog = setTimeout(() => fail(t("組版が 15 秒を超えたため停止", "Typesetting timed out after 15 seconds."), true), 15000);
@@ -596,9 +596,10 @@ function addFile(name, text, atEnd = false) {
 }
 
 try {
-    const filenames = ["main.yu", "introduction.yu", "method.yu", "conclusion.yu", "experiment.yu"];
+    const projectId = !globalThis.yumarkFiles && new URLSearchParams(location.search).get("project");
+    manuscript = projectId ? await (await import("./projects/editor.js")).openProject(projectId) : null;
     const samples = {ja: {}, en: {}};
-    await Promise.all(Object.entries(samples).flatMap(([lang, book]) =>
+    if (!manuscript) await Promise.all(Object.entries(samples).flatMap(([lang, book]) =>
         filenames.map(async name => {
             const response = await fetch(asset(lang === "ja" ? name : "en/" + name));
             if (!response.ok) throw Error(t(name + " を読み込めない", "Cannot load " + name));
@@ -620,7 +621,7 @@ try {
         file = undefined;
         select(book.active);
         if (onEdit) update();
-    }, samples, addFile);
+    }, samples, addFile, manuscript);
     const selections = {ja: new Map(), en: new Map()};
     display(language => {
         // Invalidate the entire previous proof, including late worker replies.
@@ -638,7 +639,7 @@ try {
         $("info").textContent = "Wasm";
         $("run").textContent = busy ? t("停止", "Stop") : t("再組版", "Typeset");
         drafts.switchTo(language);
-    });
+    }, manuscript);
     onEdit = drafts.edit;
     started = performance.now();
     start(initial);

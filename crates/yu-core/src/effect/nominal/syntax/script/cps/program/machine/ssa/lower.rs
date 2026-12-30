@@ -1,0 +1,244 @@
+//! Interpret the checked loop symbolically. Mutating a VM slot produces
+//! a fresh definition. Only the selected continuation can consume it.
+use super::*;
+
+mod control;
+mod effects;
+mod products;
+
+pub(super) fn build<const TRACE: bool>(
+    m: &Machine<'_, TRACE>,
+    item: u32,
+    exit: usize,
+) -> Option<Loop> {
+    let p = m.p;
+    let mut b = Builder {
+        m,
+        p,
+        item,
+        body: Loop::default(),
+        roots: Vec::new(),
+        inputs: Vec::new(),
+        products: Vec::new(),
+        handlers: Vec::new(),
+        budget: 512,
+        response: None,
+        available: Vec::new(),
+    };
+    let index = b.emit(Kind::Int, Op::Index)?;
+    let mut k = Continuation {
+        slots: vec![Term::Value(index)],
+        versions: Vec::new(),
+        installs: 0,
+    };
+    b.iteration(&mut k, m.pc, m.pc + 1, exit, item.checked_sub(1)?, 0)?;
+    if b.body.cells.is_empty() && b.body.handler.is_none() {
+        return None;
+    }
+    // Direct reads of a cell's storage must not be hoisted as uniforms.
+    // Two references to one cell already share the same version slot.
+    for &(src, _) in &b.inputs {
+        if let Src::Local(i) = src
+            && b.body
+                .cells
+                .iter()
+                .any(|&(pos, _)| pos == m.base + i as usize)
+        {
+            return None;
+        }
+    }
+    b.body.installs = k.installs;
+    b.body.plan.outputs = (0..b.roots.len()).map(|i| k.current(&b, i)).collect();
+    Some(b.body)
+}
+
+struct Builder<'m, 'p, const TRACE: bool> {
+    m: &'m Machine<'p, TRACE>,
+    p: &'p Program,
+    item: u32,
+    body: Loop,
+    roots: Vec<Id>,
+    inputs: Vec<(Src, Id)>,
+    products: Vec<Vec<Term>>,
+    handlers: Vec<usize>,
+    response: Option<linear::Response<'m>>,
+    available: Vec<Id>,
+    budget: usize,
+}
+
+// This is not a captured VM stack. The continuation is consumed by
+// a tail transfer. Its only fork is a pair of mutually exclusive edges.
+struct Continuation {
+    slots: Vec<Term>,
+    versions: Vec<Id>,
+    installs: usize,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Term {
+    Value(Id),
+    Tuple(usize),
+    List(usize),
+    Unit,
+    // A value whose representation is not available after the join.
+    // It must be overwritten before any instruction can inspect it.
+    Dead,
+}
+
+impl Term {
+    fn id(self) -> Option<Id> {
+        if let Self::Value(i) = self {
+            Some(i)
+        } else {
+            None
+        }
+    }
+}
+
+impl Continuation {
+    fn write(&mut self, item: u32, dst: u32, value: Term) -> Option<()> {
+        let i = dst.checked_sub(item)? as usize;
+        if i > self.slots.len() || i >= 128 {
+            return None;
+        }
+        self.slots.truncate(i);
+        self.slots.push(value);
+        Some(())
+    }
+
+    fn current<const T: bool>(&self, b: &Builder<'_, '_, T>, slot: usize) -> Id {
+        self.versions.get(slot).copied().unwrap_or(b.roots[slot])
+    }
+
+    fn bind<const T: bool>(&mut self, b: &Builder<'_, '_, T>, slot: usize, x: Id) -> Option<()> {
+        if b.kind(x) != b.kind(b.roots[slot]) {
+            return None;
+        }
+        self.versions
+            .extend_from_slice(&b.roots[self.versions.len()..]);
+        self.versions[slot] = x;
+        Some(())
+    }
+}
+
+impl<const T: bool> Builder<'_, '_, T> {
+    fn emit(&mut self, kind: Kind, op: Op) -> Option<Id> {
+        let nodes = &mut self.body.plan.nodes;
+        let id = nodes.len();
+        if id >= 384 {
+            return None;
+        }
+        nodes.push(Node { kind, op });
+        Some(id)
+    }
+
+    fn kind(&self, x: Id) -> Kind {
+        self.body.plan.nodes[x].kind
+    }
+
+    // Reuse only dominating, pure definitions. Guarded arithmetic
+    // stays in its original arm even if its result becomes dead.
+    fn value(&mut self, kind: Kind, op: Op) -> Option<Id> {
+        for &id in self.available.iter().rev().take(24) {
+            let n = self.body.plan.nodes[id];
+            if n.kind == kind && n.op == op {
+                return Some(id);
+            }
+        }
+        let id = self.emit(kind, op)?;
+        self.available.push(id);
+        Some(id)
+    }
+
+    fn literal(&mut self, x: Word) -> Option<Id> {
+        let (kind, bits) = Kind::pack(x)?;
+        self.value(kind, Op::Constant(bits))
+    }
+
+    fn binary(&mut self, op: Arithmetic, x: Id, y: Id) -> Option<Id> {
+        let kind = self.kind(x);
+        if kind != self.kind(y)
+            || (kind == Kind::Bit && op != Arithmetic::Eq)
+            || (op == Arithmetic::Div && kind != Kind::Real)
+        {
+            return None;
+        }
+        if let (Op::Constant(a), Op::Constant(b)) =
+            (self.body.plan.nodes[x].op, self.body.plan.nodes[y].op)
+            && let Some(v) = kind.unpack(a).binary(op, kind.unpack(b))
+        {
+            return self.literal(v);
+        }
+        let result = match op {
+            Arithmetic::Less | Arithmetic::Greater | Arithmetic::Eq => Kind::Bit,
+            _ => kind,
+        };
+        self.value(result, Op::Binary(op, x, y))
+    }
+
+    fn divide(&mut self, op: real::IntegerDivision, x: Id, y: Id) -> Option<Id> {
+        if self.kind(x) != Kind::Int || self.kind(y) != Kind::Int {
+            return None;
+        }
+        self.value(Kind::Int, Op::Divide(op, x, y))
+    }
+
+    fn read(&mut self, k: &Continuation, src: Src) -> Option<Term> {
+        let src = match src {
+            Src::Take(i) => Src::Local(i),
+            _ => src,
+        };
+        match src {
+            Src::Local(i) if i >= self.item => {
+                let t = *k.slots.get((i - self.item) as usize)?;
+                (t != Term::Dead).then_some(t)
+            }
+            Src::Unit => Some(Term::Unit),
+            Src::Local(i) if i + 1 == self.item => None, // The VM cursor changes on the back edge.
+            _ => {
+                if let Some(&(_, id)) = self.inputs.iter().find(|&&(s, _)| s == src) {
+                    return Some(Term::Value(id));
+                }
+                let v = self.m.number_operand(src)?;
+                let id = if matches!(src, Src::Small(_) | Src::Const(_) | Src::Bit(_)) {
+                    self.literal(v)?
+                } else {
+                    let (kind, bits) = Kind::pack(v)?;
+                    let i = self.body.inputs.len();
+                    self.body.inputs.push(bits);
+                    self.emit(kind, Op::Input(i))?
+                };
+                self.inputs.push((src, id));
+                Some(Term::Value(id))
+            }
+        }
+    }
+
+    fn root(&mut self, word: Word) -> Option<usize> {
+        let slot = self.roots.len();
+        if slot >= 16 {
+            return None;
+        }
+        let (kind, bits) = Kind::pack(word)?;
+        let id = self.emit(kind, Op::State(slot))?;
+        self.roots.push(id);
+        self.body.state.push(bits);
+        Some(slot)
+    }
+
+    fn cell(&mut self, r: Src) -> Option<usize> {
+        if !matches!(r,Src::Local(i) | Src::Take(i) if i+1<self.item) {
+            return None;
+        }
+        let pos = self.m.cell(r).ok()?;
+        if pos < self.m.base || pos >= self.m.base + self.item as usize - 1 {
+            return None;
+        }
+        if let Some(&(_, slot)) = self.body.cells.iter().find(|&&(i, _)| i == pos) {
+            return Some(slot);
+        }
+        let slot = self.root(Word::number(self.m.regs.get(pos)?)?)?;
+        self.body.cells.push((pos, slot));
+        Some(slot)
+    }
+}

@@ -217,15 +217,18 @@ impl Definition {
     // initializer. A handler or receiver has additional lexical inputs.
     // A complete polymorphic signature owns a write-once entry in
     // the current shared-code table. Never carry that cell across.
+    pub(super) fn unbound_module_function(&self) -> bool {
+        self.module_binding
+            && self.scheme.is_none()
+            && self.receiver.is_none()
+            && self.local_loop.is_none()
+            && self.entry.is_none()
+            && self.inferred.get().is_none()
+            && self.lifted.get().is_none()
+    }
+
     pub(super) fn unbound_copy(&self) -> Option<Self> {
-        if !self.module_binding
-            || self.scheme.is_some()
-            || self.receiver.is_some()
-            || self.local_loop.is_some()
-            || self.entry.is_some()
-            || self.inferred.get().is_some()
-            || self.lifted.get().is_some()
-        {
+        if !self.unbound_module_function() {
             return None;
         }
         Some(Self {

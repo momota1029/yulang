@@ -186,6 +186,7 @@ export function assistance(input:HTMLTextAreaElement, target:HTMLElement, sync:(
         }
     });
     return {
+        select,
         change() {
             current = undefined;
             problem = -1;

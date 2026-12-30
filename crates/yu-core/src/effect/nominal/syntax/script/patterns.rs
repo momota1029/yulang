@@ -30,6 +30,160 @@ pub(super) enum Missing {
 
 pub(super) type Optional = Vec<(u32, Missing)>;
 
+/// One flat positional alternative. Its scalar tests and aliases refer
+/// to the original subject, never to a re-evaluated initializer.
+pub(super) struct TupleBindingBranch {
+    pub fields: Vec<Pattern>,
+    pub aliases: Vec<String>,
+}
+
+pub(super) struct TupleBinding {
+    pub branches: Vec<TupleBindingBranch>,
+}
+
+impl Driver<'_> {
+    /// §3b.5–6. The resolved flat tuple fragment has one branch made
+    /// entirely of binders. Every branch must have the same lexical
+    /// interface, including a branch that can never execute.
+    ///
+    /// More general joint coverage (e.g. two refutable complementary
+    /// tuple rows), nested patterns, and written annotations are not
+    /// decided by this restricted reader.
+    pub(super) fn tuple_binding(&self, pat: &Node) -> Check<Option<TupleBinding>> {
+        let pat = ungroup(pat);
+        // Fast path for ordinary identifiers and tuple bindings: only
+        // inspect a chain of grouping/alias nodes around a disjunction.
+        let mut root = pat.clone();
+        loop {
+            let Some(head) = root
+                .first_child()
+                .filter(|n| n.kind() == K::ParenthesizedPattern)
+            else {
+                return Ok(None);
+            };
+            if root
+                .children()
+                .any(|n| n.kind() == K::PatternAlternationTail)
+            {
+                break;
+            }
+            if product::comma(&head) {
+                return Ok(None);
+            }
+            let Ok(inner) = one(&head, K::Pattern) else {
+                return Ok(None);
+            };
+            root = inner;
+        }
+        let Ok(choices) = alternatives(&pat) else {
+            return Ok(None);
+        };
+        if choices.len() < 2 {
+            return Ok(None);
+        }
+        let arity = choices[0].0.children().count();
+        if !choices
+            .iter()
+            .all(|(head, _)| head.kind() == K::ParenthesizedPattern && product::comma(head))
+        {
+            return Ok(None);
+        }
+        if let Some((head, _)) = choices
+            .iter()
+            .find(|(head, _)| head.children().count() != arity)
+        {
+            // The flat binding expects a single fixed tuple layout.
+            // Do not postpone the mismatched layout to a future call.
+            return Err(error(head, Cause::Arity));
+        }
+        let mut total = false;
+        let mut branches = Vec::with_capacity(choices.len());
+        let mut expected = None;
+        for (head, aliases) in choices {
+            let mut names = BTreeSet::new();
+            let mut fields = Vec::with_capacity(arity);
+            let mut branch_total = true;
+            for child in head.children() {
+                // Read the same test in the lexical declaration scope
+                // and in the environments used by ordinary matching.
+                // A visible constructor is not a binder.
+                let parts = match Pattern::read(self.types_at(&child), &child) {
+                    Ok(parts) => parts,
+                    Err(e)
+                        if matches!(e.cause, Cause::Duplicate(_) | Cause::AlternativeBindings) =>
+                    {
+                        return Err(e);
+                    }
+                    Err(_) => return Ok(None),
+                };
+                if parts.choices.len() != 1
+                    || Pattern::read(&self.types, &child).is_err()
+                    || Pattern::read(&self.lib.exports, &child).is_err()
+                {
+                    return Ok(None);
+                }
+                if let Atom::Bit(bit) = &parts.choices[0] {
+                    let word = if *bit { "true" } else { "false" };
+                    if self.types_at(&child).opens_constructor(word)
+                        || self.types.opens_constructor(word)
+                        || self.lib.exports.opens_constructor(word)
+                    {
+                        // A nominal Boolean-name constructor requires
+                        // the ordinary constructor matching path.
+                        return Ok(None);
+                    }
+                }
+                branch_total &= matches!(&parts.choices[0], Atom::Bind(_));
+                for name in &parts.binders {
+                    if !names.insert(name.clone()) {
+                        return Err(error(&child, Cause::Duplicate(name.clone())));
+                    }
+                }
+                fields.push(parts);
+            }
+            for name in &aliases {
+                if !names.insert(name.clone()) {
+                    return Err(error(&head, Cause::Duplicate(name.clone())));
+                }
+            }
+            if expected.as_ref().is_some_and(|expected| expected != &names) {
+                return Err(error(&head, Cause::AlternativeBindings));
+            }
+            expected = Some(names);
+            total |= branch_total;
+            branches.push(TupleBindingBranch { fields, aliases });
+        }
+        if total {
+            return Ok(Some(TupleBinding { branches }));
+        }
+        // A non-total column of tests supplies one value avoiding
+        // *all* its tests at once. If each row tests at least one
+        // such column, choosing those values simultaneously gives
+        // a counterexample to irrefutability. Complementary rows
+        // without this witness are not rejected as refutable here.
+        use super::super::branch::decision::pattern::cover;
+        let gaps: Vec<_> = (0..arity)
+            .map(|i| {
+                let tests = branches.iter().filter_map(|branch| {
+                    let field = &branch.fields[i];
+                    (!matches!(field.choices[0], Atom::Bind(_))).then_some((field, false))
+                });
+                matches!(cover(&pat, tests), Err(e) if e.cause == Cause::NonExhaustiveCase)
+            })
+            .collect();
+        if branches.iter().all(|branch| {
+            branch
+                .fields
+                .iter()
+                .zip(&gaps)
+                .any(|(field, gap)| *gap && !matches!(field.choices[0], Atom::Bind(_)))
+        }) {
+            return Err(error(&pat, Cause::RefutableParameter));
+        }
+        Ok(None)
+    }
+}
+
 pub(super) struct Match {
     pub test: Data,
     pub bindings: BTreeMap<String, Data>,

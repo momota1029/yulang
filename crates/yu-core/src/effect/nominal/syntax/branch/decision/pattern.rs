@@ -17,6 +17,7 @@ pub fn alternatives(pat: &Node) -> Result<Vec<(Node, Vec<String>)>, Diagnostic> 
     alternatives_by(
         pat,
         false,
+        None,
         |name, _| name,
         |head, _, aliases| (head, aliases),
     )
@@ -28,6 +29,7 @@ pub fn alternatives_with_sites(pat: &Node) -> Result<SpannedAlternatives, Diagno
     alternatives_by(
         pat,
         false,
+        None,
         |name, site| (name, site),
         |head, _, aliases| (head, aliases),
     )
@@ -41,6 +43,7 @@ pub(crate) fn binding_alternatives(pat: &Node) -> Result<Vec<BindingAlternative>
     alternatives_by(
         pat,
         true,
+        None,
         |name, site| (name, site),
         |head, payload, aliases| (head, payload, aliases),
     )
@@ -49,6 +52,7 @@ pub(crate) fn binding_alternatives(pat: &Node) -> Result<Vec<BindingAlternative>
 fn alternatives_by<T: Clone, R>(
     pat: &Node,
     structural: bool,
+    annotation: Option<&Node>,
     alias: impl Fn(String, Node) -> T,
     build: impl Fn(Node, Option<Node>, Vec<T>) -> R,
 ) -> Result<Vec<R>, Diagnostic> {
@@ -67,6 +71,12 @@ fn alternatives_by<T: Clone, R>(
         };
         let right = nodes.next_if(|n| n.kind() == K::PatternAlternationTail);
         for tail in nodes {
+            // A whole formal's written domain is checked separately.
+            // Keep every other annotation (including a projected one)
+            // outside this scalar coverage reader.
+            if annotation == Some(&tail) {
+                continue;
+            }
             if tail.kind() != K::PatternAliasTail {
                 return Err(unsupported(&tail));
             }
@@ -153,9 +163,36 @@ pub(in super::super::super) fn case_annotation(
 
 impl Pattern {
     pub fn read(types: &declarations::Scope, pat: &Node) -> Result<Self, Diagnostic> {
+        Self::read_alternatives(types, alternatives(pat)?)
+    }
+
+    /// Check the choices of a whole annotated scalar formal. The caller
+    /// supplies the resolved input domain; no annotation on a branch or
+    /// projected component is silently removed.
+    pub fn read_formal_domain(
+        types: &declarations::Scope,
+        pat: &Node,
+        annotation: &Node,
+    ) -> Result<Self, Diagnostic> {
+        Self::read_alternatives(
+            types,
+            alternatives_by(
+                pat,
+                false,
+                Some(annotation),
+                |name, _| name,
+                |head, _, aliases| (head, aliases),
+            )?,
+        )
+    }
+
+    fn read_alternatives(
+        types: &declarations::Scope,
+        alternatives: Vec<(Node, Vec<String>)>,
+    ) -> Result<Self, Diagnostic> {
         let mut choices = Vec::new();
         let mut binders = Vec::new();
-        for (head, mut names) in alternatives(pat)? {
+        for (head, mut names) in alternatives {
             let atom = Atom::read(types, &head)?;
             if let Atom::Bind(id) = &atom
                 && !id.is_empty()

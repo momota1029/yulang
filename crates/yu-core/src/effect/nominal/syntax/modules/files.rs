@@ -154,6 +154,16 @@ impl Search {
         }
     }
 
+    // Local interface reuse starts only after the ordinary resolver has
+    // authenticated a release. Plain disk children of the entry have no
+    // enclosing snapshot. A child of an installed file shares its owner.
+    pub(in super::super) fn in_release(&self) -> bool {
+        match &self.step {
+            Step::Module { .. } => self.source != 0,
+            Step::Band { digest, .. } => digest.is_some(),
+        }
+    }
+
     /// Replay aliases too. They may pin distinct version ranges even when
     /// the first import already supplied their one shared source file.
     pub(in super::super) fn replay(

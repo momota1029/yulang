@@ -95,6 +95,11 @@ impl<'a> Lookup<'a> {
         if self.failure.get().is_some() {
             return None;
         }
+        if GROUPS[index] == [(FLOATS, "float")]
+            && let Some(exports) = float_interface()
+        {
+            return Some(slot.get_or_init(|| exports));
+        }
         match prepare(self.lib, GROUPS[index]) {
             Ok(exports) => Some(slot.get_or_init(|| exports)),
             Err(issue) => {
@@ -103,6 +108,28 @@ impl<'a> Lookup<'a> {
             }
         }
     }
+}
+
+// A changed companion outside the checked grammar emits an empty
+// table, keeping validation and diagnostics on the ordinary path.
+fn float_interface() -> Option<Exports> {
+    use rows::floats::FloatMethod;
+    const CHECKED: &[FloatMethod] = include!(concat!(env!("OUT_DIR"), "/float_methods.rs"));
+    if CHECKED.is_empty() {
+        return None;
+    }
+    let mut methods = HashMap::with_capacity(CHECKED.len());
+    for method in CHECKED {
+        methods.insert(method.name.to_owned(), Some(method.scheme()?));
+    }
+    Some(HashMap::from([(
+        FLOATS,
+        Interface {
+            functions: HashMap::new(),
+            methods,
+            columns: Box::default(),
+        },
+    )]))
 }
 
 fn prepare(lib: &Prelude, group: Group) -> Check<Exports> {
@@ -135,6 +162,79 @@ fn prepare(lib: &Prelude, group: Group) -> Check<Exports> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn built_float_interfaces_match_the_independent_source_check() {
+        let lib = Prelude::load_standard().unwrap();
+        let built = float_interface().unwrap().remove(FLOATS).unwrap();
+        let mut checked = prepare(&lib, &[(FLOATS, "float")])
+            .unwrap()
+            .remove(FLOATS)
+            .unwrap();
+        assert!(built.functions.is_empty() && checked.functions.is_empty());
+        assert!(built.columns.is_empty() && checked.columns.is_empty());
+        for (name, scheme) in built.methods {
+            let original = checked.methods.remove(&name).unwrap().unwrap();
+            rows::floats::compare(&name, scheme.unwrap(), original);
+        }
+        assert!(checked.methods.is_empty());
+    }
+
+    mod checker {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/build/floats.rs"));
+    }
+
+    #[test]
+    fn the_build_checker_rejects_changed_calls_and_binders_as_a_group() {
+        use yu_syntax::{parse_file, scan_header};
+        let source = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../lib/std/float.yu"
+        ));
+        let check = |s: &str| {
+            let text: Arc<str> = s.into();
+            let parsed = parse_file(text.clone(), Arc::new(scan_header(text)), Arc::default());
+            checker::compile(&Node::new_root(parsed.green().clone()))
+        };
+        assert!(check(source).is_some());
+        for (before, after) in [
+            ("float_sqrt x", "float_sin x"),
+            ("float_pow x y", "float_pow y x"),
+            ("float_pow x y", "float_pow x"),
+            ("x.pow (y: float)", "x.pow (y: int)"),
+            ("x.pow (y: float)", "x.pow (x: float)"),
+            ("pub x.round", "pub x.ceil"),
+            ("pub type float", "pub type int"),
+        ] {
+            assert!(check(&source.replace(before, after)).is_none(), "{after}");
+        }
+    }
+
+    #[test]
+    fn the_built_float_group_preserves_calls_and_argument_diagnostics() {
+        let regular = Prelude::load_standard().unwrap();
+        let i = GROUPS
+            .iter()
+            .position(|g| *g == [(FLOATS, "float")])
+            .unwrap();
+        let original = prepare(&regular, GROUPS[i]).unwrap();
+        assert!(regular.interfaces().0[i].set(original).is_ok());
+        let observe = |lib: &Prelude| {
+            let (script, types) = lib.inspect_script(
+                "our root x = x.sqrt\nsay: (root 4.0, (3.0).pow 2, (1.0).atan2 0.0, (2.5).round)".into()
+            ).unwrap();
+            let mut out = Vec::new();
+            script.run(&mut out, 128).unwrap();
+            let issue = lib
+                .inspect_script(r#"say: (3.0).pow "bad""#.into())
+                .err()
+                .unwrap();
+            (types, out, issue.cause, issue.range)
+        };
+        let built = Prelude::load_standard().unwrap();
+        assert_eq!(observe(&built), observe(&regular));
+        assert!(built.interfaces().0[i].get().is_some());
+    }
 
     fn loaded(lib: &Prelude) -> usize {
         lib.interfaces()

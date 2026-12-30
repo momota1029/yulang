@@ -92,6 +92,14 @@ impl Param {
             _ => return Err(unsupported(&head)),
         };
         if let Some(ann) = ns.next() {
+            if ann.kind() == K::PatternAlternationTail && param.pattern.is_some() {
+                // The ordinary source checker established a total
+                // tuple choice. Retain the whole disjunction, not
+                // just its first head; the argument is never consumed
+                // by an individual alternative.
+                param.pattern = Some(pat.clone());
+                return Ok(param);
+            }
             if ann.kind() == K::PatternAliasTail {
                 param.pattern = Some(pat.clone());
                 return Ok(param);
@@ -100,6 +108,16 @@ impl Param {
                 return Err(unsupported(&ann));
             }
             let ty = one(&ann, K::TypeExpression)?;
+            // A grouped callback has the same permission as its original
+            // codomain, not a product-component grant or evaluation row.
+            let ty =
+                crate::effect::nominal::syntax::script::product::transparent_type_group(&ty, false)
+                    .filter(|inner| {
+                        inner
+                            .last_child()
+                            .is_some_and(|tail| tail.kind() == K::TypeArrowTail)
+                    })
+                    .unwrap_or(ty);
             param.ty = c.argument_shape(&ty, 0)?;
             if ty.first_child().is_some() {
                 param.payloads = c.parameter_grants(&ty)?;

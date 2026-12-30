@@ -1,7 +1,7 @@
 // The draft and the downloadable file use the same format. No fonts,
 // compiler state, generated output or file system paths are persisted.
 // Existing drafts belong to the original Japanese sample.
-const draftKey = lang => "yumark:draft:1:" + (lang === "ja" ? "" : "en:") + location.pathname;
+export const draftKey = (lang, path = location.pathname) => "yumark:draft:1:" + (lang === "ja" ? "" : "en:") + path;
 
 // Files live beside main.yu. Only the lowercase .yu suffix denotes source
 // in the compiler and in the editor's definition and completion requests.
@@ -10,7 +10,9 @@ function validName(name) {
     return name.endsWith(".yu") || /\.(bib|toml|txt|csv)$/i.test(name);
 }
 
-function decode(text, names) {
+export const filenames = ["main.yu", "introduction.yu", "method.yu", "conclusion.yu", "experiment.yu"];
+
+export function decode(text, names = filenames) {
     const {format, version, files, active} = JSON.parse(text);
     if (format !== "yumark" || version !== 1 || typeof active !== "string" ||
         !Object.hasOwn(files, active) || !names.every(name => Object.hasOwn(files, name)) ||
@@ -21,7 +23,7 @@ function decode(text, names) {
     return {files, active};
 }
 
-export function archive(files, active, replace, samples, addFile) {
+export function archive(files, active, replace, samples, addFile, project) {
     const names = Object.keys(samples.ja);
     const books = new Map();
     let language;
@@ -35,6 +37,7 @@ export function archive(files, active, replace, samples, addFile) {
     let timer, changed = false, pending = false, generation = 0;
 
     function flush() {
+        if (project) return project.flush();
         if (!pending) return;
         clearTimeout(timer);
         try {
@@ -48,6 +51,7 @@ export function archive(files, active, replace, samples, addFile) {
 
     function edit() {
         generation++;
+        if (project) return project.edit({files, active: active()});
         changed = pending = true;
         draft.textContent = message("下書き保存待ち", "Saving draft…");
         clearTimeout(timer);
@@ -56,7 +60,7 @@ export function archive(files, active, replace, samples, addFile) {
 
     // This must also work when the current (possibly obsolete) manuscript
     // cannot be typeset. Reload just this frame, leaving the code tab intact.
-    $("reset").onclick = () => {
+    if (!project) $("reset").onclick = () => {
         if (!confirm(message(
             "この Playground の日英両方の Yumark 下書きと設定を消し、見本に戻します。未保存の編集は失われます。初期化しますか？",
             "Erase both Japanese and English Yumark drafts and settings in this Playground? Unsaved changes will be lost."))) return;
@@ -76,8 +80,8 @@ export function archive(files, active, replace, samples, addFile) {
     };
     addEventListener("pagehide", flush);
     document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
-    open.onclick = () => picker.click();
-    picker.onchange = async () => {
+    if (!project) open.onclick = () => picker.click();
+    if (!project) picker.onchange = async () => {
         const file = picker.files[0];
         if (!file) return;
         picker.value = "";
@@ -160,7 +164,7 @@ export function archive(files, active, replace, samples, addFile) {
     save.onclick = () => {
         const link = document.createElement("a");
         link.href = URL.createObjectURL(new Blob([encode()], {type: "application/json"}));
-        link.download = "manuscript.yumark.json";
+        link.download = (project?.filename ?? "manuscript") + ".yumark.json";
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 30000);
         flush();
@@ -175,6 +179,11 @@ export function archive(files, active, replace, samples, addFile) {
     function switchTo(next) {
         dialog.close();
         generation++; // Ignore an unfinished file picker read from the other language.
+        if (project) {
+            language = next;
+            replace(project.book);
+            return;
+        }
         if (language) {
             flush();
             // Keep the text even if persistent storage was denied or full.
@@ -209,6 +218,7 @@ export function archive(files, active, replace, samples, addFile) {
         }
         replace(book);
     }
-    open.disabled = save.disabled = $("new-file").disabled = $("attach").disabled = false;
+    open.disabled = Boolean(project);
+    save.disabled = $("new-file").disabled = $("attach").disabled = false;
     return {edit, switchTo};
 }

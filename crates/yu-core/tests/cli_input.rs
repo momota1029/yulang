@@ -1172,6 +1172,63 @@ fn tagged_tuple_cases_check_all_arms_and_run_only_the_selected_arm() {
 }
 
 #[test]
+fn syntax_hints_name_the_innermost_missing_token_at_the_original_site() {
+    let mut source = "// 和文 🦋\r\nsay [(1 + 2".to_owned();
+    for close in [')', ']'] {
+        let out = cli(&["run", "-e", &source]);
+        assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+        let err = String::from_utf8(out.stderr).unwrap();
+        let end = source.len();
+        assert!(err.contains(&format!("{end}..{end}: Syntax")), "{err}");
+        assert!(err.contains("2 | say [(1 + 2"), "{err}");
+        assert!(err.contains(&format!("hint: expected `{close}`")), "{err}");
+        source.push(close);
+    }
+    let out = cli(&["run", "-e", &source]);
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    assert_eq!(out.stdout, b"[3]\n");
+
+    let out = cli(&["run", "-e", "say 1; ]"]);
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("7..8: Syntax"), "{err}");
+    assert!(err.contains("hint: unexpected syntax"), "{err}");
+}
+
+#[test]
+fn syntax_insertion_keeps_character_columns_and_shows_the_edit_in_context() {
+    let line = "say (\"和🦋\"";
+    let out = cli(&["run", "-e", line]);
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("line 1, column 10"), "{err}");
+    assert!(err.contains(&format!("| {}^", " ".repeat(11))), "{err}");
+
+    let out = cli(&["run", "-e", &format!("{line}\r\n")]);
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("line 2, column 1"), "{err}");
+    assert!(err.contains(&format!("1 | {line}\n    2 | ")), "{err}");
+    assert!(err.contains("hint: expected `)`"), "{err}");
+}
+
+#[test]
+fn syntax_hint_uses_the_child_module_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("main.yu");
+    std::fs::write(&entry, "mod child;\nsay 1\n").unwrap();
+    let child = "// 和文 🦋\r\nour xs = [1, 2";
+    std::fs::write(dir.path().join("child.yu"), child).unwrap();
+    let out = cli(&["check", entry.to_str().unwrap()]);
+    assert!(!out.status.success(), "{out:?}");
+    let err = String::from_utf8(out.stderr).unwrap();
+    let end = child.len();
+    assert!(
+        err.contains(&format!("child.yu:{end}..{end}: Syntax")),
+        "{err}"
+    );
+    assert!(err.contains("2 | our xs = [1, 2"), "{err}");
+    assert!(err.contains("hint: expected `]`"), "{err}");
+}
+
+#[test]
 fn unsupported_calls_keep_the_source_range_and_offer_a_verified_repair() {
     let declaration = "struct point {x:int,y:int}\n";
     let use_site = "my p = point {x:1,y:2}\nsay p";

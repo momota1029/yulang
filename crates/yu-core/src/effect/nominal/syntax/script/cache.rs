@@ -11,9 +11,11 @@ use std::{
     io::{self, Read},
     path::{Path, PathBuf},
 };
+mod functions;
 #[cfg(feature = "pdf")]
 pub(super) mod print;
 mod store;
+pub(super) use functions::Functions;
 use store::Slot;
 
 pub(super) struct Request<'a> {

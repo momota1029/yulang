@@ -1,0 +1,24 @@
+// Literal tests use the scalar pattern grammar, but a binder may name
+// any typed payload. Keep the same representation and effect transport
+// as ordered ordinary cases.
+my f = \n -> n+1
+my g = \n -> n+2
+my ((h,_,0) | (_,h,_)) = (f,g,1)
+say: h 3
+our call ((k,_) | (_,k)) = k 3
+say: call (f,g)
+my $a=1
+my $b=2
+my ((r,_,0) | (_,r,_)) = (&a,&b,1)
+r.update(\v -> v+10)
+say ($a,$b,r.get())
+my ((record,_) | (_,record)) = ({n:1,},{n:2,})
+say record.n
+my ((items,0,_) | (_,_,items)) = ([1,2],1,[3])
+say items
+act ask:
+    our get: () -> int
+my load() = ask::get()
+my zero() = 0
+my ((asker,_) | (_,asker)) = (load,zero)
+say: catch asker(): ask::get(), k -> k 9

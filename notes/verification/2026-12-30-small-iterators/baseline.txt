@@ -1,0 +1,12 @@
+case engine processes median_ms min_ms max_ms
+bfs Node 8 0.343228 0.095857 3.578003
+bfs Python 8 0.416052 0.373505 0.437292
+bfs base 8 2.660232 2.506895 5.269051
+bfs before 8 2.582891 2.381829 5.223596
+bfs previous 8 2.627062 2.338967 3.74712
+geomean base Node 1 7.7506
+geomean base Python 1 6.394
+geomean before Node 1 7.5253
+geomean before Python 1 6.2081
+geomean previous Node 1 7.654
+geomean previous Python 1 6.3143

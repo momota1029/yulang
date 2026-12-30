@@ -1,0 +1,7 @@
+case engine pairs median_ms min_ms max_ms
+branch Node 6 0.747904 0.135708 2.17858
+branch Python 6 6.043323 5.40585 7.394815
+computed Node 6 4.613643 3.878945 5.818682
+computed Python 6 30.416198 29.062154 56.838874
+mixed Node 6 1.130168 1.075398 1.232436
+mixed Python 6 19.534151 18.343492 21.428475

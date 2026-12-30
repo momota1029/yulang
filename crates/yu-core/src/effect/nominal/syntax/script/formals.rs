@@ -1,6 +1,6 @@
 //! §2.1, §3.4, §3b.1, §3b.5, §4.2, §4.6. A written argument type fixes the public domain,
 //! even when a function is unused or is later passed at a smaller domain.
-use super::super::branch::decision::pattern::{Atom, ungroup};
+use super::super::branch::decision::pattern::{Atom, Pattern, ungroup};
 use super::*;
 
 mod presence;
@@ -42,7 +42,134 @@ fn containing_formal(mut pat: Node) -> Option<(Node, bool)> {
     }
 }
 
+// A type annotation inside one alternative is not the domain of the
+// complete formal. Walk only the transparent grouping path above it;
+// aliases bind the whole subject and do not change this domain.
+fn annotates_whole_formal(mut pat: Node, formal: &Node) -> bool {
+    while &pat != formal {
+        let Some(group) = pat
+            .parent()
+            .filter(|n| n.kind() == K::ParenthesizedPattern && !product::comma(n))
+        else {
+            return false;
+        };
+        let Some(outer) = group.parent().filter(|n| n.kind() == K::Pattern) else {
+            return false;
+        };
+        if !outer
+            .children()
+            .skip(1)
+            .all(|tail| tail.kind() == K::PatternAliasTail)
+        {
+            return false;
+        }
+        pat = outer;
+    }
+    true
+}
+
 impl Driver<'_> {
+    // The domain is either a canonical scalar, or the sole empty
+    // product (None). An unresolved name, a compound type, and never
+    // do not provide the inhabited-domain witness needed here.
+    fn written_formal_domain(&self, ty: Node) -> Option<(Node, Option<Base>)> {
+        let ty = if super::super::aliases::atomic(&ty) {
+            ty
+        } else {
+            // Unit is the sole empty product, not a scalar register.
+            // Strip grouping only for this extension.
+            let ty = super::super::aliases::ungroup_source(ty);
+            if !self.types_at(&ty).aliases.unit(&ty) {
+                return None;
+            }
+            ty
+        };
+        let types = self.types_at(&ty);
+        if let Some(name) = plain_identifier(&ty) {
+            if types.declared_type(name)
+                || self.attached.layouts.contains_key(name)
+                || self
+                    .link
+                    .is_some_and(|l| l.structure_annotation(&ty).is_some())
+            {
+                return None;
+            }
+            let target = types.aliases.canonical_at(&ty, name);
+            if target == name && types.aliases.contains_at(&ty, name) {
+                return None;
+            }
+            let base = Base::from_name(target);
+            if base.is_none() && !(target == "unit" && types.aliases.unit(&ty)) {
+                return None;
+            }
+            Some((ty, base))
+        } else if types.aliases.unit(&ty) && super::super::aliases::written_name(&ty).is_none() {
+            // Only the literal empty tuple type has no type name.
+            // Leave qualified names to their own resolution.
+            Some((ty, None))
+        } else {
+            None
+        }
+    }
+
+    // §3b.4–§3b.7. Validate an annotated scalar disjunction before
+    // specializing a body. Fresh.IntegerCoverage.exact_coverage gives
+    // the integer sweep's completeness; Boolean coverage is both bits.
+    // This checks the written domain, not support for lowering the
+    // general disjunction as a formal.
+    fn check_scalar_formal_choices(
+        &self,
+        formal: &Node,
+        local: Node,
+        annotation: &Node,
+    ) -> Check<()> {
+        if !annotates_whole_formal(local, formal) {
+            return Ok(());
+        }
+        let Ok(ty) = one(annotation, K::TypeExpression) else {
+            return Ok(());
+        };
+        let Some((_, domain)) = self.written_formal_domain(ty) else {
+            return Ok(());
+        };
+        let types = self.types_at(formal);
+        let choices = match Pattern::read_formal_domain(types, formal, annotation) {
+            Ok(choices) => choices,
+            // A product pattern, nominal constructor, or branch-local
+            // annotation has its own matching and inference obligations.
+            Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return Ok(()),
+            Err(e) => return Err(self.locate(formal, e)),
+        };
+        if choices.choices.len() < 2 {
+            return Ok(());
+        }
+        // Atom::read recognises the Boolean spelling first. It must
+        // not be mistaken for a builtin bit in a scope opening a
+        // constructor of the same name.
+        if choices.choices.iter().any(|atom| {
+            if let Atom::Bit(bit) = atom {
+                let name = if *bit { "true" } else { "false" };
+                types.opens_constructor(name) || self.lib.exports.opens_constructor(name)
+            } else {
+                false
+            }
+        }) {
+            return Ok(());
+        }
+        let wrong_domain = choices.choices.iter().any(|atom| match atom {
+            Atom::Bind(_) => false,
+            Atom::Int { .. } => domain != Some(Base::Int),
+            Atom::Bit(_) => domain != Some(Base::Bool),
+        });
+        if wrong_domain {
+            return Err(self.locate(formal, error(formal, Cause::InconsistentTypes)));
+        }
+        if !choices.covers_alternatives(formal) {
+            return Err(self.locate(formal, error(formal, Cause::RefutableParameter)));
+        }
+        Ok(())
+    }
+
     // §3b.5. Only the whole head of a value binding is inspected
     // here. An application at the outer level defines a function,
     // even when its name is also an opened constructor.
@@ -111,7 +238,11 @@ impl Driver<'_> {
                     aliases: _,
                 }) = bindings::BindingShape::read_parameter(pat)
                 else {
-                    return Ok(());
+                    return if whole {
+                        self.check_scalar_formal_choices(&formal, local, &annotation)
+                    } else {
+                        Ok(())
+                    };
                 };
                 self.check_record_formal_defaults(&head, &ty)?;
                 // Only written, inhabited scalar and unit domains.
@@ -124,43 +255,10 @@ impl Driver<'_> {
                 if !whole {
                     return Ok(());
                 }
-                let ty = if super::super::aliases::atomic(&ty) {
-                    ty
-                } else {
-                    // Unit is the sole empty product, not a scalar
-                    // register. Strip grouping only for this extension.
-                    let ty = super::super::aliases::ungroup_source(ty);
-                    if !self.types_at(&ty).aliases.unit(&ty) {
-                        return Ok(());
-                    }
-                    ty
+                let Some((ty, _)) = self.written_formal_domain(ty) else {
+                    return Ok(());
                 };
                 let types = self.types_at(&ty);
-                if let Some(name) = plain_identifier(&ty) {
-                    if types.declared_type(name)
-                        || self.attached.layouts.contains_key(name)
-                        || self
-                            .link
-                            .is_some_and(|l| l.structure_annotation(&ty).is_some())
-                    {
-                        return Ok(());
-                    }
-                    let target = types.aliases.canonical_at(&ty, name);
-                    if target == name && types.aliases.contains_at(&ty, name) {
-                        return Ok(());
-                    }
-                    if Base::from_name(target).is_none()
-                        && !(target == "unit" && types.aliases.unit(&ty))
-                    {
-                        return Ok(());
-                    }
-                } else if !types.aliases.unit(&ty)
-                    || super::super::aliases::written_name(&ty).is_some()
-                {
-                    // Only the literal empty tuple type has no type name.
-                    // Leave qualified names to their own resolution.
-                    return Ok(());
-                }
                 // The tests below cover neither all values of a scalar
                 // nor the sole inhabitant of unit. The unit pattern itself
                 // is not among them.

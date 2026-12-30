@@ -405,3 +405,119 @@ fn a_changed_conversion_reaches_every_module_that_sees_it() {
         write("ids.yu", &public);
     }
 }
+
+#[test]
+fn edited_functions_reuse_only_independent_programs() {
+    let path = Path::new("edit.yu");
+    let mut session = Session::default();
+    for (body, ok, hit) in [
+        ("x+1", true, false),
+        ("x+2", true, true),
+        ("x == 2", true, true),
+        ("x+unknown", false, false),
+        ("mean [x,2]", true, true),
+    ] {
+        let text = format!("use std::stats::*\nmy bump x = {body}\nsay: bump 5");
+        let a = compare(&mut session, path, &text);
+        assert_eq!(clean(&a), ok, "{text}");
+        if ok {
+            let pass = &session.headers.as_ref().unwrap().pass;
+            assert_eq!(pass.reused_programs > 0, hit, "{text}");
+            assert_eq!(pass.reused, 0);
+        }
+    }
+}
+
+#[test]
+fn edits_rediscover_entry_cycles_and_recheck_their_callers() {
+    let path = Path::new("recursive.yu");
+    let mut session = Session::default();
+    for (tail, hit) in [
+        ("n", false),
+        ("first (n-1)", true),
+        ("second (n-1)", true),
+        ("n+10", true),
+    ] {
+        let text = format!(
+            "use std::stats::*\nmy first n = second n\nmy second n = if n == 0: 0 else: {tail}\nsay: first 2"
+        );
+        assert!(clean(&compare(&mut session, path, &text)));
+        let pass = &session.headers.as_ref().unwrap().pass;
+        assert_eq!(pass.reused_programs > 0, hit, "{text}");
+        let changed_tail = text.replace("first 2", "first 3");
+        assert!(clean(&compare(&mut session, path, &changed_tail)));
+        assert!(reused(&session) > 0);
+    }
+}
+
+#[test]
+fn child_modules_can_depend_on_an_edited_parent() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("entry.yu");
+    std::fs::write(dir.path().join("tools.yu"), "pub read x = bump x\n").unwrap();
+    let mut session = Session::default();
+    for body in ["x+1", "x == 1"] {
+        let text = format!("use std::stats::*\nmy bump x = {body}\nuse mod tools::*\nsay: read 2");
+        let a = compare(&mut session, &path, &text);
+        assert!(clean(&a), "{text}");
+        let pass = &session.headers.as_ref().unwrap().pass;
+        assert_eq!(pass.reused_programs, 0);
+        assert_eq!(pass.reused, 0);
+    }
+}
+
+#[test]
+fn bundled_reuse_drops_entry_sites_and_stops_at_local_reference_keys() {
+    let path = Path::new("editing.yu");
+    let mut session = Session::default();
+    for (body, hit) in [
+        ("x+1", false),
+        ("x+22", true),
+        ("{my $n = x; &n = $n+1; $n}", true),
+        ("x+2", false),
+    ] {
+        let text = format!("use std::bioc::missing::*\nmy bump x = {body}\nsay: bump 4");
+        assert!(clean(&compare(&mut session, path, &text)), "{text}");
+        let pass = &session.headers.as_ref().unwrap().pass;
+        assert_eq!(pass.reused_programs > 0, hit, "{text}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn saving_after_a_body_edit_publishes_the_new_program() {
+    use crate::effect::nominal::syntax::script::cache::Request;
+
+    // Run with a private image store without changing the environment
+    // of other tests. Read the saved image directly to rule out a miss.
+    const CHILD: &str = "YU_TEST_EDITED_FUNCTION";
+    if std::env::var_os(CHILD).is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("saving_after_a_body_edit_publishes_the_new_program")
+            .env(CHILD, "1")
+            .env("YUAMI_CACHE", "on")
+            // Let the store create its own private root. A tempdir
+            // itself can be group-writable under the caller's umask.
+            .env("XDG_CACHE_HOME", dir.path().join("cache"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("saved.yu");
+    let mut session = Session::default();
+    for (body, expected) in [("n+1", "6\n"), ("n == 5", "true\n")] {
+        let text: Arc<str> = format!("use std::stats::*\nmy bump n = {body}\nsay: bump 5\n").into();
+        std::fs::write(&path, &*text).unwrap();
+        assert!(clean(&session.analyze(&path, text.clone())));
+        if body == "n == 5" {
+            assert!(session.headers.as_ref().unwrap().pass.reused_programs > 0);
+        }
+        assert!(session.save_current(&path, &text));
+        let program = Request::new(&path, &text).unwrap().load(None).unwrap();
+        assert_eq!(program.run(4096).unwrap(), expected.as_bytes());
+    }
+}

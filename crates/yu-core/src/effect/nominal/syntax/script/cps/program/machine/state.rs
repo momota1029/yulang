@@ -5,8 +5,15 @@ mod text;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn cell(&self, r: Src) -> Run<usize> {
-        let V::Reference(id) = self.read(r)? else {
-            return Err(Invalid);
+        let id = match r {
+            Src::Local(i) | Src::Take(i) => match self.regs[self.base + i as usize] {
+                V::Reference(id) => id,
+                _ => return Err(Invalid),
+            },
+            _ => match self.read(r)? {
+                V::Reference(id) => id,
+                _ => return Err(Invalid),
+            },
         };
         self.state_position(id)
     }

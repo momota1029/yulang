@@ -1,0 +1,18 @@
+case	steps	requests	native	rollbacks	result
+bank	0	0	0	0	5170300
+bfs	0	0	0	0	24360
+bigint	0	0	0	0	2180
+bst	0	0	0	0	15524
+bytes	0	0	0	0	2200
+concat	0	0	0	0	13890
+errors	0	0	0	0	-6666
+evaltree	0	0	0	0	665406
+gcd	0	0	0	0	46432
+gen	0	0	0	0	16377
+harmonic	0	0	0	0	6.2826638802995038446397302323020994663238525390625
+knapsack	0	0	0	0	1180
+life	0	0	0	0	766
+log	0	0	0	0	52795
+physics	-	-	-	-	OutsideSubset(Diagnostic { source: None, range: 0..19, cause: Unsupported(UseDeclaration), constructor: None, operation: None, shape: None, origins: None })
+route	0	0	0	0	2400
+wordcount	0	0	0	0	8250

@@ -1,5 +1,6 @@
 import type { RelatedDiagnostic } from "./response";
 
+type SelectRange = (range: {start: number; end: number}) => void;
 type OriginLabels = Record<RelatedDiagnostic["origin"] | RelatedDiagnostic["role"] | "heading", string>;
 
 const originLabels: Record<"ja" | "en", OriginLabels> = {
@@ -27,6 +28,7 @@ export function renderRelatedDiagnostics(
     source: string,
     related: RelatedDiagnostic[],
     lang: "ja" | "en",
+    select: SelectRange,
 ): HTMLElement {
     const labels = originLabels[lang];
     const group = diagnosticElement("diagnostic-related");
@@ -44,7 +46,7 @@ export function renderRelatedDiagnostics(
         if (item.source !== undefined) {
             description.append(` ${item.source} ${item.start}..${item.end}`);
         } else {
-            row.append(renderDiagnosticSourceFrame(source, item.start, item.end, "related"));
+            row.append(renderDiagnosticSourceFrame(source, item.start, item.end, lang, select, "related"));
         }
         group.append(row);
     }
@@ -55,10 +57,28 @@ export function renderDiagnosticSourceFrame(
     source: string,
     start: number,
     end: number,
+    lang: "ja" | "en",
+    select: SelectRange,
     role: "primary" | "related" = "primary",
 ): HTMLElement {
     const frameData = extractSourceFrame(source, start, end);
-    const frame = diagnosticElement("diagnostic-source-frame");
+    const frame = document.createElement("button");
+    frame.type = "button";
+    frame.className = "diagnostic-source-frame";
+    const { lineNumber: line, column } = frameData;
+    frame.title = lang === "ja"
+        ? `エディタの ${line} 行 ${column} 列に移動`
+        : `Go to line ${line}, column ${column} in the editor`;
+    if (frameData.previousLine !== undefined) {
+        const previous = diagnosticElement("diagnostic-source-row");
+        const code = document.createElement("code");
+        code.className = "diagnostic-source-text";
+        code.textContent = frameData.previousLine;
+        previous.append(diagnosticElement("diagnostic-source-gutter", String(line - 1)), code);
+        frame.append(previous);
+    }
+    frame.setAttribute("aria-label", [frame.title, frameData.previousLine, frameData.lineText].filter(Boolean).join(" · "));
+    frame.addEventListener("click", () => select(frameData.range));
     const sourceRow = diagnosticElement("diagnostic-source-row");
     const lineNumber = diagnosticElement(
         "diagnostic-source-gutter",
@@ -72,7 +92,9 @@ export function renderDiagnosticSourceFrame(
         frameData.endColumn,
     );
     sourceText.append(frameData.lineText.slice(0, frameData.startColumn));
-    if (markedText.length > 0) {
+    if (start === end) {
+        sourceText.append(diagnosticElement("missing"));
+    } else if (markedText.length > 0) {
         sourceText.append(
             diagnosticElement(
                 role === "primary" ? "diagnostic-source-range" : "diagnostic-related-range",
@@ -121,7 +143,11 @@ type SourcePosition = {
 
 type SourceFrame = {
     lineText: string;
+    previousLine?: string;
     lineNumber: number;
+    column: number;
+    /** Entire selection in the textarea, even for a truncated excerpt. */
+    range: {start: number; end: number};
     /** Zero-based UTF-16 offsets into lineText, suitable for String#slice. */
     startColumn: number;
     endColumn: number;
@@ -149,6 +175,11 @@ function extractSourceFrame(
     }
 
     const lineText = source.slice(lineStart, lineEnd);
+    let previousLine: string | undefined;
+    if (start === end && previousLineBreak >= 0 && !lineText.trim()) {
+        const from = source.lastIndexOf("\n", previousLineBreak - 1) + 1;
+        previousLine = source.slice(from, previousLineBreak).replace(/\r$/, "");
+    }
     const startColumn = Math.min(
         Math.max(0, startPosition.index - lineStart),
         lineText.length,
@@ -163,7 +194,10 @@ function extractSourceFrame(
 
     return {
         lineText,
+        previousLine,
         lineNumber: startPosition.line,
+        column: startPosition.column,
+        range: {start: startPosition.index, end: endPosition.index},
         startColumn,
         endColumn,
         continuedLineCount: Math.max(

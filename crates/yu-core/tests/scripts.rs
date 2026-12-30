@@ -66,6 +66,23 @@ example!(
 example!(play_types, "examples/playground/types", "(42, Yuami)\n");
 
 #[test]
+fn playground_first_edits_change_the_search_and_the_order_of_operations() {
+    let dice = include_str!("../../../examples/playground/dice.yu");
+    assert_eq!(
+        output(dice),
+        "[(1, 6), (2, 5), (3, 4), (4, 3), (5, 2), (6, 1)]\n"
+    );
+    assert_eq!(
+        output(&dice.replace("total = 7", "total = 12")),
+        "[(6, 6)]\n"
+    );
+
+    let colon = include_str!("../../../examples/playground/colon.yu");
+    assert_eq!(output(colon), "7\n10\n");
+    assert_eq!(output(&colon.replace("n = 2", "n = 4")), "11\n14\n");
+}
+
+#[test]
 fn playground_errors_reach_type_checking() {
     for (code, cause) in [
         (

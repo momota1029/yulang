@@ -7,6 +7,7 @@ use std::{
 /// realm and requested version available to clients of the checker.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
+    Check(super::super::SourceFile, Box<super::super::Diagnostic>),
     Io(PathBuf, io::ErrorKind),
     Invalid(PathBuf, String),
     InvalidVersion(String),
@@ -55,6 +56,14 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Check(entry, issue) => {
+                let site = issue.source.as_deref().unwrap_or(entry);
+                let at = format!("{}:{:?}: {}", site.display(), issue.range, issue.summary());
+                match issue.origins.as_deref() {
+                    Some(origins) => f.write_str(&origins.report(entry, entry.text(), &at)),
+                    None => f.write_str(&at),
+                }
+            }
             Self::Io(path, kind) => write!(f, "{}: {kind}", path.display()),
             Self::Invalid(path, detail) => write!(f, "{}: {detail}", path.display()),
             Self::InvalidVersion(v) => write!(f, "invalid local realm version {v:?}"),

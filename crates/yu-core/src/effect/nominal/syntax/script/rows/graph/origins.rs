@@ -313,6 +313,45 @@ impl Graph {
 }
 
 impl DemandSite {
+    // Reattach an annotation to this exact file revision on a cache hit.
+    // A demand from a different declaration file needs a separate identity.
+    #[cfg(not(target_family = "wasm"))]
+    pub(in super::super) fn annotation(
+        &self,
+        source: Option<&super::super::super::super::SourceFile>,
+    ) -> Option<(Bound, std::ops::Range<usize>)> {
+        let Self {
+            bound,
+            kind: OriginKind::TypeAnnotation,
+            source: file,
+            range,
+        } = self
+        else {
+            return None;
+        };
+        (file.as_ref() == source).then(|| (*bound, range.clone()))
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub(in super::super) fn from_annotation(
+        source: Option<&super::super::super::super::SourceFile>,
+        bound: Bound,
+        range: std::ops::Range<usize>,
+    ) -> Option<Self> {
+        if range.is_empty() || range.end > u32::MAX as usize {
+            return None;
+        }
+        if let Some(file) = source {
+            file.text().get(range.clone())?;
+        }
+        Some(Self {
+            source: source.cloned(),
+            bound,
+            range,
+            kind: OriginKind::TypeAnnotation,
+        })
+    }
+
     fn render(&self) -> TypeOrigin {
         TypeOrigin {
             source: self.source.clone(),

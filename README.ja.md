@@ -146,6 +146,10 @@ all_paths: 'a [flip, 'r] -> ['r] list 'a
 [ブラウザ版の Yumark](https://yulang.momota.pw/yumark/) で「紙面編集」をオンにすると、組み上がった紙面に直接書き込めます。
 仕上がったら「PDF」で書き出せます。
 
+[プロジェクト一覧](https://yulang.momota.pw/yumark/projects/?lang=ja)では、複数の原稿をフォルダにまとめて管理できます。
+原稿はこのブラウザに自動保存されます。別の端末で続きを書くには、「一括ダウンロード」で「原稿一式」を選び、
+保存した ZIP を移動先の「取り込む」で開きます。
+
 <details>
 <summary>この花を自分で描いてみる</summary>
 

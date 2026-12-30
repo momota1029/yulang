@@ -584,6 +584,62 @@ fn bind_value(
     Some(())
 }
 
+/// The subject is evaluated once. Every alternative uses its shared
+/// indexed ports, and each name sees the join of its possible bindings.
+pub(super) fn bind_tuple_choices(
+    g: &mut Graph,
+    names: &mut HashMap<String, Id>,
+    plan: super::super::super::patterns::TupleBinding,
+    value: Id,
+) {
+    use super::super::super::super::branch::decision::pattern::Atom;
+    let arity = plan.branches[0].fields.len();
+    let mut fields = Product::new();
+    for i in 0..arity {
+        let key = Field::Index(i);
+        let item = g
+            .products
+            .get(&value)
+            .and_then(|fields| fields.get(&key))
+            .copied()
+            .unwrap_or_else(|| g.port());
+        fields.insert(key, item);
+    }
+    let mut joined = std::collections::BTreeMap::<String, Id>::new();
+    for branch in plan.branches {
+        let mut bind = |g: &mut Graph, name: String, item: Id| {
+            let item = if let Some(previous) = joined.get(&name).copied() {
+                if previous == item {
+                    item
+                } else {
+                    g.join_values(previous, item)
+                }
+            } else {
+                item
+            };
+            joined.insert(name, item);
+        };
+        for (i, part) in branch.fields.into_iter().enumerate() {
+            let item = fields[&Field::Index(i)];
+            match &part.choices[0] {
+                Atom::Bind(_) => (),
+                Atom::Int { .. } => g.require(item, Bound::scalar(Base::Int)),
+                Atom::Bit(_) => g.require(item, Bound::scalar(Base::Bool)),
+            }
+            for name in part.binders {
+                bind(g, name, item);
+            }
+        }
+        for name in branch.aliases {
+            bind(g, name, value);
+        }
+    }
+    let demand = g.port();
+    g.product(demand, fields, false);
+    g.flow(value, demand);
+    names.extend(joined);
+}
+
 pub(super) fn bind_aliases(
     g: &mut Graph,
     names: &mut HashMap<String, Id>,
@@ -924,6 +980,17 @@ impl Source<'_, '_> {
         defaults: &mut Vec<Fallback>,
         actual: Option<Id>,
     ) -> Option<()> {
+        match self.d.tuple_binding(pat) {
+            Ok(Some(plan)) => {
+                bind_tuple_choices(self.g, names, plan, value);
+                return Some(());
+            }
+            Ok(None) => (),
+            Err(e) => {
+                self.schedule.invalid = Some(self.d.locate(pat, e));
+                return None;
+            }
+        }
         let view = (!self.g.result_record_views.is_empty())
             .then(|| Rc::new(defaults::BindingPath::Value(value)));
         let bound = bind_value(

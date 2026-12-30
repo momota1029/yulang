@@ -930,6 +930,15 @@ fn bind_parameter(
             optional_record,
             ..
         } => {
+            match d.tuple_binding(node) {
+                Ok(Some(plan)) => {
+                    let id = g.port();
+                    products::bind_tuple_choices(g, params, plan, id);
+                    return Some(Ok(id));
+                }
+                Ok(None) => (),
+                Err(e) => return Some(Err(e)),
+            }
             let bindings::BindingShape {
                 head,
                 annotation: written,
@@ -1513,6 +1522,14 @@ fn annotate_parameter(
     ty: &Node,
     variables: &mut HashMap<String, Id>,
 ) -> Option<Check<()>> {
+    // Parentheses around a callback's whole type do not turn the
+    // parameter into an ordinary stored value. Keep its own arrow and row.
+    let grouped = syntax::transparent_type_group(ty, false).filter(|inner| {
+        inner
+            .last_child()
+            .is_some_and(|tail| tail.kind() == K::TypeArrowTail)
+    });
+    let ty = grouped.as_ref().unwrap_or(ty);
     if let Some(tags) = super::super::symbols::annotation(ty) {
         symbols::annotate(d, g, id, &tags, variables, true)?;
         return Some(Ok(()));

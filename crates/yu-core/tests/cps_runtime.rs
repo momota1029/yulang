@@ -1297,6 +1297,9 @@ mod bounds;
 #[path = "cps_runtime/local_loops.rs"]
 mod local_loops;
 
+#[path = "cps_runtime/ordinary_predicates.rs"]
+mod ordinary_predicates;
+
 #[path = "cps_runtime/range_updates.rs"]
 mod range_updates;
 
@@ -1312,6 +1315,11 @@ mod references;
 #[path = "cps_runtime/fields.rs"]
 mod fields;
 
+#[path = "cps_runtime/literal_rows.rs"]
+mod literal_rows;
+#[cfg(feature = "ssa")]
+#[path = "cps_runtime/ssa.rs"]
+mod ssa;
 #[test]
 fn self_role_arguments_keep_the_same_binding_on_both_machines() {
     let fixture = include_str!("fixtures/self-role-argument.yu");

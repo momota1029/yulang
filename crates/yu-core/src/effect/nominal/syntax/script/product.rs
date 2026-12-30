@@ -1127,6 +1127,35 @@ impl Driver<'_> {
         site: &Node,
         context: BindingSite,
     ) -> Check<()> {
+        if context != BindingSite::MatchProjection
+            && let Some(plan) = self.tuple_binding(pat)?
+        {
+            if matches!(arg, Data::Never(_)) {
+                // The initializer never returns. Still expose the lexical
+                // interface in the unreachable suffix, as for a tuple.
+                let first = &plan.branches[0];
+                for name in first
+                    .fields
+                    .iter()
+                    .flat_map(|p| &p.binders)
+                    .chain(&first.aliases)
+                {
+                    env.insert(name.clone(), arg.clone());
+                }
+                return Ok(());
+            }
+            // This is the same ordered choice as a case arm, but the
+            // validated binding has no fallthrough. The initializer
+            // (or formal argument) has already been evaluated once.
+            let selected = self.match_pattern(env, &arg, pat)?;
+            if !selected.total || selected.impossible() {
+                return Err(unsupported(pat));
+            }
+            for (name, value) in selected.bindings {
+                env.insert(name, value);
+            }
+            return Ok(());
+        }
         let parameter = context == BindingSite::Formal;
         let child_site = if parameter {
             BindingSite::Value

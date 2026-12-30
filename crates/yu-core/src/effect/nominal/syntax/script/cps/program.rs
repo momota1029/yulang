@@ -128,6 +128,16 @@ impl super::Program {
         Ok((bytes, report))
     }
 
+    /// Compare the real execution path with observe(), which retains
+    /// every individual request and its original handler identity.
+    #[cfg(feature = "ssa")]
+    #[doc(hidden)]
+    pub fn evaluate_ssa(&self, depth: usize) -> Result<(Vec<u8>, Report), RuntimeError> {
+        let mut report = Report::default();
+        let bytes = machine::execute::<false>(&self.0, depth, &mut report, None)?;
+        Ok((bytes, report))
+    }
+
     pub fn instructions(&self) -> usize {
         self.0.code.len()
     }
@@ -135,6 +145,14 @@ impl super::Program {
 
 #[derive(Default, Debug)]
 pub struct Report {
+    #[cfg(feature = "ssa")]
+    pub ssa_steps: usize,
+    #[cfg(feature = "ssa")]
+    pub ssa_native_steps: usize,
+    #[cfg(feature = "ssa")]
+    pub ssa_requests: usize,
+    #[cfg(feature = "ssa")]
+    pub ssa_rollbacks: usize,
     #[cfg(test)]
     wide_folds: usize,
     #[cfg(test)]
@@ -596,6 +614,8 @@ enum Instr {
     Missing,
     End,
     ListCase(u32, Src, ListTest, usize),
+    // Position, row-major literal operands, fields per row, end.
+    StepFields(u32, Args, u32, usize),
 }
 
 #[derive(Clone, Copy, Debug)]

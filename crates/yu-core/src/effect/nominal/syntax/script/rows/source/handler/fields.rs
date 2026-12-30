@@ -285,53 +285,120 @@ pub(super) fn wave<'a>(
     Some(fields)
 }
 
-// Plan the whole wave before connecting any field. Use an independent
-// snapshot for the ordinary final solve. If any constraint fails, let
-// the original probe choose the first diagnostic.
+// RoleAtUse.field_worklist. Index the consumers of each missing
+// receiver once. A new declaration wakes only its own readers. Keep
+// the original order within each wave, including for sibling fields.
+// Nothing is published until the complete graph passes its final solve.
 pub(super) fn through_inputs(
     d: &Driver<'_>,
     g: &mut Graph,
     dots: &[Dot],
     schedule: &Schedule,
 ) -> Option<()> {
-    let inputs = g.field_inputs()?;
-    let mut fields = smallvec::SmallVec::<[Declared<'_>; 4]>::new();
-    for dot in dots {
+    let mut inputs = g.field_inputs()?;
+    let mut waiting = graph::PortMap::<smallvec::SmallVec<[usize; 1]>>::default();
+    let mut ready = smallvec::SmallVec::<[usize; 4]>::new();
+    for (i, dot) in dots.iter().enumerate() {
         let name = dot.read_name(g, schedule)?;
         if receivers::possible(d, &dot.node, name) {
             return None;
         }
-        let source = g.field_producer(&inputs, dot.value)?;
-        fields.push(Declared::at(
-            d,
-            g,
-            source,
-            |owner| d.bundled.visible(owner, &dot.node),
-            name,
-        )?);
+        if g.field_producer(&inputs, dot.value).is_some() {
+            ready.push(i);
+        } else if inputs.vacant(dot.value) {
+            waiting.entry(dot.value).or_default().push(i);
+        } else {
+            return None;
+        }
     }
-    let mut candidate = g.snapshot();
-    for (dot, field) in dots.iter().zip(fields) {
-        field.connect(d, &mut candidate, dot, false)?;
-    }
-    if !finish_graph(&mut candidate, &[])? {
+    let chained = !waiting.is_empty();
+    if ready.is_empty()
+        || (chained
+            && dots
+                .iter()
+                .filter(|dot| waiting.contains_key(&dot.result))
+                .count()
+                != waiting.len())
+    {
         return None;
     }
-    for dot in dots {
-        let source = g.field_producer(&inputs, dot.value)?;
-        if candidate.declared_owner(dot.value) != g.declared_owner(source) {
+
+    // Avoid copying a graph on the common path where the first
+    // receiver has a method rather than a declared field.
+    let mut candidate: Option<Graph> = None;
+    let mut selected = smallvec::SmallVec::<[(usize, Nominal); 4]>::new();
+    let mut fields = smallvec::SmallVec::<[Declared<'_>; 4]>::new();
+    let mut next = smallvec::SmallVec::<[usize; 4]>::new();
+    #[cfg(test)]
+    let mut agreed = true;
+    loop {
+        let current = candidate.as_mut().unwrap_or(&mut *g);
+        #[cfg(test)]
+        let probe = {
+            let mut probe = current.probe();
+            agreed &= probe.solve() == Some(true);
+            probe
+        };
+        for &i in &ready {
+            let dot = &dots[i];
+            let source = current.field_producer(&inputs, dot.value)?;
+            let name = dot.read_name(current, schedule)?;
+            let field = Declared::at(
+                d,
+                current,
+                source,
+                |owner| d.bundled.visible(owner, &dot.node),
+                name,
+            )?;
+            if let Some(readers) = waiting.remove(&dot.result) {
+                // A polymorphic or callable producer can open a new
+                // parameter or install a deferred application. It needs
+                // the ordinary receiver probe before further selections.
+                if !matches!(&field, Declared::Typed(_, layout, _) if layout.arity == 0 && !layout.arrows)
+                {
+                    return None;
+                }
+                next.extend(readers);
+            }
+            let owner = current.declared_head(source)?.owner;
+            #[cfg(test)]
+            {
+                agreed &= current.declared_owner(source) == probe.declared_owner(dot.value)
+                    && probe.declared_head(dot.value).map(|h| h.owner) == Some(owner);
+            }
+            selected.push((i, owner));
+            fields.push(field);
+        }
+        let target = candidate.get_or_insert_with(|| g.snapshot());
+        for (i, field) in ready.drain(..).zip(fields.drain(..)) {
+            field.connect(d, target, &dots[i], false)?;
+        }
+        if next.is_empty() {
+            break;
+        }
+        inputs.extend(target)?;
+        next.sort_unstable();
+        std::mem::swap(&mut ready, &mut next);
+    }
+    let mut candidate = candidate?;
+    // Field declarations can add sequence ports. Dense arithmetic
+    // runs only at solve time, so check for it once more here instead
+    // of scanning the entire container table at every step.
+    if !waiting.is_empty()
+        || (chained && candidate.has_dense_operations())
+        || !finish_graph(&mut candidate, &[])?
+    {
+        return None;
+    }
+    for &(i, owner) in &selected {
+        if candidate.declared_head(dots[i].value)?.owner != owner {
             return None;
         }
     }
     #[cfg(test)]
     {
+        assert!(agreed);
         roles::tests::VIA_INPUT.update(|count| count + dots.len());
-        let mut probe = g.probe();
-        assert_eq!(probe.solve(), Some(true));
-        for dot in dots {
-            let source = g.field_producer(&inputs, dot.value).unwrap();
-            assert_eq!(g.declared_owner(source), probe.declared_owner(dot.value));
-        }
     }
     *g = candidate;
     Some(())

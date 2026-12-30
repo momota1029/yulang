@@ -2,53 +2,37 @@
 //! bundled implementation and the same argument order (receiver first).
 use super::Base;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    not(target_family = "wasm"),
-    derive(serde::Serialize, serde::Deserialize)
-)]
-pub(crate) enum Method {
-    Sqrt,
-    Exp,
-    Ln,
-    Pow,
-    Sin,
-    Cos,
-    Tan,
-    Atan2,
-    Abs,
-    Floor,
-    Ceil,
-    Round,
+macro_rules! float_methods {
+    ($($variant:ident => $name:literal, $arity:literal;)*) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[cfg_attr(
+            not(target_family = "wasm"),
+            derive(serde::Serialize, serde::Deserialize)
+        )]
+        pub(crate) enum Method {
+            $($variant,)*
+        }
+
+        impl Method {
+            pub(super) fn resolve(name: &str) -> Option<Self> {
+                match name {
+                    $($name => Some(Self::$variant),)*
+                    _ => None,
+                }
+            }
+
+            pub(super) fn signature(self) -> (&'static [Base], &'static [Base]) {
+                match self {
+                    $(Self::$variant => (&[Base::Float; $arity], &[Base::Float]),)*
+                }
+            }
+        }
+    };
 }
 
+include!("float/signature.rs");
+
 impl Method {
-    pub(super) fn resolve(name: &str) -> Option<Self> {
-        Some(match name {
-            "sqrt" => Self::Sqrt,
-            "exp" => Self::Exp,
-            "ln" => Self::Ln,
-            "pow" => Self::Pow,
-            "sin" => Self::Sin,
-            "cos" => Self::Cos,
-            "tan" => Self::Tan,
-            "atan2" => Self::Atan2,
-            "abs" => Self::Abs,
-            "floor" => Self::Floor,
-            "ceil" => Self::Ceil,
-            "round" => Self::Round,
-            _ => return None,
-        })
-    }
-
-    pub(super) fn signature(self) -> (&'static [Base], &'static [Base]) {
-        use Base::Float;
-        match self {
-            Self::Pow | Self::Atan2 => (&[Float, Float], &[Float]),
-            _ => (&[Float], &[Float]),
-        }
-    }
-
     pub(crate) fn run(self, arg: impl Fn(usize) -> Option<f64>) -> Option<f64> {
         let x = arg(0)?;
         let y = if self.arity() == 2 { arg(1)? } else { x };

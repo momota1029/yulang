@@ -3,6 +3,102 @@
 use super::*;
 use std::sync::OnceLock;
 
+// Both a checked primitive and a restored local scalar signature
+// start with empty application rows and no latent obligations.
+impl ArrowRows {
+    pub(super) fn pure_application() -> Self {
+        Self {
+            block_document: false,
+            output_record_presence: None,
+            last: None,
+            replay: None,
+            arguments: Box::default(),
+            named_input: false,
+            result: Vec::new(),
+            families: Box::default(),
+            packets: Box::default(),
+            repeated: Box::default(),
+            suffixes: Box::default(),
+        }
+    }
+}
+
+impl Scheme {
+    pub(super) fn scalar_function(
+        ty: Ty,
+        dispatch: Option<Box<graph::representations::Bindings>>,
+        demands: Box<[(Id, graph::DemandSite)]>,
+    ) -> Self {
+        Self {
+            ty,
+            dispatch,
+            demands,
+            result_requirements: None,
+            higher: None,
+            constructor_demands: None,
+            error_lifts: Box::default(),
+            live_variables: false,
+            pure_rows: Vec::new(),
+            callback_sources: Box::default(),
+            fresh_callbacks: Box::default(),
+            scalar_bindings: Box::default(),
+            stored: None,
+            captures: None,
+            weak_names: Box::default(),
+            value_record_presence: None,
+            elements: Requirements::All(Vec::new()),
+            displays: Vec::new(),
+            arithmetic: Vec::new(),
+            orders: Vec::new(),
+            forwarding: None,
+            saved: None,
+            has_origins: false,
+            template: None,
+            // Observers of fresh solves are not part of a driver interface.
+            #[cfg(test)]
+            collector_report: None,
+            #[cfg(test)]
+            guard_report: None,
+            #[cfg(test)]
+            fold_report: None,
+            #[cfg(test)]
+            index_report: None,
+            #[cfg(test)]
+            loop_report: None,
+            #[cfg(test)]
+            state_report: None,
+            #[cfg(test)]
+            reply_report: None,
+            #[cfg(test)]
+            exchange_report: None,
+            #[cfg(test)]
+            local_report: None,
+            #[cfg(test)]
+            family_report: None,
+            #[cfg(test)]
+            multiplicity_report: None,
+            #[cfg(test)]
+            guard_syntax: None,
+            #[cfg(test)]
+            callback_state: None,
+            #[cfg(test)]
+            transfers: None,
+            #[cfg(test)]
+            context_report: None,
+            #[cfg(test)]
+            sequence: None,
+            #[cfg(test)]
+            shared_report: None,
+            #[cfg(test)]
+            branches_report: None,
+            #[cfg(test)]
+            dictionary_report: None,
+            #[cfg(test)]
+            arithmetic_report: None,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(in super::super::super) struct LibrarySchemes {
     pub(in super::super) console: LibraryCache,
