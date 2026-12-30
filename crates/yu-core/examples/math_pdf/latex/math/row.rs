@@ -252,6 +252,14 @@ fn needs_height(items: &[Element<'_>]) -> bool {
             // Their unmarked counterparts must retain the scalable pair.
             // A single f(x^2) or a sum of squares stays a short call.
             "msup" | "msubsup" => {
+                // A prime is punctuation on the base, not a second
+                // power. In M(Gamma_0^{...}(K')) it must not promote
+                // the outer parentheses to \left ... \right.
+                if part.last_element_child().is_some_and(|s| {
+                    s.has_tag_name("mo") && matches!(s.text(), Some("′" | "″" | "'"))
+                }) {
+                    return false;
+                }
                 powers += 1;
                 compound |= part.last_element_child().is_some_and(|n| {
                     n.has_tag_name("msup")
