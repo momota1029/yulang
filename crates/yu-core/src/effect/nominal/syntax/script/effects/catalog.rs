@@ -20,6 +20,9 @@ pub(in super::super) struct Catalog {
     names: HashMap<String, (u64, usize)>,
     // Keyed by spelling first so global lookups need no ancestor walk.
     scoped: NameMap<rustc_hash::FxHashMap<Node, (u64, usize)>>,
+    // The linker can expose a private installation through a public
+    // declaration. Only a resolved slot can use its qualified identity.
+    linked_families: NameMap<(u64, usize)>,
     // A manuscript anchor also declares a file-local operation family.
     references: std::collections::HashSet<u64>,
     // Declarations of a program of several modules, by the module that
@@ -827,7 +830,9 @@ impl Catalog {
     // introducing either short or qualified names in the client.
     pub(in super::super) fn private_imports(&mut self, module: &Node, path: &str) {
         for (name, family) in self.names.drain() {
-            for key in [format!("{path}::{name}"), name] {
+            let key = format!("{path}::{name}");
+            self.linked_families.insert(key.clone(), family);
+            for key in [key, name] {
                 self.scoped
                     .entry(key)
                     .or_default()
@@ -845,7 +850,10 @@ impl Catalog {
         slot: Option<&EffectSlot>,
     ) -> Option<(u64, usize)> {
         if let Some(EffectSlot::Known(key)) = slot
-            && let Some(entry) = self.names.get(key)
+            && let Some(entry) = self
+                .names
+                .get(key)
+                .or_else(|| self.linked_families.get(key))
         {
             return Some(*entry);
         }

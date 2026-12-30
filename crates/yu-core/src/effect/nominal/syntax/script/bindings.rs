@@ -634,9 +634,11 @@ impl Driver<'_> {
                 if let Some(f) = value.row_definition() {
                     functions.push(f.clone());
                 }
-                if open && exports::public(&item) {
+                if exports::public(&item) {
                     self.bundled.publish(path, name.clone(), value.clone());
-                    self.globals.insert(name, value);
+                    if open {
+                        self.globals.insert(name, value);
+                    }
                 } else {
                     // Helpers resolve in their own module, even when an
                     // importing script gives a local function the same name.

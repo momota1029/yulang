@@ -309,10 +309,24 @@ impl Link {
                 id
             } else {
                 self.libraries.insert(path);
-                let keys = imports::library_declarations(lib, path, module, |item, key| {
+                let mut keys = imports::library_declarations(lib, path, module, |item, key| {
                     self.structures
                         .insert(key.into(), StructureDeclaration::read(item, key.into()));
                 })?;
+                // Parse handlers are installed privately even for a
+                // pattern with no imports. Only an actual use brings
+                // the public act into the corresponding lexical scope.
+                if matches!(module, super::super::prelude::Module::Parse) {
+                    let source = lib.bundled(module)?;
+                    for act in source.children().filter(|n| n.kind() == K::ActDeclaration) {
+                        if tokens(&act).any(|t| t.kind() == K::PubKw) {
+                            let name = identifier(&effects::head(&act)?)?;
+                            let key = format!("{path}::{name}");
+                            self.bundled_act(key.clone());
+                            keys.insert(effects::bracketed(&name), key);
+                        }
+                    }
+                }
                 let id = self.source_scope(keys.into_iter().map(|(name, key)| {
                     (
                         name,

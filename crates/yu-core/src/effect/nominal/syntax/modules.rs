@@ -310,8 +310,14 @@ pub(super) fn needs_link(node: Node) -> bool {
         || file_import(&node).is_some()
         || bundled::request(&node).is_some()
         || (node.kind() == K::UseDeclaration
-            && imports::Request::parse(&node)
-                .is_ok_and(|r| r.role_module().is_some() || r.reference_names(&node).is_some()))
+            && imports::Request::parse(&node).is_ok_and(|r| {
+                r.role_module().is_some()
+                        || r.reference_names(&node).is_some()
+                        // The simple glob installs the parser preamble.
+                        // Selections need both value and effect slots.
+                        || (matches!(r.library(), Some((_, super::prelude::Module::Parse)))
+                            && super::declarations::glob(&node).is_err())
+            }))
         || (node.kind() == K::UseDeclaration
             && reexports::visibility(&node).is_some()
             && imports::Request::parse(&node)

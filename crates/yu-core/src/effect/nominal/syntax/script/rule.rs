@@ -95,7 +95,12 @@ impl Driver<'_> {
             items.next_if(|n| matches!(n.kind(), K::StructDeclaration | K::TypeDeclaration))
         {
             if !open {
-                self.bundled_structure(PATH, &module, &decl, false)?;
+                self.bundled_structure(
+                    PATH,
+                    &module,
+                    &decl,
+                    tokens(&decl).any(|t| t.kind() == K::PubKw),
+                )?;
                 continue;
             }
             self.declare(&decl)?;
