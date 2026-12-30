@@ -1337,10 +1337,17 @@ fn record_formal_presence_is_checked_before_cps_translation() {
         include_str!("fixtures/optional-record-formals.yu"),
         "0\n7\n1\n2\n3\n8\n4\n9\n",
     );
+    check(
+        include_str!("fixtures/nested-record-formals.yu"),
+        "80\n7\n83\n9\n82\n83\n(6, 84)\n",
+    );
     for source in [
         "pub f ({a=0}: {a:int})=a",
         "pub f ({a=0}: {a:int})=a\nsay: f {a:3,}",
         r"pub f = \({a=0}: {a:int}) -> a",
+        "pub f ({parent:{a=0}}: {parent:{a:int}})=a",
+        r"pub f = \(({a=0}, n): ({a:int},int)) -> a",
+        "pub f (({a=0}: {a:int}), n)=a\nsay: f ({a:3,},1)",
     ] {
         let issue = library.compile_script(source.into()).err().expect(source);
         assert_eq!(issue.cause, Cause::InconsistentTypes, "{source}");

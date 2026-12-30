@@ -1751,3 +1751,42 @@ fn written_record_formal_defaults_require_optional_fields() {
         }
     }
 }
+
+#[test]
+fn record_formal_defaults_use_the_declared_product_path() {
+    assert_eq!(
+        run(include_str!("fixtures/nested-record-formals.yu")).1,
+        "80\n7\n83\n9\n82\n83\n(6, 84)\n"
+    );
+    let lib = Prelude::standard().unwrap();
+    for (decl, arg) in [
+        ("pub f ({cfg:{a=0}}: {cfg:{a:int}})=a", "{cfg:{a:7,},}"),
+        ("pub f (({a=0}, x): ({a:int},int))=a", "({a:7,},2)"),
+        ("pub f (({a=0},): ({a:int},))=a", "({a:7,},)"),
+        (r"pub f = \((n,{a=0}): (int,{a:int})) -> a", "(2,{a:7,})"),
+        ("pub f {cfg:(({a=0} as rec): {a:int})}=a", "{cfg:{a:7,},}"),
+        ("pub f (({a=0}: {a:int}), x)=a", "({a:7,},2)"),
+        (
+            "type config={a:int}\npub f ({cfg:{a=0}}: {cfg:config})=a",
+            "{cfg:{a:7,},}",
+        ),
+        (
+            "pub f ({xs:({a=0}, x)}: {xs:({a:int},int)})=a",
+            "{xs:({a:7,},2),}",
+        ),
+    ] {
+        for source in [decl.to_owned(), format!("{decl}\nsay: f {arg}")] {
+            for issue in [
+                lib.compile_script(source.clone().into())
+                    .err()
+                    .expect(&source),
+                lib.inspect_script(source.clone().into())
+                    .err()
+                    .expect(&source),
+            ] {
+                assert_eq!(issue.cause, Cause::InconsistentTypes, "{source}");
+                assert_eq!(&source[issue.range], "a=0", "{source}");
+            }
+        }
+    }
+}

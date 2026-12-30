@@ -3,18 +3,29 @@
 use super::super::branch::decision::pattern::{Atom, ungroup};
 use super::*;
 
+mod presence;
+
 // Grouping is transparent, but a tuple component, record field, or
 // alternative is not a whole parameter. An uninhabited sibling could
 // make even a literal in a product vacuously total.
-fn whole_formal(annotation: &Node) -> Option<Node> {
-    let mut pat = annotation.parent().filter(|n| n.kind() == K::Pattern)?;
+fn containing_formal(mut pat: Node) -> Option<(Node, bool)> {
+    let mut whole = true;
     loop {
         let parent = pat.parent()?;
         match parent.kind() {
-            K::ParenthesizedPattern if !product::comma(&parent) => {
+            K::ParenthesizedPattern => {
+                whole &= !product::comma(&parent);
                 pat = parent.parent().filter(|n| n.kind() == K::Pattern)?;
             }
-            K::LambdaExpression => return Some(pat),
+            K::RecordPatternField => {
+                whole = false;
+                pat = parent
+                    .parent()
+                    .filter(|n| n.kind() == K::RecordPattern)?
+                    .parent()
+                    .filter(|n| n.kind() == K::Pattern)?;
+            }
+            K::LambdaExpression => return Some((pat, whole)),
             K::PatternCallTail | K::PatternMlApplicationTail => {
                 let name = parent.parent().filter(|n| n.kind() == K::Pattern)?;
                 let header = name.parent().filter(|n| n.kind() == K::BindingHeader)?;
@@ -22,7 +33,7 @@ fn whole_formal(annotation: &Node) -> Option<Node> {
                     .parent()
                     .is_some_and(|n| n.kind() == K::BindingStatement)
                 {
-                    return Some(pat);
+                    return Some((pat, whole));
                 }
                 return None;
             }
@@ -74,53 +85,6 @@ impl Driver<'_> {
         Ok(())
     }
 
-    // §3b.3. A default on a written required field is illegal even
-    // when no call ever omits it. The optional demand created by the
-    // default must not be used as the declaration of the field.
-    // Read only closed, directly written or resolved record annotations.
-    // Spread and nested field types keep their existing checking paths.
-    fn check_record_formal_defaults(&self, head: &Node, ty: &Node) -> Check<()> {
-        if head.kind() != K::RecordPattern {
-            return Ok(());
-        }
-        let ty = super::super::aliases::ungroup_source(ty.clone());
-        let record = self.types_at(&ty).aliases.record(&ty, false).or_else(|| {
-            has_tokens(&ty, [])
-                .then(|| one(&ty, K::NamedRecordType).ok())
-                .flatten()
-        });
-        let Some(record) = record else {
-            return Ok(());
-        };
-        if record
-            .children()
-            .any(|n| n.kind() == K::RecordTypeSpreadItem)
-        {
-            return Ok(());
-        }
-        // Use the first visible declaration. Unknown fields are not
-        // made required, and a later hidden declaration cannot decide
-        // whether a default at this position is legal.
-        let mut presence = HashMap::new();
-        for field in record.children().filter(|n| n.kind() == K::TypeRecordField) {
-            let Ok((name, optional)) = product::field_name(&field) else {
-                continue;
-            };
-            presence.entry(name).or_insert(!optional);
-        }
-        for field in head
-            .children()
-            .filter(|n| n.kind() == K::RecordPatternField)
-        {
-            if field.children().any(|n| n.kind() == K::OperatorChain)
-                && identifier(&field).is_ok_and(|name| presence.get(&name) == Some(&true))
-            {
-                return Err(self.locate(&field, mismatch(&field)));
-            }
-        }
-        Ok(())
-    }
-
     pub(super) fn check_binding_patterns(&self, item: &Node) -> Check<()> {
         super::super::surface::visit_selected(
             item,
@@ -134,14 +98,18 @@ impl Driver<'_> {
                 if annotation.kind() != K::PatternTypeAnnotation {
                     return self.check_destructuring(&annotation);
                 }
-                let Some(pat) = whole_formal(&annotation) else {
+                let Some(local) = annotation.parent().filter(|n| n.kind() == K::Pattern) else {
                     return Ok(());
                 };
+                let Some((formal, whole)) = containing_formal(local.clone()) else {
+                    return Ok(());
+                };
+                let pat = if whole { &formal } else { &local };
                 let Ok(bindings::BindingShape {
                     head,
                     annotation: Some(ty),
                     aliases: _,
-                }) = bindings::BindingShape::read_parameter(&pat)
+                }) = bindings::BindingShape::read_parameter(pat)
                 else {
                     return Ok(());
                 };
@@ -153,7 +121,7 @@ impl Driver<'_> {
                 // §3b.1: an as-pattern binds the original subject, not a
                 // different set of matches. Aliases do not make a literal
                 // or finite range total. Keep the same whole-domain check.
-                if !super::super::aliases::atomic(&ty) {
+                if !whole || !super::super::aliases::atomic(&ty) {
                     return Ok(());
                 }
                 let Some(name) = plain_identifier(&ty) else {

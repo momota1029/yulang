@@ -3800,5 +3800,18 @@ const coldRequiredFormal = run(optionalFormal.replace("a?", "a"));
 assert.deepEqual(rejectedFormal.error, coldRequiredFormal.error);
 assert.equal(run("pub f ({a=0}: {a:int})=a").error.message, "InconsistentTypes");
 assert.equal(run(optionalFormal).stdout, "3\n");
+for (const nested of [
+  "pub f ({cfg:{a=0}}: {cfg:{a?:int}})=a\nsay: f {cfg:{a:3,},}",
+  "pub f (({a=0}, n): ({a?:int},int))=a\nsay: f ({a:3,},8)",
+]) {
+  assert.equal(run(nested).stdout, "3\n");
+  const pos = nested.indexOf("?");
+  const bad = edit(pos, pos + 1, "");
+  assert.equal(bad.stdout, "");
+  assert.equal(bad.error.message, "InconsistentTypes");
+  assert.deepEqual(bad.error, run(nested.replace("?", "")).error);
+  assert.equal(edit(pos, pos, "?").stdout, "3\n");
+}
+
 
 console.log("Wasm prelude, nesting, recovery, UTF-8 ranges, replay and fresh execution passed.");

@@ -2114,6 +2114,9 @@ fn required_record_formal_defaults_are_rejected_without_a_call() {
         "pub f ({a=0}: {a:int})=a",
         "pub f ({a=0}: {a:int})=a\nsay: f {a:3,}",
         r"pub f = \({a=0}: {a:int}) -> a",
+        "pub f ({parent:{a=0}}: {parent:{a:int}})=a",
+        r"pub f = \(({a=0}, n): ({a:int},int)) -> a",
+        "pub f (({a=0}: {a:int}), n)=a\nsay: f ({a:3,},1)",
     ] {
         std::fs::write(&file, source).unwrap();
         let start = source.find("a=0").unwrap();
