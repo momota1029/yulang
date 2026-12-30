@@ -205,14 +205,14 @@ pub(super) fn collect(
 }
 
 fn same_protection(
-    a: &Option<Rc<Visibility>>,
-    b: &Option<Rc<Visibility>>,
+    a: &Option<Rc<PacketOrigin>>,
+    b: &Option<Rc<PacketOrigin>>,
     local: &Env,
     effects: &Effects,
 ) -> bool {
     effects.same_visibility(
-        a.as_deref().unwrap_or(&local.visible),
-        b.as_deref().unwrap_or(&local.visible),
+        a.as_deref().map_or(&local.visible, |p| &p.visible),
+        b.as_deref().map_or(&local.visible, |p| &p.visible),
     )
 }
 

@@ -208,6 +208,29 @@ impl<'a, T> IntoIterator for &'a SharedStack<T> {
     }
 }
 
+// A packet holds the first crossing until the caller regains it.
+// Its members are opened lazily under that caller's visibility.
+pub(in super::super) struct PacketOrigin {
+    at: usize,
+    pub(super) visible: Visibility,
+}
+
+impl PacketOrigin {
+    fn capture(caller: &Env, next: &mut usize) -> Rc<Self> {
+        *next += 1;
+        Rc::new(Self {
+            at: *next,
+            visible: caller.visible.clone(),
+        })
+    }
+
+    fn release(origin: &mut Option<Rc<Self>>, leaving: &impl Fn(usize) -> bool) {
+        if origin.as_ref().is_some_and(|v| leaving(v.at)) {
+            *origin = None;
+        }
+    }
+}
+
 #[derive(Default, Clone)]
 pub(in super::super) struct Visibility {
     // Each delimiter remembers which parameter boundaries surrounded
@@ -711,10 +734,10 @@ impl Data {
             Self::Packed(xs) => {
                 Rc::make_mut(xs)
                     .origin
-                    .get_or_insert_with(|| Rc::new(caller.visible.clone()));
+                    .get_or_insert_with(|| PacketOrigin::capture(caller, next));
             }
             Self::Variant(_, origin) => {
-                origin.get_or_insert_with(|| Rc::new(caller.visible.clone()));
+                origin.get_or_insert_with(|| PacketOrigin::capture(caller, next));
             }
             Self::Handler(spec, bound) if spec.parameters.unary() && spec.queue.is_none() => {
                 Bound::protect_arms(bound, caller, Rc::new(Permission::Hidden));
@@ -745,8 +768,14 @@ impl Data {
         leaving: &impl Fn(usize) -> bool,
     ) {
         self.fields_mut(&mut |value, _| match value {
-            Self::Variant(slot, _) => effects.release_tree(*slot, leaving),
-            Self::Packed(xs) => effects.release_tree(xs.array, leaving),
+            Self::Variant(slot, origin) => {
+                PacketOrigin::release(origin, leaving);
+                effects.release_tree(*slot, leaving)
+            }
+            Self::Packed(xs) => {
+                PacketOrigin::release(&mut Rc::make_mut(xs).origin, leaving);
+                effects.release_tree(xs.array, leaving)
+            }
             v => v.release_callback(leaving),
         });
     }
@@ -1377,12 +1406,12 @@ impl Driver<'_> {
     pub(in super::super) fn dispatch_variant(
         &mut self,
         slot: usize,
-        origin: Option<Rc<Visibility>>,
+        origin: Option<Rc<PacketOrigin>>,
         site: &Node,
         mut apply: impl FnMut(&mut Self, Data) -> Check<Data>,
     ) -> Check<Data> {
         let caller = origin.map(|v| Env {
-            visible: Rc::unwrap_or_clone(v),
+            visible: v.visible.clone(),
             ..Env::default()
         });
         self.dispatch(slot, site, |d, mut v| {

@@ -146,6 +146,36 @@ say: catch (view (inc 10)):
 }
 
 #[test]
+fn passing_a_tree_back_to_its_caller_releases_only_that_crossing() {
+    let prefix = r#"act ask:
+    our get: () -> int
+my inc a n = a+n+ask::get()
+my lt x y=x<y
+use std::data::map::*
+my pack f = insert (insert (empty lt) 1 f) 2 (inc 20)
+my again v = v
+my m = again (again (pack (inc 10)))
+"#;
+    let read = "case get m 1: just r -> r 3, _ -> 0";
+    let direct = format!("{prefix}say: catch ({read}):\n    ask::get(), k -> k 1");
+    assert_eq!(output(&direct), "14\n");
+    let hidden =
+        format!("{prefix}my inside m =\n    catch ({read}):\n        ask::get(), k -> k 2");
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(format!("{hidden}\ninside m").into())
+        .err()
+        .expect("an inner function cannot handle a hidden field");
+    assert!(matches!(err.cause, Cause::Unhandled(_)));
+    assert_eq!(
+        output(&format!(
+            "{hidden}\nsay: catch (inside m):\n    ask::get(), k -> k 1"
+        )),
+        "14\n"
+    );
+}
+
+#[test]
 fn compare_can_abort_or_resume_twice_without_changing_the_input() {
     let src = r#"use std::data::map::*
 act gate:

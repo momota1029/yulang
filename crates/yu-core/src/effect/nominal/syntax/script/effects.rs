@@ -22,7 +22,7 @@ use registers::ScalarTag;
 mod accumulator;
 mod callback;
 mod method_argument;
-pub(super) use callback::{Callback, Parameter, Visibility};
+pub(super) use callback::{Callback, PacketOrigin, Parameter, Visibility};
 pub(super) use method_argument::{ArgumentShape, MethodArgument};
 mod computation;
 pub(super) use computation::Computation;
