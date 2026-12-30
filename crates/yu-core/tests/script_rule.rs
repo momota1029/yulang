@@ -19,6 +19,93 @@ fn run(src: &str) -> (Vec<String>, String) {
 }
 
 #[test]
+fn parser_exports_keep_the_same_identity_in_linked_scripts() {
+    let read = r#"case read_prefix "abc!" word:
+    result::ok hit -> say hit.value.len
+    result::err _ -> say "miss""#;
+    for imports in [
+        "use std::text::parse::*\nmod helper:\n    pub one=1",
+        "use std::text::parse::word\nuse std::text::parse::read_prefix",
+        "mod words:\n    pub use std::text::parse::{word,read_prefix}\nuse words::*",
+    ] {
+        let src = format!("{imports}\n{read}");
+        assert_eq!(run(&src).1, "3\n", "{src}");
+    }
+    let src = format!(
+        "use std::stats::series::rolling_mean\nuse std::text::parse::*\n{read}
+say: rolling_mean 2 [1.0,3.0,5.0]"
+    );
+    assert_eq!(run(&src).1, "3\n[2.0, 4.0]\n");
+}
+
+#[test]
+fn selecting_parser_bindings_keeps_unimported_names_private() {
+    let lib = Prelude::standard().unwrap();
+    for (imports, missing) in [
+        ("use std::text::parse::word", "read_prefix"),
+        ("use std::text::parse::* without word", "word"),
+        (
+            "mod child:\n    use std::text::parse::*\n    pub x=42",
+            "word",
+        ),
+        ("use std::text::parse::rule_trial", "rule_trial"),
+    ] {
+        let src = format!("{imports}\n{missing}");
+        for err in [
+            lib.inspect_script(src.clone().into()).err().expect(imports),
+            lib.compile_script(src.into()).err().expect(imports),
+        ] {
+            assert_eq!(err.cause, Cause::Unknown(missing.into()), "{imports}");
+        }
+    }
+    assert_eq!(
+        run("mod std:\n    pub mod text:\n        pub mod parse:\n            pub word=42\nuse std::text::parse::word\nword").0,
+        ["42"]
+    );
+}
+
+#[test]
+fn parser_types_and_operations_follow_their_imports() {
+    for import in [
+        "use std::text::parse::*\nmod helper:\n    pub a=5",
+        "use std::text::parse::str_error",
+    ] {
+        let src = format!(
+            "{import}
+my line(e:str_error) = e.line
+line: str_error {{line:7,column:1,unexpected:nil,expected:[],message:[]}}"
+        );
+        assert_eq!(run(&src).0, ["7"]);
+    }
+    for (import, name) in [
+        ("use std::text::parse::*\nmod helper:\n    pub a=5", "parse"),
+        ("use std::text::parse::{parse,read_prefix}", "parse"),
+        (
+            "mod child:\n    pub use std::text::parse::parse as pa\n    pub use std::text::parse::read_prefix\nuse child::*",
+            "pa",
+        ),
+    ] {
+        let src = format!(
+            r#"{import}
+my rd() = {name}::item()
+case read_prefix "abc" rd: result::ok hit -> say hit.value.to_string, _ -> say "miss""#
+        );
+        assert_eq!(run(&src).1, "a\n");
+    }
+    for import in [
+        "use std::text::parse::* without parse",
+        "use std::text::parse::word",
+        "mod child:\n    use std::text::parse::*\n    pub x=7",
+    ] {
+        let src = format!("{import}\nparse::item()");
+        assert_eq!(
+            compile(&src).err().expect(import).cause,
+            Cause::Unknown("parse".into())
+        );
+    }
+}
+
+#[test]
 fn captures_consume_a_whole_word_and_rest_may_be_empty() {
     let src = r#"use std::text::parse::*
 my request(source: str): str = case source:

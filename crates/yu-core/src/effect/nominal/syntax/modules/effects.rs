@@ -121,10 +121,24 @@ impl Link {
         self.effect_key(&first)
     }
 
+    pub(super) fn bundled_act(&mut self, key: String) {
+        self.effects.insert(
+            key,
+            Effect {
+                path: None,
+                error: false,
+            },
+        );
+    }
+
     fn effect_key(&self, key: &str) -> Option<Slot> {
-        let position = key.strip_prefix('@')?.parse().ok()?;
-        self.effects.contains_key(key).then_some(())?;
-        self.effect_slot(position).ok()
+        self.effects.get(key)?;
+        // Source declarations have a position in this link. A bundled
+        // act has already been installed under its qualified key.
+        match key.strip_prefix('@') {
+            Some(index) => self.effect_slot(index.parse().ok()?).ok(),
+            None => Some(Slot::Known(key.to_owned())),
+        }
     }
 
     pub(super) fn collect_effect_names(&mut self) -> Result<(), Diagnostic> {

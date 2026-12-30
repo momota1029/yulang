@@ -553,7 +553,10 @@ impl Driver<'_> {
         // Installation can itself load dependencies. Resume a running
         // initializer with empty tables only after all declarations are in.
         let active = self.annotations.suspend();
-        let result = self.install_module(path, module);
+        let result = match module {
+            Module::Parse => self.load_parse(false),
+            _ => self.install_module(path, module),
+        };
         self.annotations.active = active;
         result
     }

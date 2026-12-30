@@ -837,7 +837,10 @@ impl Prelude {
         let tail = root.last_child().filter(|n| n.kind() == K::Manuscript);
         let open_parse = imports("std::text::parse");
         if open_parse || sites.parser_actions || link.as_ref().is_some_and(|l| l.parser_actions) {
-            d.load_parse(open_parse)?;
+            // A linked import names the qualified declaration, even
+            // for a glob at the root. Install its structure once under
+            // that identity and let the linker open the selected names.
+            d.load_parse(open_parse && link.is_none())?;
         }
         // The declaration and list implementation are validated together
         // by build/index.rs, including the associated type and failure arm.

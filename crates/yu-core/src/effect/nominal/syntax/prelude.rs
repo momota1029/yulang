@@ -453,6 +453,7 @@ impl Module {
         "std::text::path" => Path,
         "std::text::config" => Config,
         "std::text::regex" => Regex,
+        "std::text::parse" => Parse,
         "std::io::console" => Console,
     }
 }
