@@ -113,11 +113,66 @@ impl Renderer<'_> {
         self.inline_at(out, text, 0);
     }
 
-    // Stage the whole locator before emitting anything. If even one command
-    // is unknown, keep the original locator with all of its formula spans.
-    fn simple_locator(&mut self, out: &mut String, mut text: &str) -> Option<()> {
+    pub(super) fn heading(
+        &mut self,
+        out: &mut String,
+        text: &str,
+        depth: usize,
+        numbered: bool,
+        label: Option<&str>,
+    ) {
+        let plain = self.plain_letters(text);
+        let marker = || {
+            let mut prefix = "#".repeat(depth);
+            if let Some(key) = label {
+                write!(prefix, ":{key}").unwrap();
+            }
+            prefix.push(' ');
+            prefix
+        };
+        if numbered && let Some(title) = &plain {
+            out.push_str(&marker());
+            out.push_str(title);
+            return;
+        }
+        // A hash heading is always numbered and carries plain text. A
+        // title call can instead hold real formula nodes and their spans.
+        let name = match depth {
+            1 => "section",
+            2 => "subsection",
+            _ => "subsubsection",
+        };
+        let start = out.len();
+        write!(out, "\\{name}_title").unwrap();
+        if numbered {
+            out.push_str("(numbered=true");
+            if let Some(key) = label {
+                write!(out, ", ref=\"{key}\"").unwrap();
+            }
+            out.push(')');
+        } else {
+            self.review.insert("unnumbered heading");
+        }
+        out.push('[');
+        if let Some(title) = plain {
+            out.push_str(&title);
+        } else if text.is_empty() || self.simple_phrase(out, text).is_none() {
+            out.truncate(start);
+            if numbered {
+                out.push_str(&marker());
+            }
+            out.push_str("TeX\n\n");
+            self.literal_with_math(out, text, "heading");
+            return;
+        }
+        out.push(']');
+    }
+
+    // Stage the whole heading or locator before recording formula sites.
+    // A failed translation must give the fallback the original ranges.
+    fn simple_phrase(&mut self, out: &mut String, mut text: &str) -> Option<()> {
         // Keep every formula slice in the original buffer. Normalize
-        // physical newlines only in the surrounding text of a locator.
+        // physical newlines only in the surrounding text.
         if let Some((inner, "")) = group(text, '{', '}')
             && !inner.is_empty()
         {
@@ -275,7 +330,7 @@ impl Renderer<'_> {
                         })
                     {
                         // Keep a formula in the optional argument of a single
-                        // citation. simple_locator stages the complete note
+                        // citation. simple_phrase stages the complete note
                         // before adding any formula sites to the map.
                         // The locator is part of the citation in Japanese as
                         // well. Language only affects the fallback delimiters.
@@ -286,7 +341,7 @@ impl Renderer<'_> {
                             let start = out.len();
                             let key = keys.trim();
                             write!(out, "\\bib_note(\"{key}\")[").unwrap();
-                            if self.simple_locator(out, extra.trim()).is_some() {
+                            if self.simple_phrase(out, extra.trim()).is_some() {
                                 self.keys.insert(key.to_owned());
                                 out.push(']');
                                 end_command(out, after);
@@ -327,7 +382,7 @@ impl Renderer<'_> {
                         }
                         if let Some(extra) = locator {
                             out.push_str(if self.english { " (" } else { "（" });
-                            if self.simple_locator(out, extra).is_none() {
+                            if self.simple_phrase(out, extra).is_none() {
                                 self.literal_with_math(out, extra, "citation locator");
                             }
                             out.push(if self.english { ')' } else { '）' });

@@ -394,28 +394,17 @@ impl Renderer<'_> {
         level: usize,
         equation: Option<Result<formula::Translation, String>>,
     ) {
-        let id = label.map(|k| format!(":{k}")).unwrap_or_default();
         if b.level > 0 {
-            if b.numbered {
-                out.push_str(&"#".repeat(b.level.saturating_sub(level) + 1));
-                out.push_str(&id);
-                out.push(' ');
-            } else {
-                // Article headings always count. Preserve the unnumbered
-                // title as text instead of shifting all later counters.
-                self.review.insert("unnumbered heading");
-            }
-            if let Some(title) = self.plain_letters(b.text) {
-                out.push_str(&title);
-            } else {
-                out.push_str("TeX\n\n");
-                self.literal_with_math(out, b.text, "heading");
-            }
+            let depth = b.level.saturating_sub(level) + 1;
+            self.heading(out, b.text, depth, b.numbered, label);
             if let Some(extra) = b.title {
                 out.push_str("\n\n");
                 self.inline(out, extra);
             }
-        } else if let Some(name) = b.statement {
+            return;
+        }
+        let id = label.map(|k| format!(":{k}")).unwrap_or_default();
+        if let Some(name) = b.statement {
             let argument = b.numbered || name == "proof";
             if argument {
                 out.push_str(&format!("\\{name}{id}"));
