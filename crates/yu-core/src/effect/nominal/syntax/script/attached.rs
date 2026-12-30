@@ -1105,11 +1105,22 @@ pub(super) struct Shape {
 }
 
 impl Shape {
+    fn closed_child(d: &Driver<'_>, ty: &Node) -> bool {
+        d.closed_record_owner(ty).is_some() || d.applied_record_term(ty).is_some()
+    }
+
     pub fn constructor_fields<'a>(&'a self, d: &'a Driver<'_>) -> impl Iterator<Item = &'a Node> {
         self.ordered
             .iter()
             .map(|(k, _)| &self.types[k])
-            .filter(|ty| kinds::applied(ty) || d.attached.kinds.contains_alias(d, ty))
+            // An alias of a fixed child does not introduce an additional
+            // application of a constructor parameter.
+            .filter(|ty| {
+                kinds::applied(ty)
+                    || d.attached.kinds.contains_alias(d, ty)
+                        && !Self::closed_child(d, ty)
+                        && d.mixed_structure(ty).is_none()
+            })
     }
 
     pub fn variables(&self) -> impl Iterator<Item = (&String, usize)> {

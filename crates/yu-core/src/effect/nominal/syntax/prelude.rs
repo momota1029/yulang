@@ -591,6 +591,11 @@ impl Prelude {
     }
 
     pub(super) fn direct_module_type_export(&self, path: &str, name: &str) -> Option<bool> {
+        // §8.5: the text module's ref companion provides methods, not
+        // a type declaration. Its other exports retain their own checks.
+        if self.standard_entry && path == "std::text::str" && name == "ref" {
+            return Some(false);
+        }
         Some(self.direct_exports(path)?.types.contains(name))
     }
 

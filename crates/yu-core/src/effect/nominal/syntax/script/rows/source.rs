@@ -1219,6 +1219,14 @@ fn annotate_scoped(
     if let Some(tags) = super::super::symbols::annotation(ty) {
         return symbols::annotate(d, g, id, &tags, variables, input);
     }
+    if let Some(term) = d.mixed_annotation(ty, site.header()) {
+        for arg in &term.args {
+            if let kinds::Head::Param(name) = &arg.head {
+                g.header_variable(variables, Some(name.clone()), input)?;
+            }
+        }
+        return g.annotate_structure(d, id, &term, variables);
+    }
     if d.attached.kinds.annotation(d, ty) && !kinds::applied(ty) {
         let written = kinds::Term::read(d, ty).ok()?;
         // A first-order alias in an ordinary signature shares the same
@@ -1501,7 +1509,7 @@ fn annotate_scoped(
     } else if let Some((term, _)) = d.applied_record_term(ty) {
         // AppliedItems.input_iff. A concrete argument demands the payload
         // at its own path, even if the callee never reads that field.
-        g.annotate_structure(d, id, &term)?;
+        g.annotate_structure(d, id, &term, variables)?;
     } else if scope.top_annotation(ty) {
         g.annotate_top(id);
     } else if matches!(site, ValueSite::Result) && explicit_bottom_result(d, ty) {

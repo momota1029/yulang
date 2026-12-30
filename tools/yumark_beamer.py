@@ -99,7 +99,7 @@ def split_point(raw, begin, end, formulas):
     active = b""
     # A paragraph match may consume every newline before a size wrapper
     # ends. Recognize the closing brace itself at the beginning of the line.
-    par = re.compile(rb'(?m)\\tex_fit\(\d+\)\{|^\}|\n\n+|\\[a-z_]+\("(?:\\.|[^"\\])*"\)|[ \t]+|[.,;!?]|\xe3\x80\x82')
+    par = re.compile(rb'(?m)\\fit\(\d+\)\{|^\}|\n\n+|\\[a-z_]+\("(?:\\.|[^"\\])*"\)|[ \t]+|[.,;!?]|\xe3\x80\x82')
     cuts = [(f["yu_start"], f["yu_end"]) for f in formulas]
     j = 0
     for match in par.finditer(raw, begin, end):
@@ -109,7 +109,7 @@ def split_point(raw, begin, end, formulas):
             j += 1
         if j < len(cuts) and cuts[j][0] <= pos < cuts[j][1]:
             continue
-        if token.startswith(b"\\tex_fit("):
+        if token.startswith(b"\\fit("):
             active = token
             continue
         if token == b"}":
@@ -145,7 +145,7 @@ def isolate(prefix, raw, spans, probe):
 def wrap_literals(mapping, raw, begin, end):
     """Add visible break opportunities to long, otherwise unbreakable TeX."""
     edits = []
-    for match in re.compile(rb'\\tex_literal\("((?:\\.|[^"\\])*)"\)').finditer(raw, begin, end):
+    for match in re.compile(rb'\\literal\("((?:\\.|[^"\\])*)"\)').finditer(raw, begin, end):
         value = match[1].decode()
         length = 0
         for token in re.finditer(r"\\u\{[a-f0-9]+\}|\\\\|.", value):
@@ -227,7 +227,7 @@ def fit(mapping, tex, probe):
             warn(item, reason)
             text = source[formula["start"]:formula["end"]].decode()
             literal = "".join("\\\\" if c == "\\" else f"\\u{{{ord(c):x}}}" if c in '"%' or ord(c)<32 else c for c in text)
-            splice(mapping, formula["yu_start"], formula["yu_end"], ('\\tex_literal("'+literal+'")').encode())
+            splice(mapping, formula["yu_start"], formula["yu_end"], ('\\literal("'+literal+'")').encode())
             continue
         if b"\\place(" in raw[begin:end]:
             raise ValueError(f"column overflow slide {index+1}")

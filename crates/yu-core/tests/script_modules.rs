@@ -435,6 +435,76 @@ fn closed_structure_field_names_keep_the_declaring_file_and_scope() {
 }
 
 #[test]
+fn generic_structure_fields_resolve_written_names_before_use() {
+    let prelude = Prelude::standard().unwrap();
+    for source in [
+        "struct S 'a {extra:Missing,value:'a}\nour box x=S {extra:1,value:x}\nsay 1",
+        "struct S 'a {value:'a, extra:array (list Missing)}",
+        "struct S 'a {value:'a, f:('a,Missing) -> int}",
+        "struct S 'a {f:list 'a -> Missing}",
+        "struct S 'a {field:Missing 'a}",
+        "struct S 'a {field:result 'a Missing}",
+        "struct S 'a ('a,Missing)",
+        "type S 'a with:\n    struct self {value:'a, extra:Missing}",
+        "my Missing=1\nstruct S 'a {value:'a, extra:Missing}",
+        "mod left:\n    my struct Missing {x:int}\nmod right:\n    our struct S 'a {value:'a,x:Missing}",
+    ] {
+        let start = source.rfind("Missing").unwrap();
+        for issue in [
+            prelude.compile_script(source.into()).err().expect(source),
+            prelude.inspect_script(source.into()).err().expect(source),
+        ] {
+            assert_eq!(issue.cause, Cause::Unknown("Missing".into()), "{source}");
+            assert_eq!(issue.range, start..start + "Missing".len(), "{source}");
+        }
+    }
+}
+
+#[test]
+fn generic_structure_fields_keep_type_variables_and_late_bound_names() {
+    for declarations in [
+        "struct S 'a {value:'a, link:later 'a}\nstruct later 'b {x:'b}",
+        "struct S 'a {value:'a, link:S 'a}",
+        "struct S 'a {value:'a, link:later}\ntype later=int",
+        "struct S 'a 'e {value:'a, run:'b -> ['e] 'b}",
+        "struct S 'f 'a {x:'f 'a}\nstruct Pair 'a 'b {x:'a,y:'b}\nstruct Hold 'a {v:S (Pair int) 'a}",
+        "mod inner:\n    our struct S 'a {value:'a, link:late}\n    my struct late {n:int}",
+    ] {
+        assert_eq!(
+            run(&format!("{declarations}\n42")),
+            ["42"],
+            "{declarations}"
+        );
+    }
+}
+
+#[test]
+fn structure_fields_check_qualified_names_in_their_own_module() {
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        "struct S {x:missing::T}",
+        "struct S 'a {value:'a, link:list (missing::T)}",
+        "mod outer:\n    our struct S 'a {f:'a -> missing::T}\nsay 1",
+        "struct S 'a {value:'a, link:std::data::list::missing 'a}",
+    ] {
+        let checked = lib.inspect_script(source.into()).err().expect(source);
+        let compiled = lib.compile_script(source.into()).err().expect(source);
+        assert_eq!(checked, compiled, "{source}");
+        assert_eq!(checked.cause, Cause::Unknown("missing".into()), "{source}");
+        assert!(source[checked.range].contains("missing"), "{source}");
+    }
+
+    for source in [
+        "struct S 'a {link:outer::T 'a}\nmod outer:\n    pub struct T 'b {n:'b}",
+        "mod outer:\n    mod child:\n        pub struct T {n:int}\n    pub struct S 'a {value:'a, f:child::T}",
+        "mod outer:\n    pub struct T {n:int}\nuse outer::T as known\nstruct S 'a {value:'a, f:known}",
+        "struct S 'a {link:std::data::list::list 'a}",
+    ] {
+        assert_eq!(run(&format!("{source}\n42")), ["42"], "{source}");
+    }
+}
+
+#[test]
 fn ordinary_signature_names_preserve_type_variables_and_declarations() {
     for src in [
         "pub f(x:_)=x\npub id(x:'a):'a=x\nf 42\nid 42",

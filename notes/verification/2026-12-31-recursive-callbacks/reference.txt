@@ -1,0 +1,7 @@
+engine case ms min_ms max_ms
+node capture 0.046498 0.026688 0.046925
+node cut 0.046591 0.040046 0.062229
+node resume 0.019273 0.012239 0.023766
+python capture 0.694258 0.585664 0.72075
+python cut 0.094761 0.094422 0.106924
+python resume 0.184475 0.108423 0.184677

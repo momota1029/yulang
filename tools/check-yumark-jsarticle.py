@@ -1046,6 +1046,183 @@ def check_statement_hyphens(root, tool):
     check_export_rows(root, original)
 
 
+def check_article_class_grid(root, tool):
+    # Test each column on both pages. In twoside mode, size10/11/12.clo
+    # truncate the two side margins separately, including negative offsets.
+    cases = [
+        ("pdflatex", "letterpaper", "", "", 1),
+        ("pdflatex", "twoside,12pt,a4paper", 'twoside=true, size=12, stock="a4", ', "", 1),
+        ("pdflatex", "twoside,twocolumn,a4paper", 'twoside=true, columns=2, stock="a4", ', "", 2),
+        ("pdflatex", "twocolumn,12pt", 'columns=2, size=12, parindent=0, gutter=18, ',
+         r"\setlength{\parindent}{0pt}\setlength{\columnsep}{18pt}", 2),
+        ("xelatex", "twoside,11pt,a5paper", 'twoside=true, size=11, stock="a5", ', "", 1),
+    ]
+
+    def signals(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name + ".pdf")
+        return [(i, float(ch.get("x")), float(ch.get("y")))
+                for i, page in enumerate(ET.fromstring(xml).iter("page"))
+                for ch in page.iter("char") if ch.get("c") == "S"]
+
+    for engine, opts, args, extra, columns in cases:
+        if not shutil.which(engine):
+            continue
+        writer = "article"
+        if engine == "xelatex":
+            writer = "xearticle"
+            args += "english=true, "
+            extra += r"\usepackage{fontspec}"
+        lines = ["Signal here."] * (2 * columns)
+        tex = (rf"\documentclass[{opts}]{{article}}" + "\n" + extra + "\n"
+               + "\\begin{document}\n" + "\n\\newpage\n".join(lines) + "\n\\end{document}\n")
+        yu = (YU.split("jsarticle(")[0] + f"{writer}({args}manuscript::get())\n...\n\n"
+              + "\n\n\\newpage()\n\n".join(lines) + "\n")
+        (root / "original.tex").write_text(tex, encoding="utf8")
+        (root / "article.yu").write_text(yu, encoding="utf8")
+        run(root, tool, "article.yu", "-o", "native.pdf")
+        run(root, tool, "article.yu", "-o", "export.tex")
+        if "{geometry}" in (root / "export.tex").read_text(encoding="utf8"):
+            raise ValueError(("class lengths flattened", opts))
+        for name in ("original", "export"):
+            run(root, engine, "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", name + ".tex")
+        ref = signals("original")
+        for name in ("native", "export"):
+            actual = signals(name)
+            if (len(ref) != 2 * columns or len(actual) != len(ref)
+                    or any(abs(a - b) > .05 for row, want in zip(actual, ref)
+                           for a, b in zip(row, want))):
+                raise ValueError((opts, name, ref, actual))
+
+
+def check_article_headings(root, tool):
+    # A title in the optional argument of \twocolumn occupies one wide
+    # box. The abstract below it is an unnumbered, single-column section.
+    # The number and the title of each level share a bold Roman font.
+    def initials(stem):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", stem + ".pdf")
+        return {c.get("c"): (float(c.get("x")), float(c.get("y")))
+                for c in ET.fromstring(xml).iter("char") if c.get("c") in "TASXYZ"}
+
+    for engine, size, column, author, space, abstract in (
+            ("pdflatex", 10, False, "Writer", 0, True),
+            ("pdflatex", 12, False, "Writer", 0, True),
+            ("pdflatex", 11, True, "", 0, True),
+            ("pdflatex", 12, True, "Writer", 0, True),
+            ("xelatex", 10, True, "Writer", 0, True),
+            ("pdflatex", 11, False, "Writer", -16, True),
+            ("pdflatex", 12, False, "Writer", 8, False)):
+        if not shutil.which(engine):
+            continue
+        opts = ",twocolumn" if column else ""
+        fonts = r"\usepackage{fontspec}" if engine == "xelatex" else ""
+        # A vspace ends in zero glue. The following list or heading
+        # starts with its full space even when the inserted gap is negative.
+        tex_gap = rf"\vspace{{{space}bp}}" if space else ""
+        yu_gap = rf"\vskip({space}.0)" if space else ""
+        tex_summary = r"\begin{abstract}Summary.\end{abstract}" if abstract else ""
+        yu_summary = rf"\abstract(column={str(column).lower()}):" + "\n    Summary." if abstract else ""
+        tex = rf"""\documentclass[{size}pt{opts}]{{article}}
+{fonts}
+\title{{Title}}\author{{{author}}}\date{{}}
+\begin{{document}}
+\maketitle{tex_gap}
+{tex_summary}
+\section{{Xray}}First.
+\subsection{{Yard}}Next.
+\subsubsection{{Zero}}Last.
+\end{{document}}
+"""
+        writer = "xearticle" if fonts else "article"
+        by = r"\author: " + author if author else ""
+        yu = YU.split("jsarticle(")[0] + rf"""{writer}(size={size}, columns={2 if column else 1}, english=true, manuscript::get())
+...
+\title: Title
+
+{by}
+
+{yu_gap}
+
+{yu_summary}
+
+# Xray
+
+First.
+
+## Yard
+
+Next.
+
+### Zero
+
+Last.
+"""
+        (root / "original.tex").write_text(tex, encoding="utf8")
+        (root / "article.yu").write_text(yu, encoding="utf8")
+        run(root, tool, "article.yu", "-o", "native.pdf")
+        run(root, tool, "article.yu", "-o", "export.tex")
+        for stem in ("original", "export"):
+            run(root, engine, "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", stem + ".tex")
+        ref = initials("original")
+        for name in ("native", "export"):
+            actual = initials(name)
+            if (len(ref) != (6 if abstract else 4) or actual.keys() != ref.keys()
+                    or any(abs(x - y) > .05 for k in ref for x, y in zip(ref[k], actual[k]))):
+                raise ValueError((engine, size, column, space, name, ref, actual))
+
+
+def check_article_wrapping(root, tool):
+    # The first title fits on one line only with interword shrink. Subsequent
+    # titles have a hanging indent equal to the number and a bold quad.
+    if not shutil.which("pdflatex"):
+        return
+    parts = (
+        (1, "Samples and the stability of nearby disjoint sets in the plane", "First"),
+        (2, "A long title containing many words about transformations of the plane "
+            "and their local properties under composition", "Second"),
+        (3, "A detailed description of examples and counterexamples in the applications "
+            "of elementary geometric estimates", "Third"),
+        (1, "Comparison of several natural notions of distance between closed sets and "
+            "the limits of sequences in the plane", "Last"),
+    )
+
+    def rows(stem):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", stem + ".pdf")
+        lines = {}
+        for c in ET.fromstring(xml).iter("char"):
+            if not c.get("c").isspace():
+                lines.setdefault(float(c.get("y")), []).append((float(c.get("x")), c.get("c")))
+        return [("".join(c for _, c in line), line[0][0], y, line[-1][0])
+                for y, line in sorted(lines.items()) if y < 750]
+
+    # Moving the margins in by 1 mm makes microtype compress the text
+    # of the first heading. The number stays at the nominal left edge.
+    for margin, fonts, options, items, count in (
+            (25, "", "", parts, 11),
+            (26, r"\usepackage[T1]{fontenc}\usepackage{lmodern,microtype}",
+             "lmodern=true, microtype=true, ", parts[:1], 2)):
+        tex = (r"\documentclass[a4paper,11pt]{article}" "\n"
+               rf"\usepackage[margin={margin}mm]{{geometry}}" "\n"
+               + fonts + "\n" + r"\begin{document}" + "\n")
+        yu = (YU.split("jsarticle(")[0] +
+              f'article(stock="a4", size=11, margin={margin}, {options}manuscript::get())\n...\n')
+        for level, title, label in items:
+            tex += "\\" + "sub" * (level - 1) + "section{" + title + "}\n" + label + " line.\n"
+            yu += "\n" + "#" * level + f" {title}\n\n{label} line.\n"
+        (root / "original.tex").write_text(tex + "\\end{document}\n", encoding="utf8")
+        (root / "paper.yu").write_text(yu, encoding="utf8")
+        run(root, tool, "paper.yu", "-o", "native.pdf")
+        run(root, tool, "paper.yu", "-o", "export.tex")
+        for stem in ("original", "export"):
+            run(root, "pdflatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", stem + ".tex")
+        ref = rows("original")
+        for stem in ("native", "export"):
+            actual = rows(stem)
+            if (len(ref) != count or len(actual) != len(ref)
+                    or any(a != b or abs(x - u) > .05 or abs(y - v) > .05 or abs(r - s) > .4
+                           for (a, x, y, r), (b, u, v, s) in zip(ref, actual))):
+                raise ValueError((stem, ref, actual))
+
+
 def check_article_sizes(root, tool):
     if (not shutil.which("xelatex") or not shutil.which("kpsewhich")
             or subprocess.run(["kpsewhich", "xeCJK.sty"], stdout=subprocess.DEVNULL).returncode):
@@ -2891,6 +3068,12 @@ def main():
         check_formula_gaps(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_contents_name(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_article_class_grid(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_article_headings(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_article_wrapping(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_sizes(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

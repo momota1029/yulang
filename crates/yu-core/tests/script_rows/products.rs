@@ -3,6 +3,8 @@ use super::*;
 
 #[path = "products/companions.rs"]
 mod companions;
+#[path = "products/mixed.rs"]
+mod mixed;
 #[path = "products/positions.rs"]
 mod positions;
 
@@ -649,6 +651,65 @@ b.value"#;
         compile(source).run(&mut Vec::new(), 128).unwrap(),
         [r#"box { value: "hello" }"#, r#""hello""#]
     );
+}
+
+#[test]
+fn a_closed_child_keeps_its_checked_arrow_and_the_parent_parameters() {
+    for declarations in [
+        "struct reader {f:int -> int}\nstruct state 'a {apply:reader,value:'a}",
+        "struct state 'a {apply:reader,value:'a}\nstruct reader {f:int -> int}",
+        "struct reader {f:int -> int}\ntype fixed = reader\nstruct state 'a {apply:fixed,value:'a}",
+        "struct reader 't {f:'t -> 't}\ntype fixed = reader int\nstruct state 'a {apply:fixed,value:'a}",
+    ] {
+        let source = format!(
+            "{declarations}
+my plus (x:int) (y:int) = x+y
+our wrap v = state {{apply:reader {{f:plus 4}},value:v}}
+my n = wrap 5
+n.apply.f n.value"
+        );
+        check(&source, &[("wrap", "'a -> state 'a")]);
+        assert_eq!(compile(&source).run(&mut Vec::new(), 128).unwrap(), ["9"]);
+    }
+}
+
+#[test]
+fn an_uncalled_constructor_still_requires_its_declared_child() {
+    let source = "struct Key {x:int}
+struct Alien {x:int}
+struct Box 'a {key:Key, value:'a}
+our wrap v = Box {key:Alien {x:3},value:v}
+say 1";
+    let issue = Prelude::standard()
+        .unwrap()
+        .compile_script(source.into())
+        .err()
+        .expect("accepted a different nominal child with the same fields");
+    assert_eq!(issue.cause, Cause::InconsistentTypes);
+}
+
+#[test]
+fn an_uncalled_parent_checks_the_partial_application_in_its_child() {
+    for (body, cause) in [
+        ("x < y", Cause::InconsistentTypes),
+        ("x+y+ask::read()", Cause::UndeclaredEffect("ask".into())),
+    ] {
+        let source = format!(
+            "act ask:
+    our read: () -> int
+struct reader {{f:int -> int}}
+struct state 'a {{apply:reader,value:'a}}
+my plus (x:int) (y:int) = {body}
+our wrap v = state {{apply:reader {{f:plus 4}},value:v}}
+say 1"
+        );
+        let issue = Prelude::standard()
+            .unwrap()
+            .compile_script(source.into())
+            .err()
+            .expect("unchecked function stored in the child");
+        assert_eq!(issue.cause, cause, "{body}");
+    }
 }
 
 #[test]

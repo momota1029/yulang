@@ -40,7 +40,7 @@ impl Optics {
         let mut sum = 0.;
         let mut glyphs = Vec::with_capacity(g.items.len());
         for (k, item) in g.items.iter().enumerate() {
-            if p.composition.in_item_label(item.text_range.start) {
+            if p.in_fixed_label(item.text_range.start) {
                 glyphs.push(Glyph {
                     sum,
                     ..Glyph::default()

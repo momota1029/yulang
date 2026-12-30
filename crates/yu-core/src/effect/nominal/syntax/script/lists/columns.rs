@@ -41,20 +41,41 @@ impl Driver<'_> {
     }
 
     fn column_record(&self, name: &str) -> Option<&attached::Shape> {
-        let decl = self.shapes.get(name)?;
+        self.row_declaration(name, LayoutUse::Column)
+    }
+
+    fn row_declaration(&self, name: &str, usage: LayoutUse) -> Option<&attached::Shape> {
         let layout = self.attached.layouts.get(name)?;
+        if layout.recursive {
+            return None;
+        }
+        let decl = self.shapes.get(name)?;
+        if layout.arity != 0 {
+            // Reopening a scheme requires the parameter map. Packets
+            // also accept this existing first-order representation.
+            if usage != LayoutUse::Column
+                && !layout.positional
+                && !layout.nested()
+                && layout.fields.is_some()
+            {
+                return Some(decl);
+            }
+            // NamedPacket.restore. A packet stores one checked value.
+            // Its fields can be visited directly in declaration order.
+            if usage != LayoutUse::Packet || layout.arrows {
+                return None;
+            }
+        }
         (!decl.positional
             && !decl.ordered.is_empty()
             && self.bundled.public_layout(name)
-            && layout.arity == 0
-            && !layout.recursive
             && layout.debug.is_none())
         .then_some(decl)
     }
 }
 
 pub(in super::super) fn shape(driver: &Driver<'_>, value: &Data, site: &Node) -> Option<RowShape> {
-    layout_of(driver, value, site, false)
+    layout_of(driver, value, site, LayoutUse::Column)
 }
 
 // Reopening a scheme and describing a stored packet use the field
@@ -64,10 +85,17 @@ pub(in super::super) fn argument_shape(
     value: &Data,
     site: &Node,
 ) -> Option<RowShape> {
-    layout_of(driver, value, site, true)
+    layout_of(driver, value, site, LayoutUse::Argument)
 }
 
-fn layout_of(driver: &Driver<'_>, value: &Data, site: &Node, call: bool) -> Option<RowShape> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LayoutUse {
+    Column,
+    Argument,
+    Packet,
+}
+
+fn layout_of(driver: &Driver<'_>, value: &Data, site: &Node, usage: LayoutUse) -> Option<RowShape> {
     match value {
         Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_) | Data::Never(_) => {
             Some(RowShape::Leaf)
@@ -75,32 +103,21 @@ fn layout_of(driver: &Driver<'_>, value: &Data, site: &Node, call: bool) -> Opti
         Data::Tuple(xs) if xs.is_empty() => Some(RowShape::Unit),
         Data::Tuple(xs) => Some(RowShape::Tuple(
             xs.iter()
-                .map(|v| layout_of(driver, v, site, call))
+                .map(|v| layout_of(driver, v, site, usage))
                 .collect::<Option<_>>()?,
         )),
         Data::Sequence(_) => Some(RowShape::List(Rc::new(RowShape::Leaf))),
         Data::Columns(cols) => Some(RowShape::List(Rc::new(cols.shape.clone()))),
-        Data::Symbol(..) | Data::Variant(..) => optional::shape(driver, value, site, call),
+        Data::Symbol(..) | Data::Variant(..) => optional::shape(driver, value, site, usage),
         Data::Record(Some(owner), fields) => {
             if let Some(shape) = opaque_shape(owner) {
                 return Some(shape);
             }
-            let decl = if call
-                && let Some(layout) = driver.attached.layouts.get(owner)
-                && layout.arity != 0
-                && !layout.recursive
-                && !layout.nested()
-                && !layout.positional
-                && layout.fields.is_some()
-            {
-                driver.shapes.get(owner)?
-            } else {
-                driver.column_record(owner)?
-            };
+            let decl = driver.row_declaration(owner, usage)?;
             let columns = decl
                 .ordered
                 .iter()
-                .map(|(k, _)| Some((k.clone(), layout_of(driver, fields.get(k)?, site, call)?)))
+                .map(|(k, _)| Some((k.clone(), layout_of(driver, fields.get(k)?, site, usage)?)))
                 .collect::<Option<_>>()?;
             Some(RowShape::Record(Some(owner.clone()), columns))
         }
@@ -114,9 +131,9 @@ fn layout_of(driver: &Driver<'_>, value: &Data, site: &Node, call: bool) -> Opti
                 .map(|k| {
                     let layout = match &fields[k] {
                         Data::Optional(pair) => RowShape::OptionalField(Rc::new(layout_of(
-                            driver, &pair.1, site, call,
+                            driver, &pair.1, site, usage,
                         )?)),
-                        value => layout_of(driver, value, site, call)?,
+                        value => layout_of(driver, value, site, usage)?,
                     };
                     Some((k.clone(), layout))
                 })

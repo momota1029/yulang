@@ -1138,6 +1138,29 @@ impl Callback {
                 }))
     }
 
+    // FoldCallback.same_call. Two branches can install different handlers
+    // at the same stamp. Check the origin and shared history as well as
+    // the back-edge invariant before reusing either field.
+    pub(in super::super) fn same_join_field(&self, other: &Self) -> bool {
+        let (a, b) = (&self.window, &other.window);
+        self.same_field(other)
+            && a.origin.frames[..] == b.origin.frames[..]
+            && a.origin.guards[..] == b.origin.guards[..]
+            && a.origin.scopes == b.origin.scopes
+            && a.origin.suspended.as_ref().map(Rc::as_ptr)
+                == b.origin.suspended.as_ref().map(Rc::as_ptr)
+            && a.previous.as_ref().map(Rc::as_ptr) == b.previous.as_ref().map(Rc::as_ptr)
+            && self
+                .credits
+                .iter()
+                .map(Rc::as_ptr)
+                .eq(other.credits.iter().map(Rc::as_ptr))
+            && (self.checks.len() == other.checks.len()
+                || self.checks.first().is_some_and(|(input, output, _)| {
+                    input.iter().chain(output).all(Endpoint::repeatable)
+                }))
+    }
+
     // Forwarding through the same signature can repeat a check.
     // Both the entry scope and permissions for future handlers must agree.
     pub(super) fn interchangeable(&self, other: &Self, env: &Env, effects: &Effects) -> bool {
@@ -1228,6 +1251,21 @@ enum Endpoint {
     Port(Ty),
     Structure(usize),
     Enum(usize),
+}
+
+impl Endpoint {
+    // callback_value returns a value at the same endpoint on a second
+    // check. Scalars have the exact tag and lists are already pinned.
+    // Higher-order endpoints can instead wrap a callable again.
+    fn repeatable(&self) -> bool {
+        matches!(
+            self,
+            Self::Top
+                | Self::Structure(_)
+                | Self::Enum(_)
+                | Self::Port(Ty::Unit | Ty::Scalar(_) | Ty::List(_))
+        )
+    }
 }
 
 // The parser stores the arrow on its input type node, and a result row
@@ -2359,4 +2397,24 @@ fn callback_free_records_remain_shared() {
     assert_eq!(crossings, 1);
     mixed.release_while(&mut Effects::default(), &|_| true);
     assert!(matches!(mixed.elements()[1], Data::Closure(3)));
+}
+
+#[test]
+fn joined_fields_require_the_same_handler_history() {
+    let mut seed = Callback::plain(Data::Closure(3));
+    seed.checks.push((None, None, casts::Module::default()));
+    let mut next = seed.clone();
+    next.checks.push(seed.checks[0].clone());
+    assert!(next.same_join_field(&seed));
+
+    let mut installed = next.clone();
+    installed.installed_at(1, 2, Rc::new(Permission::Glob));
+    assert!(!installed.same_join_field(&seed));
+
+    let mut guarded = next.clone();
+    guarded.window.previous = Some(Rc::new(seed.window.clone()));
+    assert!(!guarded.same_join_field(&seed));
+
+    next.field_mask = Some(Rc::new(Permission::Hidden));
+    assert!(!next.same_join_field(&seed));
 }

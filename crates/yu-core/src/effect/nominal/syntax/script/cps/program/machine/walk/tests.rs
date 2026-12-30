@@ -1,6 +1,8 @@
 use super::*;
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+mod compiled;
 
-fn check(src: &str, walks: usize) {
+fn check(src: &str, walks: usize) -> Report {
     let (script, p) = Prelude::standard()
         .unwrap()
         .compile_cps_at(src.into(), None)
@@ -20,6 +22,7 @@ fn check(src: &str, walks: usize) {
     for d in 0..=16 {
         assert_eq!(p.run(d), p.observe(d).map(|r| r.0), "depth {d} in {src}");
     }
+    t
 }
 
 const TREE: &str = r#"enum tree = leaf | node(tree, int, tree)
@@ -186,4 +189,149 @@ fn terminal_cases_and_single_links_skip_specialization() {
         ),
         0,
     );
+}
+
+const REQUEST: &str = r#"act out:
+    our give: int -> int
+my step z v = z + out::give v
+"#;
+
+#[test]
+fn reuse_rechecks_callbacks_environments_and_partial_arguments() {
+    let report = check(
+        &format!(
+            r#"{TREE}my plus i z v = z+i*v
+my minus i z v = z-i*v
+my run t i =
+    my f = if i > 2: minus i else: plus i
+    walk t i f
+say: (0..<6).fold 0: \s i -> s + run t i"#
+        ),
+        6,
+    );
+    assert_eq!(report.walk_hits, 4);
+    let report = check(
+        &format!(
+            r#"{TREE}my run t i =
+    my $seen = i
+    my read n = $seen+n
+    my add z v =
+        &seen = $seen+v
+        z + read v
+    my a = walk t 0 add
+    a+$seen
+say: run t 3 + run t 11"#
+        ),
+        2,
+    );
+    assert_eq!(report.walk_hits, 1);
+}
+
+#[test]
+fn handler_installations_have_distinct_seeds_and_tables() {
+    let report = check(
+        &format!(
+            r#"{TREE}{REQUEST}my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> total(k (v+s), s+1)
+    ans -> ans+s
+my other(x: [out] _, s: int) = catch x:
+    out::give v, k -> other(k (v+s), s-2)
+    ans -> ans+s
+my run t i =
+    if std::int::mod i 2 == 0: total(walk t i step, i)
+    else: other(walk t i step, i)
+say: (0..<6).fold 0: \s i -> s + run t i"#
+        ),
+        6,
+    );
+    assert_eq!((report.walk_hits, report.walk_sends), (4, 18));
+}
+
+#[test]
+fn cut_discards_parent_returns_and_publishes_only_the_prefix() {
+    let report = check(
+        &format!(
+            r#"{TREE}{REQUEST}my first(x: [out] _, s: int) = catch x:
+    out::give v, k -> if v == 7: v+s else: first(k v, s+1)
+    ans -> ans+s
+my run t =
+    my $seen = 0
+    my add z v =
+        &seen = $seen*10+v
+        z + out::give v
+    my a = first(walk t 0 add, 0)
+    a*10000+$seen
+say: run t"#
+        ),
+        1,
+    );
+    assert_eq!((report.walk_sends, report.walk_cuts), (1, 1));
+    let report = check(
+        &format!(
+            r#"{TREE}{REQUEST}my first(x: [out] _, s: int) = catch x:
+    out::give v, _ -> v+s
+    ans -> ans+s
+say: first(walk t 0 step, 9)"#
+        ),
+        1,
+    );
+    assert_eq!(report.walk_cuts, 1);
+}
+
+#[test]
+fn overflows_in_the_owner_and_the_producer_restore_both_states() {
+    check(
+        &format!(
+            r#"{TREE}{REQUEST}my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> total(k (v+s), s+1)
+    ans -> ans+s
+my run t =
+    my $seen = 0
+    my add z v =
+        &seen = $seen*10+v
+        z*2000000000 + out::give v
+    my a = total(walk t 1 add, 0)
+    a*10000+$seen
+say: run t
+say: total(walk t 0 step, 9223372036854775806)"#
+        ),
+        0,
+    );
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn serialized_programs_start_cold_and_recheck_depth() {
+    use crate::effect::nominal::syntax::script::cps::Program as Executable;
+    let src = format!(
+        r#"{TREE}{REQUEST}my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> total(k (v+s), s+1)
+    ans -> ans+s
+say: total(walk t 0 step, 5)"#
+    );
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    let mut cold = Vec::new();
+    p.encode(&mut cold).unwrap();
+    let run = |p: &Executable, hits| {
+        let mut r = Report::default();
+        assert_eq!(
+            execute::<false>(&p.0, 65536, &mut r, None).unwrap(),
+            b"38\n"
+        );
+        assert_eq!((r.walks, r.walk_hits, r.walk_sends), (1, hits, 3));
+    };
+    run(&p, 0);
+    let mut warm = Vec::new();
+    p.encode(&mut warm).unwrap();
+    assert_eq!(cold, warm);
+    let restored = Executable::decode(&warm).unwrap();
+    run(&restored, 0);
+    for depth in 0..=12 {
+        assert_eq!(restored.run(depth), restored.observe(depth).map(|r| r.0));
+    }
+    run(&p, 1);
+    run(&restored, 1);
 }

@@ -338,6 +338,43 @@ say: to_list d"#;
 }
 
 #[test]
+fn a_fold_with_an_open_value_type_keeps_the_maps_comparator() {
+    let src = r#"use std::data::map::*
+my lt (a:int) (b:int) = a < b
+my bump delta =
+    [1,2,1,3,2,1].fold (empty lt) \m k ->
+        insert m k: case get m k:
+            just v -> v+delta
+            nil -> k
+say: to_list (bump 17)"#;
+    assert_eq!(output(src), "[(1, 35), (2, 19), (3, 3)]\n");
+}
+
+#[test]
+fn a_fold_can_receive_its_initial_map_through_a_parameter() {
+    let src = r#"use std::data::map::*
+my lt (a:int) (b:int) = a < b
+my change m k = insert m k 7
+my fill m = [1,2].fold m change
+say: get (fill (empty lt)) 1"#;
+    assert_eq!(output(src), "just 7\n");
+}
+
+#[test]
+fn a_map_join_distinguishes_captures_of_the_same_comparator() {
+    let src = r#"use std::data::map::*
+my order (reverse:bool) (x:int) (y:int) = if reverse: x > y else: x < y
+my run b =
+    my a = empty (order true)
+    my c = empty (order false)
+    my picked = if b: a else: c
+    to_list (insert (insert picked 4 1) 2 5)
+say: run true
+say: run false"#;
+    assert_eq!(output(src), "[(4, 1), (2, 5)]\n[(2, 5), (4, 1)]\n");
+}
+
+#[test]
 fn absent_keys_stored_options_and_nested_sequences_are_distinct() {
     let src = r#"use std::data::map::*
 my lt x y = x < y

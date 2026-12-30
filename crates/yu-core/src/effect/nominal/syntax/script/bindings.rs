@@ -756,18 +756,26 @@ impl Driver<'_> {
     // constructor is unused. For a parameterized structure, keep the
     // installed declaration kinds instead of reopening each field as
     // an independent signature with fresh variables.
-    pub(super) fn check_structure_field_names(&self, node: &Node, name: &str) -> Check<()> {
+    pub(super) fn check_structure_field_names(
+        &self,
+        node: &Node,
+        name: &str,
+        position: Option<usize>,
+    ) -> Check<()> {
         let shape = self.shapes.get(name).ok_or_else(|| unsupported(node))?;
         let parameterized = shape.variables().next().is_some();
+        let at = self.link.zip(position).map(|(link, i)| link.at(i));
         for (_, ty) in &shape.ordered {
             if let Some(ty) = ty {
+                self.check_type_paths(at, ty)
+                    .map_err(|e| self.locate(ty, e))?;
                 let checked = if parameterized {
                     self.check_parameterized_field_names(ty)
                 } else {
                     self.check_ordinary_signature_name(ty)
                 };
                 checked.map_err(|e| self.locate(ty, e))?;
-                self.check_structure_field_effect_names(ty)
+                self.check_structure_field_effects(ty)
                     .map_err(|e| self.locate(ty, e))?;
             }
         }
@@ -776,9 +784,9 @@ impl Driver<'_> {
 
     // §§4.6, 5.5. A written callback row denotes named families at
     // the field's declaration site even when the structure is unused.
-    // Check only the names: field-local and parent row variables,
-    // family arguments, arity, and kind checking retain their own paths.
-    fn check_structure_field_effect_names(&self, ty: &Node) -> Check<()> {
+    // The declaration fixes the number of arguments independently of
+    // field-local and parent row variables and argument kind checking.
+    fn check_structure_field_effects(&self, ty: &Node) -> Check<()> {
         use super::super::acts;
         use effects::Catalog;
 
@@ -795,11 +803,11 @@ impl Driver<'_> {
                 if acts::variable(&entry).is_ok() {
                     continue;
                 }
-                let Ok((name, _)) = Catalog::row_name(&entry) else {
+                let Ok((name, count)) = Catalog::row_name(&entry) else {
                     continue;
                 };
-                if name != "_" && catalog.family(&name, &entry).is_none() {
-                    return Err(catalog.unknown_family(name, &entry));
+                if name != "_" {
+                    catalog.check_field_family(&entry, name, count)?;
                 }
             }
         }

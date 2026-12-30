@@ -123,5 +123,65 @@
     "error": "Unknown(\"missing\")",
     "span": "::missing",
     "cause": "missing"
+  },
+  {
+    "name": "omitted generic family argument",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask] int }\nsay 1",
+    "error": "Unsupported(TypeExpression)",
+    "span": "ask"
+  },
+  {
+    "name": "surplus monomorphic family argument",
+    "source": "act ask:\n    our get: () -> int\nstruct box { value: () -> [ask int] int }\nsay 1",
+    "error": "Unsupported(TypeExpression)",
+    "span": "ask int"
+  },
+  {
+    "name": "omitted argument in parameterized field",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box 'a { value: () -> [ask] 'a }\nsay 1",
+    "error": "Unsupported(TypeExpression)",
+    "span": "ask"
+  },
+  {
+    "name": "surplus argument among mixed rows",
+    "source": "act ask:\n    our get: () -> int\nstruct box 'e 'a { value: () -> ['e, 'f, ask 'a] 'a }\nsay 1",
+    "error": "Unsupported(TypeExpression)",
+    "span": "ask 'a"
+  },
+  {
+    "name": "nested return missing argument",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> (() -> [ask] int) }\nsay 1",
+    "error": "Unsupported(TypeExpression)",
+    "span": "ask"
+  },
+  {
+    "name": "nested nominal surplus argument",
+    "source": "act ask:\n    our get: () -> int\nstruct box 'a { value: opt (() -> [ask 'a] 'a) }\nsay 1",
+    "error": "Unsupported(TypeExpression)",
+    "span": "ask 'a"
+  },
+  {
+    "name": "two family arguments",
+    "source": "act ask 'a 'b:\n    our get: 'a -> 'b\nstruct box 'a 'b { value: () -> [ask 'a 'b] 'a }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "one of two family arguments missing",
+    "source": "act ask 'a 'b:\n    our get: 'a -> 'b\nstruct box 'a { value: () -> [ask 'a] 'a }\nsay 1",
+    "error": "Unsupported(TypeExpression)",
+    "span": "ask 'a"
+  },
+  {
+    "name": "family argument among mixed rows",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box 'e 'a { value: () -> ['e, 'f, ask 'a] 'a }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "wildcard family argument",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask _] int }\nsay 1",
+    "stdout": "1\n",
+    "types": []
   }
 ]

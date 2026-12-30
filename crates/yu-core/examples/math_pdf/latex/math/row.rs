@@ -343,16 +343,25 @@ pub(super) fn plain_fences(base: Element<'_>) -> bool {
 // belongs to neither pair. Treating the outermost bars as a single fence
 // would stretch them and prevent TeX from breaking at the relation.
 fn separate_bars(items: &[Element<'_>], bar: &str) -> Option<Vec<(usize, usize)>> {
+    // In a flat row the script belongs to the closing bar, as in
+    // ‖S‖_p = √p ‖T‖. Look through that script only, never into a
+    // grouped expression or its index. Keep the whole node for output.
     let mut bars = items.iter().enumerate().filter_map(|(i, &item)| {
-        (fence(item) == bar && !item.has_attribute("stretchy")).then_some(i)
+        let scripted = matches!(item.tag_name().name(), "msub" | "msup" | "msubsup");
+        let base = if scripted {
+            item.first_element_child()?
+        } else {
+            item
+        };
+        (fence(base) == bar && !base.has_attribute("stretchy")).then_some((i, scripted))
     });
-    if bars.next()? != 0 {
+    if bars.next()? != (0, false) {
         return None;
     }
     let mut start = 0;
     let mut parts = Vec::new();
     loop {
-        let end = bars.next()?;
+        let (end, _) = bars.next()?;
         if end <= start + 1 {
             return None;
         }
@@ -363,7 +372,9 @@ fn separate_bars(items: &[Element<'_>], bar: &str) -> Option<Vec<(usize, usize)>
             parts.push((start, end));
             return Some(parts);
         }
-        let next = bars.next()?;
+        let (next, false) = bars.next()? else {
+            return None;
+        };
         // A bar inside a set or nested absolute value need not close
         // the surrounding pair. Only split at unambiguous separators.
         if next > end + 1

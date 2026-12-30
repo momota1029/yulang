@@ -1,6 +1,7 @@
 #![cfg(feature = "syntax")]
 //! §§4.6, 5.5. Written field callback rows resolve family names at the
-//! declaration even when the structure is unused.
+//! declaration even when the structure is unused. Their argument counts
+//! must agree with the family declaration.
 use serde::Deserialize;
 use std::{fs, process::Command};
 use yu_core::effect::nominal::syntax::{Cause, Prelude, script::cps::Error};
@@ -35,7 +36,10 @@ fn field_effect_names_resolve_before_checking_or_executing_the_body() {
                 .expect(&case.name);
             assert_eq!(
                 issue.cause,
-                Cause::Unknown(case.cause.clone().unwrap()),
+                case.cause
+                    .clone()
+                    .map(Cause::Unknown)
+                    .unwrap_or(Cause::Unsupported(yu_syntax::SyntaxKind::TypeExpression)),
                 "{}",
                 case.name
             );

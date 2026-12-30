@@ -1,4 +1,4 @@
-# 構造体の関数 field に書かれた effect の名前
+# 構造体の関数 field に書かれた effect の名前と引数数
 
 構造体を使わなくても、field の型は宣言位置で名前を解決する（仕様 §4.6, §5.5）。
 例えば次の宣言は、後の式を実行する前に `Unknown("missing")` となる。
@@ -21,10 +21,11 @@ say 1
 上では `'e` は構造体の引数、`'f` は field 内の局所量化変数、`ask` は
 宣言済みの family である。いずれの変数も family 名として探さない。
 glob、修飾名、宣言順、型引数付き family も通常の解釈に従う。
-この検査は family の名前に限る。引数数や種・具体化は別の検査で扱う。
-未使用 field で一引数の family を `[ask]`、零引数の family を
-`[ask 'a]` と書いた場合の引数数の不一致は未対応である。
-これらを正常例とはみなさない。
+通常の family は宣言された引数数と一致しなければならない（仕様 §5.1）。
+未使用 field でも、一引数の family を `[ask]`、零引数の family を
+`[ask int]` と書けば、既存の field 行と同じ `Unsupported(TypeExpression)` となる。
+組込みの具体化済み family は既存の許可行と同様に引数リストの省略を認める。
+個々の引数の種と具体化はその検査に委ね、局所行や型変数はここで具体化しない。
 矢印の戻り以外の計算型の行や、既存のタグ付き callback の捕捉許可に関する検査は変更しない。
 
 ## 確認手順
@@ -35,7 +36,7 @@ node notes/verification/structure-field-effect-names/check-playground.mjs .
 ```
 
 後者は Playground の Wasm がビルドされた checkout を指定する。
-固定した19件の成功・拒否例から通常検査、型表示、CLI 実行、明示 CPS、直接 API、
+固定した成功・拒否例から通常検査、型表示、CLI 実行、明示 CPS、直接 API、
 Playground の結果を検査する。モジュール宣言が明示 CPS の範囲外となる
 既存の制限だけは、その診断と空出力を検査する。
 拒否例では日本語を含む前置きの後の UTF-8 バイト範囲も比較する。

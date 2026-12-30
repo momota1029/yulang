@@ -755,6 +755,19 @@ pub(super) fn reflow<'a>(
             }))
         },
     )?;
+    // \@hangfrom keeps the first line at full measure. Measure the
+    // number and quad after shaping so a wrapped title aligns under
+    // its first word, even for a multi-level or appendix number.
+    let (text_width, hang) = if area.is_none()
+        && let Some(at) = p.heading_label_end()
+        && let Some(end) = shaped.glyphs.boundary(at)
+        && let Ok(prefix) = u32::try_from(shaped.glyphs.position(end))
+        && prefix < text_width
+    {
+        (text_width - prefix, hang + prefix)
+    } else {
+        (text_width, hang)
+    };
     // listings sets its line number in the left margin. Give that
     // measured prefix more room only on the first physical line, and
     // keep it on the sheet even for an unusually narrow margin.

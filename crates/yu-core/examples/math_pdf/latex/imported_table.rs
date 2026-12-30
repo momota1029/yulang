@@ -436,9 +436,10 @@ pub(super) fn render(
         .unwrap();
     }
     if let Some(align) = spec.long {
-        // A native Japanese class already supplies the correct
-        // \bigskipamount, including its stretch and shrink components.
-        if index.metrics.is_none_or(|m| m.native_mag.is_none()) {
+        // Native Japanese classes and ordinary article use the class's
+        // \bigskipamount (12pt plus 4pt minus 4pt for article). It does
+        // not scale with the body font in 11pt and 12pt articles.
+        if index.metrics.is_none_or(|m| m.jsclasses()) {
             let skip = 1.2 * em;
             writeln!(
                 out,
@@ -642,6 +643,10 @@ pub(super) fn render(
             }
         }
         let (after, gap, space_after) = Rule::spacing(after)?;
+        // array applies a positive \\[length] to the row strut, matching
+        // the PDF layout. Without it a final p column can receive the
+        // extra depth on its last line, even for an already tall row.
+        index.table_array |= gap > 0. && columns.iter().any(|c| c.width.is_some());
         out.push_str(terminator);
         if gap != 0. {
             write!(out, "[{:.5}bp]", gap * spec.scale / mag).unwrap();
@@ -939,6 +944,29 @@ mod tests {
         assert!(body.contains(r">{\raggedleft\arraybackslash}p{80.0000bp}"));
         assert_eq!(packages.matches(r"\usepackage{array}").count(), 1);
         assert!(!packages.contains(r"\usepackage{tabularx}"));
+    }
+
+    #[test]
+    fn article_longtable_respects_paragraph_depth_and_class_skips() {
+        let input = concat!(
+            "paper 1 layout\njs-v1 class=article xe=11 em=10.90909 zw=10 leading=13.55 indent=12 ",
+            "left=50 top=60 width=400 height=630\n|595 842\n",
+            "statement-end 1 layout\ntable measured 400 1 10 0 4 4 4 0.4 1 1 grid 22%,70% long-c\n|\n",
+            "statement-end 1 layout\nrow none none:1.76\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|A\nparagraph 1 \n\n|\ntext 1 \n\n|Long text\n",
+            "statement-end 1 layout\nrow none none\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|B\nparagraph 1 \n\n|\ntext 1 \n\n|Next row\n",
+            "statement-end 1 layout\nendtable\n|\n",
+        );
+        let tex = export(input).unwrap();
+        assert!(tex.contains(r"\begin{longtable}[c]"), "{tex}");
+        assert!(tex.contains(r"p{0.7\linewidth}"), "{tex}");
+        assert!(tex.contains(r"\\[4.98"), "{tex}");
+        assert_eq!(tex.matches(r"\usepackage{array}").count(), 1);
+        assert!(!tex.contains(r"\LTpre") && !tex.contains(r"\LTpost"));
+        // A negative amount is separate glue in both versions of tabular.
+        let neg = export(&input.replace("none:1.76", "none:-1.76")).unwrap();
+        assert!(!neg.contains(r"\usepackage{array}"));
     }
 
     #[test]

@@ -1076,7 +1076,7 @@ impl Driver<'_> {
             Some(ty) if let Some((path, _)) = shape.collections.get(ty) => {
                 self.checked_collection(value, path, site)
             }
-            Some(ty) => self.expect(value, ty, site),
+            Some(ty) => self.expect_scoped(value, ty, site, false, Some(shape)),
             None => Ok(value),
         }
     }
@@ -1407,6 +1407,17 @@ impl Driver<'_> {
         site: &Node,
         header: bool,
     ) -> Check<Data> {
+        self.expect_scoped(arg, ty, site, header, None)
+    }
+
+    fn expect_scoped(
+        &mut self,
+        arg: Data,
+        ty: &Node,
+        site: &Node,
+        header: bool,
+        owner: Option<&attached::Shape>,
+    ) -> Check<Data> {
         // §4.2. A hole can also be one component of a tuple annotation.
         if matches!(arg, Data::Never(_)) {
             return Ok(arg);
@@ -1440,7 +1451,7 @@ impl Driver<'_> {
             return Ok(arg);
         }
         if let Data::Choice(i) = arg {
-            return self.each_member(i, site, |d, v| d.expect_in(v, ty, site, header));
+            return self.each_member(i, site, |d, v| d.expect_scoped(v, ty, site, header, owner));
         }
         if !self.casts.is_empty()
             && self.casts.applied(self.boundary(site))
@@ -1466,7 +1477,7 @@ impl Driver<'_> {
         // A grouping does not change the value category. Unwrap before
         // choosing the list, variant or reference checks; tuples keep commas.
         if !bare && let Some(inner) = transparent_type_group(ty, false) {
-            return self.expect_in(arg, &inner, site, header);
+            return self.expect_scoped(arg, &inner, site, header, owner);
         }
         if header && let Some((path, _)) = self.open_collection(ty) {
             return self.checked_collection(arg, &path, site);
@@ -1484,6 +1495,17 @@ impl Driver<'_> {
         }
         if !bare && let Some(tags) = symbols::annotation(ty) {
             return self.expect_symbol(arg, &tags, site);
+        }
+        if let Some(term) = self.mixed_annotation(ty, header || owner.is_some()) {
+            if let Some(owner) = owner
+                && term.args.iter().any(|t| match &t.head {
+                    kinds::Head::Param(name) => owner.slot(name).is_none(),
+                    _ => false,
+                })
+            {
+                return Err(unsupported(ty));
+            }
+            return self.mixed_fields(arg, &term, ty, site);
         }
         if self.attached.kinds.annotation(self, ty) {
             self.check_application(&arg, ty, site, &mut HashMap::new())?;
@@ -1757,6 +1779,57 @@ impl Driver<'_> {
         Ok(Data::Tuple(xs.into()))
     }
 
+    fn mixed_fields(
+        &mut self,
+        arg: Data,
+        term: &kinds::Term,
+        ty: &Node,
+        site: &Node,
+    ) -> Check<Data> {
+        use kinds::{Constructor as C, Head as H};
+        let H::Known(C::Structure(owner)) = term.head else {
+            return Err(unsupported(ty));
+        };
+        let Data::Record(Some(name), mut fields) = arg else {
+            return Err(mismatch(site));
+        };
+        let layout = self
+            .attached
+            .layouts
+            .get(&name)
+            .filter(|l| l.id == owner)
+            .ok_or_else(|| mismatch(site))?
+            .clone();
+        let columns = layout.fields.as_deref().ok_or_else(|| unsupported(ty))?;
+        if let Some(cps) = &mut self.cps {
+            cps.mixed_numbers(ty, columns, &term.args);
+        }
+        for (field, column) in columns {
+            let attached::Column::Parameter(i) = column else {
+                continue;
+            };
+            let fixed = &term.args[*i];
+            let H::Known(target) = fixed.head else {
+                continue;
+            };
+            let v = fields.get(field).ok_or_else(|| mismatch(site))?;
+            if matches!(v, Data::Never(_)) {
+                continue;
+            }
+            match target {
+                C::Scalar(_) | C::Structure(_) if fixed.args.is_empty() => {
+                    let target = target.name(self);
+                    if v.nominal() != Some(&target) {
+                        let converted = self.convert_named(v.clone(), &target, true, site)?;
+                        Rc::make_mut(&mut fields).insert(field.clone(), converted);
+                    }
+                }
+                _ => self.check_term(v, ty, site, &mut HashMap::new(), fixed)?,
+            }
+        }
+        Ok(Data::Record(Some(name), fields))
+    }
+
     // Only represented arguments need a runtime conversion. Column
     // indices can repeat and need not follow the order of the fields.
     fn closed_structure(
@@ -1865,6 +1938,9 @@ impl Driver<'_> {
         }
         if let Some((_, base)) = self.reference_result_annotation(ty) {
             return self.expect_reference(arg, ty, base, site);
+        }
+        if let Some(term) = self.mixed_annotation(ty, header) {
+            return self.mixed_fields(arg, &term, ty, site);
         }
         if let Some(closed) = self.closed_structure_annotation(ty) {
             if !header

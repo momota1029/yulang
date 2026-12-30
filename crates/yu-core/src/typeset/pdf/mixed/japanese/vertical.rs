@@ -117,13 +117,21 @@ impl PageStyle {
             }
     }
 
-    // \@maketitle measures each em between its groups in normalsize.
+    // \@maketitle and the quotation margins use normalsize em lengths.
     // CM and LM's 12pt TFM has a narrower quad than the OpenType face.
-    fn title_quad(&self) -> f32 {
+    pub(super) fn article_quad(&self) -> f32 {
         if self.xe == 12 && self.article_font.is_some() {
             self.em * 0.9791565
         } else {
             self.em
+        }
+    }
+
+    pub(super) fn article_center_skip(&self) -> f32 {
+        PT * match self.xe {
+            11 => 12.,
+            12 => 13.,
+            _ => 10.,
         }
     }
 
@@ -419,7 +427,7 @@ impl PageStyle {
                         - self.leading
                 }
             }
-            Section if self.columns => self.top_skip + 0.6 * self.cv,
+            Section if self.columns && self.xe == 0 => self.top_skip + 0.6 * self.cv,
             Subsection | SmallSection if self.columns => self.top_skip,
             Section | Subsection | SmallSection
                 if self.xe == 0 && (!self.custom || r.paragraph == 0 || p.composition.new_page) =>
@@ -437,7 +445,10 @@ impl PageStyle {
                 self.top_skip + self.cv * 0.5 + p.composition.parskip + self.runin_parskip(p)
             }
             Title if self.xe > 0 => {
-                self.top_skip + 2. * self.title_quad() + self.article_pitch(Title)
+                // \twocolumn[\@maketitle] starts inside a vbox. Only
+                // the main vertical list inserts topskip before \null.
+                let top = if self.columns { 0. } else { self.top_skip };
+                top + 2. * self.article_quad() + self.article_pitch(Title)
             }
             Title if self.columns => 4.5 * em,
             Title => self.top_skip + 4.5 * em,
@@ -1018,16 +1029,11 @@ impl PageStyle {
                     let ex = self.article_ex();
                     let par = parskip;
                     let front = matches!(before, Title | Subtitle | Author | Date);
-                    let quad = self.title_quad();
+                    let quad = self.article_quad();
                     // The center around the title contributes a normal
                     // \topsep + \partopsep. An empty author tabular still
                     // has a baseline. A missing date contributes no line.
-                    let center = PT
-                        * match self.xe {
-                            11 => 12.,
-                            12 => 13.,
-                            _ => 10.,
-                        };
+                    let center = self.article_center_skip();
                     let author = if matches!(before, Title | Subtitle) {
                         1.5 * quad + self.article_pitch(Author) + par
                     } else {
@@ -1042,8 +1048,20 @@ impl PageStyle {
                             12 => 12.,
                             _ => 6.,
                         };
+                    // After \maketitle, \addvspace normally takes the
+                    // larger skip. An intervening \vspace ends in zero
+                    // glue, so both skips survive. Its own amount is
+                    // added once below with the other explicit gaps.
+                    let after_title = |next: f32| {
+                        let tail = 1.5 * quad;
+                        if p.composition.gap != 0 && !self.columns {
+                            tail + next
+                        } else {
+                            tail.max(next)
+                        }
+                    };
                     if front && role == SummaryTitle {
-                        v = author + center + (1.5 * quad).max(center + par);
+                        v = author + center + after_title(center + par);
                     } else if front && role == Body {
                         v = author + center + 1.5 * quad + par;
                     } else if before == SummaryTitle && role == Summary {
@@ -1082,7 +1100,7 @@ impl PageStyle {
                         let head = if role == Section { 3.5 * ex } else { 3.25 * ex };
                         v = par
                             + if front {
-                                author + center + head.max(1.5 * quad)
+                                author + center + after_title(head)
                             } else {
                                 head
                             };

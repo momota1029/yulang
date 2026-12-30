@@ -59,7 +59,7 @@ impl Header {
             }
             let term = Term::read(d, ty).ok()?;
             represented_sequence |= d.closed_sequence_structure(ty);
-            if d.attached.kinds.annotation(d, ty) {
+            if d.attached.kinds.constructor_header(d, ty) {
                 selected = true;
                 higher |= term.higher_order(d);
             }
@@ -402,8 +402,9 @@ impl Graph {
         d: &Driver<'_>,
         id: Id,
         term: &Term,
+        vars: &mut HashMap<String, Id>,
     ) -> Option<()> {
-        let target = self.annotated_term(d, term)?;
+        let target = self.annotated_component(d, term, vars)?;
         let (head, item) = self.variants.get(&target)?.clone();
         self.annotate_variant(id, head, item);
         Some(())

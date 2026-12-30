@@ -236,6 +236,42 @@ fn separate_absolute_values_and_ordinary_accents_can_break_at_relations() {
 }
 
 #[test]
+fn a_script_on_an_ordinary_bar_ends_that_norm_before_the_next_one() {
+    for (tag, scripts, suffix) in [
+        ("msub", "<mi>p</mi>", "_{p}"),
+        ("msup", "<mn>2</mn>", "^{2}"),
+        ("msubsup", "<mi>i</mi><mn>2</mn>", "_{i}^{2}"),
+    ] {
+        let row = format!(
+            "<mo>‖</mo><mi>S</mi><{tag}><mo>‖</mo>{scripts}</{tag}>\
+             <mo>=</mo><msqrt><mi>p</mi></msqrt><mo>‖</mo><mi>T</mi><mo>‖</mo>"
+        );
+        assert_eq!(
+            formula(&row).unwrap(),
+            format!(r"\Vert S \Vert{suffix} = \sqrt{{p}} \lVert T\rVert")
+        );
+        assert_eq!(
+            formula(&row.replace('‖', "|")).unwrap(),
+            format!(r"| S |{suffix} = \sqrt{{p}} \lvert T\rvert")
+        );
+    }
+    let before = "<mo>‖</mo><mi>A</mi><mo>‖</mo><mo>+</mo>";
+    let mid = "<mo>‖</mo><mi>B</mi><msub><mo>‖</mo><mi>i</mi></msub><mo>≤</mo>";
+    let after = "<mo>‖</mo><mfrac><mi>x</mi><mi>y</mi></mfrac><mo>‖</mo>";
+    assert_eq!(
+        formula(&format!("{before}{mid}{after}")).unwrap(),
+        r"\lVert A\rVert + \Vert B \Vert_{i} \leq \left\Vert \frac{x}{y} \right\Vert"
+    );
+    // A deliberate outer pair still encloses its entire argument.
+    let outer = "<mo stretchy='true'>‖</mo><mi>S</mi><msup><mo>‖</mo><mn>2</mn></msup>\
+                 <mo>=</mo><mo>‖</mo><mi>T</mi><mo stretchy='true'>‖</mo>";
+    assert_eq!(
+        formula(outer).unwrap(),
+        r"\left\Vert S \Vert^{2} = \Vert T \right\Vert"
+    );
+}
+
+#[test]
 fn scripts_attach_to_ordinary_delimiters_without_reboxing_the_content() {
     let inner = "<msub><mi>T</mi><mi>i</mi></msub><mi>f</mi>";
     let render = |base: &str| {

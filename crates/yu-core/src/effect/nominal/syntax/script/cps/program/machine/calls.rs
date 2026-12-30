@@ -551,13 +551,13 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 && mode.edge == Edge::Ordinary
                 && caller != Some(id)
                 && let Some(Instr::Case(Src::Local(i), ..)) = self.p.code.get(self.pc)
-                && let Some(answer) = self.walk(id, *i)
+                && let Some(outcome) = self.walk(id, *i)
             {
                 #[cfg(test)]
                 {
                     self.report.walks += 1;
                 }
-                return self.returned(answer);
+                return outcome;
             }
             self.direct()?;
         }

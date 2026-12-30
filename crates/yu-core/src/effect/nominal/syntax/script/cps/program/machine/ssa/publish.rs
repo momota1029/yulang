@@ -82,7 +82,7 @@ impl<const T: bool> Machine<'_, T> {
                     Answer::Unit => V::Unit,
                     Answer::Scalar(kind) => kind.unpack(value).expand(),
                 };
-                match self.ssa_stop(h.key, resumed, total, answer) {
+                match self.ssa_stop(h.key, resumed, total, answer, |_| {}) {
                     Ok(true) => (),
                     Ok(false) => return None,
                     Err(err) => return Some(Err(err)),

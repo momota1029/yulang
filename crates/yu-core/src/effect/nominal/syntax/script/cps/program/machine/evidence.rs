@@ -166,12 +166,34 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         visible.select()
     }
 
-    fn unrestricted(&self, key: usize) -> bool {
+    pub(super) fn unrestricted(&self, key: usize) -> bool {
         self.crossings == self.allowed[self.p.parents[key] as usize]
     }
 
     fn nearest(&self, key: usize) -> Option<usize> {
         self.columns[key].last().map(|&rank| self.positions[rank])
+    }
+
+    // A handler that does not bind a continuation cannot inspect the
+    // omitted suffix. The actual cut and arm still run in the VM.
+    pub(super) fn abortive_table(&self, key: usize) -> Option<usize> {
+        let i = self.nearest(key)?;
+        if !self.unrestricted(key) && self.restricted(key, i) != Some(i) {
+            return None;
+        }
+        let Mark::Handler { table, .. } = self.marks[i] else {
+            return None;
+        };
+        let arm = self.p.handlers[table]
+            .arms
+            .iter()
+            .find(|a| a.operation == key)?;
+        (!arm.keep
+            && matches!(
+                self.p.ports[key].argument,
+                None | Some(Shape::Number(Base::Int))
+            ))
+        .then_some(table)
     }
 
     fn find(&mut self, key: usize) -> Run<usize> {

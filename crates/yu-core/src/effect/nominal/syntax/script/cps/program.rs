@@ -31,6 +31,8 @@ mod value;
 pub(super) struct Program {
     #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     ssa: machine::PlanCache,
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
+    walks: machine::WalkCache,
     code: Vec<Instr>,
     #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     rules: Vec<Arc<crate::recursive::branch::recognizer::Rule>>,
@@ -144,6 +146,21 @@ impl super::Program {
     }
 }
 
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+#[derive(Clone, Copy, Default, Debug)]
+pub struct WalkNative {
+    /// Completed portable walk instructions in this invocation.
+    pub interpreted: usize,
+    pub builds: usize,
+    pub build_nanos: u128,
+    pub code_bytes: usize,
+    pub calls: usize,
+    pub steps: usize,
+    pub resumed: usize,
+    pub cuts: usize,
+    pub misses: usize,
+}
+
 #[derive(Default, Debug)]
 pub struct Report {
     pub ssa_steps: usize,
@@ -162,10 +179,20 @@ pub struct Report {
     /// Requests that returned from the handler instead of resuming.
     pub ssa_stops: usize,
     pub ssa_rollbacks: usize,
+    /// Recursive walk kernels. A miss here can still finish in the portable walk.
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    pub walk_native: WalkNative,
+
     #[cfg(test)]
     ordered_folds: usize,
     #[cfg(test)]
     walks: usize,
+    #[cfg(test)]
+    walk_hits: usize,
+    #[cfg(test)]
+    walk_sends: usize,
+    #[cfg(test)]
+    walk_cuts: usize,
     #[cfg(test)]
     wide_folds: usize,
     #[cfg(test)]

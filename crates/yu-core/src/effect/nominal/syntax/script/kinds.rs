@@ -562,6 +562,18 @@ pub(super) fn install<I: Iterator<Item = Node>>(
         })
         .collect();
     d.attached.kinds.descriptions = descriptions(d)?;
+    // A first-order alias in a field brings the declaration into kind
+    // checking. Once expanded it may require no constructor slots at
+    // all. Its parent then uses ordinary signature generalization.
+    let registry = &mut d.attached.kinds;
+    registry.higher.retain(|head, flags| {
+        !matches!(head, Constructor::Structure(_))
+            || flags.contains(&true)
+            || registry
+                .descriptions
+                .as_ref()
+                .is_some_and(|m| m.contains_key(head))
+    });
     Ok(())
 }
 

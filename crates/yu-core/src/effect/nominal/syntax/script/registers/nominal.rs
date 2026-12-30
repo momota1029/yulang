@@ -53,6 +53,14 @@ impl Driver<'_> {
                     };
                     Data::Record(Some(a.clone()), fields)
                 }
+                // Rebuilding a nominal value can repeat its arrow check.
+                // Keep the seed callback static on the guarded first step
+                // just as on subsequent writes to the fold accumulator.
+                (Data::Callback(a), Data::Callback(b))
+                    if Rc::ptr_eq(a, b) || a.same_join_field(b) =>
+                {
+                    y.clone()
+                }
                 _ => self.merge(branch, x.clone(), y.clone(), site)?,
             };
             frame.out.insert(name.clone(), value);

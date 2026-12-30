@@ -86,6 +86,7 @@ pub(in super::super) struct Facts {
     pub(super) rules: FxHashMap<Node, Option<Arc<Rule>>>,
     pub(super) scalar_bindings: FxHashMap<Node, super::super::formals::ScalarBinding>,
     pub(super) representations: FxHashMap<Node, Option<Shape>>,
+    pub(super) mixed_numbers: FxHashMap<Node, Shape>,
     pub(super) erased: FxHashMap<Node, u64>,
     pub(super) calls: FxHashMap<Node, Insertion>,
     pub(super) buffered: FxHashMap<Node, bool>,
@@ -230,6 +231,43 @@ impl Capture {
             capture.local_reads = Some(Default::default());
         }
         capture
+    }
+
+    // The spelling at the annotation can be an alias with a different
+    // arity or slot order. Only fixed numeric arguments are independent
+    // of the current instantiation.
+    pub(in super::super) fn mixed_numbers(
+        &mut self,
+        ty: &Node,
+        fields: &[(String, super::super::attached::Column)],
+        args: &[super::super::kinds::Term],
+    ) {
+        use super::super::{
+            attached::Column,
+            kinds::{Constructor, Head},
+        };
+        let number = |col: &Column| {
+            let Column::Parameter(slot) = col else {
+                return None;
+            };
+            match args[*slot].head {
+                Head::Known(Constructor::Scalar(base @ (Base::Rat | Base::Float))) => {
+                    Some(Shape::Number(base))
+                }
+                _ => None,
+            }
+        };
+        if !self.facts.mixed_numbers.contains_key(ty)
+            && fields.iter().any(|(_, col)| number(col).is_some())
+        {
+            let shapes = fields
+                .iter()
+                .map(|(_, col)| number(col))
+                .collect::<Vec<_>>();
+            self.facts
+                .mixed_numbers
+                .insert(ty.clone(), Shape::Structure(shapes.into()));
+        }
     }
 
     // A formula can be instantiated repeatedly. Share the ordered holes
