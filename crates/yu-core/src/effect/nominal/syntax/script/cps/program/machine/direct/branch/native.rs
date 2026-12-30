@@ -287,6 +287,7 @@ fn shift(p: &Program, id: u32, pc: usize, slot: u32) -> Option<(i64, Edge)> {
     }
 }
 
+mod folds;
 mod power;
 mod term;
 
