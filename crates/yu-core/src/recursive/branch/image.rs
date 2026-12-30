@@ -290,6 +290,45 @@ impl Image {
                 input: Base::Bool,
             });
         }
+        if let Some(mut check) = self.scalar_initializers() {
+            self.verify_bodies(&mut check, self.public())?;
+        } else {
+            self.verify_all()?;
+        }
+        Ok(Executable(self))
+    }
+
+    // A private scalar with no calls cannot extend the public worklist.
+    // Scan it with exactly the prefix available at its initialization
+    // and publish its declared mask only after validating the result.
+    // On any miss, verify_all restores the original diagnostic order.
+    fn scalar_initializers(&self) -> Option<Check> {
+        if self.initializers == 0 || self.initializers >= self.bodies.len() {
+            return None;
+        }
+        let mut check = Check::default();
+        check.globals.reserve(self.initializers);
+        for body in self.bodies.iter().skip(self.public()) {
+            let Entries::Scalar(Some(e)) = &body.entries else {
+                return None;
+            };
+            if !e.calls.is_empty()
+                || !e.valid(&self.layouts)
+                || !available(&body.code, check.globals.len())
+            {
+                return None;
+            }
+            let out = check.scan::<true>(&self.layouts, &body.code, Base::Bool, |_, _| None)?;
+            let mask = e.mask();
+            if !out.subset(&mask) {
+                return None;
+            }
+            check.globals.push(mask);
+        }
+        Some(check)
+    }
+
+    fn verify_all(&self) -> Result<(), LinkError> {
         self.ordered()?;
         let mut check = Check::default();
         check.globals.reserve(self.initializers);
@@ -301,7 +340,11 @@ impl Image {
                     .mask(),
             );
         }
-        for (function, body) in self.bodies.iter().enumerate() {
+        self.verify_bodies(&mut check, self.bodies.len())
+    }
+
+    fn verify_bodies(&self, check: &mut Check, end: usize) -> Result<(), LinkError> {
+        for (function, body) in self.bodies.iter().take(end).enumerate() {
             for (index, e) in body.entries.indexed() {
                 let input = KINDS[index];
                 let mut used = 0;
@@ -320,7 +363,7 @@ impl Image {
                 }
             }
         }
-        Ok(Executable(self))
+        Ok(())
     }
 
     fn result(&self, op: usize, arg: Union) -> Option<Mask> {
@@ -345,6 +388,97 @@ impl Image {
 #[cfg(test)]
 mod readiness {
     use super::*;
+
+    #[test]
+    fn incremental_checks_keep_the_public_error_and_readiness_order() {
+        use super::super::{ListSpan, Value};
+        use Instruction::{Capture, CapturedIndex, Invoke, Load, Push, Return};
+        let integer = Union::atom(Base::Int);
+        let body = |result, code| Body {
+            entries: Entries::scalar(result),
+            code,
+        };
+        let number = || Push(Value::Num(1.into()));
+        let mut accepted = 0;
+        let mut rejected = 0;
+        for initial in [integer, Union::NEVER, Union::ALL] {
+            for last in [integer, Union::atom(Base::Bool), Union::ALL] {
+                for read in [0, 1, 2, usize::MAX] {
+                    for count in [0, 1, 2, usize::MAX] {
+                        for public in [0, 1, 2] {
+                            for code in [
+                                vec![Capture(read), Return],
+                                vec![
+                                    number(),
+                                    CapturedIndex(ListSpan { start: read, count }),
+                                    Return,
+                                ],
+                                vec![Load(read), Return],
+                                vec![number(), Invoke(read), Return],
+                                vec![Return, Capture(read)],
+                                vec![],
+                            ] {
+                                let image = Image {
+                                    layouts: Layouts::new(),
+                                    initializers: 2,
+                                    bodies: vec![
+                                        body(integer, vec![Capture(public), Return]),
+                                        body(initial, vec![number(), Return]),
+                                        body(last, code),
+                                    ]
+                                    .into(),
+                                };
+                                let expected = image.verify_all();
+                                if expected.is_ok() {
+                                    assert!(image.scalar_initializers().is_some());
+                                    accepted += 1;
+                                } else {
+                                    rejected += 1;
+                                }
+                                assert_eq!(image.link().map(|_| ()), expected);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(accepted > 0 && rejected > 0);
+    }
+
+    #[test]
+    fn calls_inside_the_private_suffix_still_visit_public_dependencies() {
+        use Instruction::{Capture, Invoke, Return};
+        // The public body reads the last initializer, so it cannot
+        // be reached from the first one, even via a valid call operand.
+        let entries = Entries::boolean(Some(Entry {
+            returns: Union::ALL,
+            nominal: None,
+            calls: vec![Base::Bool as usize],
+        }));
+        let image = Image {
+            layouts: Layouts::new(),
+            initializers: 1,
+            bodies: vec![
+                Body {
+                    code: vec![Capture(0), Return],
+                    entries: Entries::scalar(Union::ALL),
+                },
+                Body {
+                    code: vec![Invoke(0), Return],
+                    entries,
+                },
+            ]
+            .into(),
+        };
+        assert!(image.scalar_initializers().is_none());
+        assert_eq!(
+            image.link().unwrap_err(),
+            LinkError {
+                function: 0,
+                input: Base::Bool
+            }
+        );
+    }
 
     #[test]
     fn public_worklist_visits_the_same_bodies_and_finds_the_same_first_failure() {
