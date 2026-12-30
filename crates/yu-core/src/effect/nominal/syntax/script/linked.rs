@@ -415,6 +415,13 @@ impl<'link> Driver<'link> {
         kinds::check_application(self, ty)
     }
 
+    // Generic declarations already own their parameter kinds. Reuse the
+    // written-name walk at the field's original lexical site, but leave
+    // kind and arity diagnostics to the declaration's existing checker.
+    pub(super) fn check_parameterized_field_names(&self, ty: &Node) -> Check<()> {
+        self.walk_ordinary_signature_name(ty, &mut None, true, true, false)
+    }
+
     // Check the written names across an entire payload before issuing a
     // new arity diagnostic. Keep the first arity site, but preserve an
     // existing name-resolution error even in a later product component.

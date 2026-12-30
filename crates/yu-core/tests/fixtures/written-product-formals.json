@@ -1,0 +1,46 @@
+[
+  [
+    "pub f((0,x):(int,int))=x\nsay 2",
+    "0"
+  ],
+  [
+    "pub f((0,x):(int,int))=x\nsay f((0,2))",
+    "0"
+  ],
+  [
+    "pub f((0:int,x:int))=x\nsay 2",
+    "0"
+  ],
+  [
+    "pub f((0:int,x:int))=x\nsay f((0,2))",
+    "0"
+  ],
+  [
+    "pub f((true,x):(bool,int))=x\nsay 2",
+    "true"
+  ],
+  [
+    "pub f(((0,x),y):((int,int),int))=x+y\nsay 2",
+    "0"
+  ],
+  [
+    "pub f((0,x):(int,()))=7\nsay 2",
+    "0"
+  ],
+  [
+    "pub f((1..,x):(int,int))=7\nsay 2",
+    "1.."
+  ],
+  [
+    "pub f((\"x\",y):(str,int))=7\nsay 2",
+    "\"x\""
+  ],
+  [
+    "type number=int\npub f((0,x):(number,int))=x\nsay 2",
+    "0"
+  ],
+  [
+    "pub f = \\((0,x):(int,int)) -> x\nsay 2",
+    "0"
+  ]
+]

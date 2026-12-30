@@ -752,18 +752,21 @@ impl Driver<'_> {
         Ok(repr)
     }
 
-    // §§4.4, 4.6. A structure without declaration parameters has
-    // written field types regardless of whether its constructor is used.
-    // Reuse ordinary signature name checking at the original field site,
-    // including arrows whose quantified variables remain field-local.
+    // §§4.4, 4.6. Written field types must resolve even if their
+    // constructor is unused. For a parameterized structure, keep the
+    // installed declaration kinds instead of reopening each field as
+    // an independent signature with fresh variables.
     pub(super) fn check_structure_field_names(&self, node: &Node, name: &str) -> Check<()> {
         let shape = self.shapes.get(name).ok_or_else(|| unsupported(node))?;
-        if shape.variables().next().is_none() {
-            for (_, ty) in &shape.ordered {
-                if let Some(ty) = ty {
+        let parameterized = shape.variables().next().is_some();
+        for (_, ty) in &shape.ordered {
+            if let Some(ty) = ty {
+                let checked = if parameterized {
+                    self.check_parameterized_field_names(ty)
+                } else {
                     self.check_ordinary_signature_name(ty)
-                        .map_err(|e| self.locate(ty, e))?;
-                }
+                };
+                checked.map_err(|e| self.locate(ty, e))?;
             }
         }
         Ok(())

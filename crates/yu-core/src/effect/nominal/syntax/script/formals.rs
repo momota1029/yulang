@@ -152,6 +152,105 @@ impl Driver<'_> {
         }
     }
 
+    fn refutable_scalar_head(&self, head: &Node, ty: &Node) -> bool {
+        let types = self.types_at(ty);
+        // The tests below cover neither all values of a scalar
+        // nor the sole inhabitant of unit. The unit pattern itself
+        // is not among them.
+        match head.kind() {
+            K::IntegerPattern => true,
+            K::RangePattern => matches!(
+                Atom::read(types, head),
+                Ok(Atom::Int { lo: Some(_), .. } | Atom::Int { hi: Some(_), .. })
+            ),
+            K::StringLiteral => super::super::plain_string(head).is_ok(),
+            K::IdentifierPattern => plain_identifier(head).is_some_and(|word| {
+                if matches!(word, "true" | "false") {
+                    !types.opens_constructor(word) && !self.lib.exports.opens_constructor(word)
+                } else {
+                    // §3b.2: a visible nullary constructor tests
+                    // a nominal value; a name with a payload can
+                    // still be bound when written without one.
+                    let scope = self.types_at(head);
+                    matches!(scope.resolve(head, None), Ok(Some(key)) if !scope.unary(key))
+                }
+            }),
+            _ => false,
+        }
+    }
+
+    // A product is inhabited only when every component is. Establish
+    // that evidence from an explicit positional type or from complete
+    // component annotations, without guessing an inferred sibling.
+    // Skip alternatives, records, nominal domains and overlapping
+    // annotations: their evidence belongs to ordinary pattern typing.
+    fn written_product_refutation(&self, formal: &Node) -> Option<Node> {
+        let shape = bindings::BindingShape::read_parameter(formal).ok()?;
+        if shape.head.kind() != K::ParenthesizedPattern || !product::comma(&shape.head) {
+            return None;
+        }
+        let mut pending = vec![(shape, None)];
+        let mut refutation = None;
+        while let Some((shape, inherited)) = pending.pop() {
+            if shape.annotation.is_some() && inherited.is_some() {
+                return None;
+            }
+            let ty = shape.annotation.or(inherited);
+            let head = shape.head;
+            if head.kind() == K::ParenthesizedPattern && product::comma(&head) {
+                let fields: Vec<_> = head.children().collect();
+                if fields.is_empty() || fields.iter().any(|p| p.kind() != K::Pattern) {
+                    return None;
+                }
+                let types = match ty {
+                    Some(ty) => {
+                        let ty = super::super::aliases::ungroup_source(ty);
+                        if tokens(&ty).next().is_some() {
+                            return None;
+                        }
+                        let group = one(&ty, K::ParenthesizedTypeGroup).ok()?;
+                        if !product::comma(&group) {
+                            return None;
+                        }
+                        let types: Vec<_> = group.children().collect();
+                        if types.len() != fields.len()
+                            || types.iter().any(|t| t.kind() != K::TypeExpression)
+                        {
+                            return None;
+                        }
+                        types.into_iter().map(Some).collect()
+                    }
+                    None => vec![None; fields.len()],
+                };
+                // Reverse the stack so the reported leaf is the first
+                // refutable one in source order, after every sibling
+                // has supplied an inhabited-domain witness.
+                for (field, ty) in fields.into_iter().zip(types).rev() {
+                    pending.push((bindings::BindingShape::read_parameter(&field).ok()?, ty));
+                }
+            } else {
+                let (ty, _) = self.written_formal_domain(ty?)?;
+                if !matches!(
+                    head.kind(),
+                    K::IntegerPattern
+                        | K::RangePattern
+                        | K::StringLiteral
+                        | K::IdentifierPattern
+                        | K::ParenthesizedPattern
+                ) {
+                    return None;
+                }
+                if head.kind() == K::ParenthesizedPattern && head.first_child().is_some() {
+                    return None;
+                }
+                if refutation.is_none() && self.refutable_scalar_head(&head, &ty) {
+                    refutation = Some(head);
+                }
+            }
+        }
+        refutation
+    }
+
     // §3b.4–§3b.7. Validate an annotated scalar disjunction before
     // specializing a body. Fresh.IntegerCoverage.exact_coverage gives
     // the integer sweep's completeness; Boolean coverage is both bits.
@@ -261,6 +360,7 @@ impl Driver<'_> {
     }
 
     pub(super) fn check_binding_patterns(&mut self, item: &Node) -> Check<()> {
+        let mut checked_products = std::collections::HashSet::new();
         super::super::surface::visit_selected(
             item,
             |kind, _| {
@@ -285,6 +385,15 @@ impl Driver<'_> {
                     }
                     return Ok(());
                 };
+                if (!whole
+                    || formal
+                        .first_child()
+                        .is_some_and(|head| head.kind() == K::ParenthesizedPattern))
+                    && checked_products.insert(formal.clone())
+                    && let Some(head) = self.written_product_refutation(&formal)
+                {
+                    return Err(self.locate(&head, error(&head, Cause::RefutableParameter)));
+                }
                 let pat = if whole { &formal } else { &local };
                 let Ok(bindings::BindingShape {
                     head,
@@ -315,31 +424,7 @@ impl Driver<'_> {
                 let Some((ty, _)) = self.written_formal_domain(ty) else {
                     return Ok(());
                 };
-                let types = self.types_at(&ty);
-                // The tests below cover neither all values of a scalar
-                // nor the sole inhabitant of unit. The unit pattern itself
-                // is not among them.
-                let refutable = match head.kind() {
-                    K::IntegerPattern => true,
-                    K::RangePattern => matches!(
-                        Atom::read(types, &head),
-                        Ok(Atom::Int { lo: Some(_), .. } | Atom::Int { hi: Some(_), .. })
-                    ),
-                    K::StringLiteral => super::super::plain_string(&head).is_ok(),
-                    K::IdentifierPattern => plain_identifier(&head).is_some_and(|word| {
-                        if matches!(word, "true" | "false") {
-                            !types.opens_constructor(word)
-                                && !self.lib.exports.opens_constructor(word)
-                        } else {
-                            // §3b.2: a visible nullary constructor tests
-                            // a nominal value; a name with a payload can
-                            // still be bound when written without one.
-                            let scope = self.types_at(&head);
-                            matches!(scope.resolve(&head, None), Ok(Some(key)) if !scope.unary(key))
-                        }
-                    }),
-                    _ => false,
-                };
+                let refutable = self.refutable_scalar_head(&head, &ty);
                 if refutable {
                     return Err(self.locate(&head, error(&head, Cause::RefutableParameter)));
                 }
