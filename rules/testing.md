@@ -71,6 +71,15 @@ Do not run an unscoped or potentially heavy suite until its current resource beh
 
 Performance experiments and repeated timing runs follow `rules/performance.md`; test thoroughness alone does not authorize unbounded repetition.
 
+## Comparison cleanup
+
+- Check free space before a comparison. Give the task its own scratch directory and `CARGO_TARGET_DIR`. Reuse build outputs across compatible runs. Keep separate builds only while isolation or a cold build is needed.
+- After each comparison, save the revisions, commands, measurements, and logs needed to reproduce or diagnose it. Once the relevant processes have exited, remove disposable targets, incremental caches, copied dependencies, test binaries, and temporary source copies.
+- Clean up on failure, interruption, and handoff too. In scripts, register cleanup for disposable outputs before starting the test.
+- Delete only paths created for this task that are safe to discard. Protect shared caches, other tasks' files, uncommitted work, and requested deliverables. Never clear `~/.cache` or a shared `target` wholesale.
+- For a temporary Git worktree, check for modified, untracked, or valuable ignored files, commits that would be lost, and other users of the tree. Once clear, use `git worktree remove` without force.
+- Recheck scratch paths and free space before finishing. Report the path, size, and reason for any temporary output left behind.
+
 ## Completion evidence
 
 Report exact commands and results. Do not treat a historical test count as a permanent expected count. A green build verifies only what it ran; explain omitted suites and remaining risk. Also report when a broad suite was deliberately deferred to the phase/final boundary.
