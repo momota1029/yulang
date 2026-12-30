@@ -129,6 +129,15 @@ import Lean
 #print axioms Yulang.SequenceBounds.pair_triple
 #print axioms Yulang.SequenceBounds.different_fields
 #print axioms Yulang.SequenceBounds.fixed_bases_iff
+#print axioms Yulang.ReferenceCenters.refl
+#print axioms Yulang.ReferenceCenters.trans
+#print axioms Yulang.ReferenceCenters.identity_iff
+#print axioms Yulang.ReferenceCenters.exact_iff
+#print axioms Yulang.ReferenceCenters.alternatives_iff
+#print axioms Yulang.ReferenceCenters.one_way
+#print axioms Yulang.ReferenceCenters.widths
+#print axioms Yulang.ReferenceCenters.nested_iff
+#print axioms Yulang.ReferenceCenters.Replay.check_iff
 #print axioms Yulang.SequenceScheme.transfer
 #print axioms Yulang.SequenceScheme.join_iff
 #print axioms Yulang.SequenceScheme.inline_iff

@@ -2091,6 +2091,7 @@ import Yulang.FiniteBehaviorCheckedRun
 
 import Yulang.ArrayVariance
 import Yulang.SequenceBounds
+import Yulang.ReferenceCenters
 import Yulang.SequenceScheme
 import Yulang.SequencePartial
 import Yulang.SequenceHole
