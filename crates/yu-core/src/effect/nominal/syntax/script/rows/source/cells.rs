@@ -64,6 +64,10 @@ impl Graph {
 
     pub(super) fn reference_parameter(&mut self) -> Id {
         let center = self.port();
+        // ReferenceHeads.at_iff, same_center. If this parameter later
+        // acquires a sequence center, the caller chooses the head for
+        // both reading and writing. Neither length nor a spread pins it.
+        self.open_sequence_head(center);
         let latent = self.row();
         self.reference_shape(center, latent, false)
     }

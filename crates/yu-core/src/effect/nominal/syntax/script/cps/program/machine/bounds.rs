@@ -25,6 +25,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
         let Ok(sequence) = self.read(seq) else { return };
         if let Some((source, len)) = Source::from(&sequence) {
+            if !TRACE
+                && position.checked_add(1) == Some(item)
+                && self
+                    .sent_column(&source, len, item, position, exit)
+                    .is_some()
+            {
+                return;
+            }
             if let Source::Range(start) = source
                 && let Some(span) = Span::new(start, len)
             {

@@ -3,6 +3,7 @@
 use super::*;
 use linear::{Eval, Input, Transfer};
 
+mod send;
 #[cfg(test)]
 mod tests;
 

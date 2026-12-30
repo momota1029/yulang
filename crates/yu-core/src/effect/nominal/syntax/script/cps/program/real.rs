@@ -40,6 +40,7 @@ pub(super) enum Op {
 
 // Saturated integer primitives. Ordinary / may construct a rational.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 pub(super) enum IntegerDivision {
     Quotient,
     Remainder,

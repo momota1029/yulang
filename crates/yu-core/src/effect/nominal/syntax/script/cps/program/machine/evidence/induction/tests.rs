@@ -165,3 +165,25 @@ fn keep_the_outer_grant_and_return_through_the_inner_guards() {
             .unwrap();
     }
 }
+
+#[test]
+fn an_integer_producer_can_feed_a_single_resuming_handler() {
+    let src = r#"act out:
+    our give: int -> ()
+my numbers n =
+    for i in 0..<n: out::give (i*3-10)
+my total(x: [out] _, s:int) = catch x:
+    out::give v, k -> total(k (), std::int::mod (s+v*v) 1000003)
+    _ -> s
+say: total (numbers 512) 7"#;
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    let mut report = Report::default();
+    let result = execute::<false>(&p.0, 1024, &mut report, None).unwrap();
+    let sum = (0..512i64).fold(7, |s, i| (s + (i * 3 - 10).pow(2)) % 1000003);
+    assert_eq!(result, format!("{sum}\n").as_bytes());
+    assert_eq!(p.observe(1024).unwrap().0, result);
+    assert_eq!(report.grouped_steps, 512);
+}

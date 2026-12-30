@@ -391,6 +391,41 @@ fn bounds_errors_abort_at_the_dimension_being_indexed() {
 }
 
 #[test]
+fn a_recursive_reply_outgrows_its_empty_column_seed() {
+    let src = r#"my build i a f=if i==0: a else: f (build (i-1) a f) i
+my rows=build 3 [] (\a v -> a+[(v,v*10)])
+case rows: [x,..] -> x, _ -> rows[2]
+case rows: [_,_,_] -> true, _ -> false
+my opts=build 3 [] (\a v -> a+[just v])
+opts[0]
+opts.map (\x -> x)
+my empty=build 0 [] (\a v -> a+[[v]])
+case empty: [] -> true, _ -> false"#;
+    assert_eq!(
+        run(src),
+        [
+            "(1, 10)",
+            "true",
+            "opt::just 1",
+            "[opt::just 1, opt::just 2, opt::just 3]",
+            "true"
+        ]
+    );
+}
+
+#[test]
+fn matching_a_tree_fold_reads_the_returned_rows() {
+    let src = r#"use std::data::map::*
+my lt x y=x<y
+my m=from_list lt [(3,30),(1,10),(2,20)]
+my rows=fold m [] (\acc p -> acc+[{x:p.0, y:p.1}])
+case rows: [x,..] -> x, _ -> rows[2]
+my chunks=fold m [] (\acc p -> acc+[[p.0]])
+case chunks: [x,..] -> x, _ -> chunks[2]"#;
+    assert_eq!(run(src), ["{x: 1, y: 10}", "[1]"]);
+}
+
+#[test]
 fn folds_choose_nested_columns_before_snapshotting_the_empty_seed() {
     let src = r#"my append acc i = acc+[[[i],[],[i+1]]]
 my empty = []

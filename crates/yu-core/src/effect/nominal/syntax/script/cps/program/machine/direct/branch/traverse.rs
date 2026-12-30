@@ -4,6 +4,9 @@
 use super::*;
 use batch::Source;
 
+mod caught;
+mod fixed;
+
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 mod tail;
 
@@ -66,6 +69,7 @@ fn strict(f: &Function) -> bool {
 }
 
 struct Fold {
+    operands: Option<(Args, u32)>,
     index: Option<Src>,
     callee: u32,
     edge: Edge,
@@ -94,21 +98,47 @@ impl Fold {
         else {
             return None;
         };
-        if !matches!(args.slice(p), [Src::Local(i) | Src::Take(i)] if *i == arg) {
-            return None;
-        }
+        let operands = match args.slice(p) {
+            [Src::Local(i) | Src::Take(i)] if *i == arg => None,
+            xs if (2..=4).contains(&xs.len()) => Some((args, arg)),
+            _ => return None,
+        };
         let reverse = match (a, b) {
             (Src::Local(1) | Src::Take(1), Src::Local(3) | Src::Take(3)) => false,
             (Src::Local(3) | Src::Take(3), Src::Local(1) | Src::Take(1)) => true,
             _ => return None,
         };
         Some(Self {
+            operands,
             index,
             callee,
             edge,
             op,
             reverse,
         })
+    }
+
+    fn apply<F: FnMut(i64) -> Option<i64>>(
+        &self,
+        answers: &mut Answers<F>,
+        xs: &Source,
+        offset: usize,
+        len: usize,
+        acc: Word,
+    ) -> Option<V> {
+        let Word::Int(seed) = acc else {
+            return None;
+        };
+        let total = match self.op {
+            Arithmetic::Add => answers.fold(xs, offset, len, seed, i64::checked_add)?,
+            Arithmetic::Mul => answers.fold(xs, offset, len, seed, i64::checked_mul)?,
+            Arithmetic::Sub if self.reverse => {
+                answers.fold(xs, offset, len, seed, |s, y| y.checked_sub(s))?
+            }
+            Arithmetic::Sub => answers.fold(xs, offset, len, seed, i64::checked_sub)?,
+            _ => return None,
+        };
+        Some(V::Small(total))
     }
 }
 
@@ -204,6 +234,18 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if !strict(f) || f.arity != if MAP { 1 } else { 2 } {
             return None;
         }
+        if !MAP
+            && let Word::Int(seed) = acc
+            && let Some((done, _len)) = self
+                .fixed_tree(id, up, sequence, seed)
+                .or_else(|| self.local_exits(id, sequence, seed))
+        {
+            #[cfg(test)]
+            {
+                self.report.grouped_steps += _len;
+            }
+            return Some(done);
+        }
         let fold = if MAP {
             if !up.is_empty() {
                 return None;
@@ -217,7 +259,12 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         };
         let seq = self.read(sequence).ok()?;
         let (mut xs, len) = Source::from(&seq)?;
-        if !(128..=lanes::MAX_CELLS).contains(&len) {
+        let min = if fold.as_ref().is_some_and(|f| f.operands.is_some()) {
+            64
+        } else {
+            128
+        };
+        if !(min..=lanes::MAX_CELLS).contains(&len) {
             return None;
         }
         // A partial application has no frame. The final argument
@@ -256,6 +303,28 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         } else {
             (id, root, budget)
         };
+        if let Some(ref join) = fold
+            && let Some((args, item)) = join.operands
+        {
+            let mut initial = SmallVec::new();
+            for &operand in args.slice(self.p) {
+                initial.push(match operand {
+                    Src::Local(i) | Src::Take(i) if i == item => None,
+                    Src::Small(n) => Some(i64::from(n)),
+                    Src::Const(i) if let V::Small(n) = self.constants[i as usize] => Some(n),
+                    Src::Up(i) if let V::Small(n) = *up.get(i as usize)? => Some(n),
+                    _ => return None,
+                });
+            }
+            let mut call = integer::recur::Iteration::read(self.p, target, root, initial)?;
+            let mut answers = Answers::new(|x| call.at(x));
+            let result = join.apply(&mut answers, &xs, offset, len, acc)?;
+            #[cfg(test)]
+            {
+                self.report.grouped_steps += len;
+            }
+            return Some(result);
+        }
         let branch = Unary::read(self.p, target, root, budget);
         #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
         let branch = branch?;
@@ -282,19 +351,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
         });
         let result = if let Some(fold) = fold {
-            let Word::Int(seed) = acc else {
-                return None;
-            };
-            let total = match fold.op {
-                Arithmetic::Add => answers.fold(&xs, offset, len, seed, i64::checked_add)?,
-                Arithmetic::Mul => answers.fold(&xs, offset, len, seed, i64::checked_mul)?,
-                Arithmetic::Sub if fold.reverse => {
-                    answers.fold(&xs, offset, len, seed, |s, y| y.checked_sub(s))?
-                }
-                Arithmetic::Sub => answers.fold(&xs, offset, len, seed, i64::checked_sub)?,
-                _ => return None,
-            };
-            V::Small(total)
+            fold.apply(&mut answers, &xs, offset, len, acc)?
         } else {
             let mut out = Vec::new();
             out.try_reserve_exact(len).ok()?;

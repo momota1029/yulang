@@ -4,6 +4,9 @@
 use super::*;
 use crate::recursive::branch::primitive;
 
+mod buffer;
+pub(in super::super) use buffer::Joined;
+
 fn bad() -> RuntimeError {
     RuntimeError::Abort("string range out of bounds".into())
 }
@@ -54,6 +57,7 @@ impl V {
             Self::Scalar(value) if let Value::Text(s) = value.as_ref() => {
                 positions.slice(s, lo, hi)
             }
+            Self::Joined(t) => positions.slice(t.shared(), lo, hi),
             _ => primitive::slice(self.text()?, lo, hi),
         }
         .ok_or_else(bad)?;
@@ -121,6 +125,7 @@ impl V {
                 let owned;
                 let text = match block {
                     Self::Scalar(v) if let Value::Text(s) = v.as_ref() => s,
+                    Self::Joined(t) => t.shared(),
                     Self::ShortText(s) => {
                         owned = Arc::from(s.as_str());
                         &owned
@@ -301,6 +306,7 @@ impl V {
     pub(in super::super) fn text(&self) -> Run<&str> {
         match self {
             Self::ShortText(s) => Ok(s),
+            Self::Joined(t) => Ok(&t.bytes),
             Self::Scalar(v) if let Value::Text(s) = v.as_ref() => Ok(s),
             _ => Err(Invalid),
         }

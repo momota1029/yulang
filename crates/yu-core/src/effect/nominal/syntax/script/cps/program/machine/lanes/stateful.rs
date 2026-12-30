@@ -24,6 +24,15 @@ enum Place {
     Value(Src),
 }
 
+impl Place {
+    fn immutable(self) -> Option<Src> {
+        match self {
+            Self::Value(s @ (Src::Global(_) | Src::Up(_) | Src::Const(_))) => Some(s),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Repr {
     Word(Kind),
@@ -214,6 +223,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if let Some(word) = self.operand(place) {
             return Some(Repr::Word(Kind::of(word)?));
         }
+        if let Some(x) = place.immutable() {
+            return memory::kind(&self.read(x).ok()?).map(Repr::Vector);
+        }
         memory::kind(self.regs.get(self.location(place)?)?).map(Repr::Vector)
     }
 
@@ -298,14 +310,22 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         // Resolve locations on each invocation. A plan never owns an
         // address, an array length or a copy of a register value.
         let mut indices = SmallVec::<[usize; MAX_ARRAYS]>::new();
+        // A global or capture has no mutable register address. Hold the
+        // immutable value only for this invocation. A cell sharing its
+        // storage detaches on write, preserving all earlier readers.
+        let mut saved = SmallVec::<[V; MAX_ARRAYS]>::new();
         for v in &plan.vectors {
+            if let Some(src) = v.place.immutable() {
+                saved.push(self.read(src).ok()?);
+                continue;
+            }
             let i = self.location(v.place)?;
             if cells.iter().any(|&(p, ..)| p == i) {
                 return None;
             }
             indices.push(i);
         }
-        let mut memory = memory::bind(&mut self.regs, &indices, &plan.vectors)?;
+        let mut memory = memory::bind(&mut self.regs, &indices, &mut saved, &plan.vectors)?;
         // All cells are now disjoint. Only a complete iteration can
         // publish a write, even if a later iteration has to resume.
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]

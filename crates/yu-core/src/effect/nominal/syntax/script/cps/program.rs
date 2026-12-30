@@ -135,6 +135,8 @@ impl super::Program {
 
 #[derive(Default, Debug)]
 pub struct Report {
+    #[cfg(test)]
+    rebuilt: usize,
     pub calls: usize,
     /// Calls entered with the copyable register representation.
     pub direct: usize,

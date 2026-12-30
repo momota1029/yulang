@@ -1,0 +1,2 @@
+bst totals: 389015432
+bst totals: 259876351

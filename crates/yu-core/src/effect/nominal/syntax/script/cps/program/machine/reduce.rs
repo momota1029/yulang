@@ -59,9 +59,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
         // A wrapper over a closed tail loop may itself be numeric.
         if (!f.numeric
-            || (cfg!(all(feature = "jit", target_pointer_width = "64"))
-                && matches!(f.entry, Entry::Code)
-                && matches!(self.p.code[f.pc], Instr::Call { .. })))
+            || (!MAP && matches!(self.p.code[f.pc], Instr::Closure(..) | Instr::Jump(_)))
+            || (matches!(f.entry, Entry::Code)
+                && matches!(self.p.code[f.pc], Instr::Call { args, .. }
+                    if (!MAP && args.count >= 2)
+                        || cfg!(all(feature = "jit", target_pointer_width = "64")))))
             && !TRACE
             && (!MAP || self.regs[dst].len().ok() == Some(0))
             && let Some(done) = self.recursive_items::<MAP>(id, up, sequence, value)

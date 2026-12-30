@@ -6,6 +6,7 @@ use super::*;
 mod native;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 pub(in super::super) use native::Cache;
+pub(super) mod recur;
 mod sum;
 #[cfg(test)]
 mod tests;

@@ -9,7 +9,7 @@ pub(in super::super) struct Packed {
     pub array: usize,
     pub lo: usize,
     pub hi: usize,
-    pub origin: Option<Rc<effects::Visibility>>,
+    pub origin: Option<Rc<effects::PacketOrigin>>,
 }
 
 impl Packed {

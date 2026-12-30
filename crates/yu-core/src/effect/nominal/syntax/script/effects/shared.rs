@@ -97,7 +97,7 @@ impl Driver<'_> {
         })));
     }
 
-    fn live_cell(&mut self, b: Base) -> Data {
+    pub(super) fn live_cell(&mut self, b: Base) -> Data {
         let ty = Ty::Scalar(b);
         self.fresh_port(ty).data(Some(ty))
     }

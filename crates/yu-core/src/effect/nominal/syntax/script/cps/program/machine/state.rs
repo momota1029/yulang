@@ -1,6 +1,7 @@
 //! A reference names a live state delimiter. Its address is relative
 //! to the saved register window. Registers below the cut remain shared.
 use super::*;
+mod text;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn cell(&self, r: Src) -> Run<usize> {

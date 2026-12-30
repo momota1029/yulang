@@ -491,6 +491,63 @@ impl Driver<'_> {
         result
     }
 
+    // TreeCallbacks.peel_iff, forwarded. A function transferred
+    // between versions of a tree can be packed in another alternative
+    // of its own table. Once all barriers are released this just
+    // forwards a single immutable packet. Follow the actual tags on a
+    // private cursor, leaving the source available to later calls.
+    fn peel_forwards(
+        &mut self,
+        from: usize,
+        variants: Rc<[Alternative]>,
+        site: &Node,
+    ) -> Check<(usize, Rc<[Alternative]>)> {
+        let root = self.effects.origin(from);
+        if !self.effects.returns.linked(root) {
+            return Ok((from, variants));
+        }
+        let mut tags = Vec::new();
+        for v in variants.iter() {
+            if matches!(v.body, Data::Closure(0))
+                && v.other.is_empty()
+                && !self.effects.installations.contains_key(&v.tag)
+                && let Some(Step::Handler(op)) = self.steps.get(v.tag)
+                && let Control::Closing(Closing::Pack { layout, .. }) = op.as_ref()
+                && let [Source::Cell(i)] = layout.as_slice()
+                && self.effects.origin(*i) == root
+            {
+                tags.push(v.tag);
+            }
+        }
+        if tags.is_empty() {
+            return Ok((from, variants));
+        }
+        if tags.len() == variants.len() {
+            return Err(unsupported(site));
+        }
+        tags.sort_unstable();
+        let rest = variants
+            .iter()
+            .filter(|v| tags.binary_search(&v.tag).is_err())
+            .cloned()
+            .collect();
+        let cursor = self.copy_closure(from, site)?;
+        self.steps.push(Step::Set { to: cursor, from });
+        let flag = self.transfer_cell(Expr::Literal(Value::Bit(false)));
+        let start = self.steps.len();
+        self.emit_control(Control::Closing(Closing::Open {
+            from: cursor,
+            tag: tags[0],
+            other: tags[1..].to_vec(),
+            first: cursor,
+            hit: Some(flag),
+        }));
+        let miss = self.unless(Data::Scalar(Base::Bool, Expr::Read(flag + 1)), site)?;
+        self.steps.push(Step::Jump(start));
+        self.patch(miss);
+        Ok((cursor, rest))
+    }
+
     // Share the layout and control-flow emitter across call syntaxes.
     // The indirect call occurs once per alternative at compile time.
     fn dispatch_cases(
@@ -505,6 +562,7 @@ impl Driver<'_> {
             .get(&self.effects.origin(from))
             .ok_or_else(|| unsupported(site))?
             .clone();
+        let (from, variants) = self.peel_forwards(from, variants, site)?;
         let mut arms = Vec::new();
         let mut packed = false;
         for (n, v) in variants.iter().enumerate() {

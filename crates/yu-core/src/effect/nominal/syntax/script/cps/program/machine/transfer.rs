@@ -163,6 +163,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     [x] => V::single(read(x)?),
                     _ => V::flat(xs.iter().map(read).collect::<Option<_>>()?),
                 },
+                Eval::Integer(op, x, y) => {
+                    // No partial state is visible on a failed primitive.
+                    // The arm then runs normally, including any diagnostic.
+                    let (V::Small(a), V::Small(b)) = (read(x)?, read(y)?) else {
+                        return None;
+                    };
+                    V::Small(op.checked(a, b)?)
+                }
                 Eval::Binary(op, x, y) => {
                     let a = read(x)?;
                     let b = read(y)?;

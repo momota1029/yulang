@@ -1,0 +1,9 @@
+case engine processes median_ms min_ms max_ms
+concat Node 12 0.81929 0.530707 1.111984
+concat Python 12 16.964683 15.421214 19.570127
+concat after 12 3.524656 2.839759 4.82242
+concat base 12 39.614548 36.197389 48.886823
+geomean after Node 1 4.3021
+geomean after Python 1 0.2078
+geomean base Node 1 48.3523
+geomean base Python 1 2.3351

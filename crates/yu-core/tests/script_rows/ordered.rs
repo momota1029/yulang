@@ -146,6 +146,73 @@ say: catch (view (inc 10)):
 }
 
 #[test]
+fn passing_a_tree_back_to_its_caller_releases_only_that_crossing() {
+    let prefix = r#"act ask:
+    our get: () -> int
+my inc a n = a+n+ask::get()
+my lt x y=x<y
+use std::data::map::*
+my pack f = insert (insert (empty lt) 1 f) 2 (inc 20)
+my again v = v
+my m = again (again (pack (inc 10)))
+"#;
+    let read = "case get m 1: just r -> r 3, _ -> 0";
+    let direct = format!("{prefix}say: catch ({read}):\n    ask::get(), k -> k 1");
+    assert_eq!(output(&direct), "14\n");
+    let hidden =
+        format!("{prefix}my inside m =\n    catch ({read}):\n        ask::get(), k -> k 2");
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(format!("{hidden}\ninside m").into())
+        .err()
+        .expect("an inner function cannot handle a hidden field");
+    assert!(matches!(err.cause, Cause::Unhandled(_)));
+    assert_eq!(
+        output(&format!(
+            "{hidden}\nsay: catch (inside m):\n    ask::get(), k -> k 1"
+        )),
+        "14\n"
+    );
+}
+
+#[test]
+fn folding_a_map_built_from_pairs_calls_the_selected_capture() {
+    let src = r#"use std::data::map::*
+my lt x y=x<y
+my plus (x:int) (n:int) = x+n
+my xs = [(3,plus 30),(1,plus 10),(4,plus 40),(2,plus 20),(3,plus 9)]
+my m = from_list lt xs
+my evaluate m k x = case get m k: just f -> f x, _ -> 0
+say: size m
+say: evaluate m 3 10
+say: fold m 0 (\sum p -> sum*10 + p.1 p.0)
+say: evaluate m 1 2"#;
+    assert_eq!(output(src), "4\n19\n13364\n12\n");
+}
+
+#[test]
+fn a_callback_stored_in_the_first_fold_step_keeps_its_effect() {
+    let src = r#"act ask:
+    our get: () -> int
+my add a x = a+x+ask::get()
+use std::data::map::*
+my lt a b = a<b
+my wrap f = from_list lt [(1,f),(2,add 30)]
+my same x=x
+my m=same (wrap (add 8))
+say: catch (case get m 1: just f -> f 3, _ -> 0):
+    ask::get(), k -> k 7"#;
+    assert_eq!(output(src), "18\n");
+    let missing = src.split_once("say: catch").unwrap().0;
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(format!("{missing}case get m 1: just f -> f 3, _ -> 0").into())
+        .err()
+        .expect("the stored function still performs ask");
+    assert!(matches!(err.cause, Cause::Unhandled(_)));
+}
+
+#[test]
 fn compare_can_abort_or_resume_twice_without_changing_the_input() {
     let src = r#"use std::data::map::*
 act gate:

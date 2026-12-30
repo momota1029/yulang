@@ -426,6 +426,17 @@ impl Driver<'_> {
         site: &Node,
         joined: bool,
     ) -> Check<(Data, usize)> {
+        // A nullary seed has no payload to witness a callable slot.
+        // Specialize with the first actual step of a nonempty literal.
+        if matches!(&seed, Data::Symbol(Tag::Enum(_), None))
+            && let Data::List(xs) = &*source
+            && let Some(first) = xs.first()
+            && first.callable_row()
+        {
+            seed = self.fold_step(env, arg, seed, first.clone(), site)?;
+            self.tree_accumulator(&mut seed, arg, source, site)?;
+            return Ok((seed, 1));
+        }
         self.tree_accumulator(&mut seed, arg, source, site)?;
         if self.has_empty_column(source)
             && let Some(shape) = self.empty_item_shape(arg, site)

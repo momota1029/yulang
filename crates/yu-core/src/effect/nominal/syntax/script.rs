@@ -1819,7 +1819,7 @@ enum Data {
     Closure(usize),
     // A strict prefix saved before dispatching a recursive result.
     ReturnedArgs(usize, Rc<Vec<Data>>),
-    Variant(usize, Option<Rc<effects::Visibility>>),
+    Variant(usize, Option<Rc<effects::PacketOrigin>>),
     // A value whose branches have different representations. The slot
     // keeps which branch ran. Only a use that treats every member on its
     // own may open it, so any other use has no arm for it and is refused.

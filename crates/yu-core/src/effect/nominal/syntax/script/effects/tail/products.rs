@@ -205,14 +205,14 @@ pub(super) fn collect(
 }
 
 fn same_protection(
-    a: &Option<Rc<Visibility>>,
-    b: &Option<Rc<Visibility>>,
+    a: &Option<Rc<PacketOrigin>>,
+    b: &Option<Rc<PacketOrigin>>,
     local: &Env,
     effects: &Effects,
 ) -> bool {
     effects.same_visibility(
-        a.as_deref().unwrap_or(&local.visible),
-        b.as_deref().unwrap_or(&local.visible),
+        a.as_deref().map_or(&local.visible, |p| &p.visible),
+        b.as_deref().map_or(&local.visible, |p| &p.visible),
     )
 }
 
@@ -319,7 +319,11 @@ impl Driver<'_> {
         if let Some(name) = &seed {
             match local.get(name)? {
                 Data::Tuple(t) if t.is_empty() => return Some(Ok(Data::unit())),
-                Data::Columns(cols) => return Some(Ok(self.empty_columns(cols.shape.clone()))),
+                Data::Columns(cols) => {
+                    return Some(
+                        self.item_slots(&lists::RowShape::List(Rc::new(cols.shape.clone())), site),
+                    );
+                }
                 Data::Sequence(i) if self.general_empty(*i) => (),
                 _ => return None,
             }
@@ -338,7 +342,9 @@ impl Driver<'_> {
         if let Some(name) = seed {
             *local.names.get_mut(&name)? = self.empty_columns(shape.clone());
         }
-        Some(Ok(self.empty_columns(shape)))
+        // EmptyColumns.Returned.every_iff. Only the initial argument
+        // is empty. A recursive reply can contain any number of rows.
+        Some(self.item_slots(&lists::RowShape::List(Rc::new(shape)), site))
     }
 
     pub(in super::super::super) fn recursive_product(

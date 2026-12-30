@@ -121,3 +121,34 @@ $xs"
         assert_eq!(script.run(&mut Vec::new(), 64).unwrap(), ["()", expected]);
     }
 }
+
+#[test]
+fn a_reference_reader_preserves_both_head_choices_until_the_caller() {
+    let lib = Prelude::standard().unwrap();
+    for (body, expected) in [
+        ("my size &a = builtin::length $a\nsize &xs", &["2"][..]),
+        (
+            "my extend &a = &a = [.. $a, 3]\nmy g &b = extend &b\ng &xs\n$xs",
+            &["()", "[1, 2, 3]"],
+        ),
+        ("my erase &a = &a = []\nerase &xs\n$xs", &["()", "[]"]),
+        ("my copy &a = $a + [3]\ncopy &xs", &["[1, 2, 3]"]),
+    ] {
+        for head in ["array", "list"] {
+            let src = format!("my $xs:{head} int=[1,2]\n{body}");
+            let script = lib
+                .compile_script(src.clone().into())
+                .unwrap_or_else(|e| panic!("{src}: {e:?}"));
+            assert_eq!(script.run(&mut Vec::new(), 64).unwrap(), expected, "{src}");
+        }
+    }
+
+    for src in [
+        "my extend &a = &a = $a+[3]\nmy $xs:array int=[1]\nextend &xs",
+        "my copy &a = $a+[3]\nmy $xs:array int=[1]\nmy y:array int=copy &xs\ny",
+        "my choose &a = if true: $a else: []\nmy $xs:list int=[1]\nmy y:array int=choose &xs\ny",
+    ] {
+        let err = lib.compile_script(src.into()).err().expect(src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+}

@@ -1,6 +1,54 @@
 //! §3c. Control labels identify a particular active delimiter.
 //! A recursive case, by contrast, takes a new argument at each call.
 use super::*;
+#[test]
+fn linear_quotients_and_remainders_transfer_without_saving_the_generator() {
+    let t = check(
+        r#"act feed:
+    our give: int -> ()
+my items n =
+    for i in 0..<n: feed::give (i*3-5)
+my fold(x: [feed] _, s: int) = catch x:
+    feed::give v, k -> fold(k (), std::int::mod (s+v*v) 100003)
+    _ -> s
+say: fold (items 1024) 0"#,
+        &format!(
+            "{}\n",
+            (0i64..1024).fold(0, |s, i| (s + (i * 3 - 5).pow(2)) % 100003)
+        ),
+    );
+    assert_eq!((t.in_place, t.captures), (1024, 0));
+    let t = check(
+        r#"act get:
+    our next: () -> int
+my step(action: [get] _) n = catch action:
+    get::next(), k -> step(k (std::int::div n 3), std::int::mod (n-9) 13)
+    v -> (v,n)
+my collect () = (get::next(),get::next(),get::next())
+say: step (collect ()) (-10)"#,
+        "((-3, -2, 0), -11)\n",
+    );
+    assert_eq!((t.in_place, t.captures), (3, 0));
+}
+
+#[test]
+fn failed_integer_primitive_retries_the_real_arm_after_previous_responses() {
+    let source = r#"act feed:
+    our give: int -> ()
+my items n =
+    for i in 0..<n: feed::give i
+my fold(x: [feed] _, s: int) = catch x:
+    feed::give v, k -> fold(k (), std::int::mod (s+v) (8-v))
+    _ -> s
+say: fold (items 12) 0"#;
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(source.into(), None)
+        .unwrap();
+    let error = RuntimeError::Abort("division by zero".into());
+    assert_eq!(p.run(1024).unwrap_err(), error);
+    assert_eq!(p.observe(1024).unwrap_err(), error);
+}
 
 #[test]
 fn non_label_sigils_start_case_and_catch_subjects() {
@@ -1110,4 +1158,68 @@ say: (0..<10).fold seed split
 say: seed"#,
         "([0, 2, 4, 6, 8], [1, 3, 5, 7, 9])\n([], [])\n",
     );
+}
+
+#[test]
+fn joined_strings_keep_saved_prefixes_and_evaluate_the_rhs_before_replacing() {
+    check(
+        r##"my extend &a n =
+    for i in 0..<n:
+        &a = $a+i.show+";"
+my $s = "p"
+extend &s 3
+my old = $s
+&s = $s + {&s = "discard"; "x"} + "!"
+say: old
+say: $s
+&s = $s + $s
+say: $s
+my $t = "other"
+&t = $s + "#" + $s
+say: $t
+say: $s
+my f a = (a+"y",a+"z",a)
+say: f old
+say: (0..<4).fold "" \s i -> s+i.show+".""##,
+        "p0;1;2;\np0;1;2;x!\np0;1;2;x!p0;1;2;x!\np0;1;2;x!p0;1;2;x!#p0;1;2;x!p0;1;2;x!\np0;1;2;x!p0;1;2;x!\n(p0;1;2;y, p0;1;2;z, p0;1;2;)\n0.1.2.3.\n",
+    );
+}
+
+#[test]
+fn joined_strings_keep_prior_boundaries_and_immutable_snapshots() {
+    check(
+        r#"my $s = ("a".repeat 32) + "e"
+say: std::text::str::index_range_raw $s 32 33
+say: std::text::str::index_range_raw $s 32 33
+&s = $s + "́\r"
+&s = $s + "\n" + "犬"
+say: std::text::str::index_range_raw $s 32 33
+say: std::text::str::index_range_raw $s 32 33
+say: ($s).lines.index 1
+say: ($s).lines.index 1
+&s = $s + "猫"
+say: ($s).lines.index 1
+say: ($s).len
+say: $s == (("a".repeat 32)+"é\r\n犬猫")"#,
+        "e\ne\né\né\n犬\n犬\n犬猫\n36\ntrue\n",
+    );
+}
+
+#[test]
+fn joined_strings_are_independent_after_resuming_twice() {
+    let report = check(
+        r#"act pick:
+    our get: () -> str
+my choices(x: [pick] _) = catch x:
+    pick::get(), k -> k "L" + k "R"
+    v -> v
+my choose s =
+    my $acc = s
+    &acc = $acc+"*"
+    &acc = $acc+pick::get()+"!"
+    $acc
+say: choices: choose "p""#,
+        "p*L!p*R!\n",
+    );
+    assert_eq!(report.resumes, 2);
 }

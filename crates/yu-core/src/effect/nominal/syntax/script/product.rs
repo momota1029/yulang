@@ -786,6 +786,9 @@ impl Driver<'_> {
         }
         let quoted = mode != Rendering::Display;
         match value {
+            Data::Variant(i, _) if self.renderable_tree(*i) => {
+                self.show_constructor(value, site, mode, &mut Vec::new())
+            }
             Data::Variant(i, origin) => {
                 let text = self.dispatch_variant(*i, origin.clone(), site, |d, v| {
                     let e = d.render(&v, site, mode)?;
@@ -1590,7 +1593,7 @@ impl Driver<'_> {
             // constructor tables. Check the original stored rows.
             if let Data::List(xs) = &arg
                 && xs.owner().is_none()
-                && self.contains_stored_argument(&item)
+                && (self.contains_stored_argument(&item) || xs.iter().any(Data::callable_row))
             {
                 let values = xs
                     .iter()

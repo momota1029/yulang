@@ -220,4 +220,35 @@ theorem packed_iff (eligible : Bool) (a : Layout) (xs : List (Row a)) :
   rw [check_iff, allocation, zero_iff, silent_iff]
 
 end Replay
+
+-- A return slot has a layout before its first write. Its initial
+-- contents give no length information about a completed call.
+namespace Returned
+
+open RecursiveColumns (Trace run rows run_eq)
+
+variable {a : Layout}
+
+theorem first (p : Trace a) :
+    (lengths a (run (.call p))).head? = some (rows p).length := by
+  rw [run_eq]
+  obtain ⟨tail, h⟩ := outer a (rows (.call p))
+  rw [h]
+  rfl
+
+theorem empty_iff (p : Trace a) :
+    (lengths a (run (.call p))).head? = some 0 ↔ rows p = [] := by
+  simp [first]
+
+theorem every_iff (possible : Trace a → Prop) :
+    (∀ p, possible p → (lengths a (run (.call p))).head? = some 0) ↔
+    ∀ p, possible p → Silent (rows p) := by
+  simp only [empty_iff, silent_iff]
+
+theorem emitted (l r : Trace a) (x : Row a) :
+    (lengths a (run (.call (.concat (.concat l (.emit x)) r)))).head? ≠ some 0 := by
+  simp [first, RecursiveColumns.rows]
+
+end Returned
+
 end Yulang.EmptyColumns

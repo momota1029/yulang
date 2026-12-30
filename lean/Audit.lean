@@ -248,6 +248,10 @@ import Lean
 #print axioms Yulang.EmptyColumns.Change.exact
 #print axioms Yulang.EmptyColumns.Replay.check_iff
 #print axioms Yulang.EmptyColumns.Replay.packed_iff
+#print axioms Yulang.EmptyColumns.Returned.first
+#print axioms Yulang.EmptyColumns.Returned.empty_iff
+#print axioms Yulang.EmptyColumns.Returned.every_iff
+#print axioms Yulang.EmptyColumns.Returned.emitted
 #print axioms Yulang.VacantColumns.Op.zero_iff
 #print axioms Yulang.VacantColumns.Op.mono
 #print axioms Yulang.VacantColumns.Write.exact
@@ -323,6 +327,12 @@ import Lean
 #print axioms Yulang.TreeCallbacks.peel_iff
 #print axioms Yulang.TreeCallbacks.forwarded
 #print axioms Yulang.TreeCallbacks.fold_forwarded
+#print axioms Yulang.TreeCallbacks.Collected.visit_eq
+#print axioms Yulang.TreeCallbacks.Collected.size_iff
+#print axioms Yulang.TreeCallbacks.Collected.read_eq
+#print axioms Yulang.TreeCallbacks.Collected.old_prefix
+#print axioms Yulang.TreeCallbacks.Collected.at_index
+#print axioms Yulang.TreeCallbacks.Collected.dispatch_iff
 #print axioms Yulang.RecursivePackets.step_in
 #print axioms Yulang.RecursivePackets.step_out
 #print axioms Yulang.RecursivePackets.closed_iff
@@ -3970,6 +3980,11 @@ run_cmd do
 #print axioms Yulang.NestedColumns.optional_packet_steps
 #print axioms Yulang.NestedColumns.unary_frames
 #print axioms Yulang.NestedColumns.unary_spaces
+#print axioms Yulang.RecursiveRendering.unary
+#print axioms Yulang.RecursiveRendering.run_eq
+#print axioms Yulang.RecursiveRendering.run_iff
+#print axioms Yulang.RecursiveRendering.enough
+#print axioms Yulang.RecursiveRendering.exposed_iff
 #print axioms Yulang.NestedColumns.specializeFirst
 #print axioms Yulang.CollectionEquality.optional_iff
 #print axioms Yulang.CollectionEquality.list_iff
