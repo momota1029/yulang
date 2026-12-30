@@ -101,4 +101,77 @@ theorem lookup_iff (code : Code Unit F) (table : List Nat) :
   · simpa [Safe, entries] using saved
   · rfl
 
+/-! A field transferred between versions of the same tree can hold a
+packet whose whole job is to forward the previous packet. Strip only
+the leading tags certified as transparent. A wrapper changing a grant
+is an ordinary code site, even when the payload is another packet. -/
+
+def peel (pass : List Nat) : Packet E → Packet E
+  | .leaf s v => .leaf s v
+  | .wrap s v p => if s ∈ pass then peel pass p else .wrap s v p
+
+inductive Prefix (pass : List Nat) : Packet E → Packet E → Prop where
+  | stop (p) : Prefix pass p p
+  | step {s v p q} : s ∈ pass → Prefix pass p q → Prefix pass (.wrap s v p) q
+
+def Ready (pass : List Nat) : Packet E → Prop
+  | .leaf .. => True
+  | .wrap s .. => s ∉ pass
+
+theorem peel_iff {pass : List Nat} {p q : Packet E} :
+    peel pass p = q ↔ Prefix pass p q ∧ Ready pass q := by
+  constructor
+  · rintro rfl
+    induction p with
+    | leaf => exact ⟨.stop _, trivial⟩
+    | wrap s v p ih =>
+      by_cases h : s ∈ pass
+      · rw [peel, ite_eq_left h]
+        exact ⟨.step h ih.1, ih.2⟩
+      · rw [peel, ite_eq_right h]
+        exact ⟨.stop _, h⟩
+  · rintro ⟨path, halt⟩
+    induction path with
+    | stop p =>
+      cases p with
+      | leaf => rfl
+      | wrap => exact ite_eq_right halt
+    | step inside _ ih => rw [peel, ite_eq_left inside, ih halt]
+
+/-- Missing code remains observable. Transparent tags need no arm in
+the smaller table. Inner calls in the residual packet must use their
+own code sites, distinct from the forwarding prefix. -/
+theorem forwarded (code : Code E F) (pass table : List Nat)
+    (transparent : ∀ s ∈ pass, ∀ v f, code s v (some f) = f)
+    (p : Packet E) (separate : ∀ s ∈ sites (peel pass p), s ∉ pass) :
+    dispatch code (pass ++ table) p = dispatch code table (peel pass p) := by
+  generalize h : peel pass p = q at separate ⊢
+  have path := (peel_iff.mp h).1
+  clear h
+  induction path with
+  | stop p =>
+    rw [executes, executes]
+    have eq : (sites p).all (· ∈ pass ++ table) = (sites p).all (· ∈ table) := by
+      apply Bool.eq_iff_iff.mpr
+      simp only [List.all_eq_true, decide_eq_true_eq, List.mem_append]
+      exact ⟨fun ok s mem => (ok s mem).resolve_left (separate s mem),
+        fun ok s mem => .inr (ok s mem)⟩
+    rw [eq]
+  | @step s v p q inside _ ih =>
+    rw [dispatch, ite_eq_left (List.mem_append.mpr (.inl inside)), ih separate]
+    cases dispatch code table q <;> simp [transparent s inside]
+
+theorem fold_forwarded {A : Type} (code : Code E F) (pass table : List Nat)
+    (transparent : ∀ s ∈ pass, ∀ v f, code s v (some f) = f)
+    (step : A → Nat → Option F → A) (xs : List (Nat × Packet E)) (a : A)
+    (separate : ∀ e ∈ xs, ∀ s ∈ sites (peel pass e.2), s ∉ pass) :
+    xs.foldl (fun z e => step z e.1 (dispatch code (pass ++ table) e.2)) a =
+      xs.foldl (fun z e => step z e.1 (dispatch code table (peel pass e.2))) a := by
+  induction xs generalizing a with
+  | nil => rfl
+  | cons e xs ih =>
+    simp only [List.foldl_cons]
+    rw [forwarded code pass table transparent e.2 (separate e (by simp))]
+    exact ih _ fun f mem => separate f (by simp [mem])
+
 end Yulang.TreeCallbacks
