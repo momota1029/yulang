@@ -1001,9 +1001,7 @@ impl Driver<'_> {
         let stop = match (range.end, range.bounded) {
             (Some(last), None) => flow::increment(last),
             (end, bounded) => {
-                let len = self
-                    .primitive_call(Primitive::Length, [source, 0, 0])
-                    .int(site)?;
+                let len = self.string_length(source).int(site)?;
                 if let (Some(last), Some(flag)) = (end, bounded) {
                     Expr::Branch(
                         Box::new(flag),
@@ -1066,6 +1064,10 @@ impl Driver<'_> {
         }
         let input = self.pin_list(*i, Base::Int, site)?;
         Ok(self.primitive_call(Primitive::DecodeLossy, [input, 0, 0]))
+    }
+
+    pub(super) fn string_length(&mut self, source: usize) -> Data {
+        self.primitive_call(Primitive::Length, [source, 0, 0])
     }
 
     fn primitive_call(&mut self, op: Primitive, args: [usize; 3]) -> Data {

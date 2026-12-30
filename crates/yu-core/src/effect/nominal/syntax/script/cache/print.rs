@@ -10,7 +10,7 @@ use super::{Buffer, Lock, Manifest, Request, saved};
 use crate::effect::nominal::syntax::SourceFile;
 use std::{cell::OnceCell, collections::BTreeSet, io::Write, sync::Arc};
 
-const VERSION: &[u8] = concat!("YUPRINT4", env!("YULANG_IMAGE_BUILD")).as_bytes();
+const VERSION: &[u8] = concat!("YUPRINT5", env!("YULANG_IMAGE_BUILD")).as_bytes();
 
 #[derive(Default)]
 pub(in super::super) struct Capture(OnceCell<Buffer>);
@@ -136,12 +136,15 @@ impl Request<'_> {
             let surface = lib
                 .surface_for_lock(Arc::from(self.text), Some(file), staged.as_mut())
                 .ok()?;
-            let local = manifest.modules.is_empty()
+            // A first or last formula changes surface features. In this
+            // case link both inputs to check the actual math dependency.
+            let local = before.math == surface.math
+                && manifest.modules.is_empty()
                 && manifest.searches.is_empty()
                 && Inputs::local_projection(&before, &surface);
             let revision = |surface, text: &str, plan: Option<&mut Lock>| {
                 if local {
-                    let (key, inputs) = Inputs::local_plan(surface, text)?;
+                    let (key, inputs) = Inputs::local_plan(surface, text, window.paper)?;
                     return Some((key, inputs, None));
                 }
                 let link = lib

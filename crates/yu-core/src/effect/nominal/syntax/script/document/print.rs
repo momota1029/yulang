@@ -9,6 +9,7 @@ pub(in super::super) struct Window {
     prose_pc: usize,
     texts: usize,
     columns: usize,
+    pub(in super::super) paper: bool,
 }
 
 #[derive(PartialEq)]
@@ -24,6 +25,7 @@ impl Inputs {
             return None;
         }
         let mut inputs = Self::default();
+        inputs.prose.paper = link.math && link.sources.is_empty();
         let key = Key::extract(surface, text, Some(link), &mut inputs)?;
         Some((Plan(key), inputs))
     }
@@ -52,8 +54,13 @@ impl Inputs {
             && a.parser_actions == b.parser_actions
     }
 
-    pub(in super::super) fn local_plan(surface: &Surface, text: &str) -> Option<(Plan, Self)> {
+    pub(in super::super) fn local_plan(
+        surface: &Surface,
+        text: &str,
+        paper: bool,
+    ) -> Option<(Plan, Self)> {
         let mut inputs = Self::default();
+        inputs.prose.paper = paper;
         let key = Key::extract(surface, text, None, &mut inputs)?;
         Some((Plan(key), inputs))
     }
@@ -64,6 +71,7 @@ impl Inputs {
             prose_pc: self.prose_pc,
             texts: self.values.len(),
             columns: self.prose.len(),
+            paper: self.prose.paper,
         }
     }
 }
@@ -72,7 +80,8 @@ impl Window {
     pub(in super::super) fn bind(self, script: Script, inputs: &Inputs) -> Option<Script> {
         // Same restriction as ManuscriptSession. A label inside the
         // variable tail would still describe the previous revision.
-        if self.texts != inputs.values.len()
+        if self.paper != inputs.prose.paper
+            || self.texts != inputs.values.len()
             || self.columns != inputs.prose.len()
             || script
                 .host_sites

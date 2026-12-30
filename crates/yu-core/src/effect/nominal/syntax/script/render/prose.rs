@@ -11,8 +11,12 @@ impl Driver<'_> {
         n: &Node,
         format: Format,
         ps: Vec<yumark::Paragraph>,
-        gaps: &[lists::Columns],
+        segments: &document::Segments,
     ) -> Check<Data> {
+        let gaps = &segments.gaps;
+        if segments.paper && !self.bundled_paper(format.owner()) {
+            return Err(unsupported(n));
+        }
         let name = self.block_collection(env.position, n)?.to_owned();
         let blocks = self.block_list(n, &format.value, Vec::new())?;
         // The text slot may initially be empty. A format that cannot draw
@@ -28,14 +32,7 @@ impl Driver<'_> {
         let index = self.push(number(0), Event::Private);
         let head = self.steps.len();
         self.traverse(gap.clone(), n, |d, row, _| {
-            let Data::Tuple(pair) = row else {
-                unreachable!()
-            };
-            let text = Data::Scalar(Base::Str, pair[0].clone().require(Base::Str, n)?);
-            let site = pair[1].clone().require(Base::Str, n)?;
-            let drawn = d.draw_leaf(env, n, &format, "render_inline", text, n, |_| site)?;
-            let item = d.draw_paragraph(env, n, &format, drawn)?;
-            d.append_block(n, &format, &blocks, item)
+            d.draw_row(env, n, &format, &blocks, segments, row)
         })?;
         if !ps.is_empty() {
             let mut runs = document::FormulaRuns::new(self, n, format.owner(), &ps);
@@ -68,6 +65,67 @@ impl Driver<'_> {
             };
         }
         self.render_blocks(env, n, format.value, name, blocks)
+    }
+
+    // Every input row draws exactly one item. The fixed runs between
+    // gaps use draw_run and never branch on an input tag.
+    fn draw_row(
+        &mut self,
+        env: &mut Env,
+        n: &Node,
+        format: &Format,
+        blocks: &Data,
+        segments: &document::Segments,
+        row: Data,
+    ) -> Check<()> {
+        let Data::Tuple(pair) = row else {
+            unreachable!()
+        };
+        let value = pair[0].clone().require(Base::Str, n)?;
+        let site = pair[1].clone().require(Base::Str, n)?;
+        // Empty markers are plain text. Avoid testing the other
+        // alternatives on the most common path.
+        let block = if segments.paper {
+            let tag = Data::Scalar(Base::Str, product::text(""));
+            let plain = self.binary(pair[2].clone(), Infix::Eq, tag, n, None)?;
+            Some(self.unless(plain, n)?)
+        } else {
+            None
+        };
+        let text = Data::Scalar(Base::Str, value.clone());
+        let drawn = self.draw_leaf(env, n, format, "render_inline", text, n, |_| site.clone())?;
+        let item = self.draw_paragraph(env, n, format, drawn)?;
+        self.append_block(n, format, blocks, item)?;
+        let Some(otherwise) = block else {
+            return Ok(());
+        };
+        let done = self.steps.len();
+        self.steps.push(Step::Jump(usize::MAX));
+        self.patch(otherwise);
+        let draw = |d: &mut Self, env: &mut Env, key| {
+            let drawn = d.draw_leaf(env, n, format, "render_block", key, n, |_| site.clone())?;
+            d.append_block(n, format, blocks, drawn)
+        };
+        let test = if segments.heading.is_some() {
+            let tag = Data::Scalar(Base::Str, product::text("math"));
+            let formula = self.binary(pair[2].clone(), Infix::Eq, tag, n, None)?;
+            Some(self.unless(formula, n)?)
+        } else {
+            None
+        };
+        let key = self.formula_value(value.clone(), n)?;
+        draw(self, env, key)?;
+        if let (Some(h), Some(test)) = (&segments.heading, test) {
+            let end = self.steps.len();
+            self.steps.push(Step::Jump(usize::MAX));
+            self.patch(test);
+            let marker = pair[2].clone().require(Base::Str, n)?;
+            let key = self.draw_heading(env, h, marker, pair[3].clone(), value)?;
+            draw(self, env, key)?;
+            self.patch(end);
+        }
+        self.patch(done);
+        Ok(())
     }
 
     fn append_block(&mut self, n: &Node, format: &Format, blocks: &Data, item: Data) -> Check<()> {
