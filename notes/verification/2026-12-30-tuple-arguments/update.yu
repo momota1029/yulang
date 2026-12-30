@@ -1,0 +1,13 @@
+use std::data::map::*
+my cmp (a: str) (b: str) = b < a
+my first = from_list cmp [("水",3),("空",7),("朝",1),("夜",8)]
+my original = get first
+my write = insert first "空"
+my last_map = remove (write 11) "朝"
+say: to_list last_map
+say: original "空"
+say: get last_map "空"
+say: original "朝"
+say: get last_map "朝"
+say: size first
+say: size last_map

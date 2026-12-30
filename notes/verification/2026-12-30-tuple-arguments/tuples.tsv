@@ -1,0 +1,6 @@
+case	checked	grouped	certified	streamed	native	result
+act	0	0	0	0	0	"19\n31\n"
+next	0	0	0	0	0	"1\n2\n3\n18\n20\n"
+partial	0	0	0	0	0	"1\n9\n27\n29\n7\n8\n45\n"
+recurse	0	0	0	0	0	"(5, 10)\n(7, 21)\n(3, 10)\n"
+second	0	0	0	0	0	"(7, 7)\n(16, 5)\n"
