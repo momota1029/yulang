@@ -640,6 +640,64 @@ All the terms agree.
     return tex, yu
 
 
+def check_ellipsis(root, yulang, size):
+    # The marker after the formula measures the whole cluster, including
+    # amsmath's trailing thin space before delimiters or an inline dollar.
+    cases = [
+        (r"a_1,\ldots,a_n", "a_1,dots.h,a_n"),
+        (r"x+\cdots+y", "x+dots.h.c+y"),
+        (r"x_{i,\ldots,j}", "x_(i,dots.h,j)"),
+        (r"x_{i+\cdots+j}", "x_(i+dots.h.c+j)"),
+        (r"a\ldots b", "a dots.h b"),
+        (r"\ldots\quad\cdots", "dots.h quad dots.h.c"),
+        (r"\ldots,\ldots", "dots.h,dots.h"),
+        (r"x_{i_{a,\ldots,b}}", "x_(i_(a,dots.h,b))"),
+        (r"x+\cdots,y", "x+dots.h.c,y"),
+        (r"(x+\cdots)", "(x+dots.h.c)"),
+        (r"x+\cdots", "x+dots.h.c"),
+        (r"x_{i+\cdots}", "x_(i+dots.h.c)"),
+        (r"(a,\ldots,b)", "(a,dots.h,b)"),
+        # A later period and multiplication dot must still be searchable.
+        (r"x.y\quad x\cdot y", "x.y quad x dot y"),
+    ]
+    tex = rf"\documentclass[{size}pt]{{amsart}}" + "\n\\begin{document}\n"
+    yu = """use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::print::*
+use std::mark::ams::article::*
+""" + f"amsart(size={size}, manuscript::get())\n...\n\n"
+    for original, converted in cases:
+        tex += f"Test ${original}$ Zebra.\n\n"
+        yu += f"Test $ {converted} $ Zebra.\n\n"
+    (root / "ref.tex").write_text(tex + "\\end{document}\n", encoding="utf8")
+    (root / "article.yu").write_text(yu, encoding="utf8")
+    for output in ("article.pdf", "returned.tex"):
+        run(root, yulang, "article.yu", "-o", output)
+    for source in ("ref.tex", "returned.tex"):
+        run(root, "pdflatex", "-no-shell-escape", "-interaction=batchmode", "-halt-on-error", source)
+
+    def markers(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name)
+        chars = list(ET.fromstring(xml).iter("char"))
+        if name == "article.pdf":
+            actual = "".join(ch.get("c") for ch in chars)
+            for cmd, symbol in [(r"\ldots", "…"), (r"\cdots", "⋯")]:
+                if actual.count(symbol) != tex.count(cmd):
+                    raise ValueError((size, name, "ellipsis text", symbol, actual))
+            if actual.count("⋅") != 1 or actual.count(".") != len(cases) + 1:
+                raise ValueError((size, name, "dot text", actual))
+        positions = [(float(ch.get("x")), float(ch.get("y"))) for ch in chars if ch.get("c") == "Z"]
+        if len(positions) != len(cases):
+            raise ValueError((size, name, "missing ellipsis marker", positions))
+        return positions
+
+    expected = markers("ref.pdf")
+    for name in ("article.pdf", "returned.pdf"):
+        for (source, _), before, after in zip(cases, expected, markers(name)):
+            if max(abs(x - y) for x, y in zip(before, after)) > .1:
+                raise ValueError((size, name, source, before, after))
+
+
 def check_tags(root, yulang, size):
     # Two-digit subscripts must have one scriptspace in the display,
     # prose and inline math. Text after each reference measures its width.
@@ -3269,6 +3327,8 @@ if __name__ == "__main__":
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 2, optical=10, dash=dash)
         for size in range(8, 13):
+            with tempfile.TemporaryDirectory() as tmp:
+                check_ellipsis(Path(tmp), Path(path).resolve(), size)
             with tempfile.TemporaryDirectory() as tmp:
                 check_tags(Path(tmp), Path(path).resolve(), size)
             with tempfile.TemporaryDirectory() as tmp:

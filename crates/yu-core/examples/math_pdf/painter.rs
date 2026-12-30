@@ -2,7 +2,7 @@
 use super::{
     measure::Table,
     panels::drawing::{Path, Segment},
-    scene::Mark,
+    scene::{Cluster, Mark},
     texts::Texts,
 };
 use krilla::surface::Surface;
@@ -132,24 +132,35 @@ impl Painter<'_> {
                 };
                 draw_text(*face, text, run, f64::from(size), ink, 0.);
             }
-            Mark::Glyph(f, i, size) => {
+            Mark::Glyph(f, i, size, cluster) => {
                 let g = self.tables[f].glyphs[i];
                 let mut bytes = [0u8; 4];
-                let text = g.symbol.encode_utf8(&mut bytes);
-                let glyph = KrillaGlyph::new(
-                    GlyphId::new(g.id.into()),
-                    g.advance,
-                    0.,
-                    0.,
-                    0.,
-                    0..text.len(),
-                    None,
-                );
+                let text = cluster.symbol(g.symbol).encode_utf8(&mut bytes);
+                let glyph = |advance| {
+                    KrillaGlyph::new(
+                        GlyphId::new(g.id.into()),
+                        advance,
+                        0.,
+                        0.,
+                        0.,
+                        0..text.len(),
+                        None,
+                    )
+                };
+                // A common text range makes the three glyphs a single
+                // ActualText span, so searching and copying keep … or ⋯.
+                let glyphs: &[KrillaGlyph] = match cluster {
+                    Cluster::Single => &[glyph(g.advance)],
+                    Cluster::Ellipsis(..) => {
+                        let step = cluster.step() / f32::from(size);
+                        &[glyph(step), glyph(step), glyph(g.advance)]
+                    }
+                };
                 surface.set_stroke(None);
                 surface.set_fill(Some(fill(ink)));
                 surface.draw_glyphs(
                     Point::from_xy(x, y),
-                    &[glyph],
+                    glyphs,
                     self.tables[f]
                         .script_at(i)
                         .map_or(&self.fonts[f], |s| &s.font)

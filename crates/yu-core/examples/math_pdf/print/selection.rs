@@ -95,15 +95,16 @@ impl Edition {
                                 let (_, text, run) = &self.texts.runs[i];
                                 layer.text(x, y, n as f32 * scale, &run.glyphs, text);
                             }
-                            Mark::Glyph(f, i, n) => {
+                            Mark::Glyph(f, i, n, cluster) => {
                                 let g = self.tables[f].glyphs[i];
                                 let em = n as f32 * scale;
+                                let advance = em * g.advance + 2. * cluster.step() * scale;
                                 layer.push(
                                     x,
                                     y,
                                     em,
-                                    em * g.advance * (1. + f32::from(*expansion) / 1000.),
-                                    g.symbol.encode_utf8(&mut [0; 4]),
+                                    advance * (1. + f32::from(*expansion) / 1000.),
+                                    cluster.symbol(g.symbol).encode_utf8(&mut [0; 4]),
                                 );
                             }
                             Mark::Label(label) => layer.label(

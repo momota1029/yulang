@@ -58,7 +58,9 @@ impl Scene {
                     stack.push((left.id, x));
                     continue;
                 }
-                Item::Leaf(Mark::Glyph(face, slot, 1000)) => width(face, slot),
+                Item::Leaf(Mark::Glyph(face, slot, 1000, super::Cluster::Single)) => {
+                    width(face, slot)
+                }
                 _ => None,
             };
             result.push(MathFragment { id, x, roman });

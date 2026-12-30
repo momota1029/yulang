@@ -221,7 +221,11 @@ fn paint(
                 Mark::Path(_) | Mark::Label(_) | Mark::Image(_) | Mark::Rectangle(..) => {
                     unreachable!("formula boxes have no drawings")
                 }
-                Mark::Glyph(_, slot, size) => image.glyph(faces, faces.symbol(slot), size, x, y),
+                Mark::Glyph(_, slot, size, cluster) => {
+                    for x in cluster.positions(x, 1.) {
+                        image.glyph(faces, faces.symbol(slot), size, x, y);
+                    }
+                }
                 Mark::Text(i, size) => {
                     let mut pen = x;
                     for g in faces.text(i) {

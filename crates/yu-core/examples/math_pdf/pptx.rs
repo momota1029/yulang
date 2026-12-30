@@ -206,7 +206,7 @@ impl Page for Slide<'_> {
                         ink,
                     )
                 }
-                Mark::Glyph(f, i, n) => {
+                Mark::Glyph(f, i, n, cluster) => {
                     let glyph = deck.tables[f].glyphs[i];
                     let script;
                     let face = if let Some(other) = deck.tables[f].script_at(i) {
@@ -216,7 +216,15 @@ impl Page for Slide<'_> {
                     } else {
                         &deck.math.as_ref().unwrap()[f]
                     };
-                    object.glyph(at, face, GlyphId(glyph.id), n as f32 * scale, ink)
+                    cluster.positions(x, scale).try_for_each(|x| {
+                        object.glyph(
+                            Point::from_xy(x, y),
+                            face,
+                            GlyphId(glyph.id),
+                            n as f32 * scale,
+                            ink,
+                        )
+                    })
                 }
                 Mark::Stroke(dx, dy, width) => {
                     object.stroke(at, [dx, dy], width, scale, ink);

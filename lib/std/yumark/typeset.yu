@@ -1664,8 +1664,18 @@ my variable_box(size: int, entry: str, lua: bool) =
             my id = drawing::store: "mtext " + slot + " " + size.show
             box {id:id,width:scaled size number(w)+extra,up:scaled size number(h),down:scaled size number(d),slot:(-2)-extra}
         _ -> builtin::abort "invalid variable metrics"
-// Beamer's horizontal ellipsis is an inner group with three punctuation
-// atoms. Preserve ordinary U+2026 in non-slide PDFs and extracted text.
+// TeX sets \ldots and \cdots as inner groups of three punctuation atoms.
+// A single drawing command preserves the searchable ellipsis even when
+// the face or the script style changes the positions of the three dots.
+my tex_dots(f: metrics, level, text: str) =
+    my size = em_at f level
+    my slot = style_slot f level: find_slot: if text == "…": "." else: "⋅"
+    my i = glyph_index f slot
+    my advance = metric f size i
+    my step = advance + math_gap f level "punct" "ord"
+    my op = if text == "…": "ldots " else: "cdots "
+    my id = drawing::store: op + xy f.slot slot + " " + xy size step
+    box {id:id,width:advance+2*step,up:signed size data[f.offset+i+1],down:signed size data[f.offset+i+2],slot:(-1)}
 my slide_token(f: metrics, level, tag: str, text: str) =
     if text == "…":
         my dot = token f level "mo" "."
@@ -1689,8 +1699,9 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
     else if tag == "mi" or tag == "mn" or tag == "mo":
         if text.len == 0: builtin::abort: "empty " + tag
         my slide = f.tex and not (f.alphabet == "" or is_ams f.alphabet)
+        my dots = f.tex and not slide and (text == "…" or text == "⋯")
         my atom = if tag == "mo" and text == ":" and is_ams f.alphabet: "rel"
-            else if slide and text == "…": "inner"
+            else if dots or (slide and text == "…"): "inner"
             else if f.tex and not (tag == "mn"): tex_atom text else if tag == "mo": atom_class text else: "ord"
         my op = atom == "op" or atom == "limits"
         my leaf = if op:
@@ -1700,6 +1711,7 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
             my large = maximum(height f em i + 1, metric f em 28)
             my slot = if level == 0: variant f em i large else: i
             tex_op f size level text: recenter(metric f size 0, glyph f em slot)
+        else if dots: tex_dots f level text
         else if f.tex and atom == "rel": tex_relation f level tag text
         else if slide: slide_token f level tag text
         else: token f level tag text
@@ -2352,8 +2364,27 @@ my sans_pair(f: metrics, p: frame, words: list str, i, inherit) =
             my italic = metric f size: glyph_index(f,a.slot)+3
             my k = box {id:a.id,width:maximum(0,a.width-italic+kern),up:a.up,down:a.down,slot:a.slot}
             frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
+// amsmath's \extrap@ adds a thin space after \cdots before punctuation,
+// a right delimiter or the closing inline dollar. In a script the next
+// TeX token can instead be a closing brace, which adds nothing.
+my cdots_tail(words: list str, start, level) =
+    my count = builtin::length words
+    my $at = start
+    for i in start..<count:
+        if not (words[i] == "/mrow>"): last
+        &at = i+1
+    if not ($at < count): level == 1
+    else:
+        my (found, tag, text) = builtin::str_partition words[$at] ">"
+        found and (tag == "mo" or tag.starts_with "mo ") and text == any [",",";",".",")","]","}","⟩","⌉","⌋"]
 my pair_kern(f: metrics, p: frame, words: list str, i, sans, row) =
-    if not f.tex or not (i+2 < builtin::length words): p
+    if not f.tex: p
+    else if p.mark == "⋯" and p.atom == "inner" and cdots_tail words (i+2) p.level:
+        my a = p.a
+        my thin = std::int::div(math_quad f p.level + 3, 6)
+        my k = box {id:a.id,width:a.width+thin,up:a.up,down:a.down,slot:a.slot}
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
+    else if not (i+2 < builtin::length words): p
     // In one text-font family TeX treats consecutive ordinary letters
     // as a word. Keep the italic correction on the last variable only.
     // In particular x y has no extra italic kern between x and y.

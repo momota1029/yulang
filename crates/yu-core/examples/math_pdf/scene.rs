@@ -73,13 +73,45 @@ impl FontSizes {
     }
 }
 
+/// The glyphs in a mathematical ellipsis share a single source character.
+/// The step is measured in the same units as positions in the formula box.
+#[derive(Clone, Copy)]
+pub enum Cluster {
+    Single,
+    Ellipsis(char, u16),
+}
+
+impl Cluster {
+    fn count(self) -> usize {
+        match self {
+            Self::Single => 1,
+            Self::Ellipsis(..) => 3,
+        }
+    }
+    pub fn symbol(self, original: char) -> char {
+        match self {
+            Self::Single => original,
+            Self::Ellipsis(c, _) => c,
+        }
+    }
+    pub fn step(self) -> f32 {
+        match self {
+            Self::Single => 0.,
+            Self::Ellipsis(_, step) => f32::from(step),
+        }
+    }
+    pub fn positions(self, x: f32, scale: f32) -> impl Iterator<Item = f32> {
+        (0..self.count()).map(move |i| x + i as f32 * self.step() * scale)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum Mark<'a> {
     Image(&'a Image),
     Rectangle([f32; 4], [u8; 3]),
     Path(&'a Path),
     Label(&'a PlacedLabel),
-    Glyph(usize, usize, u16),
+    Glyph(usize, usize, u16, Cluster),
     Stroke(i32, i32, i32),
     Text(usize, u16),
 }
@@ -1846,10 +1878,10 @@ impl Scene {
                             .saturating_add(self.nodes[b.id].leaves),
                     }
                 }
-                "glyph" | "sized" => {
+                "glyph" | "sized" | "ldots" | "cdots" => {
                     let face = index(number()?)?;
                     let slot = index(number()?)?;
-                    let size = if op == "sized" {
+                    let size = if op != "glyph" {
                         u16::try_from(number()?)
                             .ok()
                             .filter(|n| *n > 0)
@@ -1860,9 +1892,18 @@ impl Scene {
                     if !slots.measured(face, slot) {
                         return Err("unmeasured glyph");
                     }
+                    let cluster = if matches!(op, "ldots" | "cdots") {
+                        let step = u16::try_from(number()?)
+                            .ok()
+                            .filter(|n| *n > 0)
+                            .ok_or("invalid ellipsis step")?;
+                        Cluster::Ellipsis(if op == "ldots" { '…' } else { '⋯' }, step)
+                    } else {
+                        Cluster::Single
+                    };
                     Node {
-                        item: Item::Leaf(Mark::Glyph(face, slot, size)),
-                        leaves: 1,
+                        item: Item::Leaf(Mark::Glyph(face, slot, size, cluster)),
+                        leaves: cluster.count(),
                     }
                 }
                 "mtext" => {
@@ -2282,6 +2323,50 @@ mod tests {
         let mut at = vec![];
         s.visit(|x, y, _, _| at.push((x, y)));
         assert_eq!(at, [(-1., 5.), (0., 7.)]);
+    }
+
+    #[test]
+    fn ellipsis_keeps_one_character_but_charges_three_glyphs() {
+        struct Dots;
+        impl Slots for Dots {
+            fn measured(&self, face: usize, slot: usize) -> bool {
+                face == 0 && slot == 1
+            }
+            fn glyph_count(&self, _: usize) -> Option<usize> {
+                None
+            }
+        }
+        for (op, symbol) in [("ldots", '…'), ("cdots", '⋯')] {
+            let mut scene = Scene::default();
+            for args in [
+                "1 1 1000 445",
+                "0 1 0 445",
+                "0 1 1000 -1",
+                "0 1 1000 0",
+                "0 1 1000 65536",
+            ] {
+                assert!(scene.push(&format!("{op} {args}"), &Dots, 3).is_err());
+            }
+            scene.push(&format!("{op} 0 1 700 237"), &Dots, 3).unwrap();
+            scene.push("put 0 5 10", &Dots, 3).unwrap();
+            assert_eq!(scene.leaves, 3);
+            let mut text = String::new();
+            scene.visit(|x, _, mark, _| {
+                let Mark::Glyph(0, 1, 700, cluster) = mark else {
+                    panic!()
+                };
+                text.push(cluster.symbol('.'));
+                assert_eq!(
+                    cluster.positions(x as f32, 0.5).collect::<Vec<_>>(),
+                    [5., 123.5, 242.]
+                );
+            });
+            assert_eq!(text, symbol.to_string());
+            assert_eq!(
+                scene.push("put 0 5 10", &Dots, 5),
+                Err("too many visible marks")
+            );
+        }
     }
 
     #[test]

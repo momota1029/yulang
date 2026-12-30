@@ -140,7 +140,16 @@ fn take_parts(commands: String) -> Result<(String, BTreeMap<String, Entry>), Err
         if first.is_some()
             && matches!(
                 op,
-                "blank" | "paint" | "shift" | "pair" | "glyph" | "sized" | "mtext" | "stroke"
+                "blank"
+                    | "paint"
+                    | "shift"
+                    | "pair"
+                    | "glyph"
+                    | "sized"
+                    | "ldots"
+                    | "cdots"
+                    | "mtext"
+                    | "stroke"
             )
         {
             writeln!(boxes, "{line}").unwrap();

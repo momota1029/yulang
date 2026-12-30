@@ -327,20 +327,19 @@ impl Page for Sheets<'_> {
                         ink,
                     );
                 }
-                Mark::Glyph(f, i, n) => self.items.push(Item::Glyph(
-                    key(
+                Mark::Glyph(f, i, n, cluster) => {
+                    let glyph = key(
                         if self.table.script_at(i).is_some() {
                             SCRIPT
                         } else {
                             scaled_face(MATH + f, expansion)
                         },
                         self.table.glyphs[i].id.into(),
-                    ),
-                    x,
-                    y,
-                    n as f32 * s,
-                    ink,
-                )),
+                    );
+                    for x in cluster.positions(x, s) {
+                        self.items.push(Item::Glyph(glyph, x, y, n as f32 * s, ink));
+                    }
+                }
                 Mark::Stroke(dx, dy, w) => self.items.push(Item::Stroke(
                     -1,
                     x,
