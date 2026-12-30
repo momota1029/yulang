@@ -335,3 +335,47 @@ say: total(walk t 0 step, 5)"#
     run(&p, 1);
     run(&restored, 1);
 }
+
+const FLOAT_REPLY: &str = r#"my real (v:float) = v
+my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> total(k (v+s), s+1)
+    ans -> ans+s
+my run root =
+    my $seen = 0
+    my visit z v =
+        &seen = $seen*10+v
+        z + real (out::give v)
+    my a = total(walk root 0.5 visit, 0)
+    a+$seen
+"#;
+
+#[test]
+fn a_checked_float_parameter_after_a_reply_preserves_state() {
+    let src = format!("{TREE}{REQUEST}{FLOAT_REPLY}say: run t\nsay: run t");
+    let r = check(&src, 2);
+    assert_eq!(r.walk_sends, 6);
+}
+
+#[test]
+fn only_committed_scalar_float_conversions_are_fixed() {
+    let mut p = Program::default();
+    p.conversions.push(Shape::Number(Base::Float));
+    p.conversions.push(Shape::Number(Base::Rat));
+    p.conversions
+        .push(Shape::List(std::sync::Arc::new(Shape::Number(Base::Float))));
+    let x = Src::Local(1);
+    assert!(p.requires_float(Instr::Cast(2, x, 0)));
+    for i in [1, 2] {
+        assert!(!p.requires_float(Instr::Cast(2, x, i)));
+    }
+    for comparison in [false, true] {
+        for (src, fixed) in [
+            (Src::Minimum(Base::Float), true),
+            (Src::Minimum(Base::Rat), false),
+            (Src::Local(3), false),
+            (Src::Up(0), false),
+        ] {
+            assert_eq!(p.requires_float(Instr::Widen(2, x, src, comparison)), fixed);
+        }
+    }
+}
