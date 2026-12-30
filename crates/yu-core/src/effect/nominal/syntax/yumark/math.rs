@@ -446,6 +446,56 @@ impl Output {
 
     // fixed((...)) is one atom, even when it contains fractions, calls
     // or typed holes. Only its own two marks are fixed.
+    // The math parser has already grouped parentheses, quoted strings and
+    // embedded calls. Only a top-level semicolon separates premises.
+    fn premises(&mut self, g: &Node, xs: &[Item]) -> Check<()> {
+        self.push("<mtable class='premises'><mtr>");
+        for part in xs.split(|x| symbol(x) == ";") {
+            if part.is_empty() {
+                return Err(error(g, Cause::Arity));
+            }
+            self.push("<mtd>");
+            self.row(g, part)?;
+            self.push("</mtd>");
+        }
+        self.push("</mtr></mtable>");
+        Ok(())
+    }
+
+    fn inference(&mut self, g: &Node, xs: &[Item]) -> Check<()> {
+        let mut args = xs.split(|x| symbol(x) == ",");
+        let (Some(top), Some(bottom)) = (args.next(), args.next()) else {
+            return Err(error(g, Cause::Arity));
+        };
+        let label = match args.next() {
+            Some([T(t)])
+                if t.text().starts_with('"') && t.text().ends_with('"') && t.text().len() >= 2 =>
+            {
+                Some(&t.text()[1..t.text().len() - 1])
+            }
+            None => None,
+            _ => return Err(unsupported(g)),
+        };
+        if args.next().is_some() || top.is_empty() || bottom.is_empty() {
+            return Err(error(g, Cause::Arity));
+        }
+        self.push("<mrow class='infer'>");
+        if matches!(top, [T(t)] if t.text() == "\"\"") {
+            // mathpartir omits the fraction bar on an axiom.
+            self.row(g, bottom)?;
+        } else {
+            self.push("<mfrac>");
+            self.row(g, top)?;
+            self.row(g, bottom)?;
+            self.push("</mfrac>");
+        }
+        if let Some(name) = label.filter(|name| !name.is_empty()) {
+            self.token("mtext", name);
+        }
+        self.push("</mrow>");
+        Ok(())
+    }
+
     fn fixed(&mut self, n: &Node, xs: &[Item]) -> Check<()> {
         let group;
         let (l, r, body) = match xs {
@@ -851,6 +901,8 @@ impl Output {
                     "cases" | "rcases" | "aligned" | "stack" | "gathered" | "substack"
                     | "subarray" => self.grouped_rows(g, &inner, op)?,
                     "matrix" => self.table(g, &inner, ";", ",", None)?,
+                    "premises" => self.premises(g, &inner)?,
+                    "infer" => self.inference(g, &inner)?,
                     "array" => self.array(g, &inner)?,
                     "lr" => self.math_row(g, &inner, false, true)?,
                     "fixed" => self.fixed(g, &inner)?,
@@ -954,6 +1006,10 @@ impl Output {
             "sum" => ("mo", "∑"),
             "product" => ("mo", "∏"),
             "integral" => ("mo", "∫"),
+            "emptyset.alt" => {
+                self.push("<mo class='varnothing'>∅</mo>");
+                return Ok(());
+            }
             "infinity" | "oo" => ("mi", "∞"),
             "||" => ("mo", "‖"),
             "-" => ("mo", "−"),
@@ -1014,10 +1070,10 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
             | "limits" | "sqrt" | "root" | "mathcal" | "mathbb" | "mathtt" | "mathsf"
             | "cancel" | "boxed" | "frac" | "abs" | "lr" | "fixed" | "big" | "Big" | "bigg"
             | "Bigg" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix" | "array" | "cases"
-            | "rcases" | "aligned" | "stack" | "substack" | "subarray" | "gathered" | "scr"
-            | "frak" | "bold" | "bb" | "cal" | "mono" | "sans" | "italic" | "normal"
-            | "widehat" | "widetilde" | "bar" | "hat" | "tilde" | "arrow" | "overline"
-            | "underline" => {
+            | "infer" | "premises" | "rcases" | "aligned" | "stack" | "substack" | "subarray"
+            | "gathered" | "scr" | "frak" | "bold" | "bb" | "cal" | "mono" | "sans" | "italic"
+            | "normal" | "widehat" | "widetilde" | "bar" | "hat" | "tilde" | "arrow"
+            | "overline" | "underline" => {
                 let Some((N(g), rest)) = tail.split_first() else {
                     return Err(unsupported(n));
                 };

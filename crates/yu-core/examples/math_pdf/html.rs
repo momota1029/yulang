@@ -60,6 +60,11 @@ mtext{font-family:var(--body,serif);white-space:pre}
 /* A relation's line box can cover the center of its upper label. */
 math mtext a{position:relative;z-index:1}
 mtable[columnalign=left]>mtr>mtd{text-align:left}
+mrow.infer mtd{math-style:normal}
+mtable.premises>mtr>mtd{padding-inline:1em}
+mtable.premises>mtr>mtd:first-child{padding-inline-start:0}
+mtable.premises>mtr>mtd:last-child{padding-inline-end:0}
+mrow.infer>mtext{font-variant:small-caps;font-size:smaller;padding-inline-start:.28em}
 mtable[columnalign="right left"]>mtr>mtd:first-child{text-align:right;padding-right:0}
 mtable[columnalign="right left"]>mtr>mtd:last-child{text-align:left;padding-left:0}
 .multline{margin:.8em 0;overflow-x:auto;overflow-y:hidden;padding-block:.45em;break-inside:avoid}
@@ -1033,6 +1038,9 @@ fn validate(fragment: &str) -> Result<(), String> {
             tag,
             "mrow"
                 | "mrow class='sans'"
+                | "mrow class='infer'"
+                | "mo class='varnothing'"
+                | "mtable class='premises'"
                 | "mover accent='true'"
                 | "munder accentunder='true'"
                 | "mo stretchy='true'"

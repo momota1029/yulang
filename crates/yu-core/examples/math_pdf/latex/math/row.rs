@@ -39,6 +39,19 @@ fn modulus<'a>(items: &[Element<'a>]) -> Option<(&'static str, Element<'a>)> {
 }
 
 pub(super) fn typeset(n: Element<'_>, items: &[Element<'_>]) -> Tex {
+    // An explicit lr(:) between two atoms is an ordinary group.
+    // Removing it would turn x{:}T into a spaced relation x:T.
+    if let [colon] = items
+        && colon.has_tag_name("mo")
+        && colon.text() == Some(":")
+        && colon.attribute("form") == Some("infix")
+        && n.has_tag_name("mrow")
+        && n.attributes().len() == 0
+        && n.parent_element().is_some_and(|p| p.has_tag_name("mrow"))
+        && (n.prev_sibling_element().is_some() || n.next_sibling_element().is_some())
+    {
+        return Ok("{:}".into());
+    }
     if n.attributes().len() == 0
         && let Some((command, arg)) = modulus(items)
     {

@@ -132,10 +132,11 @@ fn validate(n: Element<'_>) -> Result<(), String> {
                 "ref" | "ref*" | "eqref" | "text-ref" | "text-ref*" | "link" | "link-page",
             )
             | ("mo", "movablelimits" | "stretchy", "true" | "false")
-            | ("mo", "class", "brace" | "wide")
+            | ("mo", "class", "brace" | "wide" | "varnothing")
             | ("mi", "mathvariant", "script")
             | ("mi", "class", "normal")
-            | ("mrow", "class", "sans")
+            | ("mrow", "class", "sans" | "infer")
+            | ("mtable", "class", "premises")
             | ("mover", "accent", "true" | "false")
             | ("munder", "accentunder", "true" | "false")
             | ("mrow", "displaystyle", "true" | "false")
@@ -186,6 +187,86 @@ fn children(n: Element<'_>) -> Vec<Element<'_>> {
     n.children().filter(Node::is_element).collect()
 }
 
+fn is_inference(n: Element<'_>) -> bool {
+    n.has_tag_name("mrow") && n.attribute("class") == Some("infer")
+}
+
+// Only a whole, unnumbered inference display becomes a paragraph. A
+// rule in a larger formula still belongs to the enclosing environment.
+pub(super) fn is_mathpar(root: Element<'_>) -> bool {
+    if !root.has_tag_name("mrow") || root.attributes().len() != 0 {
+        return false;
+    }
+    let mut seen = false;
+    for child in root.children().filter(Node::is_element) {
+        if is_inference(child) {
+            seen = true;
+        } else if !child.has_tag_name("mspace") {
+            return false;
+        }
+    }
+    seen
+}
+
+fn premise_list(n: Element<'_>, separator: &str) -> Tex {
+    let rows = children(n);
+    let [row] = rows.as_slice() else {
+        return Err("expected one row of premises".into());
+    };
+    let cells = children(*row);
+    if !row.has_tag_name("mtr")
+        || cells.is_empty()
+        || cells
+            .iter()
+            .any(|c| !c.has_tag_name("mtd") || c.attributes().len() != 0)
+    {
+        return Err("expected a list of inference premises".into());
+    }
+    let terms = cells
+        .into_iter()
+        .map(|cell| row::sequence(&children(cell)))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(terms.join(separator))
+}
+
+fn rule_side(n: Element<'_>) -> Tex {
+    if n.has_tag_name("mrow")
+        && n.attributes().len() == 0
+        && let [table] = children(n).as_slice()
+        && table.has_tag_name("mtable")
+        && table.attribute("class") == Some("premises")
+    {
+        return premise_list(*table, r" \\ ");
+    }
+    render(n)
+}
+
+fn inference(n: Element<'_>) -> Tex {
+    let items = children(n);
+    let (body, option) = match items.as_slice() {
+        [body] => (*body, String::new()),
+        [body, label] if label.has_tag_name("mtext") && label.attributes().len() == 0 => {
+            let label = escape(label.text().unwrap_or(""))?;
+            let option = if label.chars().all(|c| c.is_alphanumeric() || c == '-') {
+                format!("[Right={label}]")
+            } else {
+                format!("[Right={{{label}}}]")
+            };
+            (*body, option)
+        }
+        _ => return Err("expected an inference rule and an optional name".into()),
+    };
+    let (top, bottom) = if body.has_tag_name("mfrac") && body.attributes().len() == 0 {
+        let pair = children(body);
+        (rule_side(pair[0])?, rule_side(pair[1])?)
+    } else if body.has_tag_name("mrow") {
+        (String::new(), rule_side(body)?)
+    } else {
+        return Err("expected premises and conclusion of an inference rule".into());
+    };
+    Ok(format!(r"\inferrule*{option}{{{top}}}{{{bottom}}}"))
+}
+
 fn render(n: Element<'_>) -> Tex {
     let tag = n.tag_name().name();
     let text = n.text().unwrap_or("");
@@ -197,6 +278,12 @@ fn render(n: Element<'_>) -> Tex {
             Ok(format!("\\mathscr{{{text}}}"))
         }
         "mo" if n.has_attribute("minsize") => fixed_delimiter(n),
+        "mo" if n.attribute("class") == Some("varnothing") => {
+            if text != "∅" || n.attributes().len() != 1 {
+                return Err("expected an alternate empty set".into());
+            }
+            Ok(r"\varnothing".into())
+        }
         "mi" | "mn" | "mo" => symbols::token(n, text),
         "mspace" => space(n).map(str::to_owned),
         "mtext" if n.has_attribute("data-ref") => {
@@ -230,6 +317,8 @@ fn render(n: Element<'_>) -> Tex {
             }
         }
         "mtext" => Ok(format!("\\text{{{}}}", human_text(text)?)),
+        "mrow" if is_inference(n) => inference(n),
+        "mtable" if n.attribute("class") == Some("premises") => premise_list(n, r" \qquad "),
         "mrow" if n.attribute("class") == Some("sans") => {
             let body = row::typeset(n, &children(n))?;
             Ok(format!(r"\mathsf{{{body}}}"))

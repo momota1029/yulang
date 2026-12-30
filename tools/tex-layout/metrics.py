@@ -91,6 +91,7 @@ def lookup():
     add("cmmi", "𝑎𝑏𝑐𝑑𝑒𝑓𝑔ℎ𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧", 97)
     add("cmmi", "𝛼𝛽𝛾𝛿𝜖𝜁𝜂𝜃𝜄𝜅𝜆𝜇𝜈𝜉𝜋𝜌𝜎𝜏𝜐𝜙𝜒𝜓𝜔𝜀𝜗𝜛𝜚𝜍𝜑", 11)
     add("cmmi", "𝜊", 111)
+    add("cmmi", "▷◁", 46)
     add("cmmi", ".,</>⋆𝜕", 58)
     add("cmmi", "ℓ", 96)
     add("cmsy", "−⋅×∗÷⋄±∓⊕⊖⊗⊘⊙◯∘•", 0)
@@ -348,6 +349,10 @@ def generate():
     roman = "".join(sorted(c for c, (face, _) in lookup().items() if face == "cmr"))
     yield f'pub(super) const ROMAN: &str = "{roman}";'
     yield ""
+    yield "#[rustfmt::skip]"
+    # Both empty sets have U+2205. AMSb slot 63 is the wide round form.
+    alt = [tfm("msbm"+str(n))[63] for n in (5, 7, 7, 10, 10, 10, 10)]
+    yield f"pub(super) const VARNOTHING: [[i32; 4]; 7] = {alt};"
     yield "#[rustfmt::skip]"
     yield "pub(super) fn dimensions(c: char) -> Option<[[i32; 4]; 7]> {"
     yield "    Some(match c {"

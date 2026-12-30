@@ -1,6 +1,31 @@
 use super::formula;
 
 #[test]
+fn emptyset_variants_and_inference_rules_keep_their_mathml_roles() {
+    let alt = "<mo class='varnothing'>∅</mo>";
+    assert_eq!(formula("<mo>∅</mo>").unwrap(), r"\emptyset");
+    assert_eq!(formula(alt).unwrap(), r"\varnothing");
+    assert!(formula(&alt.replace('∅', "A")).is_err());
+    let rule = format!(
+        "<mrow class='infer'><mfrac><mrow><mtable class='premises'><mtr>\
+         <mtd><mi>P</mi></mtd><mtd><mi>Q</mi></mtd></mtr></mtable></mrow>\
+         <mrow>{alt}</mrow></mfrac><mtext>Pair, first</mtext></mrow>"
+    );
+    assert_eq!(
+        formula(&rule).unwrap(),
+        r"\inferrule*[Right={Pair, first}]{P \\ Q}{\varnothing}"
+    );
+    let isolated = format!("<mrow>{rule}<mspace width='2em'/>{rule}</mrow>");
+    let doc = super::Document::parse(&isolated).unwrap();
+    assert!(super::is_mathpar(doc.root_element()));
+    let mixed = format!("<mrow>{rule}<mo>+</mo><mi>X</mi></mrow>");
+    let doc = super::Document::parse(&mixed).unwrap();
+    assert!(!super::is_mathpar(doc.root_element()));
+    assert!(formula("<mrow class='infer'><mfrac><mi>P</mi></mfrac></mrow>").is_err());
+    assert!(formula("<mtable class='premises'><mtr/></mtable>").is_err());
+}
+
+#[test]
 fn affiliation_numbers_have_no_spurious_text_atom() {
     let mark = "<msup><mtext/><mn>1</mn></msup>";
     assert_eq!(formula(mark).unwrap(), "^{1}");
@@ -39,6 +64,8 @@ fn explicit_ams_colon_spacing_overrides_context() {
     let relation = "<mo form='infix'>:</mo>";
     let map = format!("<mi>f</mi>{relation}<mi>X</mi><mo>→</mo><mi>Y</mi>");
     assert_eq!(formula(&map).unwrap(), r"f : X \to Y");
+    let tight = format!("<mrow><mi>x</mi><mrow>{relation}</mrow><mi>T</mi></mrow>");
+    assert_eq!(formula(&tight).unwrap(), r"x {:} T");
     let sub = format!("<msub><mi>U</mi><mrow><mi>a</mi>{punct}<mi>b</mi></mrow></msub>");
     assert_eq!(formula(&sub).unwrap(), r"U_{a \colon b}");
     assert!(formula(&punct.replace("0.111111", "0.5")).is_err());

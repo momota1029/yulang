@@ -151,7 +151,7 @@ my data = if web or builtin::length args < 2: [] else: case args:
     _ -> []
 // Resolve offsets once, independent of how many formulas use the same face.
 struct tex_levels {script:int,nested:int,main_index:int,script_index:int,nested_index:int}
-struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,levels:tex_levels,tex:bool,alphabet:str,inline_js:bool,mathtools:bool,article_pitch:int}
+struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,levels:tex_levels,tex:bool,alphabet:str,inline_js:bool,mathtools:bool,article_pitch:int,measure:float}
 my offsets(i: int) = {
     if i == builtin::length data: []
     else:
@@ -163,7 +163,7 @@ my offsets(i: int) = {
 my starts = offsets 0
 my measured_face(slot: int, body: int, roman: int, pt: int, design: int, tex: bool, alphabet: str, pitch: int) = {
     if slot < 0 or not (slot < builtin::length starts): builtin::abort "unknown math font"
-    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:false,mathtools:false,article_pitch:pitch}
+    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:false,mathtools:false,article_pitch:pitch,measure:0.0}
 }
 my math_face(slot: int, body: int, roman: int, pt: int, tex: bool) = measured_face slot body roman pt pt tex "" 0
 my face slot = math_face slot 0 0 standard.size false
@@ -380,7 +380,18 @@ my token(f: metrics, level, tag: str, s: str) =
         my inner = upright and i+1 < text.len
         my chosen = if inner or alt < 0: slot else: alt
         my index = glyph_index f chosen
-        my b = draw_glyph f size chosen index
+        // The Unicode white triangles fill a large operator square.
+        // OML slots 46 and 47 are small binary operators on the axis.
+        my b = if f.tex and alt < 0 and (ch == "▷" or ch == "◁"):
+            my ink = data[f.offset+18] + 4*chosen
+            my width = metric f size index
+            my natural = maximum 1 data[f.offset+ink]
+            my scale = std::int::div(width*1000+half(natural),natural)
+            my offset = half(metric(f,scale,ink+1)-metric(f,scale,ink+2)) - metric f size 0
+            my drawn = draw_glyph f scale chosen index
+            my id = drawing::store: "shift " + at drawn.id 0 offset
+            box {id:id,width:width,up:metric(f,size,index+1),down:0,slot:chosen}
+        else: draw_glyph f size chosen index
         my next = if inner:
             my italic = signed size data[f.offset+index+3]
             box {id:b.id,width:b.width-italic,up:b.up,down:b.down,slot:slot}
@@ -890,12 +901,13 @@ my next_level(p: frame) = {
     if p.tag == "mtable" and (p.mark == "substack" or p.mark == "subarray"): 2
     else if p.tag == "mtable" and array_table p.mark: 1
     else if scripted or is_arrow p or (has_note p and p.a.id > (-1)): (if p.level < 2: 2 else: 3)
+    else if p.tag == "mfrac" and p.mark == "infer": 0
     else if p.tag == "mfrac" and p.level < 3: p.level + 1
     else: p.level
 }
 my cramped(p: frame) = {
     my lower = p.tag == "msubsup" and p.b.id < 0
-    my den = p.tag == "mfrac" or p.tag == "msub" or lower
+    my den = (p.tag == "mfrac" and not (p.mark == "infer")) or p.tag == "msub" or lower
     p.tight or p.tag == "msqrt" or p.tag == "mover" or (p.a.id > (-1) and den)
 }
 
@@ -1020,6 +1032,9 @@ my math_gap(f: metrics, level: int, left, right) =
     // A matched (...) is reduced as one row. On its left it still
     // behaves like an opening delimiter, notably after a named operator.
     my gap = if f.tex and left == "op" and right == "paired": 0
+        // The relation/relation entry of TeX's math spacing table is
+        // zero. In particular, <: is two relations, with glue outside.
+        else if f.tex and left == "rel" and right == "rel": 0
         else if level < 2 and left == "inner" and (right == "punct" or right == "open" or right == "ord" or right == "inner"): 167
         else if level < 2 and right == "inner" and (left == "ord" or left == "close"): 167
         else: atom_gap level left right
@@ -1362,6 +1377,42 @@ my array_box(f: metrics, cells: list int, base: int, cols: int, rows: int, mark:
 
 // Cells are pushed in reading order. An inner matrix consumes its own
 // suffix before becoming one cell of the outer matrix.
+// Each line of a rule contains a text strut. The numerator and
+// denominator both use display style, even inside an inline formula.
+my rule_strut(f: metrics, b: box) =
+    my pitch = array_pitch f
+    box {id:b.id,width:b.width,up:maximum b.up (scaled pitch 700),down:maximum b.down (scaled pitch 300),slot:(-1)}
+my above_premises(f: metrics, top: box, lower: box) =
+    if top.id < 0: lower
+    else if lower.id < 0: top
+    else:
+        my width = maximum top.width lower.width
+        // mathpartir unboxes the accumulated vertical list. Its struts
+        // abut, with no interline glue between adjacent premise rows.
+        my shift = lower.up + top.down
+        my id = pair top.id (half(width-top.width)) (0-shift) lower.id (half(width-lower.width)) 0
+        box {id:id,width:width,up:shift+top.up,down:lower.down,slot:(-1)}
+my pack_premises(f: metrics, cells: list int, base, cols, top: bool) =
+    // Fill the row next to the rule first. Above the bar this starts
+    // with the last premise, below it with the first conclusion.
+    my em = text_quad f
+    my $line = empty
+    my $stacked = empty
+    for j in 0..<cols:
+        my k = base + 4*(if top: cols-j-1 else: j)
+        my one = box {id:cells[k],width:cells[k+1],up:cells[k+2],down:cells[k+3],slot:(-1)}
+        my row = $line
+        my need = one.width + row.width + 2*em + half em
+        my fits = if f.measure > 0.0:
+            if f.tex: 1.0*need*f.pt < f.measure*1000000.0*72.27/72.0
+            else: 1.0*need*f.pt < f.measure*1000.0
+        else: true
+        if row.id < 0: &line = one
+        else if fits: &line = if top: beside one (2*em) row else: beside row (2*em) one
+        else:
+            &stacked = if top: above_premises f (rule_strut f row) $stacked else: above_premises f $stacked (rule_strut f row)
+            &line = one
+    if top: above_premises f (rule_strut f $line) $stacked else: above_premises f $stacked (rule_strut f $line)
 my matrix(f: metrics, level, cells: list int, cols, rows, kind: str, spacing: str) = {
     if cols < 1 or rows < 1: builtin::abort "empty matrix"
     my size = em_at f level
@@ -1372,7 +1423,10 @@ my matrix(f: metrics, level, cells: list int, cols, rows, kind: str, spacing: st
     if compact and not (cols == 1): builtin::abort "expected one subarray column"
     my base = builtin::length cells - 4*cols*rows
     if not (spacing == "" or kind == "cases" or aligned or kind == "gathered"): builtin::abort "unexpected row gap"
-    if array_table kind: array_box f cells base cols rows kind
+    if kind == "premises" or kind == "conclusions":
+        if not (rows == 1): builtin::abort "expected one list of premises"
+        pack_premises f cells base cols (kind == "premises")
+    else if array_table kind: array_box f cells base cols rows kind
     else:
         my gaps = if spacing == "": [] else: builtin::str_decimals: spacing.split " "
         matrix_rows f size cells base cols rows compact flush_left aligned (kind == "gathered") gaps
@@ -1477,6 +1531,20 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
     recenter(metric f size 0, $out)
 }
 // A row folds its children into a, keeping an unmatched left fence in mark.
+// \inferrule* aligns the last conclusion on the text baseline.
+// Its Right label is a zero-advance box beside the bar. The final
+// interword space is inside the raised box in mathpartir.
+my finish_rule(f: metrics, p: frame) =
+    my body = p.a
+    if body.id < 0: builtin::abort "expected an inference conclusion"
+    my label = p.b
+    my depth = scaled (array_pitch f) 300
+    my rise = body.down-depth
+    my gap = scaled (math_quad f 0) 278
+    my other = if label.id < 0: drawing::store "blank" else: label.id
+    my id = pair body.id 0 (0-rise) other (body.width+gap) (0-rise)
+    my space = std::int::div((text_quad f)+1,3)
+    box {id:id,width:body.width+space,up:(maximum body.up label.up)+rise,down:depth,slot:(-1)}
 my finish_row(f: metrics, p: frame) = {
     if not (p.mark == ""):
         my l = glyph(f, em_at f p.level, find_slot p.mark)
@@ -1509,7 +1577,8 @@ my padded(f: metrics, p: frame) =
 my finish(f: metrics, p: frame) = {
     my a = p.a
     my b = p.b
-    if p.tag == "mrow": finish_row f p
+    if p.tag == "mrow" and p.mark == "infer": finish_rule f p
+    else if p.tag == "mrow": finish_row f p
     else if a.id < 0: builtin::abort: "empty " + p.tag
     else if b.id < 0 and (p.tag == "mi" or p.tag == "mn" or p.tag == "mo" or p.tag == "mtext"): a
     else:
@@ -1593,6 +1662,7 @@ my finish_atom(f: metrics, p: frame, size, a: box, b: box) = {
             "menclose" -> if p.mark == "box": frame_rule f a else: cancel_mark f size a
             "msqrt" -> radical(f, size, p.level == 0, a)
             _ -> builtin::abort: "missing child in " + p.tag
+    else if p.tag == "mfrac" and p.mark == "infer": frac f size true (rule_strut f a) (rule_strut f b)
     else if p.tag == "mfrac" and p.mark == "stack": stack_box(f, size, p.level == 0, a, b)
     else if p.tag == "mfrac": frac(f, size, p.level == 0, a, b)
     else:
@@ -1830,8 +1900,18 @@ my add_child(f: metrics, parent: frame, p: frame, tall) =
             else: "close"
         push(f, start parent.tag parent.level parent.tight, body, kind)
     else: add_script_or_atom f parent p
+my reduce_rule(f: metrics, parent: frame, p: frame) =
+    if parent.a.id < 0:
+        my b = finish f p
+        my body = if p.tag == "mrow": rule_strut f b else: b
+        frame {tag:"mrow",level:0,tight:false,a:body,b:empty,c:empty,atom:"",mark:"infer",cols:0,rows:0}
+    else:
+        if not (p.tag == "mtext") or parent.b.id > (-1): builtin::abort "expected a rule name"
+        my label = finish f p
+        frame {tag:"mrow",level:0,tight:false,a:parent.a,b:label,c:empty,atom:"",mark:"infer",cols:0,rows:0}
 my reduce_frame(f: metrics, parent: frame, p: frame, cells: list int, tall) = {
-    if parent.mark == "note" and parent.a.id < 0 and is_annotation parent and p.tag == "mo" and p.a.id < 0:
+    if parent.tag == "mrow" and parent.mark == "infer": reduce_rule f parent p
+    else if parent.mark == "note" and parent.a.id < 0 and is_annotation parent and p.tag == "mo" and p.a.id < 0:
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
     else if parent.tag == "munder" and parent.mark == "note" and parent.a.id < 0 and is_arrow p:
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
@@ -2129,6 +2209,9 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             "mo stretchy='false'" -> "mo"
             "mrow" -> raw
             "mrow class='sans'" -> "mrow"
+            "mrow class='infer'" -> "mrow"
+            "mo class='varnothing'" -> "mo"
+            "mtable class='premises'" -> "mtable"
             "mrow displaystyle='true' scriptlevel='0'" -> "mrow"
             "mrow displaystyle='false' scriptlevel='0'" -> "mrow"
             "mrow displaystyle='false' scriptlevel='1'" -> "mrow"
@@ -2181,6 +2264,29 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
         my fixed = delimiter_size raw
         my q = if raw == "mo stretchy='false'":
             frame {tag:"mo",level:level,tight:cramped p,a:empty,b:empty,c:empty,atom:"plain-fence",mark:text,cols:0,rows:0}
+        else if raw == "mo class='varnothing'":
+            if not (text == "∅"): builtin::abort "expected an alternate empty set"
+            my bank = stack_info f + 6 + 2*symbols.len
+            my slot = data[f.offset+bank]
+            if slot < 0: builtin::abort "missing alternate empty set"
+            my size = em_at f level
+            my index = if f.tex: bank+1+4*level_index(f,maximum 0 (level-1)) else: glyph_index f slot
+            // The AMS empty set is centred on half its cap height.
+            // The OpenType diameter sits on the lower math axis. Fit
+            // the round outline in the available height and centre it
+            // in the optical advance, also for script sizes.
+            my b = if not f.tex: glyph f size slot
+            else:
+                my ink = data[f.offset+18]+4*slot
+                my height = metric f size (index+1)
+                my width = metric f size index
+                my total = maximum 1 (data[f.offset+ink+1]+data[f.offset+ink+2])
+                my scale = maximum 1: std::int::div(height*1000+half total, total)
+                my draw = glyph f scale slot
+                my offset = half(draw.up-draw.down-height)
+                my id = drawing::store: "shift " + at draw.id (half(width-draw.width)) offset
+                box {id:id,width:width,up:height,down:metric(f,size,index+2),slot:slot}
+            frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:text,cols:0,rows:0}
         else if raw == "mo lspace='0.111111em' rspace='0.333333em'":
             // Unlike ordinary relation glue the skips in \colon survive
             // even in scripts, at the start, or next to a closing fence.
@@ -2215,6 +2321,12 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             my b = operator_box f level text
             my atom = if raw == "mo form='prefix' movablelimits='true'" or named == "limits": "limits" else: "op"
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:atom,mark:"",cols:0,rows:0}
+        else if tag == "mtext" and p.mark == "infer":
+            my pt = f.design
+            my size = if not f.tex: 900 else: physical f (if pt < 10500: 9000 else if pt < 11500: 10000 else: 10950)
+            my caps = locate_text ("sc:"+text) 0: builtin::length text_pool
+            my label = if caps == "": literal_box f level text else: measured_text size caps
+            frame {tag:"mtext",level:level,tight:false,a:label,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
         else if tag == "mpadded" or tag == "overprint": highlight_frame p raw text
         else: open_tag f level cramped(p) tag value
         // A limits integral uses the ordinary glyph. Change only its atom class.
@@ -2222,6 +2334,10 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             frame {tag:tag,level:level,tight:q.tight,a:q.a,b:empty,c:empty,atom:"limits",mark:text,cols:0,rows:0}
         else if raw == "menclose notation='box'":
             frame {tag:tag,level:0,tight:false,a:empty,b:empty,c:empty,atom:"",mark:"box",cols:0,rows:0}
+        else if raw == "mrow class='infer'" or (raw == "mfrac" and p.mark == "infer"):
+            frame {tag:tag,level:0,tight:false,a:empty,b:empty,c:empty,atom:"",mark:"infer",cols:0,rows:0}
+        else if raw == "mtable class='premises'":
+            frame {tag:tag,level:0,tight:false,a:empty,b:empty,c:empty,atom:"",mark:"premises",cols:0,rows:0}
         else if raw == "mfrac linethickness='0'":
             frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"stack",cols:0,rows:0}
         else if tag == "mtr" and not (raw == "mtr"):
@@ -2354,7 +2470,7 @@ my break_info(height, prev: frame, kind, prefix: box, space: int) =
 my punctuation_steps(s: str, slash: bool) =
     if not (s.len == 1): 0 else:
         my (a,_,_) = builtin::str_partition (if slash: "CT" else: "FJPU") s
-        my (b,_,_) = builtin::str_partition (if slash: "FHJKMPSUZ" else: "CHKMNSTXZfjrδνρσ") s
+        my (b,_,_) = builtin::str_partition (if slash: "FHJKMPSUZ" else: "CHKMNSTXZfjrδνστ") s
         my (c,_,_) = builtin::str_partition "VWY" s
         if a: if slash: 1 else: 4
         else if b: 2
@@ -2805,6 +2921,8 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             &top = if f.tex and p.tag == "mrow" and parent.tag == "mtd" and builtin::length $parents > 2 and $parents[1].outer.cols == 1 and $parents[2].outer.mark == any ["aligned","split"]:
                 my zero = box {id:drawing::store "blank",width:0,up:0,down:0,slot:(-1)}
                 push f p zero "ord"
+            else if p.tag == "mtable" and p.mark == "premises" and builtin::length $parents > 1 and $parents[1].outer.mark == "infer" and ($parents[1].outer.tag == "mrow" or $parents[1].outer.a.id > (-1)):
+                frame {tag:p.tag,level:p.level,tight:p.tight,a:p.a,b:p.b,c:p.c,atom:p.atom,mark:"conclusions",cols:0,rows:0}
             else: p
             next
         my prev = if closing and $implicit and builtin::length $parents == 0:
@@ -2923,17 +3041,18 @@ my bind_references(source: str, refs: list str) =
                 my shown = ((escaped.join "&lt;").split ">").join "&gt;"
                 &out = $out + "<mtext data-number='" + kind + "'>" + name + "\t" + shown + "</mtext>" + after
         $out
-my compose_math(a: [math_job] _, refs: list str, mathtools: bool) = catch a:
+my compose_math(a: [math_job] _, refs: list str, mathtools: bool, measure:float) = catch a:
     math_job::shape (slot,offset,body,roman,pt,level,raw,wrap,height,tex,design,alphabet,pitch), k ->
         my source = bind_references raw refs
         // jsclasses switches to narrow baselines in everydisplay.
         // Preserve the outer context when an array changes its cell style.
         my inline_js = tex and alphabet == "" and not (level == 0)
-        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:inline_js,mathtools:mathtools,article_pitch:pitch}
+        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:inline_js,mathtools:mathtools,article_pitch:pitch,measure:measure}
         my mode = if tex: if wrap: 3 else: 2 else: if wrap: 1 else: 0
         my first = drawing::cursor()
         my profile = if pitch == 0: alphabet else: alphabet+"+article"+pitch.show
-        my family = if mathtools: profile+"+mathtools" else: profile
+        my context = if source.contains("<mtable class='premises'>"): profile+"+line"+measure.show else: profile
+        my family = if mathtools: context+"+mathtools" else: context
         my key = ([first.show,slot.show,offset.show,body.show,roman.show,pt.show,level.show,height.show,mode.show,design.show,family.len.show,family,source]).join " "
         my saved = print_job::recall key
         my result = if saved == "":
@@ -2947,7 +3066,7 @@ my compose_math(a: [math_job] _, refs: list str, mathtools: bool) = catch a:
                     drawing::advance number(after)
                     (number id,number w,number u,number d,number g,parts)
                 _ -> builtin::abort "invalid formula replay"
-        compose_math(k result, refs, mathtools)
+        compose_math(k result, refs, mathtools, measure)
     v -> v
 my request_math(f: metrics, level, source, wrap, height) = {
     my (id,w,u,d,slot,parts) = math_job::shape (f.slot,f.offset,f.body,f.roman,f.pt,level,source,wrap,height,f.tex,f.design,f.alphabet,f.article_pitch)
@@ -4159,6 +4278,9 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
             my ascent = if tagged: 750 else: 690
             my line = if spacing.lead > 0: strut spacing.lead raw
             else if spacing.ams: ams_strut(spacing, raw, tagged and not grouped)
+            // amsmath in article copies the 7:3 text strut before
+            // spreading an alignment by jot. amsart has its own strut.
+            else if f.article_pitch > 0: rule_strut f raw
             else if f.tex:
                 box {id:raw.id,width:raw.width,up:maximum raw.up ascent,down:maximum raw.down 410,slot:(-1)}
             else: strut spacing.height raw
@@ -4223,6 +4345,23 @@ my inner_alignment(lines: list equation_row) =
         if not (line.aside == "") or (i+1 < builtin::length lines and named): &plain = false
     $plain
 struct display_info {table:bool,raw:str,content:str,multline:bool,split:bool,name:str,automatic:bool,branch:bool,parent:str,lines:list equation_row}
+// Only a whole row of rules and spaces occupies the full line.
+// A rule inside a larger formula shares that formula's display skips.
+my rule_paragraph(source: str) =
+    if not (source.contains "<mrow class='infer'>"): false
+    else:
+        my $depth = 0
+        my $rules = false
+        my $plain = true
+        for word in source.split "<":
+            if word == "": next
+            if word.starts_with "/": &depth = $depth-1
+            else:
+                if $depth == 1:
+                    if word == "mrow class='infer'>": &rules = true
+                    else if not (word.starts_with "mspace "): &plain = false
+                if not (word.ends_with "/>"): &depth = $depth+1
+        $rules and $plain
 my read_display(source: str) = {
     my suffix = " columnspacing='0em' columnalign='right left'><mtr>"
     my (table,before,raw) = builtin::str_partition source suffix
@@ -4258,6 +4397,8 @@ my write_display(slot: int, body: int, roman: int, pt: int, source: str, spacing
     // display always uses normal skips, even after a short line.
     if flow and not web and source.contains("<mtable columnalign='right left' data-ams-split='true'>"):
         print_job::line "layout ams-first"
+    else if flow and not web and rule_paragraph source:
+        print_job::line "layout ams-first mathpar"
     if eq.table:
         // The editor keeps the original spelling for its LaTeX print job.
         if flow: print_job::line: "display-source " + field source
@@ -5342,6 +5483,7 @@ our table_target(line:float, pt:float, p:span) =
 
 my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
     my $js = false
+    my $relation_colon = ams
     my $inks = [black]
     for part in doc.items:
         if not (part.kind == "enter" or part.kind == "leave"):
@@ -5362,6 +5504,7 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
             if part.kind == "paper":
                 my (found,prefix,_) = builtin::str_partition t.name "js-v1 "
                 &js = found and prefix == "" and t.family == "layout"
+                &relation_colon = ams or ($js and t.name.contains(" article_font="))
             // A heading with an explicit TeX page break carries the full
             // page skip on its opening paragraph, before the heading span.
             if $js and part.kind == "paragraph" and part.font.paragraph.before == 842:
@@ -5411,9 +5554,9 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
             my (name,_) = if part.kind == "display": display_fields part else: (t.name,[])
             print_job::line: field name
             my text: str = if skip: t.level.show else: (builtin::str_split part.content "\r\n").join "\n"
-            // AMS uses TeX's plain relation everywhere, even in a map.
+            // AMS and article.cls use TeX's plain relation, even in a map.
             // Explicit mapping signs already carry their own spacing.
-            my content: str = if ams and (part.kind == "inline" or part.kind == "display"):
+            my content: str = if $relation_colon and (part.kind == "inline" or part.kind == "display"):
                 (text.split "<mo>:</mo>").join "<mo form='infix'>:</mo>"
             else: text
             print_job::line: "|" + (content.split "\n").join "\n|"
@@ -5546,7 +5689,7 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
         my words = english or (flow and kind == "pdf" and line > 0.0 and base.english)
         if words: print_job::line "language-start en"
         my refs = if flow: math_references doc continuous else: []
-        draw_boxes(compose_math(if flow or web: with_counters(article english left beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0) else: sheet doc, refs, mathtools), 0)
+        draw_boxes(compose_math(if flow or web: with_counters(article english left beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0) else: sheet doc, refs, mathtools, line), 0)
         if words: print_job::line "language-end" else: ()
 our article_output_with(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str) =
     grid_output kind path manuscript base format_block defaults leading continuous left ams "" 0.0

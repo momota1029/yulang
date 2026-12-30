@@ -1229,6 +1229,25 @@ Last
                     raise ValueError((size, modern, mark, direct, latex))
 
 
+# uplatex uses strokes, the native renderer fills thin rectangles.
+# Measure the four edges of each piece of ink in PDF points.
+def rule_boxes(root, pdf):
+    data = run(root, "mutool", "draw", "-q", "-F", "trace", "-o", "-", pdf)
+    boxes = []
+    for p in ET.fromstring(data).iter():
+        if p.tag not in ("stroke_path", "fill_path"):
+            continue
+        a, b, c, d, e, f = map(float, p.get("transform").split())
+        xy = [(float(pt.get("x")), float(pt.get("y"))) for pt in p
+              if pt.tag in ("moveto", "lineto")]
+        xs, ys = zip(*[(a*x+c*y+e, b*x+d*y+f) for x, y in xy])
+        half = float(p.get("linewidth", 0)) / 2
+        dx = half if min(xs) == max(xs) else 0
+        dy = half if min(ys) == max(ys) else 0
+        boxes.append((min(xs)-dx, min(ys)-dy, max(xs)+dx, max(ys)+dy))
+    return boxes
+
+
 def check_column_spans(root, tool):
     # The middle rule is suppressed for exactly one row, and each
     # subsequent entry must use its physical column in the preamble.
@@ -1286,29 +1305,11 @@ F & G & H\\\hline
             raise ValueError((part, result[-800:]))
     check_export_rows(root, a)
 
-    # uplatex uses strokes, the native renderer fills thin rectangles.
-    # Measure the four edges of each piece of ink in PDF points.
-    def rules(pdf):
-        data = run(root, "mutool", "draw", "-q", "-F", "trace", "-o", "-", pdf)
-        boxes = []
-        for p in ET.fromstring(data).iter():
-            if p.tag not in ("stroke_path", "fill_path"):
-                continue
-            a, b, c, d, e, f = map(float, p.get("transform").split())
-            xy = [(float(pt.get("x")), float(pt.get("y"))) for pt in p
-                  if pt.tag in ("moveto", "lineto")]
-            xs, ys = zip(*[(a*x+c*y+e, b*x+d*y+f) for x, y in xy])
-            half = float(p.get("linewidth", 0)) / 2
-            dx = half if min(xs) == max(xs) else 0
-            dy = half if min(ys) == max(ys) else 0
-            boxes.append((min(xs)-dx, min(ys)-dy, max(xs)+dx, max(ys)+dy))
-        return boxes
-
-    ref = rules("original.pdf")
+    ref = rule_boxes(root, "original.pdf")
     if len(ref) != 6 + 4 + 3 + 3 + 2 + 4:
         raise ValueError(ref)
     for pdf in ("native.pdf", "export.pdf"):
-        actual = rules(pdf)
+        actual = rule_boxes(root, pdf)
         for want in ref:
             def delta(got):
                 return max(abs(x - y) for x, y in zip(got, want))
@@ -1431,6 +1432,79 @@ def check_named_skip_before_heading(root, tool):
                     + "\n\n\\subsection_title[実例]\n\n" + end)
     a, _, _ = typeset(root, tool, yu, tex)
     check_export_rows(root, a)
+
+
+def check_inference_rules(root, tool):
+    head = YU.split("jsarticle(")[0]
+    # The first label belongs to the first rule. Its width must not
+    # displace the next rule. An axiom has no bar.
+    examples = [
+        (25.4, r"""
+Before.
+
+$$ infer(premises(Gamma, x lr(:) tau; (tau, K)), R_(emptyset.alt), "Var") wide infer(A, B, "Lam") $$
+
+Middle.
+
+$$ infer(P, R) $$
+
+Sets $A in emptyset$ and $B in emptyset.alt$.
+
+$$ emptyset quad emptyset.alt quad X_(emptyset.alt) quad Y_(a_(emptyset.alt)) $$
+
+$$ infer(premises(P; Q), R_(emptyset.alt), "Tuple") $$
+
+After.
+
+$$ infer("", A, "Ax") $$
+
+End.
+""", [r"\Gamma, x {:} \tau \\ (\tau, K)", r"\inferrule*[Right=Var]",
+      r"\qquad \inferrule*[Right=Lam]", r"\inferrule*{P}{R}", r"\inferrule*[Right=Ax]{}{A}",
+      r"\emptyset \quad \varnothing \quad X_{\varnothing}", r"Y_{a_{\varnothing}}"],
+         ["VarLam", "Tuple", "AAx", "End."], 4),
+        (72, r"""
+Start.
+
+$$ infer(premises(x_1+y_1=a; x_2+y_2=b; x_3+y_3=c; x_4+y_4=d), a+b+c+d, "Sum") $$
+
+Next.
+
+$$ infer(premises(P; Q), R, "Var") wide infer(A, B, "Lam") $$
+
+End.
+""", [r"\inferrule*[Right=Sum]", r"x_{3} + y_{3} = c \\ x_{4} + y_{4} = d"],
+         ["1122", "3344", "Sum", "Next.", "VarLam", "End."], 3),
+    ]
+    for width, body, fragments, marks, count in examples:
+        call = (f'article(stock="a4", size=11, horizontal={width}, vertical=25, '
+                'lmodern=true, manuscript::get())')
+        (root / "article.yu").write_text(head + call + "\n...\n" + body, encoding="utf8")
+        run(root, tool, "article.yu", "-o", "export.tex")
+        run(root, tool, "article.yu", "-o", "native.pdf")
+        tex = (root / "export.tex").read_text()
+        for part in [r"\usepackage{mathpartir}", r"\begin{mathpar}", *fragments]:
+            if part not in tex:
+                raise ValueError((part, tex[-1200:]))
+        actual = rule_boxes(root, "native.pdf")
+        native = rows(root, "native.pdf")
+        if len(actual) != count or any(m not in [s for _, _, s in native] for m in marks):
+            raise ValueError((width, actual, native))
+        if (not shutil.which("pdflatex") or not shutil.which("kpsewhich")
+                or subprocess.run(["kpsewhich", "mathpartir.sty"], capture_output=True).returncode):
+            continue
+        run(root, "pdflatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+        exported = rule_boxes(root, "export.pdf")
+        if len(exported) != count:
+            raise ValueError(exported)
+        for expect, got in zip(sorted(exported), sorted(actual)):
+            if max(abs(x-y) for x, y in zip(expect, got)) > .13:
+                raise ValueError((width, expect, got))
+        ref = rows(root, "export.pdf")
+        for mark in marks:
+            ys = [[y for _, y, s in data if s == mark] for data in (native, ref)]
+            if any(len(a) != 1 for a in ys) or abs(ys[0][0] - ys[1][0]) > .13:
+                raise ValueError((width, mark, ys))
 
 
 def check_colored_opening(root, tool):
@@ -1807,6 +1881,8 @@ def main():
         check_ragged_heading(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_colored_opening(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_inference_rules(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_named_skip_before_heading(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

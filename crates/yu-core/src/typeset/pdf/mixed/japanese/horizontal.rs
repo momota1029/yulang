@@ -1671,6 +1671,19 @@ where
                 0.
             };
             let mut width = body - indent;
+            if g.display_margin != 0
+                && p.unbreakable_alignment()
+                && side == 0.
+                && indent == 0.
+                && super::super::equations::Equation::with_margin(
+                    u64::from(object.width),
+                    full,
+                    g.display_margin,
+                    f64::from(pt) / f64::from(units),
+                ) > full
+            {
+                continue;
+            }
             if let Some(label) = p.end_label.as_deref()
                 && p.ams_fields().is_none()
                 && !p.tagged_equation()

@@ -160,7 +160,9 @@ impl PageStyle {
                 || values.get("design_scale") == Some(&"1000"),
             // \bigskipamount is 12pt in the input coordinates even
             // under nomag*, where a body em grows with the font size.
-            table_skip: if !values.contains_key("xe") && values.contains_key("design_scale") {
+            table_skip: if values.contains_key("xe") {
+                12. * super::PT
+            } else if values.contains_key("design_scale") {
                 1200. * dim("em", 3., 96.)? / dim("design_scale", 100., 12000.)?
             } else {
                 1.2 * dim("em", 3., 96.)?

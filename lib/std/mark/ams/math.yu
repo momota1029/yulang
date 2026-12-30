@@ -37,9 +37,10 @@ my fraction(style: str, fences: str, a: math, b: math) =
 my display_style = " displaystyle='true' scriptlevel='0'"
 my compact = " displaystyle='false' scriptlevel='0'"
 pub dfrac a b = fraction display_style "" a b
-// A horizontal rule separates the premises and the conclusion.
-// A premise list is an ordinary matrix with no delimiters.
-pub infer premises conclusion = fraction display_style "" premises conclusion
+// The two-argument function remains callable from Yuami code. Bare
+// infer(...) in a formula can also accept a quoted right label.
+pub infer(top: math, conclusion: math) =
+    math {mathml:"<mrow class='infer'><mfrac><mrow>" + top.mathml + "</mrow><mrow>" + conclusion.mathml + "</mrow></mfrac></mrow>",}
 pub tfrac a b = fraction compact "" a b
 pub binom a b = fraction "" "()" a b
 pub brack a b = fraction "" "[]" a b

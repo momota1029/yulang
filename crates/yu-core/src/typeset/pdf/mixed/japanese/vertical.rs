@@ -8,6 +8,7 @@ use super::super::layout_trace;
 use super::super::tex_cost::page_cost;
 use super::super::{runs::Shaped, typeset};
 use super::PT;
+use super::items::ArticleList;
 use super::{Error, NonZeroU32, PageStyle, Paragraph, Role, Row};
 use Role::*;
 
@@ -99,6 +100,17 @@ impl PageStyle {
                         )))
     }
 
+    fn article_ex(&self) -> f32 {
+        // CM and LM text TFM files use 0.430555... em. The OpenType
+        // Latin Modern face used by xearticle has 431 units per 1000.
+        self.em
+            * if self.article_font.is_some() {
+                0.430556
+            } else {
+                0.431
+            }
+    }
+
     // Above and below a short display the article class uses two
     // different glue registers. The normal pair is symmetric. Values
     // from size10/11/12.clo are in TeX points, not fractions of an em.
@@ -121,6 +133,15 @@ impl PageStyle {
         shaped: &[Shaped],
     ) -> bool {
         let p = &ps[row.paragraph];
+        // mathpar puts a full-width vbox inside $$ ... $$. A
+        // preceding text line always calls for the normal skips,
+        // but a consecutive display has no pre-display line at all.
+        if p.composition.mathpar {
+            return prior.is_none_or(|prev| {
+                let before = ps[prev.paragraph].composition.role;
+                before == Display || self.empty_display_line(p, before)
+            });
+        }
         if p.composition.ams_first || p.composition.ams_row {
             return false;
         }
@@ -185,6 +206,15 @@ impl PageStyle {
         // When a proof follows a display, \addvspace can replace the
         // entire below-display glue, including both flexible components.
         let detached = !above && shaped[r.paragraph].tag_offset > 0.;
+        if !above
+            && rows
+                .get(at + 1)
+                .is_some_and(|row| ps[row.paragraph].composition.runin)
+            && (detached
+                || 3.25 * self.article_ex() > self.display_skips(&ps[r.paragraph], short).1)
+        {
+            return (self.article_ex(), 0.2 * self.article_ex());
+        }
         if !above
             && let Some(next) = rows.get(at + 1).map(|row| &ps[row.paragraph].composition)
             && !matches!(next.role, Section | Subsection | SmallSection | Display)
@@ -411,7 +441,8 @@ impl PageStyle {
             // paragraph. Topskip belongs to that line. A continued
             // alignment on another page does not start a new one.
             Display if r.paragraph == 0 || p.composition.new_par && !p.composition.ams_row => {
-                let (above, _) = self.display_skips(p, !p.composition.ams_first);
+                let (above, _) =
+                    self.display_skips(p, !p.composition.ams_first || p.composition.mathpar);
                 let pitch = u64::from(p.line_pitch.map_or(1, NonZeroU32::get));
                 let line = self.line_skip();
                 return mp(self.top_skip + above) + pitch.max(r.up + mp(line));
@@ -610,6 +641,11 @@ impl PageStyle {
             let baseline = pitch + tag;
             let mut step = if self.xe == 0 {
                 baseline.max(clearance)
+            } else if p.composition.ams_row && extent.abs_diff(baseline) <= mp(0.001 * em) {
+                // Formula boxes round the two halves of an article
+                // strut in thousandths of an em. Avoid adding an entire
+                // lineskip when the rounded sum equals the nominal pitch.
+                baseline
             } else if extent > baseline {
                 clearance
             } else {
@@ -823,16 +859,22 @@ impl PageStyle {
                     }
                     if p.composition.runin && !matches!(before, Section | Subsection | SmallSection)
                     {
-                        v += if self.xe > 0 {
-                            3.25 * 0.431 * em
-                        } else if prev.table.as_ref().is_some_and(|t| t.last) {
-                            // The centered tabular and the run-in heading
-                            // request the same half-line with \addvspace.
-                            // The table boundary below already supplies it.
-                            0.
+                        if self.xe > 0 && before == Display {
+                            // article.cls uses \addvspace for \paragraph.
+                            // Keep the larger skip and its own elasticity.
+                            v = after_display.max(3.25 * self.article_ex()) + parskip;
                         } else {
-                            0.5 * self.cv
-                        };
+                            v += if self.xe > 0 {
+                                3.25 * self.article_ex()
+                            } else if prev.table.as_ref().is_some_and(|t| t.last) {
+                                // The centered tabular and the run-in heading
+                                // request the same half-line with \addvspace.
+                                // The table boundary below already supplies it.
+                                0.
+                            } else {
+                                0.5 * self.cv
+                            };
+                        }
                     }
                 }
                 if role == SummaryTitle && matches!(before, Title | Subtitle | Author | Date) {
@@ -934,7 +976,7 @@ impl PageStyle {
                     step = mp(depth).max(prev.down) + mp(line_skip) + r.up;
                 }
                 if self.xe > 0 {
-                    let ex = 0.431 * em;
+                    let ex = self.article_ex();
                     let par = parskip;
                     let front = matches!(before, Title | Subtitle | Author | Date);
                     // XeLaTeX reads the OpenType em from fontspec. The
@@ -1017,7 +1059,12 @@ impl PageStyle {
                     12 => 10. * PT,
                     _ => 8. * PT,
                 };
-                let parsep = if self.xe > 0 { topsep * 0.5 } else { 0. };
+                let parsep = ArticleList::new(
+                    self.xe,
+                    p.composition.size,
+                    p.composition.sequence.map_or(0, |seq| seq.depth),
+                )
+                .par();
                 if first && (role == Caption || before == Caption) {
                     v = 0.5 * self.em + parskip;
                 }
@@ -1043,11 +1090,13 @@ impl PageStyle {
                 // its parskip once at each end. Within the list, parsep
                 // replaces that parskip. Honor explicit enumitem lengths.
                 let list_top = |block: &super::BlockStyle| {
-                    if self.xe == 0
-                        && (matches!(block.size, 8 | 9)
-                            || block.sequence.is_some_and(|s| {
-                                s.outer > 0. || s.outer_bp > 0. || s.outer_default != 0
-                            }))
+                    if self.xe != 0 {
+                        ArticleList::new(self.xe, block.size, block.sequence.map_or(0, |s| s.depth))
+                            .top()
+                    } else if matches!(block.size, 8 | 9)
+                        || block.sequence.is_some_and(|s| {
+                            s.outer > 0. || s.outer_bp > 0. || s.outer_default != 0
+                        })
                     {
                         0.
                     } else {
@@ -1234,7 +1283,7 @@ impl PageStyle {
                         v = 0.5 * em + table_line;
                     } else if self.xe > 0 && p.composition.runin {
                         step = extent + mp(PT);
-                        v = parskip + 3.25 * 0.431 * em;
+                        v = parskip + 3.25 * self.article_ex();
                     } else if self.xe == 0
                         && !self.columns
                         && matches!(role, Section | Subsection | SmallSection)
@@ -1623,13 +1672,27 @@ impl PageStyle {
                                     (0., 0.)
                                 };
                                 (grow + add, shrink + remove)
+                            } else if matches!(b, Section | Subsection | SmallSection) {
+                                // \@nobreak suppresses the next heading's
+                                // preskip, including a run-in \paragraph.
+                                (0.2 * self.article_ex(), 0.)
                             } else if next.runin || matches!(a, Section | Subsection | SmallSection)
                             {
-                                (0.431 * em, 0.0862 * em)
-                            } else if matches!(b, Section | Subsection | SmallSection) {
-                                (0.0862 * em, 0.)
+                                (self.article_ex(), 0.2 * self.article_ex())
                             } else if next.proof.is_some() || next.after_proof.is_some() {
                                 self.proof_flex()
+                            } else if let Some(seq) = next.sequence {
+                                ArticleList::new(self.xe, next.size, seq.depth).flex(
+                                    seq.group,
+                                    seq.first,
+                                    next.item.is_some(),
+                                )
+                            } else if let prior = &ps[prev.paragraph].composition
+                                && let Some(seq) = prior.sequence
+                                && seq.last
+                            {
+                                ArticleList::new(self.xe, prior.size, seq.depth)
+                                    .flex(seq.group, true, false)
                             } else if matches!(a, Entry | Statement | Center | Node)
                                 || matches!(b, Entry | Center | Node)
                                 || next.after_statement

@@ -2805,6 +2805,9 @@ impl Paper {
         }
         self.headings.declare(&mut out);
         self.index_rows.declare(&mut out);
+        if document.contains(r"\inferrule*") {
+            out.push_str("\\usepackage{mathpartir}\n");
+        }
         if document.contains(r"\begin{longtable}") {
             out.push_str("\\usepackage{longtable}\n");
         }

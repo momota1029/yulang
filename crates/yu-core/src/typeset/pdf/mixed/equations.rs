@@ -32,6 +32,21 @@ pub(super) struct Equation {
 }
 
 impl Paragraph {
+    // Unlike a row with legal math breaks, an indivisible inference
+    // arrives without an Equation. Both sizing and placement must
+    // agree about the spare paper margin before either scales it.
+    pub(super) fn unbreakable_alignment(&self) -> bool {
+        self.display_math
+            && self.composition.ams_first
+            && self.composition.full_display()
+            && self.equation.is_none()
+            && self.end_label.is_none()
+            && self.multline.is_empty()
+            && self.slide.is_none()
+            && self.callouts.is_empty()
+            && self.runs.len() == 1
+    }
+
     pub(super) fn elastic_display(&self) -> bool {
         self.slide_format.is_some_and(|s| s.themed())
             || self.slide_format.is_none() && self.composition.enabled && !self.composition.xe
@@ -111,7 +126,11 @@ impl Equation {
     // margin, after using all the available medium-space shrink. Only
     // preserve that single row if the entire ink fits on the sheet.
     pub(super) fn display_measure(&self, room: u32, margin: u32, em: f64) -> u32 {
-        let needed = (self.minimum() as f64 * em / 1000.).ceil() as u32;
+        Self::with_margin(self.minimum(), room, margin, em)
+    }
+
+    pub(super) fn with_margin(width: u64, room: u32, margin: u32, em: f64) -> u32 {
+        let needed = (width as f64 * em / 1000.).ceil() as u32;
         if needed > room && needed - room <= margin {
             needed
         } else {
@@ -381,6 +400,8 @@ mod tests {
         assert_eq!(eq.display_measure(16, 5, 1000.), 16);
         assert_eq!(eq.display_measure(16, 1, 1000.01), 17);
         assert_eq!(eq.display_measure(16, 0, 1000.01), 16);
+        assert_eq!(Equation::with_margin(17, 16, 1, 1000.), 17);
+        assert_eq!(Equation::with_margin(18, 16, 1, 1000.), 16);
         // Prefer all finite shrink before using any extra margin.
         let elastic = example(usize::MAX);
         assert_eq!(elastic.display_measure(9, 5, 1000.), 11);

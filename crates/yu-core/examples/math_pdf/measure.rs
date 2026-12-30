@@ -485,6 +485,22 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
                 stack_data.push(i32::try_from(slot).map_err(|_| "large MATH table")?);
             }
         }
+        // Latin Modern puts the round AMS outline at U+2300. STIX
+        // already has the round form at U+2205. Select the wider
+        // outline but retain U+2205 for PDF search and accessibility.
+        let alternate = seen.get(&'∅').map(|plain| {
+            let glyph = face
+                .glyph_index('⌀')
+                .and_then(|id| read(id, '∅'))
+                .filter(|g| g.advance > plain.advance)
+                .unwrap_or(*plain);
+            glyphs.push(glyph);
+            glyphs.len() - 1
+        });
+        // A private slot after the ssty directory lets both spellings
+        // share one Unicode scalar without changing the input alphabet.
+        stack_data.push(alternate.map_or(-1, |i| i as i32));
+        stack_data.extend(tex_metrics::VARNOTHING.into_iter().flatten());
         let anchors = info.and_then(|i| i.top_accent_attachments);
         let extended = info.and_then(|i| i.extended_shapes);
         for g in &glyphs {

@@ -46,6 +46,8 @@ pub fn yumark_math_builtin(name: &str) -> bool {
             | "vmat"
             | "Vmat"
             | "matrix"
+            | "infer"
+            | "premises"
             | "array"
             | "rowgap"
             | "colspan"
@@ -209,7 +211,7 @@ pub fn yumark_math_symbol(name: &str) -> Option<char> {
         "dots.h.c" => '⋯',
         "dots.v" => '⋮',
         "ell" => 'ℓ',
-        "emptyset" => '∅',
+        "emptyset" | "emptyset.alt" => '∅',
         "epsilon" => 'ε',
         "epsilon.alt" => 'ϵ',
         "eq.colon" => '≕',

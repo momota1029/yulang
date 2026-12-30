@@ -2,6 +2,64 @@
 //! after edits, and the marker is outside the text measure.
 use super::super::{SlideFonts, latin, list};
 use super::{Alignment, Book, Content, PT, Paragraph};
+
+// The standard article class sets the list skips together in \@listi,
+// \@listii and \@listiii. The same glue controls natural baselines and
+// page breaking. Entries are (width, stretch, shrink) in TeX points.
+#[derive(Clone, Copy)]
+pub(super) struct ArticleList {
+    top: (f32, f32, f32),
+    par: (f32, f32, f32),
+    item: (f32, f32, f32),
+}
+
+impl ArticleList {
+    pub fn new(class: u8, size: u8, depth: u8) -> Self {
+        let (top, par) = match (depth, class, size) {
+            (_, 0, _) => ((0., 0., 0.), (0., 0., 0.)),
+            (0, 10, 8) => ((3., 1., 1.), (2., 1., 1.)),
+            (0, 10, 9) | (0, 11, 8) => ((4., 2., 2.), (2., 1., 1.)),
+            (0, 11, 9) | (0, 12, 8) => ((6., 2., 2.), (3., 2., 1.)),
+            (0, 10, _) => ((8., 2., 4.), (4., 2., 1.)),
+            (0, 11, _) | (0, 12, 9) => ((9., 3., 5.), (4.5, 2., 1.)),
+            (0, _, _) => ((10., 4., 6.), (5., 2.5, 1.)),
+            (1, 10, _) => ((4., 2., 1.), (2., 1., 1.)),
+            (1, 11, _) => ((4.5, 2., 1.), (2., 1., 1.)),
+            (1, _, _) => ((5., 2.5, 1.), (2.5, 1., 1.)),
+            _ => ((if class == 12 { 2.5 } else { 2. }, 1., 1.), (0., 0., 0.)),
+        };
+        Self {
+            top,
+            par,
+            item: if depth < 2 { par } else { top },
+        }
+    }
+
+    pub fn top(self) -> f32 {
+        self.top.0 * PT
+    }
+    pub fn par(self) -> f32 {
+        self.par.0 * PT
+    }
+    pub fn item(self) -> f32 {
+        self.item.0 * PT
+    }
+
+    pub fn flex(self, group: Sequence, boundary: bool, new_item: bool) -> (f32, f32) {
+        if group.compact || boundary && group.around.is_some() {
+            return (0., 0.);
+        }
+        let (_, mut plus, mut minus) = if boundary { self.top } else { self.par };
+        // An item begins a paragraph. An explicit itemsep replaces
+        // the item's glue alone, leaving parsep in effect.
+        if !boundary && new_item && group.spacing.is_none() {
+            plus += self.item.1;
+            minus += self.item.2;
+        }
+        (plus * PT, minus * PT)
+    }
+}
+
 #[derive(Clone, PartialEq)]
 pub(super) struct Item {
     pub first: bool,

@@ -40,6 +40,9 @@ pub(super) fn render_with_ink(
         if row.aside.is_some() {
             return Err("intertext must be between equation rows".into());
         }
+        if !in_frame && ink.is_none() && math::is_mathpar(root) {
+            return Ok(environment("mathpar", true, &row.cells.remove(0)));
+        }
         let mut body = equation_ink(row.cells.remove(0), ink);
         body.push_str(&row.tag(index)?);
         // A manual tag supplies its own anchor. Starting a numbered

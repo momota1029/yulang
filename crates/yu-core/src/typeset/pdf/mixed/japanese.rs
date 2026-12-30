@@ -36,7 +36,7 @@ pub(super) fn display_margin(book: &Book) -> f32 {
     let em = match &book.composition {
         Some(js) => {
             if js.columns
-                || (js.custom || js.xe > 0) && choice.is_none()
+                || (js.custom || js.xe > 0 && js.article_font.is_none()) && choice.is_none()
                 || choice == Some(BreakAlgorithm::Yumark)
             {
                 return 0.;
@@ -374,6 +374,7 @@ pub struct BlockStyle {
     quote_next: bool,
     article_quote: Option<items::Quote>,
     pub(super) ams_first: bool,
+    mathpar: bool,
     ams_branches: bool,
     ams_row: bool,
     // Some(true) starts a listing, Some(false) continues one.
@@ -1067,6 +1068,7 @@ impl Layout {
             "ams-first" => {
                 b.ams_first = true;
                 b.ams_branches = text == "branches";
+                b.mathpar = text == "mathpar";
                 return Ok(());
             }
             "ams-row" => {
@@ -1787,7 +1789,7 @@ impl Layout {
                     p.block.indent = 0;
                 }
                 if let Some(mark) = p.item.take() {
-                    let sep = if js.xe > 0 { 4. * PT } else { 0. };
+                    let sep = items::ArticleList::new(js.xe, b.size, seq.depth).item();
                     b.item = Some(seq.label(mark.text, left, em, sep));
                     b.role = Role::Entry;
                     p.block.indent = 0;
@@ -2405,6 +2407,15 @@ impl PageStyle {
                     if self.extra {
                         match role {
                             _ if term && self.xe == 0 => 10,
+                            // The JS template records a sans heading face.
+                            // Standard article.cls uses bold roman for
+                            // the run-in title and normal text after it.
+                            _ if self.article_font.is_some()
+                                && byte < p.composition.runin_end
+                                && r.face == 10 =>
+                            {
+                                3
+                            }
                             _ if p.composition.contents.is_some_and(|line| line.primary) => {
                                 if self.xe > 0 {
                                     3

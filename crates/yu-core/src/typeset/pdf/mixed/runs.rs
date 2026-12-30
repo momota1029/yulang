@@ -565,9 +565,21 @@ pub(super) fn reflow<'a>(
         && shaped.frames.is_empty()
         && (shaped.label.is_none() || p.tagged_equation())
         && p.composition.full_display()
-        && let Some(eq) = &p.equation
     {
-        eq.display_measure(full, geo.display_margin, dims[0].0)
+        if let Some(eq) = &p.equation {
+            eq.display_measure(full, geo.display_margin, dims[0].0)
+        } else if p.unbreakable_alignment()
+            && let Content::Object(obj) = p.runs[0].content
+        {
+            super::equations::Equation::with_margin(
+                u64::from(obj.width),
+                full,
+                geo.display_margin,
+                dims[0].0,
+            )
+        } else {
+            full
+        }
     } else {
         full
     };

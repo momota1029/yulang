@@ -82,6 +82,9 @@ impl Texts {
                 ("rm8".to_owned(), 4),
                 ("rm10".to_owned(), 2),
             ];
+            if source.contains("infer(") || source.contains("class='infer'") {
+                slots.push(("sc".to_owned(), 5));
+            }
             if let Some(family) = extended_fonts(&faces[7..]) {
                 slots.extend([("rm9".to_owned(), 13), ("rm12".to_owned(), 12)]);
                 if let Some(first) = family.italic {
@@ -157,6 +160,9 @@ impl Texts {
             );
         };
         let mut slots = vec![("0".to_owned(), 0), ("1".to_owned(), 1)];
+        if source.contains("infer(") || source.contains("class='infer'") {
+            slots.push(("sc".to_owned(), 5));
+        }
         if needs_roman(source)
             || !slides
                 && strings

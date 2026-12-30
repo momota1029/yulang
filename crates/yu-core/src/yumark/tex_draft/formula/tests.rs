@@ -139,6 +139,8 @@ fn translates_math_tokens_without_accidental_names() {
         (r"f:X\to Y", "f:X→Y"),
         (r"f\colon X\to Y", "f colon X→Y"),
         (r"X\perp Y", "X perp Y"),
+        (r"\emptyset\ne\varnothing", "∅≠emptyset.alt"),
+        (r"x_{\varnothing}", "x_(emptyset.alt)"),
         (r"a\bot b", "a bot b"),
         (r"\bot\perp\top", "bot perp⊤"),
         (r"f\colon(X,d)\to Y", "f colon (X,d)→Y"),

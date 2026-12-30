@@ -173,8 +173,10 @@ my grid_info(g:article_grid, s:style, penalty:int) =
         my area = (grid_width g).show+" "+(grid_height g).show
         area+" "+g.leading.show+" "+s.size.show+" "+s.paragraph.indent.show+" "+penalty.show
     else: ""
+our write_measured_article continuous line manuscript =
+    grid_output "pdf" output_path() manuscript base article_block page_defaults layout.leading continuous false "" (grid_info layout base 10000) line
 our write_article_with_equations continuous manuscript =
-    grid_output "pdf" output_path() manuscript base article_block page_defaults layout.leading continuous false "" (grid_info layout base 10000) (1.0 * grid_width layout)
+    write_measured_article continuous (1.0 * grid_width layout) manuscript
 pub write_article manuscript =
     write_article_with_equations false manuscript
 my rich_heading depth {ref = "", numbered = false, toc = false, toc_title = ""} (d: _ -> [typography] phrase) =
