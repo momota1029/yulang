@@ -574,21 +574,22 @@ fn choose(
             {
                 // pTeX's jcharwidowpenalty discourages a final line
                 // with just one ideograph and a closing punctuation mark.
-                // pTeX inserts that penalty before the zero-width
-                // italic correction at the end of \texttt. A break
-                // at the kern, before xkanjiskip, still costs zero.
+                // pTeX inserts that penalty before \mathoff or the
+                // italic correction at the end of \texttt. The break
+                // at the following xkanjiskip still costs zero.
                 let byte = points[i].byte;
-                let kern = !p.composition.xe
-                    && p.composition.lua_skip.is_none()
-                    && p.runs
-                        .partition_point(|run| run.start < byte)
-                        .checked_sub(1)
-                        .is_some_and(|index| p.runs[index].typewriter)
-                    && p.text
-                        .as_bytes()
-                        .get(byte.saturating_sub(1))
-                        .is_some_and(u8::is_ascii_alphabetic);
-                if !kern {
+                let previous = p.runs.partition_point(|run| run.start < byte);
+                let free_break =
+                    !p.composition.xe && p.composition.lua_skip.is_none() && previous > 0 && {
+                        let run = &p.runs[previous - 1];
+                        p.composition.enabled && matches!(run.content, Content::Object(_))
+                            || run.typewriter
+                                && p.text
+                                    .as_bytes()
+                                    .get(byte.saturating_sub(1))
+                                    .is_some_and(u8::is_ascii_alphabetic)
+                    };
+                if !free_break {
                     cost += 500. * 500.;
                 }
             }
@@ -831,6 +832,11 @@ pub(in super::super) fn layout(
                     return None;
                 }
                 after.width = f64::from(glue.width) * unit * 0.001;
+                if let Some((start, excess)) = p.composition.label_overhang
+                    && start == k
+                {
+                    after.width -= excess;
+                }
                 // The abstract starts with a fixed label. microtype's
                 // list patch protrudes the first word into the label
                 // separator, leaving the label itself at its own origin.

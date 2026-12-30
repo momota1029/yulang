@@ -843,7 +843,9 @@ my leading_list(parts: list span, title: list span, note: bool) =
                 &open = false
                 if p.kind == "list-start" and p.target.family == "sequence":
                     &matched = true
-                    &result = $result+$caption+[cue "heading-item",head_gap "proof"]
+                    &result = $result+$caption
+                    if not (p.target.name == "custom"):
+                        &result = $result+[cue "heading-item",head_gap "proof"]
         else if $matched: &result = $result+[p]
     if $matched: $result else: []
 

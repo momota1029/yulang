@@ -61,7 +61,9 @@ impl<'a> Group<'a> {
                     upper: true,
                     dot: true,
                 } => r"\Alph*.",
-                Label::Bullet | Label::Description => return Err("invalid numbering style".into()),
+                Label::Bullet | Label::Description | Label::Custom => {
+                    return Err("invalid numbering style".into());
+                }
             };
             opts.push(if inherit {
                 format!("label={value}")
@@ -98,7 +100,7 @@ impl<'a> Group<'a> {
         })
     }
 
-    pub(in super::super) fn item(&mut self, span: &Span) -> Result<(), String> {
+    pub(in super::super) fn item(&mut self, span: &Span, explicit: bool) -> Result<(), String> {
         let n = if self.env != "enumerate" {
             "-".to_owned()
         } else {
@@ -107,7 +109,9 @@ impl<'a> Group<'a> {
         if span.name != self.style || span.text != format!("0 {n}") {
             return Err("item outside its numbered sequence".into());
         }
-        self.next += 1;
+        if !explicit {
+            self.next += 1;
+        }
         self.count += 1;
         Ok(())
     }
@@ -170,12 +174,17 @@ pub(in super::super) fn options(
 }
 
 impl ArticlePage {
-    pub(in super::super) fn lists(&self, out: &mut String) {
+    pub(in super::super) fn lists(&self, out: &mut String, descriptions: bool) {
         let topsep = 0.5 * self.cv;
         let zw = f64::from(self.em) * self.cjk;
         out.push_str("\\usepackage{enumitem}\n");
         if self.jsclasses() {
             writeln!(out,r"\setlist[1]{{leftmargin={:.5}bp,labelsep={:.5}bp,topsep={topsep:.5}bp,partopsep=0pt,itemsep=0pt,parsep=0pt}}",3.*zw,0.5*zw).unwrap();
+            if descriptions {
+                writeln!(out, r"\setlist[description,1]{{labelsep={zw:.5}bp}}").unwrap();
+            }
+        } else if descriptions && self.is_native() && self.xe.is_none() {
+            out.push_str("\\setlist[description,1]{labelsep=1zw}\n");
         }
     }
 }

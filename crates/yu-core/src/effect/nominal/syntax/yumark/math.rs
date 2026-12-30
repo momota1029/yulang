@@ -911,6 +911,9 @@ impl Output {
                 return Ok(());
             }
             "mapsto" => ("mo", "↦"),
+            // \bot and \perp share a glyph. Only the relation is an
+            // operator. Keep the distinction for TeX export and spacing.
+            "bot" => ("mi", "⊥"),
             "slash" => ("mo", "/"),
             // amsmath's mapping sign has explicit 2mu and 6mu skips.
             // Keep the distinction from a literal relation in MathML.

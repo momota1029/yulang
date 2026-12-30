@@ -80,6 +80,16 @@ pub heading level key title = {
     my size = if level == 1: subhead else: layout.em
     paragraph color(with_body with_size(article_heading level key title, size) 1, ink): para {align:"left",indent:0,before:9}
 }
+// Source boundaries around a macro call must not turn an explicit
+// item label into body text when the editor collects a source map.
+my leading_term(parts: list span) =
+    my $found = false
+    for p in parts:
+        if p.kind == "enter" or p.kind == "leave": next
+        &found = p.kind == "term-start" or p.target.family == "term"
+        last
+    $found
+
 // The argument is an inline document even when the item contains
 // just one formula. The marker is outside its line-breaking measure.
 pub list_item(info: {depth:int, kind:str, number:int, first:bool}, body: _ -> [typography] phrase) =
@@ -87,7 +97,8 @@ pub list_item(info: {depth:int, kind:str, number:int, first:bool}, body: _ -> [t
     my kind = if info.first: "list-start" else: "list-item"
     my mark = if info.kind == "-": "-" else: info.number.show
     my data = (info.depth - 1).show + " " + mark
-    my head = span {font:current(),kind:kind,content:data,target:cite "" ""}
+    my label = if leading_term value.items: "custom" else: ""
+    my head = span {font:current(),kind:kind,content:data,target:cite "" label}
     rows {items:[head] + value.items,}
 my list_length(em:float, pt:float, default:float) =
     if pt == (-1.0): em.show
@@ -111,15 +122,18 @@ our measured_list(label: str, start: int, margin: float, spacing: float, compact
     my options = label+" "+start.show+" "+left+" "+gap+" "+compact.show+" "+top
     my $parts = [edge options]
     my $n = start
+    my $first = true
     for p in body.items:
         if is_list_item p.kind and not (p.target.family == "sequence"):
-            my kind = if $n == start: "list-start" else: "list-item"
+            my custom = not (label == "description") and p.target.name == "custom"
+            my kind = if $first: "list-start" else: "list-item"
+            &first = false
             my marker = if label == "bullet" or label == "description": "-" else: ($n).show
-            my target = cite "sequence" label
+            my target = cite "sequence" (if custom and not editor_latex: "custom" else: label)
             &parts = $parts + [span {font:p.font,kind:kind,content:"0 "+marker,target:target}]
-            &n = $n+1
+            if not custom: &n = $n+1
         else: &parts = $parts + [p]
-    if $n == start: builtin::abort "empty list"
+    if $first: builtin::abort "empty list"
     rows {items:$parts + [edge "end"],}
 our list_group(label: str, start: int, margin: float, spacing: float, compact: bool, around: float, d: _ -> [typography] rows) =
     measured_list label start margin spacing compact around (-1.0) (-1.0) (-1.0) d
@@ -133,17 +147,19 @@ pub bullet_list({margin=0.0, spacing=(-1.0), compact=false, around=(-1.0)}, d: _
     list_group "bullet" 1 margin spacing compact around d
 pub description_list({margin=0.0, spacing=(-1.0), compact=false, around=(-1.0)}, d: _ -> [typography] rows) =
     list_group "description" 1 margin spacing compact around d
-// A term belongs to the item and may contain a formula. An item without
-// a term has the same margin and vertical spacing, with no marker.
+// A term belongs to the item and may contain a formula. Description
+// labels use the class's heading style. An explicit label on a numbered
+// or bulleted item keeps the author's own inline styles.
 pub term(d: _ -> [typography] phrase) =
     my title = d(paper {site:"",})
     if editor_latex:
         my edge kind = span {font:standard,kind,content:"",target:cite "" ""}
         phrase {items:[edge "term-start"] + title.items + [edge "term-end"],}
     else:
+        my start = span {font:standard,kind:"statement-end",content:"",target:cite "term" "start"}
         my end = span {font:standard,kind:"statement-end",content:"",target:cite "layout" "description-title"}
         my gap = span {font:current(),kind:"glue",content:"1000 0 0 1 0 0 1",target:cite "runin-gap" ""}
-        phrase {items:(with_body(title,1)).items + [end,gap],}
+        phrase {items:[start] + title.items + [end,gap],}
 pub note text = bottom_text note_size "＊" text
 // An empty sample leaves the width to the print layout.
 pub contents {page_number_sample = "", depth = 0} () =
@@ -333,7 +349,8 @@ my article_statement(p: span, parts: list span) =
         my cue = span {font:standard,kind:"statement-end",content:"",target:cite "layout" "ams-heading-item"}
         my $items = [parts[$group],parts[$marker]]
         for i in 0..<(builtin::length parts):
-            if i == $marker: &items = $items + [cue]
+            if i == $marker:
+                if not (parts[i].target.name == "custom"): &items = $items + [cue]
             else if not (i == $group): &items = $items + [parts[i]]
         rows {items:$items,}
 pub newtheorem {style = "plain", alias = ""} caption series within {ref = "",title = ""} (d: _ -> [typography] rows) =

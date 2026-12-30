@@ -969,8 +969,8 @@ my integral_count(s: str) = case s:
     _ -> 0
 my tex_atom(s: str) =
     if s.len == 1:
-        my (bin,_,_) = builtin::str_partition "∗⊠⊞⊟⊡∓÷∘∪∩∧∨⊗⊕⊖⊘⊙⊎⊓⊔⋆⋄⋉⋊∖≀•◁▷⊲⊳" s
-        my (rel,_,_) = builtin::str_partition "≇≁≄≉≮≯⋠⋡⊀⊁∦∤⊴⊵⇝⇜⇓⇑⇕↕↛≒≐⊄⊅∉≢≶≷∋⊂⊃⊆⊇⊊⊋⊈⊉⊑⊒⊣⊢⊥∥≈∼≡≃≅≍∝≺≻≼≽⪯⪰≪≫⩽⩾≲≳≰≱←↔⇔⇐⟶⟵⟷⟺↪↩↠↞⇀⇁↼↽⇌⇆⇄⇇⇉⇍⇏⇎↗↘↖↙" s
+        my (bin,_,_) = builtin::str_partition "∗⊠⊞⊟⊡∓÷∘∪∩∧∨⊗⊕⊖⊘⊙⊎⊓⊔⋆⋄⋉⋊∖≀•◁▷⊲⊳†‡" s
+        my (rel,_,_) = builtin::str_partition "≇≁≄≉≮≯⋠⋡⊀⊁∦∤⊴⊵⇝⇜⇓⇑⇕↕↛≒≐⊄⊅∉≢≶≷∋⊂⊃⊆⊇⊊⊋⊈⊉⊑⊒⊣⊢⊥∥≈∼≡≃≅≍∝≺≻≼≽⪯⪰≪≫⩽⩾≲≳≰≱←↔⇔⇐⟶⟵⟷⟺↪↩↠↞⇀⇁↼↽⇌⇆⇄⇇⇉⇍⇏⇎↗↘↖↙⋐⋑⊨⊩⊬∵∴◀▶" s
         my (large,_,_) = builtin::str_partition "⋂⋃∐⨁⨂⨀⋁⋀⨄⨆" s
         if bin: "bin" else if rel: "rel" else if large: "limits" else if integral_count s > 0: "op" else: atom_class s
     else: atom_class s
@@ -1032,7 +1032,7 @@ my arrow_piece(f: metrics, level: int, s: str) =
     // \relbar is \smash- because the minus inherits the height of +.
     // Keep its ink and advance, but only the arrowhead sets the limits.
     if s == "−": box {id:b.id,width:b.width,up:0,down:0,slot:b.slot} else: b
-my joined_arrow(f: metrics, level: int, a: str, b: str) =
+my joined_relation(f: metrics, level: int, a: str, b: str) =
     my left = arrow_piece f level a
     my right = arrow_piece f level b
     my pt = level_points f: maximum 0: level-1
@@ -1070,9 +1070,10 @@ my definition_sign(f: metrics, level: int, reverse: bool) =
     my equal = token f level "mo" "="
     if reverse: beside equal (0-overlap) colon else: beside colon (0-overlap) equal
 // Select just the pieces first. The two glyphs are built once,
-// in left-to-right order, at the common call to joined_arrow.
+// in left-to-right order, at the common call to joined_relation.
 my tex_relation(f: metrics, level: int, tag: str, s: str) =
     my (left,right) = case s:
+        "⊨" -> ("|","=")
         "⟶" -> ("−","→")
         "⟵" -> ("←","−")
         "⟷" -> ("←","→")
@@ -1080,7 +1081,7 @@ my tex_relation(f: metrics, level: int, tag: str, s: str) =
         "⟸" -> ("⇐","=")
         "⟺" -> ("⇐","⇒")
         _ -> ("","")
-    if not (left == ""): joined_arrow f level left right
+    if not (left == ""): joined_relation f level left right
     else if (s == "≔" or s == "≕") and not (f.alphabet == "newtx"): definition_sign f level (s == "≕")
     else if s == "↪" or s == "↩" or s == "↦" or s == "⟼": cm_arrow f level s
     else: token f level tag s
@@ -1435,7 +1436,8 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
             // the minimum clearance. amsart sets \jot to 1/4 baseline.
             my occupied = above.down + row.up
             my normal = scaled size pitch
-            scaled normal 250 + (if occupied > normal: occupied + physical f 1000 else: normal)
+            // Both \lineskip and \lineskiplimit are 1pt before \openup.
+            scaled normal 250 + maximum normal (occupied + physical f 1000)
         else if aligned: above.down + physical(f,3000) + row.up
         else: above.down + (if f.tex: 0 else: scaled size 400) + row.up
         &out = if i == 0: row else:
@@ -1700,7 +1702,8 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
         if text.len == 0: builtin::abort: "empty " + tag
         my slide = f.tex and not (f.alphabet == "" or is_ams f.alphabet)
         my dots = f.tex and not slide and (text == "…" or text == "⋯")
-        my atom = if tag == "mo" and text == ":" and is_ams f.alphabet: "rel"
+        my atom = if tag == "mi" and text == "⊥": "ord"
+            else if tag == "mo" and text == ":" and is_ams f.alphabet: "rel"
             else if dots or (slide and text == "…"): "inner"
             else if f.tex and not (tag == "mn"): tex_atom text else if tag == "mo": atom_class text else: "ord"
         my op = atom == "op" or atom == "limits"
@@ -4663,6 +4666,21 @@ my first_item(items: list span, start: int) =
             last
     items[$found]
 
+my registers_citation(p: span) =
+    p.kind == "statement-end" and p.target.family == "layout" and p.target.name.starts_with "nocite "
+// \nocite registers a work in source order without entering horizontal
+// mode. A field such as an author's name also registers its work, but
+// is followed by visible text that still needs a paragraph.
+my only_registrations(items: list span, start: int) =
+    my $empty = true
+    for i in (start+1)..<(builtin::length items):
+        my p = items[i]
+        if p.kind == "enter" or p.kind == "leave" or registers_citation p: next
+        if p.kind == "text" and p.content == "": next
+        &empty = p.kind == any ["paragraph","catalogue","display","drawing","graphic","list-start","grid","sketch","statement-end"]
+        last
+    $empty
+
 // A paragraph containing only named destinations has no ink or baseline.
 // Keep every source boundary in place. The next paragraph owns the links,
 // so a heading moved to the next page takes its destinations with it.
@@ -4882,6 +4900,8 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
     my $in_heading = false
     my $in_runin = false
     my $after_runin = false
+    my $item_label = false
+    my $skip_gap = false
     my $final_dot = false
     my $frame_number = 0
     my $tex_metrics = (0,0,"")
@@ -4951,8 +4971,20 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             if $author_count > 0 and ends_byline original.kind: &author_count = 0
         // A source space between a run-in heading and its body is a
         // separator. The class already supplied the full printed gap.
+        if is_list_item original.kind:
+            &item_label = original.target.name == "custom"
+        if $skip_gap:
+            &skip_gap = false
+            if original.target.family == "runin-gap" and print_flow: next
+        if original.target.family == "term" and not $item_label: next
         my part =
-            if $after_runin and original.kind == "text":
+            if original.target.family == "term":
+                span {font:original.font,kind:"statement-end",content:"",target:cite "layout" "item-label-start"}
+            else if $item_label and original.target.family == "layout" and original.target.name == "description-title":
+                &item_label = false
+                &skip_gap = true
+                span {font:original.font,kind:"statement-end",content:"",target:cite "layout" "item-label-end"}
+            else if $after_runin and original.kind == "text":
                 my (found,before,rest) = builtin::str_partition original.content " "
                 if found and before == "":
                     print_command "runin-separator"
@@ -4992,7 +5024,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
         else if $in_heading and kind == "inline" and not web:
             print_command: "bookmark-math " + field part.content
         if not (kind == "enter" or kind == "leave" or (kind == "caption" and target_family == "texpoint") or ($after_runin and kind == "text" and part.content == "")):
-            &after_runin = target_family == "runin-gap"
+            &after_runin = target_family == "runin-gap" or (target_family == "layout" and target_name == "item-label-end")
         if $in_runin and target_family == "runin-gap":
             &in_runin = false
             if not web: print_command "layout runin-end"
@@ -5055,6 +5087,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
         if (block or item) and not joining:
             my headed_list = english and kind == "list-start" and i+1 < builtin::length document.items and document.items[i+1].kind == "heading"
             my first = if kind == "paragraph" or headed_list: first_item document.items i else: part
+            if kind == "paragraph" and registers_citation first and only_registrations document.items i: next
             my ams = english and print_article
             my division = is_heading first.kind
             &manual_work = ams and target_family == "manual-work"
@@ -5107,7 +5140,8 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                 print_job::line: "section-level " + first.target.level.show
         if item:
             my marker =
-                if not (target_family == "sequence"): ""
+                if target_name == "custom": " custom"
+                else if not (target_family == "sequence"): ""
                 else if english and target_name == "ams" and $enumerations[0] == 2: " (a)"
                 else if english and target_name == "ams" and $enumerations[0] == 3: " (i)"
                 else if english and target_name == "ams" and $enumerations[0] == 4: " (A)"

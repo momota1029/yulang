@@ -138,6 +138,9 @@ fn translates_math_tokens_without_accidental_names() {
         (r"\mathcal{L}\colon A\to\mathbb R", "cal(L) colon A→bb(R)"),
         (r"f:X\to Y", "f:X→Y"),
         (r"f\colon X\to Y", "f colon X→Y"),
+        (r"X\perp Y", "X perp Y"),
+        (r"a\bot b", "a bot b"),
+        (r"\bot\perp\top", "bot perp⊤"),
         (r"f\colon(X,d)\to Y", "f colon (X,d)→Y"),
         (
             r"\sup_{i\in I}\operatorname{op}_1",

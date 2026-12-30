@@ -2038,6 +2038,45 @@ and finish the argument.
 }
 
 #[test]
+fn explicit_item_labels_survive_plain_and_grouped_lists() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::article::*
+use std::mark::print::*
+
+amsart(manuscript::get())
+...
+
+- \term[\strong[Q.]] Question
+- \term[A.] Answer
+- Ordinary
+
+\enumerate(start=4):
+    1. First
+
+    - \term[$ F_i $] Other
+
+    - \term[] Empty
+
+    2. Next
+"#,
+    );
+    for line in [
+        r"\item[\textbf{Q.}] Question",
+        r"\item[A.] Answer",
+        r"\item Ordinary",
+        r"\item First",
+        r"\item[$ F_{i} $] Other",
+        r"\item[] Empty",
+        r"\item Next",
+    ] {
+        assert!(tex.lines().any(|l| l.trim() == line), "{line}\n{tex}");
+    }
+}
+
+#[test]
 fn ordinary_sets_with_scripted_limits_can_still_wrap_in_inline_math() {
     let d = draft(
         r"\newcommand{\A}{\mathcal{A}}

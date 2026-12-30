@@ -341,6 +341,10 @@ AMS 論文では、`$ f:X arrow.r Y $` の `:` は TeX の `:` と同じ関係�
 従来の原稿で写像の空きを保ちたい箇所は `:` を `colon` に書き換える。
 `:=` と `=:` はそれぞれ 1 個の記号として扱う。
 
+`$ X perp Y $` の `perp` は TeX の `\perp` に対応し、関係記号として前後を空ける。
+`⊥` を直接書いても同じ意味になる。単独の記号 `\bot` と `\top` には `bot` と `top` を使う。
+たとえば `$ a bot b $` と `$ a perp b $` は記号の形が同じでも組版時の間隔が異なる。
+
 `amsart(mathtools=true, manuscript::get())` は、`underbrace` と `overbrace`
 の波括弧と式の間を 0.7ex、外側を 0.5ex にする。省略時は両方とも 3pt。
 指定した場合は、TeX に書き出すときにも `mathtools` を読み込む。
@@ -418,6 +422,11 @@ PDF で一段に収まらない場合は途中で改ページできる。TeX で
 左右の幅を決めて並べる場合は `\minipages(widths=(0.45, 0.5), divider=true){左}{右}` と書く。
 `\description:` の項目に `- \term[$ F_i $] 写像の族` と書くと、用語と説明を分けて組む。
 用語を省いた項目の説明も同じ位置から始まる。
+
+番号付きリストや箇条書きでは、項目の先頭に置いた `\term` が番号や記号に代わる。
+たとえば `\enumerate:` の中で `- \term[\strong[Q.]] 質問` と書くと、
+太字の Q. が付き、次の項目の番号は進まない。TeX には `\item[\textbf{Q.}]` と出力する。
+ラベルには数式も使える。空の `\term[]` は無印の項目を作る。
 
 `std::mark::print` の `\bookmarks(numbered=true, depth=3, open=2)` は PDF のしおりに
 節番号を付け、深さ 3 までを収録し、最初は 2 まで開く。

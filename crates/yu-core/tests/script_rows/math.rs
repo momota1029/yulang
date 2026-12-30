@@ -165,6 +165,15 @@ say ('$root(\read("index"),frac(1,\read("body")))$).mathml"#,
 }
 
 #[test]
+fn perpendicular_and_bottom_share_the_glyph_but_not_the_atom_class() {
+    let out = output(r#"say ('$A perp B bot top ⊥$).mathml"#);
+    assert!(
+        out.contains("<mi>A</mi><mo>⊥</mo><mi>B</mi><mi>⊥</mi><mo>⊤</mo><mo>⊥</mo>"),
+        "{out}"
+    );
+}
+
+#[test]
 fn math_marks_wrap_one_argument_and_keep_dot_and_explicit_calls() {
     let printed = output(
         r#"my hat n = { say n; '$x$ }

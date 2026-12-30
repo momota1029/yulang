@@ -1125,6 +1125,46 @@ fn take_text(spans: &mut &[Span], index: &mut Index) -> Tex {
     take_lines(spans, index, false)
 }
 
+fn write_item(
+    body: &mut String,
+    spans: &mut &[Span],
+    index: &mut Index,
+    description: bool,
+) -> Result<(), String> {
+    let label = if let Some((_, tail)) = spans.split_first().filter(|(s, _)| s.kind == "term-start")
+    {
+        *spans = tail;
+        let term = take_text(spans, index)?;
+        let (_, rest) = spans
+            .split_first()
+            .filter(|(s, _)| s.kind == "term-end")
+            .ok_or("missing end of item label")?;
+        *spans = rest;
+        Some(if term.contains(']') {
+            format!("{{{term}}}")
+        } else {
+            term
+        })
+    } else {
+        description.then(String::new)
+    };
+    let text = take_text(spans, index)?;
+    start_line(body);
+    if let Some(title) = label {
+        writeln!(body, r"\item[{title}] {}", text.trim_start()).unwrap();
+    } else {
+        // A citation or literal bracket at the start of the text must
+        // not be consumed as \item's optional label.
+        let guard = if text.trim_start().starts_with('[') {
+            "{}"
+        } else {
+            ""
+        };
+        writeln!(body, r"\item {guard}{text}").unwrap();
+    }
+    Ok(())
+}
+
 // Keep one \emph around the entire BibTeX title. Reopening it
 // around the formula inserts extra italic corrections at both ends.
 fn work_text(spans: &[Span], index: &mut Index, ams: bool) -> Result<Entry, String> {
@@ -1573,41 +1613,12 @@ impl Paper {
                     }
                 }
                 "list-start" | "list-item" if part.family == "sequence" => {
+                    let explicit = spans.first().is_some_and(|s| s.kind == "term-start");
                     sequences
                         .last_mut()
                         .ok_or("item outside a list")?
-                        .item(part)?;
-                    if part.name == "description" {
-                        let mut title = String::new();
-                        if let Some((_, tail)) =
-                            spans.split_first().filter(|(s, _)| s.kind == "term-start")
-                        {
-                            spans = tail;
-                            let term = take_text(&mut spans, index)?;
-                            let (_, rest) = spans
-                                .split_first()
-                                .filter(|(s, _)| s.kind == "term-end")
-                                .ok_or("missing end of description label")?;
-                            spans = rest;
-                            title = if term.contains(']') {
-                                format!("{{{term}}}")
-                            } else {
-                                term
-                            };
-                        }
-                        let text = take_text(&mut spans, index)?;
-                        start_line(body);
-                        writeln!(body, r"\item[{title}] {}", text.trim_start()).unwrap();
-                        continue;
-                    }
-                    let text = take_text(&mut spans, index)?;
-                    start_line(body);
-                    let guard = if text.trim_start().starts_with('[') {
-                        "{}"
-                    } else {
-                        ""
-                    };
-                    writeln!(body, "\\item {guard}{text}").unwrap();
+                        .item(part, explicit)?;
+                    write_item(body, &mut spans, index, part.name == "description")?;
                 }
                 "amsart" if structure.ams.is_none() && page.is_none() => {
                     structure.ams = Some(structured::Ams::parse(data)?);
@@ -2254,16 +2265,7 @@ impl Paper {
                     } else {
                         close_lists(&mut lists, depth + 1, body);
                     }
-                    let text = take_text(&mut spans, index)?;
-                    // A citation or literal bracket at the start of the text must
-                    // not be consumed as \item's optional label.
-                    start_line(body);
-                    let guard = if text.trim_start().starts_with('[') {
-                        "{}"
-                    } else {
-                        ""
-                    };
-                    writeln!(body, "\\item {guard}{text}").unwrap();
+                    write_item(body, &mut spans, index, false)?;
                 }
                 "wide-start" if !wide => wide = true,
                 "wide-end" if wide => wide = false,
@@ -2722,18 +2724,26 @@ impl Paper {
             // emergency stretch. Never resize the characters or the formula.
             out.push_str("\\tolerance=1000\n");
         }
+        let list_options = document.contains(r"\begin{enumerate}[")
+            || document.contains(r"\begin{itemize}[")
+            || document.contains(r"\begin{description}[");
         if let Some(page) = &self.page {
             page.spacing(&mut out);
             if document.contains(r"\begin{yuClaim}") {
                 page.declare_claim(&mut out);
             }
-            if document.contains(r"\begin{itemize}") || document.contains(r"\begin{enumerate}") {
-                page.lists(&mut out);
+            let descriptions = document.contains(r"\begin{description}");
+            // Loading enumitem for a plain native list overrides the
+            // class's description label spacing, even without options.
+            if list_options
+                || page.jsclasses()
+                    && (document.contains(r"\begin{itemize}")
+                        || document.contains(r"\begin{enumerate}")
+                        || descriptions)
+            {
+                page.lists(&mut out, descriptions);
             }
-        }
-        if self.page.is_none()
-            && (document.contains(r"\begin{enumerate}[") || document.contains(r"\begin{itemize}["))
-        {
+        } else if list_options {
             out.push_str("\\usepackage{enumitem}\n");
         }
         if self.structure.counter_aliases() {

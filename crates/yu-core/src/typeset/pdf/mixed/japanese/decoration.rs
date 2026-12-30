@@ -3,6 +3,19 @@
 use super::super::{Book, Error, Page, Paragraph, Point, Rect, Row, Shaper, label};
 use super::{LocalStyle, PageStyle, Role};
 
+// The class's textcomp bullet has a half-em advance at the Latin
+// body size. Latin Modern Math carries the same circular outline.
+fn half_em_bullet(shape: &Shaper<'_, '_>) -> bool {
+    let face = &shape.face;
+    let Some(glyph) = face.glyph_index('•') else {
+        return false;
+    };
+    face.tables().math.is_some()
+        && face
+            .glyph_hor_advance(glyph)
+            .is_some_and(|w| i32::from(w) * 2 == face.units_per_em())
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub(super) struct Titles {
     pub(super) even: Option<String>,
@@ -671,16 +684,29 @@ impl PageStyle {
                 } else {
                     face
                 };
-                let value = self.label(
-                    &item.label,
-                    Face {
-                        em: item.em,
-                        latin,
-                        japanese: face,
+                let value = if item.label == "•"
+                    && let Some((id, shape)) =
+                        shapers.iter().enumerate().find(|(_, s)| half_em_bullet(s))
+                {
+                    let pt = self.latin_size(item.em);
+                    let (glyphs, units) = shape.label("•")?;
+                    Line {
+                        runs: vec![("•", id, pt, 0., glyphs)],
+                        width: units as f32 * pt / shape.face.units_per_em() as f32,
                         color: [0; 3],
-                    },
-                    shapers,
-                )?;
+                    }
+                } else {
+                    self.label(
+                        &item.label,
+                        Face {
+                            em: item.em,
+                            latin,
+                            japanese: face,
+                            color: [0; 3],
+                        },
+                        shapers,
+                    )?
+                };
                 let x = origin + item.left - 0.5 * item.em * self.zw / self.em - value.width;
                 value.draw(canvas, x.max(0.), self.top + first.baseline as f32 / 1000.);
             }

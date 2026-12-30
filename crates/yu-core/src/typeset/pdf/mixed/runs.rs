@@ -1192,7 +1192,17 @@ pub(super) fn reflow<'a>(
                 }
             };
         let (left, expansion) = adjustments.get(line_no).copied().unwrap_or_default();
-        let inset = inset - left;
+        // Line advances are nonnegative. The natural start of a
+        // protruding item label belongs before the first glyph, while
+        // the wrapping calculation already used its signed glue.
+        let hang = if line_no == 0 {
+            p.composition
+                .label_overhang
+                .map_or(0., |(_, excess)| excess as f32)
+        } else {
+            0.
+        };
+        let inset = inset - left - hang;
         if line_no == 0 {
             shaped.edges[0] = inset / base as f32;
         }

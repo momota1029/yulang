@@ -279,7 +279,10 @@ impl Skips {
                         let first = lead.saturating_sub(depth).max(tex_pitch(1000));
                         let pitch = row.pitch.map_or(lead, |v| u64::from(v.get()));
                         let second = pitch.saturating_sub(row.up).max(tex_pitch(1000));
-                        let above = if p.left_label || p.article_skip == ArticleSkip::Alignment {
+                        let above = if p.left_label
+                            || p.composition.ams_first
+                            || p.article_skip == ArticleSkip::Alignment
+                        {
                             display * medium
                         } else {
                             0

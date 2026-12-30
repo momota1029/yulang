@@ -4,6 +4,9 @@ pub(super) fn token(n: Element<'_>, text: &str) -> Tex {
     if text.is_empty() {
         return Err("empty MathML token".into());
     }
+    if n.has_tag_name("mi") && text == "⊥" {
+        return Ok(r"\bot".into());
+    }
     if n.has_tag_name("mo") && text == ":" {
         if n.attribute("form") == Some("infix") {
             return Ok(":".into());
@@ -480,7 +483,7 @@ pub(super) fn symbol(c: char) -> Tex {
         '∝' => "propto",
         '≃' => "simeq",
         '≅' => "cong",
-        '⊥' => "bot",
+        '⊥' => "perp",
         '⊕' => "oplus",
         '⊗' => "otimes",
         '⊤' => "top",

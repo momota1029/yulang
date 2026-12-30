@@ -43,7 +43,7 @@ impl Tree {
 }
 
 fn open(out: &mut String, item: &Item<'_>) -> &'static str {
-    if let Some(n) = item.number {
+    if let Some(n) = &item.number {
         write!(out, "<ol start='{n}'>").unwrap();
         "ol"
     } else {

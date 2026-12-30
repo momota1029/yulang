@@ -527,7 +527,8 @@ fn display_skips(
         let short = !matches!(
             p.article_skip,
             super::ArticleSkip::Alignment | super::ArticleSkip::AlignmentRow
-        ) && !p.left_label
+        ) && !p.composition.ams_first
+            && !p.left_label
             && i > 0
             && (!paragraphs[i - 1].keep_next || p.article_summary || after_section)
             && rows[start - 1].table.is_none()

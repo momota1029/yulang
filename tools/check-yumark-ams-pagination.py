@@ -1550,6 +1550,134 @@ Second paragraph.
         raise ValueError("Missing paragraph column alignment")
 
 
+
+def check_item_terms(root, tool):
+    tex = r"""\documentclass{amsart}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+Each function satisfies the following conditions.
+\begin{enumerate}
+\item The first value is positive.
+\item[\textbf{Q.}] Is the second value positive?
+\par\noindent\textbf{A.} We give an answer in the following argument.
+\item The second value is negative.
+\item[Case $x$] Consider the second interval.
+\item The last value is zero.
+\end{enumerate}
+
+The proof continues here.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::print::*
+amsart(manuscript::get())
+...
+
+Each function satisfies the following conditions.
+
+\enumerate:
+    1. The first value is positive.
+
+    - \term[\strong[Q.]] Is the second value positive?
+
+    \noindent()
+
+    \strong[A.] We give an answer in the following argument.
+
+    2. The second value is negative.
+
+    - \term[Case $ x $] Consider the second interval.
+
+    3. The last value is zero.
+
+The proof continues here.
+"""
+    printed, _, _ = roundtrip_positions(root, tool, tex, yu, 180)
+    for mark in [r"\item[\textbf{Q.}]", r"\item[Case $ x $]", r"\item The last value"]:
+        if mark not in printed:
+            raise ValueError(printed)
+
+
+def check_split_equation(root, tool):
+    tex = r"""\documentclass[reqno]{amsart}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+Here,
+\begin{equation}\label{eq_pair}\begin{split}x&=a\\&=b\end{split}\end{equation}
+Again,
+\begin{equation}\label{eq_next}\begin{aligned}x&=a\\&=b\end{aligned}\end{equation}
+Finally,
+\[\begin{split}y+z\\&=d\end{split}\tag{QM}\]
+This completes the proof.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::print::*
+amsart(tags="right", manuscript::get())
+...
+
+Here,
+$$:eq_pair
+    split(x & =a; & =b)
+$$
+Again,
+$$:eq_next
+    aligned(x & =a; & =b)
+$$
+Finally,
+$$ split(y+z; & =d) \tag("QM") $$
+This completes the proof.
+"""
+    source, _, _ = roundtrip_positions(root, tool, tex, yu, 50)
+    for mark in [r"\begin{split}", r"\begin{aligned}", r"\end{split}\tag{QM}"]:
+        if mark not in source:
+            raise ValueError(source)
+
+
+def check_ams_relations(root, tool):
+    tex = r"""\documentclass{amsart}
+\usepackage{amssymb}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+Compare $X\perp Y$, $X\bot Y$ and $X^\perp\perp\bot$ with $a\top b$.
+\[
+  A\Subset B\Supset C\quad A\Vdash B\nvdash C
+\]
+\[
+  a\because b\therefore c\quad x\blacktriangleleft y\blacktriangleright z
+\]
+\[
+  X\dagger Y\ddagger Z\quad a\models b
+\]
+This concludes the argument.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::print::*
+amsart(manuscript::get())
+...
+
+Compare $ X perp Y $, $ X bot Y $ and $ X^perp perp bot $ with $ a top b $.
+$$ A subset.double B supset.double C quad A forces B tack.r.not C $$
+$$ a because b therefore c quad x triangle.filled.l y triangle.filled.r z $$
+$$ X dagger Y dagger.double Z quad a models b $$
+This concludes the argument.
+"""
+    returned, _, _ = roundtrip_positions(root, tool, tex, yu, 60)
+    for mark in [r"\perp", r"\bot", r"\top", r"\Subset", r"\Supset"]:
+        if mark not in returned:
+            raise ValueError(returned)
+
+
 def check_list_points(root, yulang):
     tex = r"""\documentclass[11pt]{amsart}
 \usepackage{enumitem}
@@ -3308,7 +3436,8 @@ if __name__ == "__main__":
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_runin_counter,
                      check_ligature_breaks, check_nested_spacing, check_final_protrusion, check_lower_arrows,
-                     check_list_displays, check_list_points):
+                     check_list_displays, check_list_points, check_item_terms,
+                     check_split_equation, check_ams_relations):
             with tempfile.TemporaryDirectory() as tmp:
                 case(Path(tmp), Path(path).resolve())
         for forbid in (False, True):

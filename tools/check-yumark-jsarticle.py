@@ -448,10 +448,11 @@ def check_vertical_display(root, tool):
     check_export_rows(root, a)
 
 
-def check_align_page(root, tool):
-    # Only the first equation fits after the introduction. amsmath
-    # keeps both rows and the introductory line on the second page.
-    tex = TEX.replace("@", "0").replace("bottom=25mm", "height=48.5mm")
+def check_align_page(root, tool, height):
+    # At 48.5mm only one row fits. At 51.75mm the second baseline
+    # fits, but its depth pushes the alignment onto the second page.
+    # With 54mm both rows and the introduction fit on the first page.
+    tex = TEX.replace("@", "0").replace("bottom=25mm", f"height={height}mm")
     tex = tex.replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}")
     tex = tex.replace("BODY", r"""\pagestyle{empty}
 先頭。
@@ -472,7 +473,7 @@ x &= 1\label{x}\\
 y &= 2\label{y}
 \end{align}
 本文。""")
-    yu = "use std::mark::ams::math::*\n" + YU.replace("@", "0").replace("width=83,", 'width=83, height=48.5, equations="document", folio="none",')
+    yu = "use std::mark::ams::math::*\n" + YU.replace("@", "0").replace("width=83,", f'width=83, height={height}, equations="document", folio="none",')
     yu = yu.replace("BODY", r"""先頭。
 
 二番。
@@ -498,7 +499,8 @@ y &= 2\label{y}
 
 本文。""")
     a, _, source = typeset(root, tool, yu, tex)
-    if [p for p, _, _ in a] != [0] * 6 + [1] * 4 or r"\begin{align}" not in source:
+    cut = 9 if height == 54 else 6
+    if [p for p, _, _ in a] != [0] * cut + [1] * (10 - cut) or r"\begin{align}" not in source:
         raise ValueError((a, source))
     check_export_rows(root, a)
 
@@ -517,12 +519,12 @@ def check_mixed_number(root, tool):
     check_export_rows(root, a)
 
 
-def check_top_float(root, tool, placement):
+def check_top_float(root, tool, placement, height):
     # jsclasses defers an oversized in-text figure and fills the
     # vacated space with the following text, even inside a paragraph.
     lead = "\n\n".join(f"前の段落{k}。" for k in range(7 if placement == "htbp" else 2))
     tail = "後の文を読む。" * 27
-    tex = TEX.replace("@", "0").replace("bottom=25mm", "height=70mm")
+    tex = TEX.replace("@", "0").replace("bottom=25mm", f"height={height}mm")
     tex = tex.replace(r"\begin{document}", "\\usepackage{tikz}\n\\begin{document}\n\\pagestyle{empty}")
     tex = tex.replace("BODY", lead + r"""
 
@@ -536,7 +538,7 @@ def check_top_float(root, tool, placement):
 
 """ + tail).replace("[htbp]", "[" + placement + "]")
     yu = "use std::mark::sketch::{*, sketch, segment}\n" + YU.replace("@", "0")
-    yu = yu.replace("width=83,", 'width=83, height=70, folio="none",')
+    yu = yu.replace("width=83,", f'width=83, height={height}, folio="none",')
     yu = yu.replace("BODY", lead + r"""
 
 \figure_block(place="htbp"):
@@ -552,10 +554,12 @@ def check_top_float(root, tool, placement):
     a, _, source = typeset(root, tool, yu, tex)
     if rf"\begin{{figure}}[{placement}]" not in source or r"\label{angle}" not in source:
         raise ValueError(source)
-    # The deferred box crosses five lines. The top-only box precedes
-    # the two paragraphs before its call on the first page.
-    index = 12 if placement == "htbp" else 0
-    if a[index][0] != int(index > 0) or "直角" not in a[index][2]:
+    # At 71mm the box would fit if the page could shrink first. LaTeX
+    # tests its natural height, so it crosses five lines. At 72mm it
+    # fits below all seven preceding paragraphs. A top-only box comes
+    # before both paragraphs on the first page.
+    index = 0 if placement == "t" else 7 if height == 72 else 12
+    if a[index][0] != int(index == 12) or "直角" not in a[index][2]:
         raise ValueError(a)
     check_export_rows(root, a)
 
@@ -667,6 +671,126 @@ $$ split(y+z; & =d) \tag("QM") $$
     if (source.count(r"\begin{split}") != 2 or source.count(r"\begin{aligned}") != 1
             or r"\end{split}\label{eq_a}" not in source or r"\end{split}\tag{QM}" not in source):
         raise ValueError(source)
+    check_export_rows(root, a)
+
+
+def check_item_terms(root, tool):
+    tex = TEX.replace("@", "0").replace("BODY", r"""\pagestyle{empty}
+先頭。
+\begin{enumerate}
+\item First.
+\item[\textbf{Q.}] Question?
+\par\noindent\textbf{A.} Answer.
+\item Second.
+\end{enumerate}
+\begin{itemize}
+\item[Case $x$] Case one.
+\item Other case.
+\end{itemize}
+\begin{description}
+\item[Term] Meaning.
+\end{description}
+\subsection*{結び}
+続き。""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", r"""先頭。
+
+\enumerate:
+    1. First.
+
+    - \term[\strong[Q.]] Question?
+
+    \noindent()
+
+    \strong[A.] Answer.
+
+    2. Second.
+
+\itemize:
+    - \term[Case $ x $] Case one.
+
+    - Other case.
+
+\description:
+    - \term[Term] Meaning.
+
+\subsection_title[結び]
+
+続き。""")
+    a, _, source = typeset(root, tool, yu, tex)
+    for mark in [r"\begin{enumerate}", r"\item[\textbf{Q.}] Question?", r"\item Second.",
+                 r"\begin{itemize}", r"\item[Case $ x $] Case one.", r"\item[Term] Meaning."]:
+        if mark not in source:
+            raise ValueError(source)
+    check_export_rows(root, a)
+    check_item_positions(root)
+
+
+def check_item_positions(root):
+    # Include the protruding label, the first word after the marker,
+    # the reset to the ordinary bullet and the following heading.
+    def points(pdf):
+        data = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return sorted((letter, float(c.get("y")), float(c.get("x")))
+                      for c in ET.fromstring(data).iter("char")
+                      if (letter := unicodedata.normalize("NFKC", c.get("c"))) in "12QASMOCx•結続")
+
+    expected = points("original.pdf")
+    for name in ("native.pdf", "export.pdf"):
+        actual = points(name)
+        if len(actual) != len(expected) or len(actual) < 13:
+            raise ValueError((name, expected, actual))
+        for (c, y, x), (d, v, u) in zip(expected, actual):
+            if c != d or abs(y - v) > 0.03 or abs(x - u) > 0.12:
+                raise ValueError((name, (c, x, y), (d, u, v)))
+
+
+
+def check_mathoff(root, tool):
+    # pTeX offers both a widow penalty and an unpenalized breakpoint
+    # at mathoff. Keeping the last character on the first line is
+    # possible with shrink, but more expensive than breaking here.
+    start = "この条件を満たす任意の二つの実数について和"
+    tex = TEX.replace("@", "0").replace("BODY", start + "$x+y$が")
+    yu = YU.replace("@", "0").replace("BODY", start + "$ x+y $が")
+    a, _, _ = typeset(root, tool, yu, tex)
+    if len(a) != 2 or a[-1][2] != "が":
+        raise ValueError(a)
+    check_export_rows(root, a)
+
+
+
+def check_nocite(root, tool):
+    # A register-only paragraph between \backmatter and the bibliography
+    # would add two sheets: an empty recto and its blank reverse.
+    (root / "refs.bib").write_text(r"""@book{one,author={Jean Example},title={First Book},
+publisher={Long Press},year={1986}}
+@book{two,author={Ann Example},title={Another Book},
+publisher={Example Press},year={1989}}""", encoding="utf8")
+    tex = r"""\documentclass[uplatex,dvipdfmx,11pt,a4paper,papersize]{jsbook}
+\begin{document}
+本文。
+\backmatter
+\begin{thebibliography}{1}
+  \bibitem{one} J.~Example. \emph{First Book}. Long Press, 1986.
+\end{thebibliography}
+\end{document}
+"""
+    yu = "use std::mark::bibliography::*\n" + YU.split("jsarticle(")[0] + r"""
+jsbook(size=11, manuscript::get())
+...
+
+本文。
+
+\backmatter()
+
+\nocite("one")
+
+\bibtex("abbrv", "refs.bib")
+"""
+    a, _, source = typeset(root, tool, yu, tex)
+    if a[-1][0] != 2 or r"\bibitem{one}" not in source or r"\bibitem{two}" in source:
+        raise ValueError((a, source))
     check_export_rows(root, a)
 
 
@@ -1045,18 +1169,25 @@ def main():
     with TemporaryDirectory() as folder:
         check_colored_opening(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
+        check_nocite(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_mathoff(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_item_terms(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
         check_split(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_flexible_radical(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_float_table(Path(folder), str(Path(tool).resolve()))
-    for placement in ("htbp", "t"):
+    for placement, height in (("htbp", 70), ("htbp", 71), ("htbp", 72), ("t", 70)):
         with TemporaryDirectory() as folder:
-            check_top_float(Path(folder), str(Path(tool).resolve()), placement)
+            check_top_float(Path(folder), str(Path(tool).resolve()), placement, height)
     with TemporaryDirectory() as folder:
         check_mixed_number(Path(folder), str(Path(tool).resolve()))
-    with TemporaryDirectory() as folder:
-        check_align_page(Path(folder), str(Path(tool).resolve()))
+    for height in (48.5, 51.75, 54):
+        with TemporaryDirectory() as folder:
+            check_align_page(Path(folder), str(Path(tool).resolve()), height)
     with TemporaryDirectory() as folder:
         check_vertical_display(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

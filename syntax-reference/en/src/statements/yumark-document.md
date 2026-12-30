@@ -329,6 +329,11 @@ It keeps 2mu on the left and 6mu on the right even in scripts.
 In older manuscripts, change `:` to `colon` where the previous mapping
 spacing is intended. The symbols `:=` and `=:` each remain a single atom.
 
+In `$ X perp Y $`, `perp` is a relation like TeX's `\perp`. A literal `⊥`
+has the same meaning. Use `bot` and `top` for the ordinary symbols `\bot`
+and `\top`. The glyph in `$ a bot b $` has less space around it than the
+one in `$ a perp b $`.
+
 With `amsart(mathtools=true, manuscript::get())`, both `underbrace` and
 `overbrace` leave 0.7ex between the expression and the brace and 0.5ex
 outside it. The default is 3pt on each side. TeX export loads `mathtools`
@@ -416,6 +421,11 @@ environment. Place two boxes side by side with
 `\minipages(widths=(0.45, 0.5), divider=true){Left}{Right}`.
 Use `- \term[$ F_i $] Family of maps` in a `\description:` list.
 Items without a term still align with the other definitions.
+
+At the start of a numbered or bulleted item, `\term` replaces the marker.
+For example, `- \term[\strong[Q.]] Question` inside `\enumerate:` prints a bold
+Q. without advancing the counter. TeX export writes `\item[\textbf{Q.}]`.
+Labels can include math. Use `\term[]` for an item without a marker.
 
 With `std::mark::print`, `\bookmarks(numbered=true, depth=3, open=2)`
 includes numbered headings through depth 3 in the PDF outline and opens

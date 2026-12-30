@@ -121,7 +121,21 @@ pub(super) fn place(
         let (end_byte, b, last_em) = slots[end];
         // The first list marker following an AMS heading is right
         // aligned in the same margin as its siblings, less \labelsep.
-        let length = if let Some(list) = &p.article_list
+        let label = p
+            .composition
+            .item_label
+            .filter(|(end, _)| *end == end_byte + '\u{fffc}'.len_utf8());
+        let length = if let Some((_, sep)) = label {
+            let left = p
+                .article_list
+                .as_ref()
+                .map(|list| list.left)
+                .or(p.composition.side)
+                .unwrap_or(0.);
+            // Plain Markdown lists already reserve a marker inset.
+            // Their label ends one separator to the left of that inset.
+            f64::from(left - sep) / f64::from(scale)
+        } else if let Some(list) = &p.article_list
             && end_byte + '\u{fffc}'.len_utf8() == p.composition.inline_label_end
         {
             f64::from((list.left - 5. * (72. / 72.27)).max(0.)) / f64::from(scale)
@@ -146,13 +160,19 @@ pub(super) fn place(
         // Preserve the entire text even if the author supplied too
         // little space. Do not scale or truncate the text to force a fit.
         let space = (length - natural).max(0.);
+        if label.is_some() && start_byte == 0 && natural > length {
+            // The default \makelabel uses \hss\llap, so a long
+            // marker must not move the text or change its measure.
+            resolved.composition.label_overhang = Some((bounds.start, natural - length));
+        }
         let left = match spec.side {
             Side::Left | Side::Spread => 0.,
             Side::Right => space,
             Side::Center => space / 2.,
         };
         resolved.glues[bounds.start].width = (1000. * left / first_em).round() as u32;
-        resolved.glues[end].width = (1000. * (space - left) / last_em).round() as u32;
+        let gap = label.map_or(0., |(_, sep)| f64::from(sep / scale));
+        resolved.glues[end].width = (1000. * (space - left + gap) / last_em).round() as u32;
         while closed.last().is_some_and(|&(_, b)| b < end_byte) {
             closed.pop();
         }

@@ -104,6 +104,7 @@ def lookup():
     add("cmsy", "‖", 107)
     add("cmsy", "∖≀√", 110)
     add("cmsy", "∇", 114)
+    add("cmsy", "†‡", 121)
     # U/msa and U/msb use the AMSa and AMSb slots in amsfonts.sty and
     # amssymb.sty. The .fd files determine the designs used in scripts.
     add("msam", "⊡⊞⊠□▪", 0)

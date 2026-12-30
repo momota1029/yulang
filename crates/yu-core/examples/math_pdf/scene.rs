@@ -739,6 +739,15 @@ impl Scene {
                 layout
                     .heading_item(index, &mut paragraphs[index])
                     .map_err(fail)?;
+            } else if matches!(line, "layout item-label-start" | "layout item-label-end") {
+                let index = paragraphs
+                    .len()
+                    .checked_sub(1)
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("label outside list item"))?;
+                layout
+                    .item_label(index, &mut paragraphs[index], line.ends_with("-start"))
+                    .map_err(fail)?;
             } else if matches!(line, "layout description-title" | "layout runin-end") {
                 let index = paragraphs
                     .len()

@@ -173,6 +173,7 @@ pub fn yumark_math_symbol(name: &str) -> Option<char> {
         "because" => '∵',
         "beta" => 'β',
         "beth" => 'ℶ',
+        "bot" => '⊥',
         "brace.l" => '{',
         "brace.r" => '}',
         "bracket.l" => '[',

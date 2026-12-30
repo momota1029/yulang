@@ -252,6 +252,12 @@ pub struct BlockStyle {
     label: Option<graph::Label>,
     item: Option<items::Item>,
     pub(super) inline_label_end: usize,
+    // End of the right-aligned optional item label, and labelsep in
+    // physical points. Unlike a deferred heading it keeps list spacing.
+    pub(super) item_label: Option<(usize, f32)>,
+    // A label wider than the margin protrudes on the left. Keep this
+    // signed adjustment out of the nonnegative public glue format.
+    pub(super) label_overhang: Option<(usize, f64)>,
     italic_label: bool,
     sequence: Option<items::Member>,
     list_group: bool,
@@ -302,7 +308,7 @@ pub struct BlockStyle {
     new_par: bool,
     quote_next: bool,
     article_quote: Option<items::Quote>,
-    ams_first: bool,
+    pub(super) ams_first: bool,
     ams_branches: bool,
     ams_row: bool,
     // Some(true) starts a listing, Some(false) continues one.
@@ -590,6 +596,36 @@ impl Layout {
         }
     }
 
+    pub fn item_label(
+        &mut self,
+        index: usize,
+        p: &mut Paragraph,
+        start: bool,
+    ) -> Result<(), &'static str> {
+        if !p.item.as_ref().is_some_and(|mark| mark.text.is_empty()) {
+            return Err("explicit label requires an unmarked item");
+        }
+        let b = self.blocks.entry(index).or_default();
+        if start {
+            if b.item_label.is_some() {
+                return Err("duplicate item label");
+            }
+            p.text_box("bp 0 right", None)?;
+            b.item_label = Some((0, 0.));
+        } else {
+            if b.item_label != Some((0, 0.)) {
+                return Err("unmatched item label end");
+            }
+            p.text_box("end", None)?;
+            let sep = self.style.as_ref().map_or(5. * PT, |js| {
+                if js.xe == 0 { js.zw * 0.5 } else { js.em * 0.5 }
+            });
+            b.item_label = Some((p.byte_len(), sep));
+            b.hanging = true;
+        }
+        Ok(())
+    }
+
     pub fn description_term(&mut self, index: usize, end: usize) {
         if let Some(js) = &self.style {
             let b = self.blocks.entry(index).or_default();
@@ -625,6 +661,7 @@ impl Layout {
                     | "quotation"
                     | "sequence"
                     | "ams-indent"
+                    | "ams-first"
                     | "group"
                     | "endgroup"
                     | "qed-line"
@@ -1301,9 +1338,6 @@ impl Layout {
                         style.quad = p.composition.quad;
                     }
                     if p.article_ink {
-                        if style.ams_first && p.display_math {
-                            p.article_skip = super::ArticleSkip::Alignment;
-                        }
                         style.italic = p.composition.italic;
                         if style.centered && !p.article_skip.caption() && style.cell.is_none() {
                             p.block.align = Alignment::Center;
@@ -1311,6 +1345,15 @@ impl Layout {
                         }
                     }
                     if p.slide_format.is_some() || p.article_ink {
+                        // Layout controls add paragraph metadata after
+                        // the article has already selected its tag font.
+                        // A split uses normal skips but keeps the outer
+                        // equation's label, script size and colour.
+                        if style.tag.is_none() {
+                            style.tag = p.composition.tag;
+                            style.tag_script = p.composition.tag_script;
+                            style.tag_zw = p.composition.tag_zw;
+                        }
                         style.side = style.side.or(p.composition.side);
                         style.left_only |= p.composition.left_only;
                     }

@@ -907,6 +907,21 @@ impl PageStyle {
                         topsep
                     }
                 };
+                // A positive heading skip in jsclasses inserts a null
+                // box before its glue. The list's closing topsep is on
+                // the other side of that box and cannot collapse into it.
+                let end_list = |before: f32, gap: f32| {
+                    if self.xe == 0
+                        && matches!(role, Section | Subsection | SmallSection)
+                        && p.composition
+                            .heading_style
+                            .map_or(!self.columns || role == Section, |s| s.above > 0)
+                    {
+                        before + gap
+                    } else {
+                        before.max(gap + parskip)
+                    }
+                };
                 if let Some(seq) = p.composition.sequence {
                     // A list item can contain several ordinary paragraphs.
                     // Its \parsep applies between them and before the
@@ -930,7 +945,7 @@ impl PageStyle {
                 } else if let Some(seq) = prior.sequence {
                     if seq.last && !p.composition.qed_row {
                         let em = prior.item.as_ref().map_or(self.em, |it| it.em);
-                        v = v.max(seq.group.top(em, list_top(prior)) + parskip);
+                        v = end_list(v, seq.group.top(em, list_top(prior)));
                     }
                 } else if let Some(item) = p.composition.item.as_ref() {
                     v = if item.first && before != Statement {
@@ -939,7 +954,7 @@ impl PageStyle {
                         item.sep + parsep
                     };
                 } else if before == Entry && !p.composition.qed_row {
-                    v = v.max(list_top(prior) + parskip);
+                    v = end_list(v, list_top(prior));
                 }
                 // amsthm ends a trivlist. The following ordinary
                 // paragraph contributes a new parskip. Consecutive
@@ -1326,6 +1341,12 @@ impl PageStyle {
                 let a = &rows[start];
                 let first = self.top_line(a, ps, &rows[stop - 1]);
                 let pending_depth = |r: &Row| {
+                    // amsmath ends an alignment row with a penalty
+                    // and zero glue. The glue has already committed
+                    // the final box's depth at the postdisplay break.
+                    if self.xe == 0 && !self.custom && ps[r.paragraph].composition.ams_row {
+                        return 0;
+                    }
                     r.table
                         .as_deref()
                         .filter(|t| t.long)
@@ -1360,6 +1381,7 @@ impl PageStyle {
                 let mut break_depth = 0;
                 let mut tail_shrink = 0;
                 let mut spare = Vec::new();
+                let mut auto_float = false;
                 // Only the first footnote on the page contributes the
                 // insertion skip (16pt plus 5pt minus 2pt in jsclasses).
                 let has_notes =
@@ -1640,6 +1662,28 @@ impl PageStyle {
                             "shrink": bp(elastic), "minus": bp(skip),
                             "locked": end < stop && rows[end].locked,
                         }));
+                    }
+                    // \@addtocurcol tests the natural page height plus
+                    // the box and one \intextsep, strictly before any
+                    // glue shrinks. A deferred [ht] box can then let
+                    // the following text finish this page.
+                    let block = &ps[rows[at].paragraph].composition;
+                    if block.float_start
+                        && (at == start || rows[at - 1].paragraph != rows[at].paragraph)
+                    {
+                        auto_float = self.can_float()
+                            && at > start
+                            && !rows[at].locked
+                            && block.float_top == Some(super::TopPlacement::IfNeeded);
+                    }
+                    if auto_float
+                        && block.float_end
+                        && (end == stop || rows[end].paragraph != rows[at].paragraph)
+                    {
+                        auto_float = false;
+                        if last > start && used(end) >= capacity {
+                            break;
+                        }
                     }
                     if used(end) > capacity + if in_table { 0 } else { elastic } {
                         break;

@@ -1,13 +1,21 @@
-//! The writer resolves numbering. This cursor only checks the list tree,
-//! shared by the HTML serializer and the native paragraph builder.
+//! List tree shared by HTML and the native paragraph builder. The
+//! writer counts grouped items. Plain Markdown uses start + index, so
+//! an explicit label must be discounted at its own nesting level.
+use std::borrow::Cow;
+
+struct Level {
+    ordered: bool,
+    omitted: usize,
+}
+
 #[derive(Default)]
 pub(crate) struct Lists {
-    kinds: Vec<bool>,
+    levels: Vec<Level>,
 }
 
 pub(crate) struct Item<'a> {
     pub depth: usize,
-    pub number: Option<&'a str>,
+    pub number: Option<Cow<'a, str>>,
     pub child: bool,
     pub new_group: bool,
     label: Label,
@@ -17,6 +25,7 @@ pub(crate) struct Item<'a> {
 pub(crate) enum Label {
     Bullet,
     Description,
+    Custom,
     Decimal,
     Parentheses,
     Right,
@@ -29,6 +38,7 @@ impl Label {
         Ok(match style {
             "bullet" => Self::Bullet,
             "description" => Self::Description,
+            "custom" => Self::Custom,
             "decimal" | "1." => Self::Decimal,
             "ams" | "(1)" => Self::Parentheses,
             "1)" => Self::Right,
@@ -45,7 +55,7 @@ impl Label {
         let ordinal = || number.parse::<usize>().ok().filter(|n| *n != 0);
         Ok(match self {
             Self::Bullet => "•".into(),
-            Self::Description => String::new(),
+            Self::Description | Self::Custom => String::new(),
             Self::Decimal => format!("{number}."),
             Self::Parentheses => format!("({number})"),
             Self::Right => format!("{number})"),
@@ -102,7 +112,7 @@ impl Lists {
             return Err("invalid list depth");
         }
         let depth = depth.parse::<usize>().map_err(|_| "invalid list depth")?;
-        if depth > self.kinds.len() {
+        if depth > self.levels.len() {
             return Err("list item skips a nesting level");
         }
         let (mark, style) = mark
@@ -116,7 +126,9 @@ impl Lists {
         let label = match style {
             Some(style) => {
                 let label = Label::read(style)?;
-                if matches!(label, Label::Bullet | Label::Description) != number.is_none() {
+                if label != Label::Custom
+                    && matches!(label, Label::Bullet | Label::Description) != number.is_none()
+                {
                     return Err("list marker does not match list style");
                 }
                 if let Some(n) = number {
@@ -126,10 +138,34 @@ impl Lists {
             }
             None => Label::Decimal,
         };
-        let child = depth != 0 && depth == self.kinds.len();
-        let new_group = self.kinds.get(depth) != Some(&number.is_some());
-        self.kinds.truncate(depth);
-        self.kinds.push(number.is_some());
+        let child = depth != 0 && depth == self.levels.len();
+        let ordered = number.is_some();
+        let new_group = self
+            .levels
+            .get(depth)
+            .is_none_or(|level| level.ordered != ordered);
+        let omitted = if new_group {
+            0
+        } else {
+            self.levels[depth].omitted
+        };
+        let number = match number {
+            Some(n) if style.is_none() && omitted > 0 => {
+                let ordinal = n
+                    .parse::<num_bigint::BigUint>()
+                    .map_err(|_| "invalid list number")?;
+                if ordinal < omitted.into() {
+                    return Err("invalid list number");
+                }
+                Some(Cow::Owned((ordinal - omitted).to_string()))
+            }
+            n => n.map(Cow::Borrowed),
+        };
+        self.levels.truncate(depth);
+        self.levels.push(Level {
+            ordered,
+            omitted: omitted + usize::from(label == Label::Custom),
+        });
         Ok(Item {
             depth,
             number,
@@ -140,19 +176,19 @@ impl Lists {
     }
 
     pub fn end(&mut self) -> Result<(), &'static str> {
-        if self.kinds.is_empty() {
+        if self.levels.is_empty() {
             return Err("list-end outside list");
         }
-        self.kinds.clear();
+        self.levels.clear();
         Ok(())
     }
 }
 
 impl Item<'_> {
     pub fn label(&self) -> String {
-        match self.number {
+        match self.number.as_deref() {
             Some(n) => self.label.marker(n).expect("validated list marker"),
-            None if self.label == Label::Description => String::new(),
+            None if matches!(self.label, Label::Description | Label::Custom) => String::new(),
             None => ["•", "◦", "■"][self.depth % 3].into(),
         }
     }
@@ -161,6 +197,25 @@ impl Item<'_> {
 #[cfg(test)]
 mod tests {
     use super::super::Scene;
+
+    #[test]
+    fn plain_list_custom_labels_do_not_consume_numbers_or_leak_across_depths() {
+        let mut lists = super::Lists::default();
+        for (spec, expected) in [
+            ("0 1", "1."),
+            ("0 2 custom", ""),
+            ("1 4 custom", ""),
+            ("1 5", "4."),
+            ("0 3", "2."),
+            ("1 4", "4."),
+            ("0 4 custom", ""),
+            ("0 5", "3."),
+        ] {
+            assert_eq!(lists.item(spec).unwrap().label(), expected);
+        }
+        lists.end().unwrap();
+        assert_eq!(lists.item("0 7").unwrap().label(), "7.");
+    }
 
     #[test]
     fn grouped_labels_and_limits_are_checked_before_rendering() {
@@ -174,6 +229,8 @@ mod tests {
             ("0 7", "7."),
             ("0 2 1)", "2)"),
             ("0 - description", ""),
+            ("0 - custom", ""),
+            ("0 2 custom", ""),
         ] {
             assert_eq!(lists.item(spec).unwrap().label(), wanted);
         }
