@@ -3,6 +3,9 @@
 use super::*;
 use yu_core::effect::nominal::syntax::script::cps::Error;
 
+#[path = "callbacks/boundaries.rs"]
+mod boundaries;
+
 #[test]
 fn a_result_view_runs_after_each_reply() {
     check(

@@ -859,6 +859,10 @@ impl Callback {
         .then_some(from)
     }
 
+    pub(super) fn has_credits(&self) -> bool {
+        !self.credits.is_empty()
+    }
+
     fn same_credits(&self, other: &Self) -> bool {
         self.credits
             .iter()

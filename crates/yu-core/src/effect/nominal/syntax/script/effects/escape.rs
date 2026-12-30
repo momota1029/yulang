@@ -639,6 +639,11 @@ impl Driver<'_> {
                 Rc::make_mut(cb).installed_at(*owner, from, grant.clone());
             }
             let value = apply(self, v.tag, body)?;
+            // SignedCallback.roundtrip. Packing a sole returned actual into
+            // a join slot would hide its inverse crossings from transfer.
+            if variants.len() == 1 && matches!(&value, Data::Callback(cb) if cb.has_credits()) {
+                return Ok(value);
+            }
             // Determine the result family after seeing every live arm.
             // A choice can absorb a plain value (e.g. the nil fallback
             // of an option with an opaque payload).
