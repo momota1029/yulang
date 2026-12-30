@@ -279,14 +279,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     // Both paths test the same return, boundary, reply and width
     // requirements. In direct execution self.base is the start of all
     // unexpanded windows, so every installer operand is still in regs.
+    fn can_transfer(&self, arm: &Arm, at: Origin, skip: usize, boundaries: usize) -> bool {
+        skip != 0
+            && boundaries == 0
+            && self.p.ports[arm.operation].reply.is_none()
+            && self.base >= at.base + skip
+            && at.calls > 0
+    }
+
     fn transfer_id(&self, arm: &Arm, at: Origin, skip: usize, boundaries: usize) -> Option<u32> {
-        arm.transfer.filter(|_| {
-            skip != 0
-                && boundaries == 0
-                && self.p.ports[arm.operation].reply.is_none()
-                && self.base >= at.base + skip
-                && at.calls > 0
-        })
+        arm.transfer
+            .filter(|_| self.can_transfer(arm, at, skip, boundaries))
     }
 
     pub(super) fn immediate_word(

@@ -272,8 +272,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 
     // InductionEntry.together. The two existing runs are exactly the
     // ones transfer_value would extend on each immediate response.
+    // The caller can exclude a suffix of unrelated state delimiters.
     // Check every counter before changing either side of the handler.
-    fn extend_guards(&mut self, i: usize, grant: usize, steps: usize) -> Option<()> {
+    fn extend_guards(&mut self, i: usize, grant: usize, steps: usize, end: usize) -> Option<()> {
         let Permission::Only(keys) = &self.p.permissions[grant] else {
             return None;
         };
@@ -281,7 +282,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             Mark::Activate(first, outer),
             Mark::Handler { at, .. },
             Mark::Cross(t, inner, 1),
-        ] = self.marks.get_mut(i.checked_sub(1)?..)?
+        ] = self.marks.get_mut(i.checked_sub(1)?..end)?
         else {
             return None;
         };
@@ -320,7 +321,12 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         };
         if let Some(grant) = end.guard
             && self
-                .extend_guards(end.handler, grant, end.serial - self.serial)
+                .extend_guards(
+                    end.handler,
+                    grant,
+                    end.serial - self.serial,
+                    self.marks.len(),
+                )
                 .is_none()
         {
             return Ok(false);

@@ -97,6 +97,96 @@ theorem resume (step : State → Item → Except Answer State)
       cases h : tryStep s x with
       | none => rfl
       | some t => simpa only [run, sound s x t h] using ih t xs
+
+-- An SSA loop carries its fields in private words. Only a complete
+-- fold can replace the incoming state. No intermediate state is
+-- visible to the ordinary machine, even if a late guard fails.
+variable {Words : Type}
+
+def speculate (step : State → Item → Except Answer State)
+    (attempt : Words → Item → Option Words) (expand : Words → State)
+    (initial : Words) (items : List Item) : Except Answer State :=
+  match items.foldlM attempt initial with
+  | some final => .ok (expand final)
+  | none => run step (expand initial) items
+
+theorem rollback (step : State → Item → Except Answer State)
+    (attempt : Words → Item → Option Words) (expand : Words → State)
+    (initial current : Words) (front rest : List Item) (x : Item)
+    (reached : front.foldlM attempt initial = some current)
+    (declined : attempt current x = none) :
+    speculate step attempt expand initial (front ++ x :: rest) =
+      run step (expand initial) (front ++ x :: rest) := by
+  unfold speculate
+  rw [List.foldlM_append, reached]
+  simp [List.foldlM_cons, declined]
+
+theorem speculate_exact (step : State → Item → Except Answer State)
+    (attempt : Words → Item → Option Words) (expand : Words → State)
+    (sound : ∀ s x t, attempt s x = some t → step (expand s) x = .ok (expand t))
+    (initial : Words) (items : List Item) :
+    speculate step attempt expand initial items = run step (expand initial) items := by
+  unfold speculate
+  split
+  · rename_i final done
+    induction items generalizing initial with
+    | nil =>
+      change some initial = some final at done
+      cases done
+      rfl
+    | cons x xs ih =>
+      rw [List.foldlM_cons] at done
+      cases h : attempt initial x with
+      | none => simp [h] at done
+      | some next =>
+        simp only [h, Option.bind_eq_bind, Option.bind_some] at done
+        simpa only [run, sound initial x next h] using ih next done
+  · rfl
 end
+
+-- Paths for one continuation in a finite arm. Leaves count known
+-- direct uses. Escapes, indirect calls and unbounded repetition need
+-- separate justification before they can be represented here.
+namespace Uses
+
+inductive Path where
+  | direct (count : Nat)
+  | seq (a b : Path)
+  | branch (a b : Path)
+
+def bounds : Path → Nat × Nat
+  | .direct n => (n, n)
+  | .seq a b => ((bounds a).1 + (bounds b).1, (bounds a).2 + (bounds b).2)
+  | .branch a b => (min (bounds a).1 (bounds b).1, max (bounds a).2 (bounds b).2)
+
+inductive Runs : Path → Nat → Prop where
+  | direct (n : Nat) : Runs (.direct n) n
+  | seq : Runs a m → Runs b n → Runs (.seq a b) (m + n)
+  | left : Runs a m → Runs (.branch a b) m
+  | right : Runs b n → Runs (.branch a b) n
+
+variable {p a b : Path} {n : Nat}
+
+theorem within (h : Runs p n) : (bounds p).1 ≤ n ∧ n ≤ (bounds p).2 := by
+  induction h with
+  | direct => exact ⟨Nat.le_refl _, Nat.le_refl _⟩
+  | seq _ _ i j => exact ⟨Nat.add_le_add i.1 j.1, Nat.add_le_add i.2 j.2⟩
+  | left _ i => exact ⟨Nat.le_trans (Nat.min_le_left ..) i.1, Nat.le_trans i.2 (Nat.le_max_left ..)⟩
+  | right _ i => exact ⟨Nat.le_trans (Nat.min_le_right ..) i.1, Nat.le_trans i.2 (Nat.le_max_right ..)⟩
+
+theorem at_most_once (h : Runs p n) (upper : (bounds p).2 ≤ 1) : n = 0 ∨ n = 1 := by
+  have := (within h).2
+  omega
+
+theorem exactly_once (h : Runs p n) (single : bounds p = (1, 1)) : n = 1 := by
+  have both := within h
+  rw [single] at both
+  exact Nat.le_antisymm both.2 both.1
+
+theorem selected_once (h : Runs (.branch a b) n)
+    (l : bounds a = (1, 1)) (r : bounds b = (1, 1)) : n = 1 :=
+  exactly_once h (by rw [bounds, l, r]; rfl)
+
+end Uses
 
 end Yulang.RegisterLoops

@@ -16,6 +16,7 @@ pub(super) struct Transfer {
 }
 
 #[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "ssa", derive(Clone))]
 pub(super) enum Eval {
     Binary(Arithmetic, Input, Input),
     List(Vec<Input>),
@@ -130,58 +131,28 @@ fn reply(p: &Program, pc: usize) -> Option<Src> {
 }
 
 fn compile(p: &Program, owner: usize, action: usize, pc: usize, grant: usize) -> Option<Transfer> {
-    let arity = p.functions[owner].arity;
-    let mut b = Builder {
-        p,
-        operations: Vec::new(),
-        reply: None,
-        fuel: 64,
-    };
-    let mut locals: Slots = (0..=arity)
-        .map(|i| Symbol::Value(Input::Owner(Src::Local(i as u32))))
-        .collect();
-    locals[action + 1] = Symbol::Unavailable;
-    locals.push(Symbol::Value(Input::Payload));
-    locals.push(Symbol::Continuation);
-    let (callee, inputs) = b.exit(pc, locals, None)?;
-    let Input::Owner(target) = callee.value()? else {
-        return None;
-    };
-    if target != Src::Function(owner as u32) && target != Src::Local(0) {
-        return None;
-    }
-    if inputs.len() != arity || !matches!(inputs[action], Symbol::Reentry) {
-        return None;
-    }
-    let args: Vec<_> = inputs
-        .into_iter()
-        .enumerate()
-        .map(|(i, x)| {
-            // This slot is forced on entry and has no remaining readers.
-            if i == action {
-                Some(Input::Owner(Src::Unit))
-            } else {
-                x.value()
-            }
-        })
-        .collect::<Option<_>>()?;
-    let reply = b.reply?;
-    let retained = reply == Input::Saved
-        || args.contains(&Input::Saved)
-        || b.operations.iter().any(|op| match op {
-            Eval::Binary(_, x, y) | Eval::Integer(_, x, y) => {
-                *x == Input::Saved || *y == Input::Saved
-            }
-            Eval::List(xs) | Eval::Tuple(xs) => xs.contains(&Input::Saved),
-        });
-    Some(Transfer {
-        grant,
-        owner: owner as u32,
-        retained,
-        operations: b.operations,
-        args,
-        reply,
-    })
+    let (mut builder, locals) = Builder::arm(p, owner, action);
+    let end = builder.exit::<false>(pc, locals, None)?;
+    builder.finish(end, owner, action, grant)
+}
+
+#[cfg(feature = "ssa")]
+mod choice;
+#[cfg(feature = "ssa")]
+pub(super) use choice::{branch, branch_grant};
+
+#[cfg(feature = "ssa")]
+pub(super) enum Response<'a> {
+    Direct(&'a Transfer),
+    Branch(Box<Choice>),
+}
+
+#[cfg(feature = "ssa")]
+pub(super) struct Choice {
+    pub prefix: Vec<Eval>,
+    pub test: Input,
+    pub yes: Transfer,
+    pub no: Transfer,
 }
 
 #[derive(Clone, Copy)]
@@ -203,6 +174,28 @@ impl Symbol {
 }
 
 type Slots = SmallVec<[Symbol; 8]>;
+enum Exit {
+    Call(Symbol, Slots),
+    #[cfg(feature = "ssa")]
+    Split {
+        test: Input,
+        yes: usize,
+        no: usize,
+        locals: Slots,
+    },
+}
+
+impl Exit {
+    fn call(self) -> Option<(Symbol, Slots)> {
+        match self {
+            Self::Call(function, args) => Some((function, args)),
+            #[cfg(feature = "ssa")]
+            Self::Split { .. } => None,
+        }
+    }
+}
+
+#[cfg_attr(feature = "ssa", derive(Clone))]
 struct Builder<'a> {
     p: &'a Program,
     operations: Vec<Eval>,
@@ -210,22 +203,95 @@ struct Builder<'a> {
     fuel: usize,
 }
 
-impl Builder<'_> {
+impl<'a> Builder<'a> {
+    fn arm(p: &'a Program, owner: usize, action: usize) -> (Self, Slots) {
+        let arity = p.functions[owner].arity;
+        let mut locals: Slots = (0..=arity)
+            .map(|i| Symbol::Value(Input::Owner(Src::Local(i as u32))))
+            .collect();
+        locals[action + 1] = Symbol::Unavailable;
+        locals.push(Symbol::Value(Input::Payload));
+        locals.push(Symbol::Continuation);
+        (
+            Self {
+                p,
+                operations: Vec::new(),
+                reply: None,
+                fuel: 64,
+            },
+            locals,
+        )
+    }
+
+    fn finish(self, end: Exit, owner: usize, action: usize, grant: usize) -> Option<Transfer> {
+        let arity = self.p.functions[owner].arity;
+        let (callee, inputs) = end.call()?;
+        let Input::Owner(target) = callee.value()? else {
+            return None;
+        };
+        if target != Src::Function(owner as u32) && target != Src::Local(0) {
+            return None;
+        }
+        if inputs.len() != arity || !matches!(inputs[action], Symbol::Reentry) {
+            return None;
+        }
+        let args: Vec<_> = inputs
+            .into_iter()
+            .enumerate()
+            .map(|(i, x)| {
+                // This slot is forced on entry and has no remaining readers.
+                if i == action {
+                    Some(Input::Owner(Src::Unit))
+                } else {
+                    x.value()
+                }
+            })
+            .collect::<Option<_>>()?;
+        let reply = self.reply?;
+        let retained = reply == Input::Saved
+            || args.contains(&Input::Saved)
+            || self.operations.iter().any(|op| match op {
+                Eval::Binary(_, x, y) | Eval::Integer(_, x, y) => {
+                    *x == Input::Saved || *y == Input::Saved
+                }
+                Eval::List(xs) | Eval::Tuple(xs) => xs.contains(&Input::Saved),
+            });
+        Some(Transfer {
+            grant,
+            owner: owner as u32,
+            retained,
+            operations: self.operations,
+            args,
+            reply,
+        })
+    }
+
     // Track data dependencies through copies, lexical captures and
     // pure arithmetic. Both the arm and its thunk have to end in a
     // transfer. The whitelist excludes any observable action before it.
-    fn exit(
+    fn exit<const CHOICE: bool>(
         &mut self,
         mut pc: usize,
         mut locals: Slots,
         captures: Option<&[Symbol]>,
-    ) -> Option<(Symbol, Slots)> {
+    ) -> Option<Exit> {
         loop {
             self.fuel = self.fuel.checked_sub(1)?;
             let op = *self.p.code.get(pc)?;
             pc += 1;
             let read = |x| match x {
                 Src::Local(i) | Src::Shot(i) => locals.get(i as usize).copied(),
+                // The direct transfer pass precedes ownership marking.
+                // A later scalar read may now consume its final operand.
+                #[cfg(feature = "ssa")]
+                Src::Take(i) if CHOICE && matches!(op, Instr::Binary(..) | Instr::Copy(..)) => {
+                    let Symbol::Value(value) = *locals.get(i as usize)? else {
+                        return None;
+                    };
+                    Some(Symbol::Value(value))
+                }
+                #[cfg(feature = "ssa")]
+                Src::Take(_) | Src::Global(_) if CHOICE => None,
                 Src::Up(i) | Src::CapturedShot(i) if captures.is_some() => {
                     captures?.get(i as usize).copied()
                 }
@@ -243,6 +309,20 @@ impl Builder<'_> {
                 Instr::Jump(to) if to >= pc => {
                     pc = to;
                     continue;
+                }
+                #[cfg(feature = "ssa")]
+                Instr::Unless(x, no)
+                    if CHOICE && captures.is_none() && self.reply.is_none() && no >= pc =>
+                {
+                    let Symbol::Value(test) = read(x)? else {
+                        return None;
+                    };
+                    return Some(Exit::Split {
+                        test,
+                        yes: pc,
+                        no,
+                        locals,
+                    });
                 }
                 Instr::Build(dst, id) => {
                     let item = |src| read(src)?.value();
@@ -283,12 +363,15 @@ impl Builder<'_> {
                 }
                 Instr::Closure(dst, id, up) if captures.is_none() && self.reply.is_none() => {
                     let f = &self.p.functions[id as usize];
-                    if f.arity != 0 {
+                    if f.arity != 0
+                        || (CHOICE && !matches!(f.depth, Depth::Closed | Depth::Open(_)))
+                    {
                         return None;
                     }
                     let up = actuals(up)?;
-                    let (callee, args) =
-                        self.exit(f.pc, smallvec![Symbol::Unavailable], Some(&up))?;
+                    let (callee, args) = self
+                        .exit::<CHOICE>(f.pc, smallvec![Symbol::Unavailable], Some(&up))?
+                        .call()?;
                     if !matches!(callee, Symbol::Continuation) || args.len() != 1 {
                         return None;
                     }
@@ -301,7 +384,7 @@ impl Builder<'_> {
                     tail: true,
                     edge: Edge::Ordinary,
                     ..
-                } => return Some((read(function)?, actuals(args)?)),
+                } => return Some(Exit::Call(read(function)?, actuals(args)?)),
                 _ => return None,
             };
             if dst as usize > locals.len() {

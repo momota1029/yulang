@@ -2314,6 +2314,12 @@ run_cmd do
 #print axioms Yulang.RegisterLoops.indexed
 #print axioms Yulang.RegisterLoops.literal_fields
 #print axioms Yulang.RegisterLoops.resume
+#print axioms Yulang.RegisterLoops.rollback
+#print axioms Yulang.RegisterLoops.speculate_exact
+#print axioms Yulang.RegisterLoops.Uses.within
+#print axioms Yulang.RegisterLoops.Uses.at_most_once
+#print axioms Yulang.RegisterLoops.Uses.exactly_once
+#print axioms Yulang.RegisterLoops.Uses.selected_once
 #print axioms Yulang.RegisterCalls.expand_window
 #print axioms Yulang.RegisterCalls.consume
 #print axioms Yulang.RegisterCalls.retained_operand

@@ -1,7 +1,7 @@
-//! A for body ends by sending one integer. Its single-use shallow
-//! handler replies with unit and carries an integer to the next item.
-//! Build the combined recurrence only when the same installation is
-//! visible throughout. No state escapes a failed lane evaluation.
+//! Fuse immediate transfers into a private loop recurrence. A handler
+//! carries one integer across requests. The column evaluator requires
+//! one send and a unit reply per row. SSA can use the reply in the body.
+//! No handler or state mutation escapes a failed evaluation.
 use super::*;
 use batch::Source;
 use direct::Word;
@@ -109,7 +109,21 @@ impl Formula {
         })
     }
 }
-impl<const TRACE: bool> Machine<'_, TRACE> {
+
+// Snapshot of the checked installation. No handler may run between
+// selecting this destination and committing its final state.
+struct Destination {
+    mark: usize,
+    base: usize,
+    transfer: Option<usize>,
+    #[cfg(feature = "ssa")]
+    table: usize,
+    seed: i64,
+    grant: Option<usize>,
+    guard_end: usize,
+}
+
+impl<'p, const TRACE: bool> Machine<'p, TRACE> {
     pub(in super::super::super) fn sent_column(
         &mut self,
         source: &Source,
@@ -151,6 +165,75 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 .arms
                 .iter()
                 .any(|a| a.operation == key)
+        {
+            return None;
+        }
+        let target = self.send_target(key, false)?;
+        let t = &self.p.transfers[target.transfer?];
+        if t.reply != UNIT {
+            return None;
+        }
+        let mut formula = Formula { ops: Vec::new() };
+        let input = formula.producer(self.p, self.p.code.get(self.pc + 2..last)?, item, payload)?;
+        let plan = formula.combine(t, input)?;
+        let block = self.lanes.get_or_insert_with(Default::default).traverse(
+            &plan,
+            &[Word::Unit; real::SLOTS],
+            source,
+            0,
+            len,
+            Some(Word::Int(target.seed)),
+            None,
+        )?;
+        let V::Small(total) = block.result else {
+            return None;
+        };
+
+        self.commit_sends(target, len, len, total)?;
+        self.pc = exit;
+        #[cfg(test)]
+        {
+            self.report.grouped_steps += len;
+        }
+        Some(())
+    }
+
+    // Both exits of a branching arm must independently prove an
+    // immediate transfer to this same owner. Never install a decision
+    // made here into the general VM's unconditional arm table.
+    #[cfg(feature = "ssa")]
+    pub(in super::super::super) fn ssa_handler(
+        &self,
+        key: usize,
+    ) -> Option<(linear::Response<'p>, i64)> {
+        let target = self.send_target(key, true)?;
+        let response = match target.transfer {
+            Some(id) => linear::Response::Direct(&self.p.transfers[id]),
+            None => linear::Response::Branch(Box::new(linear::branch(self.p, target.table, key)?)),
+        };
+        Some((response, target.seed))
+    }
+
+    // Only called after a successful private evaluation of the plan
+    // selected above. Revalidate the dynamic guards without rebuilding
+    // the immutable branch graph.
+    #[cfg(feature = "ssa")]
+    pub(in super::super::super) fn ssa_commit(
+        &mut self,
+        key: usize,
+        requests: usize,
+        installs: usize,
+        total: i64,
+    ) -> Option<()> {
+        let target = self.send_target(key, true)?;
+        self.commit_sends(target, requests, installs, total)
+    }
+
+    fn send_target(&self, key: usize, ssa: bool) -> Option<Destination> {
+        // Observers record the exact installation at each send. Aggregate
+        // counts alone cannot recover these numbers on conditional paths.
+        if TRACE
+            || self.debugging
             || !matches!(
                 self.p.ports[key].argument,
                 None | Some(Shape::Number(Base::Int))
@@ -179,52 +262,102 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             .arms
             .iter()
             .find(|a| a.operation == key && a.keep)?;
-        let t = &self.p.transfers[self.transfer_id(arm, at, 3, 0)? as usize];
-        if t.retained || t.reply != UNIT {
+        if !self.can_transfer(arm, at, 3, 0) {
             return None;
         }
-        let grant = match &self.p.permissions[t.grant] {
-            Permission::Glob if i + 1 == self.marks.len() => None,
-            g @ Permission::Only(_) if g.allows(self.p.parents[key]) => Some(t.grant),
+        let transfer = arm.transfer.map(|id| id as usize);
+        let permission = match transfer {
+            Some(id) => {
+                let t = &self.p.transfers[id];
+                if t.retained {
+                    return None;
+                }
+                t.grant
+            }
+            #[cfg(feature = "ssa")]
+            None if ssa => {
+                // The ordinary path would capture before testing the
+                // branch, then tail-enter its owner on either exit.
+                self.interrupted(self.base).ok()?;
+                let owner = self.p.handlers[table].owner?;
+                let root = self.calls[at.calls - 1].root;
+                let mode = CallMode {
+                    tail: true,
+                    edge: Edge::Ordinary,
+                };
+                if self.p.functions[owner].enter(self.p, owner as u32, Some(root), mode)
+                    != (0, root)
+                {
+                    return None;
+                }
+                linear::branch_grant(self.p, table)?
+            }
+            None => return None,
+        };
+        // Local state delimiters neither handle sends nor affect
+        // visibility. detached has checked that their addresses are
+        // outside the handler prefix. Leave them in place across commit.
+        let mut guard_end = self.marks.len();
+        if ssa {
+            while guard_end > i + 1 && matches!(self.marks[guard_end - 1], Mark::State { .. }) {
+                guard_end -= 1;
+            }
+        }
+        let grant = match &self.p.permissions[permission] {
+            Permission::Glob if i + 1 == guard_end => None,
+            g @ Permission::Only(_) if g.allows(self.p.parents[key]) => Some(permission),
             _ => return None,
         };
         let V::Small(seed) = self.regs[at.base + 2] else {
             return None;
         };
-        let mut formula = Formula { ops: Vec::new() };
-        let input = formula.producer(self.p, self.p.code.get(self.pc + 2..last)?, item, payload)?;
-        let plan = formula.combine(t, input)?;
-        let block = self.lanes.get_or_insert_with(Default::default).traverse(
-            &plan,
-            &[Word::Unit; real::SLOTS],
-            source,
-            0,
-            len,
-            Some(Word::Int(seed)),
-            None,
-        )?;
-        let V::Small(total) = block.result else {
-            return None;
-        };
+        Some(Destination {
+            mark: i,
+            base: at.base,
+            transfer,
+            #[cfg(feature = "ssa")]
+            table,
+            seed,
+            grant,
+            guard_end,
+        })
+    }
 
-        // One local delimiter and one transfer per complete iteration.
-        // The final transfer installs the last visible handler.
-        let serial = self.serial.checked_add(len.checked_mul(2)?)?;
-        if let Some(grant) = grant {
-            self.extend_guards(i, grant, len)?;
+    fn commit_sends(
+        &mut self,
+        target: Destination,
+        requests: usize,
+        installs: usize,
+        total: i64,
+    ) -> Option<()> {
+        let serial = self.serial.checked_add(installs)?.checked_add(requests)?;
+        // An untaken arm must preserve the original handler, including
+        // its delayed argument and any externally held label.
+        if requests == 0 {
+            self.serial = serial;
+            return Some(());
         }
-        let Mark::Handler { installation, .. } = &mut self.marks[i] else {
+        if let Some(grant) = target.grant {
+            self.extend_guards(target.mark, grant, requests, target.guard_end)?;
+        }
+        // Only the final handler survives. Intermediate labels cannot
+        // escape from a loop whose transfers are all immediate.
+        let Mark::Handler {
+            installation, at, ..
+        } = &mut self.marks[target.mark]
+        else {
             unreachable!()
         };
+        // A branching arm ordinarily makes a fresh tail call. A closure
+        // built by its owner later must inherit the last lexical guard,
+        // even though older guards remain on the dynamic return path.
+        if target.transfer.is_none() && target.grant.is_some() {
+            self.calls[at.calls - 1].local = (self.activation, 1);
+        }
         *installation = serial;
         self.serial = serial;
-        self.regs[at.base + 1] = V::Unit;
-        self.regs[at.base + 2] = V::Small(total);
-        self.pc = exit;
-        #[cfg(test)]
-        {
-            self.report.grouped_steps += len;
-        }
+        self.regs[target.base + 1] = V::Unit;
+        self.regs[target.base + 2] = V::Small(total);
         Some(())
     }
 }
