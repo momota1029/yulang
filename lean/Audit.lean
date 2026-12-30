@@ -286,6 +286,13 @@ import Lean
 #print axioms Yulang.ForwardedArguments.Route.same
 #print axioms Yulang.ForwardedArguments.Route.singleton
 #print axioms Yulang.ForwardedArguments.at_call
+#print axioms Yulang.CallbackProducts.least
+#print axioms Yulang.CallbackProducts.factors_iff
+#print axioms Yulang.CallbackProducts.unique
+#print axioms Yulang.CallbackProducts.accepted_iff
+#print axioms Yulang.CallbackProducts.pairs
+#print axioms Yulang.CallbackProducts.Replay.exact_iff
+#print axioms Yulang.CallbackProducts.Replay.obligations
 #print axioms Yulang.RecursivePackets.step_in
 #print axioms Yulang.RecursivePackets.step_out
 #print axioms Yulang.RecursivePackets.closed_iff
