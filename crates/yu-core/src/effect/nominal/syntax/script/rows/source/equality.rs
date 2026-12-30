@@ -63,19 +63,14 @@ impl Driver<'_> {
                 if probe.solve() == Some(false) || !probe.operators.is_empty() {
                     return self.locate(
                         ty,
-                        Diagnostic {
-                            source: None,
+                        Diagnostic::new(
                             range,
-                            cause: Cause::UnsatisfiedDerive {
+                            Cause::UnsatisfiedDerive {
                                 role: "Eq".into(),
                                 owner: owner.into(),
                                 field: field.clone(),
                             },
-                            constructor: None,
-                            operation: None,
-                            shape: None,
-                            origins: None,
-                        },
+                        ),
                     );
                 }
             }

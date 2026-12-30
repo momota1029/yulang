@@ -1,7 +1,7 @@
 //! Present the parser's ordered diagnostics for one editor revision.
 //! A missing token has an insertion point, not an adjacent token's range.
 use super::{Analysis, Diagnostic, Problem, syntax};
-use yu_syntax::{ExpectedSyntax, SyntaxDiagnostic, SyntaxDiagnosticCause};
+use yu_syntax::SyntaxDiagnostic;
 
 impl Analysis {
     pub(super) fn report(&mut self, error: Diagnostic) {
@@ -27,6 +27,12 @@ impl Analysis {
 
 impl Problem {
     fn from_diagnostic(error: Diagnostic) -> Self {
+        if let Some(message) = error.syntax_hint() {
+            return Self {
+                range: error.range,
+                message,
+            };
+        }
         let mut message = error.summary();
         if let Some(hint) = error.unsupported_hint() {
             message.push('\n');
@@ -46,60 +52,5 @@ impl Problem {
 }
 
 pub(super) fn describe(issue: &SyntaxDiagnostic, text: &str) -> Problem {
-    let message = match issue.cause() {
-        SyntaxDiagnosticCause::UnknownInfix(_) | SyntaxDiagnosticCause::CyclicInfixReference(_) => {
-            return Problem::from_diagnostic(syntax::syntax_issue_error(issue, text));
-        }
-        SyntaxDiagnosticCause::ConflictingOperatorFixity(c) => {
-            format!("conflicting operator fixity for `{}`", c.spelling())
-        }
-        SyntaxDiagnosticCause::Structural(s) if s.missing_indented_body().is_some() => {
-            return Problem::from_diagnostic(syntax::syntax_issue_error(issue, text));
-        }
-        SyntaxDiagnosticCause::Structural(s) => {
-            if let Some(item) = s
-                .expectations()
-                .zip(s.primary_expectation())
-                .and_then(|(items, i)| items.get(i))
-            {
-                format!("expected {}", expected(*item))
-            } else if let Some(message) = s.message() {
-                message.into()
-            } else if issue.primary().is_empty() {
-                "incomplete syntax".into()
-            } else {
-                "unexpected syntax".into()
-            }
-        }
-    };
-    Problem {
-        range: issue.primary().clone(),
-        message,
-    }
-}
-
-fn expected(item: ExpectedSyntax) -> &'static str {
-    use ExpectedSyntax::*;
-    match item {
-        Expression => "an expression",
-        DelimitedSequenceSeparator => "a separator",
-        OpeningBrace => "`{`",
-        Arrow => "an arrow",
-        ClosingParenthesis => "`)`",
-        ClosingBracket => "`]`",
-        ClosingBrace => "`}`",
-        Identifier => "an identifier",
-        Pattern => "a pattern",
-        TypeExpression => "a type",
-        Statement => "a statement",
-        YumarkDocument => "a Yumark document",
-        CommandArgument => "a command argument",
-        Condition => "a condition",
-        BodyIntroducer => "the start of a body",
-        Destination => "a destination",
-        ClosingDelimiter => "a closing delimiter",
-        SectionClose => "the end of a section",
-        QuoteForm => "a quoted form",
-        Terminator => "a terminator",
-    }
+    Problem::from_diagnostic(syntax::syntax_issue_error(issue, text))
 }

@@ -83,6 +83,16 @@ pub struct Diagnostic {
     /// Evidence for an incompatible shape, if the failing edge is known.
     pub shape: Option<Box<ShapeMismatch>>,
     pub origins: Option<Box<TypeOrigins>>,
+    // Preserve the parser's primary expectation without retaining the CST
+    // or changing the Syntax cause used by the REPL for continuation.
+    syntax_detail: Option<Box<SyntaxDetail>>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum SyntaxDetail {
+    Expected(yu_syntax::ExpectedSyntax),
+    Message(&'static str),
+    ConflictingFixity(Box<str>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -267,30 +277,35 @@ fn syntax_issue_error(issue: &SyntaxDiagnostic, text: &str) -> Diagnostic {
         SyntaxDiagnosticCause::CyclicInfixReference(name) => {
             error.cause = Cause::CyclicInfixReference(name.clone())
         }
-        _ => {}
-    }
-    if let SyntaxDiagnosticCause::Structural(s) = issue.cause()
-        && let Some((header, insert)) = s.missing_indented_body()
-    {
-        error.range = insert..insert;
-        error.cause = Cause::MissingYumarkBody {
-            colon: header.end - 1,
-            header: text[header].trim_start().into(),
-        };
+        SyntaxDiagnosticCause::ConflictingOperatorFixity(c) => {
+            error.syntax_detail = Some(Box::new(SyntaxDetail::ConflictingFixity(
+                c.spelling().into(),
+            )));
+        }
+        SyntaxDiagnosticCause::Structural(s) => {
+            if let Some((header, insert)) = s.missing_indented_body() {
+                error.range = insert..insert;
+                error.cause = Cause::MissingYumarkBody {
+                    colon: header.end - 1,
+                    header: text[header].trim_start().into(),
+                };
+            } else {
+                error.syntax_detail = s
+                    .expectations()
+                    .zip(s.primary_expectation())
+                    .and_then(|(items, i)| items.get(i))
+                    .copied()
+                    .map(SyntaxDetail::Expected)
+                    .or_else(|| s.message().map(SyntaxDetail::Message))
+                    .map(Box::new);
+            }
+        }
     }
     error
 }
 
 fn syntax_error(range: Range<usize>) -> Diagnostic {
-    Diagnostic {
-        range,
-        cause: Cause::Syntax,
-        constructor: None,
-        operation: None,
-        shape: None,
-        origins: None,
-        source: None,
-    }
+    Diagnostic::new(range, Cause::Syntax)
 }
 
 fn entry(root: Node, mut scope: declarations::Scope) -> Result<Checked, Diagnostic> {
@@ -355,6 +370,8 @@ fn source_line(source: &str, offset: usize) -> SourceLine {
 
 // Clamp the highlighted range to the first line of a call.
 fn source_span(source: &str, offset: usize, end: usize) -> String {
+    use unicode_width::UnicodeWidthStr;
+
     let SourceLine {
         number,
         start,
@@ -362,15 +379,32 @@ fn source_span(source: &str, offset: usize, end: usize) -> String {
     } = source_line(source, offset);
     let line = source[start..].lines().next().unwrap_or_default();
     let column = indent + 1;
+    // An insertion can be on the empty line following the last newline.
+    // Keep the actual position and show the line the user was editing.
+    let context = if offset == end && start > 0 && line.trim().is_empty() {
+        let previous = source[..start].lines().next_back().unwrap_or_default();
+        format!("    {} | {previous}\n", number - 1)
+    } else {
+        String::new()
+    };
+    // Report a character column, but place an insertion caret in terminal cells.
+    let padding = if offset == end {
+        source[start..offset]
+            .split('\t')
+            .map(|part| " ".repeat(part.width()))
+            .collect::<Vec<_>>()
+            .join("\t")
+    } else {
+        " ".repeat(indent)
+    };
     let width = source[offset..end.min(start + line.len()).max(offset)]
         .trim_end()
         .chars()
         .count()
         .max(1);
     format!(
-        "    --> line {number}, column {column}\n    {number} | {line}\n    {} | {}{}",
+        "    --> line {number}, column {column}\n{context}    {number} | {line}\n    {} | {padding}{}",
         " ".repeat(number.to_string().len()),
-        " ".repeat(indent),
         "^".repeat(width)
     )
 }
@@ -424,6 +458,19 @@ impl TypeOrigin {
 }
 
 impl Diagnostic {
+    pub fn new(range: Range<usize>, cause: Cause) -> Self {
+        Self {
+            range,
+            cause,
+            constructor: None,
+            operation: None,
+            shape: None,
+            origins: None,
+            source: None,
+            syntax_detail: None,
+        }
+    }
+
     /// Render the original line in the file that owns the diagnostic.
     pub fn excerpt(&self, entry: &str) -> Option<String> {
         let text = self.source.as_ref().map_or(entry, SourceFile::text);
@@ -448,15 +495,7 @@ impl Diagnostic {
 
 fn error(node: &Node, cause: Cause) -> Diagnostic {
     let r = yumark::command_site(node).unwrap_or_else(|| node.text_range());
-    Diagnostic {
-        range: usize::from(r.start())..usize::from(r.end()),
-        cause,
-        constructor: None,
-        operation: None,
-        shape: None,
-        origins: None,
-        source: None,
-    }
+    Diagnostic::new(usize::from(r.start())..usize::from(r.end()), cause)
 }
 
 fn unsupported(node: &Node) -> Diagnostic {
