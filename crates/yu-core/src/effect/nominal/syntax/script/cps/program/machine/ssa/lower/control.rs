@@ -5,6 +5,7 @@ use super::*;
 enum Exit {
     At(usize),
     Leave,
+    Returned(Id),
 }
 
 impl<const T: bool> Builder<'_, '_, T> {
@@ -39,6 +40,22 @@ impl<const T: bool> Builder<'_, '_, T> {
         (end == Exit::Leave).then_some(())
     }
 
+    pub(super) fn return_value(
+        &mut self,
+        k: &mut Continuation,
+        pc: usize,
+        d: usize,
+    ) -> Option<Term> {
+        let Exit::Returned(x) = self.segment(k, pc, self.p.code.len(), d)? else {
+            return None;
+        };
+        Some(Term::Value(x))
+    }
+
+    pub(super) fn statements(&mut self, k: &mut Continuation, pc: usize, end: usize) -> Option<()> {
+        (self.segment(k, pc, end, 0)? == Exit::At(end)).then_some(())
+    }
+
     fn segment(
         &mut self,
         k: &mut Continuation,
@@ -56,6 +73,55 @@ impl<const T: bool> Builder<'_, '_, T> {
             pc += 1;
             let (dst, value) = match op {
                 Copy(dst, x) => (dst, self.read(k, x)?),
+                Index(dst, xs, i) => {
+                    let col = self.read(k, xs)?;
+                    let i = self.read(k, i)?.id()?;
+                    (dst, self.index(col, i)?)
+                }
+                Project(dst, x, key) => {
+                    let object = self.read(k, x)?;
+                    (dst, self.project(object, key)?)
+                }
+                Argument(dst, f, x, ready) => {
+                    let callee = self.read(k, f)?;
+                    self.strict(callee)?;
+                    let arg = self.read(k, x)?;
+                    // A strict parameter forces a suspended argument exactly
+                    // here. Only a closed, effect-free thunk can be expanded.
+                    let actual = if ready {
+                        arg
+                    } else {
+                        self.apply(arg, vec![], CallMode::default(), d)?
+                    };
+                    (dst, actual)
+                }
+                Closure(dst, id, args) if args.count <= 16 => {
+                    let captures = args
+                        .slice(self.p)
+                        .iter()
+                        .map(|&x| self.read(k, x))
+                        .collect::<Option<_>>()?;
+                    (dst, self.function(id, captures, vec![])?)
+                }
+                Call {
+                    dest,
+                    function,
+                    args,
+                    tail,
+                    edge,
+                } if args.count <= 16 => {
+                    let callee = self.read(k, function)?;
+                    let actual = args
+                        .slice(self.p)
+                        .iter()
+                        .map(|&x| self.read(k, x))
+                        .collect::<Option<_>>()?;
+                    let result = self.apply(callee, actual, CallMode { tail, edge }, d)?;
+                    (dest, result)
+                }
+                Return(x) if !self.stack.is_empty() => {
+                    return Some(Exit::Returned(self.read(k, x)?.id()?));
+                }
                 Binary(dst, op, x, y) => {
                     let a = self.read(k, x)?.id()?;
                     let b = self.read(k, y)?.id()?;
@@ -77,21 +143,41 @@ impl<const T: bool> Builder<'_, '_, T> {
                     let b = self.read(k, y)?.id()?;
                     (dst, Term::Value(self.divide(div, a, b)?))
                 }
-                Load(dst, r) => {
+                Load(dst, r) if self.stack.is_empty() => {
                     let slot = self.cell(r)?;
                     (dst, Term::Value(k.current(self, slot)))
                 }
-                Store(r, x, path) if self.p.updates[path as usize].is_empty() => {
+                Store(r, x, path)
+                    if self.stack.is_empty() && self.p.updates[path as usize].is_empty() =>
+                {
                     let slot = self.cell(r)?;
                     let v = self.read(k, x)?.id()?;
                     k.bind(self, slot, v)?;
                     continue;
                 }
-                Send(dst, key, x) => {
+                Send(dst, key, x) if self.stack.is_empty() => {
                     let v = self.read(k, x)?.id()?;
                     (dst, self.resume(k, key, v)?)
                 }
                 Build(dst, product) => (dst, self.product(k, product)?),
+                Range(dst, Src::Small(lo), Src::Small(hi), inclusive) => {
+                    let end = i64::from(hi) + i64::from(inclusive);
+                    let start = i64::from(lo);
+                    if end - start > 16 {
+                        return None;
+                    }
+                    let mut items = Vec::new();
+                    for n in start..end {
+                        items.push(Term::Value(self.literal(Word::Int(n))?));
+                    }
+                    let id = self.products.len();
+                    self.products.push(items);
+                    (dst, Term::List(id))
+                }
+                Reduce(fun, acc) => {
+                    pc = self.fold(k, fun, acc, pc, limit, d)?;
+                    continue;
+                }
                 Unpack(dst, x, width) => {
                     let Term::Tuple(i) = self.read(k, x)? else {
                         return None;
@@ -112,11 +198,15 @@ impl<const T: bool> Builder<'_, '_, T> {
                 }
                 // Batch and Bounds only offer shortcuts for the next
                 // Step. Check the original loop, including its back edge.
-                Batch(_) | Bounds if pc < limit && matches!(self.p.code[pc], Step(..)) => {
+                Batch(_) | Bounds
+                    if self.stack.is_empty()
+                        && pc < limit
+                        && matches!(self.p.code[pc], Step(..)) =>
+                {
                     pc = self.unroll(k, pc, limit, d)?;
                     continue;
                 }
-                Step(..) | StepFields(..) => {
+                Step(..) | StepFields(..) if self.stack.is_empty() => {
                     pc = self.unroll(k, pc - 1, limit, d)?;
                     continue;
                 }
@@ -132,10 +222,14 @@ impl<const T: bool> Builder<'_, '_, T> {
                     let alternate = self.otherwise(split)?;
                     let stop = match yes {
                         Exit::At(i) if i <= limit => i,
-                        Exit::Leave => limit,
+                        Exit::Leave | Exit::Returned(_) => limit,
                         _ => return None,
                     };
                     let no = self.segment(&mut other, to, stop, d + 1)?;
+                    if let (Exit::Returned(a), Exit::Returned(b)) = (yes, no) {
+                        self.join(alternate)?;
+                        return Some(Exit::Returned(self.parameter(test, a, b)?));
+                    }
                     if yes != no {
                         return None;
                     }
@@ -148,10 +242,11 @@ impl<const T: bool> Builder<'_, '_, T> {
                     match yes {
                         Exit::At(i) => pc = i,
                         Exit::Leave => return Some(Exit::Leave),
+                        Exit::Returned(_) => return None,
                     }
                     continue;
                 }
-                Leave(Src::Unit) => return Some(Exit::Leave),
+                Leave(Src::Unit) if self.stack.is_empty() => return Some(Exit::Leave),
                 _ => return None,
             };
             k.write(self.item, dst, value)?;

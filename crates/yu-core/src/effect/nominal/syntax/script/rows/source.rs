@@ -368,6 +368,19 @@ impl Driver<'_> {
         Ok(())
     }
 
+    // The build tool needs exactly the writes of this component. All
+    // reads in the solver use the original driver. Publication itself
+    // consumes the solved graph, with only float evidence merged by AND.
+    #[cfg(not(target_family = "wasm"))]
+    fn record_plans(&mut self, g: &mut Graph) -> Decisions {
+        let mut earlier = std::mem::take(&mut self.decisions);
+        self.publish_plans(g);
+        let changes = std::mem::take(&mut self.decisions);
+        earlier.copy_sites(&changes, |_| true);
+        self.decisions = earlier;
+        changes
+    }
+
     // Publish decisions only for a solved graph. Probes of optional
     // arguments or method candidates must not alter evaluation order.
     fn publish_plans(&mut self, g: &mut Graph) {
@@ -462,6 +475,19 @@ pub(super) fn component(
             Err(e) => Some(Err(e)),
             Ok(Component::Exported(schemes)) => {
                 if schedule.preview.is_none() {
+                    #[cfg(not(target_family = "wasm"))]
+                    if schedule
+                        .delayed
+                        .as_ref()
+                        .is_some_and(|pass| pass.recording())
+                        && schedule.independent()
+                        && schemes.iter().all(Scheme::closed_header)
+                        && graph.can_record(d)
+                    {
+                        let plans = d.record_plans(graph);
+                        schedule.delayed.as_mut().unwrap().published(plans);
+                        return Some(Ok(schemes));
+                    }
                     d.publish_plans(graph);
                 }
                 Some(Ok(schemes))

@@ -1572,7 +1572,13 @@ impl Prelude {
                 // Resolve pending readers at the first cut where all
                 // statically known captures have been initialized.
                 if let Some(ready) = frontier.remove(&i) {
-                    d.infer_linked_rows(&ready, linked_waits.as_mut())?;
+                    rows::ProgramPass::delayed(
+                        programs.as_mut(),
+                        &mut d,
+                        &ready,
+                        linked_waits.as_mut(),
+                        Some(i),
+                    )?;
                 }
             } else if item.kind() == K::CastDeclaration {
                 let (_, header) = cast_headers.next().unwrap();
@@ -1594,7 +1600,13 @@ impl Prelude {
             // A computed capture can supply a type after its initializer.
             // Retry only components which could not yet be generalized.
             deferred.retain(|f| f.inferred.get().is_none());
-            d.infer_linked_rows(&deferred, linked_waits.as_mut())?;
+            rows::ProgramPass::delayed(
+                programs.as_mut(),
+                &mut d,
+                &deferred,
+                linked_waits.as_mut(),
+                None,
+            )?;
         }
         // Calls check the open body before specialization. Check every
         // remaining member, including unused or overlapping instances.

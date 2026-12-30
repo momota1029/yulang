@@ -604,6 +604,85 @@ theorem cold_run_exact (sound : Sound p library) (trusted : Trusted p images)
     rw [funext (embedded_exact p images sound trusted)]
   rw [same]
 
+namespace Delayed
+
+/-!
+Within one request, a cut is identified by the initializer position and
+the ordered declaration slots of the group ready *in the current state*.
+Only the delayed inference job can use a record. Ordinary jobs include
+the actual initializers and all checks of client code. State includes
+observable output as well as the solver state. Failure can include the
+output prefix and the first diagnostic with its location.
+-/
+structure Cut where
+  index : Nat
+  group : List Nat
+  deriving DecidableEq
+
+inductive Job (State Failure : Type) where
+  | ordinary (execute : State → Except Failure State)
+  | delayed (ready : State → Cut)
+
+variable {State : Type}
+variable (solve : Cut → State → Except Failure State)
+variable (restore : Image → State → Option State)
+
+def check : List (Job State Failure) → State → Except Failure State
+  | [], s => .ok s
+  | .ordinary execute :: rest, s => (execute s).bind (check rest)
+  | .delayed ready :: rest, s => (solve (ready s) s).bind (check rest)
+
+/-- A miss before installation discards the entire remaining recording.
+    Resume ordinary inference from the current cut, without repeating the
+    initializer or any successful step. -/
+def replay : List (Job State Failure) → List (Entry Cut Image) → State → Except Failure State
+  | [], _, s => .ok s
+  | .ordinary execute :: rest, saved, s => (execute s).bind (replay rest saved)
+  | .delayed ready :: rest, [], s => check solve (.delayed ready :: rest) s
+  | .delayed ready :: rest, entry :: more, s =>
+    if entry.input = ready s then
+      match restore entry.output s with
+      | some next => replay rest more next
+      | none => check solve (.delayed ready :: rest) s
+    else check solve (.delayed ready :: rest) s
+
+/-- The state guard and decoder must either miss without changing state
+    or install precisely the result of a successful solve at that cut.
+    This is a local obligation on the records, not on the whole run. -/
+def TrustedSteps (saved : List (Entry Cut Image)) : Prop :=
+  ∀ entry ∈ saved, ∀ s next, restore entry.output s = some next →
+    solve entry.input s = .ok next
+
+theorem replay_exact (jobs : List (Job State Failure)) (saved : List (Entry Cut Image))
+    (trusted : TrustedSteps solve restore saved) (s : State) :
+    replay solve restore jobs saved s = check solve jobs s := by
+  induction jobs generalizing saved s with
+  | nil => rfl
+  | cons job rest ih =>
+    cases job with
+    | ordinary execute =>
+      rw [replay, check]
+      cases execute s with
+      | error e => rfl
+      | ok next => exact ih saved trusted next
+    | delayed ready =>
+      cases saved with
+      | nil => rfl
+      | cons entry more =>
+        rw [replay]
+        split
+        · rename_i same
+          cases hit : restore entry.output s with
+          | none => rfl
+          | some next =>
+            have step := trusted entry (.head _) s next hit
+            rw [same] at step
+            rw [check, step]
+            exact ih more (fun e he => trusted e (.tail _ he)) next
+        · rfl
+
+end Delayed
+
 end Bundled
 
 end CheckedPrefix

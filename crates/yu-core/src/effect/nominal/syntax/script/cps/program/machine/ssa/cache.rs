@@ -10,11 +10,12 @@ const CAPACITY: usize = 8;
 pub(in super::super::super) struct PlanCache(Mutex<Vec<Arc<Template>>>);
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
-    pub(super) fn ssa_plan(&mut self, item: u32, exit: usize) -> Option<(Arc<Template>, Bindings)> {
+    pub(super) fn ssa_plan(&mut self, site: Site) -> Option<(Arc<Template>, Bindings)> {
         if let Ok(mut plans) = self.p.ssa.0.try_lock() {
             for i in 0..plans.len() {
                 let body = &plans[i];
                 if body.pc == self.pc
+                    && body.site == Some(site)
                     && let Some(args) = body.rebind(self)
                 {
                     let body = Arc::clone(body);
@@ -24,7 +25,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
             }
         }
-        let (body, args) = lower::build(self, item, exit)?;
+        let (body, args) = lower::build(self, site)?;
         let body = Arc::new(body);
         if let Ok(mut plans) = self.p.ssa.0.try_lock() {
             plans.truncate(CAPACITY - 1);
@@ -58,13 +59,112 @@ impl Template {
             }
             args.state[slot] = bits;
         }
-        for &(src, expected) in &self.inputs {
-            let (kind, bits) = Kind::pack(m.number_operand(src)?)?;
-            if kind != expected {
-                return None;
-            }
-            args.inputs.push(bits);
+        for (location, guard) in &self.bindings {
+            let value = location.read(m)?;
+            guard.bind(&value, &mut args)?;
         }
         Some(args)
+    }
+}
+
+// A cached plan identifies the closure and the route to each captured
+// value. The closure itself, its arrays and their lengths belong to one run.
+#[derive(Clone)]
+pub(super) struct Location {
+    pub root: Src,
+    pub captures: SmallVec<[Part; 2]>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Part {
+    Capture(usize),
+    Project(u32),
+    Target,
+    Argument(usize),
+}
+
+impl Location {
+    pub(super) fn new(root: Src) -> Self {
+        Self {
+            root,
+            captures: SmallVec::new(),
+        }
+    }
+
+    pub(super) fn read<const T: bool>(&self, m: &Machine<'_, T>) -> Option<V> {
+        let mut value = m.read(self.root).ok()?;
+        for part in &self.captures {
+            value = match *part {
+                Part::Target => {
+                    let V::Partial(p) = value.numeric_view()? else {
+                        return None;
+                    };
+                    p.callee.clone()
+                }
+                Part::Argument(i) => {
+                    let V::Partial(p) = value.numeric_view()? else {
+                        return None;
+                    };
+                    p.args.get(i)?.clone()
+                }
+                Part::Capture(i) => {
+                    let V::Closure(_, c) = value.numeric_view()? else {
+                        return None;
+                    };
+                    c.captures.get(i)?.clone()
+                }
+                Part::Project(id) => value.project(m.p.projections.get(id as usize)?).ok()?,
+            };
+        }
+        Some(value)
+    }
+}
+
+pub(super) enum Guard {
+    Word(Kind),
+    Column(Kind),
+    Function(u32, usize),
+    Partial(usize),
+    Object,
+}
+
+impl Guard {
+    fn bind(&self, value: &V, args: &mut Bindings) -> Option<()> {
+        match *self {
+            Self::Word(expected) => {
+                let (kind, bits) = Kind::pack(Word::number(value)?)?;
+                (kind == expected).then_some(())?;
+                args.inputs.push(bits);
+            }
+            Self::Object => {
+                matches!(
+                    value,
+                    V::Struct(_, false) | V::Record(_, false) | V::Tuple(_, false)
+                )
+                .then_some(())?;
+            }
+            Self::Column(expected) => {
+                if value.mobile() {
+                    return None;
+                }
+                let column = Column::new(value)?;
+                (column.kind() == expected).then_some(())?;
+                args.columns.push(column);
+            }
+            Self::Partial(width) => {
+                let V::Partial(p) = value.numeric_view()? else {
+                    return None;
+                };
+                (p.args.len() == width).then_some(())?;
+            }
+            Self::Function(id, width) => match value.numeric_view()? {
+                V::Function(i) if *i == id && width == 0 => (),
+                V::Closure(i, c) if *i == id && c.guard.is_none() && c.captures.len() == width => {
+                    ()
+                }
+                _ => return None,
+            },
+        }
+        Some(())
     }
 }

@@ -1,0 +1,4 @@
+my xs:array int=[7,33,11,26,5,18,1,8]
+my next (xs:array int) n =
+    (0..<n).fold 3 \s i -> xs[std::int::mod (s+i) 8]
+say: next xs 32771

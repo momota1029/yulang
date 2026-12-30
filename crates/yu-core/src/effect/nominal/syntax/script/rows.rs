@@ -2225,6 +2225,10 @@ impl Driver<'_> {
                 if let Some(writes) = recorded {
                     writes.set(false);
                 }
+                #[cfg(not(target_family = "wasm"))]
+                if schedule.delayed.is_some() && schedule.restore_delayed(component, group, self) {
+                    continue;
+                }
                 if let Some(schemes) = source::component(self, &members, schedule, &mut buffers) {
                     for (f, s) in members.iter().zip(schemes?) {
                         let scheme = match revision.as_deref_mut() {
@@ -2245,6 +2249,10 @@ impl Driver<'_> {
                     // An uninitialized slot cannot change during this
                     // solve, but it can change before the next cut.
                     suspended.record(component, group, schedule, self.missed_slot.get());
+                }
+                #[cfg(not(target_family = "wasm"))]
+                if let Some(delayed) = schedule.delayed.as_mut() {
+                    delayed.record(component, group, self);
                 }
                 if let Some(rev) = revision.as_deref_mut()
                     && before == Some(self.plan_count())
@@ -2298,6 +2306,8 @@ type Candidates = smallvec::SmallVec<[usize; 2]>;
 struct Schedule {
     #[cfg(not(target_family = "wasm"))]
     imported: Option<Box<imported::Batch>>,
+    #[cfg(not(target_family = "wasm"))]
+    delayed: Option<Box<checkpoint::Pass>>,
     preview: Option<Preview>,
     // A private query for the shape of a returned value. It cannot
     // publish a scheme, a method selection or an effect bound.

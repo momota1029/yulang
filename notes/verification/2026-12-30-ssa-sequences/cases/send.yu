@@ -1,0 +1,15 @@
+act out:
+    our give: int -> int
+my times x = x*5
+my numbers xs n =
+    my $s = 0
+    for i in 0..<n:
+        my x = times xs[std::int::mod i 64]
+        my delta = out::give x
+        &s += delta
+    $s
+my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> if v < 500: total(k (s+1), s+v) else: total(k (s-3), s-v)
+    ans -> ans+s
+my xs=(0..<64).map \i -> i*3
+say: total(numbers xs 32771, 1)

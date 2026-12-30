@@ -1,0 +1,5 @@
+my loop xs n s =
+    if n == 0: s
+    else: loop xs (n-1) (s+xs[std::int::mod (n*7) 64])
+my xs = (0..<64).map \i -> i*3
+say: loop xs 32771 0

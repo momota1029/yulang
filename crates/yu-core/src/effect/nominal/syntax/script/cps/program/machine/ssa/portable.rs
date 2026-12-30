@@ -23,6 +23,7 @@ enum Code {
     Greater(u16, u16),
     Real(Arithmetic, u16, u16),
     Divide(real::IntegerDivision, u16, u16),
+    Read(u16, u16),
     Not(u16),
     If(u16, u16),
     Jump(u16),
@@ -36,10 +37,15 @@ pub(super) fn run(
     len: usize,
     inputs: &[i64],
     state: &mut [i64],
+    columns: &[Column],
 ) -> Option<Outcome> {
     use Code::*;
     let plan = &body.plan;
     let prepared = body.prepared.get_or_init(|| prepare(plan)).as_ref()?;
+    let mut views = SmallVec::<[columns::View<'_>; 2]>::new();
+    for column in columns {
+        views.push(column.view()?);
+    }
     let mut storage = SmallVec::<[i64; 32]>::from_slice(&prepared.initial);
     let values = storage.as_mut_slice();
     for &(i, j) in &prepared.inputs {
@@ -67,6 +73,7 @@ pub(super) fn run(
                     Kind::pack(a.binary(op, b)?)?.1
                 }
                 Divide(op, x, y) => op.checked(get(x), get(y))?,
+                Read(c, x) => views.get(c as usize)?.get(get(x))?,
                 Not(x) => get(x) ^ 1,
                 If(test, alternate) => {
                     if get(test) == 0 {
@@ -129,6 +136,7 @@ fn prepare(plan: &Plan) -> Option<Prepared> {
                 continue;
             }
             Op::End => continue,
+            Op::Read(c, x) => Read(short(c)?, short(x)?),
             Op::Not(x) => Not(short(x)?),
             Op::If(test, alt) => If(short(test)?, short(alt + 1)?),
             Op::Else(end) => Jump(short(end + 1)?),

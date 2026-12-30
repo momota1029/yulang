@@ -1,0 +1,8 @@
+pair	order	variant	wall_us	cpu_us
+0	0	delayed	355164	354562
+1	0	delayed	281269	280710
+1	1	headers	303030	302506
+2	0	headers	379610	378975
+2	1	delayed	282547	282107
+3	0	delayed	303712	303322
+3	1	headers	371175	370667

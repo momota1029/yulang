@@ -2322,6 +2322,10 @@ run_cmd do
 #print axioms Yulang.RegisterLoops.Native.reuse
 #print axioms Yulang.RegisterLoops.Native.tier
 #print axioms Yulang.RegisterLoops.Native.rebind
+#print axioms Yulang.RegisterLoops.Callback.column
+#print axioms Yulang.RegisterLoops.Callback.fold
+#print axioms Yulang.RegisterLoops.Callback.gather
+#print axioms Yulang.RegisterLoops.Callback.tail
 #print axioms Yulang.RegisterLoops.Uses.within
 #print axioms Yulang.RegisterLoops.Uses.at_most_once
 #print axioms Yulang.RegisterLoops.Uses.exactly_once
@@ -6596,6 +6600,7 @@ run_cmd do
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.run_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.embedded_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.cold_run_exact
+#print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.Delayed.replay_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.collect_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedImage.publish_valid
 #print axioms Yulang.ModuleInterfaceCache.CheckedImage.dispatch_exact
