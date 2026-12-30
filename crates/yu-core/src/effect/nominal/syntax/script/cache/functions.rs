@@ -5,7 +5,7 @@ use super::{Buffer, LIMIT, Link, Slot, absolute, enabled};
 use crate::effect::nominal::syntax::{K, surface::Surface};
 use serde::{Serialize, de::DeserializeOwned};
 
-const VERSION: &[u8] = concat!("YUFN03", env!("YULANG_IMAGE_BUILD")).as_bytes();
+const VERSION: &[u8] = concat!("YUFN04", env!("YULANG_IMAGE_BUILD")).as_bytes();
 
 pub(in super::super) struct Functions {
     slot: Slot,

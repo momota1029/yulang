@@ -143,7 +143,7 @@ fn a_later_unsupported_scheme_is_rechecked_beside_a_verified_one() {
 
 #[test]
 fn a_library_with_no_portable_component_is_not_saved() {
-    let p = library("pub f x = (x,x)\n");
+    let p = library("pub f x = {my z=x; (z,z)}\n");
     let out = run(&p, "entry.yu", "7");
     assert_eq!(out.stdout, b"(7, 7)\n", "{out:?}");
     assert!(interfaces(&p).is_empty());
@@ -418,4 +418,42 @@ fn switching_a_dependency_rechecks_the_unchanged_call_chain() {
     assert_eq!(err, p.call(&["run", "c.yu"]));
     let fixed = run(&p, "d.yu", "\"abc\"");
     assert_eq!(fixed.stdout, b"abc\n", "{fixed:?}");
+}
+
+#[test]
+fn shared_product_and_list_variables_are_instantiated_for_each_client() {
+    for (body, first, second) in [
+        ("(x,x)", "(7, 7)", "(true, true)"),
+        ("{z:x,y:1}", "{y: 1, z: 7}", "{y: 1, z: true}"),
+        ("[x]", "[7]", "[true]"),
+        ("[(x,2)]", "[(7, 2)]", "[(true, 2)]"),
+    ] {
+        let p = library(&format!("pub f x = {body}\n"));
+        let initial = run(&p, "first.yu", "7");
+        assert_eq!(
+            initial.stdout,
+            format!("{first}\n").as_bytes(),
+            "{initial:?}"
+        );
+        let (path, marker) = mark(&p);
+        let out = run(&p, "second.yu", "true");
+        assert_eq!(out.stdout, format!("{second}\n").as_bytes(), "{out:?}");
+        assert_eq!(out, p.call(&["run", "second.yu"]));
+        assert_eq!(path.metadata().unwrap().modified().unwrap(), marker);
+    }
+}
+
+#[test]
+fn an_imported_list_annotation_rejects_the_same_invalid_argument() {
+    let p = library("pub f (xs:list int) = xs\n");
+    assert_eq!(run(&p, "first.yu", "[1,2]").stdout, b"[1, 2]\n");
+    let (path, marker) = mark(&p);
+    let bad = run(&p, "bad.yu", "[false]");
+    assert!(!bad.status.success() && bad.stdout.is_empty(), "{bad:?}");
+    assert_eq!(bad, p.call(&["run", "bad.yu"]));
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("InconsistentTypes"),
+        "{bad:?}"
+    );
+    assert_eq!(path.metadata().unwrap().modified().unwrap(), marker);
 }

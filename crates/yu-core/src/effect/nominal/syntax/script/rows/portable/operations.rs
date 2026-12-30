@@ -139,22 +139,16 @@ impl Operations {
     // and by Instance::open on the result projection.
     pub(super) fn closed(
         &self,
-        s: &Scalar,
+        s: &Function,
         source: Option<&SourceFile>,
         targets: &Targets<'_>,
     ) -> bool {
-        let formal = |i: Id| s.inputs.iter().any(|&(j, _)| i == j);
-        let sorted = |xs: &[Id]| xs.windows(2).all(|w| w[0] < w[1]);
-        let output = &s.output.0;
-        if self.arithmetic.is_empty() && self.orders.is_empty() {
-            return output.iter().copied().all(formal);
-        }
-        let Some(dispatch) = &s.dispatch else {
+        let dispatch = &s.dispatch;
+        let Some(inputs) = s.signature.formals(dispatch) else {
             return false;
         };
-        if !sorted(output) || s.inputs.iter().any(|&(i, _)| !dispatch.has_port(i)) {
-            return false;
-        }
+        let formal = |i: Id| inputs.binary_search(&i).is_ok();
+        let sorted = |xs: &[Id]| xs.windows(2).all(|w| w[0] < w[1]);
         // A carrier belongs to the current scheme. Forwarded operations
         // also need the ordinal of the original requirement in the callee.
         let mut carriers = smallvec::SmallVec::<[Id; 2]>::new();
@@ -194,7 +188,7 @@ impl Operations {
         carriers.sort_unstable();
         let local = |&i: &Id| formal(i) || carriers.binary_search(&i).is_ok();
         sorted(&carriers)
-            && output.iter().all(local)
+            && s.signature.outputs_closed(local)
             && self.orders.iter().all(|o| {
                 !o.inputs[0].is_empty()
                     && (!o.inputs[1].is_empty() || o.right_lower != Union::NEVER)
@@ -207,22 +201,10 @@ impl Operations {
 mod tests {
     use super::*;
 
-    // Store::public omits a primitive order until its domain is known.
-    // Exercise the internal header consumed by the importer.
-    fn original(body: &str) -> Arc<Scheme> {
-        let lib = Prelude::standard().unwrap();
-        let mut d = lib.driver().unwrap();
-        lib.open_roles(&mut d, |_| false).unwrap();
-        let source = lib.surface(format!("pub f {body}").into()).unwrap();
-        let item = source.root.first_child().unwrap();
-        let (_, value) = d.binding(&mut Env::at(Some(0)), &item, None).unwrap();
-        let f = value.row_definition().unwrap();
-        d.infer_linked_rows(std::slice::from_ref(f), None).unwrap();
-        f.inferred.get().unwrap().clone()
-    }
+    use super::super::tests::original;
 
-    fn save(body: &str) -> Scalar {
-        Scalar::capture(&original(body), None).unwrap()
+    fn save(body: &str) -> Function {
+        Function::capture(&original(body), None).unwrap()
     }
 
     #[test]
@@ -230,9 +212,9 @@ mod tests {
         for body in ["x y=x<y", "x y=y>x", "x y=x==y"] {
             let scheme = original(body);
             assert!(!scheme.orders.is_empty() || !scheme.arithmetic.is_empty());
-            let serialize = |s| postcard::to_stdvec(&Scalar::capture(s, None).unwrap()).unwrap();
+            let serialize = |s| postcard::to_stdvec(&Function::capture(s, None).unwrap()).unwrap();
             let bytes = serialize(&scheme);
-            let wire: Scalar = postcard::from_bytes(&bytes).unwrap();
+            let wire: Function = postcard::from_bytes(&bytes).unwrap();
             let restored = wire.restore(None).unwrap();
             assert_eq!(serialize(&restored), bytes, "{body}");
             assert_eq!(
@@ -251,8 +233,8 @@ mod tests {
         let add = || save("x y = x+y");
         let mut bad = add();
         let demand = &mut bad.operations.arithmetic[0];
-        assert!(bad.output.0.contains(&demand.carrier));
-        demand.carrier = bad.inputs[0].0;
+        assert!(!bad.signature.outputs_closed(|i| *i != demand.carrier));
+        demand.carrier = demand.inputs[0];
         assert!(bad.restore(None).is_none());
         let mut bad = add();
         bad.operations.arithmetic[0].carrier = usize::MAX;

@@ -1,6 +1,7 @@
 //! Recover every changed site from one preorder walk of the same body.
 //! Plans on a parameter or a different declaration disqualify the record.
 use super::*;
+use crate::effect::nominal::syntax::script::product::record_literal;
 use graph::representations::portable::Sent;
 
 pub(in super::super) struct Counts {
@@ -43,7 +44,17 @@ impl Sites {
         let mut plans = after.plans.checked_sub(before.plans)?;
         let mut arguments = after.arguments.checked_sub(before.arguments)?;
         let mut saved = Vec::new();
+        let mut records = rustc_hash::FxHashSet::default();
         for (i, node) in f.body.descendants().enumerate() {
+            // A field label has the same tail as a call. Only recognize
+            // the direct statement of an actual record (§4.3). A nested
+            // colon in its value still requires an ordinary call target.
+            if targets.is_empty()
+                && node.kind() == K::BracedStatementBlockExpression
+                && record_literal(&node)
+            {
+                records.insert(node.clone());
+            }
             if matches!(
                 node.kind(),
                 K::FieldTail
@@ -53,10 +64,16 @@ impl Sites {
                     | K::CatchExpression
                     | K::BindingStatement
             ) || (targets.is_empty()
-                && matches!(
-                    node.kind(),
-                    K::CallTail | K::MlArgument | K::ColonApplicationTail
-                ))
+                && match node.kind() {
+                    K::CallTail | K::MlArgument => true,
+                    K::ColonApplicationTail => !node
+                        .parent()
+                        .and_then(|chain| chain.parent())
+                        .filter(|stmt| stmt.kind() == K::Statement)
+                        .and_then(|stmt| stmt.parent())
+                        .is_some_and(|block| records.contains(&block)),
+                    _ => false,
+                })
             {
                 return None;
             }

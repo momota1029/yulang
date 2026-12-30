@@ -3,7 +3,7 @@
 use super::*;
 use crate::effect::nominal::syntax::modules::Link;
 use graph::representations::portable::Targets;
-use portable::Scalar;
+use portable::Function;
 use sites::{Counts, Plans, Sites};
 
 mod sites;
@@ -17,7 +17,7 @@ struct Record {
     position: Option<usize>,
     offset: u32,
     dependencies: Vec<usize>,
-    scheme: Scalar,
+    scheme: Function,
     sites: Sites,
 }
 
@@ -238,7 +238,7 @@ impl Record {
             offset: f.body.text_range().start().into(),
             dependencies,
             sites: Sites::capture(f, &driver.decisions, before, &targets)?,
-            scheme: Scalar::capture_with(s, Some(file), &targets)?,
+            scheme: Function::capture_with(s, Some(file), &targets)?,
         })
     }
 

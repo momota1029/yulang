@@ -50,7 +50,7 @@ fn direct_calls_restore_before_callers_even_in_reversed_source_order() {
 
 #[test]
 fn an_unsupported_result_suppresses_transitive_callers_only() {
-    let src = "pub outer x = mid x\nmy mid x = first x\nmy first x = (x,x)\npub keep x = x\n";
+    let src = "pub outer x = mid x\nmy mid x = first x\nmy first x = x/2\npub keep x = x\n";
     assert_eq!(restored(src), ["x"]);
 }
 
@@ -77,4 +77,14 @@ fn recursion_and_its_caller_stay_on_the_normal_schedule() {
 fn static_float_arguments_are_restored_alongside_the_call_edges() {
     let src = "pub f (x:float) = twice (square x)\nmy twice y = y+y\nmy square z = z*z\n";
     assert_eq!(restored(src), ["twice (square x)", "y+y", "z*z"]);
+}
+
+#[test]
+fn product_and_list_ports_survive_a_change_of_client() {
+    for body in ["(x,x)", "{z:x,y:1}", "[x]", "[(x,2)]", "[]"] {
+        let src = format!("pub f x = {body}\n");
+        assert_eq!(restored(&src), [body], "{src}");
+    }
+    let src = "pub outer x = mid x\nmy mid x = first x\nmy first x = (x,x)\npub keep x = x\n";
+    assert_eq!(restored(src), ["mid x", "first x", "(x,x)", "x"]);
 }
