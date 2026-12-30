@@ -583,17 +583,16 @@ impl<'link> Driver<'link> {
                 pass = rows::HeaderPass::Fresh;
             }
             #[cfg(not(target_family = "wasm"))]
-            if !has_initializers
+            if matches!(pass, rows::HeaderPass::Fresh)
                 && let Some(batch) = imported
-                && let Some(result) = self.check_imported(&open, batch)
             {
-                result?;
+                self.check_imported(&open, linked_waits, batch)?;
                 return Ok((
                     Headers {
                         start,
                         entries: headers,
                     },
-                    false,
+                    has_initializers,
                 ));
             }
             pass.check(self, &open, entry_literals, linked_waits)?;

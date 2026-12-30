@@ -59,6 +59,16 @@ impl Dispatch {
         })
     }
 
+    pub(in super::super::super) fn has_port(&self, id: Id) -> bool {
+        id < self.flags.len()
+    }
+
+    // The location of an infix demand is the start of its right operand.
+    // Capture stores the occurrences in source order.
+    pub(in super::super::super) fn operation_site(&self, position: u32) -> bool {
+        position >= self.body && self.sites.binary_search_by_key(&position, |e| e.0).is_ok()
+    }
+
     pub(in super::super::super) fn restore(self) -> Option<Box<Bindings>> {
         let n = self.flags.len();
         if self.offsets.len() != n + 1

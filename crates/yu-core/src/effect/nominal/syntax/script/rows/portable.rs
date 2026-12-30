@@ -5,12 +5,15 @@ use crate::effect::nominal::syntax::SourceFile;
 use graph::representations::portable::Dispatch;
 use serde::{Deserialize, Serialize};
 
+mod operations;
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct Scalar {
     inputs: Vec<(Id, Option<Union>)>,
     output: (Vec<Id>, Union),
     annotations: Vec<(Id, Union, std::ops::Range<usize>)>,
     dispatch: Option<Dispatch>,
+    operations: operations::Operations,
 }
 
 impl Scalar {
@@ -30,8 +33,6 @@ impl Scalar {
             || s.value_record_presence.is_some()
             || !matches!(&s.elements, Requirements::All(v) if v.is_empty())
             || !s.displays.is_empty()
-            || !s.arithmetic.is_empty()
-            || !s.orders.is_empty()
             || s.forwarding.is_some()
             || s.saved.is_some()
             || s.has_origins
@@ -65,6 +66,7 @@ impl Scalar {
             let (bound, range) = site.annotation(source)?;
             annotations.push((*i, scalar(bound)?, range));
         }
+        let operations = operations::Operations::capture(s)?;
         let dispatch = match &s.dispatch {
             Some(b) => Some(Dispatch::capture(b)?),
             None => None,
@@ -74,20 +76,17 @@ impl Scalar {
             output: (ids.clone(), scalar(*lower)?),
             annotations,
             dispatch,
+            operations,
         };
-        saved.closed().then_some(saved)
+        saved.closed(source).then_some(saved)
     }
 
     // The image comes from an authenticated local save. Still bound the
     // depth of the rebuilt arrow and require local witnesses for all IDs.
-    fn closed(&self) -> bool {
+    fn closed(&self, source: Option<&SourceFile>) -> bool {
         !self.inputs.is_empty()
             && self.inputs.len() <= 128
-            && self
-                .output
-                .0
-                .iter()
-                .all(|&i| self.inputs.iter().any(|&(j, _)| i == j))
+            && self.operations.closed(self, source)
             && self
                 .annotations
                 .iter()
@@ -95,7 +94,7 @@ impl Scalar {
     }
 
     pub(super) fn restore(self, source: Option<&SourceFile>) -> Option<Scheme> {
-        if !self.closed() {
+        if !self.closed(source) {
             return None;
         }
         let mut ty = Ty::Output(self.output.0, bound(self.output.1)?);
@@ -124,11 +123,9 @@ impl Scalar {
             Some(s) => Some(s.restore()?),
             None => None,
         };
-        Some(Scheme::scalar_function(
-            ty,
-            dispatch,
-            demands.into_boxed_slice(),
-        ))
+        let mut scheme = Scheme::scalar_function(ty, dispatch, demands.into_boxed_slice());
+        self.operations.install(&mut scheme)?;
+        Some(scheme)
     }
 }
 
@@ -171,6 +168,11 @@ mod tests {
             "(x:float)=x/2.0",
             "(x:int) (y:int)=x+y",
             "x y=x",
+            "x=x+1",
+            "x y=x+y",
+            "x=x+x",
+            "x y=y-x",
+            "x y=x*y",
         ] {
             let image = lib.compile_script(format!("pub f {body}").into()).unwrap();
             let original = &image.schemes()[0].1;
@@ -183,6 +185,16 @@ mod tests {
             let restored = saved.restore(None).unwrap();
             assert_eq!(original.to_string(), restored.to_string(), "{body}");
             assert_eq!(restored.demands.len(), original.demands.len());
+            assert_eq!(
+                format!("{:?}", original.arithmetic),
+                format!("{:?}", restored.arithmetic),
+                "{body}",
+            );
+            assert_eq!(
+                format!("{:?}", original.orders),
+                format!("{:?}", restored.orders),
+                "{body}",
+            );
             assert!(restored.dispatch.is_some());
             assert_eq!(save(&restored), bytes, "{body}");
         }
@@ -214,7 +226,7 @@ mod tests {
     #[test]
     fn unsupported_obligations_are_a_miss() {
         let lib = Prelude::standard().unwrap();
-        for body in ["x=(x,x)", "x=[x]", "k x=k x", "x=say x", "x=x+1"] {
+        for body in ["x=(x,x)", "x=[x]", "k x=k x", "x=say x", "x y=x/y"] {
             let image = lib.compile_script(format!("pub f {body}").into()).unwrap();
             assert!(
                 Scalar::capture(&image.schemes()[0].1, None).is_none(),

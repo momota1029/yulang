@@ -2027,6 +2027,15 @@ impl Driver<'_> {
                     }
                     schedule.observed = Some(Vec::new());
                 }
+                #[cfg(not(target_family = "wasm"))]
+                let tracking = if schedule.imported.is_empty() {
+                    None
+                } else {
+                    match schedule.imported_step(component, group, self) {
+                        imported::Step::Restored => continue,
+                        imported::Step::Solve(before) => before,
+                    }
+                };
                 let before = revision.as_ref().map(|_| self.plan_count());
                 self.missed_slot.set(false);
                 if let Some(writes) = recorded {
@@ -2060,6 +2069,10 @@ impl Driver<'_> {
                     && schedule.invalid.is_none()
                 {
                     rev.record(pending, component, group, schedule);
+                }
+                #[cfg(not(target_family = "wasm"))]
+                if let Some(size) = tracking {
+                    schedule.record_imported(component[0], size, self, members[0]);
                 }
                 if let Some(e) = schedule.invalid.take() {
                     return Err(e);
@@ -2099,6 +2112,8 @@ type Candidates = smallvec::SmallVec<[usize; 2]>;
 // depend on any suspended definition. Each retry adds a new edge.
 #[derive(Default)]
 struct Schedule {
+    #[cfg(not(target_family = "wasm"))]
+    imported: Vec<imported::Slot>,
     preview: Option<Preview>,
     // A private query for the shape of a returned value. It cannot
     // publish a scheme, a method selection or an effect bound.

@@ -62,3 +62,73 @@ Lean は `lean/` で `lake build --wfail Yulang.ModuleInterfaceCache` を実行�
 で `#print axioms` を実行した。新しい `Publication.local_exact` は
 `propext`、`Publication.published_exact` は `propext` と `Quot.sound` に依存する。
 Lean 全体のビルドと全公理監査は対象外。
+
+## 独立した関数と再検査が必要な関数の混在
+
+後続の変更に対して [mixed.py](mixed.py) で前回版 `6ef3b3bb20` と
+`452b096cda` に今回の変更を適用したビルドを比較した。後者のベースに
+追加されたのは Web と README の変更だけである。上と同じ dev 設定で
+両方ともキャッシュを有効にし、プロセス、引数、入口ファイル、解決する版を
+そろえた。前回版が保存できなかった入力で、選別と復元の費用を含めて
+再検査を減らす効果があるかを調べた。
+
+```sh
+# 各リビジョンを別々にビルドして実行ファイルを保存する
+CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p yu-core --features syntax,pdf --bin yuami
+time taskset -c 3 python3 notes/verification/2026-12-30-library-checks/mixed.py "$before" "$after"
+```
+
+子ファイルには `int` の加算 128 個、未注釈の乗算 128 個、`float` の
+二乗 128 個、別関数への呼び出し 64 個、組を返す関数 64 個を置く。
+親はそのうち 4 個を再公開する。利用側の関数から呼び出し、結果を
+変数に束縛する。毎回利用側のファイル名と実引数を変更した。
+
+| `yuami check` | 1 回目 (ms) | 2 回目 | 3 回目 | 中央値 | 範囲 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 前回版 | 381.64 | 352.44 | 390.85 | 381.64 | 352.44–390.85 |
+| 成分ごとの復元 | 173.45 | 196.07 | 198.79 | 196.07 | 173.45–198.79 |
+
+ウォームアップ 1 組と計測 3 組で毎回順番を入れ替えた。計 8 回の検査と
+準備・後片付けで 3.290 秒。全件成功。前回版では記録なし、今回版では
+38,740 バイトの記録ができ、計測中は書き換わらなかった。この混在例で
+中央値は約 49% 短くなった。候補の抽出とスロットは関数数に比例し、
+数値表現の位置は関数本体の構文木を一方向にたどって復元する。
+標準ライブラリ本体の初回読み込みや他の入力での効果はこの比較の対象外。
+
+### 回帰検査の変更点
+
+未注釈の加算が残ると保存しないという初版の内部テストを、
+制約を保ったまま別の引数型で解き直す検査に拡張した。別の関数が
+保存できない場合も全体を保存しないという初版の内部条件は、対応する
+成分だけを復元し残りの検査を続ける条件に変更した。関連結果が未確定な
+除算は引き続き通常検査とする。キャッシュの有無を変えて、出力、終了状態、
+未使用関数や初期化前参照も含む診断を比較する。実際の
+`lib/std/stats/numeric.yu` を変更せず外部ライブラリの子として導入する
+テストを含む。
+
+### 混在に対する検証の範囲
+
+回帰テストは `26bcb42d79` の処理系について次の範囲を確認した。単体 16 件、
+`cli_realms` 61 件、`script_order` 29 件と、CLI・実行系・モジュールの
+選択した 19 件が通過した。単体テストをビルドした後に、並行して追加された
+組版変更を含むビルドで結合テストを実施した。
+
+```sh
+cargo test --locked -p yu-core --features syntax,pdf --lib -- rows::portable:: representations::portable:: rows::checkpoint::tests rows::retry:: --test-threads=2
+cargo test --locked -p yu-core --features syntax,pdf --test cli_realms --test script_order -- --test-threads=2
+cargo test --locked -p yu-core --features syntax,pdf --test script_modules --test cli_cps --test cps_runtime -- band:: linked_headers_precede initializer grouped_star float_methods cache::transitive_body cache::inline_module cache::invocation_depth cache::a_shared_store --test-threads=2
+```
+
+別に、同じ導入済みライブラリを呼ぶ 25 個の短いプログラムで、前回版の
+キャッシュ無効時と今回版の有効時・無効時を比較した。配列の書き換え、
+`case` による分解、`list any`、数値型を変えた呼び出し、不正な引数を含む。
+18 件の成功と 7 件の拒否で、終了状態・標準出力・標準エラーがすべて一致した。
+
+`cargo fmt --check`、`cargo xtask check-graph`、`cargo check --locked --workspace`
+も成功した。最後の検査で組版側に未使用の `Priced` と `letter` の警告が出た。
+
+`lake build --wfail Yulang.ModuleInterfaceCache` と、対象モジュールを
+import した監査ファイルへの `lake env lean --trust=0` が成功した。
+`Yulang.ModuleInterfaceCache.Scheduled.sparse_exact` が使う公理は
+`propext` だけである。[証明の前提と適用範囲](../../design/2026-12-22-inference-cost.md)
+を参照。全テスト、Wasm ターゲット、Lean 全体のビルドと全公理監査は対象外。

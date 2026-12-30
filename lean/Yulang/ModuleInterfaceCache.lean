@@ -609,3 +609,54 @@ theorem published_exact (check : Key → List Interface) (write : Interface → 
     exact (Option.some.inj restored).symm
 
 end Yulang.ModuleInterfaceCache.Publication
+
+namespace Yulang.ModuleInterfaceCache.Scheduled
+
+/- A key includes the original declaration and its lexical environment.
+   Independent singletons have a context-independent interface. Other
+   components may read and change the entire state. -/
+variable {Key Interface Image State Failure : Type}
+
+inductive Component (Key Interface State Failure : Type) where
+  | ordinary (check : State → Except Failure State)
+  | independent (key : Key) (install : Interface → State → Except Failure State)
+
+def run (infer : Key → Interface) (cached : Key → Option Interface) :
+    List (Component Key Interface State Failure) → State → Except Failure State
+  | [], s => .ok s
+  | job :: jobs, s =>
+    let step := match job with
+      | .ordinary check => check s
+      | .independent k install =>
+        match cached k with
+        | none => install (infer k) s
+        | some x => install x s
+    match step with
+    | .error e => .error e
+    | .ok next => run infer cached jobs next
+
+/-- Previously verified singletons can be restored at their scheduled
+    positions. Other jobs can include client checks, initializers and recursive
+    declarations. The first error is part of the result. -/
+theorem sparse_exact (infer : Key → Interface) (write : Interface → Option Image)
+    (read : Image → Option Interface) (saved : Key → Option Image)
+    (verified : ∀ k i, saved k = some i → write (infer k) = some i)
+    (roundtrip : ∀ x i, write x = some i → read i = some x)
+    (jobs : List (Component Key Interface State Failure)) (s : State) :
+    run infer (fun k => (saved k).bind read) jobs s =
+      run infer (fun _ => none) jobs s := by
+  induction jobs generalizing s with
+  | nil => rfl
+  | cons job jobs ih =>
+    cases job with
+    | ordinary check =>
+      cases h : check s <;> simp [run, h, ih]
+    | independent k install =>
+      have same : (saved k).bind read = none ∨ (saved k).bind read = some (infer k) := by
+        cases h : saved k with
+        | none => exact Or.inl rfl
+        | some i => exact Or.inr (roundtrip _ _ (verified _ _ h))
+      rcases same with h | h <;>
+        cases t : install (infer k) s <;> simp [run, h, t, ih]
+
+end Yulang.ModuleInterfaceCache.Scheduled

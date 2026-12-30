@@ -6599,6 +6599,7 @@ run_cmd do
 #print axioms Yulang.ModuleInterfaceCache.Examples.unchanged_interface_stops_recompilation
 #print axioms Yulang.ModuleInterfaceCache.Publication.local_exact
 #print axioms Yulang.ModuleInterfaceCache.Publication.published_exact
+#print axioms Yulang.ModuleInterfaceCache.Scheduled.sparse_exact
 
 -- Additional solver and operation-count kernels.
 #print axioms Yulang.TypeSimplificationSize.row_substitution_identity
