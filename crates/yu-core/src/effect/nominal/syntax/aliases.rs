@@ -274,7 +274,13 @@ fn record_source(group: Node) -> Result<Source, Diagnostic> {
             // argument still contributes alias edges, including cycles.
             continue;
         }
-        if let Some(name) = written_name(&ty) {
+        // A nominal or alias head can be applied here. Walk its
+        // children separately so a nested argument still creates
+        // a dependency, even when the outer constructor is unused.
+        if let Some(name) = bare_name(&ty)
+            && after_path(&ty).all(|arg| arg.kind() == K::TypeApplyArgument)
+        {
+            let name = spelled(&ty, &name).into_owned();
             if builtin(&name).is_none() && name != "range" {
                 names.push((name, nesting));
             }
