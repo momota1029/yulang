@@ -48,7 +48,13 @@ impl Builtin {
             }
             (Self::Native(op), args) => V::native_in(op, args, Some(state)),
             (Self::Abort, [x]) => Err(RuntimeError::Abort(x.text()?.into())),
-            (Self::Length, [x]) => Ok(V::pack(Value::Num(x.len()?.into()))),
+            (Self::Length, [x]) => {
+                let n = x.len()?;
+                Ok(match i64::try_from(n) {
+                    Ok(i) => V::Small(i),
+                    Err(_) => V::pack(Value::Num(n.into())),
+                })
+            }
             (Self::Vector, [x]) => Array::build(x, false),
             (Self::Matrix, [x]) => Array::build(x, true),
             (Self::Dot, [V::Dense(a), V::Dense(b)]) => a.dot(b),
