@@ -20,15 +20,29 @@ impl Formula<'_, '_> {
         if rest.is_empty() || rest.starts_with([')', ']', '}', ',', ';', '=', '&', '^', '_']) {
             return false;
         }
+        !self.matching_bar("|")
+    }
+
+    // The exporter spells ordinary double bars as \Vert. Recognize
+    // the pair again on import, but keep unpaired symbols (including
+    // a bar in D(P\Vert Q)) available to the ordinary symbol table.
+    pub(super) fn matching_bar(&self, name: &str) -> bool {
+        let rest = self.rest().trim_start();
         let mut depth = 0;
         let mut chars = rest.chars();
         while let Some(c) = chars.next() {
             match c {
-                '\\' => match chars.next() {
-                    Some('|') if depth == 0 => return false,
-                    Some('\\') if depth == 0 => break,
-                    _ => (),
-                },
+                '\\' => {
+                    if depth == 0
+                        && let Some(tail) = chars.as_str().strip_prefix(name)
+                        && (name == "|" || !tail.starts_with(|c: char| c.is_ascii_alphabetic()))
+                    {
+                        return chars.as_str().len() + 1 < rest.len();
+                    }
+                    if chars.next() == Some('\\') && depth == 0 {
+                        break;
+                    }
+                }
                 '(' | '[' | '{' => depth += 1,
                 ')' | ']' | '}' if depth == 0 => break,
                 ')' | ']' | '}' => depth -= 1,
@@ -36,7 +50,7 @@ impl Formula<'_, '_> {
                 _ => (),
             }
         }
-        true
+        false
     }
 
     // The target derives fence sizes from the contents. Match both the
@@ -135,7 +149,7 @@ impl Formula<'_, '_> {
         let start = self.out.text.len() - left.len();
         let body = self.out.text.len();
         let operators_before = self.tall_operators;
-        self.row(End::Fence { close, prefix }, depth + 1)?;
+        let comma = self.row(End::Fence { close, prefix }, depth + 1)?;
         // Ordinary TeX marks stay on the baseline even around a tall
         // fraction or an iterated power. Keep short calls as f(x), and
         // reserve explicit fixed pairs for content that would grow.
@@ -158,6 +172,33 @@ impl Formula<'_, '_> {
         }
         let bars = left == "abs(" || left == "lr(|| ";
         let fixed = prefix.is_none() && self.needs_fixed(value, operators_before, bars);
+        // \| is an ordinary atom. Keep both bars for TeX operator glue
+        // (\sum_i\|x_i\|^2) and for a placeholder dot passed to a named
+        // norm. A script on the closing bar fixes it at text height
+        // even if the body is a parameter. Keep nested bars and argument
+        // separators scoped, and leave explicit \lVert or \left intact.
+        let scripted_parameter =
+            value == r"\arg;" && self.rest().trim_start().starts_with(['_', '^']);
+        if matches!(open, r"\|" | r"\Vert")
+            && prefix.is_none()
+            && (!fixed || scripted_parameter)
+            && !comma
+            && !value.contains('|')
+        {
+            let bar = if self.out.text[..start].ends_with('|') {
+                " || "
+            } else {
+                "|| "
+            };
+            self.out.text.replace_range(start..body, bar);
+            let removed = left.len() - bar.len();
+            for usage in &mut self.out.uses[first_use..] {
+                usage.yu_start -= removed;
+                usage.yu_end -= removed;
+            }
+            self.emit(" ||");
+            return Ok(());
+        }
         // Intervals may use a closing bracket different from the opener.
         if matches!(close, ")" | "]") {
             self.emit(if self.s[..self.at].ends_with(']') {

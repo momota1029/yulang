@@ -2192,6 +2192,70 @@ End $ p_6 $.""")
             raise ValueError((pdf, digits))
 
 
+def check_norm_spacing(root, tool):
+    # The two TeX spellings have different atom classes. Check the
+    # original class as well as the positions after both print paths.
+    cases = [
+        (r"\nK{\cdot}", "nK(dot)"),
+        (r"\|\cdot\|_{K,E}", "|| dot ||_(K,E)"),
+        (r"\sum_i\|x_i\|^2", "sum_i || x_i ||^2"),
+        (r"\sum_i\lVert x_i\rVert^2", "sum_i lr(|| x_i ||)^2"),
+        (r"\mathbb E[\|T\|^2;\,b\|T\|>u]", "bb(E)[|| T ||^2;thin b || T ||>u]"),
+    ]
+    tex = TEX.replace("right=102mm", "right=25mm").replace("@", "0")
+    tex = tex.replace(r"\begin{document}", r"""\usepackage{amsmath,amssymb}
+\newcommand{\nK}[1]{\|#1\|_{K,E}}
+\begin{document}""")
+    yu = YU.replace("width=83", "width=160").replace("@", "0").replace("jsarticle(", r"""my nK arg = '$|| \arg; ||_(K,E)$
+jsarticle(""")
+    def lines(seq):
+        return "\n\n".join("始$ " + s + " $終" for s in seq)
+
+    original = lines(x for x, _ in cases) + r"""
+
+前。
+\[
+\|F-T_\rho F\|_2^2=\sum_{d\ge1}(1-\rho^d)^2\|F_d\|_2^2 \le (1-\rho)\Lambda.
+\]
+後。
+"""
+    source = lines(y for _, y in cases) + r"""
+
+前。
+
+$$ || F-T_rho F ||_2^2=sum_(d>=1)(1-rho^d)^2 || F_d ||_2^2 <= (1-rho) Lambda. $$
+
+後。
+"""
+    (root / "original.tex").write_text(tex.replace("BODY", original), encoding="utf8")
+    (root / "article.yu").write_text(yu.replace("BODY", source), encoding="utf8")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+    run(root, tool, "article.yu", "-o", "export.tex")
+    out = (root / "export.tex").read_text(encoding="utf8")
+    for pattern in (r"\Vert \cdot \Vert", r"\sum_{i} \Vert", r"\sum_{i} \lVert"):
+        if pattern not in out:
+            raise ValueError((pattern, out[-650:]))
+    for name in ("original", "export"):
+        run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", name + ".tex")
+        run(root, "dvipdfmx", "-q", name + ".dvi")
+
+    def measurements(name):
+        text = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name + ".pdf")
+        chars = list(ET.fromstring(text).iter("char"))
+        def at(ch, axis):
+            return [float(c.get(axis)) for c in chars if c.get("c") == ch]
+        widths = [b - a for a, b in zip(at("始", "x"), at("終", "x"))]
+        height = at("後", "y")[0] - at("前", "y")[0]
+        if len(widths) != len(cases) or widths[2] - widths[3] < 1.5:
+            raise ValueError((name, widths))
+        return widths + [height]
+    expected = measurements("original")
+    for name in ("native", "export"):
+        actual = measurements(name)
+        if any(abs(a - b) > .05 for a, b in zip(actual, expected)):
+            raise ValueError((name, expected, actual))
+
+
 def check_appendix_heading(root, tool):
     tex = r"""\documentclass[uplatex,dvipdfmx]{jsarticle}
 \usepackage[margin=25mm]{geometry}
@@ -2780,6 +2844,7 @@ def main():
         check_section_sign(Path(folder), str(Path(tool).resolve()))
         check_japanese_emphasis(Path(folder), str(Path(tool).resolve()))
         check_appendix_heading(Path(folder), str(Path(tool).resolve()))
+        check_norm_spacing(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_column_math(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

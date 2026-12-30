@@ -198,7 +198,9 @@ impl<'s> Formula<'s, '_> {
         }
     }
 
-    fn row(&mut self, end: End, depth: usize) -> Result<(), String> {
+    // Report a separator at this level only. Commas in a script or
+    // function argument do not escape when the caller unwraps a pair.
+    fn row(&mut self, end: End, depth: usize) -> Result<bool, String> {
         let start = self.out.text.len();
         let first_use = self.out.uses.len();
         let mut denominator = None;
@@ -227,7 +229,7 @@ impl<'s> Formula<'s, '_> {
                     if end != End::Group {
                         self.emit(")");
                     }
-                    return Ok(());
+                    return Ok(false);
                 }
                 return (self.out.text.len() > start
                     || matches!(
@@ -237,7 +239,7 @@ impl<'s> Formula<'s, '_> {
                             ..
                         }
                     ))
-                .then_some(())
+                .then_some(comma)
                 .ok_or_else(|| UNSUPPORTED.into());
             }
             // TeX's infix fraction consumes the entire enclosing math list.
@@ -380,7 +382,7 @@ impl<'s> Formula<'s, '_> {
             self.emit(")");
             Ok(())
         } else {
-            self.row(End::Argument, depth)
+            self.row(End::Argument, depth).map(|_| ())
         }
     }
 
@@ -615,6 +617,9 @@ impl<'s> Formula<'s, '_> {
                 }
             }
             return Ok(());
+        }
+        if !single && name == "Vert" && self.matching_bar(name) {
+            return self.fence(command, None, depth);
         }
         if let Some(value) = symbols::atom(name) {
             if value == "integral"
