@@ -1,0 +1,78 @@
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/upper.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/upper.rs
+@@ -61,7 +61,25 @@
+         mut work: Vec<Id>,
+         #[cfg(test)] mut trace: Option<upper_probe::Sample>,
+     ) -> Vec<Id> {
++        let mut full: Vec<_> = self.ports.iter().map(|p| p.upper).collect();
++        let mut old: Vec<_> = (0..full.len()).filter(|&i| full[i].is_some()).collect();
++        let (seeds, now) = (old.len(), work.len());
++        let (mut pops, mut reads, mut new_pops, mut new_reads) = (0, 0, 0, 0);
++        while let Some(i) = old.pop() {
++            pops += 1;
++            let sent = full[i];
++            for &j in &self.ports[i].before {
++                reads += 1;
++                let merged = Port::meet(full[j], sent);
++                if full[j] != merged {
++                    full[j] = merged;
++                    old.push(j);
++                }
++            }
++        }
+         while let Some(i) = work.pop() {
++            new_pops += 1;
++            new_reads += self.ports[i].before.len();
+             #[cfg(test)]
+             if let Some(t) = &mut trace {
+                 t.order.push(i);
+@@ -85,6 +103,8 @@
+         if let Some(t) = trace {
+             t.finish(self);
+         }
++        assert!(self.ports.iter().map(|p| p.upper).eq(full));
++        eprintln!("CAP {seeds} {now} {pops} {new_pops} {reads} {new_reads}");
+         work
+     }
+ }
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/write_bounds.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/write_bounds.rs
+@@ -23,6 +23,9 @@
+     }
+
+     pub(super) fn read(&mut self, g: &Graph, i: Id) -> Bound {
++        let mut visited = 0;
++        let expected = g.receiver_evidence(i, |_| visited += 1);
++        eprintln!("LOW {visited} {}", if self.budget > 0 || g.ports[i].before.is_empty() {visited} else {0});
+         if g.ports[i].before.is_empty() {
+             return g.ports[i].lower.join(Bound::NEVER);
+         }
+@@ -32,6 +35,7 @@
+             return g.receiver_evidence(i, |_| self.budget = self.budget.saturating_sub(1));
+         }
+         let table = self.table.get_or_insert_with(|| {
++            eprintln!("TABLE {} {}", g.ports.len(), g.ports.iter().map(|p| p.before.len()).sum::<usize>());
+             let after = representations::transpose(g);
+             let lower = weak_displays::gather(g, &after);
+             Table {
+@@ -50,6 +54,7 @@
+             }
+         }
+         let lower = table.lower[i].join(Bound::NEVER);
++        assert_eq!(expected, lower);
+         #[cfg(test)]
+         assert_eq!(lower, g.receiver_bound(i));
+         lower
+--- a/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/default_shapes.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/rows/graph/default_shapes.rs
+@@ -62,7 +62,9 @@
+         // With product inputs, Width runs even without defaults. With
+         // no structural lower bounds it never walks scalar predecessors.
+         if cut.leaves && !self.product_inputs.is_empty() && self.product_bounds.is_empty() {
+-            if self.check_leaf_cut() {
++            let skip = self.check_leaf_cut();
++            eprintln!("CUT {} {}", self.ports.len(), if skip {self.ports.len()} else {0});
++            if skip {
+                 *aligned = Some(Alignment {
+                     initial,
+                     saved: None,
