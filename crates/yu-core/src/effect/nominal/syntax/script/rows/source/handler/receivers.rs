@@ -195,6 +195,8 @@ fn owns(d: &Driver<'_>, ty: &str, name: &str, site: Option<&Node>) -> bool {
     }
     let path = if scalar == Some(Base::Str) {
         text::STRINGS
+    } else if scalar == Some(Base::Float) {
+        text::FLOATS
     } else {
         ty
     };

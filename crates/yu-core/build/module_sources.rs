@@ -30,6 +30,7 @@ scripts! {
     Env => "io/env.yu",
     Time => "time.yu",
     Int => "int.yu",
+    Floats => "float.yu",
     List => "data/list.yu",
     OrderedMap => "data/map.yu",
     Json => "data/json.yu",

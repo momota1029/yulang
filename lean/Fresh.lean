@@ -28,6 +28,7 @@ import Fresh.ScriptRows
 import Fresh.ScriptRowProducts
 import Fresh.ScriptRowDefaults
 import Fresh.ScriptCallOmission
+import Fresh.FloatMethods
 import Fresh.ScriptCallContract
 import Fresh.ScriptFieldConflict
 import Fresh.ScriptRowSpreads

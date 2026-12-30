@@ -488,3 +488,55 @@ say $cell"#,
         "7\n7\n",
     );
 }
+
+#[test]
+fn float_methods_share_argument_order_constants_and_binary64_results() {
+    check(
+        r#"my x = float::pi
+my trig (t:float) = (t.sin,t.cos,t.tan)
+say: x
+say: trig 0.0
+say: (x/2.0).sin
+say: x.cos
+say: (1.0).atan2 0.0 == x/2.0
+say: (0.0).atan2 (-1.0) == x
+say: (2.0).pow 3.0
+say: (3.0).pow 2
+say: (4.0).sqrt
+say: (-1.0).sqrt
+say: (-1.0).ln
+say: (0.0).ln
+say: (0.0).exp
+say: (1.0).ln
+say: (-7.5).abs"#,
+        "3.141592653589793115997963468544185161590576171875\n\
+         (0.0, 1.0, 0.0)\n1.0\n-1.0\ntrue\ntrue\n8.0\n9.0\n2.0\nNaN\nNaN\n-inf\n1.0\n0.0\n7.5\n",
+    );
+}
+
+#[test]
+fn float_rounding_returns_floats_and_breaks_ties_towards_even() {
+    check(
+        r#"my parts (x:float) = (x.floor,x.ceil,x.round)
+for x in [-3.5,-2.5,-0.5,-0.0,0.5,2.5,3.5,1.0/0.0,-1.0/0.0,0.0/0.0]:
+    say: parts x
+say: (4503599627370495.5).round
+say: (-0.0).abs"#,
+        "(-4.0, -3.0, -4.0)\n(-3.0, -2.0, -2.0)\n(-1.0, -0.0, -0.0)\n\
+         (-0.0, -0.0, -0.0)\n(0.0, 1.0, 0.0)\n(2.0, 3.0, 2.0)\n(3.0, 4.0, 4.0)\n\
+         (inf, inf, inf)\n(-inf, -inf, -inf)\n(NaN, NaN, NaN)\n4503599627370496.0\n0.0\n",
+    );
+}
+
+#[test]
+fn float_calls_evaluate_each_argument_once_and_keep_record_field_selection() {
+    check(
+        r#"my log (x:float) = {say: x; x}
+say: (log 2.0).pow (log 3.0)
+my record = {pow:17,sqrt:19}
+say: (record.pow,record.sqrt)
+my sqrt (x:float) = x+12.0
+say: (sqrt 4.0,(4.0).sqrt)"#,
+        "2.0\n3.0\n8.0\n(17, 19)\n(16.0, 2.0)\n",
+    );
+}

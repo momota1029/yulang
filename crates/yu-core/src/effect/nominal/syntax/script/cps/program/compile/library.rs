@@ -183,6 +183,9 @@ impl Compiler<'_> {
     }
 
     pub(super) fn library_function(&mut self, name: &str, site: &Node) -> Check<Option<Src>> {
+        if name == "float::pi" {
+            return Ok(Some(self.constant(Value::float(std::f64::consts::PI))));
+        }
         if let Some(leaf) = name.strip_prefix("builtin::") {
             let op = match leaf {
                 "length" => Builtin::Length,
@@ -436,6 +439,7 @@ fn supported(path: &str, hosts: bool) -> bool {
                 | "std::text::path"
                 | "std::text::regex"
                 | "std::int"
+                | "std::float"
                 | "std::data::list"
                 | "std::data::map"
                 | "std::data::set"

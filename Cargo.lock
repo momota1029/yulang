@@ -8020,6 +8020,7 @@ dependencies = [
  "itoa",
  "krilla",
  "libc",
+ "libm",
  "mimalloc",
  "num-bigint",
  "num-integer",

@@ -1,0 +1,15 @@
+// Strict operations on binary64 values. Angles are in radians.
+pub type float with:
+    pub x.sqrt = builtin::float_sqrt x
+    pub x.exp = builtin::float_exp x
+    pub x.ln = builtin::float_ln x
+    pub x.pow (y: float) = builtin::float_pow x y
+    pub x.sin = builtin::float_sin x
+    pub x.cos = builtin::float_cos x
+    pub x.tan = builtin::float_tan x
+    pub y.atan2 (x: float) = builtin::float_atan2 y x
+    pub x.abs = builtin::float_abs x
+    pub x.floor = builtin::float_floor x
+    pub x.ceil = builtin::float_ceil x
+    // Nearest integral float, breaking exact ties toward even.
+    pub x.round = builtin::float_round x

@@ -440,6 +440,7 @@ impl Module {
         "std::window::host" => WindowHost,
         "std::time" => Time,
         "std::int" => Int,
+        "std::float" => Floats,
         "std::data::range" => Range,
         "std::data::list" => List,
         "std::data::map" => OrderedMap,

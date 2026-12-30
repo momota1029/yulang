@@ -22,6 +22,8 @@ pub(crate) struct TextState {
 }
 
 #[cfg(feature = "syntax")]
+mod float;
+#[cfg(feature = "syntax")]
 mod regular;
 mod scalar;
 #[cfg(feature = "syntax")]
@@ -110,9 +112,16 @@ pub(crate) enum Op {
     Required,
     #[cfg(feature = "syntax")]
     ReferenceParts,
+    #[cfg(feature = "syntax")]
+    Float(float::Method),
 }
 
 impl Op {
+    #[cfg(feature = "syntax")]
+    pub(crate) fn is_float_method(name: &str) -> bool {
+        float::Method::resolve(name).is_some()
+    }
+
     pub fn resolve(name: &str) -> Option<Self> {
         Some(match name {
             "str_len" => Self::Length,
@@ -136,6 +145,10 @@ impl Op {
             "bytes_to_utf8_lossy" => Self::DecodeLossy,
             "int_div" => Self::IntDiv,
             "int_mod" => Self::IntMod,
+            #[cfg(feature = "syntax")]
+            _ if let Some(leaf) = name.strip_prefix("float_") => {
+                Self::Float(float::Method::resolve(leaf)?)
+            }
             "str_decimal" => Self::Decimal,
             _ => return None,
         })
@@ -221,6 +234,8 @@ impl Op {
             Self::Split | Self::Join => (&[Str, Str], &[Str]),
             Self::Partition => (&[Str, Str], &[Bool, Str, Str]),
             Self::IntDiv | Self::IntMod => (&[Int, Int], &[Int]),
+            #[cfg(feature = "syntax")]
+            Self::Float(method) => method.signature(),
             Self::Decimal => (&[Str], &[Bool, Int]),
         }
     }

@@ -20,6 +20,9 @@ run_cmd do
 
 open Fresh
 
+#print axioms Fresh.FloatMethods.arity
+#print axioms Fresh.FloatMethods.dispatch
+#print axioms Fresh.FloatMethods.accepts
 #print axioms Fresh.Binders.exports_exact
 #print axioms Fresh.Binders.exports_cost
 #print axioms Fresh.Binders.Plan.emitted

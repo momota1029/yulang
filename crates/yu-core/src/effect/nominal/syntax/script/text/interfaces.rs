@@ -10,6 +10,7 @@ const GROUPS: &[Group] = &[
     &[(RESULT, "result")],
     &[("std::data::opt", "opt")],
     &[("std::int", "int")],
+    &[(FLOATS, "float")],
     &[("std::data::range", "range")],
     &[(STRINGS, "str")],
     &[("std::text::regex", "regex")],
