@@ -2511,7 +2511,8 @@ for (const body of ["p.(x,x)", "p.{first:x,second:x}"]) {
     assert.equal(invalid.error.end, at + "missing".length);
     assert.equal(invalid.stdout, "");
     assert.deepEqual(invalid.roots, []);
-    const repaired = JSON.parse(engine.run_edit(at, at + "missing".length, "x"));
+    // A compile error does not replace the last checked UTF-8 source.
+    const repaired = JSON.parse(engine.run_edit(at, at + 1, "x"));
     assert.equal(repaired.error, null);
     assert.equal(repaired.stdout, initial.stdout);
     assert.deepEqual(repaired.types, initial.types);
@@ -2544,7 +2545,8 @@ for (const [prefix, type] of [
         assert.equal(invalid.error.end, at + "missing".length);
         assert.equal(invalid.stdout, "");
         assert.deepEqual(invalid.roots, []);
-        const repaired = JSON.parse(engine.run_edit(at, at + "missing".length, "x"));
+        // A compile error leaves the last successful source in place.
+        const repaired = JSON.parse(engine.run_edit(at, at + 1, "x"));
         assert.equal(repaired.error, null);
         assert.equal(repaired.stdout, initial.stdout);
         assert.deepEqual(repaired.types, initial.types);
