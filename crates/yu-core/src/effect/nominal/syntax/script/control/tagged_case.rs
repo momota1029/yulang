@@ -6,6 +6,13 @@ use super::*;
 pub(in super::super) enum Route {
     Tuple,
     Record,
+    Binding {
+        coverage: Check<()>,
+    },
+    Unit {
+        implicit: bool,
+        coverage: Check<()>,
+    },
     Scalar {
         // Only literal tests constrain this domain. An annotation
         // creates a separate view of the original payload in its arm.
@@ -16,18 +23,20 @@ pub(in super::super) enum Route {
 }
 
 pub(in super::super) struct Case {
-    label: String,
+    labels: Vec<String>,
     pub(in super::super) argument: Node,
     pub(in super::super) arms: Vec<(Node, Option<Node>, Node)>,
     pub(in super::super) route: Route,
 }
 
-// Recognize only a syntactically known tag with one argument, not an
-// arbitrary expression returning a variant. The probe never changes state.
-fn tagged_argument(subject: &Node) -> Option<(String, Node)> {
+// Recognize only syntactically constructed tags. An omitted payload
+// remains distinct in the constructor; only the elimination plan
+// interprets it as Unit.
+fn written_tag(subject: &Node) -> Option<(String, Option<Node>)> {
     let mut expr = subject.clone();
     loop {
         match expr.kind() {
+            K::SymbolExpression => return Some((identifier(&expr).ok()?, None)),
             K::ParenthesizedExpression if !product::comma(&expr) => {}
             K::OperatorChain => {
                 let mut parts = expr.children();
@@ -39,13 +48,23 @@ fn tagged_argument(subject: &Node) -> Option<(String, Node)> {
                     {
                         return None;
                     }
-                    return Some((identifier(&head).ok()?, single(&tail).ok()?));
+                    let argument = if tail.kind() == K::CallTail && tail.first_child().is_none() {
+                        None
+                    } else {
+                        Some(single(&tail).ok()?)
+                    };
+                    return Some((identifier(&head).ok()?, argument));
                 }
             }
             _ => return None,
         }
         expr = single(&expr).ok()?;
     }
+}
+
+fn tagged_argument(subject: &Node) -> Option<(String, Node)> {
+    let (label, argument) = written_tag(subject)?;
+    Some((label, argument?))
 }
 
 fn written_tuple(argument: &Node) -> Option<Node> {
@@ -139,11 +158,25 @@ fn record_parts(head: &Node, keys: &rustc_hash::FxHashSet<String>) -> Option<Vec
 type Row = (Node, Option<Node>, Node);
 
 fn project_rows(label: &str, block: &Node) -> Option<Vec<Row>> {
-    let mut rows = Vec::new();
-    for row in block.children().filter(|n| n.kind() == K::CaseArm) {
-        let (pat, guard, body) = case_arm(&row).ok()?;
+    project(
+        label,
+        block
+            .children()
+            .filter(|n| n.kind() == K::CaseArm)
+            .map(|row| case_arm(&row).ok())
+            .collect::<Option<Vec<_>>>()?,
+        false,
+    )
+}
+
+// Project a known shell only if each row opens this exact tag, or is
+// an anonymous wildcard at the current depth. A binding or alias of
+// an intermediate tagged value cannot be replaced with its leaf.
+fn project(label: &str, rows: Vec<Row>, unit: bool) -> Option<Vec<Row>> {
+    let mut projected = Vec::with_capacity(rows.len());
+    for (pat, guard, body) in rows {
         let pat = pattern::ungroup(&pat);
-        let projected = if one(&pat, K::IdentifierPattern)
+        let payload = if one(&pat, K::IdentifierPattern)
             .is_ok_and(|h| identifier(&h).as_deref() == Ok("_"))
         {
             pat
@@ -153,20 +186,37 @@ fn project_rows(label: &str, block: &Node) -> Option<Vec<Row>> {
             if head.kind() != K::SymbolPattern || identifier(&head).ok()? != label {
                 return None;
             }
-            let tail = nodes.next()?;
-            if nodes.next().is_some()
-                || !matches!(
-                    tail.kind(),
-                    K::PatternCallTail | K::PatternMlApplicationTail
-                )
-            {
-                return None;
+            match nodes.next() {
+                None if unit => head,
+                Some(tail)
+                    if nodes.next().is_none()
+                        && matches!(
+                            tail.kind(),
+                            K::PatternCallTail | K::PatternMlApplicationTail
+                        ) =>
+                {
+                    one(&tail, K::Pattern).ok()?
+                }
+                _ => return None,
             }
-            one(&tail, K::Pattern).ok()?
         };
-        rows.push((projected, guard, body));
+        projected.push((payload, guard, body));
     }
-    Some(rows)
+    Some(projected)
+}
+
+fn nested_test(rows: &[Row]) -> bool {
+    rows.iter().any(|(pat, _, _)| {
+        pattern::ungroup(pat)
+            .first_child()
+            .is_some_and(|head| head.kind() == K::SymbolPattern)
+    })
+}
+
+fn unit_pattern(pat: &Node) -> bool {
+    pat.kind() == K::SymbolPattern
+        || one(&pattern::ungroup(pat), K::ParenthesizedPattern)
+            .is_ok_and(|head| head.first_child().is_none() && !product::comma(&head))
 }
 
 // The admission probe is syntactic. In particular a named annotation
@@ -224,14 +274,63 @@ impl Case {
     // Every row must use the known tag or an anonymous whole-subject
     // wildcard. No other tag's binders enter the payload matrix.
     pub(in super::super) fn read(d: &Driver<'_>, subject: &Node, block: &Node) -> Option<Self> {
-        let (label, argument) = tagged_argument(subject)?;
-        let tuple = written_tuple(&argument);
-        let record_keys = record_keys(&argument);
+        let (label, mut argument) = tagged_argument(subject)?;
+        let mut rows = project_rows(&label, block)?;
+        let mut labels = vec![label];
+        // The recursive projection is admitted only for an explicitly
+        // constructed closed chain. No possible tag is inferred from a
+        // pattern, and no intermediate binding is redirected to a leaf.
+        let mut unit = None;
+        while nested_test(&rows) {
+            if labels.len() >= patterns::CHOICE_CHECK_DEPTH {
+                return None;
+            }
+            let (label, child) = written_tag(&argument)?;
+            let implicit = child.is_none();
+            let terminal_unit =
+                implicit || child.as_ref().is_some_and(|node| unit_result(node.clone()));
+            rows = project(&label, rows, terminal_unit)?;
+            labels.push(label);
+            if terminal_unit {
+                if let Some(child) = child {
+                    argument = child;
+                }
+                unit = Some(implicit);
+                break;
+            }
+            argument = child?;
+        }
+        let nested = labels.len() > 1;
         let atom = |head: &Node| {
             let a = Atom::read(d.types_at(head), head).ok()?;
             let b = Atom::read(&d.lib.exports, head).ok()?;
             (std::mem::discriminant(&a) == std::mem::discriminant(&b)).then_some(a)
         };
+        if let Some(implicit) = unit {
+            for (pat, _, _) in &rows {
+                if !unit_pattern(pat) {
+                    let head = single(&pattern::ungroup(pat)).ok()?;
+                    if !matches!(atom(&head)?, Atom::Bind(_))
+                        || !matches!(Atom::read(&d.types, &head).ok()?, Atom::Bind(_))
+                    {
+                        return None;
+                    }
+                }
+            }
+            let coverage = if rows.iter().any(|(_, guard, _)| guard.is_none()) {
+                Ok(())
+            } else {
+                Err(error(block, Cause::NonExhaustiveCase))
+            };
+            return Some(Self {
+                labels,
+                argument,
+                arms: rows,
+                route: Route::Unit { implicit, coverage },
+            });
+        }
+        let tuple = written_tuple(&argument);
+        let record_keys = record_keys(&argument);
         let mut destructures_tuple = false;
         let mut destructures_record = false;
         let mut scalar_base = None;
@@ -239,8 +338,11 @@ impl Case {
         let mut annotation_error = None;
         let mut scalar_patterns = Vec::new();
         let mut arms = Vec::new();
-        for (projected, guard, body) in project_rows(&label, block)? {
+        for (projected, guard, body) in rows {
             if annotated_field_head(&projected).is_some() {
+                if nested {
+                    return None;
+                }
                 annotated = true;
                 // §3b.7. This is an irrefutable scalar binder, not
                 // a test of the declared type. Retain a malformed
@@ -257,6 +359,9 @@ impl Case {
             }
             let head = single(&pattern::ungroup(&projected)).ok()?;
             if head.kind() == K::ParenthesizedPattern && product::comma(&head) {
+                if nested {
+                    return None;
+                }
                 for part in tuple_leaves(&head, tuple.as_ref()?)? {
                     // Resolve an admitted annotation in the ordinary
                     // checker, even if its name or type is invalid.
@@ -271,6 +376,9 @@ impl Case {
                 }
                 destructures_tuple = true;
             } else if head.kind() == K::RecordPattern {
+                if nested {
+                    return None;
+                }
                 for part in record_parts(&head, record_keys.as_ref()?)? {
                     if annotated_field_head(&part).is_none() {
                         let leaf = single(&pattern::ungroup(&part)).ok()?;
@@ -303,22 +411,27 @@ impl Case {
             }
             arms.push((projected, guard, body));
         }
-        let route = if destructures_record
-            || (record_keys.is_some() && scalar_base.is_none() && !annotated && !destructures_tuple)
+        let route = if !nested
+            && (destructures_record
+                || (record_keys.is_some()
+                    && scalar_base.is_none()
+                    && !annotated
+                    && !destructures_tuple))
         {
             if destructures_tuple || scalar_base.is_some() || annotated {
                 return None;
             }
             Route::Record
-        } else if destructures_tuple
-            || (record_keys.is_none()
-                && !annotated
-                && scalar_base.is_none()
-                && tuple.as_ref().is_some_and(|tuple| {
-                    tuple
-                        .children()
-                        .any(|child| written_tuple(&child).is_some())
-                }))
+        } else if !nested
+            && (destructures_tuple
+                || (record_keys.is_none()
+                    && !annotated
+                    && scalar_base.is_none()
+                    && tuple.as_ref().is_some_and(|tuple| {
+                        tuple
+                            .children()
+                            .any(|child| written_tuple(&child).is_some())
+                    })))
         {
             if scalar_base.is_some() || annotated {
                 return None;
@@ -341,39 +454,53 @@ impl Case {
                     return None;
                 }
             }
-            Route::Scalar {
-                base: scalar_base,
-                annotated,
-                coverage: annotation_error.map_or_else(
-                    || {
-                        pattern::cover(
-                            block,
-                            scalar_patterns.iter().map(|(pat, guard)| (pat, *guard)),
-                        )
-                    },
-                    Err,
-                ),
+            let coverage = annotation_error.map_or_else(
+                || {
+                    pattern::cover(
+                        block,
+                        scalar_patterns.iter().map(|(pat, guard)| (pat, *guard)),
+                    )
+                },
+                Err,
+            );
+            // A plain binder has no scalar domain. Keep its original
+            // leaf, including a list, closure, nominal value or any.
+            if nested && scalar_base.is_none() {
+                Route::Binding { coverage }
+            } else {
+                Route::Scalar {
+                    base: scalar_base,
+                    annotated,
+                    coverage,
+                }
             }
         };
         Some(Self {
-            label,
+            labels,
             argument,
             arms,
             route,
         })
     }
 
+    pub(in super::super) fn nested(&self) -> bool {
+        self.labels.len() > 1
+    }
+
     pub(in super::super) fn requires_matrix(&self) -> bool {
-        matches!(
-            self.route,
-            Route::Tuple
-                | Route::Record
-                | Route::Scalar { base: Some(_), .. }
-                | Route::Scalar {
-                    annotated: true,
-                    ..
-                }
-        )
+        self.labels.len() > 1
+            || matches!(
+                self.route,
+                Route::Tuple
+                    | Route::Record
+                    | Route::Unit { .. }
+                    | Route::Binding { .. }
+                    | Route::Scalar { base: Some(_), .. }
+                    | Route::Scalar {
+                        annotated: true,
+                        ..
+                    }
+            )
     }
 
     // Binder-only scalar cases also compile every arm. On arbitrary
@@ -395,18 +522,75 @@ impl Case {
         subject: Data,
         block: &Node,
     ) -> Check<Data> {
-        let Data::Symbol(Tag::Symbol(label), Some(value)) = subject else {
-            return if matches!(subject, Data::Never(_)) {
-                Ok(subject)
-            } else {
-                Err(mismatch(block))
+        let nested = self.labels.len() > 1;
+        let unit = matches!(self.route, Route::Unit { .. });
+        let mut payload = subject;
+        for (i, expected) in self.labels.iter().enumerate() {
+            let Data::Symbol(Tag::Symbol(label), value) = payload else {
+                return if matches!(payload, Data::Never(_)) {
+                    Ok(payload)
+                } else {
+                    Err(mismatch(block))
+                };
             };
-        };
-        if label != self.label {
-            return Err(mismatch(block));
+            if &label != expected {
+                return Err(mismatch(block));
+            }
+            payload = match value {
+                Some(value) => Rc::unwrap_or_clone(value),
+                None if unit && i + 1 == self.labels.len() => Data::unit(),
+                None => return Err(mismatch(block)),
+            };
         }
-        let payload = Rc::unwrap_or_clone(value);
         match self.route {
+            Route::Binding { coverage } => {
+                coverage?;
+                if matches!(payload, Data::Never(_)) {
+                    return Ok(payload);
+                }
+                // The binding's value is not an ascription. Share a
+                // computed scalar once, but retain other representations.
+                let payload = match payload {
+                    Data::Scalar(base, expr)
+                        if !matches!(expr, Expr::Literal(_) | Expr::Read(_)) =>
+                    {
+                        d.store(base, expr)
+                    }
+                    Data::Inferred(expr, base)
+                        if !matches!(expr, Expr::Literal(_) | Expr::Read(_)) =>
+                    {
+                        Data::Inferred(d.push(expr, Event::Private), base)
+                    }
+                    original => original,
+                };
+                d.projected_rows(
+                    env,
+                    payload,
+                    block,
+                    true,
+                    self.arms.into_iter().map(Ok),
+                    None,
+                    patterns::ProjectedLeaf::Binding,
+                )
+            }
+            Route::Unit { coverage, .. } => {
+                coverage?;
+                if matches!(payload, Data::Never(_)) {
+                    return Ok(payload);
+                }
+                if !matches!(&payload, Data::Tuple(items) if items.is_empty()) {
+                    return Err(mismatch(&self.argument));
+                }
+                d.projected_rows(
+                    env,
+                    payload,
+                    block,
+                    true,
+                    self.arms.into_iter().map(Ok),
+                    None,
+                    patterns::ProjectedLeaf::Unit,
+                )
+            }
             Route::Tuple => {
                 d.caller_rows(env, payload, block, false, self.arms.into_iter().map(Ok))
             }
@@ -431,6 +615,9 @@ impl Case {
                 }
                 if annotated && !matches!(raw, Data::Scalar(..) | Data::Inferred(..)) {
                     return Err(mismatch(&self.argument));
+                }
+                if nested && !matches!(raw, Data::Scalar(..) | Data::Inferred(..)) {
+                    return Err(unsupported(&self.argument));
                 }
                 // The subject has already run once. Multiple tests and
                 // binders share its value, including a computed expression.

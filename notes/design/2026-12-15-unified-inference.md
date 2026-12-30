@@ -1468,6 +1468,22 @@ Rust の構文からこの入力までの対応を証明したものではない
 異なるタグの混在、構造的 variant 行の一般推論、文字列パターン、別名・選択、
 ラベル付き case、catch、Rust ソースと核との対応はここから従わない。
 
+また構造的タグを直接入れ子にした `:outer (:inner b)` のような値について、
+通常の `case` の腕も同じタグの列を開く場合は、既知のタグを順に照合して
+最内の値を通常のスカラーまたは単位値の照合に渡す。最内のパターンが全て
+単独の名前または wildcard なら、型にかかわらず元の値をそのまま束縛し、
+スカラーの要求や変換は加えない。途中の匿名 wildcard は値を束縛しない。
+[ScopedCasePatterns.run](../../lean/Yulang/ScopedCasePatterns.lean) の変数の規則に従い、
+省略された単位値は照合のときだけ単位値と見なす。元の腕の順番・ガード・本体を
+保ち、被覆の成否は最内の値域でガードなしの腕から決める。
+[CommonCaseBaseCells.representatives](../../lean/Yulang/CommonCaseBaseCells.lean) は
+構造的タグとその引数の値域を再帰的に列挙し、
+[CommonCaseBaseMatching.structuralBindings](../../lean/Yulang/CommonCaseBaseMatching.lean) は
+タグが一致した場合だけ同じ照合を子に適用する。上の被覆・順序付き照合・全腕の
+型付けの規則をこの閉じた値域に適用できる。
+異なる入れ子のタグ、途中の値全体への束縛や別名、最内の一般的な分割代入、一般の
+構造的 variant 行推論、Rust から核への変換の正当性はこの実装範囲に含まれない。
+
 [§3c.5](../../spec/03c-control.md) のラベル付き `case` で、対象が `()`、
 腕がガードなしの一本なら、パターン `()` は `_` と同じく束縛を作らず一致する。
 `again ()` では同じ腕に戻るので、腕の外で作った参照は作り直さない。

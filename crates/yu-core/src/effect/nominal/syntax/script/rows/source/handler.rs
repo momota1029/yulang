@@ -317,30 +317,6 @@ struct LiteralUnitCase {
     foreign_units: std::collections::HashSet<String>,
 }
 
-// Only recognise a payload whose final value is syntactically Unit.
-// In particular a later, unreachable Unit pattern cannot narrow a non-Unit input.
-fn unit_result(mut node: Node) -> bool {
-    loop {
-        match node.kind() {
-            K::ParenthesizedExpression if acts::empty_call(&node).is_ok() => return true,
-            K::OperatorChain | K::Statement => {}
-            K::ParenthesizedExpression if !syntax::comma(&node) => {}
-            K::BracedStatementBlockExpression if !syntax::record_literal(&node) => {
-                let Some(last) = node.children().filter(|s| s.kind() == K::Statement).last() else {
-                    return false;
-                };
-                node = last;
-                continue;
-            }
-            _ => return false,
-        }
-        let Ok(inner) = single(&node) else {
-            return false;
-        };
-        node = inner;
-    }
-}
-
 impl<'lib> Source<'_, 'lib> {
     // This probe is deliberately graph-free: a rejected shape must not leave
     // any constraints behind before ordinary case elaboration begins.
@@ -364,7 +340,7 @@ impl<'lib> Source<'_, 'lib> {
                             None
                         } else {
                             let arg = single(&tail).ok()?;
-                            if !unit_result(arg.clone()) {
+                            if !control::unit_result(arg.clone()) {
                                 return None;
                             }
                             Some(arg)
@@ -452,17 +428,45 @@ impl<'lib> Source<'_, 'lib> {
             return None;
         }
         if let Some(plan) = control::tagged_case::Case::read(self.d, &case.subject, &case.block)
-            && (plan.requires_matrix() || !unit_result(plan.argument.clone()))
+            && (plan.requires_matrix() || !control::unit_result(plan.argument.clone()))
         {
-            if let control::tagged_case::Route::Scalar {
-                coverage: Err(issue),
-                ..
-            } = plan.route
-            {
-                self.schedule.invalid = Some(self.d.locate(&case.block, issue));
-                return None;
+            if plan.nested() {
+                // Check the original binding paths, not just the leaves
+                // that will be fed into the ordinary value-arm checker.
+                for arm in case.block.children().filter(|a| a.kind() == K::CaseArm) {
+                    let pat = arm.first_child()?;
+                    self.d
+                        .check_ordinary_choice(&pat)
+                        .map_err(|issue| self.schedule.invalid = Some(self.d.locate(&pat, issue)))
+                        .ok()?;
+                }
             }
-            let payload = self.expr(&plan.argument, now)?;
+            let (unit, implicit) = match plan.route {
+                control::tagged_case::Route::Scalar {
+                    coverage: Err(issue),
+                    ..
+                }
+                | control::tagged_case::Route::Unit {
+                    coverage: Err(issue),
+                    ..
+                }
+                | control::tagged_case::Route::Binding {
+                    coverage: Err(issue),
+                } => {
+                    self.schedule.invalid = Some(self.d.locate(&case.block, issue));
+                    return None;
+                }
+                control::tagged_case::Route::Unit { implicit, .. } => (true, implicit),
+                _ => (false, false),
+            };
+            let payload = if implicit {
+                self.g.literal(Bound::UNIT)
+            } else {
+                self.expr(&plan.argument, now)?
+            };
+            if unit {
+                self.g.require(payload, Bound::UNIT);
+            }
             let result = self.g.port();
             let arms = plan
                 .arms
@@ -480,7 +484,14 @@ impl<'lib> Source<'_, 'lib> {
                 now,
                 self.position,
                 Some(self.params),
-                Values::Case,
+                if unit {
+                    Values::Tag {
+                        fallback: false,
+                        present: true,
+                    }
+                } else {
+                    Values::Case
+                },
             )?;
             self.g.list_join_site(n, result, self.d.may_use_any);
             self.note_strict_exit(result, n, checked.exit);

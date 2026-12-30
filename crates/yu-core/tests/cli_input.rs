@@ -1100,6 +1100,24 @@ fn annotated_tuple_paths_keep_the_typed_view_and_check_all_arms() {
 }
 
 #[test]
+fn directly_nested_tag_cases_use_the_same_leaf_domain() {
+    let source = include_str!("fixtures/nested-tag-case.yu");
+    let valid = cli(&["run", "-e", source]);
+    assert!(valid.status.success(), "{valid:?}");
+    assert_eq!(
+        valid.stdout,
+        b"31\n11\n31\n(1, 2)\n7\n()\n8\n41\n42\n7\n7\n[3, 4]\n5\n()\n9\n"
+    );
+    let invalid = source.replace(
+        ":outer (:inner false) -> 2\n    _ -> {say 99; 3}",
+        ":outer (:inner false) if true -> 2",
+    );
+    assert_ne!(source, invalid);
+    let bad = cli(&["run", "-e", &invalid]);
+    assert!(!bad.status.success() && bad.stdout.is_empty(), "{bad:?}");
+}
+
+#[test]
 fn tagged_scalar_cases_check_all_arms_and_use_ordered_coverage() {
     let source = include_str!("fixtures/tagged-scalar-case.yu");
     let valid = cli(&["run", "-e", source]);

@@ -13,6 +13,13 @@ mod coverage;
 pub(super) use coverage::{Candidates, Prepared, list_matrix};
 
 #[derive(Clone, Copy, PartialEq)]
+pub(super) enum ProjectedLeaf {
+    Ordinary,
+    Unit,
+    Binding,
+}
+
+#[derive(Clone, Copy, PartialEq)]
 pub(super) enum Missing {
     // An open path is mandatory exactly when every arm reads it
     // without a default. Explicit declarations take precedence.
@@ -161,7 +168,7 @@ pub(super) fn choice_pattern_of(site: &Node) -> Option<Node> {
     None
 }
 
-const CHOICE_CHECK_DEPTH: usize = 128;
+pub(super) const CHOICE_CHECK_DEPTH: usize = 128;
 
 struct RequiredRecordArm {
     head: Node,
@@ -852,7 +859,15 @@ impl Driver<'_> {
         covered: bool,
         arms: impl Iterator<Item = Check<(Node, Option<Node>, Node)>>,
     ) -> Check<Data> {
-        self.projected_rows(env, subject, block, covered, arms, None)
+        self.projected_rows(
+            env,
+            subject,
+            block,
+            covered,
+            arms,
+            None,
+            ProjectedLeaf::Ordinary,
+        )
     }
 
     pub(super) fn projected_rows(
@@ -863,16 +878,18 @@ impl Driver<'_> {
         mut covered: bool,
         arms: impl Iterator<Item = Check<(Node, Option<Node>, Node)>>,
         residual: Option<(String, Data)>,
+        leaf: ProjectedLeaf,
     ) -> Check<Data> {
+        let binding_leaf = leaf == ProjectedLeaf::Binding;
         let mut rows = Vec::new();
         let mut fallback = Data::Never(None);
         let mut coverage = Coverage::default();
-        let view = if let Data::ListView(xs) = &subject {
+        let view = if !binding_leaf && let Data::ListView(xs) = &subject {
             Some(xs.as_ref())
         } else {
             None
         };
-        let is_list = lists::pattern::uses_list(block);
+        let is_list = !binding_leaf && lists::pattern::uses_list(block);
         let mut candidates = Candidates::caller_case(matches!(subject, Data::Tuple(_)));
         let boolean_fallback = matches!(subject, Data::Scalar(Base::Bool, _))
             && control::guarded_boolean_fallback(
@@ -911,7 +928,38 @@ impl Driver<'_> {
                 _ => None,
             };
             let mut whole_list = false;
-            let found = if let Some((mut p, base, ty)) = annotation {
+            // Only a closed tag projection can expose the raw omitted
+            // payload from a symbol pattern. It is a Unit test, not a
+            // whole-subject wildcard or a different constructor.
+            let found = if binding_leaf {
+                let head = one(&ungroup(&pat), K::IdentifierPattern)?;
+                let Atom::Bind(name) = Atom::read(&self.lib.exports, &head)? else {
+                    return Err(mismatch(&pat));
+                };
+                let bindings = if name.is_empty() {
+                    BTreeMap::new()
+                } else {
+                    BTreeMap::from([(name, subject.clone())])
+                };
+                Match {
+                    test: bit(true),
+                    bindings,
+                    total: true,
+                    optional: vec![],
+                    refuted: None,
+                }
+            } else if leaf == ProjectedLeaf::Unit && pat.kind() == K::SymbolPattern {
+                if !matches!(&subject, Data::Tuple(items) if items.is_empty()) {
+                    return Err(mismatch(&pat));
+                }
+                Match {
+                    test: bit(true),
+                    bindings: BTreeMap::new(),
+                    total: true,
+                    optional: vec![],
+                    refuted: None,
+                }
+            } else if let Some((mut p, base, ty)) = annotation {
                 let value = self.case_binding(subject.clone(), base, &ty)?;
                 Match {
                     test: bit(true),
@@ -970,6 +1018,7 @@ impl Driver<'_> {
             // constructor with a successful unguarded pattern commits
             // here. Boxing a dead fallback would retain its closures.
             if covered
+                && !binding_leaf
                 && matches!(subject, Data::Symbol(..))
                 && guard.is_none()
                 && matches!(test, Data::Scalar(_, Expr::Literal(Value::Bit(true))))
@@ -988,7 +1037,8 @@ impl Driver<'_> {
             if arms.peek().is_none()
                 && total
                 && guard.is_none()
-                && (whole_list
+                && (binding_leaf
+                    || whole_list
                     || matches!(subject, Data::Scalar(..) | Data::Inferred(..))
                     || (matches!(subject, Data::Tuple(_))
                         || matches!(subject, Data::Record(None, _))

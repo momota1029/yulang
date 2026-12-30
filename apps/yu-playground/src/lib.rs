@@ -678,6 +678,32 @@ read (rtype {run: \f -> {f 7; ()}})"#;
     }
 
     #[test]
+    fn nested_structural_tag_leaf_coverage_survives_edits() {
+        let source = include_str!("../../../crates/yu-core/tests/fixtures/nested-tag-case.yu");
+        let mut engine = Playground::new();
+        let good = engine.evaluate(source);
+        assert!(good.error.is_none(), "{}", good.encode());
+        assert_eq!(
+            good.stdout,
+            "31\n11\n31\n(1, 2)\n7\n()\n8\n41\n42\n7\n7\n[3, 4]\n5\n()\n9\n"
+        );
+        let invalid = source.replace(
+            ":outer (:inner false) -> 2\n    _ -> {say 99; 3}",
+            ":outer (:inner false) if true -> 2",
+        );
+        assert_ne!(source, invalid);
+        let bad = engine.evaluate(&invalid);
+        assert!(
+            bad.error.is_some() && bad.stdout.is_empty(),
+            "{}",
+            bad.encode()
+        );
+        let repaired = engine.evaluate(source);
+        assert!(repaired.error.is_none(), "{}", repaired.encode());
+        assert_eq!(repaired.stdout, good.stdout);
+    }
+
+    #[test]
     fn unused_inline_ascription_names_are_checked_before_execution() {
         let mut engine = Playground::new();
         for body in [
