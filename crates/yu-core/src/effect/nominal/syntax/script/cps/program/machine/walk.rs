@@ -169,6 +169,7 @@ enum Step {
     Item(Name, usize, u16),
     Length(Name, u16),
     RequireFloat(Name),
+    ToFloat(Name, u16),
     Binary(Name, Arithmetic, Name, u16),
     Divide(Name, real::IntegerDivision, Name, u16),
     Not(Name, u16),

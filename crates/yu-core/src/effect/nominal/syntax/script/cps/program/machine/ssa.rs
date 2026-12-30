@@ -36,6 +36,7 @@ enum Op {
     State(usize),
     Index,
     Read(usize, Id),
+    ToFloat(Id),
     Binary(Arithmetic, Id, Id),
     Divide(real::IntegerDivision, Id, Id),
     Not(Id),

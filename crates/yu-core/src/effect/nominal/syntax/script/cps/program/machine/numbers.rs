@@ -1,5 +1,21 @@
 use super::*;
 
+impl Program {
+    // CheckedFloat.convert. Only a scalar target or a resolved floor at
+    // this use forces an integer to float. A dynamic width may select a
+    // different dictionary on the next activation of the same function.
+    pub(super) fn requires_float(&self, op: Instr) -> bool {
+        match op {
+            Instr::Cast(_, _, id) => matches!(
+                self.conversions.get(id as usize),
+                Some(Shape::Number(Base::Float))
+            ),
+            Instr::Widen(_, _, Src::Minimum(Base::Float), _) => true,
+            _ => false,
+        }
+    }
+}
+
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn width(&self, rule: &Width) -> Run<V> {
         let owner;

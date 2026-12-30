@@ -186,10 +186,25 @@ impl<const T: bool> Builder<'_, '_, T> {
         self.value(kind, Op::Constant(bits))
     }
 
+    fn as_float(&mut self, x: Id) -> Option<Id> {
+        match self.kind(x) {
+            Kind::Real => Some(x),
+            Kind::Int => self.value(Kind::Real, Op::ToFloat(x)),
+            Kind::Bit => None,
+        }
+    }
+
     fn binary(&mut self, op: Arithmetic, x: Id, y: Id) -> Option<Id> {
+        // CheckedFloat.pair. The input guards fix the representations
+        // for this plan. Convert only on the edge that uses both values.
+        let (x, y) = match (self.kind(x), self.kind(y)) {
+            (Kind::Real, Kind::Int) => (x, self.as_float(y)?),
+            (Kind::Int, Kind::Real) => (self.as_float(x)?, y),
+            (a, b) if a == b => (x, y),
+            _ => return None,
+        };
         let kind = self.kind(x);
-        if kind != self.kind(y)
-            || (kind == Kind::Bit && op != Arithmetic::Eq)
+        if (kind == Kind::Bit && op != Arithmetic::Eq)
             || (op == Arithmetic::Div && kind != Kind::Real)
         {
             return None;

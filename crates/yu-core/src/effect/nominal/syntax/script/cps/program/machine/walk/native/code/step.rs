@@ -82,6 +82,13 @@ impl Graph {
                 emit::reject(f, self.fail, changed);
                 store(f, ptr, 0, v);
             }
+            Step::ToFloat(x, dst) => {
+                let v = self.read(f, x)?;
+                let real = arithmetic::real(f, self.fail, v);
+                let tag = f.ins().iconst(I64, FLOAT);
+                let bits = f.ins().bitcast(I64, MemFlagsData::new(), real);
+                self.write(f, dst, Pair { tag, bits })?;
+            }
             Step::RequireFloat(x) => {
                 let v = self.read(f, x)?;
                 self.require(f, v, FLOAT);
