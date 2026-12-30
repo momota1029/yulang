@@ -10,4 +10,4 @@ git diff --binary 42194afd98^ 42194afd98 -- crates/yu-core | git -C "$d/globals"
 git diff --binary 2813a9e4d8^ 2813a9e4d8 -- crates/yu-core lib/std/stats/sliding.yu | git -C "$d/globals" apply --no-index
 git diff --binary bbd38c1a9c^ bbd38c1a9c -- crates/yu-core | git -C "$d/globals" apply --no-index
 git diff --binary ddd62e54bf^ ddd62e54bf -- crates/yu-core | git -C "$d/globals" apply --no-index
-git diff --binary 7b9706e30f^ 7b9706e30f -- crates/yu-core | git -C "$d/globals" apply --no-index
+git diff --binary 4248bceffb^ 4248bceffb -- crates/yu-core | git -C "$d/globals" apply --no-index

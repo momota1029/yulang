@@ -10,5 +10,5 @@ git diff --binary 42194afd98^ 42194afd98 -- crates/yu-core | git -C "$d/forward"
 git diff --binary 2813a9e4d8^ 2813a9e4d8 -- crates/yu-core lib/std/stats/sliding.yu | git -C "$d/forward" apply --no-index
 git diff --binary bbd38c1a9c^ bbd38c1a9c -- crates/yu-core | git -C "$d/forward" apply --no-index
 git diff --binary ddd62e54bf^ ddd62e54bf -- crates/yu-core | git -C "$d/forward" apply --no-index
-git diff --binary 6a319fccb0^ 6a319fccb0 -- crates/yu-core | git -C "$d/forward" apply --no-index
-git diff --binary 907696204f^ 907696204f -- crates/yu-core | git -C "$d/forward" apply --no-index
+git diff --binary ffd9038fa5^ ffd9038fa5 -- crates/yu-core | git -C "$d/forward" apply --no-index
+git diff --binary 720f44275e^ 720f44275e -- crates/yu-core | git -C "$d/forward" apply --no-index
