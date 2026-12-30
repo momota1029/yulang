@@ -1048,8 +1048,20 @@ impl PageStyle {
                             12 => 12.,
                             _ => 6.,
                         };
+                    // After \maketitle, \addvspace normally takes the
+                    // larger skip. An intervening \vspace ends in zero
+                    // glue, so both skips survive. Its own amount is
+                    // added once below with the other explicit gaps.
+                    let after_title = |next: f32| {
+                        let tail = 1.5 * quad;
+                        if p.composition.gap != 0 && !self.columns {
+                            tail + next
+                        } else {
+                            tail.max(next)
+                        }
+                    };
                     if front && role == SummaryTitle {
-                        v = author + center + (1.5 * quad).max(center + par);
+                        v = author + center + after_title(center + par);
                     } else if front && role == Body {
                         v = author + center + 1.5 * quad + par;
                     } else if before == SummaryTitle && role == Summary {
@@ -1088,7 +1100,7 @@ impl PageStyle {
                         let head = if role == Section { 3.5 * ex } else { 3.25 * ex };
                         v = par
                             + if front {
-                                author + center + head.max(1.5 * quad)
+                                author + center + after_title(head)
                             } else {
                                 head
                             };

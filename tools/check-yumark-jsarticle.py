@@ -1103,20 +1103,30 @@ def check_article_headings(root, tool):
         return {c.get("c"): (float(c.get("x")), float(c.get("y")))
                 for c in ET.fromstring(xml).iter("char") if c.get("c") in "TASXYZ"}
 
-    for engine, size, column, author in (
-            ("pdflatex", 10, False, "Writer"), ("pdflatex", 12, False, "Writer"),
-            ("pdflatex", 11, True, ""), ("pdflatex", 12, True, "Writer"),
-            ("xelatex", 10, True, "Writer")):
+    for engine, size, column, author, space, abstract in (
+            ("pdflatex", 10, False, "Writer", 0, True),
+            ("pdflatex", 12, False, "Writer", 0, True),
+            ("pdflatex", 11, True, "", 0, True),
+            ("pdflatex", 12, True, "Writer", 0, True),
+            ("xelatex", 10, True, "Writer", 0, True),
+            ("pdflatex", 11, False, "Writer", -16, True),
+            ("pdflatex", 12, False, "Writer", 8, False)):
         if not shutil.which(engine):
             continue
         opts = ",twocolumn" if column else ""
         fonts = r"\usepackage{fontspec}" if engine == "xelatex" else ""
+        # A vspace ends in zero glue. The following list or heading
+        # starts with its full space even when the inserted gap is negative.
+        tex_gap = rf"\vspace{{{space}bp}}" if space else ""
+        yu_gap = rf"\vskip({space}.0)" if space else ""
+        tex_summary = r"\begin{abstract}Summary.\end{abstract}" if abstract else ""
+        yu_summary = rf"\abstract(column={str(column).lower()}):" + "\n    Summary." if abstract else ""
         tex = rf"""\documentclass[{size}pt{opts}]{{article}}
 {fonts}
 \title{{Title}}\author{{{author}}}\date{{}}
 \begin{{document}}
-\maketitle
-\begin{{abstract}}Summary.\end{{abstract}}
+\maketitle{tex_gap}
+{tex_summary}
 \section{{Xray}}First.
 \subsection{{Yard}}Next.
 \subsubsection{{Zero}}Last.
@@ -1130,8 +1140,9 @@ def check_article_headings(root, tool):
 
 {by}
 
-\abstract(column={str(column).lower()}):
-    Summary.
+{yu_gap}
+
+{yu_summary}
 
 # Xray
 
@@ -1154,9 +1165,9 @@ Last.
         ref = initials("original")
         for name in ("native", "export"):
             actual = initials(name)
-            if (len(ref) != 6 or actual.keys() != ref.keys()
+            if (len(ref) != (6 if abstract else 4) or actual.keys() != ref.keys()
                     or any(abs(x - y) > .05 for k in ref for x, y in zip(ref[k], actual[k]))):
-                raise ValueError((engine, size, column, name, ref, actual))
+                raise ValueError((engine, size, column, space, name, ref, actual))
 
 
 def check_article_wrapping(root, tool):
