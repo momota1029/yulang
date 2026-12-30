@@ -4,10 +4,10 @@ mkdir "${1:?new directory}"
 d=$(realpath "$1")
 mkdir "$d/combined"
 git archive 2b7cab3a4b | tar -xf - -C "$d/combined"
-git diff --binary a00e862457^ a00e862457 -- crates/yu-core | git -C "$d/combined" apply --no-index
-git diff --binary bc8f87a67c^ bc8f87a67c -- crates/yu-core | git -C "$d/combined" apply --no-index
-git diff --binary f32afa6347^ f32afa6347 -- crates/yu-core lib/std/physics.yu | git -C "$d/combined" apply --no-index
-git diff --binary ae3307c889^ ae3307c889 -- crates/yu-core | git -C "$d/combined" apply --no-index
-git diff --binary a483cdc0e9^ a483cdc0e9 -- crates/yu-core | git -C "$d/combined" apply --no-index
-git diff --binary 6a72f9368c^ 6a72f9368c -- crates/yu-core | git -C "$d/combined" apply --no-index
-git diff --binary d9ba54722c^ d9ba54722c -- crates/yu-core | git -C "$d/combined" apply --no-index
+git diff --binary 6e82759302^ 6e82759302 -- crates/yu-core | git -C "$d/combined" apply --no-index
+git diff --binary 8635ff87e7^ 8635ff87e7 -- crates/yu-core | git -C "$d/combined" apply --no-index
+git diff --binary c6d6f4f528^ c6d6f4f528 -- crates/yu-core lib/std/physics.yu | git -C "$d/combined" apply --no-index
+git diff --binary 29a658af12^ 29a658af12 -- crates/yu-core | git -C "$d/combined" apply --no-index
+git diff --binary afa39b316c^ afa39b316c -- crates/yu-core | git -C "$d/combined" apply --no-index
+git diff --binary 31ea65cb29^ 31ea65cb29 -- crates/yu-core | git -C "$d/combined" apply --no-index
+git diff --binary ab10e9c738^ ab10e9c738 -- crates/yu-core | git -C "$d/combined" apply --no-index
