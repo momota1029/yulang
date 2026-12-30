@@ -220,3 +220,79 @@ my tree = branch t2
 say: (0..<80).fold 0 \s x -> s+go tree x"#;
     check(source, "808960\n", 0);
 }
+
+#[test]
+fn local_nonresuming_handlers_keep_the_two_exits_and_their_depth() {
+    let source = r#"act stop:
+    our failed: int -> never
+my half x = if std::int::mod x 3 == 0: stop::failed x else: std::int::div x 2
+my safe(x: [stop] _) = catch x:
+    stop::failed v, _ -> 0-v
+    v -> v
+my f n = (0..<n).fold 0 \s i -> s+safe(half i)
+say: f 999"#;
+    let expected: i64 = (0..999).map(|x| if x % 3 == 0 { -x } else { x / 2 }).sum();
+    check(source, &format!("{expected}\n"), 999);
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(source.into(), None)
+        .unwrap();
+    for depth in 0..9 {
+        assert_eq!(p.run(depth), p.observe(depth).map(|r| r.0));
+    }
+}
+
+#[test]
+fn local_exits_still_evaluate_payloads_and_skip_unselected_operations() {
+    let source = r#"act bad:
+    our oops: int -> never
+my half x = if x < 0: bad::oops (std::int::div 1 0) else: std::int::div x 2
+my safe(x: [bad] _) = catch x:
+    bad::oops v,_ -> 8
+    v -> v
+say: (0..<191).fold 0: \s i -> s+safe(half i)"#;
+    let lib = Prelude::standard().unwrap();
+    let run = |s: String| {
+        let p = lib.compile_cps_program_at(s.into(), None).unwrap();
+        let result = p.run(1024);
+        assert_eq!(result, p.observe(1024).map(|r| r.0));
+        result
+    };
+    assert_eq!(run(source.into()).unwrap(), b"9025\n");
+    assert_eq!(
+        run(source.replace("x < 0", "x > 165")).unwrap_err(),
+        RuntimeError::Abort("division by zero".into())
+    );
+}
+
+#[test]
+fn requests_can_escape_a_different_inner_handler_and_can_resume_twice() {
+    check(
+        r#"act stop:
+    our out: int -> never
+act bad:
+    our oops: int -> never
+my g i = if i == 119: stop::out i else if i < 100: bad::oops i else: i
+my trap(x: [bad] _) = catch x:
+    bad::oops v,_ -> 0-v
+    v -> v
+my body n = (0..<n).fold 0: \s i -> s + trap(g i)
+my outside(x: [stop] _) = catch x:
+    stop::out v,_ -> 3*v
+    v -> v
+say: outside (body 300)"#,
+        "357\n",
+        0,
+    );
+    check(
+        r#"act alarm:
+    our problem: int -> int
+my calc n = if n < 100: alarm::problem (n+2) else: n
+my recover(x: [alarm] _) = catch x:
+    alarm::problem v,k -> k (2*v) + k (v-1)
+    n -> n
+say: (0..<250).fold 0: \s i -> s + recover(calc i)"#,
+        "41525\n",
+        0,
+    );
+}

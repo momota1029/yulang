@@ -59,6 +59,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
         // A wrapper over a closed tail loop may itself be numeric.
         if (!f.numeric
+            || (!MAP && matches!(self.p.code[f.pc], Instr::Closure(..) | Instr::Jump(_)))
             || (matches!(f.entry, Entry::Code)
                 && matches!(self.p.code[f.pc], Instr::Call { args, .. }
                     if (!MAP && args.count >= 2)

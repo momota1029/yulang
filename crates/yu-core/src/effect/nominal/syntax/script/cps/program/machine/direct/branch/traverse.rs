@@ -4,6 +4,7 @@
 use super::*;
 use batch::Source;
 
+mod caught;
 mod fixed;
 
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
@@ -235,7 +236,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
         if !MAP
             && let Word::Int(seed) = acc
-            && let Some((done, _len)) = self.fixed_tree(id, up, sequence, seed)
+            && let Some((done, _len)) = self
+                .fixed_tree(id, up, sequence, seed)
+                .or_else(|| self.local_exits(id, sequence, seed))
         {
             #[cfg(test)]
             {
