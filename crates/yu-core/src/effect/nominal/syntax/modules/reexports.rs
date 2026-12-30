@@ -480,9 +480,11 @@ impl Link {
     }
 
     fn wide_declaration(&self, i: usize) -> bool {
+        // A binding keeps its keyword in the header, every other
+        // declaration on the item itself.
         let item = &self.items[i];
         let head = match item.kind() {
-            K::BindingStatement | K::ActDeclaration | K::ErrorDeclaration => item.first_child(),
+            K::BindingStatement => item.first_child(),
             _ => None,
         };
         visibility(head.as_ref().unwrap_or(item)) == Some(true)
