@@ -64,4 +64,21 @@ theorem leave (keep : Nat → Bool) (s a b c d : Nat)
     rw [Nat.add_assoc, ← Nat.mul_add, right i lt]
   rw [l, m, r, List.append_nil, List.reverse_append]
 
+/-- An inverse sequence may pay back an entire matching prefix. Each
+step includes the grant as well as the signed activation. -/
+theorem repay {β : Type} (pass : α → β → α) (back : β → β)
+    (cancel : ∀ v e, pass (pass v e) (back e) = v) (x : α) (edges : List β) :
+    (edges.reverse.map back).foldl pass (edges.foldl pass x) = x := by
+  induction edges generalizing x with
+  | nil => rfl
+  | cons e es ih =>
+    simp only [List.reverse_cons, List.map_append, List.map_cons, List.map_nil,
+      List.foldl_append, List.foldl_cons, List.foldl_nil, ih, cancel]
+
+/-- Inverting a signed run reverses the order in which offsets are read. -/
+theorem reverse_offset (s d n i : Nat) (h : i ≤ n) :
+    s + d*n - d*i = s + d*(n-i) ∧ s + d*(n-i) + d*i = s + d*n := by
+  have eq : d*(n-i) + d*i = d*n := by rw [← Nat.mul_add, Nat.sub_add_cancel h]
+  omega
+
 end Yulang.CallbackRuns
