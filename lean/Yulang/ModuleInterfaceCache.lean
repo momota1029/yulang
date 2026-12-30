@@ -441,6 +441,109 @@ theorem edit {Programs : Type} (check : Input → Result)
     cases h
     rfl
 
+namespace Bundled
+
+/-!
+Only the context key and the independent recursive components survive.
+`Programs` includes their closed solutions, pending dependencies and plans.
+`Input` includes the current client's functions, initializers and body.
+Unlike `CheckedPrefix.edit`, the cache never needs the old client or the
+result of its check. Both declaration checking and finishing can fail.
+-/
+variable {Key Programs Failure : Type}
+
+structure Pass (Input Key Programs Result Failure Answer : Type) where
+  context : Input → Key
+  accept : Key → Input → Bool
+  check : Input → Except Failure Result
+  project : Input → Result → Option Programs
+  resume : Programs → Input → Except Failure Result
+  finish : Input → Result → Except Failure Answer
+
+variable (p : Pass Input Key Programs Result Failure Answer)
+
+/-- Separate obligations on the implementation. Matching keys must cover
+all inputs to the library solve. Projection may decline to save a group.
+Resuming checks the current client's declarations in the ordinary order. -/
+structure Sound (library : Key → Programs) : Prop where
+  context : ∀ k i, p.accept k i → library k = library (p.context i)
+  project : ∀ i r s, p.check i = .ok r → p.project i r = some s →
+    s = library (p.context i)
+  resume : ∀ k i, p.accept k i → p.resume (library (p.context i)) i = p.check i
+
+abbrev Cache (Key Programs : Type) := Option (Entry Key Programs)
+
+def headers (cache : Cache Key Programs) (i : Input) : Except Failure Result :=
+  match cache with
+  | some old => if p.accept old.input i then p.resume old.output i else p.check i
+  | none => p.check i
+
+def inspect (cache : Cache Key Programs) (i : Input) :
+    Except Failure Answer × Cache Key Programs :=
+  match headers p cache i with
+  | .error e => (.error e, cache)
+  | .ok r =>
+    match p.finish i r with
+    | .error e => (.error e, cache)
+    | .ok a =>
+      match p.project i r with
+      | none => (.ok a, cache)
+      | some s => (.ok a, some ⟨p.context i, s⟩)
+
+variable {library : Key → Programs}
+
+theorem step (sound : Sound p library) (cache : Cache Key Programs)
+    (valid : Valid library cache) (i : Input) :
+    let next := inspect p cache i
+    next.1 = (p.check i).bind (p.finish i) ∧ Valid library next.2 ∧
+      ∀ e, next.1 = .error e → next.2 = cache := by
+  have same : headers p cache i = p.check i := by
+    unfold headers
+    cases cache with
+    | none => rfl
+    | some old =>
+      simp only
+      split
+      · rename_i hit
+        rw [valid old rfl, sound.context _ _ hit, sound.resume _ _ hit]
+      · rfl
+  simp only [inspect, same]
+  cases h : p.check i with
+  | error => exact ⟨rfl, valid, fun _ _ => rfl⟩
+  | ok r =>
+    simp only [Except.bind]
+    cases p.finish i r with
+    | error => exact ⟨rfl, valid, fun _ _ => rfl⟩
+    | ok a =>
+      cases saved : p.project i r with
+      | none => exact ⟨rfl, valid, fun _ _ => rfl⟩
+      | some s =>
+        refine ⟨rfl, ?_, by simp⟩
+        intro entry eq
+        cases eq
+        exact sound.project _ _ _ h saved
+
+/-- Each request is a separate check, including those following an error. -/
+def run : List Input → Cache Key Programs → List (Except Failure Answer) × Cache Key Programs
+  | [], cache => ([], cache)
+  | i :: rest, cache =>
+    let next := inspect p cache i
+    let later := run rest next.2
+    (next.1 :: later.1, later.2)
+
+theorem run_exact (sound : Sound p library) (inputs : List Input)
+    (cache : Cache Key Programs) (valid : Valid library cache) :
+    (run p inputs cache).1 = inputs.map (fun i => (p.check i).bind (p.finish i)) ∧
+    Valid library (run p inputs cache).2 := by
+  induction inputs generalizing cache with
+  | nil => exact ⟨rfl, valid⟩
+  | cons i rest ih =>
+    have first := step p sound cache valid i
+    have later := ih _ first.2.1
+    simp only [run, List.map_cons, first.1, later.1, later.2, and_self]
+
+end Bundled
+
 end CheckedPrefix
 
 /-!
