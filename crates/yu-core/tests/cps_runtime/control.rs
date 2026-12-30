@@ -1,6 +1,54 @@
 //! §3c. Control labels identify a particular active delimiter.
 //! A recursive case, by contrast, takes a new argument at each call.
 use super::*;
+#[test]
+fn linear_quotients_and_remainders_transfer_without_saving_the_generator() {
+    let t = check(
+        r#"act feed:
+    our give: int -> ()
+my items n =
+    for i in 0..<n: feed::give (i*3-5)
+my fold(x: [feed] _, s: int) = catch x:
+    feed::give v, k -> fold(k (), std::int::mod (s+v*v) 100003)
+    _ -> s
+say: fold (items 1024) 0"#,
+        &format!(
+            "{}\n",
+            (0i64..1024).fold(0, |s, i| (s + (i * 3 - 5).pow(2)) % 100003)
+        ),
+    );
+    assert_eq!((t.in_place, t.captures), (1024, 0));
+    let t = check(
+        r#"act get:
+    our next: () -> int
+my step(action: [get] _) n = catch action:
+    get::next(), k -> step(k (std::int::div n 3), std::int::mod (n-9) 13)
+    v -> (v,n)
+my collect () = (get::next(),get::next(),get::next())
+say: step (collect ()) (-10)"#,
+        "((-3, -2, 0), -11)\n",
+    );
+    assert_eq!((t.in_place, t.captures), (3, 0));
+}
+
+#[test]
+fn failed_integer_primitive_retries_the_real_arm_after_previous_responses() {
+    let source = r#"act feed:
+    our give: int -> ()
+my items n =
+    for i in 0..<n: feed::give i
+my fold(x: [feed] _, s: int) = catch x:
+    feed::give v, k -> fold(k (), std::int::mod (s+v) (8-v))
+    _ -> s
+say: fold (items 12) 0"#;
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(source.into(), None)
+        .unwrap();
+    let error = RuntimeError::Abort("division by zero".into());
+    assert_eq!(p.run(1024).unwrap_err(), error);
+    assert_eq!(p.observe(1024).unwrap_err(), error);
+}
 
 #[test]
 fn non_label_sigils_start_case_and_catch_subjects() {

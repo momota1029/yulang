@@ -20,6 +20,7 @@ pub(super) enum Eval {
     Binary(Arithmetic, Input, Input),
     List(Vec<Input>),
     Tuple(Vec<Input>),
+    Integer(real::IntegerDivision, Input, Input),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -168,7 +169,9 @@ fn compile(p: &Program, owner: usize, action: usize, pc: usize, grant: usize) ->
     let retained = reply == Input::Saved
         || args.contains(&Input::Saved)
         || b.operations.iter().any(|op| match op {
-            Eval::Binary(_, x, y) => *x == Input::Saved || *y == Input::Saved,
+            Eval::Binary(_, x, y) | Eval::Integer(_, x, y) => {
+                *x == Input::Saved || *y == Input::Saved
+            }
             Eval::List(xs) | Eval::Tuple(xs) => xs.contains(&Input::Saved),
         });
     Some(Transfer {
@@ -260,6 +263,16 @@ impl Builder<'_> {
                     };
                     let i = self.operations.len();
                     self.operations.push(op);
+                    (dst, Symbol::Value(Input::Temporary(i)))
+                }
+                Instr::Primitive(dst, Builtin::Native(op), args, _) => {
+                    let op = real::IntegerDivision::primitive(op)?;
+                    let &[x, y] = args.slice(self.p) else {
+                        return None;
+                    };
+                    let i = self.operations.len();
+                    self.operations
+                        .push(Eval::Integer(op, read(x)?.value()?, read(y)?.value()?));
                     (dst, Symbol::Value(Input::Temporary(i)))
                 }
                 Instr::Binary(dst, op, x, y) => {
