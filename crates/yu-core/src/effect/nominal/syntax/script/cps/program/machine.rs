@@ -22,6 +22,7 @@ mod numbers;
 mod numeric;
 mod ordered;
 mod products;
+mod rebuild;
 mod reduce;
 mod reply;
 mod results;

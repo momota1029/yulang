@@ -375,6 +375,25 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             self.write(dest, answer);
             return Ok(());
         }
+        // Try a pure recursive constructor path only after application
+        // is complete. A failed read must leave the argument window intact.
+        if !TRACE
+            && !self.debugging
+            && count == 2
+            && mode.edge == Edge::Ordinary
+            && matches!(fun.entry, Entry::Code)
+            && matches!(self.p.code[fun.pc], Instr::Case(..))
+            && self.calls.last().is_none_or(|r| r.root != SCALAR)
+            && let Some(value) = self.rebuild(id, mode, &self.regs[start + 1..])
+        {
+            #[cfg(test)]
+            {
+                self.report.rebuilt += 1;
+            }
+            let answer = self.unwind(value, self.boundaries - boundary)?;
+            self.write(dest, answer);
+            return Ok(());
+        }
         // The same entry handles a direct call and the final argument
         // of a partial application. Keep debugger stops and observations
         // on the ordinary instruction stream.
