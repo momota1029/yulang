@@ -1,6 +1,8 @@
 //! Structural value flow and latent effect rows share one SCC solver.
 use super::*;
 
+#[path = "products/companions.rs"]
+mod companions;
 #[path = "products/positions.rs"]
 mod positions;
 

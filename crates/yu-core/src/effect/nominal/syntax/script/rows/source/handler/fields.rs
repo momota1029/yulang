@@ -157,11 +157,53 @@ pub(super) fn resolve(
             #[cfg(test)]
             inputs::record(g, solved, source, row);
             g.connect_record_read(solved, source, row);
-        } else {
+        } else if !methods(d, g, solved, source, row)? {
             later.push((source, row));
         }
     }
     *reads = later;
+    Some(true)
+}
+
+// CompanionInputs.exact_iff. A delayed field read has an empty
+// immediate row. Applying the receiver must be pure. The result keeps
+// its full type, including effects of any following applications.
+fn methods(d: &Driver<'_>, g: &mut Graph, solved: &Graph, source: Id, row: Id) -> Option<bool> {
+    let reference = solved.is_reference(source);
+    let interface = d
+        .interfaces
+        .as_ref()
+        .and_then(|all| solved.companion(source, all));
+    if !reference && interface.is_none() {
+        return Some(false);
+    }
+    let sites = g.field_reads[&row].clone();
+    for key in sites.keys() {
+        let Field::Name(name) = key else { return None };
+        let result = *g.products[&row].get(key)?;
+        if reference && let Some((_, method)) = g.reference_method(source, name) {
+            // One syntax site can also be used with a record. Leave the
+            // selection for lowering to this particular application.
+            g.flow(method, result);
+            continue;
+        }
+        let scheme = interface
+            .and_then(|entry| entry.methods.get(name))
+            .and_then(Option::as_deref);
+        let pure = scheme.filter(|s| {
+            matches!(&s.ty, Ty::Arrow(_, row, _) if row.result.is_empty() && row.families.is_empty())
+        });
+        #[cfg(test)]
+        inputs::companion(scheme, pure.is_some());
+        let Some(scheme) = pure else {
+            // The receiver is known and cannot meet this field demand.
+            g.flow(source, row);
+            break;
+        };
+        let method = scheme.instantiate(g);
+        let now = g.row();
+        g.apply_method(method, source, result, now);
+    }
     Some(true)
 }
 

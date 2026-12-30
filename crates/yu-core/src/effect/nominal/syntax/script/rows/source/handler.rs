@@ -120,6 +120,22 @@ pub(super) fn method_rows(
     rows
 }
 
+impl Graph {
+    fn apply_method(&mut self, method: Id, value: Id, result: Id, now: Id) {
+        let output = self.call(method, value, None, now);
+        self.select_method(result, output);
+        self.flow(output, result);
+    }
+
+    fn reference_method(&mut self, receiver: Id, name: &str) -> Option<(MethodPlan, Id)> {
+        Some(match name {
+            "get" => (MethodPlan::ReadReference, self.reference_get(receiver)),
+            "run" | "update" => (MethodPlan::RunReference, self.reference_update(receiver)),
+            _ => return None,
+        })
+    }
+}
+
 impl Dot {
     fn apply_fold(&self, g: &mut Graph) {
         g.fold_method(self.value, self.result);
@@ -130,9 +146,7 @@ impl Dot {
     }
 
     fn apply_method(&self, g: &mut Graph, method: Id) {
-        let output = g.call(method, self.value, None, self.now);
-        g.select_method(self.result, output);
-        g.flow(output, self.result);
+        g.apply_method(method, self.value, self.result, self.now);
         g.include(self.action, self.now);
     }
 
@@ -1788,14 +1802,9 @@ pub(super) fn solve_body(
             };
             let write = g.field_writes.contains(&dot.result);
             if !write
-                && matches!(name.as_str(), "get" | "run" | "update")
                 && solved.is_reference(dot.value)
+                && let Some((plan, method)) = g.reference_method(dot.value, name)
             {
-                let (plan, method) = if name == "get" {
-                    (MethodPlan::ReadReference, g.reference_get(dot.value))
-                } else {
-                    (MethodPlan::RunReference, g.reference_update(dot.value))
-                };
                 // Even an uncalled body must lower as a reference
                 // operation, not a record projection. Publish only the
                 // selection of a solved graph, as for effect methods.
