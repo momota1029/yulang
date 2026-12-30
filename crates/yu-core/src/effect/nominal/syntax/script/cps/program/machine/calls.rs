@@ -315,11 +315,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     return self.send(dest, id as usize, v, self.boundaries - boundary);
                 }
                 V::Crossed(pair, _) => {
-                    let (edge, inner) = Rc::unwrap_or_clone(pair);
+                    let (run, inner) = Rc::unwrap_or_clone(pair);
                     for x in &mut self.regs[start + 1..] {
-                        *x = std::mem::replace(x, V::Unit).transported(edge.inverse());
+                        run.incoming(x);
                     }
-                    self.push(Mark::Cross(edge, 1, 1));
+                    self.push(Mark::Cross(run.first, run.len, run.stride));
                     f = inner;
                 }
                 V::Partial(part) => {
@@ -579,9 +579,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 Mark::Cross(edge, n, stride) => {
                     let take = count.min(n);
                     if value.mobile() {
-                        for i in 0..take {
-                            value = value.transported(edge.at(i * stride));
-                        }
+                        value = value.transported(value::GuardRun {
+                            first: edge,
+                            len: take,
+                            stride,
+                        });
                     }
                     if take < n {
                         self.push(Mark::Cross(edge.at(take * stride), n - take, stride));

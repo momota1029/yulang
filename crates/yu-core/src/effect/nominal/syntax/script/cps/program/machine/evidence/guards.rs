@@ -43,10 +43,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn restricted(&self, key: usize, nearest: usize) -> Option<usize> {
         let mut guards = Pending::default();
         let parent = self.p.parents[key];
-        for &mark in self.marks[nearest + 1..].iter().rev() {
+        let path = &self.marks[nearest + 1..];
+        for (i, &mark) in path.iter().enumerate().rev() {
             match mark {
                 Mark::Activate(first, n) => guards.activate(first, n),
                 Mark::Cross(t, n, stride) if !self.p.permissions[t.grant].allows(parent) => {
+                    // One covering activation immediately below a run
+                    // closes every guard before any handler can see it.
+                    // Still visit that activation for earlier guards.
+                    if i > 0
+                        && let Mark::Activate(start, count) = path[i - 1]
+                        && t.covered(n, stride, start, count)
+                    {
+                        continue;
+                    }
                     if !guards.cross(t.edge, n, stride) {
                         return self.scan(key, self.marks.len());
                     }
