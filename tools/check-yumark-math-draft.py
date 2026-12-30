@@ -37,8 +37,6 @@ HAND = r"""use std::mark::format::*
 use std::mark::typeset::*
 use std::mark::article::*
 
-my family = '$ℒ$
-my reals = '$ℝ$
 my support = '$op("supp")$
 my first = '$d_(op("KF"))$
 my indexed power = '$d^(\power;)_(∞)$
@@ -49,13 +47,13 @@ write_article manuscript::get()
 
 # Notation
 
-Set $\family;⊂\reals;$. Compare $\support;(x)$ and $\first;(x,y)$.
+Set $cal(L)⊂bb(R)$. Compare $\support;(x)$ and $\first;(x,y)$.
 
 $$indexed(p)(x,y)≤second(\first;)(x,y)$$
 
 An interval $[0,1)$ and another $(a,b]$.
 
-$$lr(brace.l x mid stack(x in [0,1),; x mapsto x slash 2) brace.r) quad (x in \reals;) wide lr("at "1)$$
+$$lr(brace.l x mid stack(x in [0,1),; x mapsto x slash 2) brace.r) quad (x in bb(R)) wide lr("at "1)$$
 """
 
 
@@ -81,9 +79,20 @@ def draft(root):
     section, = convert(None)["sections"]
     result = convert(section["start"])
     math = result["map"]["math"]
-    names = {"L", "R", "supp", "kf", "dinf", "haus"}
-    assert {d["name"] for d in math["definitions"]} == names
-    assert {u["name"] for f in math["formulas"] for u in f["uses"]} == names
+    # A one-letter alphabet is written at the call site. The source
+    # map keeps the exact declaration span instead of a generated name.
+    definitions = {"supp", "kf", "dinf", "haus"}
+    alphabets = {"L": (r"\renewcommand{\L}{\mathcal{L}}", "cal(L)"),
+                 "R": (r"\newcommand{\R}{\mathbb{R}}", "bb(R)")}
+    assert {d["name"] for d in math["definitions"]} == definitions
+    uses = [u for f in math["formulas"] for u in f["uses"]]
+    assert {u["name"] for u in uses} == definitions | alphabets.keys()
+    for u in uses:
+        if u["name"] in alphabets:
+            declaration, call = alphabets[u["name"]]
+            a, b = u["alphabet"]
+            assert TEX.encode()[a:b].decode() == declaration
+            assert result["source"].encode()[u["yu_start"]:u["yu_end"]].decode() == call
     assert len(math["formulas"]) == 7
     assert all("reason" not in f for f in math["formulas"])
     return result["source"]
@@ -103,7 +112,7 @@ def render(root, article):
     # paragraphs. The article writer above handles the section heading.
     header, body = article.split("\n...\n")
     definitions = [line for line in header.splitlines()
-                   if line.startswith("my ") and not line.startswith("my tex_literal(")]
+                   if line.startswith("my ")]
     html = "\n".join([
         "use std::mark::format::*", "use std::mark::html::*", "use std::mark::math::*",
         *definitions, "say: (html {tag:0,}).render manuscript::get()", "", "...",
