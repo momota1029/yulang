@@ -154,8 +154,15 @@ impl Engine {
                         grid.cols = Axis::Range(first);
                     }
                     let subscript = Subscript::resolve(bound, initial.len() as u8, read)?;
-                    let (first, xs, reverse) =
-                        align(v, field, &grid.cols, subscript, len, &mut budget)?;
+                    let (first, xs, reverse) = align(
+                        v,
+                        field,
+                        &grid.cols,
+                        subscript,
+                        len,
+                        &mut budget,
+                        &mut self.portable,
+                    )?;
                     if reverse {
                         backwards |= 1 << grid.columns.len();
                     }
@@ -319,10 +326,20 @@ fn align<'a>(
     mut subscript: Subscript,
     n: usize,
     budget: &mut usize,
+    scratch: &mut portable::Workspace,
 ) -> Option<(Word, Cow<'a, [i64]>, bool)> {
     let (source, len) = Source::from(column)?;
     // Source::word requires a proven in-bounds index. In particular
     // never use a signed-to-unsigned cast to subslice a packed row.
+    if n >= portable::WIDTH
+        && let (None, Axis::Range(lo), Subscript::Expression(expr)) =
+            (field, indices, &mut subscript)
+        && let Source::Words(xs) | Source::Bits(xs) | Source::Reals(xs) = &source
+    {
+        *budget = budget.checked_sub(n)?;
+        let (first, values) = expr.gather(scratch, *lo, n, xs)?;
+        return Some((source.word(first)?, Cow::Owned(values), false));
+    }
     let linear = subscript.linear();
     let mut index = |i: usize| {
         let x = match indices {

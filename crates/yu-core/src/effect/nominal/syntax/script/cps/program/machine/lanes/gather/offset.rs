@@ -4,6 +4,7 @@ use super::super::Arithmetic;
 use super::super::real::{IntegerDivision, Op, Plan, SLOTS};
 use super::{V, inputs, traversal};
 use smallvec::SmallVec;
+mod blocks;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Offset {

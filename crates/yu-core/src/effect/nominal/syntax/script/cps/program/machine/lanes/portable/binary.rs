@@ -2,7 +2,7 @@
 //! contain wrapped values only until its overflow flag is inspected.
 use super::*;
 
-pub(super) fn binary(
+pub(in super::super) fn binary(
     a: &Column,
     b: &Column,
     dest: &mut [i64],
