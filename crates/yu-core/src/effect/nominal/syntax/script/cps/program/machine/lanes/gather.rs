@@ -153,7 +153,7 @@ impl Engine {
                     {
                         grid.cols = Axis::Range(first);
                     }
-                    let subscript = Subscript::resolve(bound, initial.len() as u8, index)?;
+                    let subscript = Subscript::resolve(bound, initial.len() as u8, read)?;
                     let (first, xs, reverse) =
                         align(v, field, &grid.cols, subscript, len, &mut budget)?;
                     if reverse {

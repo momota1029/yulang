@@ -136,6 +136,9 @@ impl Builder<'_> {
                 tuple: out.tuple,
             }));
         };
+        if self.stack.is_empty() && self.traversal.is_some() {
+            self.end_reduction(&mut out)?;
+        }
         self.locals.truncate(self.base);
         let value = if out.tuple {
             let fields: SmallVec<[Name; 4]> =

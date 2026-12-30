@@ -89,25 +89,40 @@ impl Subscript {
     pub(super) fn resolve(
         bound: &traversal::Bound<'_>,
         item: u8,
-        index: Option<u8>,
+        read: Option<inputs::Read>,
     ) -> Option<Self> {
-        if let Some(offset) = Offset::resolve(bound, item, index) {
+        let index = read.map(|r| r.index);
+        let turn = read.and_then(|r| r.turn);
+        if turn.is_none()
+            && let Some(offset) = Offset::resolve(bound, item, index)
+        {
             return Some(Self::Linear(offset));
         }
-        Self::expression(bound, item, index?)
+        Self::expression(bound, item, index?, turn)
     }
 
     // Slice the data flow backwards from this read. Only fresh
     // integer results can satisfy a dependency. Copies at joins,
     // accumulators and results of other reads remain unresolved.
-    fn expression(bound: &traversal::Bound<'_>, item: u8, index: u8) -> Option<Self> {
+    fn expression(
+        bound: &traversal::Bound<'_>,
+        item: u8,
+        index: u8,
+        turn: Option<(u8, u8)>,
+    ) -> Option<Self> {
         let mut slots = [0; SLOTS];
         let mut steps = SmallVec::new();
         let mut needed = 1_u64 << index;
         for &op in bound.plan.code.ops.iter().rev() {
             match op {
                 Op::Integer(d, n) if needed & (1 << d) != 0 => {
-                    slots[d as usize] = n;
+                    slots[d as usize] = if let Some((k, delta)) = turn
+                        && d == k
+                    {
+                        n.checked_add(i64::from(delta))?
+                    } else {
+                        n
+                    };
                     needed &= !(1 << d);
                 }
                 Op::Binary(d, Arithmetic::Add | Arithmetic::Sub | Arithmetic::Mul, x, y)

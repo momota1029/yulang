@@ -5,6 +5,7 @@ use value::V;
 mod callbacks;
 pub(in super::super) mod loops;
 mod returns;
+mod short;
 pub(in super::super) mod traversal;
 use returns::Exit;
 
@@ -79,6 +80,7 @@ enum Name {
     Singleton(u8),
     Extended(u8),
     Borrowed(u8),
+    Span(i32, u8),
     Width,
     Empty,
 }
@@ -196,6 +198,16 @@ impl<'a> Builder<'a> {
             let (dst, name) = match op {
                 Instr::Jump(to) if to > pc => {
                     pc = to;
+                    continue;
+                }
+                Instr::Range(dst, Src::Small(lo), Src::Small(hi), inclusive)
+                    if self.traversal.is_some() =>
+                {
+                    let width = i64::from(hi) - i64::from(lo) + i64::from(inclusive);
+                    (dst, Name::Span(lo, u8::try_from(width).ok()?))
+                }
+                Instr::Reduce(fun, dst) if self.traversal.is_some() => {
+                    pc = self.begin_reduction(pc, fun, dst)?;
                     continue;
                 }
                 Instr::Copy(dst, x) => (dst, self.read(x)?),
