@@ -27,6 +27,13 @@ pub(super) struct Workspace {
     scans: Vec<scans::Step>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct RowEnd {
+    pub seed: i64,
+    pub op: Arithmetic,
+    pub reverse: bool,
+}
+
 impl Workspace {
     pub(super) fn run(
         &mut self,
@@ -49,6 +56,20 @@ impl Workspace {
         if let Some(result) = packed::run(code, grid, env, acc, out) {
             return Some(result);
         }
+        self.blocks(code, grid, env, acc, out, None)
+    }
+
+    // A separate reduction restarts at its own seed for each complete
+    // inner traversal. Never reassociate floating point operations.
+    pub(super) fn blocks(
+        &mut self,
+        code: &Kernel,
+        grid: &Grid,
+        env: &[i64; real::SLOTS],
+        mut acc: State,
+        out: &mut Vec<i64>,
+        finish: Option<RowEnd>,
+    ) -> Option<State> {
         self.state.clear();
         self.work.clear();
         self.inputs.clear();
@@ -106,10 +127,49 @@ impl Workspace {
         let kind = code.result();
         let choice = choice::Choice::prepare(code, &self.state);
         let mut scalars = [0; 256];
+        let mut inner = finish.map_or(0, |f| f.seed);
         for i in (0..size).step_by(block) {
             let len = (size - i).min(block);
             for &(dst, expr) in &self.work {
                 compute(&mut self.columns, code, grid, dst, expr, i, len)?;
+            }
+            if let Some(end) = finish {
+                if carried != 1 {
+                    return None;
+                }
+                let mut lo = 0;
+                while lo < len {
+                    let left = grid.width - (i + lo) % grid.width;
+                    let hi = (lo + left).min(len);
+                    if let [(d, Expr::Binary(op, x, y))] = self.state[..]
+                        && d == output
+                        && (x == 0) != (y == 0)
+                    {
+                        let values = &self.columns[x.max(y) as usize][lo..hi];
+                        inner = reduce(kind, op, y == 0, inner, values)?;
+                    } else {
+                        for j in lo..hi {
+                            scalars[0] = inner;
+                            for &id in &self.inputs {
+                                scalars[id as usize] = self.columns[id as usize][j];
+                            }
+                            for &(d, expr) in &self.state {
+                                scalars[d as usize] = expr.step(code, &scalars)?;
+                            }
+                            inner = scalars[output as usize];
+                        }
+                    }
+                    if hi - lo == left {
+                        acc[0] = if end.reverse {
+                            apply(kind, end.op, inner, acc[0])?
+                        } else {
+                            apply(kind, end.op, acc[0], inner)?
+                        };
+                        inner = end.seed;
+                    }
+                    lo = hi;
+                }
+                continue;
             }
             if carried == 0 {
                 let data = &self.columns[output as usize][..len];

@@ -725,6 +725,7 @@ impl Prelude {
         let sites = &surface.sites;
         (sites.infixes.active()
             || !sites.embeds.is_empty()
+            || !sites.programs.is_empty()
             || root.children().any(super::modules::needs_link))
         .then(|| {
             super::modules::Link::collect(

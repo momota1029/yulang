@@ -3,7 +3,7 @@
 use super::*;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
-    pub(super) fn primitive(&self, op: Builtin, args: Args) -> Run<V> {
+    pub(super) fn primitive(&mut self, op: Builtin, args: Args) -> Run<V> {
         // RegisterLoops.division, miss. Preserve both operands for the
         // original zero diagnostic or an overflowing signed quotient.
         if let Builtin::Native(native) = op
@@ -15,16 +15,41 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         {
             return Ok(V::Small(result));
         }
-        self.primitive_inputs(args, |values| op.run(self.p, values))
+        if let Builtin::Native(primitive::Op::Slice) = op
+            && let &[s, x, y] = args.slice(self.p)
+            && let Some(direct::Word::Int(lo)) = self.number_operand(x)
+            && let Some(direct::Word::Int(hi)) = self.number_operand(y)
+        {
+            return self.read(s)?.slice(&mut self.text_state.positions, lo, hi);
+        }
+        if let Builtin::Native(primitive::Op::SliceRange) = op
+            && let &[s, x] = args.slice(self.p)
+        {
+            return self
+                .read(s)?
+                .index(&self.read(x)?, &mut self.text_state.positions);
+        }
+        let p = self.p;
+        self.primitive_inputs(args, |values, state| op.run(p, values, state))
     }
 
     #[inline]
-    pub(super) fn primitive_inputs(&self, args: Args, run: impl FnOnce(&[V]) -> Run<V>) -> Run<V> {
+    pub(super) fn primitive_inputs(
+        &mut self,
+        args: Args,
+        run: impl FnOnce(&[V], &mut primitive::TextState) -> Run<V>,
+    ) -> Run<V> {
         match *args.slice(self.p) {
-            [Src::Local(i)] => run(std::slice::from_ref(&self.regs[self.base + i as usize])),
-            [x] => run(&[self.read(x)?]),
-            [x, y] => run(&[self.read(x)?, self.read(y)?]),
-            [x, y, z] => run(&[self.read(x)?, self.read(y)?, self.read(z)?]),
+            [Src::Local(i)] => run(
+                std::slice::from_ref(&self.regs[self.base + i as usize]),
+                &mut self.text_state,
+            ),
+            [x] => run(&[self.read(x)?], &mut self.text_state),
+            [x, y] => run(&[self.read(x)?, self.read(y)?], &mut self.text_state),
+            [x, y, z] => run(
+                &[self.read(x)?, self.read(y)?, self.read(z)?],
+                &mut self.text_state,
+            ),
             _ => Err(Invalid),
         }
     }
@@ -333,7 +358,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             if TRACE {
                 self.report.calls += 1
             }
-            let answer = op.run(self.p, &self.regs[start + 1..])?;
+            let answer = op.run(self.p, &self.regs[start + 1..], &mut self.text_state)?;
             let answer = self.unwind(answer, self.boundaries - boundary)?;
             self.write(dest, answer);
             return Ok(());

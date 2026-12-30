@@ -1956,10 +1956,10 @@ impl Driver<'_> {
             (rows::Expected::Name(to), arg)
                 if arg
                     .nominal()
-                    .or_else(|| arg.upper_tag().map(Base::name))
+                    .or_else(|| self.cast_source(&arg).map(Base::name))
                     .is_some_and(|from| from != to.as_ref() && self.has_cast(from, to, site)) =>
             {
-                self.convert_named(arg.represented(), to, component, site)
+                self.convert_named(arg, to, component, site)
             }
             (rows::Expected::Product(parts), Data::Tuple(xs)) => {
                 let xs = xs

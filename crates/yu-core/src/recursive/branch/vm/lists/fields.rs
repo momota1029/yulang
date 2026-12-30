@@ -339,7 +339,7 @@ mod tests {
     fn reading_large_decimal_columns_keeps_both_text_windows_borrowed() {
         use super::super::super::{
             choices::Choices,
-            primitive::{Call, Memo, Op},
+            primitive::{Call, Memo, Op, TextState},
         };
         let metrics: Vec<_> = (-2048..=2048).collect();
         let args = List::arguments(&["--flow".into(), "✴".into()], &metrics).unwrap();
@@ -350,10 +350,16 @@ mod tests {
             result: 1,
         };
         let mut memo = Memo::default();
+        let mut state = TextState::default();
         let mut cells = [Slot::List(fields.clone()), Slot::scalar(Value::Bit(false))];
         for _ in 0..2 {
             assert!(matches!(
-                call.execute(&mut cells, &mut Choices::default(), Some(&mut memo)),
+                call.execute(
+                    &mut cells,
+                    &mut Choices::default(),
+                    Some(&mut memo),
+                    &mut state
+                ),
                 Some(Ok(()))
             ));
             let Slot::List(values) = &cells[1] else {

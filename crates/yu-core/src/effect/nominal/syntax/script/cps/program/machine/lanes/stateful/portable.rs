@@ -17,9 +17,9 @@ pub(super) fn run<const TRACE: bool>(
             let op = plan.code[pc];
             pc += 1;
             match op {
-                Op::Binary(dst, op, x, y) => {
+                Op::Binary(dst, kind, op, x, y) => {
                     let (a, b) = (bank[x as usize], bank[y as usize]);
-                    let Some(value) = super::super::portable::apply(Kind::Int, op, a, b) else {
+                    let Some(value) = super::super::portable::apply(kind, op, a, b) else {
                         return done;
                     };
                     bank[dst as usize] = value;

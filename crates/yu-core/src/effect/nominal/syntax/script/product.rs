@@ -169,15 +169,21 @@ impl Driver<'_> {
         self.standard_type_path(ty, ["text", "str", "str"], false)
     }
 
-    pub(super) fn reference_annotation(&self, ty: &Node) -> Option<(Option<String>, Base)> {
+    pub(super) fn reference_annotation(
+        &self,
+        ty: &Node,
+    ) -> Option<(Option<String>, Node, references::Center)> {
         self.reference_annotation_payload(ty, false)
     }
 
     // This mode is only used for the value part of a written call result.
     // Keep the original node: lexical resolution and the solved check use it.
-    pub(super) fn reference_result_annotation(&self, ty: &Node) -> Option<Base> {
+    pub(super) fn reference_result_annotation(
+        &self,
+        ty: &Node,
+    ) -> Option<(Node, references::Center)> {
         self.reference_annotation_payload(ty, true)
-            .map(|(_, base)| base)
+            .map(|(_, node, base)| (node, base))
     }
 
     // The local checker recognizes only a row hole and either an inferred
@@ -190,7 +196,12 @@ impl Driver<'_> {
         if open_argument(&value) == Some(None) {
             return Some(None);
         }
-        let group = one(&value, K::ParenthesizedTypeGroup).ok()?;
+        let bases = self.reference_tuple(&value)?;
+        Some(Some((value, bases)))
+    }
+
+    fn reference_tuple(&self, value: &Node) -> Option<Rc<[Base]>> {
+        let group = one(value, K::ParenthesizedTypeGroup).ok()?;
         if !comma(&group) || group.first_child().is_none() {
             return None;
         }
@@ -211,24 +222,60 @@ impl Driver<'_> {
                     .primitive_at(&component, &identifier_text(&component).ok()?)
             })
             .collect::<Option<Vec<_>>>()?;
-        Some(Some((value, bases.into())))
+        Some(bases.into())
     }
 
     fn reference_annotation_payload(
         &self,
         ty: &Node,
         after_result_row: bool,
-    ) -> Option<(Option<String>, Base)> {
+    ) -> Option<(Option<String>, Node, references::Center)> {
         let (row, value) = self.reference_annotation_arguments(ty, after_result_row)?;
         let key = open_argument(&row)?;
-        if !super::super::aliases::atomic(&value) || !has_tokens(&value, [K::Identifier]) {
+        let contents = self.reference_contents(&value, 0)?;
+        Some((key, value, contents))
+    }
+
+    pub(super) fn reference_contents(
+        &self,
+        value: &Node,
+        depth: usize,
+    ) -> Option<references::Center> {
+        use references::Center;
+        if depth > 128 {
+            return None;
+        }
+        let group = transparent_type_group(value, false);
+        let value = group.as_ref().unwrap_or(value);
+        let declared = self.types_at(value).aliases.plain_at(value);
+        let value = declared.as_ref().unwrap_or(value);
+        if self.is_list_annotation(value) {
+            let arg = self.annotation_list_argument(value).ok()?;
+            let item = lists::ungroup_element(one(&arg, K::TypeExpression).ok()?).ok()?;
+            let kind = match identifier(value).ok()?.as_str() {
+                "array" => arrays::Container::Array,
+                "list" | "std" => arrays::Container::List,
+                _ => return None,
+            };
+            return Some(Center::Sequence(
+                kind,
+                Rc::new(self.reference_contents(&item, depth + 1)?),
+            ));
+        }
+        if let Some(bases) = self.reference_tuple(value) {
+            return Some(Center::FlatTuple(bases));
+        }
+        if self.standard_str_annotation(value) {
+            return Some(Center::Scalar(Base::Str));
+        }
+        if !atomic(value) || !has_tokens(value, [K::Identifier]) {
             return None;
         }
         let center = self
-            .types_at(&value)
+            .types_at(value)
             .aliases
-            .primitive_at(&value, &identifier_text(&value).ok()?)?;
-        Some((key, center))
+            .primitive_at(value, &identifier_text(value).ok()?)?;
+        Some(Center::Scalar(center))
     }
 
     fn reference_annotation_arguments(
@@ -1076,12 +1123,12 @@ impl Driver<'_> {
                 arg = self.checked_collection(arg, &path, site)?;
             } else if parameter
                 && first.kind() == K::IdentifierPattern
-                && let Some((_, base)) = self.reference_annotation(&ty)
+                && let Some((_, _, base)) = self.reference_annotation(&ty)
                 && !matches!(arg, Data::Never(_))
             {
                 // A formal is a demand in the caller's arrow. Bundled
                 // functions need not have a local initializer graph.
-                arg = arg.check_reference(base, site)?;
+                arg = arg.check_reference_center(self, base, site, &ty)?;
             } else {
                 arg = self.expect_in(arg, &ty, site, parameter)?;
             }
@@ -1419,7 +1466,7 @@ impl Driver<'_> {
                 };
             }
         }
-        if let Some((_, base)) = self.reference_annotation(ty) {
+        if let Some((_, _, base)) = self.reference_annotation(ty) {
             return self.expect_reference(arg, ty, base, site);
         }
         if matches!(arg, Data::Record(Some(_), _) | Data::Variant(..))
@@ -1584,12 +1631,18 @@ impl Driver<'_> {
         self.expect_named(arg, NameSource::Named(ty), site)
     }
 
-    fn expect_reference(&self, arg: Data, ty: &Node, base: Base, site: &Node) -> Check<Data> {
+    fn expect_reference(
+        &mut self,
+        arg: Data,
+        ty: &Node,
+        base: references::Center,
+        site: &Node,
+    ) -> Check<Data> {
         // A nominal tag alone gives no evidence about the private run.
         if arg.reference_run().is_some() && !self.decisions.reference_checks.contains(ty) {
             return Err(unsupported(site));
         }
-        arg.check_reference(base, site)
+        arg.check_reference_center(self, base, site, ty)
     }
 
     pub(super) fn expect_group(
@@ -1703,7 +1756,7 @@ impl Driver<'_> {
         {
             return self.annotated_record(arg, &record, site, header);
         }
-        if let Some(base) = self.reference_result_annotation(ty) {
+        if let Some((_, base)) = self.reference_result_annotation(ty) {
             return self.expect_reference(arg, ty, base, site);
         }
         if let Some(closed) = self.attached.closed_structure(ty, self.link) {
@@ -1802,7 +1855,7 @@ impl Driver<'_> {
         // A scalar read from a column can still carry a concrete static
         // tag. Materialize it only for a nominal conversion.
         let arg = if matches!(target, AnnotationTarget::Structure(_)) && !self.casts.is_empty() {
-            arg.represented()
+            self.cast_operand(arg)
         } else {
             arg
         };
@@ -1851,7 +1904,7 @@ impl Driver<'_> {
                 self.unconverted(site, component);
                 return Ok(value);
             }
-            Named::Other(arg) => arg,
+            Named::Other(arg) => self.cast_operand(arg),
         };
         let from = self
             .cast_type(&arg, site)

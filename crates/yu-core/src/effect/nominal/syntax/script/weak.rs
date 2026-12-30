@@ -10,6 +10,9 @@ pub(super) struct Groups {
     paths: HashMap<(usize, Projection), usize>,
     positions: Vec<Position>,
     pub ties: Vec<(usize, usize)>,
+    // A private read has the type of the shared position, but a
+    // conversion applied to this occurrence needs the supplied tag.
+    cast_sources: HashMap<usize, Base>,
     // A replacement contributes an element, not another list. Wait
     // until invariant list transfers have revealed all fixed targets.
     pub replacements: Vec<(usize, usize)>,
@@ -120,13 +123,36 @@ impl Driver<'_> {
         }
     }
 
+    pub(super) fn cast_source(&self, value: &Data) -> Option<Base> {
+        match value {
+            Data::Inferred(Expr::Read(id), None) => self.weak.cast_sources.get(id).copied(),
+            _ => value.upper_tag(),
+        }
+    }
+
+    pub(super) fn cast_operand(&self, mut value: Data) -> Data {
+        if let Data::Inferred(Expr::Read(id), bound @ None) = &mut value {
+            *bound = self.weak.cast_sources.get(id).copied();
+        }
+        value.represented()
+    }
+
     fn weak_position(&mut self, key: usize, input: bool, value: Data) -> Data {
+        let source = if input && !self.casts.is_empty() {
+            self.cast_source(&value)
+        } else {
+            None
+        };
         match value {
             Data::Scalar(_, expr) | Data::Inferred(expr, _) => {
                 // A private occurrence must not widen the original binding
                 // of an argument that is also used outside this call.
                 self.weak.record(key, self.cells.len());
-                self.inferred(expr)
+                let occurrence = self.inferred(expr);
+                if let (Some(base), Data::Inferred(Expr::Read(id), _)) = (source, &occurrence) {
+                    self.weak.cast_sources.insert(*id, base);
+                }
+                occurrence
             }
             Data::Tuple(mut items) => {
                 let arity = items.len();

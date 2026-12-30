@@ -49,11 +49,23 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     // ListCell.retire. Both operands have already been evaluated.
     // Look up the *current* cell, not the source of either operand.
     // It and its reference must survive the impending register write.
-    fn list_target(&self, dst: u32) -> Option<usize> {
-        let &Instr::Store(r, Src::Local(result), path) = self.p.code.get(self.pc)? else {
-            return None;
+    fn list_target(&self, dst: u32) -> Option<(usize, Option<u32>)> {
+        let (r, path, cast) = match self.p.code.get(self.pc..)? {
+            [Instr::Store(r, Src::Local(out), path), ..] if *out == dst => (*r, *path, None),
+            [
+                Instr::Cast(to, Src::Take(i), ty),
+                Instr::Store(r, Src::Local(out), path),
+                ..,
+            ] if *i == dst
+                && to == out
+                && *to >= dst
+                && matches!(&self.p.conversions[*ty as usize], Shape::List(item) if matches!(item.as_ref(), Shape::Number(_))) =>
+            {
+                (*r, *path, Some(*ty))
+            }
+            _ => return None,
         };
-        if self.debugging || result != dst || !self.p.updates.get(path as usize)?.is_empty() {
+        if self.debugging || !self.p.updates.get(path as usize)?.is_empty() {
             return None;
         }
         match r {
@@ -63,23 +75,32 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             _ => return None,
         }
         let i = self.cell(r).ok()?;
-        (i < self.base + dst as usize && self.regs[i].is_list()).then_some(i)
+        (i < self.base + dst as usize && self.regs[i].is_list()).then_some((i, cast))
     }
 
     pub(super) fn append_lists(&mut self, dst: u32, left: V, right: V) -> Run<()> {
         let target = self.list_target(dst);
-        if let Some(i) = target {
+        if let Some((i, _)) = target {
             // Only dead temporaries and the value about to be replaced
             // lose ownership. Slices, aliases and frozen resumptions
             // still participate in the normal Rc::get_mut checks.
             self.regs.truncate(self.base + dst as usize);
             self.regs[i] = V::Unit;
         }
+        // Numeric list conversion is elementwise, in left to right
+        // order. A previously converted prefix already has its target
+        // representation. Keep the original Cast and Store on the tape.
+        let (left, right) = if let Some((_, Some(id))) = target {
+            let ty = &self.p.conversions[id as usize];
+            (left.widen(Some(ty))?, right.widen(Some(ty))?)
+        } else {
+            (left, right)
+        };
         if TRACE {
             self.count_append(&left, &right)?;
         }
         let result = left.append(right)?;
-        if let Some(i) = target {
+        if let Some((i, None)) = target {
             // A list is never a numeric widening target. Publish both
             // locations before the next dispatch, including after Store.
             self.regs[i] = result.clone();

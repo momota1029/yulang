@@ -220,7 +220,7 @@ impl Builder {
                 Op::Literal(d, bits) => (d, self.push(Kind::Real, Expr::Fixed(bits as i64))?),
                 Op::Bit(d, b) => (d, self.push(Kind::Bit, Expr::Fixed(i64::from(b)))?),
                 Op::Integer(d, n) => (d, self.push(Kind::Int, Expr::Fixed(n))?),
-                Op::Binary(d, ..) if self.skip & (1 << d) != 0 => {
+                Op::Binary(d, ..) | Op::DivideInt(d, ..) if self.skip & (1 << d) != 0 => {
                     pc += 1;
                     continue;
                 }

@@ -2,6 +2,9 @@
 //! §4.2, §4.6. A user-defined run must respect the declared callback type.
 use yu_core::effect::nominal::syntax::{Cause, Prelude};
 
+#[path = "script_reference_annotations/sequences.rs"]
+mod sequences;
+
 #[test]
 fn an_any_location_keeps_reads_opaque_and_writes_independent_of_the_initial_shape() {
     let lib = Prelude::standard().unwrap();

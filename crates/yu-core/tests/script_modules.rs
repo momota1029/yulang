@@ -28,6 +28,9 @@ mod impls;
 #[path = "script_modules/infix.rs"]
 mod infix;
 
+#[path = "script_modules/programs.rs"]
+mod programs;
+
 #[path = "script_modules/types.rs"]
 mod types;
 

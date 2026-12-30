@@ -668,8 +668,8 @@ fn solve_component(
                             ValueSite::Result,
                             &mut variables,
                         )?;
-                    } else if let Some(base) = d.reference_result_annotation(ty) {
-                        annotate_reference_value(g, result, ty, Some(base));
+                    } else if let Some((contents, _)) = d.reference_result_annotation(ty) {
+                        annotate_reference_value(d, g, result, ty, &contents)?;
                     } else {
                         annotate_scoped(d, g, result, ty, ValueSite::Result, &mut variables)?;
                     }
@@ -1077,9 +1077,17 @@ fn annotate_structure(
     g.annotate_variant(id, head, tuple);
 }
 
-fn annotate_reference_value(g: &mut Graph, id: Id, ty: &Node, base: Option<Base>) {
-    g.annotate_reference(id, base);
+fn annotate_reference_value(
+    d: &Driver<'_>,
+    g: &mut Graph,
+    id: Id,
+    ty: &Node,
+    contents: &Node,
+) -> Option<()> {
+    let (center, _) = g.annotate_reference(id);
+    annotate_value(d, g, center, contents, true)?;
     g.reference_checks.push(ty.clone());
+    Some(())
 }
 
 fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool) -> Option<()> {
@@ -1250,8 +1258,8 @@ fn annotate_scoped(
         let bound = Bound::scalar(Base::Str);
         g.annotate(id, bound);
         g.demand_site(d, id, bound, ty, OriginKind::TypeAnnotation);
-    } else if let Some((_, base)) = d.reference_annotation(ty) {
-        annotate_reference_value(g, id, ty, Some(base));
+    } else if let Some((_, contents, _)) = d.reference_annotation(ty) {
+        annotate_reference_value(d, g, id, ty, &contents)?;
     } else if let Some(group) = scope
         .aliases
         .record(ty, false)
@@ -1524,8 +1532,9 @@ fn annotate_parameter(
         };
         g.bind_list(id, center, true);
         g.set_container(id, ty);
-    } else if let Some((row, base)) = d.reference_annotation(ty) {
-        let (_, latent) = g.annotate_reference(id, Some(base));
+    } else if let Some((row, contents, _)) = d.reference_annotation(ty) {
+        let (center, latent) = g.annotate_reference(id);
+        annotate_value(d, g, center, &contents, true)?;
         if let Some(row) = row {
             let shared = *variables.entry(format!("row:{row}")).or_insert(latent);
             if shared != latent {
@@ -2312,21 +2321,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             if annotation(&ty).is_some() || spellings(&head.green()).count() != 1 {
                 return None;
             }
-            let declared = if bindings::named_value_annotation(&pattern).is_some()
-                && let Some(cb) = self.d.stored_arrow(&ty)
-            {
-                self.ascribe_binding_arrow(id, &ty, cb)?
-            } else if let Some(contents) = self.d.local_reference_contents(&ty) {
-                let declared = self.g.port();
-                let (center, _) = self.g.annotate_reference(declared, None);
-                if let Some((contents, _)) = contents {
-                    annotate_value(self.d, self.g, center, &contents, true)?;
-                }
-                self.g.reference_checks.push(ty.clone());
-                self.check_ascription(id, declared, &ty)
-            } else {
-                self.ascribe(id, &ty)?
-            };
+            let declared = self.ascribe_binding(&pattern, id, &ty)?;
             let name = identifier(&head).ok()?;
             if matches!(name.as_str(), "true" | "false") {
                 return None;
@@ -2520,6 +2515,24 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 Some(self.g.fold_receiver(name, id, item, payload))
             }
             value => self.g.constant(value),
+        }
+    }
+
+    fn ascribe_binding(&mut self, pattern: &Node, id: Id, ty: &Node) -> Option<Id> {
+        if bindings::named_value_annotation(pattern).is_some()
+            && let Some(cb) = self.d.stored_arrow(ty)
+        {
+            self.ascribe_binding_arrow(id, ty, cb)
+        } else if let Some(contents) = self.d.local_reference_contents(ty) {
+            let declared = self.g.port();
+            let (center, _) = self.g.annotate_reference(declared);
+            if let Some((contents, _)) = contents {
+                annotate_value(self.d, self.g, center, &contents, true)?;
+            }
+            self.g.reference_checks.push(ty.clone());
+            Some(self.check_ascription(id, declared, ty))
+        } else {
+            self.ascribe(id, ty)
         }
     }
 

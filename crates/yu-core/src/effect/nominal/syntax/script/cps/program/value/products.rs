@@ -60,11 +60,14 @@ impl V {
         }
     }
 
-    pub(in super::super) fn index(&self, value: &V) -> Run<V> {
+    pub(in super::super) fn index(
+        &self,
+        value: &V,
+        positions: &mut crate::recursive::branch::primitive::Positions,
+    ) -> Run<V> {
         if let Self::Range(span) = value {
-            let s = self.text()?;
-            let (start, end) = span.bounds(s)?;
-            return Ok(Self::pack(Value::Text(s[start..end].into())));
+            let (start, end) = span.endpoints(self.text()?)?;
+            return self.cut(positions, start, end);
         }
         self.at(self.checked_index(value)?)
     }

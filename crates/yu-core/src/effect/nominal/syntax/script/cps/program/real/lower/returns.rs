@@ -82,7 +82,12 @@ impl Builder<'_> {
             .last()
             .is_some_and(|b| b.depth == self.stack.len())
         {
-            let Branch { depth, patch, arm } = self.branches.pop()?;
+            let Branch {
+                test,
+                depth,
+                patch,
+                arm,
+            } = self.branches.pop()?;
             match arm {
                 Arm::First { saved, other } => {
                     // The common slots are disjoint from both arms,
@@ -100,6 +105,7 @@ impl Builder<'_> {
                     };
                     *target = to;
                     self.branches.push(Branch {
+                        test,
                         depth,
                         patch: end,
                         arm: Arm::Second(out),
@@ -130,6 +136,9 @@ impl Builder<'_> {
                 tuple: out.tuple,
             }));
         };
+        if self.stack.is_empty() && self.traversal.is_some() {
+            self.end_reduction(&mut out)?;
+        }
         self.locals.truncate(self.base);
         let value = if out.tuple {
             let fields: SmallVec<[Name; 4]> =

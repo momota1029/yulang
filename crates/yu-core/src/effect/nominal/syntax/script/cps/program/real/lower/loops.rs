@@ -71,6 +71,7 @@ pub(in super::super::super) fn prepare<'a, const TRACE: bool>(
         outer,
         item: index,
         second: None,
+        reduction: None,
         select: false,
         prepend: None,
         prefix_base: None,

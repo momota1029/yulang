@@ -227,9 +227,9 @@ impl Builder<'_> {
         // Both reads have already succeeded in source order. Only the
         // slots change places for greater-than, including unordered reals.
         let (test, x, y) = match (t, op) {
-            (Kind::Int, Add | Sub | Mul) => {
-                self.plan.code.push(Op::Binary(dst, op, a, b));
-                return Some(Name::Number(dst, Kind::Int));
+            (Kind::Int, Add | Sub | Mul) | (Kind::Real, Add | Sub | Mul | Div) => {
+                self.plan.code.push(Op::Binary(dst, t, op, a, b));
+                return Some(Name::Number(dst, t));
             }
             (Kind::Bit | Kind::Int, Eq) => (WordEqual, a, b),
             (Kind::Int, Less) => (WordLess, a, b),

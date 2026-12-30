@@ -1,0 +1,65 @@
+case	checked	grouped	certified	streamed	native	result
+dependent	0	999	0	0	0	"63742\n"
+input-bound	-	-	-	-	-	Abort("index -5 out of bounds for length 64")
+input-constant	0	999	0	0	0	"6993\n"
+input-direct	-	-	-	-	-	Abort("index 68 out of bounds for length 64")
+input-div	0	1998	0	0	0	"9318\n"
+input-join	0	999	0	0	0	"2957\n"
+input-late-zero	-	-	-	-	-	Abort("index 68 out of bounds for length 64")
+input-min-rem	-	-	-	-	-	Abort("index -3 out of bounds for length 64")
+input-mod	0	1998	0	0	0	"32866\n"
+input-neg-div	0	1998	0	0	0	"9318\n"
+input-neg-rem	0	1998	0	0	0	"32866\n"
+input-nested	0	1998	0	0	0	"33996\n"
+input-overflow-neg	-	-	-	-	-	Abort("index -17 out of bounds for length 64")
+input-overflow-product	0	999	0	0	0	"1998\n"
+input-overflow	0	999	0	0	0	"32891\n"
+input-past	-	-	-	-	-	Abort("index 64 out of bounds for length 64")
+input-read-other	0	999	0	0	0	"32438\n"
+input-result	0	1998	0	0	0	"32438\n"
+input-shared	0	1998	0	0	0	"33210\n"
+input-shift-mod	0	1998	0	0	0	"32891\n"
+input-stride	0	1998	0	0	0	"33337\n"
+input-tile	0	1998	0	0	0	"32858\n"
+input-zero	-	-	-	-	-	Abort("division by zero")
+map	0	1511	0	0	0	"(2, 13, 65)\n"
+project	0	1000	0	0	0	"7500\n"
+range-bound	-	-	-	-	-	Abort("index -1 out of bounds for length 64")
+range-constant	0	999	0	0	0	"7168\n"
+range-direct	-	-	-	-	-	Abort("index 64 out of bounds for length 64")
+range-div	0	2023	0	0	0	"34304\n"
+range-join	0	999	0	0	0	"3062\n"
+range-late-zero	-	-	-	-	-	Abort("index 64 out of bounds for length 64")
+range-min-rem	-	-	-	-	-	Abort("index -3 out of bounds for length 64")
+range-mod	0	2023	0	0	0	"34304\n"
+range-neg-div	0	2023	0	0	0	"34304\n"
+range-neg-rem	0	2023	0	0	0	"34304\n"
+range-nested	0	2023	0	0	0	"34304\n"
+range-overflow-neg	-	-	-	-	-	Abort("index -1 out of bounds for length 64")
+range-overflow-product	0	999	0	0	0	"2048\n"
+range-overflow	0	999	0	0	0	"34304\n"
+range-past	-	-	-	-	-	Abort("index 64 out of bounds for length 64")
+range-read-other	0	999	0	0	0	"33792\n"
+range-result	0	2023	0	0	0	"33792\n"
+range-shared	0	2023	0	0	0	"34304\n"
+range-shift-mod	0	2023	0	0	0	"34304\n"
+range-stride	0	2023	0	0	0	"34304\n"
+range-tile	0	2023	0	0	0	"34304\n"
+range-zero	-	-	-	-	-	Abort("division by zero")
+reals	0	999	0	999	0	"3906.75\n"
+size-0	0	999	0	0	0	"0\n"
+size-1	0	999	0	0	0	"2\n"
+size-1023	0	2022	0	0	0	"34239\n"
+size-15	0	999	0	0	0	"135\n"
+size-3	0	999	0	0	0	"9\n"
+size-511	0	1510	0	0	0	"17087\n"
+size-512	0	1511	0	0	0	"17152\n"
+size-513	0	1512	0	0	0	"17154\n"
+size-63	0	999	0	0	0	"2079\n"
+size-64	0	999	0	0	0	"2144\n"
+size-65	0	999	0	0	0	"2146\n"
+skipped-bounds	0	999	0	0	0	"2144\n"
+skipped-zero	0	999	0	0	0	"58383\n"
+terminating	0	999	0	0	0	"19\n"
+two-captures	0	2538	0	0	0	"(2049, 17154, 2304)\n"
+used-key	0	1999	0	0	0	"64040\n"

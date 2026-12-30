@@ -8,6 +8,7 @@ use product::Product;
 use std::collections::BTreeMap;
 mod callbacks;
 mod construction;
+mod products;
 #[cfg(test)]
 mod role_arguments;
 mod uses;
@@ -25,6 +26,13 @@ pub(super) struct Boundaries {
     // The declared shape of an input, whose own port is shared by every
     // use of the argument.
     written: HashMap<Id, Id>,
+    // Sole origins from an instantiated scheme. Never use one arm
+    // of a join or an arbitrary edge of an unfinished component.
+    origins: PortMap<Id>,
+    forwarded: PortMap<Arrow>,
+    // Before a component-wise conversion, preserve the lower
+    // bounds at the same field across all arguments.
+    product_inputs: PortSet,
     // An inferred field requirement is structural only at a record.
     // Keep the module of the application until the receiver is known.
     read_modules: HashMap<Id, (Module, Option<Node>)>,
@@ -99,6 +107,9 @@ impl Graph {
                     module: d.casts.module(site),
                     enums: d.types.enums().filter(|&i| d.covariant_enum(i)).collect(),
                     written: HashMap::new(),
+                    origins: PortMap::default(),
+                    forwarded: PortMap::default(),
+                    product_inputs: PortSet::default(),
                     read_modules: HashMap::new(),
                     branches: HashMap::new(),
                     methods: HashMap::new(),
@@ -228,7 +239,7 @@ impl Graph {
         let known = match self.casts.as_mut().and_then(|c| c.methods.get_mut(&f)) {
             Some(Callee::Open(arguments)) => {
                 arguments.push(Argument {
-                    callback: site.filter(|_| self.ports[value].arrow.is_some()).cloned(),
+                    callback: site.cloned(),
                     value,
                     domain: a.input,
                     module,
@@ -245,7 +256,11 @@ impl Graph {
             self.await_method(a.output);
             self.select_method(a.output, output);
         }
-        Some(self.call_boundary(value, known.map_or(a.input, |(input, _)| input), site))
+        let target = known
+            .map(|(input, _)| input)
+            .or_else(|| self.casts.as_ref()?.forwarded.get(&f).map(|a| a.input))
+            .unwrap_or(a.input);
+        Some(self.call_boundary(value, target, site))
     }
 
     /// `f` is the method at `method`. Its declared inputs become the
@@ -578,6 +593,9 @@ impl Graph {
         }
         let parts = fields.keys().map(|k| (k.clone(), self.port())).collect();
         let domain = self.product_like(target, &parts, false);
+        if self.leaf(value) && self.products.contains_key(&domain) {
+            self.casts.as_mut().unwrap().product_inputs.insert(value);
+        }
         self.flow(value, domain);
         for (key, &to) in &fields {
             let checked = self.enter(parts[key], to);
@@ -723,6 +741,10 @@ impl Graph {
     pub(super) fn resolve_casts(&mut self) -> bool {
         // A tentative solve can precede final construction planning.
         self.original_elements();
+        if !self.casts.as_ref().unwrap().pending.is_empty() && self.has_nominal_heads() {
+            self.expose_callback_arguments();
+            self.separate_product_inputs();
+        }
         // A rule can target a product as a whole. When it cannot fire,
         // its covariant components still have smaller written expectations.
         while !self.casts.as_ref().unwrap().pending.is_empty() {

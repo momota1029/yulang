@@ -2,7 +2,7 @@
 //! On saturation the values already occupy consecutive registers.
 //! No extra return frame or register shuffle is required.
 use super::*;
-use crate::recursive::branch::primitive::Op;
+use crate::recursive::branch::primitive::{Op, TextState};
 use value::{V, dense::Array};
 
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
@@ -36,7 +36,7 @@ impl Builtin {
         }
     }
 
-    pub fn run(self, p: &Program, args: &[V]) -> Run<V> {
+    pub fn run(self, p: &Program, args: &[V], state: &mut TextState) -> Run<V> {
         match (self, args) {
             (Self::Native(Op::Encode), args) => {
                 let layout = p.bytes.clone().ok_or(Invalid)?;
@@ -46,7 +46,7 @@ impl Builtin {
                     false,
                 ))
             }
-            (Self::Native(op), args) => V::native(op, args),
+            (Self::Native(op), args) => V::native_in(op, args, Some(state)),
             (Self::Abort, [x]) => Err(RuntimeError::Abort(x.text()?.into())),
             (Self::Length, [x]) => Ok(V::pack(Value::Num(x.len()?.into()))),
             (Self::Vector, [x]) => Array::build(x, false),

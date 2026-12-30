@@ -15,6 +15,7 @@ pub(super) struct Context<'a> {
     pub outer: &'a [V],
     pub item: u8,
     pub second: Option<u32>,
+    pub reduction: Option<short::Reduction>,
     pub select: bool,
     pub prepend: Option<bool>,
     pub prefix_base: Option<Base>,
@@ -56,6 +57,7 @@ pub(in super::super::super) fn bind<'a, const TRACE: bool>(
         outer: &[],
         item: seeds as u8,
         second: f.next,
+        reduction: None,
         select,
         prefix_base,
         prepend: None,
@@ -197,6 +199,7 @@ impl Builder<'_> {
         use inputs::Kind::Column;
         self.traversal.as_ref()?;
         let read = inputs::Read {
+            turn: self.reduction_read(),
             index: self.read(index)?.index()?,
             field,
         };

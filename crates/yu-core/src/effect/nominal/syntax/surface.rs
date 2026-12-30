@@ -39,6 +39,7 @@ pub(super) struct Sites {
     pub anchors: Vec<rowan::TextSize>,
     pub control_names: bool,
     pub local_libraries: Vec<&'static str>,
+    pub programs: Vec<super::prelude::ScriptModule>,
     pub needs_pattern_checks: bool,
     // Sorted starts in the projected file. None requests a full walk.
     pub pattern_type_starts: Option<std::sync::Arc<[rowan::TextSize]>>,
@@ -109,6 +110,7 @@ fn project_tree<const COLLECT: bool>(
     let mut sites = Sites::default();
     let mut annotations = Vec::new();
     let mut qualified = Vec::new();
+    let mut program_heads = Vec::new();
     let mut handlers = false;
     let mut flow = false;
     let mut args = false;
@@ -303,6 +305,9 @@ fn project_tree<const COLLECT: bool>(
                     {
                         qualified.push(rowan::TextSize::from((offset - t.text().len()) as u32));
                     }
+                    if t.text() == "std" && kind == K::IdentifierExpression.into() {
+                        program_heads.push(rowan::TextSize::from((offset - t.text().len()) as u32));
+                    }
                     if t.text() == "char"
                         && kind == K::TypeExpression.into()
                         && !sites.local_libraries.contains(&"std::text::str")
@@ -412,6 +417,17 @@ fn project_tree<const COLLECT: bool>(
             }
         }
     };
+    // ProgramPaths.requested_iff. An executable standard module
+    // needs declaration slots even if no unqualified names are used.
+    for start in program_heads {
+        if let Some(token) = root.token_at_offset(start).right_biased()
+            && let Some(head) = token.parent()
+            && let Some(module) = super::prelude::ScriptModule::qualified(&head)
+            && !sites.programs.contains(&module)
+        {
+            sites.programs.push(module);
+        }
+    }
     // Load before solving the first group, including callers that use
     // only a qualified name. A method or list::map needs no dictionary.
     for start in qualified {

@@ -72,8 +72,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         // Retain the operands until the primitive has read them all.
         // Only the trailing components need temporary storage.
         let mut more = SmallVec::<[V; 2]>::new();
-        let first = self.primitive_inputs(args, |inputs| {
-            V::scalar_result(op, inputs, |i, v| {
+        let first = self.primitive_inputs(args, |inputs, state| {
+            V::scalar_result(op, inputs, Some(state), |i, v| {
                 if i != more.len() + 1 {
                     return None;
                 }

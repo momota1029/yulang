@@ -1820,6 +1820,9 @@ impl Instance<'_> {
                     let from = self.value(g, *i);
                     if *lower == Bound::default() {
                         g.flow(from, id);
+                        if inputs.len() == 1 {
+                            g.forwarded_output(id, from);
+                        }
                     } else {
                         g.alternative(from, id);
                     }

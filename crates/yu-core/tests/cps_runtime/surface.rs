@@ -280,3 +280,17 @@ say: both ('$f(\ping(1),\ping(ask::get()),\ping(4))$).mathml"#,
         diff(&lib, src, None, None);
     }
 }
+
+#[test]
+fn repeated_substrings_use_graphemes_even_across_an_ascii_prefix() {
+    check(
+        r#"my read (s:str) =
+    for i in 31..<35: say: std::text::str::index_range_raw s i (i+1)
+my prefix = "a".repeat 31
+read: prefix + "xyz!"
+read: prefix + "á👩‍🔧🇦🇺!"
+read: prefix + "\r\nBあ!"
+read: prefix + "xyz!""#,
+        "x\ny\nz\n!\ná\n👩‍🔧\n🇦🇺\n!\n\r\n\nB\nあ\n!\nx\ny\nz\n!\n",
+    );
+}

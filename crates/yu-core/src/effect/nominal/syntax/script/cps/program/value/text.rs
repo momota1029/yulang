@@ -4,9 +4,12 @@
 use super::*;
 use crate::recursive::branch::primitive;
 
+fn bad() -> RuntimeError {
+    RuntimeError::Abort("string range out of bounds".into())
+}
+
 impl Interval {
-    pub(super) fn bounds(&self, s: &str) -> Run<(usize, usize)> {
-        let bad = || RuntimeError::Abort("string range out of bounds".into());
+    pub(super) fn endpoints(&self, s: &str) -> Run<(usize, usize)> {
         let start = usize::try_from(&self.first).map_err(|_| bad())?;
         if self.exclude && start == 0 {
             return Err(bad());
@@ -18,11 +21,45 @@ impl Interval {
                 .ok_or_else(bad)?,
             None => primitive::length(s),
         };
+        Ok((start, stop))
+    }
+
+    fn bounds(&self, s: &str) -> Run<(usize, usize)> {
+        let (start, stop) = self.endpoints(s)?;
         primitive::slice(s, start, stop).ok_or_else(bad)
     }
 }
 
 impl V {
+    pub(in super::super) fn slice(
+        &self,
+        positions: &mut primitive::Positions,
+        lo: i64,
+        hi: i64,
+    ) -> Run<Self> {
+        self.cut(
+            positions,
+            usize::try_from(lo).map_err(|_| bad())?,
+            usize::try_from(hi).map_err(|_| bad())?,
+        )
+    }
+
+    pub(super) fn cut(
+        &self,
+        positions: &mut primitive::Positions,
+        lo: usize,
+        hi: usize,
+    ) -> Run<Self> {
+        let (start, stop) = match self {
+            Self::Scalar(value) if let Value::Text(s) = value.as_ref() => {
+                positions.slice(s, lo, hi)
+            }
+            _ => primitive::slice(self.text()?, lo, hi),
+        }
+        .ok_or_else(bad)?;
+        Ok(Self::capture(&self.text()?[start..stop]))
+    }
+
     pub(in super::super) fn path_data(&self) -> Run<&V> {
         fn field<'a>(value: &'a V, ty: &str, name: &str) -> Run<&'a V> {
             if let V::Struct(item, _) = value
@@ -40,12 +77,21 @@ impl V {
         field(field(self, PATH, "raw")?, BYTES, "data")
     }
     pub(in super::super) fn native(op: primitive::Op, args: &[V]) -> Run<Self> {
+        Self::native_in(op, args, None)
+    }
+    pub(in super::super) fn native_in(
+        op: primitive::Op,
+        args: &[V],
+        state: Option<&mut primitive::TextState>,
+    ) -> Run<Self> {
         use primitive::Op;
         let text = |s: &str| Self::pack(Value::Text(s.into()));
         let array = |xs| Self::list(xs, Elements::Plain);
         Ok(match (op, args) {
             (Op::Regex(pattern), [p, s]) if pattern.lists() => {
-                let columns = pattern.columns(p.text()?, s.text()?).ok_or(Invalid)?;
+                let columns = pattern
+                    .columns(p.text()?, s.text()?, state)
+                    .ok_or(Invalid)?;
                 Self::tuple(
                     columns
                         .into_iter()
@@ -143,7 +189,9 @@ impl V {
                 }
                 Self::pack(Value::Text(s.into()))
             }
-            (Op::Encode, [s]) => array(s.text()?.bytes().map(|b| Self::Small(b.into())).collect()),
+            (Op::Encode, [s]) => {
+                Self::packed(Base::Int, s.text()?.bytes().map(i64::from).collect(), None)
+            }
             (Op::DecodeLossy, [xs]) => {
                 let mut bytes = Vec::with_capacity(xs.len()?);
                 for i in 0..xs.len()? {
@@ -157,7 +205,7 @@ impl V {
             }
             _ => {
                 let mut more = Components::new();
-                let result = Self::scalar_result(op, args, |i, v| {
+                let result = Self::scalar_result(op, args, state, |i, v| {
                     if i != more.len() + 1 {
                         return None;
                     }
@@ -207,6 +255,7 @@ impl V {
     pub(in super::super) fn scalar_result(
         op: primitive::Op,
         args: &[V],
+        state: Option<&mut primitive::TextState>,
         mut put: impl FnMut(usize, V) -> Option<()>,
     ) -> Run<V> {
         if let (primitive::Op::Decimal, [s]) = (op, args)
@@ -230,6 +279,7 @@ impl V {
                     _ => words.get(k)?.as_ref(),
                 },
                 |i, v| put(i, Self::pack(v)),
+                state,
             )
             .ok_or(Invalid)?
             .map_err(|s| RuntimeError::Abort(s.into()))?;

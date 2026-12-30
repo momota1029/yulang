@@ -5,6 +5,7 @@ use value::V;
 mod callbacks;
 pub(in super::super) mod loops;
 mod returns;
+mod short;
 pub(in super::super) mod traversal;
 use returns::Exit;
 
@@ -57,6 +58,7 @@ struct Output {
 }
 
 struct Branch {
+    test: u8,
     depth: usize,
     patch: usize,
     arm: Arm,
@@ -78,6 +80,7 @@ enum Name {
     Singleton(u8),
     Extended(u8),
     Borrowed(u8),
+    Span(i32, u8),
     Width,
     Empty,
 }
@@ -197,6 +200,16 @@ impl<'a> Builder<'a> {
                     pc = to;
                     continue;
                 }
+                Instr::Range(dst, Src::Small(lo), Src::Small(hi), inclusive)
+                    if self.traversal.is_some() =>
+                {
+                    let width = i64::from(hi) - i64::from(lo) + i64::from(inclusive);
+                    (dst, Name::Span(lo, u8::try_from(width).ok()?))
+                }
+                Instr::Reduce(fun, dst) if self.traversal.is_some() => {
+                    pc = self.begin_reduction(pc, fun, dst)?;
+                    continue;
+                }
                 Instr::Copy(dst, x) => (dst, self.read(x)?),
                 Instr::Load(dst, r) if self.stack.is_empty() => (dst, self.load_cell(r)?),
                 // An unused nullary tag can be left behind by a
@@ -243,7 +256,21 @@ impl<'a> Builder<'a> {
                         Name::Value(i) if self.up.is_some() => i,
                         _ => return None,
                     };
+                    // The short-circuit join may test the same value
+                    // again. These are immutable plan positions, not
+                    // source locals that can have been overwritten.
+                    if let Some(outer) = self.branches.last()
+                        && outer.test == cond
+                    {
+                        pc = if matches!(outer.arm, Arm::First { .. }) {
+                            pc + 1
+                        } else {
+                            to
+                        };
+                        continue;
+                    }
                     self.branches.push(Branch {
+                        test: cond,
                         depth: self.stack.len(),
                         patch: self.ops.len(),
                         arm: Arm::First {

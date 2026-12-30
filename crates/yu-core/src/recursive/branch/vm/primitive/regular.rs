@@ -2,6 +2,32 @@
 //! Yulang string. Both runners receive the same scalar or list columns.
 use super::*;
 use regex::{NoExpand, Regex};
+use std::borrow::Cow;
+
+// Per execution. Key by the actual pattern, never by the call site or
+// the subject. All six operations use the same compilation settings.
+// Keep only two small source patterns (including alternating tests).
+// Larger patterns and invalid syntax retain the ordinary Regex::new path.
+fn compiled<'a>(
+    pattern: &str,
+    state: Option<&'a mut TextState>,
+) -> Result<Cow<'a, Regex>, regex::Error> {
+    const CAPACITY: usize = 2;
+    let Some(state) = state.filter(|_| pattern.len() <= 4096) else {
+        return Regex::new(pattern).map(Cow::Owned);
+    };
+    let patterns = &mut state.patterns;
+    if let Some(i) = patterns.iter().position(|r| r.as_str() == pattern) {
+        patterns.swap(0, i);
+    } else {
+        let regex = Regex::new(pattern)?;
+        if patterns.len() == CAPACITY {
+            patterns.pop();
+        }
+        patterns.insert(0, regex);
+    }
+    Ok(Cow::Borrowed(&patterns[0]))
+}
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 #[cfg_attr(
@@ -54,10 +80,11 @@ impl Regular {
         pattern: &str,
         text: &str,
         replacement: Option<&str>,
+        state: Option<&mut TextState>,
         mut put: impl FnMut(usize, Value) -> Option<()>,
     ) -> Option<Value> {
         let mut found = false;
-        let (valid, value): (bool, Arc<str>) = match Regex::new(pattern) {
+        let (valid, value): (bool, Arc<str>) = match compiled(pattern, state) {
             Err(e) => (false, e.to_string().into()),
             Ok(regex) => (
                 true,
@@ -89,10 +116,15 @@ impl Regular {
     // An empty error column denotes successful compilation. An
     // optional capture has a separate participation bit so that a
     // missing group and a participating empty group cannot collapse.
-    pub(crate) fn columns(self, pattern: &str, text: &str) -> Option<Vec<Vec<Value>>> {
+    pub(crate) fn columns(
+        self,
+        pattern: &str,
+        text: &str,
+        state: Option<&mut TextState>,
+    ) -> Option<Vec<Vec<Value>>> {
         let mut errors = vec![];
         let mut flags = vec![];
-        let values = match Regex::new(pattern) {
+        let values = match compiled(pattern, state) {
             Err(e) => {
                 errors.push(Value::Text(e.to_string().into()));
                 vec![]
@@ -130,7 +162,7 @@ fn capture_columns_distinguish_empty_from_absent() {
     let string = |x: &str| Value::Text(x.into());
     let pattern = "(x)?()(?<end>z)";
     assert_eq!(
-        captures.columns(pattern, "azz").unwrap(),
+        captures.columns(pattern, "azz", None).unwrap(),
         [
             vec![],
             vec![string("z"), string(""), string(""), string("z")],
@@ -138,10 +170,40 @@ fn capture_columns_distinguish_empty_from_absent() {
         ],
     );
     assert_eq!(
-        captures.columns(pattern, "a").unwrap(),
+        captures.columns(pattern, "a", None).unwrap(),
         [vec![], vec![], vec![]]
     );
-    let failure = captures.columns("(", "abc").unwrap();
+    let failure = captures.columns("(", "abc", None).unwrap();
     assert!(matches!(&failure[0][..], [Value::Text(s)] if !s.is_empty()));
     assert!(failure[1].is_empty() && failure[2].is_empty());
+}
+
+#[test]
+fn reuse_only_successfully_compiled_bounded_patterns_in_the_current_execution() {
+    let mut state = TextState::default();
+    let first = compiled("a+", Some(&mut state)).unwrap().as_str().as_ptr();
+    assert!(compiled("b+", Some(&mut state)).unwrap().is_match("bbb"));
+    assert_eq!(
+        compiled("a+", Some(&mut state)).unwrap().as_str().as_ptr(),
+        first
+    );
+    let error = compiled("(", Some(&mut state)).unwrap_err().to_string();
+    assert_eq!(
+        error,
+        Regex::new(std::hint::black_box("("))
+            .unwrap_err()
+            .to_string()
+    );
+    let large = "q".repeat(4097);
+    assert!(matches!(
+        compiled(&large, Some(&mut state)),
+        Ok(Cow::Owned(_))
+    ));
+    assert_eq!(state.patterns.len(), 2);
+    assert!(compiled("c+", Some(&mut state)).unwrap().is_match("ccc"));
+    assert_eq!(
+        state.patterns.iter().map(Regex::as_str).collect::<Vec<_>>(),
+        ["c+", "a+"]
+    );
+    assert!(TextState::default().patterns.is_empty());
 }

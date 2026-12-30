@@ -944,9 +944,10 @@ impl Driver<'_> {
                         if !matches!(v, Data::Never(_)) {
                             if let Some((annotation, bases)) = contents {
                                 v = v.check_reference_center(
+                                    self,
                                     references::Center::FlatTuple(bases),
                                     &body,
-                                    Some((self, &annotation)),
+                                    &annotation,
                                 )?;
                             } else if !v.is_reference() {
                                 return Err(mismatch(&body));

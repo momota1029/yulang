@@ -423,3 +423,50 @@ say: ($xs[0], $xs[8], $xs[13], $xs[14])"#,
         0,
     );
 }
+
+#[test]
+fn float_cells_use_the_last_store_and_keep_separate_rounding_steps() {
+    run(
+        r#"my $x = 1.0
+my $y = 0.0
+my $z = 0.0
+for i in 0..<32768:
+    &y = $y - $x
+    &x = $x + $y
+    &z = $z + (1.0000000000000002*0.9999999999999999 - 1.0)
+say: ($x,$y,$z)"#,
+        "(-1.0, -1.0, 0.0)\n",
+        32768,
+        0,
+    );
+}
+
+#[test]
+fn partial_float_update_on_the_exit_turn_is_replayed_once() {
+    run(
+        r#"my $x = 0.5
+for i in 0..<33100:
+    &x = $x + 3.25
+    if i == 31017: last
+    &x = $x - 3.0
+say: $x"#,
+        "7758.0\n",
+        31017,
+        1,
+    );
+}
+
+#[test]
+fn an_unordered_float_store_does_not_turn_into_integer_equality() {
+    run(
+        r#"my $x = 0.0
+my $count = 0
+for i in 0..<32769:
+    &x = $x / $x
+    if $x == $x: &count = $count+1
+say: ($count, $x)"#,
+        "(0, NaN)\n",
+        32769,
+        0,
+    );
+}

@@ -20,6 +20,8 @@ pub(in super::super) enum Path {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in super::super) struct Read {
     pub index: u8,
+    // The induction position and its increment for this read.
+    pub turn: Option<(u8, u8)>,
     pub field: Option<u32>,
 }
 

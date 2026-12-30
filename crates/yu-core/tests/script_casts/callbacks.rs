@@ -100,3 +100,187 @@ send inc true",
         assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
     }
 }
+
+#[test]
+fn a_forwarder_keeps_the_callback_domain_until_the_actual_call() {
+    check(
+        r#"struct U {raw:int}
+cast(x:U): int=x.raw+100
+my pass x=x
+my get x y=x
+my apply f x=f x
+my inc (i:int)=i+1
+my u=U {raw:7}
+my us:list U=[u]
+((pass inc) u, us.map (pass inc), (get inc false) u, us.map (apply pass inc), u.raw)"#,
+        &[],
+        &["(108, [108], 108, [108], 7)"],
+    );
+    check(
+        r#"struct U {raw:int}
+my pass x=x
+my inc (i:int)=i+1
+my u=U {raw:7}
+my xs:list U=[u]
+cast(x:U): int=x.raw+100
+mod a:
+    cast(x:U): int=x.raw+10
+    pub g()=xs.map (pass inc)
+(a::g(),xs.map (pass inc),u.raw)"#,
+        &[("a::g", "() -> list int")],
+        &["([18], [108], 7)"],
+    );
+    check(
+        r#"struct U {raw:int}
+my pass x=x
+my inc (i:int)=i+1
+my u=U {raw:7}
+cast(x:U): int=x.raw+100
+mod a:
+    cast(x:U): int=x.raw+10
+    pub f=pass (\v -> inc v)
+a::f u"#,
+        &[("a::f", "int -> int")],
+        &["18"],
+    );
+}
+
+#[test]
+fn mixed_products_keep_their_own_tags_at_each_callback_call() {
+    check(
+        r#"struct U {raw:int}
+cast(x:int): U=U {raw:x+10}
+my u=U {raw:2}
+my f (p:(U,int))=p.0.raw
+my echo a=\p -> a p
+my go()=
+    my g=echo f
+    (g (7,4), g (u,4))
+go()"#,
+        &[],
+        &["(17, 2)"],
+    );
+    check(
+        r#"struct U {raw:int}
+cast(x:int): U=U {raw:x+10}
+my u=U {raw:2}
+my f (p:((U,int),int))=p.0.0.raw
+my echo a=\p -> a p + p.1
+my go()=
+    my g=echo f
+    (g ((u,3),4),g ((7,3),4))
+go()"#,
+        &[],
+        &["(6, 21)"],
+    );
+    check(
+        r#"struct U {raw:int}
+cast(x:int): U=U {raw:x+10}
+my u=U {raw:2}
+my f (p:{x:U,y:int})=p.x.raw
+my echo a=\p -> a p
+my go()=
+    my g=echo f
+    (g {y:4,x:7},g {x:u,y:4})
+go()"#,
+        &[],
+        &["(17, 2)"],
+    );
+    check(
+        r#"struct U {raw:int}
+cast(x:int): U=U {raw:x+10}
+my u=U {raw:2}
+my f (p:(U,int))=p.0.raw
+my pass x=x
+my echo a=\p -> a p
+my go()=
+    my g=pass (echo f)
+    (g (7,4),g (u,4),g (3,4))
+go()"#,
+        &[],
+        &["(17, 2, 13)"],
+    );
+}
+
+#[test]
+fn reopening_a_value_prefix_keeps_the_lexical_callback_conversion() {
+    check(
+        r#"struct U {raw:int}
+cast(x:int): U=U {raw:x+10}
+my u=U {raw:2}
+my f (p:U)=p.raw
+my echo a x=a x
+my go()=
+    my g=echo f
+    (g 7,g u)
+go()"#,
+        &[],
+        &["(17, 2)"],
+    );
+    check(
+        r#"struct U {raw:int}
+cast(x:int): U=U {raw:x+10}
+my u=U {raw:2}
+my f (p:U)=p.raw
+my inc n=n+1
+my comp a b x=a (b x)
+my go()=
+    my g=comp inc (\x -> (f x)-1)
+    (g 7,g u)
+go()"#,
+        &[],
+        &["(17, 2)"],
+    );
+}
+
+#[test]
+fn a_callback_still_checks_each_component_and_each_scope() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        r#"struct U {raw:int}
+cast(x:int): U=U {raw:x+10}
+my u=U {raw:2}
+my f (p:(U,int))=p.0.raw
+my echo a=\p -> a p
+my go()=
+    my g=echo f
+    (g (7,4),g (u,true))
+go()"#,
+        r#"struct U {raw:int}
+cast(x:int): U=U {raw:x+10}
+my u=U {raw:2}
+my f (p:(U,int))=p.0.raw
+my echo a=\p -> a p
+my go()=
+    my g=echo f
+    (g (7,4),g (u,4),g ("bad",4))
+7"#,
+        r#"struct U {raw:int}
+cast(x:int): U=U {raw:x+10}
+my u=U {raw:2}
+my f (p:(list U,int))=p.0[0].raw
+my echo a=\p -> a p
+my go()=
+    my g=echo f
+    my xs:list int=[7]
+    (g (xs,4),g ([u],4))
+go()"#,
+        r#"struct U {raw:int}
+my inc (i:int)=i+1
+my pass x=x
+my u=U {raw:7}
+mod a:
+    cast(x:U): int=x.raw+10
+    pub g()=(pass inc) u
+(pass inc) u"#,
+        r#"struct U {raw:int}
+my pass x=x
+my inc (i:int)=i+1
+cast(x:U): int=x.raw+10
+my bad()=(pass inc) false
+7"#,
+    ] {
+        let err = lib.compile_script(src.into()).err().expect(src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+}

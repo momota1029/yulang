@@ -1,0 +1,444 @@
+{"case": "lines", "name": "Yuami", "sample": -2, "ns": 34370804, "cpu_ns": 34294688, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "OtherYuami", "sample": -2, "ns": 17967406, "cpu_ns": 17940427, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Python", "sample": -2, "ns": 944028, "cpu_ns": 955426, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Node", "sample": -2, "ns": 5703593, "cpu_ns": 5745000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Go", "sample": -2, "ns": 516764, "cpu_ns": 520000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Rust", "sample": -2, "ns": 40457487, "cpu_ns": 40340825, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Rust", "sample": -1, "ns": 458934, "cpu_ns": 462348, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Go", "sample": -1, "ns": 417520, "cpu_ns": 423000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Node", "sample": -1, "ns": 5030697, "cpu_ns": 4963000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Python", "sample": -1, "ns": 1101046, "cpu_ns": 1112219, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "OtherYuami", "sample": -1, "ns": 11471099, "cpu_ns": 10715871, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Yuami", "sample": -1, "ns": 10210497, "cpu_ns": 10133749, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "OtherYuami", "sample": 0, "ns": 10004586, "cpu_ns": 9986429, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Python", "sample": 0, "ns": 1262425, "cpu_ns": 1132225, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Node", "sample": 0, "ns": 1594411, "cpu_ns": 2530000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Go", "sample": 0, "ns": 568678, "cpu_ns": 572000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Rust", "sample": 0, "ns": 253595, "cpu_ns": 256383, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Yuami", "sample": 0, "ns": 9699453, "cpu_ns": 9613819, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Yuami", "sample": 1, "ns": 8865454, "cpu_ns": 8868821, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Rust", "sample": 1, "ns": 171432, "cpu_ns": 172830, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Go", "sample": 1, "ns": 397862, "cpu_ns": 402000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Node", "sample": 1, "ns": 2521554, "cpu_ns": 2567000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Python", "sample": 1, "ns": 1014790, "cpu_ns": 1023391, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "OtherYuami", "sample": 1, "ns": 14482953, "cpu_ns": 14024093, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Python", "sample": 2, "ns": 1156379, "cpu_ns": 1112501, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Node", "sample": 2, "ns": 727802, "cpu_ns": 1818000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Go", "sample": 2, "ns": 444177, "cpu_ns": 448000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Rust", "sample": 2, "ns": 209864, "cpu_ns": 212295, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Yuami", "sample": 2, "ns": 9467846, "cpu_ns": 9448974, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "OtherYuami", "sample": 2, "ns": 13412458, "cpu_ns": 13296496, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "OtherYuami", "sample": 3, "ns": 11109265, "cpu_ns": 11112676, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Yuami", "sample": 3, "ns": 11155086, "cpu_ns": 11134901, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Rust", "sample": 3, "ns": 212034, "cpu_ns": 213316, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Go", "sample": 3, "ns": 388851, "cpu_ns": 391000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Node", "sample": 3, "ns": 993291, "cpu_ns": 1080000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Python", "sample": 3, "ns": 998914, "cpu_ns": 1007487, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Node", "sample": 4, "ns": 4419474, "cpu_ns": 4287000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Go", "sample": 4, "ns": 404889, "cpu_ns": 409000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Rust", "sample": 4, "ns": 202417, "cpu_ns": 204202, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Yuami", "sample": 4, "ns": 11748510, "cpu_ns": 10889231, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "OtherYuami", "sample": 4, "ns": 12832904, "cpu_ns": 11395925, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Python", "sample": 4, "ns": 887058, "cpu_ns": 894802, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Python", "sample": 5, "ns": 846350, "cpu_ns": 850050, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "OtherYuami", "sample": 5, "ns": 10338460, "cpu_ns": 10341653, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Yuami", "sample": 5, "ns": 10117825, "cpu_ns": 10121000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Rust", "sample": 5, "ns": 221787, "cpu_ns": 223781, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Go", "sample": 5, "ns": 1702013, "cpu_ns": 1706000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Node", "sample": 5, "ns": 718123, "cpu_ns": 737000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Go", "sample": 6, "ns": 251173, "cpu_ns": 254000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Rust", "sample": 6, "ns": 238364, "cpu_ns": 240003, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Yuami", "sample": 6, "ns": 9295139, "cpu_ns": 9300305, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "OtherYuami", "sample": 6, "ns": 10859629, "cpu_ns": 10832700, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Python", "sample": 6, "ns": 1502715, "cpu_ns": 1511226, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Node", "sample": 6, "ns": 572912, "cpu_ns": 602000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Node", "sample": 7, "ns": 648015, "cpu_ns": 661000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Python", "sample": 7, "ns": 924977, "cpu_ns": 933961, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "OtherYuami", "sample": 7, "ns": 10866987, "cpu_ns": 10138771, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Yuami", "sample": 7, "ns": 11254317, "cpu_ns": 10817351, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Rust", "sample": 7, "ns": 197169, "cpu_ns": 198765, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Go", "sample": 7, "ns": 202726, "cpu_ns": 205000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Rust", "sample": 8, "ns": 178665, "cpu_ns": 180209, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Yuami", "sample": 8, "ns": 10464307, "cpu_ns": 10456039, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "OtherYuami", "sample": 8, "ns": 9961687, "cpu_ns": 9938533, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Python", "sample": 8, "ns": 799166, "cpu_ns": 806297, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Node", "sample": 8, "ns": 439719, "cpu_ns": 451000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Go", "sample": 8, "ns": 217685, "cpu_ns": 219000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Go", "sample": 9, "ns": 217726, "cpu_ns": 220000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Node", "sample": 9, "ns": 530703, "cpu_ns": 542000, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Python", "sample": 9, "ns": 938538, "cpu_ns": 946767, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "OtherYuami", "sample": 9, "ns": 10213177, "cpu_ns": 10196182, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Yuami", "sample": 9, "ns": 8555153, "cpu_ns": 8513174, "answer": "(8192, 227624)", "passed": true}
+{"case": "lines", "name": "Rust", "sample": 9, "ns": 205345, "cpu_ns": 208510, "answer": "(8192, 227624)", "passed": true}
+{"case": "prefix", "name": "Yuami", "sample": -2, "ns": 10456019, "cpu_ns": 10405898, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Rust", "sample": -2, "ns": 244994, "cpu_ns": 247303, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Go", "sample": -2, "ns": 184501, "cpu_ns": 186000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Node", "sample": -2, "ns": 2107403, "cpu_ns": 2136000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Python", "sample": -2, "ns": 819969, "cpu_ns": 826263, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "OtherYuami", "sample": -2, "ns": 10503698, "cpu_ns": 9328121, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "OtherYuami", "sample": -1, "ns": 6681397, "cpu_ns": 6684898, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Python", "sample": -1, "ns": 949292, "cpu_ns": 960077, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Node", "sample": -1, "ns": 1072242, "cpu_ns": 1085000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Go", "sample": -1, "ns": 314886, "cpu_ns": 318000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Rust", "sample": -1, "ns": 215068, "cpu_ns": 216622, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Yuami", "sample": -1, "ns": 9890758, "cpu_ns": 9864797, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "OtherYuami", "sample": 0, "ns": 10777024, "cpu_ns": 10748336, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Yuami", "sample": 0, "ns": 10230333, "cpu_ns": 10201287, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Rust", "sample": 0, "ns": 194048, "cpu_ns": 195367, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Go", "sample": 0, "ns": 185273, "cpu_ns": 187000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Node", "sample": 0, "ns": 776090, "cpu_ns": 789000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Python", "sample": 0, "ns": 777631, "cpu_ns": 782907, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Python", "sample": 1, "ns": 834724, "cpu_ns": 837707, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Node", "sample": 1, "ns": 810026, "cpu_ns": 821000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Go", "sample": 1, "ns": 183382, "cpu_ns": 185000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Rust", "sample": 1, "ns": 160887, "cpu_ns": 162275, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Yuami", "sample": 1, "ns": 9885735, "cpu_ns": 9831489, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "OtherYuami", "sample": 1, "ns": 9523622, "cpu_ns": 9450365, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Python", "sample": 2, "ns": 792372, "cpu_ns": 799527, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "OtherYuami", "sample": 2, "ns": 12504189, "cpu_ns": 12507963, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Yuami", "sample": 2, "ns": 11410455, "cpu_ns": 11127525, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Rust", "sample": 2, "ns": 238196, "cpu_ns": 240023, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Go", "sample": 2, "ns": 625418, "cpu_ns": 631000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Node", "sample": 2, "ns": 1080760, "cpu_ns": 1101000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Node", "sample": 3, "ns": 987562, "cpu_ns": 1003000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Go", "sample": 3, "ns": 229988, "cpu_ns": 232000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Rust", "sample": 3, "ns": 195935, "cpu_ns": 197209, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Yuami", "sample": 3, "ns": 10724050, "cpu_ns": 10317254, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "OtherYuami", "sample": 3, "ns": 11669252, "cpu_ns": 11643164, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Python", "sample": 3, "ns": 869351, "cpu_ns": 877282, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Node", "sample": 4, "ns": 1026132, "cpu_ns": 1044000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Python", "sample": 4, "ns": 852764, "cpu_ns": 859366, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "OtherYuami", "sample": 4, "ns": 10795970, "cpu_ns": 10533604, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Yuami", "sample": 4, "ns": 11647956, "cpu_ns": 11620343, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Rust", "sample": 4, "ns": 227996, "cpu_ns": 231570, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Go", "sample": 4, "ns": 222064, "cpu_ns": 224000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Go", "sample": 5, "ns": 342835, "cpu_ns": 345000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Rust", "sample": 5, "ns": 186791, "cpu_ns": 188123, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Yuami", "sample": 5, "ns": 11107125, "cpu_ns": 11025666, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "OtherYuami", "sample": 5, "ns": 11723323, "cpu_ns": 11688632, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Python", "sample": 5, "ns": 862249, "cpu_ns": 868515, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Node", "sample": 5, "ns": 814774, "cpu_ns": 834000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Go", "sample": 6, "ns": 233626, "cpu_ns": 236000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Node", "sample": 6, "ns": 886797, "cpu_ns": 903000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Python", "sample": 6, "ns": 861962, "cpu_ns": 871523, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "OtherYuami", "sample": 6, "ns": 12002303, "cpu_ns": 11003201, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Yuami", "sample": 6, "ns": 11288653, "cpu_ns": 10203091, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Rust", "sample": 6, "ns": 259539, "cpu_ns": 262009, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Rust", "sample": 7, "ns": 212284, "cpu_ns": 213655, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Yuami", "sample": 7, "ns": 13213855, "cpu_ns": 12236421, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "OtherYuami", "sample": 7, "ns": 11348400, "cpu_ns": 11302319, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Python", "sample": 7, "ns": 924825, "cpu_ns": 933989, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Node", "sample": 7, "ns": 993755, "cpu_ns": 1019000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Go", "sample": 7, "ns": 304190, "cpu_ns": 308000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Rust", "sample": 8, "ns": 198528, "cpu_ns": 201381, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Go", "sample": 8, "ns": 236918, "cpu_ns": 240000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Node", "sample": 8, "ns": 890186, "cpu_ns": 911000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Python", "sample": 8, "ns": 937836, "cpu_ns": 947333, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "OtherYuami", "sample": 8, "ns": 12011467, "cpu_ns": 11925865, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Yuami", "sample": 8, "ns": 13347625, "cpu_ns": 13321291, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Yuami", "sample": 9, "ns": 18190778, "cpu_ns": 10706961, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "OtherYuami", "sample": 9, "ns": 11423272, "cpu_ns": 11400038, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Python", "sample": 9, "ns": 842044, "cpu_ns": 849860, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Node", "sample": 9, "ns": 876964, "cpu_ns": 897000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Go", "sample": 9, "ns": 247421, "cpu_ns": 251000, "answer": "6144", "passed": true}
+{"case": "prefix", "name": "Rust", "sample": 9, "ns": 186106, "cpu_ns": 187394, "answer": "6144", "passed": true}
+{"case": "logstats", "name": "Python", "sample": -2, "ns": 3561142, "cpu_ns": 3576305, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Node", "sample": -2, "ns": 12778685, "cpu_ns": 12809000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Go", "sample": -2, "ns": 944285, "cpu_ns": 950000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Rust", "sample": -2, "ns": 1341472, "cpu_ns": 1346224, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Yuami", "sample": -2, "ns": 35862703, "cpu_ns": 31505758, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "OtherYuami", "sample": -2, "ns": 32489387, "cpu_ns": 32458849, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "OtherYuami", "sample": -1, "ns": 24018843, "cpu_ns": 24021691, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Yuami", "sample": -1, "ns": 26043465, "cpu_ns": 25964696, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Rust", "sample": -1, "ns": 729454, "cpu_ns": 732664, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Go", "sample": -1, "ns": 2326587, "cpu_ns": 2331000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Node", "sample": -1, "ns": 5337376, "cpu_ns": 5362000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Python", "sample": -1, "ns": 3999648, "cpu_ns": 3682592, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Node", "sample": 0, "ns": 3132482, "cpu_ns": 3107000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Go", "sample": 0, "ns": 739169, "cpu_ns": 743000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Rust", "sample": 0, "ns": 784144, "cpu_ns": 787271, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Yuami", "sample": 0, "ns": 28109034, "cpu_ns": 28060993, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "OtherYuami", "sample": 0, "ns": 27345852, "cpu_ns": 27315168, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Python", "sample": 0, "ns": 3607314, "cpu_ns": 3620670, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Python", "sample": 1, "ns": 3856600, "cpu_ns": 3866653, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "OtherYuami", "sample": 1, "ns": 27183542, "cpu_ns": 26885194, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Yuami", "sample": 1, "ns": 24835884, "cpu_ns": 24736536, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Rust", "sample": 1, "ns": 756403, "cpu_ns": 759875, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Go", "sample": 1, "ns": 576361, "cpu_ns": 580000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Node", "sample": 1, "ns": 2085825, "cpu_ns": 2107000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Go", "sample": 2, "ns": 442560, "cpu_ns": 445000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Rust", "sample": 2, "ns": 806528, "cpu_ns": 809600, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Yuami", "sample": 2, "ns": 23757198, "cpu_ns": 23761512, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "OtherYuami", "sample": 2, "ns": 24532502, "cpu_ns": 24448240, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Python", "sample": 2, "ns": 2627326, "cpu_ns": 2637076, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Node", "sample": 2, "ns": 2979268, "cpu_ns": 3003000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Node", "sample": 3, "ns": 2718218, "cpu_ns": 2742000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Python", "sample": 3, "ns": 4165760, "cpu_ns": 3898472, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "OtherYuami", "sample": 3, "ns": 33006018, "cpu_ns": 32803976, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Yuami", "sample": 3, "ns": 23925867, "cpu_ns": 23901552, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Rust", "sample": 3, "ns": 775210, "cpu_ns": 777843, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Go", "sample": 3, "ns": 858387, "cpu_ns": 864000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Rust", "sample": 4, "ns": 700095, "cpu_ns": 703808, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Yuami", "sample": 4, "ns": 25539501, "cpu_ns": 25462928, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "OtherYuami", "sample": 4, "ns": 24672296, "cpu_ns": 24608210, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Python", "sample": 4, "ns": 3299766, "cpu_ns": 3285527, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Node", "sample": 4, "ns": 1861301, "cpu_ns": 1884000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Go", "sample": 4, "ns": 1579433, "cpu_ns": 1583000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Go", "sample": 5, "ns": 1622026, "cpu_ns": 1625000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Node", "sample": 5, "ns": 2524518, "cpu_ns": 2528000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Python", "sample": 5, "ns": 3217060, "cpu_ns": 3225712, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "OtherYuami", "sample": 5, "ns": 24365025, "cpu_ns": 24315127, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Yuami", "sample": 5, "ns": 21746287, "cpu_ns": 21637684, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Rust", "sample": 5, "ns": 782728, "cpu_ns": 785455, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Yuami", "sample": 6, "ns": 27192533, "cpu_ns": 27196532, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "OtherYuami", "sample": 6, "ns": 24243274, "cpu_ns": 24224447, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Python", "sample": 6, "ns": 3369698, "cpu_ns": 3380650, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Node", "sample": 6, "ns": 1945300, "cpu_ns": 1968000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Go", "sample": 6, "ns": 590336, "cpu_ns": 595000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Rust", "sample": 6, "ns": 744948, "cpu_ns": 747371, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Rust", "sample": 7, "ns": 790796, "cpu_ns": 793089, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Go", "sample": 7, "ns": 492075, "cpu_ns": 496000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Node", "sample": 7, "ns": 2836875, "cpu_ns": 2827000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Python", "sample": 7, "ns": 3797272, "cpu_ns": 3508448, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "OtherYuami", "sample": 7, "ns": 23305083, "cpu_ns": 22856431, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Yuami", "sample": 7, "ns": 25714680, "cpu_ns": 25622959, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "OtherYuami", "sample": 8, "ns": 30975871, "cpu_ns": 26858923, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Python", "sample": 8, "ns": 3424849, "cpu_ns": 3436175, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Node", "sample": 8, "ns": 1743524, "cpu_ns": 1769000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Go", "sample": 8, "ns": 523037, "cpu_ns": 527000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Rust", "sample": 8, "ns": 737683, "cpu_ns": 740556, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Yuami", "sample": 8, "ns": 23394996, "cpu_ns": 23312201, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Yuami", "sample": 9, "ns": 25354901, "cpu_ns": 25358436, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Rust", "sample": 9, "ns": 735061, "cpu_ns": 737992, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Go", "sample": 9, "ns": 552682, "cpu_ns": 557000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Node", "sample": 9, "ns": 3329810, "cpu_ns": 3364000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "Python", "sample": 9, "ns": 3751657, "cpu_ns": 3760813, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "logstats", "name": "OtherYuami", "sample": 9, "ns": 30994474, "cpu_ns": 30219119, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Python", "sample": -2, "ns": 3965519, "cpu_ns": 3976305, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "OtherYuami", "sample": -2, "ns": 29514284, "cpu_ns": 29384628, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Yuami", "sample": -2, "ns": 26924494, "cpu_ns": 26314977, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Rust", "sample": -2, "ns": 743955, "cpu_ns": 746666, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Go", "sample": -2, "ns": 448159, "cpu_ns": 450000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Node", "sample": -2, "ns": 2866464, "cpu_ns": 2898000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Node", "sample": -1, "ns": 3787453, "cpu_ns": 3804000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Go", "sample": -1, "ns": 585556, "cpu_ns": 590000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Rust", "sample": -1, "ns": 788690, "cpu_ns": 793664, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Yuami", "sample": -1, "ns": 30453606, "cpu_ns": 29704260, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "OtherYuami", "sample": -1, "ns": 24044669, "cpu_ns": 23964724, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Python", "sample": -1, "ns": 3418029, "cpu_ns": 3430388, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Node", "sample": 0, "ns": 1657385, "cpu_ns": 1680000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Python", "sample": 0, "ns": 3755642, "cpu_ns": 3568223, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "OtherYuami", "sample": 0, "ns": 26409455, "cpu_ns": 26276460, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Yuami", "sample": 0, "ns": 25427787, "cpu_ns": 25409730, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Rust", "sample": 0, "ns": 872867, "cpu_ns": 874707, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Go", "sample": 0, "ns": 1593608, "cpu_ns": 1598000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Go", "sample": 1, "ns": 582986, "cpu_ns": 586000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Rust", "sample": 1, "ns": 870133, "cpu_ns": 872885, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Yuami", "sample": 1, "ns": 29833931, "cpu_ns": 29263260, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "OtherYuami", "sample": 1, "ns": 24656340, "cpu_ns": 24588901, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Python", "sample": 1, "ns": 3368503, "cpu_ns": 3380150, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Node", "sample": 1, "ns": 1580650, "cpu_ns": 1601000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Go", "sample": 2, "ns": 939903, "cpu_ns": 945000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Node", "sample": 2, "ns": 2168150, "cpu_ns": 2187000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Python", "sample": 2, "ns": 3266686, "cpu_ns": 3275820, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "OtherYuami", "sample": 2, "ns": 23100565, "cpu_ns": 23053017, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Yuami", "sample": 2, "ns": 24668738, "cpu_ns": 23396613, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Rust", "sample": 2, "ns": 1118747, "cpu_ns": 1122736, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Rust", "sample": 3, "ns": 1141178, "cpu_ns": 1146005, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Yuami", "sample": 3, "ns": 27920030, "cpu_ns": 27924033, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "OtherYuami", "sample": 3, "ns": 21199096, "cpu_ns": 21115122, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Python", "sample": 3, "ns": 3164814, "cpu_ns": 3176388, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Node", "sample": 3, "ns": 2142539, "cpu_ns": 2171000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Go", "sample": 3, "ns": 534641, "cpu_ns": 539000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Rust", "sample": 4, "ns": 735960, "cpu_ns": 738771, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Go", "sample": 4, "ns": 483548, "cpu_ns": 488000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Node", "sample": 4, "ns": 3212042, "cpu_ns": 3148000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Python", "sample": 4, "ns": 3124156, "cpu_ns": 3134138, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "OtherYuami", "sample": 4, "ns": 23247500, "cpu_ns": 23194945, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Yuami", "sample": 4, "ns": 25013394, "cpu_ns": 24975246, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Yuami", "sample": 5, "ns": 24085527, "cpu_ns": 24087800, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "OtherYuami", "sample": 5, "ns": 26614136, "cpu_ns": 26554618, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Python", "sample": 5, "ns": 4286835, "cpu_ns": 4300694, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Node", "sample": 5, "ns": 1590611, "cpu_ns": 1617000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Go", "sample": 5, "ns": 549153, "cpu_ns": 552000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Rust", "sample": 5, "ns": 730575, "cpu_ns": 733835, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Yuami", "sample": 6, "ns": 24308877, "cpu_ns": 24312901, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Rust", "sample": 6, "ns": 716235, "cpu_ns": 719430, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Go", "sample": 6, "ns": 500478, "cpu_ns": 505000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Node", "sample": 6, "ns": 2901900, "cpu_ns": 2931000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Python", "sample": 6, "ns": 3219421, "cpu_ns": 3262799, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "OtherYuami", "sample": 6, "ns": 26076867, "cpu_ns": 26022844, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "OtherYuami", "sample": 7, "ns": 26269279, "cpu_ns": 26272185, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Python", "sample": 7, "ns": 4274730, "cpu_ns": 4289546, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Node", "sample": 7, "ns": 1535795, "cpu_ns": 1557000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Go", "sample": 7, "ns": 516277, "cpu_ns": 520000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Rust", "sample": 7, "ns": 751665, "cpu_ns": 755118, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Yuami", "sample": 7, "ns": 25032479, "cpu_ns": 24960084, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "OtherYuami", "sample": 8, "ns": 25266286, "cpu_ns": 25245495, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Yuami", "sample": 8, "ns": 21370507, "cpu_ns": 21291143, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Rust", "sample": 8, "ns": 739014, "cpu_ns": 741880, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Go", "sample": 8, "ns": 927499, "cpu_ns": 934000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Node", "sample": 8, "ns": 1613601, "cpu_ns": 1637000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Python", "sample": 8, "ns": 3658094, "cpu_ns": 3326046, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Python", "sample": 9, "ns": 3573088, "cpu_ns": 3580766, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Node", "sample": 9, "ns": 1844932, "cpu_ns": 1864000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Go", "sample": 9, "ns": 549471, "cpu_ns": 553000, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Rust", "sample": 9, "ns": 855942, "cpu_ns": 858309, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "Yuami", "sample": 9, "ns": 24690650, "cpu_ns": 24291164, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "splitstats", "name": "OtherYuami", "sample": 9, "ns": 27921335, "cpu_ns": 27840281, "answer": "(5120, 2578249, 1008)", "passed": true}
+{"case": "each", "name": "Go", "sample": -2, "ns": 2996268, "cpu_ns": 3007000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust", "sample": -2, "ns": 1546145, "cpu_ns": 1554549, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust-recompile", "sample": -2, "ns": 264308264, "cpu_ns": 263799458, "answer": "5120", "passed": true}
+{"case": "each", "name": "Yuami", "sample": -2, "ns": 16119709, "cpu_ns": 16043739, "answer": "5120", "passed": true}
+{"case": "each", "name": "OtherYuami", "sample": -2, "ns": 249393433, "cpu_ns": 245387182, "answer": "5120", "passed": true}
+{"case": "each", "name": "Python", "sample": -2, "ns": 3210780, "cpu_ns": 3222988, "answer": "5120", "passed": true}
+{"case": "each", "name": "Node", "sample": -2, "ns": 1552136, "cpu_ns": 1575000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Node", "sample": -1, "ns": 4563231, "cpu_ns": 4584000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Python", "sample": -1, "ns": 2945762, "cpu_ns": 2956990, "answer": "5120", "passed": true}
+{"case": "each", "name": "OtherYuami", "sample": -1, "ns": 238377269, "cpu_ns": 238044234, "answer": "5120", "passed": true}
+{"case": "each", "name": "Yuami", "sample": -1, "ns": 14969084, "cpu_ns": 14949270, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust-recompile", "sample": -1, "ns": 222637580, "cpu_ns": 221949261, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust", "sample": -1, "ns": 1447989, "cpu_ns": 1450432, "answer": "5120", "passed": true}
+{"case": "each", "name": "Go", "sample": -1, "ns": 2893435, "cpu_ns": 2897000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust", "sample": 0, "ns": 988838, "cpu_ns": 991318, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust-recompile", "sample": 0, "ns": 218301233, "cpu_ns": 218064454, "answer": "5120", "passed": true}
+{"case": "each", "name": "Yuami", "sample": 0, "ns": 16512496, "cpu_ns": 16441742, "answer": "5120", "passed": true}
+{"case": "each", "name": "OtherYuami", "sample": 0, "ns": 247258064, "cpu_ns": 247235209, "answer": "5120", "passed": true}
+{"case": "each", "name": "Python", "sample": 0, "ns": 3917008, "cpu_ns": 3925022, "answer": "5120", "passed": true}
+{"case": "each", "name": "Node", "sample": 0, "ns": 1061612, "cpu_ns": 1078000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Go", "sample": 0, "ns": 2804929, "cpu_ns": 2866000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Go", "sample": 1, "ns": 4696208, "cpu_ns": 4700000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Node", "sample": 1, "ns": 1215195, "cpu_ns": 1247000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Python", "sample": 1, "ns": 3951572, "cpu_ns": 3959221, "answer": "5120", "passed": true}
+{"case": "each", "name": "OtherYuami", "sample": 1, "ns": 272547530, "cpu_ns": 271788094, "answer": "5120", "passed": true}
+{"case": "each", "name": "Yuami", "sample": 1, "ns": 15637585, "cpu_ns": 15615367, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust-recompile", "sample": 1, "ns": 251527861, "cpu_ns": 250925628, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust", "sample": 1, "ns": 1020213, "cpu_ns": 1021973, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust-recompile", "sample": 2, "ns": 224621792, "cpu_ns": 220623710, "answer": "5120", "passed": true}
+{"case": "each", "name": "Yuami", "sample": 2, "ns": 14754458, "cpu_ns": 14735140, "answer": "5120", "passed": true}
+{"case": "each", "name": "OtherYuami", "sample": 2, "ns": 279052434, "cpu_ns": 278525445, "answer": "5120", "passed": true}
+{"case": "each", "name": "Python", "sample": 2, "ns": 2998090, "cpu_ns": 3008458, "answer": "5120", "passed": true}
+{"case": "each", "name": "Node", "sample": 2, "ns": 1055992, "cpu_ns": 1075000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Go", "sample": 2, "ns": 2857438, "cpu_ns": 2862000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust", "sample": 2, "ns": 954064, "cpu_ns": 957226, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust", "sample": 3, "ns": 957866, "cpu_ns": 960178, "answer": "5120", "passed": true}
+{"case": "each", "name": "Go", "sample": 3, "ns": 4393825, "cpu_ns": 4110000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Node", "sample": 3, "ns": 1093979, "cpu_ns": 1114000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Python", "sample": 3, "ns": 2945832, "cpu_ns": 2955610, "answer": "5120", "passed": true}
+{"case": "each", "name": "OtherYuami", "sample": 3, "ns": 253706088, "cpu_ns": 252965470, "answer": "5120", "passed": true}
+{"case": "each", "name": "Yuami", "sample": 3, "ns": 14442098, "cpu_ns": 14416643, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust-recompile", "sample": 3, "ns": 215929896, "cpu_ns": 215878534, "answer": "5120", "passed": true}
+{"case": "each", "name": "Yuami", "sample": 4, "ns": 13782400, "cpu_ns": 13715698, "answer": "5120", "passed": true}
+{"case": "each", "name": "OtherYuami", "sample": 4, "ns": 244140314, "cpu_ns": 244116040, "answer": "5120", "passed": true}
+{"case": "each", "name": "Python", "sample": 4, "ns": 3881412, "cpu_ns": 3890318, "answer": "5120", "passed": true}
+{"case": "each", "name": "Node", "sample": 4, "ns": 1006988, "cpu_ns": 1023000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Go", "sample": 4, "ns": 3103534, "cpu_ns": 3106000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust", "sample": 4, "ns": 968992, "cpu_ns": 971451, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust-recompile", "sample": 4, "ns": 221105901, "cpu_ns": 220914455, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust-recompile", "sample": 5, "ns": 238621483, "cpu_ns": 238082321, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust", "sample": 5, "ns": 941223, "cpu_ns": 944941, "answer": "5120", "passed": true}
+{"case": "each", "name": "Go", "sample": 5, "ns": 2998704, "cpu_ns": 3004000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Node", "sample": 5, "ns": 1138934, "cpu_ns": 1160000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Python", "sample": 5, "ns": 4050081, "cpu_ns": 3852219, "answer": "5120", "passed": true}
+{"case": "each", "name": "OtherYuami", "sample": 5, "ns": 266758262, "cpu_ns": 266702896, "answer": "5120", "passed": true}
+{"case": "each", "name": "Yuami", "sample": 5, "ns": 16895891, "cpu_ns": 16876039, "answer": "5120", "passed": true}
+{"case": "each", "name": "OtherYuami", "sample": 6, "ns": 277522324, "cpu_ns": 276298594, "answer": "5120", "passed": true}
+{"case": "each", "name": "Python", "sample": 6, "ns": 3422522, "cpu_ns": 3430712, "answer": "5120", "passed": true}
+{"case": "each", "name": "Node", "sample": 6, "ns": 990773, "cpu_ns": 1010000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Go", "sample": 6, "ns": 3740441, "cpu_ns": 3746000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust", "sample": 6, "ns": 1013413, "cpu_ns": 1016581, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust-recompile", "sample": 6, "ns": 261568224, "cpu_ns": 257648024, "answer": "5120", "passed": true}
+{"case": "each", "name": "Yuami", "sample": 6, "ns": 17276164, "cpu_ns": 17193280, "answer": "5120", "passed": true}
+{"case": "each", "name": "Yuami", "sample": 7, "ns": 20461982, "cpu_ns": 20243059, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust-recompile", "sample": 7, "ns": 233740901, "cpu_ns": 226219826, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust", "sample": 7, "ns": 974249, "cpu_ns": 977753, "answer": "5120", "passed": true}
+{"case": "each", "name": "Go", "sample": 7, "ns": 2747361, "cpu_ns": 2754000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Node", "sample": 7, "ns": 2083393, "cpu_ns": 2104000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Python", "sample": 7, "ns": 3518263, "cpu_ns": 3529521, "answer": "5120", "passed": true}
+{"case": "each", "name": "OtherYuami", "sample": 7, "ns": 244410030, "cpu_ns": 241933723, "answer": "5120", "passed": true}
+{"case": "each", "name": "Python", "sample": 8, "ns": 2969379, "cpu_ns": 2978759, "answer": "5120", "passed": true}
+{"case": "each", "name": "Node", "sample": 8, "ns": 1000836, "cpu_ns": 1019000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Go", "sample": 8, "ns": 2558175, "cpu_ns": 2563000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust", "sample": 8, "ns": 954362, "cpu_ns": 958947, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust-recompile", "sample": 8, "ns": 251668057, "cpu_ns": 226708443, "answer": "5120", "passed": true}
+{"case": "each", "name": "Yuami", "sample": 8, "ns": 17429876, "cpu_ns": 17361162, "answer": "5120", "passed": true}
+{"case": "each", "name": "OtherYuami", "sample": 8, "ns": 256971994, "cpu_ns": 256128828, "answer": "5120", "passed": true}
+{"case": "each", "name": "OtherYuami", "sample": 9, "ns": 246211836, "cpu_ns": 245902171, "answer": "5120", "passed": true}
+{"case": "each", "name": "Yuami", "sample": 9, "ns": 17616669, "cpu_ns": 17598825, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust-recompile", "sample": 9, "ns": 208744657, "cpu_ns": 208719482, "answer": "5120", "passed": true}
+{"case": "each", "name": "Rust", "sample": 9, "ns": 899398, "cpu_ns": 902372, "answer": "5120", "passed": true}
+{"case": "each", "name": "Go", "sample": 9, "ns": 3015965, "cpu_ns": 2999000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Node", "sample": 9, "ns": 1120382, "cpu_ns": 1140000, "answer": "5120", "passed": true}
+{"case": "each", "name": "Python", "sample": 9, "ns": 3182918, "cpu_ns": 3192144, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Go", "sample": -2, "ns": 18158271, "cpu_ns": 18141000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Node", "sample": -2, "ns": 776554, "cpu_ns": 796000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Python", "sample": -2, "ns": 2029498, "cpu_ns": 2039353, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "OtherYuami", "sample": -2, "ns": 2961275, "cpu_ns": 2965180, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Yuami", "sample": -2, "ns": 2790800, "cpu_ns": 2795420, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Rust", "sample": -2, "ns": 1490478, "cpu_ns": 1493184, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Rust", "sample": -1, "ns": 1193973, "cpu_ns": 1198248, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Yuami", "sample": -1, "ns": 2162265, "cpu_ns": 2166317, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "OtherYuami", "sample": -1, "ns": 2084768, "cpu_ns": 2089771, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Python", "sample": -1, "ns": 1651157, "cpu_ns": 1657979, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Node", "sample": -1, "ns": 460872, "cpu_ns": 476000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Go", "sample": -1, "ns": 10938258, "cpu_ns": 10894000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Rust", "sample": 0, "ns": 1223301, "cpu_ns": 1226455, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Go", "sample": 0, "ns": 10115385, "cpu_ns": 10121000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Node", "sample": 0, "ns": 419202, "cpu_ns": 434000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Python", "sample": 0, "ns": 1609772, "cpu_ns": 1620077, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "OtherYuami", "sample": 0, "ns": 2103519, "cpu_ns": 2054377, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Yuami", "sample": 0, "ns": 2242812, "cpu_ns": 2247288, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Yuami", "sample": 1, "ns": 1791559, "cpu_ns": 1794647, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "OtherYuami", "sample": 1, "ns": 2190630, "cpu_ns": 2195031, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Python", "sample": 1, "ns": 2068406, "cpu_ns": 2080059, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Node", "sample": 1, "ns": 569422, "cpu_ns": 592000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Go", "sample": 1, "ns": 13184244, "cpu_ns": 13141000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Rust", "sample": 1, "ns": 1500880, "cpu_ns": 1490580, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Yuami", "sample": 2, "ns": 2646001, "cpu_ns": 2593638, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Rust", "sample": 2, "ns": 1318935, "cpu_ns": 1322799, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Go", "sample": 2, "ns": 18933814, "cpu_ns": 18915000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Node", "sample": 2, "ns": 540943, "cpu_ns": 558000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Python", "sample": 2, "ns": 1833861, "cpu_ns": 1845180, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "OtherYuami", "sample": 2, "ns": 2175440, "cpu_ns": 2179927, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "OtherYuami", "sample": 3, "ns": 2148620, "cpu_ns": 2152396, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Python", "sample": 3, "ns": 1937877, "cpu_ns": 1916986, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Node", "sample": 3, "ns": 1780341, "cpu_ns": 1802000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Go", "sample": 3, "ns": 11481522, "cpu_ns": 11487000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Rust", "sample": 3, "ns": 1311451, "cpu_ns": 1315894, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Yuami", "sample": 3, "ns": 2252021, "cpu_ns": 2256565, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "OtherYuami", "sample": 4, "ns": 5979584, "cpu_ns": 5956137, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Yuami", "sample": 4, "ns": 2537138, "cpu_ns": 2542815, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Rust", "sample": 4, "ns": 1424416, "cpu_ns": 1267350, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Go", "sample": 4, "ns": 12584984, "cpu_ns": 12551000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Node", "sample": 4, "ns": 582372, "cpu_ns": 599000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Python", "sample": 4, "ns": 1723102, "cpu_ns": 1674829, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Python", "sample": 5, "ns": 1634251, "cpu_ns": 1641170, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Node", "sample": 5, "ns": 777443, "cpu_ns": 796000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Go", "sample": 5, "ns": 13416472, "cpu_ns": 13420000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Rust", "sample": 5, "ns": 1365290, "cpu_ns": 1371201, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Yuami", "sample": 5, "ns": 2430768, "cpu_ns": 2329152, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "OtherYuami", "sample": 5, "ns": 2253645, "cpu_ns": 2257646, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Python", "sample": 6, "ns": 1671629, "cpu_ns": 1680941, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "OtherYuami", "sample": 6, "ns": 1931430, "cpu_ns": 1935920, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Yuami", "sample": 6, "ns": 2060443, "cpu_ns": 2065492, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Rust", "sample": 6, "ns": 1167710, "cpu_ns": 1172012, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Go", "sample": 6, "ns": 10611082, "cpu_ns": 10615000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Node", "sample": 6, "ns": 584775, "cpu_ns": 602000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Node", "sample": 7, "ns": 502777, "cpu_ns": 512000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Go", "sample": 7, "ns": 10622432, "cpu_ns": 10097000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Rust", "sample": 7, "ns": 1134049, "cpu_ns": 1136919, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Yuami", "sample": 7, "ns": 1941475, "cpu_ns": 1947338, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "OtherYuami", "sample": 7, "ns": 1907069, "cpu_ns": 1911185, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Python", "sample": 7, "ns": 1629971, "cpu_ns": 1638497, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Node", "sample": 8, "ns": 416466, "cpu_ns": 430000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Python", "sample": 8, "ns": 1880806, "cpu_ns": 1672551, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "OtherYuami", "sample": 8, "ns": 2013573, "cpu_ns": 2020125, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Yuami", "sample": 8, "ns": 2063385, "cpu_ns": 2067745, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Rust", "sample": 8, "ns": 1134309, "cpu_ns": 1137125, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Go", "sample": 8, "ns": 11921036, "cpu_ns": 11901000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Go", "sample": 9, "ns": 10932394, "cpu_ns": 10937000, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Rust", "sample": 9, "ns": 1212594, "cpu_ns": 1215674, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Yuami", "sample": 9, "ns": 2315835, "cpu_ns": 2319294, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "OtherYuami", "sample": 9, "ns": 1927335, "cpu_ns": 1932003, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Python", "sample": 9, "ns": 1892258, "cpu_ns": 1834886, "answer": "5120", "passed": true}
+{"case": "bulk", "name": "Node", "sample": 9, "ns": 438271, "cpu_ns": 452000, "answer": "5120", "passed": true}

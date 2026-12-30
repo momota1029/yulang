@@ -1,6 +1,7 @@
 //! Abstract the outer callback over an unknown row. Only an invariant
-//! inner sequence and a single traversal with a directly returned
-//! result can be lifted. Any other instruction keeps the original Step.
+//! inner sequence and a single traversal can be lifted. The inner
+//! result may be returned directly, or combined with the outer seed by
+//! one checked arithmetic operation after an independent reduction.
 use super::*;
 use std::num::NonZeroUsize;
 
@@ -14,6 +15,7 @@ enum Binding<'a> {
     Empty,
     Callback,
     Result,
+    Combined,
 }
 
 impl Binding<'_> {
@@ -52,6 +54,8 @@ struct Inner<'a> {
     columns: Source<'a>,
     width: usize,
     cast: Option<Base>,
+    reset: Option<Word>,
+    combine: Option<(Arithmetic, bool)>,
 }
 
 // Cache the proof obligations and typed operations only. A changed
@@ -179,10 +183,12 @@ fn project<'a, const MAP: bool>(
                 {
                     return None;
                 }
-                match (MAP, frame.read(Src::Local(d))?) {
-                    (true, Empty) | (false, Seed) => (),
+                let reset = match (MAP, frame.read(Src::Local(d))?) {
+                    (true, Empty) | (false, Seed) => None,
+                    (false, Int(n)) => Some(Word::Int(n)),
+                    (false, Data(v)) => Some(Word::number(v)?),
                     _ => return None,
-                }
+                };
                 let Instr::Step(_, seq, position, exit) = *p.code.get(pc + 1)? else {
                     return None;
                 };
@@ -202,6 +208,8 @@ fn project<'a, const MAP: bool>(
                     columns,
                     width,
                     cast: None,
+                    reset,
+                    combine: None,
                 });
                 // The original Step loop has no other observable
                 // outputs. Do not infer anything about its temporaries.
@@ -210,7 +218,26 @@ fn project<'a, const MAP: bool>(
                 frame.locals.push(Result);
                 continue;
             }
-            Instr::Cast(d, x, i) if matches!(frame.read(x)?, Result) => {
+            Instr::Binary(d, op, a, b)
+                if !MAP
+                    && matches!(
+                        op,
+                        Arithmetic::Add | Arithmetic::Sub | Arithmetic::Mul | Arithmetic::Div
+                    ) =>
+            {
+                let inner = traversal.as_mut()?;
+                if inner.reset.is_none() || inner.combine.is_some() {
+                    return None;
+                }
+                let reverse = match (frame.read(a)?, frame.read(b)?) {
+                    (Seed, Result) => false,
+                    (Result, Seed) => true,
+                    _ => return None,
+                };
+                inner.combine = Some((op, reverse));
+                (d, Combined)
+            }
+            Instr::Cast(d, x, i) if matches!(frame.read(x)?, Result | Combined) => {
                 let layout = &p.conversions[i as usize];
                 let shape = match (MAP, layout) {
                     (true, Shape::List(item)) => item.as_ref(),
@@ -225,9 +252,15 @@ fn project<'a, const MAP: bool>(
                     return None;
                 }
                 *cast = Some(*base);
-                (d, Result)
+                (d, frame.read(x)?)
             }
-            Instr::Return(x) if matches!(frame.read(x)?, Result) => return traversal,
+            Instr::Return(x) => {
+                let inner = traversal?;
+                return match (frame.read(x)?, inner.reset, inner.combine) {
+                    (Result, None, None) | (Combined, Some(_), Some(_)) => Some(inner),
+                    _ => None,
+                };
+            }
             _ => return None,
         };
         let index = (dst as usize).checked_sub(1)?;
@@ -292,7 +325,31 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             data.try_reserve_exact(n).ok()?;
             0
         };
-        let (acc, route) = engine.run(&code, &grid, &env, scalar(init), &mut data, None)?;
+        let (acc, route) = if let Some((op, reverse)) = inner.combine {
+            let kind = seed?;
+            if kind == Kind::Bit
+                || code.result() != kind
+                || (op == Arithmetic::Div && kind != Kind::Real)
+            {
+                return None;
+            }
+            let finish = portable::RowEnd {
+                op,
+                reverse,
+                seed: kind.pack(inner.reset?)?,
+            };
+            let acc = engine.portable.blocks(
+                &code,
+                &grid,
+                &env,
+                scalar(init),
+                &mut data,
+                Some(finish),
+            )?;
+            (acc, Route::Portable)
+        } else {
+            engine.run(&code, &grid, &env, scalar(init), &mut data, None)?
+        };
         if TRACE {
             self.report.grouped_steps += n;
             route.count(&mut self.report, n);
