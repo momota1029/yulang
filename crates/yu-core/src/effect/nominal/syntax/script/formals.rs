@@ -155,9 +155,16 @@ impl Driver<'_> {
                     ),
                     K::StringLiteral => super::super::plain_string(&head).is_ok(),
                     K::IdentifierPattern => plain_identifier(&head).is_some_and(|word| {
-                        matches!(word, "true" | "false")
-                            && !types.opens_constructor(word)
-                            && !self.lib.exports.opens_constructor(word)
+                        if matches!(word, "true" | "false") {
+                            !types.opens_constructor(word)
+                                && !self.lib.exports.opens_constructor(word)
+                        } else {
+                            // §3b.2: a visible nullary constructor tests
+                            // a nominal value; a name with a payload can
+                            // still be bound when written without one.
+                            let scope = self.types_at(&head);
+                            matches!(scope.resolve(&head, None), Ok(Some(key)) if !scope.unary(key))
+                        }
                     }),
                     _ => false,
                 };

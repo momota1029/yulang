@@ -1876,7 +1876,9 @@ fn whole_written_scalar_domains_reject_tests_before_execution() {
             #[cfg(feature = "cps-experiment")]
             cli(&["run", "--experimental-cps", "-e", &source]),
         ];
-        let start = source.find(&leaf).unwrap();
+        // An opened enum name appears first in its declaration. The
+        // formal's own occurrence must be the reported pattern leaf.
+        let start = source.rfind(&leaf).unwrap();
         for out in results {
             assert!(
                 !out.status.success() && out.stdout.is_empty(),

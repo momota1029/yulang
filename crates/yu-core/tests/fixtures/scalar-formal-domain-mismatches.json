@@ -50,5 +50,37 @@
   [
     "our f(\"\":bool)=7\nsay 42",
     "\"\""
+  ],
+  [
+    "pub f(nil:int)=1\nsay 42",
+    "nil"
+  ],
+  [
+    "pub f(nil:int)=1\nsay: f(3)",
+    "nil"
+  ],
+  [
+    "pub f = \\(nil: str) -> 1\nsay 42",
+    "nil"
+  ],
+  [
+    "our outer() = {my f = \\(nil:int) -> 7; 2}\nsay 42",
+    "nil"
+  ],
+  [
+    "pub f (((nil)):int)=1\nsay 42",
+    "nil"
+  ],
+  [
+    "type count=int\npub f (nil:count)=1\nsay 42",
+    "nil"
+  ],
+  [
+    "pub f((nil as n):str)=1\nsay 42",
+    "nil"
+  ],
+  [
+    "enum dye = red|blue\nuse dye::*\npub f(red:int)=1\nsay 42",
+    "red"
   ]
 ]
