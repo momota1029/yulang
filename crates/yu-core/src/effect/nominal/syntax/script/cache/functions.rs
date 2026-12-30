@@ -2,10 +2,10 @@
 //! lookup, including version selection and whole-release source validation.
 //! Nothing in a downloaded manifest can install an inferred type.
 use super::{Buffer, LIMIT, Link, Slot, absolute, enabled};
-use crate::effect::nominal::syntax::{K, modules, surface::Surface};
+use crate::effect::nominal::syntax::{K, surface::Surface};
 use serde::{Serialize, de::DeserializeOwned};
 
-const VERSION: &[u8] = concat!("YUFN01", env!("YULANG_IMAGE_BUILD")).as_bytes();
+const VERSION: &[u8] = concat!("YUFN02", env!("YULANG_IMAGE_BUILD")).as_bytes();
 
 pub(in super::super) struct Functions {
     slot: Slot,
@@ -27,9 +27,9 @@ impl Functions {
 
         let directory = link.disk_entry.as_ref()?.parent()?;
 
-        // The entry adds imports and observations only. Its expressions
-        // are always checked anew. No declarations, implicit operators,
-        // casts or initialization dependencies may enter from the client.
+        // Only ordinary bindings and expressions may vary between clients.
+        // The solver always checks those, including their initialization.
+        // Operators, types, casts and instances could affect other components.
         let mut imports = Vec::new();
         for node in surface.root.children() {
             match node.kind() {
@@ -37,7 +37,7 @@ impl Functions {
                     u32::from(node.text_range().start()),
                     node.text().to_string(),
                 )),
-                K::OperatorChain | K::BlockStatementSeparator => (),
+                K::BindingStatement | K::OperatorChain | K::BlockStatementSeparator => (),
                 _ => return None,
             }
         }
@@ -51,7 +51,7 @@ impl Functions {
             size = size.checked_add(file.text().len())?;
             if size > LIMIT
                 || !root.children().all(|n| match n.kind() {
-                    K::BindingStatement => modules::function(&n),
+                    K::BindingStatement | K::OperatorChain => true,
                     K::ModDeclaration => !n.children().any(|c| {
                         matches!(c.kind(), K::IndentedStatementBlock | K::TestModuleMarker)
                     }),
@@ -92,7 +92,7 @@ impl Functions {
         })
     }
 
-    // One record per linked declaration in source order. Decode into
+    // One optional record per release candidate in order. Decode into
     // detached schemes first, leaving the driver's headers untouched.
     pub(in super::super) fn load<T: DeserializeOwned, R>(
         &self,
@@ -110,14 +110,17 @@ impl Functions {
         data.is_empty().then_some(values)
     }
 
-    // Stop at the first unsupported scheme or at the buffer limit.
+    // Missing entries are deliberate. A failed write invalidates the entire
+    // batch. Avoid replacing a slot if no component can be reused.
     pub(in super::super) fn stage<T: Serialize>(
         &mut self,
         mut records: impl Iterator<Item = Option<T>>,
     ) {
+        let mut any = false;
         self.staged = records.all(|record| {
-            record.is_some_and(|value| postcard::to_io(&value, &mut self.inputs).is_ok())
-        });
+            any |= record.is_some();
+            postcard::to_io(&record, &mut self.inputs).is_ok()
+        }) && any;
     }
 
     // The remaining checks of the client, including lowering, may fail.
