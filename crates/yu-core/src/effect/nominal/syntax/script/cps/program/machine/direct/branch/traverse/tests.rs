@@ -128,3 +128,45 @@ fn the_selected_interval_can_cross_the_ends_of_a_deque() {
         Some(())
     );
 }
+
+#[test]
+fn integer_back_edges_reset_all_parameters_between_fold_items() {
+    let total: i64 = (1i64..=120)
+        .map(|i| {
+            let (mut a, mut b) = (84, i);
+            while b != 0 {
+                (a, b) = (b, a % b);
+            }
+            a
+        })
+        .sum();
+    check(
+        r#"my reduce(a,b) = if b == 0: a else: reduce(b,std::int::mod a b)
+my evaluate c = (1..120).fold 0 \s i -> s+reduce(c,i)
+say: evaluate 84"#,
+        &format!("{total}\n"),
+        120,
+    );
+}
+
+#[test]
+fn back_edges_take_the_other_arm_and_read_the_original_capture() {
+    let expected = (0..130i64).fold(5, |s, i| 7 + 4 * i - s);
+    check(
+        r#"my repeat(n,x,d) = if n > 0: repeat(n-1,x+d,d) else: x
+my f d = (0..<130).fold 5 \s i -> repeat(i,7,d) - s
+say: f 4"#,
+        &format!("{expected}\n"),
+        130,
+    );
+}
+
+#[test]
+fn tail_step_overflow_and_long_paths_fall_back_without_a_partial_accumulator() {
+    check(
+        r#"my jump(a,b) = if a == 0: b else: jump(a-1,b+1)
+say: (0..<130).fold 0 \s i -> s+jump(i,9223372036854775806)"#,
+        &format!("{}\n", 130i128 * 9223372036854775806 + 129 * 130 / 2),
+        0,
+    );
+}
