@@ -35,7 +35,8 @@ try {
             cases++;
         }
     }
-    assert.equal(cases, 67);
+    assert.equal(cases, Number(process.argv[4] || 67));
+    assert.equal(cases, results.size);
 } finally {
     session.free();
 }
