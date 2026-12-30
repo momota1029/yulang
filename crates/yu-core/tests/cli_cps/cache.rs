@@ -406,3 +406,59 @@ The equation is $x=1$.
     assert_eq!(changed, render(&added, false));
     assert_ne!(modified(&image), stamp);
 }
+
+#[cfg(feature = "pdf")]
+#[test]
+fn printing_new_headings_and_display_math_reuses_only_literal_inputs() {
+    let initial = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(manuscript::get())
+
+...
+
+\title: A map
+
+# Introduction
+
+First paragraph.
+
+Last paragraph.
+"#;
+    let p = Project::new(initial);
+    let render = |src: &str, cache| {
+        p.write("main.yu", src);
+        let target = p.root.path().join("paper.tex");
+        if target.exists() {
+            fs::remove_file(&target).unwrap();
+        }
+        let out = p.run(&["main.yu", "-o", "paper.tex"], cache);
+        assert!(out.status.success(), "{out:?}");
+        (out, fs::read_to_string(target).unwrap())
+    };
+    let before = render(initial, true);
+    let image = p.mark();
+    let stamp = modified(&image);
+    let entry = initial.replace(
+        "First paragraph.",
+        "# Methods\n\n$$ x^2+y^2 $$\n\nFirst paragraph.\n\n# Results",
+    );
+    let new = render(&entry, true);
+    assert_ne!(before, new);
+    assert_eq!(new, render(&entry, false));
+    assert!(new.1.contains(r"\section{Methods}"));
+    assert!(new.1.contains(r"\section{Results}"));
+    let deeper = entry.replace("# Methods", "##:probes Measurements");
+    let named = render(&deeper, true);
+    assert_ne!(new, named);
+    assert_eq!(named, render(&deeper, false));
+    assert!(named.1.contains(r"\subsection{Measurements}"));
+    assert_eq!(modified(&image), stamp);
+    // A non-literal expression in the display must be checked at the new site.
+    let invalid = entry.replace("x^2+y^2", r"\missing_command()");
+    p.write("main.yu", &invalid);
+    let out = p.compare(&["main.yu", "-o", "paper.tex"]);
+    assert!(!out.status.success(), "{out:?}");
+    assert_eq!(modified(&image), stamp);
+    assert_eq!(before, render(initial, true));
+}

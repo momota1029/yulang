@@ -93,6 +93,54 @@ say: catch (local (task::defer read)):
 }
 
 #[test]
+fn a_positional_callback_keeps_its_grant_and_value_conversion() {
+    let src = r#"act ask:
+    our get: () -> int
+enum task = defer int (() -> [ask] int)
+my local (p:task) = case p:
+    task::defer a f -> catch a + f():
+        ask::get(), k -> k 2
+my read() = ask::get()
+say: catch (local (task::defer 8 read)):
+    ask::get(), k -> k 1"#;
+    check(src, "10\n");
+    let float = src.replace("-> [ask] int", "-> [ask] float");
+    check(&float, "10.0\n");
+    check(
+        &float.replace(
+            "say: catch (local (task::defer 8 read))",
+            "my wrap f = local (task::defer 8 f)\nsay: catch (wrap read)",
+        ),
+        "9.0\n",
+    );
+}
+
+#[test]
+fn partially_applying_a_constructor_preserves_both_callback_positions() {
+    let src = r#"act ask:
+    our get: () -> int
+act peek:
+    our get: () -> int
+my read()=ask::get()
+my look()=peek::get()
+enum task = defer (() -> [ask] int, int, (() -> [peek] int))
+my run (p:task)=case p:
+    task::defer f _ g -> catch f():
+        ask::get(), k -> k 7
+my a = task::defer read 8
+say: catch (run (a look)):
+    ask::get(), k -> k 2
+    peek::get(), k -> k 3"#;
+    check(src, "7\n");
+    let second = src.replace("catch f()", "catch g()");
+    check(&second, "3\n");
+    check(
+        &second.replace("        ask::get(),", "        peek::get(),"),
+        "7\n",
+    );
+}
+
+#[test]
 fn an_explicit_row_never_cancels_an_earlier_protection() {
     check(
         r##"act ask:

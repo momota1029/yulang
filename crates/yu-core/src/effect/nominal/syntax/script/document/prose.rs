@@ -1,6 +1,6 @@
 //! An unscoped multi-block manuscript has a fixed sequence of computations.
-//! Between them (including both ends) the same two dictionary calls draw
-//! any number of plain paragraphs. Only these text and site columns vary.
+//! Between them the renderer draws a variable number of blocks from
+//! text and site columns. Linked paper images can also supply a row kind.
 use super::*;
 use crate::recursive::branch::lists::Op as ListOp;
 use yumark::Paragraph;
@@ -9,9 +9,24 @@ type Strings = Rc<[Arc<str>]>;
 
 #[derive(Default)]
 pub(super) struct Columns {
-    // In source order, two parallel columns per gap.
     values: Vec<Strings>,
-    documents: Vec<(Node, usize)>,
+    documents: Vec<Document>,
+    pub(super) paper: bool,
+}
+
+struct Document {
+    node: Node,
+    gaps: usize,
+    fixed: Rc<[bool]>,
+    heading: Option<rows::Heading>,
+}
+
+#[derive(Clone)]
+pub(in super::super) struct Segments {
+    fixed: Rc<[bool]>,
+    pub gaps: Rc<[lists::Columns]>,
+    pub heading: Option<rows::Heading>,
+    pub paper: bool,
 }
 
 // Reuse the quotation planner's boundaries. A paragraph containing an
@@ -32,38 +47,86 @@ impl Columns {
         self.values.len()
     }
 
-    pub(super) fn collect(&mut self, doc: &Node, file: usize, ps: &mut Vec<Paragraph>) {
+    pub(super) fn collect(&mut self, doc: &Node, file: usize, ps: &mut Vec<Paragraph>) -> bool {
         let mut texts = Vec::new();
         let mut sites = Vec::new();
+        let mut kinds = Vec::new();
+        let mut keys = Vec::new();
+        let blank: Arc<str> = Arc::default();
+        let mut heading = None;
+        let paper = self.paper;
+        let mut fixed = Vec::with_capacity(ps.len());
+        let mut finish =
+            |texts: &mut Vec<_>, sites: &mut Vec<_>, kinds: &mut Vec<_>, keys: &mut Vec<_>| {
+                self.values.push(std::mem::take(texts).into());
+                self.values.push(std::mem::take(sites).into());
+                if paper {
+                    self.values.push(std::mem::take(kinds).into());
+                    self.values.push(std::mem::take(keys).into());
+                }
+            };
         ps.retain(|p| {
             if let Some((value, span)) = plain(p) {
                 texts.push(Arc::from(value));
                 sites.push(Arc::from(marker(file, "text", span)));
+                fixed.push(false);
+                if paper {
+                    kinds.push(blank.clone());
+                    keys.push(blank.clone());
+                }
+                false
+            } else if paper && let Some(row) = rows::block(p, file, &mut heading) {
+                fixed.push(false);
+                texts.push(row.value);
+                sites.push(row.site);
+                kinds.push(row.kind);
+                keys.push(row.key);
                 false
             } else {
-                self.values.push(std::mem::take(&mut texts).into());
-                self.values.push(std::mem::take(&mut sites).into());
+                fixed.push(true);
+                finish(&mut texts, &mut sites, &mut kinds, &mut keys);
                 true
             }
         });
-        self.values.push(texts.into());
-        self.values.push(sites.into());
-        self.documents.push((doc.clone(), ps.len() + 1));
+        finish(&mut texts, &mut sites, &mut kinds, &mut keys);
+        let has_heading = heading.is_some();
+        self.documents.push(Document {
+            node: doc.clone(),
+            gaps: ps.len() + 1,
+            fixed: fixed.into(),
+            heading,
+        });
+        has_heading
     }
 
     fn slots<'a>(&'a self, d: &'a mut Driver<'_>) -> impl Iterator<Item = lists::Columns> + 'a {
         use lists::RowShape::{Leaf, Tuple};
-        self.values.chunks_exact(2).map(|pair| lists::Columns {
-            shape: Tuple(Rc::new([Leaf, Leaf])),
-            slots: Rc::new([d.text_input(pair[0].clone()), d.text_input(pair[1].clone())]),
-        })
+        let width = if self.paper { 4 } else { 2 };
+        let shape = Tuple(vec![Leaf; width].into());
+        self.values
+            .chunks_exact(width)
+            .map(move |row| lists::Columns {
+                shape: shape.clone(),
+                slots: row
+                    .iter()
+                    .map(|texts| d.text_input(texts.clone()))
+                    .collect(),
+            })
     }
 
     pub(super) fn install(&self, d: &mut Driver<'_>, params: &mut Parameters) {
         let mut columns = self.slots(d);
-        for (doc, count) in &self.documents {
-            let inputs = columns.by_ref().take(*count).collect();
-            params.paragraphs.insert(doc.clone(), inputs);
+        for doc in &self.documents {
+            let gaps = columns.by_ref().take(doc.gaps).collect();
+            params.paragraphs.insert(
+                doc.node.clone(),
+                Segments {
+                    gaps,
+                    fixed: doc.fixed.clone(),
+                    heading: doc.heading.clone(),
+                    paper: self.paper,
+                },
+            );
         }
     }
 }
@@ -106,14 +169,30 @@ impl Driver<'_> {
         doc: &Node,
         owner: Option<&str>,
         ps: &mut Vec<Paragraph>,
-    ) -> Option<Rc<[lists::Columns]>> {
+    ) -> Check<Option<Segments>> {
         if let Some(params) = self.parameters() {
-            let gaps = params.paragraphs.get(doc)?;
-            ps.retain(|p| plain(p).is_none());
-            debug_assert_eq!(gaps.len(), ps.len() + 1);
-            return Some(gaps.clone());
+            let Some(rows) = params.paragraphs.get(doc) else {
+                return Ok(None);
+            };
+            // Reuse the planner's decisions. On a mismatch discard
+            // the whole window rather than archive stale literals.
+            if rows.fixed.len() != ps.len() {
+                return Err(unsupported(doc));
+            }
+            let mut mask = rows.fixed.iter();
+            ps.retain(|_| *mask.next().unwrap());
+            debug_assert_eq!(rows.gaps.len(), ps.len() + 1);
+            return Ok(Some(rows.clone()));
         }
+        Ok(self.one_shot_segments(doc, owner, ps))
+    }
 
+    fn one_shot_segments(
+        &mut self,
+        doc: &Node,
+        owner: Option<&str>,
+        ps: &mut Vec<Paragraph>,
+    ) -> Option<Segments> {
         // A one-shot print needs no revision key or input rebinding.
         // Use the existing plan, and only pay for a dispatch per fixed
         // block when plain paragraphs outnumber the fixed blocks.
@@ -125,6 +204,11 @@ impl Driver<'_> {
         let file = self.link?.source_id(doc);
         let mut columns = Columns::default();
         columns.collect(doc, file, ps);
-        Some(columns.slots(self).collect())
+        Some(Segments {
+            gaps: columns.slots(self).collect(),
+            fixed: Rc::default(),
+            heading: None,
+            paper: false,
+        })
     }
 }

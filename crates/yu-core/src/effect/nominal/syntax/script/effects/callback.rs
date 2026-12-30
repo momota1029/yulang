@@ -537,6 +537,13 @@ impl Window {
     }
 }
 
+#[derive(Clone, Copy)]
+enum FieldOrigin<'a> {
+    Plain,
+    Declared,
+    Positional(&'a Tag, usize),
+}
+
 impl Data {
     fn target_slot(&self) -> Option<usize> {
         match self {
@@ -631,35 +638,59 @@ impl Data {
         }
     }
 
-    fn fields_mut(&mut self, visit: &mut impl FnMut(&mut Data, bool)) {
+    fn fields_mut(&mut self, visit: &mut impl FnMut(&mut Data, FieldOrigin<'_>)) {
         if !self.inert_product() {
-            self.visit_fields(false, visit);
+            self.visit_fields(FieldOrigin::Plain, visit);
         }
     }
 
-    fn visit_fields(&mut self, declared: bool, visit: &mut impl FnMut(&mut Data, bool)) {
+    fn visit_fields(
+        &mut self,
+        origin: FieldOrigin<'_>,
+        visit: &mut impl FnMut(&mut Data, FieldOrigin<'_>),
+    ) {
+        use FieldOrigin::*;
         match self {
             Self::Record(owner, fields) => {
+                let field = if owner.is_some() { Declared } else { origin };
                 for item in Rc::make_mut(fields).values_mut() {
-                    item.visit_fields(declared || owner.is_some(), visit);
+                    item.visit_fields(field, visit);
                 }
             }
-            Self::ListView(xs) => Rc::make_mut(xs).visit_fields(false, visit),
+            Self::ListView(xs) => Rc::make_mut(xs).visit_fields(Plain, visit),
             Self::Tuple(_) | Self::List(_) | Self::Constructor(..) => {
                 for item in self.elements_mut() {
-                    item.visit_fields(false, visit);
+                    item.visit_fields(Plain, visit);
                 }
             }
-            Self::Symbol(tag, Some(arg)) => {
-                Rc::make_mut(arg).visit_fields(matches!(tag, Tag::Enum(_)), visit)
+            Self::Symbol(tag @ Tag::Enum(_), Some(arg)) => {
+                // §5.4, PayloadGrants.select_iff. More than one
+                // positional field travels as a single tuple. Consult
+                // the declaration at each position before admitting it.
+                let arg = Rc::make_mut(arg);
+                match arg {
+                    Self::Tuple(_) => {
+                        for (i, item) in arg.elements_mut().iter_mut().enumerate() {
+                            item.visit_fields(Positional(tag, i), visit);
+                        }
+                    }
+                    Self::Record(None, _) => arg.visit_fields(Declared, visit),
+                    _ => arg.visit_fields(Positional(tag, 0), visit),
+                }
             }
-            Self::Optional(pair) => Rc::make_mut(pair).1.visit_fields(false, visit),
-            v => visit(v, declared),
+            Self::Symbol(_, Some(arg)) => Rc::make_mut(arg).visit_fields(Plain, visit),
+            Self::Optional(pair) => Rc::make_mut(pair).1.visit_fields(Plain, visit),
+            v => visit(v, origin),
         }
     }
 
-    fn protect_fields(&mut self, caller: &Env, next: &mut usize) {
-        self.fields_mut(&mut |value, declared| match value {
+    fn protect_fields(
+        &mut self,
+        caller: &Env,
+        next: &mut usize,
+        declared: impl Fn(&Tag, usize) -> bool,
+    ) {
+        self.fields_mut(&mut |value, origin| match value {
             Self::Packed(xs) => {
                 Rc::make_mut(xs)
                     .origin
@@ -672,8 +703,13 @@ impl Data {
                 Bound::protect_arms(bound, caller, Rc::new(Permission::Hidden));
             }
             v if v.callable() => {
+                let visible = match origin {
+                    FieldOrigin::Plain => false,
+                    FieldOrigin::Declared => true,
+                    FieldOrigin::Positional(tag, i) => declared(tag, i),
+                };
                 let mask = match v {
-                    Self::Callback(cb) if declared => cb.field_mask.clone(),
+                    Self::Callback(cb) if visible => cb.field_mask.clone(),
                     _ => None,
                 }
                 .unwrap_or_else(|| Rc::new(Permission::Hidden));
@@ -1297,15 +1333,28 @@ impl Driver<'_> {
         });
         self.dispatch(slot, site, |d, mut v| {
             if let Some(env) = &caller {
-                v.protect_fields(env, &mut d.effects.crossings);
+                d.protect_fields(env, &mut v);
             }
             apply(d, v)
         })
     }
 
+    fn protect_fields(&mut self, env: &Env, arg: &mut Data) {
+        arg.protect_fields(env, &mut self.effects.crossings, |tag, i| {
+            self.attached
+                .variants
+                .get(tag)
+                .and_then(|key| self.shapes.get(key))
+                .filter(|shape| shape.positional)
+                .and_then(|shape| shape.ordered.get(i)?.1.as_ref())
+                .and_then(Node::last_child)
+                .is_some_and(|ty| ty.kind() == K::TypeArrowTail)
+        });
+    }
+
     pub(in super::super) fn hidden_callback(&mut self, env: &Env, mut arg: Data) -> Data {
         if !self.effects.catalog.ops.is_empty() {
-            arg.protect_fields(env, &mut self.effects.crossings);
+            self.protect_fields(env, &mut arg);
         }
         arg
     }
@@ -2196,12 +2245,12 @@ fn callback_free_records_remain_shared() {
     let fields = Rc::new(Fields::from([("x".to_owned(), value)]));
     let mut item = Data::Record(None, fields.clone());
     let mut crossings = 0;
-    item.protect_fields(&Env::default(), &mut crossings);
+    item.protect_fields(&Env::default(), &mut crossings, |_, _| unreachable!());
     item.release_while(&|_| true);
     assert_eq!(crossings, 0);
     assert_eq!(Rc::strong_count(&fields), 2);
     let mut mixed = Data::Tuple([item, Data::Closure(3)].into());
-    mixed.protect_fields(&Env::default(), &mut crossings);
+    mixed.protect_fields(&Env::default(), &mut crossings, |_, _| unreachable!());
     assert!(matches!(mixed.elements()[1], Data::Callback(_)));
     assert_eq!(crossings, 1);
     mixed.release_while(&|_| true);

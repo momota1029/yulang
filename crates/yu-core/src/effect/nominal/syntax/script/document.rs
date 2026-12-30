@@ -16,7 +16,9 @@ pub(super) use formulas::{FormulaRuns, InlineBodies};
 pub(super) mod print;
 mod project;
 mod prose;
+mod rows;
 use project::Project;
+pub(super) use prose::Segments;
 
 /// One entry file, one standard prelude and one instrumented rendering format.
 /// A successful build returns the checked program and whether code was
@@ -358,6 +360,7 @@ enum Shape {
     // Multi-block only. Every fixed run adds one more text gap. A
     // single block bypasses the collection dictionary and cannot match.
     Prose,
+    Paper { heading: bool },
     Formula(K),
     Expression(Option<usize>, rowan::GreenNode),
     Quote(rowan::GreenNode, Box<[u32]>),
@@ -368,6 +371,10 @@ type Flags = [bool; 13];
 
 impl Key {
     fn flags(surface: &Surface) -> Flags {
+        Self::features(surface, false)
+    }
+
+    fn features(surface: &Surface, paper: bool) -> Flags {
         [
             surface.handlers,
             surface.flow,
@@ -380,7 +387,9 @@ impl Key {
             surface.net,
             surface.config,
             surface.testing,
-            surface.math,
+            // Both revisions already link the math implementation for a
+            // paper window. All non-row expressions remain in the key.
+            surface.math || paper,
             surface.math_type,
         ]
     }
@@ -420,7 +429,7 @@ impl Key {
         // a hit. If any origins alias, use the ordinary compiler instead.
         (inputs.params.scalars.len() == inputs.values.len()).then_some(Self {
             entry,
-            flags: Self::flags(surface),
+            flags: Self::features(surface, inputs.prose.paper),
             dependencies,
         })
     }
@@ -449,8 +458,12 @@ impl FilePlan {
             Plan::Single(run) => self.run(doc, file, run, inputs),
             Plan::Blocks(mut ps) => {
                 if doc.kind() == K::Manuscript && ps.len() >= 2 {
-                    self.steps.push(Shape::Prose);
-                    inputs.prose.collect(doc, file, &mut ps);
+                    let heading = inputs.prose.collect(doc, file, &mut ps);
+                    self.steps.push(if inputs.prose.paper {
+                        Shape::Paper { heading }
+                    } else {
+                        Shape::Prose
+                    });
                 }
                 for p in ps {
                     self.run(doc, file, p.into(), inputs);
@@ -632,7 +645,7 @@ pub(super) struct Inputs {
 #[derive(Default)]
 pub(super) struct Parameters {
     scalars: HashMap<Place, usize>,
-    paragraphs: HashMap<Node, Rc<[lists::Columns]>>,
+    paragraphs: HashMap<Node, Segments>,
 }
 
 impl Inputs {
@@ -659,7 +672,7 @@ impl Driver<'_> {
     // A local namesake cannot supply the standard text, paragraph, math
     // and join implementations. Require the instrumented field to come
     // from the linked standard library too.
-    fn bundled_paper(&self, owner: Option<&str>) -> bool {
+    pub(super) fn bundled_paper(&self, owner: Option<&str>) -> bool {
         let (Some(("paper", "site")), Some(link), Some("paper")) =
             (self.lib.render_site, self.link, owner)
         else {
