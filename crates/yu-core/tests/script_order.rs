@@ -712,3 +712,66 @@ my c = make {value:40,} 3
     assert_eq!(roots, ["(30, 2, 40, 1, 2, 3)"]);
     assert_eq!(output, "1\n2\n3\n");
 }
+
+#[test]
+fn check_only_preserves_public_types_and_warning_ranges() {
+    let lib = Prelude::standard().unwrap();
+    let source = "struct user_id {raw:int}
+cast(x:user_id): int = x.raw
+my c = false
+my x = if c: 1 else: user_id {raw:7}
+my n:int = x
+my y = x
+pub echo a = a
+n.say
+";
+    let (image, report) = lib.inspect_at(source.into(), None).unwrap();
+    assert!(!report.is_empty());
+    assert_eq!(image.warnings().len(), 1);
+    for show in [false, true] {
+        let (warnings, types) = lib.check_at(source.into(), None, show).unwrap();
+        assert_eq!(warnings, image.warnings());
+        if show {
+            assert_eq!(types, report);
+        } else {
+            assert!(types.is_empty());
+        }
+    }
+}
+
+#[test]
+fn check_only_preserves_diagnostics_through_final_scalar_inference() {
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        "my f x = g x\nmy g x = x + base\nsay: f 0\nmy base = 40+2",
+        "say 41\nmy invalid x = no_such_function x\n42",
+        "my xs:list {x?:any}=[{}, {x:1,}]\ncase xs[1]: {x=0}->x+1",
+    ] {
+        let expected = compile(source).err().expect(source);
+        for show in [false, true] {
+            let diagnostic = lib.check_at(source.into(), None, show).unwrap_err();
+            assert_eq!(diagnostic, expected, "{source}");
+        }
+    }
+}
+
+#[test]
+fn check_only_validates_the_linked_image_for_deferred_text() {
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| {
+            let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+my prefix = args::get()[0]
+my id = builtin::defer_text (\() -> prefix + (layout::here()).show)
+say id.show"#;
+            let lib = Prelude::standard().unwrap();
+            let (image, report) = lib.inspect_at(source.into(), None).unwrap();
+            let (warnings, types) = lib.check_at(source.into(), None, true).unwrap();
+            assert_eq!(warnings, image.warnings());
+            assert_eq!(types, report);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

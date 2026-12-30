@@ -160,6 +160,7 @@ import Yulang.ContinuationSlices
 import Yulang.SourceCalls
 import Yulang.BoundaryElision
 import Yulang.DirectCalls
+import Yulang.PureCallDAG
 import Yulang.KnownCalls
 import Yulang.SelectedCalls
 import Yulang.EffectfulCalls

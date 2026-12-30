@@ -28,6 +28,7 @@ impl Prelude {
             decisions: Default::default(),
             parameters: Default::default(),
             annotations: Default::default(),
+            calls: None,
             scalar_calls: Default::default(),
             records: Default::default(),
             record_arms: Default::default(),
