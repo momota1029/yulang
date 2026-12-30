@@ -1,6 +1,24 @@
-//! Evaluate block parameters on the taken edge only. A slot defined in
-//! the other arm may never have been written in this iteration.
+//! Keep definitions in SSA order, but dispatch only executable operations.
+//! Slot numbers stay fixed when we compact the stream. Only branch targets
+//! need remapping. A phi reads the slot on the taken edge exclusively.
 use super::*;
+
+#[derive(Clone, Copy)]
+enum Code {
+    Add(u16, u16),
+    Sub(u16, u16),
+    Mul(u16, u16),
+    Eq(u16, u16),
+    Less(u16, u16),
+    Greater(u16, u16),
+    Real(Arithmetic, u16, u16),
+    Divide(real::IntegerDivision, u16, u16),
+    Not(u16),
+    If(u16, u16),
+    Jump(u16),
+    Phi(u16, u16, u16),
+    Stop(u16, u16, u16),
+}
 
 pub(super) fn run(
     plan: &Plan,
@@ -9,61 +27,114 @@ pub(super) fn run(
     inputs: &[i64],
     state: &mut [i64],
 ) -> Option<Outcome> {
-    let mut values = vec![0; plan.nodes.len()];
+    use Code::*;
+    let n = plan.nodes.len();
+    let mut values = vec![0; n];
     let mut carried = Vec::new();
+    let mut index = None;
+    let mut code = Vec::with_capacity(n);
+    let mut labels = Vec::with_capacity(n + 1);
+    // Plans have at most 384 definitions. Check offsets and counts too.
+    let short = |x: usize| u16::try_from(x).ok();
     for (i, node) in plan.nodes.iter().enumerate() {
-        match node.op {
-            Op::Constant(n) => values[i] = n,
-            Op::Input(j) => values[i] = inputs[j],
-            Op::State(j) => carried.push((i, j)),
-            _ => {}
+        labels.push(short(code.len())?);
+        let op = match node.op {
+            Op::Constant(v) => {
+                values[i] = v;
+                continue;
+            }
+            Op::Input(j) => {
+                values[i] = inputs[j];
+                continue;
+            }
+            Op::State(j) => {
+                carried.push((i, j));
+                continue;
+            }
+            Op::Index => {
+                if index.replace(i).is_some() {
+                    return None;
+                }
+                continue;
+            }
+            Op::End => continue,
+            Op::Not(x) => Not(short(x)?),
+            Op::If(test, alt) => If(short(test)?, short(alt + 1)?),
+            Op::Else(end) => Jump(short(end + 1)?),
+            Op::Phi(test, yes, no) => Phi(short(test)?, short(yes)?, short(no)?),
+            Op::Stop {
+                value,
+                count,
+                installs,
+            } => Stop(short(value)?, short(count)?, short(installs)?),
+            Op::Divide(op, a, b) => Divide(op, short(a)?, short(b)?),
+            Op::Binary(op, a, b) => {
+                let (x, y) = (short(a)?, short(b)?);
+                if plan.nodes[a].kind == Kind::Real {
+                    Real(op, x, y)
+                } else {
+                    match op {
+                        Arithmetic::Add => Add(x, y),
+                        Arithmetic::Sub => Sub(x, y),
+                        Arithmetic::Mul => Mul(x, y),
+                        Arithmetic::Less => Less(x, y),
+                        Arithmetic::Greater => Greater(x, y),
+                        Arithmetic::Eq => Eq(x, y),
+                        Arithmetic::Div => return None,
+                    }
+                }
+            }
+        };
+        code.push((short(i)?, op));
+    }
+    labels.push(short(code.len())?);
+    for (_, op) in &mut code {
+        if let If(_, target) | Jump(target) = op {
+            *target = labels[*target as usize];
         }
     }
+    let index = index?;
     for iter in 0..len {
+        values[index] = start + iter as i64;
         for &(i, j) in &carried {
             values[i] = state[j];
         }
         let mut pc = 0;
-        while pc < plan.nodes.len() {
-            let id = pc;
-            let node = plan.nodes[pc];
+        while let Some(&(id, op)) = code.get(pc) {
             pc += 1;
-            values[id] = match node.op {
-                Op::Constant(_) | Op::Input(_) | Op::State(_) | Op::End => continue,
-                Op::Index => start + iter as i64,
-                Op::Not(x) => values[x] ^ 1,
-                Op::If(test, alternate) => {
-                    if values[test] == 0 {
-                        pc = alternate + 1;
+            let get = |x: u16| values[x as usize];
+            values[id as usize] = match op {
+                Add(x, y) => get(x).checked_add(get(y))?,
+                Sub(x, y) => get(x).checked_sub(get(y))?,
+                Mul(x, y) => get(x).checked_mul(get(y))?,
+                Less(x, y) => i64::from(get(x) < get(y)),
+                Greater(x, y) => i64::from(get(x) > get(y)),
+                Eq(x, y) => i64::from(get(x) == get(y)),
+                Real(op, x, y) => {
+                    let a = Kind::Real.unpack(get(x));
+                    let b = Kind::Real.unpack(get(y));
+                    Kind::pack(a.binary(op, b)?)?.1
+                }
+                Divide(op, x, y) => op.checked(get(x), get(y))?,
+                Not(x) => get(x) ^ 1,
+                If(test, alternate) => {
+                    if get(test) == 0 {
+                        pc = alternate as usize;
                     }
                     continue;
                 }
-                Op::Else(end) => {
-                    pc = end + 1;
+                Jump(end) => {
+                    pc = end as usize;
                     continue;
                 }
-                Op::Phi(test, yes, no) => values[if values[test] != 0 { yes } else { no }],
-                Op::Stop {
-                    value,
-                    count,
-                    installs,
-                } => {
+                Phi(test, yes, no) => get(if get(test) != 0 { yes } else { no }),
+                Stop(value, count, installs) => {
                     return Some(Outcome::Stopped {
                         iter,
-                        count: values[count],
-                        value: values[value],
-                        installs,
+                        count: get(count),
+                        value: get(value),
+                        installs: installs as usize,
                     });
-                }
-                Op::Divide(op, a, b) => op.checked(values[a], values[b])?,
-                Op::Binary(op, a, b) => {
-                    let k = plan.nodes[a].kind;
-                    let word = if k == Kind::Real {
-                        k.unpack(values[a]).binary(op, k.unpack(values[b]))?
-                    } else {
-                        Word::whole(values[a], op, values[b])?
-                    };
-                    Kind::pack(word)?.1
                 }
             };
         }
