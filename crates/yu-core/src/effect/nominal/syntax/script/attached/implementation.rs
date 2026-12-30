@@ -26,6 +26,17 @@ fn projection(
     }
 }
 
+// A method receiver is an irrefutable name binding, never a Boolean
+// literal test (§3b.1, §6.1). Both dictionary shapes use this check
+// before inspecting the body, including the direct-field shortcut.
+fn receiver_name(site: &Node) -> Check<String> {
+    let name = identifier(site)?;
+    if matches!(name.as_str(), "true" | "false") {
+        return Err(unsupported(site));
+    }
+    Ok(name)
+}
+
 fn parameters(ty: &Node, fields: &Shape) -> Check<HashMap<String, usize>> {
     let mut vars = HashMap::new();
     for arg in after_path(ty) {
@@ -560,7 +571,7 @@ impl Catalog {
                     K::PatternMlApplicationTail,
                 ],
             )?;
-            let receiver = identifier(&this)?;
+            let receiver = receiver_name(&this)?;
             // A key input is a single ordinary method parameter (§3b.1,
             // §6.3), even when its body can lower to a direct projection.
             let arg =
@@ -825,10 +836,7 @@ impl Catalog {
                 .next()
                 .filter(|n| n.kind() == K::PatternFieldTail)
                 .ok_or_else(|| unsupported(&pat))?;
-            let receiver = identifier(&this)?;
-            if matches!(receiver.as_str(), "true" | "false") {
-                return Err(unsupported(&this));
-            }
+            let receiver = receiver_name(&this)?;
             let label = identifier(&method)?;
             let declared = role
                 .methods

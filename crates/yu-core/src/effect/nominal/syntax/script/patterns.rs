@@ -3,7 +3,8 @@
 use super::*;
 
 use super::super::branch::decision::pattern::{
-    Atom, Pattern, alternatives, binding_alternatives, case_annotation, ungroup,
+    Atom, Pattern, alternatives, binding_alternatives, case_annotation, operation_annotation,
+    ungroup,
 };
 use lists::pattern::{Coverage, Plan};
 use std::collections::{BTreeMap, BTreeSet};
@@ -973,6 +974,67 @@ impl Driver<'_> {
         types.unary(key).then(|| identifier(&head).ok()).flatten()
     }
 
+    // §3b.7, §5.2. A scalar operation's declared payload fixes the
+    // source of a whole annotated binder, even in an unused handler.
+    // The annotation is a view of that value, not a test that can miss.
+    pub(super) fn operation_scalar_annotation(
+        &self,
+        pat: &Node,
+        input: Base,
+    ) -> Check<Option<(String, Base, Node)>> {
+        let written = ungroup(pat);
+        if !written
+            .children()
+            .any(|node| node.kind() == K::PatternTypeAnnotation)
+        {
+            return Ok(None);
+        }
+        let Some((mut pattern, target, ty)) =
+            operation_annotation(self.types_at(&written), &written)?
+        else {
+            return Ok(None);
+        };
+        if !input.below(target) {
+            // A source-defined conversion remains outside this scalar
+            // view. Do not turn a potentially valid §6.5 boundary into
+            // a fixed-domain mismatch merely because it is not widening.
+            if self
+                .casts
+                .connects(self.casts.module(&ty), input.name(), target.name())
+            {
+                return Ok(None);
+            }
+            let mut issue = mismatch(&ty);
+            issue.shape = Some(Box::new(ShapeMismatch {
+                actual: input.name().into(),
+                required: target.name().into(),
+                related: None,
+            }));
+            return Err(issue);
+        }
+        Ok(Some((pattern.binders.remove(0), target, ty)))
+    }
+
+    pub(super) fn match_operation_scalar(
+        &mut self,
+        env: &Env,
+        subject: &Data,
+        pat: &Node,
+        input: Base,
+    ) -> Check<Match> {
+        let Some((name, base, ty)) = self.operation_scalar_annotation(pat, input)? else {
+            return self.match_pattern(env, subject, pat);
+        };
+        let value = self.case_binding(subject.clone(), base, &ty)?;
+        Ok(Match {
+            test: bit(true),
+            bindings: BTreeMap::from([(name, value)]),
+            total: true,
+            optional: vec![],
+            refuted: None,
+        })
+    }
+
     // An ordinary case can put a scalar view on a unary type-parameter
     // payload. Solver and coverage consult the same annotation decoder.
     pub(super) fn case_payload_annotation(
@@ -1880,4 +1942,79 @@ pub(super) fn nested_arms(driver: &Driver<'_>, arms: &Node) -> bool {
                     })
             })
         })
+}
+
+#[cfg(test)]
+mod operation_annotations {
+    use super::*;
+
+    // This checks the new entry's admission domain, rather than claiming
+    // that the old lowerer can execute every non-scalar type annotation.
+    #[test]
+    fn operation_annotation_does_not_claim_other_pattern_shapes_or_cast_routes() {
+        let prelude = Prelude::standard().unwrap();
+        let mut driver = prelude.driver().unwrap();
+        let arm = |root: &Node| {
+            root.descendants()
+                .find(|n| n.kind() == K::CaseArm)
+                .and_then(|n| n.first_child())
+                .unwrap()
+        };
+        for source in [
+            "case 1: n:any -> 1",
+            "case 1: n:(int,int) -> 1",
+            "case 1: n:(list int) -> 1",
+            "case 1: (n:(bool -> int)) -> 1",
+            "case 1: _:float -> 1",
+        ] {
+            let root = prelude.surface(source.into()).unwrap().root;
+            let pat = arm(&root);
+            assert!(
+                driver
+                    .operation_scalar_annotation(&pat, Base::Int)
+                    .unwrap()
+                    .is_none(),
+                "{source}"
+            );
+        }
+
+        let root = prelude
+            .surface("struct reading {raw:int}\ncase 1: n:reading -> 1".into())
+            .unwrap()
+            .root;
+        let declaration = root
+            .children()
+            .find(|n| n.kind() == K::StructDeclaration)
+            .unwrap();
+        driver.declare(&declaration).unwrap();
+        assert!(
+            driver
+                .operation_scalar_annotation(&arm(&root), Base::Int)
+                .unwrap()
+                .is_none()
+        );
+
+        let root = prelude
+            .surface("cast(x:int): bool = false\ncase 1: n:bool -> 1".into())
+            .unwrap()
+            .root;
+        let declaration = root
+            .children()
+            .find(|n| n.kind() == K::CastDeclaration)
+            .unwrap();
+        let pat = arm(&root);
+        let mismatch = driver
+            .operation_scalar_annotation(&pat, Base::Int)
+            .err()
+            .expect("no source-defined conversion is installed");
+        assert_eq!(mismatch.cause, Cause::InconsistentTypes);
+        driver.declare_casts(vec![(0, declaration)], None).unwrap();
+        assert!(
+            driver
+                .operation_scalar_annotation(&pat, Base::Int)
+                .unwrap()
+                .is_none(),
+            "a known source-defined conversion must remain on the existing path"
+        );
+    }
 }

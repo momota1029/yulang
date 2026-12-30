@@ -1,0 +1,44 @@
+[
+  {
+    "name": "unused function rejects incompatible fixed annotation",
+    "source": "act ask:\n    our get: int -> int\npub f() = catch ask::get 41:\n    ask::get (n:bool),k -> {say n; k 1}\nsay 2",
+    "at": "bool",
+    "actual": "int",
+    "required": "bool"
+  },
+  {
+    "name": "called function rejects incompatible fixed annotation",
+    "source": "act ask:\n    our get: int -> int\npub f() = catch ask::get 41:\n    ask::get (n:bool),k -> {say n; k 1}\nsay f()",
+    "at": "bool",
+    "actual": "int",
+    "required": "bool"
+  },
+  {
+    "name": "guarded arm does not hide the incompatible declaration",
+    "source": "act ask:\n    our get: int -> int\npub f(x:int) = catch ask::get x:\n    ask::get (n:bool),k if false -> {say n; k 1}\n    ask::get _,k -> k 2\nsay 2",
+    "at": "bool",
+    "actual": "int",
+    "required": "bool"
+  },
+  {
+    "name": "second arm is checked even after a covering arm",
+    "source": "act ask:\n    our get: int -> int\npub f() = catch ask::get 41:\n    ask::get n,k -> k 1\n    ask::get (n:bool),k -> k 1\nsay 2",
+    "at": "bool",
+    "actual": "int",
+    "required": "bool"
+  },
+  {
+    "name": "named handler rejects incompatible declared payload",
+    "source": "act ask:\n    our get: int -> rat\npub f(action:[ask] _) = catch action:\n    ask::get (n:bool),k -> k (1 as rat)\nsay 2",
+    "at": "bool",
+    "actual": "int",
+    "required": "bool"
+  },
+  {
+    "name": "cannot narrow an operation float to an integer",
+    "source": "act ask:\n    our get: float -> int\npub f() = catch ask::get 41.0:\n    ask::get (n:int),k -> k 1\nsay 2",
+    "at": "int",
+    "actual": "float",
+    "required": "int"
+  }
+]

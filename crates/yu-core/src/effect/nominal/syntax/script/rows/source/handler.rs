@@ -1193,7 +1193,28 @@ impl<'lib> Source<'_, 'lib> {
                     Payload::Packet(op) => callbacks.open(self.d, self.g, op)?,
                     payload => self.payload_port(payload, true)?,
                 };
-                let total = self.payload_part(node, value, &mut frame)?;
+                // A monomorphic scalar payload has a declared source
+                // type independent of any actual send. Bind the annotated
+                // view while keeping the original packet and reply ports.
+                let annotated = if clause.family.is_none()
+                    && let Payload::Scalar(bound) = clause.payload
+                    && let Some(base) = bound.scalars.sole_atom()
+                    && bound == Bound::scalar(base)
+                {
+                    self.d
+                        .operation_scalar_annotation(node, base)
+                        .map_err(|err| self.schedule.invalid = Some(self.d.locate(node, err)))
+                        .ok()?
+                } else {
+                    None
+                };
+                let total = if let Some((name, base, ty)) = annotated {
+                    let declared = self.annotated_case_port(value, base, &ty);
+                    self.bind_payload(&mut frame, name, declared, node)?;
+                    true
+                } else {
+                    self.payload_part(node, value, &mut frame)?
+                };
                 if frame.impossible {
                     continue;
                 }

@@ -1,0 +1,105 @@
+[
+  {
+    "name": "widening the declared integer payload",
+    "source": "act ask:\n    our get: int -> int\npub f() = catch ask::get 41:\n    ask::get (n:float),k -> {say n; k 1}\nsay f()",
+    "reference": "act ask:\n    our get: int -> int\npub f() = catch ask::get 41:\n    ask::get n,k -> {say (n as float); k 1}\nsay f()",
+    "stdout": "41.0\n1\n",
+    "types": [
+      [
+        "f",
+        "() -> [ask, out] int"
+      ]
+    ]
+  },
+  {
+    "name": "same-type payload view keeps the original value",
+    "source": "act ask:\n    our get: int -> int\npub f() = catch ask::get 41:\n    ask::get (n:int),k -> {say n; k 1}\nsay f()",
+    "reference": "act ask:\n    our get: int -> int\npub f() = catch ask::get 41:\n    ask::get n,k -> {say n; k 1}\nsay f()",
+    "stdout": "41\n1\n",
+    "types": [
+      [
+        "f",
+        "() -> [ask, out] int"
+      ]
+    ]
+  },
+  {
+    "name": "unused compatible annotation keeps the full exported scheme",
+    "source": "act ask:\n    our get: int -> int\npub f() = catch ask::get 41:\n    ask::get (n:float),k -> {say n; k 1}\nsay 2",
+    "reference": "act ask:\n    our get: int -> int\npub f() = catch ask::get 41:\n    ask::get n,k -> {say (n as float); k 1}\nsay 2",
+    "stdout": "2\n",
+    "types": [
+      [
+        "f",
+        "() -> [ask, out] int"
+      ]
+    ]
+  },
+  {
+    "name": "guard sees the widened payload, then tries the next arm",
+    "source": "act ask:\n    our get: int -> int\npub f(x:int) = catch ask::get x:\n    ask::get (n:float),k if n>0.0 -> {say n; k 1}\n    ask::get _,k -> k 2\nsay (f 0, f 2)",
+    "reference": "act ask:\n    our get: int -> int\npub f(x:int) = catch ask::get x:\n    ask::get n,k if (n as float)>0.0 -> {say (n as float); k 1}\n    ask::get _,k -> k 2\nsay (f 0, f 2)",
+    "stdout": "2.0\n(2, 1)\n",
+    "types": [
+      [
+        "f",
+        "int -> [ask, out] int"
+      ]
+    ]
+  },
+  {
+    "name": "abortive arm uses the checked view",
+    "source": "act ask:\n    our get: int -> float\npub f() = catch ask::get 41:\n    ask::get (n:float),_ -> n\nsay f()",
+    "reference": "act ask:\n    our get: int -> float\npub f() = catch ask::get 41:\n    ask::get n,_ -> (n as float)\nsay f()",
+    "stdout": "41.0\n",
+    "types": [
+      [
+        "f",
+        "() -> float"
+      ]
+    ]
+  },
+  {
+    "name": "named computation handler preserves its row and reply",
+    "source": "act ask:\n    our get: int -> rat\npub f(action:[ask] _) = catch action:\n    ask::get (n:rat),k -> k n\nsay f(ask::get 7)",
+    "reference": "act ask:\n    our get: int -> rat\npub f(action:[ask] _) = catch action:\n    ask::get n,k -> k (n as rat)\nsay f(ask::get 7)",
+    "stdout": "7/1\n",
+    "types": [
+      [
+        "f",
+        "'a ['r[ask]] -> ['r] 'a"
+      ]
+    ]
+  },
+  {
+    "name": "grouped binder and annotation",
+    "source": "act ask:\n    our get: int -> int\npub f() = catch ask::get 41:\n    ask::get (((n:((float))))),k -> {say n; k 1}\nsay f()",
+    "reference": "act ask:\n    our get: int -> int\npub f() = catch ask::get 41:\n    ask::get n,k -> {say (n as float); k 1}\nsay f()",
+    "stdout": "41.0\n1\n",
+    "types": [
+      [
+        "f",
+        "() -> [ask, out] int"
+      ]
+    ]
+  },
+  {
+    "name": "lexical scalar type alias",
+    "source": "type scalar=float\nact ask:\n    our get: int -> int\npub f() = catch ask::get 41:\n    ask::get (n:scalar),k -> {say n; k 1}\nsay f()",
+    "reference": "act ask:\n    our get: int -> int\npub f() = catch ask::get 41:\n    ask::get n,k -> {say (n as float); k 1}\nsay f()",
+    "stdout": "41.0\n1\n",
+    "types": [
+      [
+        "f",
+        "() -> [ask, out] int"
+      ]
+    ]
+  },
+  {
+    "name": "a second request follows the raw continuation to the outer handler",
+    "source": "act ask:\n    our get: int -> int\nmy once(action:[ask] _) = catch action:\n    ask::get (n:float),k -> {say n; k 7}\nmy result = catch once (ask::get 2 + ask::get 3):\n    ask::get n,k -> k 5\nsay result",
+    "reference": "act ask:\n    our get: int -> int\nmy once(action:[ask] _) = catch action:\n    ask::get n,k -> {say (n as float); k 7}\nmy result = catch once (ask::get 2 + ask::get 3):\n    ask::get n,k -> k 5\nsay result",
+    "stdout": "2.0\n12\n",
+    "types": []
+  }
+]

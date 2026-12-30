@@ -161,6 +161,46 @@ pub(in super::super::super) fn case_annotation(
     )))
 }
 
+// A monomorphic operation arm deliberately uses only the whole
+// named scalar-binder fragment of the ordinary annotation decoder.
+// Other annotation forms belong to the existing pattern lowerer.
+pub(in super::super::super) fn operation_annotation(
+    types: &declarations::Scope,
+    pat: &Node,
+) -> Result<Option<(Pattern, Base, Node)>, Diagnostic> {
+    let pat = ungroup(pat);
+    let mut parts = pat.children();
+    let Some(head) = parts.next().filter(|n| n.kind() == K::IdentifierPattern) else {
+        return Ok(None);
+    };
+    let Some(ann) = parts
+        .next()
+        .filter(|n| n.kind() == K::PatternTypeAnnotation)
+    else {
+        return Ok(None);
+    };
+    if parts.next().is_some() {
+        return Ok(None);
+    }
+    let ty = one(&ann, K::TypeExpression)?;
+    let leaf = super::super::super::aliases::ungroup_source(ty);
+    if leaf.first_child().is_some() || !tokens(&leaf).map(|t| t.kind()).eq([K::Identifier]) {
+        return Ok(None);
+    }
+    let name = identifier(&leaf)?;
+    let target = types.aliases.canonical_at(&leaf, &name);
+    if (target == name && types.declared_type(&name)) || Base::from_name(target).is_none() {
+        return Ok(None);
+    }
+    let name = identifier(&head)?;
+    if matches!(name.as_str(), "_" | "true" | "false") || types.resolve(&head, None)?.is_some() {
+        return Ok(None);
+    }
+    // The whole binder and its target are in the supported domain.
+    // Use the same decoding and diagnostic as for an ordinary case.
+    case_annotation(types, &pat)
+}
+
 impl Pattern {
     pub fn read(types: &declarations::Scope, pat: &Node) -> Result<Self, Diagnostic> {
         Self::read_alternatives(types, alternatives(pat)?)
