@@ -435,6 +435,8 @@ struct Function {
     numeric: bool,
     #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     real: std::sync::OnceLock<Option<Box<real::Plan>>>,
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
+    rebuild: std::sync::OnceLock<Option<Box<machine::RebuildPlan>>>,
     group: usize,
     depth: Depth,
     erased: u64,

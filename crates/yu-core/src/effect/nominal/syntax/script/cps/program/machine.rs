@@ -23,6 +23,7 @@ mod numeric;
 mod ordered;
 mod products;
 mod rebuild;
+pub(super) use rebuild::Plan as RebuildPlan;
 mod reduce;
 mod reply;
 mod results;
