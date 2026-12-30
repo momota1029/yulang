@@ -58,6 +58,10 @@ pub fn prepare(out: &Path, prelude: &str, native: bool) {
         println!("cargo:rerun-if-changed={path}");
         let text: Arc<str> = std::fs::read_to_string(&path).expect(&path).into();
         let root = pack(native.then_some(out), name, &path, text, env.clone());
+        if module == Some("Floats") {
+            let checked = super::floats::compile(&root).unwrap_or_else(|| "&[]".into());
+            std::fs::write(out.join("float_methods.rs"), checked).expect("standard float methods");
+        }
         if let Some(module) = module {
             // Driver::binding reads the direct Identifier of a
             // PatternFieldTail. Include private and nested declarations.

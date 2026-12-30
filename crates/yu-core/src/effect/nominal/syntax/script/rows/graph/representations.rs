@@ -4,6 +4,7 @@
 use super::*;
 
 mod arguments;
+mod floats;
 mod groups;
 pub(super) use groups::RoleSlots;
 #[cfg(test)]

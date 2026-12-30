@@ -19,6 +19,7 @@ mod computation;
 #[cfg(test)]
 mod context;
 mod defaults;
+pub(super) mod floats;
 mod frontier;
 use defaults::{Choice, Layout, Template};
 mod display;
