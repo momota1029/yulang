@@ -2,6 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [継続の引数として計算と効果を扱う](2026-12-30-continuation-arguments.md) — Draft。経路ごとの使用回数と、応答・状態の合流。
 - [レジスタ実行の共通化と、組版の初回検査を減らす条件](2026-12-30-execution-and-print.md) — Draft。整数列の更新、分岐と出口の共有、原稿間で検査結果を照合する条件。
 - [小数の演算と統計側の検査](2026-12-30-float-methods.md) — ユーザー決定。小数のメソッド、円周率、丸めと統計の診断。
 - [ソース位置でレジスタ実行を止める](2026-12-26-debug-adapter.md) — Draft。デバッグ時の停止位置、変数の参照、再開と核の範囲。

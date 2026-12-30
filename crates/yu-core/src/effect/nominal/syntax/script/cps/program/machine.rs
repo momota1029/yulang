@@ -26,6 +26,8 @@ mod rebuild;
 mod reduce;
 mod reply;
 mod results;
+#[cfg(feature = "ssa")]
+mod ssa;
 mod state;
 mod transfer;
 
