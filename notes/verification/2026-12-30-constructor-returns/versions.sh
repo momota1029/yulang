@@ -5,7 +5,7 @@ w=$(realpath "$1")
 mkdir "$w/before"
 git archive d5d53ab09e | tar -xf - -C "$w/before"
 cp -a "$w/before" "$w/complete"
-for rev in e0561b7fac c478849367 032cdbf670 f283d2ab9c d543502c74 7152e1c42c 439eef32a4 e9424c8aa5; do
+for rev in 18961ed307 a7593c0525 b82cde8d24 86dee04571 473f03f45a 3b162380d7 3d948f2f07 fec9d68186; do
     git diff --binary "$rev^" "$rev" -- crates lib | git -C "$w/complete" apply --no-index
 done
 printf '%s\n' "$w"
