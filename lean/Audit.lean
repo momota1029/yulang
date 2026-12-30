@@ -299,6 +299,11 @@ import Lean
 #print axioms Yulang.PayloadGrants.pending_iff
 #print axioms Yulang.PayloadGrants.visible_iff
 #print axioms Yulang.PayloadGrants.capture_iff
+#print axioms Yulang.AppliedItems.accepts_iff
+#print axioms Yulang.AppliedItems.input_iff
+#print axioms Yulang.AppliedItems.shared_iff
+#print axioms Yulang.AppliedItems.write_iff
+#print axioms Yulang.AppliedItems.replacements_iff
 #print axioms Yulang.RecursivePackets.step_in
 #print axioms Yulang.RecursivePackets.step_out
 #print axioms Yulang.RecursivePackets.closed_iff
