@@ -84,32 +84,39 @@ my integrate_step(box:bounds, dt:float, bodies:list body) =
         my n = builtin::length bodies
         my $out = bodies.map: integrate box dt
         my $hits:list impact = []
+        // For a moving disk i, the earlier indices still eligible
+        // are exactly the pegs. Visit them before all later disks.
+        my $pegs: list int = []
         for i in 0..<n:
-            if $out[i].fixed: next
-            for j in 0..<n:
-                if not (j > i or $out[j].fixed): next
-                my a = $out[i]
+            my $current = $out[i]
+            if $current.fixed:
+                &pegs += [i]
+                next
+            my first = i+1-builtin::length $pegs
+            for slot in first..<n:
+                my j = if slot > i: slot else: $pegs[slot-first]
+                my a = $current
                 my b = $out[j]
                 my r = a.radius+b.radius
                 my dx = a.center.x-b.center.x
                 my dy = a.center.y-b.center.y
                 my squared = dx*dx+dy*dy
-                if squared > r*r: next
-                my distance = root squared
-                my vx = a.velocity.x-b.velocity.x
-                my vy = a.velocity.y-b.velocity.y
-                my axis = normal dx dy vx vy distance
-                my gain = if b.fixed: -gx*axis.x-gy*axis.y else: 0.0
-                my (kick,speed) = response(-vx*axis.x-vy*axis.y, gain, box.restitution)
-                my share = if b.fixed: 1.0 else: 0.5
-                my travel = (r-distance)*share
-                my moved = correct a axis travel (kick*share)
-                &out[i] = moved
-                if not b.fixed: &out[j] = correct(b,axis,-travel,-kick*share)
-                if speed > 0:
-                    my position = shift(moved.center,axis,-a.radius)
-                    &hits += [impact {a:i, b:j, position, speed}]
-            my disk = $out[i]
+                if not (squared > r*r):
+                    my distance = root squared
+                    my vx = a.velocity.x-b.velocity.x
+                    my vy = a.velocity.y-b.velocity.y
+                    my axis = normal dx dy vx vy distance
+                    my gain = if b.fixed: -gx*axis.x-gy*axis.y else: 0.0
+                    my (kick,speed) = response(-vx*axis.x-vy*axis.y, gain, box.restitution)
+                    my share = if b.fixed: 1.0 else: 0.5
+                    my travel = (r-distance)*share
+                    my moved = correct a axis travel (kick*share)
+                    &current = moved
+                    if not b.fixed: &out[j] = correct(b,axis,-travel,-kick*share)
+                    if speed > 0:
+                        my position = shift(moved.center,axis,-a.radius)
+                        &hits += [impact {a:i, b:j, position, speed}]
+            my disk = $current
             my r = disk.radius
             my (x,vx,sx,edge_x) = wall(box.lo.x,box.hi.x,disk.center.x,disk.velocity.x,r,gx,box.restitution)
             my (y,vy,sy,edge_y) = wall(box.lo.y,box.hi.y,disk.center.y,disk.velocity.y,r,gy,box.restitution)
