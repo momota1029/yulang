@@ -5043,6 +5043,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.CompanionInference.member_exact
 #print axioms Yulang.UnifiedInference.CompanionInference.place_exact
 #print axioms Yulang.UnifiedInference.CompanionInference.sound
+#print axioms Yulang.CompanionChain.agree
+#print axioms Yulang.CompanionChain.checked_eq
 #print axioms Yulang.UnifiedInference.RecursiveExecution.Stream.inferred
 #print axioms Yulang.UnifiedInference.RecursiveExecution.Stream.body_instance
 #print axioms Yulang.UnifiedInference.OperationPackets.Fits.mono

@@ -113,6 +113,7 @@ import Yulang.ConstructorColumns
 import Yulang.FieldInference
 import Yulang.MethodInference
 import Yulang.CompanionInference
+import Yulang.CompanionChain
 import Yulang.RecursiveStream
 import Yulang.QualifiedCall
 import Yulang.MemberCalls
