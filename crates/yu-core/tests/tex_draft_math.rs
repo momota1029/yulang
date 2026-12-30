@@ -1638,7 +1638,12 @@ xearticle(size=10, english=true, manuscript::get())
     assert!(tex.contains(r"\usepackage{xeCJK}"), "{tex}");
     assert!(!tex.contains(r"\renewcommand{\figurename}"), "{tex}");
     let plain = render_latex(&src.replace('．', "."));
-    assert!(plain.contains("program = pdflatex"), "{plain}");
+    assert!(plain.contains("program = xelatex"), "{plain}");
+    assert!(plain.contains(r"\usepackage{fontspec}"), "{plain}");
+    assert!(!plain.contains("xeCJK"), "{plain}");
+    let article = render_latex(&src.replace('．', ".").replace("xearticle(", "article("));
+    assert!(article.contains("program = pdflatex"), "{article}");
+    assert!(!article.contains("fontspec"), "{article}");
 }
 
 #[test]
