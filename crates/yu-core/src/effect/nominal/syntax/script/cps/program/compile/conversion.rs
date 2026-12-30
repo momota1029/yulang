@@ -80,6 +80,9 @@ impl Compiler<'_> {
         if depth >= 96 {
             return Err(unsupported(ty));
         }
+        if let Some(shape) = self.facts.mixed_numbers.get(ty) {
+            return Ok(Some(shape.clone()));
+        }
         let mut parts = ty
             .children()
             .filter(|n| !matches!(n.kind(), K::TypeArrowTail | K::BracketRow));

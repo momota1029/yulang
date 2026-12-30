@@ -1017,7 +1017,9 @@ impl Shape {
             // application of a constructor parameter.
             .filter(|ty| {
                 kinds::applied(ty)
-                    || d.attached.kinds.contains_alias(d, ty) && !Self::closed_child(d, ty)
+                    || d.attached.kinds.contains_alias(d, ty)
+                        && !Self::closed_child(d, ty)
+                        && d.mixed_structure(ty).is_none()
             })
     }
 

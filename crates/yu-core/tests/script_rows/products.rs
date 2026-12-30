@@ -3,6 +3,8 @@ use super::*;
 
 #[path = "products/companions.rs"]
 mod companions;
+#[path = "products/mixed.rs"]
+mod mixed;
 #[path = "products/positions.rs"]
 mod positions;
 

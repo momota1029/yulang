@@ -668,7 +668,7 @@ impl Driver<'_> {
                 node, effective, ..
             } = param
             && let Some(ty) = effective.open(node).and_then(|p| p.annotation)
-            && self.attached.kinds.annotation(self, &ty)
+            && self.attached.kinds.constructor_header(self, &ty)
         {
             self.check_application(&arg, &ty, site, part.type_arguments.get_or_insert_default())?;
         }

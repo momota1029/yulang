@@ -183,6 +183,63 @@ impl Driver<'_> {
         })
     }
 
+    // MixedArguments.specialize. Keep the order of a first-order
+    // application after alias expansion. Its open slots are bare parent
+    // parameters or holes, and every other argument is closed.
+    pub(in super::super) fn mixed_structure(&self, ty: &Node) -> Option<Term> {
+        let inner = match ty.first_child()?.kind() {
+            K::ParenthesizedTypeGroup | K::BracketRow => product::transparent_type_group(ty, true),
+            K::TypePathTail | K::TypeApplyArgument => None,
+            _ => return None,
+        };
+        let ty = inner.as_ref().unwrap_or(ty);
+        if arguments(ty).nth(1).is_none() && self.attached.aliases.applied_at(ty).is_none() {
+            return None;
+        }
+        // The caller owns a leading result row. A term cannot represent
+        // a nested row or an arrow, including an arrow in an argument.
+        let mut parts = ty.children().peekable();
+        parts.next_if(|n| n.kind() == K::BracketRow);
+        if parts.any(|part| {
+            part.descendants()
+                .any(|n| matches!(n.kind(), K::TypeArrowTail | K::BracketRow))
+        }) {
+            return None;
+        }
+        let term = Term::read(self, ty).ok()?;
+        let Head::Known(Constructor::Structure(key)) = term.head else {
+            return None;
+        };
+        let layout = self.attached.layout_by_id(key)?.1;
+        if layout.arity != term.args.len() || layout.fields.is_none() || layout.nested() {
+            return None;
+        }
+        let mut fixed = false;
+        let mut open = false;
+        for arg in &term.args {
+            if arg.concrete() {
+                fixed = true;
+            } else if arg.args.is_empty() {
+                open = true;
+            } else {
+                return None;
+            }
+        }
+        (fixed && open).then_some(term)
+    }
+
+    // A local ascription has holes but no enclosing signature binders.
+    // Leave named variables in a local alias to its own substitution.
+    pub(in super::super) fn mixed_annotation(&self, ty: &Node, scoped: bool) -> Option<Term> {
+        self.mixed_structure(ty).filter(|term| {
+            scoped
+                || !term
+                    .args
+                    .iter()
+                    .any(|arg| matches!(arg.head, Head::Param(_)))
+        })
+    }
+
     // Shared by inference and the check on concrete storage. Retain the
     // complete term, including any further applications inside its fields.
     pub(in super::super) fn applied_record_term(
@@ -268,6 +325,12 @@ impl Registry {
                             .applied_at(&part)
                             .is_none_or(|alias| alias.params.is_empty())
             })
+    }
+
+    // Mixed first-order slots share the signature's own binders. A
+    // second constructor match would demand equality before widening.
+    pub(in super::super) fn constructor_header(&self, d: &Driver<'_>, ty: &Node) -> bool {
+        self.annotation(d, ty) && d.mixed_structure(ty).is_none()
     }
 
     pub(in super::super) fn annotation(&self, d: &Driver<'_>, ty: &Node) -> bool {

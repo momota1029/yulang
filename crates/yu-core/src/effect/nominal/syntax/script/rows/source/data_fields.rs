@@ -242,6 +242,17 @@ fn field(
             };
             return Some(g.variant(head, tuple, provided));
         }
+        if let Some(term) = d.mixed_structure(ty) {
+            // MixedArguments.feasible_iff. Each occurrence shares its
+            // parent's port, including reordered and repeated arguments.
+            let mut vars = HashMap::new();
+            for arg in &term.args {
+                if let kinds::Head::Param(name) = &arg.head {
+                    vars.insert(name.clone(), value(shape.slot(name)?)?);
+                }
+            }
+            return g.term_port(d, &term, &mut vars, provided, None);
+        }
         return products::closed_field(d, g, ty, provided);
     };
     let mut scope = Scope {
