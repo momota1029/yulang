@@ -1,0 +1,69 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/state.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/state.rs
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/state.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/state.rs
+@@ -154,6 +154,14 @@
+                             *xs.get_mut(idx).ok_or(Invalid)? = bits;
+                             return Ok(root);
+                         }
++                        if let V::Small(x) = value
++                            && slot.is_list()
++                            && let Some((batch::Source::Range(first), len)) =
++                                batch::Source::from(slot)
++                            && slot.write_integer_range(first, len, idx, x).is_some()
++                        {
++                            return Ok(root);
++                        }
+                     }
+                     // Keep the allocation for an already flat value. A
+                     // suffix still needs its visible origin normalized.
+@@ -178,3 +186,27 @@
+         Ok(root)
+     }
+ }
++
++impl V {
++    // Both callers supply the first visible element and the visible length.
++    // Do not touch the value or its aliases until all checks have passed.
++    pub(super) fn write_integer_range(
++        &mut self,
++        first: i64,
++        len: usize,
++        at: usize,
++        x: i64,
++    ) -> Option<&mut [i64]> {
++        if at >= len || len > lanes::MAX_CELLS {
++            return None;
++        }
++        first.checked_add((len - 1) as i64)?;
++        let mut words: Vec<_> = (0..len).map(|i| first + i as i64).collect();
++        words[at] = x;
++        *self = Self::packed(Base::Int, words, None);
++        Some(
++            self.writable_words(Base::Int)
++                .expect("new packed integer vector"),
++        )
++    }
++}
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/stateful/memory.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/stateful/memory.rs
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/stateful/memory.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/stateful/memory.rs
+@@ -112,18 +112,7 @@
+                 Some(())
+             }
+             Self::Range { first, len, owner } => {
+-                if i >= *len || *len > MAX_CELLS {
+-                    return None;
+-                }
+-                // LoopColumns.range and read. The last value fits by
+-                // the binding check, and no other cell is modified.
+-                let v = owner.take()?;
+-                let words = (0..*len).map(|j| *first + j as i64).collect();
+-                *v = V::packed(Base::Int, words, None);
+-                let xs = v
+-                    .writable_words(Base::Int)
+-                    .expect("new packed integer vector");
+-                xs[i] = x;
++                let xs = owner.take()?.write_integer_range(*first, *len, i, x)?;
+                 *self = Self::Write(xs);
+                 Some(())
+             }

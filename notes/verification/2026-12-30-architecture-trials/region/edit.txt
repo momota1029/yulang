@@ -1,0 +1,7 @@
+case engine median_ms min_ms max_ms local_steps range_elements batch_elements
+extra base 3.88806 3.79095 3.97307 122880 0 0
+extra storage 3.67274 3.56966 3.84375 122880 0 0
+inside base 41.68143 39.76328 42.62321 0 321 0
+inside storage 3.65155 3.59816 4.85758 122880 321 0
+outside base 3.79927 3.65736 3.87957 122880 0 642
+outside storage 3.66493 3.54624 3.84754 122880 0 642

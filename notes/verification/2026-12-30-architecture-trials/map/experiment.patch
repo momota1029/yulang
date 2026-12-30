@@ -1,0 +1,435 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ordered.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ordered.rs
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ordered.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ordered.rs
+@@ -5,6 +5,8 @@
+ use super::*;
+ use std::cmp::Ordering::{self, Equal};
+
++mod update;
++
+ impl<const TRACE: bool> Machine<'_, TRACE> {
+     pub(super) fn ordered(&self, plan: Ordered, args: &[V]) -> Option<V> {
+         let (map, lt, root, key, change) = match (plan.op, args) {
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/reduce.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/reduce.rs
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/reduce.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/reduce.rs
+@@ -50,6 +50,21 @@
+             self.pc = exit;
+             return Ok(());
+         }
++        if !MAP
++            && !TRACE
++            && !self.debugging
++            && up.is_empty()
++            && let V::Struct(map, true) = &self.regs[dst]
++            && let Some(value) = self.ordered_fold(id, sequence, map)
++        {
++            #[cfg(test)]
++            {
++                self.report.ordered_folds += 1;
++            }
++            self.regs[dst] = value;
++            self.pc = exit;
++            return Ok(());
++        }
+         if !MAP && let V::Tuple(fields, false) = &self.regs[dst] {
+             let fields = fields.clone();
+             if let Some(result) = self.carry_fields(id, up, sequence, &fields) {
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program.rs
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program.rs
+@@ -136,6 +136,8 @@
+ #[derive(Default, Debug)]
+ pub struct Report {
+     #[cfg(test)]
++    ordered_folds: usize,
++    #[cfg(test)]
+     wide_folds: usize,
+     #[cfg(test)]
+     rebuilt: usize,
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ordered/update.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ordered/update.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ordered/update.rs
+@@ -0,0 +1,381 @@
++//! A reduction which reads the current key and writes it back may visit
++//! the path just once. Prove both option branches before visiting a key.
++//! The initial map is held by the caller until the whole reduction succeeds.
++use super::super::batch::Source;
++use super::*;
++
++#[derive(Clone, Copy)]
++enum Input {
++    Previous,
++    Constant(i64),
++    Key,
++}
++
++impl Input {
++    fn value(self, key: &V, old: Option<i64>) -> Option<i64> {
++        match self {
++            Self::Key => match key {
++                V::Small(k) => Some(*k),
++                _ => None,
++            },
++            Self::Previous => old,
++            Self::Constant(x) => Some(x),
++        }
++    }
++}
++
++#[derive(Clone, Copy)]
++enum Expression {
++    Value(Input),
++    Binary(Arithmetic, Input, Input),
++}
++impl Expression {
++    fn apply(self, key: &V, old: Option<i64>) -> Option<V> {
++        let z = match self {
++            Self::Value(x) => x.value(key, old)?,
++            Self::Binary(op, x, y) => {
++                let (x, y) = (x.value(key, old)?, y.value(key, old)?);
++                match op {
++                    Arithmetic::Add => x.checked_add(y)?,
++                    Arithmetic::Sub => x.checked_sub(y)?,
++                    Arithmetic::Mul => x.checked_mul(y)?,
++                    _ => return None,
++                }
++            }
++        };
++        Some(V::Small(z))
++    }
++}
++
++struct Update<'a> {
++    tree: Layout<'a>,
++    order: Ordering,
++    vacant: Expression,
++    occupied: Expression,
++}
++
++// Symbolically evaluate a single path from get to insert. Only the
++// first two arguments persist throughout. The option is overwritten
++// when the case result reuses its register.
++fn branch(p: &Program, mut pc: usize, map: Ordered, label: u32, some: bool) -> Option<Expression> {
++    let mut option = true;
++    // Every binary instruction must be the expression that feeds insert.
++    // Unused arithmetic can still fail, for example a text concatenation.
++    let mut binary = false;
++    let mut values = [None; 12];
++    values[2] = Some(Expression::Value(Input::Key));
++    let read = |values: &[Option<Expression>], src| match src {
++        Src::Local(i) => *values.get(i as usize)?,
++        Src::Small(i) => Some(Expression::Value(Input::Constant(i.into()))),
++        _ => None,
++    };
++    for _ in 0..16 {
++        let instr = *p.code.get(pc)?;
++        pc += 1;
++        let (dst, value) = match instr {
++            Instr::Case(Src::Local(3), index, miss) if option && miss >= pc => {
++                let arm = p.cases.get(index as usize)?;
++                if arm.name != p.tags.get(label as usize)?.name {
++                    pc = miss;
++                    continue;
++                }
++                let Some(slot) = arm.payload else { continue };
++                if !some {
++                    return None;
++                }
++                (slot, Expression::Value(Input::Previous))
++            }
++            Instr::Copy(dst, x) => (dst, read(&values, x)?),
++            Instr::Jump(target) if target >= pc => {
++                pc = target;
++                continue;
++            }
++            Instr::Binary(
++                dst,
++                op @ (Arithmetic::Add | Arithmetic::Sub | Arithmetic::Mul),
++                x,
++                y,
++            ) => {
++                if binary {
++                    return None;
++                }
++                binary = true;
++                let (Expression::Value(a), Expression::Value(b)) =
++                    (read(&values, x)?, read(&values, y)?)
++                else {
++                    return None;
++                };
++                (dst, Expression::Binary(op, a, b))
++            }
++            Instr::Call {
++                dest,
++                function: Src::Function(id),
++                args,
++                edge: Edge::Ordinary,
++                ..
++            } => {
++                let f = p.functions.get(id as usize)?;
++                let Entry::Ordered(insert) = f.entry else {
++                    return None;
++                };
++                let &[Src::Local(1), Src::Local(2), x] = args.slice(p) else {
++                    return None;
++                };
++                if !matches!(insert.op, MapOp::Insert)
++                    || insert.empty != map.empty
++                    || insert.node != map.node
++                    || f.arity != 3
++                    || f.records != 0
++                    || f.lexical != 0
++                    || !matches!(p.code.get(pc), Some(Instr::Return(Src::Local(out)|Src::Take(out))) if *out==dest)
++                {
++                    return None;
++                }
++                let answer = read(&values, x)?;
++                return (binary == matches!(answer, Expression::Binary(..))).then_some(answer);
++            }
++            _ => return None,
++        };
++        if dst < 3 {
++            return None;
++        }
++        option &= dst != 3;
++        *values.get_mut(dst as usize)? = Some(value);
++    }
++    None
++}
++
++impl Update<'_> {
++    // The private tree is always an AVL tree from the library. Only an
++    // insertion changes subtree heights or sizes. A replacement can stop
++    // right at the matching node without balancing its ancestors.
++    fn apply(&self, tree: &mut V, key: &V, query: &Query<'_>, budget: usize) -> Option<bool> {
++        let remaining = budget.checked_sub(1)?;
++        if self.tree.empty(tree) {
++            let value = self.vacant.apply(key, None)?;
++            *tree = self
++                .tree
++                .make(1, 1, (key, &value), tree.clone(), tree.clone());
++            return Some(true);
++        }
++        let V::Variant(tag, false) = tree else {
++            return None;
++        };
++        if !Arc::ptr_eq(&tag.0, self.tree.node) {
++            return None;
++        }
++        let V::Tuple(items, false) = Rc::make_mut(tag).1.as_mut()? else {
++            return None;
++        };
++        let [V::Small(_), V::Small(_), k, v, l, r] = Rc::make_mut(items).as_mut_slice() else {
++            return None;
++        };
++        let direction = query.compare(k)?;
++        if direction == Equal {
++            let V::Small(old) = v else { return None };
++            *v = self.occupied.apply(key, Some(*old))?;
++            *k = key.clone();
++            return Some(false);
++        }
++        let child = if direction == self.order {
++            &mut *l
++        } else {
++            &mut *r
++        };
++        if !self.apply(child, key, query, remaining)? {
++            return Some(false);
++        }
++        *tree = self.tree.balance((k, v), l.clone(), r.clone())?;
++        Some(true)
++    }
++}
++
++impl<const TRACE: bool> Machine<'_, TRACE> {
++    pub(in super::super) fn ordered_fold(
++        &self,
++        id: u32,
++        seq: Src,
++        map: &Rc<value::Instance>,
++    ) -> Option<V> {
++        let p = self.p;
++        let f = p.functions.get(id as usize)?;
++        if self.crossings != 0
++            || !matches!(f.entry, Entry::Code)
++            || f.arity != 2
++            || f.lexical != 0
++            || f.erased != 0
++            || f.delayed != 0
++            || f.records != 0
++            || !f.lists.is_empty()
++            || map.layout.name.as_ref() != "std::data::map::map"
++            || map.layout.field("less").ok()? != 0
++            || map.layout.field("root").ok()? != 1
++        {
++            return None;
++        }
++        let [lt, root] = map.fields.as_slice() else {
++            return None;
++        };
++        if root.mobile() {
++            return None;
++        }
++        let order = self.scalar_order(lt)?;
++        let Instr::Call {
++            dest: 3,
++            function: Src::Function(get),
++            args,
++            tail: false,
++            edge: Edge::Ordinary,
++        } = p.code[f.pc]
++        else {
++            return None;
++        };
++        let getter = p.functions.get(get as usize)?;
++        let Entry::Ordered(plan) = getter.entry else {
++            return None;
++        };
++        let MapOp::Get { nil, just } = plan.op else {
++            return None;
++        };
++        if args.slice(p) != [Src::Local(1), Src::Local(2)]
++            || getter.records != 0
++            || getter.arity != 2
++            || getter.lexical != 0
++        {
++            return None;
++        }
++        let update = Update {
++            tree: Layout {
++                empty: p.tags.get(plan.empty as usize)?,
++                node: p.tags.get(plan.node as usize)?,
++            },
++            order,
++            occupied: branch(p, f.pc + 1, plan, just, true)?,
++            vacant: branch(p, f.pc + 1, plan, nil, false)?,
++        };
++        // Reserve the ordinary callback frame, then use the same bound
++        // for the two library walks as an individual ordered operation.
++        let (cost, _) = f.enter(
++            p,
++            id,
++            self.calls.last().map(|r| r.root),
++            CallMode::default(),
++        );
++        let budget = (self.depth.checked_sub(self.used)?.checked_sub(cost + 12)? / 2).min(64);
++        let sequence = self.read(seq).ok()?;
++        let (source, len) = Source::from(&sequence)?;
++        if !(4..=lanes::MAX_CELLS).contains(&len) {
++            return None;
++        }
++        let mut result = root.clone();
++        for i in 0..len {
++            let number;
++            let key = match source {
++                Source::Flat(xs, start) => &xs[start + i],
++                Source::Words(xs) => {
++                    number = V::Small(xs[i]);
++                    &number
++                }
++                _ => return None,
++            };
++            let query = match key {
++                V::Small(k) => Query::Integer(*k),
++                _ => Query::Text(key.text().ok()?),
++            };
++            update.apply(&mut result, key, &query, budget)?;
++        }
++        Some(V::Struct(
++            Rc::new(value::Instance {
++                layout: map.layout.clone(),
++                fields: vec![lt.clone(), result],
++            }),
++            true,
++        ))
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn compare(src: &str, fast: usize) {
++        let lib = Prelude::standard().unwrap();
++        let (script, p) = lib.compile_cps_at(src.into(), None).unwrap();
++        let mut expected = Vec::new();
++        script
++            .run_with_host(
++                &mut expected,
++                65536,
++                crate::effect::nominal::syntax::script::Host::Preview,
++            )
++            .unwrap();
++        let mut t = Report::default();
++        let actual = execute::<false>(&p.0, 65536, &mut t, None).unwrap();
++        assert_eq!(expected, actual);
++        assert_eq!(t.ordered_folds, fast, "{src}");
++        for d in [0, 1, 2, 3, 5, 10, 12, 13, 14, 15, 16, 17, 18, 24, 33] {
++            assert_eq!(p.run(d), p.observe(d).map(|r| r.0), "{d}");
++        }
++    }
++
++    #[test]
++    fn old_maps_survive_growth_and_repeated_updates() {
++        compare(
++            r#"my less (a: str) (b: str) = a < b
++my bump m k = std::data::map::insert m k: case std::data::map::get m k:
++    opt::just v -> v+1
++    opt::nil -> 1
++my start = std::data::map::insert (std::data::map::empty less) "the" 7
++my result = ("the quick brown fox jumps over the lazy dog the the".split " ").fold start bump
++say: std::data::map::get start "the"
++say: std::data::map::get result "the"
++say: result.fold 0 \s (k,v) -> s+v*k.len"#,
++            1,
++        );
++    }
++
++    #[test]
++    fn either_order_of_the_absent_and_present_arms_works() {
++        compare(
++            r#"my greater (a: int) (b: int) = a > b
++my change m k = std::data::map::insert m k: case std::data::map::get m k:
++    opt::nil -> k
++    opt::just v -> k-v
++my result = [42,3,5,42,4,3,1,2,1,2,4,3].fold (std::data::map::empty greater) change
++say: result.fold 0 \s (k,v) -> s*97 + k+v"#,
++            1,
++        );
++    }
++
++    #[test]
++    fn overflow_and_unknown_comparisons_use_the_ordinary_loop() {
++        for (less, op) in [("a < b", "v*2000000000"), ("a+1 < b+1", "v+2")] {
++            compare(
++                &format!(
++                    r#"my less (a: int) (b: int) = {less}
++my change m k = std::data::map::insert m k: case std::data::map::get m k:
++    opt::just v -> {op}
++    opt::nil -> 7
++my result = [1,2,1,2,1,2,1,1,1].fold (std::data::map::empty less) change
++say: std::data::map::get result 1"#
++                ),
++                0,
++            );
++        }
++    }
++
++    #[test]
++    fn a_discarded_operation_still_needs_evaluation() {
++        compare(
++            r#"my less (a: str) (b: str) = a < b
++my bump m k = std::data::map::insert m k: case std::data::map::get m k:
++    opt::just v ->
++        my scratch = k+k
++        v+1
++    opt::nil -> 1
++my result = ("the the the the the".split " ").fold (std::data::map::empty less) bump
++say: std::data::map::get result "the""#,
++            0,
++        );
++    }
++}
