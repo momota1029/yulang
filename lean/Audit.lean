@@ -3227,6 +3227,8 @@ run_cmd do
 #print axioms Yulang.MixedArguments.specialize
 #print axioms Yulang.MixedArguments.child_eq_iff
 #print axioms Yulang.MixedArguments.feasible_iff
+#print axioms Yulang.NamedPacket.restore
+#print axioms Yulang.NamedPacket.restoreFields
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ArmState.restore
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ArmState.reinstalled
 #print axioms Yulang.UnifiedInference.QualifiedExecution.DeclaredFields.typed
