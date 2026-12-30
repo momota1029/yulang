@@ -516,36 +516,35 @@ pub division(tag: str, d: _ -> [typography] rows) =
     styled_block tag (rows {items:parts,})
 // A manual bibliography retains the original caption spans, so links,
 // selection and source offsets still refer to the editable labels.
-// A decimal sample sets the margin even when there are more or fewer
-// entries than the sample would suggest. A named label stays literal.
-my label_digits(text: str) =
-    if text.len > 8: 0
-    else:
-        case builtin::str_decimals [text]:
-            [_] -> text.len
-            _ -> 0
-my numeric_label(p: span) =
-    if p.kind == "caption" and p.target.family == "tex-bib": label_digits p.content
-    else: 0
+// \settowidth uses the exact sample, even when it is shorter than
+// a particular label. With no sample, use the last longest label as in
+// the TeX exporter. Keep the original text for the font's kerning pairs.
+my bib_label(p: span) =
+    p.kind == "caption" and p.target.family == "tex-bib" and not (p.content == "")
 my bibliography_rows(body: rows, sep: float, widest: str) =
     my xs = body.items
-    my $width = label_digits widest
-    if $width == 0:
+    my $sample = widest
+    if widest == "":
         for p in xs:
-            my n = numeric_label p
-            if n > $width: &width = n
+            if bib_label p and p.content.len >= $sample.len: &sample = p.content
+    my $next = 1
+    my gap = if sep < 0.0: "" else: " " + sep.show
     my $out: list span = []
     my $paragraph = 0-1
     my $close = 0-1
     for i in 0..<(builtin::length xs):
         my p = xs[i]
         if p.kind == "paragraph": &paragraph = builtin::length $out
-        my n = numeric_label p
-        if n > 0 and $paragraph > (-1) and i > 0 and i+1 < builtin::length xs and xs[i-1].content == "[" and xs[i+1].content == "] ":
+        if bib_label p and $paragraph > (-1) and i > 0 and i+1 < builtin::length xs and xs[i-1].content == "[" and xs[i+1].content == "] ":
             my at = $paragraph
             my start = $out[at]
-            my gap = if sep < 0.0: "" else: " " + sep.show
-            &out[at] = structural ("bib-entry "+$width.show+" "+n.show+gap) start
+            // As in the TeX exporter, only the next consecutive number
+            // uses \bibitem without an option. All other labels end in
+            // \hfill and leave the automatic counter alone.
+            my numbered = p.content == $next.show
+            my digits = if numbered: p.content.len else: 0
+            if numbered: &next = $next+1
+            &out[at] = structural ("bib-label "+digits.show+gap+"\t"+$sample) start
             &paragraph = 0-1
             &close = i+1
         if $close == i:

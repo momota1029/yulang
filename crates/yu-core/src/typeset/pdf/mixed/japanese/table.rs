@@ -1,7 +1,7 @@
 //! Tabular cells are ordinary paragraphs. Shape fixed-width columns first,
 //! measure natural columns from their actual glyphs, then align baselines.
 //! No strings or formula outlines are copied into the rule decoration.
-use super::super::{Data, Geometry, Page, Shaper, runs, runs::Shaped};
+use super::super::{Data, Geometry, Page, Shaper, book::Overfull, runs, runs::Shaped};
 use super::{Alignment, BlockStyle, Error, PT, PanelMetrics, Paragraph, Role, Row};
 use std::collections::BTreeMap;
 
@@ -553,6 +553,9 @@ impl Cell {
     pub fn width(self) -> Option<f32> {
         self.col.width
     }
+    pub(super) fn natural(self) -> bool {
+        self.col.width.is_none() && !self.col.flexible
+    }
 }
 
 #[derive(Clone, Default)]
@@ -561,6 +564,7 @@ pub(in super::super) struct Placement {
     pub long: bool,
     pub(super) trailing_depth: u64,
     pub(super) opening_height: u64,
+    pub(super) empty_first_line: bool,
     pub repeat: Option<Header>,
     pub continuation: bool,
     pub first: bool,
@@ -650,6 +654,12 @@ fn resize(p: &mut Paragraph, factor: f32) {
         .and_then(|v| std::num::NonZeroU32::new((v.get() as f32 * factor).round() as u32));
 }
 
+// A TeX tabular is an indivisible box. Keep the natural advances when
+// it fits on the sheet, with the same outer clearance as a display.
+pub(super) fn margin(policy: Overfull, room: f32) -> f32 {
+    if policy == Overfull::Reflow { 0. } else { room }
+}
+
 // Measure each natural column once before wrapping X columns or fitting
 // a resized table. A separate shaper keeps probes out of the editor cache.
 pub(in super::super) fn fit_columns<'a, 'b: 'a>(
@@ -658,18 +668,14 @@ pub(in super::super) fn fit_columns<'a, 'b: 'a>(
     geometry: impl Fn(usize) -> &'a Geometry<'b>,
     mut budget: usize,
 ) -> Result<Option<Vec<Paragraph>>, Error> {
-    if !ps.iter().any(|p| {
-        p.composition
-            .cell
-            .is_some_and(|c| c.col.flexible || c.spec.width != 0)
-    }) {
+    if !ps.iter().any(|p| p.composition.cell.is_some()) {
         return Ok(None);
     }
     let mut shapers = data
         .iter()
         .map(|d| Shaper::new(d.as_ref()))
         .collect::<Result<Vec<_>, _>>()?;
-    let mut fitted = ps.to_vec();
+    let mut fitted = None;
     let mut rows = Vec::new();
     let mut i = 0;
     while i < ps.len() {
@@ -691,9 +697,6 @@ pub(in super::super) fn fit_columns<'a, 'b: 'a>(
                 flex |= 1 << c.column;
             }
             i += 1;
-        }
-        if flex == 0 && spec.width == 0 {
-            continue;
         }
         let g = geometry(start);
         let available = ps[start]
@@ -728,11 +731,29 @@ pub(in super::super) fn fit_columns<'a, 'b: 'a>(
             + spec.right
             + bars
             + (count - 1) as f32 * spec.gap;
-        if spec.width != 0 {
+        if spec.width != 0 || flex == 0 {
+            if spec.width == 0 {
+                let room = if ps[start].composition.pane_width().is_some() {
+                    0.
+                } else {
+                    margin(
+                        g.breaks.line_settings.overfull,
+                        g.display_margin as f32 * g.scale,
+                    )
+                };
+                let gaps = (count - 1) as f32 * spec.gap;
+                // The placement pass can absorb a small excess by
+                // narrowing gaps. Otherwise fit the whole box, including
+                // rules and row struts, rather than stacking its cells.
+                if fixed <= available + room.max(gaps * 0.5) + 0.01 {
+                    continue;
+                }
+            }
             if fixed > 0. {
-                let factor = available * f32::from(spec.width) / (100. * fixed);
+                let percent = if spec.width == 0 { 100 } else { spec.width };
+                let factor = available * f32::from(percent) / (100. * fixed);
                 if (0.05..=16.).contains(&factor) {
-                    for p in &mut fitted[start..i] {
+                    for p in &mut fitted.get_or_insert_with(|| ps.to_vec())[start..i] {
                         resize(p, factor);
                     }
                 }
@@ -741,14 +762,14 @@ pub(in super::super) fn fit_columns<'a, 'b: 'a>(
         }
         let share = (available - fixed) / flex.count_ones() as f32;
         if share >= 1. {
-            for p in &mut fitted[start..i] {
+            for p in &mut fitted.get_or_insert_with(|| ps.to_vec())[start..i] {
                 if let Some(c) = p.composition.cell.as_mut().filter(|c| c.col.flexible) {
                     c.col.width = Some(share);
                 }
             }
         }
     }
-    Ok(Some(fitted))
+    Ok(fitted)
 }
 
 fn mp(x: f32) -> u64 {
@@ -806,15 +827,20 @@ pub(in super::super) fn prepare(
         // Slight differences in shaped advances can push an otherwise
         // valid table just past the measure. Use at most half of each
         // intercolumn gap, preserving the outer padding and all the ink.
+        let room = if p.composition.pane_width().is_some() || spec.width != 0 {
+            0.
+        } else {
+            js.table_margin
+        };
         let mut gap = spec.gap;
-        if width > available && widths.len() > 1 {
+        if width > available + room && widths.len() > 1 {
             let cut = (width - available) / (widths.len() - 1) as f32;
             if cut <= gap * 0.5 {
                 gap -= cut;
                 width = available;
             }
         }
-        if width > available + 0.1 {
+        if width > available + room + 0.1 {
             a = b;
             continue;
         }
@@ -958,6 +984,15 @@ pub(in super::super) fn prepare(
             }
             placement.left = left;
             placement.width = width;
+            // A center environment starts with list glue. When the
+            // indivisible tabular does not fit, TeX can break there and
+            // leave an empty line before the box. A float's \centering
+            // declaration and a longtable do not start this list.
+            placement.empty_first_line = first_line == a
+                && spec.centered
+                && spec.long.is_none()
+                && width > available + 0.1
+                && !p.composition.float_start;
             placement.rules = [
                 (-(up as f32) * 0.001 - b1 - h1, h1),
                 (

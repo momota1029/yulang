@@ -182,6 +182,8 @@ impl PageStyle {
             let axis = self.em * super::relative_size(p.composition.size).0 * scale * 0.25;
             let skip = if p.composition.float_start {
                 0
+            } else if t.empty_first_line && self.xe == 0 {
+                mp(self.top_skip + self.line_skip())
             } else {
                 mp(self.top_skip).saturating_sub(t.height / 2 + mp(axis))
             };
@@ -557,6 +559,9 @@ impl PageStyle {
                     }
                 } else if before == Display {
                     v = after_display;
+                    if let Some(fixed) = self.display_heading_pitch(p, prev.down, pitch) {
+                        step = fixed;
+                    }
                     if role == Body
                         && (p.composition.new_par || self.xe == 0 && p.composition.runin)
                     {
@@ -1037,7 +1042,17 @@ impl PageStyle {
                             after_figure
                         };
                 } else if let Some(t) = r.table.as_deref() {
-                    step = extent;
+                    step = if t.empty_first_line && self.xe == 0 {
+                        // The empty line has zero height and depth. Its
+                        // baseline belongs to the table's local size.
+                        r.up + if prev.down > pitch {
+                            prev.down + mp(table_line)
+                        } else {
+                            pitch
+                        }
+                    } else {
+                        extent
+                    };
                     v = if !t.first {
                         0.
                     } else if t.long && before == LongCaption {
@@ -1281,6 +1296,33 @@ impl PageStyle {
 
     // A non-discardable null box precedes the heading. Its before-skip
     // therefore contributes to page building even as the first block.
+    // A positive before-skip makes jsclasses' \@startsection insert
+    // \null followed by \vspace*{-\baselineskip}. The display's depth
+    // only affects the step to this zero-height box. The heading starts
+    // a fresh baseline, even when the formula extends below the line.
+    fn display_heading_pitch(&self, p: &Paragraph, depth: u64, pitch: u64) -> Option<u64> {
+        let role = p.composition.role;
+        if self.xe != 0 || !matches!(role, Section | Subsection | SmallSection) {
+            return None;
+        }
+        let positive = p
+            .composition
+            .heading_style
+            .map_or(!self.columns || role == Section, |s| s.above > 0);
+        if !positive {
+            return None;
+        }
+        let body = mp(self.leading);
+        Some(
+            pitch
+                + if depth > body {
+                    depth - body + mp(self.line_skip())
+                } else {
+                    0
+                },
+        )
+    }
+
     fn heading_flex(&self, p: &Paragraph) -> (f32, f32) {
         if let Some(style) = p.composition.heading_style {
             let ex = 0.000430556 * self.em;
@@ -1478,7 +1520,14 @@ impl PageStyle {
                             // its below skip can pay for a tighter page.
                             let pitch =
                                 u64::from(ps[r.paragraph].line_pitch.map_or(1, NonZeroU32::get));
-                            let fixed = if a == Rule && b == Display {
+                            let heading = if b == Display {
+                                self.display_heading_pitch(&ps[r.paragraph], prev.down, pitch)
+                            } else {
+                                None
+                            };
+                            let fixed = if let Some(fixed) = heading {
+                                fixed
+                            } else if a == Rule && b == Display {
                                 prev.down + r.up
                             } else {
                                 pitch.max(prev.down + r.up + mp(0.1 * em))
@@ -1514,7 +1563,14 @@ impl PageStyle {
                                     } else {
                                         (0., 0.)
                                     };
-                                    (above + below, shrink + reduce)
+                                    // The empty box separates the below-display
+                                    // glue from the heading's own before-skip.
+                                    let (plus, minus) = if heading.is_some() {
+                                        self.heading_flex(next)
+                                    } else {
+                                        (0., 0.)
+                                    };
+                                    (above + below + plus, shrink + reduce + minus)
                                 } else if matches!(b, Section | Subsection | SmallSection) {
                                     // \@nobreak suppresses the before-skip of
                                     // an immediately following heading. The

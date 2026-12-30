@@ -794,6 +794,115 @@ jsbook(size=11, manuscript::get())
     check_export_rows(root, a)
 
 
+def check_named_bibliography(root, tool):
+    # The sample sets the continuation margin. A label wider than the
+    # sample may push the first line further in but must not move the rest.
+    sample = "Kirszbraun"
+    labels = ("CG-R", "1", "Kirszbraun", "Office AV", "Kirszbraun et al.", "2")
+    text = "文献の本文が長く続いて二行目に入る場合にも左端をそろえる。"
+    items = [r"\bibitem" + ("" if name.isdecimal() else f"[{name}]") + f"{{k{i}}}{text}"
+             for i, name in enumerate(labels)]
+    entries = [rf'    \bibitem("k{i}", "{name}"){text}' for i, name in enumerate(labels)]
+    tex = TEX.replace("@", "0").replace("BODY", rf"\begin{{thebibliography}}{{{sample}}}" + "\n"
+            + "\n".join(items) + "\n\\end{thebibliography}")
+    yu = YU.replace("@", "0").replace("BODY", rf'\reference_section(widest="{sample}", "参考文献"):' + "\n"
+            + "\n\n".join(entries))
+    original, _, exported = typeset(root, tool, yu, tex)
+    if rf"\begin{{thebibliography}}{{{sample}}}" not in exported:
+        raise ValueError("the named sample changed")
+
+    def positions(doc):
+        tree = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", doc))
+        return [float(c.get("x")) for c in tree.iter("char") if c.get("c") in "[]文。"]
+
+    check_export_rows(root, original)
+    expected = positions("original.pdf")
+    for name in ("native.pdf", "export.pdf"):
+        actual = positions(name)
+        if len(expected) < 4 * len(labels) or any(
+                abs(x-y) > 0.12 for x, y in zip(expected, actual, strict=True)):
+            raise ValueError((name, expected, actual))
+
+
+def check_heading_after_display(root, tool):
+    # jsclasses puts an empty box on its own baseline before a heading.
+    # Exercise both sides of the body baseline skip with two and three rows.
+    tex = TEX.replace("@", "0").replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}")
+    tex = tex.replace("BODY", r"""\pagestyle{empty}
+導入。
+\[\begin{aligned}x&=a\\&=b\end{aligned}\]
+
+\subsection{第一節}
+本文。
+\[\begin{aligned}x&=a\\&=b\\&=c\end{aligned}\]
+
+\subsection{第二節}
+末尾。""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", r"""導入。
+$$ aligned(x & =a; & =b) $$
+
+## 第一節
+
+本文。
+$$ aligned(x & =a; & =b; & =c) $$
+
+## 第二節
+
+末尾。""")
+    a, _, _ = typeset(root, tool, yu, tex)
+    check_export_rows(root, a)
+
+
+def check_wide_tabular(root, tool):
+    # 45 digits plus two 12pt gaps are about 13pt wider than the
+    # measure. TeX keeps the three cells on a common baseline.
+    tex = TEX.replace("@", "0").replace("BODY", r"""\pagestyle{empty}
+導入。
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+111111111111111 & 222222222222222 & 333333333333333\\
+4 & 5 & 6\\
+\end{tabular}
+\end{center}
+末尾。""")
+    yu = "use std::mark::tabular::{*, table, row}\n" + YU.replace("@", "0")
+    yu = yu.replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", r"""導入。
+
+\table(left=0, right=0)[l,l,l]:
+    \row[111111111111111 & 222222222222222 & 333333333333333]
+
+    \row[4 & 5 & 6]
+
+末尾。""")
+    a, _, _ = typeset(root, tool, yu, tex)
+    check_export_rows(root, a)
+
+    def columns(pdf):
+        data = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return {c.get("c"): float(c.get("x")) for c in ET.fromstring(data).iter("char")
+                if c.get("c") in "3456"}
+
+    expected = columns("original.pdf")
+    for name in ("native.pdf", "export.pdf"):
+        xs = columns(name)
+        if len(xs) != 4 or any(abs(xs[k] - expected[k]) > .15 for k in "3456"):
+            raise ValueError((name, xs, expected))
+
+    # A strict measure and a box too wide even for the paper both call
+    # for fitting the table. Neither may put the cells on separate lines.
+    tight = yu.replace("width=83,", 'width=83, overfull="reflow",')
+    for sample in (tight, yu.replace("222222222222222", "2" * 84)):
+        (root / "article.yu").write_text(sample, encoding="utf8")
+        run(root, tool, "article.yu", "-o", "fitted.pdf")
+        lines = rows(root, "fitted.pdf")
+        xs = columns("fitted.pdf")
+        if (len(lines) != 4 or lines[2][2] != "456" or
+                not xs["4"] < xs["5"] < xs["6"] < xs["3"] <= 108 * 72 / 25.4):
+            raise ValueError((lines, xs))
+
+
 def check_colored_opening(root, tool):
     # Starting a paragraph with \textcolor forces horizontal mode before
     # jsclasses can remove the leading half-width on the opening bracket.
@@ -1168,6 +1277,12 @@ def main():
         check_ragged_heading(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_colored_opening(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_wide_tabular(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_heading_after_display(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_named_bibliography(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_nocite(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

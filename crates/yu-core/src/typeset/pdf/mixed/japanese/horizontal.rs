@@ -725,6 +725,7 @@ pub(in super::super) fn layout(
     // justification or discretionary hyphenation costs.
     let mut any = ragged_column
         || p.composition.term_end.is_some()
+        || p.composition.bib_label.is_some()
         || p.composition.hanging && p.block.align != Alignment::Justify;
     let mut fills = vec![];
     let item_start = p
@@ -862,6 +863,14 @@ pub(in super::super) fn layout(
                     // width wins when it is wider than the hanging margin.
                     after.width =
                         (f64::from(item.left / scale) - sum.width).max(f64::from(sep / scale));
+                }
+                if matches!(p.composition.bib_label, Some((_, 0)))
+                    && item.text_range.end == p.composition.inline_label_end
+                    && let Some(left) = p.composition.side
+                {
+                    // \@lbibitem appends \hfill within the label box.
+                    // The natural \labelsep survives an oversized label.
+                    after.width = (f64::from(left / scale) - sum.width).max(after.width);
                 }
                 Other
             }

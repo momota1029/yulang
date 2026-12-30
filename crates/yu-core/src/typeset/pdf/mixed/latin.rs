@@ -151,6 +151,41 @@ pub(super) fn marker_width(face: usize, text: &str, lm: bool) -> Option<f32> {
     Some(total as f32)
 }
 
+/// Width of the label box measured by \settowidth in jsclasses.
+/// Include brackets, the Roman font's ligatures and its pair kerns. The
+/// label is boxed, so its spaces take their natural width throughout.
+pub(super) fn bibliography_width(face: usize, text: &str, lm: bool, em: f32, zw: f32) -> f32 {
+    let mut total = 0.;
+    let mut previous: Option<Letter> = None;
+    let mut rest = text;
+    let mut add = |cluster: &str| {
+        let current = Letter::read(face, lm, cluster);
+        if let Some(c) = current
+            && let Some([width, ..]) = c.metrics(face, lm)
+        {
+            let kern = previous.map_or(0, |l| l.kern(face, lm, c));
+            total += f64::from(width + kern) / EM * f64::from(em);
+        } else {
+            total += f64::from(zw);
+        }
+        previous = current;
+    };
+    add("[");
+    while let Some(first) = rest.chars().next() {
+        let n = if rest.starts_with("ffi") || rest.starts_with("ffl") {
+            3
+        } else if first == 'f' && rest[1..].starts_with(['f', 'i', 'l']) {
+            2
+        } else {
+            first.len_utf8()
+        };
+        add(&rest[..n]);
+        rest = &rest[n..];
+    }
+    add("]");
+    total as f32
+}
+
 // Optional font families may be omitted independently. Translate only known
 // slots so IPA, Beamer and symbol fonts never pick up a cmti metric.
 pub(super) fn metric_face(p: &Paragraph, slot: usize) -> Option<usize> {

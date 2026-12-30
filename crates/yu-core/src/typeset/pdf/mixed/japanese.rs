@@ -54,6 +54,7 @@ pub(super) fn display_margin(book: &Book) -> f32 {
 // use either without selecting Japanese fonts, line breaks or folios.
 pub(super) struct PanelMetrics {
     width: f32,
+    table_margin: f32,
     height: f32,
     leading: f32,
     em: f32,
@@ -63,9 +64,12 @@ pub(super) struct PanelMetrics {
 
 impl PanelMetrics {
     pub(super) fn for_book(book: &Book, paragraphs: &[Paragraph]) -> Option<Self> {
+        let table_margin =
+            table::margin(book.policy().line_settings.overfull, display_margin(book));
         if let Some(js) = &book.composition {
             return Some(Self {
                 width: js.width,
+                table_margin,
                 height: js.height,
                 leading: js.leading,
                 em: js.em,
@@ -78,6 +82,7 @@ impl PanelMetrics {
             .any(|p| p.composition.cell.is_some() || p.composition.label.is_some())
             .then(|| Self {
                 width: book.width() as f32,
+                table_margin,
                 height: book.height() as f32,
                 leading: book.settings.leading,
                 em: book.settings.size,
@@ -345,7 +350,9 @@ pub struct BlockStyle {
     pub(super) left_only: bool,
     pub(super) hanging: bool,
     bib_sep: Option<f32>,
-    bib_width: Option<(u8, u8)>,
+    // Sample inside the brackets and the number of digits in an
+    // automatic label. Zero digits denotes a left-aligned option.
+    bib_label: Option<(Box<str>, u8)>,
     pub(super) quad: f32,
     pub(super) indent: Option<f32>,
 }
@@ -455,6 +462,9 @@ impl BlockStyle {
     }
     pub(super) fn paragraph_column(&self) -> bool {
         self.cell.and_then(table::Cell::width).is_some()
+    }
+    pub(super) fn natural_column(&self) -> bool {
+        self.cell.is_some_and(table::Cell::natural)
     }
     pub(super) fn column_width(&self) -> Option<f32> {
         self.cell
@@ -1163,15 +1173,31 @@ impl Layout {
                 b.list_group = true;
                 return Ok(());
             }
-            "bib-entry" => {
+            "bib-entry" | "bib-label" => {
                 self.style.as_ref().ok_or("bibliography without a class")?;
-                let digits = |s: &str| s.parse::<u8>().ok().filter(|v| (1..=8).contains(v));
-                let mut fields = text.split_ascii_whitespace();
-                let (widest, label) = fields
-                    .next()
-                    .and_then(digits)
-                    .zip(fields.next().and_then(digits))
-                    .ok_or("invalid bibliography number width")?;
+                // Automatically generated lists specify the sample by
+                // digit count. A manual list sends its literal text.
+                let (args, sample) = if name == "bib-label" {
+                    let (args, sample) = text
+                        .split_once('\t')
+                        .filter(|(_, s)| !s.is_empty())
+                        .ok_or("invalid bibliography sample")?;
+                    (args, Some(sample))
+                } else {
+                    (text, None)
+                };
+                let mut fields = args.split_ascii_whitespace();
+                let mut digits = |min| {
+                    fields
+                        .next()
+                        .and_then(|s| s.parse::<u8>().ok())
+                        .filter(|v| (min..=8).contains(v))
+                        .ok_or("invalid bibliography number width")
+                };
+                let (sample, label) = match sample {
+                    Some(s) => (Box::from(s), digits(0)?),
+                    None => ("0".repeat(digits(1)? as usize).into_boxed_str(), digits(1)?),
+                };
                 if let Some(n) = fields.next() {
                     let sep = n
                         .parse::<f32>()
@@ -1180,7 +1206,7 @@ impl Layout {
                         .ok_or("invalid bibliography item spacing")?;
                     b.bib_sep = Some(sep * PT);
                 }
-                b.bib_width = Some((widest, label));
+                b.bib_label = Some((sample, label));
                 b.left_only = true;
                 b.hanging = true;
                 Role::Body
@@ -1485,7 +1511,7 @@ impl Layout {
                 pair.outer_skip = parskip;
             }
             b.parskip = if b.pane.is_some() { 0. } else { parskip };
-            if let Some((widest, label)) = b.bib_width {
+            if let Some((sample, digits)) = &b.bib_label {
                 // \settowidth measures the sample in the current Roman
                 // face. The class set \labelsep to 0.5zw at document size.
                 let ratio = relative_size(b.size).0;
@@ -1495,16 +1521,22 @@ impl Layout {
                 } else {
                     em / PT
                 };
-                let (bracket, digit) = match design.round() as u8 {
-                    8 => (0.295143, 0.531258),
-                    9 => (0.285492, 0.5138855),
-                    12.. => (0.271988, 0.489578),
-                    _ => (0.277779, 0.500002),
-                };
-                b.side = Some((2. * bracket + digit * f32::from(widest)) * em + 0.5 * js.zw);
-                // LaTeX uses the actual label box when it is wider
-                // than \labelwidth, leaving continuation lines alone.
-                b.indent = Some(digit * f32::from(widest.saturating_sub(label)) * em);
+                let face = fonts.roman_face(design.min(12.));
+                let width = |s| super::latin::bibliography_width(face, s, p.lmodern, em, js.zw);
+                let reserved = width(sample.as_ref());
+                b.side = Some(reserved + 0.5 * js.zw);
+                b.indent = Some(if *digits > 0 {
+                    (reserved - width(&"0".repeat(*digits as usize))).max(0.)
+                } else {
+                    0.
+                });
+                if let Some(gap) = p
+                    .runs
+                    .iter()
+                    .find(|r| matches!(r.content, Content::Glue(_)))
+                {
+                    b.inline_label_end = gap.start + '\u{fffc}'.len_utf8();
+                }
             }
             p.xurl = js.xurl;
             b.enabled = true;

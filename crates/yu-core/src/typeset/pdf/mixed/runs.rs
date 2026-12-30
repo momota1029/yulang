@@ -530,6 +530,14 @@ pub(super) fn reflow<'a>(
         area.measure_frame();
     }
     let full = area.as_ref().map_or(geo.width.get(), |a| a.units(geo));
+    // A TeX l/c/r cell is one unbroken box. Measure it before applying
+    // the table's scale (down to 5%), even if this one cell alone is
+    // wider than the sheet. Paragraph and X columns still wrap.
+    let full = if p.composition.natural_column() {
+        full.saturating_mul(20)
+    } else {
+        full
+    };
     let full = p
         .composition
         .column_width()
