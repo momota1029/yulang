@@ -319,7 +319,7 @@ impl Driver<'_> {
         let entered = self.effects.crossings;
         let mut result = self.supply_in(CallScope::direct(env), callee, arg, site)?;
         if self.effects.crossings != entered {
-            result.release_while(&|at| at > entered);
+            result.release_while(&mut self.effects, &|at| at > entered);
         }
         Ok(result)
     }
@@ -424,7 +424,7 @@ impl Driver<'_> {
             }
         })?;
         self.effects.locate_sends(first, &body, site);
-        Ok(release(value))
+        Ok(release(value, &mut self.effects))
     }
 
     fn supply_action(
@@ -538,7 +538,8 @@ impl Driver<'_> {
                 let release = local
                     .visible
                     .returning_to(&env.visible, self.effects.crossings);
-                self.group(&mut local, group.as_ref(), &origin).map(release)
+                self.group(&mut local, group.as_ref(), &origin)
+                    .map(|v| release(v, &mut self.effects))
             }
             Data::Symbol(Tag::Enum(key), None) if self.types.view_branch(key) => Ok(
                 Data::Constructor(key, Rc::new(vec![self.view_input(arg, site)?])),
@@ -641,7 +642,8 @@ impl Driver<'_> {
             part.bound_at.bind(self, site);
             return Ok(Data::Partial(Rc::new(part)));
         }
-        self.finish(f, part.local, part.bound_at, site).map(release)
+        self.finish(f, part.local, part.bound_at, site)
+            .map(|v| release(v, &mut self.effects))
     }
 
     // Parameter matching may itself drive inference. Let its working

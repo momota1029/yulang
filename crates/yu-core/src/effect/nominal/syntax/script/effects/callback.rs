@@ -66,6 +66,23 @@ impl Catalog {
 }
 
 impl Effects {
+    // The packet's slots are relative to its saved layout. Returning
+    // through the tree cancels the same parameter suffix as a direct
+    // field return, without loading or relocating the captures.
+    fn release_tree(&mut self, slot: usize, leaving: &impl Fn(usize) -> bool) {
+        if let Some(tree) = self.trees.get(&self.origin(slot)) {
+            for root in tree.callbacks.values() {
+                let arms = self
+                    .closures
+                    .get_mut(root)
+                    .expect("declared tree callback slot");
+                for arm in Rc::make_mut(arms) {
+                    arm.body.release_callback(leaving);
+                }
+            }
+        }
+    }
+
     pub(super) fn accepts_callback(&self, to: usize, from: usize) -> bool {
         let (dest, src) = (self.origin(to), self.origin(from));
         if dest == src {
@@ -277,12 +294,12 @@ impl Visibility {
         &self,
         caller: &Self,
         before: usize,
-    ) -> impl FnOnce(Data) -> Data + use<> {
+    ) -> impl FnOnce(Data, &mut Effects) -> Data + use<> {
         let start = caller.scopes.len();
         let captured = (self.scopes.len() > start).then(|| self.scopes.clone());
-        move |mut result| {
+        move |mut result, effects| {
             if let Some(scopes) = captured {
-                result.release_while(&|at| {
+                result.release_while(effects, &|at| {
                     visibility::leave(at > before, || scopes[start..].contains(&at))
                 });
             }
@@ -722,16 +739,28 @@ impl Data {
 
     // ReturnedVisibility.pop_cancel / caller_kept. Only pop a contiguous
     // prefix; keep the first live window and everything behind it.
-    pub(in super::super) fn release_while(&mut self, leaving: &impl Fn(usize) -> bool) {
+    pub(in super::super) fn release_while(
+        &mut self,
+        effects: &mut Effects,
+        leaving: &impl Fn(usize) -> bool,
+    ) {
         self.fields_mut(&mut |value, _| match value {
-            Self::Restricted(_, v) => Rc::make_mut(v).release_while(leaving),
+            Self::Variant(slot, _) => effects.release_tree(*slot, leaving),
+            Self::Packed(xs) => effects.release_tree(xs.array, leaving),
+            v => v.release_callback(leaving),
+        });
+    }
+
+    fn release_callback(&mut self, leaving: &impl Fn(usize) -> bool) {
+        match self {
+            Self::Restricted(_, v) => Rc::make_mut(v).release_callback(leaving),
             Self::Callback(f) if leaving(f.window.at) => {
                 let f = Rc::make_mut(f);
                 while leaving(f.window.at) {
                     if let Some(prior) = f.window.previous.take() {
                         f.window = Rc::unwrap_or_clone(prior);
                     } else if f.checks.is_empty() && f.credits.is_empty() {
-                        *value = f.callee.clone();
+                        *self = f.callee.clone();
                         break;
                     } else {
                         // An annotated arrow still checks the value ports.
@@ -747,7 +776,7 @@ impl Data {
                 }
             }
             _ => (),
-        });
+        }
     }
 }
 
@@ -771,6 +800,24 @@ enum Passage {
 }
 
 impl Callback {
+    // Only the bare forwarding boundary can be cancelled when
+    // rebuilding the original tree. A conversion, grant, inverse
+    // crossing or earlier window still belongs to the new site.
+    pub(super) fn forwarded_tree_field(&self) -> Option<usize> {
+        let Data::Closure(from) = self.callee else {
+            return None;
+        };
+        (self.window.previous.is_none()
+            && self.window.annotation.is_none()
+            && !self.stored_view
+            && !self.quantified
+            && self.checks.is_empty()
+            && self.credits.is_empty()
+            && self.field_mask.is_none()
+            && matches!(*self.window.mask, Permission::Hidden))
+        .then_some(from)
+    }
+
     fn same_credits(&self, other: &Self) -> bool {
         self.credits
             .iter()
@@ -1275,12 +1322,27 @@ impl Driver<'_> {
         early.then_some(slot)
     }
 
+    pub(super) fn saved_cell(&self, tag: usize, offset: usize) -> Option<usize> {
+        use crate::recursive::branch::handlers::{Closing, Source};
+        let Step::Handler(op) = self.steps.get(tag)? else {
+            return None;
+        };
+        let Control::Closing(Closing::Pack { layout, .. } | Closing::Recipe { layout }) =
+            op.as_ref()
+        else {
+            return None;
+        };
+        let Source::Cell(from) = layout.get(offset)? else {
+            return None;
+        };
+        Some(*from)
+    }
+
     // A step may return its input through a protected callback. The
     // nested slot in that tag is relative to its packet. Walk the saved
     // layouts once before deciding whether we have to preserve syntax.
     // A recursive link with only strict leaves can use call_returned.
     fn strict_targets(&self, root: usize, c_style: bool) -> bool {
-        use crate::recursive::branch::handlers::{Closing, Source};
         let mut seen = std::collections::HashSet::new();
         let mut todo = vec![root];
         let mut leaf = false;
@@ -1296,18 +1358,10 @@ impl Driver<'_> {
             }
             for arm in arms.iter() {
                 if let Some(offset) = arm.body.target_slot() {
-                    let Some(Step::Handler(op)) = self.steps.get(arm.tag) else {
+                    let Some(from) = self.saved_cell(arm.tag, offset) else {
                         return false;
                     };
-                    let Control::Closing(Closing::Pack { layout, .. } | Closing::Recipe { layout }) =
-                        op.as_ref()
-                    else {
-                        return false;
-                    };
-                    let Some(Source::Cell(from)) = layout.get(offset) else {
-                        return false;
-                    };
-                    todo.push(self.effects.origin(*from));
+                    todo.push(self.effects.origin(from));
                 } else if arm.body.needs_syntax(c_style) {
                     return false;
                 } else {
@@ -2246,13 +2300,13 @@ fn callback_free_records_remain_shared() {
     let mut item = Data::Record(None, fields.clone());
     let mut crossings = 0;
     item.protect_fields(&Env::default(), &mut crossings, |_, _| unreachable!());
-    item.release_while(&|_| true);
+    item.release_while(&mut Effects::default(), &|_| true);
     assert_eq!(crossings, 0);
     assert_eq!(Rc::strong_count(&fields), 2);
     let mut mixed = Data::Tuple([item, Data::Closure(3)].into());
     mixed.protect_fields(&Env::default(), &mut crossings, |_, _| unreachable!());
     assert!(matches!(mixed.elements()[1], Data::Callback(_)));
     assert_eq!(crossings, 1);
-    mixed.release_while(&|_| true);
+    mixed.release_while(&mut Effects::default(), &|_| true);
     assert!(matches!(mixed.elements()[1], Data::Closure(3)));
 }

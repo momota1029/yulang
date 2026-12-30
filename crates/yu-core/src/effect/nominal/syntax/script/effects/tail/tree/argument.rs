@@ -4,6 +4,11 @@
 use super::payload::Field;
 use super::*;
 
+pub(super) struct Inputs {
+    pub(super) arguments: Vec<Argument>,
+    pub(super) callbacks: Vec<usize>,
+}
+
 impl Argument {
     fn tree_shape(
         d: &Driver<'_>,
@@ -201,7 +206,8 @@ impl Argument {
         value: Option<&Data>,
         hint: Option<rows::TreePort<'_>>,
         site: &Node,
-    ) -> Check<Vec<Self>> {
+    ) -> Check<Inputs> {
+        let mut callbacks = Vec::new();
         let mut args: Vec<_> = (0..d.tree_arity(owner)).map(|_| None).collect();
         let mut left = args.len();
         if let Some(value) = value
@@ -259,6 +265,9 @@ impl Argument {
                 payload.visit(arg, site, |field, x| {
                     match field {
                         Field::Parameter(i) if args[i].is_none() => {
+                            if x.callable() {
+                                callbacks.push(i);
+                            }
                             args[i] = Some(Self::tree_shape(d, x, 0, &mut budget, site)?);
                             left -= 1;
                         }
@@ -279,6 +288,9 @@ impl Argument {
                 arg.get_or_insert(ty);
             }
         }
-        Ok(args.into_iter().map(|x| x.unwrap_or(Self::Leaf)).collect())
+        Ok(Inputs {
+            arguments: args.into_iter().map(|x| x.unwrap_or(Self::Leaf)).collect(),
+            callbacks,
+        })
     }
 }
