@@ -2493,6 +2493,30 @@ assert.equal(projectedMissingIssue.message, ordinaryMissingIssue.message);
 assert.equal(projectedMissingSelector.slice(projectedMissingIssue.start, projectedMissingIssue.end), "missing");
 assert.equal(ordinaryMissingSelector.slice(ordinaryMissingIssue.start, ordinaryMissingIssue.end), ".missing");
 
+// A dormant, explicitly typed selector may not acquire a nonexistent field.
+// Check initial, edited and fresh images; a valid repair must execute again.
+for (const body of ["p.(x,x)", "p.{first:x,second:x}"]) {
+    const source = `// 編集 🦋\nstruct point {x:int}\npub pick(p:point)=${body}\nsay 42`;
+    const engine = new Playground();
+    const initial = JSON.parse(engine.run(source));
+    assert.equal(initial.error, null);
+    assert.equal(initial.stdout, "42\n");
+    const at = Buffer.byteLength(source.slice(0, source.lastIndexOf("x")));
+    const invalidSource = source.replace(/x([)}])\nsay 42$/, "missing$1\nsay 42");
+    const invalid = JSON.parse(engine.run_edit(at, at + 1, "missing"));
+    const fresh = run(invalidSource);
+    assert.deepEqual(invalid.error, fresh.error);
+    assert.equal(invalid.error.message, 'Unknown("missing")');
+    assert.equal(invalid.error.start, at);
+    assert.equal(invalid.error.end, at + "missing".length);
+    assert.equal(invalid.stdout, "");
+    assert.deepEqual(invalid.roots, []);
+    const repaired = JSON.parse(engine.run_edit(at, at + "missing".length, "x"));
+    assert.equal(repaired.error, null);
+    assert.equal(repaired.stdout, initial.stdout);
+    assert.deepEqual(repaired.types, initial.types);
+}
+
 const projectedCalls = run(String.raw`pub read() = {my $cell = "kept"; my r = &cell; r.(get(), get())}
 pub apply_record() = {my r = {call:(\n -> n+1),item:7}; r.(item, call(5))}
 (read(), apply_record())`);

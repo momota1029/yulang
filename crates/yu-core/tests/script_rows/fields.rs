@@ -569,3 +569,115 @@ fn written_structure_fields_are_checked_inside_the_defining_body() {
         );
     }
 }
+
+#[test]
+fn written_structure_fields_are_checked_in_projection_products() {
+    let p = Prelude::standard().unwrap();
+    for prefix in ["", "struct other {missing:int}\n"] {
+        for body in [
+            "b.(x,missing)",
+            "b.{first:x,second:missing}",
+            "b.(missing,)",
+            "b.{missing}",
+            "((b)).(x,missing)",
+            "{my same=b; same.{first:x,second:missing}}",
+            "b.(x,missing())",
+        ] {
+            let declaration = format!("{prefix}struct point {{x:int}}\npub pick(b:point)={body}");
+            for root in ["say 2", "say: pick(point {x:3,})"] {
+                let src = format!("{declaration}\n{root}");
+                for err in [
+                    p.inspect_script(src.as_str().into()).err().expect(&src),
+                    p.compile_script(src.as_str().into()).err().expect(&src),
+                ] {
+                    assert_eq!(err.cause, Cause::Unknown("missing".into()), "{src}");
+                    assert_eq!(&src[err.range], "missing", "{src}");
+                    if root == "say 2" {
+                        let shape = err.shape.expect(&src);
+                        assert_eq!(shape.actual, "point");
+                        assert_eq!(shape.required, "record {missing}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn structural_projection_preserves_member_dispatch_and_lexical_receiver() {
+    let prefix = r#"role Reader 'a:
+    our a.read: () -> int
+role Shadow 'a:
+    our a.x: () -> int
+struct point {x:int} with:
+    impl Reader:
+        our p.read () = p.x + 1
+    impl Shadow:
+        our p.x () = 7
+    pub p.member () = p.x + 2
+struct other {member:int}
+"#;
+    let source = format!(
+        "{prefix}pub pick(b:point)=b.(x,read(),member())\npub named(b:point)=b.{{field:x,method:read()}}\n(pick(point {{x:2,}}), named(point {{x:2,}}))"
+    );
+    check(
+        &source,
+        &[
+            ("pick", "point -> (int, int, int)"),
+            ("named", "point -> {field: int, method: int}"),
+        ],
+    );
+    assert_eq!(
+        compile(&source).run(&mut Vec::new(), 200).unwrap(),
+        ["((2, 3, 4), {field: 2, method: 3})"]
+    );
+
+    for (annotation, body, expected) in [
+        ("point", "{my b={x:9,missing:7}; b.(x,missing)}", "(9, 7)"),
+        ("point", "{my g q=q.(missing,); g {missing:7,}}", "(7,)"),
+        ("{x:int}", "b.(x,x)", "(2, 2)"),
+    ] {
+        let argument = if annotation == "point" {
+            "point {x:2,}"
+        } else {
+            "{x:2,}"
+        };
+        let src =
+            format!("struct point {{x:int}}\npub pick(b:{annotation})={body}\npick({argument})");
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 200).unwrap(),
+            [expected],
+            "{src}"
+        );
+    }
+
+    // Imported declaration identities and aliases must still select the
+    // same fields and keep their own name-resolution scope.
+    for (annotation, qualified, body, expected) in [
+        ("m::point", "m::point", "b.(x,x)", "(2, 2)"),
+        (
+            "alias",
+            "alias",
+            "b.{first:x,second:x}",
+            "{first: 2, second: 2}",
+        ),
+    ] {
+        let prefix = "mod m:\n    pub struct point {x:int}\nuse m::point as alias\n";
+        let src = format!("{prefix}pub pick(b:{annotation})={body}\npick({qualified} {{x:2,}})");
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 200).unwrap(),
+            [expected],
+            "{src}"
+        );
+        let invalid =
+            src.replacen("x,x)", "x,missing)", 1)
+                .replacen("second:x", "second:missing", 1);
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(invalid.as_str().into())
+            .err()
+            .expect(&invalid);
+        assert_eq!(err.cause, Cause::Unknown("missing".into()), "{invalid}");
+        assert_eq!(&invalid[err.range], "missing", "{invalid}");
+    }
+}

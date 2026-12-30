@@ -415,3 +415,35 @@ builtin::abort "done""#
         assert_eq!(output.stdout, b"1\n42\n");
     }
 }
+
+#[test]
+fn missing_written_projection_member_prevents_output_in_both_execution_modes() {
+    let prefix = "struct point {x:int}\n";
+    for flags in [
+        &[][..],
+        #[cfg(feature = "cps-experiment")]
+        &["--experimental-cps"][..],
+    ] {
+        for (body, call, expected) in [
+            ("b.(x,x)", "pick(point {x:2,})", "(2, 2)\n"),
+            (
+                "b.{first:x,second:x}",
+                "pick(point {x:2,})",
+                "{first: 2, second: 2}\n",
+            ),
+        ] {
+            let source = format!("{prefix}pub pick(b:point)={body}\nsay: {call}");
+            let valid = cli(&[&["run"][..], flags, &["-e", &source]].concat());
+            assert!(valid.status.success(), "{valid:?}");
+            assert_eq!(valid.stdout, expected.as_bytes());
+        }
+        for body in ["b.(x,missing)", "b.{first:x,second:missing}"] {
+            let source = format!("{prefix}pub pick(b:point)={body}\nsay 42");
+            let invalid = cli(&[&["run"][..], flags, &["-e", &source]].concat());
+            assert!(!invalid.status.success(), "{invalid:?}");
+            assert!(invalid.stdout.is_empty(), "{invalid:?}");
+            let stderr = String::from_utf8_lossy(&invalid.stderr);
+            assert!(stderr.contains("record {missing}"), "{stderr}");
+        }
+    }
+}

@@ -2291,7 +2291,28 @@ fn missing_written_field<'a>(
     dot: &Dot,
     name: &str,
 ) -> Option<&'a str> {
-    let declaration = plain_written_structure_receiver(g, dot)?;
+    g.written_structure_inputs.get(&dot.value)?;
+    let owner = g.declared_owner(dot.value)?;
+    if d.shapes.get(owner)?.types.contains_key(name) {
+        return None;
+    }
+    // §4.4: a selector inside a structural projection has the same
+    // receiver as the outer projection tail. The selector itself has
+    // no preceding receiver sibling. Only a decoded selector site (not
+    // a nested call argument) can use this provenance.
+    let projection = if dot.node.kind() == K::IdentifierExpression {
+        dot.node
+            .ancestors()
+            .find(syntax::structural_projection)
+            .filter(|tail| {
+                syntax::projection_entries(tail)
+                    .is_ok_and(|entries| entries.iter().any(|entry| entry.site == dot.node))
+            })
+    } else {
+        None
+    };
+    let declaration =
+        plain_written_structure_receiver(g, dot, projection.as_ref().unwrap_or(&dot.node))?;
     // The exact input port also survives ordinary blocks, conditional arms
     // and strict value aliases. Do not infer this provenance across another
     // function or lambda, where an input may have been instantiated again.
@@ -2303,8 +2324,7 @@ fn missing_written_field<'a>(
     if &binding != declaration {
         return None;
     }
-    let owner = g.declared_owner(dot.value)?;
-    (!d.shapes.get(owner)?.types.contains_key(name)).then_some(owner)
+    Some(owner)
 }
 
 fn demand_field(d: &Driver<'_>, g: &mut Graph, dot: &Dot, name: &str, schedule: &mut Schedule) {
@@ -2384,9 +2404,9 @@ fn tuple_with_alias(node: &Node) -> Option<(Node, Vec<String>)> {
 // A plain name (possibly grouped) must still use the exact written input
 // port. Names with the same spelling or computed/cast receivers do not
 // establish that identity.
-fn plain_written_structure_receiver<'a>(g: &'a Graph, dot: &Dot) -> Option<&'a Node> {
+fn plain_written_structure_receiver<'a>(g: &'a Graph, dot: &Dot, tail: &Node) -> Option<&'a Node> {
     let declaration = g.written_structure_inputs.get(&dot.value)?;
-    let mut receiver = dot.node.prev_sibling()?;
+    let mut receiver = tail.prev_sibling()?;
     if receiver.prev_sibling().is_some() {
         return None;
     }
@@ -2405,7 +2425,7 @@ fn plain_written_structure_receiver<'a>(g: &'a Graph, dot: &Dot) -> Option<&'a N
 // The Display default has a narrower contract: only the direct formal
 // at the head of its own expression body.
 fn written_structure_receiver<'a>(g: &'a Graph, dot: &Dot) -> Option<&'a str> {
-    let declaration = plain_written_structure_receiver(g, dot)?;
+    let declaration = plain_written_structure_receiver(g, dot, &dot.node)?;
     let body = dot.node.parent()?.parent()?;
     if body.kind() != K::BindingBody || body.parent().as_ref() != Some(declaration) {
         return None;
