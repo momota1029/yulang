@@ -304,6 +304,14 @@ import Lean
 #print axioms Yulang.AppliedItems.shared_iff
 #print axioms Yulang.AppliedItems.write_iff
 #print axioms Yulang.AppliedItems.replacements_iff
+#print axioms Yulang.TreeCallbacks.single
+#print axioms Yulang.TreeCallbacks.double
+#print axioms Yulang.TreeCallbacks.node_iff
+#print axioms Yulang.TreeCallbacks.install
+#print axioms Yulang.TreeCallbacks.retain
+#print axioms Yulang.TreeCallbacks.read
+#print axioms Yulang.TreeCallbacks.serves
+#print axioms Yulang.TreeCallbacks.lookup_iff
 #print axioms Yulang.RecursivePackets.step_in
 #print axioms Yulang.RecursivePackets.step_out
 #print axioms Yulang.RecursivePackets.closed_iff
