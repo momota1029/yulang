@@ -352,7 +352,7 @@ pub(in super::super::super) fn packet_shape(
             _ => false,
         }
     }
-    let tree = super::shape(d, value, site)?;
+    let tree = super::argument_shape(d, value, site)?;
     let accepted = !merged_payload(&tree)
         || complete_value(
             d,

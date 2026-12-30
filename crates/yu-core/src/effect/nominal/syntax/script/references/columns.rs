@@ -274,16 +274,28 @@ impl Driver<'_> {
             return self.copy_cell_value(slots, center, CopyCell::Read, site);
         }
         if let Data::Segments(parts) = slots {
-            // The isolated run needs the read site, but there is no
-            // constructor for a list pattern to inspect yet. Use zero
-            // elements until the first write has supplied a recipe.
-            let vacant = matches!(self.cell_planning, Some(Planning::Collect(_)))
-                && matches!(&**parts,[lists::Segment{source:lists::Run::Items(i),..}]
-                    if self.vacant_item_table(*i))
+            let mut vacant = false;
+            if let [
+                lists::Segment {
+                    source: lists::Run::Items(i),
+                    ..
+                },
+            ] = &**parts
                 && loc
                     .annotation
                     .as_ref()
-                    .is_some_and(|ty| self.stored_list_annotation(ty));
+                    .is_none_or(|ty| self.stored_list_annotation(ty))
+            {
+                if self.initially_empty_items(*i) {
+                    return Ok(Data::List(lists::Items::accumulator()));
+                }
+                // The isolated run needs the read site, but there is no
+                // constructor for a list pattern to inspect yet. Use zero
+                // elements until the first write has supplied a recipe.
+                vacant = matches!(self.cell_planning, Some(Planning::Collect(_)))
+                    && loc.annotation.is_some()
+                    && self.vacant_item_table(*i);
+            }
             let current = self.snapshot_boxed_list(parts, site)?;
             if vacant {
                 return Ok(Data::List(lists::Items::accumulator()));
@@ -315,7 +327,9 @@ impl Driver<'_> {
             let slots = self.snapshot(&blank, site)?;
             let _ = pending.layout.set(First::Row(cols.shape.clone()));
             slots
-        } else if whole && self.stored_writers(rhs) {
+        } else if whole
+            && (self.stored_writers(rhs) || self.stored_literal_position(rhs, site).is_some())
+        {
             // The first read may already have appeared in a loop, while
             // the initializer had no observable elements. Collect its
             // recipe at that read, with the declaration's original scope.

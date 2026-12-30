@@ -57,8 +57,8 @@ pub(in super::super) fn shape(driver: &Driver<'_>, value: &Data, site: &Node) ->
     layout_of(driver, value, site, false)
 }
 
-// Reopening a scheme uses the parameter order of a concrete receiver.
-// It does not authorize storing or rendering that receiver as columns.
+// Reopening a scheme and describing a stored packet use the field
+// order of a concrete receiver. Neither makes it a homogeneous column.
 pub(in super::super) fn argument_shape(
     driver: &Driver<'_>,
     value: &Data,

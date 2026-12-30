@@ -70,7 +70,31 @@ impl Driver<'_> {
     ) -> Option<rows::ItemCenter<lists::RowShape>> {
         let v = env?.get(name)?;
         let mut budget = rows::TREE_LIMIT;
-        self.mapped_value(v, site, &mut budget, 0)
+        self.mapped_value(v, site, &mut budget, 0, &mut false)
+    }
+
+    // A nonempty literal can supply the stored layout directly.
+    // Keep paths to nested lists and sibling fields, even though an
+    // applied structure itself needs a packet rather than columns.
+    pub(super) fn stored_literal_position(
+        &self,
+        value: &Data,
+        site: &Node,
+    ) -> Option<rows::AnyPosition> {
+        let Data::List(items) = value else {
+            return None;
+        };
+        if items.is_empty() || items.owner().is_some() || items.top.is_some() {
+            return None;
+        }
+        let mut stored = false;
+        let rows::ItemCenter::List(_, item) =
+            self.mapped_value(value, site, &mut { rows::TREE_LIMIT }, 0, &mut stored)?
+        else {
+            return None;
+        };
+        stored.then_some(())?;
+        item.position()
     }
 
     fn mapped_value(
@@ -79,6 +103,7 @@ impl Driver<'_> {
         site: &Node,
         budget: &mut usize,
         depth: usize,
+        stored: &mut bool,
     ) -> Option<rows::ItemCenter<lists::RowShape>> {
         use rows::{Field, ItemCenter as Slot};
         if depth > 128 || *budget == 0 || self.has_empty_column(value) {
@@ -88,9 +113,13 @@ impl Driver<'_> {
             return Some(Slot::List(arrays::Container::List, top.storage()?));
         }
         *budget -= 1;
-        let mut read = |child: &Data| self.mapped_value(child, site, budget, depth + 1);
+        let mut read = |child: &Data| self.mapped_value(child, site, budget, depth + 1, stored);
         Some(match value {
             Data::Choice(_) => Slot::Any,
+            Data::Record(Some(_), _) if self.applied_record_name(value).is_some() => {
+                *stored = true;
+                Slot::Any
+            }
             Data::List(items) if items.owner().is_none() => {
                 let (first, rest) = items.split_first()?;
                 let mut row = read(first)?;
