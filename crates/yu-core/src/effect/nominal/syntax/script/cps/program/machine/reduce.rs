@@ -125,6 +125,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if !f.numeric {
             let dots = if MAP {
                 self.map_dots(id, up, sequence)
+                    .or_else(|| self.map_text(id, up, sequence, dst, position))
             } else {
                 None
             };

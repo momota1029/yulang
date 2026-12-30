@@ -12,6 +12,37 @@ pub(super) fn compile<'a, const TRACE: bool>(
     initial: [i64; 2],
     pair: bool,
 ) -> Option<Plan<'a>> {
+    lower(
+        vm,
+        id,
+        up,
+        initial,
+        if pair { Goal::Pair } else { Goal::One },
+    )
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Goal {
+    One,
+    Pair,
+    Text,
+}
+
+pub(super) fn generating<'a, const TRACE: bool>(
+    vm: &Machine<'a, TRACE>,
+    id: u32,
+    up: &[V],
+) -> Option<Plan<'a>> {
+    lower(vm, id, up, [0; 2], Goal::Text)
+}
+
+fn lower<'a, const TRACE: bool>(
+    vm: &Machine<'a, TRACE>,
+    id: u32,
+    up: &[V],
+    initial: [i64; 2],
+    goal: Goal,
+) -> Option<Plan<'a>> {
     let mut b = Builder {
         vm,
         plan: Plan {
@@ -19,11 +50,12 @@ pub(super) fn compile<'a, const TRACE: bool>(
             words: initial.to_vec(),
             texts: vec![""],
             fields: Vec::new(),
+            outputs: Vec::new(),
         },
         products: Vec::new(),
         fuel: 160,
     };
-    let acc = if pair {
+    let acc = if goal == Goal::Pair {
         b.tuple(vec![Term::Int(0), Term::Int(1)])
     } else {
         Term::Int(0)
@@ -31,6 +63,8 @@ pub(super) fn compile<'a, const TRACE: bool>(
     let up = up.iter().map(|v| b.fixed(v)).collect::<Option<Vec<_>>>()?;
     let f = vm.p.functions.get(id as usize)?;
     let args = match f.arity {
+        1 if goal == Goal::Text && f.next.is_none() => vec![Term::Int(0)],
+        _ if goal == Goal::Text => return None,
         1 if f.next.is_some() => vec![acc],
         2 if f.next.is_none() => vec![acc, Term::Text(0)],
         _ => return None,
@@ -44,7 +78,7 @@ pub(super) fn compile<'a, const TRACE: bool>(
     };
     let mut pending = Vec::new();
     loop {
-        b.follow(&mut path, &mut pending, pair)?;
+        b.follow(&mut path, &mut pending, goal)?;
         let Some((branch, other)) = pending.pop() else {
             break;
         };
@@ -69,6 +103,8 @@ struct Builder<'m, 'a, const TRACE: bool> {
 enum Term {
     Int(usize),
     Text(usize),
+    Decimal(usize),
+    Concat(usize),
     Bit(bool),
     Test(usize),
     Tuple(usize),
@@ -121,7 +157,7 @@ impl<'a, const TRACE: bool> Builder<'_, 'a, TRACE> {
         &mut self,
         path: &mut Path,
         pending: &mut Vec<(usize, Path)>,
-        pair: bool,
+        goal: Goal,
     ) -> Option<()> {
         use Instr::*;
         let p = self.vm.p;
@@ -153,7 +189,23 @@ impl<'a, const TRACE: bool> Builder<'_, 'a, TRACE> {
                 Binary(d, op, x, y) => {
                     let x = self.read(frame, x)?;
                     let y = self.read(frame, y)?;
-                    (d, self.binary(x, op, y)?)
+                    if goal == Goal::Text && op == Arithmetic::Add && !matches!(x, Term::Int(_)) {
+                        let mut parts = self.parts(x)?;
+                        parts.extend(self.parts(y)?);
+                        // Sharing a subexpression can double its output
+                        // on every use. Bound the expanded representation.
+                        if parts.len() > 64 {
+                            return None;
+                        }
+                        let i = self.plan.outputs.len();
+                        self.plan.outputs.push(parts);
+                        (d, Term::Concat(i))
+                    } else {
+                        (d, self.binary(x, op, y)?)
+                    }
+                }
+                Format(d, x, None) if goal == Goal::Text => {
+                    (d, Term::Decimal(self.read(frame, x)?.int()?))
                 }
                 Primitive(d, Builtin::Native(op), args, _) => {
                     let args = self.args(frame, args)?;
@@ -240,7 +292,14 @@ impl<'a, const TRACE: bool> Builder<'_, 'a, TRACE> {
                     } else if path.next.is_some() {
                         return None;
                     } else {
-                        let output = if pair {
+                        if goal == Goal::Text {
+                            let parts = self.parts(result)?;
+                            let i = self.plan.outputs.len();
+                            self.plan.outputs.push(parts);
+                            self.plan.code.push(Action::Emit(i));
+                            return Some(());
+                        }
+                        let output = if goal == Goal::Pair {
                             self.pair(result)?
                         } else {
                             [result.int()?, 1]
@@ -249,7 +308,7 @@ impl<'a, const TRACE: bool> Builder<'_, 'a, TRACE> {
                         return Some(());
                     }
                 }
-                Load(d, x) if path.update.is_none() => {
+                Load(d, x) if goal != Goal::Text && path.update.is_none() => {
                     let Term::Reference(i) = self.read(frame, x)? else {
                         return None;
                     };
@@ -273,7 +332,7 @@ impl<'a, const TRACE: bool> Builder<'_, 'a, TRACE> {
                         _ => return None,
                     }
                 }
-                Store(x, value, path_id) if path.update.is_none() => {
+                Store(x, value, path_id) if goal != Goal::Text && path.update.is_none() => {
                     let Term::Reference(cell) = self.read(frame, x)? else {
                         return None;
                     };

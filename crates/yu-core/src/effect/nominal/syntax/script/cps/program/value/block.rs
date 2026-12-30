@@ -114,6 +114,28 @@ impl V {
         Ok(Self::List(0, Rc::new(Sequence::Block(block))))
     }
 
+    // Mapped strings share the same view as split fields. Retain the
+    // exact byte ends, even if the concatenated string happens to join
+    // graphemes across two separate elements.
+    pub(in super::super) fn generate_fields(
+        len: usize,
+        mut emit: impl FnMut(usize, &mut String) -> Option<()>,
+    ) -> Option<Self> {
+        let mut joined = String::new();
+        let mut fields = Vec::new();
+        fields.try_reserve_exact(len).ok()?;
+        for i in 0..len {
+            emit(i, &mut joined)?;
+            fields.push(Field::new(joined.len()));
+        }
+        let block = Block::Split(Rc::new(Fields {
+            source: joined.into(),
+            separator: 0,
+            fields,
+        }));
+        Some(Self::List(0, Rc::new(Sequence::Block(block))))
+    }
+
     pub(super) fn join_parts(&self, sep: &str) -> Run<Self> {
         let mut out = String::new();
         let mut add = |i, text: &str| {
@@ -214,4 +236,21 @@ fn line_views_keep_lf_and_the_last_row_while_file_blocks_defer_it() {
     let end = V::native(Op::LineBlock, &[start.at(1).unwrap(), V::capture("\n\n")]).unwrap();
     check(&end.at(0).unwrap(), &["abc\r\n", "\n"]);
     check(&end.at(1).unwrap(), &[]);
+}
+
+#[test]
+fn generated_text_fields_keep_individual_unicode_boundaries() {
+    let values = ["x", "\u{301}", "", "\r", "\n", "123456789", "終"];
+    let xs = V::generate_fields(values.len(), |i, out| {
+        out.push_str(values[i]);
+        Some(())
+    })
+    .unwrap();
+    for (i, value) in values.iter().enumerate() {
+        assert_eq!(xs.at(i).unwrap().text().unwrap(), *value);
+    }
+    assert_eq!(
+        xs.join_parts("|").unwrap().text().unwrap(),
+        values.join("|")
+    );
 }

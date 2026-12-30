@@ -100,6 +100,7 @@ fn a_discarded_addition_must_still_check_overflow() {
     let mut plan = Plan {
         texts: vec!["", ",", "", ""],
         fields: Vec::new(),
+        outputs: Vec::new(),
         words: vec![i64::MAX, 0, 0, 0],
         code: vec![
             Action::Partition(0, 1, 2),
@@ -138,4 +139,65 @@ say (add "ROWS")"#;
 fn folded_line_view_includes_the_empty_row_after_crlf() {
     let source = r#"say: "ROWS".lines.fold 0 (\n line -> if line == "": n + 1 else: n + 2)"#;
     check(&source.replace("ROWS", &r"x\r\n".repeat(18)), "37\n", 19, 0);
+}
+
+fn rendered(src: &str, expected: &str, mapped: usize) {
+    let (script, program) = Prelude::standard()
+        .unwrap()
+        .compile_cps_at(src.into(), None)
+        .unwrap();
+    let mut out = Vec::new();
+    script
+        .run_with_host(
+            &mut out,
+            1024,
+            crate::effect::nominal::syntax::script::Host::Preview,
+        )
+        .unwrap();
+    assert_eq!(out, expected.as_bytes());
+    let mut report = Report::default();
+    let actual = execute::<false>(&program.0, 1024, &mut report, None).unwrap();
+    assert_eq!(actual, out);
+    assert_eq!(program.observe(1024).unwrap().0, out);
+    assert_eq!(report.mapped, mapped);
+}
+
+#[test]
+fn formatted_maps_choose_only_the_selected_fragments() {
+    let src = r#"my item i = "日:"+(if std::int::mod i 3 == 0: "一" else: "二")+":"+(std::int::mod (i*13) 17).show+"!"
+my rows=(0..<68).map item
+say: rows.join "|"
+say: rows[67]"#;
+    let rows = (0..68)
+        .map(|i| {
+            format!(
+                "日:{}:{}!",
+                if i % 3 == 0 { "一" } else { "二" },
+                i * 13 % 17
+            )
+        })
+        .collect::<Vec<_>>();
+    rendered(src, &format!("{}\n{}\n", rows.join("|"), rows[67]), 68);
+}
+
+#[test]
+fn overflow_drops_the_partial_text_block() {
+    let src = r#"my item i = "x="+(9223372036854775770+i).show
+my rows=(0..<64).map item
+say: rows[0]
+say: rows[63]"#;
+    rendered(src, "x=9223372036854775770\nx=9223372036854775833\n", 0);
+}
+
+#[test]
+fn a_stateful_formatter_runs_once_per_element() {
+    rendered(
+        r#"my $seen = 0
+my rows = (0..<48).map: \i ->
+    &seen += 1
+    "n=" + ($seen+i).show
+say: (rows[47], $seen)"#,
+        "(n=95, 48)\n",
+        0,
+    );
 }

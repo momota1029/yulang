@@ -13,6 +13,13 @@ impl V {
     }
 
     pub(in super::super) fn display(self, spec: Option<&Format>) -> Run<Self> {
+        if spec.is_none() {
+            match &self {
+                Self::Small(n) => return Ok(Self::capture(itoa::Buffer::new().format(*n))),
+                Self::ShortText(_) | Self::Joined(_) => return Ok(self),
+                _ => (),
+            }
+        }
         let mut s = String::new();
         if let Some(spec) = spec {
             if spec.kind == Kind::Debug

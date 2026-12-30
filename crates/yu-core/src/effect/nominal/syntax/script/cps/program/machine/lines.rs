@@ -8,6 +8,8 @@ use primitive::Op;
 
 mod aggregate;
 mod lower;
+mod output;
+use output::Piece;
 #[cfg(test)]
 mod tests;
 
@@ -98,6 +100,7 @@ struct Plan<'a> {
     words: Vec<i64>,
     texts: Vec<&'a str>,
     fields: Vec<Vec<&'a str>>,
+    outputs: Vec<Vec<Piece>>,
 }
 
 #[derive(Clone, Copy)]
@@ -109,6 +112,8 @@ enum Action {
     Decimal(usize, usize),
     Same(usize, usize, usize),
     Binary(usize, Arithmetic, usize, usize),
+    Divide(usize, real::IntegerDivision, usize, usize),
+    Emit(usize),
     Unless(usize, usize),
     Lookup(usize, usize, usize),
     Finish([usize; 2], Option<Update>),
@@ -129,6 +134,12 @@ impl<'a> Plan<'a> {
     }
 
     fn step(&mut self, row: &'a str, state: &mut [V]) -> Option<()> {
+        self.evaluate(row, state).map(|_| ())
+    }
+
+    // A fold commits at Finish and a map selects a sequence of output
+    // pieces at Emit. Both evaluate only the chosen branch.
+    fn evaluate(&mut self, row: &'a str, state: &mut [V]) -> Option<usize> {
         let w = &mut self.words;
         let s = &mut self.texts;
         s[0] = row;
@@ -170,6 +181,8 @@ impl<'a> Plan<'a> {
                         _ => return None,
                     };
                 }
+                Action::Divide(x, op, y, dst) => w[dst] = op.checked(w[x], w[y])?,
+                Action::Emit(out) => return Some(out),
                 Action::Unless(x, to) => {
                     if w[x] == 0 {
                         pc = to;
@@ -194,7 +207,7 @@ impl<'a> Plan<'a> {
                     }
                     let next = [w[x], w[y]];
                     w[..2].copy_from_slice(&next);
-                    return Some(());
+                    return Some(0);
                 }
                 Action::Retry => return None,
             }
