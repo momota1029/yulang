@@ -82,7 +82,8 @@ my ys = (0..<256).map \i -> (0..<5).fold 2 \s k -> xs[i+k]-s
 say: (ys[0], ys[255], ys.fold 0 \s v -> s+v)"#,
         "(0, 255, 32640)\n",
     );
-    assert!(report.grouped_steps >= 260 + 256);
+    // Only the 256 outer items require an indexed traversal.
+    assert_eq!(report.grouped_steps, 256);
 }
 
 #[test]

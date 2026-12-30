@@ -141,7 +141,10 @@ impl Subscript {
                 needed &= !(1 << k);
             }
         }
-        if needed & !(1 << item) != 0 {
+        // A subscript independent of the current item would expand a
+        // single index to a full column. Keep such reads in the local
+        // loop where an invariant operand needs just one slot.
+        if needed != 1 << item {
             return None;
         }
         if let &[Op::DivideInt(_, op, x, y)] = steps.as_slice()
