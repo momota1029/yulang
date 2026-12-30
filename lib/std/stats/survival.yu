@@ -135,7 +135,7 @@ pub survival_quantile(p: float, fit) =
         guard: not (fit.survival[i] > 1.0-p)
         fit.times[i]
 
-our normal_cutoff(level: float) =
+pub normal_cutoff(level: float) =
     if not (level > 0.0 and level < 1.0): builtin::abort "stats: need 0 < confidence level < 1"
     -qnorm(0.0,1.0,0.5*(1.0-level))
 

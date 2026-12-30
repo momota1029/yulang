@@ -124,7 +124,7 @@ my gap_difference(r: float, x: float) =
 
 // Derivatives of the NB2 log likelihood with respect to size at
 // fixed mean. Keep the observed information in differences of gaps.
-our nb_size_score(r: float, mu: float, x: float) =
+pub nb_size_score(r: float, mu: float, x: float) =
     gap_difference(r,x)-log_gap_at(r+mu,r+x,x-mu)
 
 my curvature_gap(r: float, x: float) =
@@ -143,7 +143,7 @@ my curvature_gap(r: float, x: float) =
             &d = $a+v*$d
         (x/r)/(r+x)*$d
 
-our nb_size_information(r: float, mu: float, x: float) =
+pub nb_size_information(r: float, mu: float, x: float) =
     curvature_gap(r,x)-square((x-mu)/(r+mu))/(r+x)
 
 // At large size, compute 2*(r+mu)^2 times the score. Its leading

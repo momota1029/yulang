@@ -104,7 +104,7 @@ our fold_decoded_rows decode wanted key initial f (file:matrix_file) =
 
 pub fold_file_blocks size initial f file = fold_named_blocks [] size initial f file
 
-our fold_named_blocks wanted (size:int) initial f file =
+pub fold_named_blocks wanted (size:int) initial f file =
     if size < 1: builtin::abort "bioc: nonpositive block size"
     // The requested block size can exceed the file length by any
     // amount. Buffer only actual rows (BiocExchange.pending_blocks).

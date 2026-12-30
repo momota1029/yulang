@@ -9,7 +9,7 @@ pub transpose(rows: list (list float)) =
 
 my matrix_start: list (list float) = []
 
-our matrix_dimensions(rows: list (list float)) =
+pub matrix_dimensions(rows: list (list float)) =
     my n = builtin::length rows
     if n == 0: builtin::abort "stats: empty table"
     my p = builtin::length rows[0]
@@ -224,7 +224,7 @@ pub cluster_labels(centers: list (list float), rows: list (list float)) =
         index
     rows.map assign
 
-our distance_squared(x: list float, y: list float) =
+pub distance_squared(x: list float, y: list float) =
     my term s j = s+square(x[j]-y[j])
     my d = (0..<builtin::length x).fold 0.0 term
     if not finite d: builtin::abort "stats: distance overflow"

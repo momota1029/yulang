@@ -37,7 +37,7 @@ pub role SelfOrganizingMaps 'm:
     pub m.project_som fit = project_som fit m
 impl SelfOrganizingMaps 'm
 
-our unit_count(g:som_grid) =
+pub unit_count(g:som_grid) =
     if g.columns < 1 or g.rows < 1: builtin::abort "bioc: invalid SOM dimensions"
     g.columns*g.rows
 
@@ -76,7 +76,7 @@ my wrapped(torus:bool, period:float, d:float) =
 
 // Retain the exact squared height 3/4 until the last step, so every
 // nearest neighbor on a hexagonal lattice is on the unit circle.
-our unit_distance(g:som_grid, i:int, j:int):float =
+pub unit_distance(g:som_grid, i:int, j:int):float =
     my (x,y) = unit_xy g i
     my (u,v) = unit_xy g j
     my dx = wrapped g.toroidal (1.0*g.columns) (magnitude(x-u))

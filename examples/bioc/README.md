@@ -86,6 +86,7 @@ R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応�
 | 群の囲み線、複数の主成分で比べる負荷量とその二乗の内訳 | `std::mark::pcatools` | [手引き](pcatools.md#同じ項目を複数の軸で比べる)、[部屋の響き](../yumark_statistics/pcatools_profile.yu) |
 | 区間の重なり、被覆、連長圧縮 | `std::bioc::ranges`、`std::bioc::vectors` | [ranges.yu](ranges.yu) |
 | 連続する測定値・ラベルの圧縮、マスクでの選択と集計 | `std::bioc::vectors` | [手引き](vectors.md) |
+| ID の対応、ゼロを含む列の統計量、近傍の処理を自分で組み立てる | `std::bioc` ほか | [自作の処理に使う部品](helpers.md) |
 
 リポジトリのルートから実行する。
 

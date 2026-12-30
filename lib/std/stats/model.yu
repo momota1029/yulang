@@ -31,7 +31,7 @@ pub weighted_lm(weights: list float, rows: list (list float), y: list float) =
     {coefficients, stderr:se, df:n-p, sigma, fitted, residuals:errors,
      weights, r, beta, origin, scale, base}
 
-our predict_row fit row =
+pub predict_row fit row =
     my x = design_row fit.origin fit.scale row
     fit.base+score fit.beta x
 
@@ -157,7 +157,7 @@ my irls limit rows y base inverse_link terms =
 
 // terms i eta returns sqrt(weight), the standardized response residual,
 // and half the deviance contribution. Offsets are fixed at every trial.
-our fisher_scoring limit rows (offset: list float) (base: float) terms =
+pub fisher_scoring limit rows (offset: list float) (base: float) terms =
     if limit < 1: builtin::abort "stats: need a positive iteration limit"
     my n = same_length rows offset
     check_values offset
@@ -225,7 +225,7 @@ my logistic_terms(z: float, y: float) =
     my extra = if (z < 0.0) == (y == 1.0): a else: 0.0
     (w,rhs,extra+log1p(q*q))
 
-our poisson_terms(z: float, y: float) =
+pub poisson_terms(z: float, y: float) =
     my mu = exponential z
     my w = positive: root mu
     my dev =

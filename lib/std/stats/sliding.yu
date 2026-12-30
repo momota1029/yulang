@@ -85,8 +85,8 @@ my moving(k: int, emit, xs: list float, ys: list float) =
             &out = $out+[emit state (k-1.0)]
     $out
 
-our moving_sd k xs = moving k deviation xs xs
-our moving_mean k xs = if k == 1: xs else: moving k average xs xs
+pub moving_sd k xs = moving k deviation xs xs
+pub moving_mean k xs = if k == 1: xs else: moving k average xs xs
 pub rolling_variance k xs = moving k var xs xs
 pub rolling_covariance k xs ys = moving k cov xs ys
 pub rolling_correlation k xs ys = moving k corr xs ys

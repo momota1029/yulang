@@ -107,7 +107,7 @@ pub annotate_features table e =
 pub annotate_samples table e =
     e.attach_annotations e.feature_annotations (extend_annotations e.sample_annotations table)
 
-our extend_annotations current extra =
+pub extend_annotations current extra =
     append_fields current (align_table (annotation_ids current) extra)
 
 our append_fields current aligned =
@@ -204,7 +204,7 @@ my dense_combine_features(left: summarized_experiment, right: summarized_experim
     my merge a b = [..a,..b]
     experiment_assays labels left.col_data [..paired_map merge left.assays other.assays]
 
-our append_tables a b =
+pub append_tables a b =
     check_shared a[0] b[0]
     a + data_rows b
 
@@ -213,43 +213,43 @@ our check_shared(a: list str, b: list str) =
     for i in 0..<n:
         if not (a[i] == b[i]): builtin::abort "bioc: incompatible annotations"
 
-our paired_map f a b =
+pub paired_map f a b =
     my n = same_length a b
     (positions n).map: \i -> f a[i] b[i]
 
-our positions(n: int) = (0..<n).fold []: \a i -> a+[i]
-our axis_ids n = (positions n).map: \i -> "%{i}"
-our id_table(ids: list str) = [["id"]] + ids.map(\id -> [id])
+pub positions(n: int) = (0..<n).fold []: \a i -> a+[i]
+pub axis_ids n = (positions n).map: \i -> "%{i}"
+pub id_table(ids: list str) = [["id"]] + ids.map(\id -> [id])
 
-our flatten rows = rows.fold []: \out row -> out+row
+pub flatten rows = rows.fold []: \out row -> out+row
 
-our check_index(i: int, n: int) =
+pub check_index(i: int, n: int) =
     if i < 0 or not (i < n): builtin::abort "bioc: index out of bounds"
 
-our check_assay(nr: int, nc: int, values) =
+pub check_assay(nr: int, nc: int, values) =
     if not (builtin::length values == nr): builtin::abort "bioc: wrong feature count"
     for row in values:
         if not (builtin::length row == nc): builtin::abort "bioc: wrong sample count"
         check_values row
 
-our unique_ids(ids: list str) =
+pub unique_ids(ids: list str) =
     for id in ids:
         if id == "": builtin::abort "bioc: empty identifier"
     if not (builtin::length (factor ids).levels == builtin::length ids):
         builtin::abort "bioc: duplicate identifier"
     ids
 
-our annotation_ids table = unique_ids: column_at 0 table
+pub annotation_ids table = unique_ids: column_at 0 table
 
-our locate_ids wanted ids =
+pub locate_ids wanted ids =
     my indices = match_keys ids wanted
     for i in indices:
         if i < 0: builtin::abort "bioc: unknown identifier"
     indices
 
-our permutation_to wanted ids =
+pub permutation_to wanted ids =
     if not (builtin::length wanted == builtin::length ids):
         builtin::abort "bioc: different identifier sets"
     locate_ids (unique_ids wanted) (unique_ids ids)
 
-our align_table ids table = take_rows (permutation_to ids (annotation_ids table)) table
+pub align_table ids table = take_rows (permutation_to ids (annotation_ids table)) table

@@ -104,13 +104,13 @@ my draw_boxes(a: [drawing] _, n) = catch a:
 my options = print_job::options()
 // Only a host job supplies a destination. Plain program arguments
 // may also reach options, but cannot select an editor export.
-our editor_latex = case options:
+pub editor_latex = case options:
     ["--latex"] -> not (output_path() == "")
     _ -> false
-our audio_only = case options:
+pub audio_only = case options:
     ["--wav"] -> not (output_path() == "")
     _ -> false
-our paper_inputs = case options:
+pub paper_inputs = case options:
     ["--html","--paper"] -> true
     _ -> false
 my web = case options:
@@ -119,7 +119,7 @@ my web = case options:
 my flow = case options:
     ["--flow",.._] -> true
     _ -> false
-our print_flow = flow
+pub print_flow = flow
 my text_pool = case options:
     ["--flow","--mtext",pool,.._] -> pool.split "\n"
     _ -> []
@@ -3202,7 +3202,7 @@ pub struct phrase {items:list span}
 pub struct rows {items:list span}
 pub paragraph(a: [typography] _, p: para): rows = with_style a: change current() {paragraph:p,}
 my inlines(f: paper, items) = phrase {items:located f.site items,}
-our is_list_item kind = kind == "list-start" or kind == "list-item"
+pub is_list_item kind = kind == "list-start" or kind == "list-item"
 my paragraphs(f: paper, items) = case items:
     [p,..rest] ->
         my separate = p.kind == "paragraph" or is_list_item p.kind
@@ -3477,7 +3477,7 @@ my field(s: str) = {
 // A presentation can inspect all of its frames (for example, to
 // count slides before the appendix) after the chosen style is in scope.
 my struct prepared_document {body:paper -> [typography] rows}
-our compose_pages(body:paper -> [typography] rows) = prepared_document {body:body,}
+pub compose_pages(body:paper -> [typography] rows) = prepared_document {body:body,}
 impl Render paper prepared_document:
     type effects = [typography]
     our f.render d = d.body f
@@ -3606,25 +3606,25 @@ impl RenderInline paper citation:
 
 // Keep semantic boundaries until the LaTeX writer. Typeset prose,
 // punctuation and a square at the end are not proof delimiters.
-our latex_proof = latex_named_proof ""
-our latex_named_proof name title mark (body: rows) =
+pub latex_proof = latex_named_proof ""
+pub latex_named_proof name title mark (body: rows) =
     my head = span {font:current(),kind:"proof-start",content:title,target:cite (if mark: "auto" else: "manual") name}
     rows {items:[head] + body.items + [plain standard "proof-end" ""],}
 // A counter alias changes the name of a reference without starting a
 // second sequence. Keep the two identities together in the heading tag
 // until numbering or reference resolution asks for its own component.
-our statement_family(series: str, alias: str) =
+pub statement_family(series: str, alias: str) =
     if alias == "": series
     else:
         my (bad,_,_) = builtin::str_partition alias "@"
         my (space,_,_) = builtin::str_partition alias " "
         if bad or space: builtin::abort "invalid theorem counter alias"
         series+"@"+field alias
-our latex_statement family caption ref style title (body: rows) =
+pub latex_statement family caption ref style title (body: rows) =
     my head = span {font:current(),kind:"theorem-start",content:caption,target:cite family ref}
     my note = span {font:standard,kind:"theorem-info",content:title,target:cite style ""}
     rows {items:[head,note] + body.items + [plain standard "theorem-end" ""],}
-our latex_note (note: phrase) =
+pub latex_note (note: phrase) =
     phrase {items:[plain standard "note-start" ""] + note.items + [plain standard "note-end" ""],}
 
 // Supply an ordinary, already rendered block. The heading has its own
@@ -3661,11 +3661,11 @@ my division family level name title =
         plain s "whole" "",plain s "keep" ""],}
 pub chapter name title = division "chapter" 1 name title
 pub subsection name title = division "section" 1 name title
-our article_heading level name title = division "section" level name title
+pub article_heading level name title = division "section" level name title
 // A caption containing only a formula arrives as a display block.
 // Give it a paragraph and convert its first formula to inline math,
 // without losing any surrounding source locations.
-our caption_body(body: rows) =
+pub caption_body(body: rows) =
     case body.items:
         [p,..rest] ->
             if p.kind == "paragraph": body
@@ -3682,7 +3682,7 @@ our caption_body(body: rows) =
 
 // An unnumbered caption keeps the class's caption style without a counter,
 // a separator or a reference. Keep its owner for the LaTeX writer.
-our plain_caption(kind:str, japanese:bool, ref:str, body:rows) =
+pub plain_caption(kind:str, japanese:bool, ref:str, body:rows) =
     if not (ref == ""): builtin::abort "an unnumbered caption has no figure or table number"
     case body.items:
         [p,..rest] ->
@@ -3697,13 +3697,13 @@ our plain_caption(kind:str, japanese:bool, ref:str, body:rows) =
 
 // A heading may contain an arbitrary inline phrase. Its numbering and
 // keep-with-next controls surround the whole phrase, including equations.
-our heading_anchor(h: span, numbered: bool, toc: bool, toc_title: str) =
+pub heading_anchor(h: span, numbered: bool, toc: bool, toc_title: str) =
     if numbered: h
     else:
         my kind = if toc or not (toc_title == ""): "listed-section" else: "section"
         span {font:h.font,kind:kind,content:toc_title,target:h.target}
 
-our composed_heading(head: rows, numbered: bool, toc: bool, toc_title: str, text: phrase) =
+pub composed_heading(head: rows, numbered: bool, toc: bool, toc_title: str, text: phrase) =
     case head.items:
         [p,h,w,k] ->
             my title = heading_anchor h numbered toc toc_title
@@ -3711,7 +3711,7 @@ our composed_heading(head: rows, numbered: bool, toc: bool, toc_title: str, text
         _ -> head
 pub auto_outline() = rows {items:[plain current() "auto-outline" "8"],}
 pub outline(sample: str) = rows {items:[plain current() "outline" sample],}
-our section_outline(depth: int, sample: str, name: str) =
+pub section_outline(depth: int, sample: str, name: str) =
     if depth < 0 or depth > 3: builtin::abort "contents depth must be 1, 2 or 3"
     my kind = if sample == "": "auto-outline" else: "outline"
     my text = if sample == "": "8" else: sample
@@ -3836,7 +3836,7 @@ pub sketch(width, height, pen, segments: list (int, int, int, int)) = {
     panel "sketch" $out
 }
 // A panel, like a sketch, claims one box ID in the print stream.
-our drawing_panel data = panel "drawing" data
+pub drawing_panel data = panel "drawing" data
 pub grid(cells: list (list str)) = {
     if builtin::length cells == 0: builtin::abort "empty table"
     my n = builtin::length cells[0]
@@ -4067,12 +4067,12 @@ my database_work format (item:reference_entry) = case item.text.split "\t":
                 pages:cell_text pages,publisher:cell_text publisher,edition:cell_text edition,
                 note:cell_text note,sentence,series,school,address,institution,category,organization,how,month,chapter,mr,eid,mid_note,lower}
     _ -> builtin::abort "expected a bibliography database"
-our styled_database_bibliography style format books bysame =
+pub styled_database_bibliography style format books bysame =
     my db = books.catalogue
     my list = catalogue_rows work_mark (database_work format) db.items db.path style
     if not (style == "amsplain") or bysame == "": list
     else: rows {items:[plain current() "work-bysame" (column bysame)] + list.items}
-our database_bibliography format books =
+pub database_bibliography format books =
     my ordinary b =
         my (text,order) = format b
         (text,order,"")
@@ -5700,15 +5700,15 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
             else: text
             print_job::line: "|" + (content.split "\n").join "\n|"
 
-our latex_source_with manuscript base metadata =
+pub latex_source_with manuscript base metadata =
     latex_header metadata
     my doc = with_style((paper {site:"",}).render manuscript, base)
     latex_rows doc metadata base.size 0.0 false
-our latex_source manuscript = latex_source_with manuscript standard ""
+pub latex_source manuscript = latex_source_with manuscript standard ""
 // Source sites travel with the credit, so a selection in a footnote
 // still points to its argument in the title block. Do not reorder text
 // in HTML or the editable LaTeX export.
-our article_tail slot (body:rows) =
+pub article_tail slot (body:rows) =
     if flow and not editor_latex:
         rows {items:[plain standard "tail-start" slot] + body.items + [plain standard "tail-stop" ""],}
     else: body
@@ -5832,9 +5832,9 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
         if words: print_job::line "language-end" else: ()
 our article_output_with(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str) =
     grid_output kind path manuscript base format_block defaults leading continuous left ams "" 0.0
-our article_output_as(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int) =
+pub article_output_as(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int) =
     article_output_with kind path manuscript base format_block defaults leading false false ""
-our article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) =
+pub article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) =
     article_output_as "pdf" path manuscript base format_block defaults leading
 pub output_with_defaults manuscript base format_block defaults =
     article_output output_path() manuscript base format_block defaults 0

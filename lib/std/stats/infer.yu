@@ -34,7 +34,7 @@ my pooled xs ys =
     my ss = (nx-1)*variance xs + (ny-1)*variance ys
     (root(ss/(nx+ny-2)),nx,ny)
 
-our differences(xs: list float, ys: list float) =
+pub differences(xs: list float, ys: list float) =
     my n = same_length xs ys
     (0..<n).fold [] (\a i -> a+[xs[i]-ys[i]])
 
@@ -43,7 +43,7 @@ my t_result(estimate: float, null: float, se: float, dof: float) =
     my p = 2.0*st(dof,magnitude t)
     {estimate:estimate, stderr:se, df:dof, statistic:t, p_value:p}
 
-our confidence_tail(level: float) =
+pub confidence_tail(level: float) =
     if not (level > 0.0 and level < 1.0): builtin::abort "stats: need 0 < confidence level < 1"
     0.5*(1.0-level)
 
@@ -69,7 +69,7 @@ pub variance_test xs ys =
     my p = if left < right: 2.0*left else: 2.0*right
     {statistic:ratio, df1:a, df2:b, p_value:p}
 
-our anova_sums(groups: list (list float)) =
+pub anova_sums(groups: list (list float)) =
     my k = builtin::length groups
     if k < 2: builtin::abort "stats: need two groups"
     my values = groups.fold [] (\a xs -> a+xs)
@@ -92,7 +92,7 @@ pub anova groups =
 our validate_trials(k: int, n: int) =
     if k < 0 or k > n or n < 1: builtin::abort "stats: invalid success or trial count"
 
-our proportion k n =
+pub proportion k n =
     validate_trials k n
     1.0*k/n
 
@@ -177,7 +177,7 @@ pub goodness_of_fit(observed: list float, expected: list float) =
 my chi_result(dof: int, statistic: float) =
     {statistic:statistic, df:dof, p_value:schisq(1.0*dof,statistic)}
 
-our contingency_totals(table: list (list float)) =
+pub contingency_totals(table: list (list float)) =
     my nr = builtin::length table
     if nr < 2: builtin::abort "stats: need two rows"
     my nc = builtin::length table[0]
@@ -202,7 +202,7 @@ pub chi_square table =
         (0..<nc).fold s term
     chi_result((nr-1)*(nc-1),table.fold 0.0 add)
 
-our rank_dominance(xs: list float, ys: list float) =
+pub rank_dominance(xs: list float, ys: list float) =
     my m = builtin::length xs
     my n = builtin::length ys
     if m == 0 or n == 0: builtin::abort "stats: empty group"
@@ -232,7 +232,7 @@ pub signed_rank(xs: list float, ys: list float) =
     my w = if a < b: a else: b
     {statistic:w, z:z, p_value:2.0*snorm(0.0,1.0,magnitude z)}
 
-our group_ranks(groups: list (list float)) =
+pub group_ranks(groups: list (list float)) =
     my k = builtin::length groups
     if k < 2: builtin::abort "stats: need two groups"
     my ranks = rank: groups.fold [] (\a xs -> a+xs)

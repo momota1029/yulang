@@ -7,7 +7,7 @@ pub dbinom(n: int, p: float, k: int) =
     my u = binomial_parameters n p
     binomial_mass n u (1.0-u) k
 
-our binomial_mass(n: int, p: float, q: float, k: int) =
+pub binomial_mass(n: int, p: float, q: float, k: int) =
     if k < 0 or k > n: 0.0
     else if n == 0 or p == 0.0: point k 0
     else if q == 0.0: point k n
@@ -15,7 +15,7 @@ our binomial_mass(n: int, p: float, q: float, k: int) =
 
 // Center the log-gamma terms before subtracting. The three large
 // linear terms cancel when mu+nu = n, even near the mode of a wide law.
-our binomial_log_mass(n: int, mu: float, nu: float, k: int) =
+pub binomial_log_mass(n: int, mu: float, nu: float, k: int) =
     if k == 0: n*(if mu < nu: log1p(-mu/n) else: ln(nu/n))
     else if k == n: n*(if nu < mu: log1p(-nu/n) else: ln(mu/n))
     else:
@@ -28,7 +28,7 @@ my binomial_parameters(n: int, p: float) =
     if n < 0: builtin::abort "stats: negative trial count"
     probability p
 
-our log_choose(n: int, k: int) =
+pub log_choose(n: int, k: int) =
     if k == 0 or k == n: 0.0
     else: -ln(1.0+n)-log_beta(1.0+k,1.0+(n-k))
 
@@ -36,7 +36,7 @@ my binomial(n: int, p: float, k: int) =
     my u = binomial_parameters n p
     binomial_tails n u (1.0-u) k
 
-our binomial_tails(n: int, p: float, q: float, k: int) =
+pub binomial_tails(n: int, p: float, q: float, k: int) =
     if k < 0: (0.0,1.0)
     else if not (k < n): (1.0,0.0)
     else: beta_tails(1.0*(n-k),1.0+k,q,p)
@@ -48,7 +48,7 @@ pub qbinom n p u = count_quantile(binomial n p,u)
 // Smallest supported count with CDF >= u. Allow roundoff at an exact
 // jump, relative to the smaller tail. Integers above 2^53 are not exact
 // when converted to binary64 for the incomplete gamma and beta.
-our count_quantile both u =
+pub count_quantile both u =
     if not (u > 0.0 and u < 1.0): builtin::abort "stats: quantile needs 0 < p < 1"
     my below k =
         my (p,q) = both k
@@ -78,7 +78,7 @@ pub dpois(lambda: float, k: int) =
     else if r == 0.0: point k 0
     else: exponential: poisson_log_mass r (1.0*k)
 
-our poisson_log_mass(r: float, k: float) =
+pub poisson_log_mass(r: float, k: float) =
     if k == 0.0: -r else: gamma_scale(k,r)-ln k
 
 my poisson(lambda: float, k: int) =
@@ -98,14 +98,14 @@ pub dnbinom(size: float, p: float, k: int) =
     my u = positive: probability p
     nb_mass r u (1.0-u) k
 
-our nb_mass(r: float, p: float, q: float, k: int) =
+pub nb_mass(r: float, p: float, q: float, k: int) =
     if k < 0: 0.0
     else if q == 0.0: point k 0
     else: exponential: nb_log_mass r p q (1.0*k)
 
 // Unlike a binomial mass the factorial denominator here is Γ(k+1)Γ(r).
 // Pass both tails to keep small fitted failure probabilities accurate.
-our nb_log_mass(r: float, p: float, q: float, k: float) =
+pub nb_log_mass(r: float, p: float, q: float, k: float) =
     if k == 0.0: r*(if p < q: ln p else: log1p(-q))
     else:
         my n = r+k
@@ -116,7 +116,7 @@ my negative_binomial(size: float, p: float, k: int) =
     my u = positive: probability p
     nb_tails r u (1.0-u) k
 
-our nb_tails(r: float, p: float, q: float, k: int) =
+pub nb_tails(r: float, p: float, q: float, k: int) =
     if k < 0: (0.0,1.0)
     else: beta_tails(r,1.0+k,p,q)
 
@@ -129,7 +129,7 @@ pub sgeom p k = snbinom 1.0 p k
 pub qgeom p u = qnbinom 1.0 p u
 
 // m successes and n failures in a population, draws without replacement.
-our support(m: int, n: int, draws: int) =
+pub support(m: int, n: int, draws: int) =
     if m < 0 or n < 0 or draws < 0 or draws > m+n:
         builtin::abort "stats: invalid hypergeometric population or draw count"
     (if draws > n: draws-n else: 0, if draws < m: draws else: m)
@@ -245,7 +245,7 @@ pub qcat weights p = table_ppf 0.0 (mass_table weights) p
 // Rising factorial (a)_k = Gamma(k)/B(a,k). When the prior mass
 // dwarfs the count, differencing two log-beta values of that size can
 // destroy the entire log probability. Switch to the count-sized terms.
-our log_rising(a: float, k: int) =
+pub log_rising(a: float, k: int) =
     if k == 0: 0.0
     else if k == 1: ln a
     else: log_gamma(1.0*k)-log_beta(a,1.0*k)

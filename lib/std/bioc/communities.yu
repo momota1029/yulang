@@ -138,7 +138,7 @@ my contract(g: compressed_matrix, codes: array int, count: int) =
 -- 群間の重みを足し、群内の重みを対角に残した疎行列を返す。
 pub cluster_graph labels g = (grouped_graph labels g).matrix
 
-our grouped_graph labels (g:compressed_matrix) =
+pub grouped_graph labels (g:compressed_matrix) =
     check_graph true g
     my groups = groups_for g.cols labels
     my matrix = contract g groups.codes: builtin::length groups.sizes

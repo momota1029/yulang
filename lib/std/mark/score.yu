@@ -102,10 +102,10 @@ pub read_score({root=60, edo=12, steps=false}, line:str) =
     score_grid line: \_ cell ->
         (cell.split ",").map: \s -> note: offset cell s
 
-our score_tokens line = tokens line false
+pub score_tokens line = tokens line false
 
 // Numeric notes and named chords share the same rests and tied cells.
-our score_grid(line:str, tones_at) =
+pub score_grid(line:str, tones_at) =
     my cells = score_tokens line
     my n = builtin::length cells
     my $events:list attack = []
@@ -226,7 +226,7 @@ pub adaptive_all(parts:list score) =
 
 // Read the original MIDI tonic once, even when the first attack is a chord
 // below it. A silent or percussion-only score needs no pitch reference.
-our source_root(part:score) =
+pub source_root(part:score) =
     my $root = 60
     my $seen = false
     for e in part.events:

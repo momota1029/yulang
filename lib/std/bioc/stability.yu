@@ -32,7 +32,7 @@ pub struct stability_summary {
 my check_repeats(times: int) =
     if times < 1: builtin::abort "bioc: expected at least one replicate"
 
-our coordinates(m: delayed_matrix) =
+pub coordinates(m: delayed_matrix) =
     if m.rows == 0 or m.cols == 0: builtin::abort "bioc: empty cluster data"
     my row(i: int):array float = [..(0..<m.cols).map: \j -> checked_value: m.read i j]
     my rows:array (array float) = [..(0..<m.rows).map row]

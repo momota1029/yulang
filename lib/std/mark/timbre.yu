@@ -7,7 +7,7 @@ pub struct timbre {partials:list float, attack:float, release:float, decay:float
 
 my between(x:float, limit:float) = finite x and not (x < 0.0 or x > limit)
 
-our validate_timbre(sound:timbre) =
+pub validate_timbre(sound:timbre) =
     my n = builtin::length sound.partials
     if n < 1 or n > 64: builtin::abort "harmonics needs 1..64 amplitudes"
     my $audible = false

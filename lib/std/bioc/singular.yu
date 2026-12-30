@@ -262,7 +262,7 @@ my complement(ids: list int, axes: list (list float)) =
 
 // Keep the outer array and expose each materialized row through its
 // list view so that std::stats accepts the whole matrix directly.
-our array_rows(columns: list (list float)): array (list float) =
+pub array_rows(columns: list (list float)): array (list float) =
     my (_,n) = matrix_dimensions columns
     my row i = [..columns.map: \col -> col[i]]
     [..(positions n).map row]

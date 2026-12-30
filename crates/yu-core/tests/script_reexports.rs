@@ -293,3 +293,44 @@ fn a_declaration_without_a_keyword_is_visible_in_its_band() {
         reject(&source("my ", tail), Cause::Unknown(name.into()));
     }
 }
+
+#[test]
+fn the_standard_library_is_a_band_of_its_own() {
+    // §2.2. Its `our` names join its own modules and stop there.
+    let hidden = "units";
+    for source in [
+        "use std::stats::numeric::units\n()",
+        "use std::stats::numeric::units as whole\n()",
+        "use std::stats::numeric::{root, units}\n()",
+        "use std::stats::numeric::*\nunits 1.0",
+        "std::stats::numeric::units 1.0",
+        "mod a:\n    our f x = std::stats::numeric::units x\na::f 1.0",
+    ] {
+        reject(source, Cause::Unknown(hidden.into()));
+    }
+    for (source, expected) in [
+        ("use std::stats::numeric::root\nroot 4.0", "2.0"),
+        ("use std::stats::numeric::*\nroot 4.0", "2.0"),
+        ("std::stats::numeric::root 4.0", "2.0"),
+        // A caller may reuse the name of a hidden helper.
+        (
+            "use std::stats::numeric::*\nmy units x = x + 1\nunits 1",
+            "2",
+        ),
+        (
+            "use std::stats::numeric::same_length\nsame_length [1] [2]",
+            "1",
+        ),
+        // `fisher_exact` reads an `our` helper of another library module.
+        (
+            "use std::stats::infer::*\nfisher_exact(1, 0, 0, 1).p_value",
+            "1.0",
+        ),
+    ] {
+        assert_eq!(
+            check(source).run(&mut vec![], 100_000).unwrap(),
+            [expected],
+            "{source}"
+        );
+    }
+}

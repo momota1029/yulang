@@ -283,7 +283,7 @@ pub farthest_landmarks(start:int, count:int, space) =
 // Prepare a row just once after selecting a landmark. Graph distances
 // need a single-source traversal, while an ordinary distance source
 // can still read individual entries for unselected points only.
-our landmark_cover_from_rows n start count prepare =
+pub landmark_cover_from_rows n start count prepare =
     my $landmarks:array int = [..(0..<count)]
     my $nearest:array int = [..((0..<n).map: \_ -> -1)]
     my $distances:array float = [..((0..<n).map: \_ -> 0.0)]

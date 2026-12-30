@@ -438,7 +438,7 @@ pub frequency_median counts xs =
 pub frequency_mad counts xs =
     dense_indexed counts (indexed_frequency_median true counts) xs
 
-our exact_weighted_mean weights xs =
+pub exact_weighted_mean weights xs =
     my n = same_length weights xs
     check_values xs
     indexed_weighted_mean weights 0 n (\i -> i) (\i -> xs[i])
@@ -465,7 +465,7 @@ pub weighted_variance weights xs =
     my m = mass weights
     variance_for m (corrected m) xs
 
-our exact_weighted_pvariance weights xs =
+pub exact_weighted_pvariance weights xs =
     my m = mass weights
     variance_for m (population m) xs
 
@@ -522,16 +522,16 @@ my cov_matrix m divisor columns =
     my d = divisor*unit*unit
     matrix_for m (\a b c -> ratio c d) columns
 
-our corrected_matrix weights columns =
+pub corrected_matrix weights columns =
     my m = mass weights
     cov_matrix m (corrected m) columns
 
-our population_matrix weights columns =
+pub population_matrix weights columns =
     my m = mass weights
     cov_matrix m (population m) columns
 
-our relative_correlations weights columns = matrix_for (mass weights) correlation columns
+pub relative_correlations weights columns = matrix_for (mass weights) correlation columns
 
-our repeated_matrix counts columns =
+pub repeated_matrix counts columns =
     my m = repetitions counts
     cov_matrix m (repeated m) columns

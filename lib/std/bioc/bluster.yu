@@ -277,7 +277,7 @@ our overlap_counts n a b =
     my cols = builtin::length b.sizes
     sparse_matrix rows cols a.codes b.codes: (0..<n).map: \_ -> 1.0
 
-our intersections(reference: list int, alternative: list int) =
+pub intersections(reference: list int, alternative: list int) =
     my n = same_length reference alternative
     my a = cluster_groups reference
     my b = cluster_groups alternative

@@ -68,7 +68,7 @@ pub title(d: _ -> [typography] _) =
     color with_body(center "title" d headline 0, 1) ink
 pub author(d: _ -> [typography] _) = center "author" d 12 8
 pub affiliation(d: _ -> [typography] _) = center "affiliation" d 9 2
-our article_summary(tag, d: _ -> [typography] _, n, gap) = front tag: paragraph(with_size fragment(d) n, para {align:"left",indent:0,before:gap})
+pub article_summary(tag, d: _ -> [typography] _, n, gap) = front tag: paragraph(with_size fragment(d) n, para {align:"left",indent:0,before:gap})
 pub abstract(d: _ -> [typography] _) = article_summary "abstract" d 9 11
 pub keywords(d: _ -> [typography] _) =
     my ink = if editor_latex: current().ink else: teal
@@ -108,7 +108,7 @@ my list_length(em:float, pt:float, default:float) =
 
 // A display or a second paragraph can interrupt a Markdown list. Keep
 // one editable sequence and count its own items, including after edits.
-our measured_list(label: str, start: int, margin: float, spacing: float, compact: bool, around: float, margin_pt: float, spacing_pt: float, around_pt: float, d: _ -> [typography] rows) =
+pub measured_list(label: str, start: int, margin: float, spacing: float, compact: bool, around: float, margin_pt: float, spacing_pt: float, around_pt: float, d: _ -> [typography] rows) =
     if not (label == any ["bullet","description","decimal","ams","(i)","(I)","(a)","(A)","(1)","1.","1)","a.","A."]):
         builtin::abort "unsupported list label"
     if start < 1 or start > 100000 or margin < 0.0 or margin > 50.0 or spacing < (-1.0) or spacing > 50.0:
@@ -135,7 +135,7 @@ our measured_list(label: str, start: int, margin: float, spacing: float, compact
         else: &parts = $parts + [p]
     if $first: builtin::abort "empty list"
     rows {items:$parts + [edge "end"],}
-our list_group(label: str, start: int, margin: float, spacing: float, compact: bool, around: float, d: _ -> [typography] rows) =
+pub list_group(label: str, start: int, margin: float, spacing: float, compact: bool, around: float, d: _ -> [typography] rows) =
     measured_list label start margin spacing compact around (-1.0) (-1.0) (-1.0) d
 pub numbered_list({label = "decimal", start=1, margin=0.0, spacing=(-1.0), compact=false, around=(-1.0), upright=false}, d: _ -> [typography] rows) =
     my body = list_group label start margin spacing compact around d
@@ -173,9 +173,9 @@ my grid_info(g:article_grid, s:style, penalty:int) =
         my area = (grid_width g).show+" "+(grid_height g).show
         area+" "+g.leading.show+" "+s.size.show+" "+s.paragraph.indent.show+" "+penalty.show
     else: ""
-our write_measured_article continuous line manuscript =
+pub write_measured_article continuous line manuscript =
     grid_output "pdf" output_path() manuscript base article_block page_defaults layout.leading continuous false "" (grid_info layout base 10000) line
-our write_article_with_equations continuous manuscript =
+pub write_article_with_equations continuous manuscript =
     write_measured_article continuous (1.0 * grid_width layout) manuscript
 pub write_article manuscript =
     write_article_with_equations false manuscript
@@ -207,7 +207,7 @@ my runin_stop(title: phrase) =
                 &dot = not (builtin::str_index_range_raw(p.content,end-1,end) == any [".","?","!",":",";",",","。","？","！"])
     if $dot: ((paper {site:"",}).render_inline ".").items else: []
 
-our article_runin ams name {numbered = true, toc_title = ""} (d: _ -> [typography] phrase) =
+pub article_runin ams name {numbered = true, toc_title = ""} (d: _ -> [typography] phrase) =
     my title = d(paper {site:"",})
     if editor_latex: runin_source name numbered toc_title title
     else:
@@ -251,7 +251,7 @@ pub article({
 
 // The grid and the print style use different units in the two templates.
 // Share the resolved page setup and its LaTeX record, not their defaults.
-our grid_article(path, manuscript, grid:article_grid, style:style, policy:break_policy, left, right, position, hide, continuous) =
+pub grid_article(path, manuscript, grid:article_grid, style:style, policy:break_policy, left, right, position, hide, continuous) =
     my pages() = page_setup(area=measure_grid grid,breaks=just policy,left=left,right=right,position=position,hide_head=hide,stock grid {})
     my info = if editor_latex: (grid_info grid style policy.broken_penalty) + policy.penalties else: ""
     grid_output "pdf" path manuscript style article_block (just:with_style pages() style) grid.leading continuous false "" info (1.0 * grid_width grid)
