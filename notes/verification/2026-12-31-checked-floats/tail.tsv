@@ -1,0 +1,8 @@
+percent	samples	symbol
+36.55%	193	<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::call
+26.70%	141	<yu_core::effect::nominal::syntax::script::cps::program::value::V>::transported
+12.88%	68	<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::push
+9.47%	50	<yu_core::effect::nominal::syntax::script::cps::program::machine::Machine<false>>::run::<yu_core::effect::nominal::syntax::script::cps::program::machine::execute<false>::{closure#0}>
+6.82%	36	<yu_core::effect::nominal::syntax::script::cps::program::value::V>::cross
+3.60%	19	<yu_core::effect::nominal::syntax::script::cps::program::value::V as core::clone::Clone>::clone
+2.46%	13	core::ptr::drop_glue::<yu_core::effect::nominal::syntax::script::cps::program::value::V>

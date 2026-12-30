@@ -1,0 +1,12 @@
+pairs 15
+first median/min/max 6.835342 6.014726 7.440484 faster 13
+warm median/min/max 23.743686 23.410263 24.350546 faster 14
+total median/min/max 16.618365 16.264391 16.871492 faster 13
+except_tail 14
+first median/min/max 4.239506 3.903379 4.661621 faster 12
+warm median/min/max 13.935439 13.775476 14.249978 faster 13
+total median/min/max 10.014069 9.809303 10.037272 faster 12
+daily 16
+first median/min/max 0.985122 0.839929 1.044014 faster 9
+warm median/min/max 0.975277 0.975214 0.99489 faster 7
+total median/min/max 0.990797 0.989654 1.014224 faster 6
