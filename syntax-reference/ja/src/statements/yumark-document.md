@@ -526,7 +526,20 @@ SubequationStart の後は通常の別行式と同じ行区切りと行別ラベ
 ```text
 Gather := 'gather(' Cell (',' Cell)* ')'
 GroupedRows := ('stack(' | 'gathered(') Cell (';' Cell)* ')'
+Aligned     := 'aligned(' Pair (';' Pair)* ')'
+Split       := 'split(' SplitRow (';' SplitRow)* ')'
+SplitRow    := Pair | Cell
+Pair        := Cell? '&' Cell
 ```
+
+`split(x & =a; & =b)` は別行式全体に置く。各行に `&` を一つまで書ける。
+`split(x+y; & =w)` の先頭行のように `&` を省くと左の列だけになる。
+式番号、ラベル、タグは全体で一つ。TeX 形式の組版では短い導入文の直後も
+通常の別行式の空きを取る。LaTeX 出力は `split` 環境になる。
+
+`aligned(x & =a; & =b)` は式の一部にも置ける。各行に `&` を一つ書く。
+LaTeX 出力は `aligned` 環境になる。どちらも直下の `;` で行を区切る。
+従来の `$$:name` と行区切りの `\` を使う複数行式は従来通りに扱う。
 
 `stack` は左揃え、`gathered` は中央揃えで式の中に一列を置く。`gathered(a,b; c,d)` は
 コンマを残して2行になる。空の行や直下の `&` は書けない。各行に番号は付かない。

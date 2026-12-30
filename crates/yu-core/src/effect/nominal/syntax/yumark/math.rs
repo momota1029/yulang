@@ -199,6 +199,8 @@ pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
         } else {
             out.table(&body, &xs, "\\", "&", key.map(|k| (k, branches)))?;
         }
+    } else if n.kind() == K::BlockMathExpression {
+        out.display_cell(&body, &xs)?;
     } else {
         out.row(&body, &xs)?;
     }
@@ -243,7 +245,14 @@ impl Output {
                     ("&", _) => RIGHT_CELL,
                     _ => "<mtd>",
                 });
-                self.row_with_alignment(n, cell, auto)?;
+                if n.kind() == K::MathBody
+                    && cell.len() == xs.len()
+                    && matches!(split, Some((_, false)))
+                {
+                    self.display_cell(n, cell)?;
+                } else {
+                    self.row_with_alignment(n, cell, auto)?;
+                }
                 self.push("</mtd>");
             }
             self.push("</mtr>");
@@ -350,12 +359,13 @@ impl Output {
     fn grouped_rows(&mut self, n: &Node, xs: &[Item], op: &str) -> Check<()> {
         let cases = op == "cases";
         let right = op == "rcases";
-        let paired = right || op == "aligned";
+        let split = op == "split";
+        let paired = right || op == "aligned" || split;
         let xs = match xs {
             [rest @ .., t] if cases && symbol(t) == "," => rest,
             _ => xs,
         };
-        let two = xs.iter().any(|x| symbol(x) == "&");
+        let two = split || xs.iter().any(|x| symbol(x) == "&");
         if (two && !cases && !paired) || (!two && op == "aligned") {
             return Err(error(n, Cause::Arity));
         }
@@ -364,6 +374,7 @@ impl Output {
             self.push("<mo>{</mo>");
         }
         self.push(match op {
+            "split" => "<mtable columnalign='right left' data-ams-split='true'>",
             "aligned" | "rcases" if two => "<mtable columnalign='right left'>",
             "gathered" => "<mtable columnalign='center'>",
             "substack" => "<mtable columnalign='center' scriptlevel='1'>",
@@ -377,9 +388,9 @@ impl Output {
             let test = cells.next();
             // A continuation in an AMS aligned block may start at
             // the alignment tab. Its right-hand cell is still required.
-            if (value.is_empty() && op != "aligned")
+            if (value.is_empty() && (test.is_none() || !(split || op == "aligned")))
                 || test.is_some_and(<[_]>::is_empty)
-                || paired && two && test.is_none()
+                || paired && two && !split && test.is_none()
                 || cells.next().is_some()
             {
                 return Err(error(n, Cause::Arity));
@@ -454,6 +465,26 @@ impl Output {
         self.row_body(n, xs, auto, paired)?;
         self.push("</mrow>");
         Ok(())
+    }
+
+    fn display_cell(&mut self, n: &Node, xs: &[Item]) -> Check<()> {
+        // Unlike aligned, split owns the equation body. A trailing
+        // label, tag or numbering directive still belongs to the outer
+        // display. Keep the existing $$: grouping and row syntax intact.
+        if let [T(t), N(g), rest @ ..] = xs
+            && t.text() == "split"
+            && arguments(g)
+        {
+            if rest.iter().any(|x| x.kind() != K::YmInlineRef) {
+                return Err(unsupported(g));
+            }
+            self.push("<mrow>");
+            self.grouped_rows(g, &items(g), "split")?;
+            self.row_body(n, rest, false, false)?;
+            self.push("</mrow>");
+            return Ok(());
+        }
+        self.row(n, xs)
     }
 
     fn row_body(&mut self, n: &Node, mut xs: &[Item], mut auto: bool, paired: bool) -> Check<()> {
@@ -971,7 +1002,7 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
                 };
                 Ok(Primary::Group(name, g))
             }
-            "gather" | "multline" | "^" | "_" | "/" => Err(unsupported(n)),
+            "gather" | "multline" | "split" | "^" | "_" | "/" => Err(unsupported(n)),
             s => Ok(Primary::Symbol(s)),
         },
         _ => Err(unsupported(n)),

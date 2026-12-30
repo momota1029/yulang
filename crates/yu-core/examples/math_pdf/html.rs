@@ -1066,6 +1066,7 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mtable"
                 | "mtable columnalign='left'"
                 | "mtable columnalign='right left'"
+                | "mtable columnalign='right left' data-ams-split='true'"
                 | "mtable columnalign='center'"
                 | "mtable columnalign='center' scriptlevel='1'"
                 | "mtable columnalign='left' scriptlevel='1'"

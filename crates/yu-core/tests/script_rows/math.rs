@@ -467,6 +467,31 @@ fn fixed_spaces_and_left_aligned_stack_keep_their_role_in_sets() {
 }
 
 #[test]
+fn split_owns_one_display_and_keeps_alignment_cells_separate() {
+    let out = output("say ('$$:system\nsplit(x+y; & =z; u & =v)\n$$).mathml");
+    assert_eq!(out.matches("data-split='system'").count(), 1, "{out}");
+    assert_eq!(out.matches("data-ams-split='true'").count(), 1, "{out}");
+    assert_eq!(out.matches("<mtd>").count(), 6, "{out}");
+    assert_eq!(out.matches("<mtd></mtd>").count(), 2, "{out}");
+    let lib = Prelude::standard().unwrap();
+    for body in [
+        "$split(a & =b; & =c)$",
+        "$$ split() $$",
+        "$$ split(a & =b;) $$",
+        "$$ split(a & =b & =c) $$",
+        "$$ split(a &; & =b) $$",
+        "$$ a=split(x & =b) $$",
+        "$$ split(x & =b)+a $$",
+        "$$ frac(split(x & =b),z) $$",
+        "$$:g\nsplit(a & =b) & x\n$$",
+        "$$::g\nsplit(a & =b)\n$$",
+    ] {
+        let src = format!("say ('{body}).mathml");
+        assert!(lib.compile_script(src.into()).is_err(), "{body}");
+    }
+}
+
+#[test]
 fn sans_styles_an_expression_without_replacing_an_explicit_alphabet() {
     let out = output(r#"say ('$sans(x_i+y+frac(A,2)+cal(P)+bb(R)+op("Cov")) z$).mathml"#);
     assert!(

@@ -162,6 +162,11 @@ impl Formula<'_, '_> {
     // Convert table cells in place so macro-use spans still refer to the
     // original formula. Reject ragged matrices and unsupported row options.
     pub(super) fn grid(&mut self, env: &str, depth: usize) -> Result<(), String> {
+        if env == "aligned" && self.rest().trim_start().starts_with('[') {
+            // The optional alignment position is metadata, not a
+            // bracketed expression in the first cell.
+            return Err("unsupported aligned row option".into());
+        }
         let target = match env {
             "matrix" => "matrix",
             "pmatrix" => "mat",
@@ -171,6 +176,15 @@ impl Formula<'_, '_> {
             "Vmatrix" => "Vmat",
             "cases" => "cases",
             "aligned" => "aligned",
+            "split"
+                if self.s.trim().starts_with(r"\begin{split}")
+                    && self.s.trim().ends_with(r"\end{split}")
+                    && !self.parameter
+                    && self.out.text.is_empty() =>
+            {
+                "split"
+            }
+            "split" => "aligned",
             "rcases" => "rcases",
             _ => return Err(format!("unsupported environment: {env}")),
         };
@@ -190,13 +204,14 @@ impl Formula<'_, '_> {
         self.emit(target);
         self.emit("(");
         let mut width = None;
-        let aligned = matches!(target, "aligned" | "rcases");
+        let aligned = matches!(target, "aligned" | "split" | "rcases");
         loop {
             let mut columns = 1;
             loop {
                 self.space();
-                let continuation =
-                    target == "aligned" && columns == 1 && self.rest().starts_with('&');
+                let continuation = matches!(target, "aligned" | "split")
+                    && columns == 1
+                    && self.rest().starts_with('&');
                 if !continuation {
                     self.row(if aligned { End::ArrayCell } else { End::Cell }, depth + 1)?;
                 }
@@ -212,10 +227,10 @@ impl Formula<'_, '_> {
                     ","
                 });
             }
-            if (matches!(env, "cases" | "rcases") && columns > 2)
-                || (env == "aligned" && columns != 2)
+            if (matches!(env, "cases" | "rcases" | "split") && columns > 2)
+                || (target == "aligned" && columns != 2)
                 || (env == "array" && columns != 1)
-                || (env != "cases" && width.is_some_and(|n| n != columns))
+                || (!matches!(target, "cases" | "split") && width.is_some_and(|n| n != columns))
             {
                 return Err(format!("unsupported columns: {env}"));
             }

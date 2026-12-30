@@ -52,6 +52,7 @@ pub fn yumark_math_builtin(name: &str) -> bool {
             | "cases"
             | "rcases"
             | "aligned"
+            | "split"
             | "stack"
             | "substack"
             | "subarray"

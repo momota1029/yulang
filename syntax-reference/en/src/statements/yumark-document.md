@@ -529,7 +529,22 @@ targets the first row.
 ```text
 Gather := 'gather(' Cell (',' Cell)* ')'
 GroupedRows := ('stack(' | 'gathered(') Cell (';' Cell)* ')'
+Aligned     := 'aligned(' Pair (';' Pair)* ')'
+Split       := 'split(' SplitRow (';' SplitRow)* ')'
+SplitRow    := Pair | Cell
+Pair        := Cell? '&' Cell
 ```
+
+`split(x & =a; & =b)` occupies the entire display. Each row can have one
+`&`. A row without it occupies the left column, as in `split(x+y; & =w)`.
+The whole display shares one number, label or tag. With TeX spacing, even
+a short preceding line gets the full display skip. LaTeX output uses the
+`split` environment.
+
+`aligned(x & =a; & =b)` can also appear inside an expression. Each row
+requires one `&`. LaTeX output uses the `aligned` environment. Both forms
+use top-level `;` to separate rows. Existing multiline displays with
+`$$:name` and `\` row breaks retain their meaning.
 
 `stack` and `gathered` set a single column within an expression, aligned left
 or centred respectively. `gathered(a,b; c,d)` keeps the commas and produces two

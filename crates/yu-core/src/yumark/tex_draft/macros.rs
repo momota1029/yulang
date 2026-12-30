@@ -96,10 +96,14 @@ impl<'a> Catalog<'a> {
     }
 
     pub fn equation(&mut self, s: &str, labels: &super::Labels<'_>) -> Result<Translation, String> {
-        if !s.starts_with(r"\begin{aligned}") {
-            return self.translate(s, labels);
+        // Retain a two-column aligned as a named box. A wider
+        // alignment still needs the original multi-pair display syntax.
+        match self.translate(s, labels) {
+            Err(reason) if s.starts_with(r"\begin{aligned}") => {
+                self.alignment(s, "aligned", labels).map_err(|_| reason)
+            }
+            result => result,
         }
-        self.alignment(s, "aligned", labels)
     }
 
     pub fn branches(
@@ -539,6 +543,7 @@ pub(in super::super) fn previous_macro_name(name: &str, arity: u8) -> String {
                 | "cases"
                 | "rcases"
                 | "aligned"
+                | "split"
                 | "array"
                 | "colspan"
                 | "rowgap"

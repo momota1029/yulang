@@ -1362,7 +1362,7 @@ my matrix(f: metrics, level, cells: list int, cols, rows, kind: str) = {
     my size = em_at f level
     my compact = kind == "substack" or kind == "subarray"
     my flush_left = kind == "cases" or kind == "subarray"
-    my aligned = kind == "aligned"
+    my aligned = kind == "aligned" or kind == "split"
     if aligned and not (cols == 2): builtin::abort "aligned needs a pair of columns"
     if compact and not (cols == 1): builtin::abort "expected one subarray column"
     my base = builtin::length cells - 4*cols*rows
@@ -1830,7 +1830,7 @@ my reduce_cell(f: metrics, parent: frame, p: frame, cells: list int, tall) = {
                 box {id:b.id,width:b.width + physical f 1200,up:b.up,down:b.down,slot:(-1)}
             else: b
             push(f, start parent.tag parent.level parent.tight, full, "ord")
-        else if (p.mark == "aligned" or p.mark == "cases") and parent.tag == "mrow" and parent.a.id < 0 and parent.mark == "":
+        else if (p.mark == "aligned" or p.mark == "split" or p.mark == "cases") and parent.tag == "mrow" and parent.a.id < 0 and parent.mark == "":
             push f parent body "table"
         else: push f parent body "ord"
     else: add_child f parent p tall
@@ -2097,6 +2097,7 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             "mfrac linethickness='0'" -> "mfrac"
             "mtable columnalign='left'" -> "mtable"
             "mtable columnalign='right left'" -> "mtable"
+            "mtable columnalign='right left' data-ams-split='true'" -> "mtable"
             "mtable columnalign='center'" -> "mtable"
             "mtable columnalign='center' scriptlevel='1'" -> "mtable"
             "mtable columnalign='left' scriptlevel='1'" -> "mtable"
@@ -2189,6 +2190,8 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
                 _ -> builtin::abort "invalid column span"
         else if raw == "mtable columnalign='right left'":
             frame {tag:tag,level:0,tight:false,a:empty,b:empty,c:empty,atom:"",mark:"aligned",cols:0,rows:0}
+        else if raw == "mtable columnalign='right left' data-ams-split='true'":
+            frame {tag:tag,level:0,tight:false,a:empty,b:empty,c:empty,atom:"",mark:"split",cols:0,rows:0}
         else if raw == "mtable columnalign='center'" and f.tex and is_ams f.alphabet:
             frame {tag:tag,level:0,tight:false,a:empty,b:empty,c:empty,atom:"",mark:"gathered",cols:0,rows:0}
         // amsmath's matrix and cases are arrays. Their cells start in
@@ -2273,7 +2276,7 @@ my cell(p: frame) = {
 my dimensions(b: box) = at b.id b.width b.up + " " + b.down.show
 my blank_case(p: frame, row: frame, ancestors: list surrounding) =
     my kind = ancestors[0].outer.mark
-    p.a.id < 0 and ((row.cols == 1 and kind == "cases") or (row.cols == 0 and kind == "aligned") or array_table kind)
+    p.a.id < 0 and ((row.cols == 1 and kind == "cases") or (row.cols == 0 and kind == "aligned") or kind == "split" or array_table kind)
 my can_break(parent: frame, wrap, ancestors: list surrounding, implicit) =
     wrap and builtin::length ancestors == (if implicit: 0 else: 1) and parent.tag == "mrow" and parent.a.id > (-1) and parent.mark == "" and not (parent.atom == "")
 my break_kind(parent: frame, p: frame, wrap, ancestors: list surrounding, implicit) =
@@ -2752,7 +2755,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             &tall = false
             // Inner aligned uses the same empty ordinary atom as a
             // top-level alignment at the start of each right cell.
-            &top = if f.tex and p.tag == "mrow" and parent.tag == "mtd" and builtin::length $parents > 2 and $parents[1].outer.cols == 1 and $parents[2].outer.mark == "aligned":
+            &top = if f.tex and p.tag == "mrow" and parent.tag == "mtd" and builtin::length $parents > 2 and $parents[1].outer.cols == 1 and $parents[2].outer.mark == any ["aligned","split"]:
                 my zero = box {id:drawing::store "blank",width:0,up:0,down:0,slot:(-1)}
                 push f p zero "ord"
             else: p
@@ -4202,6 +4205,10 @@ my read_display(source: str) = {
 my write_display(slot: int, body: int, roman: int, pt: int, source: str, spacing: math_spacing, design: int, sites: list str, alphabet: str) = {
     my make() = measured_face slot body roman pt design (design > 0) alphabet
     my eq = read_display source
+    // amsmath implements a stand-alone split via gather. Its outer
+    // display always uses normal skips, even after a short line.
+    if flow and not web and source.contains("<mtable columnalign='right left' data-ams-split='true'>"):
+        print_job::line "layout ams-first"
     if eq.table:
         // The editor keeps the original spelling for its LaTeX print job.
         if flow: print_job::line: "display-source " + field source

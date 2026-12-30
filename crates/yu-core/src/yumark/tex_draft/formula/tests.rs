@@ -425,6 +425,12 @@ fn ams_grid_cells_preserve_literal_commas_and_nested_groups() {
             r"\begin{aligned}x&=y\\ t&=z\end{aligned}",
             "aligned(x & =y; t & =z)",
         ),
+        (r"\begin{split}x&=y\\&=z\end{split}", "split(x & =y; & =z)"),
+        (r"\begin{split}x+y\\ &\leq z\end{split}", "split(x+y; & ≤z)"),
+        (
+            r"w=\begin{split}x&=a\\&=b\end{split}",
+            "w=aligned(x & =a; & =b)",
+        ),
         (r"\begin{rcases}a\\ b\end{rcases}", "rcases(a; b)"),
         (
             r"\begin{bmatrix}x,y&-1\\z&\frac12\\\end{bmatrix}",
@@ -448,6 +454,9 @@ fn ams_grid_cells_preserve_literal_commas_and_nested_groups() {
         r"\begin{matrix}x\end{bmatrix}",
         r"\begin{cases}a&b&c\end{cases}",
         r"\begin{aligned}a\\b\end{aligned}",
+        r"\begin{aligned}[l]x&=y\end{aligned}",
+        r"\begin{split}a&b&c\end{split}",
+        r"\begin{split}a&\\&=b\end{split}",
         r"\left.\begin{aligned}x &=a\\ y\end{aligned}\right\}",
         r"\left.\begin{array}{l}x\\y\end{array}\right)",
         r"\left.\begin{array}{l}x&y\end{array}\right\}",

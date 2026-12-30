@@ -25,6 +25,37 @@ fn part<'a>(source: &'a str, v: &Value, prefix: &str) -> &'a str {
 }
 
 #[test]
+fn split_and_aligned_keep_distinct_environments_and_live_equation_labels() {
+    let tex = r"\begin{document}
+\section{Test}
+\begin{equation}\label{pair}\begin{split}x&=a\\&=b\end{split}\end{equation}
+\begin{equation}\begin{aligned}x&=a\\&=b\end{aligned}\end{equation}
+\[\begin{split}x+y\\&=w\end{split}\]
+\eqref{pair}
+\end{document}";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    let f = d["map"]["math"]["formulas"].as_array().unwrap();
+    assert_eq!(f.len(), 3, "{yu}");
+    assert_eq!(
+        part(yu, &f[0], "yu_"),
+        "$$:eq_pair\n    split(x & =a; & =b)\n$$"
+    );
+    assert_eq!(
+        part(yu, &f[1], "yu_"),
+        "$$\n    aligned(x & =a; & =b) \\numbered\n$$"
+    );
+    assert_eq!(part(yu, &f[2], "yu_"), "$$ split(x+y; & =w) $$");
+    assert!(yu.contains(r"\ref:eq_pair"), "{yu}");
+    let tex = render_latex(yu);
+    assert_eq!(tex.matches(r"\begin{equation}").count(), 2, "{tex}");
+    assert_eq!(tex.matches(r"\begin{split}").count(), 2, "{tex}");
+    assert_eq!(tex.matches(r"\begin{aligned}").count(), 1, "{tex}");
+    assert!(tex.contains(r"\end{split}\label{eq_pair}"), "{tex}");
+    assert!(tex.contains("    x + y \\\\\n    & = w"), "{tex}");
+}
+
+#[test]
 fn nested_aligned_continuations_retain_their_tabs() {
     let d = draft(
         r"\section{Test}
@@ -90,7 +121,10 @@ fn unlabelled_equations_advance_the_live_counter_without_a_synthetic_key() {
     assert_eq!(f.len(), 4, "{yu}");
     assert_eq!(part(yu, &f[0], "yu_"), "$$\n    a=1 \\numbered\n$$");
     assert!(!part(yu, &f[1], "yu_").contains(r"\numbered"));
-    assert!(part(yu, &f[2], "yu_").starts_with("$$:\n"), "{yu}");
+    assert!(
+        part(yu, &f[2], "yu_").starts_with("$$\n    aligned("),
+        "{yu}"
+    );
     assert!(part(yu, &f[2], "yu_").ends_with(" \\numbered\n$$"));
     assert!(part(yu, &f[3], "yu_").starts_with("$$:eq_last"));
     assert_eq!(yu.matches(r"\numbered").count(), 2);
@@ -828,7 +862,7 @@ fn aligned_equation_keeps_one_label_and_native_annotations() {
     let yu = d["source"].as_str().unwrap();
     assert!(
         yu.contains("$$:eq_step")
-            && yu.contains("underbrace(a+b,text=c) &:=")
+            && yu.contains("aligned(underbrace(a+b,text=c) & :=")
             && yu.contains(r"\ref:eq_step"),
         "{yu}"
     );

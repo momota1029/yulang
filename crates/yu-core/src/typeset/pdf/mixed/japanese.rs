@@ -1301,6 +1301,9 @@ impl Layout {
                         style.quad = p.composition.quad;
                     }
                     if p.article_ink {
+                        if style.ams_first && p.display_math {
+                            p.article_skip = super::ArticleSkip::Alignment;
+                        }
                         style.italic = p.composition.italic;
                         if style.centered && !p.article_skip.caption() && style.cell.is_none() {
                             p.block.align = Alignment::Center;

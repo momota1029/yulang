@@ -633,6 +633,43 @@ def check_flexible_radical(root, tool):
             raise ValueError((name, expected, actual))
 
 
+
+def check_split(root, tool):
+    # Only split should force full display skips after a short line.
+    # An unsplit first row, an empty left cell and a manual tag all
+    # stay inside one display.
+    tex = TEX.replace("@", "0").replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}")
+    tex = tex.replace("BODY", r"""\pagestyle{empty}
+ここで，
+\begin{equation}\label{eq_a}
+\begin{split}x&=a\\&=b\end{split}
+\end{equation}
+同様に，
+\begin{equation}\label{eq_b}
+\begin{aligned}x&=a\\&=b\end{aligned}
+\end{equation}
+最後に，
+\[\begin{split}y+z\\&=d\end{split}\tag{QM}\]
+以上。""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, equations="document", folio="none",')
+    yu = yu.replace("BODY", r"""ここで，
+$$:eq_a
+    split(x & =a; & =b)
+$$
+同様に，
+$$:eq_b
+    aligned(x & =a; & =b)
+$$
+最後に，
+$$ split(y+z; & =d) \tag("QM") $$
+以上。""")
+    a, _, source = typeset(root, tool, yu, tex)
+    if (source.count(r"\begin{split}") != 2 or source.count(r"\begin{aligned}") != 1
+            or r"\end{split}\label{eq_a}" not in source or r"\end{split}\tag{QM}" not in source):
+        raise ValueError(source)
+    check_export_rows(root, a)
+
+
 def check_colored_opening(root, tool):
     # Starting a paragraph with \textcolor forces horizontal mode before
     # jsclasses can remove the leading half-width on the opening bracket.
@@ -1007,6 +1044,8 @@ def main():
         check_ragged_heading(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_colored_opening(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_split(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_flexible_radical(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

@@ -427,6 +427,10 @@ fn fenced(items: &[Element<'_>]) -> Tex {
 }
 
 pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) -> Tex {
+    let split = n.has_attribute("data-ams-split");
+    if split && n.document().root_element().attribute("display") != Some("block") {
+        return Err("split requires a displayed equation".into());
+    }
     let mut rows = Vec::new();
     let mut width = None;
     for row in children(n) {
@@ -448,7 +452,7 @@ pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) ->
                 sequence(&content)?
             };
             if n.attribute("columnalign") == Some("right left") {
-                if (text.is_empty() && columns != 0) || cell.has_attribute("columnspan") {
+                if (text.is_empty() && columns != 0 && !split) || cell.has_attribute("columnspan") {
                     return Err("invalid aligned cell".into());
                 }
                 // The relation in the right cell needs to retain its class.
@@ -473,7 +477,12 @@ pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) ->
         if columns == 0 || *width.get_or_insert(columns) != columns {
             return Err("empty or unequal matrix row lengths".into());
         }
-        rows.push(if values[0].is_empty() && values.len() == 2 {
+        rows.push(if split && values.len() == 2 && values[1].is_empty() {
+            if values[0].is_empty() {
+                return Err("empty split row".into());
+            }
+            values.remove(0)
+        } else if values[0].is_empty() && values.len() == 2 {
             format!("& {}", values[1])
         } else {
             values.join(" & ")
@@ -530,7 +539,8 @@ pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) ->
         if env != "matrix" || width != 2 {
             return Err("aligned requires two cells per row".into());
         }
-        return Ok(format!(r"\begin{{aligned}}{body}\end{{aligned}}"));
+        let name = if split { "split" } else { "aligned" };
+        return Ok(format!(r"\begin{{{name}}}{body}\end{{{name}}}"));
     } else if env == "cases" {
         if width > 2 {
             return Err("cases requires one or two columns".into());
