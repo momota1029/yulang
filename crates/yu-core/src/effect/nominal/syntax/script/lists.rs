@@ -196,7 +196,7 @@ pub(super) fn scalar_element(types: &super::super::declarations::Scope, arg: &No
 
 // Resolve only the installed declaration. A lexical std takes precedence,
 // including while lowering the checked source to CPS.
-fn list_head(
+pub(super) fn list_head(
     lib: &Prelude,
     link: Option<&super::super::modules::Link>,
     ty: &Node,

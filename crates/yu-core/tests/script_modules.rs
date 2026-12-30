@@ -60,6 +60,53 @@ fn unused_ordinary_signatures_reject_undeclared_type_names() {
 }
 
 #[test]
+fn unused_applications_check_nested_names_and_kinds_in_their_own_scope() {
+    let p = Prelude::standard().unwrap();
+    let types = "struct R 'a {n:'a}\nstruct F 'f {v:'f int}";
+    let valid = format!(
+        "{types}
+struct Holder {{v:F R}}
+my ignore(x:F list)=0
+my accept(x:R (vec float))=0
+my blank:list (R (opt int))=[]
+42"
+    );
+    assert_eq!(run(&valid), ["42"]);
+
+    for body in [
+        "my xs:list (R missing)=[]",
+        "my f(x:R (opt missing))=42",
+        "my f(x:R (vec missing))=42",
+    ] {
+        let src = format!("{types}\n{body}\n42");
+        for err in [
+            p.inspect_script(src.clone().into()).err().expect(body),
+            p.compile_script(src.clone().into()).err().expect(body),
+        ] {
+            assert_eq!(err.cause, Cause::Unknown("missing".into()), "{body}");
+            assert_eq!(&src[err.range], "missing");
+        }
+    }
+    for body in [
+        "pub f(x:ref _ R)=42",
+        "my f ()=\n    my v:list (R (R bool int))=[]\n    1",
+        r"pub f=\(x:F int) -> 0",
+        "struct Holder {v:R (F bool)}",
+    ] {
+        let src = format!("{types}\n{body}\n42");
+        for err in [
+            p.inspect_script(src.clone().into()).err().expect(body),
+            p.compile_script(src.into()).err().expect(body),
+        ] {
+            assert!(
+                matches!(err.cause, Cause::InconsistentKinds { .. }),
+                "{body}: {err:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn unused_local_signatures_in_a_linked_file_keep_the_first_error() {
     let dir = tempfile::tempdir().unwrap();
     let main = dir.path().join("main.yu");

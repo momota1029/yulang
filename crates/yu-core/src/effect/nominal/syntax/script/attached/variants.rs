@@ -53,11 +53,13 @@ impl Driver<'_> {
             // A closed enum declaration has written payload types even
             // when no constructor is used. Resolve their ordinary names
             // at the original field nodes, before installing the shape.
+            // Positional payload nodes are individual atoms here, not
+            // complete signature components. Only resolve their names.
             // Parameterized enum payloads and errors use their own checks.
             if enumeration {
                 for (_, ty) in &shape.ordered {
                     if let Some(ty) = ty {
-                        self.check_ordinary_signature_name(ty)
+                        self.check_signature_names(ty)
                             .map_err(|e| self.locate(ty, e))?;
                     }
                 }
