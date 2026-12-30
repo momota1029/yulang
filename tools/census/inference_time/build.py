@@ -50,10 +50,14 @@ def instrument(src, original):
     timer(SCRIPT + "/rows/defaults", "pub fn solve(&mut self) -> Option<bool> {", "Open")
     # Both revisions display the public types in exports::finish. The
     # unified projection no longer reads the compiled Program.
-    finish = "mut report: Option<&mut Types>,\n) -> Vec<(String, Arc<Scheme>)> {"
-    if finish not in (src / (SCRIPT + "/exports.rs")).read_text():
-        finish = "code: &Program,\n) {"
-    timer(SCRIPT + "/exports", finish, "Display")
+    finishes = ("mut report: Option<&mut Types>,\n) -> Vec<(String, Arc<Scheme>)> {",
+                "mut report: Option<&mut Types>,\n    deferred: bool,\n) -> Signatures {",
+                "code: &Program,\n) {")
+    exports = (src / (SCRIPT + "/exports.rs")).read_text()
+    markers = [marker for marker in finishes for _ in range(exports.count(marker))]
+    if len(markers) != 1:
+        raise ValueError((SCRIPT + "/exports", "expected one public type display entry", finishes))
+    timer(SCRIPT + "/exports", markers[0], "Display")
     timer("recursive/branch/infer", ") -> Result<Vec<Profile>, Diagnostic> {", "Closed")
     timer("recursive/branch/compile", "rows.truncate(code.len());", "Link")
     for i, signature in enumerate([

@@ -446,3 +446,59 @@ impl Diff int:
 pub test x = x.diff x";
     check(src, &[("test", "'a -> [out] bool where 'a: Diff")]);
 }
+
+#[test]
+fn role_defaults_bind_in_the_declaration_before_impl_selection() {
+    let example = include_str!("../fixtures/grouped-role-default.yu");
+    let prelude = Prelude::standard().unwrap();
+    for (prefix, binder) in [
+        ("", "b"),
+        ("enum dye=red|blue\n", "red"),
+        ("enum dye:\n    red int\n    blue\nuse dye::*\n", "red"),
+    ] {
+        let source = format!(
+            "{prefix}{}",
+            example
+                .replace("((b))", &format!("(({binder}))"))
+                .replace("a.eq b", &format!("a.eq {binder}"))
+        );
+        let mut stdout = Vec::new();
+        compile(&source).run(&mut stdout, 128).unwrap();
+        assert_eq!(stdout, b"(true, false)\n", "{source}");
+    }
+    for (prefix, name) in [
+        ("", "true"),
+        ("", "false"),
+        ("", "nil"),
+        ("enum dye=red|blue\nuse dye::*\n", "red"),
+    ] {
+        let source = format!(
+            "{prefix}{}",
+            example
+                .replace("((b))", &format!("(({name}))"))
+                .replace("a.eq b", &format!("a.eq {name}"))
+        );
+        let (decl, _) = source.split_once("impl Eq").unwrap();
+        for src in [
+            source.clone(),
+            format!("{decl}say 42"),
+            source.replace("say:", "    our x.ne y = false\nsay:"),
+        ] {
+            for err in [
+                prelude.inspect_script(src.as_str().into()).err(),
+                prelude.compile_script(src.as_str().into()).err(),
+            ] {
+                assert_eq!(
+                    err.unwrap().cause,
+                    Cause::Unsupported(yu_syntax::SyntaxKind::IdentifierPattern),
+                    "{src}"
+                );
+            }
+        }
+    }
+    let dup = example.replace("((b))", "((a))");
+    assert_eq!(
+        prelude.compile_script(dup.into()).err().unwrap().cause,
+        Cause::Duplicate("a".into())
+    );
+}

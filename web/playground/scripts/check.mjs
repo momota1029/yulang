@@ -498,6 +498,24 @@ for (const [pattern, span, message] of [
   assert.equal(issue.message, message);
   assert.equal(badCaseDefault.slice(issue.start, issue.end), span);
 }
+// Nominal payload lexical interfaces are independent of which arm executes.
+const nominalPaths = "pub f (x:opt int) = case x: _ -> 0, opt::just (a | a) -> 1";
+assert.equal(run(nominalPaths).error, null);
+const nominalAt = nominalPaths.indexOf("a | a") + 4;
+const nominalBad = edit(nominalAt, nominalAt + 1, "b");
+assert.equal(nominalBad.error.message, "AlternativeBindings");
+assert.equal(nominalBad.stdout, "");
+assert.equal(nominalPaths.slice(nominalBad.error.start, nominalBad.error.end), "a | a");
+const nominalCold = new Playground();
+try {
+    assert.deepEqual(nominalBad.error, JSON.parse(nominalCold.run(nominalPaths.replace("a | a", "a | b"))).error);
+} finally {
+    nominalCold.free();
+}
+// The invalid edit retains the successful alternative. Change both names.
+assert.equal(edit(nominalAt - 4, nominalAt + 1, "c | c").error, null);
+assert.equal(edit(nominalAt - 4, nominalAt + 1, "a | a").error, null);
+assert.equal(run("case (just 2): _ -> 0, opt::just (a as a) -> 1").error.message, 'Duplicate("a")');
 const caseDefault = run(`pub f r = case r:
     {a: x, b: y = {say x; x+1}} -> y
     _ -> -1
@@ -1293,6 +1311,20 @@ assert.equal(namedHandlerRestored.error, null);
 assert.deepEqual(namedHandlerRestored.types, namedHandlerGood.types);
 assert.deepEqual(namedHandlerRestored.roots, namedHandlerGood.roots);
 
+const lexicalReferenceAnnotation = read("../../../crates/yu-core/tests/fixtures/lexical-reference-annotation.yu").toString("utf8");
+const lexicalReferenceResult = run(lexicalReferenceAnnotation);
+assert.equal(lexicalReferenceResult.error, null);
+assert.equal(lexicalReferenceResult.stdout, "local\nstart\n");
+for (const scope of [
+    "struct ref 'e 'a { own: 'a }",
+    "mod foreign:\n    pub struct ref 'e 'a { own: 'a }\nuse foreign::ref",
+]) {
+    const source = scope + '\nmy $s = "x"\nmy actual: ref _ str = &s\nsay 3';
+    const bad = run(source);
+    assert.notEqual(bad.error, null, source);
+    assert.equal(bad.stdout, "", source);
+}
+
 const referenceCenter = `type label = str
 pub read (r: std::prelude::ref 'e (label)) = r.get()
 {my $buffer = "start"; my r: std::prelude::ref _ ((label)) = &buffer; read r}`;
@@ -1793,7 +1825,23 @@ for (const source of [directRecordWithList, aliasedRecordWithList]) {
     assert.deepEqual(result.roots, ["42"]);
     assert.equal(result.stdout, "seen\n");
 }
-assert.ok(run("type bad = {values:list (list int)}\n0").error);
+const nestedAliasDeclaration = run("type bad = {values:list (list int)}\n0");
+assert.equal(nestedAliasDeclaration.error, null);
+assert.deepEqual(nestedAliasDeclaration.roots, ["0"]);
+assert.equal(nestedAliasDeclaration.stdout, "");
+for (const original of [directRecordWithList, aliasedRecordWithList]) {
+    const source = original
+        .replaceAll("list (item)", "list (list (item))")
+        .replace("values:[42]", "values:[[42]]")
+        .replace(".values[0]", ".values[0][0]");
+    const result = run(source);
+    assert.equal(result.error, null);
+    assert.deepEqual(result.types, [
+        ["carry", "{values: list (list int)} -> [out] {values: list (list int)}"],
+    ]);
+    assert.deepEqual(result.roots, ["42"]);
+    assert.equal(result.stdout, "seen\n");
+}
 
 const groupedColumns = `type item = int
 DECLpub keep(p:SHAPE): [out] SHAPE = {say "seen"; p}
@@ -1821,7 +1869,6 @@ for (const shape of [plainColumns, parenthesizedColumns]) {
 }
 for (const [source, message, at] of [
     ["my r:{x:((int))}={x:(42,),}\nr", "InconsistentTypes", "{x:(42,),}"],
-    ["type invalid = {xs:(list (list int))}\n0", "Unsupported(TypeExpression)", "list int"],
     ["act carrier:\n    our take: (int, (int)) -> int\n0", "Unsupported(ParenthesizedTypeGroup)", "(int)"],
     ["act carrier:\n    our take: () -> (int, (int))\n0", "Unsupported(ParenthesizedTypeGroup)", "(int)"],
 ]) {
@@ -1829,6 +1876,15 @@ for (const [source, message, at] of [
     assert.equal(error.message, message);
     assert.equal(Buffer.from(source).subarray(error.start, error.end).toString(), at);
 }
+
+const groupedNestedAliasDeclaration = run("type invalid = {xs:(list (list int))}\n0");
+assert.equal(groupedNestedAliasDeclaration.error, null);
+assert.deepEqual(groupedNestedAliasDeclaration.roots, ["0"]);
+assert.equal(groupedNestedAliasDeclaration.stdout, "");
+const groupedNestedAlias = run("type payload = {xs:(list (list int))}\nmy p:payload={xs:[[42]],}\np.xs[0][0]");
+assert.equal(groupedNestedAlias.error, null);
+assert.deepEqual(groupedNestedAlias.roots, ["42"]);
+assert.equal(groupedNestedAlias.stdout, "");
 
 const singletonValueColumn = `type payload = {child:{one:((int,))},maybe?:(list int,)}
 pub pass(p:payload): [out] payload = {say "passed"; p}
@@ -3161,6 +3217,21 @@ for (const [source, leaf] of JSON.parse(read("../../../crates/yu-core/tests/fixt
     assert.equal(result.stdout, "", source);
     assert.deepEqual(result.roots, [], source);
 }
+for (const [source, leaf] of JSON.parse(read("../../../crates/yu-core/tests/fixtures/scalar-formal-domain-mismatches.json").toString("utf8"))) {
+    const result = run(source);
+    assert.equal(result.error.message, "RefutableParameter", source);
+    assert.equal(source.slice(result.error.start, result.error.end), leaf, source);
+    assert.equal(result.stdout, "", source);
+    assert.deepEqual(result.roots, [], source);
+}
+for (const [source, stdout] of JSON.parse(read("../../../crates/yu-core/tests/fixtures/scalar-formal-domain-controls.json").toString("utf8"))) {
+    const result = run(source);
+    assert.equal(result.error, null, source);
+    assert.equal(result.stdout, stdout, source);
+}
+const totalScalarAsFormals = run(read("../../../crates/yu-core/tests/fixtures/total-scalar-as-formals.yu").toString("utf8"));
+assert.equal(totalScalarAsFormals.error, null);
+assert.equal(totalScalarAsFormals.stdout, "42\nfalse\n");
 const typedRecordCase = run(read("../../../crates/yu-core/tests/fixtures/typed-record-case.yu").toString("utf8"));
 assert.equal(typedRecordCase.error, null);
 assert.equal(typedRecordCase.stdout, "41.0\n1\n41.0\n42\n(41.0, 41, true)\n41\n");
@@ -3718,5 +3789,68 @@ const coldMissedField = JSON.parse(new Playground().run(missingCaseField.replace
 assert.deepEqual(badMissedField.error, coldMissedField.error);
 assert.equal(badMissedField.error.message, 'Unknown("absent_body")');
 assert.equal(badMissedField.stdout, "");
+
+// A role default is checked at its declaration, even if unused or overridden.
+const defaultFormal = read("../../../crates/yu-core/tests/fixtures/grouped-role-default.yu").toString("utf8");
+assert.equal(run(defaultFormal).stdout, "(true, false)\n");
+const defaultOverridden = defaultFormal.replace("say:", "    our x.ne y = false\nsay:");
+assert.equal(run(defaultOverridden).stdout, "(false, false)\n");
+for (const source of [defaultFormal, defaultOverridden, defaultFormal.split("impl Eq")[0] + "say 42"]) {
+    const bad = run(source.replace("((b))", "nil").replace("a.eq b", "a.eq nil"));
+    assert.equal(bad.error.message, "Unsupported(IdentifierPattern)");
+    assert.equal(bad.stdout, "");
+}
+
+// Key formals are checked before the direct-field optimization.
+const keyedFormal = `use std::list::*
+struct box 'a {value: 'a} with:
+    impl Index int:
+        type value = 'a
+        our b.index ((i)) = b.value
+my b=box {value:7}
+say: b[3]`;
+assert.equal(run(keyedFormal).stdout, "7\n");
+for (const formal of ["true", "(false)", "nil"]) {
+    const source = keyedFormal.replace("((i))", formal);
+    for (const bad of [source, source.replace("say: b[3]", "say 1")]) {
+        const output = run(bad);
+        assert.equal(output.error.message, "Unsupported(IdentifierPattern)");
+        assert.equal(output.stdout, "");
+    }
+}
+
+// A written required field cannot acquire a default from its formal.
+const optionalFormal = "pub f ({a=0}: {a?:int})=a\nsay: f {a:3,}";
+assert.equal(run(optionalFormal).stdout, "3\n");
+const atOptional = optionalFormal.indexOf("a?");
+const rejectedFormal = edit(atOptional + 1, atOptional + 2, "");
+assert.equal(rejectedFormal.error.message, "InconsistentTypes");
+assert.equal(rejectedFormal.stdout, "");
+const coldRequiredFormal = run(optionalFormal.replace("a?", "a"));
+assert.deepEqual(rejectedFormal.error, coldRequiredFormal.error);
+assert.equal(run("pub f ({a=0}: {a:int})=a").error.message, "InconsistentTypes");
+assert.equal(run(optionalFormal).stdout, "3\n");
+for (const nested of [
+  "pub f ({cfg:{a=0}}: {cfg:{a?:int}})=a\nsay: f {cfg:{a:3,},}",
+  "pub f (({a=0}, n): ({a?:int},int))=a\nsay: f ({a:3,},8)",
+]) {
+  assert.equal(run(nested).stdout, "3\n");
+  const pos = nested.indexOf("?");
+  const bad = edit(pos, pos + 1, "");
+  assert.equal(bad.stdout, "");
+  assert.equal(bad.error.message, "InconsistentTypes");
+  const cold = new Playground();
+  try {
+    assert.deepEqual(bad.error, JSON.parse(cold.run(nested.replace("?", ""))).error);
+  } finally {
+    cold.free();
+  }
+  // A failed edit retains the last accepted source, including the '?'.
+  const value = nested.indexOf("a:3") + 2;
+  assert.ok(value > 1);
+  assert.equal(edit(value, value + 1, "4").stdout, "4\n");
+  assert.equal(edit(value, value + 1, "3").stdout, "3\n");
+}
+
 
 console.log("Wasm prelude, nesting, recovery, UTF-8 ranges, replay and fresh execution passed.");

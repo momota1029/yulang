@@ -328,6 +328,28 @@ say 3";
 }
 
 #[test]
+fn unused_inline_ascriptions_are_checked_by_the_shared_front_end() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    for source in [
+        "our p()={my unused=(1 as ((missing_type)));2}\nsay 3",
+        "our p()=(1 as missing_type int)\nsay 3",
+        "our p()=([] as list (missing_type int))\nsay 3",
+        "our f(x:missing_type int)=7\nsay 3",
+        "our f(x):missing_type int=x\nsay 3",
+    ] {
+        let Err(Error::Script(issue)) = Prelude::standard()
+            .unwrap()
+            .compile_cps_program_at(source.into(), None)
+        else {
+            panic!("expected a source diagnostic for {source}");
+        };
+        assert_eq!(issue.cause, Cause::Unknown("missing_type".into()));
+        assert_eq!(&source[issue.range], "missing_type");
+    }
+    check("our p()=(41 as int)+1\nsay: p()", "42\n");
+}
+
+#[test]
 fn unused_local_annotation_names_are_checked() {
     check("our p()={my x:((int))=41;x+1}\nsay: p()", "42\n");
     let prelude = Prelude::standard().unwrap();
@@ -1289,3 +1311,82 @@ mod references;
 
 #[path = "cps_runtime/fields.rs"]
 mod fields;
+
+#[test]
+fn self_role_arguments_keep_the_same_binding_on_both_machines() {
+    let fixture = include_str!("fixtures/self-role-argument.yu");
+    check(fixture, "10\n12\n");
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let prelude = Prelude::standard().unwrap();
+    for formal in ["true", "(false)", "nil"] {
+        let bad = fixture.replace("((u))", formal).replace("x+u", "42");
+        let Err(Error::Script(issue)) = prelude.compile_cps_program_at(bad.clone().into(), None)
+        else {
+            panic!("accepted {bad}");
+        };
+        assert_eq!(
+            issue.cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::IdentifierPattern),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn record_formal_presence_is_checked_before_cps_translation() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let library = Prelude::standard().unwrap();
+    check(
+        include_str!("fixtures/optional-record-formals.yu"),
+        "0\n7\n1\n2\n3\n8\n4\n9\n",
+    );
+    check(
+        include_str!("fixtures/nested-record-formals.yu"),
+        "80\n7\n83\n9\n82\n83\n(6, 84)\n",
+    );
+    for source in [
+        "pub f ({a=0}: {a:int})=a",
+        "pub f ({a=0}: {a:int})=a\nsay: f {a:3,}",
+        r"pub f = \({a=0}: {a:int}) -> a",
+        "pub f ({parent:{a=0}}: {parent:{a:int}})=a",
+        r"pub f = \(({a=0}, n): ({a:int},int)) -> a",
+        "pub f (({a=0}: {a:int}), n)=a\nsay: f ({a:3,},1)",
+    ] {
+        let issue = library.compile_script(source.into()).err().expect(source);
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{source}");
+        assert_eq!(&source[issue.range.clone()], "a=0", "{source}");
+        let Err(Error::Script(cps)) = library.compile_cps_program_at(source.into(), None) else {
+            panic!("expected a source diagnostic for {source}");
+        };
+        assert_eq!(cps.cause, issue.cause, "{source}");
+        assert_eq!(cps.range, issue.range, "{source}");
+    }
+}
+
+#[test]
+fn nominal_payload_name_errors_precede_cps_dispatch() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    check(
+        include_str!("fixtures/nominal-payload-binding-paths.yu"),
+        "7\n8\n7\n8\n0\n9\n",
+    );
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "pub f (x:opt int) = case x: _ -> 0, opt::just (a | b) -> 1",
+        "say: case (just 2): _ -> 0, opt::just (a as a) -> 1",
+    ] {
+        let ordinary = lib.compile_script(src.into()).err().expect(src);
+        let Err(Error::Script(cps)) = lib.compile_cps_program_at(src.into(), None) else {
+            panic!("expected source error for {src}");
+        };
+        assert!(
+            matches!(
+                ordinary.cause,
+                Cause::AlternativeBindings | Cause::Duplicate(_)
+            ),
+            "{src}"
+        );
+        assert_eq!(ordinary.cause, cps.cause, "{src}");
+        assert_eq!(ordinary.range, cps.range, "{src}");
+    }
+}

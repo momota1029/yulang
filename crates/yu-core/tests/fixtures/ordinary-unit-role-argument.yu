@@ -1,0 +1,37 @@
+role Read 'r:
+    our r.peek: () -> int
+impl Read int:
+    our r.peek () = r
+
+type empty = ()
+role Alias 'r:
+    our r.alias_peek: empty -> int
+impl Alias int:
+    our r.alias_peek () = r
+
+role Group 'r:
+    our r.group_peek: unit -> int
+impl Group int:
+    our r.group_peek (()) = r+1
+
+role Echo 'r:
+    our r.echo: () -> [out] int
+impl Echo int:
+    our r.echo () = {say r; r+1}
+
+my saved = (6).peek
+say: saved()
+say: (5).peek ()
+our call () = (7).peek()
+say: call()
+say: (8).alias_peek()
+say: (9).group_peek()
+say: ({say 10; 11}).echo({say 12; ()})
+
+role Combine 'r:
+    our r.combine: int -> [out] int
+impl Combine int:
+    our r.combine ((u)) = {say r; r+u}
+
+say: ({say 20; 7}).combine({say 21; 3})
+say: (8).combine 4

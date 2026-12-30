@@ -1,0 +1,13 @@
+type limits = {port?:int}
+our nested ({cfg:{port:p=80}}: {cfg:limits})=p
+our pair = \(({port=81}, n): ({port?:int},int)) -> port+n
+our local {cfg:({port=82}: limits)}=port
+our inferred {cfg:{port=83}}=port
+our paths ({required:{port:a}, optional:{port:b=84}}: {optional:{port?:int},required:{port:int}})=(a,b)
+say: nested {cfg:{},}
+say: nested {cfg:{port:7,},}
+say: pair ({},2)
+say: pair ({port:7,},2)
+say: local {cfg:{},}
+say: inferred {cfg:{},}
+say: paths {optional:{},required:{port:6,},}

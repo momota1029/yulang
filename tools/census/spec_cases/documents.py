@@ -20,6 +20,9 @@ def cases(book):
         r'\intertext(', r'\theorem(ref=',
     ]:
         ch(anchor).add(before=ARTICLE + '...\n')
+    ch(r'overset(\eqnum("later")').add(
+        before=PRINT + 'use std::mark::js::*\nuse std::mark::ams::math::{*, overset}\n'
+        'jsarticle(equations="document", manuscript::get())\n...\n')
     ch('# 二つの式').add(before=FORMAT + 'use std::mark::notes::*\nwrite_notes {} manuscript::get()\n...\n')
     ch(r'\enumerate(').add(before='use std::mark::ams::article::*\n' + ARTICLE + '...\n')
     ch(r'\callout[').add(before=PRINT + 'use std::mark::article::*\n'

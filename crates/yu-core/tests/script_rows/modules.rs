@@ -326,7 +326,13 @@ start",
 #[test]
 fn absent_closed_standard_members_are_rejected_in_unused_bodies() {
     let prelude = Prelude::standard().unwrap();
-    for path in ["std::data::list", "std::text::bytes", "std::time"] {
+    for path in [
+        "std::data::list",
+        "std::text::bytes",
+        "std::time",
+        "std::text::regex",
+        "std::text::path",
+    ] {
         for body in [
             format!("{path}::not_exported()"),
             format!("if true: 1 else: {path}::not_exported()"),

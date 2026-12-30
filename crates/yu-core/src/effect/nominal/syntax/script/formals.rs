@@ -3,18 +3,29 @@
 use super::super::branch::decision::pattern::{Atom, ungroup};
 use super::*;
 
+mod presence;
+
 // Grouping is transparent, but a tuple component, record field, or
 // alternative is not a whole parameter. An uninhabited sibling could
 // make even a literal in a product vacuously total.
-fn whole_formal(annotation: &Node) -> Option<Node> {
-    let mut pat = annotation.parent().filter(|n| n.kind() == K::Pattern)?;
+fn containing_formal(mut pat: Node) -> Option<(Node, bool)> {
+    let mut whole = true;
     loop {
         let parent = pat.parent()?;
         match parent.kind() {
-            K::ParenthesizedPattern if !product::comma(&parent) => {
+            K::ParenthesizedPattern => {
+                whole &= !product::comma(&parent);
                 pat = parent.parent().filter(|n| n.kind() == K::Pattern)?;
             }
-            K::LambdaExpression => return Some(pat),
+            K::RecordPatternField => {
+                whole = false;
+                pat = parent
+                    .parent()
+                    .filter(|n| n.kind() == K::RecordPattern)?
+                    .parent()
+                    .filter(|n| n.kind() == K::Pattern)?;
+            }
+            K::LambdaExpression => return Some((pat, whole)),
             K::PatternCallTail | K::PatternMlApplicationTail => {
                 let name = parent.parent().filter(|n| n.kind() == K::Pattern)?;
                 let header = name.parent().filter(|n| n.kind() == K::BindingHeader)?;
@@ -22,7 +33,7 @@ fn whole_formal(annotation: &Node) -> Option<Node> {
                     .parent()
                     .is_some_and(|n| n.kind() == K::BindingStatement)
                 {
-                    return Some(pat);
+                    return Some((pat, whole));
                 }
                 return None;
             }
@@ -87,22 +98,30 @@ impl Driver<'_> {
                 if annotation.kind() != K::PatternTypeAnnotation {
                     return self.check_destructuring(&annotation);
                 }
-                let Some(pat) = whole_formal(&annotation) else {
+                let Some(local) = annotation.parent().filter(|n| n.kind() == K::Pattern) else {
                     return Ok(());
                 };
+                let Some((formal, whole)) = containing_formal(local.clone()) else {
+                    return Ok(());
+                };
+                let pat = if whole { &formal } else { &local };
                 let Ok(bindings::BindingShape {
                     head,
                     annotation: Some(ty),
-                    aliases,
-                }) = bindings::BindingShape::read_parameter(&pat)
+                    aliases: _,
+                }) = bindings::BindingShape::read_parameter(pat)
                 else {
                     return Ok(());
                 };
+                self.check_record_formal_defaults(&head, &ty)?;
                 // Only a written, inhabited scalar domain. Simple aliases
                 // use the same lexical scalar resolution as annotations;
                 // an unresolved alias or a compound type is not classified
                 // by its spelling.
-                if !aliases.is_empty() || !super::super::aliases::atomic(&ty) {
+                // §3b.1: an as-pattern binds the original subject, not a
+                // different set of matches. Aliases do not make a literal
+                // or finite range total. Keep the same whole-domain check.
+                if !whole || !super::super::aliases::atomic(&ty) {
                     return Ok(());
                 }
                 let Some(name) = plain_identifier(&ty) else {
@@ -121,16 +140,21 @@ impl Driver<'_> {
                 if target == name && types.aliases.contains_at(&ty, name) {
                     return Ok(());
                 }
-                let refutable = match (target, head.kind()) {
-                    ("int", K::IntegerPattern) => true,
-                    // The int domain is unbounded. A validated range with
-                    // any finite endpoint necessarily misses an integer.
-                    ("int", K::RangePattern) => matches!(
+                if Base::from_name(target).is_none() {
+                    return Ok(());
+                }
+                // A literal does not cover any of these inhabited scalar
+                // domains, whether it compares only some values or has
+                // an incompatible kind. A finite-ended integer range also
+                // cannot cover an inhabited whole scalar domain.
+                let refutable = match head.kind() {
+                    K::IntegerPattern => true,
+                    K::RangePattern => matches!(
                         Atom::read(types, &head),
                         Ok(Atom::Int { lo: Some(_), .. } | Atom::Int { hi: Some(_), .. })
                     ),
-                    ("str", K::StringLiteral) => super::super::plain_string(&head).is_ok(),
-                    ("bool", K::IdentifierPattern) => plain_identifier(&head).is_some_and(|word| {
+                    K::StringLiteral => super::super::plain_string(&head).is_ok(),
+                    K::IdentifierPattern => plain_identifier(&head).is_some_and(|word| {
                         matches!(word, "true" | "false")
                             && !types.opens_constructor(word)
                             && !self.lib.exports.opens_constructor(word)

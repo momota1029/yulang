@@ -7,7 +7,7 @@ pub(in super::super) struct Member {
     pattern: Node,
     name: String,
     receiver: String,
-    argument: Option<String>,
+    argument: Option<Node>,
     expr: Node,
 }
 
@@ -33,7 +33,24 @@ impl Driver<'_> {
                         self.locate(&m.pattern, error(&m.pattern, Cause::Duplicate(m.name)))
                     );
                 }
-                match self.default_contract(&sig, &m.receiver, m.argument.as_deref(), &m.expr) {
+                // A default declares a parameter even if every impl overrides
+                // its body. Resolve it in the declaring source, not at an impl.
+                let argument = m
+                    .argument
+                    .as_ref()
+                    .map(|site| {
+                        let name = self
+                            .types_at(site)
+                            .argument_name(site)?
+                            .unwrap_or_else(|| "_".into());
+                        if name == m.receiver {
+                            return Err(error(site, Cause::Duplicate(name)));
+                        }
+                        Ok(name)
+                    })
+                    .transpose()
+                    .map_err(|e| self.locate(&m.pattern, e))?;
+                match self.default_contract(&sig, &m.receiver, argument.as_deref(), &m.expr) {
                     Ok(contract) => {
                         let role = self.attached.roles.get_mut(&sig.name).unwrap();
                         role.methods.insert(m.name.clone(), contract);
@@ -80,12 +97,9 @@ pub(super) fn extract(owner: &str, members: &mut Vec<(Node, Option<Node>)>) -> C
                 Some(tail)
                     if tail.kind() == K::PatternMlApplicationTail && parts.next().is_none() =>
                 {
-                    let arg = one(&one(&tail, K::Pattern)?, K::IdentifierPattern)?;
-                    let x = identifier(&arg)?;
-                    if x == receiver {
-                        return Err(error(&arg, Cause::Duplicate(x)));
-                    }
-                    Some(x)
+                    let arg = one(&tail, K::Pattern)?;
+                    let arg = super::super::super::branch::decision::pattern::ungroup(&arg);
+                    Some(one(&arg, K::IdentifierPattern)?)
                 }
                 Some(_) => return Err(unsupported(&pattern)),
                 None => None,

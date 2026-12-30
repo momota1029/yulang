@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {pathToFileURL} from 'node:url';
+const root=process.argv[2];
+const {initSync,Playground}=await import(pathToFileURL(root+'/web/playground/src/wasm/yu_playground.js'));
+initSync({module:readFileSync(root+'/web/playground/src/wasm/yu_playground_bg.wasm')});
+const higher="mod owner:\n    pub struct box 'f 'a {v:'f 'a}";
+const ordinary="struct box 'a {v:'a}";
+const baseline=higher+'\n'+ordinary+'\nour f(x:box int)=x.v\nsay: f (box {v:7})';
+const called=JSON.parse(new Playground().run(baseline));
+assert.equal(called.error,null);assert.equal(called.stdout,'7\n');
+const moduleCall=higher+'\n    pub read(x:box list int)=x.v\nsay: owner::read (owner::box {v:[7]})';
+const moduleResult=JSON.parse(new Playground().run(moduleCall));
+assert.equal(moduleResult.error,null);assert.equal(moduleResult.stdout,'[7]\n');
+for(const header of ['our f(x:owner::box list int)=7','use owner::box\nour f(x:box list int)=7']){
+  const source='// 種 🦋\n'+higher+'\n'+header+'\nsay 3';
+  const at=source.lastIndexOf('list int'), start=Buffer.byteLength(source.slice(0,at));
+  const p=new Playground(), initial=JSON.parse(p.run(source));
+  assert.equal(initial.error,null,source);assert.equal(initial.stdout,'3\n');
+  const altered=source.slice(0,at)+'int'+source.slice(at+4);
+  const edited=JSON.parse(p.run_edit(start,start+4,'int'));
+  const fresh=JSON.parse(new Playground().run(altered));
+  assert.deepEqual(edited.error,fresh.error,altered);
+  assert.match(edited.error.message,/^InconsistentKinds /);
+  assert.equal(edited.error.start,start);assert.equal(edited.error.end,start+3);
+  assert.equal(edited.stdout,'');assert.deepEqual(edited.roots,[]);
+  const restored=JSON.parse(p.run_edit(start,start+4,'list'));
+  assert.equal(restored.error,null,source);
+  for(const key of ['stdout','roots','types'])assert.deepEqual(restored[key],initial[key],source);
+}
+console.log('PASS lexical nominal kind identity and UTF-8 incremental controls');
