@@ -198,7 +198,7 @@ impl Graph {
             })
     }
 
-    pub(super) fn has_dense_operations(&self) -> bool {
+    pub(in super::super) fn has_dense_operations(&self) -> bool {
         !self.dense_ops.is_empty() && self.containers.values().any(|k| k.numeric())
     }
 
