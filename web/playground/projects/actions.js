@@ -33,6 +33,7 @@ function prompt(title, label, run, {danger = false, cancellable = false} = {}) {
     fields.replaceChildren();
     report("");
     submit.hidden = !run;
+    submit.disabled = false;
     submit.className = danger ? "danger" : "primary";
     submit.textContent = label;
     let task;

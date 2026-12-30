@@ -90,6 +90,14 @@ try {
     await p.check("#all");
     await p.locator("#rows input").first().uncheck();
     assert.equal(await p.innerText("#count"), "2");
+    // Canceling an empty export must not disable the next dialog.
+    await p.locator("#tools button").last().click();
+    await p.locator(".check input").first().uncheck();
+    assert.ok(await p.isDisabled("#submit"));
+    await p.click("#cancel");
+    await p.click("#new");
+    assert.ok(await p.isEnabled("#submit"));
+    await p.click("#cancel");
     const zip = await download(p, true, true);
     await p.click("#folders button");
     assert.equal(await p.locator(".project").count(), 2);
