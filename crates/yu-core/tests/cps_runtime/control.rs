@@ -1040,3 +1040,74 @@ say: $large"#,
          [9007199254740992.0, 9007199254740992.0, 9007199254740994.0]\n",
     );
 }
+
+#[test]
+fn destructured_fold_arguments_release_their_list_buffers() {
+    let report = check(
+        r#"my step (out, sum) i = (out+[1.0*i],sum+i)
+my (a,n) = (0..<1024).fold ([],0) step
+say: (builtin::length a,a[0],a[1023],n)"#,
+        "(1024, 0.0, 1023.0, 523776)\n",
+    );
+    assert_eq!(report.copied_items, 0);
+    assert_eq!(report.reused_lists, 1023);
+    let report = check(
+        r#"my step (out, total, prev) i =
+    my value = (total-prev)*0.5+i
+    if i < 4: (out,total+value,value)
+    else: (out+[value],total+value,value)
+my (xs,_,_) = (0..<512).fold ([],0.0,0.0) step
+say: (builtin::length xs, xs[0],xs[1])"#,
+        "(508, 5.5, 8.25)\n",
+    );
+    assert_eq!(report.copied_items, 0);
+    assert_eq!(report.reused_lists, 507);
+}
+
+#[test]
+fn destructuring_preserves_a_prior_list_or_an_outer_tuple_alias() {
+    check(
+        r#"my step (out, kept) i =
+    my next = out+[i]
+    if i == 4: (next,out)
+    else: (next,kept)
+my (a,b) = (0..<8).fold ([],[]) step
+say: (a,b)"#,
+        "([0, 1, 2, 3, 4, 5, 6, 7], [0, 1, 2, 3])\n",
+    );
+    check(
+        r#"my step (out,base) i = (out+[i],base)
+my src=[1,2,3]
+my seed=(src,src)
+my final = (4..8).fold seed step
+say: final
+say: seed
+say: src"#,
+        "([1, 2, 3, 4, 5, 6, 7, 8], [1, 2, 3])\n([1, 2, 3], [1, 2, 3])\n[1, 2, 3]\n",
+    );
+    check(
+        r#"my step ((out, n) as pair) i = (pair, out+[i], n+i)
+say: step ([1,2], 4) 9"#,
+        "(([1, 2], 4), [1, 2, 9], 13)\n",
+    );
+}
+
+#[test]
+fn partial_application_and_conditional_growth_keep_old_fields() {
+    check(
+        r#"my step (out, n) i = (out+[i], n+i)
+my push = step ([4,5],9)
+say: push 1
+say: push 3"#,
+        "([4, 5, 1], 10)\n([4, 5, 3], 12)\n",
+    );
+    check(
+        r#"my split (left,right) i =
+    if std::int::mod i 2 == 0: (left+[i],right)
+    else: (left,right+[i])
+my seed = ([],[])
+say: (0..<10).fold seed split
+say: seed"#,
+        "([0, 2, 4, 6, 8], [1, 3, 5, 7, 9])\n([], [])\n",
+    );
+}

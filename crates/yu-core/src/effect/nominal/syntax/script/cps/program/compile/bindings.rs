@@ -908,11 +908,20 @@ impl<'a> Compiler<'a> {
             // ConvertedArgument.move: only the converted slot is bound
             // or destructured. Keeping the raw list argument in this
             // frame would make a uniquely owned accumulator look shared.
-            let input = if self.debug.is_none() && matches!(param.ty, Some(Shape::List(_))) {
-                Src::Take(arg)
-            } else {
-                Src::Local(arg)
-            };
+            // A tuple parameter without an outer alias is read exactly
+            // once, by Unpack. Do not retain this hidden copy of all
+            // fields across the body of a fold.
+            let unpack = param.ty.is_none()
+                && param.pattern.as_ref().is_some_and(|p| {
+                    p.kind() == K::ParenthesizedPattern
+                        && crate::effect::nominal::syntax::script::product::comma(p)
+                });
+            let input =
+                if self.debug.is_none() && (unpack || matches!(param.ty, Some(Shape::List(_)))) {
+                    Src::Take(arg)
+                } else {
+                    Src::Local(arg)
+                };
             let slot = self.cast(input, param.ty.clone());
             if let Some(pattern) = &param.pattern {
                 self.destructure(pattern, slot, d + 1)?;
