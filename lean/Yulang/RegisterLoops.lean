@@ -412,6 +412,70 @@ theorem tail (item : Nat → Item) (count start : Nat) (initial : Words) :
     | error => rfl
     | ok t => exact ih (start + 1) t
 
+-- A call that finishes its owner does not enter the caller's suffix.
+-- On normal return we need evidence for just the delivered arguments.
+theorem bind {Temp Result : Type} (deliver : Temp → Result)
+    (call : Except (Option Answer) Temp) (original : Except Answer Result)
+    (k : Temp → Except (Option Answer) Words) (resume : Result → Except Answer State)
+    (called : Agrees deliver call original)
+    (returned : ∀ v, call = .ok v → Agrees expand (k v) (resume (deliver v))) :
+    Agrees expand (call >>= k) (original >>= resume) := by
+  cases h : call with
+  | ok v =>
+    have ret : original = .ok (deliver v) := by simpa only [Agrees, h] using called
+    rw [ret]
+    exact returned v h
+  | error e =>
+    cases e with
+    | none => trivial
+    | some a =>
+      have stop : original = .error a := by simpa only [Agrees, h] using called
+      rw [stop]
+      rfl
+
+-- The second component is the handler state. The caller keeps its own
+-- value across the call but can continue only with the returned handler.
+-- A miss in either part replays the fold from the original pair.
+theorem inline_fold {Temp Result H Handler : Type} (deliver : Temp → Result) (handler : H → Handler)
+    (call : Words × H → Item → Except (Option Answer) (Temp × H))
+    (original : State × Handler → Item → Except Answer (Result × Handler))
+    (k : Words → Item → Temp × H → Except (Option Answer) (Words × H))
+    (resume : State → Item → Result × Handler → Except Answer (State × Handler))
+    (called : ∀ p x, Agrees (Prod.map deliver handler) (call p x)
+      (original (Prod.map expand handler p) x))
+    (returned : ∀ p x q, call p x = .ok q → Agrees (Prod.map expand handler) (k p.1 x q)
+      (resume (expand p.1) x (Prod.map deliver handler q)))
+    (initial : Words × H) (items : List Item) :
+    Affine.speculate (fun p x => original p x >>= resume p.1 x)
+      (fun p x => call p x >>= k p.1 x) (Prod.map expand handler) initial items =
+      items.foldlM (fun p x => original p x >>= resume p.1 x) (Prod.map expand handler initial) := by
+  apply fold
+  intro p x
+  exact Callback.bind (Prod.map expand handler) (Prod.map deliver handler) _ _ _ _
+    (called p x) (returned p x)
+
+-- A non-tail call descends one level before it applies the caller's
+-- operation. frame i gives the caller's operand at distance i from the
+-- base case. It can refer to the original immutable environment.
+def descend (frame : Nat → Item) (seed : State) : Nat → Except Answer State
+  | 0 => .ok seed
+  | n + 1 => do
+    let inner ← descend frame seed n
+    step inner (frame (n + 1))
+
+-- Return in order from the innermost frame. No arithmetic operation or
+-- guard is moved across another, even if a frame fails or cuts the run.
+include ok in
+theorem unwind (frame : Nat → Item) (depth : Nat) (initial : Words) :
+    Affine.speculate step invoke expand initial ((List.range' 1 depth).map frame) =
+      descend step frame (expand initial) depth := by
+  rw [fold expand step invoke ok]
+  induction depth with
+  | zero => rfl
+  | succ n ih =>
+    rw [descend, List.range'_concat, List.map_append, List.foldlM_append, ih]
+    simp [Nat.add_comm 1]
+
 end Callback
 
 end

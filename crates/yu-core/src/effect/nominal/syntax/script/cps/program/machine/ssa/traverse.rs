@@ -1,6 +1,5 @@
-//! A fold passes its accumulator to the next iteration. A counted tail call
-//! passes all numeric parameters simultaneously. In both cases the only
-//! result visible to the calling VM is the final scalar.
+//! A fold carries its accumulator, a tail call carries its arguments,
+//! and a non-tail call carries the answer of its child.
 use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -15,7 +14,7 @@ pub(super) enum Site {
         acc: u32,
         column: Option<Src>,
     },
-    Tail(Counter),
+    Recursion(Counter),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -25,7 +24,10 @@ pub(super) struct Counter {
     pub bound: Src,
     pub delta: i64,
     pub begin: usize,
-    pub result: u32,
+    pub result: Src,
+    pub call: usize,
+    pub tail: bool,
+    pub thunk: Option<usize>,
 }
 
 impl<const T: bool> Machine<'_, T> {
@@ -35,7 +37,8 @@ impl<const T: bool> Machine<'_, T> {
         acc: u32,
         sequence: Src,
         position: u32,
-    ) -> Option<V> {
+        exit: usize,
+    ) -> Option<Run<()>> {
         if T || self.debugging
             || !matches!(
                 self.regs.get(self.base + position as usize),
@@ -56,75 +59,56 @@ impl<const T: bool> Machine<'_, T> {
             V::List(..) => (0, xs.len().ok()?, Some(sequence)),
             _ => return None,
         };
-        self.ssa_value(Site::Fold { fun, acc, column }, start, len, acc, 0)
+        self.execute_ssa(
+            Site::Fold { fun, acc, column },
+            start,
+            len,
+            0,
+            Finish::Fold(acc, exit),
+        )
     }
 
     // Called only after the VM has entered and charged the initial frame.
     // Demand a self edge with a known charge and the same root throughout.
-    pub(in super::super) fn ssa_tail(&mut self, id: u32) -> Option<V> {
+    pub(in super::super) fn ssa_recursion(&mut self, id: u32) -> Option<Run<()>> {
         let fun = &self.p.functions[id as usize];
-        if self.calls.last()?.root != id
+        let root = self.calls.last()?.root;
+        if (root != id && root != SCALAR)
             || !matches!(fun.entry, Entry::Code)
             || fun.erased | fun.delayed != 0
-            || !(2..=16).contains(&fun.arity)
-            || !self.regs[self.base + 1..].iter().any(|v| {
-                matches!(
-                    v.numeric_view(),
-                    Some(V::Function(_) | V::Closure(..) | V::Partial(_) | V::List(..))
-                )
-            })
+            || !(1..=16).contains(&fun.arity)
         {
             return None;
         }
         let (counter, len) = Counter::recognize(self, id)?;
-        let (cost, root) = fun.enter(
-            self.p,
-            id,
-            Some(id),
-            CallMode {
-                tail: true,
-                edge: Edge::Ordinary,
-            },
-        );
-        if root != id {
-            return None;
-        }
-        self.ssa_value(
-            Site::Tail(counter),
-            0,
-            len,
-            counter.result,
-            cost.checked_mul(len)?,
-        )
-    }
-
-    fn ssa_value(
-        &mut self,
-        site: Site,
-        start: i64,
-        len: usize,
-        result: u32,
-        cost: usize,
-    ) -> Option<V> {
-        if !(64..=lanes::MAX_CELLS).contains(&len) {
-            return None;
-        }
-        start.checked_add((len - 1) as i64)?;
-        let remaining = self.depth.checked_sub(self.used)?.checked_sub(cost)?;
-        let (body, mut args) = self.ssa_plan(site)?;
-        if remaining < body.depth {
-            return None;
-        }
-        let &(_, slot) = body.cells.iter().find(|&&(i, _)| i == result as usize)?;
-        let Some((Outcome::Done, native)) = body.evaluate(start, len, &mut args, self.report)
-        else {
-            self.report.ssa_rollbacks += 1;
+        let Instr::Call { edge, tail, .. } = self.p.code[counter.call] else {
             return None;
         };
-        let kind = body.plan.nodes[body.plan.outputs[slot]].kind;
-        let answer = kind.unpack(args.state[slot]).expand();
-        self.completed(&body, Outcome::Done, len, len, native);
-        Some(answer)
+        if counter.tail
+            && (root == SCALAR
+                || !self.regs[self.base + 1..].iter().any(|v| {
+                    matches!(
+                        v.numeric_view(),
+                        Some(V::Function(_) | V::Closure(..) | V::Partial(_) | V::List(..))
+                    )
+                }))
+        {
+            return None;
+        }
+        let (cost, next) = fun.enter(self.p, id, Some(root), CallMode { tail, edge });
+        if next != root {
+            return None;
+        }
+        // On return the frames are visited from the deepest caller
+        // to the initial one. Use offsets -(len-1), ..., -1, 0.
+        let start = if counter.tail { 0 } else { 1 - len as i64 };
+        self.execute_ssa(
+            Site::Recursion(counter),
+            start,
+            len,
+            cost.checked_mul(len)?,
+            Finish::Return,
+        )
     }
 }
 
@@ -156,7 +140,7 @@ impl Counter {
         } else {
             (yes, no, true)
         };
-        let Return(Src::Local(result) | Src::Take(result)) = *m.p.code.get(exit)? else {
+        let Return(result) = *m.p.code.get(exit)? else {
             return None;
         };
         if let Some((x, src)) = length {
@@ -165,12 +149,11 @@ impl Counter {
             }
             bound = src;
         }
-        if !(1..test).contains(&result)
-            || !matches!(bound,Src::Local(i) if i>0 && i<test)
-                && !matches!(
-                    bound,
-                    Src::Const(_) | Src::Small(_) | Src::Up(_) | Src::Global(_)
-                )
+        if !matches!(bound,Src::Local(i) if i>0 && i<test)
+            && !matches!(
+                bound,
+                Src::Const(_) | Src::Small(_) | Src::Up(_) | Src::Global(_)
+            )
         {
             return None;
         }
@@ -199,6 +182,42 @@ impl Counter {
             (Arithmetic::Eq, false) => (diff.signum() as i64, diff.abs()),
             _ => return None,
         };
+        let len = usize::try_from(n).ok()?;
+        if !(64..=lanes::MAX_CELLS).contains(&len) {
+            return None;
+        }
+        let call = m.p.code.get(begin..)?.iter().take(128).position(|op| {
+            matches!(*op,Call{function,edge:Edge::Ordinary|Edge::Invoke,..}
+                if function==Src::Function(id)||function==Src::Local(0))
+        })? + begin;
+        let Call {
+            tail, edge, dest, ..
+        } = m.p.code[call]
+        else {
+            return None;
+        };
+        // A tail call *inside* a suspended argument still has a return
+        // continuation in the parent. Recognize only a direct, charged
+        // self invocation in a closed thunk forced immediately below.
+        let thunk = (begin..call).find(|&pc| matches!(m.p.code[pc],Jump(to) if to==call+2));
+        if thunk.is_some()
+            && (!tail
+                || edge != Edge::Invoke
+                || m.calls.last()?.root == SCALAR
+                || !matches!(m.p.code.get(call+1),Some(Return(Src::Local(slot)|Src::Take(slot))) if *slot==dest))
+        {
+            return None;
+        }
+        let tail = tail && thunk.is_none();
+        let result = match result {
+            Src::Take(i) | Src::Local(i) if (1..test).contains(&i) && (tail || i != parameter) => {
+                Src::Local(i)
+            }
+            Src::Const(_) | Src::Small(_) | Src::Up(_) | Src::Global(_) | Src::Bit(_) if !tail => {
+                result
+            }
+            _ => return None,
+        };
         Some((
             Self {
                 id,
@@ -207,8 +226,11 @@ impl Counter {
                 delta,
                 begin,
                 result,
+                call,
+                tail,
+                thunk,
             },
-            usize::try_from(n).ok()?,
+            len,
         ))
     }
 }

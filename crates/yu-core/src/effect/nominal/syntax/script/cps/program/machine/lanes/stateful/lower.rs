@@ -231,7 +231,9 @@ impl Builder<'_> {
     // No reads are lowered after an indexed store. A previous read
     // from this column with this same index slot has therefore succeeded
     // with the same word, even when its local name has gone out of scope.
-    fn lookup(&mut self, path: &mut Path, id: Slot, index: Slot) -> Option<Slot> {
+    // A table and individual vectors never coexist. Consequently each
+    // id has one fixed width, including on reuses of a dominating read.
+    fn lookup(&mut self, path: &mut Path, id: Slot, index: Slot, width: usize) -> Option<Slot> {
         if let Some(&(_, _, out)) = path
             .reads
             .iter()
@@ -241,6 +243,9 @@ impl Builder<'_> {
             return Some(out);
         }
         let out = self.slot()?;
+        for _ in 1..width {
+            self.slot()?;
+        }
         self.plan.code.push(Op::Lookup(out, id, index));
         path.reads.rotate_right(1);
         path.reads[0] = Some((id, index, out));
@@ -359,14 +364,16 @@ impl Builder<'_> {
                     let receiver = self.read(&path, x)?;
                     let index = self.read(&path, i)?.at(Kind::Int)?;
                     match receiver {
-                        Name::Array(id, kind) => {
-                            (dst, Name::Number(self.lookup(&mut path, id, index)?, kind))
-                        }
+                        Name::Array(id, kind) => (
+                            dst,
+                            Name::Number(self.lookup(&mut path, id, index, 1)?, kind),
+                        ),
                         Name::Table => {
                             let width = self.p.layouts[self.plan.table?.layout].keys.len();
+                            let start = self.lookup(&mut path, 0, index, width)?;
                             let mut values = [0; MAX_ARRAYS];
                             for (id, field) in values[..width].iter_mut().enumerate() {
-                                *field = self.lookup(&mut path, id as Slot, index)?;
+                                *field = start + id as Slot;
                             }
                             (dst, Name::Row(values))
                         }

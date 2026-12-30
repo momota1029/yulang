@@ -59,42 +59,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return Ok(None);
         };
         if protected {
-            self.activation += 1;
-            self.boundaries += 2;
-            self.crossings += 1;
-            if let Permission::Only(parents) = &self.p.permissions[t.grant] {
-                for &parent in parents {
-                    self.allowed[parent as usize] += 1;
-                }
-            }
-            self.calls[at.calls - 1].boundaries += 1;
-            self.calls[at.calls].boundaries += 1;
-            if i > 0
-                && let Mark::Activate(first, n) = &mut self.marks[i - 1]
-                && *first + *n == self.activation
-            {
-                *n += 1;
-            } else {
-                self.insert_boundary(i, Mark::Activate(self.activation, 1));
-                i += 1;
-            }
-            if let Some(Mark::Cross(old, n, gap)) = self.marks.get_mut(i + 1)
-                && let Crossing::Guard(first) = old.edge
-                && old.grant == t.grant
-                && self.activation > first
-                && (*n == 1 || gap.checked_mul(*n) == Some(self.activation - first))
-            {
-                if *n == 1 {
-                    *gap = self.activation - first;
-                }
-                *n += 1;
-            } else {
-                let edge = Transport {
-                    edge: Crossing::Guard(self.activation),
-                    grant: t.grant,
-                };
-                self.insert_boundary(i + 1, Mark::Cross(edge, 1, 1));
-            }
+            i = self.guard_transfers(i, at, t.grant, 1);
         }
         if TRACE {
             self.report.in_place += 1;
@@ -122,6 +87,60 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 
     // No operation gains or loses a candidate. The cost of an
     // unmergeable guard is bounded by the younger part of the cut.
+    // Preserve the exact runs of repeated single transfers. If
+    // another parameter was activated in between, at most the first
+    // new crossing can extend a progression with a non-unit stride.
+    pub(super) fn guard_transfers(
+        &mut self,
+        mut i: usize,
+        at: Origin,
+        grant: usize,
+        count: usize,
+    ) -> usize {
+        debug_assert!(count > 0);
+        let first_id = self.activation + 1;
+        self.activation += count;
+        self.boundaries += count * 2;
+        self.crossings += count;
+        if let Permission::Only(parents) = &self.p.permissions[grant] {
+            for &parent in parents {
+                self.allowed[parent as usize] += count;
+            }
+        }
+        self.calls[at.calls - 1].boundaries += count;
+        self.calls[at.calls].boundaries += count;
+        if i > 0
+            && let Mark::Activate(first, n) = &mut self.marks[i - 1]
+            && *first + *n == first_id
+        {
+            *n += count;
+        } else {
+            self.insert_boundary(i, Mark::Activate(first_id, count));
+            i += 1;
+        }
+        let mut merged = 0;
+        if let Some(Mark::Cross(old, n, gap)) = self.marks.get_mut(i + 1)
+            && let Crossing::Guard(first) = old.edge
+            && old.grant == grant
+            && first_id > first
+            && (*n == 1 || gap.checked_mul(*n) == Some(first_id - first))
+        {
+            if *n == 1 {
+                *gap = first_id - first;
+            }
+            merged = if *gap == 1 { count } else { 1 };
+            *n += merged;
+        }
+        if merged < count {
+            let edge = Transport {
+                edge: Crossing::Guard(first_id + merged),
+                grant,
+            };
+            self.insert_boundary(i + 1, Mark::Cross(edge, count - merged, 1));
+        }
+        i
+    }
+
     fn insert_boundary(&mut self, index: usize, mark: Mark) {
         for pos in self.positions.iter_mut().rev() {
             if *pos < index {

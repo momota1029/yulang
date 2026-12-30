@@ -79,7 +79,7 @@ pub(super) fn each_cell<'a>(text: &'a str, sep: &str, mut emit: impl FnMut(&'a s
 }
 
 // Emit all fields if at least one complete separator is found.
-fn split_with<'a>(text: &'a str, sep: &str, mut emit: impl FnMut(&'a str)) -> bool {
+pub(crate) fn split_with<'a>(text: &'a str, sep: &str, mut emit: impl FnMut(&'a str)) -> bool {
     if sep.is_empty() {
         return false;
     }

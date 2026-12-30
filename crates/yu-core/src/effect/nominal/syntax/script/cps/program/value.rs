@@ -8,6 +8,8 @@ use num_bigint::BigInt;
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
+mod block;
+pub(super) use block::Block;
 pub(super) mod dense;
 mod packed;
 mod products;
@@ -66,7 +68,7 @@ pub(super) enum Sequence {
     // still carried by V::List. Only non-mobile sequences use a view.
     Prefix { source: Rc<Sequence>, end: usize },
     Packed(packed::Packed),
-    Block(crate::recursive::branch::lists::TextBlock),
+    Block(Block),
     Rows(Rc<rows::Rows>),
     Range { first: BigInt, len: usize },
 }

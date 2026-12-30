@@ -1,4 +1,4 @@
-//! Reduce over complete file lines. Resolve the callback once per block,
+//! Reduce over complete file lines or a split string. Resolve the callback once per block,
 //! borrow fields from the block and keep exact integer results in words.
 //! The first uncommitted row and the remaining suffix still belong to Step.
 use super::*;
@@ -15,16 +15,15 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn fold_lines(
         &mut self,
         callee: &V,
-        block: TextBlock,
+        block: value::Block,
         dst: usize,
         position: u32,
         exit: usize,
     ) {
         let index = self.base + position as usize;
-        if block.len() < 16 || !matches!(self.regs[index], V::Small(0)) {
+        if self.debugging || block.len() < 16 || !matches!(self.regs[index], V::Small(0)) {
             return;
         }
-        let Some(rows) = block.rows() else { return };
         // RegisterCalls.checks_crossing. Only inert inputs and outputs
         // cross the call boundary. An intermediate closure stays local,
         // and a send or suspension cannot be lowered. On a miss the
@@ -45,21 +44,24 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return;
         };
         let state = &mut self.regs[..self.base];
-        let mut done = plan.aggregate(&block, state);
-        #[cfg(test)]
-        {
-            self.report.grouped_steps += done;
-        }
-        if done < block.len() {
-            // A scan miss may still be a legal sign, long number or
-            // Unicode boundary. Retry the same row with the general plan.
-            for row in rows.skip(done) {
-                if plan.step(row, state).is_none() {
-                    break;
+        let done = match &block {
+            value::Block::Lines(file) => {
+                let Some(rows) = file.rows() else { return };
+                let scanned = plan.aggregate(file, state);
+                #[cfg(test)]
+                {
+                    self.report.grouped_steps += scanned;
                 }
-                done += 1;
+                // A scan miss may still be a legal sign, long number or
+                // Unicode boundary. Retry the same row with the general plan.
+                if scanned == block.len() {
+                    scanned
+                } else {
+                    scanned + plan.run(rows.skip(scanned), state)
+                }
             }
-        }
+            value::Block::Split(fields) => plan.run(fields.rows(), state),
+        };
         if done == 0 {
             return;
         }
@@ -95,11 +97,14 @@ struct Plan<'a> {
     code: Vec<Action>,
     words: Vec<i64>,
     texts: Vec<&'a str>,
+    fields: Vec<Vec<&'a str>>,
 }
 
 #[derive(Clone, Copy)]
 enum Action {
     Partition(usize, usize, usize),
+    Split(usize, usize, usize),
+    Field(usize, usize, usize),
     Trim(usize, Op, usize),
     Decimal(usize, usize),
     Same(usize, usize, usize),
@@ -118,6 +123,11 @@ struct Update {
 }
 
 impl<'a> Plan<'a> {
+    fn run(&mut self, rows: impl Iterator<Item = &'a str>, state: &mut [V]) -> usize {
+        rows.take_while(|row| self.step(row, state).is_some())
+            .count()
+    }
+
     fn step(&mut self, row: &'a str, state: &mut [V]) -> Option<()> {
         let w = &mut self.words;
         let s = &mut self.texts;
@@ -131,6 +141,19 @@ impl<'a> Plan<'a> {
                     let (left, right) = primitive::partition(s[x], s[sep])?;
                     s[dst] = left;
                     s[dst + 1] = right;
+                }
+                Action::Split(x, sep, dst) => {
+                    // Each split owns its workspace, reused on the next
+                    // row. A subsequent split may read a previous field.
+                    let fields = &mut self.fields[dst];
+                    fields.clear();
+                    let text = s[x];
+                    if !primitive::split_with(text, s[sep], |field| fields.push(field)) {
+                        fields.push(text);
+                    }
+                }
+                Action::Field(src, key, dst) => {
+                    s[dst] = *self.fields[src].get(usize::try_from(w[key]).ok()?)?;
                 }
                 Action::Trim(x, op, dst) => s[dst] = primitive::trim(s[x], op),
                 Action::Decimal(x, dst) => {

@@ -18,6 +18,7 @@ pub(super) fn compile<'a, const TRACE: bool>(
             code: Vec::new(),
             words: initial.to_vec(),
             texts: vec![""],
+            fields: Vec::new(),
         },
         products: Vec::new(),
         fuel: 160,
@@ -74,6 +75,7 @@ enum Term {
     Tag(u32, Option<usize>),
     Reference(usize),
     List(usize),
+    Fields(usize),
 }
 
 #[derive(Clone)]
@@ -254,14 +256,22 @@ impl<'a, const TRACE: bool> Builder<'_, 'a, TRACE> {
                     (d, Term::List(i))
                 }
                 Index(d, x, key) => {
-                    let Term::List(cell) = self.read(frame, x)? else {
-                        return None;
-                    };
+                    let src = self.read(frame, x)?;
                     let key = self.read(frame, key)?.int()?;
-                    let n = self.word(0);
-                    self.word(0);
-                    self.plan.code.push(Action::Lookup(cell, key, n));
-                    (d, self.tuple(vec![Term::Int(n), Term::Int(n + 1)]))
+                    match src {
+                        Term::Fields(i) => {
+                            let dst = self.text("");
+                            self.plan.code.push(Action::Field(i, key, dst));
+                            (d, Term::Text(dst))
+                        }
+                        Term::List(cell) => {
+                            let n = self.word(0);
+                            self.word(0);
+                            self.plan.code.push(Action::Lookup(cell, key, n));
+                            (d, self.tuple(vec![Term::Int(n), Term::Int(n + 1)]))
+                        }
+                        _ => return None,
+                    }
                 }
                 Store(x, value, path_id) if path.update.is_none() => {
                     let Term::Reference(cell) = self.read(frame, x)? else {

@@ -8,8 +8,10 @@ use std::sync::{Arc, OnceLock};
 mod cache;
 mod columns;
 use columns::Column;
+mod publish;
 mod traverse;
 pub(in super::super) use cache::PlanCache;
+use publish::Finish;
 use traverse::Site;
 
 mod lower;
@@ -90,6 +92,7 @@ struct Template {
     cells: Vec<(usize, usize)>,
     handler: Option<HandlerState>,
     installs: usize,
+    result: Option<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -123,54 +126,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         {
             return Ok(());
         }
-        let Some((body, mut args)) = self.ssa_plan(Site::Loop { item, exit, column }) else {
-            return Ok(());
-        };
-        if !body.fits(self) {
-            return Ok(());
-        }
-        let Some((outcome, native_from)) = body.evaluate(start, len, &mut args, self.report) else {
-            self.report.ssa_rollbacks += 1;
-            return Ok(());
-        };
-        let steps = match outcome {
-            Outcome::Done => {
-                if self.publish_loop(&body, &args, len, exit).is_none() {
-                    return Ok(());
-                }
-                len
-            }
-            Outcome::Stopped {
-                iter,
-                count,
-                value,
-                installs,
-            } => {
-                let (Some(h), Some(kind), Ok(resumed)) =
-                    (body.handler, body.stop, usize::try_from(count))
-                else {
-                    return Err(Invalid);
-                };
-                let Some(total) = iter
-                    .checked_mul(body.installs)
-                    .and_then(|n| n.checked_add(installs))
-                else {
-                    return Ok(());
-                };
-                let answer = match kind {
-                    Answer::Unit => V::Unit,
-                    Answer::Scalar(kind) => kind.unpack(value).expand(),
-                };
-                if !self.ssa_stop(h.key, resumed, total, answer)? {
-                    return Ok(());
-                }
-                self.report.ssa_stops += 1;
-                self.report.ssa_requests += resumed + 1;
-                iter + 1
-            }
-        };
-        self.completed(&body, outcome, len, steps, native_from);
-        Ok(())
+        self.execute_ssa(
+            Site::Loop { item, exit, column },
+            start,
+            len,
+            0,
+            Finish::Loop(exit),
+        )
+        .unwrap_or(Ok(()))
     }
 
     fn completed(
@@ -196,37 +159,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             self.report.ssa_native_steps += steps - prefix;
         }
     }
-
-    fn publish_loop(
-        &mut self,
-        body: &Template,
-        args: &Bindings,
-        len: usize,
-        exit: usize,
-    ) -> Option<()> {
-        let installs = body.installs.checked_mul(len)?;
-        if let Some(h) = body.handler {
-            let sent = usize::try_from(args.state[h.count]).ok()?;
-            self.ssa_commit(h.key, sent, installs, args.state[h.value])?;
-            self.report.ssa_requests += sent;
-        } else {
-            self.serial = self.serial.checked_add(installs)?;
-        }
-        // Only infallible, disjoint cell writes follow handler publication.
-        for &(offset, slot) in &body.cells {
-            let kind = body.plan.nodes[body.plan.outputs[slot]].kind;
-            self.regs[self.base + offset] = kind.unpack(args.state[slot]).expand();
-        }
-        self.pc = exit;
-        Some(())
-    }
 }
 
 impl Template {
-    fn fits<const T: bool>(&self, m: &Machine<'_, T>) -> bool {
-        m.depth.checked_sub(m.used).is_some_and(|d| d >= self.depth)
-    }
-
     fn evaluate(
         &self,
         start: i64,

@@ -425,7 +425,7 @@ impl Sequence {
             Self::One(x, _) if i == 0 => Ok(x.clone()),
             Self::Prefix { source, end } if i < *end => source.get(i),
             Self::Flat(xs, _) => xs.get(i).cloned().ok_or(Invalid),
-            Self::Block(xs) => xs.get(i).cloned().map(V::pack).ok_or(Invalid),
+            Self::Block(xs) => xs.get(i).ok_or(Invalid),
             Self::Packed(xs) => xs.get(i),
             Self::Rows(xs) => xs.row(i),
             Self::Range { first, len } if i < *len => {

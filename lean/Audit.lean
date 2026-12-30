@@ -2333,6 +2333,9 @@ run_cmd do
 #print axioms Yulang.RegisterLoops.Callback.fold
 #print axioms Yulang.RegisterLoops.Callback.gather
 #print axioms Yulang.RegisterLoops.Callback.tail
+#print axioms Yulang.RegisterLoops.Callback.bind
+#print axioms Yulang.RegisterLoops.Callback.inline_fold
+#print axioms Yulang.RegisterLoops.Callback.unwind
 #print axioms Yulang.RegisterLoops.Uses.within
 #print axioms Yulang.RegisterLoops.Uses.at_most_once
 #print axioms Yulang.RegisterLoops.Uses.exactly_once

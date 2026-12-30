@@ -99,6 +99,7 @@ fn a_discarded_addition_must_still_check_overflow() {
     // intermediate addition requires a wider integer for this input.
     let mut plan = Plan {
         texts: vec!["", ",", "", ""],
+        fields: Vec::new(),
         words: vec![i64::MAX, 0, 0, 0],
         code: vec![
             Action::Partition(0, 1, 2),
@@ -111,4 +112,30 @@ fn a_discarded_addition_must_still_check_overflow() {
     assert_eq!(plan.aggregate(&block, &mut []), 0);
     assert!(plan.step("1,2\n", &mut []).is_none());
     assert_eq!(&plan.words[..2], &[i64::MAX, 0]);
+}
+
+#[test]
+fn folded_fields_keep_empty_columns_and_retry_the_first_failed_row() {
+    let source = r#"my add (s: str) = (s.split "|").fold 0 \t row ->
+    my xs = row.split ":"
+    if xs[0] == "a":
+        case ((xs[2]).split "=")[1].to_int:
+            just v -> t + v
+            nil -> t - 1
+    else: t
+say (add "ROWS")"#;
+    let rows = "a::x=5|b|".repeat(10);
+    check(&source.replace("ROWS", &rows), "50\n", 21, 0);
+    check(
+        &source.replace("ROWS", &(rows + "a::x=abc|a::x=4")),
+        "53\n",
+        20,
+        0,
+    );
+}
+
+#[test]
+fn folded_line_view_includes_the_empty_row_after_crlf() {
+    let source = r#"say: "ROWS".lines.fold 0 (\n line -> if line == "": n + 1 else: n + 2)"#;
+    check(&source.replace("ROWS", &r"x\r\n".repeat(18)), "37\n", 19, 0);
 }

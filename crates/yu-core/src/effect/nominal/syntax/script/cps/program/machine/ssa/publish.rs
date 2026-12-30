@@ -1,0 +1,98 @@
+//! All three traversals use one transactional boundary. A cut discards
+//! the producer, including pending callback returns. Once any VM state
+//! changes, a failed return propagates its error and cannot retry.
+use super::*;
+
+#[derive(Clone, Copy)]
+pub(super) enum Finish {
+    Loop(usize),
+    Fold(u32, usize),
+    Return,
+}
+
+impl<const T: bool> Machine<'_, T> {
+    pub(super) fn execute_ssa(
+        &mut self,
+        site: Site,
+        start: i64,
+        len: usize,
+        cost: usize,
+        finish: Finish,
+    ) -> Option<Run<()>> {
+        if !(64..=lanes::MAX_CELLS).contains(&len) {
+            return None;
+        }
+        start.checked_add((len - 1) as i64)?;
+        let remaining = self.depth.checked_sub(self.used)?.checked_sub(cost)?;
+        let (body, mut args) = self.ssa_plan(site)?;
+        if remaining < body.depth {
+            return None;
+        }
+        let Some((outcome, native)) = body.evaluate(start, len, &mut args, self.report) else {
+            self.report.ssa_rollbacks += 1;
+            return None;
+        };
+        let steps = match outcome {
+            Outcome::Done => {
+                let installs = body.installs.checked_mul(len)?;
+                let slot = match finish {
+                    Finish::Loop(_) => 0,
+                    _ => body.result?,
+                };
+                let value = |i: usize| {
+                    let kind = body.plan.nodes[body.plan.outputs[i]].kind;
+                    kind.unpack(args.state[i]).expand()
+                };
+                if let Some(h) = body.handler {
+                    let sent = usize::try_from(args.state[h.count]).ok()?;
+                    self.ssa_commit(h.key, sent, installs, args.state[h.value])?;
+                    self.report.ssa_requests += sent;
+                } else {
+                    self.serial = self.serial.checked_add(installs)?;
+                }
+                match finish {
+                    Finish::Loop(exit) => {
+                        for &(offset, cell) in &body.cells {
+                            self.regs[self.base + offset] = value(cell);
+                        }
+                        self.pc = exit;
+                    }
+                    Finish::Fold(acc, exit) => {
+                        self.regs[self.base + acc as usize] = value(slot);
+                        self.pc = exit;
+                    }
+                    Finish::Return => {
+                        if let Err(err) = self.returned(value(slot)) {
+                            return Some(Err(err));
+                        }
+                    }
+                }
+                len
+            }
+            Outcome::Stopped {
+                iter,
+                count,
+                value,
+                installs,
+            } => {
+                let h = body.handler?;
+                let resumed = usize::try_from(count).ok()?;
+                let total = iter.checked_mul(body.installs)?.checked_add(installs)?;
+                let answer = match body.stop? {
+                    Answer::Unit => V::Unit,
+                    Answer::Scalar(kind) => kind.unpack(value).expand(),
+                };
+                match self.ssa_stop(h.key, resumed, total, answer) {
+                    Ok(true) => (),
+                    Ok(false) => return None,
+                    Err(err) => return Some(Err(err)),
+                }
+                self.report.ssa_stops += 1;
+                self.report.ssa_requests += resumed + 1;
+                iter + 1
+            }
+        };
+        self.completed(&body, outcome, len, steps, native);
+        Some(Ok(()))
+    }
+}
