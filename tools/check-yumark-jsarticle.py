@@ -1917,6 +1917,30 @@ def check_xetex_spaces(root, tool):
         raise ValueError((expected, actual))
 
 
+def check_lua_typewriter(root, tool):
+    if not (shutil.which("lualatex") and shutil.which("kpsewhich")
+            and subprocess.run(["kpsewhich", "ltjsarticle.cls"], stdout=subprocess.DEVNULL).returncode == 0):
+        return
+    # LuaTeX inserts an explicit discretionary at the printed hyphen.
+    # It may end a line, but cannot end a page with brokenpenalty=10000.
+    body = "はじめに。\n\n" * 8 + r"""照合の手順をまとめて\typewriter("data/paragraph-section-preview/output")にある。この原稿で位置を確かめる。"""
+    source = YU.replace("jsarticle(", 'ltjsarticle(folio="none", height=50.2, club_penalty=0, ')
+    source = source.replace("@", "1").replace("width=83", "width=67").replace("BODY", body)
+    for penalty, page in ((10000, 1), (0, 0)):
+        paper = source.replace("ltjsarticle(", f"ltjsarticle(broken_penalty={penalty}, ")
+        (root / "article.yu").write_text(paper, encoding="utf8")
+        run(root, tool, "article.yu", "-o", "native.pdf")
+        run(root, tool, "article.yu", "-o", "export.tex")
+        run(root, "lualatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+        expected, actual = (rows(root, name) for name in ("export.pdf", "native.pdf"))
+        if len(expected) != 11 or expected[8][0] != page or not expected[8][2].endswith("paragraph-"):
+            raise ValueError(expected)
+        if len(expected) != len(actual) or any(
+                a != b or abs(y - v) > .04 or s != t
+                for (a, y, s), (b, v, t) in zip(expected, actual)):
+            raise ValueError((expected, actual))
+
+
 def check_colored_opening(root, tool):
     # Starting a paragraph with \textcolor forces horizontal mode before
     # jsclasses can remove the leading half-width on the opening bracket.
@@ -2291,6 +2315,8 @@ def main():
         check_ragged_heading(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_colored_opening(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_lua_typewriter(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_xetex_spaces(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

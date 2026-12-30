@@ -293,6 +293,7 @@ my japanese family engine {
         my overrides = " setfooter="+(not (footskip < 0.0)).show+" setheader="+(not (headsep < 0.0)).show
         my height_override = if headheight < 0.0: "" else: " headheight="+head_box.show
         " engine="+engine+" size="+size.show+" mag="+mode+stock_info+geometry+overrides+height_override+" broken="+policy.broken_penalty.show+policy.penalties
+    else if engine == "lua" and not editor_latex: " engine=lua"
     else: ""
     my style = sheet+area+heads+math+font_info+cols+head_l+head_r+foot_l+links+colors+options+native+emergency
     my head = if running == "": "none" else: fixed_head running

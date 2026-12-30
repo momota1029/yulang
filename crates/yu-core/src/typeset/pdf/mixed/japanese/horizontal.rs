@@ -1311,9 +1311,9 @@ pub(in super::super) fn layout(
             visible = g.boundary(piece.end)?;
             visible_byte = piece.end;
         }
-        // A printed hyphen in a typewriter label is not discretionary.
-        // Preserve hard breaks, spaces and boundaries between different
-        // scripts. URL-style punctuation breaks are handled separately.
+        // LuaTeX inserts a discretionary after an explicit hyphen even
+        // when the typewriter font has hyphenchar=-1. Other engines keep
+        // the word intact. URL punctuation is handled separately.
         if !piece.hard
             && piece.visible == piece.end
             && visible > 0
@@ -1324,6 +1324,7 @@ pub(in super::super) fn layout(
             && p.runs[owners[visible]].typewriter
             && p.text.as_bytes()[piece.end - 1].is_ascii_graphic()
             && p.text.as_bytes()[piece.end].is_ascii_graphic()
+            && !(p.composition.lua && p.text.as_bytes()[piece.end - 1] == b'-')
         {
             continue;
         }
