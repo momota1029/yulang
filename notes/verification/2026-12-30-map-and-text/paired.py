@@ -15,7 +15,7 @@ sessions = 4 if focus else 3
 workload = {"bank": "5170300", "bytes": "2200", "bst": "15524"}
 
 
-def measure(root):
+def measure(root, count=13):
     assert len(os.sched_getaffinity(0)) == 1
     folder = root / "cases"
     if focus:
@@ -23,7 +23,7 @@ def measure(root):
         inputs = [folder / (name + ".yu") for name in workload]
     else:
         inputs = sorted(folder.glob("*.out"))
-        assert len(inputs) == 13
+        assert len(inputs) == count
     out = csv.writer(sys.stdout, lineterminator="\n")
     out.writerow("case route engine session pair wall_ns cpu_ns".split())
     for session in range(sessions):
@@ -65,10 +65,10 @@ def measure(root):
                 assert p.wait(timeout=10) == 0
 
 
-def report(path):
+def report(path, count=13):
     with path.open() as f:
         rows = list(csv.DictReader(f))
-    assert len(rows) == sessions * (3 if focus else 13) * len(engines) * 6
+    assert len(rows) == sessions * (3 if focus else count) * len(engines) * 6
     print("clock engine case old_ms new_ms new_over_old min_ratio max_ratio")
     for clock in ("wall_ns", "cpu_ns"):
         for a, b in zip(engines[::2], engines[1::2]):

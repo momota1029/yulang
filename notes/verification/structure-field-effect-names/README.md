@@ -1,0 +1,46 @@
+# 構造体の関数 field に書かれた effect の名前
+
+構造体を使わなくても、field の型は宣言位置で名前を解決する（仕様 §4.6, §5.5）。
+例えば次の宣言は、後の式を実行する前に `Unknown("missing")` となる。
+
+```yuami
+struct box 'a { value: () -> [missing] 'a }
+say 1
+```
+
+型検査は書かれた field 型のすべての矢印の戻り行について、名前付き family を宣言位置の
+effect 表から探す。入れ子になった矢印にも同じ検査を行う。
+
+```yuami
+act ask:
+    our get: () -> int
+struct box 'e 'a { value: () -> ['e, 'f, ask] 'a }
+say 1
+```
+
+上では `'e` は構造体の引数、`'f` は field 内の局所量化変数、`ask` は
+宣言済みの family である。いずれの変数も family 名として探さない。
+glob、修飾名、宣言順、型引数付き family も通常の解釈に従う。
+この検査は family の名前に限る。引数数や種・具体化は別の検査で扱う。
+未使用 field で一引数の family を `[ask]`、零引数の family を
+`[ask 'a]` と書いた場合の引数数の不一致は未対応である。
+これらを正常例とはみなさない。
+矢印の戻り以外の計算型の行や、既存のタグ付き callback の捕捉許可に関する検査は変更しない。
+
+## 確認手順
+
+```sh
+cargo test -p yu-core --features syntax,cps-experiment --test structure_field_effect_names
+node notes/verification/structure-field-effect-names/check-playground.mjs .
+```
+
+後者は Playground の Wasm がビルドされた checkout を指定する。
+固定した19件の成功・拒否例から通常検査、型表示、CLI 実行、明示 CPS、直接 API、
+Playground の結果を検査する。モジュール宣言が明示 CPS の範囲外となる
+既存の制限だけは、その診断と空出力を検査する。
+拒否例では日本語を含む前置きの後の UTF-8 バイト範囲も比較する。
+Playground の編集で既知の family を未定義名に変えた場合、後続式を実行せず、
+元に戻せば最初の結果を得られることを検査する。
+
+§6 の核には事前に解決したキーを渡すため、新しい型推論規則や Lean の定理は追加しない。
+Rust のソースから核への一般の名前解決の対応は未証明である。

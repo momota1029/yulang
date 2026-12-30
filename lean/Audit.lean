@@ -3172,6 +3172,12 @@ run_cmd do
 #print axioms Yulang.OrderedTree.rebuild
 #print axioms Yulang.OrderedTree.Update.change_exact
 #print axioms Yulang.OrderedTree.Update.snapshots
+#print axioms Yulang.RecursiveFrames.stack
+#print axioms Yulang.RecursiveFrames.replay
+#print axioms Yulang.RecursiveFrames.dispatch_exact
+#print axioms Yulang.RecursiveFrames.InOrder.derive
+#print axioms Yulang.RecursiveFrames.InOrder.run_order
+#print axioms Yulang.RecursiveFrames.InOrder.order
 #print axioms Yulang.NativeRequests.handled
 #print axioms Yulang.NativeRequests.denied
 #print axioms Yulang.NativeRequests.one_suffix

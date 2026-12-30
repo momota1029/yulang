@@ -767,6 +767,40 @@ impl Driver<'_> {
                     self.check_ordinary_signature_name(ty)
                 };
                 checked.map_err(|e| self.locate(ty, e))?;
+                self.check_structure_field_effect_names(ty)
+                    .map_err(|e| self.locate(ty, e))?;
+            }
+        }
+        Ok(())
+    }
+
+    // §§4.6, 5.5. A written callback row denotes named families at
+    // the field's declaration site even when the structure is unused.
+    // Check only the names: field-local and parent row variables,
+    // family arguments, arity, and kind checking retain their own paths.
+    fn check_structure_field_effect_names(&self, ty: &Node) -> Check<()> {
+        use super::super::acts;
+        use effects::Catalog;
+
+        let catalog = &self.effects.catalog;
+        for arrow in ty.descendants().filter(|n| n.kind() == K::TypeArrowTail) {
+            let Some(row) = one(&arrow, K::TypeExpression)
+                .ok()
+                .as_ref()
+                .and_then(rows::annotation)
+            else {
+                continue;
+            };
+            for entry in row.children() {
+                if acts::variable(&entry).is_ok() {
+                    continue;
+                }
+                let Ok((name, _)) = Catalog::row_name(&entry) else {
+                    continue;
+                };
+                if name != "_" && catalog.family(&name, &entry).is_none() {
+                    return Err(catalog.unknown_family(name, &entry));
+                }
             }
         }
         Ok(())

@@ -1,0 +1,7 @@
+engine case ms min_ms max_ms
+node captured 0.223475 0.217993 0.234788
+node expr 0.13387 0.106249 0.138985
+node inorder 0.188326 0.155442 0.211005
+python captured 2.230475 2.187646 2.304178
+python expr 1.260778 1.198571 1.474579
+python inorder 2.442242 2.394692 2.621437

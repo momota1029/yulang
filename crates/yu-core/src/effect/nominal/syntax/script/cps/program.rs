@@ -165,6 +165,8 @@ pub struct Report {
     #[cfg(test)]
     ordered_folds: usize,
     #[cfg(test)]
+    walks: usize,
+    #[cfg(test)]
     wide_folds: usize,
     #[cfg(test)]
     rebuilt: usize,

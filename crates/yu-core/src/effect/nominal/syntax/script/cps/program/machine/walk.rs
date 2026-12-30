@@ -1,0 +1,145 @@
+//! Resolve one recursive case analysis, including the actual callbacks,
+//! into local values and explicit continuations. Only the branch chosen
+//! at run time reads its payload. All references borrow the live VM.
+//! No real register, mark or return is consumed until scalar publication.
+use super::*;
+use direct::Word;
+
+mod lower;
+mod run;
+#[cfg(test)]
+mod tests;
+
+impl<const TRACE: bool> Machine<'_, TRACE> {
+    pub(super) fn walk(&mut self, id: u32, local: u32) -> Option<V> {
+        let tree = local.checked_sub(1)? as usize;
+        if self.calls.last()?.root != id || !nested(self.regs.get(self.base + local as usize)?) {
+            return None;
+        }
+        let plan = lower::compile(self, id, tree)?;
+        let (value, cells) = plan.run(self.p, self.depth.checked_sub(self.used)?)?;
+        // No more fallible work. The positions are distinct outer cells;
+        // unwinding the real frame cannot invalidate any of them.
+        for (pos, word) in cells {
+            self.regs[pos] = word.expand();
+        }
+        // The normal tail path can release a long chain one link at
+        // a time. Borrowing the entire root must not turn that into
+        // recursive Rust destruction when the real frame is popped.
+        for arg in &mut self.regs[self.base + 1..] {
+            if matches!(arg, V::Variant(_, false) | V::Tuple(_, false)) {
+                discard(std::mem::replace(arg, V::Unit));
+            }
+        }
+        Some(value)
+    }
+}
+
+// Resolving a callback and both branches costs more than a terminal
+// case or a single link. Look only one level into a plain payload.
+// A tuple inside another tuple may still hide a recursive child.
+fn nested(root: &V) -> bool {
+    fn candidate(x: &V) -> bool {
+        match x {
+            V::Variant(pair, false) => matches!(pair.1, Some(V::Tuple(..) | V::Variant(..))),
+            V::Tuple(..) => true,
+            _ => false,
+        }
+    }
+    let V::Variant(pair, false) = root else {
+        return false;
+    };
+    match &pair.1 {
+        Some(V::Tuple(fields, false)) => fields.iter().take(16).any(candidate),
+        Some(payload) => candidate(payload),
+        None => false,
+    }
+}
+
+fn discard(root: V) {
+    let mut pending = SmallVec::<[V; 8]>::new();
+    pending.push(root);
+    while let Some(value) = pending.pop() {
+        match value {
+            V::Variant(v, false) => {
+                if let Ok((_, Some(payload))) = Rc::try_unwrap(v) {
+                    pending.push(payload);
+                }
+            }
+            V::Tuple(v, false) => {
+                if let Ok(fields) = Rc::try_unwrap(v) {
+                    pending.extend(fields);
+                }
+            }
+            _ => (),
+        }
+    }
+}
+
+// A name denotes either a definition within this activation or an input
+// fixed across the entire descent (including captures of the callback).
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Name(u16);
+const FIXED: u16 = 1 << 15;
+const ARGS: usize = 4;
+
+#[derive(Clone, Copy)]
+enum Step {
+    Case(Name, u32, Option<u16>, usize),
+    Unless(Name, usize),
+    Unpack(Name, u16, u16),
+    Item(Name, usize, u16),
+    Length(Name, u16),
+    Binary(Name, Arithmetic, Name, u16),
+    Divide(Name, real::IntegerDivision, Name, u16),
+    Not(Name, u16),
+    Load(usize, u16),
+    Store(usize, Name),
+    // Absence of a destination means the callee inherits our return.
+    Descend {
+        args: [Name; ARGS],
+        cost: usize,
+        result: Option<u16>,
+    },
+    Return(Name),
+    Reject,
+}
+
+#[derive(Clone, Copy)]
+enum Cell<'a> {
+    Data(&'a V),
+    Scalar(Word),
+}
+
+impl<'a> Cell<'a> {
+    const EMPTY: Self = Self::Scalar(Word::Unit);
+
+    fn input(v: &'a V) -> Option<Self> {
+        if matches!(v, V::Unit) {
+            Some(Self::EMPTY)
+        } else if let Some(x) = Word::number(v) {
+            Some(Self::Scalar(x))
+        } else if !v.mobile() {
+            Some(Self::Data(v))
+        } else {
+            None
+        }
+    }
+
+    fn number(self) -> Option<Word> {
+        match self {
+            Self::Scalar(x) => Some(x),
+            _ => None,
+        }
+    }
+}
+
+type Cells = SmallVec<[(usize, Word); 2]>;
+
+struct Plan<'a> {
+    cells: Cells,
+    code: Vec<Step>,
+    fixed: Vec<Cell<'a>>,
+    initial: [Cell<'a>; ARGS],
+    width: usize,
+}

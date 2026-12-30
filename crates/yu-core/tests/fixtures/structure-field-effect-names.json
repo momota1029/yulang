@@ -1,0 +1,127 @@
+[
+  {
+    "name": "monomorphic named family",
+    "source": "act ask:\n    our get: () -> int\nstruct box { value: () -> [ask] int }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "field-local row",
+    "source": "struct box 'a { value: () -> ['e] 'a }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "mixed parent and field-local rows",
+    "source": "act ask:\n    our get: () -> int\nstruct box 'e 'a { value: () -> ['e, 'f, ask] 'a }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "generic family argument",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box 'a { value: () -> [ask 'a] 'a }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "concrete family argument",
+    "source": "act ask 'a:\n    our get: () -> 'a\nstruct box { value: () -> [ask int] int }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "glob",
+    "source": "struct box 'a { value: () -> [_] 'a }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "forward family",
+    "source": "struct box 'a { value: () -> [ask] 'a }\nact ask:\n    our get: () -> int\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "qualified family",
+    "source": "mod owner:\n    pub act ask:\n        our get: () -> int\nstruct box 'a { value: () -> [owner::ask] 'a }\nsay 1",
+    "stdout": "1\n",
+    "types": [],
+    "cps_outside_subset": "Unsupported(ModDeclaration)"
+  },
+  {
+    "name": "nested valid callback",
+    "source": "act ask:\n    our get: () -> int\nstruct box 'a { value: opt (() -> [ask] 'a) }\nsay 1",
+    "stdout": "1\n",
+    "types": []
+  },
+  {
+    "name": "monomorphic missing family",
+    "source": "struct box { value: () -> [missing] int }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "generic missing family",
+    "source": "struct box 'a { value: () -> [missing] 'a }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "missing alongside field-local row",
+    "source": "struct box 'a { value: () -> ['e, missing] 'a }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "missing alongside mixed rows",
+    "source": "struct box 'e 'a { value: () -> ['e, 'f, missing] 'a }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "nested result arrow",
+    "source": "struct box { value: () -> (() -> [missing] int) }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "nested domain arrow",
+    "source": "struct box { value: (() -> [missing] int) -> int }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "nested nominal callback",
+    "source": "struct box 'a { value: opt (() -> [missing] 'a) }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "nested record callback",
+    "source": "struct box { value: { x: () -> [missing] int } }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "existing tagged callback diagnostic",
+    "source": "struct box { value: :x (() -> [missing] int) }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "missing",
+    "cause": "missing"
+  },
+  {
+    "name": "existing qualified diagnostic",
+    "source": "mod owner:\n    pub act ask:\n        our get: () -> int\nstruct box 'a { value: () -> [owner::missing] 'a }\nsay 1",
+    "error": "Unknown(\"missing\")",
+    "span": "::missing",
+    "cause": "missing"
+  }
+]

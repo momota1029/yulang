@@ -1,0 +1,143 @@
+//! Resolve strictly applied functions and non-escaping partials at the
+//! traversal boundary. The values carried around a back edge may vary;
+//! the identity and environment of a function parameter may not.
+use super::*;
+
+impl<'a, const TRACE: bool> Builder<'a, '_, TRACE> {
+    pub(super) fn fixed(&mut self, cell: Cell<'a>) -> Option<Term> {
+        let i = u16::try_from(self.plan.fixed.len()).ok()?;
+        let name = Name(FIXED.checked_add(i)?);
+        self.plan.fixed.push(cell);
+        Some(Term::Value(name))
+    }
+
+    pub(super) fn import(&mut self, v: &'a V) -> Option<Term> {
+        self.capture(v, 0)
+    }
+
+    fn capture(&mut self, v: &'a V, depth: u8) -> Option<Term> {
+        if depth > 12 {
+            return None;
+        }
+        self.fuel = self.fuel.checked_sub(1)?;
+        if let Some(cell) = Cell::input(v) {
+            return self.fixed(cell);
+        }
+        // Transport cannot affect a checked calculation with scalar
+        // results. Never unwrap guarded suspensions or run operations.
+        let (target, prefix) = match v.numeric_view()? {
+            V::Partial(part) => (part.callee.numeric_view()?, self.inputs(&part.args, depth)?),
+            f => (f, Terms::new()),
+        };
+        let (id, up) = match target {
+            V::Function(id) => (*id, Terms::new()),
+            V::Closure(id, f) => (*id, self.inputs(&f.captures, depth)?),
+            _ => return None,
+        };
+        Some(self.closure(id, up, prefix))
+    }
+
+    fn inputs(&mut self, xs: &'a [V], depth: u8) -> Option<Terms> {
+        if xs.len() > 16 {
+            return None;
+        }
+        xs.iter().map(|x| self.capture(x, depth + 1)).collect()
+    }
+
+    pub(super) fn closure(&mut self, id: u32, up: Terms, prefix: Terms) -> Term {
+        if up.is_empty() && prefix.is_empty() {
+            return Term::Code(id);
+        }
+        let i = self.functions.len();
+        self.functions.push(Callable { id, up, prefix });
+        Term::Function(i)
+    }
+
+    pub(super) fn strict(&self, target: Term) -> Option<u32> {
+        let (id, captures) = match target {
+            Term::Code(id) => (id, 0),
+            Term::Function(i) => (self.functions[i].id, self.functions[i].up.len()),
+            _ => return None,
+        };
+        let f = self.vm.p.functions.get(id as usize)?;
+        (eligible(f) && f.lexical == captures && f.arity <= 16).then_some(id)
+    }
+
+    // A true return closes this path with a tail transfer. A forced
+    // nullary argument is a non-tail call even though its own last
+    // instruction can be a tail invocation of the recursive function.
+    pub(super) fn call(
+        &mut self,
+        path: &mut Vec<Frame>,
+        target: Term,
+        mut args: Terms,
+        dest: u32,
+        mode: CallMode,
+    ) -> Option<bool> {
+        if !matches!(mode.edge, Edge::Ordinary | Edge::Invoke) {
+            return None;
+        }
+        let id = self.strict(target)?;
+        let p = self.vm.p;
+        let f = &p.functions[id as usize];
+        let mut callee = target;
+        if let Term::Function(i) = target {
+            let c = &self.functions[i];
+            if !c.prefix.is_empty() {
+                let mut all = c.prefix.clone();
+                all.extend_from_slice(&args);
+                args = all;
+                callee = self.closure(id, c.up.clone(), Terms::new());
+            }
+        }
+        if args.len() > f.arity {
+            return None;
+        }
+        let outer = path.len() == 1;
+        let frame = path.last_mut()?;
+        if args.len() < f.arity {
+            let up = match callee {
+                Term::Function(i) => self.functions[i].up.clone(),
+                _ => Terms::new(),
+            };
+            frame.put(dest, self.closure(id, up, args))?;
+            return Some(false);
+        }
+
+        let (cost, root) = f.enter(p, id, Some(frame.root), mode);
+        if id == self.id {
+            if root != id || callee != path[0].regs[0] {
+                return None;
+            }
+            let mut inputs = [Name(0); ARGS];
+            for (i, (&actual, &param)) in args.iter().zip(&self.params).enumerate() {
+                if let Term::Value(_) = param {
+                    inputs[i] = actual.value()?;
+                } else if actual != param {
+                    return None;
+                }
+            }
+            if !self.child(inputs[self.tree]) {
+                return None;
+            }
+            let tail = outer && mode.tail;
+            let result = if tail {
+                None
+            } else {
+                Some(self.bind(path.last_mut()?, dest)?)
+            };
+            self.recursive = true;
+            self.plan.code.push(Step::Descend {
+                args: inputs,
+                cost,
+                result,
+            });
+            return Some(tail);
+        }
+        if cost != 0 || path.len() >= 12 {
+            return None;
+        }
+        path.push(Frame::new(f.pc, root, callee, &args, dest));
+        Some(false)
+    }
+}
