@@ -45,6 +45,7 @@ impl Inputs {
             && simple(b)
             && a.control_names == b.control_names
             && a.local_libraries == b.local_libraries
+            && a.programs == b.programs
             && a.needs_pattern_checks == b.needs_pattern_checks
             && a.pattern_type_starts == b.pattern_type_starts
             && a.case_blocks == b.case_blocks

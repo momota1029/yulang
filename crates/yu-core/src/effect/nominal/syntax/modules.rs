@@ -1580,6 +1580,13 @@ impl PathScope<'_> {
         for n in rest {
             path.push(identifier(n)?);
         }
+        if path[0] == "std"
+            && !self.has_module("std")
+            && let Some(module) = ScriptModule::resolve(&path.join("::"))
+            && let Some(&id) = self.link.programs.get(&module)
+        {
+            return Ok(id);
+        }
         self.link.namespace(self.owner, &path, head)
     }
 }
@@ -1655,7 +1662,7 @@ impl Loader<'_> {
                 .insert(root.clone(), starts.clone());
         }
         self.link.parser_actions |= sites.parser_actions;
-        self.collect_chapters(id, root, folder, &sites.embeds)?;
+        self.collect_chapters(id, root, folder, sites)?;
         for n in root.children() {
             let node = match n.kind() {
                 K::Statement => n.first_child().ok_or_else(|| unsupported(&n))?,

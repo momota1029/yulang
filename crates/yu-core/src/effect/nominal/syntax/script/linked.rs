@@ -156,10 +156,16 @@ impl<'link> Driver<'link> {
             return None;
         }
         let at = link.path_scope(position, site)?;
-        if name == "builtin"
-            || !at.has_module(name) && (self.implicit_namespace(name, site) || name == "std")
-        {
+        if name == "builtin" {
             return None;
+        }
+        if !at.has_module(name) {
+            if name == "std" {
+                return at.has_program(site).then_some(at);
+            }
+            if self.implicit_namespace(name, site) {
+                return None;
+            }
         }
         Some(at)
     }

@@ -116,6 +116,7 @@ include!("../../../../build/module_sources.rs");
 
 pub(super) struct Library {
     pub root: rowan::GreenNode,
+    pub programs: Vec<ScriptModule>,
     pub control_names: bool,
     pub needs_pattern_checks: bool,
     pub pattern_type_starts: Option<std::sync::Arc<[rowan::TextSize]>>,
@@ -332,6 +333,24 @@ impl ScriptModule {
             .iter()
             .find_map(|&(name, module)| (name == path).then_some(module))
     }
+    // The caller identified the prebound root. The final tail
+    // names the value and is not part of the program's lookup key.
+    pub(super) fn qualified(head: &super::Node) -> Option<Self> {
+        let mut tail = head
+            .next_sibling()
+            .filter(|n| n.kind() == super::K::PathTail)?;
+        let mut path = String::from("std");
+        while let Some(next) = tail
+            .next_sibling()
+            .filter(|n| n.kind() == super::K::PathTail)
+        {
+            path.push_str("::");
+            path.push_str(&super::identifier(&tail).ok()?);
+            tail = next;
+        }
+        Self::resolve(&path)
+    }
+
     pub fn load(self, lib: &Prelude) -> Result<&Library, Diagnostic> {
         let cache = &lib.modules.scripts[self as usize];
         if let Some(program) = cache.get() {
@@ -340,6 +359,7 @@ impl ScriptModule {
         let surface = self.surface(lib)?;
         Ok(cache.get_or_init(|| Library {
             root: surface.root.green().into_owned(),
+            programs: surface.sites.programs,
             control_names: surface.sites.control_names,
             needs_pattern_checks: surface.sites.needs_pattern_checks,
             pattern_type_starts: surface.sites.pattern_type_starts,

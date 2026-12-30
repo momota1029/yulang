@@ -178,6 +178,27 @@ fn the_same_rule_applies_to_bundled_declarations() {
 }
 
 #[test]
+fn qualified_programs_follow_the_current_value_path() {
+    let root = Path::new("series.yu");
+    let mut session = Session::default();
+    for call in [
+        "std::stats::series::rolling_mean 2 xs",
+        "std::stats::mean xs",
+        "std::stats::mean xs",
+        "std::stats::series::rolling_mean 2 xs",
+    ] {
+        let src = format!("pub report(xs:list float)={call}\nsay: report [1.0,3.0,5.0]");
+        let a = compare(&mut session, root, &src);
+        assert!(clean(&a));
+        assert!(
+            a.symbols
+                .iter()
+                .any(|s| s.name == "report" && s.ty.is_some())
+        );
+    }
+}
+
+#[test]
 fn linked_method_sets_share_their_declaration_pass() {
     let root = Path::new("measures.yu");
     let mut session = Session::default();

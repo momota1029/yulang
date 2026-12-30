@@ -20,10 +20,10 @@ impl Loader<'_> {
         owner: usize,
         root: &Node,
         folder: Option<&Directories>,
-        embeds: &[rowan::TextSize],
+        sites: &Sites,
     ) -> Result<(), Diagnostic> {
         let mut files = Vec::new();
-        for &start in embeds {
+        for &start in &sites.embeds {
             let site = root
                 .token_at_offset(start)
                 .right_biased()
@@ -54,7 +54,7 @@ impl Loader<'_> {
                 .iter()
                 .any(|(source, _)| matches!(source, Source::Child(name) if name == "std"))
         {
-            self.load_programs(root)?;
+            self.load_programs(root, &sites.programs)?;
         }
         for (source, site) in files {
             match source {

@@ -20,6 +20,13 @@ impl imports::Request {
     }
 }
 
+impl PathScope<'_> {
+    pub(in super::super) fn has_program(self, head: &Node) -> bool {
+        !self.link.programs.is_empty()
+            && ScriptModule::qualified(head).is_some_and(|m| self.link.programs.contains_key(&m))
+    }
+}
+
 impl At<'_> {
     pub(in super::super) fn program(self) -> Option<ScriptModule> {
         let owner = self.link.owners[self.position];
@@ -74,8 +81,16 @@ impl Link {
 }
 
 impl Loader<'_> {
-    pub(super) fn load_programs(&mut self, root: &Node) -> Result<(), Diagnostic> {
-        let mut requests = root.children().filter_map(|item| request(&item)).peekable();
+    pub(super) fn load_programs(
+        &mut self,
+        root: &Node,
+        qualified: &[ScriptModule],
+    ) -> Result<(), Diagnostic> {
+        let mut requests = root
+            .children()
+            .filter_map(|item| request(&item))
+            .chain(qualified.iter().copied())
+            .peekable();
         if requests.peek().is_none() {
             return Ok(());
         }
@@ -110,6 +125,7 @@ impl Loader<'_> {
         self.link.programs.insert(module, id);
         self.link.program_roots.insert(root.clone(), id);
         let sites = Sites {
+            programs: program.programs.clone(),
             control_names: program.control_names,
             needs_pattern_checks: program.needs_pattern_checks,
             pattern_type_starts: program.pattern_type_starts.clone(),
