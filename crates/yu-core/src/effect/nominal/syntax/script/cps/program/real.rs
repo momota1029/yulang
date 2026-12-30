@@ -2,6 +2,7 @@
 //! results once, including joins and the results of inlined calls.
 //! An entry that needs more space keeps the general word interpreter.
 use super::*;
+pub(super) use crate::recursive::branch::primitive::FloatMethod;
 pub(super) mod inputs;
 mod lower;
 pub(super) use lower::{loops, specialize, traversal};
@@ -33,6 +34,7 @@ pub(super) enum Op {
     Not(u8, u8),
     Cast(u8, u8, Base),
     DivideInt(u8, IntegerDivision, u8, u8),
+    Math(u8, FloatMethod, u8, u8),
     Stop,
 }
 
@@ -101,6 +103,7 @@ impl Plan {
                 | Op::Not(..)
                 | Op::Cast(..)
                 | Op::DivideInt(..)
+                | Op::Math(..)
                 | Op::Stop => {
                     unreachable!("mixed plan in binary64 evaluation")
                 }

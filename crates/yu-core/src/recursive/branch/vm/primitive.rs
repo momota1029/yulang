@@ -23,6 +23,7 @@ pub(crate) struct TextState {
 
 #[cfg(feature = "syntax")]
 mod float;
+pub(crate) use float::Method as FloatMethod;
 #[cfg(feature = "syntax")]
 mod regular;
 mod scalar;

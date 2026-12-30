@@ -105,25 +105,18 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let Some((source, length)) = Source::from(&sequence) else {
             return Ok(());
         };
-        // A closed real map can keep succeeding in the scalar plan
-        // without ever warming the mixed callback cache below. Try
-        // its guarded traversal once, using the same checked body.
-        if MAP
-            && (256..=lanes::MAX_CELLS).contains(&length)
-            && matches!(source.word(0), Some(Word::Float(_)))
-            && real::Plan::get(self.p, f).is_some_and(|plan| !plan.tuple)
-            && let Some(result) = self.with_columns(id, up, &source, length, &[], None)
-        {
-            self.regs[dst] = result;
-            self.pc = exit;
-            return Ok(());
-        }
-        // A numeric caller can pass a captured column to a strict
-        // helper. Scalar specialization alone cannot bind that input.
-        if (256..=lanes::MAX_CELLS).contains(&length)
-            && up
-                .iter()
-                .any(|v| matches!(v, V::List(..) | V::Record(..) | V::Struct(..)))
+        // A closed real map can stay in its scalar plan indefinitely.
+        // A scalar helper cannot bind columns from captured products.
+        // Try these traversals first, once, with the complete input.
+        let long = (256..=lanes::MAX_CELLS).contains(&length);
+        let tried_columns = long
+            && ((MAP
+                && matches!(source.word(0), Some(Word::Float(_)))
+                && real::Plan::get(self.p, f).is_some_and(|plan| !plan.tuple))
+                || up
+                    .iter()
+                    .any(|v| matches!(v, V::List(..) | V::Record(..) | V::Struct(..))));
+        if tried_columns
             && let Some(result) = self.with_columns(
                 id,
                 up,
@@ -209,6 +202,26 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     done = length;
                 }
             }
+        }
+        drop(body);
+        // An ordinary numeric caller can fail on a strict helper whose
+        // primitive is only supported in a traversal. Nothing has been
+        // committed if the first step failed. Never restart a prefix.
+        if done == 0
+            && long
+            && !tried_columns
+            && let Some(result) = self.with_columns(
+                id,
+                up,
+                &source,
+                length,
+                (!MAP).then_some(value).as_slice(),
+                None,
+            )
+        {
+            self.regs[dst] = result;
+            self.pc = exit;
+            return Ok(());
         }
         if TRACE {
             if MAP {

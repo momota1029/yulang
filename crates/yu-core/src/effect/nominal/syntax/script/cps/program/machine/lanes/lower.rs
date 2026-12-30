@@ -225,6 +225,11 @@ impl Builder {
                     continue;
                 }
                 Op::Binary(d, op, x, y) => (d, self.binary(op, self.get(x)?, self.get(y)?)?),
+                Op::Math(d, method, x, y) => {
+                    let a = self.real(self.get(x)?)?;
+                    let b = if x == y { a } else { self.real(self.get(y)?)? };
+                    (d, self.push(Kind::Real, Expr::Math(method, a, b))?)
+                }
                 Op::DivideInt(d, op, x, y) => {
                     let (x, y) = (self.get(x)?, self.get(y)?);
                     if self.kind(x) != Kind::Int || self.kind(y) != Kind::Int {

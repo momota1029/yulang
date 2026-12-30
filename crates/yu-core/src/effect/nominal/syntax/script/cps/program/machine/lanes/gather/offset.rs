@@ -219,7 +219,9 @@ pub(super) fn unused(plan: &Plan, mut checked: u64) -> u64 {
                 skip |= 1 << d;
                 checked |= (1 << x) | (1 << y);
             }
-            Op::Binary(_, _, x, y) | Op::DivideInt(_, _, x, y) => used |= (1 << x) | (1 << y),
+            Op::Binary(_, _, x, y) | Op::DivideInt(_, _, x, y) | Op::Math(_, _, x, y) => {
+                used |= (1 << x) | (1 << y)
+            }
             Op::Copy(_, x) | Op::Cast(_, x, _) | Op::Not(_, x) | Op::Unless(x, _) => used |= 1 << x,
             Op::Jump(_)
             | Op::Call(_)

@@ -30,7 +30,7 @@ pub(in super::super::super) fn bind<'a, const TRACE: bool>(
     select: bool,
 ) -> Option<Bound<'a>> {
     let f = p.functions.get(id as usize)?;
-    if !strict(f, id) || seeds >= SLOTS {
+    if !strict(p, f, id) || seeds >= SLOTS {
         return None;
     }
     // A selected prefix is opaque. Its incoming representation and
@@ -96,12 +96,18 @@ pub(in super::super::super) fn bind<'a, const TRACE: bool>(
     })
 }
 
-fn strict(f: &Function, id: u32) -> bool {
-    f.strict == Some(id) && f.records == 0
+fn strict(p: &Program, f: &Function, id: u32) -> bool {
+    // Primitive selection can replace a forwarding call in place.
+    // The entry still names the old strict target. Lower the actual
+    // instructions and keep all parameter and operand checks.
+    f.records == 0
+        && f.strict.is_some_and(|entry| {
+            entry == id || matches!(p.code.get(f.pc), Some(Instr::Primitive(..)))
+        })
 }
 
-fn scalar_parameters(f: &Function, id: u32) -> bool {
-    strict(f, id) && f.lists.is_empty()
+fn scalar_parameters(p: &Program, f: &Function, id: u32) -> bool {
+    strict(p, f, id) && f.lists.is_empty()
 }
 
 impl Builder<'_> {
@@ -177,7 +183,7 @@ impl Builder<'_> {
         let context = self.traversal.as_mut()?;
         let f = self.p.functions.get(id as usize)?;
         if context.second.take()? != id
-            || !scalar_parameters(f, id)
+            || !scalar_parameters(self.p, f, id)
             || f.arity != 1
             || f.next.is_some()
         {
@@ -192,7 +198,7 @@ impl Builder<'_> {
         let f = &self.p.functions[id as usize];
         // The full body must lower within the shared instruction
         // budget. A partial stage can only return a private closure.
-        f.numeric || (self.traversal.is_some() && scalar_parameters(f, id))
+        f.numeric || (self.traversal.is_some() && scalar_parameters(self.p, f, id))
     }
 
     pub(super) fn column(&mut self, source: Src, index: Src, field: Option<u32>) -> Option<Name> {

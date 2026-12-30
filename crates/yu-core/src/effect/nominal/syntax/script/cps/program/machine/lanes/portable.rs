@@ -308,6 +308,13 @@ fn compute(
             dest.copy_from_slice(values.get(i..i + len)?);
         }
         Expr::Row => grid.fill(i, dest, true),
+        Expr::Math(method, x, y) => {
+            let call = method.function();
+            let (a, b) = (&before[x as usize], &before[y as usize]);
+            for (j, v) in dest.iter_mut().enumerate() {
+                *v = math(call, a[j], b[j]);
+            }
+        }
         Expr::DivideInt(op, x, y) => {
             let (a, b) = (&before[x as usize], &before[y as usize]);
             for (j, v) in dest.iter_mut().enumerate() {
@@ -406,12 +413,18 @@ fn select(
     Some(acc)
 }
 
+#[inline]
+fn math(call: extern "C" fn(f64, f64) -> f64, x: i64, y: i64) -> i64 {
+    call(f64::from_bits(x as u64), f64::from_bits(y as u64)).to_bits() as i64
+}
+
 impl Expr {
     #[inline]
     fn step(self, code: &Kernel, scalars: &[i64; 256]) -> Option<i64> {
         let get = |i: Slot| scalars[i as usize];
         match self {
             Self::Binary(op, x, y) => apply(code.nodes[x as usize].kind, op, get(x), get(y)),
+            Self::Math(method, x, y) => Some(math(method.function(), get(x), get(y))),
             Self::DivideInt(op, x, y) => op.checked(get(x), get(y)),
             Self::Choose(c, x, y) => Some(if get(c) != 0 { get(x) } else { get(y) }),
             Self::Float(c) => convert(get(c)),

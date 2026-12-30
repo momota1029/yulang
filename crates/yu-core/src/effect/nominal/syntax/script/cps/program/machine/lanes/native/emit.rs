@@ -123,6 +123,18 @@ impl Phase {
                         integer(f, fail, op, val(x)?, val(y)?)?
                     }
                 }
+                Expr::Math(method, x, y) => {
+                    // A fixed address in this executable, never derived from
+                    // the program's arguments. All native entry points use
+                    // the platform calling convention on a 64-bit host.
+                    let mut sig = cranelift_codegen::ir::Signature::new(f.func.signature.call_conv);
+                    sig.params.extend([F64; 2].map(AbiParam::new));
+                    sig.returns.push(AbiParam::new(F64));
+                    let sig = f.import_signature(sig);
+                    let callee = f.ins().iconst(I64, method.function() as usize as i64);
+                    let call = f.ins().call_indirect(sig, callee, &[val(x)?, val(y)?]);
+                    f.inst_results(call)[0]
+                }
                 Expr::DivideInt(op, x, y) => divide(f, fail, op, val(x)?, val(y)?),
                 // On x86-64, Cranelift lowers scalar float selects to
                 // a branch. Select the bits with an integer conditional
