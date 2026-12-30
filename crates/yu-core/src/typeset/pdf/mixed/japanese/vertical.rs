@@ -117,6 +117,16 @@ impl PageStyle {
             }
     }
 
+    // \@maketitle measures each em between its groups in normalsize.
+    // CM and LM's 12pt TFM has a narrower quad than the OpenType face.
+    fn title_quad(&self) -> f32 {
+        if self.xe == 12 && self.article_font.is_some() {
+            self.em * 0.9791565
+        } else {
+            self.em
+        }
+    }
+
     // Above and below a short display the article class uses two
     // different glue registers. The normal pair is symmetric. Values
     // from size10/11/12.clo are in TeX points, not fractions of an em.
@@ -426,7 +436,9 @@ impl PageStyle {
             Body if self.xe == 0 && p.composition.runin && r.glyphs.start == 0 => {
                 self.top_skip + self.cv * 0.5 + p.composition.parskip + self.runin_parskip(p)
             }
-            Title if self.xe > 0 => self.top_skip + 2. * em + self.article_pitch(Title),
+            Title if self.xe > 0 => {
+                self.top_skip + 2. * self.title_quad() + self.article_pitch(Title)
+            }
             Title if self.columns => 4.5 * em,
             Title => self.top_skip + 4.5 * em,
             // In the double-column float no initial topskip precedes
@@ -642,7 +654,14 @@ impl PageStyle {
                 r.locked =
                     !(role == Rule && prev.table.as_ref().is_some_and(|t| t.parallel.is_some()));
             }
-            let extent = prev.down + r.up;
+            // In article.cls the author is a top-aligned tabular. Its
+            // final strut still contributes depth when the date is empty.
+            let depth = if self.xe > 0 && !self.cover && before == Author && role != Author {
+                prev.down.max(mp(0.30 * self.article_pitch(Author)))
+            } else {
+                prev.down
+            };
+            let extent = depth + r.up;
             let line_skip = self.line_skip();
             let clearance = extent + mp(line_skip);
             let pitch = if r.table.as_ref().is_some_and(|t| t.parallel.is_some())
@@ -999,9 +1018,7 @@ impl PageStyle {
                     let ex = self.article_ex();
                     let par = parskip;
                     let front = matches!(before, Title | Subtitle | Author | Date);
-                    // XeLaTeX reads the OpenType em from fontspec. The
-                    // 12pt Latin Modern Roman face also has a 12pt quad.
-                    let quad = em;
+                    let quad = self.title_quad();
                     // The center around the title contributes a normal
                     // \topsep + \partopsep. An empty author tabular still
                     // has a baseline. A missing date contributes no line.
@@ -1016,20 +1033,31 @@ impl PageStyle {
                     } else {
                         0.
                     };
-                    if front && matches!(role, SummaryTitle | Body) {
+                    // The quotation uses the small list parameters. At the
+                    // two adjacent lists \addvspace keeps the larger skip,
+                    // with the new \parskip already included in the second.
+                    let quotation = PT
+                        * match self.xe {
+                            11 => 9.,
+                            12 => 12.,
+                            _ => 6.,
+                        };
+                    if front && role == SummaryTitle {
+                        v = author + center + (1.5 * quad).max(center + par);
+                    } else if front && role == Body {
                         v = author + center + 1.5 * quad + par;
                     } else if before == SummaryTitle && role == Summary {
                         // \vspace{-.5em} is measured in the bold face of
                         // the abstract label, before the quotation starts.
-                        let bold_quad = if self.xe == 10 { 1.18333 } else { 1.15 };
-                        v = center - 0.5 * em * self.article_size(9) * bold_quad;
+                        let bold_quad = match (self.article_font, self.xe) {
+                            (None, _) => 1.,
+                            (_, 10) => 1.18333,
+                            _ => 1.15,
+                        };
+                        v = center.max(quotation + par)
+                            - 0.5 * em * self.article_size(9) * bold_quad;
                     } else if before == Summary && role == Body {
-                        v = PT
-                            * match self.xe {
-                                11 => 9.,
-                                12 => 12.,
-                                _ => 6.,
-                            };
+                        v = quotation + par;
                     }
                     if role == Author && matches!(before, Title | Subtitle) {
                         v = 1.5 * quad + par;
@@ -1038,18 +1066,15 @@ impl PageStyle {
                         if matches!(before, Title | Subtitle) {
                             // An empty author still has a tabular baseline.
                             v = author + quad + par;
-                            step = mp(self.cv);
+                            step = mp(self.leading);
                         } else if before == Author {
                             // \@date is large but the paragraph closes in
                             // normalsize. Use lineskip only for tall lines.
-                            let ascent = if p.text.is_ascii() { 0.688873 } else { 0.833 };
-                            let extent = 0.30 * self.article_pitch(Author)
-                                + ascent * em * self.article_size(12);
-                            step = mp(if extent > self.cv {
-                                extent + PT
+                            step = if extent > mp(self.leading) {
+                                extent + mp(PT)
                             } else {
-                                self.cv
-                            });
+                                mp(self.leading)
+                            };
                             v = quad + par;
                         }
                     }

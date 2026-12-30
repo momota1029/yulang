@@ -369,7 +369,7 @@ fn choose(
     optics: &optical::Optics,
     first: u32,
     width: u32,
-    correction: f64,
+    correction: [f64; 2],
     p: &Paragraph,
     pass: Pass,
     settings: LineSettings,
@@ -420,7 +420,7 @@ fn choose(
             .and_then(|paths| paths.divided_parents(i, settings.adjacent, division_limit));
         let a = points[i].end;
         let room = f64::from(if i == 0 { first } else { width });
-        let available = (room + correction).max(1.);
+        let available = (room + correction[usize::from(i != 0)]).max(1.);
         let left = metrics.get(a)?;
         let start = left.sum - left.after;
         for j in i + 1..=n {
@@ -653,6 +653,7 @@ pub(in super::super) fn layout(
     pieces: &[Piece],
     first: u32,
     width: u32,
+    correction: [f64; 2],
     caption_margin: u32,
     scale: f32,
     emergency_stretch: f32,
@@ -1201,7 +1202,21 @@ pub(in super::super) fn layout(
                 }
                 glue
             } else {
-                right.before(left, zw, quad)
+                let mut glue = right.before(left, zw, quad);
+                if p.composition.enabled && !p.composition.xe && glue.stretch > 0. {
+                    // pTeX scans the coefficients of \kanjiskip and
+                    // \xkanjiskip to 16 fractional bits before scaling
+                    // by zw or em. The JFM bearings themselves are fixed.
+                    let fraction = |n: f64| (65536. * n).round() / 65536.;
+                    if left.japanese() && right.japanese() {
+                        glue.stretch = zw * fraction(0.1);
+                        glue.shrink = zw * fraction(0.01);
+                    } else {
+                        glue.stretch = quad * fraction(0.15);
+                        glue.shrink = quad * fraction(0.06);
+                    }
+                }
+                glue
             }
         };
         // The leading theorem and its list label form one natural-width
@@ -1387,9 +1402,6 @@ pub(in super::super) fn layout(
     if article {
         identifiers::extend(p, g, &mut points, &mut metrics, scale, &em);
     }
-    // Both margins and the sheet's outer width were rounded down for
-    // the integral placement grid. Use the original measure for breaks.
-    let correction = p.slide_width_correction(width, scale);
     // The byline begins with centring glue. The abstract's label is
     // boxed. Neither exposes a character at the first left margin.
     let inset = first < width
@@ -1574,6 +1586,7 @@ pub(in super::super) fn layout(
         let part = &points[next];
         let start = points[i].byte;
         let room = if i == 0 { first } else { width };
+        let correction = correction[usize::from(i != 0)];
         let (ratio, columns, expansion) = if let Some(line) = optics.line(points[i].end, part) {
             let a = points[i].end;
             let mut total = metrics[part.visible - 1].sum - (metrics[a].sum - metrics[a].after);

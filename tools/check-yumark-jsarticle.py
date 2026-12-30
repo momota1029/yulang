@@ -227,6 +227,19 @@ def check_local_height(root, tool):
         raise ValueError((counts, tex, yu))
 
 
+def check_fractional_measure(root, tool):
+    # Both widths map to the same integer grid in the shaper. TeX fits
+    # the 26th character only in the wider column.
+    text = "和文の段落を組み立てるときには版面の横幅に合わせて文字の間隔を調整する。"
+    for width, count in (("84.188", 25), ("84.1885", 26)):
+        tex = TEX.replace("right=102mm", f"width={width}mm").replace("@", "0")
+        yu = YU.replace("width=83", f"width={width}").replace("@", "0")
+        lines, _, _ = typeset(root, tool, yu.replace("BODY", "\\noindent()\n\n" + text),
+                              tex.replace("BODY", r"\noindent " + text))
+        if lines[0][2] != text[:count]:
+            raise ValueError((width, lines[0]))
+
+
 def check_inline_math_widths(root, tool):
     # Rounding each math atom to thousandths of an em before
     # measuring the line moves one character off the second line of this example.
@@ -1067,6 +1080,72 @@ def check_article_sizes(root, tool):
             actual = pitches(name)
             if any(abs(x - y) > .02 for x, y in zip(actual, expected)):
                 raise ValueError((size, spread, name, expected, actual))
+
+
+def check_article_front(root, tool):
+    # A date closes at normalsize even though its glyphs are large.
+    # With no date the author's tabular strut can touch the abstract.
+    for size, par, spread, date, jp in (
+            (10, 3.5, 1.22, "2026年10月19日", True),
+            (11, 8, 1, "", True),
+            (12, 3.5, 1.22, "April 20", False)):
+        engine = "xelatex" if jp else "pdflatex"
+        if not shutil.which(engine):
+            continue
+        if jp and (not shutil.which("kpsewhich") or subprocess.run(
+                ["kpsewhich", "xeCJK.sty"], stdout=subprocess.DEVNULL).returncode):
+            continue
+        name = "概要" if jp else "Abstract"
+        fonts = (r"\usepackage{xeCJK}" "\n"
+                 r"\setCJKmainfont[BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiMincho-Regular.otf}"
+                 if jp else "")
+        tex = rf"""\documentclass[{size}pt,a4paper]{{article}}
+\usepackage[margin=23mm]{{geometry}}
+{fonts}
+\renewcommand{{\abstractname}}{{{name}}}
+\setlength{{\parskip}}{{{par}pt}}
+\linespread{{{spread}}}
+\title{{Simple title}}
+\author{{A. Author}}
+\date{{{date}}}
+\begin{{document}}
+\maketitle
+\begin{{abstract}}First line.\end{{abstract}}
+Body.
+\end{{document}}
+"""
+        writer = "xearticle" if jp else "article"
+        when = r"\date: " + date if date else ""
+        yu = YU.split("jsarticle(")[0] + rf"""{writer}(size={size}, stock="a4", margin=23, parskip={par}, stretch={spread}, english=true, manuscript::get())
+...
+
+\title: Simple title
+
+\author: A. Author
+
+{when}
+
+\abstract(name="{name}"):
+    First line.
+
+Body.
+"""
+        (root / "article.yu").write_text(yu, encoding="utf8")
+        (root / "original.tex").write_text(tex, encoding="utf8")
+        run(root, tool, "article.yu", "-o", "native.pdf")
+        run(root, tool, "article.yu", "-o", "export.tex")
+        for stem in ("original", "export"):
+            run(root, engine, "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", stem + ".tex")
+
+        def baselines(filename):
+            return [(y, s) for _, y, s in rows(root, filename) if y < 500]
+
+        expected = baselines("original.pdf")
+        for filename in ("native.pdf", "export.pdf"):
+            actual = baselines(filename)
+            if (len(expected) != 5 + bool(date) or len(actual) != len(expected)
+                    or any(t != s or abs(x - y) > .02 for (x, t), (y, s) in zip(expected, actual))):
+                raise ValueError((size, filename, expected, actual))
 
 
 def check_contents_name(root, tool):
@@ -2570,6 +2649,8 @@ def main():
             check_heading_list(Path(folder), str(Path(tool).resolve()), upright)
     with TemporaryDirectory() as folder:
         check_inline_math_widths(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_fractional_measure(Path(folder), str(Path(tool).resolve()))
     for height, first in [(54, 7), (59, 8), (62, 8)]:
         with TemporaryDirectory() as folder:
             check_display_page(Path(folder), str(Path(tool).resolve()), height, first)
@@ -2637,6 +2718,8 @@ def main():
         check_contents_name(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_sizes(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_article_front(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_statement_hyphens(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
