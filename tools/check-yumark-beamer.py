@@ -15,14 +15,14 @@ from yumark_beamer import migrate, split_point
 def check_wrapper_boundary():
     # Blank lines after a displayed formula must not carry a finished
     # size change over to the continuation, or add a second closing brace.
-    first = b"\\tex_fit(9){\n\n$$ x $$\n\n\n}"
-    second = b"\\tex_fit(8){\n\nAfter.\n}"
+    first = b"\\fit(9){\n\n$$ x $$\n\n\n}"
+    second = b"\\fit(8){\n\nAfter.\n}"
     body = first + b"\n\n" + second
     pos, insertion = split_point(body, 0, len(body), [])
     assert pos == len(first) and insertion == "\n\n}\n\n\\slide[続き]{\n\n".encode()
-    inside = b"\\tex_fit(9){\n\nBefore\n\nAfter\n}"
+    inside = b"\\fit(9){\n\nBefore\n\nAfter\n}"
     _, insertion = split_point(inside, 0, len(inside), [])
-    assert insertion.startswith(b"\n}\n\n}") and insertion.endswith(b"\\tex_fit(9){\n\n")
+    assert insertion.startswith(b"\n}\n\n}") and insertion.endswith(b"\\fit(9){\n\n")
 
 
 
@@ -52,6 +52,10 @@ A short conclusion.
     assert len(frames) == 3
     assert ["frame split (height)" in r.get("review", []) for r in frames] == [False, True, False]
     assert data[frames[1]["yu_start"]:frames[1]["yu_end"]].count(b"\\slide[") == 2
+    # The paragraph after the split still has the frame's scriptsize.
+    halves = data[frames[1]["yu_start"]:frames[1]["yu_end"]].split("\\slide[続き]{".encode())
+    assert len(halves) == 2
+    assert all(half.count(b"\\fit(8){") >= 1 for half in halves)
     assert len(m["math"]["formulas"]) == 37
     for f in m["math"]["formulas"]:
         assert data[f["yu_start"]:f["yu_end"]] == b"$ x $"
@@ -96,7 +100,8 @@ After $y$.
     assert wide["reason"] == "formula exceeds Beamer width"
     assert tex.encode()[wide["start"]:wide["end"]] == formula.encode()
     data = output.read_bytes()
-    assert data[wide["yu_start"]:wide["yu_end"]].startswith(b'\\tex_literal("')
+    assert data[wide["yu_start"]:wide["yu_end"]].startswith(b'\\literal("')
+    assert b"\\tex_literal(" not in data
     assert data.count(b"\\slide[") == 1
     for row, body in [(before, b"$ x $"), (after, b"$ y $")]:
         assert "reason" not in row
