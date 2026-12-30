@@ -21,7 +21,10 @@ mod cases;
 use cases::Alternative;
 mod code;
 mod memory;
+mod projections;
+mod reader;
 use memory::Slot;
+pub(super) use projections::Trace;
 
 const INT: i64 = 1;
 const BIT: i64 = 2;
@@ -142,10 +145,14 @@ pub(super) fn attempt(
     p: &Program,
     remaining: usize,
     inputs: &Inputs<'_>,
+    tree: usize,
+    projections: &Projections,
     report: &mut WalkNative,
 ) -> Option<Completed> {
     let k = kernel(plan, inputs.fixed.len(), report)?;
-    let Some(done) = k.run(plan, p, remaining, inputs) else {
+    let mut cache = projections.0.try_borrow_mut().ok()?;
+    let trace = Trace::select(&mut cache, plan, *inputs.initial.get(tree)?);
+    let Some(done) = k.run(plan, p, remaining, inputs, tree, trace, report) else {
         report.misses += 1;
         return None;
     };

@@ -1,6 +1,7 @@
 //! Force compilation after one successful, cold traversal. Counter
 //! checks distinguish native execution from a correct portable retry.
 use super::*;
+mod projections;
 
 fn compiled(src: &str) -> WalkNative {
     let p = Prelude::standard()

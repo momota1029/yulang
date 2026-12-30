@@ -28,17 +28,8 @@ impl Graph {
             Step::Case(x, ..) | Step::Item(x, ..) | Step::Unpack(x, ..) | Step::Length(x, _) => {
                 let data = self.read(f, x)?;
                 self.require(f, data, DATA);
-                let frame = f.use_var(self.frame);
-                let site = f.ins().iconst(I64, pc as i64);
-                let addr = f
-                    .ins()
-                    .iconst(I64, memory::project as *const () as usize as i64);
-                let call =
-                    f.ins()
-                        .call_indirect(self.project, addr, &[self.view, frame, site, data.bits]);
-                let status = f.inst_results(call)[0];
-                let bad = f.ins().icmp_imm_s(IntCC::Equal, status, 0);
-                emit::reject(f, self.fail, bad);
+                let row = self.project(f, pc, data.bits)?;
+                let status = row.status;
                 if let Step::Case(..) = op {
                     // Count only the tested alternatives and any unpack
                     // actually performed on the selected branch.
@@ -48,14 +39,23 @@ impl Graph {
                         let next = f.create_block();
                         f.ins().brif(matched, hit, &[], next, &[]);
                         f.switch_to_block(hit);
+                        self.restore(f, row, arm.payload, arm.unpack)?;
                         self.charge(f, i + usize::from(arm.unpack.is_some()));
                         f.ins().jump(self.branch(arm.next)?, &[]);
                         f.switch_to_block(next);
                     }
+                    self.restore(f, row, None, None)?;
                     let miss = arms.last()?.miss;
                     self.charge(f, arms.len() - 1);
                     f.ins().jump(self.branch(miss)?, &[]);
                     return Some(());
+                }
+                match op {
+                    Step::Unpack(_, dst, n) => self.restore(f, row, None, Some((dst, n)))?,
+                    Step::Item(_, _, dst) | Step::Length(_, dst) => {
+                        self.restore(f, row, Some(dst), None)?
+                    }
+                    _ => return None,
                 }
             }
             Step::Unless(x, miss) => {

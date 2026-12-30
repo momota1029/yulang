@@ -105,6 +105,8 @@ impl Graph {
             },
         );
         f.ins().store(MemFlagsData::new(), steps, self.out, 32);
+        let reads = f.use_var(self.reads);
+        f.ins().store(MemFlagsData::new(), reads, self.out, 40);
         let result = f.ins().iconst(I64, status);
         f.ins().return_(&[result]);
     }

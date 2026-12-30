@@ -7,6 +7,7 @@ use cranelift_jit::JITModule;
 use cranelift_module::{FuncId, Linkage, Module};
 
 mod control;
+mod projections;
 mod step;
 
 pub(super) fn compile(
@@ -25,7 +26,7 @@ pub(super) fn compile(
     }
     let mut ctx = module.make_context();
     let sig = &mut ctx.func.signature;
-    sig.params.extend([AbiParam::new(I64); 6]);
+    sig.params.extend([AbiParam::new(I64); 8]);
     sig.returns.push(AbiParam::new(I64));
     let id = module
         .declare_function("yu_walk", Linkage::Local, sig)
@@ -34,7 +35,7 @@ pub(super) fn compile(
     let mut local = FunctionBuilderContext::new();
     let mut f = FunctionBuilder::new(&mut ctx.func, &mut local);
     let mut projection = Signature::new(f.func.signature.call_conv);
-    projection.params.extend([AbiParam::new(I64); 4]);
+    projection.params.extend([AbiParam::new(I64); 3]);
     projection.returns.push(AbiParam::new(I64));
     let project = f.import_signature(projection);
     let entry = f.create_block();
@@ -44,7 +45,7 @@ pub(super) fn compile(
     f.append_block_param(pop, I64);
     f.append_block_params_for_function_params(entry);
     f.switch_to_block(entry);
-    let &[view, stack, limit, env, links, out] = f.block_params(entry) else {
+    let &[view, stack, limit, env, links, out, cursor, stop] = f.block_params(entry) else {
         return None;
     };
     let depth = load(&mut f, out, 0);
@@ -60,6 +61,10 @@ pub(super) fn compile(
         links,
         out,
         project,
+        cursor: variable(&mut f, cursor),
+        stop,
+        reads: variable(&mut f, zero),
+        retry: f.create_block(),
         fail,
         pop,
         frame: variable(&mut f, stack),
@@ -85,6 +90,9 @@ pub(super) fn compile(
     if g.returns {
         g.pop(&mut f)?;
     }
+    f.switch_to_block(g.retry);
+    let retry = f.ins().iconst(I64, 4);
+    f.ins().return_(&[retry]);
     f.switch_to_block(fail);
     f.ins().return_(&[zero]);
     f.seal_all_blocks();
@@ -105,6 +113,10 @@ struct Graph {
     links: Reg,
     out: Reg,
     project: SigRef,
+    cursor: Variable,
+    stop: Reg,
+    retry: Block,
+    reads: Variable,
     fail: Block,
     pop: Block,
     frame: Variable,

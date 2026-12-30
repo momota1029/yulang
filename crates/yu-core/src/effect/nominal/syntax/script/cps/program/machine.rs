@@ -107,6 +107,8 @@ struct Machine<'a, const TRACE: bool> {
     words: Vec<direct::Word>,
     numeric_stack: numeric::Stack,
     lanes: Option<Box<lanes::Engine>>,
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    projections: walk::Projections,
     text_state: primitive::TextState,
     base: usize,
     calls: Vec<Return>,
@@ -158,6 +160,8 @@ fn execute_with<'a, const TRACE: bool>(
         words: Vec::new(),
         numeric_stack: numeric::Stack::default(),
         lanes: None,
+        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+        projections: Default::default(),
         text_state: primitive::TextState::default(),
         base: 0,
         calls: Vec::new(),
