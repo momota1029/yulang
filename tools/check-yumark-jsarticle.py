@@ -747,13 +747,13 @@ def check_item_positions(root):
 
 
 
-def check_mathoff(root, tool):
+def check_mathoff(root, tool, space=""):
     # pTeX offers both a widow penalty and an unpenalized breakpoint
     # at mathoff. Keeping the last character on the first line is
     # possible with shrink, but more expensive than breaking here.
     start = "この条件を満たす任意の二つの実数について和"
-    tex = TEX.replace("@", "0").replace("BODY", start + "$x+y$が")
-    yu = YU.replace("@", "0").replace("BODY", start + "$ x+y $が")
+    tex = TEX.replace("@", "0").replace("BODY", start + "$x+y$" + space + "が")
+    yu = YU.replace("@", "0").replace("BODY", start + "$ x+y $" + space + "が")
     a, _, _ = typeset(root, tool, yu, tex)
     if len(a) != 2 or a[-1][2] != "が":
         raise ValueError(a)
@@ -1623,6 +1623,248 @@ More.
                 raise ValueError((option, f, pages))
 
 
+def check_column_style(root, tool):
+    # The default is attached to column 2 across rows. A local ink only
+    # interrupts it; \multicolumn supplies its own independent template.
+    tex = TEX.replace("@", "0").replace(r"\begin{document}", "\\usepackage{array,xcolor}\n\\begin{document}\n\\pagestyle{empty}")
+    tex = tex.replace("BODY", r"""本文。
+
+\begin{center}
+\begin{tabular}{p{70pt}>{\raggedright\arraybackslash\leavevmode\color[RGB]{20,90,200}\small}p{85pt}}
+A & B\textcolor[RGB]{200,40,40}{C}D \\
+\multicolumn{2}{l}{E} \\
+F & G \\
+\end{tabular}
+\end{center}
+
+終わり。""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", r"""本文。
+
+\table[70pt,l:85pt]:
+    \column_style(2, size=9, color="#145AC8")
+
+    \row[A & B\textcolor(200,40,40)[C]D]
+
+    \cells:
+        \multicolumn(2, "left")
+
+        E
+
+    \row[F & G]
+
+終わり。""")
+    a, _, result = typeset(root, tool, yu, tex)
+    directive = r">{\raggedright\arraybackslash\leavevmode\color[RGB]{20,90,200}\small}p"
+    if result.count(directive) != 1:
+        raise ValueError(result[-900:])
+    check_export_rows(root, a)
+
+    def samples(pdf):
+        data = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return {ch.get("c"): (float(font.get("size")), ch.get("color"))
+                for font in ET.fromstring(data).iter("font") for ch in font.iter("char")
+                if ch.get("c") in "ABCDEFG"}
+    expected = samples("original.pdf")
+    if len(expected) != 7 or expected["A"][0] <= expected["B"][0] or expected["B"][1] == expected["C"][1]:
+        raise ValueError(expected)
+    for pdf in ("native.pdf", "export.pdf"):
+        actual = samples(pdf)
+        for key, (size, color) in expected.items():
+            got, ink = actual[key]
+            if abs(size - got) > .04 or ink != color:
+                raise ValueError((pdf, key, expected, actual))
+
+
+def check_compact_parskip(root, tool):
+    if not shutil.which("pdflatex"):
+        return
+    # enumitem's nosep replaces the surrounding paragraph skip between
+    # entries. Both ends of the list still see the document's parskip.
+    src = YU.split("jsarticle(")[0] + r"""
+xearticle(size=10, stock="a4", margin=23, parskip=3.5, stretch=1.22, english=true, manuscript::get())
+...
+
+Before.
+
+\enumerate(compact=true, around=0.4):
+    1. First.
+
+    2. Second.
+
+    3. Third.
+
+After.
+
+Last.
+"""
+    (root / "article.yu").write_text(src, encoding="utf8")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+    run(root, tool, "article.yu", "-o", "export.tex")
+    run(root, "pdflatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+    def markers(pdf):
+        return [y for page, y, text in rows(root, pdf)
+                if any(w in text for w in ("Before", "First", "Second", "Third", "After", "Last"))]
+    n, t = markers("native.pdf"), markers("export.pdf")
+    if len(n) != 6 or len(t) != 6 or any(abs(a - b) > .03 for a, b in zip(n, t)):
+        raise ValueError((n, t))
+
+
+def check_manual_line_gap(root, tool):
+    # jsclasses magnifies explicit dimensions even inside a minipage.
+    # Compare the actual baselines on both sides of an ordinary break.
+    tex = TEX.replace("@", "0").replace("10pt", "11pt").replace("BODY",
+        r"""Alpha\\[4pt]Beta\\Gamma\\[-2pt]Delta
+
+Epsilon.""")
+    yu = YU.replace("@", "0").replace("margin=25,", "size=11, margin=27.375,").replace("BODY",
+        r"""Alpha\linebreak(4.0)Beta\newline()Gamma\linebreak(-2.0)Delta
+
+Epsilon.""")
+    a, _, result = typeset(root, tool, yu, tex)
+    if len(a) != 5 or r"\\[4pt]" not in result or r"\\[-2pt]" not in result:
+        raise ValueError((a, result[-500:]))
+    check_export_rows(root, a)
+
+
+def check_longtable_panels(root, tool):
+    # A declaration in vertical mode starts a p-column with a special.
+    # The next heading sees the depth outside the longtable alignment.
+    tex = TEX.replace("@", "0").replace(
+        r"\begin{document}", "\\usepackage{longtable,array,xcolor}\n\\begin{document}\n\\pagestyle{empty}")
+    tex = tex.replace("BODY", r"""\section*{One}
+\begin{longtable}{p{70pt}>{\raggedright\arraybackslash\leavevmode\color[RGB]{20,90,200}\small}p{85pt}}
+\color[RGB]{200,40,40}A & B \\
+\end{longtable}
+\section*{Two}
+\noindent\begin{minipage}[c]{0.4\linewidth}
+C\\[4pt]D\\E\\F
+\end{minipage}\hfill%
+\begin{minipage}[c]{0.5\linewidth}
+G
+\end{minipage}
+\begin{longtable}{p{70pt}p{85pt}}
+H & I \\
+\end{longtable}
+\section*{Three}
+End.""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", r"""\section_title[One]
+
+\table(centered=false, long="c")[70pt,l:85pt]:
+    \column_style(2, size=9, color="#145AC8")
+
+    \cells:
+        \cell()
+
+        \textcolor(200,40,40):
+            \in_text[A]
+
+        \cell()
+
+        B
+
+\section_title[Two]
+
+\noindent()
+
+\my left_pane:
+    C\linebreak(4.0)D\newline()E\newline()F
+
+\minipages(widths=(0.4, 0.5), align = "center", left_pane):
+    G
+
+\table(centered=false, long="c")[70pt,85pt]:
+    \row[H & I]
+
+\section_title[Three]
+
+End.""")
+    a, _, result = typeset(root, tool, yu, tex)
+    if result.count(r"\color[RGB]{200,40,40}") != 1 or r"\textcolor[RGB]{200,40,40}" in result:
+        raise ValueError(result[-1200:])
+    check_export_rows(root, a)
+
+
+def check_column_math(root, tool):
+    # The small design has 6pt subscripts. Scaling a 10pt box afterwards
+    # leaves the scripts and the width of every symbol too large or small.
+    # The final strut in a p-column also follows its last ideograph.
+    tex = TEX.replace("@", "0").replace(
+        r"\begin{document}", "\\usepackage{array}\n\\begin{document}\n\\pagestyle{empty}")
+    tex = tex.replace("BODY", r"""前。
+
+\begin{center}
+\begin{tabular}{p{70pt}>{\raggedright\arraybackslash\small}p{44pt}}
+$p_1$ & $p_2$\\
+\multicolumn{2}{l}{$p_3$}\\
+$p_4$ & $p_5$\\
+A & 以前の事実等．\\
+\end{tabular}
+\end{center}
+
+End $p_6$.""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", r"""前。
+
+\table[70pt,l:44pt]:
+    \column_style(2, size=9)
+
+    \row[$ p_1 $ & $ p_2 $]
+
+    \cells:
+        \multicolumn(2, "left")
+
+        \in_text[$ p_3 $]
+
+    \cells:
+        \cell()
+
+        \in_text[$ p_4 $]
+
+        \cell()
+
+        \in_text[$ p_5 $]
+
+    \row[A & 以前の事実等．]
+
+End $ p_6 $.""")
+    a, _, _ = typeset(root, tool, yu, tex)
+    check_export_rows(root, a)
+    for pdf in ("native.pdf", "original.pdf", "export.pdf"):
+        xml = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf))
+        digits = {ch.get("c"): float(font.get("size")) for font in xml.iter("font")
+                  for ch in font.iter("char") if ch.get("c") in "123456"}
+        if len(digits) != 6 or any(abs(v - (6 if k in "25" else 7) * 72 / 72.27) > .04
+                                   for k, v in digits.items()):
+            raise ValueError((pdf, digits))
+
+
+def check_section_sign(root, tool):
+    # The Latin sign and a literal Japanese section mark share Unicode
+    # but use different fonts, advances, and inter-script glue.
+    tex = TEX.replace("@", "0").replace(r"\begin{document}", r"\begin{document}\pagestyle{empty}")
+    tex = tex.replace("BODY", r"""\section*{\S4. Examples}
+See \S4 and \S{}a. Keep §6.""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", r"""\section_title[\section_sign;4. Examples]
+
+See \section_sign;4 and \section_sign;a. Keep §6.""")
+    a, _, result = typeset(root, tool, yu, tex)
+    if r"\section*{\S4. Examples}" not in result or r"See \S4 and \S{}a. Keep §6." not in result:
+        raise ValueError(result[-600:])
+    check_export_rows(root, a)
+
+    def positions(pdf):
+        data = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return [float(c.get("x")) for c in ET.fromstring(data).iter("char") if c.get("c") in "§46"]
+    wanted = positions("original.pdf")
+    for pdf in ("native.pdf", "export.pdf"):
+        got = positions(pdf)
+        if len(wanted) != 7 or len(got) != 7 or any(abs(x - y) > .08 for x, y in zip(wanted, got)):
+            raise ValueError((pdf, wanted, got))
+
+
 def check_colored_opening(root, tool):
     # Starting a paragraph with \textcolor forces horizontal mode before
     # jsclasses can remove the leading half-width on the opening bracket.
@@ -1998,6 +2240,18 @@ def main():
     with TemporaryDirectory() as folder:
         check_colored_opening(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
+        check_section_sign(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_column_math(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_longtable_panels(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_manual_line_gap(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_compact_parskip(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_column_style(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
         check_parskip_break(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_substack_pitch(Path(folder), str(Path(tool).resolve()))
@@ -2043,6 +2297,8 @@ def main():
         check_nocite(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_mathoff(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_mathoff(Path(folder), str(Path(tool).resolve()), " ")
     with TemporaryDirectory() as folder:
         check_item_terms(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

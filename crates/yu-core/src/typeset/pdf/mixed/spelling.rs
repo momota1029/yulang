@@ -56,6 +56,7 @@ impl Paragraph {
         self.glues = out.glues;
         self.inline_cuts = out.inline_cuts;
         self.line_gaps = out.line_gaps;
+        self.section_signs = out.section_signs;
         self.slots = out.slots;
         self.colors = out.colors;
         self.references = out.references;
@@ -111,6 +112,11 @@ impl Paragraph {
         for &(byte, gap) in &self.line_gaps {
             if bytes.start < byte && byte <= bytes.end {
                 out.line_gaps.push((base + (byte - bytes.start), gap));
+            }
+        }
+        for &byte in &self.section_signs {
+            if bytes.contains(&byte) {
+                out.section_signs.push(base + (byte - bytes.start));
             }
         }
         // A gap belongs to a pair of adjacent math boxes. Keep it only

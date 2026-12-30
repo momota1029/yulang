@@ -495,6 +495,10 @@ impl Paragraph {
 }
 
 impl BlockStyle {
+    pub(super) fn large_section(&self) -> bool {
+        self.role == Role::Section
+    }
+
     pub(super) fn plain_caption(&self) -> bool {
         self.role == Role::PlainCaption
     }
@@ -741,6 +745,7 @@ impl Layout {
                     | "node"
                     | "endgraph"
                     | "table"
+                    | "column-style"
                     | "row"
                     | "cell"
                     | "endtable"
@@ -1022,6 +1027,13 @@ impl Layout {
                     .map(|s| s.em / 10.);
                 self.table = Some(table::Builder::read(index, text, class_pt)?);
                 return Ok(());
+            }
+            "column-style" => {
+                return self
+                    .table
+                    .as_mut()
+                    .ok_or("column style requires a table")?
+                    .column_style(text);
             }
             "row" => {
                 if let Some(t) = self.table.as_mut() {
@@ -1467,12 +1479,18 @@ impl Layout {
                         p.block.align = Alignment::Left;
                     }
                     if let Some(cell) = style.cell {
-                        cell.apply(p, &mut style);
                         let normal = book.as_ref().map_or(10., |b| b.settings.size);
                         let ams = book
                             .as_ref()
                             .is_some_and(|b| b.style == super::book::PageStyle::AmsArticle);
                         let base = normal.round() as u8;
+                        cell.apply(p, &mut style, |size| {
+                            if ams {
+                                table::ams_dimensions(base, size).1
+                            } else {
+                                (f32::from(size) + 2.) * PT
+                            }
+                        });
                         let (em, pitch) = if ams {
                             table::ams_dimensions(base, style.size)
                         } else {
@@ -1795,7 +1813,7 @@ impl Layout {
                 p.block.align = Alignment::Left;
             }
             if let Some(c) = b.cell {
-                c.apply(p, &mut b);
+                c.apply(p, &mut b, |size| js.body_pitch(size));
             }
             if let Some(seq) = b.sequence {
                 let em = js.em
@@ -2401,7 +2419,10 @@ impl PageStyle {
                 let western = roman
                     && (c.is_ascii_graphic()
                         || matches!(c, ' ' | '\u{a0}')
-                        || (self.xe > 0 || p.composition.lua_skip.is_some()) && c == '§'
+                        || c == '§'
+                            && (self.xe > 0
+                                || p.composition.lua_skip.is_some()
+                                || p.section_signs.binary_search(&byte).is_ok())
                         || mono.is_none() && super::latin::western_mark(&p.text, byte, c)
                         || super::spacing::western(c))
                     && (c != '\\' || mono.is_some());

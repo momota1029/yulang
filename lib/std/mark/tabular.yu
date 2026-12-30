@@ -13,6 +13,12 @@ my cell_start(align:str) =
         _ -> builtin::abort "unknown table cell alignment"
 pub cell() = rows {items:[cue "cell"],}
 pub aligned_cell(side:str) = rows {items:[cell_start side],}
+// Declare the column once, before the first row. A spanning cell has
+// its own alignment template and does not inherit the covered styles.
+pub column_style({size=0, color = ""}, n:int) =
+    if n < 1 or n > 24: builtin::abort "invalid table column"
+    my ink = if color == "": "-" else: color
+    rows {items:[cue ("column-style "+n.show+" "+size.show+" "+ink)],}
 // The covered columns keep their combined measure and their outer rules.
 pub multicolumn(n:int, side:str) =
     if n < 1 or n > 24: builtin::abort "invalid table span"
@@ -59,12 +65,21 @@ pub cells({above = "none", below = "none",gap=0.0,space_after=0.0}, d: _ -> [typ
     my blank = span {font:current(),kind:"paragraph",content:"",target:cite "" ""}
     my $parts = [row_start above below gap space_after]
     my $empty = false
+    my $cell = 0
     for p in body.items:
         if p.kind == "statement-end" and p.target.family == "layout":
             my (_,name,rest) = builtin::str_partition p.target.name " "
             if $empty and (p.target.name == "cell" or name == "cell"): &parts = $parts + [blank]
             my (_,kind,_) = builtin::str_partition rest " "
             &empty = p.target.name == "cell" or (name == "cell" and (kind == "align" or kind == "span"))
+            &cell = if p.target.name == "cell": builtin::length $parts else: 0
+        else if $empty and $cell > 0 and p.kind == "paragraph":
+            // A colour on the whole paragraph precedes its first line.
+            // An inline colour starts after the paragraph has opened.
+            my c = p.font.ink
+            if not (c.red == 0 and c.green == 0 and c.blue == 0):
+                &parts[$cell] = cue ("cell ink "+c.red.show+" "+c.green.show+" "+c.blue.show)
+            &empty = false
         else if not (p.kind == "enter" or p.kind == "leave"): &empty = false
         &parts = $parts + [p]
     if $empty: &parts = $parts + [blank]

@@ -146,7 +146,9 @@ pub(super) fn column_spec(
     columns: &[imported::Col],
     mag: f32,
 ) -> Result<(String, f32), String> {
-    columns_for(spec, columns, mag, None, false)
+    columns_for(spec, columns, mag, None, false, |n| {
+        super::beamer::size_command(u16::from(n), 10)
+    })
 }
 
 fn boundary(
@@ -203,6 +205,7 @@ fn columns_for(
     mag: f32,
     ratios: Option<&str>,
     plain_tabular: bool,
+    size_command: impl Fn(u8) -> String,
 ) -> Result<(String, f32), String> {
     // The common LaTeX case needs only tabcolsep and perhaps @{} at
     // the edges. Keep explicit glue for overlapping vertical strokes.
@@ -212,14 +215,34 @@ fn columns_for(
     for i in 0..=columns.len() {
         boundary(&mut preamble, spec, columns.len(), i, mag, plain_tabular);
         if let Some(col) = columns.get(i) {
-            if col.width.is_some() || col.flexible {
-                // A modifier on p{...} changes alignment, not the column width.
-                preamble.push_str(match col.align {
-                    Alignment::Left => r">{\raggedright\arraybackslash}",
-                    Alignment::Center => r">{\centering\arraybackslash}",
-                    Alignment::Right => r">{\raggedleft\arraybackslash}",
+            let paragraph = col.width.is_some() || col.flexible;
+            let align = if paragraph {
+                match col.align {
+                    Alignment::Left => r"\raggedright\arraybackslash",
+                    Alignment::Center => r"\centering\arraybackslash",
+                    Alignment::Right => r"\raggedleft\arraybackslash",
                     Alignment::Justify => "",
-                });
+                }
+            } else {
+                ""
+            };
+            if !align.is_empty() || col.color.is_some() || col.size.is_some() {
+                preamble.push_str(">{");
+                preamble.push_str(align);
+                if let Some([r, g, b]) = col.color {
+                    // A colour whatsit before the first line would give
+                    // a p column a zero-height top box.
+                    if paragraph {
+                        preamble.push_str(r"\leavevmode");
+                    }
+                    write!(preamble, r"\color[RGB]{{{r},{g},{b}}}").unwrap();
+                }
+                if let Some(n) = col.size {
+                    preamble.push_str(&size_command(n));
+                }
+                preamble.push('}');
+            }
+            if paragraph {
                 if let Some(width) = col.width {
                     // The spec has been validated by the table reader. Use
                     // numeric values only; never splice column text into TeX.
@@ -263,6 +286,25 @@ pub(super) enum Placement<'a> {
     LongCaption(&'a str, &'a str, &'a str),
 }
 
+// A coloured paragraph starts with a declaration in the alignment
+// group. Keep nested colours, but omit redundant wrappers on each run.
+fn painted_cell(spans: &mut &[Span], index: &mut Index, ink: [u8; 3]) -> Tex {
+    let n = spans
+        .iter()
+        .position(|s| signal(s).is_some() || s.kind == "paragraph")
+        .unwrap_or(spans.len());
+    let mut local = spans[..n].to_vec();
+    for span in &mut local {
+        if span.article_ink == Some(ink) {
+            span.article_ink = None;
+        }
+    }
+    let mut rest = local.as_slice();
+    let text = take_text(&mut rest, index)?;
+    *spans = &spans[n - rest.len()..];
+    Ok(text)
+}
+
 pub(super) fn render(
     settings: &str,
     spans: &mut &[Span],
@@ -271,7 +313,13 @@ pub(super) fn render(
     ams: Option<u8>,
     placement: Placement<'_>,
 ) -> Tex {
-    let (spec, columns) = imported::table(settings)?;
+    let (spec, mut columns) = imported::table(settings)?;
+    while let Some((first, rest)) = spans.split_first()
+        && let Some(text) = signal(first).and_then(|s| s.strip_prefix("column-style "))
+    {
+        imported::Col::set_style(&mut columns, text)?;
+        *spans = rest;
+    }
     // Measured columns, stroke and padding are physical PDF lengths.
     // jsclasses applies TeX's magnification to every unqualified bp.
     // Fonts already come from the pre-magnification em passed above.
@@ -287,7 +335,6 @@ pub(super) fn render(
         None
     };
     let plain_tabular = matches!(placement, Placement::Slide { plain: true, .. });
-    let (preamble, padding) = columns_for(spec, &columns, mag, ratios, plain_tabular)?;
     // \paragraph delays its title until the next horizontal material.
     // A full-width box would put both on the same line. A center
     // environment gives a centered table its own paragraph and group.
@@ -299,6 +346,26 @@ pub(super) fn render(
     // A centered float is already a local paragraph with its own
     // alignment. Only add a group if we change lengths or font size.
     let native = slide || ams.is_some() || index.metrics.is_some_and(|m| m.native_mag.is_some());
+    let size_command = |n| {
+        if native
+            && spec.scale == 1.
+            && let Some(name) = super::article::size_command(n)
+        {
+            return format!(r"\{name}");
+        }
+        let (size, pitch) = if let Some(base) = ams {
+            imported::ams_table_dimensions(base, n)
+        } else {
+            imported::dimensions(n, em, leading)
+        };
+        format!(
+            r"\linespread{{1}}\fontsize{{{:.5}bp}}{{{:.5}bp}}\selectfont",
+            size * spec.scale,
+            pitch * spec.scale,
+        )
+    };
+    let (preamble, padding) =
+        columns_for(spec, &columns, mag, ratios, plain_tabular, size_command)?;
     let pt = 72. / 72.27;
     let default_padding = if ams.is_some() { 5. } else { 6. };
     let set_padding = !native || (padding - default_padding * pt).abs() > 0.001;
@@ -331,28 +398,10 @@ pub(super) fn render(
             )
             .unwrap();
         }
-    } else if native
-        && spec.scale == 1.
-        && let Some(name) = super::article::size_command(spec.size)
-    {
-        if !plain {
-            writeln!(out, "\\{name}").unwrap();
-        }
-    } else {
+    } else if !plain {
         // An explicit size without a LaTeX size command, and a scaled
         // tabular, still use the AMS strut rather than the grid leading.
-        let (size, pitch) = if let Some(base) = ams {
-            imported::ams_table_dimensions(base, spec.size)
-        } else {
-            imported::dimensions(spec.size, em, leading)
-        };
-        writeln!(
-            out,
-            r"\linespread{{1}}\fontsize{{{:.5}bp}}{{{:.5}bp}}\selectfont",
-            size * spec.scale,
-            pitch * spec.scale,
-        )
-        .unwrap();
+        writeln!(out, "{}", size_command(spec.size)).unwrap();
     }
     // Let the class supply ordinary tabcolsep and rule defaults. Lengths
     // in the measured table are rounded to one thousandth of a PDF point.
@@ -482,10 +531,11 @@ pub(super) fn render(
                     cells.push(Vec::new());
                 }
                 *spans = rest;
-                cells
-                    .last_mut()
-                    .ok_or("missing cell marker")?
-                    .push(take_text(spans, index)?);
+                let cell = cells.last_mut().ok_or("missing cell marker")?;
+                cell.push(match positions.last() {
+                    Some(CellLayout::Ink(c)) => painted_cell(spans, index, *c)?,
+                    _ => take_text(spans, index)?,
+                });
             } else {
                 break;
             }
@@ -537,6 +587,9 @@ pub(super) fn render(
                 };
                 write!(out, r"\multicolumn{{{count}}}{{{template}}}{{{body}}}").unwrap();
                 continue;
+            }
+            if let CellLayout::Ink([r, g, b]) = layout {
+                write!(out, r"\color[RGB]{{{r},{g},{b}}}").unwrap();
             }
             if let CellLayout::Align(side) = layout
                 && (col.width.is_some() || col.flexible)
@@ -736,6 +789,43 @@ mod tests {
         );
         for bad in ["0 left", "1 left", "3 left", "25 left", "2 other", "x left"] {
             assert!(export(&input.replace("2 left", bad)).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn column_declarations_are_unique_and_validate_the_complete_argument() {
+        let input = concat!(
+            "amsart 0 \n\n|10 letter 0 document left\n",
+            "statement-end 1 layout\ntable measured 400 1 10 0 4 4 4 0.4 1 1 grid l,r\n|\n",
+            "statement-end 1 layout\ncolumn-style 2 9 #145ac8\n|\n",
+            "statement-end 1 layout\nrow none none\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|A\ncolumn-separator 1 \n\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|B\n",
+            "statement-end 1 layout\nendtable\n|\n",
+        );
+        let tex = export(input).unwrap();
+        assert_eq!(tex.matches(r"\color[RGB]{20,90,200}").count(), 1, "{tex}");
+        for valid in ["2 0 #000000", "1 9 -"] {
+            assert!(
+                export(&input.replace("2 9 #145ac8", valid)).is_ok(),
+                "{valid}"
+            );
+        }
+        for bad in [
+            "0 9 -",
+            "3 9 -",
+            "2 4 -",
+            "2 49 -",
+            "2 0 -",
+            "2 9",
+            "1 0 #ff0",
+            "2 9 #00g0ff",
+            "2 9 #001122x",
+            "2 9 red",
+            "2 9 #123456 extra",
+            "2 9 -\n|\nstatement-end 1 layout\ncolumn-style 2 0 #123456",
+        ] {
+            assert!(export(&input.replace("2 9 #145ac8", bad)).is_err(), "{bad}");
         }
     }
 

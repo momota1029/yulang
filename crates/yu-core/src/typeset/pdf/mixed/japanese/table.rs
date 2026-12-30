@@ -90,6 +90,48 @@ pub struct Col {
     pub width: Option<f32>,
     pub align: Alignment,
     pub flexible: bool,
+    pub size: Option<u8>,
+    pub color: Option<[u8; 3]>,
+}
+
+impl Col {
+    /// Read one 1-based preamble declaration. Both writers use the
+    /// parsed numbers, including for TeX's >{...} argument.
+    pub fn set_style(cols: &mut [Self], text: &str) -> Result<(), &'static str> {
+        let bad = "invalid table column style";
+        let mut args = text.split_ascii_whitespace();
+        let col = args
+            .next()
+            .and_then(|n| n.parse::<usize>().ok())
+            .and_then(|n| n.checked_sub(1))
+            .and_then(|i| cols.get_mut(i))
+            .ok_or("invalid table column")?;
+        let size = match args.next().ok_or(bad)?.parse::<u8>().map_err(|_| bad)? {
+            0 => None,
+            n @ 5..=48 => Some(n),
+            _ => return Err("invalid table column size"),
+        };
+        let color = match args.next().ok_or(bad)? {
+            "-" => None,
+            hex => {
+                let rgb = hex
+                    .strip_prefix('#')
+                    .filter(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .ok_or("invalid table column color")?;
+                let n = u32::from_str_radix(rgb, 16).map_err(|_| bad)?;
+                Some([(n >> 16) as u8, (n >> 8) as u8, n as u8])
+            }
+        };
+        if args.next().is_some() || size.is_none() && color.is_none() {
+            return Err(bad);
+        }
+        if col.size.is_some() || col.color.is_some() {
+            return Err("duplicate table column style");
+        }
+        col.size = size;
+        col.color = color;
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -99,6 +141,9 @@ pub(super) struct Cell {
     column: usize,
     span: usize,
     col: Col,
+    strut: f32,
+    vertical_ink: bool,
+    pub(super) final_strut: bool,
     stack: Option<Alignment>,
     before: Rule,
     after: Rule,
@@ -112,6 +157,7 @@ pub(super) struct Cell {
 pub enum CellLayout {
     #[default]
     Column,
+    Ink([u8; 3]),
     Align(Alignment),
     Span(usize, Alignment),
     Stack(Alignment),
@@ -126,6 +172,20 @@ impl CellLayout {
     }
 
     pub fn read(text: &str) -> Result<Self, &'static str> {
+        if let Some(tail) = text.strip_prefix("ink ") {
+            let mut fields = tail.split_ascii_whitespace();
+            let mut rgb = [0; 3];
+            for c in &mut rgb {
+                *c = fields
+                    .next()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or("invalid table cell color")?;
+            }
+            if fields.next().is_some() {
+                return Err("invalid table cell color");
+            }
+            return Ok(Self::Ink(rgb));
+        }
         if let Some(tail) = text.strip_prefix("span ") {
             let (count, side) = tail.split_once(' ').ok_or("invalid table span")?;
             let count = count
@@ -299,6 +359,8 @@ impl Builder {
                 align,
                 width,
                 flexible: false,
+                size: None,
+                color: None,
             });
         }
         if let Some(tag) = fields.next() {
@@ -422,6 +484,8 @@ impl Builder {
                 align,
                 width,
                 flexible,
+                size: None,
+                color: None,
             });
         }
         let width = match fields.next() {
@@ -459,6 +523,12 @@ impl Builder {
             cols,
             rows: vec![],
         })
+    }
+    pub fn column_style(&mut self, text: &str) -> Result<(), &'static str> {
+        if !self.rows.is_empty() {
+            return Err("table column style must precede the first row");
+        }
+        Col::set_style(&mut self.cols, text)
     }
     pub fn row(&mut self, index: usize, text: &str) -> Result<(), &'static str> {
         let (before, after) = text.split_once(' ').ok_or("invalid row")?;
@@ -545,6 +615,8 @@ impl Builder {
                             align: side,
                             width: None,
                             flexible: false,
+                            size: None,
+                            color: None,
                         };
                         None
                     }
@@ -563,6 +635,12 @@ impl Builder {
                         column,
                         span,
                         col,
+                        strut: 0.,
+                        final_strut: index + 1 == pair[1].0
+                            && (col.width.is_some() || col.flexible),
+                        vertical_ink: matches!(layout, CellLayout::Ink(_))
+                            && (col.width.is_some() || col.flexible)
+                            && col.color.is_none(),
                         stack,
                         before,
                         after,
@@ -577,8 +655,28 @@ impl Builder {
 }
 
 impl Cell {
-    pub fn apply(self, p: &mut Paragraph, b: &mut BlockStyle) {
-        b.size = self.spec.size;
+    pub fn apply(self, p: &mut Paragraph, b: &mut BlockStyle, pitch: impl FnOnce(u8) -> f32) {
+        // array.sty builds the strut before it selects a column's
+        // smaller face. Wrapped lines use the local baseline skip.
+        if self.col.size.is_some() {
+            b.cell = Some(Self {
+                strut: pitch(self.spec.size) * self.spec.scale,
+                ..self
+            });
+        }
+        b.size = self.col.size.unwrap_or(self.spec.size);
+        if let Some(ink) = self.col.color {
+            // Black is the implicit paragraph paint. Restore the column
+            // colour after each local colour or hyperlink ends.
+            if !p.colors.first().is_some_and(|&(i, _)| i == 0) {
+                p.colors.insert(0, (0, ink));
+            }
+            for (_, c) in &mut p.colors {
+                if *c == [0; 3] {
+                    *c = ink;
+                }
+            }
+        }
         b.parskip = 0.;
         p.block.indent = 0;
         p.block.align = if self.col.align == Alignment::Justify {
@@ -681,6 +779,7 @@ fn resize(p: &mut Paragraph, factor: f32) {
     c.spec.right *= factor;
     c.spec.gap *= factor;
     c.spec.stroke *= factor;
+    c.strut *= factor;
     c.extra *= factor;
     c.space_after *= factor;
     if let Some(w) = &mut c.col.width {
@@ -1001,7 +1100,7 @@ pub(in super::super) fn prepare(
                     above[j] = above[j + 1] + pair[0].down + mp(3. * PT * spec.scale) + pair[1].up;
                 }
             }
-            let origin = above[0];
+            let mut origin = above[0] as i64;
             let mut up = 0;
             let mut down = 0;
             let mut prev = None;
@@ -1026,7 +1125,8 @@ pub(in super::super) fn prepare(
                     };
                 r.inset = inset / scale;
                 let pitch = u64::from(ps[r.paragraph].line_pitch.map_or(1, |v| v.get()));
-                let strut = (pitch as f32 * spec.stretch).round() as u64;
+                let normal = if c.strut > 0. { mp(c.strut) } else { pitch };
+                let strut = (normal as f32 * spec.stretch).round() as u64;
                 if c.stack.is_some() {
                     up = up.max((r.up + above[j]).max(strut * 7 / 10));
                     down = down.max(
@@ -1034,11 +1134,23 @@ pub(in super::super) fn prepare(
                     );
                     offset = 0;
                 } else if prev != Some(c.column) {
-                    up = up.max(r.up.max(strut * 7 / 10));
+                    let ascent = r.up.max(strut * 7 / 10);
+                    if c.vertical_ink {
+                        // The first item in the vtop is a colour special,
+                        // so its reference point precedes the first line.
+                        // The surrounding row still has its normal strut.
+                        up = up.max(strut * 7 / 10);
+                        offset = ascent;
+                        if j == 0 {
+                            origin = -(offset as i64);
+                        }
+                    } else {
+                        up = up.max(ascent);
+                        offset = 0;
+                    }
                     // A positive \\[length] extends the strut once. It
                     // does not add a skip to a taller multiline cell.
                     down = down.max(strut * 3 / 10 + mp(c.extra.max(0.)));
-                    offset = 0;
                 } else {
                     let extent = descent + r.up;
                     offset += if extent > pitch {
@@ -1056,7 +1168,7 @@ pub(in super::super) fn prepare(
                     repeat,
                     first: first_line == a,
                     last: stop == b,
-                    offset: (offset + origin) as i64 - above[j] as i64,
+                    offset: offset as i64 + origin - above[j] as i64,
                     label: (j > 0).then_some((r.up, r.down)),
                     ..Placement::default()
                 }));
@@ -1064,8 +1176,8 @@ pub(in super::super) fn prepare(
                     r.locked = true;
                 }
             }
-            up -= origin;
-            down += origin;
+            up = up.saturating_add_signed(-origin);
+            down = down.saturating_add_signed(origin);
             let (a1, h1, b1) = first.before.dimensions(js.em * spec.scale, spec.stroke);
             let (a2, h2, b2) = first.after.dimensions(js.em * spec.scale, spec.stroke);
             // \LT@hline puts matching strokes on either side of a legal

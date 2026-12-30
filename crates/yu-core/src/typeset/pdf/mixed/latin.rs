@@ -450,9 +450,16 @@ pub(super) fn space(p: &Paragraph, slot: usize, before: &str) -> Option<[f64; 3]
     ])
 }
 
+fn letter(p: &Paragraph, face: usize, text: &str) -> Option<Letter> {
+    if text == "§" && !p.lmodern && !p.section_signs.is_empty() {
+        return Letter::section(face, p.composition.large_section());
+    }
+    Letter::read(face, p.lmodern, text)
+}
+
 pub(super) fn dimensions(p: &Paragraph, slot: usize, size: f32, text: &str) -> Option<(u64, u64)> {
     let face = metric_face(p, slot)?;
-    let [_, up, down, _] = Letter::read(face, p.lmodern, text)?.metrics(face, p.lmodern)?;
+    let [_, up, down, _] = letter(p, face, text)?.metrics(face, p.lmodern)?;
     let scale = |n: i32| (f64::from(n) * f64::from(size) * 1000. / EM).round() as u64;
     Some((scale(up), scale(down)))
 }
@@ -508,7 +515,7 @@ pub(super) fn advances(
             advance = 7. / 9.;
         } else if !adjacent
             && let Some(face) = face
-            && let Some(c) = Letter::read(face, p.lmodern, text)
+            && let Some(c) = letter(p, face, text)
             && let Some([width, _, _, correction]) = c.metrics(face, p.lmodern)
         {
             let kern = g

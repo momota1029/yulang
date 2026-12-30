@@ -102,6 +102,15 @@ pub textnormal(d: _ -> [typography] phrase) =
 pub textcolor(r:int,g:int,b:int,d: _ -> [typography] _) = color(fragment d,rgb {red:r, green:g, blue:b})
 pub literal(s: str) = (paper {site:"",}).render_inline s
 pub chars = literal
+// The TS1 section sign uses the surrounding Latin face even in a
+// Japanese title. Keep the actual character for text and web output.
+struct western_sign {text:str}
+pub section_sign = western_sign {text:"§"}
+impl RenderInline paper western_sign:
+    type effects = [typography]
+    our f.render_inline sign =
+        my s = span {font:current(),kind:"text",content:sign.text,target:cite "section-sign" ""}
+        f.render_inline(phrase {items:[s],})
 // An explicit break stays in the same paragraph, including in the LaTeX
 // projection. Physical source wrapping remains independent of this marker.
 pub newline() =

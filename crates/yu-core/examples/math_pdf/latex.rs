@@ -723,6 +723,7 @@ fn inline_fragment(
         "line-break" if data.is_empty() => "\\newline\n".into(),
         "line-break" => super::scene::line_gap::latex(data).ok_or("invalid line gap")?,
         "text" if s.family == "beamer-title" => r"\insertframetitle".into(),
+        "text" if s.family == "section-sign" && data == "§" => r"\S{}".into(),
         "text" if matches!(s.family, "tex-external-ref" | "tex-external-pageref") => {
             index.external_value(s)?
         }
@@ -1097,6 +1098,17 @@ fn japanese_letter(c: char) -> bool {
 }
 
 fn push_inline(out: &mut String, s: &Span, next: &[Span], part: &str, index: &Index) {
+    // A digit closes the control word. Keep the delimiter in all
+    // other contexts so a following word or space survives the export.
+    let part = if part == r"\S{}"
+        && next
+            .first()
+            .is_some_and(|n| n.kind == "text" && n.text.starts_with(|c: char| c.is_ascii_digit()))
+    {
+        r"\S"
+    } else {
+        part
+    };
     // amsthm defers its heading to the first text run. A forced break
     // before that run needs a line, including directly after a label.
     if s.kind == "line-break" && (out.is_empty() || out.ends_with('\n')) {
