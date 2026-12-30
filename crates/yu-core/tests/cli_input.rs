@@ -1988,3 +1988,14 @@ fn reference_arithmetic_diagnostic_preserves_other_selection_and_shape_checks() 
         "{out:?}"
     );
 }
+
+#[test]
+fn ordinary_unit_role_formals_preserve_the_call_and_effect_order() {
+    let src = include_str!("fixtures/ordinary-unit-role-argument.yu");
+    let out = cli(&["run", "-e", src]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"6\n5\n7\n8\n10\n10\n12\n11\n12\n");
+    let bad = src.replace("our r.peek: () -> int", "our r.peek: int -> int");
+    let out = cli(&["run", "-e", &bad]);
+    assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+}
