@@ -356,9 +356,15 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         )?;
                         continue;
                     }
-                    if matches!(op, Arithmetic::Add) && left.is_list() && right.is_list() {
-                        self.append_lists(dst, left, right)?;
-                        continue;
+                    if matches!(op, Arithmetic::Add) {
+                        if left.is_list() && right.is_list() {
+                            self.append_lists(dst, left, right)?;
+                            continue;
+                        }
+                        if left.text().is_ok() && right.text().is_ok() {
+                            self.append_text(dst, left, right)?;
+                            continue;
+                        }
                     }
                     self.write(dst, value::binary(op, left, right)?);
                 }

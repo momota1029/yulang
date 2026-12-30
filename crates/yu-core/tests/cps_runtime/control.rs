@@ -1111,3 +1111,67 @@ say: seed"#,
         "([0, 2, 4, 6, 8], [1, 3, 5, 7, 9])\n([], [])\n",
     );
 }
+
+#[test]
+fn joined_strings_keep_saved_prefixes_and_evaluate_the_rhs_before_replacing() {
+    check(
+        r##"my extend &a n =
+    for i in 0..<n:
+        &a = $a+i.show+";"
+my $s = "p"
+extend &s 3
+my old = $s
+&s = $s + {&s = "discard"; "x"} + "!"
+say: old
+say: $s
+&s = $s + $s
+say: $s
+my $t = "other"
+&t = $s + "#" + $s
+say: $t
+say: $s
+my f a = (a+"y",a+"z",a)
+say: f old
+say: (0..<4).fold "" \s i -> s+i.show+".""##,
+        "p0;1;2;\np0;1;2;x!\np0;1;2;x!p0;1;2;x!\np0;1;2;x!p0;1;2;x!#p0;1;2;x!p0;1;2;x!\np0;1;2;x!p0;1;2;x!\n(p0;1;2;y, p0;1;2;z, p0;1;2;)\n0.1.2.3.\n",
+    );
+}
+
+#[test]
+fn joined_strings_keep_prior_boundaries_and_immutable_snapshots() {
+    check(
+        r#"my $s = ("a".repeat 32) + "e"
+say: std::text::str::index_range_raw $s 32 33
+say: std::text::str::index_range_raw $s 32 33
+&s = $s + "́\r"
+&s = $s + "\n" + "犬"
+say: std::text::str::index_range_raw $s 32 33
+say: std::text::str::index_range_raw $s 32 33
+say: ($s).lines.index 1
+say: ($s).lines.index 1
+&s = $s + "猫"
+say: ($s).lines.index 1
+say: ($s).len
+say: $s == (("a".repeat 32)+"é\r\n犬猫")"#,
+        "e\ne\né\né\n犬\n犬\n犬猫\n36\ntrue\n",
+    );
+}
+
+#[test]
+fn joined_strings_are_independent_after_resuming_twice() {
+    let report = check(
+        r#"act pick:
+    our get: () -> str
+my choices(x: [pick] _) = catch x:
+    pick::get(), k -> k "L" + k "R"
+    v -> v
+my choose s =
+    my $acc = s
+    &acc = $acc+"*"
+    &acc = $acc+pick::get()+"!"
+    $acc
+say: choices: choose "p""#,
+        "p*L!p*R!\n",
+    );
+    assert_eq!(report.resumes, 2);
+}

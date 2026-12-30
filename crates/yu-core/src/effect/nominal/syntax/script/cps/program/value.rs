@@ -33,6 +33,7 @@ pub(super) enum V {
     // A short capture fits beside the tag, in the same register as a
     // machine integer. No borrowed slice survives the input row.
     ShortText(arrayvec::ArrayString<8>),
+    Joined(Rc<text::Joined>),
     Scalar(Rc<Value>),
     Dense(Rc<dense::Array>),
     Tuple(Rc<Components>, bool),
@@ -232,7 +233,12 @@ impl V {
     pub fn is_scalar(&self) -> bool {
         matches!(
             self,
-            Self::Small(_) | Self::Float(_) | Self::Bit(_) | Self::ShortText(_) | Self::Scalar(_)
+            Self::Small(_)
+                | Self::Float(_)
+                | Self::Bit(_)
+                | Self::ShortText(_)
+                | Self::Joined(_)
+                | Self::Scalar(_)
         )
     }
 
@@ -242,6 +248,7 @@ impl V {
             Self::Float(bits) => Value::Float(bits),
             Self::Bit(b) => Value::Bit(b),
             Self::ShortText(s) => Value::Text(s.as_str().into()),
+            Self::Joined(t) => Value::Text(t.shared().clone()),
             Self::Scalar(v) => Rc::unwrap_or_clone(v),
             _ => return Err(Invalid),
         })
