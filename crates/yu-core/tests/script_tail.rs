@@ -933,3 +933,6 @@ my h=f 3";
         );
     }
 }
+
+#[path = "script_tail/forwarded.rs"]
+mod forwarded;

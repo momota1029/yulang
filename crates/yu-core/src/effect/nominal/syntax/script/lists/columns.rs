@@ -22,6 +22,24 @@ impl std::ops::Deref for Columns {
 // Restrict packing to visible, closed named products with ordinary
 // structural rendering. Never expose a private field through list debug.
 impl Driver<'_> {
+    // Projections can describe a wider class of records than the
+    // physical list representation. Reuse the same admission test
+    // when allocating a recursive list before it has any elements.
+    pub(in super::super) fn column_layout(&self, shape: &RowShape) -> bool {
+        match shape {
+            RowShape::Tuple(xs) => xs.iter().all(|x| self.column_layout(x)),
+            RowShape::Record(name, fields) => {
+                name.as_deref()
+                    .is_none_or(|n| self.column_record(n).is_some())
+                    && fields.iter().all(|(_, x)| self.column_layout(x))
+            }
+            RowShape::Opt(x) | RowShape::List(x) | RowShape::OptionalField(x) => {
+                self.column_layout(x)
+            }
+            _ => true,
+        }
+    }
+
     fn column_record(&self, name: &str) -> Option<&attached::Shape> {
         let decl = self.shapes.get(name)?;
         let layout = self.attached.layouts.get(name)?;
@@ -36,6 +54,20 @@ impl Driver<'_> {
 }
 
 pub(in super::super) fn shape(driver: &Driver<'_>, value: &Data, site: &Node) -> Option<RowShape> {
+    layout_of(driver, value, site, false)
+}
+
+// Reopening a scheme uses the parameter order of a concrete receiver.
+// It does not authorize storing or rendering that receiver as columns.
+pub(in super::super) fn argument_shape(
+    driver: &Driver<'_>,
+    value: &Data,
+    site: &Node,
+) -> Option<RowShape> {
+    layout_of(driver, value, site, true)
+}
+
+fn layout_of(driver: &Driver<'_>, value: &Data, site: &Node, call: bool) -> Option<RowShape> {
     match value {
         Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_) | Data::Never(_) => {
             Some(RowShape::Leaf)
@@ -43,21 +75,32 @@ pub(in super::super) fn shape(driver: &Driver<'_>, value: &Data, site: &Node) ->
         Data::Tuple(xs) if xs.is_empty() => Some(RowShape::Unit),
         Data::Tuple(xs) => Some(RowShape::Tuple(
             xs.iter()
-                .map(|v| shape(driver, v, site))
+                .map(|v| layout_of(driver, v, site, call))
                 .collect::<Option<_>>()?,
         )),
         Data::Sequence(_) => Some(RowShape::List(Rc::new(RowShape::Leaf))),
         Data::Columns(cols) => Some(RowShape::List(Rc::new(cols.shape.clone()))),
-        Data::Symbol(..) | Data::Variant(..) => optional::shape(driver, value, site),
+        Data::Symbol(..) | Data::Variant(..) => optional::shape(driver, value, site, call),
         Data::Record(Some(owner), fields) => {
             if let Some(shape) = opaque_shape(owner) {
                 return Some(shape);
             }
-            let decl = driver.column_record(owner)?;
+            let decl = if call
+                && let Some(layout) = driver.attached.layouts.get(owner)
+                && layout.arity != 0
+                && !layout.recursive
+                && !layout.nested()
+                && !layout.positional
+                && layout.fields.is_some()
+            {
+                driver.shapes.get(owner)?
+            } else {
+                driver.column_record(owner)?
+            };
             let columns = decl
                 .ordered
                 .iter()
-                .map(|(k, _)| Some((k.clone(), shape(driver, fields.get(k)?, site)?)))
+                .map(|(k, _)| Some((k.clone(), layout_of(driver, fields.get(k)?, site, call)?)))
                 .collect::<Option<_>>()?;
             Some(RowShape::Record(Some(owner.clone()), columns))
         }
@@ -70,10 +113,10 @@ pub(in super::super) fn shape(driver: &Driver<'_>, value: &Data, site: &Node) ->
                 .into_iter()
                 .map(|k| {
                     let layout = match &fields[k] {
-                        Data::Optional(pair) => {
-                            RowShape::OptionalField(Rc::new(shape(driver, &pair.1, site)?))
-                        }
-                        value => shape(driver, value, site)?,
+                        Data::Optional(pair) => RowShape::OptionalField(Rc::new(layout_of(
+                            driver, &pair.1, site, call,
+                        )?)),
+                        value => layout_of(driver, value, site, call)?,
                     };
                     Some((k.clone(), layout))
                 })

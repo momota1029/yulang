@@ -322,6 +322,68 @@ impl Driver<'_> {
         Ok(Some(tree))
     }
 
+    pub(super) fn sum_result(
+        &mut self,
+        index: usize,
+        f: &Definition,
+        site: &Node,
+    ) -> Check<Option<products::Return>> {
+        let inputs = f.params.len() + usize::from(f.receiver.is_some());
+        let Some(scheme) = f.inferred.get() else {
+            return Ok(None);
+        };
+        let initial = &self.effects.tails[index].initial;
+        let (id, input) = if let Some((TreeFamily::Enum(id), _)) = scheme.enum_result(inputs) {
+            (id, None)
+        } else {
+            let Some(value) = scheme
+                .forwarded_input(f)
+                .and_then(|name| initial.get(&name))
+            else {
+                return Ok(None);
+            };
+            if let Data::Variant(slot, _) = value
+                && let Some(tree) = self.data_tree(*slot)
+            {
+                return Ok(Some(products::Return::Tree(tree)));
+            }
+            let Some(id) = self.enum_owner(value) else {
+                return Ok(None);
+            };
+            (id, Some(value))
+        };
+        let owner = TreeFamily::Enum(id);
+        if self
+            .lib
+            .option_tags()
+            .is_some_and(|[key, _]| key.owner == id)
+        {
+            return Ok(None);
+        }
+        if let Some(root) = self.effects.tree_owners.get(&owner) {
+            return Ok(Some(products::Return::Tree(
+                self.effects.trees[root].clone(),
+            )));
+        }
+        let Some(fields) = self.state_fields(owner) else {
+            return Ok(None);
+        };
+        let hint = if self.tree_arity(owner) == 0 {
+            None
+        } else if let Some(value) = input {
+            let args = Argument::tree_arguments(self, owner, &fields, Some(value), None, site)?;
+            Some(rows::TreePort::Applied(owner, args))
+        } else {
+            let Some(hint) = self.recursive_sum(f, initial, id) else {
+                return Ok(None);
+            };
+            Some(hint)
+        };
+        Ok(self
+            .install_tree(owner, fields, None, hint, site)?
+            .map(products::Return::Tree))
+    }
+
     pub(super) fn tree_result(
         &mut self,
         f: &Definition,

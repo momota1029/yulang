@@ -879,6 +879,17 @@ impl Scheme {
     // A polymorphic result can share the storage of a caller-provided
     // value. Only a real input to the result, never a sibling of the
     // same shape, can supply this witness.
+    pub(super) fn forwarded_input(&self, f: &Definition) -> Option<String> {
+        if f.receiver.is_none()
+            && let Ty::Output(ids, _) = self.after_inputs(f.params.len())?
+            && ids.len() == 1
+        {
+            self.result_input(f)
+        } else {
+            None
+        }
+    }
+
     pub(super) fn result_input(&self, f: &Definition) -> Option<String> {
         let mut result = &self.ty;
         for _ in 0..f.params.len() {

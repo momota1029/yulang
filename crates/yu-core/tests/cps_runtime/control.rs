@@ -968,3 +968,33 @@ say: (4 >= 4, a >= b, a >= a, 4 <= 5, a <= b, b <= a)",
         "(true, true, false, true, false, true)\n",
     );
 }
+
+#[test]
+fn mutual_returns_keep_product_fields_across_saved_activations() {
+    check(
+        "my p i = q i\nmy q i = if i == 0: (0,1) else: p (i-1)\nsay: p 3",
+        "(0, 1)\n",
+    );
+    check(
+        r#"struct r {a:int, b:int}
+my p i = q i
+my q i = if i == 0: r {a:0,b:1} else: p (i-1)
+say: (p 3).b"#,
+        "1\n",
+    );
+    check(
+        r#"my p i = q i
+my q i = if i == 0: (1,2) else:
+    my t=p (i-1)
+    (t.0+1,t.1+1)
+say: p 256"#,
+        "(257, 258)\n",
+    );
+    check(
+        r#"my p i f = q i f
+my q i f = if i == 0: f 5 else: p (i-1) f
+my read n = p n (\i -> {say i; (i,i+1)})
+say: read 3"#,
+        "5\n(5, 6)\n",
+    );
+}
