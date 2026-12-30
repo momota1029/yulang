@@ -339,6 +339,50 @@ my walk xs n a b =
 [検算と計測](../verification/2026-12-31-recursive-code/README.md) を参照。
 
 
+### 構成子とフィールドの読み取りを再利用する
+
+同じ不変の木を同じ変換で繰り返し処理するとき、[読み取り](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/walk/native/reader.rs)
+の結果だけを到達順に記録する。各行は入力の番号と命令位置、選んだ分岐、書き込む値からなる。
+構成子と直後の組の分解は一行になる。組の要素の参照と文字列の長さも対象とする。
+値は機械語の二語の表現を使い、木や組の参照は番号で表す。Rust のポインタやコールバックの
+計算結果、効果の状態、継続は記録しない。
+
+[記録の所有者](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/walk/native/projections.rs)
+は個々の VM である。根と変換の弱参照が両方とも現在のものと一致するときは、既存の記録をそのまま使う。
+根も子もほかから共有されていなければ、新しい記録を作らない。
+別の VM や保存した継続に記録を移さない。4 件まで保持し、各記録は見出しを含む 16,384 スロット（256 KiB）までとする。
+
+[親だけを新しく作った場合](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/walk/native/projections/branch.rs)
+にも、同じ変換で先頭行を更新できることがある。先頭行で根とその組の全欄を読み、
+後続の行が根とその組を読み直さない場合に限る。構成子名、欄数、各位置の子の弱参照を検査し、
+すべてが一致するときだけスカラーの欄を新しい値で置き換える。
+検査に失敗した場合、以前の根に対する記録には書き込まない。
+
+関数が捕捉した 16 欄以下のスカラーの組は、[走査の入口](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/walk/lower/calls.rs)
+で各欄に名前を付ける。走査のたびに組の形と各欄の表現を調べ、現在の値を順に束縛する。
+関数内の分解と欄の選択には、走査中に作る組と同じ変換を使う。これは機械語を使わない場合にも適用する。
+
+根の番号と入力として割り当てた番号の個数が変わったら最初から読み直す。入力のうち根以外を
+参照元として読んだ場合は記録を破棄する。これにより、新しい番号は根またはすでに読んだ子を
+たどって割り当てたものに限られる。前の行まで一致していれば、次に読む番号が指す値も同じに
+なる。別経路で割り当てた同じ番号は交換できない。
+[生成コード](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/walk/native/code/projections.rs)
+は行ごとに番号と命令位置、残りの領域を検査し、分岐に従って必要な欄だけを現在のフレームに
+書き込む。関数の適用と応答は毎回実行する。短い経路は途中で終了してよい。
+行が尽きたり別の経路に入ったりすれば、作業中の状態を破棄し、もとの入力から一度だけ
+記録を作り直す。これも失敗したら通常の走査に戻る。
+
+[NativeProjections](../../lean/Yulang/NativeProjections.lean) では、値と読み取り位置で
+選ぶ分岐、書き込み、消費量が定まることを仮定する。`execute_exact` は有効な記録から
+成功した結果が直接実行に一致すること、`dispatch_exact` は失敗時に初期状態から実行し直した
+場合も一致することを示す。`same_path` は同じ入力で直接実行に成功し、記録容量に制限が
+なければ、その経路を記録して再生できることを示す。`refresh` は、新しい先頭行の妥当性と
+後続の読み取り結果の一致を仮定し、先頭を差し替えた記録も有効であることを示す。
+核のキーには読み出し元の値を識別する
+論理上の番号を使う。読み取り順で決まる一時的な番号との対応、弱参照の扱い、機械語の
+メモリ操作は証明の範囲外である。[検査と計測](../verification/2026-12-31-recursive-projections/README.md) を参照。
+
+
 ## 変換結果の再利用
 
 [変換結果の表](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ssa/cache.rs)
