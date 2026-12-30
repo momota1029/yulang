@@ -42,6 +42,10 @@ impl Graph {
         self.lists.insert(id, item);
         self.list_sites.insert(id, provided);
         self.sequence_consumers.insert(id);
+        self.open_sequence_head(id);
+    }
+
+    pub(in super::super) fn open_sequence_head(&mut self, id: Id) {
         self.indexed_inputs.entry(id).or_default();
     }
 
@@ -288,6 +292,9 @@ impl Graph {
             .filter_map(|id| self.lists.get(id).copied())
             .collect();
         self.indexed_inputs.clear();
+        if centers.is_empty() {
+            return;
+        }
         let mut work = Vec::new();
         for (&id, center) in &self.lists {
             if centers.contains(center) {
@@ -500,6 +507,15 @@ fn only_a_consumer_can_require_the_array_head() {
                     g.containers.insert(id, k);
                 }
             }
+            // Also model each port as the contents of a reference.
+            // A length or spread consumes it through the list interface.
+            let mut refs = g.clone();
+            let item = refs.port();
+            for i in 0..3 {
+                refs.open_sequence_head(i);
+                refs.lists.insert(i, item);
+                refs.sequence_consumers.insert(i);
+            }
             let solutions: Vec<_> = (0..8)
                 .filter(|&bits| {
                     let head = |i: usize| if bits & (1 << i) == 0 { Array } else { List };
@@ -512,6 +528,11 @@ fn only_a_consumer_can_require_the_array_head() {
                 })
                 .collect();
             assert_eq!(
+                refs.resolve_families(links.clone()),
+                !solutions.is_empty(),
+                "reference {kinds:?} {mask}"
+            );
+            assert_eq!(
                 g.resolve_families(links),
                 !solutions.is_empty(),
                 "{kinds:?} {mask}"
@@ -520,6 +541,14 @@ fn only_a_consumer_can_require_the_array_head() {
                 for i in 0..3 {
                     let forced = solutions.iter().all(|&bits| bits & (1 << i) == 0);
                     assert_eq!(g.ports[i].array_required, forced, "{kinds:?} {mask} {i}");
+                    // ReferenceHeads.at_iff. Publish a variable exactly
+                    // when both choices extend to a complete solution.
+                    let can_array = solutions.iter().any(|bits| bits & (1 << i) == 0);
+                    assert_eq!(
+                        refs.indexed_inputs.contains_key(&i),
+                        can_array && !forced,
+                        "reference {kinds:?} {mask} {i}"
+                    );
                 }
             }
         }
