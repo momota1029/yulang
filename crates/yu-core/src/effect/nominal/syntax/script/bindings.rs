@@ -747,18 +747,15 @@ impl Driver<'_> {
         Ok(repr)
     }
 
-    // §§4.4, 4.6. A structure without declaration parameters has
-    // written field types regardless of whether its constructor is used.
-    // Reuse ordinary signature name checking at the original field site,
-    // including arrows whose quantified variables remain field-local.
+    // §§4.4, 4.6. Shape::read_as checks bare parameter fields. Resolve
+    // the remaining types after all headers are registered, including
+    // concrete names next to or inside applications of type parameters.
     pub(super) fn check_structure_field_names(&self, node: &Node, name: &str) -> Check<()> {
         let shape = self.shapes.get(name).ok_or_else(|| unsupported(node))?;
-        if shape.variables().next().is_none() {
-            for (_, ty) in &shape.ordered {
-                if let Some(ty) = ty {
-                    self.check_ordinary_signature_name(ty)
-                        .map_err(|e| self.locate(ty, e))?;
-                }
+        for (_, ty) in &shape.ordered {
+            if let Some(ty) = ty {
+                self.check_ordinary_signature_name(ty)
+                    .map_err(|e| self.locate(ty, e))?;
             }
         }
         Ok(())
