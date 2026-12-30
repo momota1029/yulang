@@ -1,0 +1,11 @@
+case	checked	grouped	certified	streamed	native	result
+direct	0	0	0	0	0	"(10923, 5583605)\n"
+direct_qualified	0	0	0	0	0	"(10923, 5583605)\n"
+indirect	0	0	0	0	0	"(10923, 5583605)\n"
+indirect_qualified	0	0	0	0	0	"(10923, 5583605)\n"
+open-triple	0	0	0	0	0	"(2, 3, 5)\n7\n(2, 1, 8)\n10\n8\n(2, 3, 5)\n7\n0\n"
+open-widen	0	0	0	0	0	"7.0\n7.0\n"
+opened	0	0	0	0	0	"7\n"
+qualified	0	0	0	0	0	"7\n"
+shadow	0	0	0	0	0	"42\n1\n2\n"
+two	0	0	0	0	0	"9\n0\n雪\n?\n"

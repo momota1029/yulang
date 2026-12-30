@@ -762,8 +762,8 @@ impl Driver<'_> {
                 continue;
             };
             // An absent option or an empty nested list has no payload
-            // to allocate. A live scalar still cannot stand for a tag.
-            if self.enum_item_depth(&ty) == Some(0) {
+            // to allocate. A live scalar cannot stand for a stored item.
+            if self.stored_item_depth(&ty) == Some(0) {
                 if !self.unpinned_empty(i) {
                     return Err(mismatch(site));
                 }
@@ -929,7 +929,7 @@ fn annotation(
         )?;
         return Ok(RowShape::List(Rc::new(child)));
     }
-    if matches!(fields, Leaves::Typed { .. }) && d.enum_item_depth(ty) == Some(0) {
+    if matches!(fields, Leaves::Typed { .. }) && d.stored_item_depth(ty) == Some(0) {
         fields.push(Some(ty));
         return Ok(RowShape::Leaf);
     }

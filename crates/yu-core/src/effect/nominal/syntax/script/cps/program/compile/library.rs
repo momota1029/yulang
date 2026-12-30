@@ -15,7 +15,7 @@ pub(super) struct Imports {
     definitions: Vec<(Option<String>, u32, Definition)>,
     pub(super) owner: Option<String>,
     pub(super) junction: Option<u32>,
-    compiling: bool,
+    pub(super) compiling: bool,
 }
 
 impl Compiler<'_> {
@@ -315,11 +315,51 @@ impl Compiler<'_> {
         self.names.clear();
         self.bound.clear();
         self.top = 0;
+        let mut ordered = Vec::new();
         while let Some((owner, id, def)) = self.library.definitions.pop() {
             self.library.owner = owner;
             self.function(id, &def.params, &def.body, None, def.ty, 0)?;
+            if self.library.owner.as_deref() == Some("std::data::map")
+                && def.body.ancestors().last().as_ref() == self.bundled.loaded.get("std::data::map")
+                && matches!(
+                    (def.name.as_str(), def.params.len()),
+                    ("put", 4) | ("insert", 3) | ("get" | "remove", 2)
+                )
+            {
+                ordered.push((id, def.name));
+            }
+        }
+        // The lookup's option labels may first appear in a dependency
+        // compiled after its caller. Install only on the bundled definitions.
+        for (id, name) in ordered {
+            self.ordered_entry(id, &name);
         }
         Ok(())
+    }
+
+    fn ordered_entry(&mut self, id: u32, name: &str) -> Option<()> {
+        let f = &mut self.p.functions[id as usize];
+        if !matches!(f.entry, Entry::Code) || f.delayed != 0 || f.erased != 0 || !f.lists.is_empty()
+        {
+            return None;
+        }
+        let label = |s: &str| self.labels.get(s).copied();
+        let op = match name {
+            "insert" => MapOp::Insert,
+            "put" => MapOp::Put,
+            "remove" => MapOp::Remove,
+            "get" => MapOp::Get {
+                nil: label("opt::nil")?,
+                just: label("opt::just")?,
+            },
+            _ => return None,
+        };
+        f.entry = Entry::Ordered(Ordered {
+            empty: label("std::data::map::tree::empty_node")?,
+            node: label("std::data::map::tree::node")?,
+            op,
+        });
+        Some(())
     }
 
     pub(super) fn with_scope(&mut self, defs: &Node, d: usize) -> Check<()> {

@@ -26,6 +26,17 @@ impl Compiler<'_> {
     }
 
     fn opened_family(&self, site: &Node, name: &str) -> Check<Option<String>> {
+        // Local globs have already been resolved by the checker. Use
+        // its complete scope for both patterns and value references,
+        // including ambiguity diagnostics and shadowing by definitions.
+        if !self.library.compiling
+            && !self.facts.enum_imports.is_empty()
+            && let Some(key) = self.facts.types.resolve(site, None)?
+            && let Some((family, _)) = self.facts.types.variant(key)
+            && self.variants.contains_key(family)
+        {
+            return Ok(Some(family.to_owned()));
+        }
         let Some(module) = self.library.owner.as_deref() else {
             return Ok(None);
         };
@@ -190,6 +201,9 @@ impl Compiler<'_> {
             .map(|_| bindings::Param::transparent())
             .collect::<Vec<_>>();
         let id = self.reserve(&params);
+        if fields.len() > 1 && fields.iter().all(Option::is_none) {
+            self.p.functions[id as usize].entry = Entry::Variant(tag);
+        }
         if !self.p.tags[tag as usize].named.is_empty() {
             self.p.functions[id as usize].records = 1;
         }
@@ -287,6 +301,24 @@ impl Compiler<'_> {
                 patterns.push(pat);
             }
         }
+        // A declared multi-argument constructor supplies one complete tuple.
+        // Only simple names can share a single extraction before the arm.
+        // Keep tests, casts, aliases and refutable patterns in source order.
+        let product = patterns.len() > 1
+            && self
+                .constructors
+                .get(&name)
+                .is_some_and(|&id| self.p.functions[id as usize].arity == patterns.len())
+            && patterns.iter().all(|p| {
+                let mut children = p.children();
+                children.next().is_some_and(|v| {
+                    v.kind() == K::IdentifierPattern && plain_identifier(&v).is_some()
+                }) && children.next().is_none()
+            });
+        let ignore = |p: &Node| {
+            p.first_child()
+                .is_some_and(|n| plain_identifier(&n) == Some("_"))
+        };
         let arm = self.p.cases.len();
         self.p.cases.push(TagCase {
             name: name.into(),
@@ -294,10 +326,21 @@ impl Compiler<'_> {
             private: false,
         });
         fail.sites.push(self.emit(Instr::Case(x, arm as u32, 0)));
-        if !patterns.is_empty() {
+        if product && !patterns.iter().any(ignore) {
+            let start = self.top;
+            let len = patterns.len() as u32;
+            self.emit(Instr::Unpack(start, Src::Local(start), len));
+            self.top += len;
+            for (i, pat) in patterns.iter().enumerate() {
+                self.pattern(pat, Src::Local(start + i as u32), fail, d + 1)?;
+            }
+        } else if !patterns.is_empty() {
             let payload = Src::Local(self.top);
             self.top += 1;
             for (i, pat) in patterns.iter().enumerate() {
+                if product && ignore(pat) {
+                    continue;
+                }
                 let value = if patterns.len() == 1 {
                     payload
                 } else {

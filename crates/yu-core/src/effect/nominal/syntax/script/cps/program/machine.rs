@@ -20,6 +20,7 @@ mod lines;
 mod lists;
 mod numbers;
 mod numeric;
+mod ordered;
 mod products;
 mod reduce;
 mod reply;

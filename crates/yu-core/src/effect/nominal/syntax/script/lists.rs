@@ -275,7 +275,7 @@ impl Driver<'_> {
             || aliases.unit(&item)
             // A nested list has a full element annotation, not a scalar tag.
             || self.is_list_annotation(&item)
-            || self.enum_item_depth(&item).is_some()
+            || self.stored_item_depth(&item).is_some()
             || self.declared_column(&item).is_some()
             || self.closed_record_owner(&item).is_some()
             || self.option_column_argument(&item).is_some()

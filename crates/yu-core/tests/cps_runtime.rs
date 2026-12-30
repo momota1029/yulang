@@ -1244,6 +1244,9 @@ mod regular;
 #[path = "cps_runtime/patterns.rs"]
 mod patterns;
 
+#[path = "cps_runtime/constructors.rs"]
+mod constructors;
+
 #[path = "cps_runtime/callbacks.rs"]
 mod callbacks;
 

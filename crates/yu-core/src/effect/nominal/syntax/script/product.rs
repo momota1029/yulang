@@ -1478,8 +1478,7 @@ impl Driver<'_> {
             return self.closed_structure(arg, closed, site);
         }
         if matches!(arg, Data::Record(Some(_), _))
-            && let Some((term, layout)) = self.applied_record_term(ty)
-            && layout.has_invariant_arguments()
+            && let Some((term, _)) = self.applied_record_term(ty)
         {
             self.check_term(&arg, ty, site, &mut HashMap::new(), &term)?;
             return Ok(arg);
@@ -1524,7 +1523,7 @@ impl Driver<'_> {
             // Branches can select different stored sequences. Open
             // each run before checking its declared constructor owner.
             if let Data::Segments(parts) = &arg
-                && self.contains_enum_argument(&item)
+                && self.contains_stored_argument(&item)
             {
                 return self.expect_segments(parts.clone(), ty, site, header);
             }
@@ -1584,14 +1583,14 @@ impl Driver<'_> {
             {
                 return self.expect_segments(parts.clone(), ty, site, header);
             }
-            if let Some(depth) = self.enum_item_depth(&item) {
+            if let Some(depth) = self.stored_item_depth(&item) {
                 return self.demand_stored_rows(arg, &item, depth, site, header);
             }
             // Products and nested lists can contain values with
             // constructor tables. Check the original stored rows.
             if let Data::List(xs) = &arg
                 && xs.owner().is_none()
-                && self.contains_enum_argument(&item)
+                && self.contains_stored_argument(&item)
             {
                 let values = xs
                     .iter()

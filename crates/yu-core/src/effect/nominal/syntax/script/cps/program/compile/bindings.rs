@@ -22,6 +22,31 @@ pub(super) struct Param {
 }
 
 impl Param {
+    // A plain tuple of names on a checked argument only projects its
+    // fields. It has no defaults, conversions, or branch to execute when
+    // this argument arrives before the others. Keep all other stages.
+    fn finishes_stage(&self) -> bool {
+        use crate::effect::nominal::syntax::script::product;
+        let Some(pattern) = &self.pattern else {
+            return false;
+        };
+        self.ty.is_some()
+            || self.delayed
+            || !self.payloads.is_empty()
+            || !self.visible.is_empty()
+            || pattern.kind() != K::ParenthesizedPattern
+            || !product::comma(pattern)
+            || !pattern.children().all(|p| {
+                let mut parts = p.children();
+                p.kind() == K::Pattern
+                    && parts.next().is_some_and(|id| {
+                        id.kind() == K::IdentifierPattern
+                            && plain_identifier(&id).is_some_and(|n| !matches!(n, "true" | "false"))
+                    })
+                    && parts.next().is_none()
+            })
+    }
+
     pub(super) fn transparent() -> Self {
         let mut p = Self::name("_");
         p.visible.push("_".into());
@@ -492,6 +517,11 @@ impl<'a> Compiler<'a> {
                         .reference_imports
                         .as_ref()
                         .is_some_and(|s| s.contains(&n))
+                        || self
+                            .facts
+                            .enum_imports
+                            .get(&n)
+                            .is_some_and(|family| self.variants.contains_key(family))
                         || control::standard(&n)
                         || library::standard_import(&n, self.catalog.is_some()) =>
                 {
@@ -734,7 +764,7 @@ impl<'a> Compiler<'a> {
         // as soon as the matching argument is supplied, even partially.
         let boundary = params
             .iter()
-            .position(|p| p.pattern.is_some())
+            .position(Param::finishes_stage)
             .map_or(params.len(), |i| i + 1);
         let (params, rest) = params.split_at(boundary);
         let grants = self.p.permissions.len();

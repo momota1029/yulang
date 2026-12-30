@@ -297,6 +297,26 @@ enum Entry {
     Reply(Src),
     /// Full constructor call with no conversions or guards.
     Structure(usize),
+    /// Positional product packaged by its transparent enum constructor.
+    Variant(u32),
+    Ordered(Ordered),
+}
+
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
+struct Ordered {
+    empty: u32,
+    node: u32,
+    op: MapOp,
+}
+
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
+enum MapOp {
+    Get { nil: u32, just: u32 },
+    Insert,
+    Put,
+    Remove,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
