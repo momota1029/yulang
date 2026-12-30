@@ -1895,11 +1895,19 @@ my add_child(f: metrics, parent: frame, p: frame, tall) =
     my opening = p.atom == "open" or (p.atom == "plain-fence" and atom_class(p.mark) == "open") or p.mark == "|" or p.mark == "‖"
     if fence and parent.a.id < 0 and parent.mark == "" and opening:
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"",mark:p.mark,cols:0,rows:0}
-    else if fence and parent.atom == "table" and p.mark == "}" and parent.mark == "":
+    else if fence and parent.mark == "" and (p.atom == "evaluation" or (parent.atom == "table" and p.mark == "}")):
         my size = em_at f parent.level
         my axis = metric f size 0
-        my right = fence_box(f, size, "}", fence_need(f, axis, parent.a), axis, false)
-        push(f, start parent.tag parent.level parent.tight, beside parent.a 0 right, "inner")
+        my right = fence_box(f, size, p.mark, fence_need(f, axis, parent.a), axis, false)
+        my body = beside parent.a 0 right
+        // A null left delimiter adds TeX's 1.2 pt before the nucleus.
+        // Keep both scripts on the box that includes the stretched bar.
+        my full = if f.tex and p.atom == "evaluation":
+            my pad = physical f 1200
+            my id = drawing::store: "shift " + at body.id pad 0
+            box {id:id,width:body.width+pad,up:body.up,down:body.down,slot:(-1)}
+        else: body
+        push(f, start parent.tag parent.level parent.tight, full, "inner")
     else if fence and parent.a.id > (-1) and (matches parent.mark p.mark or (parent.mark == "binom" and p.mark == ")") or (parent.mark == "brack" and p.mark == "]")):
         my binomial = parent.mark == "binom" or parent.mark == "brack"
         my left = if parent.mark == "brack": "[" else if binomial: "(" else: parent.mark
@@ -2411,7 +2419,9 @@ my expects_accent(p: frame) = is_annotation p and not (has_note p) and p.a.id > 
 // A combining accent and the preceding '>' form one grapheme.
 // Match the complete token instead of splitting that grapheme.
 my open_child(f: metrics, p: frame, word: str, heavy, sans) =
-    if is_annotation p and p.mark == "note" and p.a.id < 0 and (word == "mo stretchy='true'>→" or word == "mo stretchy='true'>←" or word == "mo stretchy='true'>↦"):
+    if word == "mo stretchy='true'>|" and p.tag == "mrow" and p.mark == "" and p.a.id > (-1):
+        frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"evaluation",mark:"|",cols:0,rows:0}
+    else if is_annotation p and p.mark == "note" and p.a.id < 0 and (word == "mo stretchy='true'>→" or word == "mo stretchy='true'>←" or word == "mo stretchy='true'>↦"):
         my mark = if word == "mo stretchy='true'>→": "→" else if word == "mo stretchy='true'>↦": "↦" else: "←"
         frame {tag:"mo",level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:mark,cols:0,rows:0}
     else if expects_accent p:

@@ -13,6 +13,24 @@ fn output(src: &str) -> String {
 }
 
 #[test]
+fn evaluation_bar_is_scoped_to_lr_and_never_reinterprets_a_pair() {
+    let out = output(&format!(
+        "{}{DRAW}...\n$lr(frac(d,d t) f(t) |)_(t=0) + x|_0 + abs(y) + lr(|z|) + lr(||w||)$",
+        header()
+    ));
+    assert_eq!(
+        out.matches("<mo stretchy='true'>|</mo>").count(),
+        1,
+        "{out}"
+    );
+    assert!(
+        out.contains("</mrow><mo stretchy='true'>|</mo></mrow><mrow><mi>t</mi>"),
+        "{out}"
+    );
+    assert!(out.contains("<msub><mo>|</mo><mn>0</mn></msub>"), "{out}");
+}
+
+#[test]
 fn single_and_double_delimiters_use_the_paragraph_context() {
     let out = output(DEMO);
     assert_eq!(out.matches("<math ").count(), 4);

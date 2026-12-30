@@ -904,7 +904,21 @@ impl Output {
                     "premises" => self.premises(g, &inner)?,
                     "infer" => self.inference(g, &inner)?,
                     "array" => self.array(g, &inner)?,
-                    "lr" => self.math_row(g, &inner, false, true)?,
+                    "lr" => {
+                        // Only an explicit lr group can supply an invisible
+                        // left edge. Keep literal pairs and x|_0 unchanged.
+                        if let [body @ .., last] = inner.as_slice()
+                            && !body.is_empty()
+                            && symbol(last) == "|"
+                            && symbol_at(body) != "|"
+                        {
+                            self.push("<mrow>");
+                            self.row(g, body)?;
+                            self.push("<mo stretchy='true'>|</mo></mrow>");
+                        } else {
+                            self.math_row(g, &inner, false, true)?;
+                        }
+                    }
                     "fixed" => self.fixed(g, &inner)?,
                     "big" | "Big" | "bigg" | "Bigg" => {
                         let [T(t)] = inner.as_slice() else {

@@ -72,7 +72,18 @@ impl Formula<'_, '_> {
         if name == "left" && self.consume(".") {
             self.space();
             if !self.take_command("begin")? {
-                return Err("expected environment after invisible delimiter".into());
+                // The missing left delimiter still fixes the scope of
+                // the evaluation bar, including nested \left ... \right.
+                self.emit("lr(");
+                self.row(
+                    End::Fence {
+                        close: "|",
+                        prefix: Some("right"),
+                    },
+                    depth + 1,
+                )?;
+                self.emit(" |)");
+                return Ok(());
             }
             self.space();
             if self.consume("{aligned}") {
@@ -282,6 +293,9 @@ impl Formula<'_, '_> {
             self.space();
         }
         let closed = self.take_delimiter(close)?
+            || close == "|"
+                && prefix == Some("right")
+                && (self.take_command("rvert")? || self.take_command("vert")?)
             || comma && (close == ")" && self.consume("]") || close == "]" && self.consume(")"));
         if !closed && matches!(prefix, Some("big" | "Big" | "bigg" | "Bigg")) {
             // Symmetric sizing commands can open a nested pair as well.
