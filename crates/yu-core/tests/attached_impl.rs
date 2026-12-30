@@ -277,7 +277,7 @@ fn self_role_arguments_are_irrefutable_bindings() {
     let fixture = include_str!("fixtures/self-role-argument.yu");
     for formal in ["u", "(u)", "((u))", "_"] {
         let mut source = fixture.replace("((u))", formal);
-        let expected = if formal == "_" {
+        let expected: &[u8] = if formal == "_" {
             source = source.replace("x+u", "x");
             b"7\n8\n"
         } else {
