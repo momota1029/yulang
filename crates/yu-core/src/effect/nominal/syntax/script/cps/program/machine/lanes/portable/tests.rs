@@ -910,3 +910,29 @@ fn tested_folds_keep_the_original_seed_and_use_the_tested_column() {
         }
     }
 }
+
+#[test]
+fn integer_add_checks_each_prefix_including_the_tail() {
+    assert_eq!(reduce(Kind::Int, Arithmetic::Add, false, 5, &[]), Some(5));
+    for n in 1..=WIDTH {
+        let mut xs = vec![0; n];
+        for i in 0..n {
+            for (seed, delta) in [(i64::MAX, 1), (i64::MIN, -1)] {
+                xs[i] = delta;
+                if i + 1 < n {
+                    xs[i + 1] = -delta; // The next term would cancel the overflow.
+                }
+                for reverse in [false, true] {
+                    for start in [seed, seed - delta] {
+                        assert_eq!(
+                            reduce(Kind::Int, Arithmetic::Add, reverse, start, &xs),
+                            xs.iter().copied().try_fold(start, i64::checked_add),
+                            "n={n}, i={i}, start={start}, reverse={reverse}"
+                        );
+                    }
+                }
+            }
+            xs[i..].fill(0);
+        }
+    }
+}

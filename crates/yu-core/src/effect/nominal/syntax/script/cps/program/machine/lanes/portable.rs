@@ -491,6 +491,17 @@ fn reduce(kind: Kind, op: Arithmetic, reverse: bool, seed: i64, xs: &[i64]) -> O
     if kind == Kind::Real {
         return ordered::Real::Total(xs).run(op, reverse, seed);
     }
+    if matches!((kind, op), (Kind::Int, Arithmetic::Add)) {
+        // Pay one loop branch per four words, but keep every intermediate
+        // overflow check in source order even if later terms cancel.
+        let (groups, tail) = xs.as_chunks::<4>();
+        let mut sum = seed;
+        for &[a, b, c, d] in groups {
+            sum = sum.checked_add(a)?.checked_add(b)?;
+            sum = sum.checked_add(c)?.checked_add(d)?;
+        }
+        return tail.iter().copied().try_fold(sum, i64::checked_add);
+    }
     let step = |a, x| {
         if reverse {
             apply(kind, op, x, a)
