@@ -1,0 +1,7 @@
+act out:
+    our give: int -> int
+my run f i n s = if i < n: run f (i+1) n (s+f i) else: s
+my total(x:[out] _, s:int) = catch x:
+    out::give v, k -> total(k (v+s), s+1)
+    ans -> ans+s
+say: total(run (\i -> out::give (i*3)) 0 131 3, 2)

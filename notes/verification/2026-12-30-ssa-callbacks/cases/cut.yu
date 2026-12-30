@@ -1,0 +1,7 @@
+act out:
+    our give: int -> int
+my sum f n = (0..<n).fold 3 \s i -> s+f i
+my total(x:[out] _, s:int) = catch x:
+    out::give v, k -> if v > 190: v+s else: total(k (v+s), s+1)
+    ans -> ans+s
+say: total(sum (\i -> out::give (i*3)) 131, 2)

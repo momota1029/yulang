@@ -1,0 +1,16 @@
+case	plans	hits	steps	requests	native	rollbacks	result
+branch	0	0	0	0	0	0	2146860426
+callback	0	0	0	0	0	0	2147909658
+cut	0	0	0	0	0	0	100006
+direct	0	0	0	0	0	0	2147909658
+dots	0	0	0	0	0	0	536944642.5
+loop	0	0	0	0	0	0	2147909658
+multi	0	0	0	0	0	0	4832804917
+num	0	0	0	0	0	0	16385
+partial	0	0	0	0	0	0	1610858508
+rec	0	0	0	0	0	0	2102280
+reducer	0	0	0	0	0	0	2147909658
+reverse	0	0	0	0	0	0	2268
+right	0	0	0	0	0	0	884
+sum	0	0	0	0	0	0	3758702619
+wrap	0	0	0	0	0	0	884

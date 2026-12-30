@@ -1,0 +1,9 @@
+timer engine case old_ms new_ms median_ratio min_ratio max_ratio
+ns plain wordcount 3.686872 3.366153 0.896318 0.818201 0.938055
+geomean ns plain 0.91301
+ns jit wordcount 3.655325 3.368899 0.927852 0.860812 1.002575
+geomean ns jit 0.92164
+cpu_ns plain wordcount 3.690322 3.369297 0.898821 0.818283 0.938489
+geomean cpu_ns plain 0.91301
+cpu_ns jit wordcount 3.657953 3.364171 0.927646 0.860948 0.989588
+geomean cpu_ns jit 0.91969

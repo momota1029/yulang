@@ -1,0 +1,15 @@
+use std::time::*
+struct account {id: int, balance: int, count: int}
+my f n =
+    my $a = (0..<100).map \i -> account {id: i, balance: 1000, count: 0}
+    for k in 0..<n:
+        my i = std::int::mod (k*37) 100
+        my j = std::int::mod (k*61+1) 100
+        my m = std::int::mod k 50
+        my p = $a[i]
+        my q = $a[j]
+        if p.balance > m-1 and not (i == j):
+            &a[i] = account {id: i, balance: p.balance-m, count: p.count+1}
+            &a[j] = account {id: j, balance: q.balance+m, count: q.count+1}
+    ($a).fold 0 \s x -> s+x.id*x.balance+x.count
+say: f 5000

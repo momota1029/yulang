@@ -1,0 +1,5 @@
+my walk xs n =
+    if n == 0: 3
+    else: std::int::mod ((walk xs (n-1))*31+xs[n-1]) 10007
+my xs=(0..<131).map \i -> i*7+1
+say: walk xs 131

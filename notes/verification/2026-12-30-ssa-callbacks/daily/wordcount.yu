@@ -1,0 +1,8 @@
+use std::time::*
+my less (a: str) (b: str) = a < b
+my text = ("the quick brown fox jumps over the lazy dog while seven wizards box ".repeat 150).trim
+my bump m w = std::data::map::insert m w: case std::data::map::get m w:
+    opt::just c -> c+1
+    opt::nil -> 1
+my f (s: str) = ((s.split " ").fold (std::data::map::empty less) bump).fold 0 \h (k,c) -> h+k.len*c
+say: f text

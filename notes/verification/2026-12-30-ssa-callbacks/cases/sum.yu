@@ -1,0 +1,5 @@
+my sum xs n =
+    if n == 0: 3
+    else: xs[n-1] + sum xs (n-1)
+my xs = (0..<131).map \i -> i*7+1
+say: sum xs 131

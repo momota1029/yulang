@@ -1,0 +1,7 @@
+my walk f xs i n =
+    if i < n:
+        my v = walk f xs (i+1) n
+        f xs[i] v
+    else: 7
+my xs=(0..<131).map \i -> i+1
+say: walk (\x y -> std::int::mod (x*7+y*13) 10007) xs 0 131
