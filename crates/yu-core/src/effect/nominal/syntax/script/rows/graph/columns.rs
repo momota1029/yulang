@@ -1144,6 +1144,7 @@ impl<'a, 'd> Layout<'a, 'd> {
             return None;
         }
         self.budget -= 1;
+        let empty_site = self.target == Target::Value && !self.item;
         if let Some(&child) = g.lists.get(&id) {
             self.lists = true;
             let row = self.child(g, child, depth + 1, in_sparse)?;
@@ -1160,7 +1161,7 @@ impl<'a, 'd> Layout<'a, 'd> {
                 if !(sparse
                     || self.empty.is_some()
                     || g.closed_product(id)
-                    || matches!(self.target, Target::Cell | Target::Applied)
+                    || (matches!(self.target, Target::Cell | Target::Applied) || empty_site)
                         && g.fixed_record_sources(id))
                 {
                     return None;
@@ -1243,7 +1244,10 @@ impl<'a, 'd> Layout<'a, 'd> {
         // §4.7b. A join such as nil | just [x] keeps its structural
         // lower bounds separate. Project the joined type, never the
         // first concrete arm or a sibling's unconstrained input.
-        if structured && matches!(self.target, Target::Reply | Target::Applied) {
+        // EmptyColumns.reinstantiate. A bare [] can reuse a closed
+        // layout inferred at this occurrence. A fold step can still
+        // receive other rows and must retain its input dependencies.
+        if structured && (matches!(self.target, Target::Reply | Target::Applied) || empty_site) {
             let types = g.selection_types(&[id])?;
             let ty = types.first()?;
             if self.target == Target::Applied {
