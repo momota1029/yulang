@@ -14,6 +14,47 @@ pub(super) struct Headers<'a> {
     entries: Vec<Option<(Published<'a>, Data)>>,
 }
 
+// The closed product's visible members are all value positions. A
+// spread/tail needs the record reader; an earlier required field hides
+// later occurrences of that field (§4.3).
+fn written_product_members(ty: &Node) -> Option<smallvec::SmallVec<[Node; 4]>> {
+    if !has_tokens(ty, []) {
+        return None;
+    }
+    if let Ok(group) = one(ty, K::ParenthesizedTypeGroup) {
+        return Some(
+            group
+                .children()
+                .filter(|n| n.kind() == K::TypeExpression)
+                .collect(),
+        );
+    }
+    let record = one(ty, K::NamedRecordType).ok()?;
+    let mut members = smallvec::SmallVec::new();
+    if record
+        .children()
+        .any(|n| n.kind() == K::RecordTypeSpreadItem)
+    {
+        return Some(members);
+    }
+    let mut required = rustc_hash::FxHashSet::default();
+    for field in record.children().filter(|n| n.kind() == K::TypeRecordField) {
+        let Ok((name, optional)) = product::field_name(&field) else {
+            continue;
+        };
+        if required.contains(&name) {
+            continue;
+        }
+        if !optional {
+            required.insert(name);
+        }
+        if let Ok(member) = one(&field, K::TypeExpression) {
+            members.push(member);
+        }
+    }
+    Some(members)
+}
+
 impl<'a> Headers<'a> {
     pub(super) fn take(&mut self, i: usize) -> Option<(Published<'a>, Data)> {
         self.entries.get_mut(i.checked_sub(self.start)?)?.take()
@@ -226,71 +267,226 @@ impl<'link> Driver<'link> {
             if ty.kind() != K::TypeExpression {
                 continue;
             }
-            let mut children = ty.children().peekable();
-            children.next_if(|node| node.kind() == K::BracketRow);
-            if !children
-                .peek()
-                .is_some_and(|node| node.kind() == K::TypePathTail)
-            {
-                continue;
-            }
-            let name = identifier(&ty)?;
-            if name == "std" && !at.has_module(&name) {
-                let path: Vec<_> = children
-                    .take_while(|node| node.kind() == K::TypePathTail)
-                    .collect();
-                if let Some((leaf, modules)) = path.split_last()
-                    && let Ok(leaf_name) = identifier(leaf)
-                    && let Ok(modules) = modules
-                        .iter()
-                        .map(identifier)
-                        .collect::<Result<Vec<_>, _>>()
-                {
-                    let owner = format!("std::{}", modules.join("::"));
-                    let exported = if owner == "std::control::var" {
-                        self.lib.control_var_export(&leaf_name)
-                    } else {
-                        self.lib.direct_module_type_export(&owner, &leaf_name)
-                    };
-                    if exported == Some(false) {
-                        return Err(error(leaf, Cause::Unknown(leaf_name)));
-                    }
-                }
-            }
-            if !matches!(name.as_str(), "std" | "builtin")
-                && !at.has_module(&name)
-                && !self.implicit_namespace(&name, &ty)
-            {
-                return Err(error(&ty, Cause::Unknown(name)));
-            }
+            self.check_signature_path_head(|name| at.has_module(name), &ty)?;
         }
         Ok(())
+    }
+
+    // Reuse the existing namespace and complete-export checks at just
+    // one written type head, without entering arbitrary arguments.
+    fn check_signature_path_head(&self, has_module: impl Fn(&str) -> bool, ty: &Node) -> Check<()> {
+        let mut children = ty.children().peekable();
+        children.next_if(|node| node.kind() == K::BracketRow);
+        if !children
+            .peek()
+            .is_some_and(|node| node.kind() == K::TypePathTail)
+        {
+            return Ok(());
+        }
+        let name = identifier(ty)?;
+        if name == "std" && !has_module(&name) {
+            let path: Vec<_> = children
+                .take_while(|node| node.kind() == K::TypePathTail)
+                .collect();
+            if let Some((leaf, modules)) = path.split_last()
+                && let Ok(leaf_name) = identifier(leaf)
+                && let Ok(modules) = modules
+                    .iter()
+                    .map(identifier)
+                    .collect::<Result<Vec<_>, _>>()
+            {
+                let owner = format!("std::{}", modules.join("::"));
+                let exported = if owner == "std::control::var" {
+                    self.lib.control_var_export(&leaf_name)
+                } else {
+                    self.lib.direct_module_type_export(&owner, &leaf_name)
+                };
+                if exported == Some(false) {
+                    return Err(error(leaf, Cause::Unknown(leaf_name)));
+                }
+            }
+        }
+        if !matches!(name.as_str(), "std" | "builtin")
+            && !has_module(&name)
+            && !self.implicit_namespace(&name, ty)
+        {
+            return Err(error(ty, Cause::Unknown(name)));
+        }
+        Ok(())
+    }
+
+    // §4.2. Inline ascriptions resolve the written name even if inference
+    // never demands the enclosing body. Do not infer new applications,
+    // rows, or conversions; leave them to their existing elaborators.
+    pub(super) fn check_inline_annotation_name(
+        &self,
+        position: Option<usize>,
+        ty: &Node,
+    ) -> Check<()> {
+        self.check_inline_value_names(position, ty, true)
+    }
+
+    fn check_inline_value_names(
+        &self,
+        position: Option<usize>,
+        ty: &Node,
+        existing_arity: bool,
+    ) -> Check<()> {
+        let mut item = product::transparent_type_group(ty, false).unwrap_or_else(|| ty.clone());
+        loop {
+            // A directly written product can have written value names
+            // even when the body is never demanded. Keep source order and
+            // do not turn a grouped type or a record tail into a field.
+            if let Some(members) = written_product_members(&item) {
+                for member in members {
+                    self.check_inline_value_names(position, &member, false)?;
+                }
+                return Ok(());
+            }
+            // This preflight only enters unambiguous value applications.
+            // Rows, arrows, aliases, arbitrary constructor arguments and
+            // call-tail syntax keep their existing elaboration paths.
+            if item
+                .children()
+                .any(|part| !matches!(part.kind(), K::TypePathTail | K::TypeApplyArgument))
+            {
+                return Ok(());
+            }
+            let applied = item
+                .children()
+                .any(|part| part.kind() == K::TypeApplyArgument);
+            if applied || !existing_arity {
+                // Check the written qualified head without entering arbitrary
+                // arguments. Visible product leaves also require name resolution.
+                if let Some(at) = self.link.zip(position).map(|(link, i)| link.at(i)) {
+                    self.check_signature_path_head(|name| at.has_module(name), &item)
+                        .map_err(|e| self.locate(&item, e))?;
+                }
+            } else {
+                // Preserve the ordinary unapplied root namespace diagnostic.
+                self.check_signature_namespace(position, &item)
+                    .map_err(|e| self.locate(&item, e))?;
+            }
+            self.check_signature_head_name(&item, true)
+                .map_err(|e| self.locate(&item, e))?;
+            let list = kinds::standard_list_head(self, &item);
+            let scalar = applied
+                && !item.children().any(|part| part.kind() == K::TypePathTail)
+                && identifier(&item).is_ok_and(|name| {
+                    let scope = self.types_at(&item);
+                    !scope.declared_type(&name)
+                        && self.declared_structure(&item).is_none()
+                        && scope
+                            .aliases
+                            .scalar_endpoint_at(&item, &name)
+                            .is_ok_and(|resolved| resolved.is_some())
+                })
+                && matches!(
+                    kinds::Constructor::at(self, &item),
+                    Some(kinds::Constructor::Scalar(_))
+                );
+            if existing_arity && (list || scalar) {
+                kinds::check_value_arity(self, &item).map_err(|e| self.locate(&item, e))?;
+            }
+            if !list || !applied {
+                if applied {
+                    self.check_direct_value_names(
+                        &item,
+                        self.link.zip(position).map(|(link, i)| link.at(i)),
+                    )?;
+                }
+                return Ok(());
+            }
+            let Ok(argument) = self.annotation_list_argument(&item) else {
+                return Ok(());
+            };
+            let Ok(element) = one(&argument, K::TypeExpression) else {
+                return Ok(());
+            };
+            item = product::transparent_type_group(&element, false).unwrap_or(element);
+        }
     }
 
     // §4.1: list and array arguments are ordinary type expressions.
     // Walk the same applications as element inference, retaining the
     // written node (and its lexical scope) even through parentheses.
     pub(super) fn check_ordinary_signature_name(&self, ty: &Node) -> Check<()> {
-        self.check_signature_names(ty)?;
+        self.check_ordinary_signature_names(std::iter::once(ty), true)?;
         kinds::check_application(self, ty)
     }
 
-    pub(super) fn check_signature_names(&self, ty: &Node) -> Check<()> {
+    // Check the written names across an entire payload before issuing a
+    // new arity diagnostic. Keep the first arity site, but preserve an
+    // existing name-resolution error even in a later product component.
+    pub(super) fn check_ordinary_signature_names<'a>(
+        &self,
+        types: impl IntoIterator<Item = &'a Node>,
+        root_is_value: bool,
+    ) -> Check<()> {
+        let mut arity = None;
+        for ty in types {
+            self.walk_ordinary_signature_name(ty, &mut arity, root_is_value, true, false)
+                .map_err(|e| self.locate(ty, e))?;
+        }
+        arity.map_or(Ok(()), Err)
+    }
+
+    fn walk_ordinary_signature_name(
+        &self,
+        ty: &Node,
+        arity: &mut Option<Diagnostic>,
+        mut value_site: bool,
+        applied_visible: bool,
+        argument_scope: bool,
+    ) -> Check<()> {
         let mut item = product::transparent_type_group(ty, false).unwrap_or_else(|| ty.clone());
-        while let Some(argument) = lists::list_argument(self.lib, self.link, &item, true) {
+        loop {
+            // Test only unambiguous value positions: a signature, an
+            // arrow endpoint, a product field, or the element of a list.
+            // The argument of an arbitrary constructor may itself be a
+            // constructor prefix and is not a value site here.
+            if value_site
+                && arity.is_none()
+                && let Err(e) = kinds::check_value_arity(self, &item)
+            {
+                *arity = Some(self.locate(&item, e));
+            }
+            // A declared nominal layout can shadow the spelling list.
+            // Check its direct witnesses before the older list walk
+            // descends past this application.
+            if value_site && applied_visible {
+                self.check_direct_value_names(&item, None)?;
+            }
+            if !lists::list_head(self.lib, self.link, &item, true) {
+                break;
+            }
+            let Ok(argument) = self.annotation_list_argument(&item) else {
+                break;
+            };
             let Ok(element) = one(&argument, K::TypeExpression) else {
                 return Ok(());
             };
+            value_site = kinds::standard_list_head(self, &item);
             item = product::transparent_type_group(&element, false).unwrap_or(element);
         }
-        self.check_signature_head(&item)?;
-        for arg in kinds::arguments(&item) {
-            self.check_signature_names(&arg)?;
+        self.check_signature_head_name(&item, applied_visible && (value_site || argument_scope))?;
+        // A constructor argument can itself be a constructor. Resolve its
+        // names without imposing the kind Type on its root.
+        if applied_visible {
+            for arg in kinds::arguments(&item) {
+                self.walk_ordinary_signature_name(&arg, &mut None, false, true, true)?;
+            }
         }
         if let Some(tags) = symbols::annotation(&item) {
             for tag in tags.children() {
                 if let Some(payload) = symbols::payload(&tag)? {
-                    self.check_signature_names(&payload)?;
+                    self.walk_ordinary_signature_name(
+                        &payload,
+                        arity,
+                        true,
+                        applied_visible,
+                        argument_scope,
+                    )?;
                     // An uncalled body can fall outside graph extraction.
                     // Resolve a tagged callback's written family names at
                     // the declaration, just like its value endpoints.
@@ -316,7 +512,24 @@ impl<'link> Driver<'link> {
             // Do not enter effect rows or labels.
             let mut parts = item.children().peekable();
             parts.next_if(|n| n.kind() == K::BracketRow);
-            if tokens(&item).next().is_none()
+            if arrow.is_some() && self.is_list_annotation(&item) {
+                // As with annotation_list_argument, require exactly one
+                // element; here the input also has a final arrow tail.
+                while parts.next_if(|n| n.kind() == K::TypePathTail).is_some() {}
+                if let Some(arg) = parts.next().filter(|n| n.kind() == K::TypeApplyArgument)
+                    && parts.next() == arrow
+                    && parts.next().is_none()
+                    && let Ok(element) = one(&arg, K::TypeExpression)
+                {
+                    self.walk_ordinary_signature_name(
+                        &element,
+                        arity,
+                        kinds::standard_list_head(self, &item),
+                        applied_visible,
+                        argument_scope,
+                    )?;
+                }
+            } else if tokens(&item).next().is_none()
                 && let Some(shape) = parts.next()
                 && parts.next() == arrow
                 && parts.next().is_none()
@@ -324,13 +537,46 @@ impl<'link> Driver<'link> {
                 match shape.kind() {
                     K::ParenthesizedTypeGroup => {
                         for ty in shape.children().filter(|n| n.kind() == K::TypeExpression) {
-                            self.check_signature_names(&ty)?;
+                            self.walk_ordinary_signature_name(
+                                &ty,
+                                arity,
+                                true,
+                                applied_visible,
+                                argument_scope,
+                            )?;
                         }
                     }
                     K::NamedRecordType => {
+                        let mut required = rustc_hash::FxHashSet::default();
                         for field in shape.children().filter(|n| n.kind() == K::TypeRecordField) {
                             if let Ok(ty) = one(&field, K::TypeExpression) {
-                                self.check_signature_names(&ty)?;
+                                // §4.3: a later hidden field does not constrain the
+                                // visible record. Keep its existing name check
+                                // but do not introduce a new arity or applied-head
+                                // name error anywhere in that hidden subtree.
+                                let hidden =
+                                    product::field_name(&field).is_ok_and(|(name, optional)| {
+                                        let hidden = required.contains(&name);
+                                        if !optional {
+                                            required.insert(name);
+                                        }
+                                        hidden
+                                    });
+                                if hidden {
+                                    if !argument_scope {
+                                        self.walk_ordinary_signature_name(
+                                            &ty, &mut None, true, false, false,
+                                        )?;
+                                    }
+                                } else {
+                                    self.walk_ordinary_signature_name(
+                                        &ty,
+                                        arity,
+                                        true,
+                                        applied_visible,
+                                        argument_scope,
+                                    )?;
+                                }
                             }
                         }
                     }
@@ -339,14 +585,79 @@ impl<'link> Driver<'link> {
             }
         }
         if let Some(arrow) = arrow {
-            self.check_signature_names(&one(&arrow, K::TypeExpression)?)?;
+            self.walk_ordinary_signature_name(
+                &one(&arrow, K::TypeExpression)?,
+                arity,
+                true,
+                applied_visible,
+                argument_scope,
+            )?;
         }
         Ok(())
     }
 
-    // §§2.1, 4.2. An ordinary signature must resolve each type head
-    // even in an unused function. Effect rows have their own resolver.
-    fn check_signature_head(&self, ty: &Node) -> Check<()> {
+    // Ordinary nested binders and lambdas may not have had the
+    // namespace preflight of a direct parameter. Follow only positions
+    // known to hold a value type, resolving names at their written sites.
+    fn check_direct_value_names(&self, ty: &Node, at: Option<modules::At<'_>>) -> Check<()> {
+        let mut pending: smallvec::SmallVec<[Node; 4]> =
+            kinds::direct_value_arguments(self, ty).collect();
+        pending.reverse();
+        while let Some(actual) = pending.pop() {
+            let actual = product::transparent_type_group(&actual, false).unwrap_or(actual);
+            if let Some(members) = written_product_members(&actual) {
+                pending.extend(members.into_iter().rev());
+                continue;
+            }
+            if !has_tokens(&actual, [K::Identifier])
+                || actual
+                    .children()
+                    .any(|n| !matches!(n.kind(), K::TypePathTail | K::TypeApplyArgument))
+            {
+                continue;
+            }
+            if actual.children().any(|n| n.kind() == K::TypePathTail) {
+                let path = if let Some(at) = at {
+                    self.check_signature_path_head(|name| at.has_module(name), &actual)
+                } else if let Some(link) = self.link {
+                    match link.source_path_scope(&actual) {
+                        Some(scope) => {
+                            self.check_signature_path_head(|name| scope.has_module(name), &actual)
+                        }
+                        None => Ok(()),
+                    }
+                } else {
+                    // No linked module exists in a flat script.
+                    self.check_signature_path_head(|_| false, &actual)
+                };
+                path.map_err(|issue| self.locate(&actual, issue))?;
+            }
+            self.check_signature_head_name(&actual, true)
+                .map_err(|issue| self.locate(&actual, issue))?;
+            // A standard sequence has exactly one value argument. A
+            // nominal application supplies evidence per declared slot;
+            // an unknown or higher-kinded slot supplies no such evidence.
+            if kinds::standard_list_head(self, &actual) {
+                if let Ok(arg) = self.annotation_list_argument(&actual)
+                    && let Ok(element) = one(&arg, K::TypeExpression)
+                {
+                    pending.push(element);
+                }
+            } else {
+                let start = pending.len();
+                pending.extend(kinds::direct_value_arguments(self, &actual));
+                pending[start..].reverse();
+            }
+        }
+        Ok(())
+    }
+
+    // §§2.1, 4.2. A bare type name in an ordinary signature cannot
+    // become an inference variable just because the function is unused.
+    // At a value site this also resolves the head of a plain written
+    // application. Its arguments, row contents, qualified applications
+    // and constructor prefixes retain their own elaboration paths.
+    fn check_signature_head_name(&self, ty: &Node, value_site: bool) -> Check<()> {
         let mut words = tokens(ty);
         let Some(name) = words.next().filter(|t| t.kind() == K::Identifier) else {
             return Ok(());
@@ -355,23 +666,14 @@ impl<'link> Driver<'link> {
         // node of its result the row.
         if words.next().is_some()
             || ty.children().any(|n| {
-                !matches!(
-                    n.kind(),
-                    K::TypeArrowTail | K::BracketRow | K::TypeApplyArgument
-                )
+                !matches!(n.kind(), K::TypeArrowTail | K::BracketRow)
+                    && !(value_site && n.kind() == K::TypeApplyArgument)
             })
         {
             return Ok(());
         }
+        let applied = value_site && ty.children().any(|n| n.kind() == K::TypeApplyArgument);
         let spelling = name.text();
-        if kinds::arguments(ty).next().is_some()
-            && (kinds::Constructor::at(self, ty).is_some()
-                || self.attached.aliases.applied_at(ty).is_some()
-                || lists::list_head(self.lib, self.link, ty, true)
-                || spelling == "ref")
-        {
-            return Ok(());
-        }
         let types = self.types_at(ty);
         if matches!(spelling, "_" | "any" | "never" | "unit" | "list" | "array")
             || types.aliases.scalar_endpoint_at(ty, spelling).is_ok()
@@ -380,6 +682,12 @@ impl<'link> Driver<'link> {
                 link.endpoint_structure(ty).is_some() || link.reference_annotation(ty)
             })
             || self.attached.layouts.contains_key(spelling)
+            || applied
+                && (spelling == "ref"
+                    || self.attached.aliases.applied_at(ty).is_some()
+                    || kinds::Constructor::at(self, ty).is_some()
+                    // The standard dense heads have their own elaboration.
+                    || self.lib.standard_entry && matches!(spelling, "vec" | "mat"))
         {
             return Ok(());
         }

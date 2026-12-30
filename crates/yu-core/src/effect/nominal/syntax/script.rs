@@ -1318,9 +1318,24 @@ impl Prelude {
         if plain {
             // local::flat excludes type syntax and nominal declarations.
             // Keep the ordinary registry finalization for the prelude.
-            kinds::install(&mut d, std::iter::empty, &[])?;
+            kinds::install(&mut d, std::iter::empty, &[], |_, _| None)?;
         } else {
-            kinds::install(&mut d, stream, &record_sources)?;
+            // Reuse the declaration identities assigned during shape registration.
+            // Only kinded declarations need the index, so first-order scripts
+            // do not build another syntax table.
+            let structure_names = std::cell::OnceCell::new();
+            kinds::install(&mut d, stream, &record_sources, |d, item| {
+                let names = structure_names.get_or_init(|| {
+                    structures
+                        .iter()
+                        .map(|(node, name, _, _)| (node, name.as_str()))
+                        .collect::<rustc_hash::FxHashMap<_, _>>()
+                });
+                d.attached
+                    .layouts
+                    .get(names.get(item).copied()?)
+                    .map(|layout| kinds::Constructor::Structure(layout.id))
+            })?;
         }
         // All nominal identities and parameter kinds are now available,
         // even without the linked module annotation table. Check the
@@ -1347,12 +1362,20 @@ impl Prelude {
             }
             let index = d.attached.fold_bodies.len();
             d.attached
-                .implement(&d.shapes, &item, &d.effects.catalog)
+                .implement(&d.shapes, &item, &d.effects.catalog, &|binder| {
+                    d.bundled
+                        .types_at(binder, &d.types, &d.lib.exports)
+                        .argument_name(binder)
+                })
                 .map_err(|e| d.locate(&item, e))?;
             d.install_fold(index, None)?;
         }
         d.attached
-            .finish_projections(&d.shapes, &d.effects.catalog)?;
+            .finish_projections(&d.shapes, &d.effects.catalog, &|binder| {
+                d.bundled
+                    .types_at(binder, &d.types, &d.lib.exports)
+                    .argument_name(binder)
+            })?;
         d.attached.index_receivers();
         d.attached.index_outputs();
         defaults.install(&mut d)?;
@@ -2179,11 +2202,11 @@ impl Data {
 
 // §5.8. Only a failed field projection after method resolution can
 // demand a structural record. Preserve the unknown member and its span.
-fn missing_projection(site: &Node, name: &str, scalar: Option<Base>) -> Diagnostic {
+fn missing_projection(site: &Node, name: &str, receiver: Option<&str>) -> Diagnostic {
     let mut diagnostic = error(site, Cause::Unknown(name.into()));
-    if let Some(base) = scalar {
+    if let Some(actual) = receiver {
         diagnostic.shape = Some(Box::new(ShapeMismatch {
-            actual: base.name().to_owned(),
+            actual: actual.to_owned(),
             required: format!("record {{{name}}}"),
             related: None,
         }));

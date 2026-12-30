@@ -29,19 +29,38 @@ def cases(root):
     return result
 
 
+# Match the same first primary diagnostic that check_types_census records.
+# Excerpts and hints may follow it (or a help message may precede it).
+PRIMARY = re.compile(r"^(?!warning: )(.+?):(\d+)\.\.(\d+): (.*)$", re.MULTILINE)
+
+
+def diagnostic(match):
+    if match is None:
+        return None
+    source, start, end, message = match.groups()
+    return Path(source).resolve(), start, end, message
+
+
 def request(process, file, expected):
     print(file, file=process.stdin, flush=True)
     line = process.stdout.readline()
     if not line:
         raise RuntimeError(f"probe stopped at {file}")
     output, stats = json.loads(line)
+    error = None
     if expected["status"] in ("ok", "ok_ellipsis"):
         correct = output.get("Ok") == expected["out"]
     else:
-        correct = "Err" in output and expected["err"].endswith(":" + output["Err"])
+        primary = output.get("Err")
+        actual = diagnostic(PRIMARY.fullmatch(primary)) if isinstance(primary, str) else None
+        wanted = diagnostic(PRIMARY.search(expected.get("err", "")))
+        correct = actual is not None and actual == wanted
+        if correct:
+            _, start, end, message = actual
+            error = f"{start}..{end}: {message}"
     if not correct:
         raise ValueError((file, expected, output))
-    return stats, output.get("Err")
+    return stats, error
 
 
 def public_outcome(key, baseline, candidate):
@@ -95,6 +114,15 @@ def _type_changes(key, baseline, candidate):
     return changes
 
 
+def recorded_input(root, key, expected):
+    """Use the census's input spelling, including paths inside diagnostics."""
+    selected = root / "corpus" / key
+    recorded = Path(expected["file"])
+    if recorded.resolve() != selected.resolve():
+        raise ValueError(f"census input path differs: {key}")
+    return recorded
+
+
 def compare(args):
     roots = [args.base, args.candidate]
     baseline, current = map(cases, roots)
@@ -129,8 +157,9 @@ def compare(args):
             for trial in range(4):
                 first = (trial + index) % 2
                 for side in [first, 1 - first]:
-                    stats, error = request(probes[side], roots[side].resolve() / "corpus" / key,
-                                    (baseline, current)[side][key])
+                    expected = (baseline, current)[side][key]
+                    file = recorded_input(roots[side], key, expected)
+                    stats, error = request(probes[side], file, expected)
                     if not trial:
                         diagnostics[side] = error
                     else:

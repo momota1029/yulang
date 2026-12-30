@@ -74,6 +74,53 @@ impl Driver<'_> {
         Ok(())
     }
 
+    // §3b.3. A default on a written required field is illegal even
+    // when no call ever omits it. The optional demand created by the
+    // default must not be used as the declaration of the field.
+    // Read only closed, directly written or resolved record annotations.
+    // Spread and nested field types keep their existing checking paths.
+    fn check_record_formal_defaults(&self, head: &Node, ty: &Node) -> Check<()> {
+        if head.kind() != K::RecordPattern {
+            return Ok(());
+        }
+        let ty = super::super::aliases::ungroup_source(ty.clone());
+        let record = self.types_at(&ty).aliases.record(&ty, false).or_else(|| {
+            has_tokens(&ty, [])
+                .then(|| one(&ty, K::NamedRecordType).ok())
+                .flatten()
+        });
+        let Some(record) = record else {
+            return Ok(());
+        };
+        if record
+            .children()
+            .any(|n| n.kind() == K::RecordTypeSpreadItem)
+        {
+            return Ok(());
+        }
+        // Use the first visible declaration. Unknown fields are not
+        // made required, and a later hidden declaration cannot decide
+        // whether a default at this position is legal.
+        let mut presence = HashMap::new();
+        for field in record.children().filter(|n| n.kind() == K::TypeRecordField) {
+            let Ok((name, optional)) = product::field_name(&field) else {
+                continue;
+            };
+            presence.entry(name).or_insert(!optional);
+        }
+        for field in head
+            .children()
+            .filter(|n| n.kind() == K::RecordPatternField)
+        {
+            if field.children().any(|n| n.kind() == K::OperatorChain)
+                && identifier(&field).is_ok_and(|name| presence.get(&name) == Some(&true))
+            {
+                return Err(self.locate(&field, mismatch(&field)));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn check_binding_patterns(&self, item: &Node) -> Check<()> {
         super::super::surface::visit_selected(
             item,
@@ -93,16 +140,20 @@ impl Driver<'_> {
                 let Ok(bindings::BindingShape {
                     head,
                     annotation: Some(ty),
-                    aliases,
+                    aliases: _,
                 }) = bindings::BindingShape::read_parameter(&pat)
                 else {
                     return Ok(());
                 };
+                self.check_record_formal_defaults(&head, &ty)?;
                 // Only a written, inhabited scalar domain. Simple aliases
                 // use the same lexical scalar resolution as annotations;
                 // an unresolved alias or a compound type is not classified
                 // by its spelling.
-                if !aliases.is_empty() || !super::super::aliases::atomic(&ty) {
+                // §3b.1: an as-pattern binds the original subject, not a
+                // different set of matches. Aliases do not make a literal
+                // or finite range total. Keep the same whole-domain check.
+                if !super::super::aliases::atomic(&ty) {
                     return Ok(());
                 }
                 let Some(name) = plain_identifier(&ty) else {

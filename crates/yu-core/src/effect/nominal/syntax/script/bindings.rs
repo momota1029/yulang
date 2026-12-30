@@ -380,7 +380,12 @@ pub(super) fn whole_list_binding(head: &Node) -> Check<Option<Node>> {
     if spread.first_child().is_none() {
         return Ok(None);
     }
-    let id = one(&one(&spread, K::Pattern)?, K::IdentifierPattern)?;
+    // Parentheses around the sole rest binder do not change the value
+    // or its irrefutability. Reuse the ordinary strict grouping reader:
+    // a tuple, annotation, as-pattern or alternative is not a group.
+    let pattern = one(&spread, K::Pattern)?;
+    let binder = parameter_pattern(pattern.clone()).ok_or_else(|| unsupported(&pattern))?;
+    let id = one(&binder, K::IdentifierPattern)?;
     match plain_identifier(&id) {
         Some("_") => Ok(None),
         Some("true" | "false") | None => Err(unsupported(&id)),
@@ -789,8 +794,17 @@ impl Driver<'_> {
                     K::BindingStatement => self.method(&item, name, position)?,
                     K::ImplDeclaration => {
                         let index = self.attached.fold_bodies.len();
-                        self.attached
-                            .attach(name, &shape, &item, &self.effects.catalog)?;
+                        self.attached.attach(
+                            name,
+                            &shape,
+                            &item,
+                            &self.effects.catalog,
+                            &|binder| {
+                                self.bundled
+                                    .types_at(binder, &self.types, &self.lib.exports)
+                                    .argument_name(binder)
+                            },
+                        )?;
                         self.install_fold(index, position)?;
                     }
                     _ => return Err(unsupported(&item)),
@@ -1070,6 +1084,7 @@ impl Driver<'_> {
         }
         let mut reads = dependencies::Reads::default();
         let mut result = None;
+        let mut written_kinds = kinds::WrittenKinds::default();
         for part in parts {
             match part.kind() {
                 K::PatternCallTail | K::PatternMlApplicationTail => {
@@ -1104,6 +1119,7 @@ impl Driver<'_> {
                             self.check_signature_namespace(position, ty)?;
                             if module_binding && owner.is_none() {
                                 self.check_ordinary_signature_name(ty)?;
+                                written_kinds.observe(self, ty);
                             }
                         }
                         if module_binding
@@ -1112,6 +1128,7 @@ impl Driver<'_> {
                         {
                             for ty in self.positional_type_names(&parameter.node) {
                                 self.check_ordinary_signature_name(&ty)?;
+                                written_kinds.observe(self, &ty);
                             }
                         }
                         params.push(Param::from_open(open));
@@ -1167,8 +1184,16 @@ impl Driver<'_> {
             }
             let entry = self.library.compiled_symbol(&name, &body);
             reads.case_choices = Some(dependencies::CaseChoices::default());
+            if module_binding && owner.is_none() {
+                reads.inline_types = Some(Vec::new());
+            }
             reads.scan(self.link, &body, &name, &|key| bound.contains(key));
             self.check_closed_module_references(position, &reads.references)?;
+            if let Some(types) = reads.inline_types.take() {
+                for ty in types {
+                    self.check_inline_annotation_name(position, &ty)?;
+                }
+            }
             if let Some(choices) = reads.case_choices.take() {
                 for pattern in choices.patterns {
                     self.check_ordinary_choice(&pattern)?;
@@ -1179,7 +1204,9 @@ impl Driver<'_> {
                 && let Some(result) = &result
             {
                 self.check_ordinary_signature_name(result)?;
+                written_kinds.observe(self, result);
             }
+            written_kinds.check(self)?;
             // Qualified functions need their actual dictionary at specialization.
             // Erasing a fully annotated argument would erase the receiver too.
             let clauses: Vec<_> = body
@@ -1282,19 +1309,28 @@ impl Driver<'_> {
                         if let Ok([_, annotation]) =
                             children(&node, [K::IdentifierPattern, K::PatternTypeAnnotation])
                         {
-                            self.check_ordinary_signature_name(&one(
-                                &annotation,
-                                K::TypeExpression,
-                            )?)?;
+                            let ty = one(&annotation, K::TypeExpression)?;
+                            self.check_ordinary_signature_name(&ty)?;
+                            written_kinds.observe(self, &ty);
                         } else {
                             for ty in self.positional_type_names(&node) {
                                 self.check_ordinary_signature_name(&ty)?;
+                                written_kinds.observe(self, &ty);
                             }
                         }
                     }
                 }
+                written_kinds.check(self)?;
                 reads.case_choices = Some(dependencies::CaseChoices::default());
+                if owner.is_none() {
+                    reads.inline_types = Some(Vec::new());
+                }
                 reads.scan(self.link, &lambda, &name, &|_| false);
+                if let Some(types) = reads.inline_types.take() {
+                    for ty in types {
+                        self.check_inline_annotation_name(position, &ty)?;
+                    }
+                }
                 if let Some(choices) = reads.case_choices.take() {
                     for pattern in choices.patterns {
                         self.check_ordinary_choice(&pattern)?;
