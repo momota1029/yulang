@@ -3200,6 +3200,10 @@ run_cmd do
 #print axioms Yulang.RecursiveFrames.Native.Projections.execute_exact
 #print axioms Yulang.RecursiveFrames.Native.Projections.dispatch_exact
 #print axioms Yulang.RecursiveFrames.Native.Projections.same_path
+#print axioms Yulang.CheckedFloat.interval
+#print axioms Yulang.CheckedFloat.convert
+#print axioms Yulang.CheckedFloat.resume
+#print axioms Yulang.CheckedFloat.pair
 #print axioms Yulang.NativeRequests.handled
 #print axioms Yulang.NativeRequests.denied
 #print axioms Yulang.NativeRequests.one_suffix
