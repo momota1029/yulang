@@ -49,6 +49,7 @@ impl PageStyle {
                 new_page = true;
             }
             let mut stop = start + 1;
+            let mut forced_stop = true;
             while let Some(row) = rows.get(stop) {
                 let next = para(row);
                 if span != next.full_width
@@ -57,6 +58,9 @@ impl PageStyle {
                     break;
                 }
                 if !span && row.baseline - first.baseline > height {
+                    // The row past the search window can still belong
+                    // to the same paragraph or protected group.
+                    forced_stop = false;
                     break;
                 }
                 stop += 1;
@@ -64,6 +68,7 @@ impl PageStyle {
             let up = self.top_line(first, ps, &rows[stop - 1]);
             let mut end = start;
             let mut bottom = 0;
+            let mut same_page_fallback = None;
             for idx in start..stop {
                 let r = &rows[idx];
                 // A vbox includes the last depth. In the main vertical
@@ -84,7 +89,16 @@ impl PageStyle {
                 if used > height {
                     break;
                 }
-                if idx + 1 == stop || !rows[idx + 1].locked {
+                let boundary = idx + 1 == stop && forced_stop;
+                if boundary || !rows[idx + 1].locked {
+                    if !boundary
+                        && para(r)
+                            .composition
+                            .same_page_as(&para(&rows[idx + 1]).composition)
+                    {
+                        same_page_fallback = Some((idx + 1, used));
+                        continue;
+                    }
                     end = idx + 1;
                     bottom = used;
                     if end < stop && !span && self.reservation(r, &rows[end], ps) > height - used {
@@ -100,7 +114,7 @@ impl PageStyle {
                     top = 0;
                     continue;
                 }
-                return Err(typeset::Error::NoPagination.into());
+                (end, bottom) = same_page_fallback.ok_or(typeset::Error::NoPagination)?;
             }
             rows[start].up = up;
             regions.push(Region {

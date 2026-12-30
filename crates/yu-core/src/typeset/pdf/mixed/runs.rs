@@ -215,6 +215,7 @@ pub(super) struct Link {
     pub trailing: u64,
 }
 
+#[cfg_attr(test, derive(Default))]
 pub(super) struct Shaped {
     // First left and last right edge, in body ems. A display follows
     // the actual broken line, even for an indented paragraph.

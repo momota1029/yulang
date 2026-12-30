@@ -59,7 +59,13 @@ impl Group {
             return Err("too many nested paragraph groups".into());
         }
         match mode {
-            "same" => return Ok(Self::Same),
+            "same" => {
+                // TeX applies \interlinepenalty when a paragraph ends.
+                // Finish the preceding one before changing that penalty.
+                super::start_line(out);
+                out.push_str("\n\\begin{samepage}\n");
+                return Ok(Self::Same);
+            }
             "quote" | "quotation" => {
                 let env = if mode == "quote" {
                     "quote"
@@ -109,7 +115,14 @@ impl Group {
 
     pub(super) fn close(self, out: &mut String) {
         match self {
-            Self::Same => {}
+            Self::Same => {
+                // The last paragraph must end while the penalty is
+                // still active, even if the group contains only prose.
+                if !out.ends_with('\n') {
+                    out.push_str("\n\n");
+                }
+                out.push_str("\\end{samepage}\n");
+            }
             Self::Spaced => out.push_str(SKIP),
             Self::Quote(env) => writeln!(out, "\n\\end{{{env}}}").unwrap(),
             Self::Float(env, _) => {

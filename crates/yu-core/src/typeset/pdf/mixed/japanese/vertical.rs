@@ -12,6 +12,9 @@ use super::items::ArticleList;
 use super::{Error, NonZeroU32, PageStyle, Paragraph, Role, Row};
 use Role::*;
 
+#[cfg(test)]
+mod tests;
+
 fn mp(pt: f32) -> u64 {
     (pt * 1000.).round() as u64
 }
@@ -1741,6 +1744,7 @@ impl PageStyle {
                 // small amount, shrink inter-block glue before considering
                 // another sheet. Never scale glyphs or overlap two boxes.
                 let mut last = start;
+                let mut same_page_fallback = None;
                 let mut elastic = 0;
                 let mut stretch = 0;
                 let mut best = i32::MAX;
@@ -2268,6 +2272,18 @@ impl PageStyle {
                         // one line of the new paragraph behind.
                         continue;
                     }
+                    // Protect wrapped lines as well as paragraph boundaries.
+                    // On an oversized group retain the last legal cut, but
+                    // always prefer a break outside the group.
+                    let next = &ps[rows[end].paragraph].composition;
+                    if block.same_page_as(next) {
+                        if rows[at].paragraph != rows[end].paragraph
+                            || rows[end].page_penalty < 10_000
+                        {
+                            same_page_fallback = Some(end);
+                        }
+                        continue;
+                    }
                     if self.xe == 0 && self.custom {
                         if used(end) <= capacity {
                             last = end;
@@ -2277,7 +2293,6 @@ impl PageStyle {
                     // TeX minimises cubic badness plus a break penalty.
                     // A later break requiring a whole page of compressed
                     // glue should lose to a nearby natural one.
-                    let next = &ps[rows[end].paragraph].composition;
                     let penalty = if next.runin && rows[at].paragraph != rows[end].paragraph {
                         -300
                     } else if rows[at].paragraph == rows[end].paragraph {
@@ -2383,7 +2398,7 @@ impl PageStyle {
                     }
                 }
                 if last == start {
-                    return Err(typeset::Error::NoPagination.into());
+                    last = same_page_fallback.ok_or(typeset::Error::NoPagination)?;
                 }
                 let (capacity, compact) = goals.sheet(capacity, start, last);
                 let need = if compact {
