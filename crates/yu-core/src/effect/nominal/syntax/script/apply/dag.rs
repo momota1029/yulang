@@ -1,0 +1,317 @@
+//! Share an already checked pure call by composing its input projections.
+//! PureCallDAG.dispatch_exact. Only the check driver requests this table.
+//! Ordinary application still resolves the callee and binds the arguments.
+use super::*;
+use rustc_hash::FxHashMap;
+
+mod project;
+
+// Bound the extra work of flattening products and following nested
+// projections. Decline larger candidates without limiting source programs.
+const MAX_SHAPE: usize = 64;
+const MAX_TRACE: usize = 128;
+
+#[derive(Default)]
+pub(in super::super) struct Calls {
+    // Retain the definition, not just its address. Two modules can share
+    // a green tree and a source offset, but have different callees.
+    ready: FxHashMap<(*const Definition, Rc<Shape>), Rc<Summary>>,
+    recording: Option<Vec<(Node, Rc<Summary>)>>,
+}
+
+#[cfg(test)]
+mod tests;
+
+impl Calls {
+    pub(in super::super) fn for_check(check: bool) -> Option<Box<Self>> {
+        #[cfg(test)]
+        let check = check || tests::EXECUTE.get();
+        check.then(Box::default)
+    }
+}
+
+impl Driver<'_> {
+    fn record_child(
+        parent: &mut Option<Vec<(Node, Rc<Summary>)>>,
+        site: &Node,
+        child: &Rc<Summary>,
+    ) {
+        if let Some(chain) = parent {
+            if chain.len() == MAX_TRACE {
+                *parent = None;
+            } else {
+                chain.push((site.clone(), child.clone()));
+            }
+        }
+    }
+
+    pub(super) fn check_call(
+        &mut self,
+        f: &Rc<Definition>,
+        local: Env,
+        bound: BoundAt,
+        site: &Node,
+    ) -> Check<Data> {
+        let Some(input) = Input::bind(self, f, &local) else {
+            self.calls.as_mut().unwrap().recording = None;
+            return self.expand_call(f, local, bound, site);
+        };
+        let key = (Rc::as_ptr(f), input.shape.clone());
+        let table = self.calls.as_mut().unwrap();
+        if let Some(saved) = table.ready.get(&key)
+            && self.depth + saved.frames <= bindings::CALL_LIMIT
+        {
+            Self::record_child(&mut table.recording, site, saved);
+            #[cfg(test)]
+            tests::HITS.update(|k| k + 1);
+            return Ok(saved.output.read(&input.leaves));
+        }
+        // Invalidate a parent when any child cannot be certified. A
+        // deeper call takes the ordinary path to preserve the error site.
+        #[cfg(test)]
+        tests::EXPANSIONS.update(|k| k + 1);
+        let parent = table.recording.take();
+        table.recording = Some(Vec::new());
+        let state = |d: &Self| {
+            (
+                d.cells.len(),
+                d.steps.len(),
+                d.effects.pending(),
+                d.weak.ties.len(),
+            )
+        };
+        let before = state(self);
+        let value = self.expand_call(f, local, bound, site);
+        let children = self.calls.as_mut().unwrap().recording.take();
+        let saved = match (children, &value) {
+            (Some(children), Ok(v)) if before == state(self) => input.close(self, f, children, v),
+            _ => None,
+        };
+        let table = self.calls.as_mut().unwrap();
+        if let Some(saved) = saved {
+            table.recording = parent;
+            Self::record_child(&mut table.recording, site, &saved);
+            table.ready.insert(key, saved);
+        }
+        value
+    }
+}
+
+struct Summary {
+    _owner: Rc<Definition>,
+    input: Rc<Shape>,
+    output: Projection,
+    frames: usize,
+}
+
+// A slot in a summary denotes a coordinate of *this* argument. Never
+// save a Data, a register number, or a value from a previous call.
+#[derive(Clone, Eq, PartialEq, Hash)]
+enum Shape {
+    // The scalar compiler can introduce input slots for reads even
+    // when a literal in the same position needs no transfer.
+    Read(Base),
+    Literal(Base),
+    List(Option<Base>),
+    Empty,
+    Tuple(Vec<Shape>),
+}
+
+struct Projection {
+    shape: Shape,
+    slots: Vec<usize>,
+}
+
+impl Shape {
+    fn input(
+        d: &Driver<'_>,
+        value: &Data,
+        leaves: &mut Vec<Data>,
+        budget: &mut usize,
+    ) -> Option<Self> {
+        *budget = budget.checked_sub(1)?;
+        let leaf = match value {
+            Data::Tuple(fields) => {
+                return fields
+                    .iter()
+                    .map(|v| Self::input(d, v, leaves, budget))
+                    .collect::<Option<_>>()
+                    .map(Self::Tuple);
+            }
+            // A polymorphic [] can instantiate columns at a use site.
+            Data::Sequence(i) if d.general_empty(*i) => Self::Empty,
+            Data::Sequence(i) => Self::List(d.fixed_list(*i)),
+            Data::Scalar(b, Expr::Read(_)) => Self::Read(*b),
+            Data::Scalar(b, Expr::Literal(_)) => Self::Literal(*b),
+            _ => return None,
+        };
+        leaves.push(value.clone());
+        Some(leaf)
+    }
+
+    fn width(&self) -> usize {
+        match self {
+            Self::Tuple(fields) => fields.iter().map(Self::width).sum(),
+            _ => 1,
+        }
+    }
+
+    fn assemble(&self, leaves: &mut impl Iterator<Item = Data>) -> Data {
+        match self {
+            Self::Tuple(fields) => Data::Tuple(fields.iter().map(|t| t.assemble(leaves)).collect()),
+            _ => leaves.next().expect("one input coordinate per leaf"),
+        }
+    }
+
+    // An array ascription can constrain another occurrence even without
+    // emitting a step. Accept only exact, already fixed list centers and
+    // scalar annotations that cannot widen the representation.
+    fn exact(&self, d: &Driver<'_>, ty: &Node) -> bool {
+        if let Some(inner) = product::transparent_type_group(ty, false) {
+            return self.exact(d, &inner);
+        }
+        match self {
+            Self::List(Some(base)) => {
+                identifier_text(ty).as_deref() == Ok("list")
+                    && d.is_list_annotation(ty)
+                    && d.annotation_scalar_element(ty).ok() == Some(*base)
+            }
+            Self::List(None) | Self::Empty => false,
+            Self::Read(base) | Self::Literal(base) => {
+                ty.first_child().is_none()
+                    && identifier_text(ty).ok().and_then(|s| Base::from_name(&s)) == Some(*base)
+            }
+            Self::Tuple(fields) => single(ty).is_ok_and(|group| {
+                group.kind() == K::ParenthesizedTypeGroup
+                    && group.children().count() == fields.len()
+                    && fields
+                        .iter()
+                        .zip(group.children())
+                        .all(|(v, t)| v.exact(d, &t))
+            }),
+        }
+    }
+}
+
+fn same_leaf(x: &Data, y: &Data) -> bool {
+    match (x, y) {
+        (Data::Sequence(i), Data::Sequence(j)) => i == j,
+        (Data::Scalar(a, Expr::Read(i)), Data::Scalar(b, Expr::Read(j))) => a == b && i == j,
+        (Data::Scalar(a, Expr::Literal(i)), Data::Scalar(b, Expr::Literal(j))) => a == b && i == j,
+        _ => false,
+    }
+}
+
+struct Input {
+    names: Vec<String>,
+    shape: Rc<Shape>,
+    leaves: Vec<Data>,
+}
+
+impl Input {
+    fn bind(d: &Driver<'_>, f: &Definition, local: &Env) -> Option<Self> {
+        if !f.module_binding
+            || f.body.kind() != K::OperatorChain
+            || f.recursive.get()
+            || f.receiver.is_some()
+            || f.erased().is_some()
+            || !f.clauses.is_empty()
+            || !d.casts.is_empty()
+            || d.cps.is_some()
+            || d.effects.in_box
+            || local.names.len() != f.params.len()
+            || f.params.is_empty()
+            || local.role_slots.is_some()
+            || local.numeric.is_some()
+            || local.representations.is_some()
+            || local.peers.is_some()
+            || local.slot_stamp.is_some()
+            || local.marker.is_some()
+            || local.result_choices.is_some()
+            || !f.inferred.get()?.pure_call(f.params.len())
+        {
+            return None;
+        }
+        // Tuple data can itself be a DAG. Bound expansion of a shared
+        // product before reading any of its leaves. Larger values retain
+        // their original Rc representation on the ordinary path.
+        let mut budget = MAX_SHAPE;
+        let mut leaves = Vec::new();
+        let mut names = Vec::new();
+        let mut params = Vec::new();
+        for p in f.params.iter() {
+            let Param::Pattern {
+                node,
+                effective,
+                optional_record: false,
+                computation: false,
+                ..
+            } = p
+            else {
+                return None;
+            };
+            let parameter = effective.open(node)?;
+            if parameter.head.kind() != K::IdentifierPattern || !parameter.aliases.is_empty() {
+                return None;
+            }
+            let name = identifier(&parameter.head).ok()?;
+            if matches!(name.as_str(), "true" | "false") {
+                return None;
+            }
+            let shape = Shape::input(d, local.get(&name)?, &mut leaves, &mut budget)?;
+            if parameter.annotation.is_some_and(|ty| !shape.exact(d, &ty)) {
+                return None;
+            }
+            names.push(name);
+            params.push(shape);
+        }
+        Some(Self {
+            names,
+            shape: Rc::new(Shape::Tuple(params)),
+            leaves,
+        })
+    }
+
+    fn close(
+        self,
+        d: &Driver<'_>,
+        f: &Rc<Definition>,
+        children: Vec<(Node, Rc<Summary>)>,
+        result: &Data,
+    ) -> Option<Rc<Summary>> {
+        // A tiny input may duplicate into a large shared result. Check
+        // both bounds before constructing or cloning a composed plan.
+        let mut leaves = Vec::new();
+        let mut budget = MAX_SHAPE;
+        let observed = Shape::input(d, result, &mut leaves, &mut budget)?;
+        let mut trace = project::Trace {
+            names: &self.names,
+            shape: &self.shape,
+            remaining: MAX_TRACE,
+            calls: children.into_iter(),
+            nested: 0,
+        };
+        let output = trace.project(d, &f.body)?;
+        if trace.calls.next().is_some()
+            || output.shape != observed
+            || output.slots.len() != leaves.len()
+            || !output
+                .slots
+                .iter()
+                .zip(&leaves)
+                .all(|(&i, y)| same_leaf(&self.leaves[i], y))
+            || f.result
+                .as_ref()
+                .is_some_and(|ty| !output.shape.exact(d, ty))
+        {
+            return None;
+        }
+        let frames = trace.nested + 1;
+        Some(Rc::new(Summary {
+            _owner: f.clone(),
+            input: self.shape,
+            output,
+            frames,
+        }))
+    }
+}

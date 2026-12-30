@@ -470,19 +470,10 @@ fn invoke(
         return Ok(test(suite));
     }
     if mode.as_deref() == Some("check") {
-        if !types {
-            prelude()?
-                .compile_at(text.clone(), file, false)
-                .map_err(diagnostic)?
-                .warnings()
-                .iter()
-                .for_each(&mut warn);
-            return Ok(ExitCode::SUCCESS);
-        }
-        let (script, report) = prelude()?
-            .inspect_at(text.clone(), file)
+        let (warnings, report) = prelude()?
+            .check_at(text.clone(), file, types)
             .map_err(diagnostic)?;
-        script.warnings().iter().for_each(&mut warn);
+        warnings.iter().for_each(&mut warn);
         let mut abbreviated = false;
         for (name, ty) in report {
             let ty = ty.as_deref().unwrap_or("…");

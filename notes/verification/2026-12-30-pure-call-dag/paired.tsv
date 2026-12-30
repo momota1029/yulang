@@ -1,0 +1,9 @@
+pair	order	variant	wall_us	cpu_us
+0	0	before	230059	229266
+0	1	dag	29286	28741
+1	0	before	279210	278171
+1	1	dag	38910	38366
+2	0	dag	37264	36568
+2	1	before	258741	258017
+3	0	before	447247	434102
+3	1	dag	45035	43878

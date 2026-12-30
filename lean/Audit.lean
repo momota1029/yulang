@@ -2232,6 +2232,13 @@ run_cmd do
 #print axioms Yulang.BoundaryElision.bucket_apart
 #print axioms Yulang.BoundaryElision.watch_live
 #print axioms Yulang.BoundaryElision.select_eq
+#print axioms Yulang.PureCallDAG.apply_read
+#print axioms Yulang.PureCallDAG.body_exact
+#print axioms Yulang.PureCallDAG.table_exact
+#print axioms Yulang.PureCallDAG.guard_exact
+#print axioms Yulang.PureCallDAG.dispatch_exact
+#print axioms Yulang.PureCallDAG.Forwarding.twice_exact
+#print axioms Yulang.PureCallDAG.Examples.strict_projection
 #print axioms Yulang.DirectCalls.join_run
 #print axioms Yulang.DirectCalls.enter_run
 #print axioms Yulang.DirectCalls.plug_run

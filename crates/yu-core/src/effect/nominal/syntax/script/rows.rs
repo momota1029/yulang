@@ -1157,7 +1157,7 @@ impl Scheme {
         Some((owner, None))
     }
 
-    pub(super) fn pure_result(&self, arity: usize) -> Option<PureResult> {
+    fn pure_output(&self, arity: usize) -> Option<&Ty> {
         if !self.error_lifts.is_empty() || !self.weak_names.is_empty() {
             return None;
         }
@@ -1171,6 +1171,15 @@ impl Scheme {
             }
             current = result;
         }
+        Some(current)
+    }
+
+    pub(super) fn pure_call(&self, arity: usize) -> bool {
+        self.pure_output(arity).is_some()
+    }
+
+    pub(super) fn pure_result(&self, arity: usize) -> Option<PureResult> {
+        let current = self.pure_output(arity)?;
         fn scalar_union_member(ty: &Ty) -> bool {
             match ty {
                 Ty::Input(..) | Ty::Output(..) => true,

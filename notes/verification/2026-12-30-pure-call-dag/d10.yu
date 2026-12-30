@@ -1,0 +1,12 @@
+my f0 (x: list int): list int = x
+my f1 (x: list int): list int = f0 (f0 x)
+my f2 (x: list int): list int = f1 (f1 x)
+my f3 (x: list int): list int = f2 (f2 x)
+my f4 (x: list int): list int = f3 (f3 x)
+my f5 (x: list int): list int = f4 (f4 x)
+my f6 (x: list int): list int = f5 (f5 x)
+my f7 (x: list int): list int = f6 (f6 x)
+my f8 (x: list int): list int = f7 (f7 x)
+my f9 (x: list int): list int = f8 (f8 x)
+my f10 (x: list int): list int = f9 (f9 x)
+say: f10 [7]

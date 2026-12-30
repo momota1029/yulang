@@ -6,6 +6,9 @@ use super::{
     *,
 };
 
+mod dag;
+pub(super) use dag::Calls;
+
 // A pipe's left side can be either parsed or cached. Keep a borrow
 // through synchronous calls and handlers. Only suspending it needs a copy.
 pub(super) trait Pipe {
@@ -725,6 +728,19 @@ impl Driver<'_> {
     }
 
     fn finish(
+        &mut self,
+        f: &Rc<Definition>,
+        local: Env,
+        bound_at: BoundAt,
+        site: &Node,
+    ) -> Check<Data> {
+        if self.calls.is_some() {
+            return self.check_call(f, local, bound_at, site);
+        }
+        self.expand_call(f, local, bound_at, site)
+    }
+
+    fn expand_call(
         &mut self,
         f: &Definition,
         mut local: Env,

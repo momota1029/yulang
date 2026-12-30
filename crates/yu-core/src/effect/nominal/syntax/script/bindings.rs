@@ -13,6 +13,8 @@ mod local;
 pub(super) mod with_scope;
 pub(super) use local::{Group, local_name};
 
+pub(super) const CALL_LIMIT: usize = 64;
+
 // Only syntax belongs here. The same lambda can be specialized with
 // different bindings, rows and numeric representations. Keep its free
 // tokens once per driver, indexed by the immutable declaration node.
@@ -1323,7 +1325,7 @@ impl Driver<'_> {
         body: &Node,
         run: impl FnOnce(&mut Self) -> Check<Data>,
     ) -> Check<Data> {
-        if self.depth >= 64 {
+        if self.depth >= CALL_LIMIT {
             return Err(unsupported(body));
         }
         self.depth += 1;
