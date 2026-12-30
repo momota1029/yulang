@@ -1426,12 +1426,26 @@ impl Prelude {
             }
             _ => rows::HeaderPass::Fresh,
         };
+        // Only the native standard check of a complete entry can issue a
+        // local release record. Diagnostic/editor and layout probes stay fresh.
+        #[cfg(not(target_family = "wasm"))]
+        let mut imported = (self.standard_entry
+            && self.render_site.is_none()
+            && record_layout_headers
+            && matches!(
+                report,
+                None | Some(Inspection::Public(_) | Inspection::Cps(cps::Target::Prefer(_)))
+            ))
+        .then(|| cache::Functions::new(scope, &surface, d.cps.is_some()))
+        .flatten();
         let (mut headers, has_initializers) = d.linked_headers(
             scope,
             linked_waits.as_mut(),
             &statements,
             revision.as_deref_mut().map(|r| (r, &root)),
             pass,
+            #[cfg(not(target_family = "wasm"))]
+            imported.as_mut(),
         )?;
         if let Some(slots) = &d.deferred {
             public.reserve(slots.public_count() + 1);
@@ -1715,6 +1729,8 @@ impl Prelude {
                     if !solution.check_steps(&mut d.steps, |i| Event::kind(&d.publish, i)) {
                         return Err(mismatch(&root));
                     }
+                    #[cfg(not(target_family = "wasm"))]
+                    cache::Functions::publish(imported);
                     return Ok(None);
                 }
                 prepared.link().map_err(diagnostic)?
@@ -1732,6 +1748,8 @@ impl Prelude {
                 &d.effects.catalog,
             )
         {
+            #[cfg(not(target_family = "wasm"))]
+            cache::Functions::publish(imported);
             return Ok(None);
         }
         if let (Some(plan), Some(link)) = (tests, link) {
@@ -1766,6 +1784,8 @@ impl Prelude {
                 packets: d.effects.packets,
             });
         }
+        #[cfg(not(target_family = "wasm"))]
+        cache::Functions::publish(imported);
         Ok(Some(script))
     }
 }

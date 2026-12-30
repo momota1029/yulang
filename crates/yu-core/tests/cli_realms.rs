@@ -98,6 +98,8 @@ mod cache;
 mod check;
 #[path = "cli_realms/install.rs"]
 mod install;
+#[path = "cli_realms/interfaces.rs"]
+mod interfaces;
 #[path = "cli_realms/lock.rs"]
 mod lock;
 #[path = "cli_realms/remote.rs"]

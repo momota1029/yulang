@@ -25,6 +25,12 @@ impl Slot {
         Some(Self::at(&root, entry))
     }
 
+    pub(super) fn for_library(file: &Path) -> Option<Self> {
+        let mut slot = Self::for_entry(file)?;
+        slot.path.set_extension("yuf");
+        Some(slot)
+    }
+
     pub(super) fn at(root: &Path, entry: &Path) -> Self {
         let dir = root.join("yulang").join("checked");
         let index = Sha256::digest(entry.as_os_str().as_encoded_bytes())[0] % 64;
