@@ -294,3 +294,63 @@ read: prefix + "xyz!""#,
         "x\ny\nz\n!\ná\n👩‍🔧\n🇦🇺\n!\n\r\n\nB\nあ\n!\nx\ny\nz\n!\n",
     );
 }
+
+#[test]
+fn partial_tuple_parameters_retain_values_and_default_timing() {
+    check(
+        r#"my blend (x, y) z = x * 10 + y + z
+my shifted = blend ({say 1; (2,3)})
+say 9
+say: shifted 4
+say: shifted 6
+say: blend ({say 7; (4,5)}) ({say 8; 0})"#,
+        "1\n9\n27\n29\n7\n8\n45\n",
+    );
+    check(
+        r#"my run (x,y) {z=({say 2; x+1})} w = x+y+z+w
+my step = run (3,5)
+say 1
+my first = step {}
+say 3
+say: first 6
+say: first 8"#,
+        "1\n2\n3\n18\n20\n",
+    );
+}
+
+#[test]
+fn a_function_passed_in_a_tuple_keeps_its_handler() {
+    check(
+        r#"act ask:
+    our get: () -> int
+my read() = ask::get()
+my apply (f, x) y = catch f()+x+y:
+    ask::get(), k -> k 4
+my step = apply (read, 10)
+say: catch (step 2):
+    ask::get(), k -> k 7
+say: catch (apply (read, 20) 2):
+    ask::get(), k -> k 9"#,
+        "19\n31\n",
+    );
+}
+
+#[test]
+fn tuple_stages_preserve_recursion_and_successive_pairs() {
+    check(
+        r#"my step (n,s) i = if i == 0: (n, s) else: step (n+1, s+i) (i-1)
+my start = step (1,0)
+say: start 4
+say: start 6
+say: step (2,9) 1"#,
+        "(5, 10)\n(7, 21)\n(3, 10)\n",
+    );
+    check(
+        r#"my pairs (x,y) (u, v) f = (f x v, f u y)
+my add x y = x+y
+my combine = pairs (2,3) (4,5)
+say: combine add
+say: pairs (7,4) (1,9) add"#,
+        "(7, 7)\n(16, 5)\n",
+    );
+}
