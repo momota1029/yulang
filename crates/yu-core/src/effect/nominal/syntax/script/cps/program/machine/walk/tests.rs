@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+mod compiled;
 
 fn check(src: &str, walks: usize) -> Report {
     let (script, p) = Prelude::standard()

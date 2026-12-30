@@ -3185,6 +3185,13 @@ run_cmd do
 #print axioms Yulang.RecursiveFrames.Handler.refines
 #print axioms Yulang.RecursiveFrames.Handler.order
 #print axioms Yulang.RecursiveFrames.Handler.reuse
+#print axioms Yulang.RecursiveFrames.Native.bounded
+#print axioms Yulang.RecursiveFrames.Native.entry
+#print axioms Yulang.RecursiveFrames.Native.dispatch_exact
+#print axioms Yulang.RecursiveFrames.Native.dispatch_cut
+#print axioms Yulang.RecursiveFrames.Native.handler_order
+#print axioms Yulang.RecursiveFrames.Native.handler_capacity
+#print axioms Yulang.RecursiveFrames.Native.handler_complete
 #print axioms Yulang.NativeRequests.handled
 #print axioms Yulang.NativeRequests.denied
 #print axioms Yulang.NativeRequests.one_suffix

@@ -9,6 +9,13 @@ use std::sync::Mutex;
 pub(in super::super::super) struct WalkCache(Mutex<Vec<Arc<Template>>>);
 
 impl WalkCache {
+    #[cfg(all(test, feature = "jit", target_pointer_width = "64"))]
+    pub(super) fn warm(&self) {
+        for plan in self.0.lock().unwrap().iter() {
+            plan.heat.record(1 << 20);
+        }
+    }
+
     pub(super) fn remember(&self, plan: &Arc<Template>) {
         if let Ok(mut entries) = self.0.try_lock() {
             entries.truncate(7);

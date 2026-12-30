@@ -30,6 +30,8 @@ pub(super) fn compile<'a, const TRACE: bool>(
             handler: None,
             references: Vec::new(),
             grants: Vec::new(),
+            #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+            heat: native::Heat::default(),
         },
         fixed: 0,
         mobile_tuple: false,

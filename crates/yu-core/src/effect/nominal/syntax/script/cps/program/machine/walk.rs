@@ -8,6 +8,8 @@ use direct::Word;
 mod cache;
 pub(in super::super) use cache::WalkCache;
 mod lower;
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+mod native;
 mod run;
 #[cfg(test)]
 mod tests;
@@ -20,12 +22,22 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
         let remaining = self.depth.checked_sub(self.used)?;
         let (plan, inputs, hit) = cache::resolve(self, id, tree)?;
+        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+        let done = {
+            let mut counts = self.report.walk_native;
+            let attempt = native::attempt(&plan, self.p, remaining, &inputs, &mut counts)
+                .or_else(|| plan.run(self.p, remaining, inputs));
+            self.report.walk_native = counts;
+            attempt
+        };
+        #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
+        let done = plan.run(self.p, remaining, inputs);
         let Completed {
             exit,
             cells,
             requests,
             state,
-        } = plan.run(self.p, remaining, inputs)?;
+        } = done?;
         #[cfg(test)]
         let cut = !matches!(exit, Exit::Return(_));
         let outcome = match exit {
@@ -205,6 +217,8 @@ struct Template {
     references: Vec<u16>,
     handler: Option<Handler>,
     grants: Vec<usize>,
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    heat: native::Heat,
 }
 
 #[derive(Clone, Copy)]

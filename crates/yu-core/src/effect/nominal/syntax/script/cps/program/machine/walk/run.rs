@@ -8,7 +8,17 @@ struct Resume {
     remaining: usize,
 }
 
+pub(super) const MAX_STEPS: usize = 1 << 24;
+pub(super) const MAX_VALUES: usize = 1 << 18;
+
 impl Template {
+    #[inline]
+    fn finish(&self, _steps: usize, done: Completed) -> Option<Completed> {
+        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+        self.heat.record(_steps);
+        Some(done)
+    }
+
     // RecursiveFrames.stack and dispatch_exact. A miss discards this
     // entire private execution; the caller still owns the original entry.
     pub(super) fn run(
@@ -24,7 +34,7 @@ impl Template {
         let mut returns = SmallVec::<[Resume; 16]>::new();
         let mut pc = 0;
         let mut base = 0;
-        for _ in 0..(1 << 24) {
+        for steps in 1..=MAX_STEPS {
             let op = self.code[pc];
             pc += 1;
             let read = |Name(i)| {
@@ -124,23 +134,29 @@ impl Template {
                 }
                 Step::Stop(answer) => {
                     let exit = Exit::Stop(read(answer).number()?.expand());
-                    return Some(Completed {
-                        exit,
-                        cells: inputs.cells,
-                        requests,
-                        state,
-                    });
+                    return self.finish(
+                        steps,
+                        Completed {
+                            exit,
+                            cells: inputs.cells,
+                            requests,
+                            state,
+                        },
+                    );
                 }
                 Step::Abort(payload) => {
                     let Word::Int(x) = read(payload).number()? else {
                         return None;
                     };
-                    return Some(Completed {
-                        exit: Exit::Abort(V::Small(x)),
-                        cells: inputs.cells,
-                        requests,
-                        state,
-                    });
+                    return self.finish(
+                        steps,
+                        Completed {
+                            exit: Exit::Abort(V::Small(x)),
+                            cells: inputs.cells,
+                            requests,
+                            state,
+                        },
+                    );
                 }
                 Step::Jump(to) => {
                     pc = to;
@@ -164,7 +180,7 @@ impl Template {
                         });
                         base += self.width;
                         if base + self.width > values.len() {
-                            if base + self.width > 1 << 18 {
+                            if base + self.width > MAX_VALUES {
                                 return None;
                             }
                             values.resize(base + self.width, Cell::EMPTY);
@@ -178,12 +194,15 @@ impl Template {
                 Step::Return(x) => {
                     let result = read(x);
                     let Some(resume) = returns.pop() else {
-                        return Some(Completed {
-                            exit: Exit::Return(result.number()?.expand()),
-                            cells: inputs.cells,
-                            requests,
-                            state,
-                        });
+                        return self.finish(
+                            steps,
+                            Completed {
+                                exit: Exit::Return(result.number()?.expand()),
+                                cells: inputs.cells,
+                                requests,
+                                state,
+                            },
+                        );
                     };
                     pc = resume.pc;
                     remaining = resume.remaining;

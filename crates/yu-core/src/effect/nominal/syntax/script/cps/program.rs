@@ -146,6 +146,19 @@ impl super::Program {
     }
 }
 
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+#[derive(Clone, Copy, Default, Debug)]
+pub struct WalkNative {
+    pub builds: usize,
+    pub build_nanos: u128,
+    pub code_bytes: usize,
+    pub calls: usize,
+    pub steps: usize,
+    pub resumed: usize,
+    pub cuts: usize,
+    pub misses: usize,
+}
+
 #[derive(Default, Debug)]
 pub struct Report {
     pub ssa_steps: usize,
@@ -164,6 +177,10 @@ pub struct Report {
     /// Requests that returned from the handler instead of resuming.
     pub ssa_stops: usize,
     pub ssa_rollbacks: usize,
+    /// Recursive walk kernels. A miss here can still finish in the portable walk.
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    pub walk_native: WalkNative,
+
     #[cfg(test)]
     ordered_folds: usize,
     #[cfg(test)]
