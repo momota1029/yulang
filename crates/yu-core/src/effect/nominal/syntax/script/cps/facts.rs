@@ -61,6 +61,7 @@ pub(super) struct MethodUses {
 #[derive(Default)]
 pub(in super::super) struct Facts {
     chains: FxHashMap<Node, std::rc::Rc<super::super::expression::Chain>>,
+    pub(super) enum_imports: FxHashMap<Node, String>,
     pub(super) reference_imports: Option<rustc_hash::FxHashSet<Node>>,
     pub(super) hosts: FxHashMap<Node, super::super::host::Location>,
     pub(super) visits: Vec<Visit>,
@@ -240,6 +241,10 @@ impl Capture {
             Entry::Vacant(e) => e.insert(math::plan(node)?.into()),
         };
         Ok(parts.clone())
+    }
+
+    pub(in super::super) fn open_enum(&mut self, node: &Node, owner: String) {
+        self.facts.enum_imports.insert(node.clone(), owner);
     }
 
     pub(in super::super) fn open_reference(&mut self, node: &Node) {

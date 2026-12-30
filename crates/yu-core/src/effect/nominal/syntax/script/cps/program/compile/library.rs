@@ -15,7 +15,7 @@ pub(super) struct Imports {
     definitions: Vec<(Option<String>, u32, Definition)>,
     pub(super) owner: Option<String>,
     pub(super) junction: Option<u32>,
-    compiling: bool,
+    pub(super) compiling: bool,
 }
 
 impl Compiler<'_> {

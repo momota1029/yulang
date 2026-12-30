@@ -26,6 +26,17 @@ impl Compiler<'_> {
     }
 
     fn opened_family(&self, site: &Node, name: &str) -> Check<Option<String>> {
+        // Local globs have already been resolved by the checker. Use
+        // its complete scope for both patterns and value references,
+        // including ambiguity diagnostics and shadowing by definitions.
+        if !self.library.compiling
+            && !self.facts.enum_imports.is_empty()
+            && let Some(key) = self.facts.types.resolve(site, None)?
+            && let Some((family, _)) = self.facts.types.variant(key)
+            && self.variants.contains_key(family)
+        {
+            return Ok(Some(family.to_owned()));
+        }
         let Some(module) = self.library.owner.as_deref() else {
             return Ok(None);
         };

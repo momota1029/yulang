@@ -492,6 +492,11 @@ impl<'a> Compiler<'a> {
                         .reference_imports
                         .as_ref()
                         .is_some_and(|s| s.contains(&n))
+                        || self
+                            .facts
+                            .enum_imports
+                            .get(&n)
+                            .is_some_and(|family| self.variants.contains_key(family))
                         || control::standard(&n)
                         || library::standard_import(&n, self.catalog.is_some()) =>
                 {

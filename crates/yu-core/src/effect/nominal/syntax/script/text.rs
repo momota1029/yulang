@@ -491,6 +491,12 @@ impl Driver<'_> {
             }
         };
         self.types.open_enum(owner);
+        if let Some(capture) = &mut self.cps
+            && !name.contains("::")
+            && name == self.types.enum_name(owner)
+        {
+            capture.open_enum(site, name);
+        }
         Ok(true)
     }
 
