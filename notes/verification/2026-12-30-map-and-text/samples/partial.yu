@@ -1,0 +1,3 @@
+my apply f a b = f a b
+my tri x y z = x*100+y*10+z
+say: apply (tri 9) 2 3

@@ -1,0 +1,3 @@
+my run f x = f x 2 3 x
+my digits a b c d = 1000*a + 100*b + 10*c + d
+say: run digits 7

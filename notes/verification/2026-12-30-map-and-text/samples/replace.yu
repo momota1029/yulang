@@ -1,0 +1,8 @@
+use std::data::map::*
+my lt a b = a < b
+my digest m = std::data::map::fold m 0: \acc (k, v) -> std::int::mod (acc*31 + k*3 + v) 1000003
+my entries = (0..<1021).map: \i -> (std::int::mod (i*233) 1021, i+1)
+my original = from_list lt entries
+my changed = (0..<2048).fold original: \m i ->
+    insert m (std::int::mod (i*307) 1021) (i+7)
+say (digest original, digest changed)

@@ -1,0 +1,9 @@
+my add f xs =
+    my $s = 0
+    for word in xs:
+        my k = word.len
+        my t = f k 2
+        &s += t
+    $s
+my text = ("the quick brown fox jumps over the lazy dog ".repeat 500).trim
+say: add (\k scale -> k*scale+1) (text.split " ")

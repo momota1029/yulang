@@ -1,0 +1,9 @@
+use std::data::map::*
+my lt a b = a < b
+my entries = (0..<1021).map: \i -> (std::int::mod (i*233) 1021, i+1)
+my original = from_list lt entries
+my visit (hits, total) i =
+    case get original (std::int::mod (i*421) 1531):
+        just v -> (hits + 1, total + v)
+        nil -> (hits, total)
+say:(0..<16384).fold (0, 0) visit

@@ -1,0 +1,3 @@
+my apply f a b = f a b
+my triple x y = x*3 + y
+say: apply triple 4000000000000000000 7

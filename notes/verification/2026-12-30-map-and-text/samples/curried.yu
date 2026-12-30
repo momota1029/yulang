@@ -1,0 +1,5 @@
+my call f a b = f a b
+my build n = \x y -> x*n+y
+my go n = call (build n) 4 5
+say: go 7
+say: go 8
