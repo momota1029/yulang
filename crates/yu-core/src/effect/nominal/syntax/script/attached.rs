@@ -1059,6 +1059,15 @@ impl Shape {
             } else {
                 one(&field, K::TypeExpression)?
             };
+            // A positional payload can spell the same arrow as
+            // C(int, () -> t) or C int (() -> t). Give row inference
+            // and field conversion the same arrow node in both cases.
+            let ty = product::transparent_type_group(&ty, false)
+                .filter(|core| {
+                    core.last_child()
+                        .is_some_and(|n| n.kind() == K::TypeArrowTail)
+                })
+                .unwrap_or(ty);
             if types.insert(name.clone(), ty.clone()).is_some() {
                 return Err(error(&field, Cause::Duplicate(name)));
             }

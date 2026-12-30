@@ -61,6 +61,22 @@ fn unused_constructor_checks_latent_row_and_nominal_result() {
 }
 
 #[test]
+fn parentheses_do_not_hide_the_bounds_of_an_unused_positional_callback() {
+    let lib = Prelude::standard().unwrap();
+    for (ty, cause) in [
+        ("() -> [ask] bool", Cause::InconsistentTypes),
+        ("() -> [] int", Cause::UndeclaredEffect("ask".into())),
+    ] {
+        let src = format!(
+            "act ask:\n    our get: () -> int\nenum task = defer int (({ty}))\nmy read()=ask::get()\nmy g()=task::defer 7 read\n7"
+        );
+        let issue = lib.inspect_script(src.clone().into()).err().unwrap();
+        assert_eq!(issue.cause, cause, "{src}");
+        assert_eq!(&src[issue.range], "task::defer 7 read");
+    }
+}
+
+#[test]
 fn recursive_walk_keeps_its_dictionary_and_the_row_of_the_injection() {
     check(
         "act mark:
