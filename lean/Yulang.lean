@@ -237,6 +237,7 @@ import Yulang.LineWalk
 import Yulang.IndexedUpdate
 import Yulang.CompoundAndMap
 import Yulang.FoldChoice
+import Yulang.FoldCallback
 import Yulang.MappedChoice
 import Yulang.MappedColumns
 import Yulang.ColumnOrigins

@@ -3362,6 +3362,8 @@ run_cmd do
 #print axioms Yulang.FoldChoice.fold_store
 #print axioms Yulang.FoldChoice.fold_private
 #print axioms Yulang.FoldChoice.tagged_private
+#print axioms Yulang.FoldCallback.same_call
+#print axioms Yulang.FoldCallback.fold_prefix
 #print axioms Yulang.MappedChoice.deliver_iff
 #print axioms Yulang.MappedChoice.family_iff
 #print axioms Yulang.MappedChoice.read_collect
