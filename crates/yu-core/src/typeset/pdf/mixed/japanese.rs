@@ -318,6 +318,8 @@ pub struct BlockStyle {
     // Body size when the space request was made. Zero inherits the
     // current size before any subsequent font changes on this block.
     need_size: u8,
+    // The request includes skips already issued, not those below it.
+    need_gap: i32,
     heading_style: Option<headings::HeadingStyle>,
     // Byte offset of the separator following a description label, and
     // the class's minimum space before its definition.
@@ -325,6 +327,8 @@ pub struct BlockStyle {
     exact_lines: bool,
     gap: i32,
     skip_flex: u32,
+    // Vertical material already contributed before \newpage or \clearpage.
+    before_break: Option<(u32, u32)>,
     cover: bool,
     cover_center: bool,
     fill_before: bool,
@@ -978,12 +982,11 @@ impl Layout {
                 b.noindent = true;
                 return Ok(());
             }
-            "clear" => {
-                b.clear_page = true;
-                b.new_page = true;
-                return Ok(());
-            }
-            "next" => {
+            "clear" | "next" => {
+                if !b.new_page && b.gap > 0 {
+                    b.before_break = Some((b.gap as u32, b.skip_flex.min(b.gap as u32)));
+                }
+                b.clear_page |= name == "clear";
                 b.new_page = true;
                 return Ok(());
             }
@@ -992,6 +995,7 @@ impl Layout {
                 if style.keep > b.need_lines {
                     b.need_lines = style.keep;
                     b.need_size = b.body_change.map_or(0, |(size, _)| size);
+                    b.need_gap = b.gap;
                 }
                 b.heading_style = Some(style);
                 return Ok(());
@@ -1002,6 +1006,7 @@ impl Layout {
                 if count > b.need_lines {
                     b.need_lines = count;
                     b.need_size = b.body_change.map_or(0, |(size, _)| size);
+                    b.need_gap = b.gap;
                 }
                 return Ok(());
             }
@@ -1112,7 +1117,6 @@ impl Layout {
                     .next()
                     .and_then(digits)
                     .zip(fields.next().and_then(digits))
-                    .filter(|(a, b)| a >= b)
                     .ok_or("invalid bibliography number width")?;
                 if let Some(n) = fields.next() {
                     let sep = n
@@ -1435,8 +1439,11 @@ impl Layout {
                     _ => (0.277779, 0.500002),
                 };
                 b.side = Some((2. * bracket + digit * f32::from(widest)) * em + 0.5 * js.zw);
-                b.indent = Some(digit * f32::from(widest - label) * em);
+                // LaTeX uses the actual label box when it is wider
+                // than \labelwidth, leaving continuation lines alone.
+                b.indent = Some(digit * f32::from(widest.saturating_sub(label)) * em);
             }
+            p.xurl = js.xurl;
             b.enabled = true;
             b.italic = fonts.italic;
             b.mono = fonts.mono;

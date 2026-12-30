@@ -463,6 +463,11 @@ impl PageStyle {
                     } else {
                         self.rule_before
                     };
+                    if before == Display {
+                        // A rule resets prevdepth but does not cancel the
+                        // below-display glue already on the vertical list.
+                        v += after_display;
+                    }
                 } else if before == Rule && role != Display {
                     step = extent;
                     if !ps[prev.paragraph].composition.bare_rule {
@@ -1210,7 +1215,10 @@ impl PageStyle {
         }
         // A later size change or the first line of a listing cannot
         // retroactively change the baselineskip used by needspace.
+        // The package removes the last skip from the vertical list,
+        // then adds it to the requested amount before testing the goal.
         mp(self.body_pitch(block.need_size) * f32::from(block.need_lines))
+            .saturating_add_signed(i64::from(block.need_gap))
     }
 
     // A non-discardable null box precedes the heading. Its before-skip
@@ -1291,6 +1299,7 @@ impl PageStyle {
                 let mut stretch = 0;
                 let mut best = i32::MAX;
                 let mut break_depth = 0;
+                let mut tail_shrink = 0;
                 let mut spare = Vec::new();
                 // Only the first footnote on the page contributes the
                 // insertion skip (16pt plus 5pt minus 2pt in jsclasses).
@@ -1383,8 +1392,12 @@ impl PageStyle {
                             // its below skip can pay for a tighter page.
                             let pitch =
                                 u64::from(ps[r.paragraph].line_pitch.map_or(1, NonZeroU32::get));
-                            let space = (r.baseline - prev.baseline)
-                                .saturating_sub(pitch.max(prev.down + r.up + mp(0.1 * em)));
+                            let fixed = if a == Rule && b == Display {
+                                prev.down + r.up
+                            } else {
+                                pitch.max(prev.down + r.up + mp(0.1 * em))
+                            };
+                            let space = (r.baseline - prev.baseline).saturating_sub(fixed);
                             let (plus, minus) =
                                 if let Some(line) = ps[r.paragraph].composition.contents {
                                     // The primary entries use one jsc@mpt, the
@@ -1546,6 +1559,28 @@ impl PageStyle {
                         break;
                     }
                     if end == stop {
+                        // A named skip before \newpage contributes the last
+                        // box's depth and its own glue before the forced
+                        // penalty. If this would overflow, the ordinary
+                        // breakpoint before that glue is still available.
+                        let trailing = rows
+                            .get(end)
+                            .and_then(|r| ps[r.paragraph].composition.before_break)
+                            .filter(|_| self.xe == 0 && !self.custom);
+                        if let Some((gap, shrink)) = trailing {
+                            let extra = pending_depth(&rows[at]) + u64::from(gap);
+                            if used(end) + extra <= capacity + elastic + u64::from(shrink) {
+                                last = end;
+                                break_depth = extra;
+                                tail_shrink = u64::from(shrink);
+                                break;
+                            }
+                            if last > start
+                                && page_cost(used(end), capacity, stretch, elastic, 0) > best
+                            {
+                                break;
+                            }
+                        }
                         last = end;
                         break_depth = 0;
                         break;
@@ -1743,7 +1778,7 @@ impl PageStyle {
                 } else {
                     (used(last) + break_depth).saturating_sub(capacity)
                 };
-                let insertion_shrink = if has_notes(last) { foot_shrink } else { 0 };
+                let insertion_shrink = tail_shrink + if has_notes(last) { foot_shrink } else { 0 };
                 #[cfg(feature = "layout-trace")]
                 if layout_trace::japanese() {
                     let elastic = spare[..last - start].iter().sum::<u64>() + insertion_shrink;

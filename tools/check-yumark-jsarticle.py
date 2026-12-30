@@ -262,6 +262,130 @@ $$ y=z $$
         raise ValueError((height, a, b))
 
 
+def check_rule_page(root, tool):
+    height = 53
+    # A rule does not consume the preceding below-display skip. The
+    # final medskip belongs to the page before the forced break.
+    body = "\n\n".join(["第一の条件。", "第二の条件。", "第三の条件。", "第四の条件。", "第五の条件。", "第六の条件。", "最後の条件。"])
+    tex = TEX.replace("@", "0").replace("bottom=25mm", f"height={height}mm")
+    tex = tex.replace("BODY", r"""\pagestyle{empty}
+前提。
+\[1=1\]
+\par\medskip
+\hrule
+\medskip
+""" + body + r"""
+\par\medskip
+\newpage
+結論。
+""")
+    yu = YU.replace("@", "0").replace("width=83,", f'width=83, height={height}, folio="none",')
+    yu = yu.replace("BODY", r"""前提。
+
+$$ 1=1 $$
+
+\medskip()
+
+\hrule()
+
+\medskip()
+
+""" + body + r"""
+
+\medskip()
+
+\newpage()
+
+結論。
+""")
+    a, b, _ = typeset(root, tool, yu, tex)
+    if [p for p, _, _ in a] != [0] * 9 + [1] or max(
+            abs(y - z) for (_, y, _), (_, z, _) in zip(a, b)) > 0.03:
+        raise ValueError((a, b))
+
+
+def check_reserved_lines(root, tool):
+    # At this height three lines fit after the sixth paragraph. Asking
+    # for them after a medskip moves the next paragraph to another sheet.
+    body = "\n\n".join(["準備。"] * 6)
+    tex = TEX.replace("@", "0").replace("bottom=25mm", "height=51mm")
+    tex = tex.replace(r"\begin{document}", "\\usepackage{needspace}\n\\begin{document}")
+    tex = tex.replace("BODY", "\\pagestyle{empty}\n" + body + r"""
+
+\medskip
+\Needspace{3\baselineskip}
+甲。
+
+\newpage
+""" + body + r"""
+
+\Needspace{3\baselineskip}
+\medskip
+乙。
+""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, height=51, folio="none",')
+    yu = yu.replace("BODY", body + r"""
+
+\medskip()
+
+\need_lines(exact=true, 3)
+
+甲。
+
+\newpage()
+
+""" + body + r"""
+
+\need_lines(exact=true, 3)
+
+\medskip()
+
+乙。
+""")
+    a, b, _ = typeset(root, tool, yu, tex)
+    if [p for p, _, _ in a] != [0] * 6 + [1] + [2] * 7:
+        raise ValueError((a, b))
+
+
+def check_ragged_heading(root, tool):
+    # A single line would have to squeeze the bearings around punctuation.
+    # jsarticle sets \part with a stretchable right margin.
+    tex = TEX.replace("@", "0").replace("10pt", "11pt")
+    tex = tex.replace("left=25mm,right=102mm,top=25mm,bottom=25mm", "truedimen,margin=23mm")
+    tex = tex.replace("BODY", r"""\part*{資料\quad 証明の要点（実験R1--R3，図を用いる場合）}
+本文。""")
+    yu = YU.replace("@", "0").replace("margin=25, width=83", "size=11, margin=25.185")
+    yu = yu.replace("BODY", r"""\part_title[資料\quad()証明の要点（実験R1–R3，図を用いる場合）]
+
+本文。""")
+    a, b, _ = typeset(root, tool, yu, tex)
+    if len(a) != 3:
+        raise ValueError((a, b))
+
+
+def check_bibliography_margin(root, tool):
+    # \labelwidth follows the author's sample, even if a later number
+    # takes more space. Both a short and a wide label wrap here.
+    tex_items, yu_items = [], []
+    for i in range(1, 11):
+        text = "文献" + ("甲" * 27 if i in (1, 10) else "乙") + "。"
+        tex_items.append(rf"\bibitem{{k{i}}}{text}")
+        yu_items.append(rf'    \bibitem("k{i}", "{i}"){text}')
+    tex = TEX.replace("@", "0").replace("BODY", "\\begin{thebibliography}{9}\n"
+            + "\n".join(tex_items) + "\n\\end{thebibliography}")
+    yu = YU.replace("@", "0").replace("BODY", '\\reference_section(widest="9", "参考文献"):\n'
+            + "\n\n".join(yu_items))
+    _, _, exported = typeset(root, tool, yu, tex)
+    if r"\begin{thebibliography}{9}" not in exported:
+        raise ValueError("the bibliography sample changed")
+    def positions(doc):
+        tree = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", doc))
+        return [float(c.get("x")) for c in tree.iter("char") if c.get("c") == "文"]
+    expected, actual = positions("original.pdf"), positions("native.pdf")
+    if len(expected) != 11 or any(abs(x-y) > 0.12 for x, y in zip(expected, actual, strict=True)):
+        raise ValueError((expected, actual))
+
+
 def check_sketch(root, tool, size, scale):
     # jsclasses already magnifies the exported coordinates and the line
     # width. A second magnification makes the 4 cm leg 4.8 cm at 12 pt.
@@ -320,6 +444,42 @@ def check_sketch(root, tool, size, scale):
         got = drawing(name)
         if len(expected) != 10 or len(got) != 10 or any(abs(x-y) > .05 for x, y in zip(expected, got)):
             raise ValueError((size, name, expected, got))
+
+
+def check_centered_sketch(root, tool):
+    # Centering the drawing must not turn its labels into a vertical stack
+    # or discard the path. Exercise the unlabelled anchor in the other pane.
+    yu = (r"use std::mark::sketch::{*, sketch, segment, pin}" + "\n"
+          + YU.split("jsarticle(")[0] + r"""jsarticle(folio="none", manuscript::get())
+...
+
+\my left_pane:
+    \center:
+        \sketch:
+            \segment((0, 0), (2, 0))
+
+\minipages(widths=(0.4, 0.5), align = "center", left_pane):
+    \center:
+        \sketch(x=0.5, y=0.4):
+            \segment((0, 0), (6, 0))
+
+            \pin(side="above", (1, 0))[甲]
+
+            \pin(side="above", (5, 0))[乙]
+""")
+    (root / "centered.yu").write_text(yu, encoding="utf8")
+    run(root, tool, "centered.yu", "-o", "centered.pdf")
+    labels = rows(root, "centered.pdf")
+    if [s for _, _, s in labels] != ["甲乙"]:
+        raise ValueError(labels)
+    trace = run(root, "mutool", "draw", "-q", "-F", "trace", "-o", "-", "centered.pdf")
+    widths = []
+    for path in ET.fromstring(trace).iter("stroke_path"):
+        a, _, c, _, e, _ = map(float, path.get("transform").split())
+        ends = [a*float(p.get("x")) + c*float(p.get("y")) + e for p in path]
+        widths.append(round((max(ends) - min(ends))*2.54/72, 2))
+    if sorted(widths) != [2, 3]:
+        raise ValueError(widths)
 
 
 def check_arrays(root, tool, inline):
@@ -530,9 +690,19 @@ def main():
     for height, first in [(54, 7), (59, 8), (62, 8)]:
         with TemporaryDirectory() as folder:
             check_display_page(Path(folder), str(Path(tool).resolve()), height, first)
+    with TemporaryDirectory() as folder:
+        check_rule_page(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_reserved_lines(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_ragged_heading(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_bibliography_margin(Path(folder), str(Path(tool).resolve()))
     for size, scale in [(11, 1.095), (12, 1.2)]:
         with TemporaryDirectory() as folder:
             check_sketch(Path(folder), str(Path(tool).resolve()), size, scale)
+    with TemporaryDirectory() as folder:
+        check_centered_sketch(Path(folder), str(Path(tool).resolve()))
     for inline in (False, True):
         with TemporaryDirectory() as folder:
             check_arrays(Path(folder), str(Path(tool).resolve()), inline)

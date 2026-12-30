@@ -899,6 +899,46 @@ fn render_latex_media(yu: &str, media: Option<&str>) -> String {
 }
 
 #[test]
+fn jsarticle_keeps_the_latin_face_and_the_url_break_policy() {
+    let yu = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+jsarticle(manuscript::get())
+...
+Hölder と Café 誌。 \code("drafts/notes_en.tex")
+"#;
+    let plain = render_latex(yu);
+    assert!(
+        plain.contains(r"\nolinkurl{drafts/notes_en.tex}"),
+        "{plain}"
+    );
+    for extra in ["{lmodern}", "{fontenc}", "xurl"] {
+        assert!(!plain.contains(extra), "{plain}");
+    }
+    let extended = render_latex(&yu.replace("Hölder", "Ð Đ Ą Þ"));
+    for piece in [
+        r"\usepackage[T1,OT1]{fontenc}",
+        r"\DeclareTextSymbolDefault{\DH}{T1}",
+        r"\DeclareTextSymbolDefault{\DJ}{T1}",
+        r"\DeclareTextAccentDefault{\k}{T1}",
+        r"\DeclareTextSymbolDefault{\TH}{T1}",
+    ] {
+        assert!(extended.contains(piece), "{extended}");
+    }
+    assert!(!extended.contains("{lmodern}"), "{extended}");
+    let opt_in = render_latex(&yu.replace("jsarticle(", "jsarticle(modern=true, xurl=true, "));
+    for piece in [
+        r"\usepackage[T1]{fontenc}",
+        r"\usepackage{lmodern}",
+        r"\usepackage{xurl}",
+    ] {
+        assert_eq!(opt_in.matches(piece).count(), 1, "{opt_in}");
+    }
+}
+
+#[test]
 fn jsarticle_abstract_stays_on_its_side_of_the_title() {
     let start = r#"use std::mark::format::*
 use std::mark::typeset::*
@@ -1837,6 +1877,22 @@ jsbook(manuscript::get())
     assert!(
         grouped.contains(r"\title{幾何学\\{\large 空間と距離}}"),
         "{grouped}"
+    );
+    let lines = render_latex(&yu.replace(
+        r"\subtitle: 空間と距離",
+        r#"\subtitle(grouped=true):
+    \normalsize[本文と同じ]
+
+\subtitle:
+    \small[講義]
+
+\front_line("subtitle 10 17"):
+    \author: \normalsize[旧版]"#,
+    ));
+    assert!(
+        lines
+            .contains(r"\title{幾何学\\{\normalsize 本文と同じ}\\\small 講義\\{\normalsize 旧版}}"),
+        "{lines}"
     );
 }
 

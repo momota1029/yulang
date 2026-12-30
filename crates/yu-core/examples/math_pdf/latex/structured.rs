@@ -3,7 +3,7 @@ use super::{Class, Index, Span, Tex, escape, take_lines, take_text};
 use std::{collections::BTreeMap, fmt::Write};
 use yu_core::typeset::pdf::mixed::book::{CaptionSettings, FloatSettings};
 
-mod fonts;
+pub(super) mod fonts;
 mod styles;
 
 #[derive(Default)]

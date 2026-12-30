@@ -8,6 +8,7 @@ pub struct PageStyle {
     pub(in super::super) even: f32,
     pub(super) sans_label: bool,
     pub(super) modern: bool,
+    pub(super) xurl: bool,
     pub(super) fixed_design: bool,
     pub(super) table_skip: f32,
     pub(super) english: bool,
@@ -147,6 +148,7 @@ impl PageStyle {
             ipa: values.get("ipaex") == Some(&"true"),
             bx_xe: values.get("bx_xe") == Some(&"true"),
             modern: values.get("modern") == Some(&"true"),
+            xurl: values.get("xurl") == Some(&"true"),
             fixed_design: values.get("optical") == Some(&"1000")
                 || values.get("design_scale") == Some(&"1000"),
             // \bigskipamount is 12pt in the input coordinates even

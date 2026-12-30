@@ -1846,9 +1846,10 @@ impl Paper {
                     // Let jsclasses set the standard title, date and author
                     // sizes. Preserve explicit point sizes and custom roles.
                     let native = page.as_ref().is_some_and(ArticlePage::is_native);
-                    let subtitle =
-                        native && matches!(part.name, "subtitle 12 12" | "subtitle 12 17");
-                    index.class_front = subtitle
+                    let subtitle = native
+                        .then(|| article::subtitle_command(part.name))
+                        .flatten();
+                    index.class_front = subtitle.is_some()
                         || native
                             && matches!(part.name, "title" | "author" | "date" | "affiliation");
                     let centered =
@@ -1872,13 +1873,13 @@ impl Paper {
                             if let Some(gap) = front_skip.take() {
                                 write!(title, "[{gap:.4}bp]").unwrap();
                             }
-                            if subtitle && part.name == "subtitle 12 12" {
-                                write!(title, r"\large {text}").unwrap();
-                            } else if subtitle {
-                                write!(title, r"{{\large {text}}}").unwrap();
-                            } else {
-                                write!(title, "{{{text}}}").unwrap();
+                            match subtitle {
+                                Some((name, true)) => write!(title, r"{{\{name} {text}}}"),
+                                // An ordinary continuation uses the title's own size.
+                                Some(("LARGE", false)) | None => write!(title, "{{{text}}}"),
+                                Some((name, false)) => write!(title, r"\{name} {text}"),
                             }
+                            .unwrap();
                         }
                         "author" => authors.push(text),
                         "date" if page.is_some() => {
@@ -2525,7 +2526,14 @@ impl Paper {
             document.push_str(&self.front);
         }
         document.push_str(&body);
-        let ja = document.chars().chain(self.front.chars()).chain(self.statements.titles()).chain(self.structure.titles())
+        let text = || {
+            document
+                .chars()
+                .chain(self.front.chars())
+                .chain(self.statements.titles())
+                .chain(self.structure.titles())
+        };
+        let ja = text()
             .chain(self.page.iter().flat_map(|p| p.geometry.chars())).any(
             |c| matches!(c,'\u{3000}'..='\u{30ff}'|'\u{3400}'..='\u{9fff}'|'\u{ff00}'..='\u{ffef}'),
         );
@@ -2550,8 +2558,13 @@ impl Paper {
         };
         let js = self.page.as_ref().is_some_and(ArticlePage::jsclasses);
         let ptex = self.structure.ams.as_ref().and_then(|a| a.japanese);
-        let fonts = if ptex.is_some() {
-            String::new()
+        let fonts = if let Some(ams) = self
+            .structure
+            .ams
+            .as_ref()
+            .filter(|_| ptex.is_some() || !ja)
+        {
+            ams.pdftex_fonts(text(), self.index.t1_literal)
         } else if ja {
             let mut face = format!(
                 r"\setCJKmainfont[{scale}BoldFont=HaranoAjiGothic-Medium.otf,ItalicFont=HaranoAjiMincho-Regular.otf,BoldItalicFont=HaranoAjiGothic-Medium.otf]{{HaranoAjiMincho-Regular.otf}}"
@@ -2584,15 +2597,6 @@ impl Paper {
 \renewcommand{\refname}{参考文献}"
                 };
             format!("\\usepackage{{xeCJK}}\n{face}{names}")
-        } else if let Some(ams) = &self.structure.ams {
-            ams.pdftex_fonts(
-                document
-                    .chars()
-                    .chain(self.front.chars())
-                    .chain(self.statements.titles())
-                    .chain(self.structure.titles()),
-                self.index.t1_literal,
-            )
         } else {
             r"\usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
@@ -2617,7 +2621,7 @@ impl Paper {
         } else if let Some(out) = self
             .page
             .as_ref()
-            .and_then(|p| p.native_preamble(&document))
+            .and_then(|p| p.native_preamble(&document, text(), self.index.t1_literal))
         {
             out
         } else {
@@ -2677,12 +2681,15 @@ impl Paper {
                 writeln!(out, r"\setcounter{{secnumdepth}}{{{depth}}}").unwrap();
             }
         }
-        // AMS identifier widths follow url.sty, as loaded by hyperref.
+        // AMS and jsclasses follow url.sty as loaded by hyperref.
         // xurl adds stretch between letters on the line,
         // even in a short identifier that never needs a discretionary.
         if self.structure.ams.as_ref().is_some_and(|a| a.xurl) {
             out.push_str("\\usepackage{xurl}\n");
-        } else if self.structure.ams.is_none() && document.contains(r"\nolinkurl{") {
+        } else if self.structure.ams.is_none()
+            && !self.page.as_ref().is_some_and(ArticlePage::is_native)
+            && document.contains(r"\nolinkurl{")
+        {
             out.push_str("\\IfFileExists{xurl.sty}{\\usepackage{xurl}}{}\n");
         }
         if document.contains(r"\begin{multicols}") {

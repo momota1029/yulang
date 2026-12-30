@@ -157,7 +157,7 @@ my japanese family engine {
     english = false, cover = not (family == "article"), twoside = family == "book",
     opening = if family == "book": 1 else: 0,
     scale = design size, magnify = engine == "js", fixed = engine == "lua",
-    modern = engine == "lua" or engine == "xe", width = -1.0, height = -1.0,
+    modern = engine == "lua" or engine == "xe", xurl = false, width = -1.0, height = -1.0,
     headheight = -1.0, headsep = -1.0, footskip = -1.0, sheetscale = 1.0,
     japanese_scale = if engine == "js": 0.92469 else if engine == "xe": 1.0 else: 0.924715,
     ipaex = false, bx_xe = false, sans_tags = false, sheet_width = -1.0, sheet_height = -1.0,
@@ -252,7 +252,8 @@ my japanese family engine {
     my heads = title_style+running_width+" headsep="+header.show+" footskip="+footer.show+" open="+opening.show+" cover="+cover.show+" custom="+custom.show+furniture
     my flex = if distance < 0.0: "" else: " display_plus="+(grow*pt).show+" display_minus="+(shrink*pt).show
     my math = " above="+above.show+" below="+below.show+" above_short="+(short_above*pt).show+" below_short="+short.show+" jot="+(jot*pt).show+counter+flex
-    my font_info = " design_scale="+faces.show+" optical="+optical.show+" modern="+modern.show+" english="+english.show+" twoside="+twoside.show
+    my url_mode = if xurl: " xurl=true" else: ""
+    my font_info = " design_scale="+faces.show+" optical="+optical.show+" modern="+modern.show+" english="+english.show+" twoside="+twoside.show+url_mode
     my cols = if columns == 2: " columns=2 gutter="+column_gap.show+" columnrule="+(column_rule*pt).show else: ""
     // The PDF engine also needs twoside for centred pages. Keep the
     // remaining class options for editable LaTeX, where the lengths alone
@@ -509,19 +510,24 @@ pub division(tag: str, d: _ -> [typography] rows) =
     styled_block tag (rows {items:parts,})
 // A manual bibliography retains the original caption spans, so links,
 // selection and source offsets still refer to the editable labels.
-// Use the widest decimal label in this list. A named label stays literal.
-my numeric_label(p: span) =
-    if not (p.kind == "caption" and p.target.family == "tex-bib") or p.content.len > 8: 0
+// A decimal sample sets the margin even when there are more or fewer
+// entries than the sample would suggest. A named label stays literal.
+my label_digits(text: str) =
+    if text.len > 8: 0
     else:
-        case builtin::str_decimals [p.content]:
-            [_] -> p.content.len
+        case builtin::str_decimals [text]:
+            [_] -> text.len
             _ -> 0
-my bibliography_rows(body: rows, sep: float) =
+my numeric_label(p: span) =
+    if p.kind == "caption" and p.target.family == "tex-bib": label_digits p.content
+    else: 0
+my bibliography_rows(body: rows, sep: float, widest: str) =
     my xs = body.items
-    my $width = 0
-    for p in xs:
-        my n = numeric_label p
-        if n > $width: &width = n
+    my $width = label_digits widest
+    if $width == 0:
+        for p in xs:
+            my n = numeric_label p
+            if n > $width: &width = n
     my $out: list span = []
     my $paragraph = 0-1
     my $close = 0-1
@@ -542,7 +548,7 @@ my bibliography_rows(body: rows, sep: float) =
             &out = $out + [bracket,gap]
         else: &out = $out + [p]
     rows {items:$out,}
-my reference_body compact align (head:rows) (list:rows) title sep enter leave =
+my reference_body compact align widest (head:rows) (list:rows) title sep enter leave =
     my tag = if compact: "sub-star" else: "section-star"
     my parts = head.items.map: \h ->
         if h.kind == "division": section_span tag true h
@@ -553,16 +559,16 @@ my reference_body compact align (head:rows) (list:rows) title sep enter leave =
                 my anchor = span {font:h.font,kind:"reference-title",content:"",target:h.target}
                 my text = span {font:h.font,kind:"text",content:title,target:cite "" ""}
                 my intro = rows {items:[structural "reference-heading" p]+enter+[anchor,text,w,k]+leave,}
-                reference_rows align title intro (bibliography_rows list sep)
-            _ -> reference_rows align title head list
+                reference_rows align widest title intro (bibliography_rows list sep widest)
+            _ -> reference_rows align widest title head list
     else:
-        my entries = if print_flow and not (sep < 0.0): bibliography_rows list sep else: list
+        my entries = if print_flow and not (sep < 0.0): bibliography_rows list sep widest else: list
         my intro = case parts:
             [p,..rest] -> rows {items:[p]+enter+rest+leave,}
             _ -> head
-        reference_rows align title (styled_block tag intro) entries
-pub reference_section({compact=false, align = "auto"}, title: str, d: _ -> [typography] rows) =
-    reference_body compact align (heading 1 "" title) (fragment d) title (-1.0) [] []
+        reference_rows align widest title (styled_block tag intro) entries
+pub reference_section({compact=false, align = "auto", widest = ""}, title: str, d: _ -> [typography] rows) =
+    reference_body compact align widest (heading 1 "" title) (fragment d) title (-1.0) [] []
 // A bookmark on the bibliography is an editable heading, complete
 // with the same key used by page links, the source map and the footer.
 pub bibliography_section({compact=false, itemsep=0.0}, d: _ -> [typography] rows) =
@@ -576,7 +582,7 @@ pub bibliography_section({compact=false, itemsep=0.0}, d: _ -> [typography] rows
             my boundary kind = span {font:standard,kind:kind,content:h.content,target:mark}
             rows {items:[boundary "references-start"]+rest+[boundary "references-end"],}
         else:
-            my refs = reference_body compact "auto" (rows {items:[p,h,w,k],}) (rows {items:rest,}) h.content itemsep enter leave
+            my refs = reference_body compact "auto" "" (rows {items:[p,h,w,k],}) (rows {items:rest,}) h.content itemsep enter leave
             if print_flow and not (h.target.name == "" or h.content == ""):
                 rows {items:(bookmark(level=1,h.content)).items+refs.items,}
             else: refs
@@ -649,17 +655,26 @@ pub authors(d: _ -> [typography] rows) =
                 else: &parts = $parts + [p]
             styled_block "author 12 12 and" (rows {items:$parts,})
         _ -> body
-// A grouped \large inside \title restores the title's baseline skip
+// A grouped size inside \title restores the title's baseline skip
 // before the paragraph ends. An ungrouped declaration keeps the new one.
 pub subtitle({grouped = false}, d: _ -> [typography] rows) =
-    my body = fragment d
+    my body = with_size(fragment d,12)
     case body.items:
         [p,..rest] ->
             // Older manuscripts used an author block to center this line.
             if p.content == "front": styled_block "subtitle" body
             else:
-                my tag = if grouped: "subtitle 12 17" else: "subtitle 12 12"
-                styled_block tag (center "subtitle" (\_ -> body) 12 0)
+                my n = case rest:
+                    [first,..tail] ->
+                        my size = first.font.size
+                        my $uniform = size > 4 and size < 49
+                        for item in tail:
+                            if not (item.font.size == size): &uniform = false
+                        if $uniform: size else: 12
+                    _ -> 12
+                my line = if grouped: 17 else: n
+                my tag = "subtitle "+n.show+" "+line.show
+                styled_block tag (center "subtitle" (\_ -> body) n 0)
         _ -> body
 pub with_title(d: _ -> [typography] rows) =
     my body = fragment d

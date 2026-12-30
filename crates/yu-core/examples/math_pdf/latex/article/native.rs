@@ -10,6 +10,8 @@ const MM: f64 = 72.0 / 25.4;
 pub(super) struct Native {
     pub(super) mag: f64,
     drawing_unit: f64,
+    // Only the pTeX classes select an eight-bit text encoding.
+    modern: Option<bool>,
     preamble: String,
     lecture: Option<Lecture>,
 }
@@ -356,8 +358,12 @@ impl Native {
             preamble
                 .push_str("\\counterwithin{figure}{section}\n\\counterwithin{table}{section}\n");
         }
+        if flag("xurl") {
+            preamble.push_str("\\usepackage{xurl}\n");
+        }
         Some(Self {
             mag,
+            modern: up.then(|| flag("modern")),
             drawing_unit: length("unit").filter(|n| (1.0..=96.).contains(n))? / mag,
             preamble,
             lecture,
@@ -441,17 +447,23 @@ impl ArticlePage {
         }
     }
 
-    pub(in super::super) fn native_preamble(&self, document: &str) -> Option<String> {
+    pub(in super::super) fn native_preamble(
+        &self,
+        document: &str,
+        text: impl Iterator<Item = char>,
+        typewriter_underscore: bool,
+    ) -> Option<String> {
         let native = self.native.as_ref()?;
         let mut out = native.preamble.clone();
-        // The OT1 font would assemble accents and the slash of Ł from
-        // separate glyphs. T1 keeps European names searchable in the PDF.
-        if out.starts_with("% !TeX program = uplatex\n")
-            && document.chars().any(|c| {
-                matches!(c,'\u{c0}'..='\u{24f}'|'\u{1e00}'..='\u{1eff}') && c.is_alphabetic()
-            })
-        {
-            out.push_str("\\usepackage[T1]{fontenc}\n\\usepackage{lmodern}\n");
+        if let Some(lmodern) = native.modern {
+            let fonts = super::super::structured::fonts::TextFonts {
+                lmodern,
+                amsart: false,
+            };
+            let preamble = fonts.preamble(text, typewriter_underscore);
+            if !preamble.is_empty() {
+                writeln!(out, "{preamble}").unwrap();
+            }
         }
         if let Some(lecture) = &native.lecture {
             let size = if lecture.large { "LARGE" } else { "Large" };

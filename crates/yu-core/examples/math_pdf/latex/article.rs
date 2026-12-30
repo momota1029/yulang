@@ -399,6 +399,15 @@ fn class_marker(
     Ok(true)
 }
 
+// The first size sets the ink. A different final size means the
+// declaration was local to a group and its baseline skip was restored.
+pub(super) fn subtitle_command(name: &str) -> Option<(&'static str, bool)> {
+    let (size, line) = name.strip_prefix("subtitle ")?.split_once(' ')?;
+    let size = size.parse::<u8>().ok()?;
+    let line = line.parse::<u8>().ok()?;
+    Some((size_command(size)?, size != line))
+}
+
 // The generic Yumark front matter supplies its own initial face. The
 // Japanese page compositor replaces that face with the class design.
 pub(super) fn front_size(name: &str) -> Result<Option<u8>, String> {

@@ -1,4 +1,4 @@
-//! Keep the optical sizes of Computer Modern in a pdfLaTeX article.
+//! Keep the optical sizes of Computer Modern under pdfLaTeX and (u)pLaTeX.
 use super::Ams;
 use std::{collections::BTreeSet, fmt::Write};
 
@@ -8,11 +8,30 @@ impl Ams {
         text: impl Iterator<Item = char>,
         typewriter_underscore: bool,
     ) -> String {
+        TextFonts {
+            lmodern: self.lmodern,
+            amsart: true,
+        }
+        .preamble(text, typewriter_underscore)
+    }
+}
+
+pub(in super::super) struct TextFonts {
+    pub lmodern: bool,
+    pub amsart: bool,
+}
+
+impl TextFonts {
+    pub(in super::super) fn preamble(
+        self,
+        text: impl Iterator<Item = char>,
+        typewriter_underscore: bool,
+    ) -> String {
         if self.lmodern {
             // The native Latin Modern bank uses EC (T1) metrics.
             return "\\usepackage[T1]{fontenc}\n\\usepackage{lmodern}".into();
         }
-        // pdfLaTeX already composes ordinary accents in OT1, and
+        // LaTeX already composes ordinary accents in OT1, and
         // amsart supplies its own eth and d-stroke. Use NFSS fallbacks
         // only for missing symbols. Register both cases for running
         // heads and titles that amsart uppercases after export.
@@ -27,6 +46,8 @@ impl Ams {
                     ogonek = true
                 }
                 'Þ' | 'þ' => symbols.extend(["TH", "th"]),
+                'Ð' | 'ð' if !self.amsart => symbols.extend(["DH", "dh"]),
+                'Đ' | 'đ' if !self.amsart => symbols.extend(["DJ", "dj"]),
                 'Ŋ' | 'ŋ' => symbols.extend(["NG", "ng"]),
                 '«' => symbols.extend(["guillemetleft"]),
                 '»' => symbols.extend(["guillemetright"]),

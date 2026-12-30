@@ -376,11 +376,14 @@ impl Builder {
         // visible. Do not assign another node's text to a missing line.
         let plan = Arc::new(self.0);
         let mut index = plan.start;
+        // \center around a sketch also marks the label paragraphs and
+        // the zero-width anchor. They still belong to the same drawing.
+        let ordinary = |role| matches!(role, Role::Body | Role::Center);
         // An unlabelled sketch has a single zero-width flow box. Keep it
         // out of the node list so it cannot affect bounds or connectors.
         if plan.nodes.is_empty() && end == index + 1 {
             let b = blocks.entry(index).or_default();
-            if b.role == Role::Body {
+            if ordinary(b.role) {
                 b.role = Role::Node;
                 b.label = Some(Label {
                     plan,
@@ -399,7 +402,7 @@ impl Builder {
         if index != end
             || blocks
                 .range(plan.start..end)
-                .any(|(_, b)| b.role != Role::Body)
+                .any(|(_, b)| !ordinary(b.role))
         {
             return;
         }

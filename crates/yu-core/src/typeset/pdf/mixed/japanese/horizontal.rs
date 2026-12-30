@@ -380,7 +380,16 @@ fn choose(
     // Paragraph columns with explicit left, right or center alignment
     // use infinite margin stretch too. A short line costs less than
     // splitting an inline formula at a relation to fill that margin.
-    let ragged = (p.slide_format.is_some()
+    // jsclasses sets parts, chapters and sections with raggedright
+    // (centering for a book part). Subsections keep the normal skips.
+    let ragged_heading = p.composition.enabled
+        && !p.composition.xe
+        && matches!(
+            p.composition.role,
+            super::Role::Part | super::Role::Chapter | super::Role::Section
+        );
+    let ragged = (ragged_heading
+        || p.slide_format.is_some()
         || p.composition.cell.is_some()
         || p.composition.hanging
         || p.article_ink)
