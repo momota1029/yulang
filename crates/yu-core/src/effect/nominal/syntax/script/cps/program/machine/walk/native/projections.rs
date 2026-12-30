@@ -2,13 +2,18 @@
 //! of calling the user's function. A prefix is enough for an early cut.
 use super::*;
 
+mod branch;
+use branch::Branch;
+type Root = (Arc<Tag>, Option<V>);
+
 const LIMIT: usize = 1 << 14;
 
 // Per Machine, up to four hot root/template pairs and 256 KiB each.
 // Weak ownership prevents address reuse without retaining a tree or
 // interfering with unique destruction. Rc::make_mut detaches a weak root.
 pub(in super::super) struct Trace {
-    root: std::rc::Weak<(Arc<Tag>, Option<V>)>,
+    root: std::rc::Weak<Root>,
+    branch: Option<Branch>,
     plan: Weak<Template>,
     root_id: usize,
     inputs: usize,
@@ -28,11 +33,24 @@ impl Trace {
         let pos = cache.iter().position(|t| {
             t.root.as_ptr() == Rc::as_ptr(root) && t.plan.as_ptr() == Arc::as_ptr(plan)
         });
+        let pos = pos.or_else(|| {
+            cache.iter_mut().position(|t| {
+                t.plan.as_ptr() == Arc::as_ptr(plan)
+                    && !t.disabled
+                    && t.branch
+                        .as_ref()
+                        .is_some_and(|b| b.refresh(root, &mut t.rows))
+            })
+        });
         if let Some(i) = pos {
+            if cache[i].root.as_ptr() != Rc::as_ptr(root) {
+                cache[i].root = Rc::downgrade(root);
+            }
             cache[..=i].rotate_right(1);
         } else {
-            // A moved, unique tree will not be passed again.
-            if Rc::strong_count(root) == 1 {
+            // A moved root can still contain shared children.
+            let branch = Branch::shared(root);
+            if Rc::strong_count(root) == 1 && branch.is_none() {
                 return None;
             }
             cache.truncate(3);
@@ -40,6 +58,7 @@ impl Trace {
                 0,
                 Self {
                     root: Rc::downgrade(root),
+                    branch,
                     plan: Arc::downgrade(plan),
                     root_id: 0,
                     inputs: 0,
@@ -66,6 +85,19 @@ impl Trace {
         // Reading a capture or another argument invalidates this sequence.
         if self.disabled {
             return;
+        }
+        // A replaceable first row must unpack the complete root. Its
+        // payload gets the first fresh handle. No suffix read may use
+        // that handle or the root itself; only the children are stable.
+        if let Some(branch) = &self.branch {
+            let valid = if self.rows.is_empty() {
+                id == self.root_id && branch.covers(row, self.inputs)
+            } else {
+                id != self.root_id && id != self.inputs
+            };
+            if !valid {
+                self.branch = None;
+            }
         }
         let needed = self.rows.len() + row.len();
         if (id < self.inputs && id != self.root_id) || needed > LIMIT {

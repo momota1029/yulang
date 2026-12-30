@@ -38,6 +38,25 @@ theorem reset : Valid decode (.record []) := by simp [Valid]
 theorem rewind (xs : Log V) (ok : Valid decode (.record xs)) :
     Valid decode (.play xs.reverse) := by simpa [Valid] using ok
 
+/-- Replace just the first packet after rebuilding a root. Keys are
+(handle, site). No suffix read may inspect the root or its payload tuple.
+Decoding of the other visited handles must agree, including the numbers
+of handles in their writes. Establishing this sharing is a premise.
+The new head may change the subsequent path, so dispatch_exact still
+checks each key and may restart from the new input. -/
+theorem refresh {fresh : Key → Option (Row V)} {root payload site : Nat}
+    {old new : Row V} {tail : Log V}
+    (ok : Valid decode (.play (((root, site), old) :: tail)))
+    (head : fresh (root, site) = some new)
+    (skip : ∀ p ∈ tail, p.1.1 ≠ root ∧ p.1.1 ≠ payload)
+    (shared : ∀ p ∈ tail, p.1.1 ≠ root → p.1.1 ≠ payload → fresh p.1 = decode p.1) :
+    Valid fresh (.play (((root, site), new) :: tail)) := by
+  intro p member
+  rcases List.mem_cons.mp member with rfl | inside
+  · exact head
+  · obtain ⟨child, field⟩ := skip p inside
+    exact (shared p inside child field).trans (ok p (List.mem_cons_of_mem _ inside))
+
 def read (k : Key) : Cursor V → Option (Row V × Cursor V)
   | .record xs => (decode k).map fun r => (r, .record ((k, r) :: xs))
   | .play [] => none

@@ -72,3 +72,22 @@ say: visit t 1 scale"#,
     assert_eq!((r.calls, r.misses, r.restarts), (3, 0, 1));
     assert_eq!((r.decoded, r.replayed), (4, 2));
 }
+
+#[test]
+fn a_new_parent_rebinds_scalars_and_requires_every_child() {
+    let r = compiled(&format!(
+        r#"{TREE}my left = tip 1
+my right = tip 3
+my other = tip 9
+my append z v = z*10+v
+my run x v =
+    my root = tree::node(left,v,x)
+    walk root 0 append
+say: run right 2
+say: run right 5
+say: run other 7
+say: run right 8"#
+    ));
+    assert_eq!((r.calls, r.misses, r.restarts), (4, 0, 0));
+    assert_eq!((r.decoded, r.replayed), (14, 14));
+}

@@ -3194,6 +3194,7 @@ run_cmd do
 #print axioms Yulang.RecursiveFrames.Native.handler_complete
 #print axioms Yulang.RecursiveFrames.Native.Projections.reset
 #print axioms Yulang.RecursiveFrames.Native.Projections.rewind
+#print axioms Yulang.RecursiveFrames.Native.Projections.refresh
 #print axioms Yulang.RecursiveFrames.Native.Projections.read_exact
 #print axioms Yulang.RecursiveFrames.Native.Projections.block_exact
 #print axioms Yulang.RecursiveFrames.Native.Projections.execute_exact
