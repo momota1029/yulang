@@ -38,9 +38,10 @@ impl<const T: bool> Builder<'_, '_, T> {
             }
             h
         } else {
-            let (arm, seed) = self.m.ssa_handler(key)?;
+            let (arm, table, seed) = self.m.ssa_handler(key)?;
             self.response = Some(arm);
             let h = HandlerState {
+                table,
                 key,
                 value: self.root(Word::Int(seed))?,
                 count: self.root(Word::Int(0))?,

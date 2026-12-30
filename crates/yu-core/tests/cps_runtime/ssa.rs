@@ -1,6 +1,9 @@
 //! Compare the opt-in evaluator with individual sends and the reference.
 use super::*;
 
+#[path = "ssa/plans.rs"]
+mod plans;
+
 #[cfg(all(feature = "jit", target_arch = "x86_64", target_os = "linux"))]
 #[path = "ssa/reuse.rs"]
 mod reuse;

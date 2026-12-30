@@ -205,13 +205,21 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
     pub(in super::super::super) fn ssa_handler(
         &self,
         key: usize,
-    ) -> Option<(linear::Response<'p>, i64)> {
+    ) -> Option<(linear::Response<'p>, usize, i64)> {
         let target = self.send_target(key, true)?;
         let response = match target.transfer {
             Some(id) => linear::Response::Direct(&self.p.transfers[id]),
             None => linear::Response::Branch(Box::new(linear::branch(self.p, target.table, key)?)),
         };
-        Some((response, target.seed))
+        Some((response, target.table, target.seed))
+    }
+
+    // A table is immutable within one Program, but its installation,
+    // guards, payload permissions and state belong to this invocation.
+    #[cfg(feature = "ssa")]
+    pub(in super::super::super) fn ssa_seed(&self, key: usize, table: usize) -> Option<i64> {
+        let target = self.send_target(key, true)?;
+        (target.table == table).then_some(target.seed)
     }
 
     // Only called after a successful private evaluation of the plan

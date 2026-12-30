@@ -2320,6 +2320,7 @@ run_cmd do
 #print axioms Yulang.RegisterLoops.Affine.rollback
 #print axioms Yulang.RegisterLoops.Affine.speculate_exact
 #print axioms Yulang.RegisterLoops.Native.reuse
+#print axioms Yulang.RegisterLoops.Native.rebind
 #print axioms Yulang.RegisterLoops.Uses.within
 #print axioms Yulang.RegisterLoops.Uses.at_most_once
 #print axioms Yulang.RegisterLoops.Uses.exactly_once

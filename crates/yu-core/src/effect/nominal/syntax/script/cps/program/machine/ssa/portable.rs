@@ -3,6 +3,16 @@
 //! need remapping. A phi reads the slot on the taken edge exclusively.
 use super::*;
 
+/// Only constants and slot mappings survive across invocations. Neither
+/// an environment nor a partially executed branch can seed the next call.
+pub(super) struct Prepared {
+    initial: Box<[i64]>,
+    inputs: Vec<(Id, usize)>,
+    carried: Vec<(Id, usize)>,
+    index: Id,
+    code: Vec<(u16, Code)>,
+}
+
 #[derive(Clone, Copy)]
 enum Code {
     Add(u16, u16),
@@ -21,15 +31,76 @@ enum Code {
 }
 
 pub(super) fn run(
-    plan: &Plan,
+    body: &Template,
     start: i64,
     len: usize,
     inputs: &[i64],
     state: &mut [i64],
 ) -> Option<Outcome> {
     use Code::*;
+    let plan = &body.plan;
+    let prepared = body.prepared.get_or_init(|| prepare(plan)).as_ref()?;
+    let mut storage = SmallVec::<[i64; 32]>::from_slice(&prepared.initial);
+    let values = storage.as_mut_slice();
+    for &(i, j) in &prepared.inputs {
+        values[i] = *inputs.get(j)?;
+    }
+    for iter in 0..len {
+        values[prepared.index] = start + iter as i64;
+        for &(i, j) in &prepared.carried {
+            values[i] = state[j];
+        }
+        let mut pc = 0;
+        while let Some(&(id, op)) = prepared.code.get(pc) {
+            pc += 1;
+            let get = |x: u16| values[x as usize];
+            values[id as usize] = match op {
+                Add(x, y) => get(x).checked_add(get(y))?,
+                Sub(x, y) => get(x).checked_sub(get(y))?,
+                Mul(x, y) => get(x).checked_mul(get(y))?,
+                Less(x, y) => i64::from(get(x) < get(y)),
+                Greater(x, y) => i64::from(get(x) > get(y)),
+                Eq(x, y) => i64::from(get(x) == get(y)),
+                Real(op, x, y) => {
+                    let a = Kind::Real.unpack(get(x));
+                    let b = Kind::Real.unpack(get(y));
+                    Kind::pack(a.binary(op, b)?)?.1
+                }
+                Divide(op, x, y) => op.checked(get(x), get(y))?,
+                Not(x) => get(x) ^ 1,
+                If(test, alternate) => {
+                    if get(test) == 0 {
+                        pc = alternate as usize;
+                    }
+                    continue;
+                }
+                Jump(end) => {
+                    pc = end as usize;
+                    continue;
+                }
+                Phi(test, yes, no) => get(if get(test) != 0 { yes } else { no }),
+                Stop(value, count, installs) => {
+                    return Some(Outcome::Stopped {
+                        iter,
+                        count: get(count),
+                        value: get(value),
+                        installs: installs as usize,
+                    });
+                }
+            };
+        }
+        for (dst, &id) in state.iter_mut().zip(&plan.outputs) {
+            *dst = values[id];
+        }
+    }
+    Some(Outcome::Done)
+}
+
+fn prepare(plan: &Plan) -> Option<Prepared> {
+    use Code::*;
     let n = plan.nodes.len();
-    let mut values = vec![0; n];
+    let mut initial = vec![0; n];
+    let mut inputs = Vec::new();
     let mut carried = Vec::new();
     let mut index = None;
     let mut code = Vec::with_capacity(n);
@@ -40,11 +111,11 @@ pub(super) fn run(
         labels.push(short(code.len())?);
         let op = match node.op {
             Op::Constant(v) => {
-                values[i] = v;
+                initial[i] = v;
                 continue;
             }
             Op::Input(j) => {
-                values[i] = inputs[j];
+                inputs.push((i, j));
                 continue;
             }
             Op::State(j) => {
@@ -93,54 +164,11 @@ pub(super) fn run(
             *target = labels[*target as usize];
         }
     }
-    let index = index?;
-    for iter in 0..len {
-        values[index] = start + iter as i64;
-        for &(i, j) in &carried {
-            values[i] = state[j];
-        }
-        let mut pc = 0;
-        while let Some(&(id, op)) = code.get(pc) {
-            pc += 1;
-            let get = |x: u16| values[x as usize];
-            values[id as usize] = match op {
-                Add(x, y) => get(x).checked_add(get(y))?,
-                Sub(x, y) => get(x).checked_sub(get(y))?,
-                Mul(x, y) => get(x).checked_mul(get(y))?,
-                Less(x, y) => i64::from(get(x) < get(y)),
-                Greater(x, y) => i64::from(get(x) > get(y)),
-                Eq(x, y) => i64::from(get(x) == get(y)),
-                Real(op, x, y) => {
-                    let a = Kind::Real.unpack(get(x));
-                    let b = Kind::Real.unpack(get(y));
-                    Kind::pack(a.binary(op, b)?)?.1
-                }
-                Divide(op, x, y) => op.checked(get(x), get(y))?,
-                Not(x) => get(x) ^ 1,
-                If(test, alternate) => {
-                    if get(test) == 0 {
-                        pc = alternate as usize;
-                    }
-                    continue;
-                }
-                Jump(end) => {
-                    pc = end as usize;
-                    continue;
-                }
-                Phi(test, yes, no) => get(if get(test) != 0 { yes } else { no }),
-                Stop(value, count, installs) => {
-                    return Some(Outcome::Stopped {
-                        iter,
-                        count: get(count),
-                        value: get(value),
-                        installs: installs as usize,
-                    });
-                }
-            };
-        }
-        for (dst, &id) in state.iter_mut().zip(&plan.outputs) {
-            *dst = values[id];
-        }
-    }
-    Some(Outcome::Done)
+    Some(Prepared {
+        initial: initial.into_boxed_slice(),
+        inputs,
+        carried,
+        index: index?,
+        code,
+    })
 }

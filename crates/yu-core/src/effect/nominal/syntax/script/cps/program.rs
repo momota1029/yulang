@@ -29,6 +29,9 @@ mod value;
 #[derive(Default)]
 #[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 pub(super) struct Program {
+    #[cfg(feature = "ssa")]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
+    ssa: machine::PlanCache,
     code: Vec<Instr>,
     #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     rules: Vec<Arc<crate::recursive::branch::recognizer::Rule>>,
@@ -147,6 +150,11 @@ impl super::Program {
 pub struct Report {
     #[cfg(feature = "ssa")]
     pub ssa_steps: usize,
+    /// Successful lowerings and rebindings, including later arithmetic failures.
+    #[cfg(feature = "ssa")]
+    pub ssa_plan_builds: usize,
+    #[cfg(feature = "ssa")]
+    pub ssa_plan_hits: usize,
     #[cfg(feature = "ssa")]
     pub ssa_native_steps: usize,
     /// Successful code builds and reuses, including calls that later roll back.

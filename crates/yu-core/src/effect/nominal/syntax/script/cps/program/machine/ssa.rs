@@ -3,6 +3,10 @@
 //! the original Step, handler chain and all live values intact.
 use super::*;
 use direct::Word;
+use std::sync::{Arc, OnceLock};
+
+mod cache;
+pub(in super::super) use cache::PlanCache;
 
 mod lower;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
@@ -52,16 +56,27 @@ struct Plan {
 }
 #[derive(Clone, Copy)]
 struct HandlerState {
+    table: usize,
     key: usize,
     value: usize,
     count: usize,
 }
 #[derive(Default)]
-struct Loop {
+struct Bindings {
+    inputs: SmallVec<[i64; 8]>,
+    state: SmallVec<[i64; 16]>,
+}
+
+#[derive(Default)]
+struct Template {
+    pc: usize,
     stop: Option<Answer>,
     plan: Plan,
-    inputs: Vec<i64>,
-    state: Vec<i64>,
+    prepared: OnceLock<Option<portable::Prepared>>,
+    inputs: Vec<(Src, Kind)>,
+    // All positions are relative to the current frame. Every reference
+    // must resolve to its recorded position, even when two alias.
+    references: Vec<(u32, usize)>,
     cells: Vec<(usize, usize)>,
     handler: Option<HandlerState>,
     installs: usize,
@@ -91,16 +106,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         {
             return Ok(());
         }
-        let Some(mut body) = lower::build(self, item, exit) else {
+        let Some((body, mut args)) = self.ssa_plan(item, exit) else {
             return Ok(());
         };
-        let Some((outcome, native_from)) = body.evaluate(start, len, self.report) else {
+        let Some((outcome, native_from)) = body.evaluate(start, len, &mut args, self.report) else {
             self.report.ssa_rollbacks += 1;
             return Ok(());
         };
         let steps = match outcome {
             Outcome::Done => {
-                if self.publish_loop(body, len, exit).is_none() {
+                if self.publish_loop(&body, &args, len, exit).is_none() {
                     return Ok(());
                 }
                 len
@@ -141,38 +156,45 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         Ok(())
     }
 
-    fn publish_loop(&mut self, body: Loop, len: usize, exit: usize) -> Option<()> {
+    fn publish_loop(
+        &mut self,
+        body: &Template,
+        args: &Bindings,
+        len: usize,
+        exit: usize,
+    ) -> Option<()> {
         let installs = body.installs.checked_mul(len)?;
         if let Some(h) = body.handler {
-            let sent = usize::try_from(body.state[h.count]).ok()?;
-            self.ssa_commit(h.key, sent, installs, body.state[h.value])?;
+            let sent = usize::try_from(args.state[h.count]).ok()?;
+            self.ssa_commit(h.key, sent, installs, args.state[h.value])?;
             self.report.ssa_requests += sent;
         } else {
             self.serial = self.serial.checked_add(installs)?;
         }
         // Only infallible, disjoint cell writes follow handler publication.
-        for (pos, slot) in body.cells {
+        for &(offset, slot) in &body.cells {
             let kind = body.plan.nodes[body.plan.outputs[slot]].kind;
-            self.regs[pos] = kind.unpack(body.state[slot]).expand();
+            self.regs[self.base + offset] = kind.unpack(args.state[slot]).expand();
         }
         self.pc = exit;
         Some(())
     }
 }
 
-impl Loop {
+impl Template {
     fn evaluate(
-        &mut self,
+        &self,
         start: i64,
         len: usize,
+        args: &mut Bindings,
         _report: &mut Report,
     ) -> Option<(Outcome, Option<usize>)> {
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-        if let Some(code) = native::Executable::lookup(&self.plan, self.inputs.len()) {
+        if let Some(code) = native::Executable::lookup(&self.plan, args.inputs.len()) {
             // The prefix and threshold pay for compilation only. Even a
             // short run can use an already compiled full loop from item 0.
             _report.ssa_native_hits += 1;
-            let outcome = code.run(start, len, &self.inputs, &mut self.state)?;
+            let outcome = code.run(start, len, &args.inputs, &mut args.state)?;
             return Some((outcome, Some(0)));
         } else if len >= 32_768 {
             // A large upper bound need not mean a long run. At the first
@@ -180,8 +202,7 @@ impl Loop {
             // executing the prefix in the ordinary VM (see affine-handlers).
             let prefix = if self.stop.is_some() { 2_048 } else { 0 };
             if prefix != 0 {
-                let early =
-                    portable::run(&self.plan, start, prefix, &self.inputs, &mut self.state)?;
+                let early = portable::run(self, start, prefix, &args.inputs, &mut args.state)?;
                 if matches!(early, Outcome::Stopped { .. }) {
                     return Some((early, None));
                 }
@@ -189,13 +210,13 @@ impl Loop {
             let next = start + prefix as i64;
             let remaining = len - prefix;
             let (mut outcome, from) =
-                match native::Executable::build(&self.plan, self.inputs.len(), _report) {
+                match native::Executable::build(&self.plan, args.inputs.len(), _report) {
                     Some(code) => (
-                        code.run(next, remaining, &self.inputs, &mut self.state)?,
+                        code.run(next, remaining, &args.inputs, &mut args.state)?,
                         Some(prefix),
                     ),
                     None => (
-                        portable::run(&self.plan, next, remaining, &self.inputs, &mut self.state)?,
+                        portable::run(self, next, remaining, &args.inputs, &mut args.state)?,
                         None,
                     ),
                 };
@@ -205,7 +226,7 @@ impl Loop {
             return Some((outcome, from));
         }
         Some((
-            portable::run(&self.plan, start, len, &self.inputs, &mut self.state)?,
+            portable::run(self, start, len, &args.inputs, &mut args.state)?,
             None,
         ))
     }

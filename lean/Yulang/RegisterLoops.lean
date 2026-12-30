@@ -259,6 +259,34 @@ theorem reuse (capacity : Nat)
   · exact sound
   · exact ok row (List.mem_filter.mp rest).1
 
+-- Cell indexes only the distinct state roots of one plan. The site,
+-- handler choice, permissions and kinds are checked separately. Each
+-- reference must resolve again in the current frame, including aliases.
+theorem rebind {Ref Cell α : Type} [DecidableEq Cell]
+    (slot : Ref → Cell) (offset : Cell → Nat) (direct : List Nat)
+    (distinct : Function.Injective offset)
+    (apart : ∀ c i, i ∈ direct → offset c ≠ i)
+    (base : Nat) (pos : Ref → Nat)
+    (checked : ∀ r, base ≤ pos r ∧ pos r - base = offset (slot r)) :
+    (∀ r s, pos r = pos s ↔ slot r = slot s) ∧
+    ∀ (regs : List α) (w : Ref) (x : α), pos w < regs.length →
+      let next := regs.set (base + offset (slot w)) x
+      (∀ r, next[pos r]? = if slot w = slot r then some x else regs[pos r]?) ∧
+      ∀ i ∈ direct, next[base + i]? = regs[base + i]? := by
+  have addr (r : Ref) : pos r = base + offset (slot r) := by
+    rw [← (checked r).2, Nat.add_sub_of_le (checked r).1]
+  have same (r s : Ref) : pos r = pos s ↔ slot r = slot s := by
+    rw [addr r, addr s, Nat.add_left_cancel_iff, distinct.eq_iff]
+  refine ⟨same, ?_⟩
+  intro regs w x within
+  dsimp only
+  constructor
+  · intro r
+    rw [← addr w, indexed regs _ _ _ within]
+    simp only [same]
+  · intro i localRead
+    exact List.getElem?_set_ne (fun h => apart (slot w) i localRead (Nat.add_left_cancel h))
+
 end Native
 end
 

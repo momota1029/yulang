@@ -10,13 +10,17 @@ pub(super) fn build<const TRACE: bool>(
     m: &Machine<'_, TRACE>,
     item: u32,
     exit: usize,
-) -> Option<Loop> {
+) -> Option<(Template, Bindings)> {
     let p = m.p;
     let mut b = Builder {
         m,
         p,
         item,
-        body: Loop::default(),
+        body: Template {
+            pc: m.pc,
+            ..Template::default()
+        },
+        args: Bindings::default(),
         roots: Vec::new(),
         inputs: Vec::new(),
         products: Vec::new(),
@@ -39,24 +43,22 @@ pub(super) fn build<const TRACE: bool>(
     // Two references to one cell already share the same version slot.
     for &(src, _) in &b.inputs {
         if let Src::Local(i) = src
-            && b.body
-                .cells
-                .iter()
-                .any(|&(pos, _)| pos == m.base + i as usize)
+            && b.body.cells.iter().any(|&(pos, _)| pos == i as usize)
         {
             return None;
         }
     }
     b.body.installs = k.installs;
     b.body.plan.outputs = (0..b.roots.len()).map(|i| k.current(&b, i)).collect();
-    Some(b.body)
+    Some((b.body, b.args))
 }
 
 struct Builder<'m, 'p, const TRACE: bool> {
     m: &'m Machine<'p, TRACE>,
     p: &'p Program,
     item: u32,
-    body: Loop,
+    body: Template,
+    args: Bindings,
     roots: Vec<Id>,
     inputs: Vec<(Src, Id)>,
     products: Vec<Vec<Term>>,
@@ -205,7 +207,8 @@ impl<const T: bool> Builder<'_, '_, T> {
                 } else {
                     let (kind, bits) = Kind::pack(v)?;
                     let i = self.body.inputs.len();
-                    self.body.inputs.push(bits);
+                    self.body.inputs.push((src, kind));
+                    self.args.inputs.push(bits);
                     self.emit(kind, Op::Input(i))?
                 };
                 self.inputs.push((src, id));
@@ -222,23 +225,30 @@ impl<const T: bool> Builder<'_, '_, T> {
         let (kind, bits) = Kind::pack(word)?;
         let id = self.emit(kind, Op::State(slot))?;
         self.roots.push(id);
-        self.body.state.push(bits);
+        self.args.state.push(bits);
         Some(slot)
     }
 
     fn cell(&mut self, r: Src) -> Option<usize> {
-        if !matches!(r,Src::Local(i) | Src::Take(i) if i+1<self.item) {
+        let (Src::Local(i) | Src::Take(i)) = r else {
+            return None;
+        };
+        if i + 1 >= self.item {
             return None;
         }
         let pos = self.m.cell(r).ok()?;
-        if pos < self.m.base || pos >= self.m.base + self.item as usize - 1 {
+        let offset = pos.checked_sub(self.m.base)?;
+        if offset >= self.item as usize - 1 {
             return None;
         }
-        if let Some(&(_, slot)) = self.body.cells.iter().find(|&&(i, _)| i == pos) {
+        if !self.body.references.contains(&(i, offset)) {
+            self.body.references.push((i, offset));
+        }
+        if let Some(&(_, slot)) = self.body.cells.iter().find(|&&(o, _)| o == offset) {
             return Some(slot);
         }
         let slot = self.root(Word::number(self.m.regs.get(pos)?)?)?;
-        self.body.cells.push((pos, slot));
+        self.body.cells.push((offset, slot));
         Some(slot)
     }
 }
