@@ -265,6 +265,8 @@ impl Compiler<'_> {
         } else {
             None
         };
+        let first = self.top;
+        let before_rhs = self.p.code.len();
         let rhs = self.expr(&single(assign)?, d)?;
         let val = match left {
             Some((slot, op, x, pos)) => self.emit_binary(slot, op, (x, rhs), assign, pos)?,
@@ -279,6 +281,19 @@ impl Compiler<'_> {
             self.reference_store(dst, r, val, steps)?;
             self.top = dst;
             return Ok(Src::Unit);
+        }
+        // Only the converted result of a whole-cell assignment escapes
+        // the RHS. A temporary above the reference and its path is dead
+        // at this conversion, even inside a loop or a handler.
+        if steps.is_empty()
+            && self.debug.is_none()
+            && let Some(Instr::Cast(to, src, ty)) = self.p.code[before_rhs..].last_mut()
+            && val == Src::Local(*to)
+            && let Src::Local(i) = *src
+            && i >= first
+            && matches!(&self.p.conversions[*ty as usize], Shape::List(item) if matches!(item.as_ref(), Shape::Number(_)))
+        {
+            *src = Src::Take(i);
         }
         let id = self.p.updates.len() as u32;
         self.p.updates.push(steps);

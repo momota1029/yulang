@@ -998,3 +998,45 @@ say: read 3"#,
         "5\n(5, 6)\n",
     );
 }
+
+#[test]
+fn numeric_conversion_before_a_whole_cell_store_keeps_the_unique_prefix() {
+    for add in ["[i]", "[i*1.0]"] {
+        let report = check(
+            &format!(
+                r#"my build n =
+    my $xs: list float = []
+    for i in 0..<n:
+        &xs = $xs + {add}
+    (builtin::length $xs, $xs[0], $xs[n-1])
+say: build 512"#
+            ),
+            "(512, 0.0, 511.0)\n",
+        );
+        assert_eq!(report.copied_items, 0);
+        assert_eq!(report.reused_lists, 511);
+    }
+}
+
+#[test]
+fn converted_appends_respect_saved_values_rhs_effects_and_reference_arguments() {
+    check(
+        r#"my extend &a n =
+    for i in 0..<n:
+        &a = $a + [i]
+my $xs: list float = [2.5]
+extend &xs 3
+my old = $xs
+&xs = $xs + {&xs = [9.0]; [4]}
+say: (old,$xs)
+&xs = $xs + $xs
+say: $xs
+my $large: list float = []
+for i in 0..<3:
+    &large = $large + [9007199254740992+i]
+say: $large"#,
+        "([2.5, 0.0, 1.0, 2.0], [2.5, 0.0, 1.0, 2.0, 4.0])\n\
+         [2.5, 0.0, 1.0, 2.0, 4.0, 2.5, 0.0, 1.0, 2.0, 4.0]\n\
+         [9007199254740992.0, 9007199254740992.0, 9007199254740994.0]\n",
+    );
+}
