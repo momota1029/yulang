@@ -77,12 +77,21 @@ impl V {
         field(field(self, PATH, "raw")?, BYTES, "data")
     }
     pub(in super::super) fn native(op: primitive::Op, args: &[V]) -> Run<Self> {
+        Self::native_in(op, args, None)
+    }
+    pub(in super::super) fn native_in(
+        op: primitive::Op,
+        args: &[V],
+        state: Option<&mut primitive::TextState>,
+    ) -> Run<Self> {
         use primitive::Op;
         let text = |s: &str| Self::pack(Value::Text(s.into()));
         let array = |xs| Self::list(xs, Elements::Plain);
         Ok(match (op, args) {
             (Op::Regex(pattern), [p, s]) if pattern.lists() => {
-                let columns = pattern.columns(p.text()?, s.text()?).ok_or(Invalid)?;
+                let columns = pattern
+                    .columns(p.text()?, s.text()?, state)
+                    .ok_or(Invalid)?;
                 Self::tuple(
                     columns
                         .into_iter()
@@ -194,7 +203,7 @@ impl V {
             }
             _ => {
                 let mut more = Components::new();
-                let result = Self::scalar_result(op, args, |i, v| {
+                let result = Self::scalar_result(op, args, state, |i, v| {
                     if i != more.len() + 1 {
                         return None;
                     }
@@ -244,6 +253,7 @@ impl V {
     pub(in super::super) fn scalar_result(
         op: primitive::Op,
         args: &[V],
+        state: Option<&mut primitive::TextState>,
         mut put: impl FnMut(usize, V) -> Option<()>,
     ) -> Run<V> {
         if let (primitive::Op::Decimal, [s]) = (op, args)
@@ -267,7 +277,7 @@ impl V {
                     _ => words.get(k)?.as_ref(),
                 },
                 |i, v| put(i, Self::pack(v)),
-                None,
+                state,
             )
             .ok_or(Invalid)?
             .map_err(|s| RuntimeError::Abort(s.into()))?;

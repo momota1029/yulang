@@ -17,6 +17,8 @@ pub(crate) use positions::Positions;
 #[derive(Default)]
 pub(crate) struct TextState {
     pub(crate) positions: Positions,
+    #[cfg(feature = "syntax")]
+    patterns: Vec<regex::Regex>,
 }
 
 #[cfg(feature = "syntax")]
@@ -355,6 +357,10 @@ impl Call {
         if matches!(self.op, Op::Slice | Op::SliceRange | Op::SplitRange) {
             return self.calculate_in(inputs, outputs, Some(text_state));
         }
+        #[cfg(feature = "syntax")]
+        if matches!(self.op, Op::Regex(_)) {
+            return self.calculate_in(inputs, outputs, Some(text_state));
+        }
         if let Some(memo) = memo {
             return memo.run(self, inputs, outputs);
         }
@@ -384,7 +390,11 @@ impl Call {
         let result = match self.op {
             #[cfg(feature = "syntax")]
             Op::Regex(op) if op.lists() => {
-                for (i, values) in op.columns(text(0)?, text(1)?)?.into_iter().enumerate() {
+                for (i, values) in op
+                    .columns(text(0)?, text(1)?, text_state)?
+                    .into_iter()
+                    .enumerate()
+                {
                     put(i, Slot::List(List::leaf(values)))?;
                 }
                 return Some(Ok(()));

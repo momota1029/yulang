@@ -25,7 +25,7 @@ impl Op {
                 } else {
                     None
                 };
-                op.scalar(text(0)?, text(1)?, replacement, put)?
+                op.scalar(text(0)?, text(1)?, replacement, text_state, put)?
             }
             Op::IntDiv | Op::IntMod => {
                 let (Value::Num(x), Value::Num(y)) = (val(0)?, val(1)?) else {
