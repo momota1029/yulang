@@ -6596,6 +6596,7 @@ run_cmd do
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.run_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.embedded_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.cold_run_exact
+#print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.Delayed.replay_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.collect_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedImage.publish_valid
 #print axioms Yulang.ModuleInterfaceCache.CheckedImage.dispatch_exact

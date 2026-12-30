@@ -6,6 +6,8 @@ use super::*;
 use editor::Members;
 
 mod bundled;
+#[cfg(not(target_family = "wasm"))]
+pub(super) use bundled::Pass;
 pub(in super::super) use bundled::ProgramPass;
 mod programs;
 #[cfg(test)]
@@ -325,7 +327,7 @@ struct Published {
 }
 
 impl Scheme {
-    fn closed_header(&self) -> bool {
+    pub(super) fn closed_header(&self) -> bool {
         self.stored.is_none()
             && self.captures.is_none()
             && self.saved.is_none()

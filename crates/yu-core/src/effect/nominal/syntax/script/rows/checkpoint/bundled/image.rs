@@ -5,6 +5,9 @@ use graph::representations::image as dispatch;
 use serde::{Deserialize, Serialize};
 use sites::{Plans, Site};
 
+mod delayed;
+pub(super) use delayed::Delayed;
+pub(in super::super::super) use delayed::Pass;
 mod generate;
 mod sites;
 
@@ -93,7 +96,7 @@ struct Head {
 }
 
 impl Stored {
-    fn encode(key: &Context, saved: Published, owners: &Owners) -> Option<Vec<u8>> {
+    fn save(key: &Context, saved: Published) -> Option<Self> {
         let headers = saved
             .headers
             .into_iter()
@@ -108,20 +111,16 @@ impl Stored {
                 })
             })
             .collect::<Option<_>>()?;
-        let data = Self {
+        Some(Self {
             headers,
             plans: Plans::save(key, &saved.plans)?,
             live_calls: saved.live_calls,
             waits: saved.waits,
-        };
-        let external: Vec<_> = owners.iter().map(|(_, s)| s).collect();
-        dispatch::encode(&external, || postcard::to_stdvec(&data).ok())
+        })
     }
 
-    fn decode(d: &Driver<'_>, key: &Context, bytes: &[u8], owners: &Owners) -> Option<Published> {
-        let external: Vec<_> = owners.iter().map(|(_, s)| s).collect();
-        let data: Self = dispatch::decode(&external, bytes, |b| postcard::from_bytes(b).ok())?;
-        let headers = data
+    fn read(self, d: &Driver<'_>, key: &Context) -> Option<Published> {
+        let headers = self
             .headers
             .into_iter()
             .map(|h| {
@@ -137,15 +136,20 @@ impl Stored {
             .collect::<Option<_>>()?;
         Some(Published {
             headers,
-            plans: data.plans.read(d, key)?,
-            live_calls: data.live_calls,
-            waits: data.waits,
+            plans: self.plans.read(d, key)?,
+            live_calls: self.live_calls,
+            waits: self.waits,
         })
     }
 }
 
-pub(super) fn read(key: &Context, d: &Driver<'_>) -> Option<Published> {
+pub(super) fn read(
+    key: &Context,
+    d: &Driver<'_>,
+    later: &mut Delayed,
+) -> Option<(Published, Delayed)> {
     if generate::recording(d, key) {
+        *later = Delayed::Recording { verified: 0 };
         return None;
     }
     #[cfg(test)]
@@ -155,7 +159,7 @@ pub(super) fn read(key: &Context, d: &Driver<'_>) -> Option<Published> {
     find(IMAGE, key, d)
 }
 
-fn find(bytes: &[u8], key: &Context, d: &Driver<'_>) -> Option<Published> {
+fn find(bytes: &[u8], key: &Context, d: &Driver<'_>) -> Option<(Published, Delayed)> {
     if bytes.is_empty() {
         return None;
     }
@@ -167,7 +171,10 @@ fn find(bytes: &[u8], key: &Context, d: &Driver<'_>) -> Option<Published> {
         let ((candidate, payload), next) =
             postcard::take_from_bytes::<(&[u8], &[u8])>(rest).ok()?;
         if candidate == wanted {
-            return Stored::decode(d, key, payload, &owners);
+            let external: Vec<_> = owners.iter().map(|(_, s)| s).collect();
+            let (first, later): (Stored, Vec<delayed::Stage>) =
+                dispatch::decode(&external, payload, |b| postcard::from_bytes(b).ok())?;
+            return Some((first.read(d, key)?, Delayed::from(later)));
         }
         rest = next;
     }

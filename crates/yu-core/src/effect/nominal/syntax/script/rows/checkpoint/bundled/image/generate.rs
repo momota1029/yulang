@@ -5,6 +5,7 @@ use std::cell::Cell;
 
 thread_local! {
     static BUILD: Cell<bool> = const { Cell::new(false) };
+    pub(super) static STAGES: RefCell<Vec<delayed::Stage>> = const { RefCell::new(Vec::new()) };
     static INPUT: RefCell<Option<(Key, Owners)>> = const { RefCell::new(None) };
     #[cfg(test)]
     pub(super) static TEST: RefCell<Option<Rc<[u8]>>> = const { RefCell::new(None) };
@@ -27,6 +28,7 @@ pub(super) fn recording(d: &Driver<'_>, key: &Context) -> bool {
 pub(super) fn record(lib: &Prelude, source: Arc<str>, run: bool) -> Result<Vec<u8>, String> {
     LAST.take();
     INPUT.take();
+    STAGES.take();
     BUILD.set(true);
     let checked = if run {
         lib.run_selected(source, None, true, true, |_| Ok(Vec::new()))
@@ -38,10 +40,19 @@ pub(super) fn record(lib: &Prelude, source: Arc<str>, run: bool) -> Result<Vec<u
             .map_err(|e| format!("{e:?}"))
     };
     BUILD.set(false);
+    let stages = STAGES.take();
     checked?;
     let (key, values) = INPUT.take().ok_or("no independent standard programs")?;
     let (context, saved) = LAST.take().ok_or("no closed standard headers")?;
-    let payload = Stored::encode(&context, saved, &values).ok_or("unsupported standard plans")?;
+    let first = Stored::save(&context, saved).ok_or("unsupported standard plans")?;
+    let external: Vec<_> = values.iter().map(|(_, s)| s).collect();
+    // One owner graph preserves shared call targets across initializer cuts.
+    let encode = |steps: &[delayed::Stage]| {
+        dispatch::encode(&external, || postcard::to_stdvec(&(&first, steps)).ok())
+    };
+    let payload = encode(&stages)
+        .or_else(|| encode(&[]))
+        .ok_or("unsupported standard calls")?;
     let index = postcard::to_stdvec(&key).map_err(|e| e.to_string())?;
     postcard::to_stdvec(&(index, payload)).map_err(|e| e.to_string())
 }
