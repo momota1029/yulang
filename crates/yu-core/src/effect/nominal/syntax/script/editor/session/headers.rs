@@ -1,6 +1,6 @@
-//! CheckedPrefix.step. The edited tail may contain observations and
-//! computed bindings. Keep every header and import at its ordinal.
-//! The solver also checks the identity of each definition before use.
+//! CheckedPrefix.step and CheckedPrefix.edit. Keep imports and
+//! headers at their ordinals. Editing a private function body can
+//! preserve the independent programs, never the entry's results.
 use super::super::super::rows::CheckedHeaders;
 use super::super::super::same_tree;
 use super::*;
@@ -11,13 +11,54 @@ pub(in super::super) struct Revision {
     pub pass: CheckedHeaders,
 }
 
-#[derive(PartialEq, Eq)]
 struct Input {
+    environment: Environment,
+    functions: Vec<(usize, Node)>,
+}
+
+#[derive(PartialEq, Eq)]
+struct Environment {
     path: PathBuf,
     declarations: Vec<(usize, Spelling)>,
-    functions: Vec<(usize, Node)>,
     sources: Vec<(Node, syntax::SourceFile)>,
-    features: [bool; 13],
+    programs: Vec<syntax::prelude::ScriptModule>,
+    local_libraries: Vec<&'static str>,
+    libraries: std::collections::BTreeSet<&'static str>,
+    features: [bool; 16],
+}
+
+impl Input {
+    // Unlike a bundled program, a child module can read its parent's
+    // private bindings. Also exclude entry initializer slots and any
+    // change to visibility, parameters, result annotations or ordinals.
+    fn body_edit(&self, old: &Self) -> bool {
+        fn private_header(item: &Node) -> Option<Node> {
+            let header = item.first_child()?;
+            let binder = header.first_child()?.first_child()?;
+            (tokens(&header).next()?.kind() == K::MyKw
+                && binder.kind() == K::IdentifierPattern
+                && syntax::plain_identifier(&binder).is_some())
+            .then_some(header)
+        }
+        !self.functions.is_empty()
+            && self.environment.sources.is_empty()
+            && self
+                .environment
+                .declarations
+                .iter()
+                .all(|(_, spelling)| spelling.0.kind() == K::UseDeclaration.into())
+            && self.functions.len() == old.functions.len()
+            && self
+                .functions
+                .iter()
+                .zip(&old.functions)
+                .all(|((i, f), (j, g))| {
+                    i == j
+                        && private_header(f)
+                            .zip(private_header(g))
+                            .is_some_and(|(a, b)| same_tree(&a.green(), &b.green()))
+                })
+    }
 }
 
 impl Revision {
@@ -100,13 +141,18 @@ impl Revision {
             };
             declarations.push((i, Spelling(header.green().into_owned())));
         }
-        let input = Input {
+        let environment = Environment {
             path: path.to_owned(),
             declarations,
-            functions,
             sources: link.sources.clone(),
+            programs: sites.programs.clone(),
+            local_libraries: sites.local_libraries.clone(),
+            libraries: link.libraries.clone(),
             features: [
                 sites.control_names,
+                sites.case_blocks,
+                sites.needs_pattern_checks,
+                sites.parser_actions,
                 *flow,
                 *args,
                 *float_rows,
@@ -121,10 +167,19 @@ impl Revision {
                 *math_type,
             ],
         };
-        let mut pass = previous
-            .filter(|old| old.input == input)
-            .map(|old| old.pass.next())
-            .unwrap_or_default();
+        let input = Input {
+            environment,
+            functions,
+        };
+        let mut pass = CheckedHeaders::default();
+        if let Some(old) = previous.filter(|old| old.input.environment == input.environment) {
+            if old.input.functions == input.functions {
+                pass = old.pass.next();
+            } else if input.body_edit(&old.input) {
+                pass = old.pass.next();
+                pass.edited_functions = input.functions.len();
+            }
+        }
         pass.entry_functions = !input.functions.is_empty();
         Some(Self { input, pass })
     }
