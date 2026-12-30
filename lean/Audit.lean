@@ -6604,6 +6604,8 @@ run_cmd do
 #print axioms Yulang.ModuleInterfaceCache.Publication.local_exact
 #print axioms Yulang.ModuleInterfaceCache.Publication.published_exact
 #print axioms Yulang.ModuleInterfaceCache.Scheduled.sparse_exact
+#print axioms Yulang.ModuleInterfaceCache.Scheduled.closed_none_iff
+#print axioms Yulang.ModuleInterfaceCache.Scheduled.dependent_exact
 
 -- Additional solver and operation-count kernels.
 #print axioms Yulang.TypeSimplificationSize.row_substitution_identity

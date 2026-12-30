@@ -659,4 +659,102 @@ theorem sparse_exact (infer : Key → Interface) (write : Interface → Option I
       rcases same with h | h <;>
         cases t : install (infer k) s <;> simp [run, h, t, ih]
 
+open Yulang.ModuleIncremental
+
+/-!
+The pure projection of an eligible singleton now depends on its complete
+ordered list of earlier interfaces. A slot key identifies the declaration
+and all other immutable inputs. Changed clients can add arbitrary ordinary
+jobs. Components that cannot be projected this way remain ordinary.
+-/
+variable {n : Nat}
+
+private def unavailable (eligible : Fin n → Bool) (slots : Fin n → Option Image)
+    (i : Nat) : Bool :=
+  if h : i < n then !eligible ⟨i, h⟩ || (slots ⟨i, h⟩).isNone else true
+
+/-- On either pass, skip precisely the missing or ineligible slots and
+    their transitive callers. Earlier slots are indexed by `Fin i`. -/
+def closed (deps : Dependencies) (eligible : Fin n → Bool) (slots : Fin n → Option Image) :
+    Fin n → Option Image :=
+  let skip := dirty (unavailable eligible slots) deps n
+  fun i => if skip i then none else slots i
+
+private theorem closed_miss (deps : Dependencies) (eligible : Fin n → Bool)
+    (slots : Fin n → Option Image) (i : Fin n) :
+    closed deps eligible slots i = none ↔ Affected (unavailable eligible slots) deps i := by
+  by_cases h : dirty (unavailable eligible slots) deps n i = true
+  · simp [closed, h, (dirty_exact _ _ _ _).mp h]
+  · have clean := mt (dirty_exact _ _ _ _).mpr h
+    have present : slots i ≠ none := by
+      intro missing
+      exact clean (.changed _ (by simp [unavailable, i.isLt, missing]))
+    simp [closed, h, clean, present]
+
+/-- The transitive guard can be checked one component at a time by
+    consulting just the outcomes of its direct predecessors. -/
+theorem closed_none_iff (deps : Dependencies) (eligible : Fin n → Bool)
+    (slots : Fin n → Option Image) (i : Fin n) :
+    closed deps eligible slots i = none ↔
+      eligible i = false ∨ slots i = none ∨
+      ∃ j ∈ deps i, closed deps eligible slots ⟨j, Nat.lt_trans j.isLt i.isLt⟩ = none := by
+  rw [closed_miss, affected_iff]
+  simp only [closed_miss]
+  simp [unavailable, i.isLt, or_assoc]
+
+/-- Producer guard. A failing encoder or a failed eligibility check at
+    any depth also suppresses publication of the dependent record. -/
+def publish (infer : Key → List Interface → Interface) (write : Interface → Option Image)
+    (source : Nat → Key) (deps : Dependencies) (eligible : Fin n → Bool) :
+    Fin n → Option Image :=
+  let checked := build infer source deps n
+  closed deps eligible (fun i => write (checked i))
+
+variable [DecidableEq Key]
+
+/-- Reader guard. Compare identities and ordered edges in the two clients.
+    Rejecting a predecessor prevents reuse even if this slot matches. -/
+def admit (before after : Nat → Key) (oldDeps newDeps : Dependencies)
+    (eligible : Fin n → Bool) (saved : Fin n → Option Image) : Fin n → Option Image :=
+  closed newDeps (fun i => eligible i && decide (before i = after i ∧ oldDeps i = newDeps i)) saved
+
+/-- Only a round trip of one interface is assumed. Agreement of the
+    transitive inputs is derived from the guards, not required of clients.
+    Installations, initializers and diagnostics still follow the current
+    client's schedule, including on the first failure. -/
+theorem dependent_exact (infer : Key → List Interface → Interface)
+    (write : Interface → Option Image) (read : Image → Option Interface)
+    (roundtrip : ∀ x i, write x = some i → read i = some x)
+    (before after : Nat → Key) (oldDeps newDeps : Dependencies)
+    (capture restore : Fin n → Bool)
+    (jobs : List (Component (Fin n) Interface State Failure)) (s : State) :
+    let saved := publish infer write before oldDeps capture
+    let hits := admit before after oldDeps newDeps restore saved
+    run (build infer after newDeps n) (fun i => (hits i).bind read) jobs s =
+      run (build infer after newDeps n) (fun _ => none) jobs s := by
+  intro saved hits
+  apply sparse_exact _ write _ hits _ roundtrip
+  intro i image hit
+  let eligible := fun j : Fin n =>
+    restore j && decide (before j = after j ∧ oldDeps j = newDeps j)
+  have keys : ∀ j, unavailable eligible saved j = false →
+      before j = after j ∧ oldDeps j = newDeps j := by
+    intro j clean
+    unfold unavailable at clean
+    split at clean
+    · simp [eligible] at clean
+      exact clean.1.2
+    · contradiction
+  change closed newDeps eligible saved i = some image at hit
+  simp only [closed] at hit
+  split at hit
+  · contradiction
+  · rename_i clean
+    rw [← clean_build_changed_graph infer before after oldDeps newDeps
+      (unavailable eligible saved) keys n i (by simpa using clean)]
+    simp only [saved, publish, closed] at hit
+    split at hit
+    · contradiction
+    · exact hit
+
 end Yulang.ModuleInterfaceCache.Scheduled
