@@ -659,12 +659,16 @@ pub(in super::super) fn layout(
     let tex_paragraph = p.article_ink || (!p.composition.enabled && p.slide.is_none());
     // jsclasses can interleave English and Japanese without whitespace.
     // Keep the same search even for a purely English paragraph with an
-    // explicit zero value of \emergencystretch. Tables, listings and
-    // presentation frames keep their own wrapping rules.
+    // explicit zero value of \emergencystretch. The first paragraph of
+    // a proof or theorem has a heading but still hyphenates as prose.
+    // Tables, listings and presentation frames keep their own rules.
     let japanese_text = p.composition.enabled
         && !p.composition.xe
         && p.slide.is_none()
-        && p.composition.role == super::Role::Body
+        && matches!(
+            p.composition.role,
+            super::Role::Body | super::Role::Statement
+        )
         && p.composition.cell.is_none()
         && p.composition.listing_line.is_none();
     // A ragged p column has infinite side glue even when all of its

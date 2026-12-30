@@ -903,6 +903,102 @@ def check_wide_tabular(root, tool):
             raise ValueError((lines, xs))
 
 
+def check_bibliography_gap(root, tool):
+    # A wrapping entry keeps the full leading, even in a tightened list.
+    labels = ("1", "著者", "2", "3", "4")
+    text = "文献の本文が長く続いて二行目に入る場合にも左端をそろえる。"
+    items = [r"\bibitem" + ("" if name.isdecimal() else f"[{name}]") + f"{{k{i}}}{text}"
+             for i, name in enumerate(labels)]
+    entries = [rf'    \bibitem("k{i}", "{name}"){text}' for i, name in enumerate(labels)]
+    cases = ((10, "1.0", "itemsep_lines=-0.2", r"-0.2\baselineskip"),
+             (10, "1.25", "itemsep_lines=-0.2", r"-0.2\baselineskip"),
+             (10, "1.25", "itemsep=1.5", "1.5pt"),
+             (11, "1.25", "itemsep=1.5", "1.5pt"))
+    for size, stretch, setting, length in cases:
+        assignment = rf"\setlength{{\itemsep}}{{{length}}}"
+        tex = TEX.replace("@", "0")
+        yu = YU.replace("@", "0")
+        if size == 11:
+            tex = HEAD_LIST_TEX.split("上の結果")[0] + "BODY\n\\end{document}\n"
+            yu = HEAD_LIST_YU.split("上の結果")[0] + "BODY\n"
+        tex = tex.replace(r"\begin{document}", rf"\linespread{{{stretch}}}\begin{{document}}")
+        tex = tex.replace("BODY", r"\begin{thebibliography}{著者}" + "\n" + assignment + "\n"
+                          + "\n".join(items) + "\n\\end{thebibliography}")
+        yu = yu.replace("jsarticle(", f"jsarticle(stretch={stretch}, ")
+        yu = yu.replace("BODY", rf'\reference_section(widest="著者", {setting}, "参考文献"):' + "\n"
+                        + "\n\n".join(entries))
+        original, _, exported = typeset(root, tool, yu, tex)
+        if assignment not in exported:
+            raise ValueError((assignment, exported))
+        check_export_rows(root, original)
+
+
+def check_remark_gap(root, tool):
+    # amsthm halves topsep both before and after a remark. A neighbouring
+    # ordinary theorem keeps the larger skip. The section's null box comes
+    # after the end of the trivlist.
+    tex = TEX.replace("@", "0").replace(r"\begin{document}", r"""\usepackage{amsthm}
+\newtheorem{lemma}{補題}
+\theoremstyle{remark}
+\newtheorem{remark}[lemma]{注意}
+\begin{document}""").replace("BODY", r"""導入。
+\begin{remark}最初の注意。\end{remark}
+本文。
+\begin{lemma}補題の本文。\end{lemma}
+\begin{remark}次の注意。\end{remark}
+\section*{謝辞}
+結び。""")
+    yu = YU.replace("@", "0").replace("jsarticle(", r"""my lemma = newtheorem("補題", "lemma", "document")
+my remark = newtheorem(style="remark", "注意", "lemma", "document")
+jsarticle(""").replace("BODY", r"""導入。
+
+\remark:
+    最初の注意。
+
+本文。
+
+\lemma:
+    補題の本文。
+
+\remark:
+    次の注意。
+
+\section_title[謝辞]
+
+結び。""")
+    original, _, exported = typeset(root, tool, yu, tex)
+    if r"\theoremstyle{remark}" not in exported:
+        raise ValueError(exported)
+    check_export_rows(root, original)
+
+
+def check_statement_hyphens(root, tool):
+    # The shorter continuation makes the following display use the short skip.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""\renewcommand{\proofname}{証明}
+前の段落。
+\begin{proof}
+各Hilbert空間におけるtensorを用いたmultiple Wiener integralの具体例
+[5, Equation~(2.13)]は
+\[
+  A+B+C+D+E+F+G+H+I+J+K+L
+\]
+となる。
+\end{proof}
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0].replace("jsarticle(", 'my proof = newproof "証明"\njsarticle(') + r"""前の段落。
+
+\proof:
+    各Hilbert空間におけるtensorを用いたmultiple Wiener integralの具体例 [5, Equation (2.13)]は
+
+    $$ A+B+C+D+E+F+G+H+I+J+K+L $$
+
+    となる。
+"""
+    original, _, exported = typeset(root, tool, yu, tex)
+    check_export_rows(root, original)
+
+
 def check_colored_opening(root, tool):
     # Starting a paragraph with \textcolor forces horizontal mode before
     # jsclasses can remove the leading half-width on the opening bracket.
@@ -1277,6 +1373,12 @@ def main():
         check_ragged_heading(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_colored_opening(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_statement_hyphens(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_remark_gap(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_bibliography_gap(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_wide_tabular(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

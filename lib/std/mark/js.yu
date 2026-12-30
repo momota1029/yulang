@@ -521,14 +521,14 @@ pub division(tag: str, d: _ -> [typography] rows) =
 // the TeX exporter. Keep the original text for the font's kerning pairs.
 my bib_label(p: span) =
     p.kind == "caption" and p.target.family == "tex-bib" and not (p.content == "")
-my bibliography_rows(body: rows, sep: float, widest: str) =
+my bibliography_rows(body: rows, sep: str, widest: str) =
     my xs = body.items
     my $sample = widest
     if widest == "":
         for p in xs:
             if bib_label p and p.content.len >= $sample.len: &sample = p.content
     my $next = 1
-    my gap = if sep < 0.0: "" else: " " + sep.show
+    my gap = if sep == "": "" else: " " + sep
     my $out: list span = []
     my $paragraph = 0-1
     my $close = 0-1
@@ -564,30 +564,37 @@ my reference_body compact align widest (head:rows) (list:rows) title sep enter l
                 my anchor = span {font:h.font,kind:"reference-title",content:"",target:h.target}
                 my text = span {font:h.font,kind:"text",content:title,target:cite "" ""}
                 my intro = rows {items:[structural "reference-heading" p]+enter+[anchor,text,w,k]+leave,}
-                reference_rows align widest title intro (bibliography_rows list sep widest)
-            _ -> reference_rows align widest title head list
+                reference_rows align widest sep title intro (bibliography_rows list sep widest)
+            _ -> reference_rows align widest sep title head list
     else:
-        my entries = if print_flow and not (sep < 0.0): bibliography_rows list sep widest else: list
+        my entries = if print_flow and not (sep == ""): bibliography_rows list sep widest else: list
         my intro = case parts:
             [p,..rest] -> rows {items:[p]+enter+rest+leave,}
             _ -> head
-        reference_rows align widest title (styled_block tag intro) entries
-pub reference_section({compact=false, align = "auto", widest = ""}, title: str, d: _ -> [typography] rows) =
-    reference_body compact align widest (heading 1 "" title) (fragment d) title (-1.0) [] []
+        reference_rows align widest sep title (styled_block tag intro) entries
+my bibliography_gap(points: float, lines: float, fallback: str) =
+    if lines == 0.0:
+        if points == 0.0: fallback else: points.show
+    else if points == 0.0: lines.show+"lines"
+    else: builtin::abort "use either itemsep or itemsep_lines"
+pub reference_section({compact=false, align = "auto", widest = "", itemsep=0.0, itemsep_lines=0.0}, title: str, d: _ -> [typography] rows) =
+    my sep = bibliography_gap itemsep itemsep_lines ""
+    reference_body compact align widest (heading 1 "" title) (fragment d) title sep [] []
 // A bookmark on the bibliography is an editable heading, complete
 // with the same key used by page links, the source map and the footer.
-pub bibliography_section({compact=false, itemsep=0.0}, d: _ -> [typography] rows) =
+pub bibliography_section({compact=false, itemsep=0.0, itemsep_lines=0.0}, d: _ -> [typography] rows) =
     my body = fragment d
+    my sep = bibliography_gap itemsep itemsep_lines "0"
     my render (p:span) (h:span) w k rest enter leave =
         if not (p.kind == "paragraph" and h.kind == "division"):
             builtin::abort "expected a bibliography heading"
         else if editor_latex:
             my style = if compact: "compact-references" else: "named-references"
-            my mark = cite style (itemsep.show + " " + h.target.name)
+            my mark = cite style (sep + " " + h.target.name)
             my boundary kind = span {font:standard,kind:kind,content:h.content,target:mark}
             rows {items:[boundary "references-start"]+rest+[boundary "references-end"],}
         else:
-            my refs = reference_body compact "auto" "" (rows {items:[p,h,w,k],}) (rows {items:rest,}) h.content itemsep enter leave
+            my refs = reference_body compact "auto" "" (rows {items:[p,h,w,k],}) (rows {items:rest,}) h.content sep enter leave
             if print_flow and not (h.target.name == "" or h.content == ""):
                 rows {items:(bookmark(level=1,h.content)).items+refs.items,}
             else: refs
@@ -875,8 +882,12 @@ my make_theorem style italic mark (gap: int) (above: int) (below: int) caption s
     my stop = span {font:face,kind:"text",content:mark,target:cite "" ""}
     my shape = if italic: "italic" else: "upright"
     my space = if custom: span {font:current(),kind:"statement-gap",content:shape,target:cite_at "" "" gap} else: head_gap "theorem"
-    my start = if custom: [cue ("theorem-before "+above.show)] else: []
-    my end = if custom: [cue ("theorem-after "+below.show)] else: [cue "after-statement"]
+    my start = if custom: [cue ("theorem-before "+above.show)]
+        else if style == "remark": [cue "theorem-before remark"]
+        else: []
+    my end = if custom: [cue ("theorem-after "+below.show)]
+        else if style == "remark": [cue "theorem-after remark"]
+        else: [cue "after-statement"]
     if editor_latex: latex_statement (prefix+series) caption ref style title body
     else: case body.items:
         [p,..rest] ->

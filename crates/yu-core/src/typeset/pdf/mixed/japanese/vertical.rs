@@ -19,7 +19,12 @@ impl super::BlockStyle {
     // Adjacent amsthm trivlists combine the preceding postskip and
     // following preskip with addvspace, even for two distinct styles.
     fn theorem_skip(&self, em: f32, usual: f32) -> f32 {
-        let length = |v: Option<u16>| v.map_or(usual, |n| em * f32::from(n) / 1000.);
+        let length = |v| match v {
+            None => usual,
+            Some(super::TheoremGap::MilliEm(n)) => em * f32::from(n) / 1000.,
+            // amsthm's th@remark divides the local topsep by two.
+            Some(super::TheoremGap::HalfTopSep) => 0.5 * usual,
+        };
         let after = if self.after_statement {
             length(self.theorem_after)
         } else {
@@ -311,13 +316,14 @@ impl PageStyle {
         let mut breaks = vec![];
 
         let em = self.em;
-        // A tabular enters the vertical list as one tall line. Its
-        // lineskip is a physical TeX point, including class magnification.
-        let table_line = if self.xe == 0 {
+        // Table lineskip and explicit point lengths use TeX's physical
+        // point, including class magnification but not a font change.
+        let point = if self.xe == 0 {
             self.table_skip / 12.
         } else {
             PT
         };
+        let table_line = point;
         let mut after_display = 0.;
         let mut after_figure = 0.;
         let mut pre_float_depth = 0;
@@ -633,7 +639,7 @@ impl PageStyle {
                     && ps[prev.paragraph].composition.hanging
                     && let Some(gap) = p.composition.bib_sep
                 {
-                    v = gap;
+                    v = gap.resolve(pitch, point);
                 }
                 if role == Part && !self.part_page {
                     v += 4. * 0.430556 * em;

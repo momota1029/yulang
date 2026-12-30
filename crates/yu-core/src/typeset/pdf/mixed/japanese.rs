@@ -245,6 +245,44 @@ impl ContentsLine {
     }
 }
 
+/// Extra space between entries, evaluated at the bibliography's own
+/// baseline skip. Keep the unit intact for a subsequent LaTeX export.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BibliographyGap {
+    Points(f32),
+    Lines(f32),
+}
+
+impl BibliographyGap {
+    pub fn parse(text: &str) -> Result<Self, &'static str> {
+        let lines = text.strip_suffix("lines");
+        let n = lines
+            .unwrap_or(text)
+            .parse::<f32>()
+            .ok()
+            .filter(|v| (-72.0..=72.).contains(v))
+            .ok_or("invalid bibliography item spacing")?;
+        Ok(if lines.is_some() {
+            Self::Lines(n)
+        } else {
+            Self::Points(n)
+        })
+    }
+
+    fn resolve(self, pitch: u64, point: f32) -> f32 {
+        match self {
+            Self::Points(n) => n * point,
+            Self::Lines(n) => n * (pitch as f32 / 1000.),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum TheoremGap {
+    MilliEm(u16),
+    HalfTopSep,
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub struct BlockStyle {
     contents: Option<ContentsLine>,
@@ -267,8 +305,8 @@ pub struct BlockStyle {
     sequence: Option<items::Member>,
     list_group: bool,
     after_statement: bool,
-    theorem_before: Option<u16>,
-    theorem_after: Option<u16>,
+    theorem_before: Option<TheoremGap>,
+    theorem_after: Option<TheoremGap>,
     proof: Option<u32>,
     qed: Option<u16>,
     qed_row: bool,
@@ -349,7 +387,7 @@ pub struct BlockStyle {
     pub(super) side: Option<f32>,
     pub(super) left_only: bool,
     pub(super) hanging: bool,
-    bib_sep: Option<f32>,
+    bib_sep: Option<BibliographyGap>,
     // Sample inside the brackets and the number of digits in an
     // automatic label. Zero digits denotes a left-aligned option.
     bib_label: Option<(Box<str>, u8)>,
@@ -1152,11 +1190,16 @@ impl Layout {
                 return Ok(());
             }
             "theorem-before" | "theorem-after" => {
-                let gap = text
-                    .parse::<u16>()
-                    .ok()
-                    .filter(|&n| n <= 12000)
-                    .ok_or("invalid theorem spacing")?;
+                let gap = if text == "remark" {
+                    TheoremGap::HalfTopSep
+                } else {
+                    TheoremGap::MilliEm(
+                        text.parse::<u16>()
+                            .ok()
+                            .filter(|&n| n <= 12000)
+                            .ok_or("invalid theorem spacing")?,
+                    )
+                };
                 if name == "theorem-before" {
                     b.theorem_before = Some(gap);
                 } else {
@@ -1199,12 +1242,10 @@ impl Layout {
                     None => ("0".repeat(digits(1)? as usize).into_boxed_str(), digits(1)?),
                 };
                 if let Some(n) = fields.next() {
-                    let sep = n
-                        .parse::<f32>()
-                        .ok()
-                        .filter(|v| (0.0..=72.).contains(v) && fields.next().is_none())
-                        .ok_or("invalid bibliography item spacing")?;
-                    b.bib_sep = Some(sep * PT);
+                    b.bib_sep = Some(BibliographyGap::parse(n)?);
+                    if fields.next().is_some() {
+                        return Err("invalid bibliography item spacing");
+                    }
                 }
                 b.bib_label = Some((sample, label));
                 b.left_only = true;

@@ -2,6 +2,7 @@
 //! a bibliography. A standalone bibitem stays an ordinary inline target.
 use super::{ArticlePage, Class, Index, Span, escape, key};
 use std::fmt::Write;
+use yu_core::typeset::pdf::mixed::japanese::BibliographyGap;
 
 pub(super) fn id(name: &str) -> String {
     key(name.strip_prefix("bib-").unwrap_or(name))
@@ -241,12 +242,7 @@ impl List {
                         .name
                         .split_once(' ')
                         .ok_or("missing bibliography label")?;
-                    itemsep = Some(
-                        gap.parse::<f32>()
-                            .ok()
-                            .filter(|n| (0.0..=72.).contains(n))
-                            .ok_or("invalid bibliography item separation")?,
-                    );
+                    itemsep = Some(BibliographyGap::parse(gap)?);
                     if !name.is_empty() {
                         let label = index.label(name, "section", "")?;
                         writeln!(out, r"\phantomsection{label}").unwrap();
@@ -265,19 +261,30 @@ impl List {
                     }
                 }
                 let (alignment, sample) = if part.family == "bibliography" {
-                    match part.name.split_once('\t') {
+                    let (opts, sample) = match part.name.split_once('\t') {
                         Some((_, s)) if s.is_empty() || s.contains('\t') => {
                             return Err("invalid bibliography sample".into());
                         }
                         Some(pair) => pair,
                         None => (part.name, widest.text.as_str()),
-                    }
+                    };
+                    let alignment = if let Some((align, gap)) = opts.split_once(' ') {
+                        itemsep = Some(BibliographyGap::parse(gap)?);
+                        align
+                    } else {
+                        opts
+                    };
+                    (alignment, sample)
                 } else {
                     ("auto", widest.text.as_str())
                 };
                 writeln!(out, r"\begin{{thebibliography}}{{{}}}", escape(sample)?).unwrap();
-                if let Some(n) = itemsep {
-                    writeln!(out, r"\setlength{{\itemsep}}{{{n}pt}}").unwrap();
+                if let Some(gap) = itemsep {
+                    let amount = match gap {
+                        BibliographyGap::Points(n) => format!("{n}pt"),
+                        BibliographyGap::Lines(n) => format!(r"{n}\baselineskip"),
+                    };
+                    writeln!(out, r"\setlength{{\itemsep}}{{{amount}}}").unwrap();
                 }
                 if alignment != "auto" {
                     out.push_str(match alignment {
@@ -438,7 +445,22 @@ mod tests {
                 .unwrap()
                 .contains("\\begin{thebibliography}{A\\&B}\n  \\raggedleft\n")
         );
-        for bad in ["auto\t", "left\t9\t9", "invalid\t99"] {
+        assert!(width("left -0.2lines\t99").unwrap().contains(
+            "\\begin{thebibliography}{99}\n  \\setlength{\\itemsep}{-0.2\\baselineskip}\n  \\raggedright\n"
+        ));
+        assert!(
+            width("auto 1.5")
+                .unwrap()
+                .contains(r"\setlength{\itemsep}{1.5pt}")
+        );
+        for bad in [
+            "auto\t",
+            "left\t9\t9",
+            "invalid\t99",
+            "auto NaNlines",
+            "left 2linesmore",
+            "left 1 2\t99",
+        ] {
             assert!(width(bad).is_err(), "{bad}");
         }
         let located = input.replacen(

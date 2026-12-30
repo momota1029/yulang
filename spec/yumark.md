@@ -1707,6 +1707,11 @@ HTTPS リンクは描画済みの段落内の範囲と宛先を別途与える�
   和文の見出しを伴うものは `std::mark::js` の `\reference_section("参考文献"){…}` で囲む。
   各項目は `\bibitem("key", "1")` で始める。TeX の書き手はこの範囲を
   `thebibliography` 環境にする。単独の `\bibitem` に文献一覧の見出しは付けない。
+- 和文の `\reference_section` と見出しを本文に持つ `\bibliography_section` では、
+  `itemsep_lines=-0.2` で隣り合う文献の間を行送りの 0.2 倍だけ詰める。
+  1 件の文献が複数行にわたる場合、その途中の行送りは変えない。行送りを変えると
+  項目間の調整量も変わる。TeX に書き出すと `\setlength{\itemsep}{-0.2\baselineskip}` になる。
+  `itemsep=1.5` は従来どおり 1.5 pt を足す。非ゼロの指定はどちらか一方だけにする。
 
 出典　2026-12-23 の移行要件（AMS の組版と、原稿を直接編集できる数式・図表）。
 [組版と改ページの検査原稿](../notes/verification/yumark-ams-sections-figures.yu)と
