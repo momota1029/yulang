@@ -93,7 +93,7 @@ impl Driver<'_> {
                 let Ok(bindings::BindingShape {
                     head,
                     annotation: Some(ty),
-                    aliases,
+                    aliases: _,
                 }) = bindings::BindingShape::read_parameter(&pat)
                 else {
                     return Ok(());
@@ -102,7 +102,10 @@ impl Driver<'_> {
                 // use the same lexical scalar resolution as annotations;
                 // an unresolved alias or a compound type is not classified
                 // by its spelling.
-                if !aliases.is_empty() || !super::super::aliases::atomic(&ty) {
+                // §3b.1: an as-pattern binds the original subject, not a
+                // different set of matches. Aliases do not make a literal
+                // or finite range total. Keep the same whole-domain check.
+                if !super::super::aliases::atomic(&ty) {
                     return Ok(());
                 }
                 let Some(name) = plain_identifier(&ty) else {

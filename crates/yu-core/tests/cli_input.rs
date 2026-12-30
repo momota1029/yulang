@@ -1864,6 +1864,16 @@ fn scalar_alias_and_finite_literal_formals_reject_in_both_entryways() {
 }
 
 #[test]
+fn aliases_of_total_scalar_formals_run_and_check() {
+    let source = include_str!("fixtures/total-scalar-as-formals.yu");
+    let out = cli(&["run", "-e", source]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"42\nfalse\n");
+    let out = check_stdin("--types-full", source);
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[test]
 fn an_ambiguous_join_is_a_warning_and_not_a_failure() {
     let source = "struct user_id {raw:int}
 cast(x:user_id): int = x.raw

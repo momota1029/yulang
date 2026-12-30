@@ -1595,6 +1595,12 @@ fn resolved_scalar_aliases_and_finite_literal_formals_require_total_patterns() {
 }
 
 #[test]
+fn aliases_of_total_scalar_formals_keep_both_bindings() {
+    let source = include_str!("fixtures/total-scalar-as-formals.yu");
+    assert_eq!(run(source).1, "42\nfalse\n");
+}
+
+#[test]
 fn typed_record_case_checks_each_projected_field() {
     let source = include_str!("fixtures/typed-record-case.yu");
     assert_eq!(run(source).1, "41.0\n1\n41.0\n42\n(41.0, 41, true)\n41\n");
