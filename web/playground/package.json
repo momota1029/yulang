@@ -13,6 +13,7 @@
   },
   "devDependencies": {
     "@bytecodealliance/wizer": "11.0.3",
+    "@zip.js/zip.js": "2.31.0",
     "katex": "0.16.21",
     "playwright-core": "^1.66.0",
     "typescript": "^5.9.3",
