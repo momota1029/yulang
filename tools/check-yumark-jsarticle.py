@@ -1046,6 +1046,54 @@ def check_statement_hyphens(root, tool):
     check_export_rows(root, original)
 
 
+def check_article_class_grid(root, tool):
+    # Test each column on both pages. In twoside mode, size10/11/12.clo
+    # truncate the two side margins separately, including negative offsets.
+    cases = [
+        ("pdflatex", "letterpaper", "", "", 1),
+        ("pdflatex", "twoside,12pt,a4paper", 'twoside=true, size=12, stock="a4", ', "", 1),
+        ("pdflatex", "twoside,twocolumn,a4paper", 'twoside=true, columns=2, stock="a4", ', "", 2),
+        ("pdflatex", "twocolumn,12pt", 'columns=2, size=12, parindent=0, gutter=18, ',
+         r"\setlength{\parindent}{0pt}\setlength{\columnsep}{18pt}", 2),
+        ("xelatex", "twoside,11pt,a5paper", 'twoside=true, size=11, stock="a5", ', "", 1),
+    ]
+
+    def signals(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name + ".pdf")
+        return [(i, float(ch.get("x")), float(ch.get("y")))
+                for i, page in enumerate(ET.fromstring(xml).iter("page"))
+                for ch in page.iter("char") if ch.get("c") == "S"]
+
+    for engine, opts, args, extra, columns in cases:
+        if not shutil.which(engine):
+            continue
+        writer = "article"
+        if engine == "xelatex":
+            writer = "xearticle"
+            args += "english=true, "
+            extra += r"\usepackage{fontspec}"
+        lines = ["Signal here."] * (2 * columns)
+        tex = (rf"\documentclass[{opts}]{{article}}" + "\n" + extra + "\n"
+               + "\\begin{document}\n" + "\n\\newpage\n".join(lines) + "\n\\end{document}\n")
+        yu = (YU.split("jsarticle(")[0] + f"{writer}({args}manuscript::get())\n...\n\n"
+              + "\n\n\\newpage()\n\n".join(lines) + "\n")
+        (root / "original.tex").write_text(tex, encoding="utf8")
+        (root / "article.yu").write_text(yu, encoding="utf8")
+        run(root, tool, "article.yu", "-o", "native.pdf")
+        run(root, tool, "article.yu", "-o", "export.tex")
+        if "{geometry}" in (root / "export.tex").read_text(encoding="utf8"):
+            raise ValueError(("class lengths flattened", opts))
+        for name in ("original", "export"):
+            run(root, engine, "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", name + ".tex")
+        ref = signals("original")
+        for name in ("native", "export"):
+            actual = signals(name)
+            if (len(ref) != 2 * columns or len(actual) != len(ref)
+                    or any(abs(a - b) > .05 for row, want in zip(actual, ref)
+                           for a, b in zip(row, want))):
+                raise ValueError((opts, name, ref, actual))
+
+
 def check_article_sizes(root, tool):
     if (not shutil.which("xelatex") or not shutil.which("kpsewhich")
             or subprocess.run(["kpsewhich", "xeCJK.sty"], stdout=subprocess.DEVNULL).returncode):
@@ -2891,6 +2939,8 @@ def main():
         check_formula_gaps(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_contents_name(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_article_class_grid(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_sizes(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

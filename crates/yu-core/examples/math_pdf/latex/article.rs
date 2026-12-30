@@ -805,33 +805,46 @@ impl ArticlePage {
         } else {
             "a4paper,"
         };
+        // A stock article can use the actual class lengths. In particular
+        // its two side margins are rounded independently, not mirrored by
+        // geometry. Older streams without the flag still use their lengths.
+        let class_area = !stock.is_empty()
+            && fields.contains_key("xe")
+            && fields.get("class") == Some(&"article")
+            && fields.get("geometry") == Some(&"false");
         let mut geometry = String::new();
-        if article
-            && !stock.is_empty()
-            && same(left, top)
-            && same(pw - width, 2. * left)
-            && same(ph - height, 2. * top)
-        {
-            let margin = (left / mm * 1e6).round() / 1e6;
-            writeln!(geometry, r"\usepackage[margin={margin}mm]{{geometry}}").unwrap();
-        } else {
-            writeln!(geometry,r"\usepackage[paperwidth={pw:.6}bp,paperheight={ph:.6}bp,left={left:.6}bp,top={top:.6}bp,textwidth={width:.6}bp,textheight={height:.6}bp]{{geometry}}").unwrap();
+        if !class_area {
+            if article
+                && !stock.is_empty()
+                && same(left, top)
+                && same(pw - width, 2. * left)
+                && same(ph - height, 2. * top)
+            {
+                let margin = (left / mm * 1e6).round() / 1e6;
+                writeln!(geometry, r"\usepackage[margin={margin}mm]{{geometry}}").unwrap();
+            } else {
+                writeln!(geometry,r"\usepackage[paperwidth={pw:.6}bp,paperheight={ph:.6}bp,left={left:.6}bp,top={top:.6}bp,textwidth={width:.6}bp,textheight={height:.6}bp]{{geometry}}").unwrap();
+            }
         }
-        if !article || !same(spread, 1.) {
+        if (!article && !class_area) || !same(spread, 1.) {
             writeln!(geometry, r"\linespread{{{spread:.6}}}").unwrap();
         }
         let tex_pt = 72. / 72.27;
-        if !article
-            || design == 12
-            || !same(
-                indent,
-                if design == 11 {
-                    17. * tex_pt
-                } else {
-                    15. * tex_pt
-                },
-            )
-        {
+        let set_indent = if class_area {
+            fields.get("setindent") == Some(&"true")
+        } else {
+            !article
+                || design == 12
+                || !same(
+                    indent,
+                    if design == 11 {
+                        17. * tex_pt
+                    } else {
+                        15. * tex_pt
+                    },
+                )
+        };
+        if set_indent {
             writeln!(geometry, r"\setlength{{\parindent}}{{{indent:.6}bp}}").unwrap();
         }
         // Keep old js-v1 documents readable when optional lengths are absent.
@@ -853,7 +866,7 @@ impl ArticlePage {
                     "jot" => 3.,
                     _ => -1.,
                 };
-                if !article || !same(size, class_default * tex_pt) {
+                if (!article && !class_area) || !same(size, class_default * tex_pt) {
                     writeln!(geometry, r"\setlength{{\{command}}}{{{size:.6}bp}}").unwrap();
                 }
             }
@@ -895,7 +908,9 @@ impl ArticlePage {
             if gutter >= width || rule > gutter {
                 return None;
             }
-            writeln!(geometry, r"\setlength{{\columnsep}}{{{gutter:.6}bp}}\setlength{{\columnseprule}}{{{rule:.6}bp}}").unwrap();
+            if !class_area || !same(gutter, 10. * tex_pt) || rule != 0. {
+                writeln!(geometry, r"\setlength{{\columnsep}}{{{gutter:.6}bp}}\setlength{{\columnseprule}}{{{rule:.6}bp}}").unwrap();
+            }
         }
         running::write(&mut geometry, &fields, leading)?;
         let native = native::Native::read(&fields, class, pw, ph);

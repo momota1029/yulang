@@ -67,6 +67,11 @@ my whole(x: float) =
         else: &lo = middle
     $lo
 my nearest x = if x < 0.0: 0 - whole(0.5-x) else: whole(x+0.5)
+// size10/11/12.clo applies \@settopoint to margins measured from
+// TeX's one-inch origin. \divide truncates negative lengths toward zero.
+my article_edge edge =
+    my offset = (edge-72.0)/point
+    72.0+(if offset < 0.0: 0 - whole(0.0-offset) else: whole offset)*point
 my design size =
     if size == 8: 0.833
     else if size == 9: 0.913
@@ -212,18 +217,25 @@ my japanese family engine {
     my quantum = columns*zw
     my adjust = if bx: 0.005*point else: 0.0
     my full = whole((measure+adjust)/quantum)*quantum
-    my tex_measure = (if size == 11: 360.0 else if size == 12: 390.0 else: 345.0)*pt
-    my xe_width = if pw-144.0 < tex_measure: pw-144.0 else: tex_measure
+    // article.cls caps the entire text block before subtracting columnsep.
+    my tex_measure = (if size == 11: 360.0 else if size == 12: 390.0 else: 345.0)*columns
+    my xe_width = if xe and pw-144.0 < tex_measure*pt: whole((pw-144.0)/pt)*pt else: tex_measure*pt
     my book_width = if xe: xe_width else if book and columns == 1 and full > 40.0*zw: 40.0*zw else: full
     my depth = if xe: whole((ph-252.0)/baseline)*baseline+skip else: whole((0.83*ph-em-class_sep-class_foot-skip)/baseline)*baseline+skip+(if bx: 0.0 else: em*0.01)
-    my inner = if left > -1.0: left*mm else if xe: (pw-xe_width)*(if twoside: 0.4 else: 0.5) else: (pw-full)*0.5
+    my inner = if left > -1.0: left*mm else if xe: article_edge((pw-xe_width)*(if twoside: 0.4 else: 0.5)) else: (pw-full)*0.5
     my xe_top = 72.0+whole((ph-144.0-12.0*pt-class_sep-class_foot-depth)/(2.0*pt))*pt+head_box+header
     my down = if top > -1.0: top*mm else if xe: xe_top else: (ph-depth-em-class_sep-class_foot)*0.5+head_box+header
     my line = if width > 0.0: width*mm else if right > -1.0: pw-inner-right*mm else: book_width
     my block = if height > 0.0: height*mm else if bottom > -1.0: ph-down-bottom*mm else: depth
-    my even = if twoside: pw-line-inner else: inner
-    my indent = if parindent > -1.0: parindent*pt else if xe: (if size == 11: 17.0 else if size == 12: 18.0 else: 15.0)*pt else: zw
-    my column_gap = if gutter > -1.0: gutter*pt else: 2.0*zw
+    my class_sides = xe and left < 0.0 and right < 0.0 and width < 0.0
+    my even = if not twoside: inner else if class_sides: article_edge(pw-line-inner) else: pw-line-inner
+    // The class sets 1em in two columns and 1.5em at 12pt in one
+    // column, before packages are loaded. cmr12 has a 11.74988pt quad.
+    my quad = if size == 11: 10.95 else if size == 12: (if engine == "article": 11.74988 else: 12.0) else: 10.0
+    my indent = if parindent > -1.0: parindent*pt else if not xe: zw
+        else if columns == 2: quad*pt else if size == 12: 1.5*quad*pt
+        else if size == 11: 17.0*pt else: 15.0*pt
+    my column_gap = if gutter > -1.0: gutter*pt else if xe: 10.0*pt else: 2.0*zw
     // A common display skip has a natural length, stretch, and shrink
     // (in TeX points). Asymmetric and short skips remain independent.
     my (distance,grow,shrink) = display_spacing
@@ -299,6 +311,8 @@ my japanese family engine {
         my overrides = " setfooter="+(not (footskip < 0.0)).show+" setheader="+(not (headsep < 0.0)).show
         my height_override = if headheight < 0.0: "" else: " headheight="+head_box.show
         " engine="+engine+" size="+size.show+" mag="+mode+stock_info+geometry+overrides+height_override+" broken="+policy.broken_penalty.show+policy.penalties
+    else if editor_latex and class_sides and top < 0.0 and bottom < 0.0 and height < 0.0 and headheight < 0.0 and headsep < 0.0 and not landscape and sheet_width < 0.0 and sheet_height < 0.0 and sheetscale == 1.0 and scale == design size and not magnify:
+        " geometry=false"+(if parindent < 0.0: "" else: " setindent=true")
     else if engine == "lua" and not editor_latex: " engine=lua"
     else: ""
     // The PDF page setup carries the break policy. The editable LaTeX
