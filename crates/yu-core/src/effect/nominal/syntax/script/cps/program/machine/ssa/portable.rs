@@ -8,7 +8,7 @@ pub(super) fn run(
     len: usize,
     inputs: &[i64],
     state: &mut [i64],
-) -> Option<()> {
+) -> Option<Outcome> {
     let mut values = vec![0; plan.nodes.len()];
     let mut carried = Vec::new();
     for (i, node) in plan.nodes.iter().enumerate() {
@@ -43,6 +43,18 @@ pub(super) fn run(
                     continue;
                 }
                 Op::Phi(test, yes, no) => values[if values[test] != 0 { yes } else { no }],
+                Op::Stop {
+                    value,
+                    count,
+                    installs,
+                } => {
+                    return Some(Outcome::Stopped {
+                        iter,
+                        count: values[count],
+                        value: values[value],
+                        installs,
+                    });
+                }
                 Op::Divide(op, a, b) => op.checked(values[a], values[b])?,
                 Op::Binary(op, a, b) => {
                     let k = plan.nodes[a].kind;
@@ -59,5 +71,5 @@ pub(super) fn run(
             *dst = values[id];
         }
     }
-    Some(())
+    Some(Outcome::Done)
 }

@@ -151,6 +151,9 @@ pub struct Report {
     pub ssa_native_steps: usize,
     #[cfg(feature = "ssa")]
     pub ssa_requests: usize,
+    /// Requests that returned from the handler instead of resuming.
+    #[cfg(feature = "ssa")]
+    pub ssa_stops: usize,
     #[cfg(feature = "ssa")]
     pub ssa_rollbacks: usize,
     #[cfg(test)]

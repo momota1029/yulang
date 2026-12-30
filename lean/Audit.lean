@@ -2316,6 +2316,9 @@ run_cmd do
 #print axioms Yulang.RegisterLoops.resume
 #print axioms Yulang.RegisterLoops.rollback
 #print axioms Yulang.RegisterLoops.speculate_exact
+#print axioms Yulang.RegisterLoops.Affine.cut
+#print axioms Yulang.RegisterLoops.Affine.rollback
+#print axioms Yulang.RegisterLoops.Affine.speculate_exact
 #print axioms Yulang.RegisterLoops.Uses.within
 #print axioms Yulang.RegisterLoops.Uses.at_most_once
 #print axioms Yulang.RegisterLoops.Uses.exactly_once

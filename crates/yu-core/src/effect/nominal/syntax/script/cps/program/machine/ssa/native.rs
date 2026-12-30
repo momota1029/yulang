@@ -1,10 +1,11 @@
 //! Emit a complete counted loop from the same SSA definitions as the
-//! portable evaluator. Only a successful loop writes the private result.
+//! portable evaluator. Normal completion and an early handler return
+//! have separate result areas. A guard failure writes neither.
 use super::super::lanes::{
     self,
     native::{Function, emit},
 };
-use super::{Id, Kind, Op, Plan};
+use super::{Id, Kind, Op, Outcome, Plan};
 use cranelift_codegen::ir::{
     AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, UserFuncName, Value as Reg,
     condcodes::IntCC,
@@ -14,28 +15,50 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_jit::JITModule;
 use cranelift_module::{FuncId, Linkage, Module};
 
-// None requests portable execution. A failed arithmetic check instead
-// requests the original VM with the unmodified entrance state.
+// Outer None requests portable execution. Inner None is a failed
+// arithmetic check and requires the VM with the original entrance state.
 pub(super) fn run(
     plan: &Plan,
     start: i64,
     len: usize,
     inputs: &[i64],
     state: &mut [i64],
-) -> Option<bool> {
+) -> Option<Option<Outcome>> {
     if state.len() != plan.outputs.len() || !(1..=lanes::MAX_CELLS).contains(&len) {
         return None;
     }
     start.checked_add((len - 1) as i64)?;
     let function = Function::new(|module| compile(module, plan, inputs.len()))?;
     let ptr = function.pointer()?;
-    type Entry = unsafe extern "C" fn(i64, usize, *const i64, *mut i64) -> i64;
-    // SAFETY: compile requires a 64-bit target, emits four I64 arguments
-    // and an I64 return value with the native ABI. Every load and store
-    // has a static offset checked against its live slice. State and input
-    // cannot alias. No address escapes this call or outlives function.
+    type Entry = unsafe extern "C" fn(i64, usize, *const i64, *mut i64, *mut i64) -> i64;
+    let mut stop = [0i64; 4];
+    // SAFETY: compile requires a 64-bit target, emits five I64 arguments
+    // and an I64 return value with the native ABI. Slice offsets are
+    // statically checked. Stop writes exactly four words to its own
+    // buffer. The three buffers are disjoint and no pointer escapes.
     let call = unsafe { std::mem::transmute::<*const u8, Entry>(ptr) };
-    Some(unsafe { call(start, len, inputs.as_ptr(), state.as_mut_ptr()) } == 1)
+    let status = unsafe {
+        call(
+            start,
+            len,
+            inputs.as_ptr(),
+            state.as_mut_ptr(),
+            stop.as_mut_ptr(),
+        )
+    };
+    Some(match status {
+        1 => Some(Outcome::Done),
+        2 => {
+            let [iter, count, value, installs] = stop;
+            Some(Outcome::Stopped {
+                iter: iter as usize,
+                count,
+                value,
+                installs: installs as usize,
+            })
+        }
+        _ => None,
+    })
 }
 
 fn offset(slot: usize) -> Option<i32> {
@@ -49,7 +72,7 @@ fn compile(module: &mut JITModule, plan: &Plan, inputs: usize) -> Option<FuncId>
     }
     let mut ctx = module.make_context();
     let sig = &mut ctx.func.signature;
-    sig.params.extend([AbiParam::new(I64); 4]);
+    sig.params.extend([AbiParam::new(I64); 5]);
     sig.returns.push(AbiParam::new(I64));
     let id = module
         .declare_function("yu_ssa", Linkage::Local, sig)
@@ -63,7 +86,7 @@ fn compile(module: &mut JITModule, plan: &Plan, inputs: usize) -> Option<FuncId>
     let done = f.create_block();
     f.append_block_params_for_function_params(entry);
     f.switch_to_block(entry);
-    let &[start, len, env, dst] = f.block_params(entry) else {
+    let &[start, len, env, dst, stop] = f.block_params(entry) else {
         return None;
     };
     let zero = f.ins().iconst(I64, 0);
@@ -92,7 +115,7 @@ fn compile(module: &mut JITModule, plan: &Plan, inputs: usize) -> Option<FuncId>
     f.ins().jump(header, &args);
     f.switch_to_block(header);
     let index = f.ins().iadd(start, pos);
-    body(&mut f, plan, &mut values, index, fail)?;
+    body(&mut f, plan, &mut values, index, pos, stop, fail)?;
     let next = f.ins().iadd_imm_s(pos, 1);
     let more = f.ins().icmp(IntCC::UnsignedLessThan, next, len);
     args[0] = next.into();
@@ -129,6 +152,8 @@ fn body(
     plan: &Plan,
     values: &mut [Option<Reg>],
     index: Reg,
+    pos: Reg,
+    stop: Reg,
     fail: Block,
 ) -> Option<()> {
     let mut stack = Vec::new();
@@ -159,6 +184,38 @@ fn body(
                 } else {
                     emit::integer(f, fail, op, a, b)?
                 }
+            }
+            Op::Stop {
+                value,
+                count,
+                installs,
+            } => {
+                // Exactly one arm can end early. The other arm's
+                // definitions dominate the join without block parameters.
+                let split: &Split = stack.last()?;
+                let other = if pc == split.alternate {
+                    split.end
+                } else if pc == split.end {
+                    split.alternate
+                } else {
+                    return None;
+                };
+                if matches!(plan.nodes[other - 1].op, Op::Stop { .. })
+                    || matches!(
+                        plan.nodes.get(split.end + 1).map(|n| n.op),
+                        Some(Op::Phi(..))
+                    )
+                {
+                    return None;
+                }
+                let installs = f.ins().iconst(I64, i64::try_from(installs).ok()?);
+                let words = [pos, reg(count)?, reg(value)?, installs];
+                for (i, word) in words.into_iter().enumerate() {
+                    f.ins().store(MemFlagsData::new(), word, stop, offset(i)?);
+                }
+                let status = f.ins().iconst(I64, 2);
+                f.ins().return_(&[status]);
+                continue;
             }
             Op::If(test, alternate) => {
                 let Op::Else(end) = plan.nodes.get(alternate)?.op else {
@@ -201,7 +258,9 @@ fn body(
                     }
                     args.push(reg(if left { yes } else { no })?.into());
                 }
-                f.ins().jump(split.join, &args);
+                if !matches!(plan.nodes[id - 1].op, Op::Stop { .. }) {
+                    f.ins().jump(split.join, &args);
+                }
                 if left {
                     f.switch_to_block(split.otherwise);
                 } else {

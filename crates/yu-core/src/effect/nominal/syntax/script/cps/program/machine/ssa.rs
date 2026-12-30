@@ -32,6 +32,13 @@ enum Op {
     Else(usize),
     End,
     Phi(Id, Id, Id),
+    // A terminal arm ends before the join. Only previous requests
+    // resumed, and only the visited delimiters have been installed.
+    Stop {
+        value: Id,
+        count: Id,
+        installs: usize,
+    },
 }
 #[derive(Clone, Copy)]
 struct Node {
@@ -51,6 +58,7 @@ struct HandlerState {
 }
 #[derive(Default)]
 struct Loop {
+    stop: Option<Answer>,
     plan: Plan,
     inputs: Vec<i64>,
     state: Vec<i64>,
@@ -59,64 +67,132 @@ struct Loop {
     installs: usize,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    Unit,
+    Scalar(Kind),
+}
+
+enum Outcome {
+    Done,
+    Stopped {
+        iter: usize,
+        count: i64,
+        value: i64,
+        installs: usize,
+    },
+}
+
 impl<const TRACE: bool> Machine<'_, TRACE> {
-    pub(super) fn ssa_loop(&mut self, start: i64, len: usize, item: u32, exit: usize) {
+    pub(super) fn ssa_loop(&mut self, start: i64, len: usize, item: u32, exit: usize) -> Run<()> {
         if !(64..=lanes::MAX_CELLS).contains(&len)
             || start.checked_add((len - 1) as i64).is_none()
             || self.regs.len() != self.base + item as usize
         {
-            return;
+            return Ok(());
         }
         let Some(mut body) = lower::build(self, item, exit) else {
-            return;
+            return Ok(());
         };
-        let Some(installs) = body.installs.checked_mul(len) else {
-            return;
-        };
-        let Some(native) = body.evaluate(start, len) else {
+        let Some((outcome, native_from)) = body.evaluate(start, len) else {
             self.report.ssa_rollbacks += 1;
-            return;
+            return Ok(());
         };
-        // Only infallible, disjoint cell writes follow handler publication.
-        if let Some(h) = body.handler {
-            let Ok(sent) = usize::try_from(body.state[h.count]) else {
-                return;
-            };
-            if self
-                .ssa_commit(h.key, sent, installs, body.state[h.value])
-                .is_none()
-            {
-                return;
+        let steps = match outcome {
+            Outcome::Done => {
+                if self.publish_loop(body, len, exit).is_none() {
+                    return Ok(());
+                }
+                len
             }
-            self.report.ssa_requests += sent;
-        } else if let Some(next) = self.serial.checked_add(installs) {
-            self.serial = next;
-        } else {
-            return;
+            Outcome::Stopped {
+                iter,
+                count,
+                value,
+                installs,
+            } => {
+                let (Some(h), Some(kind), Ok(resumed)) =
+                    (body.handler, body.stop, usize::try_from(count))
+                else {
+                    return Err(Invalid);
+                };
+                let Some(total) = iter
+                    .checked_mul(body.installs)
+                    .and_then(|n| n.checked_add(installs))
+                else {
+                    return Ok(());
+                };
+                let answer = match kind {
+                    Answer::Unit => V::Unit,
+                    Answer::Scalar(kind) => kind.unpack(value).expand(),
+                };
+                if !self.ssa_stop(h.key, resumed, total, answer)? {
+                    return Ok(());
+                }
+                self.report.ssa_stops += 1;
+                self.report.ssa_requests += resumed + 1;
+                iter + 1
+            }
+        };
+        self.report.ssa_steps += steps;
+        if let Some(prefix) = native_from {
+            self.report.ssa_native_steps += steps - prefix;
         }
+        Ok(())
+    }
+
+    fn publish_loop(&mut self, body: Loop, len: usize, exit: usize) -> Option<()> {
+        let installs = body.installs.checked_mul(len)?;
+        if let Some(h) = body.handler {
+            let sent = usize::try_from(body.state[h.count]).ok()?;
+            self.ssa_commit(h.key, sent, installs, body.state[h.value])?;
+            self.report.ssa_requests += sent;
+        } else {
+            self.serial = self.serial.checked_add(installs)?;
+        }
+        // Only infallible, disjoint cell writes follow handler publication.
         for (pos, slot) in body.cells {
             let kind = body.plan.nodes[body.plan.outputs[slot]].kind;
             self.regs[pos] = kind.unpack(body.state[slot]).expand();
         }
         self.pc = exit;
-        self.report.ssa_steps += len;
-        if native {
-            self.report.ssa_native_steps += len;
-        }
+        Some(())
     }
 }
 
 impl Loop {
-    fn evaluate(&mut self, start: i64, len: usize) -> Option<bool> {
+    fn evaluate(&mut self, start: i64, len: usize) -> Option<(Outcome, Option<usize>)> {
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-        if len >= 32_768
-            && let Some(success) =
-                native::run(&self.plan, start, len, &self.inputs, &mut self.state)
-        {
-            return success.then_some(true);
+        if len >= 32_768 {
+            // A large upper bound need not mean a long run. Try a short
+            // private prefix before paying to compile an affine loop.
+            let prefix = if self.stop.is_some() { 128 } else { 0 };
+            if prefix != 0 {
+                let early =
+                    portable::run(&self.plan, start, prefix, &self.inputs, &mut self.state)?;
+                if matches!(early, Outcome::Stopped { .. }) {
+                    return Some((early, None));
+                }
+            }
+            let next = start + prefix as i64;
+            let remaining = len - prefix;
+            let (mut outcome, from) =
+                match native::run(&self.plan, next, remaining, &self.inputs, &mut self.state) {
+                    Some(result) => (result?, Some(prefix)),
+                    None => (
+                        portable::run(&self.plan, next, remaining, &self.inputs, &mut self.state)?,
+                        None,
+                    ),
+                };
+            if let Outcome::Stopped { iter, .. } = &mut outcome {
+                *iter += prefix;
+            }
+            return Some((outcome, from));
         }
-        portable::run(&self.plan, start, len, &self.inputs, &mut self.state)?;
-        Some(false)
+        Some((
+            portable::run(&self.plan, start, len, &self.inputs, &mut self.state)?,
+            None,
+        ))
     }
 }
 

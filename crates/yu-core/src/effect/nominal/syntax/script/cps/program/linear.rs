@@ -151,8 +151,18 @@ pub(super) enum Response<'a> {
 pub(super) struct Choice {
     pub prefix: Vec<Eval>,
     pub test: Input,
-    pub yes: Transfer,
-    pub no: Transfer,
+    pub yes: Path,
+    pub no: Path,
+}
+
+#[cfg(feature = "ssa")]
+pub(super) enum Path {
+    Resume(Transfer),
+    Stop {
+        operations: Vec<Eval>,
+        result: Input,
+    },
+    Branch(Box<Choice>),
 }
 
 #[derive(Clone, Copy)]
@@ -177,6 +187,8 @@ type Slots = SmallVec<[Symbol; 8]>;
 enum Exit {
     Call(Symbol, Slots),
     #[cfg(feature = "ssa")]
+    Return(Input),
+    #[cfg(feature = "ssa")]
     Split {
         test: Input,
         yes: usize,
@@ -190,7 +202,7 @@ impl Exit {
         match self {
             Self::Call(function, args) => Some((function, args)),
             #[cfg(feature = "ssa")]
-            Self::Split { .. } => None,
+            Self::Split { .. } | Self::Return(_) => None,
         }
     }
 }
@@ -267,8 +279,8 @@ impl<'a> Builder<'a> {
     }
 
     // Track data dependencies through copies, lexical captures and
-    // pure arithmetic. Both the arm and its thunk have to end in a
-    // transfer. The whitelist excludes any observable action before it.
+    // pure arithmetic. A reply thunk must always end in a transfer.
+    // Only an arm with no pending reentry may stop at a scalar return.
     fn exit<const CHOICE: bool>(
         &mut self,
         mut pc: usize,
@@ -284,7 +296,16 @@ impl<'a> Builder<'a> {
                 // The direct transfer pass precedes ownership marking.
                 // A later scalar read may now consume its final operand.
                 #[cfg(feature = "ssa")]
-                Src::Take(i) if CHOICE && matches!(op, Instr::Binary(..) | Instr::Copy(..)) => {
+                Src::Take(i)
+                    if CHOICE
+                        && matches!(
+                            op,
+                            Instr::Binary(..)
+                                | Instr::Copy(..)
+                                | Instr::Return(..)
+                                | Instr::Unless(..)
+                        ) =>
+                {
                     let Symbol::Value(value) = *locals.get(i as usize)? else {
                         return None;
                     };
@@ -297,6 +318,22 @@ impl<'a> Builder<'a> {
                 }
                 _ => Some(Symbol::Value(Input::Owner(x))),
             };
+            let operand = |src| {
+                let value = read(src)?.value()?;
+                // The SSA handler has one integer state parameter. Its
+                // operations never carry the continuation as saved data.
+                if CHOICE
+                    && !matches!(
+                        value,
+                        Input::Owner(Src::Unit | Src::Small(_) | Src::Bit(_) | Src::Local(2))
+                            | Input::Payload
+                            | Input::Temporary(_)
+                    )
+                {
+                    return None;
+                }
+                Some(value)
+            };
             let actuals = |xs: Args| {
                 xs.slice(self.p)
                     .iter()
@@ -305,26 +342,28 @@ impl<'a> Builder<'a> {
                     .collect::<Option<Slots>>()
             };
             let (dst, out) = match op {
+                Instr::Copy(dst, x) if CHOICE => (dst, Symbol::Value(operand(x)?)),
                 Instr::Copy(dst, x) => (dst, read(x)?),
                 Instr::Jump(to) if to >= pc => {
                     pc = to;
                     continue;
                 }
                 #[cfg(feature = "ssa")]
+                Instr::Return(x) if CHOICE && captures.is_none() && self.reply.is_none() => {
+                    return Some(Exit::Return(operand(x)?));
+                }
+                #[cfg(feature = "ssa")]
                 Instr::Unless(x, no)
                     if CHOICE && captures.is_none() && self.reply.is_none() && no >= pc =>
                 {
-                    let Symbol::Value(test) = read(x)? else {
-                        return None;
-                    };
                     return Some(Exit::Split {
-                        test,
+                        test: operand(x)?,
                         yes: pc,
                         no,
                         locals,
                     });
                 }
-                Instr::Build(dst, id) => {
+                Instr::Build(dst, id) if !CHOICE => {
                     let item = |src| read(src)?.value();
                     let op = match &self.p.products[id as usize] {
                         Product::Tuple(xs) => Eval::Tuple(
@@ -352,13 +391,13 @@ impl<'a> Builder<'a> {
                     };
                     let i = self.operations.len();
                     self.operations
-                        .push(Eval::Integer(op, read(x)?.value()?, read(y)?.value()?));
+                        .push(Eval::Integer(op, operand(x)?, operand(y)?));
                     (dst, Symbol::Value(Input::Temporary(i)))
                 }
                 Instr::Binary(dst, op, x, y) => {
                     let i = self.operations.len();
                     self.operations
-                        .push(Eval::Binary(op, read(x)?.value()?, read(y)?.value()?));
+                        .push(Eval::Binary(op, operand(x)?, operand(y)?));
                     (dst, Symbol::Value(Input::Temporary(i)))
                 }
                 Instr::Closure(dst, id, up) if captures.is_none() && self.reply.is_none() => {

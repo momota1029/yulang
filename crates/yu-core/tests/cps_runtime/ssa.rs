@@ -88,12 +88,13 @@ say: total(numbers 256, 0)"#,
 }
 
 #[test]
-fn zero_and_two_reentries_stay_on_the_original_machine() {
-    for (body, expected) in [
-        ("if v < 102: total(k (), s+v) else: s", "2601\n"),
+fn dropping_the_continuation_can_stop_but_repeating_it_needs_a_packet() {
+    for (body, expected, requests) in [
+        ("if v < 102: total(k (), s+v) else: s", "2601\n", 52),
         (
             "if v < 255: total(k (), s+v) else: total(k (), s)+total(k (), s)",
             "32258\n",
+            0,
         ),
     ] {
         let src = format!(
@@ -107,8 +108,9 @@ my total(x: [out] _, s: int) = catch x:
 say: total(numbers 128, 0)"#
         );
         let r = trial(&src, expected);
-        assert_eq!(r.ssa_steps, 0);
-        assert_eq!(r.ssa_requests, 0);
+        assert_eq!(r.ssa_steps, requests);
+        assert_eq!(r.ssa_requests, requests);
+        assert_eq!(r.ssa_stops, usize::from(requests != 0));
     }
 }
 
@@ -210,4 +212,123 @@ say: total(numbers 2048, 0)"#,
     );
     assert_eq!(r.ssa_steps, 2048);
     assert_eq!(r.ssa_requests, 4096);
+}
+
+#[test]
+fn a_stop_in_the_inner_loop_never_evaluates_the_reply_or_the_suffix() {
+    // The final division would fail if the producer were resumed.
+    // The two ordinary continuations return different values.
+    for n in [256, 65536] {
+        let src = format!(
+            r#"act out:
+    our give: int -> int
+my numbers n =
+    my $a = 7
+    for i in 10..<(n+10):
+        for v in [i*2-20,i*2-19]:
+            my delta = out::give v
+            &a += std::int::div delta (v-257)
+    $a
+my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> if v == 257: s*2+v else: if v < 120: total(k (s+1), s+v) else: total(k v, s-1)
+    ans -> ans+s
+say: total(numbers {n}, 3)+100"#
+        );
+        let r = trial(&src, "14369\n");
+        assert_eq!(r.ssa_stops, 1);
+        assert_eq!(r.ssa_steps, 129);
+        assert_eq!(r.ssa_requests, 258);
+        assert_eq!(r.ssa_rollbacks, 0);
+        #[cfg(all(feature = "jit", target_arch = "x86_64", target_os = "linux"))]
+        if n == 65536 {
+            assert!(r.ssa_native_steps > 0);
+        }
+    }
+}
+
+#[test]
+fn early_stop_skips_compilation_and_outer_handler_still_handles_the_next_request() {
+    let r = trial(
+        r#"act out:
+    our give: int -> ()
+my numbers n =
+    for i in 0..<n: out::give i
+my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> if v < 2: s+v else: total(k (), s+v)
+    _ -> s
+my nested() =
+    my result = total(numbers 65536, 31)
+    out::give (result+1)
+my collect(x: [out] _, s: int) = catch x:
+    out::give v, k -> collect(k (), s+v)
+    _ -> s
+say: collect(nested(), 10)"#,
+        "42\n",
+    );
+    assert_eq!(r.ssa_stops, 1);
+    assert_eq!(r.ssa_steps, 1);
+    assert_eq!(r.ssa_requests, 1);
+    assert_eq!(r.ssa_native_steps, 0);
+}
+
+#[test]
+fn overflow_in_stop_expression_restarts_before_the_first_request() {
+    let r = trial(
+        r#"act out:
+    our give: int -> ()
+my numbers n =
+    for i in 0..<n: out::give i
+my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> if v < 129: total(k (), s+1) else: s+100
+    _ -> s
+say: total(numbers 65536, 9223372036854775600)"#,
+        "9223372036854775829\n",
+    );
+    assert_eq!(r.ssa_rollbacks, 1);
+    assert_eq!(r.ssa_stops, 0);
+    assert_eq!(r.ssa_requests, 0);
+}
+
+#[test]
+fn protected_reentries_unwind_before_a_different_outer_operation() {
+    let r = trial(
+        r#"act out:
+    our give: int -> ()
+act audit:
+    our record: int -> ()
+my numbers n =
+    for i in 0..<n: out::give i
+my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> if v < 254: total(k (), s+v) else: s
+    _ -> s
+my nested() =
+    my result = total(numbers 65536, 31)
+    audit::record (result+1)
+my collect(x: [audit] _, s: int) = catch x:
+    audit::record v, k -> collect(k (), s+v)
+    _ -> s
+say: collect(nested(), 10)"#,
+        "32173\n",
+    );
+    assert_eq!(r.ssa_steps, 255);
+    assert_eq!(r.ssa_requests, 255);
+    assert_eq!(r.ssa_stops, 1);
+}
+
+#[test]
+fn two_possible_stops_do_not_enter_a_phantom_join() {
+    let r = trial(
+        r#"act out:
+    our give: int -> ()
+my numbers n =
+    for i in 0..<n: out::give i
+my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> if v < 0: s else: if v < 130: total(k (), s+v) else: s-v
+    _ -> s
+say: total(numbers 65536, 1)"#,
+        "8256\n",
+    );
+    assert_eq!(r.ssa_steps, 131);
+    assert_eq!(r.ssa_requests, 131);
+    assert_eq!(r.ssa_stops, 1);
 }

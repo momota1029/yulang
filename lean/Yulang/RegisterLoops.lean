@@ -142,6 +142,70 @@ theorem speculate_exact (step : State → Item → Except Answer State)
         simp only [h, Option.bind_eq_bind, Option.bind_some] at done
         simpa only [run, sound initial x next h] using ih next done
   · rfl
+
+-- An affine arm can resume once or finish its owner without resuming.
+-- Reuse run for private iterations. An early answer is final, whereas
+-- a failed guard has no answer and discards the entire private prefix.
+namespace Affine
+
+variable (step : State → Item → Except Answer State)
+  (attempt : Words → Item → Except (Option Answer) Words) (expand : Words → State)
+
+def speculate (initial : Words) (items : List Item) : Except Answer State :=
+  match run attempt initial items with
+  | .ok final => .ok (expand final)
+  | .error (some answer) => .error answer
+  | .error none => run step (expand initial) items
+
+private theorem after_prefix {initial current : Words} {front : List Item}
+    (reached : run attempt initial front = .ok current) (rest : List Item) :
+    run attempt initial (front ++ rest) = run attempt current rest := by
+  induction front generalizing initial with
+  | nil =>
+    cases reached
+    rfl
+  | cons x xs ih =>
+    cases h : attempt initial x with
+    | error e => simp [run, h] at reached
+    | ok t =>
+      simp only [List.cons_append, run, h] at reached ⊢
+      exact ih reached
+
+-- There is no condition on the suffix or on the private value after
+-- the cut. All observations on this path are carried by the answer.
+theorem cut (initial current : Words) (front rest : List Item) (x : Item) (answer : Answer)
+    (reached : run attempt initial front = .ok current)
+    (stopped : attempt current x = .error (some answer)) :
+    speculate step attempt expand initial (front ++ x :: rest) = .error answer := by
+  rw [speculate, after_prefix attempt reached, run, stopped]
+
+theorem rollback (initial current : Words) (front rest : List Item) (x : Item)
+    (reached : run attempt initial front = .ok current)
+    (declined : attempt current x = .error none) :
+    speculate step attempt expand initial (front ++ x :: rest) =
+      run step (expand initial) (front ++ x :: rest) := by
+  rw [speculate, after_prefix attempt reached, run, declined]
+
+theorem speculate_exact
+    (resume : ∀ s x t, attempt s x = .ok t → step (expand s) x = .ok (expand t))
+    (stop : ∀ s x a, attempt s x = .error (some a) → step (expand s) x = .error a)
+    (initial : Words) (items : List Item) :
+    speculate step attempt expand initial items = run step (expand initial) items := by
+  unfold speculate
+  induction items generalizing initial with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [run]
+    cases h : attempt initial x with
+    | ok t =>
+      simp only [resume initial x t h]
+      exact ih t
+    | error e =>
+      cases e with
+      | none => rfl
+      | some a => simp only [stop initial x a h]
+
+end Affine
 end
 
 -- Paths for one continuation in a finite arm. Leaves count known
