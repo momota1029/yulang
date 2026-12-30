@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { preview } from "vite";
 import { checkRepl } from "./repl.mjs";
+import { checkDrafts } from "./drafts.mjs";
 
 const server = await preview({preview: {host: "127.0.0.1", port: 0}});
 let browser;
@@ -38,6 +39,7 @@ try {
     assert.equal(timings.cached, true);
     assert.equal(timings.replayed, true);
     assert.equal(await result.textContent(), firstTour);
+    await checkDrafts(page, ready);
     const examples = page.locator(".example-button");
     const rejected = new Map([
         ["Type Mismatch", "InconsistentTypes"],
@@ -396,6 +398,8 @@ go(3, \() -> 7)`);
     assert.equal(await editor.locator(".issue").count(),0);
     assert.equal(await page.locator("#inspection.problem").count(),0);
     assert.doesNotMatch(await result.textContent(), /42|3$/);
+    // The REPL test switches to the first example to reset the session.
+    await page.locator("#example-search").fill("");
     await checkRepl(page, ready);
     assert.deepEqual(errors, []);
     console.log(count, "examples, language, search, diagnostics, cancellation, rerun, semantic tokens, jump, completion and REPL passed");

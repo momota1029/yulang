@@ -166,10 +166,42 @@ h1 {
 }
 
 #example-title {
+  margin-inline-end: auto;
   font-size: 14px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.is-edited::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  vertical-align: 0.1em;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.pane-head button {
+  flex: none;
+}
+
+#restore-example {
+  padding: 6px 8px;
+  border: 1px solid var(--control-border);
+  border-radius: 4px;
+  color: var(--link-text);
+  background: var(--surface-bg);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+#restore-example:hover {
+  border-color: var(--accent);
+  background: var(--hover-surface-bg);
 }
 
 .preferences {
@@ -757,7 +789,7 @@ code {
     display: none;
   }
   .editor-pane {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 155px minmax(210px, 1fr) auto;
     height: max(590px, 88dvh);
   }

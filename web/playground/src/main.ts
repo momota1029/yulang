@@ -21,6 +21,9 @@ type MessageKey =
     | "types"
     | "output"
     | "examples"
+    | "edited"
+    | "restoreExample"
+    | "discardEdits"
     | "exampleSearchPlaceholder"
     | "exampleSearchAria"
     | "exampleCategoriesAria"
@@ -45,6 +48,9 @@ const messages: Record<Lang, Record<MessageKey, string>> = {
         types: "型",
         output: "出力",
         examples: "例",
+        edited: "編集中",
+        restoreExample: "元の例に戻す",
+        discardEdits: "この例の変更を破棄して、元のコードに戻しますか？",
         exampleSearchPlaceholder: "例を検索",
         exampleSearchAria: "例を名前で検索",
         exampleCategoriesAria: "例のカテゴリ",
@@ -68,6 +74,9 @@ const messages: Record<Lang, Record<MessageKey, string>> = {
         types: "Types",
         output: "Output",
         examples: "Examples",
+        edited: "edited",
+        restoreExample: "Restore example",
+        discardEdits: "Discard your changes to this example and restore the original code?",
         exampleSearchPlaceholder: "Search examples",
         exampleSearchAria: "Search examples by name",
         exampleCategoriesAria: "Example categories",
@@ -104,6 +113,7 @@ const categories: readonly Category[] = [
 
 const sourceInput = requireElement<HTMLTextAreaElement>("#source");
 const runButton = requireElement<HTMLButtonElement>("#run-button");
+const restoreButton = requireElement<HTMLButtonElement>("#restore-example");
 const result = requireElement<HTMLPreElement>("#result");
 const types = requireElement<HTMLPreElement>("#types");
 const exampleSearch = requireElement<HTMLInputElement>("#example-search");
@@ -131,6 +141,8 @@ const translatableNodes = document.querySelectorAll<HTMLElement>("[data-i18n]");
 const translatableAriaNodes =
     document.querySelectorAll<HTMLElement>("[data-i18n-aria]");
 let pendingRenderColor = 0;
+// Only changed sources live in this tab's memory. An empty draft is intentional.
+const drafts = new Map<number, string>();
 let activeExampleIndex = 0;
 let activeExampleCategory: CategoryFilter = "all";
 let exampleSearchQuery = "";
@@ -152,9 +164,13 @@ setupI18n();
 setupTheme();
 setupExampleButtons();
 loadExample(0);
-runSource();
 
 sourceInput.addEventListener("input", () => {
+    const edited = drafts.has(activeExampleIndex);
+    const source = sourceInput.value;
+    if (source === examples[activeExampleIndex].source) drafts.delete(activeExampleIndex);
+    else drafts.set(activeExampleIndex, source);
+    if (edited !== drafts.has(activeExampleIndex)) updateExampleButtonState();
     outputTabs.sourceChanged();
     invalidateRun();
     assist.change();
@@ -440,6 +456,12 @@ function applyLanguage(): void {
 }
 
 function setupExampleButtons(): void {
+    restoreButton.addEventListener("click", () => {
+        if (!window.confirm(t("discardEdits"))) return;
+        drafts.delete(activeExampleIndex);
+        loadExample(activeExampleIndex);
+        sourceInput.focus();
+    });
     exampleSearch.addEventListener("input", () => {
         exampleSearchQuery = exampleSearch.value.trim().toLocaleLowerCase();
         renderExampleButtons();
@@ -448,7 +470,6 @@ function setupExampleButtons(): void {
 }
 
 function renderExamplePicker(): void {
-    updateExampleTitle();
     renderExampleCategoryButtons();
     renderExampleButtons();
 }
@@ -493,50 +514,60 @@ function renderExampleButtons(): void {
             return matchesCategory && matchesSearch;
         });
     const fragment = document.createDocumentFragment();
-    visibleExamples.forEach(({ example, index }) => {
+    visibleExamples.forEach(({ index }) => {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "example-button";
         button.dataset.exampleIndex = String(index);
-        button.textContent = example.label[activeLang];
-        button.classList.toggle("is-active", index === activeExampleIndex);
-        button.setAttribute("aria-pressed", String(index === activeExampleIndex));
         button.addEventListener("click", () => {
-            loadExample(index);
-            runSource();
+            if (index !== activeExampleIndex) loadExample(index);
+            else if (!drafts.has(index)) runSource();
             sourceInput.focus();
         });
         fragment.append(button);
     });
     exampleButtons.replaceChildren(fragment);
+    updateExampleButtonState();
     exampleEmpty.hidden = visibleExamples.length > 0;
     exampleEmpty.textContent = t("noMatchingExamples");
 }
 
 function loadExample(index: number): void {
     activeExampleIndex = index;
-    sourceInput.value = examples[index].source;
+    const draft = drafts.get(index);
+    sourceInput.value = draft ?? examples[index].source;
     outputTabs.sourceChanged();
     assist.change();
     editorSurface.scrollTop = 0;
     editorSurface.scrollLeft = 0;
     keepSourceScrollAtOrigin();
     updateExampleButtonState();
-}
-
-function updateExampleTitle(): void {
-    requireElement<HTMLElement>("#example-title").textContent = examples[activeExampleIndex].label[activeLang];
+    if (draft === undefined) {
+        runSource();
+    } else {
+        // Returning to unfinished code must not run it, even after a manual Stop.
+        invalidateRun();
+        outputTabs.showResult();
+        renderColor();
+    }
 }
 
 function updateExampleButtonState(): void {
-    updateExampleTitle();
+    const title = requireElement<HTMLElement>("#example-title");
+    title.textContent = examples[activeExampleIndex].label[activeLang];
+    title.classList.toggle("is-edited", drafts.has(activeExampleIndex));
+    restoreButton.hidden = !drafts.has(activeExampleIndex);
     exampleButtons.querySelectorAll<HTMLButtonElement>("button").forEach((button) => {
         const index = Number(button.dataset.exampleIndex);
         const example = examples[index];
         if (!example) {
             return;
         }
-        button.textContent = example.label[activeLang];
+        const name = example.label[activeLang];
+        button.textContent = name;
+        button.classList.toggle("is-edited", drafts.has(index));
+        if (drafts.has(index)) button.setAttribute("aria-label", name + " (" + t("edited") + ")");
+        else button.removeAttribute("aria-label");
         button.classList.toggle("is-active", index === activeExampleIndex);
         button.setAttribute("aria-pressed", String(index === activeExampleIndex));
     });
