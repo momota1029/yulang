@@ -188,7 +188,8 @@ h1 {
   flex: none;
 }
 
-#restore-example {
+#restore-example,
+#select-edit {
   padding: 6px 8px;
   border: 1px solid var(--control-border);
   border-radius: 4px;
@@ -199,7 +200,8 @@ h1 {
   cursor: pointer;
 }
 
-#restore-example:hover {
+#restore-example:hover,
+#select-edit:hover {
   border-color: var(--accent);
   background: var(--hover-surface-bg);
 }
@@ -402,7 +404,31 @@ html[data-lang="en"] .lang-ja {
   font-size: 12px;
 }
 
+.editor-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+#first-edit:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  font-size: 13px;
+  color: var(--link-text);
+  background: var(--hover-surface-bg);
+  border-bottom: 1px solid var(--border);
+}
+
+#select-edit {
+  flex: none;
+}
+
 .editor-surface {
+  flex: 1;
   position: relative;
   min-height: 0;
   overflow: auto;

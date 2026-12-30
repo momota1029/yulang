@@ -1,4 +1,5 @@
 // println is a library effect handled by the host.
 
 println "hello from Yuami"
+// Without the colon, the call ends at 1. Here say takes the whole sum.
 say: 1 + 2

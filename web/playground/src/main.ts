@@ -114,6 +114,9 @@ const categories: readonly Category[] = [
 const sourceInput = requireElement<HTMLTextAreaElement>("#source");
 const runButton = requireElement<HTMLButtonElement>("#run-button");
 const restoreButton = requireElement<HTMLButtonElement>("#restore-example");
+const firstEdit = requireElement<HTMLElement>("#first-edit");
+const editPrompt = requireElement<HTMLElement>("#edit-prompt");
+const selectEdit = requireElement<HTMLButtonElement>("#select-edit");
 const result = requireElement<HTMLPreElement>("#result");
 const types = requireElement<HTMLPreElement>("#types");
 const exampleSearch = requireElement<HTMLInputElement>("#example-search");
@@ -456,6 +459,14 @@ function applyLanguage(): void {
 }
 
 function setupExampleButtons(): void {
+    selectEdit.addEventListener("click", () => {
+        const {source, edit} = examples[activeExampleIndex];
+        if (!edit || sourceInput.value !== source) return;
+        const at = source.indexOf(edit.before + edit.target);
+        if (at < 0) return;
+        const start = at + edit.before.length;
+        assist.select({start, end: start + edit.target.length});
+    });
     restoreButton.addEventListener("click", () => {
         if (!window.confirm(t("discardEdits"))) return;
         drafts.delete(activeExampleIndex);
@@ -553,6 +564,12 @@ function loadExample(index: number): void {
 }
 
 function updateExampleButtonState(): void {
+    const {edit} = examples[activeExampleIndex];
+    firstEdit.hidden = !edit || drafts.has(activeExampleIndex);
+    if (edit) {
+        editPrompt.textContent = edit.prompt[activeLang];
+        selectEdit.textContent = activeLang === "ja" ? `${edit.target} を選択` : `Select ${edit.target}`;
+    }
     const title = requireElement<HTMLElement>("#example-title");
     title.textContent = examples[activeExampleIndex].label[activeLang];
     title.classList.toggle("is-edited", drafts.has(activeExampleIndex));

@@ -1,0 +1,8 @@
+my total = 7
+
+{
+    my a = each 1..6
+    my b = each 1..6
+    guard: a + b == total
+    (a, b)
+}.list.say
