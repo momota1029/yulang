@@ -28,8 +28,19 @@ impl UpperDelta {
         }
     }
 
+    fn seeds(&mut self) -> Option<Vec<Id>> {
+        let mut work = self.0.take()?;
+        // A shared carrier can acquire one new edge per demand. Sending
+        // once per edge would rescan the entire growing adjacency each
+        // time. Use the same order as the full stack, without a bitmap
+        // over unrelated ports. Subsequent strict changes still requeue.
+        work.sort_unstable();
+        work.dedup();
+        Some(work)
+    }
+
     pub(super) fn close(&mut self, g: &mut Graph) {
-        let Some(work) = self.0.take() else {
+        let Some(work) = self.seeds() else {
             *self = g.start_upper::<true>();
             return;
         };
@@ -48,6 +59,20 @@ impl UpperDelta {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shared_carrier_sends_once_after_many_new_edges() {
+        let mut g = Graph::default();
+        let shared = g.port();
+        g.require(shared, Bound::scalar(Base::Int));
+        let mut upper = g.start_upper::<true>();
+        for _ in 0..64 {
+            let other = g.port();
+            g.ports[shared].before.push(other);
+            upper.changed(&g, shared);
+        }
+        assert_eq!(upper.seeds().unwrap(), [shared]);
+    }
 
     #[test]
     fn added_edges_and_tightenings_match_a_fresh_pass_on_every_three_port_graph() {
