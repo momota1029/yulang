@@ -406,6 +406,7 @@ struct Index {
     beamer_bib: BTreeSet<String>,
     beamer_cites: Option<manual::Style>,
     document_captions: BTreeSet<&'static str>,
+    table_array: bool,
     caption_package: bool,
     here_float: bool,
 }
@@ -2827,7 +2828,8 @@ impl Paper {
         // The table writer budgets one stroke width per vertical rule,
         // including its explicit half-stroke corrections. Plain LaTeX
         // tabular overlaps this width with the gutters.
-        if document.contains(r"\setlength{\tabcolsep}{0pt}")
+        if self.index.table_array
+            || document.contains(r"\setlength{\tabcolsep}{0pt}")
             || document.contains(r"\arraybackslash")
             || document
                 .lines()
