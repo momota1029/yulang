@@ -272,8 +272,10 @@ impl Skips {
                     }
                     ArticleSkip::Theorem if before == half.max(rounded) => theorem,
                     ArticleSkip::Proof if before == 6_000.max(rounded) => proof,
-                    _ if p.display_math && after_head => {
-                        // A display opens a paragraph after \section.
+                    _ if p.display_math && (after_head || outgoing.0 != 0) => {
+                        // A display opens a paragraph after a section,
+                        // theorem or proof. The latter two contribute
+                        // their own outgoing skip below.
                         // The empty first line has no height or depth.
                         // It still takes an interline skip on each side.
                         let first = lead.saturating_sub(depth).max(tex_pitch(1000));
@@ -288,7 +290,9 @@ impl Skips {
                             0
                         };
                         row.exact_gap = true;
-                        let head = if before <= half {
+                        let head = if outgoing.0 != 0 {
+                            0
+                        } else if before <= half {
                             class_pitch / 2
                         } else {
                             before
@@ -308,10 +312,12 @@ impl Skips {
                     }
                     _ => (before, 0, 0),
                 };
-                // An \enlargethispage insertion hides the previous
-                // \lastskip. The next \addvspace must retain both gaps.
+                // The empty line before a display, a color change or an
+                // \enlargethispage insertion hides the previous \lastskip.
+                // The next \addvspace must retain both gaps.
                 let mut skip = if outgoing.0 != 0
-                    && (p.article_separate_skips
+                    && (p.display_math
+                        || p.article_separate_skips
                         || insertion && p.article_skip == ArticleSkip::Section)
                 {
                     (

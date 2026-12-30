@@ -1674,6 +1674,11 @@ impl Scene {
             if line.starts_with("display ")
                 && let Some(p) = paragraphs.last_mut()
             {
+                // A display creates a paragraph without the "paragraph"
+                // token. Consume the preceding statement's skip here too.
+                if let Some(class) = &mut article {
+                    class.take_postskip(p);
+                }
                 if let Some(points) = point_fonts.current() {
                     p.set_display_points(points);
                 }
@@ -2178,6 +2183,26 @@ mod tests {
         assert!(blocks[1].keep_next && blocks[1].keep_whole);
         let index = references::Index::read(src).unwrap();
         assert_eq!(index.lookup("equation end").unwrap().paragraph, 2);
+    }
+
+    #[test]
+    fn ams_postskip_belongs_to_the_display_and_does_not_leak_into_text() {
+        for (kind, expected) in [
+            ("proof", ArticleSkip::Proof),
+            ("theorem", ArticleSkip::Theorem),
+        ] {
+            let source = format!(
+                "english-article\nstroke 1 0 1\narticle-part after-{kind}\n\
+                 display 0 10 6 4\nparagraph\ntext Next."
+            );
+            let (_, blocks) = Scene::flow(&source, &[], 2).unwrap();
+            assert_eq!(blocks.len(), 2);
+            assert!(
+                blocks[0].display_math && blocks[0].article_after == expected,
+                "{kind}"
+            );
+            assert!(blocks[1].article_after == ArticleSkip::Fixed);
+        }
     }
 
     #[test]

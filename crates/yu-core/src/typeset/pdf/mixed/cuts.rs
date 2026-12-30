@@ -506,9 +506,14 @@ fn display_skips(
         let medium = u64::from(leading.get()) * 7 / 20;
         let start = ranges[i].start;
         let after_display = i > 0 && paragraphs[i - 1].display_math;
-        let after_section = i > 0
+        // A display in vertical mode follows an empty first line, even
+        // when the preceding proof ended with a right-aligned QED.
+        let starts_paragraph = matches!(
+            p.article_after,
+            super::ArticleSkip::Theorem | super::ArticleSkip::Proof
+        ) || (i > 0
             && paragraphs[i - 1].keep_next
-            && paragraphs[i - 1].article_skip == super::ArticleSkip::Section;
+            && paragraphs[i - 1].article_skip == super::ArticleSkip::Section);
         let continued = after_display && p.article_skip == super::ArticleSkip::AlignmentRow;
         // TeX omits the display skip on the side occupied by a detached
         // number. That extra baseline stays inside the indivisible row.
@@ -530,18 +535,18 @@ fn display_skips(
         ) && !p.composition.ams_first
             && !p.left_label
             && i > 0
-            && (!paragraphs[i - 1].keep_next || p.article_summary || after_section)
+            && (!paragraphs[i - 1].keep_next || p.article_summary || starts_paragraph)
             && rows[start - 1].table.is_none()
-            && (after_section
+            && (starts_paragraph
                 || after_display
                 || shaped[i - 1].edges[1] + 2. <= shaped[i].edges[0]);
         if continued {
             rows[start].before = u64::from(leading.get()) / 4;
         } else {
             let natural = below + if short || offset < 0. { 0 } else { medium };
-            if after_section {
-                // The heading skip precedes the empty line that opens
-                // display math in vertical mode. Keep the two skips
+            if starts_paragraph {
+                // The heading or statement skip precedes the empty
+                // first line of the paragraph. Keep the two skips
                 // independent, including the zero-width short skip.
                 skips[i] = u8::from(offset >= 0.);
             } else if rows[start].before <= natural {

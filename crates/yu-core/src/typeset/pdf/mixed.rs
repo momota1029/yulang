@@ -2678,6 +2678,45 @@ mod tests {
     }
 
     #[test]
+    fn ams_postskip_and_empty_first_line_precede_a_standalone_display() {
+        use cuts::ams::Skips;
+        for (after, postskip) in [
+            (ArticleSkip::Proof, tex_pitch(6_000)),
+            (ArticleSkip::Theorem, 7_000),
+        ] {
+            for (kind, above) in [(ArticleSkip::Fixed, 0), (ArticleSkip::Alignment, 4_900)] {
+                let ps = [
+                    Paragraph::default(),
+                    Paragraph {
+                        display_math: true,
+                        article_after: after,
+                        article_skip: kind,
+                        ..Paragraph::default()
+                    },
+                ];
+                let mut rows = [row(7_000, 2_000), row(9_000, 1_000)];
+                rows[1].paragraph = 1;
+                rows[1].before = if after == ArticleSkip::Proof {
+                    6_000
+                } else {
+                    7_000
+                };
+                Skips::measure(
+                    &ps,
+                    &mut rows,
+                    n(14_000),
+                    14_000,
+                    &[0, 1],
+                    Default::default(),
+                    Default::default(),
+                );
+                assert_eq!(rows[1].before, postskip + 12_000 + 5_000 + above);
+                assert!(rows[1].exact_gap);
+            }
+        }
+    }
+
+    #[test]
     fn ams_first_statement_has_only_the_fixed_section_skip() {
         use cuts::ams::Skips;
         for (kind, before) in [(ArticleSkip::Theorem, 8_000), (ArticleSkip::Proof, 6_000)] {
