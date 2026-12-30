@@ -273,7 +273,8 @@ pub(crate) fn operator_header_normalized(
             .expect("selected header intro")
             .len();
     i.state.start_node(SyntaxKind::OperatorHeader.into());
-    let mut visibility = Visibility::Private;
+    // §2.2. A declaration without a keyword is `our`.
+    let mut visibility = Visibility::Our;
     if let Some((value, kind)) = match item.payload_view().spelling() {
         Some("my") => Some((Visibility::Private, SyntaxKind::MyKw)),
         Some("our") => Some((Visibility::Our, SyntaxKind::OurKw)),

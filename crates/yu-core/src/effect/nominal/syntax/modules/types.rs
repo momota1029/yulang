@@ -19,7 +19,7 @@ impl Loader<'_> {
             return Err(error(node, Cause::Duplicate(name)));
         }
         link.type_alias_names.insert(name.clone());
-        if let Some(wide) = reexports::visibility(node) {
+        if let Some(wide) = reexports::declared(node) {
             let key = format!("{MARK}{}", link.exported_types.len());
             link.exported_types.push((id, name.clone()));
             link.export_type(id, name, key, wide);

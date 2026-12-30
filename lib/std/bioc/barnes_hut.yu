@@ -19,7 +19,7 @@ impl BarnesHut 'm
 
 my zeros (n:int):array float = [..(0..<n).map: \_ -> 0.0]
 
-struct cell {lo:int,hi:int,first:int,stop:int,x:float,y:float,width:float}
+my struct cell {lo:int,hi:int,first:int,stop:int,x:float,y:float,width:float}
 my region lo hi = cell {lo:lo,hi:hi,first:0,stop:0,x:0.0,y:0.0,width:0.0}
 
 // A rounded midpoint can coincide with the high endpoint. The low

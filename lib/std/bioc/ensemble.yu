@@ -32,7 +32,7 @@ pub struct cluster_links {
 my zeros(size:int):array int = [..(0..<size).map: \_ -> 0]
 my empty_values(size:int):array float = [..(0..<size).map: \_ -> 0.0]
 
-struct overlap_block {left:int, right:int, counts:compressed_matrix, values:array float}
+my struct overlap_block {left:int, right:int, counts:compressed_matrix, values:array float}
 
 // Each off-diagonal block is already in CSC order. Visit the earlier
 // partitions first, then the later ones. This writes both orientations

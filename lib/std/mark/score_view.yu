@@ -5,7 +5,7 @@ use std::mark::drawing::*
 use std::mark::score::{score, attack}
 use std::mark::performance::{performance, parts}
 
-struct ensemble {voices:list score}
+my struct ensemble {voices:list score}
 role ScoreInput 'p:
     type collection
     our p.score_parts: collection

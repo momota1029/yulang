@@ -8,7 +8,7 @@ pub in_text(d: _ -> [typography] phrase) = d(paper {site:"",})
 pub size(n: int, d: _ -> [typography] _) = with_size(fragment d, n)
 // Exact point sizes stay distinct from class-specific steps such as
 // Large. A leading value applies only to a whole paragraph.
-struct sized_fragment {items:list span,block:bool,font:style}
+my struct sized_fragment {items:list span,block:bool,font:style}
 impl RenderInline paper sized_fragment:
     type effects = []
     our f.render_inline d = f.render_inline(phrase {items:d.items,})
@@ -112,7 +112,7 @@ pub literal(s: str) = (paper {site:"",}).render_inline s
 pub chars = literal
 // The TS1 section sign uses the surrounding Latin face even in a
 // Japanese title. Keep the actual character for text and web output.
-struct western_sign {text:str}
+my struct western_sign {text:str}
 pub section_sign = western_sign {text:"§"}
 impl RenderInline paper western_sign:
     type effects = [typography]

@@ -259,3 +259,38 @@ fn an_embedded_chapter_and_its_import_share_the_public_route_and_pin() {
         assert_eq!(p.lock(), saved);
     }
 }
+
+#[test]
+fn a_declaration_without_a_keyword_stays_in_its_band() {
+    let p = Project::new();
+    p.write("realm.toml", "[realm]\nname = \"work\"\n");
+    p.write(
+        "shapes.yu",
+        "struct point { x:int }\nmod inner:\n    pub n = 1\npub make n = point {x:n}\n",
+    );
+    p.write(
+        "main.yu",
+        "mod shapes;\nsay ((shapes::point {x:3,}).x, shapes::inner::n)\n",
+    );
+    assert_eq!(p.ok(&["run", "main.yu"]), "(3, 1)\n");
+    p.write("main.yu", "use realm/shapes::make\nsay (make 3).x\n");
+    assert_eq!(p.ok(&["run", "main.yu"]), "3\n");
+    for (import, name) in [("point", "point"), ("inner::n", "inner")] {
+        p.write("main.yu", &format!("use realm/shapes::{import}\nsay 1\n"));
+        p.fails(&["run", "main.yu"], name);
+    }
+}
+
+#[test]
+fn use_mod_declares_the_module_but_keeps_the_opened_names() {
+    let p = Project::new();
+    p.write("leaf.yu", "our n = 1\n");
+    p.write("outer.yu", "use mod leaf::*\nour m = n + 1\n");
+    p.write("main.yu", "mod outer;\nsay (outer::m, outer::leaf::n)\n");
+    assert_eq!(p.ok(&["run", "main.yu"]), "(2, 1)\n");
+    p.write("main.yu", "mod outer;\nsay outer::n\n");
+    p.fails(&["run", "main.yu"], "Unknown(\"n\")");
+    p.write("outer.yu", "my use mod leaf::*\nour m = n + 1\n");
+    p.write("main.yu", "mod outer;\nsay outer::leaf::n\n");
+    p.fails(&["run", "main.yu"], "Unknown(\"leaf\")");
+}

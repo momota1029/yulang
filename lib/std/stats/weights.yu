@@ -66,7 +66,7 @@ my repetitions counts =
     if m.total < 2: builtin::abort "stats: need two observations"
     m
 
-struct mass_column {values: list int, weighted: list int, total: int}
+my struct mass_column {values: list int, weighted: list int, total: int}
 
 my weighted_column m (xs: list float) =
     my n = same_length m.values xs
@@ -168,8 +168,8 @@ our indexed_weighted_spread sample deviation weights =
 
 our indexed_frequency_spread deviation counts = masked_frequency_spread deviation counts []
 
-struct weighted_point {pos:int, x:int}
-struct weighted_run {x:int, mass:int, first:int, final:int}
+my struct weighted_point {pos:int, x:int}
+my struct weighted_run {x:int, mass:int, first:int, final:int}
 
 // BiocMissing.baseline. Entries and holes are disjoint, sorted
 // subsequences of the positive-weight positions, in either direction.

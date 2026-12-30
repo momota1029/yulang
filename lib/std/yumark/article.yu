@@ -4,7 +4,7 @@ pub use line_balance
 
 // A horizontal text frame. Stock and margins are PDF points.
 // em and leading are whole points, ascent is in thousandths of an em.
-struct article_grid {width:float,height:float,em:int,leading:int,chars:int,lines:int,columns:int,gutter:int,ascent:int,trim_open:bool}
+my struct article_grid {width:float,height:float,em:int,leading:int,chars:int,lines:int,columns:int,gutter:int,ascent:int,trim_open:bool}
 pub a4(
     {em = 10, leading = 17, lines = 38, gutter = 20, ascent = 880, trim_open = true},
     chars: int,

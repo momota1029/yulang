@@ -415,7 +415,7 @@ fn lexical_parents_and_qualified_exports_are_distinct() {
     for src in [
         "mod m:\n    my x=42\nm::x",
         "mod m:\n    my x=42\nuse m::x\nx",
-        "mod m:\n    mod n:\n        pub x=42\nm::n::x",
+        "mod m:\n    my mod n:\n        pub x=42\nm::n::x",
         "mod m:\n    my f x = missing x\n42",
     ] {
         assert!(
@@ -722,7 +722,7 @@ get [7]";
     for (source, missing) in [
         (local.replace("pub first", "my first"), "first"),
         (local.replace("pub first", "pub other"), "first"),
-        (local.replace("pub mod list", "mod list"), "list"),
+        (local.replace("pub mod list", "my mod list"), "list"),
         (local.replace("pub mod data", "pub mod other"), "data"),
     ] {
         let source = format!("{source}{import}");
@@ -791,7 +791,7 @@ fn ordered_inspection_uses_export_names_in_declaration_order() {
     our n = 21
     my n = true
     pub id x = x
-    mod concealed:
+    my mod concealed:
         pub q = 1
     pub mod inner:
         pub n = 0
@@ -1797,8 +1797,8 @@ fn linked_scalar_aliases_do_not_escape_or_hide_nearer_nominal_types() {
     for src in [
         "mod owner:\n    type hidden = int\n    pub value = 42\nmy d: hidden = 42\nd",
         "mod owner:\n    type hidden = int\n    pub value = 42\nmod other:\n    pub d: hidden = 42\nother::d",
-        "mod owner:\n    type hidden = int\n    pub value = 42\nmy d: owner::hidden = 42\nd",
-        "mod owner:\n    type hidden = int\n    pub value = 42\nuse owner::hidden\n42",
+        "mod owner:\n    my type hidden = int\n    pub value = 42\nmy d: owner::hidden = 42\nd",
+        "mod owner:\n    my type hidden = int\n    pub value = 42\nuse owner::hidden\n42",
         "mod owner:\n    type first = second\n    type second = first\n    pub value = 42\nowner::value",
         "mod owner:\n    type missing = absent\n    pub value = 42\nowner::value",
         "mod owner:\n    type generic 'a = int\n    pub value = 42\nmy d:generic str = 42\nd",

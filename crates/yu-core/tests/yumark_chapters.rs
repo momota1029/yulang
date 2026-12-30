@@ -175,7 +175,7 @@ fn chapter_routes_are_equivalent_to_importing_the_public_chapter() {
             output(&book.compile(&src).unwrap(), &[]),
             "<p>a &lt; b</p>\n"
         );
-        let hidden = src.replace("pub mod section_n", "mod section_n");
+        let hidden = src.replace("pub mod section_n", "my mod section_n");
         assert_eq!(
             book.error(&hidden).cause,
             Cause::Unknown("section_n".into())

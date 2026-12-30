@@ -14,7 +14,7 @@ pub pt(x: float, y: float) = point {x, y}
 pub offset(p: point, dx: float, dy: float) = pt(p.x+dx, p.y+dy)
 pub between(a: point, b: point, t: float) = pt(a.x+(b.x-a.x)*t, a.y+(b.y-a.y)*t)
 
-act canvas:
+my act canvas:
     our put: str -> ()
     our view: () -> (float, float, float, float, float, float, str)
 

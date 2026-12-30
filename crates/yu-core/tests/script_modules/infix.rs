@@ -50,6 +50,27 @@ fn selected_operators_use_their_defining_scope_and_fixity() {
 }
 
 #[test]
+fn an_infix_without_a_keyword_can_be_imported_but_a_private_one_cannot() {
+    let dir = std::env::temp_dir().join(format!("yu-infix-default-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let _cleanup = Folder(dir.clone());
+    let file = dir.join("main.yu");
+    let lib = Prelude::standard().unwrap();
+    for (keyword, visible) in [("", true), ("our ", true), ("pub ", true), ("my ", false)] {
+        let ops = format!(r"{keyword}infix (~) 2.0.0 2.0.1 = \a -> \b -> (a,b)");
+        fs::write(dir.join("ops.yu"), ops).unwrap();
+        for import in ["(~)", "*"] {
+            let src = format!("use mod ops::{import}\n(1 ~ 2 * 3)");
+            let script = lib.compile_at(src.into(), Some(&file), false);
+            assert_eq!(script.is_ok(), visible, "{keyword}{import}");
+            if let Ok(script) = script {
+                assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), ["(1, 6)"]);
+            }
+        }
+    }
+}
+
+#[test]
 fn unhandled_operations_keep_the_calling_file_and_the_most_specific_site() {
     let dir = tempfile::tempdir().unwrap();
     let entry = dir.path().join("main.yu");

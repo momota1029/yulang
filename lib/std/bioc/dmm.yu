@@ -42,7 +42,7 @@ pub role CountMixtures 'x:
     pub x.select_dmm seed choices = select_dmm seed choices x
 impl CountMixtures 'x
 
-struct counts_table {n:int, p:int, columns:array (array int), caps:array int}
+my struct counts_table {n:int, p:int, columns:array (array int), caps:array int}
 
 my zeros(n:int):array float = [..(0..<n).map: \_ -> 0.0]
 my indices(n:int):array int = [..(0..<n).map: \_ -> 0]
@@ -183,7 +183,7 @@ pub predict_dmm model rows =
 
 // For a fixed group, cache the sum of posterior weights for each step
 // 0 ≤ i < x of the short products. Long products stay as single terms.
-struct histogram {tail:array float, counts:array int, weights:array float}
+my struct histogram {tail:array float, counts:array int, weights:array float}
 
 my histogram_for (t:counts_table) (w:array float) j =
     my cap = t.caps[j]
@@ -241,7 +241,7 @@ my contribution (h:histogram) a =
 
 // Scale the gradient and both axes of the negative Hessian by alpha.
 // The prior is Gamma(shape = 1.1, rate = 0.1) independently per cell.
-struct curvature {
+my struct curvature {
     value:float, gradient:array float, diagonal:array float, share:array float,
     common:float, fallback:array float, residual:float
 }

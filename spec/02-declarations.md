@@ -139,6 +139,22 @@ with:
     our p.norm2 = p.x * p.x + p.y * p.y    // companion へ出る
 ```
 
+- **宣言の可視性を省くと `our` になる**（確定、2026-12-30 のユーザー決定）。
+  `struct`、`enum`、`error`、`type`、`act`、`role`、`mod` と演算子の宣言に当てはまる。
+  隠すときは `my`、`band` の外へ出すときは `pub` を書く。
+
+```yuami
+// shapes.yu
+struct point { x: int, y: int }      // our struct と同じ
+my struct cache { size: int }        // shapes の中だけ
+
+// main.yu
+mod shapes;
+my p = shapes::point { x: 3, y: 4 }  // OK
+my c = shapes::cache { size: 1, }    // エラー
+```
+
+  `use` で入れた名前の可視性は §2.4、`cast` は[章6.5](06-roles.md) に従う。
 - `with:` の method や `act` の operation は、囲んでいる companion module へ出る。ここでは `our` を使う。
 - module の外へ出す top-level の helper は `pub` を使う。
 - 現状の実装は、`our` と `pub` の差を**アクセス判定だけ**ではほとんど区別していない。上の対応が意図で、実装を合わせる側に倒す。
@@ -215,6 +231,7 @@ use noisy::* without debug
 - 上の形（`use path::name`、`as`、`*`、group、`without`、演算子の `(+)` 表記）までを仕様として約束する（確定, 2026-11-04）。
 - 中置演算子を選ぶとき、英単語は `within`、記号は `(~)` と書く。同じ group の中に `use mod ops::{within, matches, (~)}` と並べられる。〔確定、2026-12-26〕出典はユーザーの設計判断。
 - `use mod math::*` は `mod math;` と `use math::*` を順に書く略記。パスの先頭を子 module として章2.3 の規則で読み、残りは通常の `use` と同じ規則で解決する。〔確定、2026-12-15〕 出典はユーザーの決定と `main:examples/realm-band-cache/README.md`。
+  可視性を書かなければ、`mod math;` の規則（章2.2）により `math` は `our` になる。開いた名前は `use` の規則により、この module の中だけで見える。
 - `local/` から読み込む場合、末尾に `v1.0.0` のように版を指定できる（§2.6）。ホスト名から始める経路は §2.7 に従う。
 - `use` で入れた名前は、その module の中だけで効く。外から `a::map` のように辿ることはできない（確定, 2026-11-04）。
   外へ出すには可視性を付ける。`our use path::name` は同じ band の内側へ、`pub use path::name` は band の外へ出す。

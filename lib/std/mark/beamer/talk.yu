@@ -143,7 +143,7 @@ my clean_items(body:rows) = {
     $out
 }
 
-struct position {top:float,left:float,span_width:float,side:str,recall:float,subtitle:float}
+my struct position {top:float,left:float,span_width:float,side:str,recall:float,subtitle:float}
 my band(zone:str,area:position) =
     if zone == "recall": (margin+pad,width-2.0*pad,area.recall)
     else if zone == "source": (margin-0.126,448.0,area.top)

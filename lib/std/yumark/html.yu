@@ -1,4 +1,4 @@
-struct html {tag:int}
+my struct html {tag:int}
 impl Format html:
     type inline = str
     type block = str

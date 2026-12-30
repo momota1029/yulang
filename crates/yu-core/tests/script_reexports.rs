@@ -248,3 +248,48 @@ fn a_forward_function_header_beats_the_prelude_in_both_loaders() {
         assert_eq!(check(&src).run(&mut vec![], 100).unwrap(), ["42", "0"]);
     }
 }
+
+#[test]
+fn a_declaration_without_a_keyword_is_visible_in_its_band() {
+    let source = |keyword: &str, tail: &str| {
+        format!(
+            "mod a:
+    {keyword}struct point {{ x:int }}
+    {keyword}enum side = left | right
+    {keyword}type meters = int
+    {keyword}act ask:
+        our get: () -> int
+    {keyword}error bad:
+        x
+    {keyword}mod inner:
+        our n = 4
+{tail}"
+        )
+    };
+    for (tail, name, expected) in [
+        ("(a::point {x:1,}).x", "point", "1"),
+        ("use a::point\n(point {x:1,}).x", "point", "1"),
+        ("my d: a::meters = 3\nd", "meters", "3"),
+        ("a::inner::n", "inner", "4"),
+        (
+            "case a::side::left:\n    a::side::left -> 2\n    _ -> 0",
+            "side",
+            "2",
+        ),
+        (
+            "catch a::ask::get():\n    a::ask::get(), k -> k 5\n    v -> v",
+            "ask",
+            "5",
+        ),
+        ("a::bad::wrap: 6", "bad", "result::ok 6"),
+    ] {
+        for keyword in ["", "our ", "pub "] {
+            assert_eq!(
+                check(&source(keyword, tail)).run(&mut vec![], 100).unwrap(),
+                [expected],
+                "{keyword}{tail}"
+            );
+        }
+        reject(&source("my ", tail), Cause::Unknown(name.into()));
+    }
+}

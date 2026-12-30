@@ -216,7 +216,7 @@ pub find_knn_distances (k:int) space =
     my rows = (0..<n).map row
     neighbor_result {index:[..rows.map: \(x,y) -> x],distance:[..rows.map: \(x,y) -> y],nsubjects:n}
 
-struct ranked_row {order:array int,rank:array int,distance:array float}
+my struct ranked_row {order:array int,rank:array int,distance:array float}
 my rank_row n read i =
     my (order,ds) = ordered_row n read i
     my $inverse:array int = [..(0..<n)]
@@ -267,7 +267,7 @@ pub neighborhood_changes_distances (k:int) id display original =
 pub neighborhood_changes k id display original =
     neighborhood_changes_distances k id (points display) (points original)
 
-struct prefix {shared:int, intrusions:int, omissions:int}
+my struct prefix {shared:int, intrusions:int, omissions:int}
 my empty = prefix {shared:0,intrusions:0,omissions:0}
 
 // Each old outsider loses one rank of penalty. Count an identical
@@ -363,10 +363,10 @@ pub struct retention_interval {
     retention:float, lower:float, expected_retention:float, upper:float
 }
 
-struct limits {inside:int,possible:int}
-struct intersections {both:int,left:int,right:int,joint:int,shared:int}
-struct sweep_state {a:limits,b:limits,hits:intersections,level:int}
-struct overlap_counts {shared:int,low:int,average:float,high:int}
+my struct limits {inside:int,possible:int}
+my struct intersections {both:int,left:int,right:int,joint:int,shared:int}
+my struct sweep_state {a:limits,b:limits,hits:intersections,level:int}
+my struct overlap_counts {shared:int,low:int,average:float,high:int}
 
 my start_limits = limits {inside:0,possible:0}
 my initial_bounds = sweep_state {a:start_limits,b:start_limits,level:0,

@@ -23,11 +23,11 @@ impl GraphWalks 'g
 my indices(n:int):array int = [..(0..<n).map: \_ -> 0]
 my zeros(n:int):array float = [..(0..<n).map: \_ -> 0.0]
 
-struct transitions {
+my struct transitions {
     graph:compressed_matrix, degree:array float, mass:float,
     stay:array float, move:array float, metric:array float
 }
-struct distribution {ids:array int, values:array float}
+my struct distribution {ids:array int, values:array float}
 my empty = distribution {ids:[],values:[]}
 
 // A real loop contributes both incident ends and its full stored
@@ -179,7 +179,7 @@ my distance (metric:array float) (x:distribution) (y:distribution) =
     my (s,e) = $total
     s+e
 
-struct candidate {a:int,b:int,weight:float,cost:float}
+my struct candidate {a:int,b:int,weight:float,cost:float}
 
 my before (x:candidate) (y:candidate) =
     x.cost < y.cost or (x.cost == y.cost and

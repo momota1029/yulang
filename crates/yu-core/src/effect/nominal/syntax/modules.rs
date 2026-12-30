@@ -1794,7 +1794,11 @@ impl Loader<'_> {
                         };
                         (head, names)
                     };
-                    let public = tokens(&head).any(|t| matches!(t.kind(), K::PubKw | K::OurKw));
+                    let public = if node.kind() == K::BindingStatement {
+                        super::binders::published(&head.green())
+                    } else {
+                        reexports::declared(&node).is_some()
+                    };
                     let projected = self.link.projected.contains(&index);
                     let scope = &mut self.link.scopes[id];
                     for binder in names {
@@ -1856,7 +1860,7 @@ impl Loader<'_> {
         let name = identifier(node)?;
         let index = self.link.items.len();
         let scope = &mut self.link.scopes[id];
-        if tokens(node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw))
+        if reexports::declared(node).is_some()
             && scope.exported.insert(name.clone(), index).is_some()
             || scope.enums.insert(name.clone(), index).is_some()
         {
@@ -1873,7 +1877,7 @@ impl Loader<'_> {
         if scope.effects.insert(name.clone(), index).is_some() {
             return Err(error(&head, Cause::Duplicate(name)));
         }
-        if tokens(node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw)) {
+        if reexports::declared(node).is_some() {
             scope.exported.insert(effects::bracketed(&name), index);
         }
         Ok(())
@@ -1886,8 +1890,9 @@ impl Loader<'_> {
         child: usize,
         node: &Node,
     ) -> Result<(), Diagnostic> {
-        let exported = tokens(node).any(|t| matches!(t.kind(), K::PubKw | K::OurKw));
-        self.link.scopes[child].external = reexports::visibility(node) == Some(true);
+        let visibility = reexports::declared(node);
+        let exported = visibility.is_some();
+        self.link.scopes[child].external = visibility == Some(true);
         self.link.scopes[child].segment = Some((name.clone(), exported));
         if self.link.scopes[id]
             .children

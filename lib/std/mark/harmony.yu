@@ -243,7 +243,7 @@ my smooth_score(part:score) =
     score {cells:part.cells,events}
 
 // Only the textual input still carries a slash-bass constraint.
-struct chord_input {line:str, part:opt score}
+my struct chord_input {line:str, part:opt score}
 role ChordSource 'a:
     type input
     our a.chord_source: input

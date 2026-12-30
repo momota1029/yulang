@@ -47,7 +47,7 @@ my near(v:float) = if v < 0.0: 0-integer_part(0.5-v) else: integer_part(0.5+v)
 my mp(v:float) = (near(1000.0*v)).show
 my color_values(c:rgb) = c.red.show+" "+c.green.show+" "+c.blue.show
 
-struct stock {width:float,height:float,w:int,h:int,left:float,right:float,measure:float,size:int,foot:int,align:str}
+my struct stock {width:float,height:float,w:int,h:int,left:float,right:float,measure:float,size:int,foot:int,align:str}
 my screen_size(width:float,height:float,left:float,right:float,size:int,foot:int,align:str) =
     my w = width*mm_unit
     my h = height*mm_unit
@@ -55,37 +55,37 @@ my screen_size(width:float,height:float,left:float,right:float,size:int,foot:int
     my b = if right < 0.0: a else: right*mm_unit
     stock {width:w,height:h,w:integer_part w,h:integer_part h,left:a,right:b,measure:w-a-b,size:size,foot:foot,align:align}
 
-struct slide_fonts {family:str,japanese:str,math:str,text:rgb,background:rgb,marker:rgb,number:rgb,paragraph:float}
+my struct slide_fonts {family:str,japanese:str,math:str,text:rgb,background:rgb,marker:rgb,number:rgb,paragraph:float}
 pub slide_font({family = "ja",japanese = "",math = "",text=ink(0,0,0),background=ink(255,255,255),marker=ink(0,0,127),number=ink(0,0,127),paragraph=0.0}) =
     slide_fonts {family:family,japanese:japanese,math:math,text:text,background:background,marker:marker,number:number,paragraph:paragraph}
 
 // An inset title and its rule share a left edge. Dimensions are PDF
 // points, as for the surrounding title skips. Zero width uses the line.
-struct heading_rule {width:float,weight:float,before:float,color:rgb}
+my struct heading_rule {width:float,weight:float,before:float,color:rgb}
 pub title_rule({width=0.0,weight=pt_unit,before=0.0,color=ink(22,54,82)}) =
     heading_rule {width:width,weight:weight,before:before,color:color}
-struct headings {size:float,lead:float,above:float,below:float,color:rgb,centered:bool,section:float,section_bold:bool,section_link:bool,gap:float,muted:rgb,boxed:bool,subtitle:float,subtitle_gap:float,subtitle_lead:float,subtitle_ink:rgb,inset:float,underline:heading_rule,bold:bool,continuation:str}
+my struct headings {size:float,lead:float,above:float,below:float,color:rgb,centered:bool,section:float,section_bold:bool,section_link:bool,gap:float,muted:rgb,boxed:bool,subtitle:float,subtitle_gap:float,subtitle_lead:float,subtitle_ink:rgb,inset:float,underline:heading_rule,bold:bool,continuation:str}
 pub title_style({size=14.4,lead=18.0,above=0.0,below=0.0,color=ink(22,54,82),centered=false,section=0.0,section_bold=false,section_link=false,gap=0.0,muted=ink(89,100,130),boxed=false,subtitle=0.0,subtitle_gap=0.0,subtitle_lead=12.0,subtitle_ink=ink(0,0,0),inset=0.0,underline=title_rule(weight=0.0),bold=false,continuation = "roman"}) =
     headings {size:size,lead:lead,above:above,below:below,color:color,centered:centered,section:section,section_bold:section_bold,section_link:section_link,gap:gap,muted:muted,boxed:boxed,subtitle:subtitle,subtitle_gap:subtitle_gap,subtitle_lead:subtitle_lead,subtitle_ink:subtitle_ink,inset:inset,underline:underline,bold:bold,continuation:continuation}
 
 pub struct frame_state {n:int,total:int,main:int,section:str,tag:str,parts:list str,phase:int,portion:float,appendix:bool,plain:bool,align:str,running:list span}
-struct running_head {space:float,margin:float,width:float,baseline:float,active:rgb,muted:rgb,progress:float,track:rgb,rule:float,stroke:rgb,stripe:float}
+my struct running_head {space:float,margin:float,width:float,baseline:float,active:rgb,muted:rgb,progress:float,track:rgb,rule:float,stroke:rgb,stripe:float}
 pub navigation({space=0.0,margin=0.0,width=0.0,baseline=0.0,active=ink(0,97,90),muted=ink(130,146,162),progress=0.0,track=ink(221,221,221),rule=0.0,stroke=ink(0,0,0),stripe=0.0}) =
     running_head {space:space,margin:margin,width:width,baseline:baseline,active:active,muted:muted,progress:progress,track:track,rule:rule,stroke:stroke,stripe:stripe}
-struct footer_divider {weight:float,width:float,gap:float,color:rgb}
+my struct footer_divider {weight:float,width:float,gap:float,color:rgb}
 pub foot_rule({weight=pt_unit,width=0.0,gap=0.0,color=ink(0,0,0)}) =
     footer_divider {weight:weight,width:width,gap:gap,color:color}
-struct running_foot {mode:str,text:str,bottom:float,right:float,color:rgb,accent:rgb,height:float,divider:footer_divider}
+my struct running_foot {mode:str,text:str,bottom:float,right:float,color:rgb,accent:rgb,height:float,divider:footer_divider}
 pub footline({mode = "none",bottom=0.0,right=0.0,color=ink(82,101,116),accent=ink(0,97,90),height=0.0,divider=foot_rule(weight=0.0)},text:str) =
     running_foot {mode:mode,text:text,bottom:bottom,right:right,color:color,accent:accent,height:height,divider:divider}
 pub frame_numbers({restart=false}) = footline(mode=if restart: "appendix" else: "frame",color=ink(0,0,0),"")
 // A pair of section labels, with the current portion measured inside
 // its own section. A pause never moves the progress indicator.
-struct phase_style {first:str,second:str,size:float,above:float,below:float,stripe:float,bar:float,active:rgb,muted:rgb,track:rgb,indent:float,foot:float,depth:float}
+my struct phase_style {first:str,second:str,size:float,above:float,below:float,stripe:float,bar:float,active:rgb,muted:rgb,track:rgb,indent:float,foot:float,depth:float}
 pub phases({size=7.0,above=0.0,below=0.0,stripe=0.0,bar=1.0,active=ink(0,97,90),muted=ink(134,151,171),track=ink(221,221,221),indent=0.0,foot=0.0,depth=0.0},first:str,second:str) =
     phase_style {first:first,second:second,size:size,above:above,below:below,stripe:stripe,bar:bar,active:active,muted:muted,track:track,indent:indent,foot:foot,depth:depth}
-struct outer {boadilla:bool,seagull:bool,dot:bool,jot:int}
-struct design {basic:bool,steps:phase_style,head:running_head,foot:running_foot,page:stock,fonts:slide_fonts,heading:headings,theme:outer}
+my struct outer {boadilla:bool,seagull:bool,dot:bool,jot:int}
+my struct design {basic:bool,steps:phase_style,head:running_head,foot:running_foot,page:stock,fonts:slide_fonts,heading:headings,theme:outer}
 my classic_color(t:design) =
     if not (t.heading.continuation == ""): t.heading.color
     else if t.theme.seagull: ink(0,0,0)
@@ -138,7 +138,7 @@ pub rect_at(x:float,y:float,width:float,height:float,c:rgb) =
     canvas_item "slide-rect" (region(x,y,width,height)+" "+color_values(c))
 
 // Margins are fractions of the original image. Never rewrite image bytes.
-struct margins {left:float,top:float,right:float,bottom:float}
+my struct margins {left:float,top:float,right:float,bottom:float}
 pub crop(left:float,top:float,right:float,bottom:float) =
     margins {left:left,top:top,right:right,bottom:bottom}
 my crop_values(trim:margins) =

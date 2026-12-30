@@ -442,7 +442,8 @@ cast(x: int): user_id = user_id { raw: x }
 - 他の module の `cast` は、`*` で開いたときだけ有効になる（確定、2026-12-25、ユーザーの設計判断）。
   `use mod ids::*` と、`mod ids;` のあとの `use ids::*` がこれに当たる。名前を選ぶ `use mod ids::{user_id}` や、
   `mod ids;` だけでは有効にならない。`cast` には名前がないので、名前で選んで入れることはできない。
-  `struct` などと同じく、外へ出るのは `our` か `pub` を付けた `cast` だけで、何も付けない `cast` は書いた module の外から開けない。
+  外へ出るのは `our` か `pub` を付けた `cast` だけで、何も付けない `cast` は書いた module の外から開けない。
+  （要確認: 2026-12-30 に、`struct` などの宣言は可視性を省くと `our` になると決まった（[章2.2](02-declarations.md)）。`cast` もそろえるかは決まっていない。）
 
 ```yuami
 // ids.yu

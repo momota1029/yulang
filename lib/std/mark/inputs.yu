@@ -5,8 +5,8 @@ use std::mark::drawing::*
 use std::data::json::value as tree
 use tree::*
 
-struct control {key:str, low:int, high:int, initial:int, path:str, description:str}
-act selection:
+my struct control {key:str, low:int, high:int, initial:int, path:str, description:str}
+my act selection:
     our read: (str,int,int,int,str,str) -> int
 
 pub slider(key:str, label:str, low:int, high:int, initial:int) =

@@ -283,7 +283,7 @@ fn a_module_exports_an_effect_that_it_imports() {
         "4\n",
     );
     assert_eq!(
-        refused(&main("o::p::ask"), &[("o", "mod p;"), ("o/p", ASK)]),
+        refused(&main("o::p::ask"), &[("o", "my mod p;"), ("o/p", ASK)]),
         Cause::Unknown("p".into())
     );
 }
@@ -308,16 +308,13 @@ fn an_effect_shares_its_name_with_a_value_and_a_module() {
 fn a_private_effect_is_handled_only_by_its_module() {
     let child = format!(
         "{}our f() = ask::get() + 1\nour run(x: [_] _) = catch x:\n    ask::get(), k -> run: k 5\n",
-        &ASK[4..]
+        ASK.replacen("our ", "my ", 1)
     );
     both(&child, "say: o::run: o::f()\n", "6\n");
+    let bad = BAD.replacen("our ", "my ", 1);
     for (main, file, name) in [
         (answer("o::ask", "o::f()"), child.as_str(), "ask"),
-        (
-            "my g(x: o::bad): int = 4\nsay 1".to_string(),
-            &BAD[4..],
-            "bad",
-        ),
+        ("my g(x: o::bad): int = 4\nsay 1".to_string(), &bad, "bad"),
     ] {
         assert_eq!(
             refused(&format!("mod o;\n{main}"), &[("o", file)]),

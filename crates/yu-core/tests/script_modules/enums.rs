@@ -177,7 +177,7 @@ fn an_inner_declaration_hides_an_enum_of_the_same_name() {
 
 #[test]
 fn a_private_enum_is_not_visible_from_outside_but_its_values_are() {
-    let child = "enum e:\n    z\nour v = e::z\nour g(x: e): int = 4";
+    let child = "my enum e:\n    z\nour v = e::z\nour g(x: e): int = 4";
     let files: Files = &[("a", child)];
     prints("mod a;\nsay: a::g a::v", files, "4\n");
     for main in [
