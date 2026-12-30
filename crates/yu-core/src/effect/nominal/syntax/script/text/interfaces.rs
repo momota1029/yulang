@@ -5,11 +5,12 @@ use super::*;
 use std::sync::OnceLock;
 
 type Group = &'static [(&'static str, &'static str)];
+const INTS: &str = "std::int";
 const GROUPS: &[Group] = &[
     &[(LIST, "list")],
     &[(RESULT, "result")],
     &[("std::data::opt", "opt")],
-    &[("std::int", "int")],
+    &[(INTS, "int")],
     &[(FLOATS, "float")],
     &[("std::data::range", "range")],
     &[(STRINGS, "str")],
@@ -95,9 +96,12 @@ impl<'a> Lookup<'a> {
         if self.failure.get().is_some() {
             return None;
         }
-        if GROUPS[index] == [(FLOATS, "float")]
-            && let Some(exports) = float_interface()
-        {
+        let built = match GROUPS[index] {
+            [(FLOATS, "float")] => float_interface(),
+            [(INTS, "int")] => integer_interface(self.lib),
+            _ => None,
+        };
+        if let Some(exports) = built {
             return Some(slot.get_or_init(|| exports));
         }
         match prepare(self.lib, GROUPS[index]) {
@@ -127,6 +131,18 @@ fn float_interface() -> Option<Exports> {
         Interface {
             functions: HashMap::new(),
             methods,
+            columns: Box::default(),
+        },
+    )]))
+}
+
+fn integer_interface(lib: &Prelude) -> Option<Exports> {
+    let functions = rows::integers::checked(lib)?;
+    Some(HashMap::from([(
+        INTS,
+        Interface {
+            functions,
+            methods: HashMap::new(),
             columns: Box::default(),
         },
     )]))
@@ -175,9 +191,13 @@ mod tests {
         assert!(built.columns.is_empty() && checked.columns.is_empty());
         for (name, scheme) in built.methods {
             let original = checked.methods.remove(&name).unwrap().unwrap();
-            rows::floats::compare(&name, scheme.unwrap(), original);
+            Scheme::compare_scalar(&name, scheme.unwrap(), original);
         }
         assert!(checked.methods.is_empty());
+    }
+
+    mod scalar {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/build/scalar.rs"));
     }
 
     mod checker {
@@ -230,6 +250,95 @@ mod tests {
                 .err()
                 .unwrap();
             (types, out, issue.cause, issue.range)
+        };
+        let built = Prelude::load_standard().unwrap();
+        assert_eq!(observe(&built), observe(&regular));
+        assert!(built.interfaces().0[i].get().is_some());
+    }
+
+    mod integer_checker {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/build/integers.rs"));
+    }
+
+    #[test]
+    fn built_integer_interfaces_match_the_independent_source_check() {
+        let lib = Prelude::load_standard().unwrap();
+        let built = integer_interface(&lib).unwrap().remove(INTS).unwrap();
+        let mut checked = prepare(&lib, &[(INTS, "int")])
+            .unwrap()
+            .remove(INTS)
+            .unwrap();
+        assert!(built.methods.is_empty() && checked.methods.is_empty());
+        assert!(built.columns.is_empty() && checked.columns.is_empty());
+        for (name, scheme) in built.functions {
+            let original = checked.functions.remove(&name).unwrap();
+            Scheme::compare_scalar(&name, scheme, original);
+        }
+        assert!(checked.functions.is_empty());
+    }
+
+    #[test]
+    fn integer_checker_requires_all_primitive_arguments_and_operators() {
+        use yu_syntax::{parse_file, scan_header};
+        let lib = Prelude::load_standard().unwrap();
+        let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/std/int.yu"));
+        let check = |s: &str| {
+            let text: Arc<str> = s.into();
+            let parsed = parse_file(
+                text.clone(),
+                Arc::new(scan_header(text)),
+                lib.syntax.clone(),
+            );
+            integer_checker::compile(&Node::new_root(parsed.green().clone()))
+        };
+        assert!(check(source).is_some());
+        for (before, after) in [
+            ("int_div x y", "int_mod x y"),
+            ("int_mod x y", "int_mod y x"),
+            ("x: int", "x: float"),
+            ("y: int", "x: int"),
+            ("x * y", "x * x"),
+            ("x + y", "x / y"),
+            ("not (x < y)", "not (x > y)"),
+            ("pub lt", "pub gt"),
+            ("pub mul", "my mul"),
+        ] {
+            assert!(check(&source.replace(before, after)).is_none(), "{after}");
+        }
+    }
+
+    #[test]
+    fn integer_group_requires_the_resolved_prelude_operators() {
+        let mut lib = Prelude::load_standard().unwrap();
+        Arc::make_mut(&mut lib.infix).remove("+");
+        assert!(integer_interface(&lib).is_none());
+        let mut lib = Prelude::load_standard().unwrap();
+        Arc::make_mut(&mut lib.not).remove("not");
+        assert!(integer_interface(&lib).is_none());
+    }
+
+    #[test]
+    fn the_built_integer_group_preserves_results_and_bad_argument_spans() {
+        let regular = Prelude::load_standard().unwrap();
+        let i = GROUPS.iter().position(|g| *g == [(INTS, "int")]).unwrap();
+        let original = prepare(&regular, GROUPS[i]).unwrap();
+        assert!(regular.interfaces().0[i].set(original).is_ok());
+        let observe = |lib: &Prelude| {
+            let (script, types) = lib.inspect_script(
+                "our plus n = std::int::add n 3\nsay: (plus 4, std::int::ge 8 7, std::int::div 7 3)".into()
+            ).unwrap();
+            let mut out = Vec::new();
+            script.run(&mut out, 128).unwrap();
+            let issues = [
+                "our unused x = std::int::mul x 0.5",
+                "say: std::int::mod false 3",
+                "say: std::int::le 5 false",
+            ]
+            .map(|source| {
+                let issue = lib.inspect_script(source.into()).err().unwrap();
+                (issue.cause, issue.range)
+            });
+            (types, out, issues)
         };
         let built = Prelude::load_standard().unwrap();
         assert_eq!(observe(&built), observe(&regular));

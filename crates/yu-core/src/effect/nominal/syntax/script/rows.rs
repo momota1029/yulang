@@ -21,6 +21,7 @@ mod context;
 mod defaults;
 pub(super) mod floats;
 mod frontier;
+pub(super) mod integers;
 use defaults::{Choice, Layout, Template};
 mod display;
 use computation::{ChainBuilder, GraphPlan, Plan, Transfer};

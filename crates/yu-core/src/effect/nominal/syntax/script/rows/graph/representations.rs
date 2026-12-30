@@ -4,7 +4,6 @@
 use super::*;
 
 mod arguments;
-mod floats;
 mod groups;
 pub(super) use groups::RoleSlots;
 #[cfg(test)]
@@ -12,6 +11,7 @@ mod observations;
 mod packed;
 #[cfg(not(target_family = "wasm"))]
 pub(in super::super) mod portable;
+mod scalars;
 mod transport;
 use packed::Flags;
 pub(in super::super::super) use transport::Arguments;

@@ -5,8 +5,12 @@ mod floats;
 mod image;
 #[path = "build/index.rs"]
 mod index;
+#[path = "build/integers.rs"]
+mod integers;
 #[path = "build/mark.rs"]
 mod mark;
+#[path = "build/scalar.rs"]
+mod scalar;
 
 fn main() {
     const PRELUDE: &str = "../../lib/std/prelude.yu";
@@ -17,6 +21,8 @@ fn main() {
         "build.rs",
         "build/index.rs",
         "build/floats.rs",
+        "build/integers.rs",
+        "build/scalar.rs",
         "src/recursive/branch/vm/primitive/float/signature.rs",
         "build/mark.rs",
         "build/mark_sources.rs",
