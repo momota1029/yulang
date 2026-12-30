@@ -3,12 +3,17 @@
 //! from list (list a). See NestedColumns.optional_read and optional_fold.
 use super::*;
 
-pub(super) fn shape(d: &Driver<'_>, value: &Data, site: &Node, call: bool) -> Option<RowShape> {
+pub(super) fn shape(
+    d: &Driver<'_>,
+    value: &Data,
+    site: &Node,
+    usage: LayoutUse,
+) -> Option<RowShape> {
     let [just, nil] = d.lib.option_tags()?;
     if let Data::Symbol(Tag::Enum(k), payload) = value {
         let child = match payload {
             None if *k == nil => RowShape::Leaf,
-            Some(v) if *k == just => super::layout_of(d, v, site, call)?,
+            Some(v) if *k == just => super::layout_of(d, v, site, usage)?,
             _ => return None,
         };
         return Some(RowShape::Opt(Rc::new(child)));
@@ -25,7 +30,7 @@ pub(super) fn shape(d: &Driver<'_>, value: &Data, site: &Node, call: bool) -> Op
         match arm {
             Data::Symbol(Tag::Enum(k), None) if k == nil => (),
             Data::Symbol(Tag::Enum(k), Some(v)) if k == just => {
-                child = empty::combine(&child, &super::layout_of(d, &v, site, call)?)?;
+                child = empty::combine(&child, &super::layout_of(d, &v, site, usage)?)?;
             }
             _ => return None,
         }

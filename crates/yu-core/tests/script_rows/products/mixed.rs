@@ -153,3 +153,45 @@ say: catch (make 1).y:
         assert_eq!(&forbidden[issue.range], "[]");
     }
 }
+
+#[test]
+fn map_stores_nested_owners_for_later_projections_and_folds() {
+    let declarations = "struct Child 'a 'b {x:'a,y:'b}
+type Item 't = Child 't float
+struct State 'a {child:Item 'a,value:'a}
+our wrap v = State {child:Child {x:v,y:10},value:v}";
+    let src = format!(
+        r#"{declarations}
+my xs = ["aa","bb"].map wrap
+say: xs.map (\s -> s.child.x)
+say: xs.fold 0.0 (\total s -> total+s.child.y)"#
+    );
+    check(&src, &[("wrap", "'a -> State 'a")]);
+    output(&src, "[aa, bb]\n20.0\n");
+    let wrapped = format!(
+        r#"{declarations}
+my options = ["aa","bb"].map (\s -> just (wrap s))
+say: case options[1]:
+    just s -> s.child.x
+    nil -> "missing""#
+    );
+    output(&wrapped, "bb\n");
+}
+
+#[test]
+fn stored_children_follow_declaration_order_and_keep_old_array_snapshots() {
+    let src = r#"struct Point {u:int,v:int}
+struct Outer 't {label:'t,p:Point}
+my points = [1,2,3].map: \k -> Outer {p:Point {v:k+4,u:k},label:k+8}
+say: points.map (\q -> (q.label,q.p.u,q.p.v))"#;
+    output(src, "[(9, 1, 5), (10, 2, 6), (11, 3, 7)]\n");
+
+    let src = r#"struct Child 'a 'b {x:'a,y:'b}
+struct State 'a {child:Child 'a int,value:'a}
+my wrap v = State {child:Child {x:v,y:10},value:v}
+my $xs = [1,2,3].map wrap
+my start = $xs
+&xs[1] = wrap 17
+say: (start[1].child.x,($xs)[1].child.x,($xs)[0].child.y)"#;
+    output(src, "(2, 17, 10)\n");
+}
