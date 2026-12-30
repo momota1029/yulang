@@ -21,7 +21,7 @@ enum Subject {
     Fields(smallvec::SmallVec<[Src; 4]>),
 }
 
-fn tuple_pattern(pattern: &Node) -> Option<Node> {
+pub(super) fn tuple_pattern(pattern: &Node) -> Option<Node> {
     let mut parts = pattern.children();
     let head = parts.next()?;
     (pattern.kind() == K::Pattern

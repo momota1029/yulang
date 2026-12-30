@@ -605,33 +605,64 @@ impl Graph {
 // incoming edges can be cut at a join, and outgoing edges can impose an
 // unrelated shape. Keep any pass that can rewrite the input on the
 // ordinary path. MAX means unconnected. Excluded ports point to themselves.
-pub(in super::super) struct FieldInputs(Vec<Id>);
+pub(in super::super) struct FieldInputs {
+    sources: Vec<Id>,
+    edges: usize,
+    defaults: usize,
+}
 
-impl Graph {
-    pub(in super::super) fn field_inputs(&self) -> Option<FieldInputs> {
-        if self.variants.is_empty()
-            || self.pending.is_empty()
-            || !self.pending_calls.is_empty()
-            || !self.indexed_writes.is_empty()
-            || self.casts.is_some()
-            || self.families.is_some()
-            || self.has_top
-            || self.has_dense_operations()
-            || !self.shared.values.is_empty()
-            || !self.spreads.is_empty()
-            || !self.product_bounds.is_empty()
+impl FieldInputs {
+    // Each selected field appends equations. Only the original ports
+    // can be receivers of the pending reads. Index each new edge once.
+    pub(in super::super) fn extend(&mut self, g: &Graph) -> Option<()> {
+        if !g.stable_field_inputs()
+            || self.edges > g.pending.len()
+            || self.defaults != g.defaults.len()
         {
             return None;
         }
-        let mut slots = vec![Id::MAX; self.ports.len()];
-        for &(s, t) in &self.pending {
-            slots[s] = s;
-            slots[t] = if slots[t] == Id::MAX || slots[t] == s {
-                s
-            } else {
-                t
-            };
+        self.index(g);
+        Some(())
+    }
+
+    fn index(&mut self, g: &Graph) {
+        for &(s, t) in g.pending.range(self.edges..) {
+            if let Some(input) = self.sources.get_mut(s) {
+                *input = s;
+            }
+            if let Some(input) = self.sources.get_mut(t) {
+                *input = if *input == Id::MAX || *input == s {
+                    s
+                } else {
+                    t
+                };
+            }
         }
+        self.edges = g.pending.len();
+    }
+
+    pub(in super::super) fn vacant(&self, t: Id) -> bool {
+        self.sources[t] == Id::MAX
+    }
+}
+
+impl Graph {
+    fn stable_field_inputs(&self) -> bool {
+        self.pending_calls.is_empty()
+            && self.indexed_writes.is_empty()
+            && self.casts.is_none()
+            && self.families.is_none()
+            && !self.has_top
+            && self.shared.values.is_empty()
+            && self.spreads.is_empty()
+            && self.product_bounds.is_empty()
+    }
+
+    pub(in super::super) fn field_inputs(&self) -> Option<FieldInputs> {
+        if self.variants.is_empty() || !self.stable_field_inputs() || self.has_dense_operations() {
+            return None;
+        }
+        let mut slots = vec![Id::MAX; self.ports.len()];
         for d in &self.defaults {
             slots[d.to] = d.to;
             if d.thunk
@@ -640,14 +671,20 @@ impl Graph {
                 slots[a.output] = a.output;
             }
         }
-        Some(FieldInputs(slots))
+        let mut inputs = FieldInputs {
+            sources: slots,
+            edges: 0,
+            defaults: self.defaults.len(),
+        };
+        inputs.index(self);
+        Some(inputs)
     }
 
     pub(in super::super) fn field_producer(&self, inputs: &FieldInputs, t: Id) -> Option<Id> {
         if self.declared_owner(t).is_some() {
             return Some(t);
         }
-        let s = inputs.0[t];
+        let s = inputs.sources[t];
         (s != Id::MAX
             && s != t
             && self.free_leaf(t)

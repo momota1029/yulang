@@ -166,10 +166,44 @@ h1 {
 }
 
 #example-title {
+  margin-inline-end: auto;
   font-size: 14px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.is-edited::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  vertical-align: 0.1em;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.pane-head button {
+  flex: none;
+}
+
+#restore-example,
+#select-edit {
+  padding: 6px 8px;
+  border: 1px solid var(--control-border);
+  border-radius: 4px;
+  color: var(--link-text);
+  background: var(--surface-bg);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+#restore-example:hover,
+#select-edit:hover {
+  border-color: var(--accent);
+  background: var(--hover-surface-bg);
 }
 
 .preferences {
@@ -370,7 +404,31 @@ html[data-lang="en"] .lang-ja {
   font-size: 12px;
 }
 
+.editor-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+#first-edit:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  font-size: 13px;
+  color: var(--link-text);
+  background: var(--hover-surface-bg);
+  border-bottom: 1px solid var(--border);
+}
+
+#select-edit {
+  flex: none;
+}
+
 .editor-surface {
+  flex: 1;
   position: relative;
   min-height: 0;
   overflow: auto;
@@ -507,9 +565,13 @@ html[data-lang="en"] .lang-ja {
   font-weight: 720;
 }
 
-.diagnostic-source-frame {
+.output-pane .diagnostic-source-frame {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
+  width: 100%;
+  text-align: start;
+  cursor: pointer;
+  padding: 0;
   margin-top: 9px;
   border: 1px solid var(--soft-border);
   border-radius: 4px;
@@ -517,6 +579,7 @@ html[data-lang="en"] .lang-ja {
   background: var(--code-bg);
   font-family: var(--editor-font);
   font-size: 13px;
+  font-weight: 400;
   line-height: 19px;
   /* Leaves room for the wavy underline on the last row, which would otherwise
      be clipped in frames that have no truncation row. */
@@ -524,6 +587,11 @@ html[data-lang="en"] .lang-ja {
   overflow-x: auto;
   tab-size: 2;
   white-space: pre;
+}
+
+.diagnostic-source-frame:is(:hover, :focus-visible) {
+  border-color: var(--accent);
+  background: var(--hover-surface-bg);
 }
 
 .diagnostic-source-row {
@@ -550,6 +618,12 @@ html[data-lang="en"] .lang-ja {
   background: transparent;
   font: inherit;
   white-space: pre;
+}
+
+.diagnostic-source-text .missing {
+  display: inline-block;
+  height: 1em;
+  vertical-align: text-bottom;
 }
 
 .diagnostic-source-truncation-row .diagnostic-source-gutter {
@@ -748,7 +822,7 @@ code {
     display: none;
   }
   .editor-pane {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 155px minmax(210px, 1fr) auto;
     height: max(590px, 88dvh);
   }
@@ -825,10 +899,12 @@ code {
 #suggestions button { padding: 5px 10px; }
 #suggestions button:hover, #suggestions button.active { background: var(--selection-bg); }
 .tok.issue { text-decoration: underline wavy var(--error-text); text-decoration-skip-ink: none; }
-#editor-highlight-content .missing {
+#editor-highlight-content .missing,
+.diagnostic-source-text .missing {
   position: relative;
 }
-#editor-highlight-content .missing::after {
+#editor-highlight-content .missing::after,
+.diagnostic-source-text .missing::after {
   content: "";
   position: absolute;
   bottom: 0;

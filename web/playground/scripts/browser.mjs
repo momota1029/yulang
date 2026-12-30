@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { preview } from "vite";
 import { checkRepl } from "./repl.mjs";
+import { checkDrafts } from "./drafts.mjs";
 
 const server = await preview({preview: {host: "127.0.0.1", port: 0}});
 let browser;
@@ -38,7 +39,34 @@ try {
     assert.equal(timings.cached, true);
     assert.equal(timings.replayed, true);
     assert.equal(await result.textContent(), firstTour);
+    await checkDrafts(page, ready);
     const examples = page.locator(".example-button");
+    // The editor uses the same small edits as the native examples. In the
+    // tour there are three upper bounds of 15, only the third should change.
+    for (const [name, before, after, initial, changed] of [
+        ["Tour", "15", "10", tour, tour.replace("(5, 12, 13), ", "").replace(", (9, 12, 15)", "")],
+        ["Two Dice", "7", "12", "[(1, 6), (2, 5), (3, 4), (4, 3), (5, 2), (6, 1)]", "[(6, 6)]"],
+        ["Calls with a Colon", "2", "4", "7\n10", "11\n14"],
+    ]) {
+        await page.getByRole("button", {name, exact: true}).click();
+        await ready();
+        assert.equal(await result.textContent(), initial);
+        const original = await source.inputValue();
+        await page.getByRole("button", {name: "Select " + before, exact: true}).click();
+        assert.equal(await source.evaluate(e => e.value.slice(e.selectionStart, e.selectionEnd)), before);
+        await page.keyboard.insertText(after);
+        assert.ok(await page.locator("#first-edit").isHidden());
+        if (name === "Tour") {
+            assert.equal(await source.inputValue(), original.replace("b..15", "b..10"));
+        }
+        await source.press("Control+Enter");
+        await ready();
+        assert.equal(await result.textContent(), changed);
+        await source.fill(original);
+    }
+    await page.getByRole("button", {name: "String Match", exact: true}).click();
+    await ready();
+    assert.ok(await page.locator("#first-edit").isHidden());
     const rejected = new Map([
         ["Type Mismatch", "InconsistentTypes"],
         ["Parameter Provenance", "InconsistentTypes"],
@@ -102,6 +130,29 @@ try {
     await ready();
     assert.equal(await page.locator(".diagnostic-source-range").textContent(), "bad_name");
     assert.equal(await result.locator(".diagnostic-related").count(), 0);
+    const unfinished = '// 和文 🦋\nsay ("猫" + "犬"';
+    await source.fill(unfinished);
+    await source.press("Control+Enter");
+    await ready();
+    assert.ok((await result.textContent()).includes("expected `)`"));
+    assert.equal(await result.locator(".missing").count(), 1);
+    const location = result.getByRole("button", {name: "エディタの 2 行 15 列に移動"});
+    await location.press("Enter");
+    assert.ok(await source.evaluate(e => e === document.activeElement));
+    assert.deepEqual(await source.evaluate(e => [e.selectionStart, e.selectionEnd]),
+        [unfinished.length, unfinished.length]);
+    await page.keyboard.insertText(")");
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.textContent(), "猫犬");
+    assert.equal(await result.locator(".diagnostic-source-frame").count(), 0);
+    await source.fill("say [1, 2\n");
+    await source.press("Control+Enter");
+    await ready();
+    assert.ok((await result.textContent()).includes("expected `]`"));
+    assert.deepEqual(await result.locator(".diagnostic-source-text").allTextContents(), ["say [1, 2", ""]);
+    await result.locator(".diagnostic-source-frame").click();
+    assert.equal(await source.evaluate(e => e.selectionStart), "say [1, 2\n".length);
     await source.fill("// 日本語 🦋\nmy x: int = true");
     await source.press("Control+Enter");
     await ready();
@@ -111,6 +162,8 @@ try {
     assert.deepEqual(await result.locator(".diagnostic-related .diagnostic-source-gutter").allTextContents(), ["2", "2"]);
     await page.locator('[data-language-choice="en"]').click();
     assert.deepEqual(await origins.allTextContents(), ["Expected int", "Actual bool"]);
+    await result.locator(".diagnostic-related-range").last().click();
+    assert.equal(await source.evaluate(e => e.value.slice(e.selectionStart, e.selectionEnd)), "true");
     // The ordinary checker rejects a missing member before a dormant
     // function is invoked. The source range is the established family site.
     const operation = "act ask:\n    our get: () -> int\nour f()=ask::get()\nsay 1";
@@ -371,6 +424,8 @@ go(3, \() -> 7)`);
     assert.equal(await editor.locator(".issue").count(),0);
     assert.equal(await page.locator("#inspection.problem").count(),0);
     assert.doesNotMatch(await result.textContent(), /42|3$/);
+    // The REPL test switches to the first example to reset the session.
+    await page.locator("#example-search").fill("");
     await checkRepl(page, ready);
     assert.deepEqual(errors, []);
     console.log(count, "examples, language, search, diagnostics, cancellation, rerun, semantic tokens, jump, completion and REPL passed");

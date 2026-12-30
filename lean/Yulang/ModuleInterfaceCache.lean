@@ -401,6 +401,46 @@ theorem collect_exact {Saved : Type} (check : Input → Result)
       | none => simp [collect, h, hr]
       | some r => simp [collect, h, hr, faithful input s r h hr]
 
+/-- Rechecking an edited entry against an independent module projection.
+    The snapshot may itself be the result of a previous edit. Separability
+    includes pending constraints, observations and the order of diagnostics. -/
+theorem edit {Programs : Type} (check : Input → Result)
+    (library : Input → Programs) (project : Result → Programs)
+    (resume : Programs → Input → Result) (accept : Input → Input → Bool)
+    (isolated : ∀ a b, accept a b → project (check a) = library b)
+    (splitCheck : ∀ b, resume (library b) b = check b)
+    (finish : Result → Tail → Option Answer) (cache : Option (Entry Input Result))
+    (valid : Valid check cache) (input : Input) (tail : Tail) :
+    let output := match cache with
+      | some old => if accept old.input input then resume (project old.output) input
+                    else check input
+      | none => check input
+    let answer := finish output tail
+    let next := match answer with
+      | some _ => some (Entry.mk input output)
+      | none => cache
+    answer = finish (check input) tail ∧ Valid check next ∧ (answer = none → next = cache) := by
+  have same : (match cache with
+      | some old => if accept old.input input then resume (project old.output) input
+                    else check input
+      | none => check input) = check input := by
+    cases cache with
+    | none => rfl
+    | some old =>
+      simp only
+      split
+      · rw [valid old rfl, isolated old.input input ‹_›, splitCheck]
+      · rfl
+  dsimp only
+  rw [same]
+  cases finish (check input) tail with
+  | none => exact ⟨rfl, valid, fun _ => rfl⟩
+  | some answer =>
+    refine ⟨rfl, ?_, by simp⟩
+    intro entry h
+    cases h
+    rfl
+
 end CheckedPrefix
 
 /-!

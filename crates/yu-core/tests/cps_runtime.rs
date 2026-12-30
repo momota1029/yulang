@@ -1275,6 +1275,9 @@ mod bounds;
 #[path = "cps_runtime/local_loops.rs"]
 mod local_loops;
 
+#[path = "cps_runtime/ordinary_predicates.rs"]
+mod ordinary_predicates;
+
 #[path = "cps_runtime/range_updates.rs"]
 mod range_updates;
 
@@ -1289,3 +1292,6 @@ mod references;
 
 #[path = "cps_runtime/fields.rs"]
 mod fields;
+
+#[path = "cps_runtime/literal_rows.rs"]
+mod literal_rows;

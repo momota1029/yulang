@@ -4,6 +4,37 @@
 use super::*;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
+    // The cursor survives Leave. Redo re-enters the handler with the
+    // same fields, while Next advances it just as for a boxed sequence.
+    pub(super) fn step_fields(
+        &mut self,
+        position: u32,
+        fields: Args,
+        width: u32,
+        end: usize,
+    ) -> Run<()> {
+        let pos = self.base + position as usize;
+        let V::Small(i) = self.regs[pos] else {
+            return Err(Invalid);
+        };
+        let i = usize::try_from(i).map_err(|_| Invalid)?;
+        let width = width as usize;
+        let values = fields.slice(self.p);
+        if i >= values.len().checked_div(width).ok_or(Invalid)? {
+            self.pc = end;
+            return Ok(());
+        }
+        // Only literal operands, independent of all registers.
+        self.regs.truncate(pos + 1);
+        for &src in &values[i * width..(i + 1) * width] {
+            self.regs.push(self.read(src)?);
+        }
+        if TRACE {
+            self.report.tuple_windows += 1;
+        }
+        Ok(())
+    }
+
     pub(super) fn unpack(&mut self, dst: u32, x: Src, n: u32) -> Run<()> {
         let value = self.consume(x)?;
         self.regs.truncate(self.base + dst as usize);

@@ -171,3 +171,41 @@ say: f (row {a:a,b:a})"#;
     let err = lib.inspect_script(bad.into()).err().unwrap();
     assert_eq!(err.cause, Cause::InconsistentTypes);
 }
+
+#[test]
+fn field_worklist_follows_branches_in_declaration_order() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"struct leaf {serial:int}
+struct pair {left:leaf, right:leaf}
+struct tree {root:pair}
+my read (t:tree) = (t.root.left.serial, t.root.right.serial)
+my p = pair {left:leaf {serial:3},right:leaf {serial:7}}
+say: read (tree {root:p})"#;
+    VIA_INPUT.take();
+    WATCH.set(Some("serial"));
+    let (script, _) = lib.inspect_script(source.into()).unwrap();
+    WATCH.set(None);
+    assert!(VIA_INPUT.take() >= 6);
+    let mut output = Vec::new();
+    script.run(&mut output, 64).unwrap();
+    assert_eq!(output, b"(3, 7)\n");
+
+    let bad = source.replace("t.root.right.serial", "t.root.right.serial + false");
+    let err = lib.inspect_script(bad.into()).err().unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+}
+
+#[test]
+fn field_worklist_leaves_unknown_owners_and_non_fields_to_resolution() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"struct child {label:str}
+struct parent {item:child}
+my f (t:parent) = t.item.label.starts_with "d"
+my g t = t.item.label
+my v = parent {item:child {label:"dog"}}
+say: (f v,g v,g {item:{label:7,},})"#;
+    let (script, _) = lib.inspect_script(source.into()).unwrap();
+    let mut output = Vec::new();
+    script.run(&mut output, 64).unwrap();
+    assert_eq!(output, b"(true, dog, 7)\n");
+}

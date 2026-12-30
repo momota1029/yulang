@@ -462,3 +462,24 @@ Last paragraph.
     assert_eq!(modified(&image), stamp);
     assert_eq!(before, render(initial, true));
 }
+
+#[test]
+fn literal_rows_keep_their_cursor_and_constants_in_the_saved_program() {
+    let p = Project::new(
+        r#"mod seed:
+    pub n = 0
+my test () =
+    my $n = seed::n
+    for (i,x) in [(1,1099511627776),(0-1,4),(2,10)]:
+        if i < 0: next
+        &n += i*x
+    say: $n
+test()"#,
+    );
+    let run = || p.compare(&["main.yu"]);
+    assert_eq!(run().stdout, b"1099511627796\n");
+    let image = p.mark();
+    let time = modified(&image);
+    assert_eq!(run().stdout, b"1099511627796\n");
+    assert_eq!(modified(&image), time);
+}

@@ -42,6 +42,25 @@ theorem indexed {α : Type} (xs : List α) (x : α) (i j : Nat) (inRange : i < x
   · next h => subst j; exact List.getElem?_set_self inRange
   · next h => exact List.getElem?_set_ne h
 
+-- At cursor i the direct field window is precisely the result of
+-- unpacking the same row of a rectangular list of literal tuples.
+theorem literal_fields {α : Type} (rows : List (List α)) (width i : Nat) (row : List α)
+    (rect : ∀ r ∈ rows, r.length = width) (atRow : rows[i]? = some row) :
+    (rows.flatten.drop (i * width)).take width = row := by
+  induction rows generalizing i with
+  | nil => simp at atRow
+  | cons r rs ih =>
+    have len := rect r (by simp)
+    rw [List.flatten_cons]
+    cases i with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at atRow
+      rw [Nat.zero_mul, List.drop_zero, ← len, List.take_left, atRow]
+    | succ i =>
+      have rest : ∀ t ∈ rs, t.length = width := fun t h => rect t (by simp [h])
+      rw [Nat.succ_mul, Nat.add_comm, ← len, ← List.drop_drop, List.drop_left, len]
+      exact ih i rest (by simpa using atRow)
+
 section
 variable {State Item Answer : Type}
 

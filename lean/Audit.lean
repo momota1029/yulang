@@ -2312,6 +2312,7 @@ run_cmd do
 #print axioms Yulang.RegisterLoops.miss
 #print axioms Yulang.RegisterLoops.suffix
 #print axioms Yulang.RegisterLoops.indexed
+#print axioms Yulang.RegisterLoops.literal_fields
 #print axioms Yulang.RegisterLoops.resume
 #print axioms Yulang.RegisterCalls.expand_window
 #print axioms Yulang.RegisterCalls.consume
@@ -6578,6 +6579,7 @@ run_cmd do
 #print axioms Yulang.ModuleInterfaceCache.Demand.candidate_search
 #print axioms Yulang.ModuleInterfaceCache.Demand.selected_sites
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.step
+#print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.edit
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.collect_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedImage.publish_valid
 #print axioms Yulang.ModuleInterfaceCache.CheckedImage.dispatch_exact
@@ -14438,3 +14440,4 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleAtUse.closed
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleAtUse.uniform
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleAtUse.declared_fields
+#print axioms Yulang.UnifiedInference.QualifiedExecution.RoleAtUse.field_worklist

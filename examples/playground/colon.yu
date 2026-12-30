@@ -1,0 +1,5 @@
+my double x = x * 2
+my n = 2
+
+say: double n + 3
+say: double: n + 3

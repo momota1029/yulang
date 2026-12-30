@@ -115,6 +115,7 @@
           <div class="editor-pane">
             <div class="pane-head">
               <strong id="example-title"></strong>
+              <button id="restore-example" type="button" data-i18n="restoreExample" hidden>Restore example</button>
               <button id="run-button" type="button" data-i18n="run">Run</button>
             </div>
             <div class="example-picker">
@@ -135,17 +136,23 @@
               <div id="example-buttons" class="example-buttons"></div>
               <p id="example-empty" class="example-empty" hidden></p>
             </div>
-            <div class="editor-surface">
-              <pre id="editor-highlight" aria-hidden="true"><code id="editor-highlight-content"></code></pre>
-              <textarea
-                id="source"
-                aria-label="Yuami"
-                spellcheck="false"
-                autocomplete="off"
-                autocapitalize="off"
-                autocorrect="off"
-                wrap="off"
-              ></textarea>
+            <div class="editor-body">
+              <div id="first-edit" hidden>
+                <span id="edit-prompt"></span>
+                <button type="button" id="select-edit" aria-controls="source"></button>
+              </div>
+              <div class="editor-surface">
+                <pre id="editor-highlight" aria-hidden="true"><code id="editor-highlight-content"></code></pre>
+                <textarea
+                  id="source"
+                  aria-label="Yuami"
+                  spellcheck="false"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  autocorrect="off"
+                  wrap="off"
+                ></textarea>
+              </div>
             </div>
             <div class="inspection-bar">
               <button type="button" id="inspection" disabled aria-live="polite"></button>

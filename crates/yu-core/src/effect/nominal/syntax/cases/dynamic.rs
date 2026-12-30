@@ -74,15 +74,7 @@ impl Function {
     }
 
     pub(super) fn diagnostic(&self, cause: Cause) -> Diagnostic {
-        Diagnostic {
-            range: self.range.clone(),
-            cause,
-            constructor: None,
-            operation: None,
-            shape: None,
-            origins: None,
-            source: None,
-        }
+        Diagnostic::new(self.range.clone(), cause)
     }
 
     pub(super) fn check_arity(&self, params: usize, args: usize) -> Result<(), Diagnostic> {

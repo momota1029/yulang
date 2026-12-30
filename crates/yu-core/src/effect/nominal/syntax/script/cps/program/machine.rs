@@ -201,6 +201,18 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
         })
     }
 
+    #[inline(always)]
+    fn read_bit(&self, src: Src) -> Run<bool> {
+        match src {
+            Src::Local(i) | Src::Take(i) => match self.regs[self.base + i as usize] {
+                V::Bit(b) => Ok(b),
+                _ => Err(Invalid),
+            },
+            Src::Bit(b) => Ok(b),
+            _ => self.read(src)?.bit(),
+        }
+    }
+
     fn consume(&mut self, x: Src) -> Run<V> {
         if let Src::Take(i) = x {
             Ok(std::mem::replace(
@@ -310,7 +322,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     self.globals[i as usize] = Some(v);
                 }
                 Unless(test, to) => {
-                    if !self.read(test)?.bit()? {
+                    if !self.read_bit(test)? {
                         self.pc = to
                     }
                 }
@@ -331,13 +343,25 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         self.write(dst, V::Bit(false))
                     }
                 }
-                Not(dst, x) => self.write(dst, V::Bit(!self.read(x)?.bit()?)),
+                Not(dst, x) => self.write(dst, V::Bit(!self.read_bit(x)?)),
                 Binary(dst, op, x, y) => {
-                    if let Some(a) = self.number_operand(x)
-                        && let Some(b) = self.number_operand(y)
-                        && let Some(v) = a.binary(op, b)
-                    {
-                        self.write(dst, v.expand());
+                    if let Some(v) = self.scalar_binary(x, op, y) {
+                        match v {
+                            direct::Word::Int(n) => self.write(dst, V::Small(n)),
+                            direct::Word::Bit(b) => {
+                                // Keep the register on both edges. A short circuit
+                                // can still use the predicate as its result.
+                                self.write(dst, V::Bit(b));
+                                if !self.debugging
+                                    && let Some(&Unless(Src::Local(test), to)) =
+                                        self.p.code.get(self.pc)
+                                    && test == dst
+                                {
+                                    self.pc = if b { self.pc + 1 } else { to };
+                                }
+                            }
+                            _ => self.write(dst, v.expand()),
+                        }
                         continue;
                     }
                     let mut right = self.consume(y)?;
@@ -615,9 +639,15 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     self.write(dst, v);
                 }
                 Index(dst, x, i) => {
-                    let value = self
-                        .read(x)?
-                        .index(&self.read(i)?, &mut self.text_state.positions)?;
+                    let value = match (x, i) {
+                        (Src::Local(a), Src::Local(b)) => self.regs[self.base + a as usize].index(
+                            &self.regs[self.base + b as usize],
+                            &mut self.text_state.positions,
+                        )?,
+                        _ => self
+                            .read(x)?
+                            .index(&self.read(i)?, &mut self.text_state.positions)?,
+                    };
                     self.write(dst, value);
                 }
                 Range(dst, x, y, inclusive) => {
@@ -658,6 +688,9 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                 Map(fun, acc) => self.traverse_numeric::<true>(fun, acc)?,
                 Batch(id) => self.batch(&self.p.plans[id as usize])?,
                 Bounds => self.skip_silent_loop(),
+                StepFields(position, fields, width, end) => {
+                    self.step_fields(position, fields, width, end)?;
+                }
                 Step(dst, seq, i, end) => {
                     let V::Small(i) = self.read(i)? else {
                         return Err(Invalid);
