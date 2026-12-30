@@ -11,8 +11,8 @@ git diff --binary 29a658af12^ 29a658af12 -- crates/yu-core | git -C "$d/private"
 git diff --binary afa39b316c^ afa39b316c -- crates/yu-core | git -C "$d/private" apply --no-index
 git diff --binary 31ea65cb29^ 31ea65cb29 -- crates/yu-core | git -C "$d/private" apply --no-index
 git diff --binary ab10e9c738^ ab10e9c738 -- crates/yu-core | git -C "$d/private" apply --no-index
-git diff --binary c0551a693d^ c0551a693d -- crates/yu-core | git -C "$d/private" apply --no-index
-git diff --binary 4c528fe33e^ 4c528fe33e -- crates/yu-core | git -C "$d/private" apply --no-index
+git diff --binary 1d7e327f60^ 1d7e327f60 -- crates/yu-core | git -C "$d/private" apply --no-index
+git diff --binary a2f3e6d80f^ a2f3e6d80f -- crates/yu-core | git -C "$d/private" apply --no-index
 # Reproduce the module order and test-only field formatting in the isolated build.
 m=crates/yu-core/src/effect/nominal/syntax/script/cps/program
 sed -i -e '/^mod rebuild;$/d' -e '/^mod results;$/i mod rebuild;' "$d/private/$m/machine.rs"

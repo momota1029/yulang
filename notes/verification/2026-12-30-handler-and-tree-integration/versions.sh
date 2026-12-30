@@ -4,6 +4,6 @@ mkdir "${1:?new directory}"
 d=$(realpath "$1")
 mkdir "$d/combined"
 git archive 7ef6aa501b | tar -xf - -C "$d/combined"
-git diff --binary 3a4235b028^ 3a4235b028 -- crates/yu-core | git -C "$d/combined" apply --no-index
-git diff --binary c0551a693d^ c0551a693d -- crates/yu-core | git -C "$d/combined" apply --no-index
-git diff --binary 4c528fe33e^ 4c528fe33e -- crates/yu-core | git -C "$d/combined" apply --no-index
+git diff --binary a26537e8a6^ a26537e8a6 -- crates/yu-core | git -C "$d/combined" apply --no-index
+git diff --binary 1d7e327f60^ 1d7e327f60 -- crates/yu-core | git -C "$d/combined" apply --no-index
+git diff --binary a2f3e6d80f^ a2f3e6d80f -- crates/yu-core | git -C "$d/combined" apply --no-index

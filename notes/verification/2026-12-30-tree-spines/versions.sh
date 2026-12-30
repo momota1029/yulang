@@ -11,4 +11,4 @@ git diff --binary 29a658af12^ 29a658af12 -- crates/yu-core | git -C "$d/spine" a
 git diff --binary afa39b316c^ afa39b316c -- crates/yu-core | git -C "$d/spine" apply --no-index
 git diff --binary 31ea65cb29^ 31ea65cb29 -- crates/yu-core | git -C "$d/spine" apply --no-index
 git diff --binary ab10e9c738^ ab10e9c738 -- crates/yu-core | git -C "$d/spine" apply --no-index
-git diff --binary c0551a693d^ c0551a693d -- crates/yu-core | git -C "$d/spine" apply --no-index
+git diff --binary 1d7e327f60^ 1d7e327f60 -- crates/yu-core | git -C "$d/spine" apply --no-index

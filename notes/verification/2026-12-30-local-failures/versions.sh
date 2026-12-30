@@ -11,4 +11,4 @@ git diff --binary 29a658af12^ 29a658af12 -- crates/yu-core | git -C "$d/lowered"
 git diff --binary afa39b316c^ afa39b316c -- crates/yu-core | git -C "$d/lowered" apply --no-index
 git diff --binary 31ea65cb29^ 31ea65cb29 -- crates/yu-core | git -C "$d/lowered" apply --no-index
 git diff --binary ab10e9c738^ ab10e9c738 -- crates/yu-core | git -C "$d/lowered" apply --no-index
-git diff --binary 3a4235b028^ 3a4235b028 -- crates/yu-core | git -C "$d/lowered" apply --no-index
+git diff --binary a26537e8a6^ a26537e8a6 -- crates/yu-core | git -C "$d/lowered" apply --no-index
