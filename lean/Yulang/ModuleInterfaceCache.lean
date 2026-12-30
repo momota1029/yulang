@@ -527,3 +527,85 @@ theorem unchanged_interface_stops_recompilation :
 end Examples
 
 end Yulang.ModuleInterfaceCache
+
+namespace Yulang.ModuleInterfaceCache.Publication
+
+/- The deployment key includes the compiler, resolution trace and source
+   revisions. A caller can change its final expression. Its checks and
+   initialization are still carried out by the continuation. -/
+variable {Key Interface Image Result : Type} [DecidableEq Key]
+
+def useLocal (check : Key → List Interface) (read : Image → Option Interface)
+    (current : Key) (record : Option (Key × List Image)) : List Interface :=
+  match record with
+  | none => check current
+  | some (saved, images) =>
+    if saved = current then
+      match images.mapM read with
+      | none => check current
+      | some xs => xs
+    else check current
+
+/-- The premise covers complete ordered observations on a local hit.
+    A foreign claim that a release was checked does not establish it.
+    No prefix is used if even a single declaration cannot be restored. -/
+theorem local_exact (check : Key → List Interface) (read : Image → Option Interface)
+    (current : Key) (record : Option (Key × List Image))
+    (verified : ∀ k images exports, record = some (k, images) →
+      images.mapM read = some exports → exports = check k)
+    (client : List Interface → Result) :
+    client (useLocal check read current record) = client (check current) := by
+  cases h : record with
+  | none => rfl
+  | some pair =>
+    obtain ⟨k, images⟩ := pair
+    simp only [useLocal]
+    split
+    · next eq =>
+      cases r : images.mapM read with
+      | none => rfl
+      | some xs => simp [verified k images xs h r, eq]
+    · rfl
+
+/-- Produce a record locally only if every export can be saved. -/
+def publish (check : Key → List Interface) (write : Interface → Option Image) (k : Key) :
+    Option (Key × List Image) :=
+  ((check k).mapM write).map (k, ·)
+
+private theorem decode (write : Interface → Option Image) (read : Image → Option Interface)
+    (exact : ∀ x y, write x = some y → read y = some x)
+    (xs : List Interface) (ys : List Image) (saved : xs.mapM write = some ys) :
+    ys.mapM read = some xs := by
+  induction xs generalizing ys with
+  | nil => simp at saved; subst ys; rfl
+  | cons x xs ih =>
+    cases h : write x with
+    | none => simp [List.mapM_cons, h] at saved
+    | some y =>
+      cases t : xs.mapM write with
+      | none => simp [List.mapM_cons, h, t] at saved
+      | some zs =>
+        simp [List.mapM_cons, h, t] at saved
+        subst ys
+        simp [List.mapM_cons, exact x y h, ih zs t]
+
+/-- Changing clients or release keys is safe under the one-declaration
+    round trip, including when only a prefix could be encoded. -/
+theorem published_exact (check : Key → List Interface) (write : Interface → Option Image)
+    (read : Image → Option Interface)
+    (exact : ∀ x y, write x = some y → read y = some x)
+    (saved current : Key) (client : List Interface → Result) :
+    client (useLocal check read current (publish check write saved)) =
+      client (check current) := by
+  apply local_exact
+  intro k images exports stored restored
+  unfold publish at stored
+  cases h : (check saved).mapM write with
+  | none => simp [h] at stored
+  | some ys =>
+    simp [h] at stored
+    obtain ⟨rfl, rfl⟩ := stored
+    rw [decode write read exact _ _ h] at restored
+    exact (Option.some.inj restored).symm
+
+end Yulang.ModuleInterfaceCache.Publication
