@@ -515,6 +515,17 @@ say: (-7.5).abs"#,
 }
 
 #[test]
+fn float_powers_follow_the_bundled_rules_for_signed_zero_and_infinity() {
+    check(
+        r#"my infinity = 1.0/0.0
+say: (-0.0).pow 3.0
+say: (-1.0).pow infinity
+say: (-infinity).pow 0.5"#,
+        "-0.0\n1.0\ninf\n",
+    );
+}
+
+#[test]
 fn float_rounding_returns_floats_and_breaks_ties_towards_even() {
     check(
         r#"my parts (x:float) = (x.floor,x.ceil,x.round)
