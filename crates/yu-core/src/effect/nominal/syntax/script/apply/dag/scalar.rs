@@ -44,7 +44,7 @@ impl Input {
         }
         code.until(d, end)?;
         let mut syntax = Syntax {
-            names: &self.names,
+            parameters: &self.parameters,
             children: children.iter(),
             remaining: MAX_TRACE,
         };
@@ -137,7 +137,7 @@ impl Private<'_> {
 // applications. Every nested call must have its own certificate at the
 // same site. In particular a cached lowering cannot hide its depth.
 struct Syntax<'a> {
-    names: &'a [String],
+    parameters: &'a [Formal],
     children: std::slice::Iter<'a, Child>,
     remaining: usize,
 }
@@ -153,7 +153,7 @@ impl Syntax<'_> {
             K::IntegerLiteral | K::FloatLiteral => Some(()),
             K::IdentifierExpression => {
                 let name = plain_identifier(n)?;
-                self.names.iter().any(|param| param == name).then_some(())
+                self.parameters.iter().any(|p| p.name == name).then_some(())
             }
             K::ParenthesizedExpression if !product::comma(n) => self.expr(d, &single(n).ok()?),
             K::IfExpression => {

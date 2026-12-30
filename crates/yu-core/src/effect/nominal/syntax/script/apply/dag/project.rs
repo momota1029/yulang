@@ -33,7 +33,7 @@ impl Projection {
 }
 
 pub(super) struct Trace<'a> {
-    pub(super) names: &'a [String],
+    pub(super) parameters: &'a [Formal],
     pub(super) shape: &'a Shape,
     pub(super) remaining: usize,
     pub(super) calls: std::vec::IntoIter<Child>,
@@ -48,7 +48,7 @@ impl Trace<'_> {
         match expr.kind() {
             K::IdentifierExpression => {
                 let name = plain_identifier(expr)?;
-                let index = self.names.iter().position(|n| n == name)?;
+                let index = self.parameters.iter().position(|p| p.name == name)?;
                 Projection::select(self.shape, index)
             }
             K::ParenthesizedExpression if product::comma(expr) => {

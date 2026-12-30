@@ -5,6 +5,7 @@ thread_local! {
     pub(super) static EXECUTE: Cell<bool> = const { Cell::new(false) };
     pub(super) static SCALARS: Cell<usize> = const { Cell::new(0) };
     pub(super) static HITS: Cell<usize> = const { Cell::new(0) };
+    pub(super) static PREPARATIONS: Cell<usize> = const { Cell::new(0) };
     pub(super) static EXPANSIONS: Cell<usize> = const { Cell::new(0) };
 }
 
@@ -24,7 +25,9 @@ fn each_pure_forwarding_body_is_expanded_once() {
         for n in [4, 7, 10] {
             HITS.set(0);
             EXPANSIONS.set(0);
+            PREPARATIONS.set(0);
             lib.check_at(doubling(n, typed).into(), None, true).unwrap();
+            assert_eq!(PREPARATIONS.get(), n + 1, "n={n}, typed={typed}");
             assert_eq!(HITS.get(), n, "n={n}, typed={typed}");
             assert_eq!(EXPANSIONS.get(), n + 1, "n={n}, typed={typed}");
         }
@@ -64,6 +67,17 @@ fn projections_use_the_current_arguments_and_layout() {
     ] {
         assert!(compare(source) > 0, "{source}");
     }
+}
+
+#[test]
+fn an_unsupported_argument_does_not_disable_sharing_for_later_calls() {
+    let lib = Prelude::standard().unwrap();
+    let source = "my keep x = x\nsay: ((keep {n:1}).n,keep 1,keep 2)";
+    PREPARATIONS.set(0);
+    HITS.set(0);
+    lib.check_at(source.into(), None, false).unwrap();
+    assert_eq!(PREPARATIONS.get(), 1);
+    assert_eq!(HITS.get(), 1);
 }
 
 #[test]
