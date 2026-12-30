@@ -3224,6 +3224,9 @@ run_cmd do
 #print axioms Yulang.TypeConstructors.payload
 #print axioms Yulang.TypeConstructors.result_dispatch
 #print axioms Yulang.TypeConstructors.unresolved
+#print axioms Yulang.MixedArguments.specialize
+#print axioms Yulang.MixedArguments.child_eq_iff
+#print axioms Yulang.MixedArguments.feasible_iff
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ArmState.restore
 #print axioms Yulang.UnifiedInference.QualifiedExecution.ArmState.reinstalled
 #print axioms Yulang.UnifiedInference.QualifiedExecution.DeclaredFields.typed
