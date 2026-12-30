@@ -293,6 +293,12 @@ import Lean
 #print axioms Yulang.CallbackProducts.pairs
 #print axioms Yulang.CallbackProducts.Replay.exact_iff
 #print axioms Yulang.CallbackProducts.Replay.obligations
+#print axioms Yulang.PayloadGrants.row_iff
+#print axioms Yulang.PayloadGrants.select_iff
+#print axioms Yulang.PayloadGrants.localize
+#print axioms Yulang.PayloadGrants.pending_iff
+#print axioms Yulang.PayloadGrants.visible_iff
+#print axioms Yulang.PayloadGrants.capture_iff
 #print axioms Yulang.RecursivePackets.step_in
 #print axioms Yulang.RecursivePackets.step_out
 #print axioms Yulang.RecursivePackets.closed_iff
