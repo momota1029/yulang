@@ -1328,3 +1328,27 @@ fn self_role_arguments_keep_the_same_binding_on_both_machines() {
         );
     }
 }
+
+#[test]
+fn record_formal_presence_is_checked_before_cps_translation() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let library = Prelude::standard().unwrap();
+    check(
+        include_str!("fixtures/optional-record-formals.yu"),
+        "0\n7\n1\n2\n3\n8\n4\n9\n",
+    );
+    for source in [
+        "pub f ({a=0}: {a:int})=a",
+        "pub f ({a=0}: {a:int})=a\nsay: f {a:3,}",
+        r"pub f = \({a=0}: {a:int}) -> a",
+    ] {
+        let issue = library.compile_script(source.into()).err().expect(source);
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{source}");
+        assert_eq!(&source[issue.range.clone()], "a=0", "{source}");
+        let Err(Error::Script(cps)) = library.compile_cps_program_at(source.into(), None) else {
+            panic!("expected a source diagnostic for {source}");
+        };
+        assert_eq!(cps.cause, issue.cause, "{source}");
+        assert_eq!(cps.range, issue.range, "{source}");
+    }
+}

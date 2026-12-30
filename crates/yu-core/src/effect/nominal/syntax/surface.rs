@@ -200,6 +200,7 @@ fn project_tree<const COLLECT: bool>(
                                 || head.kind() == K::RangePattern.into()
                                 || head.kind() == K::StringLiteral.into()
                                 || head.kind() == K::ParenthesizedPattern.into()
+                                || head.kind() == K::RecordPattern.into()
                                 || head.kind() == K::IdentifierPattern.into()
                                     && super::spellings(head)
                                         .any(|(_, word)| matches!(word, "true" | "false"))

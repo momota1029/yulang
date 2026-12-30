@@ -2072,3 +2072,32 @@ fn keyed_role_formals_reject_tests_even_in_projection_bodies() {
         }
     }
 }
+
+#[test]
+fn required_record_formal_defaults_are_rejected_without_a_call() {
+    let src = include_str!("fixtures/optional-record-formals.yu");
+    let out = cli(&["run", "-e", src]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"0\n7\n1\n2\n3\n8\n4\n9\n");
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("direct.yu");
+    for source in [
+        "pub f ({a=0}: {a:int})=a",
+        "pub f ({a=0}: {a:int})=a\nsay: f {a:3,}",
+        r"pub f = \({a=0}: {a:int}) -> a",
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let start = source.find("a=0").unwrap();
+        let expected = format!("{start}..{}: InconsistentTypes", start + 3);
+        for out in [
+            cli(&["run", "-e", source]),
+            cli(&["check", "--types-full", file.to_str().unwrap()]),
+        ] {
+            assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains(&expected),
+                "{source}: {out:?}"
+            );
+        }
+    }
+}

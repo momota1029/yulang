@@ -3778,4 +3778,16 @@ for (const formal of ["true", "(false)", "nil"]) {
     }
 }
 
+// A written required field cannot acquire a default from its formal.
+const optionalFormal = "pub f ({a=0}: {a?:int})=a\nsay: f {a:3,}";
+assert.equal(run(optionalFormal).stdout, "3\n");
+const atOptional = optionalFormal.indexOf("a?");
+const rejectedFormal = edit(atOptional + 1, atOptional + 2, "");
+assert.equal(rejectedFormal.error.message, "InconsistentTypes");
+assert.equal(rejectedFormal.stdout, "");
+const coldRequiredFormal = run(optionalFormal.replace("a?", "a"));
+assert.deepEqual(rejectedFormal.error, coldRequiredFormal.error);
+assert.equal(run("pub f ({a=0}: {a:int})=a").error.message, "InconsistentTypes");
+assert.equal(run(optionalFormal).stdout, "3\n");
+
 console.log("Wasm prelude, nesting, recovery, UTF-8 ranges, replay and fresh execution passed.");

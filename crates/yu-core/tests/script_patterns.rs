@@ -1721,3 +1721,33 @@ fn grouped_sole_rest_binders_preserve_the_entire_list() {
         assert!(compile(source).is_err(), "{source}");
     }
 }
+
+#[test]
+fn written_record_formal_defaults_require_optional_fields() {
+    let lib = Prelude::standard().unwrap();
+    assert_eq!(
+        run(include_str!("fixtures/optional-record-formals.yu")).1,
+        "0\n7\n1\n2\n3\n8\n4\n9\n"
+    );
+    for declaration in [
+        "pub f ({a=0}: {a:int})=a",
+        "pub f (({a=0} as whole): ({a:int}))=a",
+        "type fields={a:int}\npub f ({a=0}: fields)=a",
+        r"pub f = \({a=0}: {a:int}) -> a",
+    ] {
+        for tail in ["", "\nsay: f {a:3,}"] {
+            let source = format!("{declaration}{tail}");
+            for issue in [
+                lib.compile_script(source.clone().into())
+                    .err()
+                    .expect(&source),
+                lib.inspect_script(source.clone().into())
+                    .err()
+                    .expect(&source),
+            ] {
+                assert_eq!(issue.cause, Cause::InconsistentTypes, "{source}");
+                assert_eq!(&source[issue.range], "a=0", "{source}");
+            }
+        }
+    }
+}
