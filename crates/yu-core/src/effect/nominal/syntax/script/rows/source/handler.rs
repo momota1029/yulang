@@ -440,6 +440,21 @@ impl<'lib> Source<'_, 'lib> {
         if case.label.is_some() {
             return None;
         }
+        // Like source-tagged patterns, nominal payload choices must be
+        // validated before coverage can discard an unselected arm.
+        for pat in case
+            .block
+            .children()
+            .filter(|a| a.kind() == K::CaseArm)
+            .filter_map(|arm| arm.first_child())
+        {
+            if patterns::has_nominal_payload_choice(&pat) {
+                self.d
+                    .check_ordinary_choice(&pat)
+                    .map_err(|issue| self.schedule.invalid = Some(self.d.locate(&pat, issue)))
+                    .ok()?;
+            }
+        }
         if let Some(plan) = control::tagged_case::Case::read(self.d, &case.subject, &case.block)
             && (plan.requires_matrix() || !control::unit_result(plan.argument.clone()))
         {

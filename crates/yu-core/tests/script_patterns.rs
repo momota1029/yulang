@@ -1814,3 +1814,58 @@ fn record_formal_defaults_use_the_declared_product_path() {
         }
     }
 }
+
+#[test]
+fn nominal_payload_names_are_checked_in_unselected_and_unused_arms() {
+    let lib = Prelude::standard().unwrap();
+    assert_eq!(
+        run(include_str!("fixtures/nominal-payload-binding-paths.yu")).1,
+        "7\n8\n7\n8\n0\n9\n"
+    );
+    // Each pattern contains its own lexical interface, even if its
+    // constructor is never selected or the function is never called.
+    for (decl, use_site) in [
+        (
+            "pub f (x:opt int) = case x:\n    _ -> 0\n    opt::just (a | b) -> 1",
+            "\nsay: f (just 2)",
+        ),
+        (
+            "pub f (x:opt int) = case x:\n    opt::just (a | b) -> 1\n    _ -> 0",
+            "\nsay: f (just 2)",
+        ),
+        (
+            "enum msg = number int\npub f (x:msg) = case x:\n    _ -> 0\n    msg::number (a | b) -> 1",
+            "\nsay: f (msg::number 2)",
+        ),
+        (
+            "pub f (x:opt (opt int)) = case x:\n    _ -> 0\n    opt::just (opt::just (a | b)) -> 1",
+            "\nsay: f (just (just 2))",
+        ),
+        (
+            "pub f (x:opt int) = case x:\n    _ -> 0\n    just (a | b) -> 1",
+            "\nsay: f (just 2)",
+        ),
+        (
+            "my q = case (just 2):\n    _ -> 0\n    opt::just (a | b) -> 1",
+            "\nsay: q",
+        ),
+    ] {
+        for src in [decl.to_owned(), format!("{decl}{use_site}")] {
+            for issue in [
+                lib.compile_script(src.clone().into()).err().expect(&src),
+                lib.inspect_script(src.clone().into()).err().expect(&src),
+            ] {
+                assert_eq!(issue.cause, Cause::AlternativeBindings, "{src}");
+                assert_eq!(src[issue.range].trim(), "a | b", "{src}");
+            }
+        }
+    }
+    let duplicate = "case (just 2): _ -> 0, opt::just (a as a) -> 1";
+    for issue in [
+        lib.compile_script(duplicate.into()).err().unwrap(),
+        lib.inspect_script(duplicate.into()).err().unwrap(),
+    ] {
+        assert_eq!(issue.cause, Cause::Duplicate("a".into()));
+        assert_eq!(duplicate[issue.range].trim(), "as a");
+    }
+}

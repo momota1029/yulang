@@ -379,6 +379,7 @@ pub(super) struct CaseChoices {
 impl CaseChoices {
     fn record(&mut self, tail: &Node) {
         if let Some(pat) = super::super::patterns::choice_pattern_of(tail)
+            .or_else(|| super::super::patterns::nominal_payload_choice_of(tail))
             && self.seen.insert(pat.clone())
         {
             self.patterns.push(pat);

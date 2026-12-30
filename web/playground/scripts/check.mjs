@@ -498,6 +498,24 @@ for (const [pattern, span, message] of [
   assert.equal(issue.message, message);
   assert.equal(badCaseDefault.slice(issue.start, issue.end), span);
 }
+// Nominal payload lexical interfaces are independent of which arm executes.
+const nominalPaths = "pub f (x:opt int) = case x: _ -> 0, opt::just (a | a) -> 1";
+assert.equal(run(nominalPaths).error, null);
+const nominalAt = nominalPaths.indexOf("a | a") + 4;
+const nominalBad = edit(nominalAt, nominalAt + 1, "b");
+assert.equal(nominalBad.error.message, "AlternativeBindings");
+assert.equal(nominalBad.stdout, "");
+assert.equal(nominalPaths.slice(nominalBad.error.start, nominalBad.error.end), "a | a");
+const nominalCold = new Playground();
+try {
+    assert.deepEqual(nominalBad.error, JSON.parse(nominalCold.run(nominalPaths.replace("a | a", "a | b"))).error);
+} finally {
+    nominalCold.free();
+}
+// The invalid edit retains the successful alternative. Change both names.
+assert.equal(edit(nominalAt - 4, nominalAt + 1, "c | c").error, null);
+assert.equal(edit(nominalAt - 4, nominalAt + 1, "a | a").error, null);
+assert.equal(run("case (just 2): _ -> 0, opt::just (a as a) -> 1").error.message, 'Duplicate("a")');
 const caseDefault = run(`pub f r = case r:
     {a: x, b: y = {say x; x+1}} -> y
     _ -> -1

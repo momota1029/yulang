@@ -2178,3 +2178,32 @@ fn required_record_formal_defaults_are_rejected_without_a_call() {
         }
     }
 }
+
+#[test]
+fn dormant_nominal_payload_alternatives_are_source_errors() {
+    let valid = include_str!("fixtures/nominal-payload-binding-paths.yu");
+    let out = cli(&["run", "-e", valid]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"7\n8\n7\n8\n0\n9\n");
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("nominal.yu");
+    for source in [
+        "pub f (x:opt int) = case x: _ -> 0, opt::just (a | b) -> 1",
+        "pub f (x:opt int) = case x: opt::just (a | b) -> 1, _ -> 0",
+        "say: case (just 2): _ -> 0, opt::just (a | b) -> 1",
+    ] {
+        std::fs::write(&file, source).unwrap();
+        let start = source.find("a | b").unwrap();
+        let expected = format!("{start}..{}: AlternativeBindings", start + 5);
+        for out in [
+            cli(&["run", "-e", source]),
+            cli(&["check", "--types-full", file.to_str().unwrap()]),
+        ] {
+            assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains(&expected),
+                "{source}: {out:?}"
+            );
+        }
+    }
+}

@@ -288,7 +288,8 @@ impl Driver<'_> {
                 if pat.descendants().any(|n| {
                     n.kind() == K::SymbolPattern
                         && patterns::choice_pattern_of(&n).as_ref() == Some(&pat)
-                }) {
+                }) || patterns::has_nominal_payload_choice(&pat)
+                {
                     self.check_ordinary_choice(&pat)?;
                 }
             }

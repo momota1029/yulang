@@ -1359,3 +1359,31 @@ fn record_formal_presence_is_checked_before_cps_translation() {
         assert_eq!(cps.range, issue.range, "{source}");
     }
 }
+
+#[test]
+fn nominal_payload_name_errors_precede_cps_dispatch() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    check(
+        include_str!("fixtures/nominal-payload-binding-paths.yu"),
+        "7\n8\n7\n8\n0\n9\n",
+    );
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "pub f (x:opt int) = case x: _ -> 0, opt::just (a | b) -> 1",
+        "say: case (just 2): _ -> 0, opt::just (a as a) -> 1",
+    ] {
+        let ordinary = lib.compile_script(src.into()).err().expect(src);
+        let Err(Error::Script(cps)) = lib.compile_cps_program_at(src.into(), None) else {
+            panic!("expected source error for {src}");
+        };
+        assert!(
+            matches!(
+                ordinary.cause,
+                Cause::AlternativeBindings | Cause::Duplicate(_)
+            ),
+            "{src}"
+        );
+        assert_eq!(ordinary.cause, cps.cause, "{src}");
+        assert_eq!(ordinary.range, cps.range, "{src}");
+    }
+}

@@ -168,6 +168,48 @@ pub(super) fn choice_pattern_of(site: &Node) -> Option<Node> {
     None
 }
 
+// A constructor's argument is a pattern edge too. Keep this selector
+// separate from the structural choice/annotation routes: applications
+// are only candidates here; the checker resolves the actual constructor.
+pub(super) fn nominal_payload_choice_of(site: &Node) -> Option<Node> {
+    let mut pattern = None;
+    let mut nominal = false;
+    for node in site.ancestors().skip(1).take(CHOICE_CHECK_DEPTH) {
+        match node.kind() {
+            K::Pattern => pattern = Some(node),
+            K::PatternAlternationTail
+            | K::ParenthesizedPattern
+            | K::RecordPattern
+            | K::RecordPatternField
+            | K::RecordPatternSpreadItem
+            | K::ListPattern
+            | K::ListPatternSpreadItem => (),
+            K::PatternMlApplicationTail | K::PatternCallTail => {
+                match node.parent()?.first_child()?.kind() {
+                    K::IdentifierPattern => nominal = true,
+                    K::SymbolPattern => (),
+                    _ => return None,
+                }
+            }
+            K::CaseArm => {
+                if !nominal || node.parent()?.parent()?.first_child()?.kind() == K::CaseLabel {
+                    return None;
+                }
+                return pattern.filter(|p| node.first_child().as_ref() == Some(p));
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
+pub(super) fn has_nominal_payload_choice(pat: &Node) -> bool {
+    pat.descendants().any(|n| {
+        matches!(n.kind(), K::PatternAlternationTail | K::PatternAliasTail)
+            && nominal_payload_choice_of(&n).as_ref() == Some(pat)
+    })
+}
+
 pub(super) const CHOICE_CHECK_DEPTH: usize = 128;
 
 struct RequiredRecordArm {
@@ -533,6 +575,15 @@ impl Driver<'_> {
     // §3b.6. A guard and its body have one lexical interface, even
     // when a particular subject can never match an alternative.
     pub(super) fn check_ordinary_choice(&self, pat: &Node) -> Check<()> {
+        if pat
+            .parent()
+            .and_then(|arm| arm.parent())
+            .and_then(|block| block.parent())
+            .and_then(|case| case.first_child())
+            .is_some_and(|head| head.kind() != K::CaseLabel)
+        {
+            self.check_nominal_payload_names(pat)?;
+        }
         let names = if lists::pattern::root_list(pat).is_some() {
             let Ok(plans) = Plan::choices(self, pat) else {
                 return Ok(());
@@ -542,6 +593,63 @@ impl Driver<'_> {
             self.ordinary_choice_names(pat, CHOICE_CHECK_DEPTH, false)
         };
         names.and_then(|names| names.issue).map_or(Ok(()), Err)
+    }
+
+    // Payload names do not depend on which constructor actually matches
+    // the subject. Check them at the written constructor before graph
+    // specialization. Do not descend through expressions in defaults.
+    fn check_nominal_payload_names(&self, pat: &Node) -> Check<()> {
+        let mut todo = vec![(pat.clone(), CHOICE_CHECK_DEPTH)];
+        while let Some((site, depth)) = todo.pop() {
+            let Some(depth) = depth.checked_sub(1) else {
+                continue;
+            };
+            match site.kind() {
+                K::Pattern => {
+                    if site
+                        .first_child()
+                        .is_some_and(|h| h.kind() == K::IdentifierPattern)
+                        && site.children().any(|n| {
+                            matches!(n.kind(), K::PatternMlApplicationTail | K::PatternCallTail)
+                        })
+                        && let Ok(Some(c)) = self.nominal_payload_constructor(&site)
+                    {
+                        let mut names = ChoiceNames::default();
+                        for child in &c.payload {
+                            let part = if c.payload.len() == 1
+                                && let Some(name) = self.payload_binder(child)
+                            {
+                                let mut part = ChoiceNames::default();
+                                part.bind(name, child, true);
+                                Some(part)
+                            } else {
+                                self.ordinary_choice_names(child, depth, true)
+                            };
+                            // Do not guess binders for an unresolved child;
+                            // its own nested constructors are visited below.
+                            if let Some(part) = part {
+                                names.include(part, child);
+                            }
+                        }
+                        if let Some(issue) = names.issue {
+                            return Err(issue);
+                        }
+                    }
+                }
+                K::PatternAlternationTail
+                | K::ParenthesizedPattern
+                | K::RecordPattern
+                | K::RecordPatternField
+                | K::RecordPatternSpreadItem
+                | K::ListPattern
+                | K::ListPatternSpreadItem
+                | K::PatternMlApplicationTail
+                | K::PatternCallTail => (),
+                _ => continue,
+            }
+            todo.extend(site.children().map(|n| (n, depth)));
+        }
+        Ok(())
     }
 
     // Share projection order and the caller's remaining depth budget
