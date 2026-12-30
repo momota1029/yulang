@@ -73,6 +73,8 @@ struct Template {
     stop: Option<Answer>,
     plan: Plan,
     prepared: OnceLock<Option<portable::Prepared>>,
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    heat: native::Heat,
     inputs: Vec<(Src, Kind)>,
     // All positions are relative to the current frame. Every reference
     // must resolve to its recorded position, even when two alias.
@@ -149,6 +151,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 iter + 1
             }
         };
+        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+        if native_from.is_none() && len < native::THRESHOLD {
+            // Only count fully completed iterations after publication. A
+            // cut never earns credit for the last, partial iteration.
+            let completed = match outcome {
+                Outcome::Done => len,
+                Outcome::Stopped { iter, .. } => iter,
+            };
+            body.heat.record(completed);
+        }
         self.report.ssa_steps += steps;
         if let Some(prefix) = native_from {
             self.report.ssa_native_steps += steps - prefix;
@@ -196,11 +208,17 @@ impl Template {
             _report.ssa_native_hits += 1;
             let outcome = code.run(start, len, &args.inputs, &mut args.state)?;
             return Some((outcome, Some(0)));
-        } else if len >= 32_768 {
+        } else if len >= native::THRESHOLD || self.heat.claim() {
             // A large upper bound need not mean a long run. At the first
             // native iteration, compilation should already cost less than
             // executing the prefix in the ordinary VM (see affine-handlers).
-            let prefix = if self.stop.is_some() { 2_048 } else { 0 };
+            // A short loop qualified through previous executions
+            // and can be shorter than this prefix.
+            let prefix = if len >= native::THRESHOLD && self.stop.is_some() {
+                2_048
+            } else {
+                0
+            };
             if prefix != 0 {
                 let early = portable::run(self, start, prefix, &args.inputs, &mut args.state)?;
                 if matches!(early, Outcome::Stopped { .. }) {

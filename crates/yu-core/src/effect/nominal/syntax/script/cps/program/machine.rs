@@ -26,9 +26,7 @@ mod rebuild;
 mod reduce;
 mod reply;
 mod results;
-#[cfg(feature = "ssa")]
 mod ssa;
-#[cfg(feature = "ssa")]
 pub(super) use ssa::PlanCache;
 mod state;
 mod transfer;
