@@ -217,6 +217,7 @@ pub(super) struct Engine {
     paired: paired::Cache,
     local: stateful::Cache,
     templates: Vec<nested::Template>,
+    addresses: gather::Positions,
     portable: portable::Workspace,
     columns: exact::Columns,
     #[cfg(all(feature = "jit", target_pointer_width = "64"))]

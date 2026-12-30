@@ -10,6 +10,7 @@ impl Expression {
         lo: i64,
         n: usize,
         xs: &[i64],
+        mut positions: Option<&mut Vec<i64>>,
     ) -> Option<(usize, Vec<i64>)> {
         let last = lo.checked_add(i64::try_from(n.checked_sub(1)?).ok()?)?;
         // This first evaluation also computes every invariant slot. Each
@@ -77,7 +78,11 @@ impl Expression {
                     _ => (),
                 }
             }
-            gather(&mut data, &columns[self.index as usize][..len], |i| {
+            let ids = &columns[self.index as usize][..len];
+            if let Some(saved) = &mut positions {
+                saved.extend_from_slice(ids);
+            }
+            gather(&mut data, ids, |i| {
                 xs.get(usize::try_from(i).ok()?).copied()
             })?;
         }
@@ -160,7 +165,7 @@ mod tests {
             expr.slots[2] = d;
             for n in [128, 129, 255, 256, 257, 527] {
                 for lo in [i64::MIN, -170, i64::MAX - n as i64 + 1] {
-                    let (first, mapped) = expr.gather(&mut scratch, lo, n, &values).unwrap();
+                    let (first, mapped) = expr.gather(&mut scratch, lo, n, &values, None).unwrap();
                     let expected = (0..n)
                         .map(|i| values[(lo + i as i64).rem_euclid(d * 2) as usize])
                         .collect::<Vec<_>>();
@@ -170,9 +175,9 @@ mod tests {
             }
         }
         expr.slots[2] = 0;
-        assert!(expr.gather(&mut scratch, 0, 129, &values).is_none());
+        assert!(expr.gather(&mut scratch, 0, 129, &values, None).is_none());
         expr.slots[2] = i64::MAX;
-        assert!(expr.gather(&mut scratch, 0, 129, &values).is_none());
+        assert!(expr.gather(&mut scratch, 0, 129, &values, None).is_none());
     }
 
     #[test]
@@ -189,16 +194,19 @@ mod tests {
         };
         let xs = [42; 256];
         expr.slots[1] = 300;
-        assert!(expr.gather(&mut scratch, 0, 300, &xs).is_some());
-        assert!(expr.gather(&mut scratch, 0, 301, &xs).is_none());
+        assert!(expr.gather(&mut scratch, 0, 300, &xs, None).is_some());
+        assert!(expr.gather(&mut scratch, 0, 301, &xs, None).is_none());
         expr.steps[0] = Op::Binary(3, Arithmetic::Add, 0, 1);
         expr.slots[1] = i64::MAX - 256;
-        assert!(expr.gather(&mut scratch, 0, 257, &xs).is_some());
-        assert!(expr.gather(&mut scratch, 0, 258, &xs).is_none());
+        assert!(expr.gather(&mut scratch, 0, 257, &xs, None).is_some());
+        assert!(expr.gather(&mut scratch, 0, 258, &xs, None).is_none());
         expr.steps[1] = Op::Binary(4, Arithmetic::Sub, 3, 1);
-        assert!(expr.gather(&mut scratch, 0, 257, &xs).is_none());
+        assert!(expr.gather(&mut scratch, 0, 257, &xs, None).is_none());
         expr.slots[1] = 0;
-        assert!(expr.gather(&mut scratch, -1, 256, &xs).is_none());
-        assert!(expr.gather(&mut scratch, i64::MAX - 1, 256, &xs).is_none());
+        assert!(expr.gather(&mut scratch, -1, 256, &xs, None).is_none());
+        assert!(
+            expr.gather(&mut scratch, i64::MAX - 1, 256, &xs, None)
+                .is_none()
+        );
     }
 }
