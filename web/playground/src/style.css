@@ -539,7 +539,7 @@ html[data-lang="en"] .lang-ja {
   font-weight: 720;
 }
 
-.diagnostic-source-frame {
+.output-pane .diagnostic-source-frame {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   width: 100%;
@@ -553,6 +553,7 @@ html[data-lang="en"] .lang-ja {
   background: var(--code-bg);
   font-family: var(--editor-font);
   font-size: 13px;
+  font-weight: 400;
   line-height: 19px;
   /* Leaves room for the wavy underline on the last row, which would otherwise
      be clipped in frames that have no truncation row. */
@@ -591,6 +592,12 @@ html[data-lang="en"] .lang-ja {
   background: transparent;
   font: inherit;
   white-space: pre;
+}
+
+.diagnostic-source-text .missing {
+  display: inline-block;
+  height: 1em;
+  vertical-align: text-bottom;
 }
 
 .diagnostic-source-truncation-row .diagnostic-source-gutter {
