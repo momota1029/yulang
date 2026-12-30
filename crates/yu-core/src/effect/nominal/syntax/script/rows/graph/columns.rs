@@ -456,6 +456,7 @@ impl Site {
     fn step_item(&self, g: &Graph) -> Option<Id> {
         match self.target {
             Target::Reply | Target::Captured => Some(self.input),
+            Target::Cell => g.lists.get(&self.input).copied(),
             Target::Value | Target::CapturedStep if self.item.is_some() => {
                 g.lists.get(&self.input).copied()
             }
@@ -777,6 +778,11 @@ impl Graph {
                     && !top.whole_item()
                 {
                     return Some(mapper::Selection::Solved(top));
+                }
+                // Cells have their own plans for top and ordinary
+                // columns. Only export the stored constructor layout.
+                if target == Target::Cell {
+                    return None;
                 }
                 if self.ports[port].top {
                     return Some(mapper::Selection::Solved(AnyPosition::Item));

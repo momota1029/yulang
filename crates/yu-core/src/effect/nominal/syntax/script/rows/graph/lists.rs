@@ -175,8 +175,7 @@ impl Ty {
         while let Ty::Enum(head, item) = ty {
             match head.owner {
                 Nominal::Enum(id) if Some(id) == option => ty = item,
-                Nominal::Enum(_) | Nominal::MultiEnum(_) => return true,
-                _ => return false,
+                _ => return head.list_input_payload(),
             }
         }
         false
@@ -796,10 +795,9 @@ impl Graph {
     }
 
     pub(in super::super) fn stored_leaf(&self, id: Id) -> bool {
-        self.variants.get(&id).is_some_and(|(head, _)| {
-            !self.option_head(head)
-                && matches!(head.owner, Nominal::Enum(_) | Nominal::MultiEnum(_))
-        })
+        self.variants
+            .get(&id)
+            .is_some_and(|(head, _)| !self.option_head(head) && head.list_input_payload())
     }
 
     // Trace nested tags once for all candidates, including shared

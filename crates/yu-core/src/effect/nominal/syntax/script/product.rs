@@ -278,7 +278,7 @@ impl Driver<'_> {
         Some(Center::Scalar(center))
     }
 
-    fn reference_annotation_arguments(
+    pub(super) fn reference_annotation_arguments(
         &self,
         ty: &Node,
         after_result_row: bool,

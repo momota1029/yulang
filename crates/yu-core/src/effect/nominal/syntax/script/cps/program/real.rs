@@ -20,7 +20,7 @@ pub(super) struct Plan {
     pub tuple: bool,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Op {
     Literal(u8, u64),
     Binary(u8, Arithmetic, u8, u8),

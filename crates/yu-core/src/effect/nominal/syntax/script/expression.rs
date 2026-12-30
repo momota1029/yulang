@@ -1342,6 +1342,18 @@ impl Driver<'_> {
         receivers: &mut Vec<effects::Receiver>,
         rest: &mut &[Node],
     ) -> Check<Data> {
+        // Load the stored fields of one applied declaration. A shared
+        // field name alone cannot identify the owner of a choice.
+        if let Data::Choice(slot) = v
+            && self.effects.closure_bodies(slot).is_some_and(|mut arms| {
+                let Some(name) = arms.next().and_then(|row| self.applied_record_name(row)) else {
+                    return false;
+                };
+                arms.all(|row| matches!(row, Data::Record(Some(other), _) if other == name))
+            })
+        {
+            v = self.dispatch(slot, t, |_, row| Ok(row))?;
+        }
         self.apply_representation(env, t, &mut v);
         let receiver = if receivers.last().is_some_and(|r| r.tail == rest.len()) {
             receivers.pop()

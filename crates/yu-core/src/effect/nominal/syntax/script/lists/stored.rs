@@ -8,6 +8,13 @@ use super::*;
 mod replay;
 
 impl Driver<'_> {
+    pub(in super::super) fn applied_record_name<'a>(&self, value: &'a Data) -> Option<&'a str> {
+        let Data::Record(Some(name), _) = value else {
+            return None;
+        };
+        (self.attached.layouts.get(name)?.arity != 0).then_some(name)
+    }
+
     pub(in super::super) fn stored_item_depth(&self, ty: &Node) -> Option<usize> {
         let mut item = ty.clone();
         let mut depth = 0;

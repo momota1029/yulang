@@ -8,11 +8,12 @@ mod grid;
 mod ordered;
 mod packed;
 mod scans;
-use binary::{binary, real_word};
+pub(super) use binary::binary;
+use binary::real_word;
 pub(super) use grid::fill_grid;
 pub(super) use packed::{append, check, facing, fields, first, map};
 
-const WIDTH: usize = 128;
+pub(super) const WIDTH: usize = 128;
 type Column = [i64; WIDTH];
 
 // Row i of a truth table gives variable k the value of bit k of i.
@@ -35,6 +36,13 @@ pub(super) struct RowEnd {
 }
 
 impl Workspace {
+    pub(super) fn prepare_columns(&mut self, n: usize) -> &mut [Column] {
+        if self.columns.len() < n {
+            self.columns.resize(n, [0; WIDTH]);
+        }
+        &mut self.columns[..n]
+    }
+
     pub(super) fn run(
         &mut self,
         code: &Kernel,
@@ -73,9 +81,7 @@ impl Workspace {
         self.state.clear();
         self.work.clear();
         self.inputs.clear();
-        if self.columns.len() < code.nodes.len() {
-            self.columns.resize(code.nodes.len(), [0; WIDTH]);
-        }
+        self.prepare_columns(code.nodes.len());
         let size = grid.height.checked_mul(grid.width)?;
         if size == 0 {
             return None;

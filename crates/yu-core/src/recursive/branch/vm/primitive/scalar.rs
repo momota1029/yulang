@@ -94,7 +94,10 @@ impl Op {
             Op::LineCount => Value::Num(List::line_count(text(0)?).into()),
             Op::LineBounds => {
                 let s = text(0)?;
-                let Some((start, end)) = index(1).and_then(|line| line_bounds(s, line)) else {
+                let Some((start, end)) = index(1).and_then(|line| match text_state {
+                    Some(state) => state.positions.line(s, line),
+                    None => line_bounds(s, line),
+                }) else {
                     return Some(Err("string range out of bounds"));
                 };
                 put(1, Value::Num(end.into()))?;

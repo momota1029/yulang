@@ -96,6 +96,19 @@ struct Context {
 type Scope = HashMap<String, Id>;
 
 impl Context {
+    fn reopen(d: &Driver<'_>) -> Self {
+        d.attached
+            .kinds
+            .declarations
+            .as_deref()
+            .map(|decl| Context {
+                solver: decl.kinds.open(),
+                named: decl.named.clone(),
+                aliases: decl.aliases.clone(),
+            })
+            .unwrap_or_default()
+    }
+
     fn parameter(&mut self, scope: &mut Scope, name: &str, origin: &Node) -> Id {
         *scope
             .entry(name.to_owned())
@@ -167,6 +180,8 @@ impl Context {
             self.solver.function(params)
         } else if let Some(c) = Constructor::at(d, ty) {
             self.head(d, c)
+        } else if d.reference_annotation_arguments(ty, false).is_some() {
+            self.solver.function(&[ROW, VALUE])
         } else {
             // Unknown names, wildcards and associated names are resolved
             // by their owning checks, never equated with visible homonyms.
@@ -223,6 +238,26 @@ impl Context {
         }
         Ok(())
     }
+}
+
+// An unsaturated name can be valid as a higher-kinded argument.
+// Check the entire signature component in that case, never the
+// nested argument as an independent value.
+pub(super) fn check_application(d: &Driver<'_>, ty: &Node) -> Check<()> {
+    if ty.descendants().any(|n| {
+        n.kind() == K::TypeExpression
+            && Constructor::at(d, &n).is_some_and(|c| {
+                arguments(&n).count() != c.arity(d)
+                    || d.attached
+                        .kinds
+                        .higher
+                        .get(&c)
+                        .is_some_and(|params| params.contains(&true))
+            })
+    }) {
+        Context::reopen(d).check(d, &mut Scope::new(), ty, VALUE)?;
+    }
+    Ok(())
 }
 
 pub(super) fn install<I: Iterator<Item = Node>>(
@@ -457,17 +492,7 @@ impl<'a> Budget<'a> {
 // The variables bound by the role are shared across member signatures.
 // Implementation parameters, even if spelt the same, have their own scope.
 pub(super) fn implementation(d: &Driver<'_>, role: &Node, head: &Node) -> Check<()> {
-    let mut ctx = d
-        .attached
-        .kinds
-        .declarations
-        .as_deref()
-        .map(|decl| Context {
-            solver: decl.kinds.open(),
-            named: decl.named.clone(),
-            aliases: decl.aliases.clone(),
-        })
-        .unwrap_or_default();
+    let mut ctx = Context::reopen(d);
     let mut shared = Scope::new();
     let mut scope = Scope::new();
     let decl = role.first_child().ok_or_else(|| unsupported(role))?;

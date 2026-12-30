@@ -619,10 +619,20 @@ impl Driver<'_> {
                 if annotation.is_some() {
                     return None;
                 }
-                value
-                    .list_position()
-                    .filter(|position| !position.whole_item() && position.has_slots())
-                    .cloned()
+                // An empty seed may only have the item layout inferred
+                // from its later writes. With an actual seed, preserve
+                // an existing view or recover the stored literal layout.
+                self.decisions
+                    .column_plans
+                    .get(site)
+                    .and_then(|plan| plan.list_position(None, None, &|_| None, |_| None))
+                    .or_else(|| {
+                        value
+                            .list_position()
+                            .filter(|position| !position.whole_item() && position.has_slots())
+                            .cloned()
+                    })
+                    .or_else(|| self.stored_literal_position(value, site))
             });
         let projection = self.decisions.top_cells.get(site).cloned().or_else(|| {
             let ty = annotation?;

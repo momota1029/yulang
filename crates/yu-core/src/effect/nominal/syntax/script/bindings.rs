@@ -1126,6 +1126,14 @@ impl Driver<'_> {
                 K::PatternTypeAnnotation => {
                     let ty = one(&part, K::TypeExpression)?;
                     self.check_signature_namespace(position, &ty)?;
+                    if module_binding
+                        && owner.is_none()
+                        && params.is_empty()
+                        && receiver.is_none()
+                        && ty.descendants().any(|n| n.kind() == K::TypeApplyArgument)
+                    {
+                        self.check_ordinary_signature_name(&ty)?;
+                    }
                     result = Some(ty);
                 }
                 _ => return Err(unsupported(&part)),

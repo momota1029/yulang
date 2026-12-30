@@ -1309,16 +1309,6 @@ impl Prelude {
                 d.structure_members(node, &repr, name, *position)?;
             }
         }
-        // All nominal identities are now available, even in a flat
-        // script without the linked module annotation table. Check the
-        // user's field declarations, not synthesized or bundled shapes.
-        for (node, name, _, _) in structures {
-            if node.ancestors().last().as_ref() == Some(&root)
-                || link.as_ref().is_some_and(|l| l.source_of(&node).is_some())
-            {
-                d.check_structure_field_names(&node, &name)?;
-            }
-        }
         for (name, sum) in sums {
             d.declare_variants(&sum, name)?;
         }
@@ -1328,6 +1318,16 @@ impl Prelude {
             kinds::install(&mut d, std::iter::empty, &[])?;
         } else {
             kinds::install(&mut d, stream, &record_sources)?;
+        }
+        // All nominal identities and parameter kinds are now available,
+        // even without the linked module annotation table. Check the
+        // user's field declarations, not synthesized or bundled shapes.
+        for (node, name, _, _) in structures {
+            if node.ancestors().last().as_ref() == Some(&root)
+                || link.as_ref().is_some_and(|l| l.source_of(&node).is_some())
+            {
+                d.check_structure_field_names(&node, &name)?;
+            }
         }
         // A cast can refer to a later type or applied alias. Resolve both
         // endpoints only after assigning nominal identities and kinds,

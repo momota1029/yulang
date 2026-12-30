@@ -252,3 +252,55 @@ fn stored_payload_demands_reach_writes_and_unused_functions() {
         );
     }
 }
+
+#[test]
+fn stored_struct_fields_survive_changes_of_list_representation() {
+    let types = "struct R 'a {n:'a}";
+    for (body, want) in [
+        (
+            r"my xs:list (list (R int))=[1,7].map (\i -> [R {n:i}])
+xs[1][0].n",
+            &["7"][..],
+        ),
+        (
+            r"my xs:list (R (list int))=[1,7].fold []: \a i -> a+[R {n:[i]}]
+xs[1].n[0]",
+            &["7"],
+        ),
+        (
+            "type row = {x:R int,y:int}
+my $w:list row=[]
+&w = $w+[{x:R {n:7},y:3}]
+$w[0].x.n+$w[0].y",
+            &["()", "10"],
+        ),
+        (
+            "my $w=[[R {n:1}]]
+for i in 0..<1: &w=$w+[[R {n:i+7}]]
+case $w: [_,row] -> row[0].n, _ -> 0",
+            &["()", "7"],
+        ),
+    ] {
+        assert_eq!(run(&format!("{types}\n{body}")), want, "{body}");
+    }
+}
+
+#[test]
+fn an_empty_struct_cell_reads_the_current_version_on_each_iteration() {
+    let src = "struct R 'a {n:'a}
+my $w:list (R int)=[]
+for i in 0..<3:
+    &w = [.. $w, R {n:i+7}]
+my old = $w
+&w[0]=R {n:11}
+(old[0].n,$w[0].n)";
+    assert_eq!(run(src), ["()", "()", "(7, 11)"]);
+
+    let src = "struct R 'a {n:'a}
+my $w:list (R int)=[]
+for i in 0..<3:
+    my n=case $w: [x,..] -> x.n, [] -> 0
+    &w = [R {n:n+i+1}]
+$w[0].n";
+    assert_eq!(run(src), ["()", "6"]);
+}

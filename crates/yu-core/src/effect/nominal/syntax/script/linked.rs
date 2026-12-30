@@ -271,20 +271,26 @@ impl<'link> Driver<'link> {
     // Walk the same applications as element inference, retaining the
     // written node (and its lexical scope) even through parentheses.
     pub(super) fn check_ordinary_signature_name(&self, ty: &Node) -> Check<()> {
+        self.check_signature_names(ty)?;
+        kinds::check_application(self, ty)
+    }
+
+    pub(super) fn check_signature_names(&self, ty: &Node) -> Check<()> {
         let mut item = product::transparent_type_group(ty, false).unwrap_or_else(|| ty.clone());
-        while self.is_list_annotation(&item)
-            && let Ok(argument) = self.annotation_list_argument(&item)
-        {
+        while let Some(argument) = lists::list_argument(self.lib, self.link, &item, true) {
             let Ok(element) = one(&argument, K::TypeExpression) else {
                 return Ok(());
             };
             item = product::transparent_type_group(&element, false).unwrap_or(element);
         }
-        self.check_bare_signature_name(&item)?;
+        self.check_signature_head(&item)?;
+        for arg in kinds::arguments(&item) {
+            self.check_signature_names(&arg)?;
+        }
         if let Some(tags) = symbols::annotation(&item) {
             for tag in tags.children() {
                 if let Some(payload) = symbols::payload(&tag)? {
-                    self.check_ordinary_signature_name(&payload)?;
+                    self.check_signature_names(&payload)?;
                     // An uncalled body can fall outside graph extraction.
                     // Resolve a tagged callback's written family names at
                     // the declaration, just like its value endpoints.
@@ -307,21 +313,10 @@ impl<'link> Driver<'link> {
             // inference, but its written value names must still exist.
             // Check product components even outside an arrow: a tag in
             // a record must not hide an unknown payload type.
-            // Do not enter effect rows, arbitrary applications, or labels.
+            // Do not enter effect rows or labels.
             let mut parts = item.children().peekable();
             parts.next_if(|n| n.kind() == K::BracketRow);
-            if arrow.is_some() && self.is_list_annotation(&item) {
-                // As with annotation_list_argument, require exactly one
-                // element; here the input also has a final arrow tail.
-                while parts.next_if(|n| n.kind() == K::TypePathTail).is_some() {}
-                if let Some(arg) = parts.next().filter(|n| n.kind() == K::TypeApplyArgument)
-                    && parts.next() == arrow
-                    && parts.next().is_none()
-                    && let Ok(element) = one(&arg, K::TypeExpression)
-                {
-                    self.check_ordinary_signature_name(&element)?;
-                }
-            } else if tokens(&item).next().is_none()
+            if tokens(&item).next().is_none()
                 && let Some(shape) = parts.next()
                 && parts.next() == arrow
                 && parts.next().is_none()
@@ -329,13 +324,13 @@ impl<'link> Driver<'link> {
                 match shape.kind() {
                     K::ParenthesizedTypeGroup => {
                         for ty in shape.children().filter(|n| n.kind() == K::TypeExpression) {
-                            self.check_ordinary_signature_name(&ty)?;
+                            self.check_signature_names(&ty)?;
                         }
                     }
                     K::NamedRecordType => {
                         for field in shape.children().filter(|n| n.kind() == K::TypeRecordField) {
                             if let Ok(ty) = one(&field, K::TypeExpression) {
-                                self.check_ordinary_signature_name(&ty)?;
+                                self.check_signature_names(&ty)?;
                             }
                         }
                     }
@@ -344,16 +339,14 @@ impl<'link> Driver<'link> {
             }
         }
         if let Some(arrow) = arrow {
-            self.check_ordinary_signature_name(&one(&arrow, K::TypeExpression)?)?;
+            self.check_signature_names(&one(&arrow, K::TypeExpression)?)?;
         }
         Ok(())
     }
 
-    // §§2.1, 4.2. A bare type name in an ordinary signature cannot
-    // become an inference variable just because the function is unused.
-    // Check only the names written here: row contents and applied types
-    // are checked by their own elaboration paths.
-    fn check_bare_signature_name(&self, ty: &Node) -> Check<()> {
+    // §§2.1, 4.2. An ordinary signature must resolve each type head
+    // even in an unused function. Effect rows have their own resolver.
+    fn check_signature_head(&self, ty: &Node) -> Check<()> {
         let mut words = tokens(ty);
         let Some(name) = words.next().filter(|t| t.kind() == K::Identifier) else {
             return Ok(());
@@ -361,13 +354,24 @@ impl<'link> Driver<'link> {
         // The node of an arrow also holds the name of its input, and the
         // node of its result the row.
         if words.next().is_some()
-            || ty
-                .children()
-                .any(|n| !matches!(n.kind(), K::TypeArrowTail | K::BracketRow))
+            || ty.children().any(|n| {
+                !matches!(
+                    n.kind(),
+                    K::TypeArrowTail | K::BracketRow | K::TypeApplyArgument
+                )
+            })
         {
             return Ok(());
         }
         let spelling = name.text();
+        if kinds::arguments(ty).next().is_some()
+            && (kinds::Constructor::at(self, ty).is_some()
+                || self.attached.aliases.applied_at(ty).is_some()
+                || lists::list_head(self.lib, self.link, ty, true)
+                || spelling == "ref")
+        {
+            return Ok(());
+        }
         let types = self.types_at(ty);
         if matches!(spelling, "_" | "any" | "never" | "unit" | "list" | "array")
             || types.aliases.scalar_endpoint_at(ty, spelling).is_ok()

@@ -64,3 +64,60 @@ read bad"#,
         assert_eq!(error.cause, Cause::InconsistentTypes, "{source}");
     }
 }
+
+#[test]
+fn a_forwarded_item_write_checks_the_payload_against_the_actual_cell() {
+    let lib = Prelude::standard().unwrap();
+    let writers = "struct R 'a {n:'a}
+my put &a x = &a[0] = R {n:x}
+my forward &b x = put &b x";
+    let init = "my $w:list (R int)=[R {n:2}]";
+    let src = format!("{writers}\n{init}\nmy old = $w\nforward &w 9\n(old[0].n,$w[0].n)");
+    let script = lib.compile_script(src.into()).unwrap();
+    assert_eq!(script.run(&mut Vec::new(), 64).unwrap(), ["()", "(2, 9)"]);
+
+    for source in [
+        format!("{writers}\n{init}\nforward &w false\n$w[0].n"),
+        format!("{writers}\nmy cold() =\n    {init}\n    forward &w false\n7"),
+        format!("struct R 'a {{n:'a}}\nmy set &a = &a[0] = R {{n:true}}\n{init}\nset &w\n7"),
+        "struct R 'a {n:'a}
+my set &a = &a = [[R {n:9}]]
+my $xs:list (list (R bool))=[[R {n:true}]]
+set &xs
+7"
+        .into(),
+    ] {
+        for err in [
+            lib.inspect_script(source.clone().into())
+                .err()
+                .expect(&source),
+            lib.compile_script(source.clone().into())
+                .err()
+                .expect(&source),
+        ] {
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{source}");
+        }
+    }
+}
+
+#[test]
+fn a_constructed_item_is_a_write_and_does_not_restrict_a_top_center() {
+    let lib = Prelude::standard().unwrap();
+    for (rhs, expected) in [
+        ("&a[0] = C {n:2}", "[C { n: 2 }]"),
+        ("&a = [[R {n:9}]]", "[[R { n: 9 }]]"),
+    ] {
+        let src = format!(
+            "struct C {{n:int}}
+struct R 'a {{n:'a}}
+my put &a = {rhs}
+my $xs:list any=[false]
+put &xs
+$xs"
+        );
+        let script = lib
+            .compile_script(src.clone().into())
+            .unwrap_or_else(|e| panic!("{src}: {e:?}"));
+        assert_eq!(script.run(&mut Vec::new(), 64).unwrap(), ["()", expected]);
+    }
+}

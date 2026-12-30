@@ -285,7 +285,7 @@ impl Driver<'_> {
         let array = self.opaque(Kind::Closure);
         self.emit_control(Control::Closing(Closing::EmptyItems { to: array }));
         let mut arms = Vec::new();
-        if matches!(value, Data::Sequence(i) if self.known_empty(*i))
+        if arrays::Uses::sequence_register(value).is_some_and(|i| self.known_empty(i))
             || matches!(value, Data::List(xs) if xs.is_empty())
         {
             // The empty seed contributes no payload layout. In particular
@@ -328,6 +328,20 @@ impl Driver<'_> {
 
     pub(in super::super) fn vacant_item_table(&self, array: usize) -> bool {
         self.effects.closures[&self.effects.origin(array)].is_empty()
+    }
+
+    // A read cannot see a later write unless control can return to it.
+    // A loop or a recursive invocation can still add new constructors.
+    pub(in super::super) fn initially_empty_items(&self, array: usize) -> bool {
+        self.vacant_item_table(array)
+            && self.effects.tails.is_empty()
+            && self.effects.active.is_empty()
+            && self.effects.item_cells.get(&array).is_some_and(|cell| {
+                self.labels
+                    .iter()
+                    .skip(cell.first_region)
+                    .all(|label| !label.repeats || label.closed)
+            })
     }
 
     pub(in super::super) fn closed_vacant_items(&self, array: usize) -> bool {

@@ -5,6 +5,7 @@ use super::*;
 use real::{inputs, traversal};
 
 mod offset;
+pub(super) use offset::repeat::Positions;
 use offset::{Offset, Subscript};
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
@@ -155,7 +156,7 @@ impl Engine {
                     }
                     let subscript = Subscript::resolve(bound, initial.len() as u8, read)?;
                     let (first, xs, reverse) =
-                        align(v, field, &grid.cols, subscript, len, &mut budget)?;
+                        align(v, field, &grid, subscript, &mut budget, self)?;
                     if reverse {
                         backwards |= 1 << grid.columns.len();
                     }
@@ -315,14 +316,40 @@ fn consecutive(xs: &[i64]) -> Option<i64> {
 fn align<'a>(
     column: &'a V,
     field: Option<&Projection>,
-    indices: &Axis,
+    grid: &Grid,
     mut subscript: Subscript,
-    n: usize,
     budget: &mut usize,
+    engine: &mut Engine,
 ) -> Option<(Word, Cow<'a, [i64]>, bool)> {
+    let (indices, n) = (&grid.cols, grid.width);
     let (source, len) = Source::from(column)?;
     // Source::word requires a proven in-bounds index. In particular
     // never use a signed-to-unsigned cast to subslice a packed row.
+    if n >= portable::WIDTH
+        && let (None, Axis::Range(lo)) = (field, indices)
+        && let Source::Words(xs) | Source::Bits(xs) | Source::Reals(xs) = &source
+    {
+        match subscript {
+            Subscript::Expression(expr) => {
+                *budget = budget.checked_sub(n)?;
+                let (first, values) = engine.addresses.read(
+                    &mut engine.portable,
+                    expr,
+                    grid.columns.len(),
+                    *lo,
+                    n,
+                    xs,
+                )?;
+                return Some((source.word(first)?, Cow::Owned(values), false));
+            }
+            Subscript::Divide(op, divisor) if *lo >= 0 && divisor > 0 => {
+                *budget = budget.checked_sub(n)?;
+                let (first, values) = offset::repeat::divided(op, divisor, *lo, n, xs)?;
+                return Some((source.word(first)?, Cow::Owned(values), false));
+            }
+            _ => (),
+        }
+    }
     let linear = subscript.linear();
     let mut index = |i: usize| {
         let x = match indices {

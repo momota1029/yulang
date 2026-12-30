@@ -196,7 +196,7 @@ pub(super) fn scalar_element(types: &super::super::declarations::Scope, arg: &No
 
 // Resolve only the installed declaration. A lexical std takes precedence,
 // including while lowering the checked source to CPS.
-fn list_head(
+pub(super) fn list_head(
     lib: &Prelude,
     link: Option<&super::super::modules::Link>,
     ty: &Node,
@@ -786,6 +786,13 @@ impl Driver<'_> {
     // representation and checked offsets as an ordinary subscript.
     pub(super) fn read_item(&mut self, value: Data, index: Expr, site: &Node) -> Check<Data> {
         match self.list_input(value) {
+            Data::Choice(slot)
+                if self.effects.closure_bodies(slot).is_some_and(|mut arms| {
+                    arms.next().is_some_and(Data::is_sequence) && arms.all(Data::is_sequence)
+                }) =>
+            {
+                self.dispatch(slot, site, |d, item| d.read_item(item, index.clone(), site))
+            }
             Data::Sequence(xs) => Ok(self.list_index(xs, index)),
             Data::List(items) => self.index_items(&items, index, site),
             Data::Segments(parts) => self.segment_item(&parts, index, false, site),
