@@ -5,7 +5,7 @@ use super::*;
 use real::{inputs, traversal};
 
 mod offset;
-use offset::Offset;
+use offset::{Offset, Subscript};
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(in super::super) fn carry_fields(
@@ -153,9 +153,9 @@ impl Engine {
                     {
                         grid.cols = Axis::Range(first);
                     }
-                    let offset = Offset::resolve(bound, initial.len() as u8, index)?;
+                    let subscript = Subscript::resolve(bound, initial.len() as u8, index)?;
                     let (first, xs, reverse) =
-                        align(v, field, &grid.cols, offset, len, &mut budget)?;
+                        align(v, field, &grid.cols, subscript, len, &mut budget)?;
                     if reverse {
                         backwards |= 1 << grid.columns.len();
                     }
@@ -316,19 +316,20 @@ fn align<'a>(
     column: &'a V,
     field: Option<&Projection>,
     indices: &Axis,
-    offset: Offset,
+    mut subscript: Subscript,
     n: usize,
     budget: &mut usize,
 ) -> Option<(Word, Cow<'a, [i64]>, bool)> {
     let (source, len) = Source::from(column)?;
     // Source::word requires a proven in-bounds index. In particular
     // never use a signed-to-unsigned cast to subslice a packed row.
-    let index = |i: usize| {
+    let linear = subscript.linear();
+    let mut index = |i: usize| {
         let x = match indices {
             Axis::Range(lo) => lo.checked_add(i as i64)?,
             Axis::Values(xs) => *xs.get(i)?,
         };
-        let k = offset.position(x)?;
+        let k = subscript.position(x)?;
         (k < len).then_some(k)
     };
     let start = index(0)?;
@@ -367,7 +368,10 @@ fn align<'a>(
         let kind = Kind::of(sample)?;
         let mut data = Vec::new();
         data.try_reserve_exact(n).ok()?;
-        if matches!((indices, offset), (Axis::Range(_), Offset::Forward(_))) {
+        if matches!(
+            (indices, linear),
+            (Axis::Range(_), Some(Offset::Forward(_)))
+        ) {
             // The first and last checked addresses bound the entire
             // increasing unit-stride window, including a deque wrap.
             let last = index(n.checked_sub(1)?)?;
@@ -382,7 +386,7 @@ fn align<'a>(
         return Some((sample, Cow::Owned(data), false));
     }
     let sample = source.word(start)?;
-    if let Axis::Range(lo) = indices
+    if let (Axis::Range(lo), Some(offset)) = (indices, linear)
         && let Source::Words(xs) | Source::Bits(xs) | Source::Reals(xs) = source
     {
         // ShiftedIndices.forward and backward. The checked slice
@@ -405,7 +409,7 @@ fn align<'a>(
     let kind = Kind::of(sample)?;
     let mut data = Vec::new();
     data.try_reserve_exact(n).ok()?;
-    if let Axis::Values(ids) = indices
+    if let (Axis::Values(ids), Some(offset)) = (indices, linear)
         && let Source::Words(xs) | Source::Bits(xs) | Source::Reals(xs) = source
     {
         let ids = ids.get(..n)?;
