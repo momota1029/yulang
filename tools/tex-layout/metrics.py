@@ -347,7 +347,8 @@ def generate():
     yield "// At 5, 6, 7, 8, 9, 10 and 12 pt, following the LaTeX font definitions."
     yield "// AMS symbols and Euler Fraktur select designs 5, 7 and 10 only."
     roman = "".join(sorted(c for c, (face, _) in lookup().items() if face == "cmr"))
-    yield f'pub(super) const ROMAN: &str = "{roman}";'
+    yield "pub(super) const ROMAN: &str ="
+    yield f'    "{roman}";'
     yield ""
     yield "#[rustfmt::skip]"
     # Both empty sets have U+2205. AMSb slot 63 is the wide round form.
