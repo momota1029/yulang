@@ -1845,6 +1845,8 @@ pTeX では用いる書体、字幅、数字との間隔が異なる。既存の
 LaTeX に書き出すときは `lmodern` を読み込む。
 直接 PDF の字形には付属の Latin Modern フォントを使う。
 TeX から取り込むときは `fontspec` や `xeCJK` を読む原稿には `xearticle` を使用する。
+`xearticle` から書き出した LaTeX は XeLaTeX で組む。欧文のみのときは
+`\usepackage{fontspec}` を使い、和文を含むときは `xeCJK` を使う。
 文字数と行数で指定する従来の `std::mark::article` の `article` は従来どおり使える。
 出典　2026-12-30 のユーザー決定（欧文 article とフォントの選択）。
 

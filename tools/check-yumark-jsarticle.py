@@ -1085,11 +1085,14 @@ def check_article_sizes(root, tool):
 def check_article_front(root, tool):
     # A date closes at normalsize even though its glyphs are large.
     # With no date the author's tabular strut can touch the abstract.
-    for size, par, spread, date, jp in (
-            (10, 3.5, 1.22, "2026年10月19日", True),
-            (11, 8, 1, "", True),
-            (12, 3.5, 1.22, "April 20", False)):
-        engine = "xelatex" if jp else "pdflatex"
+    for size, par, spread, date, family in (
+            (10, 3.5, 1.22, "2026年10月19日", "ja"),
+            (11, 8, 1, "", "ja"),
+            (12, 3.5, 1.22, "April 20", "cm"),
+            (10, 3.5, 1.22, "April 20", "xe"),
+            (11, 8, 1, "", "xe")):
+        jp = family == "ja"
+        engine = "pdflatex" if family == "cm" else "xelatex"
         if not shutil.which(engine):
             continue
         if jp and (not shutil.which("kpsewhich") or subprocess.run(
@@ -1098,7 +1101,7 @@ def check_article_front(root, tool):
         name = "概要" if jp else "Abstract"
         fonts = (r"\usepackage{xeCJK}" "\n"
                  r"\setCJKmainfont[BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiMincho-Regular.otf}"
-                 if jp else "")
+                 if jp else r"\usepackage{fontspec}" if family == "xe" else "")
         tex = rf"""\documentclass[{size}pt,a4paper]{{article}}
 \usepackage[margin=23mm]{{geometry}}
 {fonts}
@@ -1114,7 +1117,7 @@ def check_article_front(root, tool):
 Body.
 \end{{document}}
 """
-        writer = "xearticle" if jp else "article"
+        writer = "article" if family == "cm" else "xearticle"
         when = r"\date: " + date if date else ""
         yu = YU.split("jsarticle(")[0] + rf"""{writer}(size={size}, stock="a4", margin=23, parskip={par}, stretch={spread}, english=true, manuscript::get())
 ...
@@ -1134,6 +1137,12 @@ Body.
         (root / "original.tex").write_text(tex, encoding="utf8")
         run(root, tool, "article.yu", "-o", "native.pdf")
         run(root, tool, "article.yu", "-o", "export.tex")
+        output = (root / "export.tex").read_text(encoding="utf8")
+        if not output.startswith("% !TeX program = " + engine + "\n"):
+            raise ValueError(output[:600])
+        if family == "xe" and (r"\usepackage{fontspec}" not in output or any(
+                s in output for s in ("{xeCJK}", "{inputenc}", "{fontenc}", "{lmodern}", r"\yuHeadingFont"))):
+            raise ValueError(output[:600])
         for stem in ("original", "export"):
             run(root, engine, "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", stem + ".tex")
 
@@ -1246,7 +1255,7 @@ $$ gathered(g; rowgap(3); h) $$
 
 
 def check_article_proof(root, tool):
-    if not shutil.which("pdflatex"):
+    if not shutil.which("xelatex"):
         return
     src = YU.split("jsarticle(")[0] + r"""my proof = newproof "Proof"
 my local_style = theorem_style(mark=".", above=0.6, below=0.6, "local")
@@ -1283,7 +1292,7 @@ Last.
         (root / "article.yu").write_text(src.replace("size=10", f"size={size}"), encoding="utf8")
         run(root, tool, "article.yu", "-o", "native.pdf")
         run(root, tool, "article.yu", "-o", "export.tex")
-        run(root, "pdflatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+        run(root, "xelatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
         def markers(doc):
             return [(text, y) for page, y, text in rows(root, doc)
                     if page == 0 and any(word in text for word in ("Lemma", "Proof", "First", "Last", "After"))]
@@ -1321,7 +1330,7 @@ Next.
 \end{document}
 """
     yu = YU.split("jsarticle(")[0] + r"""use std::mark::ams::math::*
-xearticle(stock="a4", margin=25, width=83, parindent=0, parskip=3.5, english=true, folio="none", manuscript::get())
+article(stock="a4", margin=25, width=83, parindent=0, parskip=3.5, english=true, folio="none", manuscript::get())
 ...
 Let
 
@@ -2020,7 +2029,7 @@ F & G \\
 
 
 def check_compact_parskip(root, tool):
-    if not shutil.which("pdflatex"):
+    if not shutil.which("xelatex"):
         return
     # enumitem's nosep replaces the surrounding paragraph skip between
     # entries. Both ends of the list still see the document's parskip.
@@ -2044,7 +2053,7 @@ Last.
     (root / "article.yu").write_text(src, encoding="utf8")
     run(root, tool, "article.yu", "-o", "native.pdf")
     run(root, tool, "article.yu", "-o", "export.tex")
-    run(root, "pdflatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+    run(root, "xelatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
     def markers(pdf):
         return [y for page, y, text in rows(root, pdf)
                 if any(w in text for w in ("Before", "First", "Second", "Third", "After", "Last"))]

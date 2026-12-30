@@ -2611,6 +2611,7 @@ impl Paper {
             "chapter"
         };
         let js = self.page.as_ref().is_some_and(ArticlePage::jsclasses);
+        let xe = self.page.as_ref().is_some_and(ArticlePage::xearticle);
         let ptex = self.structure.ams.as_ref().and_then(|a| a.japanese);
         let fonts = if let Some(ams) = self
             .structure
@@ -2651,6 +2652,8 @@ impl Paper {
 \renewcommand{\refname}{参考文献}"
                 };
             format!("\\usepackage{{xeCJK}}\n{face}{names}")
+        } else if xe {
+            r"\usepackage{fontspec}".to_owned()
         } else if let Some(lmodern) = self.page.as_ref().and_then(|p| p.article_font) {
             structured::fonts::TextFonts {
                 lmodern,
@@ -2665,7 +2668,7 @@ impl Paper {
         };
         let engine = if let Some(mode) = ptex {
             mode.engine()
-        } else if ja {
+        } else if ja || xe {
             "xelatex"
         } else {
             "pdflatex"
@@ -2703,7 +2706,7 @@ impl Paper {
                 page_fonts = self
                     .page
                     .as_ref()
-                    .filter(|p| p.article_font.is_none() || document.contains(r"\begin{yuClaim}"))
+                    .filter(|p| p.jsclasses() || document.contains(r"\begin{yuClaim}"))
                     .map(|p| p.heading_fonts(ja, &document))
                     .unwrap_or_default(),
                 class_name = class.name(),
