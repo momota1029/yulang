@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Yumark · プロジェクト</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">{"imports":{"@zip.js/zip.js":"./zip.js"}}</script>
+  <script type="module" src="main.js"></script>
+</head>
+<body>
+  <header>
+    <button id="menu" class="icon" aria-label="メニュー" data-label="Menu" aria-controls="sidebar" aria-expanded="false" data-icon="menu"></button>
+    <a id="brand" class="brand" href="./index.html"><img src="mark.svg" width="34" height="34" alt="">Yumark</a>
+    <span class="spacer"></span>
+    <a href="../index.html" target="_blank" rel="noopener" class="preview-link" data-icon="external"><span data-en="Playground">組版プレビュー</span></a>
+    <a id="locale" lang="en" href="?lang=en" data-icon="globe">English</a>
+  </header>
+  <div id="shade" hidden></div>
+  <aside id="sidebar">
+    <button id="new" class="primary" data-icon="plus"><span data-en="New project">新規プロジェクト</span></button>
+    <button id="import" class="bordered" data-icon="upload"><span data-en="Import">取り込む</span></button>
+    <input type="file" id="file" accept=".json,.zip" multiple hidden>
+    <nav id="views" aria-label="プロジェクト" data-label="Projects"></nav>
+    <div class="heading">
+      <h2 data-en="Folders">フォルダ</h2>
+      <button id="new-folder" data-icon="plus" class="icon" aria-label="フォルダを作成" data-label="Create folder"></button>
+    </div>
+    <nav id="folders" aria-label="フォルダ" data-label="Folders"></nav>
+    <div class="storage">
+      <strong data-icon="disk"><span data-en="On this browser">このブラウザに保存</span></strong>
+      <p data-en="Download a ZIP with sources to back up your work or move it to another device.">別の端末へ移すときは、原稿を含む ZIP を保存してください。</p>
+    </div>
+  </aside>
+  <main>
+    <div class="title">
+      <h1 id="heading"></h1>
+      <button class="icon" id="edit-folder" data-icon="edit" hidden aria-label="フォルダ名を変更" data-label="Rename folder"></button>
+      <button class="icon" id="remove-folder" data-icon="trash" hidden aria-label="フォルダを削除" data-label="Remove folder"></button>
+      <span class="spacer"></span>
+      <label id="searchbox" data-icon="search">
+        <input id="search" type="search" placeholder="プロジェクトを検索" aria-label="プロジェクトを検索" data-label="Search projects">
+      </label>
+    </div>
+    <p id="notice" role="status" hidden></p>
+    <section id="templates">
+      <h2 data-en="Start from a template">テンプレートから作成</h2>
+      <div class="tiles">
+        <button data-start="empty">
+          <img src="blank.svg" alt="">
+          <span><b data-en="Blank page">白紙の原稿</b><small data-en="Title and body">タイトルと本文</small></span>
+        </button>
+        <button data-start="ja">
+          <img src="article.svg" alt="">
+          <span><b data-en="Japanese article">日本語の論文</b><small data-en="Chapters and figures">章立て・図表・文献</small></span>
+        </button>
+        <button data-start="en">
+          <img src="paper.svg" alt="">
+          <span><b data-en="English article">英語の論文</b><small data-en="Equations and references">数式・参考文献</small></span>
+        </button>
+      </div>
+    </section>
+    <div class="tools">
+      <div class="heading">
+        <h2 id="list-heading" data-en="Projects">原稿一覧</h2>
+        <span id="count"></span>
+        <button class="icon" id="clear" data-icon="close" hidden aria-label="選択を解除" data-label="Clear selection"></button>
+      </div>
+      <span class="spacer"></span>
+      <div id="tools"></div>
+    </div>
+    <section class="list" aria-labelledby="list-heading">
+      <div class="row labels">
+        <input type="checkbox" id="all" aria-label="表示中の原稿をすべて選択" data-label="Select all visible projects">
+        <button id="by-name" data-en="Name">プロジェクト名</button>
+        <span class="folder" data-en="Folder">フォルダ</span>
+        <button id="by-date" class="date" data-en="Last edited">更新日時</button>
+      </div>
+      <div id="rows"></div>
+      <div id="empty" hidden>
+        <div data-icon="stack"></div>
+        <strong></strong><p></p>
+      </div>
+    </section>
+  </main>
+  <dialog id="modal" aria-labelledby="dialog-title">
+    <form>
+      <div class="heading">
+        <h2 id="dialog-title"></h2>
+        <button type="button" id="close" class="icon" data-icon="close" aria-label="閉じる" data-label="Close"></button>
+      </div>
+      <div id="fields"></div>
+      <p id="feedback" role="status" hidden></p>
+      <div class="buttons">
+        <button type="button" id="cancel" data-en="Cancel">キャンセル</button>
+        <button type="submit" class="primary" id="submit"></button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

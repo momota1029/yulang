@@ -320,3 +320,8 @@ h2 { margin: 0 0 16px; font-size: 18px; }
     #slide-bar { gap: 2px; padding: 2px 6px; font-size: 12px; }
     #slide-list { max-height: 12vh; }
 }
+
+#back { color: var(--link-text); font-weight: 600; text-decoration: none; white-space: nowrap; }
+#back:hover { text-decoration: underline; }
+#back:not([hidden]) + h1 { font-size: 17px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#draft[data-failed] { color: var(--error-text); font-weight: bold; }
