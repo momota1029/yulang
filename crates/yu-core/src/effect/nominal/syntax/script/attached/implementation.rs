@@ -344,6 +344,7 @@ impl Catalog {
                 (&head, &block, clauses),
                 effects,
                 (one(&arg, K::TypeExpression)?, None),
+                argument_name,
             );
         }
         let fields = shapes
@@ -374,6 +375,7 @@ impl Catalog {
             (&head, &block, clauses),
             effects,
             (one(&key, K::TypeExpression)?, None),
+            argument_name,
         )
     }
 
@@ -429,6 +431,7 @@ impl Catalog {
             (&head, &block, clauses),
             effects,
             roles::inputs(&head)?,
+            argument_name,
         )
     }
 
@@ -447,6 +450,7 @@ impl Catalog {
         site: (&Node, &Node, Vec<Node>),
         effects: &effects::Catalog,
         input: (Node, Option<Node>),
+        argument_name: &impl Fn(&Node) -> Check<Option<String>>,
     ) -> Check<()> {
         let (head, block, clauses) = site;
         if !self.type_roles.is_empty()
@@ -468,6 +472,7 @@ impl Catalog {
             (head, block, clauses),
             effects,
             input,
+            argument_name,
         )
     }
 
@@ -479,6 +484,7 @@ impl Catalog {
         (head, block, mut clauses): (&Node, &Node, Vec<Node>),
         effects: &effects::Catalog,
         (input, named): (Node, Option<Node>),
+        argument_name: &impl Fn(&Node) -> Check<Option<String>>,
     ) -> Check<()> {
         let name = identifier(head)?;
         // Use the standard Index signature checked in build/index.rs
@@ -555,8 +561,12 @@ impl Catalog {
                 ],
             )?;
             let receiver = identifier(&this)?;
-            let arg = one(&one(&arg, K::Pattern)?, K::IdentifierPattern)?;
-            let argument = identifier(&arg)?;
+            // A key input is a single ordinary method parameter (§3b.1,
+            // §6.3), even when its body can lower to a direct projection.
+            let arg =
+                super::super::super::branch::decision::pattern::ungroup(&one(&arg, K::Pattern)?);
+            let binder = one(&arg, K::IdentifierPattern)?;
+            let argument = argument_name(&binder)?.unwrap_or_else(|| "_".into());
             if argument == receiver || receiver == "_" {
                 return Err(unsupported(&pat));
             }

@@ -334,3 +334,46 @@ fn self_role_arguments_are_irrefutable_bindings() {
         Cause::Unsupported(yu_syntax::SyntaxKind::IdentifierPattern)
     );
 }
+
+#[test]
+fn keyed_role_arguments_are_irrefutable_bindings() {
+    let fixture = include_str!("fixtures/keyed-role-argument.yu");
+    for formal in ["i", "(i)", "((i))", "_"] {
+        let source = fixture.replace("((i))", formal);
+        let mut out = Vec::new();
+        compile(&source).unwrap().run(&mut out, 128).unwrap();
+        assert_eq!(out, b"7\n", "{source}");
+    }
+    for prefix in [
+        "enum color=red|blue\n",
+        "enum color:\n    red int\n    blue\nuse color::*\n",
+    ] {
+        let source = format!("{prefix}{}", fixture.replace("((i))", "(red)"));
+        let mut out = Vec::new();
+        compile(&source).unwrap().run(&mut out, 128).unwrap();
+        assert_eq!(out, b"7\n", "{source}");
+    }
+    for (prefix, formal) in [
+        ("", "true"),
+        ("", "false"),
+        ("", "(nil)"),
+        ("enum color=red|blue\nuse color::*\n", "red"),
+    ] {
+        let source = format!("{prefix}{}", fixture.replace("((i))", formal));
+        for bad in [source.clone(), source.replace("say: b[3]", "say 1")] {
+            assert_eq!(
+                error(&bad).cause,
+                Cause::Unsupported(yu_syntax::SyntaxKind::IdentifierPattern),
+                "{bad}"
+            );
+        }
+    }
+    for formal in ["(i,)", "(i as k)", "(i: int)", "()"] {
+        let bad = fixture.replace("((i))", formal);
+        assert_eq!(
+            error(&bad).cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::Pattern),
+            "{bad}"
+        );
+    }
+}

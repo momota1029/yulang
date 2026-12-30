@@ -220,6 +220,7 @@ impl Catalog {
                 (&p.head, &p.block, p.clauses),
                 effects,
                 p.input,
+                argument_name,
             )?;
         }
         Ok(())

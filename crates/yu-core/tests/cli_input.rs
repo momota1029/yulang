@@ -2050,3 +2050,25 @@ fn self_role_formals_preserve_the_declared_input() {
         );
     }
 }
+
+#[test]
+fn keyed_role_formals_reject_tests_even_in_projection_bodies() {
+    let fixture = include_str!("fixtures/keyed-role-argument.yu");
+    let out = cli(&["run", "-e", fixture]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"7\n");
+    for formal in ["true", "(false)", "nil"] {
+        let source = fixture.replace("((i))", formal);
+        for bad in [source.clone(), source.replace("say: b[3]", "say 1")] {
+            let out = cli(&["run", "-e", &bad]);
+            assert!(
+                !out.status.success() && out.stdout.is_empty(),
+                "{bad}: {out:?}"
+            );
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains("Unsupported(IdentifierPattern)"),
+                "{bad}: {out:?}"
+            );
+        }
+    }
+}

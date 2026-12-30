@@ -3760,4 +3760,22 @@ assert.deepEqual(badMissedField.error, coldMissedField.error);
 assert.equal(badMissedField.error.message, 'Unknown("absent_body")');
 assert.equal(badMissedField.stdout, "");
 
+// Key formals are checked before the direct-field optimization.
+const keyedFormal = `use std::list::*
+struct box 'a {value: 'a} with:
+    impl Index int:
+        type value = 'a
+        our b.index ((i)) = b.value
+my b=box {value:7}
+say: b[3]`;
+assert.equal(run(keyedFormal).stdout, "7\n");
+for (const formal of ["true", "(false)", "nil"]) {
+    const source = keyedFormal.replace("((i))", formal);
+    for (const bad of [source, source.replace("say: b[3]", "say 1")]) {
+        const output = run(bad);
+        assert.equal(output.error.message, "Unsupported(IdentifierPattern)");
+        assert.equal(output.stdout, "");
+    }
+}
+
 console.log("Wasm prelude, nesting, recovery, UTF-8 ranges, replay and fresh execution passed.");
