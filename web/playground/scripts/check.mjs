@@ -3809,8 +3809,17 @@ for (const nested of [
   const bad = edit(pos, pos + 1, "");
   assert.equal(bad.stdout, "");
   assert.equal(bad.error.message, "InconsistentTypes");
-  assert.deepEqual(bad.error, run(nested.replace("?", "")).error);
-  assert.equal(edit(pos, pos, "?").stdout, "3\n");
+  const cold = new Playground();
+  try {
+    assert.deepEqual(bad.error, JSON.parse(cold.run(nested.replace("?", ""))).error);
+  } finally {
+    cold.free();
+  }
+  // A failed edit retains the last accepted source, including the '?'.
+  const value = nested.indexOf("a:3") + 2;
+  assert.ok(value > 1);
+  assert.equal(edit(value, value + 1, "4").stdout, "4\n");
+  assert.equal(edit(value, value + 1, "3").stdout, "3\n");
 }
 
 
