@@ -23,7 +23,13 @@ cargo test -p yu-core --features syntax --test script_modules nominal_sequence_a
 The CLI checks diagnostics and actual outputs. The Playground checks the same
 source programs and a UTF-8 edit from an accepted array source to a rejected
 list source, followed by restoration. The module test covers aliases from
-another source file and renamed imports.
+another source file and renamed imports. The nested matrix checks exact
+diagnostics and spans: the plain nested sequence rules reject a wrong
+invariant element at a call, binding or ascription with
+`Branch(Inconsistent)`, and at an annotated function result with
+`InconsistentTypes`. The nominal paths use those same constraints and
+retain the same erroneous expression. Accepted parameter and result
+annotations also have their complete public function types checked.
 
 The implementation is confined to fixed standard sequence towers with scalar leaves
 in nonnested structures whose parameters all have direct field witnesses.

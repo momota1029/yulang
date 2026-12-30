@@ -46,7 +46,19 @@ for (const outer of ['list', 'array']) for (const inner of ['list', 'array']) {
       ['binding', `my b:${annotation}=box {v:a}\nsay b.v`],
       ['ascription', `my b=box {v:a} as ${annotation}\nsay b.v`],
       ['result', `our f():${annotation}=box {v:a}\nsay f().v`],
-    ]) cases.push([`${annotation} / ${kind} / ${boundary}`, prefix + body, output]);
+    ]) {
+      const type = `${outer} (${inner} int)`;
+      // Each boundary uses the same diagnostic path as the corresponding
+      // plain nested sequence. Return annotations are checked separately
+      // from the stored scheme constraints of calls, bindings and ascriptions.
+      const expected = output === null ? {
+        cause: boundary === 'result' ? 'InconsistentTypes' : 'Branch(Inconsistent)',
+        site: boundary === 'parameter' ? 'say:f(box {v:a})'
+          : boundary === 'ascription' ? `box {v:a} as ${annotation}` : 'box {v:a}',
+      } : boundary === 'parameter' ? { types: [['f', `${annotation} -> ${type}`]] }
+        : boundary === 'result' ? { types: [['f', `() -> ${annotation}`]] } : {};
+      cases.push([`${annotation} / ${kind} / ${boundary}`, prefix + body, output, expected]);
+    }
   }
 }
 const nestedHide = box +
@@ -56,9 +68,9 @@ const nestedHide = box +
 cases.push(
   ['inner array and original outer array remain available',
     nestedHide + 'say:(demand(b.v[0]),demand_outer(a))', '(7, 7)\n'],
-  ['nested returned list cannot become array', nestedHide + 'say:demand_outer(b.v)', null],
-  ['nested wrong scalar', box + 'our f(x:box (list (array int)))=x.v\nmy a:list (array float)=[[7.0]]\nsay:f(box {v:a})', null],
-  ['nested monomorphic alias', box + 'type items=list (array int)\nour f(x:box items)=x.v\nmy a:array (array int)=[[7]]\nsay:f(box {v:a})', '[[7]]\n'],
+  ['nested returned list cannot become array', nestedHide + 'say:demand_outer(b.v)', null, { cause: 'Branch(Inconsistent)', site: 'say:demand_outer(b.v)' }],
+  ['nested wrong scalar', box + 'our f(x:box (list (array int)))=x.v\nmy a:list (array float)=[[7.0]]\nsay:f(box {v:a})', null, { cause: 'Branch(Inconsistent)', site: 'say:f(box {v:a})' }],
+  ['nested monomorphic alias', box + 'type items=list (array int)\nour f(x:box items)=x.v\nmy a:array (array int)=[[7]]\nsay:f(box {v:a})', '[[7]]\n', { types: [['f', 'box (list (array int)) -> list (array int)']] }],
 );
 const hide = box + 'our hide(x:box (array int)):box (list int)=x\n' +
   'our demand(x:array int)=x[0]\nmy a:array int=[7]\nmy b=hide(box {v:a})\n';
@@ -84,7 +96,7 @@ function fresh(source) {
 }
 
 let failed = 0;
-for (const [label, source, output] of cases) {
+for (const [label, source, output, expected = {}] of cases) {
   try {
     if (mode === 'cli') {
       for (const args of [['check', '--types-full'], ['run', '--print-roots']]) {
@@ -94,12 +106,17 @@ for (const [label, source, output] of cases) {
         if (r.error) throw r.error;
         assert.equal(r.status, output === null ? 1 : 0, r.stderr);
         if (output === null) {
-          assert.match(r.stderr, args[0] === 'check' ? /InconsistentTypes/ : /InconsistentTypes|compile error/);
+          if (expected.cause) {
+            const start = source.lastIndexOf(expected.site);
+            assert.ok(start >= 0, label);
+            assert.equal(r.stderr.split('\n')[0], `<stdin>.yu:${start}..${start + expected.site.length}: ${expected.cause}`);
+          } else assert.match(r.stderr, args[0] === 'check' ? /InconsistentTypes/ : /InconsistentTypes|compile error/);
           assert.doesNotMatch(r.stderr, /Unsupported\(|Unknown\(/);
           assert.equal(r.stdout, '');
         } else if (args[0] === 'check') {
           assert.equal(r.stderr, '');
           assert.ok(!r.stdout.includes('…'), r.stdout);
+          if (expected.types) assert.equal(r.stdout, expected.types.map(([name, type]) => `${name}: ${type}\n`).join(''));
         } else {
           assert.equal(r.stderr, '');
           assert.equal(r.stdout, output + 'run roots [()]\n');
@@ -108,12 +125,19 @@ for (const [label, source, output] of cases) {
     } else {
       const r = fresh(source);
       if (output === null) {
-        assert.equal(r.error?.message, 'InconsistentTypes');
+        assert.equal(r.error?.message, expected.cause ?? 'InconsistentTypes');
+        if (expected.site) {
+          const start = source.lastIndexOf(expected.site);
+          assert.ok(start >= 0, label);
+          assert.equal(r.error.start, start);
+          assert.equal(r.error.end, start + expected.site.length);
+        }
         assert.equal(r.stdout, '');
         assert.deepEqual(r.roots, []);
       } else {
         assert.equal(r.error, null, JSON.stringify(r.error));
         assert.equal(r.stdout, output);
+        if (expected.types) assert.deepEqual(r.types, expected.types);
       }
     }
   } catch (e) {
