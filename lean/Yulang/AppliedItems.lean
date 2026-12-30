@@ -82,4 +82,84 @@ theorem replacements_iff (path : List Frame) (a b : Family F) (xs : List (Value 
   simp only [items, write_iff _ xs i atIndex before]
   exact (wrap_iff path a.item b.item).trans (accepts_iff a b)
 
+/-- Shapes of writes to a sequence through a reference. Each writer has
+a resolved source family. A whole replacement can also clear the cell. -/
+inductive Write where
+  | index
+  | append
+  | replace
+
+/-- The possible sources are fixed when a summary is reopened. We allow
+any list from the declaration initially, and any number of writes. -/
+inductive History (path : List Frame) (cell : Family F)
+    (writers : List (Write × Family F)) : List (Value F) → Prop where
+  | start {xs} (initial : items path cell (.list xs)) : History path cell writers xs
+  | index {xs a i x} (earlier : History path cell writers xs)
+      (allowed : (.index, a) ∈ writers) (valid : i < xs.length)
+      (source : wrap path a.item x) : History path cell writers (xs.set i x)
+  | append {xs a ys} (earlier : History path cell writers xs)
+      (allowed : (.append, a) ∈ writers) (source : items path a (.list ys)) :
+      History path cell writers (xs ++ ys)
+  | replace {xs a ys} (earlier : History path cell writers xs)
+      (allowed : (.replace, a) ∈ writers) (source : items path a (.list ys)) :
+      History path cell writers ys
+
+/-- Only an indexed write needs an inhabitant of the destination. Empty
+initial contents are already enough to test append and replacement. -/
+def Enabled (path : List Frame) (cell : Family F) (k : Write) : Prop :=
+  k = .index → ∃ x, wrap path cell.item x
+
+theorem history_iff (path : List Frame) (cell : Family F)
+    (writers : List (Write × Family F)) (readers : List (Family F)) :
+    (∀ xs, History path cell writers xs → items path cell (.list xs) ∧
+      ∀ r ∈ readers, items path r (.list xs)) ↔
+    (∀ k a, (k, a) ∈ writers → Enabled path cell k → Accepts a cell) ∧
+    (∀ r ∈ readers, Accepts cell r) := by
+  have empty : History path cell writers [] :=
+    .start (by intro x hx; cases hx)
+  constructor
+  · intro safe
+    constructor
+    · intro k a allowed enabled
+      cases k with
+      | index =>
+        obtain ⟨x, hx⟩ := enabled rfl
+        have one : items path cell (.list [x]) := by
+          intro y hy
+          simpa [List.mem_singleton.mp hy] using hx
+        exact (replacements_iff path a cell [x] 0 (by simp) one).mp
+          fun _ hy => (safe _ (.index (.start one) allowed (by simp) hy)).1
+      | append =>
+        apply (input_iff path a cell).mp
+        intro v hv
+        cases v <;> try contradiction
+        simpa only [List.nil_append] using (safe _ (.append empty allowed hv)).1
+      | replace =>
+        apply (input_iff path a cell).mp
+        intro v hv
+        cases v <;> try contradiction
+        exact (safe _ (.replace empty allowed hv)).1
+    · intro r hr
+      apply (input_iff path cell r).mp
+      intro v hv
+      cases v <;> try contradiction
+      exact (safe _ (.start hv)).2 r hr
+  · rintro ⟨write, read⟩ xs h
+    have holds : items path cell (.list xs) := by
+      induction h with
+      | start initial => exact initial
+      | @index xs a i x _ allowed valid source ih =>
+        have enabled : Enabled path cell .index :=
+          fun _ => ⟨xs[i], ih _ (List.getElem_mem valid)⟩
+        exact (replacements_iff path a cell xs i valid ih).mpr
+          (write _ _ allowed enabled) x source
+      | @append xs a ys _ allowed source ih =>
+        have fit := (input_iff path a cell).mpr
+          (write _ _ allowed (by intro h; cases h)) _ source
+        intro x hx
+        exact (List.mem_append.mp hx).elim (ih x) (fit x)
+      | replace _ allowed source _ =>
+        exact (input_iff path _ cell).mpr (write _ _ allowed (by intro h; cases h)) _ source
+    exact ⟨holds, fun r hr => (input_iff path cell r).mpr (read r hr) _ holds⟩
+
 end Yulang.AppliedItems

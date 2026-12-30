@@ -135,6 +135,28 @@ impl Driver<'_> {
         })
     }
 
+    pub(in super::super) fn finish_tree_callbacks(
+        &mut self,
+        roots: Vec<usize>,
+        site: &Node,
+    ) -> Check<()> {
+        if roots.is_empty() {
+            return Ok(());
+        }
+        let mut pending = BTreeMap::new();
+        for root in roots {
+            let writes = self
+                .effects
+                .returns
+                .pending
+                .get_mut(&root)
+                .and_then(|family| family.tree_writes.take())
+                .ok_or_else(|| unsupported(site))?;
+            pending.insert(root, writes);
+        }
+        self.finish_functions(pending, site)
+    }
+
     fn finish_functions(&mut self, pending: BTreeMap<usize, Vec<usize>>, site: &Node) -> Check<()> {
         // Resolve all copy edges before closing any family. For a swap,
         // each location sees both initial values. A capture in a lambda

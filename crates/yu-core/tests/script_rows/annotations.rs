@@ -1613,6 +1613,31 @@ fn explicit_any_respects_shadowing_and_junction_values() {
 }
 
 #[test]
+fn explicit_any_cannot_select_a_field_or_companion_from_the_initializer() {
+    let lib = Prelude::standard().unwrap();
+    let prefix = "struct R 'a {n:'a}\nstruct H {n:int}";
+    for body in [
+        "my v:any = R {n:7}\nv.n",
+        "my id(v:any)=v\n(id {n:7,}).n",
+        "my xs:list any = [H {n:7}]\nxs.map (\\p -> p.n)",
+        "my $xs:list any = []\n&xs = [R {n:7}]\n$xs[0].n",
+        "my f(x:opt any)=case x: just a -> a.n, _ -> 0\nf (just (R {n:7}))",
+        "my v:any = \"abc\"\nv.len",
+        "my starts(v:any)=v.starts_with \"a\"\n7",
+    ] {
+        let src = format!("{prefix}\n{body}");
+        assert_eq!(
+            lib.compile_script(src.clone().into())
+                .err()
+                .expect(&src)
+                .cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
 fn explicit_any_cannot_select_a_method_by_its_argument() {
     let prefix = "role Pick 'a 'k:
     type v

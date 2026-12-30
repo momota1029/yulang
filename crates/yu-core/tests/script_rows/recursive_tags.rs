@@ -947,3 +947,19 @@ case (g [t::node 7 t::leaf])[0]: t::node x _ -> x, t::leaf -> 0"
         }
     }
 }
+
+#[test]
+fn an_early_call_can_select_a_callback_supplied_on_a_later_back_edge() {
+    let src = r#"enum tree 'v = tip | fork 'v (tree 'v)
+my plus (x:int) n=x+n
+my walk n t = case t:
+    tree::tip -> 0
+    tree::fork f r ->
+        if n==0: f 3 else: walk (n-1) (tree::fork (plus 12) r)
+walk 0 (tree::fork (plus 7) tree::tip)
+walk 2 (tree::fork (plus 7) tree::tip)"#;
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 512).unwrap(),
+        ["10", "15"]
+    );
+}

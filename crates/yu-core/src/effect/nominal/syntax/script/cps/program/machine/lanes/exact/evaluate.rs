@@ -42,7 +42,7 @@ impl Columns {
                     )?,
                     false,
                 ),
-                Column(_) | Row | DivideInt(..) => return None,
+                Column(_) | Row | DivideInt(..) | Math(..) => return None,
                 Fixed(x) => Fact::literal(node.kind, x)?,
                 Capture(k) => Fact::literal(node.kind, env[k as usize])?,
                 Float(x) => Fact::Number(facts.number(x)?, true),

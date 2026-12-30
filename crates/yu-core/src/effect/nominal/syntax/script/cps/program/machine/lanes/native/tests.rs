@@ -379,3 +379,49 @@ fn signed_quotients_and_remainders_guard_traps_inside_the_machine_loop() {
         );
     }
 }
+
+#[test]
+fn math_calls_share_all_result_bits_with_the_scalar_implementation() {
+    use real::FloatMethod::*;
+    let xs = [
+        0.0,
+        -0.0,
+        1.0,
+        -1.0,
+        2.5,
+        3.5,
+        -2.5,
+        0.5,
+        -0.75,
+        f64::MAX,
+        f64::from_bits(1),
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::from_bits(0xfff8_0000_0000_2143),
+        f64::from_bits(0x7ff0_0000_0000_5678),
+    ];
+    let data: Vec<_> = xs
+        .into_iter()
+        .cycle()
+        .take(263)
+        .map(|v| v.to_bits() as i64)
+        .collect();
+    for method in [
+        Sqrt, Exp, Ln, Sin, Cos, Tan, Abs, Floor, Ceil, Round, Pow, Atan2,
+    ] {
+        let ys: &[f64] = if method.arity() == 1 {
+            &[0.]
+        } else {
+            &[0., -0., 0.5, 3., f64::INFINITY, f64::NEG_INFINITY]
+        };
+        for &y in ys {
+            let ops = vec![Op::Literal(1, y.to_bits()), Op::Math(2, method, 0, 1)];
+            let answer = map(2, ops, Kind::Real, &data).unwrap();
+            for (&x, &value) in data.iter().zip(&answer) {
+                let x = f64::from_bits(x as u64);
+                let expected = method.run(|i| [x, y].get(i).copied()).unwrap();
+                assert_eq!(value as u64, expected.to_bits(), "{x:?} {method:?} {y:?}");
+            }
+        }
+    }
+}

@@ -207,3 +207,36 @@ say: keep xs 2"#,
         assert!(t.native_steps <= 35003, "{t:?}");
     }
 }
+
+#[test]
+fn float_methods_use_the_receiver_and_argument_in_order_inside_a_traversal() {
+    let t = diff(
+        &Prelude::standard().unwrap(),
+        r#"my xs = (1..520).map: \i -> 0.25*i-65.0
+my calc (ds: list float) =
+    my wave = ds.map: \x -> x.sin+x.cos+x.tan
+    my roots = ds.map: \x -> x.sqrt
+    say: (roots[1], roots[259], roots[263], wave[130])
+    say: ds.fold 0.0 \s x -> s+x.atan2 (x-0.5)
+    say: ds.fold 0.0 \s x -> s+x.pow 2.0
+    say: ds.fold 0.0 \s x -> (s+x).round
+    say: ds.fold 0.0 \s x -> s+x.abs.floor+x.ceil
+    say: ds.fold 0.0 \s x -> s+x.exp.ln
+calc xs"#,
+        None,
+        None,
+    );
+    assert!(t.grouped_steps >= 8 * 480, "{t:?}");
+}
+
+#[test]
+fn a_failed_numeric_conversion_does_not_replay_a_committed_prefix() {
+    let t = check(
+        r#"my xs = (0..<512).map: \i -> if i == 333: 9007199254740993 else: 1
+my ys = xs.map: \i -> 1.0.pow i
+say: (builtin::length ys, ys[332], ys[333], ys[511])
+say: ys.fold 0.0 \sum y -> sum+y"#,
+        "(512, 1.0, 1.0, 1.0)\n512.0\n",
+    );
+    assert!(t.mapped >= 512);
+}

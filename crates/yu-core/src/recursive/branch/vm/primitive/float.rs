@@ -51,22 +51,42 @@ impl Method {
 
     pub(crate) fn run(self, arg: impl Fn(usize) -> Option<f64>) -> Option<f64> {
         let x = arg(0)?;
-        let y = match self {
-            Self::Sqrt => libm::sqrt(x),
-            Self::Exp => libm::exp(x),
-            Self::Ln => libm::log(x),
-            Self::Pow => libm::pow(x, arg(1)?),
-            Self::Sin => libm::sin(x),
-            Self::Cos => libm::cos(x),
-            Self::Tan => libm::tan(x),
-            Self::Atan2 => libm::atan2(x, arg(1)?),
-            Self::Abs => libm::fabs(x),
-            Self::Floor => libm::floor(x),
-            Self::Ceil => libm::ceil(x),
-            Self::Round => libm::roundeven(x),
-        };
-        // Invalid operations can produce NaNs with a target-specific
-        // sign or payload. Keep the externally observable bits stable.
-        Some(if y.is_nan() { f64::NAN } else { y })
+        let y = if self.arity() == 2 { arg(1)? } else { x };
+        Some(self.function()(x, y))
+    }
+
+    pub(crate) fn arity(self) -> usize {
+        self.signature().0.len()
+    }
+
+    // All entry points use the platform C ABI. A unary operation
+    // ignores the second argument. The native emitter can therefore
+    // use the same signature and the same result bits as the VM.
+    pub(crate) fn function(self) -> extern "C" fn(f64, f64) -> f64 {
+        macro_rules! entry {
+            ($x:ident, $y:pat_param, $e:expr) => {{
+                extern "C" fn eval($x: f64, $y: f64) -> f64 {
+                    let value = $e;
+                    // Invalid operations can produce NaNs with a
+                    // target-specific sign or payload.
+                    if value.is_nan() { f64::NAN } else { value }
+                }
+                eval
+            }};
+        }
+        match self {
+            Self::Sqrt => entry!(x, _, libm::sqrt(x)),
+            Self::Exp => entry!(x, _, libm::exp(x)),
+            Self::Ln => entry!(x, _, libm::log(x)),
+            Self::Pow => entry!(x, y, libm::pow(x, y)),
+            Self::Sin => entry!(x, _, libm::sin(x)),
+            Self::Cos => entry!(x, _, libm::cos(x)),
+            Self::Tan => entry!(x, _, libm::tan(x)),
+            Self::Atan2 => entry!(x, y, libm::atan2(x, y)),
+            Self::Abs => entry!(x, _, libm::fabs(x)),
+            Self::Floor => entry!(x, _, libm::floor(x)),
+            Self::Ceil => entry!(x, _, libm::ceil(x)),
+            Self::Round => entry!(x, _, libm::roundeven(x)),
+        }
     }
 }

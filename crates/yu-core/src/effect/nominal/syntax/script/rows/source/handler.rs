@@ -1544,6 +1544,18 @@ pub(super) fn solve_body(
         }
         match solved.solve() {
             Some(true) => {
+                // Even a matching initializer gives no field or companion
+                // on any (CompanionInputs.any_iff). Do not defer these
+                // selections to specialization of the concrete value.
+                if let Some(dot) = dots
+                    .iter()
+                    .find(|dot| matches!(dot.key, Field::Name(_)) && solved.is_top(dot.value))
+                {
+                    schedule
+                        .invalid
+                        .get_or_insert_with(|| d.locate(&dot.node, mismatch(&dot.node)));
+                    return Some(false);
+                }
                 if reject_joined_position(d, g, &solved, &dots, schedule) {
                     return None;
                 }

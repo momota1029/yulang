@@ -87,6 +87,65 @@ say: size (empty lt)"#;
 }
 
 #[test]
+fn replacing_a_callback_keeps_each_versions_own_capture() {
+    let src = r#"use std::data::map::*
+my less (a:int) (b:int) = a < b
+my plus (x:int) (n:int) = x+n
+my first = insert (empty less) 4 (plus 8)
+my next_map = insert first 4 (plus 5)
+my evaluate m k n = case get m k:
+    just f -> f n
+    nil -> 0
+say: size next_map
+say: evaluate next_map 4 3
+say: evaluate first 4 2
+say: evaluate (remove next_map 4) 4 1"#;
+    assert_eq!(output(src), "1\n8\n10\n0\n");
+}
+
+#[test]
+fn a_callback_returned_through_a_map_preserves_the_callers_grant() {
+    let prefix = r#"act ask:
+    our get: () -> int
+my inc a n = a+n+ask::get()
+my lt x y=x<y
+use std::data::map::*
+my pack f=insert (empty lt) 1 f
+my again v=insert v 2 (inc 20)
+"#;
+    let hidden = format!(
+        "{prefix}{}",
+        r#"my a=again (pack (inc 10))
+my view m =
+    catch (case get m 1: just f -> f 3, _ -> 0):
+        ask::get(), k -> k 2"#
+    );
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(format!("{hidden}\nview a").into())
+        .err()
+        .expect("the callback is hidden from the local handler");
+    assert!(matches!(err.cause, Cause::Unhandled(_)));
+    assert_eq!(
+        output(&format!(
+            "{hidden}\nsay: catch (view a):\n    ask::get(), k -> k 1"
+        )),
+        "14\n"
+    );
+
+    let exposed = format!(
+        "{prefix}{}",
+        r#"my view (f:int -> [ask] int) =
+    my v=again (pack f)
+    catch (case get v 1: just f -> f 3, _ -> 0):
+        ask::get(), k -> k 2
+say: catch (view (inc 10)):
+    ask::get(), k -> k 1"#
+    );
+    assert_eq!(output(&exposed), "15\n");
+}
+
+#[test]
 fn compare_can_abort_or_resume_twice_without_changing_the_input() {
     let src = r#"use std::data::map::*
 act gate:

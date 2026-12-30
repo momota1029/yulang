@@ -426,6 +426,7 @@ impl Driver<'_> {
             local.visible.push(self.steps.len());
             self.steps.push(Step::Jump(self.steps.len() + 1));
         }
+        let callbacks = self.begin_tree_callbacks(local, &products, site)?;
         self.effects.tails.push(Loop {
             first,
             start: self.effects.sends.len(),
@@ -443,7 +444,10 @@ impl Driver<'_> {
             fresh_callback,
             products,
         });
-        let result = self.call_body(local, body);
+        let result = self.call_body(local, body).and_then(|value| {
+            self.finish_tree_callbacks(callbacks, site)?;
+            Ok(value)
+        });
         self.end_loop(result, site)
     }
 

@@ -8,6 +8,7 @@ use crate::{
 };
 
 mod argument;
+mod callbacks;
 mod entries;
 mod gather;
 mod json;
@@ -33,6 +34,7 @@ pub(in super::super) struct Tree {
     optional: Option<Optional>,
     pairs: Vec<Pair>,
     arguments: Vec<Argument>,
+    pub(in super::super) callbacks: std::collections::BTreeMap<usize, usize>,
 }
 
 impl Driver<'_> {
@@ -67,18 +69,15 @@ impl Driver<'_> {
     }
 
     pub(in super::super::super) fn tree_parameters(&self, slot: usize) -> Option<&[Argument]> {
-        Some(
-            &self
-                .effects
-                .trees
-                .get(&self.effects.origin(slot))?
-                .arguments,
-        )
+        let tree = self.effects.trees.get(&self.effects.origin(slot))?;
+        // A scalar column cannot witness a function argument.
+        tree.callbacks.is_empty().then_some(&tree.arguments)
     }
 
-    // A tree of data has no function to protect. In particular, opening
-    // every child at a control join would unfold the same table forever.
-    // Function alternatives retain the original protection path.
+    // A fixed node recipe can be shared at a control join. A callable
+    // parameter has a separate table, so opening every recursive child
+    // here would only unfold the same recipe. A constructor introducing
+    // a function alternative still needs its original protection path.
     pub(in super::super) fn data_tree(&self, slot: usize) -> Option<Rc<Tree>> {
         let tree = self.effects.trees.get(&self.effects.origin(slot))?;
         tree.recipes
@@ -154,7 +153,10 @@ impl Driver<'_> {
         &mut self,
         owner: TreeFamily,
         fields: Vec<Payload>,
-        arguments: Vec<Argument>,
+        argument::Inputs {
+            arguments,
+            callbacks,
+        }: argument::Inputs,
         site: &Node,
     ) -> Check<(Tree, Vec<escape::Alternative>)> {
         let root = self.opaque(Kind::Closure);
@@ -168,6 +170,7 @@ impl Driver<'_> {
         let mut cases = Vec::new();
         let mut parameters = payload::Parameters {
             inputs: arguments.iter().map(|a| (a, None)).collect(),
+            callbacks: &callbacks,
             choices: Vec::new(),
         };
         for (tag, payload) in fields.into_iter().enumerate() {
@@ -188,6 +191,15 @@ impl Driver<'_> {
             });
             self.emit_control(Control::Closing(Closing::Recipe { layout }));
         }
+        let callbacks = callbacks
+            .iter()
+            .map(|&i| {
+                parameters.inputs[i]
+                    .1
+                    .map(|slot| (i, slot))
+                    .ok_or_else(|| unsupported(site))
+            })
+            .collect::<Check<_>>()?;
         Ok((
             Tree {
                 owner,
@@ -196,6 +208,7 @@ impl Driver<'_> {
                 optional,
                 pairs,
                 arguments,
+                callbacks,
             },
             cases,
         ))
@@ -371,7 +384,13 @@ impl Driver<'_> {
         let hint = if self.tree_arity(owner) == 0 {
             None
         } else if let Some(value) = input {
-            let args = Argument::tree_arguments(self, owner, &fields, Some(value), None, site)?;
+            let argument::Inputs {
+                arguments: args,
+                callbacks,
+            } = Argument::tree_arguments(self, owner, &fields, Some(value), None, site)?;
+            if !callbacks.is_empty() {
+                return Ok(None);
+            }
             Some(rows::TreePort::Applied(owner, args))
         } else {
             let Some(hint) = self.recursive_sum(f, initial, id) else {

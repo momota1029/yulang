@@ -313,17 +313,28 @@ impl<'a> Builder<'a> {
                 // Only a traversal outside a scalar activation may
                 // bypass the depth check on a primitive forwarder.
                 Instr::Primitive(dst, Builtin::Native(op), args, _) if self.traversal.is_some() => {
-                    let kind = IntegerDivision::primitive(op)?;
-                    let &[x, y] = args.slice(self.p) else {
-                        return None;
+                    use crate::recursive::branch::primitive::Op as Native;
+                    let args = args.slice(self.p);
+                    let a = self.read(*args.first()?)?.index()?;
+                    let b = match args {
+                        [_] => a,
+                        &[_, y] => self.read(y)?.index()?,
+                        _ => return None,
                     };
-                    let a = self.read(x)?.index()?;
-                    let b = self.read(y)?.index()?;
                     let pos = self.slot()?;
+                    let operation = match op {
+                        Native::Float(method) if args.len() == method.arity() => {
+                            Op::Math(pos, method, a, b)
+                        }
+                        _ if args.len() == 2 => {
+                            Op::DivideInt(pos, IntegerDivision::primitive(op)?, a, b)
+                        }
+                        _ => return None,
+                    };
                     if self.count_calls {
                         self.ops.push(Op::Call(false));
                     }
-                    self.ops.push(Op::DivideInt(pos, kind, a, b));
+                    self.ops.push(operation);
                     (dst, Name::Value(pos))
                 }
                 Instr::Not(dst, x) if self.up.is_some() => {

@@ -23,6 +23,9 @@ pub(super) struct Tables {
 
 #[derive(Default)]
 struct Family {
+    // Sources on back edges of a recursive tree parameter. A read
+    // before the last edge is closed by the same rule as a loop cell.
+    tree_writes: Option<Vec<usize>>,
     aliases: Vec<usize>,
     partials: Vec<usize>,
     calls: Vec<Call>,
@@ -64,6 +67,28 @@ impl Tables {
         }
         self.pending.entry(seed).or_default();
         Ok(())
+    }
+
+    pub fn open_tree(&mut self, root: usize, site: &Node) -> Check<bool> {
+        if self.contains(root) {
+            return Ok(false);
+        }
+        self.open(root, site)?;
+        self.pending.get_mut(&root).unwrap().tree_writes = Some(Vec::new());
+        Ok(true)
+    }
+
+    pub fn write_tree(&mut self, root: usize, from: usize) -> bool {
+        if let Some(writes) = self
+            .pending
+            .get_mut(&root)
+            .and_then(|f| f.tree_writes.as_mut())
+        {
+            writes.push(from);
+            true
+        } else {
+            false
+        }
     }
 
     pub fn open_function(

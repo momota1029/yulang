@@ -163,6 +163,7 @@ impl Driver<'_> {
 }
 
 pub(super) struct Parameters<'a> {
+    pub(super) callbacks: &'a [usize],
     pub(super) inputs: Vec<(&'a Argument, Option<usize>)>,
     pub(super) choices: Vec<(usize, Rc<Argument>)>,
 }
@@ -273,6 +274,16 @@ impl Field {
                 // A shared layout, separate cells. Slots of different
                 // instantiations belong to different tables.
                 let (shape, start) = &mut parameters.inputs[i];
+                if parameters.callbacks.contains(&i) {
+                    let slot = d.opaque(Kind::Closure);
+                    if let Some(root) = *start {
+                        d.effects.origins.insert(slot, root);
+                    } else {
+                        d.effects.closures.insert(slot, Rc::new([]));
+                        *start = Some(slot);
+                    }
+                    return Data::Closure(slot);
+                }
                 let mut source = *start;
                 start.get_or_insert(d.cells.len());
                 shape.tree_template(d, &mut source, &mut parameters.choices)
@@ -323,6 +334,9 @@ impl Pack<'_> {
         let push = |field, x: &Data| -> Check<()> {
             match field {
                 Field::Scalar(base) => sources.push(d.slot(x.clone().require(base, site)?)),
+                Field::Parameter(i) if self.tree.callbacks.contains_key(&i) => {
+                    sources.push(d.stage_tree_callback(self.tree.callbacks[&i], x, site)?);
+                }
                 Field::Parameter(i) => {
                     self.tree.arguments[i].tree_visit(x, site, &mut |x, choice| {
                         if choice {
