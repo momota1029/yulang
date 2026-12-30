@@ -309,9 +309,11 @@ pub link_colors({link = "000000", cite = link, url = link, toc = "section"}) =
     rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite_at "layout" settings 0}],}
 
 pub nocite(names: str) = phrase {items:[span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("nocite " + names)}],}
-// jsarticle can keep 付録A in section headings and use A.1 inside the appendix.
-pub appendix({short=false},level: str) =
-    my mode = if short and level == "ja": "ja-short" else: level
+// jsarticle can use 付録A as the section label, or add 付録 only
+// when printing the heading. Both variants can number lemmas A.1.
+pub appendix({short=false,heading_only=false},level: str) =
+    my mode = if heading_only and level == "ja": "ja-heading"
+        else if short and level == "ja": "ja-short" else: level
     rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "tex-appendix" mode}],}
 pub number_ref name = phrase {items:[span {font:current(),kind:"auto-ref",content:name,target:cite "tex-number" ""}],}
 pub plain_ref name = phrase {items:[span {font:current(),kind:"auto-ref",content:name,target:cite "tex-plain-number" ""}],}

@@ -3212,6 +3212,7 @@ pub fragment(d: _ -> [typography] _) = d:paper {site:"",}
 // This keeps outline references and reusable fragments from counting twice.
 act numbering:
     our step: str -> str
+    our section_prefix: () -> str
     our nested: int -> str
     our statement: str -> str
     our enclosing: () -> (str,str)
@@ -3242,7 +3243,8 @@ my part_number(n: int) = {
     $result
 }
 my appendix_section appendix =
-    appendix == "appendix-section" or appendix == "appendix-ja" or appendix == "appendix-ja-short"
+    appendix == "appendix-section" or appendix == "appendix-ja" or
+        appendix == "appendix-ja-short" or appendix == "appendix-ja-heading"
 my section_number ch sec appendix book series =
     my c = if not (series == ""): series + "."
         else if ch > 0 or not (book == ""): ordinal ch (appendix == "appendix-chapter") + "." else: ""
@@ -3351,6 +3353,9 @@ my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, na
             adjust_float name value relative names nums
         else: (names,nums)
         with_counters k() c s e th f b next keys values appendix book series continuous count
+    numbering::section_prefix(), k ->
+        my prefix = if appendix == "appendix-ja-heading": "付録" else: ""
+        with_counters k(prefix) ch sec eq th fig tab path names nums appendix book series continuous parts
     numbering::step family, k ->
         // jsbook and jsreport have section 0.1 before chapter one.
         // Equations normally restart with the chapter, not each section.
@@ -3362,6 +3367,7 @@ my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, na
         my (label,c,s,e,t,f,b) = case family:
             "appendix-ja" -> ("",0,0,if continuous: eq else: 1,1,1,1)
             "appendix-ja-short" -> ("",0,0,if continuous: eq else: 1,1,1,1)
+            "appendix-ja-heading" -> ("",0,0,if continuous: eq else: 1,1,1,1)
             "appendix-section" -> ("",0,0,if continuous: eq else: 1,1,1,1)
             "appendix-chapter" -> ("",0,0,1,1,1,1)
             "part" -> (part_number (parts+1),ch,sec,eq,th,fig,tab)
@@ -4783,12 +4789,17 @@ my write_block(english: bool, left: bool, leading: int, base:int, jot:int, part:
             print_command: "bookmark " + rank.show + (if visible: " " + n else: "")
             if not major: print_command: "running " + part.target.family + " " + field part.content
             my unit = if major: "部" else if part.target.family == "chapter": "章" else: "節"
+            my separator = if english: ". " else: "　"
+            my label = if visible and part.target.family == "section" and part.target.level == 1:
+                numbering::section_prefix()
+            else: ""
             if not (part.target.name == ""):
                 my reference = if english: (if major: "Part " else: "Section ") + n else: "第" + n + unit
                 print_job::line: "ref-text " + reference
                 print_job::line: "anchor " + key part.target
-            my separator = if english: ". " else: "　"
-            my prefix = if visible: n + separator else: ""
+                // The contents and links use the undecorated heading.
+                if not (label == ""): print_job::line: "end-tag " + n + separator + field part.content
+            my prefix = if visible: label + n + separator else: ""
             print_job::line: "heading " + prefix + field part.content
         "section" ->
             print_command: "running section " + field part.content

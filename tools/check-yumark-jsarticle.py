@@ -2183,6 +2183,70 @@ End $ p_6 $.""")
             raise ValueError((pdf, digits))
 
 
+def check_appendix_heading(root, tool):
+    tex = r"""\documentclass[uplatex,dvipdfmx]{jsarticle}
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath,amsthm}
+\newtheorem{lemma}{補題}[section]
+\numberwithin{equation}{section}
+\makeatletter
+\let\savedApp\appendix
+\renewcommand{\appendix}{\savedApp
+    \gdef\thesection{\@Alph\c@section}%
+    \gdef\@seccntformat##1{\expandafter\ifx\csname ##1\endcsname\section 付録\fi\csname the##1\endcsname\quad}}
+\makeatother
+\begin{document}
+\section{本文}\label{body}
+付録\ref{aa}と\ref{bb}。補題\ref{al}。第\ref{body}節。
+\appendix
+\section{計算}\label{aa}
+\subsection{細部}\label{sub}
+\begin{lemma}\label{al}主張。番号は\ref{aa}と\ref{sub}。\end{lemma}
+\section{補足}\label{bb}
+\begin{lemma}\label{bl}次。補題\ref{bl}。\end{lemma}
+\end{document}
+"""
+    yu = YU.split("jsarticle(")[0] + r"""my lemma = newtheorem("補題", "lemma", "section")
+jsarticle(margin=25, manuscript::get())
+...
+#:body 本文
+
+付録\number_ref:aa;と\number_ref:bb;。補題\number_ref:al;。第\number_ref:body;節。
+
+\appendix(heading_only=true, "ja")
+
+#:aa 計算
+
+##:sub 細部
+
+\lemma(ref="al"):
+    主張。番号は\number_ref:aa;と\number_ref:sub;。
+
+#:bb 補足
+
+\lemma(ref="bl"):
+    次。補題\number_ref:bl;。
+"""
+    (root / "article.yu").write_text(yu, encoding="utf8")
+    (root / "original.tex").write_text(tex, encoding="utf8")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+    run(root, tool, "article.yu", "-o", "export.tex")
+    for name in ("original", "export"):
+        for _ in range(2):
+            run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", name + ".tex")
+        run(root, "dvipdfmx", "-q", name + ".dvi")
+        aux = (root / (name + ".aux")).read_text(encoding="utf8")
+        for key, value in (("aa", "A"), ("bb", "B"), ("sub", "A.1"), ("al", "A.1"), ("bl", "B.1")):
+            if "\\newlabel{" + key + "}{{" + value + "}" not in aux:
+                raise ValueError((name, key, aux[-650:]))
+    for name in ("original", "native", "export"):
+        body = [s for _, _, s in rows(root, name + ".pdf")]
+        for line in ("付録AとB。補題A.1。第1節。", "付録A計算", "A.1細部",
+                     "補題A.1.主張。番号はAとA.1。", "付録B補足", "補題B.1.次。補題B.1。"):
+            if line not in body:
+                raise ValueError((name, line, body))
+
+
 def check_japanese_emphasis(root, tool):
     # pLaTeX's \em selects a family for Japanese independently of
     # Latin italics. \textit changes just the Latin shape. The inner
@@ -2706,6 +2770,7 @@ def main():
     with TemporaryDirectory() as folder:
         check_section_sign(Path(folder), str(Path(tool).resolve()))
         check_japanese_emphasis(Path(folder), str(Path(tool).resolve()))
+        check_appendix_heading(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_column_math(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

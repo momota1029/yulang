@@ -2085,6 +2085,19 @@ impl Paper {
 ",
                         );
                     }
+                    if part.name == "ja-heading" {
+                        // Keep \thesection bare for labels, subordinate
+                        // counters, bookmarks and the table of contents.
+                        body.push_str(
+                            r"\renewcommand{\thesection}{\Alph{section}}
+\makeatletter
+\renewcommand{\@seccntformat}[1]{%
+  \expandafter\ifx\csname #1\endcsname\section 付録\fi
+  \csname the#1\endcsname\quad}
+\makeatother
+",
+                        );
+                    }
                     if part.name == "ja-short" {
                         short_appendices.push(body.len());
                     }
