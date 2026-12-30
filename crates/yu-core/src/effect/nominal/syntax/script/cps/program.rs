@@ -297,6 +297,8 @@ enum Entry {
     Reply(Src),
     /// Full constructor call with no conversions or guards.
     Structure(usize),
+    /// Positional product packaged by its transparent enum constructor.
+    Variant(u32),
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

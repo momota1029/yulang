@@ -225,21 +225,33 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         // even non-recursive functions against the scalar depth budget.
         if let V::Function(id) = f
             && let fun = &self.p.functions[id as usize]
-            && let Entry::Structure(layout) = fun.entry
+            && matches!(fun.entry, Entry::Structure(_) | Entry::Variant(_))
             && mode.edge == Edge::Ordinary
             && self.used <= self.depth
             && !self.debugging
             && args.count as usize == fun.arity
             && let (0, _) = fun.enter(self.p, id, self.calls.last().map(|r| r.root), mode)
         {
-            let mut fields = Vec::with_capacity(fun.arity);
-            for &src in args.slice(self.p) {
-                fields.push(self.consume(src)?);
-            }
             if TRACE {
                 self.report.calls += 1;
             }
-            self.write(dest, self.structure(layout, fields));
+            match fun.entry {
+                Entry::Variant(tag) => {
+                    let mut fields = value::Components::with_capacity(fun.arity);
+                    for &src in args.slice(self.p) {
+                        fields.push(self.consume(src)?);
+                    }
+                    self.tag_result(dest, tag, Some(V::components(fields)))?;
+                }
+                Entry::Structure(layout) => {
+                    let mut fields = Vec::with_capacity(fun.arity);
+                    for &src in args.slice(self.p) {
+                        fields.push(self.consume(src)?);
+                    }
+                    self.write(dest, self.structure(layout, fields));
+                }
+                _ => unreachable!(),
+            }
             return Ok(());
         }
         if mode.edge == Edge::Ordinary
