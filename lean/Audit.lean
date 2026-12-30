@@ -3211,6 +3211,7 @@ run_cmd do
 #print axioms Yulang.CallbackRuns.leave
 #print axioms Yulang.CallbackRuns.repay
 #print axioms Yulang.CallbackRuns.reverse_offset
+#print axioms Yulang.CallOperands.snapshot
 #print axioms Yulang.NativeRequests.handled
 #print axioms Yulang.NativeRequests.denied
 #print axioms Yulang.NativeRequests.one_suffix

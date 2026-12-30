@@ -402,6 +402,7 @@ import Yulang.NativeFrames
 import Yulang.NativeProjections
 import Yulang.CheckedFloat
 import Yulang.CallbackRuns
+import Yulang.CallOperands
 import Yulang.NativeRequests
 import Yulang.WindowTrace
 import Yulang.ImpactTrace
