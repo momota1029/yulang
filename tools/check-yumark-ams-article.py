@@ -98,9 +98,18 @@ def positions(root, filename):
         rows[-1][1].append(char)
     found = {}
     for y, chars in rows:
-        # Retain extraction order within each ligature. MuPDF can place the
-        # continuation of "fi" a few thousandths of a bp after the next glyph.
-        chars.sort(key=lambda ch: round(float(ch.get("x")), 1))
+        # MuPDF emits the continuation of a ligature at its right edge
+        # with zero advance. Keep it with the base even if a following
+        # glyph starts slightly to the left of that edge.
+        clusters = []
+        for ch in chars:
+            box = ch.get("quad").split()
+            if clusters and float(box[0]) == float(box[2]):
+                clusters[-1].append(ch)
+            else:
+                clusters.append([ch])
+        clusters.sort(key=lambda group: float(group[0].get("x")))
+        chars = [ch for group in clusters for ch in group]
         text = "".join(ch.get("c") for ch in chars)
         left = float(chars[0].get("x"))
         right = float(chars[-1].get("quad").split()[2])
