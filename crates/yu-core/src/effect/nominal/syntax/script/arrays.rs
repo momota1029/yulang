@@ -98,6 +98,10 @@ pub(super) struct Uses {
 }
 
 impl Uses {
+    pub(super) fn is_empty(&self) -> bool {
+        self.arrays.is_empty() && self.lists.is_empty()
+    }
+
     pub(super) fn sequence_register(data: &Data) -> Option<usize> {
         match data {
             Data::Sequence(i) => Some(*i),

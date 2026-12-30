@@ -46,6 +46,31 @@ impl PartialEq for Arguments {
 
 impl Eq for Arguments {}
 
+// While the outer driver is still alive a weak call may resolve to
+// an allocation outside the retained group. Only targets owned by
+// the replayed schemes and plans have the same identity in both drivers.
+pub(in super::super::super) fn closed_calls<'a>(
+    schemes: impl Iterator<Item = &'a Arc<Scheme>> + Clone,
+    plans: &Decisions,
+) -> bool {
+    let bindings = schemes
+        .clone()
+        .filter_map(|s| s.dispatch.as_deref())
+        .chain(plans.lambdas.values().map(Arc::as_ref));
+    let owned: rustc_hash::FxHashSet<_> = bindings.clone().map(|b| Arc::as_ptr(&b.cache)).collect();
+    let retained = |callee: &std::sync::Weak<Cache>| {
+        callee.strong_count() == 0 || owned.contains(&callee.as_ptr())
+    };
+    bindings
+        .flat_map(|b| b.cache.calls.values())
+        .chain(schemes.filter_map(|s| s.forwarding.as_deref()))
+        .all(|l| retained(&l.callee))
+        && plans
+            .representation_calls
+            .values()
+            .all(|a| retained(&a.callee))
+}
+
 impl Bindings {
     pub(in super::super::super) fn live_calls(&self) -> usize {
         self.cache.calls.values().filter(|l| l.linked()).count()
@@ -201,4 +226,31 @@ impl Arguments {
     pub(super) fn iter(&self) -> impl Iterator<Item = (Id, Flags)> + '_ {
         self.values.iter().copied()
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_live_target_outside_the_replayed_plans_cannot_supply_arguments() {
+    let text: Arc<str> = "1".into();
+    let header = Arc::new(yu_syntax::scan_header(text.clone()));
+    let parsed = yu_syntax::parse_file(text, header, Arc::default());
+    let site = Node::new_root(parsed.green().clone());
+    let mut graph = Graph::default();
+    let id = graph.literal(Bound::scalar(Base::Int));
+    graph.expression_site(id, &site);
+    let target = graph.prepare_dispatch(true).unwrap();
+    let mut plans = Decisions::default();
+    plans.representation_calls.insert(
+        site.clone(),
+        Arguments {
+            callee: Arc::downgrade(&target),
+            values: Rc::from([]),
+            prior: None,
+        },
+    );
+    assert!(!closed_calls(std::iter::empty(), &plans));
+    let formals = HashMap::from([("n".to_owned(), id)]);
+    let binding = target.bind(&site, &formals, &[]).unwrap();
+    plans.lambdas.insert(site, Arc::from(binding));
+    assert!(closed_calls(std::iter::empty(), &plans));
 }

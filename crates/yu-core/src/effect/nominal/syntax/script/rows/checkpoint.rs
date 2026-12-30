@@ -4,6 +4,9 @@
 use super::*;
 use editor::Members;
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Default)]
 pub(in super::super) struct CheckedHeaders {
     saved: Option<Rc<Checked>>,
@@ -61,15 +64,10 @@ impl CheckedHeaders {
         d: &mut Driver<'_>,
         group: &[Rc<Definition>],
         literals: Vec<(usize, Node)>,
-        mut waits: Option<&mut LinkedWaits>,
+        waits: Option<&mut LinkedWaits>,
     ) -> Check<()> {
         let declarations = std::mem::take(&mut self.preparing);
-        if group.is_empty()
-            || d.stored.active()
-            || !d.casts.is_empty()
-            || !d.decisions.reference_keys.borrow().is_empty()
-            || group.iter().any(|f| f.inferred.get().is_some())
-        {
+        if !Published::eligible(d, group) {
             self.saved = None;
             return d.infer_linked_rows(group, waits);
         }
@@ -79,36 +77,133 @@ impl CheckedHeaders {
         };
         if let Some(old) = &self.saved
             && old.literals == literals
-            && old.matches(group)
-            && old.live_calls == live_calls(&old.headers, &old.plans)
+            && old.published.matches(group)
         {
-            for (f, checked) in group.iter().zip(&old.headers) {
-                f.recursive.set(checked.recursive);
-                if let Some(s) = &checked.scheme {
-                    // A shared binding would also need a fresh weak key.
-                    debug_assert!(s.stored.is_none() && s.captures.is_none());
-                    assert!(f.inferred.set(s.clone()).is_ok());
-                }
-            }
-            if let Some(table) = waits {
-                table.restore(group, &old.waits);
-            }
-            d.decisions.clone_from(&old.plans);
+            old.published.install(group, waits);
+            d.decisions.clone_from(&old.published.plans);
             types.borrow_mut().clone_from(&old.types);
             locals.borrow_mut().clone_from(&old.locals);
             #[cfg(test)]
             {
-                self.reused = old.headers.iter().filter(|h| h.scheme.is_some()).count();
+                self.reused = old
+                    .published
+                    .headers
+                    .iter()
+                    .filter(|h| h.scheme.is_some())
+                    .count();
             }
             return Ok(());
         }
+        self.saved = Published::infer(d, group, waits, self.entry_functions)?.map(|published| {
+            Rc::new(Checked {
+                declarations,
+                literals,
+                published,
+                types: types.borrow().clone(),
+                locals: locals.borrow().clone(),
+            })
+        });
+        Ok(())
+    }
+}
+
+// The editor retains observations across edits. Layout collection
+// instead consumes a single result within the same compile_body call.
+pub(in super::super) enum HeaderPass<'a> {
+    Fresh,
+    Editor(&'a mut CheckedHeaders),
+    Record(&'a LayoutHeaders),
+    Collect(&'a LayoutHeaders),
+}
+
+#[derive(Default)]
+pub(in super::super) struct LayoutHeaders(std::cell::Cell<Option<Box<Published>>>);
+
+impl HeaderPass<'_> {
+    pub fn check(
+        self,
+        d: &mut Driver<'_>,
+        group: &[Rc<Definition>],
+        literals: Vec<(usize, Node)>,
+        waits: Option<&mut LinkedWaits>,
+    ) -> Check<()> {
+        match self {
+            Self::Editor(pass) => pass.check(d, group, literals, waits),
+            Self::Record(cache) if Published::eligible(d, group) => {
+                if let Some(published) = Published::infer(d, group, waits, true)?
+                    && d.arrays.is_empty()
+                    && !d.stored.active()
+                {
+                    #[cfg(test)]
+                    tests::recorded();
+                    cache.0.set(Some(Box::new(published)));
+                }
+                Ok(())
+            }
+            Self::Collect(cache) => {
+                // Validate before publishing anything to the new driver.
+                // It is safe to miss even on the identical syntax trees.
+                if let Some(saved) = cache.0.take()
+                    && Published::eligible(d, group)
+                    && saved.matches(group)
+                    && graph::representations::closed_calls(
+                        saved
+                            .headers
+                            .iter()
+                            .filter_map(|h| h.scheme.as_ref())
+                            .chain(local_schemes(&saved.plans)),
+                        &saved.plans,
+                    )
+                {
+                    #[cfg(test)]
+                    tests::restored();
+                    saved.install(group, waits);
+                    d.decisions = saved.plans;
+                    return Ok(());
+                }
+                d.infer_linked_rows(group, waits)
+            }
+            _ => d.infer_linked_rows(group, waits),
+        }
+    }
+}
+
+impl Published {
+    fn eligible(d: &Driver<'_>, group: &[Rc<Definition>]) -> bool {
+        // Local reference keys allocated during this pass travel in
+        // Decisions. A nonempty input would also need the old numbering.
+        !group.is_empty()
+            && !d.stored.active()
+            && d.casts.is_empty()
+            && d.decisions.reference_keys.borrow().is_empty()
+            && group.iter().all(|f| f.inferred.get().is_none())
+    }
+
+    fn install(&self, group: &[Rc<Definition>], waits: Option<&mut LinkedWaits>) {
+        for (f, checked) in group.iter().zip(&self.headers) {
+            f.recursive.set(checked.recursive);
+            if let Some(s) = &checked.scheme {
+                debug_assert!(s.closed_header());
+                assert!(f.inferred.set(s.clone()).is_ok());
+            }
+        }
+        if let Some(table) = waits {
+            table.restore(group, &self.waits);
+        }
+    }
+
+    fn infer(
+        d: &mut Driver<'_>,
+        group: &[Rc<Definition>],
+        mut waits: Option<&mut LinkedWaits>,
+        entry_functions: bool,
+    ) -> Check<Option<Self>> {
         // The same preconditions must hold even when the answer is
         // still pending. Its next opportunity is an initializer cut.
         let inputs = group.iter().map(|f| f.recursive.get()).collect::<Vec<_>>();
         d.infer_linked_rows(group, waits.as_deref_mut())?;
-        self.saved = None;
         // Local groups contain definitions, not just site keys.
-        if self.entry_functions
+        if entry_functions
             && d.link.is_some_and(|link| {
                 d.decisions
                     .local_groups
@@ -116,7 +211,7 @@ impl CheckedHeaders {
                     .any(|k| matches!(link.source_of(k), Some(None)))
             })
         {
-            return Ok(());
+            return Ok(None);
         }
         if group
             .iter()
@@ -124,7 +219,7 @@ impl CheckedHeaders {
             .chain(local_schemes(&d.decisions))
             .any(|s| !s.closed_header())
         {
-            return Ok(());
+            return Ok(None);
         }
         let headers: Vec<_> = group
             .iter()
@@ -138,17 +233,12 @@ impl CheckedHeaders {
                 scheme: f.inferred.get().cloned(),
             })
             .collect();
-        self.saved = Some(Rc::new(Checked {
-            declarations,
-            literals,
+        Ok(Some(Self {
             live_calls: live_calls(&headers, &d.decisions),
             waits: waits.map(|t| t.save(group)).unwrap_or_default(),
             headers,
-            types: types.borrow().clone(),
-            locals: locals.borrow().clone(),
             plans: d.decisions.clone(),
-        }));
-        Ok(())
+        }))
     }
 }
 
@@ -166,9 +256,13 @@ type Declarations = rustc_hash::FxHashMap<usize, (Node, String, Definition)>;
 struct Checked {
     declarations: Declarations,
     literals: Vec<(usize, Node)>,
-    headers: Vec<Header>,
+    published: Published,
     types: HashMap<(usize, usize), String>,
     locals: HashMap<(usize, usize), String>,
+}
+
+struct Published {
+    headers: Vec<Header>,
     plans: Decisions,
     live_calls: usize,
     waits: retry::SavedWaits,
@@ -183,7 +277,7 @@ impl Scheme {
     }
 }
 
-fn local_schemes(plans: &Decisions) -> impl Iterator<Item = &Arc<Scheme>> {
+fn local_schemes(plans: &Decisions) -> impl Iterator<Item = &Arc<Scheme>> + Clone {
     plans
         .local_groups
         .values()
@@ -219,7 +313,7 @@ fn live_calls(headers: &[Header], plans: &Decisions) -> usize {
             .count()
 }
 
-impl Checked {
+impl Published {
     fn matches(&self, group: &[Rc<Definition>]) -> bool {
         self.headers.len() == group.len()
             && self.headers.iter().zip(group).all(|(h, f)| {
@@ -228,5 +322,6 @@ impl Checked {
                     && h.entry == f.entry
                     && h.initial == f.recursive.get()
             })
+            && self.live_calls == live_calls(&self.headers, &self.plans)
     }
 }

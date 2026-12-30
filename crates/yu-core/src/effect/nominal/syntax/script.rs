@@ -91,7 +91,10 @@ mod weak;
 mod word_tests;
 
 enum Inspection<'a> {
-    CellLayouts(&'a std::cell::RefCell<references::Layouts>),
+    CellLayouts(
+        &'a std::cell::RefCell<references::Layouts>,
+        &'a rows::LayoutHeaders,
+    ),
     Cps(cps::Target<'a>),
     Public(&'a mut Types),
     Editor(
@@ -777,6 +780,7 @@ impl Prelude {
             Some(Reuse::Print(data, _)) => Some(*data),
             _ => None,
         };
+        let record_layout_headers = reuse.is_none() && !test && tests.is_none() && link.is_some();
         let (revision, document, items, editor) = match reuse {
             #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
             Some(Reuse::Print(_, inputs)) => (None, inputs, None, None),
@@ -821,10 +825,11 @@ impl Prelude {
                         && super::declarations::glob(&item).as_deref() == Ok(path)
                 })
         };
-        let demand = self.cell_layout_query(&surface, link, entry, test);
+        let layout_headers = rows::LayoutHeaders::default();
+        let demand = self.cell_layout_query(&surface, link, entry, test, &layout_headers);
         let mut d = self.script_driver(imports)?;
         d.cell_planning = Some(match report.as_ref() {
-            Some(Inspection::CellLayouts(found)) => references::Planning::Collect(found),
+            Some(Inspection::CellLayouts(found, _)) => references::Planning::Collect(found),
             _ => references::Planning::Apply(&demand),
         });
         d.interfaces = text::Lookup::new(self);
@@ -1396,12 +1401,22 @@ impl Prelude {
             && d.suspendable()
             && d.casts.is_empty())
         .then(rows::LinkedWaits::default);
+        let pass = match (editor, &report) {
+            (Some(pass), _) => rows::HeaderPass::Editor(pass),
+            (_, Some(Inspection::CellLayouts(_, saved))) => rows::HeaderPass::Collect(saved),
+            (_, None | Some(Inspection::Public(_) | Inspection::Cps(_)))
+                if record_layout_headers =>
+            {
+                rows::HeaderPass::Record(&layout_headers)
+            }
+            _ => rows::HeaderPass::Fresh,
+        };
         let (mut headers, has_initializers) = d.linked_headers(
             scope,
             linked_waits.as_mut(),
             &statements,
             revision.as_deref_mut().map(|r| (r, &root)),
-            editor,
+            pass,
         )?;
         if let Some(slots) = &d.deferred {
             public.reserve(slots.public_count() + 1);
@@ -1597,7 +1612,7 @@ impl Prelude {
             .replace(d.entry_warnings(&root, sites.case_blocks)?);
         let mut captured = None;
         let report = match report {
-            Some(Inspection::CellLayouts(_)) => return Ok(None),
+            Some(Inspection::CellLayouts(..)) => return Ok(None),
             Some(Inspection::Completion(_)) => None,
             Some(Inspection::Editor(index, members, target)) => {
                 if let Some(index) = index {

@@ -101,6 +101,7 @@ impl Prelude {
         link: &'a Option<super::super::super::modules::Link>,
         entry: &'a Entry<'a>,
         test: bool,
+        headers: &'a rows::LayoutHeaders,
     ) -> impl Fn(&Node) -> Option<Layout> + 'a {
         let layouts = OnceCell::new();
         move |site| {
@@ -112,7 +113,7 @@ impl Prelude {
                         link,
                         entry,
                         test,
-                        Some(Inspection::CellLayouts(&found)),
+                        Some(Inspection::CellLayouts(&found, headers)),
                         None,
                         None,
                     )

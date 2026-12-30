@@ -6577,6 +6577,7 @@ run_cmd do
 #print axioms Yulang.ModuleInterfaceCache.Demand.candidate_search
 #print axioms Yulang.ModuleInterfaceCache.Demand.selected_sites
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.step
+#print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.collect_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedImage.publish_valid
 #print axioms Yulang.ModuleInterfaceCache.CheckedImage.dispatch_exact
 #print axioms Yulang.ModuleInterfaceCache.rebuild_valid_cache

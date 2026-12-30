@@ -12,7 +12,7 @@ mod packed;
 mod transport;
 use packed::Flags;
 pub(in super::super::super) use transport::Arguments;
-pub(in super::super) use transport::Links;
+pub(in super::super) use transport::{Links, closed_calls};
 
 // Probes can open a delayed argument. Detach its sites on the first
 // write, without copying every source node on each read-only solve.

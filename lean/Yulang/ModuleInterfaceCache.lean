@@ -371,6 +371,36 @@ theorem step (check : Input → Result) (matchesInput : Input → Input → Bool
     cases h
     rfl
 
+/-- The layout collector can consume a prefix before the enclosing check
+finishes. Only its own observations (including partial hints on an error)
+cross back to the caller. No success assumption on either continuation. -/
+def collect {Saved : Type} (check : Input → Result)
+    (restore : Saved → Input → Option Result) (saved : Option Saved)
+    (input : Input) (observe : Result → Answer) : Answer :=
+  match saved.bind (fun s => restore s input) with
+  | some r => observe r
+  | none => observe (check input)
+
+theorem collect_exact {Saved : Type} (check : Input → Result)
+    (save : Result → Option Saved) (restore : Saved → Input → Option Result)
+    (observe : Result → Answer)
+    (faithful : ∀ x s r, save (check x) = some s → restore s x = some r →
+      observe r = observe (check x))
+    (input : Input) (retain : Bool) (finish : Result → Answer → Tail) :
+    let headers := check input
+    let saved := if retain then save headers else none
+    finish headers (collect check restore saved input observe) =
+      finish headers (observe headers) := by
+  cases retain with
+  | false => rfl
+  | true =>
+    cases h : save (check input) with
+    | none => simp [collect, h]
+    | some s =>
+      cases hr : restore s input with
+      | none => simp [collect, h, hr]
+      | some r => simp [collect, h, hr, faithful input s r h hr]
+
 end CheckedPrefix
 
 /-!
