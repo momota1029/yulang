@@ -134,11 +134,13 @@ impl Catalog {
                         && plain_identifier(&n) == Some(owner.rsplit("::").next().unwrap_or(owner))
                 })
             });
-        // The current declaration has no entry in applied_structs yet.
-        // Still carry its parameter slots through children and projection.
+        // Generic named records without flat columns need the declared
+        // fields on both construction and projection. This includes closed
+        // children whose names or aliases are resolved after this header.
         let applied = (recursive && !fields.vars.is_empty())
             || !fields.applied_enums.is_empty()
             || !fields.applied_structs.is_empty()
+            || (fields.named_struct && !fields.vars.is_empty() && columns.is_none())
             || (!fields.vars.is_empty() && fields.types.values().any(kinds::applied));
         for (inner, slots) in fields.applied_structs.values() {
             for (i, &slot) in slots.iter().enumerate() {
