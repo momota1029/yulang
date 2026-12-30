@@ -271,3 +271,66 @@ fn ordinary_unit_role_arguments_are_irrefutable_at_the_declared_domain() {
     let pure = header.replace("() = r", "() = {say r; r}");
     assert_eq!(error(&pure).cause, Cause::UndeclaredEffect("out".into()));
 }
+
+#[test]
+fn self_role_arguments_are_irrefutable_bindings() {
+    let fixture = include_str!("fixtures/self-role-argument.yu");
+    for formal in ["u", "(u)", "((u))", "_"] {
+        let mut source = fixture.replace("((u))", formal);
+        let expected = if formal == "_" {
+            source = source.replace("x+u", "x");
+            b"7\n8\n"
+        } else {
+            b"10\n12\n"
+        };
+        let mut out = Vec::new();
+        compile(&source).unwrap().run(&mut out, 128).unwrap();
+        assert_eq!(out, expected, "{source}");
+    }
+    for prefix in [
+        "enum color=red|blue",
+        "enum color:\n    red int\n    blue\nuse color::*",
+    ] {
+        let source = format!(
+            "{prefix}\n{}",
+            fixture.replace("((u))", "(red)").replace("x+u", "x+red")
+        );
+        let mut out = Vec::new();
+        compile(&source).unwrap().run(&mut out, 128).unwrap();
+        assert_eq!(out, b"10\n12\n", "{source}");
+    }
+    for (prefix, formal) in [
+        ("", "true"),
+        ("", "false"),
+        ("", "(true)"),
+        ("", "((false))"),
+        ("", "nil"),
+        ("", "(nil)"),
+        ("enum color=red|blue\nuse color::*\n", "red"),
+        ("enum color=red|blue\nuse color::*\n", "(red)"),
+    ] {
+        let bad = format!(
+            "{prefix}{}",
+            fixture.replace("((u))", formal).replace("x+u", "42")
+        );
+        assert_eq!(
+            error(&bad).cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::IdentifierPattern),
+            "{bad}"
+        );
+    }
+    for formal in ["(u,)", "(u as v)", "(u: int)", "(x)", "()"] {
+        let bad = fixture.replace("((u))", formal).replace("x+u", "42");
+        assert_eq!(
+            error(&bad).cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::Pattern),
+            "{bad}"
+        );
+    }
+    // A Boolean test is refutable even when it has the correct domain.
+    let bad = "role Combine 'a:\n    our a.mix: 'a -> int\nimpl Combine bool:\n    our x.mix true = 42\nsay: (false).mix(false)";
+    assert_eq!(
+        error(bad).cause,
+        Cause::Unsupported(yu_syntax::SyntaxKind::IdentifierPattern)
+    );
+}

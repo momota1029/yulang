@@ -87,5 +87,38 @@ try {
     assert.equal(r.error, null, JSON.stringify(r));
     assert.equal(r.stdout, '10\n');
   }
-  console.log('ordinary Unit role arguments: fixture, precise failures, and incremental edits passed');
+  const selfRole = readFileSync(resolve(root, 'crates/yu-core/tests/fixtures/self-role-argument.yu'), 'utf8');
+  for (const formal of ['u', '(u)', '((u))']) {
+    const r = fresh(selfRole.replace('((u))', formal));
+    assert.equal(r.error, null, JSON.stringify(r));
+    assert.equal(r.stdout, '10\n12\n');
+  }
+  for (const [prefix, formal] of [
+    ['', 'true'], ['', '(false)'], ['', 'nil'], ['', '(nil)'],
+    ['enum color=red|blue\nuse color::*\n', '(red)'],
+  ]) {
+    const r = fresh(prefix + selfRole.replace('((u))', formal).replace('x+u', '42'));
+    assert.equal(r.error?.message, 'Unsupported(IdentifierPattern)', JSON.stringify(r));
+    assert.equal(r.stdout, '');
+  }
+  // Editing a self-typed method must invalidate the prior success.
+  const self = new api.Playground();
+  try {
+    const initial = JSON.parse(self.run(selfRole));
+    assert.equal(initial.error, null, JSON.stringify(initial));
+    const at = selfRole.indexOf('((u)) = x+u');
+    assert.ok(at >= 0);
+    const offset = Buffer.byteLength(selfRole.slice(0, at));
+    const old = '((u)) = x+u', invalid = '(true) = 42', valid = 'u = x+u';
+    const failed = JSON.parse(self.run_edit(offset, offset + Buffer.byteLength(old), invalid));
+    assert.equal(failed.error?.message, 'Unsupported(IdentifierPattern)', JSON.stringify(failed));
+    assert.deepEqual(failed.error, fresh(selfRole.replace(old, invalid)).error);
+    assert.equal(failed.stdout, '');
+    const changed = JSON.parse(self.run_edit(offset, offset + Buffer.byteLength(old), valid));
+    assert.equal(changed.error, null, JSON.stringify(changed));
+    assert.equal(changed.stdout, initial.stdout);
+    const restored = JSON.parse(self.run_edit(offset, offset + Buffer.byteLength(valid), old));
+    for (const key of ['error', 'stdout', 'types', 'roots']) assert.deepEqual(restored[key], initial[key], key);
+  } finally { self.free(); }
+  console.log('ordinary and self-typed role arguments: fixtures, precise failures, and incremental edits passed');
 } finally { p.free(); }

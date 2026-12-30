@@ -1,0 +1,7 @@
+role Combine 'a:
+    our a.mix: 'a -> int
+impl Combine int:
+    our x.mix ((u)) = x+u
+
+say: (7).mix(3)
+say: (8).mix 4

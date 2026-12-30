@@ -1305,3 +1305,23 @@ mod references;
 
 #[path = "cps_runtime/fields.rs"]
 mod fields;
+
+#[test]
+fn self_role_arguments_keep_the_same_binding_on_both_machines() {
+    let fixture = include_str!("fixtures/self-role-argument.yu");
+    check(fixture, "10\n12\n");
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let prelude = Prelude::standard().unwrap();
+    for formal in ["true", "(false)", "nil"] {
+        let bad = fixture.replace("((u))", formal).replace("x+u", "42");
+        let Err(Error::Script(issue)) = prelude.compile_cps_program_at(bad.clone().into(), None)
+        else {
+            panic!("accepted {bad}");
+        };
+        assert_eq!(
+            issue.cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::IdentifierPattern),
+            "{bad}"
+        );
+    }
+}

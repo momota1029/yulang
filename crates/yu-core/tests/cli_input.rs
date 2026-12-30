@@ -2020,3 +2020,23 @@ fn ordinary_unit_role_formals_preserve_the_call_and_effect_order() {
     let out = cli(&["run", "-e", &bad]);
     assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
 }
+
+#[test]
+fn self_role_formals_preserve_the_declared_input() {
+    let fixture = include_str!("fixtures/self-role-argument.yu");
+    let out = cli(&["run", "-e", fixture]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"10\n12\n");
+    for formal in ["true", "(false)", "nil"] {
+        let bad = fixture.replace("((u))", formal).replace("x+u", "42");
+        let out = cli(&["run", "-e", &bad]);
+        assert!(
+            !out.status.success() && out.stdout.is_empty(),
+            "{bad}: {out:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("Unsupported(IdentifierPattern)"),
+            "{bad}: {out:?}"
+        );
+    }
+}

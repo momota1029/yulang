@@ -849,10 +849,12 @@ impl Catalog {
                     let ordinary = !declared.receiver_input
                         && !declared.projected_pair
                         && declared.ordinary.is_some();
-                    // §3.3. A group around a single binding does not add
+                    let single_binder =
+                        ordinary || (declared.receiver_input && !declared.projected_pair);
+                    // §3.4, §3b.1, §6.1. A group around a single binding does not add
                     // another parameter or alter its declared domain.
                     // This keeps commas, aliases and annotations intact.
-                    let arg = if ordinary {
+                    let arg = if single_binder {
                         super::super::super::branch::decision::pattern::ungroup(&arg)
                     } else {
                         arg
@@ -873,7 +875,7 @@ impl Catalog {
                         "_".into()
                     } else {
                         let binder = one(&arg, K::IdentifierPattern)?;
-                        if ordinary {
+                        if single_binder {
                             argument_name(&binder)?.unwrap_or_else(|| "_".into())
                         } else {
                             identifier(&binder)?
