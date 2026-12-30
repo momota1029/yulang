@@ -263,6 +263,9 @@ import Lean
 #print axioms Yulang.CompanionInputs.annotated
 #print axioms Yulang.CompanionInputs.immediate
 #print axioms Yulang.CompanionInputs.interval_iff
+#print axioms Yulang.CompanionInputs.empty_record
+#print axioms Yulang.CompanionInputs.with_empty_iff
+#print axioms Yulang.CompanionInputs.any_iff
 #print axioms Yulang.CompanionInputs.Replay.check_iff
 #print axioms Yulang.FieldArguments.ordinary
 #print axioms Yulang.FieldArguments.nominal

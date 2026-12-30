@@ -93,6 +93,40 @@ theorem interval_iff (see : Visible) (table : Table F A) (s : Step)
     exact ⟨lower, fun _ hv => hv, fun v hv => (h v hv).1,
       fun test mem v hv => (exact_iff ..).mpr ((h v hv).2 test mem)⟩
 
+/-- Empty records have no named fields and cannot select a companion.
+This witness is independent of the declaration table and visibility. -/
+theorem empty_record (see : Visible) (table : Table F A) (s : Step) :
+    resolve see table s (.record []) = none := by
+  simp [resolve, candidate, FieldInputs.Replay.receiver, FieldInputs.select, lookup]
+
+/-- An admitted empty record refutes every nonempty collection of
+field demands. An unused value must still fit its explicit upper bound. -/
+theorem with_empty_iff (see : Visible) (table : Table F A) (s : Step)
+    (lower upper : Ty F) (tests : List (Test F A)) (missing : lower (.record [])) :
+    (∃ t : Ty F, Ty.Le lower t ∧ Ty.Le t upper ∧
+      ∀ test ∈ tests, Ty.Le t (accepts see table s test)) ↔
+    Ty.Le lower upper ∧ tests = [] := by
+  rw [interval_iff]
+  constructor
+  · intro h
+    refine ⟨fun v hv => (h v hv).1, ?_⟩
+    cases tests with
+    | nil => rfl
+    | cons test rest =>
+      obtain ⟨a, found, _⟩ := (h _ missing).2 test (by simp)
+      rw [empty_record] at found
+      contradiction
+  · rintro ⟨fits, rfl⟩ v hv
+    exact ⟨fits v hv, by simp⟩
+
+/-- §4.1. The concrete value hidden by any cannot license a selection. -/
+theorem any_iff (see : Visible) (table : Table F A) (s : Step)
+    (upper : Ty F) (tests : List (Test F A)) :
+    (∃ t : Ty F, Ty.Le Ty.any t ∧ Ty.Le t upper ∧
+      ∀ test ∈ tests, Ty.Le t (accepts see table s test)) ↔
+    Ty.Le Ty.any upper ∧ tests = [] :=
+  with_empty_iff see table s Ty.any upper tests True.intro
+
 namespace Replay
 
 def check (mode : Mode) (standard found pureReceiver : Bool) : Bool :=

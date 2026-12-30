@@ -228,6 +228,7 @@ impl Context {
 pub(super) fn install<I: Iterator<Item = Node>>(
     d: &mut Driver<'_>,
     items: impl Fn() -> I,
+    record_sources: &[Node],
 ) -> Check<()> {
     let mut ctx = Context::default();
     let aliases = d.attached.aliases.clone();
@@ -327,6 +328,24 @@ pub(super) fn install<I: Iterator<Item = Node>>(
         })
     });
     d.attached.kinds.declarations = declarations;
+    // A transparent product has no nominal head of its own. Its
+    // field applications must still saturate the declared constructors,
+    // including any higher-kinded arguments, before the first use.
+    for record in record_sources {
+        let ty = record
+            .ancestors()
+            .find(|n| n.kind() == K::TypeExpression)
+            .ok_or_else(|| unsupported(record))?;
+        // Resolve the product first, retaining its diagnostics for
+        // an unknown name or a missing argument. Templates are now
+        // available even under a field of an unused alias.
+        effects::packet::Payload::check_alias(record, d)
+            .and_then(|()| ctx.check(d, &mut Scope::new(), &ty, VALUE))
+            .map_err(|e| match d.link {
+                Some(link) => link.locate(record, e),
+                None => e,
+            })?;
+    }
     for header in headers {
         ctx.header(d, &mut Scope::new(), &header)?;
     }

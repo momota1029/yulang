@@ -1309,14 +1309,6 @@ impl Prelude {
                 d.structure_members(node, &repr, name, *position)?;
             }
         }
-        // Check even unused aliases in dependency order. Each direct
-        // record is still attached to its declaration's source.
-        for record in record_sources {
-            effects::packet::Payload::check_alias(&record, &d).map_err(|e| match link {
-                Some(link) => link.locate(&record, e),
-                None => e,
-            })?;
-        }
         // All nominal identities are now available, even in a flat
         // script without the linked module annotation table. Check the
         // user's field declarations, not synthesized or bundled shapes.
@@ -1333,9 +1325,9 @@ impl Prelude {
         if plain {
             // local::flat excludes type syntax and nominal declarations.
             // Keep the ordinary registry finalization for the prelude.
-            kinds::install(&mut d, std::iter::empty)?;
+            kinds::install(&mut d, std::iter::empty, &[])?;
         } else {
-            kinds::install(&mut d, stream)?;
+            kinds::install(&mut d, stream, &record_sources)?;
         }
         // A cast can refer to a later type or applied alias. Resolve both
         // endpoints only after assigning nominal identities and kinds,

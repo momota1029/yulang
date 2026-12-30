@@ -1292,3 +1292,45 @@ mask 4"#;
         ["3"]
     );
 }
+
+#[test]
+fn product_aliases_check_nominal_arguments_in_the_declaration_scope() {
+    let declarations = "struct R 'a {n:'a}\nstruct F 'f {v:'f int}\ntype seq 'a = list 'a";
+    for (field, value, use_field) in [
+        ("R int", "R {n:7}", "r.x.n"),
+        ("F R", "F {v:R {n:7}}", "r.x.v.n"),
+        ("R (seq int)", "R {n:[7]}", "r.x.n[0]"),
+        ("list (R int)", "[R {n:7}]", "r.x[0].n"),
+        (
+            "opt (R int)",
+            "just (R {n:7})",
+            "case r.x: just v -> v.n, _ -> 0",
+        ),
+    ] {
+        let src = format!(
+            "{declarations}\ntype row = {{x:{field}}}\nmy r:row={{x:{value},}}\n{use_field}"
+        );
+        assert_eq!(run(&src), ["7"], "{src}");
+    }
+    for field in [
+        "R int bool",
+        "F int",
+        "R (R int bool)",
+        "list (R int bool)",
+        "opt (F int)",
+    ] {
+        let src = format!("{declarations}\ntype row = {{x:{field}}}\n7");
+        let e = compile(&src).err().unwrap_or_else(|| panic!("{src}"));
+        assert!(
+            matches!(e.cause, Cause::InconsistentKinds { .. }),
+            "{src}: {e:?}"
+        );
+    }
+    for field in ["R row", "R (list row)", "R unknown"] {
+        let src = format!("{declarations}\ntype row = {{x:{field}}}\n7");
+        assert!(compile(&src).is_err(), "{src}");
+    }
+    let bad =
+        format!("{declarations}\ntype row = {{x:R int}}\nmy r:row={{x:R {{n:false}},}}\nr.x.n");
+    assert_eq!(compile(&bad).err().unwrap().cause, Cause::InconsistentTypes);
+}
