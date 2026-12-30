@@ -3,6 +3,7 @@
 use super::super::super::super::acts;
 use super::super::super::super::branch::decision::pattern::{self, Atom, Pattern};
 use super::*;
+mod companion_chain;
 mod fields;
 mod receivers;
 mod roles;
@@ -1439,7 +1440,8 @@ pub(super) fn solve_body(
     g.plan_constructions(d, None);
     let mut positions = Vec::new();
     let mut reads = Vec::new();
-    // The input shortcut commits a graph that has already passed the final solve.
+    let mut chain = companion_chain::Attempt::default();
+    // Both shortcuts commit a graph that has already passed the final solve.
     let mut finished = false;
     // No selection of the previous wave could add a member any more.
     let mut settled = false;
@@ -1681,6 +1683,7 @@ pub(super) fn solve_body(
                     || matches!(&dot.key, Field::Name(name)
                         if d.attached.fold_method(name) || d.fold_default(name).is_some())
             });
+        let mut companion = None;
         for mut dot in dots {
             g.enter_module(&dot.node);
             if let Some((method, h)) = schedule.frozen.get(&dot.site) {
@@ -1878,7 +1881,9 @@ pub(super) fn solve_body(
                     .companion(dot.value, all)
                     .and_then(|ts| ts.methods.get(name))
             {
-                let method = scheme.as_ref()?.instantiate(g);
+                let scheme = scheme.as_deref()?;
+                companion = Some((dot.result, scheme));
+                let method = scheme.instantiate(g);
                 dot.apply_method(g, method);
                 projected = true;
                 continue;
@@ -2175,6 +2180,17 @@ pub(super) fn solve_body(
                 }
                 break;
             }
+        }
+        if let Some(previous) = companion
+            && !pending.is_empty()
+            && selected.is_empty()
+            && !waiting
+            && reads.is_empty()
+            && positions.is_empty()
+            && chain.finish(d, g, previous, &pending, schedule).is_some()
+        {
+            finished = true;
+            break;
         }
         for (dot, h) in selected {
             let mut source = Source {
