@@ -138,6 +138,10 @@ import Lean
 #print axioms Yulang.ReferenceCenters.widths
 #print axioms Yulang.ReferenceCenters.nested_iff
 #print axioms Yulang.ReferenceCenters.Replay.check_iff
+#print axioms Yulang.ReferenceHeads.at_iff
+#print axioms Yulang.ReferenceHeads.array_iff
+#print axioms Yulang.ReferenceHeads.list_iff
+#print axioms Yulang.ReferenceHeads.same_center
 #print axioms Yulang.SequenceScheme.transfer
 #print axioms Yulang.SequenceScheme.join_iff
 #print axioms Yulang.SequenceScheme.inline_iff
