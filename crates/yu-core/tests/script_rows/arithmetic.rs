@@ -706,6 +706,16 @@ my hidden() = f {args}
 }
 
 #[test]
+fn equality_accepts_negative_operands_in_conditions_and_values() {
+    let source = "my f v = if v == -1: 8 else: v
+(f (-1), f 3, -2==-2, 0 == -1)";
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 128).unwrap(),
+        ["(8, 3, true, false)"]
+    );
+}
+
+#[test]
 fn inclusive_comparisons_preserve_the_ordering_domain_through_calls() {
     let lib = Prelude::standard().unwrap();
     for op in [">=", "<="] {

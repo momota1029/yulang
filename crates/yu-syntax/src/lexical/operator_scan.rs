@@ -119,6 +119,33 @@ pub(super) fn select_operator_fenced(
                 TriviaObservation::Boundary => false,
                 TriviaObservation::Visible(visible) => {
                     raw_value_start(table, visible.indentation, visible.source, baseline)
+                        // The filtered probe intentionally excludes a prefix
+                        // without nullfix. Before giving the first '=' to
+                        // assignment, check whether the actual NUD scan
+                        // accepts the next prefix. This LED-only fallback
+                        // never recurses through a second prefix.
+                        || (site == OperatorSite::Led
+                            && word.is_empty()
+                            && end > 1
+                            && source.starts_with('=')
+                            && with_value == Some(OperatorFixity::Infix)
+                            && without_value.is_none()
+                            && visible.indentation.is_none_or(|n| n > baseline)
+                            && !active_stop(visible.source, stops)
+                            && matches!(
+                                select_operator_fenced(
+                                    table,
+                                    "",
+                                    visible.source,
+                                    OperatorSite::Nud,
+                                    visible.present,
+                                    baseline,
+                                    stops,
+                                    source_origin.checked_add(source.len() - visible.source.len())?,
+                                    fence,
+                                ),
+                                Some((OperatorUse::Prefix(_), _))
+                            ))
                 }
             };
         let fixity = if sensitive && value_start {

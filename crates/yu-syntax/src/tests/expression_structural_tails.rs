@@ -270,6 +270,52 @@ fn assignment_one_character_fallback_preserves_dynamic_led_priority_and_prefix_r
 }
 
 #[test]
+fn a_registered_infix_keeps_both_equals_before_a_prefix_rhs() {
+    for source in ["x == -1", "x==-y", "x == +y", "x == - y", "x ==\n  -1"] {
+        let (green, _, rest) = parse(source, None, MlMode::All, 0);
+        assert_eq!(rest, "", "{source}");
+        assert_eq!(green.to_string(), source);
+        assert!(structural_facts(&green).is_empty(), "{source}");
+        let root = SyntaxNode::new_root(green);
+        let operators: Vec<_> = root
+            .descendants()
+            .filter(|n| {
+                matches!(
+                    n.kind(),
+                    SyntaxKind::InfixOperatorUse
+                        | SyntaxKind::PrefixOperatorUse
+                        | SyntaxKind::AssignmentTail
+                )
+            })
+            .map(|n| (n.kind(), n.to_string().trim().to_owned()))
+            .collect();
+        let prefix = if source.contains('+') { "+" } else { "-" };
+        assert_eq!(
+            operators,
+            [
+                (SyntaxKind::InfixOperatorUse, "==".into()),
+                (SyntaxKind::PrefixOperatorUse, prefix.into())
+            ],
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_missing_or_shallow_prefix_operand_keeps_assignment_recovery() {
+    for source in ["x==", "x == -", "x ==\n-y", "x == -\ny"] {
+        let (green, _, _) = parse(source, None, MlMode::All, 0);
+        assert!(!structural_facts(&green).is_empty(), "{source}");
+        let root = SyntaxNode::new_root(green);
+        assert!(
+            root.descendants()
+                .any(|n| n.kind() == SyntaxKind::AssignmentTail),
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn assignment_tail_keeps_rhs_and_recovery_in_the_direct_rowan_shape() {
     fn range(node: &SyntaxNode) -> std::ops::Range<usize> {
         usize::from(node.text_range().start())..usize::from(node.text_range().end())
