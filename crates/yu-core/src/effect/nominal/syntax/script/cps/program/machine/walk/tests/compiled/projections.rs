@@ -53,6 +53,24 @@ say: run t 7
 say: run t 5"#
     ));
     assert_eq!((r.calls, r.misses), (3, 0));
+    assert_eq!((r.decoded, r.replayed), (7, 14));
+}
+
+#[test]
+fn an_external_product_read_in_the_body_cannot_be_replayed() {
+    let r = compiled(&format!(
+        r#"{TREE}my run root i =
+    my weights = (i+1, (i*i, i))
+    my push z v =
+        my (a, pair) = weights
+        my (b, c) = pair
+        z + a*v+b+c
+    walk root 0 push
+say: run t 1
+say: run t 7
+say: run t 5"#
+    ));
+    assert_eq!((r.calls, r.misses), (3, 0));
     assert_eq!(r.replayed, 0);
 }
 

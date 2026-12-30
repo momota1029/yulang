@@ -29,6 +29,25 @@ impl<'a, const TRACE: bool> Builder<'a, '_, TRACE> {
             self.plan.bindings.push(Binding::Width);
             return Some(Term::Width);
         }
+        // Rebind a small, immutable captured tuple alongside its closure.
+        // Its components already have fixed names; unpacking them again
+        // inside each callback would make a tree read depend on the capture.
+        if let V::Tuple(fields, false) = v
+            && fields.len() <= 16
+            && fields
+                .iter()
+                .all(|x| matches!(Cell::input(x), Some(Cell::Scalar(_))))
+        {
+            self.fuel = self.fuel.checked_sub(fields.len())?;
+            self.plan.bindings.push(Binding::Product(fields.len()));
+            let slots = fields
+                .iter()
+                .map(|_| self.fixed(Binding::Scalar))
+                .collect::<Option<Terms>>()?;
+            let i = self.tuples.len();
+            self.tuples.push(slots);
+            return Some(Term::Tuple(i));
+        }
         if Cell::input(v).is_some() {
             return self.fixed(Binding::Data);
         }
