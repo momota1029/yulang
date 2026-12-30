@@ -372,7 +372,16 @@ def generate():
     yield "pub(super) fn dimensions(c: char) -> Option<[[i32; 4]; 7]> {"
     yield "    Some(match c {"
     latin = []
-    for ch, (font, index) in sorted(lookup().items()):
+    widths = {}
+
+    def advances(ch, font, index, sizes):
+        def advance(n):
+            w, _, _, italic = read_metrics(font + str(n))[0][index]
+            return w + italic
+        widths.setdefault(tuple(map(advance, sizes)), []).append(repr(ch))
+
+    names = lookup()
+    for ch, (font, index) in sorted(names.items()):
         large = 12 if font in ("cmr", "cmmi", "cmbx") else 10
         # umsa.fd, umsb.fd and ueuf.fd use <-6>, <6-8> and <8-> even when
         # a matching optical font file is installed.
@@ -382,6 +391,7 @@ def generate():
             # Both ot1cmss.fd and ot1lmss.fd stop at the 8 pt design.
             sizes = (8, 8, 8, 8, 9, 10, 12)
         records = [tfm(font+str(n))[index] for n in sizes]
+        advances(ch, font, index, sizes)
         yield f"        '{ch}' => {records},"
         # OT1 operators and bold OML use distinct shapes in lmodern.
         # Normal OML and OMS metrics coincide at this precision.
@@ -420,6 +430,20 @@ def generate():
             yield f"        {tfm(name)[index]}, // {chr(index)}"
         yield "    ],"
     yield "];"
+    yield ""
+    # jsclasses uses the text-style CMEX10 operators at all body sizes.
+    for ch, slot in zip("∮⨀⨁⨂∑∏∫⋃⋂⨄⋀⋁∐", (72, 74, 76, 78, 80, 81, 82, 83, 84, 85, 86, 87, 96)):
+        if ch not in names:
+            advances(ch, "cmex", slot, [10] * 7)
+    yield "// Text-style math advances including italic correction, in TFM fix_words."
+    yield "#[rustfmt::skip]"
+    yield "pub(super) fn advances(c: char) -> Option<[i32; 7]> {"
+    yield "    Some(match c {"
+    for values, chars in widths.items():
+        yield f"        {' | '.join(chars)} => {list(values)},"
+    yield "        _ => return None,"
+    yield "    })"
+    yield "}"
 
 
 def generate_newtx():

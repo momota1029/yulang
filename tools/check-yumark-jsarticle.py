@@ -227,6 +227,25 @@ def check_local_height(root, tool):
         raise ValueError((counts, tex, yu))
 
 
+def check_inline_math_widths(root, tool):
+    # Rounding each math atom to thousandths of an em before
+    # measuring the line moves one character off the second line of this example.
+    tex = TEX.replace("@", "0").replace("BODY", (
+        r"表の第一列には$12\mu$を置き$\mu-\nu$の次の欄には$\mu$と$\mu+\nu$を並べ"
+        r"$\mu+\mu+\mu$のように同じ項が重なる場合も読みやすくする。"))
+    yu = YU.replace("@", "0").replace("BODY", (
+        "表の第一列には$ 12 mu $を置き$ mu-nu $の次の欄には$ mu $と$ mu+nu $を並べ"
+        "$ mu+mu+mu $のように同じ項が重なる場合も読みやすくする。"))
+    typeset(root, tool, yu, tex)
+
+    # Both closing bars carry a script. In particular, the second
+    # absolute value follows an operator where TeX can start a new line.
+    line = "ここで単位円の上にある任意の点については$ |x|^2+|y|^2=1 $が成り立つ。したがって両者を同時に評価できる。"
+    tex = TEX.replace("@", "0").replace("BODY", line)
+    yu = YU.replace("@", "0").replace("BODY", line)
+    typeset(root, tool, yu, tex)
+
+
 def check_heading_list(root, tool, upright):
     tex, yu = HEAD_LIST_TEX, HEAD_LIST_YU
     label = r"(\alph*)"
@@ -2549,6 +2568,8 @@ def main():
     for upright in (False, True):
         with TemporaryDirectory() as folder:
             check_heading_list(Path(folder), str(Path(tool).resolve()), upright)
+    with TemporaryDirectory() as folder:
+        check_inline_math_widths(Path(folder), str(Path(tool).resolve()))
     for height, first in [(54, 7), (59, 8), (62, 8)]:
         with TemporaryDirectory() as folder:
             check_display_page(Path(folder), str(Path(tool).resolve()), height, first)

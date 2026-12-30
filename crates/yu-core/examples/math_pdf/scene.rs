@@ -1,4 +1,5 @@
 //! Immutable binary boxes. Node numbers are dense and all edges point backwards.
+mod advances;
 pub(super) mod array;
 mod article;
 pub(super) mod bookmarks;
@@ -312,6 +313,7 @@ impl Scene {
             |_| {},
         )?;
         scene.inline_expansion(&mut paragraphs, tables, &labels.math);
+        scene.inline_advances(&mut paragraphs, tables);
         Ok((scene, paragraphs, labels))
     }
 

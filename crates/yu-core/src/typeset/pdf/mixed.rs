@@ -303,6 +303,7 @@ pub struct Paragraph {
     pub display_math: bool,
     pub composition: japanese::BlockStyle,
     inline_cuts: Vec<japanese::InlineSpace>,
+    inline_advances: Option<std::collections::BTreeMap<usize, f32>>,
     inline_ink: equations::InlineInk,
     /// A display tag, right-aligned unless the class selects the left margin.
     pub end_label: Option<String>,

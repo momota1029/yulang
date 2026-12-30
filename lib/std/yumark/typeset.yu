@@ -2709,6 +2709,25 @@ my flexible_group(words: list str, i: int, count: int, inline: bool) =
 // Fixing the delimiter size does not freeze the glue inside the pair.
 my norm_bar word =
     word == "mo>‖" or word == "mo>|" or word == "mo stretchy='false'>‖" or word == "mo stretchy='false'>|"
+// In |x|^q the script owns the second bar. The first is an
+// ordinary TeX atom, not a pending fence for the rest of the formula.
+// Look only at siblings, leaving lr(...) and nested pairs intact.
+my scripted_bar(words: list str, i: int, count: int) =
+    my $depth = 0
+    my $found = false
+    for j in (i+2)..<count:
+        my w = words[j]
+        if w.starts_with "/":
+            if $depth == 0: last
+            &depth = $depth-1
+        else:
+            if $depth == 0:
+                if w == words[i]: last
+                if (w == "msub>" or w == "msup>" or w == "msubsup>") and j+1 < count and words[j+1] == words[i]:
+                    &found = true
+                    last
+            if not (w.ends_with "/>"): &depth = $depth+1
+    $found
 // In an ordinary TeX norm, the final script belongs to the closing
 // bar. The top-level binary operators in the body remain breakable.
 // A function adds a row around the pair. A fixed delimiter and its
@@ -2903,8 +2922,11 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             else: &top = add_space f parent units (units == 36 or word == "mspace width='1em'/>")
             next
         my closing = closes parent.tag word
+        my ordinary_bar = adjust and level == 1 and (word == "mo>|" or word == "mo>‖")
+            and parent.tag == "mrow" and parent.mark == "" and builtin::length $parents == (if $implicit: 0 else: 1)
+            and scripted_bar words i count
         my atom = if closing: parent
-            else if ($right > 0 and (i == $left or i == $right)) or (group_child and set_delimiter word): row_delimiter f level word
+            else if ordinary_bar or ($right > 0 and (i == $left or i == $right)) or (group_child and set_delimiter word): row_delimiter f level word
             else: pair_kern(f, open_child(f, parent, word, $heavy > 0, $sans_depth > 0), words, i, $sans_depth > 0, parent.tag == "mrow")
         // A set-builder colon is a relation. A fixed brace pair has
         // one extra row around its contents. Do not change a colon in

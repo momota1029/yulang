@@ -917,7 +917,12 @@ pub(in super::super) fn layout(
                 // Shaping reserves whole units per box. Justification
                 // must round the accumulated width only once, even when
                 // an inline formula is split at several operators.
-                after.width = f64::from(obj.width) * unit / 1000.;
+                let width = p
+                    .inline_advances
+                    .as_ref()
+                    .and_then(|widths| widths.get(&obj.id))
+                    .map_or(f64::from(obj.width), |&w| f64::from(w));
+                after.width = width * unit / 1000.;
                 Object
             }
             Content::Page(_) => {
@@ -992,7 +997,15 @@ pub(in super::super) fn layout(
             SpaceBox::default()
         } else if let Some(cut) = cut {
             use super::super::MathBreak::*;
-            let w = f64::from(cut.space()) * unit / 1000.;
+            let w = if p.inline_advances.is_some() {
+                match cut {
+                    Relation(278) => unit * 5. / 18.,
+                    Binary(222) => unit * 4. / 18.,
+                    _ => f64::from(cut.space()) * unit / 1000.,
+                }
+            } else {
+                f64::from(cut.space()) * unit / 1000.
+            };
             let (stretch, shrink, cost) = match cut {
                 Relation(_) => (w, 0., settings.relation),
                 Binary(_) => (w * 0.5, w, settings.binary),

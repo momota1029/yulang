@@ -67,6 +67,12 @@ pub struct Table {
 }
 
 impl Table {
+    pub(super) fn inline_advance(&self, slot: usize, design: usize) -> Option<f64> {
+        let c = self.glyphs.get(slot)?.symbol;
+        let fix = tex_metrics::advances(c)?[design];
+        Some(f64::from(fix) * 1000. / 1_048_576.)
+    }
+
     /// OT1 operators use the roman text font. Variables, symbols and
     /// extensible delimiters do not participate in pdfTeX font expansion.
     pub(super) fn roman_advance(&self, slot: usize, bp: f32, modern: bool) -> Option<(char, u32)> {
