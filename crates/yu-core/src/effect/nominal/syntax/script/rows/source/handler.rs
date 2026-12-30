@@ -1,6 +1,5 @@
 //! §5.2–5.5, Fresh.Effect.ScriptRows.Clauses. One subtraction on the action
 //! per catch. Guards, bodies and bare resumptions bypass this edge.
-use super::super::super::super::acts;
 use super::super::super::super::branch::decision::pattern::{self, Atom, Pattern};
 use super::*;
 mod fields;
