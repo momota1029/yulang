@@ -889,14 +889,7 @@ impl Source<'_, '_> {
             if let Ok(ty) = one(&ann, K::TypeExpression)
                 && let Ok(name) = identifier(&head)
             {
-                let port = if bindings::named_value_annotation(pat).is_some()
-                    && let Some(cb) = self.d.stored_arrow(&ty)
-                {
-                    self.ascribe_binding_arrow(value, &ty, cb)
-                } else {
-                    self.ascribe(value, &ty)
-                };
-                if let Some(port) = port {
+                if let Some(port) = self.ascribe_binding(pat, value, &ty) {
                     slots.insert(name, port);
                 }
             }

@@ -6,7 +6,7 @@ out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 lake build --wfail Yulang.MethodReplay Yulang.SequenceProbe Yulang.SequenceSlots \
   Yulang.FoldGraph Yulang.BranchInputs Yulang.SequenceCenters Yulang.WeakProducts Yulang.ColumnCaptures \
-  Yulang.ProductWitness Yulang.ColumnPaths Yulang.SequencePartial Yulang.ComparisonInputs Yulang.WeakOperators Yulang.RoleArguments Yulang.PacketLayouts Yulang.RecursivePackets Yulang.TaggedRows Yulang.OptionalRows Yulang.EmptyColumns Yulang.VacantColumns Yulang.StoredDeclarations Yulang.StoredTrees Yulang.OptionInputs Yulang.DisjointInputs Yulang.FieldInputs Yulang.CompanionInputs Yulang.ReturnedArguments Yulang.ReturnedLayouts Yulang.ReturnedViews Yulang.ClosureCopies Yulang.ProducerStages Yulang.EqualityInputs
+  Yulang.ProductWitness Yulang.ColumnPaths Yulang.SequencePartial Yulang.ComparisonInputs Yulang.WeakOperators Yulang.RoleArguments Yulang.PacketLayouts Yulang.RecursivePackets Yulang.TaggedRows Yulang.OptionalRows Yulang.EmptyColumns Yulang.VacantColumns Yulang.StoredDeclarations Yulang.StoredTrees Yulang.ReferenceCenters Yulang.OptionInputs Yulang.DisjointInputs Yulang.FieldInputs Yulang.CompanionInputs Yulang.ReturnedArguments Yulang.ReturnedLayouts Yulang.ReturnedViews Yulang.ClosureCopies Yulang.ProducerStages Yulang.EqualityInputs
 lake env lean --trust=0 --run RunRustGraph.lean
 file="$out/Graph.lean"
 sequences="$out/Sequences.lean"
@@ -23,6 +23,7 @@ empty_columns="$out/EmptyColumns.lean"
 vacant_columns="$out/VacantColumns.lean"
 stored_declarations="$out/StoredDeclarations.lean"
 stored_trees="$out/StoredTrees.lean"
+reference_centers="$out/ReferenceCenters.lean"
 option_inputs="$out/OptionInputs.lean"
 disjoint_inputs="$out/DisjointInputs.lean"
 field_inputs="$out/FieldInputs.lean"
@@ -51,6 +52,7 @@ YULANG_RECURSIVE_PACKETS="$recursive_packets" \
 YULANG_TAGGED_ROWS="$tagged_rows" \
 YULANG_OPTIONAL_ROWS="$optional_rows" \
 YULANG_EMPTY_COLUMNS="$empty_columns" YULANG_VACANT_COLUMNS="$vacant_columns" YULANG_STORED_DECLARATIONS="$stored_declarations" \
+YULANG_REFERENCE_CENTERS="$reference_centers" \
 YULANG_STORED_TREES="$stored_trees" \
 YULANG_OPTION_INPUTS="$option_inputs" \
 YULANG_DISJOINT_INPUTS="$disjoint_inputs" \
@@ -64,7 +66,7 @@ YULANG_SEQUENCE_SCHEMES="$schemes" YULANG_SEQUENCE_SOURCES="$sources" YULANG_SEQ
   cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core \
     --features syntax --lib -- recursive::graph check_sequence_views check_sequence_sources \
       check_fold_graphs check_branch_inputs check_sequence_centers check_weak_products check_column_origins \
-      check_column_applications check_product_witnesses check_column_paths check_sequence_schemes check_partial_sequences check_comparison_sources check_weak_operators check_role_arguments check_packet_layouts check_recursive_packets check_tagged_rows check_optional_rows check_empty_columns check_vacant_columns check_stored_declarations check_stored_trees check_option_inputs check_disjoint_inputs check_field_inputs check_returned_arguments check_returned_layouts check_returned_views check_closure_copies check_producer_stages check_equality_inputs
+      check_column_applications check_product_witnesses check_column_paths check_sequence_schemes check_partial_sequences check_comparison_sources check_weak_operators check_role_arguments check_packet_layouts check_recursive_packets check_tagged_rows check_optional_rows check_empty_columns check_vacant_columns check_stored_declarations check_stored_trees check_reference_centers check_option_inputs check_disjoint_inputs check_field_inputs check_returned_arguments check_returned_layouts check_returned_views check_closure_copies check_producer_stages check_equality_inputs
 test "$(grep -c '^example : Partition.Replay.check .* = true := by decide +kernel' "$file")" -eq 7
 test "$(grep -c '^example : MethodWave.Replay.check .* = true := by decide +kernel' "$file")" -eq 2
 test "$(grep -c ' = false := by decide +kernel' "$file")" -eq 10
@@ -89,6 +91,7 @@ check_reports "$tagged_rows" "tagged row" 4
 check_reports "$optional_rows" "optional row" 3
 check_reports "$stored_declarations" "stored declaration" 2
 check_reports "$stored_trees" "stored tree" 3
+check_reports "$reference_centers" "reference center" 3
 check_reports "$vacant_columns" "vacant column" 4
 check_reports "$empty_columns" "empty column" 3
 check_reports "$option_inputs" "option input" 3

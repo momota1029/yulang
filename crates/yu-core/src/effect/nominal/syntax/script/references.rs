@@ -4,6 +4,8 @@
 use super::*;
 use std::{collections::BTreeMap, rc::Weak};
 mod assignment;
+#[cfg(test)]
+mod centers;
 mod columns;
 mod products;
 pub(super) use assignment::{Access, Change, Patch};
@@ -14,6 +16,7 @@ use products::CopyCell;
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Center {
     Scalar(Base),
+    Sequence(arrays::Container, Rc<Center>),
     FlatTuple(Rc<[Base]>),
 }
 
@@ -26,7 +29,13 @@ pub(super) struct RunChoice {
 }
 
 impl Center {
-    fn from_storage(slots: &Data) -> Option<Self> {
+    fn from_storage(d: &Driver<'_>, loc: &Location, slots: &Data) -> Option<Self> {
+        if matches!(slots, Data::Sequence(_) | Data::Columns(_))
+            && let Some(ty) = &loc.annotation
+            && let Some(value @ Self::Sequence(..)) = d.reference_contents(ty, 0)
+        {
+            return Some(value);
+        }
         if let Data::Tuple(items) = slots {
             let bases = items
                 .iter()
@@ -37,18 +46,61 @@ impl Center {
         slots.upper_tag().map(Self::Scalar)
     }
 
-    fn matches_storage(&self, slots: &Data) -> bool {
-        match (self, slots) {
-            (Self::Scalar(base), slots) => slots.upper_tag() == Some(*base),
-            (Self::FlatTuple(bases), Data::Tuple(items)) => {
-                bases.len() == items.len()
-                    && items
-                        .iter()
-                        .zip(bases.iter())
-                        .all(|(item, base)| item.upper_tag() == Some(*base))
+    fn columns(&self, fields: &mut Vec<Option<Base>>) -> lists::RowShape {
+        use lists::RowShape;
+        match self {
+            Self::Scalar(b) => {
+                fields.push(Some(*b));
+                RowShape::Leaf
             }
-            _ => false,
+            Self::FlatTuple(bs) => RowShape::Tuple(
+                bs.iter()
+                    .map(|b| Self::Scalar(*b).columns(fields))
+                    .collect(),
+            ),
+            Self::Sequence(_, item) => {
+                fields.push(None);
+                RowShape::List(Rc::new(item.columns(fields)))
+            }
         }
+    }
+
+    fn check_location(
+        &self,
+        d: &mut Driver<'_>,
+        loc: &Location,
+        site: &Node,
+        annotation: &Node,
+    ) -> Check<()> {
+        let slots = loc.get(site)?;
+        let given = Self::from_storage(d, loc, slots);
+        if let Self::Sequence(kind, _) = self {
+            if let Some(id) = arrays::Uses::sequence_register(slots)
+                && given.as_ref().is_none_or(|x| x == self)
+            {
+                // The outer head of a fresh mutable binding is a
+                // variable. An update callback can both consume and
+                // supply it, even when this call only reads. Retain
+                // both constraints at the location across later roots.
+                d.arrays.observe(
+                    id,
+                    site.clone(),
+                    *kind == arrays::Container::List,
+                    *kind == arrays::Container::Array,
+                );
+                d.reference_center_value(slots.clone(), self, site)?;
+                #[cfg(test)]
+                if let Some(actual) = &given {
+                    centers::observe(actual, self);
+                }
+                return Ok(());
+            }
+        } else if given.as_ref() == Some(self) {
+            return Ok(());
+        }
+        let mut error = mismatch(site);
+        error.origins = self.storage_origins(d, annotation, loc);
+        Err(error)
     }
 
     // Only describe known representations. The witness is the entire stored
@@ -60,6 +112,14 @@ impl Center {
         loc: &Location,
     ) -> Option<Box<TypeOrigins>> {
         fn name(center: &Center) -> String {
+            if let Center::Sequence(kind, base) = center {
+                let item = name(base);
+                return if matches!(&**base, Center::Sequence(..)) {
+                    format!("{} ({item})", kind.name())
+                } else {
+                    format!("{} {item}", kind.name())
+                };
+            }
             let Center::FlatTuple(bases) = center else {
                 let Center::Scalar(base) = center else {
                     unreachable!()
@@ -90,7 +150,7 @@ impl Center {
             actual: origin(
                 &loc.initializer,
                 OriginKind::Expression,
-                name(&Self::from_storage(&loc.slots)?),
+                name(&Self::from_storage(d, loc, &loc.slots)?),
             )?,
             callee: None,
         }))
@@ -188,25 +248,17 @@ impl Data {
 
     // Inspect slot types without invoking a user-defined run or taking
     // a snapshot. The graph checks the private run of a non-local ref.
-    pub(super) fn check_reference(self, base: Base, site: &Node) -> Check<Self> {
-        self.check_reference_center(Center::Scalar(base), site, None)
-    }
-
     pub(super) fn check_reference_center(
         mut self,
+        d: &mut Driver<'_>,
         center: Center,
         site: &Node,
-        annotation: Option<(&Driver<'_>, &Node)>,
+        annotation: &Node,
     ) -> Check<Self> {
         match &mut self {
             Self::Cell(place) => {
                 for loc in place.targets.values() {
-                    if !center.matches_storage(loc.get(site)?) {
-                        let mut error = mismatch(site);
-                        error.origins =
-                            annotation.and_then(|(d, ty)| center.storage_origins(d, ty, loc));
-                        return Err(error);
-                    }
+                    center.check_location(d, loc, site, annotation)?;
                 }
             }
             Self::Record(Some(owner), fields) if owner == OWNER => {
@@ -215,12 +267,7 @@ impl Data {
                     .ok_or_else(|| mismatch(site))?;
                 if let Some(locations) = run.run_locations() {
                     for loc in locations.values() {
-                        if !center.matches_storage(loc.get(site)?) {
-                            let mut error = mismatch(site);
-                            error.origins =
-                                annotation.and_then(|(d, ty)| center.storage_origins(d, ty, loc));
-                            return Err(error);
-                        }
+                        center.check_location(d, loc, site, annotation)?;
                     }
                 }
                 let (previous, checked) = match run {
@@ -284,6 +331,7 @@ pub(super) fn from_record(value: Data, site: &Node) -> Check<Data> {
 // selected run needs no extra callback boundary. A new alternative keeps
 // the original wrapper, just as it would when selected via .run.
 fn reference_alternative(
+    d: &Driver<'_>,
     value: Data,
     center: &mut Option<Center>,
     all_checked: &mut bool,
@@ -300,7 +348,8 @@ fn reference_alternative(
     };
     if let Data::Cell(place) = &value {
         for (&id, loc) in &place.targets {
-            let provided = Center::from_storage(loc.get(site)?).ok_or_else(|| mismatch(site))?;
+            let provided =
+                Center::from_storage(d, loc, loc.get(site)?).ok_or_else(|| mismatch(site))?;
             check_center(&provided)?;
             locations.insert(id, loc.clone());
         }
@@ -371,7 +420,14 @@ impl Driver<'_> {
         let mut all_checked = true;
         let mut locations = BTreeMap::new();
         let mut take = |value| {
-            reference_alternative(value, &mut center, &mut all_checked, &mut locations, site)
+            reference_alternative(
+                self,
+                value,
+                &mut center,
+                &mut all_checked,
+                &mut locations,
+                site,
+            )
         };
         let left = take(left)?;
         let right = take(right)?;
@@ -389,7 +445,14 @@ impl Driver<'_> {
         let mut all_checked = true;
         let mut locations = BTreeMap::new();
         let mut take = |value| {
-            reference_alternative(value, &mut center, &mut all_checked, &mut locations, site)
+            reference_alternative(
+                self,
+                value,
+                &mut center,
+                &mut all_checked,
+                &mut locations,
+                site,
+            )
         };
         let mut runs = vec![(None, take(fallback)?)];
         for (_, skip, value) in arms {
@@ -410,6 +473,33 @@ impl Driver<'_> {
     ) -> Check<Data> {
         match (center, value) {
             (Center::Scalar(base), value) => self.reference_value(value, *base, site),
+            (Center::Sequence(kind, item), value @ (Data::Sequence(_) | Data::Columns(_))) => {
+                let result = if let Center::Scalar(base) = &**item {
+                    let Data::Sequence(id) = value else {
+                        return Err(mismatch(site));
+                    };
+                    Data::Sequence(self.pin_list(id, *base, site)?)
+                } else {
+                    let mut fields = Vec::new();
+                    let shape = item.columns(&mut fields);
+                    let mut cols = self.column_view(value, &shape, site)?;
+                    if fields.len() != cols.slots.len() {
+                        return Err(mismatch(site));
+                    }
+                    for (slot, field) in Rc::make_mut(&mut cols.slots).iter_mut().zip(fields) {
+                        if let Some(base) = field {
+                            *slot = self.pin_list(*slot, base, site)?;
+                        }
+                    }
+                    Data::Columns(cols)
+                };
+                if *kind == arrays::Container::Array
+                    && let Some(slot) = arrays::Uses::sequence_register(&result)
+                {
+                    self.arrays.observe(slot, site.clone(), false, true);
+                }
+                Ok(result)
+            }
             (_, never @ Data::Never(_)) => Ok(never),
             (Center::FlatTuple(bases), Data::Tuple(items)) => {
                 if items.len() != bases.len() {

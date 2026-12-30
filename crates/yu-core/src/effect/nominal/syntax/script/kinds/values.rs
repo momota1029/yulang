@@ -274,8 +274,11 @@ impl Registry {
         if !self.active || d.attached.aliases.plain_at(ty).is_some() || self.plain_group(d, ty) {
             return false;
         }
+        // A closed alias inside ref belongs to the center checker.
+        // Its other argument is an effect row, outside the value terms
+        // consumed by check_application.
         applied(ty)
-            || self.contains_alias(d, ty)
+            || self.contains_alias(d, ty) && d.reference_annotation(ty).is_none()
             || !self.higher.is_empty()
                 && arguments(ty).next().is_some()
                 && Constructor::at(d, ty).is_some_and(|owner| self.higher.contains_key(&owner))

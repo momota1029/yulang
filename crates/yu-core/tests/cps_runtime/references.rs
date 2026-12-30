@@ -284,3 +284,39 @@ say: choose: run ()"#,
     );
     assert_eq!(r.resumes, 2);
 }
+
+#[test]
+fn sequence_centers_support_reads_updates_and_returned_aliases() {
+    check(
+        "my read (r: ref _ (list float)) = r.get()\nmy $xs: list float = [1.0]\nsay: read &xs",
+        "[1.0]\n",
+    );
+    check(
+        r"type pairs = list (int,int)
+type items = pairs
+my push (r:ref _ items) n = r.update (\v -> v+[(n,n+1)])
+my $xs:pairs = []
+my a:ref _ _ = &xs
+push a 3
+say: a.get()",
+        "[(3, 4)]\n",
+    );
+    check(
+        r"my keep (r:ref 'e (list (list int))):ref 'e (list (list int))=r
+my $xs:list (list int)=[[1,2],[3]]
+my alias=keep &xs
+alias.update (\x -> x+[[4,5]])
+say: alias.get()",
+        "[[1, 2], [3], [4, 5]]\n",
+    );
+}
+
+#[test]
+fn a_custom_run_can_supply_a_whole_sequence_to_the_get_escape() {
+    check(
+        r"my head (r:ref _ (list float))=r.get()[0]
+my ref1=ref {run: \f -> {say 3; f [2.0]; say 9; ()}}
+say: head ref1",
+        "3\n2.0\n",
+    );
+}
