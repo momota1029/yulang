@@ -206,6 +206,60 @@ theorem speculate_exact
       | some a => simp only [stop initial x a h]
 
 end Affine
+
+-- A native entry receives a fresh input vector, private state and range
+-- on every call. Its result distinguishes completion, a handler answer
+-- and a failed guard, just as in Affine.speculate.
+namespace Native
+
+variable {Plan Input : Type}
+
+abbrev Code (Input Words Item Answer : Type) :=
+  List Input → Words → List Item → Except (Option Answer) Words
+
+variable (attempt : Plan → List Input → Words → Item → Except (Option Answer) Words)
+  (valid : Plan → List Input → Words → List Item → Prop)
+
+def Sound (key : Plan × Nat) (code : Code Input Words Item Answer) : Prop :=
+  ∀ (inputs : List Input) initial items, inputs.length = key.2 →
+    valid key.1 inputs initial items →
+    code inputs initial items = run (attempt key.1 inputs) initial items
+
+variable [DecidableEq Plan]
+  (cache : List ((Plan × Nat) × Code Input Words Item Answer)) (key : Plan × Nat)
+
+def choose (fresh : Option (Code Input Words Item Answer)) :=
+  match cache.find? (fun row => decide (row.1 = key)) with
+  | some row => some row.2
+  | none => fresh
+
+-- Promote the hit or insert the freshly built entry. No update is
+-- needed when neither lookup nor compilation yields a function.
+theorem reuse (capacity : Nat)
+    (ok : ∀ row ∈ cache, Sound attempt valid row.1 row.2)
+    (fresh : Option (Code Input Words Item Answer))
+    (built : ∀ f, fresh = some f → Sound attempt valid key f)
+    (code : Code Input Words Item Answer) (selected : choose cache key fresh = some code) :
+    let next := ((key, code) :: cache.filter (fun row => decide (row.1 ≠ key))).take capacity
+    Sound attempt valid key code ∧ next.length ≤ capacity ∧
+      ∀ row ∈ next, Sound attempt valid row.1 row.2 := by
+  have sound : Sound attempt valid key code := by
+    unfold choose at selected
+    split at selected
+    · rename_i row hit
+      have same : row.1 = key := by simpa only [decide_eq_true_eq] using List.find?_some hit
+      rw [← same, ← Option.some.inj selected]
+      exact ok row (List.mem_of_find?_eq_some hit)
+    · exact built code selected
+  refine ⟨sound, ?_, ?_⟩
+  · rw [List.length_take]
+    exact Nat.min_le_left ..
+  intro row member
+  rcases List.mem_cons.mp (List.mem_of_mem_take member) with rfl | rest
+  · exact sound
+  · exact ok row (List.mem_filter.mp rest).1
+
+end Native
 end
 
 -- Paths for one continuation in a finite arm. Leaves count known

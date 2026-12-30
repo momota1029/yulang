@@ -40,12 +40,12 @@ enum Op {
         installs: usize,
     },
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Node {
     kind: Kind,
     op: Op,
 }
-#[derive(Default)]
+#[derive(Default, Clone, PartialEq, Eq)]
 struct Plan {
     nodes: Vec<Node>,
     outputs: Vec<Id>,
@@ -94,7 +94,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let Some(mut body) = lower::build(self, item, exit) else {
             return Ok(());
         };
-        let Some((outcome, native_from)) = body.evaluate(start, len) else {
+        let Some((outcome, native_from)) = body.evaluate(start, len, self.report) else {
             self.report.ssa_rollbacks += 1;
             return Ok(());
         };
@@ -161,9 +161,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 }
 
 impl Loop {
-    fn evaluate(&mut self, start: i64, len: usize) -> Option<(Outcome, Option<usize>)> {
+    fn evaluate(
+        &mut self,
+        start: i64,
+        len: usize,
+        _report: &mut Report,
+    ) -> Option<(Outcome, Option<usize>)> {
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-        if len >= 32_768 {
+        if let Some(code) = native::Executable::lookup(&self.plan, self.inputs.len()) {
+            // The prefix and threshold pay for compilation only. Even a
+            // short run can use an already compiled full loop from item 0.
+            _report.ssa_native_hits += 1;
+            let outcome = code.run(start, len, &self.inputs, &mut self.state)?;
+            return Some((outcome, Some(0)));
+        } else if len >= 32_768 {
             // A large upper bound need not mean a long run. At the first
             // native iteration, compilation should already cost less than
             // executing the prefix in the ordinary VM (see affine-handlers).
@@ -178,8 +189,11 @@ impl Loop {
             let next = start + prefix as i64;
             let remaining = len - prefix;
             let (mut outcome, from) =
-                match native::run(&self.plan, next, remaining, &self.inputs, &mut self.state) {
-                    Some(result) => (result?, Some(prefix)),
+                match native::Executable::build(&self.plan, self.inputs.len(), _report) {
+                    Some(code) => (
+                        code.run(next, remaining, &self.inputs, &mut self.state)?,
+                        Some(prefix),
+                    ),
                     None => (
                         portable::run(&self.plan, next, remaining, &self.inputs, &mut self.state)?,
                         None,

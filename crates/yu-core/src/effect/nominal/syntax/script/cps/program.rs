@@ -149,6 +149,17 @@ pub struct Report {
     pub ssa_steps: usize,
     #[cfg(feature = "ssa")]
     pub ssa_native_steps: usize,
+    /// Successful code builds and reuses, including calls that later roll back.
+    #[cfg(feature = "ssa")]
+    pub ssa_native_builds: usize,
+    #[cfg(feature = "ssa")]
+    pub ssa_native_hits: usize,
+    /// Cranelift construction through finalization, only on successful misses.
+    #[cfg(feature = "ssa")]
+    pub ssa_native_build_nanos: u128,
+    /// Generated function bodies, excluding page rounding and module metadata.
+    #[cfg(feature = "ssa")]
+    pub ssa_native_code_bytes: usize,
     #[cfg(feature = "ssa")]
     pub ssa_requests: usize,
     /// Requests that returned from the handler instead of resuming.

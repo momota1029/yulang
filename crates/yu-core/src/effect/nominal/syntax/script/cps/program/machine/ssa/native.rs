@@ -15,57 +15,64 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_jit::JITModule;
 use cranelift_module::{FuncId, Linkage, Module};
 
-// Outer None requests portable execution. Inner None is a failed
-// arithmetic check and requires the VM with the original entrance state.
-pub(super) fn run(
-    plan: &Plan,
-    start: i64,
-    len: usize,
-    inputs: &[i64],
-    state: &mut [i64],
-) -> Option<Option<Outcome>> {
-    if state.len() != plan.outputs.len() || !(1..=lanes::MAX_CELLS).contains(&len) {
-        return None;
-    }
-    start.checked_add((len - 1) as i64)?;
-    let function = Function::new(|module| compile(module, plan, inputs.len()))?;
-    let ptr = function.pointer()?;
-    type Entry = unsafe extern "C" fn(i64, usize, *const i64, *mut i64, *mut i64) -> i64;
-    let mut stop = [0i64; 4];
-    // SAFETY: compile requires a 64-bit target, emits five I64 arguments
-    // and an I64 return value with the native ABI. Slice offsets are
-    // statically checked. Stop writes exactly four words to its own
-    // buffer. The three buffers are disjoint and no pointer escapes.
-    let call = unsafe { std::mem::transmute::<*const u8, Entry>(ptr) };
-    let status = unsafe {
-        call(
-            start,
-            len,
-            inputs.as_ptr(),
-            state.as_mut_ptr(),
-            stop.as_mut_ptr(),
-        )
-    };
-    Some(match status {
-        1 => Some(Outcome::Done),
-        2 => {
-            let [iter, count, value, installs] = stop;
-            Some(Outcome::Stopped {
-                iter: iter as usize,
-                count,
-                value,
-                installs: installs as usize,
-            })
+mod cache;
+pub(super) use cache::Executable;
+
+impl Executable {
+    pub(super) fn run(
+        &self,
+        start: i64,
+        len: usize,
+        inputs: &[i64],
+        state: &mut [i64],
+    ) -> Option<Outcome> {
+        if inputs.len() != self.inputs
+            || state.len() != self.plan.outputs.len()
+            || !(1..=lanes::MAX_CELLS).contains(&len)
+        {
+            return None;
         }
-        _ => None,
-    })
+        start.checked_add((len - 1) as i64)?;
+        let ptr = self.function.pointer()?;
+        type Entry = unsafe extern "C" fn(i64, usize, *const i64, *mut i64, *mut i64) -> i64;
+        let mut stop = [0i64; 4];
+        // SAFETY: compile requires a 64-bit target, emits five I64 arguments
+        // and an I64 return value with the native ABI. Slice offsets are
+        // statically checked. Stop writes exactly four words to its own
+        // buffer. The slice lengths match those checked by this exact
+        // compilation. The owning module stays alive through the call,
+        // the buffers are disjoint and no pointer escapes.
+        let call = unsafe { std::mem::transmute::<*const u8, Entry>(ptr) };
+        let status = unsafe {
+            call(
+                start,
+                len,
+                inputs.as_ptr(),
+                state.as_mut_ptr(),
+                stop.as_mut_ptr(),
+            )
+        };
+        match status {
+            1 => Some(Outcome::Done),
+            2 => {
+                let [iter, count, value, installs] = stop;
+                Some(Outcome::Stopped {
+                    iter: iter as usize,
+                    count,
+                    value,
+                    installs: installs as usize,
+                })
+            }
+            _ => None,
+        }
+    }
 }
 
 fn offset(slot: usize) -> Option<i32> {
     i32::try_from(slot.checked_mul(8)?).ok()
 }
 
-fn compile(module: &mut JITModule, plan: &Plan, inputs: usize) -> Option<FuncId> {
+fn compile(module: &mut JITModule, plan: &Plan, inputs: usize) -> Option<(FuncId, usize)> {
     let target = module.target_config();
     if target.pointer_type() != I64 {
         return None;
@@ -136,7 +143,7 @@ fn compile(module: &mut JITModule, plan: &Plan, inputs: usize) -> Option<FuncId>
     f.finalize(target);
     module.define_function(id, &mut ctx).ok()?;
     module.finalize_definitions().ok()?;
-    Some(id)
+    Some((id, ctx.compiled_code()?.code_buffer().len()))
 }
 
 struct Split {

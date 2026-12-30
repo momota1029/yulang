@@ -1,6 +1,10 @@
 //! Compare the opt-in evaluator with individual sends and the reference.
 use super::*;
 
+#[cfg(all(feature = "jit", target_arch = "x86_64", target_os = "linux"))]
+#[path = "ssa/reuse.rs"]
+mod reuse;
+
 fn trial(src: &str, answer: &str) -> Report {
     let (script, p) = Prelude::standard()
         .unwrap()
