@@ -218,7 +218,12 @@ say: total(numbers 2048, 0)"#,
 fn a_stop_in_the_inner_loop_never_evaluates_the_reply_or_the_suffix() {
     // The final division would fail if the producer were resumed.
     // The two ordinary continuations return different values.
-    for n in [256, 65536] {
+    for (n, limit, expected, _native) in [
+        (256, 257, "14369\n", 0),
+        (65536, 257, "14369\n", 0),
+        (65536, 4095, "10531\n", 0),
+        (65536, 4097, "10529\n", 1),
+    ] {
         let src = format!(
             r#"act out:
     our give: int -> int
@@ -227,22 +232,20 @@ my numbers n =
     for i in 10..<(n+10):
         for v in [i*2-20,i*2-19]:
             my delta = out::give v
-            &a += std::int::div delta (v-257)
+            &a += std::int::div delta (v-{limit})
     $a
 my total(x: [out] _, s: int) = catch x:
-    out::give v, k -> if v == 257: s*2+v else: if v < 120: total(k (s+1), s+v) else: total(k v, s-1)
+    out::give v, k -> if v == {limit}: s*2+v else: if v < 120: total(k (s+1), s+v) else: total(k v, s-1)
     ans -> ans+s
 say: total(numbers {n}, 3)+100"#
         );
-        let r = trial(&src, "14369\n");
+        let r = trial(&src, expected);
         assert_eq!(r.ssa_stops, 1);
-        assert_eq!(r.ssa_steps, 129);
-        assert_eq!(r.ssa_requests, 258);
+        assert_eq!(r.ssa_steps, limit / 2 + 1);
+        assert_eq!(r.ssa_requests, limit + 1);
         assert_eq!(r.ssa_rollbacks, 0);
         #[cfg(all(feature = "jit", target_arch = "x86_64", target_os = "linux"))]
-        if n == 65536 {
-            assert!(r.ssa_native_steps > 0);
-        }
+        assert_eq!(r.ssa_native_steps, _native);
     }
 }
 
@@ -273,20 +276,22 @@ say: collect(nested(), 10)"#,
 
 #[test]
 fn overflow_in_stop_expression_restarts_before_the_first_request() {
-    let r = trial(
-        r#"act out:
+    for (limit, start) in [(129, 9223372036854775600_i64), (2049, 9223372036854773680)] {
+        let src = format!(
+            r#"act out:
     our give: int -> ()
 my numbers n =
     for i in 0..<n: out::give i
 my total(x: [out] _, s: int) = catch x:
-    out::give v, k -> if v < 129: total(k (), s+1) else: s+100
+    out::give v, k -> if v < {limit}: total(k (), s+1) else: s+100
     _ -> s
-say: total(numbers 65536, 9223372036854775600)"#,
-        "9223372036854775829\n",
-    );
-    assert_eq!(r.ssa_rollbacks, 1);
-    assert_eq!(r.ssa_stops, 0);
-    assert_eq!(r.ssa_requests, 0);
+say: total(numbers 65536, {start})"#
+        );
+        let r = trial(&src, "9223372036854775829\n");
+        assert_eq!(r.ssa_rollbacks, 1);
+        assert_eq!(r.ssa_stops, 0);
+        assert_eq!(r.ssa_requests, 0);
+    }
 }
 
 #[test]

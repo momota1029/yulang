@@ -111,7 +111,7 @@ give(v, a, h, q):
   合流引数を並べる。組や短いリストは評価済みの項を持ち、要素を読むたびに要求を実行することはない。
 - [実行](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ssa.rs)
   ではこの定義列を直接評価する。64 ビットの `jit` 有効版では 32,768 反復以上で機械語生成を試す。
-  打ち切りを含む場合は最初の 128 回を直接評価し、続行した場合だけ残りを生成する。
+  打ち切りを含む場合は最初の 2,048 回を直接評価し、続行した場合だけ残りを生成する。
   この段階の値も未公開のまま渡す。生成したコードは合流先のブロック引数に選んだ値を渡す。
   打ち切りでは専用の領域に答えと回数を書き、その地点で戻る。区間ごとに計画を作り、生成費も実行が負担する。
 - [公開時の検査](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/evidence/induction/send.rs)

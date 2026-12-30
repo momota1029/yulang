@@ -164,9 +164,10 @@ impl Loop {
     fn evaluate(&mut self, start: i64, len: usize) -> Option<(Outcome, Option<usize>)> {
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
         if len >= 32_768 {
-            // A large upper bound need not mean a long run. Try a short
-            // private prefix before paying to compile an affine loop.
-            let prefix = if self.stop.is_some() { 128 } else { 0 };
+            // A large upper bound need not mean a long run. At the first
+            // native iteration, compilation should already cost less than
+            // executing the prefix in the ordinary VM (see affine-handlers).
+            let prefix = if self.stop.is_some() { 2_048 } else { 0 };
             if prefix != 0 {
                 let early =
                     portable::run(&self.plan, start, prefix, &self.inputs, &mut self.state)?;
