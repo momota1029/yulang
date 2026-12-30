@@ -22,18 +22,18 @@ impl Flags {
 
 #[derive(Clone, Debug)]
 pub(in super::super::super) struct Links {
-    root: Id,
-    callee: std::sync::Weak<Cache>,
+    pub(super) root: Id,
+    pub(super) callee: std::sync::Weak<Cache>,
     // (caller port, variable in the original callee body).
-    names: Box<[(Id, Id)]>,
+    pub(super) names: Box<[(Id, Id)]>,
 }
 
 // Only a specialized call gets a bundle. An uninstantiated scheme
 // contains relative port numbers and no caller-specific state.
 #[derive(Clone)]
 pub(in super::super::super::super) struct Arguments {
-    callee: std::sync::Weak<Cache>,
-    values: Rc<[(Id, Flags)]>,
+    pub(super) callee: std::sync::Weak<Cache>,
+    pub(super) values: Rc<[(Id, Flags)]>,
     #[cfg(test)]
     pub(super) prior: Option<observations::Sent>,
 }

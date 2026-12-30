@@ -2,7 +2,7 @@
 //! Retain the original quantifiers even when their printed types coincide.
 use super::*;
 use crate::effect::nominal::syntax::SourceFile;
-use graph::representations::portable::Dispatch;
+use graph::representations::portable::{Dispatch, Targets};
 use serde::{Deserialize, Serialize};
 
 mod operations;
@@ -17,7 +17,16 @@ pub(super) struct Scalar {
 }
 
 impl Scalar {
-    pub(super) fn capture(s: &Scheme, source: Option<&SourceFile>) -> Option<Self> {
+    #[cfg(test)]
+    fn capture(s: &Scheme, source: Option<&SourceFile>) -> Option<Self> {
+        Self::capture_with(s, source, &Targets::default())
+    }
+
+    pub(super) fn capture_with(
+        s: &Scheme,
+        source: Option<&SourceFile>,
+        targets: &Targets<'_>,
+    ) -> Option<Self> {
         if s.result_requirements.is_some()
             || s.higher.is_some()
             || s.constructor_demands.is_some()
@@ -68,7 +77,7 @@ impl Scalar {
         }
         let operations = operations::Operations::capture(s)?;
         let dispatch = match &s.dispatch {
-            Some(b) => Some(Dispatch::capture(b)?),
+            Some(b) => Some(Dispatch::capture(b, targets)?),
             None => None,
         };
         let saved = Self {
@@ -78,23 +87,32 @@ impl Scalar {
             dispatch,
             operations,
         };
-        saved.closed(source).then_some(saved)
+        saved.closed(source, targets).then_some(saved)
     }
 
     // The image comes from an authenticated local save. Still bound the
     // depth of the rebuilt arrow and require local witnesses for all IDs.
-    fn closed(&self, source: Option<&SourceFile>) -> bool {
+    fn closed(&self, source: Option<&SourceFile>, targets: &Targets<'_>) -> bool {
         !self.inputs.is_empty()
             && self.inputs.len() <= 128
-            && self.operations.closed(self, source)
+            && self.operations.closed(self, source, targets)
             && self
                 .annotations
                 .iter()
                 .all(|(i, bound, _)| self.inputs.contains(&(*i, Some(*bound))))
     }
 
-    pub(super) fn restore(self, source: Option<&SourceFile>) -> Option<Scheme> {
-        if !self.closed(source) {
+    #[cfg(test)]
+    fn restore(self, source: Option<&SourceFile>) -> Option<Scheme> {
+        self.restore_with(source, &Targets::default())
+    }
+
+    pub(super) fn restore_with(
+        self,
+        source: Option<&SourceFile>,
+        targets: &Targets<'_>,
+    ) -> Option<Scheme> {
+        if !self.closed(source, targets) {
             return None;
         }
         let mut ty = Ty::Output(self.output.0, bound(self.output.1)?);
@@ -120,7 +138,7 @@ impl Scalar {
             ));
         }
         let dispatch = match self.dispatch {
-            Some(s) => Some(s.restore()?),
+            Some(s) => Some(s.restore(targets)?),
             None => None,
         };
         let mut scheme = Scheme::scalar_function(ty, dispatch, demands.into_boxed_slice());

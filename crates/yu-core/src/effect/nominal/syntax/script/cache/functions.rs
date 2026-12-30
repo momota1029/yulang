@@ -5,15 +5,27 @@ use super::{Buffer, LIMIT, Link, Slot, absolute, enabled};
 use crate::effect::nominal::syntax::{K, surface::Surface};
 use serde::{Serialize, de::DeserializeOwned};
 
-const VERSION: &[u8] = concat!("YUFN02", env!("YULANG_IMAGE_BUILD")).as_bytes();
+const VERSION: &[u8] = concat!("YUFN03", env!("YULANG_IMAGE_BUILD")).as_bytes();
 
 pub(in super::super) struct Functions {
     slot: Slot,
     inputs: Buffer,
     staged: bool,
+    #[cfg(test)]
+    pub(in super::super) restored: Vec<String>,
 }
 
 impl Functions {
+    #[cfg(test)]
+    pub(in super::super) fn isolated(root: &std::path::Path) -> Self {
+        Self {
+            slot: Slot::at(&root.join("cache"), &root.join("main.yu")),
+            inputs: Buffer(VERSION.to_vec()),
+            staged: false,
+            restored: Vec::new(),
+        }
+    }
+
     pub(in super::super) fn new(link: &Link, surface: &Surface, cps: bool) -> Option<Self> {
         if link.sources.is_empty()
             || link.searches.is_empty()
@@ -89,38 +101,46 @@ impl Functions {
             slot,
             inputs,
             staged: false,
+            #[cfg(test)]
+            restored: Vec::new(),
         })
     }
 
-    // One optional record per release candidate in order. Decode into
-    // detached schemes first, leaving the driver's headers untouched.
-    pub(in super::super) fn load<T: DeserializeOwned, R>(
+    // Records arrive in producer solve order. Decode only into private
+    // storage. The caller drops that storage on any failure, even at EOF.
+    pub(in super::super) fn load<T: DeserializeOwned>(
         &self,
-        count: usize,
-        mut restore: impl FnMut(usize, T) -> Option<R>,
-    ) -> Option<Vec<R>> {
+        candidates: usize,
+        mut accept: impl FnMut(T) -> Option<()>,
+    ) -> Option<()> {
         let raw = self.slot.read()?;
-        let mut data = raw.strip_prefix(self.inputs.0.as_slice())?;
-        let mut values = Vec::with_capacity(count);
-        for i in 0..count {
-            let (record, tail) = postcard::take_from_bytes(data).ok()?;
-            values.push(restore(i, record)?);
-            data = tail;
+        let data = raw.strip_prefix(self.inputs.0.as_slice())?;
+        let (size, mut data) = postcard::take_from_bytes::<usize>(data).ok()?;
+        if candidates != size || data.is_empty() {
+            return None;
         }
-        data.is_empty().then_some(values)
+        for _ in 0..candidates {
+            let (record, tail) = postcard::take_from_bytes(data).ok()?;
+            accept(record)?;
+            data = tail;
+            if data.is_empty() {
+                return Some(());
+            }
+        }
+        None
     }
 
-    // Missing entries are deliberate. A failed write invalidates the entire
-    // batch. Avoid replacing a slot if no component can be reused.
-    pub(in super::super) fn stage<T: Serialize>(
-        &mut self,
-        mut records: impl Iterator<Item = Option<T>>,
-    ) {
-        let mut any = false;
-        self.staged = records.all(|record| {
-            any |= record.is_some();
-            postcard::to_io(&record, &mut self.inputs).is_ok()
-        }) && any;
+    // Hand the bounded buffer to the schedule. Only one graph needs to
+    // be serialized at a time, even if the whole group exceeds LIMIT.
+    pub(in super::super) fn writer(&mut self, candidates: usize) -> Option<FunctionWriter> {
+        let mut buffer = Buffer(std::mem::take(&mut self.inputs.0));
+        postcard::to_io(&candidates, &mut buffer).ok()?;
+        Some(FunctionWriter { buffer, any: false })
+    }
+
+    pub(in super::super) fn stage(&mut self, writer: FunctionWriter) {
+        self.staged = writer.any;
+        self.inputs = writer.buffer;
     }
 
     // The remaining checks of the client, including lowering, may fail.
@@ -131,4 +151,43 @@ impl Functions {
             let _ = batch.slot.replace(&batch.inputs.0);
         }
     }
+}
+
+pub(in super::super) struct FunctionWriter {
+    buffer: Buffer,
+    any: bool,
+}
+
+impl FunctionWriter {
+    // Consume the writer so that a truncated record cannot be published.
+    pub(in super::super) fn append(mut self, record: &impl Serialize) -> Option<Self> {
+        postcard::to_io(record, &mut self.buffer).ok()?;
+        self.any = true;
+        Some(self)
+    }
+}
+
+#[test]
+fn a_truncated_batch_cannot_replace_an_earlier_success() {
+    let dir = tempfile::tempdir().unwrap();
+    let batch = || Functions::isolated(dir.path());
+    let mut first = batch();
+    let writer = first.writer(2).unwrap().append(&7u8).unwrap();
+    first.stage(writer);
+    Functions::publish(Some(first));
+
+    let mut second = batch();
+    let mut writer = second.writer(2).unwrap().append(&3u8).unwrap();
+    writer.buffer.0.resize(LIMIT, 0);
+    assert!(writer.append(&4u8).is_none());
+    Functions::publish(Some(second));
+    let mut found = Vec::new();
+    batch()
+        .load(2, |n: u8| {
+            found.push(n);
+            Some(())
+        })
+        .unwrap();
+    assert_eq!(found, [7]);
+    assert!(batch().load(1, |_: u8| Some(())).is_none());
 }

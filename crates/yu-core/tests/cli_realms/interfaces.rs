@@ -346,3 +346,76 @@ fn numeric_helpers_in_an_installed_band_keep_their_original_sites() {
         "{bad:?}"
     );
 }
+
+#[test]
+fn forwarded_operations_reopen_through_each_callee_after_a_client_edit() {
+    let p = library("pub f x = mid (mid x)\nmy mid x = leaf x\nmy leaf x = x+1\n");
+    let first = run(&p, "first.yu", "3");
+    assert_eq!(first.stdout, b"5\n", "{first:?}");
+    let (path, marker) = mark(&p);
+    let prefix = "use local/theme/main::f\nmy leaf x = x-10\nmy g x = f x\n";
+    let good = check_client(
+        &p,
+        "edited.yu",
+        &format!("{prefix}say: (g 3.5, leaf 30, [1,2].map f)\n"),
+    );
+    assert_eq!(good.stdout, b"(5.5, 20, [3, 4])\n", "{good:?}");
+    // As in script_order, a generic residual is checked on use. A
+    // concrete result annotation requires immediate validation.
+    let pending = format!("{prefix}my broken x = f false\n");
+    assert_eq!(
+        check_client(&p, "pending.yu", &format!("{pending}say 1\n")).stdout,
+        b"1\n"
+    );
+    for src in [
+        format!("{pending}say: broken 3\n"),
+        format!("{prefix}my broken (x:int):int = f false\nsay 1\n"),
+    ] {
+        let bad = check_client(&p, "bad.yu", &src);
+        assert!(!bad.status.success() && bad.stdout.is_empty(), "{bad:?}");
+    }
+    assert_eq!(path.metadata().unwrap().modified().unwrap(), marker);
+}
+
+#[test]
+fn separate_call_sites_in_a_saved_function_keep_their_numeric_arguments() {
+    let p = library("pub f (x:float) = twice (square x)\nmy twice y = y+y\nmy square z = z*z\n");
+    let first = run(&p, "first.yu", "3");
+    assert_eq!(first.stdout, b"18.0\n", "{first:?}");
+    let (path, marker) = mark(&p);
+    let next = run(&p, "next.yu", "1.5");
+    assert_eq!(next.stdout, b"4.5\n", "{next:?}");
+    assert_eq!(next, p.call(&["run", "next.yu"]));
+    let err = run(&p, "bad.yu", "false");
+    assert!(!err.status.success(), "{err:?}");
+    assert_eq!(err, p.call(&["run", "bad.yu"]));
+    assert!(String::from_utf8_lossy(&err.stderr).contains("child.yu"));
+    assert_eq!(path.metadata().unwrap().modified().unwrap(), marker);
+}
+
+#[test]
+fn switching_a_dependency_rechecks_the_unchanged_call_chain() {
+    let p = Project::new();
+    p.install("ink", "2.0.1", "pub add x = x+1\n");
+    p.write(
+        "theme/realm.toml",
+        "[realm]\nname=\"theme\"\nversion=\"1.0.0\"\n",
+    );
+    p.write(
+        "theme/main.yu",
+        "use local/ink/colors::add v2\npub f x = twice x\nmy twice x = add (add x)\n",
+    );
+    p.ok(&["realm", "install", "theme"]);
+    let first = run(&p, "a.yu", "5");
+    assert_eq!(first.stdout, b"7\n", "{first:?}");
+    let (path, marker) = mark(&p);
+    let next = run(&p, "b.yu", "1.5");
+    assert_eq!(next.stdout, b"3.5\n", "{next:?}");
+    assert_eq!(path.metadata().unwrap().modified().unwrap(), marker);
+    p.install("ink", "2.0.2", "pub add (x:str) = x\n");
+    let err = run(&p, "c.yu", "5");
+    assert!(!err.status.success(), "{err:?}");
+    assert_eq!(err, p.call(&["run", "c.yu"]));
+    let fixed = run(&p, "d.yu", "\"abc\"");
+    assert_eq!(fixed.stdout, b"abc\n", "{fixed:?}");
+}

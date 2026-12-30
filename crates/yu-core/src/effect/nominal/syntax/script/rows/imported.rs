@@ -1,28 +1,47 @@
-//! ModuleInterfaceCache.Scheduled.sparse_exact. Validate the whole cache
-//! entry before restoring individual independent components in solve order.
+//! ModuleInterfaceCache.Scheduled.dependent_exact. Decode into private
+//! slots in producer order. Only the current schedule can publish them.
 use super::*;
 use crate::effect::nominal::syntax::modules::Link;
+use graph::representations::portable::Targets;
 use portable::Scalar;
+use sites::{Counts, Plans, Sites};
+
+mod sites;
+#[cfg(test)]
+mod tests;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Record {
+    candidate: usize,
     source: usize,
     position: Option<usize>,
     offset: u32,
+    dependencies: Vec<usize>,
     scheme: Scalar,
-    // Preorder index in the exact body revision, never a syntax pointer.
-    numeric: Vec<(u32, Base)>,
+    sites: Sites,
 }
 
-// Entry declarations are always fresh. Indices are local to this group,
-// while records identify the original release file and body position.
+// Edges in a Record are candidate numbers, independent of control
+// flow and declarations in the client. Ready uses current group IDs.
+struct Ready {
+    dependencies: Candidates,
+    scheme: Arc<Scheme>,
+    plans: Plans,
+}
+
 #[derive(Default)]
-pub(super) enum Slot {
+enum Slot {
     #[default]
     Ordinary,
-    FirstAttempt,
-    Save(usize),
-    Ready(Arc<Scheme>, Box<[(Node, Base)]>),
+    FirstAttempt(usize),
+    Saved(usize),
+    Ready(Box<Ready>),
+    Restored,
+}
+
+pub(super) struct Batch {
+    slots: Vec<Slot>,
+    writer: Option<cache::FunctionWriter>,
 }
 
 impl Driver<'_> {
@@ -45,10 +64,7 @@ impl Driver<'_> {
             .iter()
             .enumerate()
             .filter(|(_, f)| {
-                f.unbound_module_function()
-                    && !f.recursive.get()
-                    && f.references.is_empty()
-                    && link.source_id(&f.body) != 0
+                f.unbound_module_function() && !f.recursive.get() && link.source_id(&f.body) != 0
             })
             .map(|(i, _)| i)
             .collect();
@@ -56,44 +72,62 @@ impl Driver<'_> {
             return self.infer_linked_rows(group, linked_waits);
         }
 
-        let mut schedule = Schedule::default();
-        schedule.imported.resize_with(group.len(), Slot::default);
-        let loaded = batch.load(candidates.len(), |i, record: Option<Record>| match record {
-            Some(record) => record.restore(link, &group[candidates[i]]),
-            None => Some(Slot::Ordinary),
-        });
-        if let Some(slots) = loaded {
-            for (&i, slot) in candidates.iter().zip(slots) {
-                schedule.imported[i] = slot;
+        let mut slots: Vec<_> = (0..group.len()).map(|_| Slot::Ordinary).collect();
+        let hit = batch
+            .load(candidates.len(), |record: Record| {
+                let i = *candidates.get(record.candidate)?;
+                if !matches!(slots[i], Slot::Ordinary) {
+                    return None;
+                }
+                slots[i] = Slot::Ready(Box::new(record.restore(
+                    link,
+                    &group[i],
+                    &candidates,
+                    &slots,
+                )?));
+                Some(())
+            })
+            .is_some();
+        let writer = if hit {
+            None
+        } else {
+            let Some(writer) = batch.writer(candidates.len()) else {
+                return self.infer_linked_rows(group, linked_waits);
+            };
+            // Also removes every partially decoded record.
+            for (ordinal, &i) in candidates.iter().enumerate() {
+                slots[i] = Slot::FirstAttempt(ordinal);
             }
-            return self.solve_with(group, &mut schedule, None, linked_waits);
-        }
-
-        for &i in &candidates {
-            schedule.imported[i] = Slot::FirstAttempt;
-        }
+            Some(writer)
+        };
+        let mut schedule = Schedule {
+            imported: Some(Box::new(Batch { slots, writer })),
+            ..Schedule::default()
+        };
         self.solve_with(group, &mut schedule, None, linked_waits)?;
-        batch.stage(candidates.into_iter().map(|i| match schedule.imported[i] {
-            Slot::Save(n) => Record::capture(link, &group[i], &self.decisions, n),
-            _ => None,
-        }));
+        #[cfg(test)]
+        {
+            let slots = &schedule.imported.as_ref().unwrap().slots;
+            batch.restored = candidates
+                .iter()
+                .filter_map(|&j| {
+                    matches!(slots[j], Slot::Restored).then(|| group[j].body.text().to_string())
+                })
+                .collect();
+        }
+        if let Some(writer) = schedule.imported.unwrap().writer {
+            batch.stage(writer);
+        }
         Ok(())
     }
 }
 
 pub(super) enum Step {
     Restored,
-    Solve(Option<Counts>),
-}
-
-pub(super) struct Counts {
-    other: usize,
-    numeric: usize,
+    Solve(Option<(usize, Counts)>),
 }
 
 impl Schedule {
-    // Only replace a singleton when the scheduler reaches it. Installing
-    // before partitioning would expose it early to other components.
     pub(super) fn imported_step(
         &mut self,
         component: &[usize],
@@ -103,179 +137,146 @@ impl Schedule {
         let &[i] = component else {
             return Step::Solve(None);
         };
-        if !self.edges[i].is_empty() || group[i].recursive.get() {
+        let batch = self.imported.as_mut().unwrap();
+        let slots = &mut batch.slots;
+        let slot = std::mem::take(&mut slots[i]);
+        let edges = &self.edges[i];
+        let f = &group[i];
+        // The scheduler omits non-functions, unresolved names and targets
+        // outside this group. Each token must have produced exactly one edge.
+        if matches!(slot, Slot::Ordinary) || f.recursive.get() || edges.len() != f.references.len()
+        {
             return Step::Solve(None);
         }
-        match std::mem::take(&mut self.imported[i]) {
-            Slot::Ready(s, numeric) => {
-                driver.decisions.representations.extend(Vec::from(numeric));
-                assert!(group[i].inferred.set(s).is_ok());
+        match slot {
+            Slot::Ready(ready)
+                if &ready.dependencies == edges
+                    && edges.iter().all(|&j| matches!(slots[j], Slot::Restored)) =>
+            {
+                ready.plans.install(&mut driver.decisions);
+                assert!(f.inferred.set(ready.scheme).is_ok());
+                slots[i] = Slot::Restored;
                 Step::Restored
             }
-            Slot::FirstAttempt => {
+            Slot::FirstAttempt(id)
+                if batch.writer.is_some()
+                    && edges.iter().all(|&j| matches!(slots[j], Slot::Saved(_))) =>
+            {
                 self.observed = Some(Vec::new());
-                Step::Solve(Some(driver.decisions.counts()))
+                Step::Solve(Some((id, driver.decisions.counts())))
             }
             _ => Step::Solve(None),
         }
     }
 
-    // A failed first attempt may have emitted local plans already. Never
-    // issue a record on a retry, even if that attempt emits no more plans.
+    // Never publish a retry. A failed attempt may have emitted plans
+    // already, so its successor cannot account for every changed site.
     pub(super) fn record_imported(
         &mut self,
         i: usize,
-        before: Counts,
+        (id, before): (usize, Counts),
         driver: &Driver<'_>,
-        f: &Definition,
+        group: &[Rc<Definition>],
     ) {
-        if self.observed.take().is_some_and(|seen| seen.is_empty())
-            && self.edges[i].is_empty()
-            && self.missing.is_none()
-            && self.invalid.is_none()
-            && !self.requested
-            && f.inferred.get().is_some()
-            && !driver.stored.active()
-            && driver.arrays.is_empty()
+        let observed = self.observed.take().unwrap();
+        if observed != self.edges[i].as_slice()
+            || self.missing.is_some()
+            || self.invalid.is_some()
+            || self.requested
+            || driver.stored.active()
+            || !driver.arrays.is_empty()
         {
-            let after = driver.decisions.counts();
-            if after.other == before.other
-                && let Some(n) = after.numeric.checked_sub(before.numeric)
-            {
-                self.imported[i] = Slot::Save(n);
+            return;
+        }
+        let batch = self.imported.as_mut().unwrap();
+        if let Some(record) = Record::capture(
+            id,
+            &group[i],
+            driver,
+            before,
+            observed.iter().map(|&j| {
+                let Slot::Saved(ordinal) = batch.slots[j] else {
+                    return None;
+                };
+                Some((ordinal, group[j].inferred.get()?.as_ref()))
+            }),
+        ) {
+            batch.writer = batch.writer.take().and_then(|w| w.append(&record));
+            if batch.writer.is_some() {
+                batch.slots[i] = Slot::Saved(id);
             }
         }
     }
 }
 
 impl Record {
-    fn capture(link: &Link, f: &Definition, decisions: &Decisions, count: usize) -> Option<Self> {
+    fn capture<'a>(
+        candidate: usize,
+        f: &Definition,
+        driver: &Driver<'_>,
+        before: Counts,
+        edges: impl Iterator<Item = Option<(usize, &'a Scheme)>>,
+    ) -> Option<Self> {
         if f.recursive.get() || f.lifted.get().is_some() {
             return None;
         }
-        let mut numeric = Vec::with_capacity(count);
-        for (i, node) in f.body.descendants().enumerate() {
-            if matches!(
-                node.kind(),
-                K::FieldTail
-                    | K::IndexTail
-                    | K::CallTail
-                    | K::MlArgument
-                    | K::ColonApplicationTail
-                    | K::PathTail
-                    | K::LambdaExpression
-                    | K::CatchExpression
-                    | K::BindingStatement
-            ) {
-                return None;
-            }
-            if count != 0
-                && let Some(&base) = decisions.representations.get(&node)
-            {
-                if !matches!(base, Base::Float | Base::Rat) {
-                    return None;
-                }
-                numeric.push((u32::try_from(i).ok()?, base));
-            }
-        }
-        // A new decision outside the body (e.g. a parameter site) needs
-        // its own locator. Never save an incomplete set of decisions.
-        if numeric.len() != count {
-            return None;
-        }
+        let s = f.inferred.get()?;
+        let link = driver.link?;
         let source = link.source_id(&f.body);
         let file = &link.sources.get(source.checked_sub(1)?)?.1;
+        let mut dependencies = Vec::with_capacity(f.references.len());
+        let mut targets = Targets::default();
+        for (token, edge) in f.references.iter().zip(edges) {
+            let (ordinal, target) = edge?;
+            dependencies.push(ordinal);
+            targets.insert(head_position(token)?, target);
+        }
         Some(Self {
+            candidate,
             source,
             position: f.position,
             offset: f.body.text_range().start().into(),
-            numeric,
-            scheme: Scalar::capture(f.inferred.get()?, Some(file))?,
+            dependencies,
+            sites: Sites::capture(f, &driver.decisions, before, &targets)?,
+            scheme: Scalar::capture_with(s, Some(file), &targets)?,
         })
     }
 
-    fn restore(self, link: &Link, f: &Definition) -> Option<Slot> {
+    fn restore(
+        self,
+        link: &Link,
+        f: &Definition,
+        candidates: &[usize],
+        slots: &[Slot],
+    ) -> Option<Ready> {
         if self.source != link.source_id(&f.body)
             || self.position != f.position
             || self.offset != u32::from(f.body.text_range().start())
+            || self.dependencies.len() != f.references.len()
         {
             return None;
         }
         let file = &link.sources.get(self.source.checked_sub(1)?)?.1;
-        let mut body = f.body.descendants().enumerate();
-        let mut sites = Vec::with_capacity(self.numeric.len());
-        for (index, base) in self.numeric {
-            if !matches!(base, Base::Float | Base::Rat) {
+        let mut dependencies = Candidates::new();
+        let mut targets = Targets::default();
+        for (token, ordinal) in f.references.iter().zip(self.dependencies) {
+            let j = *candidates.get(ordinal)?;
+            let Slot::Ready(target) = &slots[j] else {
                 return None;
-            }
-            let (_, node) = body.find(|(i, _)| *i == index as usize)?;
-            sites.push((node, base));
+            };
+            dependencies.push(j);
+            targets.insert(head_position(token)?, target.scheme.as_ref());
         }
-        Some(Slot::Ready(
-            Arc::new(self.scheme.restore(Some(file))?),
-            sites.into_boxed_slice(),
-        ))
+        Some(Ready {
+            dependencies,
+            scheme: Arc::new(self.scheme.restore_with(Some(file), &targets)?),
+            plans: self.sites.restore(f, &targets)?,
+        })
     }
 }
 
-impl Decisions {
-    // All imported definitions have fresh syntax. Any new site grows
-    // one of the tables. Keep this exhaustive as decisions are added.
-    fn counts(&self) -> Counts {
-        let Self {
-            construction_casts,
-            result_members,
-            local_groups,
-            call_plans,
-            field_checks,
-            reference_checks,
-            enum_lists,
-            top_lists,
-            top_cells,
-            binding_arrows,
-            float_cells,
-            column_plans,
-            buffered_plans,
-            method_plans,
-            representations,
-            fixed_roles,
-            representation_calls,
-            display_plans,
-            keyed_plans,
-            operand_plans,
-            callback_inputs,
-            receiver_plans,
-            reference_keys,
-            numbers,
-            lambdas,
-        } = self;
-        let other = construction_casts.len()
-            + result_members.len()
-            + local_groups.len()
-            + call_plans.len()
-            + field_checks.len()
-            + reference_checks.len()
-            + enum_lists.len()
-            + top_lists.len()
-            + top_cells.len()
-            + binding_arrows.len()
-            + float_cells.len()
-            + column_plans.len()
-            + buffered_plans.len()
-            + method_plans.len()
-            + fixed_roles.len()
-            + representation_calls.len()
-            + display_plans.len()
-            + keyed_plans.len()
-            + operand_plans.len()
-            + callback_inputs.len()
-            + receiver_plans.len()
-            + reference_keys.borrow().len()
-            + numbers.len()
-            + lambdas.len();
-        Counts {
-            other,
-            numeric: representations.len(),
-        }
-    }
+// global_call and the representation graph key the expression node.
+// In an infix right operand that node can include leading whitespace.
+fn head_position(token: &yu_syntax::SyntaxToken) -> Option<u32> {
+    Some(token.parent()?.text_range().start().into())
 }

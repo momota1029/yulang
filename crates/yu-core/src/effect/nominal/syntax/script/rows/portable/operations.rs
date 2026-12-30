@@ -17,7 +17,7 @@ struct Demand {
     lower: Union,
     // Left and right operands can coincide or appear in reverse order.
     operands: Option<(Id, Id)>,
-    sites: Vec<u32>,
+    sites: Vec<(u32, Option<usize>)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -65,8 +65,9 @@ impl Operations {
             let sites = sites
                 .iter()
                 .map(|site| match site {
-                    Site::Operation(pos) => Some(*pos),
-                    Site::Call(..) | Site::Lexical(..) => None,
+                    Site::Operation(pos) => Some((*pos, None)),
+                    Site::Call(pos, slot) => Some((*pos, Some(*slot))),
+                    Site::Lexical(..) => None,
                 })
                 .collect::<Option<_>>()?;
             arithmetic.push(Demand {
@@ -100,7 +101,14 @@ impl Operations {
         for d in self.arithmetic {
             scheme.arithmetic.push(Requirement {
                 operands: d.operands,
-                sites: d.sites.into_iter().map(Site::Operation).collect(),
+                sites: d
+                    .sites
+                    .into_iter()
+                    .map(|(pos, slot)| match slot {
+                        None => Site::Operation(pos),
+                        Some(i) => Site::Call(pos, i),
+                    })
+                    .collect(),
                 carrier: d.carrier,
                 op: match d.op {
                     Operator::Add => Arithmetic::Add,
@@ -129,7 +137,12 @@ impl Operations {
     // Boundary::scalar sorts and deduplicates these lists. Keep that
     // invariant for the binary searches performed by Requirement::derived
     // and by Instance::open on the result projection.
-    pub(super) fn closed(&self, s: &Scalar, source: Option<&SourceFile>) -> bool {
+    pub(super) fn closed(
+        &self,
+        s: &Scalar,
+        source: Option<&SourceFile>,
+        targets: &Targets<'_>,
+    ) -> bool {
         let formal = |i: Id| s.inputs.iter().any(|&(j, _)| i == j);
         let sorted = |xs: &[Id]| xs.windows(2).all(|w| w[0] < w[1]);
         let output = &s.output.0;
@@ -142,8 +155,8 @@ impl Operations {
         if !sorted(output) || s.inputs.iter().any(|&(i, _)| !dispatch.has_port(i)) {
             return false;
         }
-        // No associated outputs or dependencies on a prior callee are
-        // admitted here. A carrier is local to its own operation.
+        // A carrier belongs to the current scheme. Forwarded operations
+        // also need the ordinal of the original requirement in the callee.
         let mut carriers = smallvec::SmallVec::<[Id; 2]>::new();
         for d in &self.arithmetic {
             if !dispatch.has_port(d.carrier)
@@ -152,8 +165,14 @@ impl Operations {
                 || !sorted(&d.inputs)
                 || !d.inputs.iter().copied().all(formal)
                 || d.sites.is_empty()
-                || d.sites.iter().any(|&p| {
-                    !dispatch.operation_site(p)
+                || d.sites.iter().any(|&(p, slot)| {
+                    let valid = match slot {
+                        None => dispatch.operation_site(p),
+                        Some(i) => targets
+                            .get(&p)
+                            .is_some_and(|callee| i < callee.arithmetic.len()),
+                    };
+                    !valid
                         || source.is_some_and(|f| {
                             let i = p as usize;
                             i >= f.text().len() || !f.text().is_char_boundary(i)
@@ -245,7 +264,7 @@ mod tests {
         bad.operations.arithmetic[0].operands = Some((usize::MAX, 0));
         assert!(bad.restore(None).is_none());
         let mut bad = add();
-        bad.operations.arithmetic[0].sites[0] = u32::MAX;
+        bad.operations.arithmetic[0].sites[0].0 = u32::MAX;
         assert!(bad.restore(None).is_none());
     }
 

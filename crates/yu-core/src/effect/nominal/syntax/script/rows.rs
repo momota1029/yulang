@@ -2028,7 +2028,7 @@ impl Driver<'_> {
                     schedule.observed = Some(Vec::new());
                 }
                 #[cfg(not(target_family = "wasm"))]
-                let tracking = if schedule.imported.is_empty() {
+                let tracking = if schedule.imported.is_none() {
                     None
                 } else {
                     match schedule.imported_step(component, group, self) {
@@ -2072,7 +2072,7 @@ impl Driver<'_> {
                 }
                 #[cfg(not(target_family = "wasm"))]
                 if let Some(size) = tracking {
-                    schedule.record_imported(component[0], size, self, members[0]);
+                    schedule.record_imported(component[0], size, self, group);
                 }
                 if let Some(e) = schedule.invalid.take() {
                     return Err(e);
@@ -2113,7 +2113,7 @@ type Candidates = smallvec::SmallVec<[usize; 2]>;
 #[derive(Default)]
 struct Schedule {
     #[cfg(not(target_family = "wasm"))]
-    imported: Vec<imported::Slot>,
+    imported: Option<Box<imported::Batch>>,
     preview: Option<Preview>,
     // A private query for the shape of a returned value. It cannot
     // publish a scheme, a method selection or an effect bound.
