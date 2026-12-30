@@ -94,6 +94,8 @@ impl Project {
 mod bands;
 #[path = "cli_realms/cache.rs"]
 mod cache;
+#[path = "cli_realms/check.rs"]
+mod check;
 #[path = "cli_realms/install.rs"]
 mod install;
 #[path = "cli_realms/lock.rs"]

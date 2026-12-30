@@ -623,6 +623,21 @@ impl Prelude {
         )
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    pub(super) fn check_release(&self, text: Arc<str>, path: &std::path::Path) -> Check<()> {
+        let file = Some(path);
+        let surface = self.surface_at(text.clone(), file, None)?;
+        let mut link = self.link_script(&surface, file, false, None, None)?;
+        // The staged entry has no persistent identity. Do not let its
+        // temporary directory participate in a client's cache.
+        if let Some(link) = &mut link {
+            link.disk_entry = None;
+        }
+        let entry = Entry::new(file, Some(&text));
+        self.compile_linked(surface, &link, entry, false, None, None, None)
+            .map(drop)
+    }
+
     /// Render available public types from the same compilation as the image.
     pub fn inspect_script(&self, text: Arc<str>) -> Result<(Script, Types), Diagnostic> {
         self.inspect_at(text, None)

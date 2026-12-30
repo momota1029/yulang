@@ -31,6 +31,7 @@ pub fn pack(root: &Path, out: &Path) -> Result<PathBuf, Error> {
     let mut files = read_sources(&root, Some(&registry), true)?;
     files.insert(MANIFEST.into(), release.frozen);
     validate(&files)?;
+    super::super::check::check_main(&root, &files)?;
     let bundle = Bundle {
         format: 1,
         version: release.version,
