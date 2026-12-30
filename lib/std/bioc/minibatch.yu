@@ -162,7 +162,7 @@ pub minibatch_pass size state data =
 pub train_minibatches seed (steps:int) size state data =
     validate seed steps
     my count = batch_size size
-    my m = check_data data.numeric_view
+    my m: delayed_matrix = check_data data.numeric_view
     my $fit = checked_state m.cols state
     my $s = seed
     my pick _ =

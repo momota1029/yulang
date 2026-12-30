@@ -274,11 +274,15 @@ impl Registry {
         if !self.active || d.attached.aliases.plain_at(ty).is_some() || self.plain_group(d, ty) {
             return false;
         }
-        // A closed alias inside ref belongs to the center checker.
-        // Its other argument is an effect row, outside the value terms
-        // consumed by check_application.
+        // Closed aliases inside ref and represented sequence structures
+        // belong to their ordinary annotation checkers. A kinded value
+        // term cannot retain an effect row or invariant sequence layout.
+        let alias = self.contains_alias(d, ty);
+        if alias && d.closed_sequence_structure(ty) {
+            return false;
+        }
         applied(ty)
-            || self.contains_alias(d, ty) && d.reference_annotation(ty).is_none()
+            || alias && d.reference_annotation(ty).is_none()
             || !self.higher.is_empty()
                 && arguments(ty).next().is_some()
                 && Constructor::at(d, ty).is_some_and(|owner| self.higher.contains_key(&owner))

@@ -208,6 +208,7 @@ impl Catalog {
         shapes: &Shapes,
         node: &Node,
         effects: &effects::Catalog,
+        argument_name: &impl Fn(&Node) -> Check<Option<String>>,
     ) -> Check<()> {
         // In the Y2 spelling the receiver precedes the role name.
         // Normalize both spellings to the same dictionary.
@@ -270,6 +271,7 @@ impl Catalog {
                     key,
                     &vars,
                     named,
+                    argument_name,
                 );
             }
             let owner = self.owner_name(&ty)?;
@@ -301,6 +303,7 @@ impl Catalog {
                 key,
                 &vars,
                 named,
+                argument_name,
             );
         }
         let block = block.ok_or_else(|| unsupported(node))?;
@@ -380,6 +383,7 @@ impl Catalog {
         fields: &Shape,
         node: &Node,
         effects: &effects::Catalog,
+        argument_name: &impl Fn(&Node) -> Check<Option<String>>,
     ) -> Check<()> {
         let (head, clauses, block) = conditions::parts(node)?;
         let name = identifier(&head)?;
@@ -406,6 +410,7 @@ impl Catalog {
                 key,
                 &fields.vars,
                 None,
+                argument_name,
             );
         }
         if self.standard_eq(&name) && head.first_child().is_none() {
@@ -743,6 +748,7 @@ impl Catalog {
         input: ReceiverKey,
         vars: &HashMap<String, usize>,
         named: Option<Node>,
+        argument_name: &impl Fn(&Node) -> Check<Option<String>>,
     ) -> Check<()> {
         if self.roles[&identifier(head)?]
             .signature
@@ -762,7 +768,15 @@ impl Catalog {
                 .push((head.clone(), block.clone(), input));
             return Ok(());
         }
-        self.install_unary_ready((head, block, clauses), effects, input, vars, named, None)
+        self.install_unary_ready(
+            (head, block, clauses),
+            effects,
+            input,
+            vars,
+            named,
+            None,
+            argument_name,
+        )
     }
 
     pub(super) fn install_unary_ready(
@@ -773,6 +787,7 @@ impl Catalog {
         vars: &HashMap<String, usize>,
         named: Option<Node>,
         projected: Option<Output>,
+        argument_name: &impl Fn(&Node) -> Check<Option<String>>,
     ) -> Check<()> {
         let mut statements = block.into_iter().flat_map(acts::statements).peekable();
         while let Some(c) = statements.next_if(|s| s.kind() == K::WhereClause) {
@@ -830,8 +845,42 @@ impl Catalog {
                 (true, Some(tail))
                     if tail.kind() == K::PatternMlApplicationTail && parts.next().is_none() =>
                 {
-                    let arg = one(&one(&tail, K::Pattern)?, K::IdentifierPattern)?;
-                    let name = identifier(&arg)?;
+                    let arg = one(&tail, K::Pattern)?;
+                    let ordinary = !declared.receiver_input
+                        && !declared.projected_pair
+                        && declared.ordinary.is_some();
+                    let single_binder =
+                        ordinary || (declared.receiver_input && !declared.projected_pair);
+                    // §3.4, §3b.1, §6.1. A group around a single binding does not add
+                    // another parameter or alter its declared domain.
+                    // This keeps commas, aliases and annotations intact.
+                    let arg = if single_binder {
+                        super::super::super::branch::decision::pattern::ungroup(&arg)
+                    } else {
+                        arg
+                    };
+                    // §3.3, §3b.1. Unit is an irrefutable pattern only
+                    // for an already exact Unit value argument. A callback
+                    // accepting Unit has a function domain, not this domain.
+                    // The existing anonymous argument needs no binding;
+                    // the ordinary method contract still checks the value.
+                    let unit = ordinary
+                        && declared.ordinary.as_ref().is_some_and(|ordinary| {
+                            matches!(ordinary.shape(), effects::ArgumentShape::Value(rows::Payload::Scalar(b))
+                                if b == rows::Bound::UNIT)
+                        })
+                        && one(&arg, K::ParenthesizedPattern)
+                            .is_ok_and(|head| head.first_child().is_none() && !product::comma(&head));
+                    let name = if unit {
+                        "_".into()
+                    } else {
+                        let binder = one(&arg, K::IdentifierPattern)?;
+                        if single_binder {
+                            argument_name(&binder)?.unwrap_or_else(|| "_".into())
+                        } else {
+                            identifier(&binder)?
+                        }
+                    };
                     if name == receiver || receiver == "_" {
                         return Err(unsupported(&pat));
                     }

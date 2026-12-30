@@ -142,6 +142,7 @@ impl Catalog {
         &mut self,
         shapes: &Shapes,
         effects: &effects::Catalog,
+        argument_name: &impl Fn(&Node) -> Check<Option<String>>,
     ) -> Check<()> {
         for (p, node) in std::mem::take(&mut self.type_roles.references) {
             let family = self
@@ -207,6 +208,7 @@ impl Catalog {
                 &HashMap::new(),
                 None,
                 Some(output),
+                argument_name,
             )?;
         }
         for p in std::mem::take(&mut self.type_roles.pending) {

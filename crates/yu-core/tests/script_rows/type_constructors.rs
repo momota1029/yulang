@@ -114,6 +114,42 @@ fn finite_kinds_and_first_sites_are_checked_without_a_call() {
 }
 
 #[test]
+fn structure_field_kind_scopes_distinguish_formals_and_local_quantifiers() {
+    for source in [
+        "struct bad 'e {v:'e,run:()->['e] int}",
+        "struct bad 'e {run:()->['e] int,v:'e}",
+        "struct bad {v:('e -> ['e] int)}",
+        "struct bad 'e ('e, ()->['e] int)",
+        "struct bad 'e {v:list 'e,run:()->['e] int}",
+        "struct bad 'e {v:result 'e int,run:()->['e] int}",
+        "struct bad 'e {v:ref 'e int,w:'e}",
+        "struct bad 'e {call:ref 'e int -> 'e}",
+        "struct bad 'f 'e {v:'f int,w:'e,run:()->['e] int}",
+    ] {
+        let source = format!("{source}\nsay 3");
+        let diag = reject(&source);
+        let Cause::InconsistentKinds { first, .. } = diag.cause else {
+            panic!("{source}: {diag:?}")
+        };
+        assert!(source[first].contains("'e"), "{source}");
+        assert!(!source[diag.range].is_empty(), "{source}");
+    }
+    for source in [
+        "struct good {v:'e -> 'e,run:()->['e] int}",
+        "struct good 'f {v:'f int,a:'e -> 'e,run:()->['e] int}",
+        "struct good 'f {v:'f int,a:'r -> 'r,b:'r int -> 'r int}",
+        "struct good 'e {a:'e,b:'e}",
+        "struct good 'e {a:()->['e] int,b:()->['e] int}",
+        "struct good 'e {r:ref 'e int,run:()->['e] int}",
+        "struct good 'e {call:ref 'e int -> ['e] int}",
+        "struct ref 'a 'b {first:'a,second:'b}\nstruct good 'e {r:ref 'e int,v:'e}",
+        "struct list 'e {run:()->['e] int}\nstruct good 'e {v:list 'e,run:()->['e] int}",
+    ] {
+        assert_eq!(output(&format!("{source}\nsay 3")), "3\n", "{source}");
+    }
+}
+
+#[test]
 fn aliases_and_wrappers_preserve_constraints_before_specialization() {
     let src = r#"my two (x:'f 'a) (y:'f 'a) = x
 my f x y = two x y
@@ -241,4 +277,262 @@ my skip () = g (just 1) [2]
 say 1"#;
     assert_eq!(output(src), "1\n");
     reject(&src.replace("[2]", "[false]"));
+}
+
+#[test]
+fn written_ordinary_signatures_cannot_share_a_type_and_row_variable() {
+    for (header, earlier, later) in [
+        ("our f(x:'e,y:()->['e] int)=7", "Type", "Row"),
+        ("our f(y:()->['e] int,x:'e)=7", "Row", "Type"),
+        ("our f(x:('e,()->['e] int))=7", "Type", "Row"),
+        ("our f((x:'e,y:()->['e] int))=7", "Type", "Row"),
+        ("our f(x:{a:'e,b:()->['e] int})=7", "Type", "Row"),
+        ("our f(x:['e] 'e)=7", "Row", "Type"),
+        ("our f(x:'e):['e] int=7", "Type", "Row"),
+        ("our f(x:'e) y: ['e] int=7", "Type", "Row"),
+        ("our f(r:ref 'e int,v:'e)=3", "Row", "Type"),
+        ("our f(v:'e,r:ref 'e int)=3", "Type", "Row"),
+        ("our f(r:ref _ 'e,v:()->['e] int)=3", "Type", "Row"),
+        ("our f(r:ref 'e 'e)=3", "Row", "Type"),
+        ("our f(r:ref 'e int -> 'e)=3", "Row", "Type"),
+        ("our f(r:std::prelude::ref 'e int,v:'e)=3", "Row", "Type"),
+        ("our f(x:list 'e,y:()->['e] int)=7", "Type", "Row"),
+        ("our f(x:array 'e,y:()->['e] int)=7", "Type", "Row"),
+        ("our f()={my g(x:'e,y:()->['e] int)=7;2}", "Type", "Row"),
+        (r"our f=\(x:'e,y:()->['e] int)->7", "Type", "Row"),
+        (r"our f()={my g=\(x:'e,y:()->['e] int)->7;2}", "Type", "Row"),
+        (r"our f()={my g:'e -> ['e] int=\x -> 7;2}", "Type", "Row"),
+        ("our f(x:'e,y: :{ready,go (()->['e] int)})=7", "Type", "Row"),
+        (
+            "act ask:\n    our get: () -> int\nour f(x:'e,y:()->[ask,'e] int)=7",
+            "Type",
+            "Row",
+        ),
+    ] {
+        let source = format!("{header}\nsay 3");
+        let diag = reject(&source);
+        let Cause::InconsistentKinds {
+            expected,
+            actual,
+            first,
+        } = diag.cause
+        else {
+            panic!("{header}: {diag:?}")
+        };
+        let a = source.find("'e").unwrap();
+        let b = source.rfind("'e").unwrap();
+        assert_eq!(
+            (actual.as_ref(), expected.as_ref()),
+            (earlier, later),
+            "{header}"
+        );
+        assert_eq!(first, a..a + 2, "{header}");
+        assert_eq!(diag.range, b..b + 2, "{header}");
+    }
+}
+
+#[test]
+fn row_slots_and_independent_signature_variables_remain_distinct() {
+    for header in [
+        "our f(x:'a,y:()->['e] int)=7",
+        "our f(x:{a:int,a:'e},y:()->['e] int)=7",
+        "our f(x:{a:int,a:()->['e] int},y:'e)=7",
+        "our f(x:'e,y:'e)=x",
+        "our f(x:()->['e] int):['e] int=x()",
+        "our f(r:ref _ 'e,v:'e)=3",
+        "struct ref 'a 'b {left:'a,right:'b}\nour f(r:ref 'e int,v:'e)=3",
+        "our f(x:ref 'e int,y:()->['e] int)=7",
+        "our f(x:std::prelude::ref 'e int,y:()->['e] int)=7",
+        "act ask 'a:\n    our get: () -> 'a\nour f(x:'e,y:()->[ask 'e] int)=7",
+        "our f(x:'e)=7\nour g(y:()->['e] int)=7",
+        "our f(x:'e)={my g(y:()->['e] int)=7;2}",
+        "struct pack {f:'e -> 'e,g:()->['e] int}",
+        "struct wrap 'h 'a {v:'h 'a}\nour f(x:wrap list int,y:()->['e] int)=7",
+        "type seq 'a=list 'a\nour f(x:seq 'a,y:()->['e] int)=7",
+        "our f(x:'a,y: :{ready,go (()->['e] int)})=7",
+        r"our f()={my g:'a -> ['e] int=\x -> 7;2}",
+        "struct list 'e {f:()->['e] int}\nour f(x:list 'e,y:()->['e] int)=7",
+    ] {
+        assert_eq!(output(&format!("{header}\nsay 3")), "3\n", "{header}");
+    }
+}
+
+#[test]
+fn ordinary_value_annotations_require_a_saturated_constructor_without_a_call() {
+    for (source, site) in [
+        ("our f(x:int int)=7", "int int"),
+        ("our f(x:list int bool)=7", "list int bool"),
+        ("our f(x:list)=7", "list"),
+        ("our f(x:list (bool int))=7", "bool int"),
+        ("our f(x:(int int,bool))=7", "int int"),
+        ("our f(x:{a:int int,b:bool})=7", "int int"),
+        ("our f():int int=7", "int int"),
+        ("our f=\\(x:int int)->7", "int int"),
+        ("struct record {v:int int}", "int int"),
+        ("enum choice {tag {v:int int}, wait}", "int int"),
+        (
+            "struct pair 'a 'b {l:'a,r:'b}\nour f(x:pair int)=7",
+            "pair int",
+        ),
+    ] {
+        let diagnostic = reject(&format!("{source}\nsay 3"));
+        assert!(
+            matches!(diagnostic.cause, Cause::Arity),
+            "{source}: {diagnostic:?}"
+        );
+        assert_eq!(source[diagnostic.range].trim(), site, "{source}");
+    }
+}
+
+#[test]
+fn prefix_arguments_and_separate_variant_payloads_are_not_value_sites() {
+    let source = r#"struct pair 'a 'b {l:'a,r:'b}
+struct wrap 'f 'a {v:'f 'a}
+our a(x:wrap list int)=7
+mod owner:
+    pub struct int 'a {v:'a}
+our local(x:owner::int str)=7
+enum choice {tag int int,wait}
+say: choice::tag(2,3)"#;
+    assert_eq!(output(source), "tag 2 3\n");
+    assert_eq!(
+        output("my type t=int\nour enum e:\n    c list t\nsay 3"),
+        "3\n"
+    );
+}
+
+#[test]
+fn existing_missing_type_names_precede_value_arity_diagnostics() {
+    for source in [
+        "enum e:\n    c list missing",
+        "our f(x:(list,missing))=7",
+        "our f(x:{x:list,y:missing})=7",
+        "our f(x:list -> missing)=7",
+    ] {
+        let diagnostic = reject(&format!("{source}\nsay 3"));
+        assert!(
+            matches!(diagnostic.cause, Cause::Unknown(ref name) if name == "missing"),
+            "{source}: {diagnostic:?}"
+        );
+        assert_eq!(&source[diagnostic.range], "missing", "{source}");
+    }
+}
+
+#[test]
+fn nominal_kinds_belong_to_the_declaring_module() {
+    let higher = "mod owner:\n    pub struct box 'f 'a {v:'f 'a}";
+    let ordinary = "struct box 'a {v:'a}";
+    for source in [
+        format!("{higher}\n{ordinary}\nour f(x:box int)=7\nsay 3"),
+        format!("{higher}\nour f(x:owner::box list int)=7\nsay 3"),
+        format!("{higher}\nuse owner::box\nour f(x:box list int)=7\nsay 3"),
+        format!("{higher}\n{ordinary}\nour f(x:box int)=7\nour g(x:owner::box list int)=8\nsay 3"),
+        "mod owner:\n    pub type box 'f 'a='f 'a\nstruct box 'a {v:'a}\nour f(x:box int)=7\nsay 3"
+            .into(),
+    ] {
+        assert_eq!(output(&source), "3\n", "{source}");
+    }
+    assert_eq!(
+        output(&format!(
+            "{higher}\n{ordinary}\nour f(x:box int)=x.v\nsay: f (box {{v:7}})"
+        )),
+        "7\n"
+    );
+    for source in [
+        format!("{higher}\nour f(x:owner::box int int)=7\nsay 3"),
+        format!("{higher}\n    our f(x:box int int)=7\nsay 3"),
+        format!("{higher}\nuse owner::box\nour f(x:box int int)=7\nsay 3"),
+        format!("{higher}\n{ordinary}\nour f(x:owner::box int int)=7\nsay 3"),
+    ] {
+        let diagnostic = reject(&source);
+        assert!(
+            matches!(diagnostic.cause, Cause::InconsistentKinds { .. }),
+            "{source}: {diagnostic:?}"
+        );
+        let start = source.find("int int").unwrap();
+        assert_eq!(diagnostic.range, start..start + 3, "{source}");
+    }
+}
+
+#[test]
+fn mixed_nominal_columns_share_the_header_binder_and_convert_fixed_fields() {
+    let pair = "struct pair 'a 'b {right:'b,left:'a}";
+    let projection = format!("{pair}\nour proj(r:pair 'a int):'a=r.left");
+    let packing = format!("{pair}\nour pack(x:'a):pair 'a int=pair {{right:2,left:x}}");
+    check(&projection, &[("proj", "pair('a, int) -> 'a")]);
+    check(&packing, &[("pack", "'a -> pair('a, int)")]);
+    assert_eq!(
+        output(&format!(
+            "{projection}\nsay: proj (pair {{right:2,left:\"hi\"}})"
+        )),
+        "hi\n"
+    );
+    assert_eq!(
+        output(&format!("{packing}\nmy p=pack \"hi\"\nsay p.left")),
+        "hi\n"
+    );
+    let widen = format!(
+        "{pair}\nour widen(r:pair 'a float):float=r.right\nsay: widen (pair {{left:true,right:3}})"
+    );
+    let closed = widen.replace("pair 'a float", "pair bool float");
+    assert_eq!(output(&widen), output(&closed));
+    assert_eq!(output(&widen), "3.0\n");
+    for body in ["3", "r.right"] {
+        reject(&format!("{pair}\nour bad(r:pair 'a int):'a={body}"));
+        reject(&format!(
+            "{pair}\nour bad(r:pair 'a int,y:pair int int):'a={body}"
+        ));
+    }
+    reject(&format!(
+        "{projection}\nsay: proj (pair {{right:false,left:3}})"
+    ));
+    reject(&format!(
+        "{projection}\nstruct other 'a 'b {{left:'a,right:'b}}\nsay: proj (other {{left:7,right:3}})"
+    ));
+}
+
+#[test]
+fn mixed_nominal_ascriptions_keep_holes_but_do_not_introduce_names() {
+    let pair = "struct pair 'a 'b {left:'a,right:'b}";
+    reject(&format!(
+        "{pair}\nmy value:pair 'free int=pair {{left:true,right:3}}"
+    ));
+    reject(&format!(
+        "{pair}\nmy value=pair {{left:true,right:3}}\nsay (value as pair 'free int).right"
+    ));
+    assert_eq!(
+        output(&format!(
+            "{pair}\nmy value:pair _ int=pair {{left:true,right:3}}\nsay value.right"
+        )),
+        "3\n"
+    );
+}
+
+#[test]
+fn enum_payloads_witness_value_kinds_before_specialization() {
+    for header in [
+        "our f(x:opt 'e,y:()->['e] int)=1",
+        "our f(y:()->['e] int,x:result str 'e)=1",
+        "our f(x:opt (list ('e)),y:()->['e] int)=1",
+        "enum ticket 't = carry('t) | empty\nour f(x:ticket 'e,y:()->['e] int)=1",
+        "mod m:\n    pub enum list 'v = item 'v | none\n    pub f(x:list 'e,y:()->['e] int)=1",
+        "mod m:\n    pub enum array 'v = item 'v | none\n    pub f(x:array 'e,y:()->['e] int)=1",
+    ] {
+        let s = format!("// 型 🦋\n{header}\nsay 3");
+        let diag = reject(&s);
+        let Cause::InconsistentKinds { first, .. } = diag.cause else {
+            panic!("{header}: {diag:?}");
+        };
+        let a = s.find("'e").unwrap();
+        let b = s.rfind("'e").unwrap();
+        assert_eq!((first, diag.range), (a..a + 2, b..b + 2), "{header}");
+    }
+    assert_eq!(
+        output("our f(x:opt 'v,y:()->['e] int)=1\nsay f(just 77,\\()->2)"),
+        "1\n"
+    );
+    assert_eq!(
+        output("enum token 'v = none\nour f(x:token 'e,y:()->['e] int)=1\nsay 3"),
+        "3\n"
+    );
 }

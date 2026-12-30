@@ -247,6 +247,18 @@ pub(super) enum DebugPlan {
 }
 
 impl Layout {
+    // Only a fully column-described shape uses this parameter directly as
+    // the type of a stored field. Other layouts can index parameters below
+    // containers or omit unconstrained formals.
+    pub fn has_direct_value_parameter(&self, slot: usize) -> bool {
+        self.fields.is_some()
+            && self.rows.get(slot) == Some(&false)
+            && self
+                .parameters
+                .get(slot)
+                .is_some_and(|fields| !fields.is_empty())
+    }
+
     pub fn has_list_slots(&self) -> bool {
         !self.list_slots.is_empty()
     }
@@ -841,18 +853,22 @@ impl Catalog {
 
 // Closed applications retain every argument in declaration order,
 // even parameters without a data field. See Command.key_pack.
+pub(super) enum StructureArgument {
+    Fixed(Node, Upper),
+    Sequence(Node),
+    Open(Option<String>),
+}
+
 pub(super) struct ClosedStructure {
     pub name: String,
     pub layout: Arc<Layout>,
-    pub args: Vec<(Node, Upper)>,
+    pub args: Vec<StructureArgument>,
 }
 
-impl Catalog {
-    pub(super) fn closed_structure(
-        &self,
-        ty: &Node,
-        link: Option<&super::super::modules::Link>,
-    ) -> Option<ClosedStructure> {
+impl Driver<'_> {
+    pub(super) fn closed_structure_annotation(&self, ty: &Node) -> Option<ClosedStructure> {
+        let link = self.link;
+        let catalog = &self.attached;
         let owner = link.and_then(|link| link.applied_structure_annotation(ty));
         let mut parts = ty.children().peekable();
         parts.next_if(|n| n.kind() == K::BracketRow);
@@ -863,7 +879,7 @@ impl Catalog {
             return None;
         }
         let name = owner.map(str::to_owned).or_else(|| identifier(ty).ok())?;
-        let layout = self.layouts.get(&name)?;
+        let layout = catalog.layouts.get(&name)?;
         if layout.nested() || layout.fields.is_none() {
             return None;
         }
@@ -873,8 +889,14 @@ impl Catalog {
                     return None;
                 }
                 let item = one(&part, K::TypeExpression).ok()?;
+                if let Some(key) = product::open_argument(&item) {
+                    return Some(StructureArgument::Open(key));
+                }
+                if let Some(sequence) = self.closed_sequence_argument(&item) {
+                    return Some(StructureArgument::Sequence(sequence));
+                }
                 let bound = match link.and_then(|link| link.structure_annotation(&item)) {
-                    Some(owner) if let Some(layout) = self.layouts.get(owner) => {
+                    Some(owner) if let Some(layout) = catalog.layouts.get(owner) => {
                         if layout.arity != 0 {
                             return None;
                         }
@@ -883,19 +905,89 @@ impl Catalog {
                     // Primitive aliases are collected using their bare
                     // declaration name. Do not reuse a different owner.
                     Some(owner) if identifier(&item).as_deref() != Ok(owner) => return None,
-                    _ => match self.nominal_key(&item).ok()? {
+                    _ => match catalog.nominal_key(&item).ok()? {
                         Some(id) => Upper::Nominal(id),
-                        None => Upper::Scalar(primitive(&self.aliases, &item).ok()?),
+                        None => Upper::Scalar(primitive(&catalog.aliases, &item).ok()?),
                     },
                 };
-                Some((item, bound))
+                Some(StructureArgument::Fixed(item, bound))
             })
             .collect::<Option<Vec<_>>>()?;
+        let mixed = args.iter().any(|a| matches!(a, StructureArgument::Open(_)));
+        if args
+            .iter()
+            .any(|a| matches!(a, StructureArgument::Sequence(_)))
+            && (mixed
+                || layout.has_invariant_arguments()
+                || kinds::Constructor::at(self, ty)
+                    != Some(kinds::Constructor::Structure(layout.id))
+                || catalog.aliases.applied_at(ty).is_some()
+                || !(0..layout.arity)
+                    .all(|i| layout.has_direct_value_parameter(i) && !layout.stores_input(i)))
+        {
+            return None;
+        }
+        if mixed
+            && (!args
+                .iter()
+                .any(|a| matches!(a, StructureArgument::Fixed(..)))
+                || layout.has_invariant_arguments()
+                || !(0..layout.arity)
+                    .all(|i| layout.has_direct_value_parameter(i) && !layout.stores_input(i)))
+        {
+            return None;
+        }
         (args.len() == layout.arity).then(|| ClosedStructure {
             name,
             layout: layout.clone(),
             args,
         })
+    }
+
+    pub(super) fn closed_sequence_structure(&self, ty: &Node) -> bool {
+        self.closed_structure_annotation(ty).is_some_and(|closed| {
+            closed
+                .args
+                .iter()
+                .any(|a| matches!(a, StructureArgument::Sequence(_)))
+        })
+    }
+
+    // A monomorphic alias retains the declaration's original syntax and
+    // scope. Do not collapse list and array to the common kinded term.
+    fn closed_sequence_argument(&self, ty: &Node) -> Option<Node> {
+        let ty = product::transparent_type_group(ty, false).unwrap_or_else(|| ty.clone());
+        // Alias expansion can remove a written leading row. Such syntax
+        // is not part of this ordinary closed sequence-field path.
+        if ty.children().any(|n| n.kind() == K::BracketRow) {
+            return None;
+        }
+        let ty = self.types_at(&ty).aliases.plain_at(&ty).unwrap_or(ty);
+        // Walk the written standard constructors, not the erased kind.
+        // Every step descends through an argument of the original tree;
+        // only the outer monomorphic alias is expanded. The graph and
+        // execution paths receive the entire outer annotation, so nested
+        // sequence elements remain invariant, including their heads.
+        let mut sequence = ty.clone();
+        loop {
+            if sequence.children().any(|n| n.kind() == K::BracketRow)
+                || !kinds::standard_list_head(self, &sequence)
+            {
+                return None;
+            }
+            let item = one(
+                &self.annotation_list_argument(&sequence).ok()?,
+                K::TypeExpression,
+            )
+            .ok()?;
+            let item = product::transparent_type_group(&item, false).unwrap_or(item);
+            if let Ok(base) = self.annotation_scalar_element(&sequence) {
+                return (kinds::Constructor::at(self, &item)
+                    == Some(kinds::Constructor::Scalar(base)))
+                .then_some(ty);
+            }
+            sequence = item;
+        }
     }
 }
 

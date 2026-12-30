@@ -1,0 +1,11 @@
+our keep ([..(items)]:list int) = items
+my local = \([..((items))]) -> items
+our ignore ([..(_)]) = 7
+say: keep []
+say: keep [1,2]
+say: local [3,4]
+say: ignore {say 19; []}
+my [..(values)] = {say 17; [5,6]}
+say: values
+our nested (([..(xs)], y)) = (xs,y)
+say: nested ([8,9],42)

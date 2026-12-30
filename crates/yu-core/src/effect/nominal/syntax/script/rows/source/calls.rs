@@ -127,7 +127,12 @@ impl Source<'_, '_> {
         }
         // A projection or a join need not have its producer's domain
         // yet. An explicit record always settles the plan immediately.
-        if let Some(record) = self.g.record_kind(args.first()?.0)
+        let first = args.first()?.0;
+        let record = self
+            .g
+            .record_kind(first)
+            .or_else(|| self.g.direct_record_argument(first, input).then_some(true));
+        if let Some(record) = record
             && (record || optional)
         {
             self.g.plans.push((tail.clone(), !record));
