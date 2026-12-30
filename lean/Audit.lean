@@ -3157,6 +3157,8 @@ run_cmd do
 #print axioms Yulang.OrderedTree.reverse_only_after_false
 #print axioms Yulang.OrderedTree.equal_replaces_both
 #print axioms Yulang.OrderedTree.rebuild
+#print axioms Yulang.OrderedTree.Update.change_exact
+#print axioms Yulang.OrderedTree.Update.snapshots
 #print axioms Yulang.NativeRequests.handled
 #print axioms Yulang.NativeRequests.denied
 #print axioms Yulang.NativeRequests.one_suffix

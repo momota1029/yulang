@@ -24,6 +24,21 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         };
         if !MAP
             && !TRACE
+            && !self.debugging
+            && matches!(self.regs[dst], V::Struct(_, true) | V::Variant(_, false))
+            && matches!(self.regs[self.base + position as usize], V::Small(0))
+            && let Some(result) = self.ordered_fold(&callee, sequence, &self.regs[dst])
+        {
+            #[cfg(test)]
+            {
+                self.report.ordered_folds += 1;
+            }
+            self.regs[dst] = result;
+            self.pc = exit;
+            return Ok(());
+        }
+        if !MAP
+            && !TRACE
             && let Src::Local(src) = sequence
             && let V::List(0, rows) = &self.regs[self.base + src as usize]
             && let value::Sequence::Block(block) = &**rows
