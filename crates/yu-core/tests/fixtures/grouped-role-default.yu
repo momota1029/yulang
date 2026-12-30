@@ -1,0 +1,6 @@
+role Eq 'a:
+    our a.eq: 'a -> bool
+    our a.ne ((b)) = not (a.eq b)
+impl Eq int:
+    our x.eq y = x == y
+say: ((1).ne 2, (1).ne 1)

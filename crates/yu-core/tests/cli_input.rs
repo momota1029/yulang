@@ -2052,6 +2052,35 @@ fn self_role_formals_preserve_the_declared_input() {
 }
 
 #[test]
+fn default_method_formals_are_checked_even_if_overridden() {
+    let source = include_str!("fixtures/grouped-role-default.yu");
+    let overridden = source.replace("say:", "    our x.ne y = false\nsay:");
+    let bad = overridden
+        .replace("((b))", "nil")
+        .replace("a.eq b", "a.eq nil");
+    for flags in [
+        &["run"][..],
+        #[cfg(feature = "cps-experiment")]
+        &["run", "--experimental-cps"][..],
+    ] {
+        for (src, expected) in [
+            (source, "(true, false)\n"),
+            (overridden.as_str(), "(false, false)\n"),
+        ] {
+            let out = cli(&[flags, &["-e", src]].concat());
+            assert!(out.status.success(), "{out:?}");
+            assert_eq!(out.stdout, expected.as_bytes());
+        }
+        let out = cli(&[flags, &["-e", &bad]].concat());
+        assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("Unsupported(IdentifierPattern)"),
+            "{out:?}"
+        );
+    }
+}
+
+#[test]
 fn keyed_role_formals_reject_tests_even_in_projection_bodies() {
     let fixture = include_str!("fixtures/keyed-role-argument.yu");
     let out = cli(&["run", "-e", fixture]);

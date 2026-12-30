@@ -3760,6 +3760,17 @@ assert.deepEqual(badMissedField.error, coldMissedField.error);
 assert.equal(badMissedField.error.message, 'Unknown("absent_body")');
 assert.equal(badMissedField.stdout, "");
 
+// A role default is checked at its declaration, even if unused or overridden.
+const defaultFormal = read("../../../crates/yu-core/tests/fixtures/grouped-role-default.yu").toString("utf8");
+assert.equal(run(defaultFormal).stdout, "(true, false)\n");
+const defaultOverridden = defaultFormal.replace("say:", "    our x.ne y = false\nsay:");
+assert.equal(run(defaultOverridden).stdout, "(false, false)\n");
+for (const source of [defaultFormal, defaultOverridden, defaultFormal.split("impl Eq")[0] + "say 42"]) {
+    const bad = run(source.replace("((b))", "nil").replace("a.eq b", "a.eq nil"));
+    assert.equal(bad.error.message, "Unsupported(IdentifierPattern)");
+    assert.equal(bad.stdout, "");
+}
+
 // Key formals are checked before the direct-field optimization.
 const keyedFormal = `use std::list::*
 struct box 'a {value: 'a} with:
