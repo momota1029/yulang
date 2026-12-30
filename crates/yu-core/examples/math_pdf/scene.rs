@@ -374,6 +374,7 @@ impl Scene {
         let mut auto = true;
         let mut face = 0;
         let mut typewriter = false;
+        let mut emphasis = false;
         let mut size = None;
         let mut point_fonts = FontSizes::default();
         let mut display_group = None;
@@ -938,10 +939,13 @@ impl Scene {
                 let effective = point_fonts.current().map_or(design, |s| s.size);
                 size = Some(effective);
                 typewriter = name == "typewriter";
+                emphasis = name == "emphasis";
                 face = if name == "mono" || typewriter {
                     // Older font bundles and custom body pairs still render
                     // the literal with their ordinary face.
                     fonts.mono.map_or(0, |m| m.at(effective))
+                } else if emphasis {
+                    2
                 } else {
                     name.parse::<usize>()
                         .map_err(|_| fail("invalid body font"))?
@@ -1454,6 +1458,8 @@ impl Scene {
                 }
                 if typewriter {
                     p.typewriter_from(start);
+                } else if emphasis {
+                    p.emphasis_from(start);
                 }
                 literal = Some(text);
             } else if line == "newline" {

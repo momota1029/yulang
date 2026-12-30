@@ -2438,6 +2438,10 @@ impl PageStyle {
             let line_number = p.composition.number_gap.is_some()
                 && next.is_some_and(|n| matches!(n.content, Content::Glue(_)));
             let mono = p.composition.mono.and_then(|m| m.resize(r.face, design));
+            // Both pLaTeX and LuaTeX-ja select gtfamily with em. The
+            // Latin shape, its italic correction and xeCJK are independent.
+            let gothic = r.face == 10
+                || (r.form == super::runs::TextForm::Emphasis && self.xe == 0 && !self.bx_xe);
             if r.face == 2
                 && next.is_none_or(|n| n.face != 2)
                 && end + '\u{fffc}'.len_utf8() != p.composition.inline_label_end
@@ -2467,7 +2471,7 @@ impl PageStyle {
                         face: 0,
                         size: Some(pt * quad),
                         points: r.points,
-                        typewriter: r.typewriter,
+                        form: r.form,
                         content: Content::Text,
                     });
                     last = None;
@@ -2583,8 +2587,8 @@ impl PageStyle {
                         2
                     }
                 } else if self.ipa {
-                    if bold || r.face == 10 { 18 } else { 17 }
-                } else if bold || r.face == 10 {
+                    if bold || gothic { 18 } else { 17 }
+                } else if bold || gothic {
                     1
                 } else {
                     0

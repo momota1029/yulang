@@ -2183,6 +2183,41 @@ End $ p_6 $.""")
             raise ValueError((pdf, digits))
 
 
+def check_japanese_emphasis(root, tool):
+    # pLaTeX's \em selects a family for Japanese independently of
+    # Latin italics. \textit changes just the Latin shape. The inner
+    # \em restores both families, including in a single mixed word.
+    tex = TEX.replace("@", "0").replace("BODY", r"前\emph{甲x乙}次\textit{丙y丁}後\emph{戊\emph{己z}庚}文")
+    yu = YU.replace("@", "0").replace("BODY", r"前\emph[甲x乙]次\textit[丙y丁]後\emph[戊\emph[己z]庚]文")
+    a, _, result = typeset(root, tool, yu, tex)
+    if r"\emph{甲x乙}次\textit{丙y丁}" not in result or r"\emph{戊\emph{己z}庚}" not in result:
+        raise ValueError(result[-600:])
+    check_export_rows(root, a)
+
+    def positions(pdf):
+        data = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        glyphs = {}
+        for font in ET.fromstring(data).iter("font"):
+            face = font.get("name")
+            for c in font.iter("char"):
+                ch = c.get("c")
+                if ch in "前甲x乙次丙y丁後戊己z庚文":
+                    gothic = "Goth" in face
+                    italic = "Italic" in face or "CMTI" in face
+                    if gothic != (ch in "甲乙戊庚") or italic != (ch in "xy"):
+                        raise ValueError((pdf, ch, face))
+                    glyphs[ch] = float(c.get("x"))
+        if set(glyphs) != set("前甲x乙次丙y丁後戊己z庚文"):
+            raise ValueError((pdf, glyphs))
+        return glyphs
+
+    expected = positions("original.pdf")
+    for pdf in ("native.pdf", "export.pdf"):
+        got = positions(pdf)
+        if any(abs(got[c] - x) > .05 for c, x in expected.items()):
+            raise ValueError((pdf, expected, got))
+
+
 def check_section_sign(root, tool):
     # The Latin sign and a literal Japanese section mark share Unicode
     # but use different fonts, advances, and inter-script glue.
@@ -2670,6 +2705,7 @@ def main():
         check_lua_description(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_section_sign(Path(folder), str(Path(tool).resolve()))
+        check_japanese_emphasis(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_column_math(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

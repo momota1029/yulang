@@ -90,7 +90,15 @@ pub textit(d: _ -> [typography] phrase) =
 pub emph(d: _ -> [typography] phrase) =
     my face = if current().fonts.regular == 2: 0 else: 2
     if editor_latex: latex_phrase("emph", in_text d)
-    else: with_body(in_text d, face)
+    else:
+        my body = with_body(in_text d, face)
+        // pLaTeX also switches the Japanese family. Preserve the distinction
+        // from textit until the print class chooses a face for each script.
+        my mark(p:span) =
+            if p.kind == "text" and p.font.fonts.regular == 2 and p.target.family == "":
+                span {font:p.font,kind:p.kind,content:p.content,target:cite "tex-emph" ""}
+            else: p
+        if face == 0: body else: phrase {items:body.items.map mark,}
 pub sans_serif(d: _ -> [typography] phrase) =
     if editor_latex: latex_phrase("sans", in_text d)
     else: with_body(in_text d, 10)

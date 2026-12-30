@@ -560,12 +560,16 @@ impl Paragraph {
     /// A zero-based body font and optional size in points. Coalesce adjacent
     /// identical styles so an embedding alone never prevents a ligature.
     pub fn styled_text(&mut self, text: &str, face: usize, size: Option<f32>) {
+        self.append_text(text, face, size, runs::TextForm::Ordinary);
+    }
+
+    fn append_text(&mut self, text: &str, face: usize, size: Option<f32>, form: runs::TextForm) {
         if text.is_empty() {
             return;
         }
         if !self.runs.last().is_some_and(|r| {
             matches!(r.content, Content::Text)
-                && !r.typewriter
+                && r.form == form
                 && r.face == face
                 && r.size == size
                 && r.points == self.font_points
@@ -575,7 +579,7 @@ impl Paragraph {
                 start: self.text.len(),
                 face,
                 size,
-                typewriter: false,
+                form,
                 content: Content::Text,
             });
         }
@@ -687,7 +691,7 @@ impl Paragraph {
             start,
             face,
             size,
-            typewriter: false,
+            form: Default::default(),
             content: Content::Page(self.slots.len()),
         });
         self.text.push('\u{fffc}');
@@ -709,7 +713,7 @@ impl Paragraph {
             start: self.text.len(),
             face: 0,
             size,
-            typewriter: false,
+            form: Default::default(),
             content: Content::Object(object),
         });
         self.text.push('\u{fffc}');
@@ -725,7 +729,7 @@ impl Paragraph {
             start: 0,
             face,
             size,
-            typewriter: false,
+            form: Default::default(),
             content: Content::Grid,
         });
         p.text.push('\u{fffc}');

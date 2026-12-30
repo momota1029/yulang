@@ -15,22 +15,46 @@ pub(super) enum Content {
     Glue(usize),
 }
 
+// These spans can share a face with adjacent text. A typewriter word
+// breaks differently from a path, and emphasis can switch the Japanese
+// family in the middle of an otherwise italic Latin run.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) enum TextForm {
+    #[default]
+    Ordinary,
+    Typewriter,
+    Emphasis,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Run {
     pub points: Option<super::FontPoints>,
-    // Preserve the difference between a typewriter word and a path even
-    // when the two share the same font, size and color.
-    pub typewriter: bool,
+    pub form: TextForm,
     pub start: usize,
     pub face: usize,
     pub size: Option<f32>,
     pub content: Content,
 }
 
+impl Run {
+    pub(super) fn typewriter(&self) -> bool {
+        self.form == TextForm::Typewriter
+    }
+}
+
 impl Paragraph {
     /// Keep newly appended words in an ordinary typewriter face together.
     /// Font fallback and script sizing may already have split this span.
     pub fn typewriter_from(&mut self, start: usize) {
+        self.form_from(start, TextForm::Typewriter);
+    }
+
+    /// Keep explicit emphasis separate from ordinary italic text.
+    pub fn emphasis_from(&mut self, start: usize) {
+        self.form_from(start, TextForm::Emphasis);
+    }
+
+    fn form_from(&mut self, start: usize, form: TextForm) {
         if start >= self.text.len() || !self.text.is_char_boundary(start) {
             return;
         }
@@ -53,7 +77,7 @@ impl Paragraph {
             self.runs.insert(first, Run { start, ..run });
         }
         for r in &mut self.runs[first..] {
-            r.typewriter = true;
+            r.form = form;
         }
     }
 
@@ -295,7 +319,7 @@ fn typewriter_does_not_change_adjacent_code_or_fallback_faces() {
     let runs: Vec<_> = p
         .runs
         .iter()
-        .map(|r| (r.start, r.face, r.typewriter))
+        .map(|r| (r.start, r.face, r.typewriter()))
         .collect();
     assert_eq!(
         runs,

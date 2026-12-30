@@ -590,7 +590,7 @@ fn choose(
                         let run = &p.runs[previous - 1];
                         p.composition.enabled && matches!(run.content, Content::Object(_))
                             || byte == points[i].byte
-                                && run.typewriter
+                                && run.typewriter()
                                 && p.text
                                     .as_bytes()
                                     .get(byte.saturating_sub(1))
@@ -1356,8 +1356,8 @@ pub(in super::super) fn layout(
             && visible < owners.len()
             && piece.end > 0
             && piece.end < p.text.len()
-            && p.runs[owners[visible - 1]].typewriter
-            && p.runs[owners[visible]].typewriter
+            && p.runs[owners[visible - 1]].typewriter()
+            && p.runs[owners[visible]].typewriter()
             && p.text.as_bytes()[piece.end - 1].is_ascii_graphic()
             && p.text.as_bytes()[piece.end].is_ascii_graphic()
             && !(p.composition.lua && p.text.as_bytes()[piece.end - 1] == b'-')

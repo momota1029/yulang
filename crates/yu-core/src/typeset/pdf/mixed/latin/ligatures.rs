@@ -29,7 +29,7 @@ fn split(
     em: f64,
 ) -> Option<Split> {
     let run = p.runs[shaped.owners[at]];
-    if run.content != Content::Text || run.typewriter {
+    if run.content != Content::Text || run.typewriter() {
         return None;
     }
     let face = metric_face(p, run.face)?;

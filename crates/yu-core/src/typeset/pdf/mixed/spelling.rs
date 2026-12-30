@@ -85,7 +85,7 @@ impl Paragraph {
             // split them. Compact slot indices and their reverse run links.
             let content = match run.content {
                 Content::Text => {
-                    out.styled_text(&self.text[from..to], run.face, run.size);
+                    out.append_text(&self.text[from..to], run.face, run.size, run.form);
                     continue;
                 }
                 Content::Page(n) => {
@@ -230,6 +230,28 @@ mod tests {
         assert!(grid.show_spelling(0..grid.byte_len(), ""));
         assert!(grid.cells.is_empty() && grid.block.align == Alignment::Center);
         assert_eq!(grid.plain_text(), " ");
+    }
+
+    #[test]
+    fn revealing_source_does_not_merge_emphasis_with_adjacent_italics() {
+        use super::super::runs::TextForm;
+
+        let mut p = Paragraph::default();
+        p.styled_text("甲", 2, None);
+        p.emphasis_from(0);
+        p.styled_text("乙", 2, None);
+        let start = p.byte_len();
+        p.text("x");
+        let end = p.byte_len();
+        p.styled_text("丙", 2, None);
+        p.emphasis_from(end);
+        p.styled_text("丁", 2, None);
+        assert!(p.show_spelling(start..end, "$x$"));
+        assert_eq!(p.plain_text(), "甲乙$x$丙丁");
+        assert_eq!(p.runs.len(), 5);
+        for (i, run) in p.runs.iter().enumerate() {
+            assert_eq!(run.form == TextForm::Emphasis, i == 0 || i == 3);
+        }
     }
 
     #[test]

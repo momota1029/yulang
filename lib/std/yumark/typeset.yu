@@ -4663,6 +4663,9 @@ my write_part(english: bool, body_em: int, part: span, scales: (int,int,str,int)
     my address = part.target.family == "web-url" and part.content == part.target.name
     if not web and part.kind == "text" and part.target.family == "typewriter":
         print_job::line: "style typewriter " + size.show
+    else if not web and not english and part.kind == "text" and slot == 2 and
+        part.target.family == any ["tex-emph","tex-emph-corrected"]:
+        print_job::line: "style emphasis " + size.show
     else if not web and part.kind == "text" and (part.target.family == "literal" or address):
         print_job::line: "style mono " + size.show
     else: print_job::line: "style " + xy slot size
