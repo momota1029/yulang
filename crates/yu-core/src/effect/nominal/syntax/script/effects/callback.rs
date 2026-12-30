@@ -657,6 +657,18 @@ impl Data {
         )
     }
 
+    // A closure in a list row retains its captures and grant. It
+    // cannot be flattened into the scalar slots of a column.
+    pub(in super::super) fn callable_row(&self) -> bool {
+        match self {
+            Self::Record(_, fields) => fields.values().any(Self::callable_row),
+            Self::Tuple(_) | Self::List(_) => self.elements().iter().any(Self::callable_row),
+            Self::Symbol(_, Some(x)) => x.callable_row(),
+            Self::Optional(pair) => pair.1.callable_row(),
+            _ => self.callable(),
+        }
+    }
+
     // The three boundary walks below leave these values alone. Scan once
     // before requesting a mutable view: a read of a shared record should
     // not duplicate all its fields just to pass through a function.

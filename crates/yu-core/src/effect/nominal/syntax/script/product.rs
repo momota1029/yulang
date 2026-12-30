@@ -1590,7 +1590,7 @@ impl Driver<'_> {
             // constructor tables. Check the original stored rows.
             if let Data::List(xs) = &arg
                 && xs.owner().is_none()
-                && self.contains_stored_argument(&item)
+                && (self.contains_stored_argument(&item) || xs.iter().any(Data::callable_row))
             {
                 let values = xs
                     .iter()
