@@ -547,6 +547,21 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             {
                 return value;
             }
+            if !TRACE
+                && mode.edge == Edge::Ordinary
+                && caller != Some(id)
+                && matches!(
+                    self.p.code.get(self.pc),
+                    Some(Instr::Case(Src::Local(_), ..))
+                )
+                && let Some(answer) = self.walk(id)
+            {
+                #[cfg(test)]
+                {
+                    self.report.walks += 1;
+                }
+                return self.returned(answer);
+            }
             self.direct()?;
         }
         Ok(())

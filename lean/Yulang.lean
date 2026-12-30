@@ -395,6 +395,7 @@ import Yulang.StoredLists
 import Yulang.RecursiveTags
 import Yulang.RecursiveProducts
 import Yulang.OrderedTree
+import Yulang.RecursiveFrames
 import Yulang.NativeRequests
 import Yulang.WindowTrace
 import Yulang.ImpactTrace
