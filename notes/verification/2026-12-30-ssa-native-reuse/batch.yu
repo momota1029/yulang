@@ -1,0 +1,14 @@
+act out:
+    our give: int -> ()
+my numbers(offset: int) =
+    for i in 0..<65536: out::give (i+offset)
+my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> if v < 32768: total(k (), s+v) else: s+v
+    _ -> s
+my many n =
+    my $a = 0
+    for j in 0..<n:
+        my v = total(numbers j, j*7)
+        &a += v
+    $a
+say: many 12

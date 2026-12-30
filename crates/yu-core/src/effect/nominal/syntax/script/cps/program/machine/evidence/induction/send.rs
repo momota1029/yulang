@@ -116,7 +116,6 @@ struct Destination {
     mark: usize,
     base: usize,
     transfer: Option<usize>,
-    #[cfg(feature = "ssa")]
     table: usize,
     seed: i64,
     grant: Option<usize>,
@@ -201,23 +200,28 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
     // Both exits of a branching arm must independently prove an
     // immediate transfer to this same owner. Never install a decision
     // made here into the general VM's unconditional arm table.
-    #[cfg(feature = "ssa")]
     pub(in super::super::super) fn ssa_handler(
         &self,
         key: usize,
-    ) -> Option<(linear::Response<'p>, i64)> {
+    ) -> Option<(linear::Response<'p>, usize, i64)> {
         let target = self.send_target(key, true)?;
         let response = match target.transfer {
             Some(id) => linear::Response::Direct(&self.p.transfers[id]),
             None => linear::Response::Branch(Box::new(linear::branch(self.p, target.table, key)?)),
         };
-        Some((response, target.seed))
+        Some((response, target.table, target.seed))
+    }
+
+    // A table is immutable within one Program, but its installation,
+    // guards, payload permissions and state belong to this invocation.
+    pub(in super::super::super) fn ssa_seed(&self, key: usize, table: usize) -> Option<i64> {
+        let target = self.send_target(key, true)?;
+        (target.table == table).then_some(target.seed)
     }
 
     // Only called after a successful private evaluation of the plan
     // selected above. Revalidate the dynamic guards without rebuilding
     // the immutable branch graph.
-    #[cfg(feature = "ssa")]
     pub(in super::super::super) fn ssa_commit(
         &mut self,
         key: usize,
@@ -229,6 +233,35 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
         self.commit_sends(target, requests, installs, total)
     }
 
+    // As in cut followed by Return, discard the producer and its private
+    // cells, then return a scalar from the handler to its caller. No new
+    // delimiter or guard is installed by the last, non-resuming request.
+    pub(in super::super::super) fn ssa_stop(
+        &mut self,
+        key: usize,
+        resumed: usize,
+        installs: usize,
+        answer: V,
+    ) -> Run<bool> {
+        let Some(target) = self.send_target(key, true) else {
+            return Ok(false);
+        };
+        let Mark::Handler { at, width, .. } = self.marks[target.mark] else {
+            return Err(Invalid);
+        };
+        if target.transfer.is_some() || self.advance_sends(&target, resumed, installs).is_none() {
+            return Ok(false);
+        }
+        // Publication has started. Any VM error from here must propagate,
+        // never restart the loop with a partially unwound handler.
+        while self.marks.len() > target.mark {
+            self.pop().ok_or(Invalid)?;
+        }
+        self.restore(at, width);
+        self.returned(answer)?;
+        Ok(true)
+    }
+
     fn send_target(&self, key: usize, ssa: bool) -> Option<Destination> {
         // Observers record the exact installation at each send. Aggregate
         // counts alone cannot recover these numbers on conditional paths.
@@ -238,11 +271,16 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
                 self.p.ports[key].argument,
                 None | Some(Shape::Number(Base::Int))
             )
-            || !self.unrestricted(key)
         {
             return None;
         }
         let i = self.nearest(key)?;
+        // A crossing outside this handler may restrict the operation
+        // globally. The ordinary lookup must still select this exact
+        // installation, and every reentry below must grant the key.
+        if !self.unrestricted(key) && (!ssa || self.restricted(key, i) != Some(i)) {
+            return None;
+        }
         let Mark::Handler {
             at,
             width: 3,
@@ -274,10 +312,9 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
                 }
                 t.grant
             }
-            #[cfg(feature = "ssa")]
             None if ssa => {
                 // The ordinary path would capture before testing the
-                // branch, then tail-enter its owner on either exit.
+                // branch, then either tail-enter its owner or finish the arm.
                 self.interrupted(self.base).ok()?;
                 let owner = self.p.handlers[table].owner?;
                 let root = self.calls[at.calls - 1].root;
@@ -315,12 +352,27 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
             mark: i,
             base: at.base,
             transfer,
-            #[cfg(feature = "ssa")]
             table,
             seed,
             grant,
             guard_end,
         })
+    }
+
+    fn advance_sends(
+        &mut self,
+        target: &Destination,
+        requests: usize,
+        installs: usize,
+    ) -> Option<()> {
+        let serial = self.serial.checked_add(installs)?.checked_add(requests)?;
+        if requests != 0
+            && let Some(grant) = target.grant
+        {
+            self.extend_guards(target.mark, grant, requests, target.guard_end)?;
+        }
+        self.serial = serial;
+        Some(())
     }
 
     fn commit_sends(
@@ -330,15 +382,11 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
         installs: usize,
         total: i64,
     ) -> Option<()> {
-        let serial = self.serial.checked_add(installs)?.checked_add(requests)?;
+        self.advance_sends(&target, requests, installs)?;
         // An untaken arm must preserve the original handler, including
         // its delayed argument and any externally held label.
         if requests == 0 {
-            self.serial = serial;
             return Some(());
-        }
-        if let Some(grant) = target.grant {
-            self.extend_guards(target.mark, grant, requests, target.guard_end)?;
         }
         // Only the final handler survives. Intermediate labels cannot
         // escape from a loop whose transfers are all immediate.
@@ -354,8 +402,7 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
         if target.transfer.is_none() && target.grant.is_some() {
             self.calls[at.calls - 1].local = (self.activation, 1);
         }
-        *installation = serial;
-        self.serial = serial;
+        *installation = self.serial;
         self.regs[target.base + 1] = V::Unit;
         self.regs[target.base + 2] = V::Small(total);
         Some(())

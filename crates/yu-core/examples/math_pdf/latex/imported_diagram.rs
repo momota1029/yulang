@@ -34,7 +34,8 @@ pub(super) fn render(
         }
         labels.push(lines);
     }
-    let mag = index.metrics.and_then(|m| m.native_mag).unwrap_or(1.);
+    let class_mag = index.metrics.and_then(|m| m.native_mag);
+    let mag = class_mag.unwrap_or(1.);
     let (paths, nodes) = imported::diagram_at_magnification(spec, &specs, mag)?;
     let mut text = Vec::new();
     for (node, lines) in nodes.iter().zip(labels) {
@@ -46,11 +47,25 @@ pub(super) fn render(
             if i > 0 {
                 write!(label, r"\\[{skip:.4}bp]").unwrap();
             }
+            // Class declarations select the actual NFSS math sizes.
+            // Re-selecting even the nominal body font in bp can change
+            // the script fonts and therefore the height of a fraction.
+            let line = line.trim();
+            if class_mag.is_some()
+                && let Some(name) = super::article::size_command(*size)
+            {
+                if *size == 10 || line.starts_with(&format!("{{\\{name} ")) {
+                    label.push_str(line);
+                } else {
+                    write!(label, "{{\\{name} {line}}}").unwrap();
+                }
+                continue;
+            }
             let (font, _) = imported::dimensions(*size, em, leading);
             write!(
                 label,
                 r"{{\linespread{{1}}\fontsize{{{font:.5}bp}}{{{leading:.5}bp}}\selectfont {}}}",
-                line.trim()
+                line
             )
             .unwrap();
         }

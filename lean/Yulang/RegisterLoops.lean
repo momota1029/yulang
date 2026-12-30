@@ -142,6 +142,178 @@ theorem speculate_exact (step : State → Item → Except Answer State)
         simp only [h, Option.bind_eq_bind, Option.bind_some] at done
         simpa only [run, sound initial x next h] using ih next done
   · rfl
+
+-- An affine arm can resume once or finish its owner without resuming.
+-- Reuse run for private iterations. An early answer is final, whereas
+-- a failed guard has no answer and discards the entire private prefix.
+namespace Affine
+
+variable (step : State → Item → Except Answer State)
+  (attempt : Words → Item → Except (Option Answer) Words) (expand : Words → State)
+
+def speculate (initial : Words) (items : List Item) : Except Answer State :=
+  match run attempt initial items with
+  | .ok final => .ok (expand final)
+  | .error (some answer) => .error answer
+  | .error none => run step (expand initial) items
+
+private theorem after_prefix {initial current : Words} {front : List Item}
+    (reached : run attempt initial front = .ok current) (rest : List Item) :
+    run attempt initial (front ++ rest) = run attempt current rest := by
+  induction front generalizing initial with
+  | nil =>
+    cases reached
+    rfl
+  | cons x xs ih =>
+    cases h : attempt initial x with
+    | error e => simp [run, h] at reached
+    | ok t =>
+      simp only [List.cons_append, run, h] at reached ⊢
+      exact ih reached
+
+-- There is no condition on the suffix or on the private value after
+-- the cut. All observations on this path are carried by the answer.
+theorem cut (initial current : Words) (front rest : List Item) (x : Item) (answer : Answer)
+    (reached : run attempt initial front = .ok current)
+    (stopped : attempt current x = .error (some answer)) :
+    speculate step attempt expand initial (front ++ x :: rest) = .error answer := by
+  rw [speculate, after_prefix attempt reached, run, stopped]
+
+theorem rollback (initial current : Words) (front rest : List Item) (x : Item)
+    (reached : run attempt initial front = .ok current)
+    (declined : attempt current x = .error none) :
+    speculate step attempt expand initial (front ++ x :: rest) =
+      run step (expand initial) (front ++ x :: rest) := by
+  rw [speculate, after_prefix attempt reached, run, declined]
+
+theorem speculate_exact
+    (resume : ∀ s x t, attempt s x = .ok t → step (expand s) x = .ok (expand t))
+    (stop : ∀ s x a, attempt s x = .error (some a) → step (expand s) x = .error a)
+    (initial : Words) (items : List Item) :
+    speculate step attempt expand initial items = run step (expand initial) items := by
+  unfold speculate
+  induction items generalizing initial with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [run]
+    cases h : attempt initial x with
+    | ok t =>
+      simp only [resume initial x t h]
+      exact ih t
+    | error e =>
+      cases e with
+      | none => rfl
+      | some a => simp only [stop initial x a h]
+
+end Affine
+
+-- A native entry receives a fresh input vector, private state and range
+-- on every call. Its result distinguishes completion, a handler answer
+-- and a failed guard, just as in Affine.speculate.
+namespace Native
+
+variable {Plan Input : Type}
+
+abbrev Code (Input Words Item Answer : Type) :=
+  List Input → Words → List Item → Except (Option Answer) Words
+
+variable (attempt : Plan → List Input → Words → Item → Except (Option Answer) Words)
+  (valid : Plan → List Input → Words → List Item → Prop)
+
+def Sound (key : Plan × Nat) (code : Code Input Words Item Answer) : Prop :=
+  ∀ (inputs : List Input) initial items, inputs.length = key.2 →
+    valid key.1 inputs initial items →
+    code inputs initial items = run (attempt key.1 inputs) initial items
+
+variable [DecidableEq Plan]
+  (cache : List ((Plan × Nat) × Code Input Words Item Answer)) (key : Plan × Nat)
+
+def choose (fresh : Option (Code Input Words Item Answer)) :=
+  match cache.find? (fun row => decide (row.1 = key)) with
+  | some row => some row.2
+  | none => fresh
+
+-- Promote the hit or insert the freshly built entry. No update is
+-- needed when neither lookup nor compilation yields a function.
+theorem reuse (capacity : Nat)
+    (ok : ∀ row ∈ cache, Sound attempt valid row.1 row.2)
+    (fresh : Option (Code Input Words Item Answer))
+    (built : ∀ f, fresh = some f → Sound attempt valid key f)
+    (code : Code Input Words Item Answer) (selected : choose cache key fresh = some code) :
+    let next := ((key, code) :: cache.filter (fun row => decide (row.1 ≠ key))).take capacity
+    Sound attempt valid key code ∧ next.length ≤ capacity ∧
+      ∀ row ∈ next, Sound attempt valid row.1 row.2 := by
+  have sound : Sound attempt valid key code := by
+    unfold choose at selected
+    split at selected
+    · rename_i row hit
+      have same : row.1 = key := by simpa only [decide_eq_true_eq] using List.find?_some hit
+      rw [← same, ← Option.some.inj selected]
+      exact ok row (List.mem_of_find?_eq_some hit)
+    · exact built code selected
+  refine ⟨sound, ?_, ?_⟩
+  · rw [List.length_take]
+    exact Nat.min_le_left ..
+  intro row member
+  rcases List.mem_cons.mp (List.mem_of_mem_take member) with rfl | rest
+  · exact sound
+  · exact ok row (List.mem_filter.mp rest).1
+
+-- History can affect only the offer to compile a short loop. A cache
+-- hit can run at any count. A declined guard restarts the original
+-- traversal, whereas a stopping arm returns its answer immediately.
+theorem tier (work : Plan → Nat) (offer : Nat → Option (Code Input Words Item Answer))
+    (ok : ∀ row ∈ cache, Sound attempt valid row.1 row.2)
+    (built : ∀ n f, offer n = some f → Sound attempt valid key f)
+    (step : State → Item → Except Answer State) (expand : Words → State)
+    (inputs : List Input) (initial : Words) (items : List Item)
+    (arity : inputs.length = key.2) (allowed : valid key.1 inputs initial items)
+    (resume : ∀ s x t, attempt key.1 inputs s x = .ok t → step (expand s) x = .ok (expand t))
+    (stop : ∀ s x a, attempt key.1 inputs s x = .error (some a) → step (expand s) x = .error a) :
+    let result := match choose cache key (offer (work key.1)) with
+      | some code => code inputs initial items
+      | none => run (attempt key.1 inputs) initial items
+    (match result with
+      | .ok final => .ok (expand final)
+      | .error (some answer) => .error answer
+      | .error none => run step (expand initial) items) = run step (expand initial) items := by
+  have exactRun := Affine.speculate_exact step (attempt key.1 inputs) expand resume stop initial items
+  cases selected : choose cache key (offer (work key.1)) with
+  | none => exact exactRun
+  | some code =>
+    have sound := (reuse attempt valid cache key cache.length ok _ (built _) code selected).1
+    simp only [sound inputs initial items arity allowed]
+    exact exactRun
+
+-- Cell indexes only the distinct state roots of one plan. The site,
+-- handler choice, permissions and kinds are checked separately. Each
+-- reference must resolve again in the current frame, including aliases.
+theorem rebind {Ref Cell α : Type} [DecidableEq Cell]
+    (slot : Ref → Cell) (offset : Cell → Nat) (direct : List Nat)
+    (distinct : Function.Injective offset)
+    (apart : ∀ c i, i ∈ direct → offset c ≠ i)
+    (base : Nat) (pos : Ref → Nat)
+    (checked : ∀ r, base ≤ pos r ∧ pos r - base = offset (slot r)) :
+    (∀ r s, pos r = pos s ↔ slot r = slot s) ∧
+    ∀ (regs : List α) (w : Ref) (x : α), pos w < regs.length →
+      let next := regs.set (base + offset (slot w)) x
+      (∀ r, next[pos r]? = if slot w = slot r then some x else regs[pos r]?) ∧
+      ∀ i ∈ direct, next[base + i]? = regs[base + i]? := by
+  have addr (r : Ref) : pos r = base + offset (slot r) := by
+    rw [← (checked r).2, Nat.add_sub_of_le (checked r).1]
+  have same (r s : Ref) : pos r = pos s ↔ slot r = slot s := by
+    rw [addr r, addr s, Nat.add_left_cancel_iff, distinct.eq_iff]
+  refine ⟨same, ?_⟩
+  intro regs w x within
+  dsimp only
+  constructor
+  · intro r
+    rw [← addr w, indexed regs _ _ _ within]
+    simp only [same]
+  · intro i localRead
+    exact List.getElem?_set_ne (fun h => apart (slot w) i localRead (Nat.add_left_cancel h))
+
+end Native
 end
 
 -- Paths for one continuation in a finite arm. Leaves count known

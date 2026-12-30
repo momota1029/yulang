@@ -68,6 +68,46 @@ fn annotates_whole_formal(mut pat: Node, formal: &Node) -> bool {
     true
 }
 
+/// A closed scalar input with a total set of pure alternatives. Every
+/// binder in every branch denotes this same input, not a projection.
+#[derive(Clone)]
+pub(super) struct ScalarBinding {
+    pub ty: Node,
+    pub names: Vec<String>,
+}
+
+// Only an entire value binding is a strict scalar input here. Never
+// turn an annotated product field or a branch-local annotation into
+// the domain of the whole binding.
+fn containing_value_binding(mut pat: Node) -> Option<Node> {
+    loop {
+        let parent = pat.parent()?;
+        match parent.kind() {
+            K::ParenthesizedPattern if !product::comma(&parent) => {
+                let outer = parent.parent().filter(|n| n.kind() == K::Pattern)?;
+                // An alias outside an inner value annotation sees the
+                // original subject, before a possible user conversion.
+                // The scalar certificate binds only the checked input.
+                if outer
+                    .children()
+                    .skip(1)
+                    .any(|tail| tail.kind() == K::PatternAliasTail)
+                {
+                    return None;
+                }
+                pat = outer;
+            }
+            K::BindingHeader => {
+                let item = parent
+                    .parent()
+                    .filter(|n| n.kind() == K::BindingStatement)?;
+                return (!super::super::modules::function(&item)).then_some(pat);
+            }
+            _ => return None,
+        }
+    }
+}
+
 impl Driver<'_> {
     // The domain is either a canonical scalar, or the sole empty
     // product (None). An unresolved name, a compound type, and never
@@ -115,33 +155,33 @@ impl Driver<'_> {
     // §3b.4–§3b.7. Validate an annotated scalar disjunction before
     // specializing a body. Fresh.IntegerCoverage.exact_coverage gives
     // the integer sweep's completeness; Boolean coverage is both bits.
-    // This checks the written domain, not support for lowering the
-    // general disjunction as a formal.
-    fn check_scalar_formal_choices(
+    // This also provides the lowering certificate for Int and Bool.
+    // General disjunctions (including projections) remain separate.
+    fn scalar_choice_binding(
         &self,
         formal: &Node,
         local: Node,
         annotation: &Node,
-    ) -> Check<()> {
+    ) -> Check<Option<ScalarBinding>> {
         if !annotates_whole_formal(local, formal) {
-            return Ok(());
+            return Ok(None);
         }
         let Ok(ty) = one(annotation, K::TypeExpression) else {
-            return Ok(());
+            return Ok(None);
         };
-        let Some((_, domain)) = self.written_formal_domain(ty) else {
-            return Ok(());
+        let Some((_, domain)) = self.written_formal_domain(ty.clone()) else {
+            return Ok(None);
         };
         let types = self.types_at(formal);
         let choices = match Pattern::read_formal_domain(types, formal, annotation) {
             Ok(choices) => choices,
             // A product pattern, nominal constructor, or branch-local
             // annotation has its own matching and inference obligations.
-            Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return Ok(()),
+            Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return Ok(None),
             Err(e) => return Err(self.locate(formal, e)),
         };
         if choices.choices.len() < 2 {
-            return Ok(());
+            return Ok(None);
         }
         // Atom::read recognises the Boolean spelling first. It must
         // not be mistaken for a builtin bit in a scope opening a
@@ -154,7 +194,7 @@ impl Driver<'_> {
                 false
             }
         }) {
-            return Ok(());
+            return Ok(None);
         }
         let wrong_domain = choices.choices.iter().any(|atom| match atom {
             Atom::Bind(_) => false,
@@ -167,7 +207,15 @@ impl Driver<'_> {
         if !choices.covers_alternatives(formal) {
             return Err(self.locate(formal, error(formal, Cause::RefutableParameter)));
         }
-        Ok(())
+        // On these inhabited domains all alternatives are pure scalar
+        // tests. Pattern::read_formal_domain checks equal binder sets;
+        // each such name reads the whole subject on every matching arm.
+        Ok(
+            matches!(domain, Some(Base::Int | Base::Bool)).then_some(ScalarBinding {
+                ty,
+                names: choices.binders,
+            }),
+        )
     }
 
     // §3b.5. Only the whole head of a value binding is inspected
@@ -212,7 +260,7 @@ impl Driver<'_> {
         Ok(())
     }
 
-    pub(super) fn check_binding_patterns(&self, item: &Node) -> Check<()> {
+    pub(super) fn check_binding_patterns(&mut self, item: &Node) -> Check<()> {
         super::super::surface::visit_selected(
             item,
             |kind, _| {
@@ -229,6 +277,12 @@ impl Driver<'_> {
                     return Ok(());
                 };
                 let Some((formal, whole)) = containing_formal(local.clone()) else {
+                    if let Some(pat) = containing_value_binding(local.clone())
+                        && bindings::BindingShape::read_parameter(&pat).is_err()
+                        && let Some(plan) = self.scalar_choice_binding(&pat, local, &annotation)?
+                    {
+                        self.checked_scalar_bindings.insert(pat, plan);
+                    }
                     return Ok(());
                 };
                 let pat = if whole { &formal } else { &local };
@@ -238,11 +292,14 @@ impl Driver<'_> {
                     aliases: _,
                 }) = bindings::BindingShape::read_parameter(pat)
                 else {
-                    return if whole {
-                        self.check_scalar_formal_choices(&formal, local, &annotation)
-                    } else {
-                        Ok(())
-                    };
+                    if whole
+                        && let Some(plan) =
+                            self.scalar_choice_binding(&formal, local, &annotation)?
+                        && let Some(pat) = bindings::parameter_pattern(formal)
+                    {
+                        self.checked_scalar_bindings.insert(pat, plan);
+                    }
+                    return Ok(());
                 };
                 self.check_record_formal_defaults(&head, &ty)?;
                 // Only written, inhabited scalar and unit domains.

@@ -69,6 +69,11 @@ bin="$(find "$tmp/unpack" -type f \( -name yuami -o -name yuami.exe \) -path '*/
 [[ -n "$bin" ]] || { echo "release smoke: yuami binary not found in archive" >&2; exit 1; }
 [[ "$bin" == *.exe ]] || chmod 755 "$bin"
 check_binary "$bin"
+# Check reachable standard declarations in the actual distribution.
+# Both entries are checked without running initializers or invoking TeX.
+for sample in yumark_statistics/sunlight yumark_article/en; do
+  YUAMI_CACHE=off "$bin" check "$repo_root/examples/$sample/main.yu" >/dev/null
+done
 examples="$(dirname "$bin")/../share/yulang/examples"
 "$repo_root/scripts/release/web-smoke.sh" "$bin" "$examples"
 if [[ "${archive##*/}" == yuami-with-fonts-* ]]; then

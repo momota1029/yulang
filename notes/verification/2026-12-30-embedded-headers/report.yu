@@ -1,0 +1,12 @@
+use std::stats::*
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+say: mean [1.0,3.0]
+amsart(manuscript::get())
+...
+\title: Notes on intervals
+
+# Introduction
+
+One test.

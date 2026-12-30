@@ -887,15 +887,16 @@ impl Driver<'_> {
             self.stored.bind_projections(node, env);
             return Ok(());
         }
-        if pat
-            .green()
-            .children()
-            .find_map(|c| c.into_node())
-            .is_some_and(|x| {
-                x.kind() == K::ParenthesizedPattern.into()
-                    || x.kind() == K::RecordPattern.into()
-                    || x.kind() == K::ListPattern.into()
-            })
+        if self.checked_scalar_bindings.contains_key(pat)
+            || pat
+                .green()
+                .children()
+                .find_map(|c| c.into_node())
+                .is_some_and(|x| {
+                    x.kind() == K::ParenthesizedPattern.into()
+                        || x.kind() == K::RecordPattern.into()
+                        || x.kind() == K::ListPattern.into()
+                })
         {
             binders::distinct(pat)?;
             // Evaluate the complete RHS in the old scope. Only defaults

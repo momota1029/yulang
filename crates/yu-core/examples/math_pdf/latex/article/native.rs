@@ -9,6 +9,7 @@ const MM: f64 = 72.0 / 25.4;
 #[derive(Debug)]
 pub(super) struct Native {
     pub(super) mag: f64,
+    pub(super) zw_unit: &'static str,
     drawing_unit: f64,
     // Only the pTeX classes select an eight-bit text encoding.
     modern: Option<bool>,
@@ -363,6 +364,7 @@ impl Native {
         }
         Some(Self {
             mag,
+            zw_unit: if up { "zw" } else { r"\zw" },
             modern: up.then(|| flag("modern")),
             drawing_unit: length("unit").filter(|n| (1.0..=96.).contains(n))? / mag,
             preamble,

@@ -181,6 +181,16 @@ impl Compiler<'_> {
     }
 
     pub(super) fn destructure(&mut self, p: &Node, x: Src, d: usize) -> Check<()> {
+        if let Some(plan) = self.facts.scalar_bindings.get(p).cloned() {
+            // A checked scalar choice cannot miss. Each arm binds the
+            // identical subject, so there is no branch or second read.
+            let view = self.argument_shape(&plan.ty, 0)?;
+            let checked = self.cast(x, view);
+            for name in plan.names {
+                self.bind(&name, checked);
+            }
+            return Ok(());
+        }
         let mut failures = Miss {
             irrefutable: true,
             ..Miss::default()

@@ -21,20 +21,31 @@ impl Flags {
 }
 
 #[derive(Clone, Debug)]
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(in super::super::super) struct Links {
-    root: Id,
-    callee: std::sync::Weak<Cache>,
+    pub(super) root: Id,
+    #[cfg_attr(not(target_family = "wasm"), serde(with = "super::image::callee"))]
+    pub(super) callee: std::sync::Weak<Cache>,
     // (caller port, variable in the original callee body).
-    names: Box<[(Id, Id)]>,
+    pub(super) names: Box<[(Id, Id)]>,
 }
 
 // Only a specialized call gets a bundle. An uninstantiated scheme
 // contains relative port numbers and no caller-specific state.
 #[derive(Clone)]
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(in super::super::super::super) struct Arguments {
-    callee: std::sync::Weak<Cache>,
-    values: Rc<[(Id, Flags)]>,
+    #[cfg_attr(not(target_family = "wasm"), serde(with = "super::image::callee"))]
+    pub(super) callee: std::sync::Weak<Cache>,
+    pub(super) values: Rc<[(Id, Flags)]>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     pub(super) prior: Option<observations::Sent>,
 }
 

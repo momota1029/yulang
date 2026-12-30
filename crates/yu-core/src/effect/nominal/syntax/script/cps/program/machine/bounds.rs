@@ -7,23 +7,25 @@ use smallvec::smallvec;
 mod rows;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
-    pub(super) fn skip_silent_loop(&mut self) {
+    pub(super) fn skip_silent_loop(&mut self) -> Run<()> {
         if self.used > self.depth || self.calls.last().is_some_and(|r| r.root == SCALAR) {
-            return;
+            return Ok(());
         }
         let Instr::Step(item, seq, Src::Local(position), exit) = self.p.code[self.pc] else {
-            return;
+            return Ok(());
         };
         // Exit propagation can put a Leave in each branch of the
         // body. They all resume at the handler's normal successor,
         // just before the increment and back edge.
         let Instr::Enter(table, _) = self.p.code[self.pc + 1] else {
-            return;
+            return Ok(());
         };
         if self.p.handlers[table].normal.checked_add(2) != Some(exit) {
-            return;
+            return Ok(());
         }
-        let Ok(sequence) = self.read(seq) else { return };
+        let Ok(sequence) = self.read(seq) else {
+            return Ok(());
+        };
         if let Some((source, len)) = Source::from(&sequence) {
             if !TRACE
                 && position.checked_add(1) == Some(item)
@@ -31,7 +33,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     .sent_column(&source, len, item, position, exit)
                     .is_some()
             {
-                return;
+                return Ok(());
             }
             if let Source::Range(start) = source
                 && let Some(span) = Span::new(start, len)
@@ -42,13 +44,13 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         self.report.silent_steps += len;
                     }
                     self.pc = exit;
-                    return;
+                    return Ok(());
                 }
                 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
                 if position.checked_add(1) == Some(item)
                     && self.reduce_calls(item, exit, start, len)
                 {
-                    return;
+                    return Ok(());
                 }
             }
             // Long columns can already have a certified bound from
@@ -61,23 +63,21 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 && self.silent_reals(item, exit, &source, len).is_some()
             {
                 self.pc = exit;
-                return;
+                return Ok(());
             }
             if (GROUP..=lanes::MAX_CELLS).contains(&len) && position.checked_add(1) == Some(item) {
                 let _ = self.checked_loop(&source, len, item, position, exit);
                 if self.pc == exit {
-                    return;
+                    return Ok(());
                 }
             }
         }
-        #[cfg(feature = "ssa")]
         let original = self.pc;
         if let V::Range(ref span) = sequence
             && position.checked_add(1) == Some(item)
         {
             self.local_range(span, position, item, exit);
             // A partially executed loop always resumes on the original tape.
-            #[cfg(feature = "ssa")]
             if !TRACE
                 && !self.debugging
                 && self.pc == original
@@ -87,9 +87,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 )
                 && let Some((Source::Range(start), len)) = Source::from(&sequence)
             {
-                self.ssa_loop(start, len, item, exit);
+                return self.ssa_loop(start, len, item, exit);
             }
         }
+        Ok(())
     }
 
     // Check a silent path once under the hypothesis that the element

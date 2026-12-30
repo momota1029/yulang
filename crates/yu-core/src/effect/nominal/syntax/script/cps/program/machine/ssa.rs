@@ -3,6 +3,10 @@
 //! the original Step, handler chain and all live values intact.
 use super::*;
 use direct::Word;
+use std::sync::{Arc, OnceLock};
+
+mod cache;
+pub(in super::super) use cache::PlanCache;
 
 mod lower;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
@@ -32,91 +36,217 @@ enum Op {
     Else(usize),
     End,
     Phi(Id, Id, Id),
+    // A terminal arm ends before the join. Only previous requests
+    // resumed, and only the visited delimiters have been installed.
+    Stop {
+        value: Id,
+        count: Id,
+        installs: usize,
+    },
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Node {
     kind: Kind,
     op: Op,
 }
-#[derive(Default)]
+#[derive(Default, Clone, PartialEq, Eq)]
 struct Plan {
     nodes: Vec<Node>,
     outputs: Vec<Id>,
 }
 #[derive(Clone, Copy)]
 struct HandlerState {
+    table: usize,
     key: usize,
     value: usize,
     count: usize,
 }
 #[derive(Default)]
-struct Loop {
+struct Bindings {
+    inputs: SmallVec<[i64; 8]>,
+    state: SmallVec<[i64; 16]>,
+}
+
+#[derive(Default)]
+struct Template {
+    pc: usize,
+    stop: Option<Answer>,
     plan: Plan,
-    inputs: Vec<i64>,
-    state: Vec<i64>,
+    prepared: OnceLock<Option<portable::Prepared>>,
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    heat: native::Heat,
+    inputs: Vec<(Src, Kind)>,
+    // All positions are relative to the current frame. Every reference
+    // must resolve to its recorded position, even when two alias.
+    references: Vec<(u32, usize)>,
     cells: Vec<(usize, usize)>,
     handler: Option<HandlerState>,
     installs: usize,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    Unit,
+    Scalar(Kind),
+}
+
+enum Outcome {
+    Done,
+    Stopped {
+        iter: usize,
+        count: i64,
+        value: i64,
+        installs: usize,
+    },
+}
+
 impl<const TRACE: bool> Machine<'_, TRACE> {
-    pub(super) fn ssa_loop(&mut self, start: i64, len: usize, item: u32, exit: usize) {
+    pub(super) fn ssa_loop(&mut self, start: i64, len: usize, item: u32, exit: usize) -> Run<()> {
         if !(64..=lanes::MAX_CELLS).contains(&len)
             || start.checked_add((len - 1) as i64).is_none()
             || self.regs.len() != self.base + item as usize
         {
-            return;
+            return Ok(());
         }
-        let Some(mut body) = lower::build(self, item, exit) else {
-            return;
+        let Some((body, mut args)) = self.ssa_plan(item, exit) else {
+            return Ok(());
         };
-        let Some(installs) = body.installs.checked_mul(len) else {
-            return;
-        };
-        let Some(native) = body.evaluate(start, len) else {
+        let Some((outcome, native_from)) = body.evaluate(start, len, &mut args, self.report) else {
             self.report.ssa_rollbacks += 1;
-            return;
+            return Ok(());
         };
-        // Only infallible, disjoint cell writes follow handler publication.
-        if let Some(h) = body.handler {
-            let Ok(sent) = usize::try_from(body.state[h.count]) else {
-                return;
-            };
-            if self
-                .ssa_commit(h.key, sent, installs, body.state[h.value])
-                .is_none()
-            {
-                return;
+        let steps = match outcome {
+            Outcome::Done => {
+                if self.publish_loop(&body, &args, len, exit).is_none() {
+                    return Ok(());
+                }
+                len
             }
-            self.report.ssa_requests += sent;
-        } else if let Some(next) = self.serial.checked_add(installs) {
-            self.serial = next;
-        } else {
-            return;
+            Outcome::Stopped {
+                iter,
+                count,
+                value,
+                installs,
+            } => {
+                let (Some(h), Some(kind), Ok(resumed)) =
+                    (body.handler, body.stop, usize::try_from(count))
+                else {
+                    return Err(Invalid);
+                };
+                let Some(total) = iter
+                    .checked_mul(body.installs)
+                    .and_then(|n| n.checked_add(installs))
+                else {
+                    return Ok(());
+                };
+                let answer = match kind {
+                    Answer::Unit => V::Unit,
+                    Answer::Scalar(kind) => kind.unpack(value).expand(),
+                };
+                if !self.ssa_stop(h.key, resumed, total, answer)? {
+                    return Ok(());
+                }
+                self.report.ssa_stops += 1;
+                self.report.ssa_requests += resumed + 1;
+                iter + 1
+            }
+        };
+        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+        if native_from.is_none() && len < native::THRESHOLD {
+            // Only count fully completed iterations after publication. A
+            // cut never earns credit for the last, partial iteration.
+            let completed = match outcome {
+                Outcome::Done => len,
+                Outcome::Stopped { iter, .. } => iter,
+            };
+            body.heat.record(completed);
         }
-        for (pos, slot) in body.cells {
+        self.report.ssa_steps += steps;
+        if let Some(prefix) = native_from {
+            self.report.ssa_native_steps += steps - prefix;
+        }
+        Ok(())
+    }
+
+    fn publish_loop(
+        &mut self,
+        body: &Template,
+        args: &Bindings,
+        len: usize,
+        exit: usize,
+    ) -> Option<()> {
+        let installs = body.installs.checked_mul(len)?;
+        if let Some(h) = body.handler {
+            let sent = usize::try_from(args.state[h.count]).ok()?;
+            self.ssa_commit(h.key, sent, installs, args.state[h.value])?;
+            self.report.ssa_requests += sent;
+        } else {
+            self.serial = self.serial.checked_add(installs)?;
+        }
+        // Only infallible, disjoint cell writes follow handler publication.
+        for &(offset, slot) in &body.cells {
             let kind = body.plan.nodes[body.plan.outputs[slot]].kind;
-            self.regs[pos] = kind.unpack(body.state[slot]).expand();
+            self.regs[self.base + offset] = kind.unpack(args.state[slot]).expand();
         }
         self.pc = exit;
-        self.report.ssa_steps += len;
-        if native {
-            self.report.ssa_native_steps += len;
-        }
+        Some(())
     }
 }
 
-impl Loop {
-    fn evaluate(&mut self, start: i64, len: usize) -> Option<bool> {
+impl Template {
+    fn evaluate(
+        &self,
+        start: i64,
+        len: usize,
+        args: &mut Bindings,
+        _report: &mut Report,
+    ) -> Option<(Outcome, Option<usize>)> {
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-        if len >= 32_768
-            && let Some(success) =
-                native::run(&self.plan, start, len, &self.inputs, &mut self.state)
-        {
-            return success.then_some(true);
+        if let Some(code) = native::Executable::lookup(&self.plan, args.inputs.len()) {
+            // The prefix and threshold pay for compilation only. Even a
+            // short run can use an already compiled full loop from item 0.
+            _report.ssa_native_hits += 1;
+            let outcome = code.run(start, len, &args.inputs, &mut args.state)?;
+            return Some((outcome, Some(0)));
+        } else if len >= native::THRESHOLD || self.heat.claim() {
+            // A large upper bound need not mean a long run. At the first
+            // native iteration, compilation should already cost less than
+            // executing the prefix in the ordinary VM (see affine-handlers).
+            // A short loop qualified through previous executions
+            // and can be shorter than this prefix.
+            let prefix = if len >= native::THRESHOLD && self.stop.is_some() {
+                2_048
+            } else {
+                0
+            };
+            if prefix != 0 {
+                let early = portable::run(self, start, prefix, &args.inputs, &mut args.state)?;
+                if matches!(early, Outcome::Stopped { .. }) {
+                    return Some((early, None));
+                }
+            }
+            let next = start + prefix as i64;
+            let remaining = len - prefix;
+            let (mut outcome, from) =
+                match native::Executable::build(&self.plan, args.inputs.len(), _report) {
+                    Some(code) => (
+                        code.run(next, remaining, &args.inputs, &mut args.state)?,
+                        Some(prefix),
+                    ),
+                    None => (
+                        portable::run(self, next, remaining, &args.inputs, &mut args.state)?,
+                        None,
+                    ),
+                };
+            if let Outcome::Stopped { iter, .. } = &mut outcome {
+                *iter += prefix;
+            }
+            return Some((outcome, from));
         }
-        portable::run(&self.plan, start, len, &self.inputs, &mut self.state)?;
-        Some(false)
+        Some((
+            portable::run(self, start, len, &args.inputs, &mut args.state)?,
+            None,
+        ))
     }
 }
 

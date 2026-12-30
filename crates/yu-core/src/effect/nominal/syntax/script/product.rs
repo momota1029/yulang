@@ -1128,6 +1128,15 @@ impl Driver<'_> {
         context: BindingSite,
     ) -> Check<()> {
         if context != BindingSite::MatchProjection
+            && let Some(plan) = self.checked_scalar_bindings.get(pat).cloned()
+        {
+            let checked = self.expect_in(arg, &plan.ty, site, context == BindingSite::Formal)?;
+            for name in plan.names {
+                env.insert(name, checked.clone());
+            }
+            return Ok(());
+        }
+        if context != BindingSite::MatchProjection
             && let Some(plan) = self.tuple_binding(pat)?
         {
             if matches!(arg, Data::Never(_)) {

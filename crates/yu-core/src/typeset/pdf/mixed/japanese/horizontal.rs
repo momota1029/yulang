@@ -569,6 +569,9 @@ fn choose(
             if i > 0
                 && j == n
                 && !(ragged && p.composition.xe)
+                // array.sty's final strut ends the p-column paragraph
+                // with a rule. pTeX no longer sees a lone final ideograph.
+                && !p.composition.cell.is_some_and(|c| c.final_strut)
                 && matches!(left.class, Ja | Half)
                 && (b == a + 1 || b == a + 2 && matches!(metrics[b - 1].class, Dot | Close))
             {
@@ -577,13 +580,17 @@ fn choose(
                 // pTeX inserts that penalty before \mathoff or the
                 // italic correction at the end of \texttt. The break
                 // at the following xkanjiskip still costs zero.
-                let byte = points[i].byte;
+                // An ordinary space following $...$ is discarded at a
+                // cut. Look back from the last visible byte, otherwise
+                // the space hides the same unpenalized mathoff break.
+                let byte = points[i].visible_byte;
                 let previous = p.runs.partition_point(|run| run.start < byte);
                 let free_break =
                     !p.composition.xe && p.composition.lua_skip.is_none() && previous > 0 && {
                         let run = &p.runs[previous - 1];
                         p.composition.enabled && matches!(run.content, Content::Object(_))
-                            || run.typewriter
+                            || byte == points[i].byte
+                                && run.typewriter
                                 && p.text
                                     .as_bytes()
                                     .get(byte.saturating_sub(1))
@@ -759,10 +766,19 @@ pub(in super::super) fn layout(
                     // releases positive excess on the right. A centred
                     // colon thus cannot help fit one more glyph.
                     Close
-                } else if (p.composition.xe || p.composition.lua_skip.is_some()) && text == "§"
+                } else if text == "§"
+                    && (p.composition.xe
+                        || p.composition.lua_skip.is_some()
+                        || p.section_signs
+                            .binary_search(&item.text_range.start)
+                            .is_ok())
                     || article && run.face >= 2 && super::super::latin::is_mark(text)
                 {
                     Latin
+                } else if text == "§" && article {
+                    // A literal Japanese section mark uses the full JFM
+                    // advance and xkanjiskip before an adjacent digit.
+                    Ja
                 } else if article && matches!(text, "！" | "？" | "‼" | "⁇" | "⁈" | "⁉") {
                     Terminal
                 } else if p.composition.separator(run.start) || text == "　" && !body_space {
@@ -816,6 +832,20 @@ pub(in super::super) fn layout(
                         }
                     } else if i == 0 && !tied {
                         after.width = 0.;
+                    } else if p.composition.xe && !tied {
+                        // XeTeX takes the natural space from the OpenType
+                        // face. Its font dimensions 3, 4 and 7 are half,
+                        // one third and one third of that space. Apply
+                        // the same sfcode as for TeX's TFM-based fonts.
+                        let factor = super::super::latin::paragraph_factor(
+                            p,
+                            &p.text[..item.text_range.start],
+                        );
+                        after.stretch = after.width * 0.5 * factor;
+                        after.shrink = after.width / (3. * factor);
+                        if factor >= 2. {
+                            after.width += after.width / 3.;
+                        }
                     } else if let Some([stretch, shrink, _]) = super::super::latin::space(
                         p,
                         run.face,
@@ -1281,9 +1311,9 @@ pub(in super::super) fn layout(
             visible = g.boundary(piece.end)?;
             visible_byte = piece.end;
         }
-        // A printed hyphen in a typewriter label is not discretionary.
-        // Preserve hard breaks, spaces and boundaries between different
-        // scripts. URL-style punctuation breaks are handled separately.
+        // LuaTeX inserts a discretionary after an explicit hyphen even
+        // when the typewriter font has hyphenchar=-1. Other engines keep
+        // the word intact. URL punctuation is handled separately.
         if !piece.hard
             && piece.visible == piece.end
             && visible > 0
@@ -1294,6 +1324,7 @@ pub(in super::super) fn layout(
             && p.runs[owners[visible]].typewriter
             && p.text.as_bytes()[piece.end - 1].is_ascii_graphic()
             && p.text.as_bytes()[piece.end].is_ascii_graphic()
+            && !(p.composition.lua && p.text.as_bytes()[piece.end - 1] == b'-')
         {
             continue;
         }
@@ -1535,7 +1566,8 @@ pub(in super::super) fn layout(
         };
         #[cfg(feature = "layout-trace")]
         if (p.article_ink && super::super::layout_trace::enabled())
-            || ((article_prose || p.composition.xe) && super::super::layout_trace::japanese())
+            || ((article_prose || p.composition.xe || ragged_column)
+                && super::super::layout_trace::japanese())
         {
             let a = points[i].end;
             let b = part.visible;

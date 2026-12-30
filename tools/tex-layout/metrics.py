@@ -18,7 +18,9 @@ def font_metrics(name):
     path = subprocess.check_output(["kpsewhich", name + ".tfm"], text=True).strip()
     data = Path(path).read_bytes()
     length, header, begin, end, *sizes = struct.unpack_from(">12H", data)
-    if 4*length != len(data) or begin > end or end > 255:
+    # The EC distribution pads some Text Companion files to the
+    # next 512-byte block. Only zero padding can follow the TFM words.
+    if 4*length > len(data) or any(data[4*length:]) or begin > end or end > 255:
         raise ValueError(name)
     base = 6 + header
     table = base + end + 1 - begin
@@ -272,6 +274,18 @@ def extended_text():
         table[left[a]][right[b]] = value
     assert all(table[left[a]][right[b]] == pairs.get((a, b), zero) for a in codes for b in codes)
     yield from matrix("KERN", table)
+    # TS1 slot 167 accompanies the OT1 designs. A 14.4pt section
+    # selects tcss1440 even though the OT1 heading scales cmss12.
+    def companion(name):
+        families = {"r": "rm", "bx": "bx", "csc": "rm", "ssbx": "sx",
+                    "ss": "ss", "ti": "ti", "tt": "tt"}
+        family = name[2:].rstrip(digits)
+        size = int(name[2 + len(family):])
+        return "tc" + families[family] + f"{1728 if size == 17 else size * 100:04d}"
+
+    tc = [companion(n) for n in text_faces(False)]
+    yield from matrix("SECTION", [dimensions(tc, 167)])
+    yield f"pub(super) const SECTION_LARGE: [i32; 4] = {read_metrics('tcss1440')[0][167]};"
     yield from matrix("VALUES", list(vectors), "i32")
 
 

@@ -723,6 +723,7 @@ fn inline_fragment(
         "line-break" if data.is_empty() => "\\newline\n".into(),
         "line-break" => super::scene::line_gap::latex(data).ok_or("invalid line gap")?,
         "text" if s.family == "beamer-title" => r"\insertframetitle".into(),
+        "text" if s.family == "section-sign" && data == "§" => r"\S{}".into(),
         "text" if matches!(s.family, "tex-external-ref" | "tex-external-pageref") => {
             index.external_value(s)?
         }
@@ -1097,6 +1098,17 @@ fn japanese_letter(c: char) -> bool {
 }
 
 fn push_inline(out: &mut String, s: &Span, next: &[Span], part: &str, index: &Index) {
+    // A digit closes the control word. Keep the delimiter in all
+    // other contexts so a following word or space survives the export.
+    let part = if part == r"\S{}"
+        && next
+            .first()
+            .is_some_and(|n| n.kind == "text" && n.text.starts_with(|c: char| c.is_ascii_digit()))
+    {
+        r"\S"
+    } else {
+        part
+    };
     // amsthm defers its heading to the first text run. A forced break
     // before that run needs a line, including directly after a label.
     if s.kind == "line-break" && (out.is_empty() || out.ends_with('\n')) {
@@ -1546,6 +1558,11 @@ impl Paper {
                     } else if boxed {
                         body.push_str("%\n}\\par\n");
                     } else if groups.is_empty() {
+                        if minipages.active()
+                            && let Some(page) = page.as_ref()
+                        {
+                            page.picture_caption(&mut spans, index, body)?;
+                        }
                         body.push_str("\n\\end{center}\n");
                     } else {
                         groups::end_object(body, &spans);
@@ -1863,9 +1880,9 @@ impl Paper {
                     .unwrap();
                 }
                 "paragraph" if data == "front" => {
-                    // Let jsclasses set the standard title, date and author
+                    // Let the class set the standard title, date and author
                     // sizes. Preserve explicit point sizes and custom roles.
-                    let native = page.as_ref().is_some_and(ArticlePage::is_native);
+                    let native = page.as_ref().is_some_and(ArticlePage::class_title);
                     let subtitle = native
                         .then(|| article::subtitle_command(part.name))
                         .flatten();
@@ -2661,10 +2678,15 @@ impl Paper {
 {geometry}{fonts}
 \usepackage{{amsmath,amsthm,amssymb,mathtools,bm}}
 \usepackage{{graphicx,tikz,booktabs}}
-{page_fonts}\usepackage[hidelinks]{{hyperref}}
+{optics}{page_fonts}\usepackage[hidelinks]{{hyperref}}
 {counters}\emergencystretch={emergency}
 ",
                 stock = self.page.as_ref().map_or("a4paper,", |p| p.stock),
+                optics = self
+                    .page
+                    .as_ref()
+                    .filter(|p| p.article_font.is_some())
+                    .map_or("", |p| structured::microtype_package(p.microtype)),
                 page_fonts = self
                     .page
                     .as_ref()

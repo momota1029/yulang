@@ -1317,7 +1317,6 @@ mod fields;
 
 #[path = "cps_runtime/literal_rows.rs"]
 mod literal_rows;
-#[cfg(feature = "ssa")]
 #[path = "cps_runtime/ssa.rs"]
 mod ssa;
 #[test]

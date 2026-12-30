@@ -84,6 +84,7 @@ pub(in super::super) struct Facts {
     pub(super) reference_args: rustc_hash::FxHashSet<Node>,
     pub(super) formulas: FxHashMap<Node, std::rc::Rc<[math::Part]>>,
     pub(super) rules: FxHashMap<Node, Option<Arc<Rule>>>,
+    pub(super) scalar_bindings: FxHashMap<Node, super::super::formals::ScalarBinding>,
     pub(super) representations: FxHashMap<Node, Option<Shape>>,
     pub(super) erased: FxHashMap<Node, u64>,
     pub(super) calls: FxHashMap<Node, Insertion>,
@@ -562,6 +563,11 @@ impl Capture {
         self.facts.reference_args.insert(arg.clone());
     }
 
+    // The source row checker can also write these two tables.
+    pub(in super::super) fn empty_header_evidence(&self) -> bool {
+        self.facts.selections.is_empty() && self.facts.numeric.is_empty()
+    }
+
     pub(in super::super) fn select(&mut self, site: &Node, selection: Selection) {
         // A dictionary is usable only if every visit identifies the same
         // enclosing definition and each call selects a unique method.
@@ -718,6 +724,7 @@ impl Capture {
             }
         }
         facts.statements = std::mem::take(&mut d.statements);
+        facts.scalar_bindings = std::mem::take(&mut d.checked_scalar_bindings);
         facts.types = std::mem::take(&mut d.types);
         facts.float_cells = std::mem::take(&mut d.decisions.float_cells);
         for name in d.shapes.keys() {

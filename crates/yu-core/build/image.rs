@@ -4,7 +4,7 @@
 use sha2::{Digest, Sha256};
 use std::{env, fs, path::Path, process::Command};
 
-pub(super) fn identify() {
+pub(super) fn identify(out: &Path) {
     let mut hash = Sha256::new();
     for path in [
         "build.rs",
@@ -41,7 +41,31 @@ pub(super) fn identify() {
         field(&mut hash, key.as_encoded_bytes());
         field(&mut hash, value.as_encoded_bytes());
     }
-    println!("cargo:rustc-env=YULANG_IMAGE_BUILD={:x}", hash.finalize());
+    let build = format!("{:x}", hash.finalize());
+    println!("cargo:rustc-env=YULANG_IMAGE_BUILD={build}");
+    // Optional second stage of the native release build. No compiler
+    // subprocess in build.rs, and no generated blob in the checkout.
+    println!("cargo:rerun-if-env-changed=YUAMI_STANDARD_HEADERS");
+    let payload = match env::var_os("YUAMI_STANDARD_HEADERS") {
+        None => Vec::new(),
+        Some(source) => {
+            let path = Path::new(&source);
+            println!("cargo:rerun-if-changed={}", path.display());
+            let image = fs::read(path).expect("read checked standard headers");
+            let data = image
+                .strip_prefix(build.as_bytes())
+                .expect("standard headers from another build");
+            let (digest, payload) = data
+                .split_at_checked(32)
+                .expect("truncated standard headers");
+            assert!(
+                !payload.is_empty() && digest == &Sha256::digest(payload)[..],
+                "invalid standard headers"
+            );
+            payload.to_vec()
+        }
+    };
+    fs::write(out.join("standard.headers"), payload).expect("embed checked standard headers");
 }
 
 fn field(hash: &mut Sha256, bytes: &[u8]) {

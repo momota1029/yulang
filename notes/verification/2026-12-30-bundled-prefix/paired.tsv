@@ -1,0 +1,17 @@
+entry	pair	disabled	microseconds	reused	recursive
+queue	0	true	4349232	0	0
+queue	0	false	3676389	0	0
+queue	1	false	1615179	378	13
+queue	1	true	3308332	0	0
+queue	2	true	3261608	0	0
+queue	2	false	1445568	378	13
+queue	3	false	1405865	378	13
+queue	3	true	3329518	0	0
+ams	0	true	8797126	0	0
+ams	0	false	8541625	0	0
+ams	1	false	7028542	324	4
+ams	1	true	8517444	0	0
+ams	2	true	8355044	0	0
+ams	2	false	6409601	324	4
+ams	3	false	6680840	324	4
+ams	3	true	11145509	0	0

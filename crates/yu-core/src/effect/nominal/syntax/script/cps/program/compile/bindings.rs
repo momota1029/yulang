@@ -71,6 +71,11 @@ impl Param {
             return Ok(Self::name("_"));
         }
         let pat = parameter_pattern(node.clone()).ok_or_else(|| unsupported(&node))?;
+        if c.facts.scalar_bindings.contains_key(&pat) {
+            let mut p = Self::name("_");
+            p.pattern = Some(pat);
+            return Ok(p);
+        }
         let mut ns = pat.children();
         let head = ns.next().ok_or_else(|| unsupported(&pat))?;
         let mut param = match head.kind() {
@@ -166,6 +171,20 @@ impl Definition {
     pub(super) fn header(c: &mut Compiler<'_>, item: &Node, method: bool) -> Check<Self> {
         let [header, rhs] = children(item, [K::BindingHeader, K::BindingBody])?;
         let pat = one(&header, K::Pattern)?;
+        if !method && c.facts.scalar_bindings.contains_key(&pat) {
+            let body = rhs
+                .first_child()
+                .filter(|n| n.next_sibling().is_none())
+                .ok_or_else(|| unsupported(&rhs))?;
+            return Ok(Self {
+                name: "_".into(),
+                params: Vec::new(),
+                body,
+                ty: None,
+                pattern: Some(pat),
+                aliases: Vec::new(),
+            });
+        }
         let mut parts = pat.children();
         let id = parts.next().ok_or_else(|| unsupported(&pat))?;
         let (name, pattern) = match id.kind() {

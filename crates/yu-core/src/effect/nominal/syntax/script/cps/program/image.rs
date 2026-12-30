@@ -81,6 +81,37 @@ mod tests {
     }
 
     #[test]
+    fn loop_plans_are_local_to_each_loaded_program() {
+        let src = r"act out:
+    our give: int -> ()
+my numbers n =
+    for i in 0..<n: out::give i
+my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> if v < 5: total(k (), s+v) else: s
+    _ -> s
+say: total(numbers 64, 7)";
+        let p = Prelude::standard()
+            .unwrap()
+            .compile_cps_program_at(src.into(), None)
+            .unwrap();
+        let mut bytes = Vec::new();
+        p.encode(&mut bytes).unwrap();
+        let check = |program: &Program, builds, hits| {
+            let (answer, r) = program.evaluate_ssa(65536).unwrap();
+            assert_eq!(answer, b"17\n");
+            assert_eq!((r.ssa_plan_builds, r.ssa_plan_hits), (builds, hits));
+        };
+        check(&p, 1, 0);
+        let mut warm = Vec::new();
+        p.encode(&mut warm).unwrap();
+        assert_eq!(bytes, warm);
+        let restored = Program::decode(&warm).unwrap();
+        check(&restored, 1, 0);
+        check(&p, 0, 1);
+        check(&restored, 0, 1);
+    }
+
+    #[test]
     fn both_encodings_of_a_converted_list_argument_preserve_the_caller() {
         use super::super::{Instr, Src};
 

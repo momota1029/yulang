@@ -570,8 +570,9 @@ pub(super) struct ArticlePage {
     pub(super) english: bool,
     pub(super) emergency: Option<f64>,
     pub(super) article_font: Option<bool>,
+    pub(super) microtype: yu_core::typeset::pdf::mixed::book::Microtype,
     xe: Option<u8>,
-    parskip: f32,
+    parskip: Option<f32>,
     spread: f32,
     cv: f32,
     columns: bool,
@@ -617,6 +618,10 @@ impl ArticlePage {
         self.native.is_some()
     }
 
+    pub(super) fn class_title(&self) -> bool {
+        self.is_native() || self.xe.is_some()
+    }
+
     // In two-column jsarticle the abstract in the full-width title box
     // is collected before maketitle. A one-column article may instead
     // have a separate abstract page preceding the title.
@@ -653,7 +658,11 @@ impl ArticlePage {
             return Ok(());
         }
         let skip = if gap == 0 {
-            self.parskip
+            let Some(skip) = self.parskip else {
+                writeln!(out, r"\setlength{{\parskip}}{{0pt plus 1pt}}").unwrap();
+                return Ok(());
+            };
+            skip
         } else {
             self.unscaled((gap - 1) as f32 / 1000.)
         };
@@ -909,11 +918,18 @@ impl ArticlePage {
                 Some("lmodern") => Some(true),
                 _ => None,
             },
+            microtype: yu_core::typeset::pdf::mixed::book::Microtype::parse(
+                fields.get("microtype").copied(),
+            )
+            .ok()?,
             xe: fields
                 .get("xe")
                 .and_then(|s| s.parse().ok())
                 .filter(|n| (10..=12).contains(n)),
-            parskip: (length("parskip").filter(|&v| v < height).unwrap_or(0.) / mag) as f32,
+            parskip: length("parskip")
+                .filter(|&v| v < height)
+                .map(|v| (v / mag) as f32)
+                .or_else(|| (!article).then_some(0.)),
             spread: spread as f32,
             cv: (length("cv")
                 .filter(|v| (0.6..=3.).contains(&(v / em)))
@@ -1191,6 +1207,29 @@ mod tests {
         }
         let edited = export(&input.replace("texchap-main", r"texchap-\input{x}")).unwrap();
         assert!(!edited.contains(r"\input"));
+    }
+
+    #[test]
+    fn description_labels_use_the_class_specific_japanese_width() {
+        let head = BOOK.replace(
+            "zw=9.25",
+            "zw=9.247 cv=16 size=10 engine=js mag=fixed stock=a4 sheetscale=1 parskip=5",
+        );
+        let body = concat!(
+            "statement-end 1 list\ndescription 1 0 0 false\n|\n",
+            "list-start 1 sequence\ndescription\n|0 -\nterm-start 1 \n\n|\n",
+            "text 1 \n\n|Title\nterm-end 1 \n\n|\ntext 1 \n\n|Details.\n",
+            "statement-end 1 list\nend\n|\n",
+        );
+        for class in ["article", "report", "book"] {
+            let input = head.replace("class=book", &format!("class={class}")) + body;
+            for (engine, unit) in [("js", "zw"), ("lua", r"\zw")] {
+                let tex = export(&input.replace("engine=js", &format!("engine={engine}"))).unwrap();
+                let expected = format!(r"\setlist[description,1]{{labelsep=1{unit}}}");
+                assert_eq!(tex.matches(&expected).count(), 1, "{tex}");
+                assert!(tex.contains(r"\begin{description}"), "{tex}");
+            }
+        }
     }
 
     #[test]

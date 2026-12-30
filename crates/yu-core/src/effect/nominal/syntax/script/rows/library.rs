@@ -24,6 +24,33 @@ impl ArrowRows {
 }
 
 impl Scheme {
+    pub(super) fn checked_scalar(
+        inputs: &[Base],
+        output: Base,
+        dispatch: Box<graph::representations::Bindings>,
+    ) -> Arc<Self> {
+        let mut ty = Ty::Output(Vec::new(), Bound::scalar(output));
+        for (id, &operand) in inputs.iter().enumerate().rev() {
+            ty = Ty::Arrow(
+                Arc::new(Ty::Input(id, Some(Bound::scalar(operand)))),
+                Arc::new(ArrowRows::pure_application()),
+                Arc::new(ty),
+            );
+        }
+        Arc::new(Self::scalar_function(ty, Some(dispatch), Box::default()))
+    }
+
+    #[cfg(test)]
+    pub(in super::super) fn compare_scalar(name: &str, built: Arc<Scheme>, checked: Arc<Scheme>) {
+        let mut built = Arc::try_unwrap(built).unwrap();
+        let mut checked = Arc::try_unwrap(checked).unwrap();
+        let dispatch = built.dispatch.take().unwrap();
+        dispatch.check_scalar(&checked.dispatch.take().unwrap());
+        // The remaining fields include the complete arrows, diagnostic
+        // evidence and obligations. None contain unordered maps here.
+        assert_eq!(format!("{built:?}"), format!("{checked:?}"), "{name}");
+    }
+
     pub(super) fn scalar_function(
         ty: Ty,
         dispatch: Option<Box<graph::representations::Bindings>>,

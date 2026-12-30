@@ -587,26 +587,29 @@ my scripts(f: metrics, size, small, level, tight, italic, tall, a: box, sub: box
     my display = level == 0
     my both = sub.id > (-1) and sup.id > (-1)
     my ams = f.tex and is_ams f.alphabet
-    my pt = if ams: level_points f (maximum 0 (level-1)) else: 0
-    my shifts = if ams: cm_script pt else: []
-    my drops = if ams and tall: cm_script (level_points f (maximum 1 level)) else: []
+    // The Japanese classes also use cmsy at each optical size. In
+    // particular, cmsy9's sub1 is 1pt, not 90% of cmsy10's 1.5pt.
+    my cm = ams or (f.tex and f.alphabet == "")
+    my pt = if cm: level_points f (maximum 0 (level-1)) else: 0
+    my shifts = if cm: cm_script pt else: []
+    my drops = if cm and tall: cm_script (level_points f (maximum 1 level)) else: []
     my shift = metric f size: if tight: 25 else: 8
     // TeX's make_scripts uses the symbol font's sup1, sup2, sup3,
     // sub1 and sub2. A single character has no nucleus box to drop.
     my rise = if f.tex:
-        my minimum = scaled size: if ams: shifts[if tight: 2 else if display: 0 else: 1]
+        my minimum = scaled size: if cm: shifts[if tight: 2 else if display: 0 else: 1]
             else if size < 600: if tight: 294 else: 404
             else if size < 900: if tight: 286 else: 431
             else if tight: 289 else if display: 413 else: 363
-        my initial = if tall: a.up - scaled(small, if ams: drops[5] else if small < 600: 494 else: 353) else: 0
+        my initial = if tall: a.up - scaled(small, if cm: drops[5] else if small < 600: 494 else: 353) else: 0
         maximum minimum: maximum initial: sup.down + scaled size 108
     else: maximum shift: maximum(metric f size 9 + sup.down, a.up - metric f size 10)
     my drop = if f.tex:
-        my minimum = scaled size: if ams: shifts[if both: 4 else: 3]
+        my minimum = scaled size: if cm: shifts[if both: 4 else: 3]
             else if size < 600: if both: 400 else: 200
             else if size < 900: if both: 286 else: 143
             else if both: 247 else: 150
-        my initial = if tall: a.down + scaled(small, if ams: drops[6] else if small < 600: 100 else: 71) else: 0
+        my initial = if tall: a.down + scaled(small, if cm: drops[6] else if small < 600: 100 else: 71) else: 0
         maximum initial: maximum minimum: if both: 0 else: sub.up - scaled size 344
     else: maximum(metric f size 15, maximum(sub.up - metric f size 16, a.down + metric f size 17))
     my extra = if both:
@@ -617,7 +620,10 @@ my scripts(f: metrics, size, small, level, tight, italic, tall, a: box, sub: box
         my bottom = if ams: scaled size 344 else: metric f size 27
         maximum 0: bottom + sup.down - rise
     else: 0
-    my add = if ams or lift < extra: lift else: extra
+    // TeX's make_scripts raises both scripts together. Limiting that
+    // rise to the missing clearance displaces the entire pair in a
+    // cramped denominator. Keep the limit for OpenType composition.
+    my add = if f.tex or lift < extra: lift else: extra
     my u = rise + add
     my d = drop + extra - add
     my base = edge_of f size a 0
@@ -1498,7 +1504,10 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
         my step = if compact:
             my script = em_at f 2
             my top = stack_info f + 3
-            my (pitch,gap) = if is_ams f.alphabet:
+            // jsclasses also loads Computer Modern for the standard
+            // math alphabet. In particular cmex7 has a heavier rule
+            // than cmex10. OpenType stacks use their own metrics.
+            my (pitch,gap) = if is_ams f.alphabet or (f.tex and f.alphabet == "" and f.design > 0):
                 my (p,g) = cm_subarray: level_points f 1
                 my space = if f.alphabet == "ams-lmodern": 3 * extension_rule(f,script) else: scaled script g
                 (scaled script p,space)
@@ -4645,7 +4654,10 @@ my write_part(english: bool, body_em: int, part: span, scales: (int,int,str,int)
     if paper_inputs and part.target.family == "paper-setting":
         print_job::line: "paper-setting " + field(part.target.name)
     case part.kind:
-        "text" -> write_text part.content
+        "text" ->
+            if not web and part.target.family == "section-sign" and part.content == "§":
+                print_job::line "section-sign"
+            else: write_text part.content
         "citation" ->
             // A trailing separator cannot occur in bib or bib_at. The
             // remaining runs carry the note and closing bracket.
@@ -5124,6 +5136,10 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
     my $jot = 0 - 1
     my $body_design = em
     my $table_em = 0
+    my $column_sizes: list (int,int) = []
+    my $next_cell = 1
+    my $span_width = 0
+    my $cell_em = 0
     my $work = false
     my $manual_work = false
     my $point_end = 0
@@ -5266,8 +5282,33 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                     ["body", pt, _] -> &body_design = number pt
                     ["tabular", pt, .._] -> &table_em = number pt
                     ["table", "measured", _, _, pt, .._] -> &table_em = number pt
-                    ["endtable"] -> &table_em = 0
+                    ["column-style", col, size, _] ->
+                        if number size > 0: &column_sizes = $column_sizes + [(number col,number size)]
+                    ["row", .._] ->
+                        &next_cell = 1
+                        &span_width = 1
+                    ["cell", "span", count, _] -> &span_width = 0 - number count
+                    ["cell", .._] -> &span_width = 1
+                    ["endtable"] ->
+                        &table_em = 0
+                        &cell_em = 0
+                        &column_sizes = []
+                        &span_width = 0
                     _ -> ()
+        // A compact row opens its first cell implicitly. In a block row
+        // the cell marker precedes the first paragraph. Count either
+        // form only once, even for a multi-paragraph cell. A negative
+        // width denotes a spanning cell with its own column template.
+        if $table_em > 0 and builtin::length $column_sizes > 0:
+            if kind == "column-separator": &span_width = 1
+            if block and not ($span_width == 0):
+                &cell_em = 0
+                if $span_width > 0:
+                    for (col,size) in $column_sizes:
+                        if col == $next_cell: &cell_em = size
+                    &next_cell = $next_cell + $span_width
+                else: &next_cell = $next_cell - $span_width
+                &span_width = 0
         if kind == "statement-end" and target_family == "list":
             if english:
                 my group = target_name
@@ -5418,7 +5459,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             // advances are known before line breaking. Preserve local
             // size overrides and restore the body design after a table.
             my formula = kind == "inline" or kind == "display"
-            my design = if $in_runin: em else if $table_em > 0: $table_em else: $body_design
+            my design = if $in_runin: em else if $cell_em > 0: $cell_em else if $table_em > 0: $table_em else: $body_design
             my close = $manual_work and target_family == "manual-close"
             my effective =
                 // The AMS bibliography uses footnotesize for all runs,

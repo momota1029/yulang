@@ -1,0 +1,9 @@
+probe	0.82	0
+timed	22.24	0
+control	1.66	0
+hot	6.93	0
+retest	1.86	0
+compact-timed	32.59	0
+compact-control	2.56	0
+compact-hot	8.86	0
+jit-check	1.56	0

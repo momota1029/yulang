@@ -247,7 +247,15 @@ cargo build --release --locked -p yu-core -p yumark-app --features yu-core/synta
 ./target/release/yuami run examples/window/replay.yu
 ```
 
-The click example prints `[left, right]`. With the [typesetting fonts](#typeset-a-yumark-manuscript) installed, you can also build the paper above.
+The click example prints `[left, right]`.
+
+For a native build with the same prechecked statistics and typesetting modules as the release, run the following command in Bash. It runs the compiler once to generate type information and embeds it in the executable. The CLI can reuse it on the first run when the imports and compilation settings match.
+
+```sh
+bash scripts/release/build-checked.sh -p yumark-app --bin yumark-app --example math_pdf
+```
+
+With the [typesetting fonts](#typeset-a-yumark-manuscript) installed, you can also build the paper above.
 
 ```sh
 src=examples/yumark_statistics/sunlight/main_en.yu

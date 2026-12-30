@@ -2,14 +2,21 @@
 //! consists of two arguments computed from the SAME old state: the value
 //! delivered to k, and the state visible to its next request.
 use super::*;
-use linear::{Eval, Input, Response, Transfer};
+use linear::{Choice, Eval, Input, Path, Response, Transfer};
 
 struct Resume {
     reply: Term,
     next: Id,
 }
 
+enum ArmEnd {
+    Resume(Resume),
+    Stop,
+}
+
 struct Arm {
+    count: Id,
+    installs: usize,
     old: Id,
     payload: Id,
     temps: Vec<Id>,
@@ -31,9 +38,10 @@ impl<const T: bool> Builder<'_, '_, T> {
             }
             h
         } else {
-            let (arm, seed) = self.m.ssa_handler(key)?;
+            let (arm, table, seed) = self.m.ssa_handler(key)?;
             self.response = Some(arm);
             let h = HandlerState {
+                table,
                 key,
                 value: self.root(Word::Int(seed))?,
                 count: self.root(Word::Int(0))?,
@@ -42,6 +50,8 @@ impl<const T: bool> Builder<'_, '_, T> {
             h
         };
         let mut arm = Arm {
+            count: k.current(self, handler.count),
+            installs: k.installs,
             old: k.current(self, handler.value),
             payload: v,
             temps: Vec::new(),
@@ -49,29 +59,11 @@ impl<const T: bool> Builder<'_, '_, T> {
         let response = self.response.take()?;
         let jump = match &response {
             Response::Direct(t) => arm.tail(self, t)?,
-            Response::Branch(choice) => {
-                arm.apply(self, &choice.prefix)?;
-                let cond = arm.read(self, choice.test)?.id()?;
-                let split = self.split(cond)?;
-                let yes = arm.tail(self, &choice.yes)?;
-                let alt = self.otherwise(split)?;
-                arm.temps.truncate(choice.prefix.len());
-                let no = arm.tail(self, &choice.no)?;
-                self.join(alt)?;
-                let reply = match (yes.reply, no.reply) {
-                    (Term::Unit, Term::Unit) => Term::Unit,
-                    (Term::Value(x), Term::Value(y)) => Term::Value(self.parameter(cond, x, y)?),
-                    _ => return None,
-                };
-                Resume {
-                    reply,
-                    next: self.parameter(cond, yes.next, no.next)?,
-                }
-            }
+            Response::Branch(choice) => arm.choice(self, choice)?,
         };
         self.response = Some(response);
         let one = self.literal(Word::Int(1))?;
-        let count = self.binary(Arithmetic::Add, k.current(self, handler.count), one)?;
+        let count = self.binary(Arithmetic::Add, arm.count, one)?;
         k.bind(self, handler.count, count)?;
         k.bind(self, handler.value, jump.next)?;
         Some(jump.reply)
@@ -79,6 +71,66 @@ impl<const T: bool> Builder<'_, '_, T> {
 }
 
 impl Arm {
+    fn choice<const T: bool>(
+        &mut self,
+        b: &mut Builder<'_, '_, T>,
+        choice: &Choice,
+    ) -> Option<Resume> {
+        self.apply(b, &choice.prefix)?;
+        let cond = self.read(b, choice.test)?.id()?;
+        let split = b.split(cond)?;
+        let yes = self.path(b, &choice.yes)?;
+        let alt = b.otherwise(split)?;
+        self.temps.truncate(choice.prefix.len());
+        let no = self.path(b, &choice.no)?;
+        b.join(alt)?;
+        // Only live edges supply arguments. A stopping edge does not
+        // synthesize a reply or evaluate any part of the continuation.
+        let (yes, no) = match (yes, no) {
+            (ArmEnd::Resume(x), ArmEnd::Resume(y)) => (x, y),
+            (ArmEnd::Stop, ArmEnd::Resume(r)) | (ArmEnd::Resume(r), ArmEnd::Stop) => {
+                return Some(r);
+            }
+            (ArmEnd::Stop, ArmEnd::Stop) => return None,
+        };
+        let reply = match (yes.reply, no.reply) {
+            (Term::Unit, Term::Unit) => Term::Unit,
+            (Term::Value(x), Term::Value(y)) => Term::Value(b.parameter(cond, x, y)?),
+            _ => return None,
+        };
+        Some(Resume {
+            reply,
+            next: b.parameter(cond, yes.next, no.next)?,
+        })
+    }
+
+    fn path<const T: bool>(&mut self, b: &mut Builder<'_, '_, T>, path: &Path) -> Option<ArmEnd> {
+        match path {
+            Path::Resume(t) => Some(ArmEnd::Resume(self.tail(b, t)?)),
+            Path::Branch(choice) => Some(ArmEnd::Resume(self.choice(b, choice)?)),
+            Path::Stop { operations, result } => {
+                self.apply(b, operations)?;
+                let (kind, value) = match self.read(b, *result)? {
+                    Term::Unit => (Answer::Unit, b.literal(Word::Int(0))?),
+                    Term::Value(id) => (Answer::Scalar(b.kind(id)), id),
+                    _ => return None,
+                };
+                if *b.body.stop.get_or_insert(kind) != kind {
+                    return None;
+                }
+                b.emit(
+                    b.kind(value),
+                    Op::Stop {
+                        value,
+                        count: self.count,
+                        installs: self.installs,
+                    },
+                )?;
+                Some(ArmEnd::Stop)
+            }
+        }
+    }
+
     fn read<const T: bool>(&self, b: &mut Builder<'_, '_, T>, x: Input) -> Option<Term> {
         Some(match x {
             Input::Owner(Src::Unit) => Term::Unit,

@@ -1,0 +1,15 @@
+my run j =
+    my n = 64
+    my $s = j
+    for i in 0..<n:
+        for (x,y) in [(i+2,i*3),(i*2,n-i),(n,i+1)]:
+            if x < y: &s += x+y
+            else: &s += x-y
+    $s
+my many n =
+    my $a = 0
+    for j in 0..<n:
+        my v = run j
+        &a += v
+    $a
+say: many 1024

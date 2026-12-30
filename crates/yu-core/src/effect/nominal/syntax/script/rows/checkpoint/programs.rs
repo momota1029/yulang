@@ -76,64 +76,42 @@ impl Published {
 
 impl Decisions {
     fn without_entry(&self, root: &Node) -> Option<Self> {
-        let outside = |site: &Node| site.ancestors().last().as_ref() != Some(root);
-        // Removing individual reference keys would renumber later ones.
-        if !self.reference_keys.borrow().keys().all(outside) {
+        self.project(|site| site.ancestors().last().as_ref() != Some(root))
+    }
+
+    pub(super) fn project(&self, keep: impl Fn(&Node) -> bool) -> Option<Self> {
+        // Dropping individual reference keys would renumber later ones.
+        if !self.reference_keys.borrow().keys().all(&keep) {
             return None;
         }
-        let mut plans = self.clone();
-        // Keep this exhaustive. New kinds of decisions need a projection.
-        let Self {
-            construction_casts,
-            result_members,
-            local_groups,
-            call_plans,
-            field_checks,
-            reference_checks,
-            enum_lists,
-            top_lists,
-            top_cells,
-            binding_arrows,
-            float_cells,
-            column_plans,
-            buffered_plans,
-            method_plans,
-            representations,
-            fixed_roles,
-            representation_calls,
-            display_plans,
-            keyed_plans,
-            operand_plans,
-            callback_inputs,
-            receiver_plans,
-            reference_keys: _,
-            numbers,
-            lambdas,
-        } = &mut plans;
-        construction_casts.retain(|site, _| outside(site));
-        result_members.retain(|site, _| outside(site));
-        local_groups.retain(|site, _| outside(site));
-        call_plans.retain(|site, _| outside(site));
-        field_checks.retain(outside);
-        reference_checks.retain(outside);
-        enum_lists.retain(|site, _| outside(site));
-        top_lists.retain(|site, _| outside(site));
-        top_cells.retain(|site, _| outside(site));
-        binding_arrows.retain(outside);
-        float_cells.retain(|site, _| outside(site));
-        column_plans.retain(|site, _| outside(site));
-        buffered_plans.retain(|site, _| outside(site));
-        method_plans.retain(|site, _| outside(site));
-        representations.retain(|site, _| outside(site));
-        fixed_roles.retain(|site, _| outside(site));
-        representation_calls.retain(|site, _| outside(site));
-        display_plans.retain(outside);
-        keyed_plans.retain(outside);
-        operand_plans.retain(outside);
-        callback_inputs.retain(|site, _| outside(site));
-        receiver_plans.retain(|site, _| outside(site));
-        numbers.retain(|site, _| outside(site));
-        lambdas.retain(|site, _| outside(site));
+        let mut plans = Self::default();
+        plans.copy_sites(self, keep);
         Some(plans)
+    }
+
+    // Copy only the requested sites: the retained capacity must not grow
+    // with the size of an unrelated entry. On installation leave the new
+    // driver's literal and prelude decisions in place.
+    pub(super) fn copy_sites(&mut self, from: &Self, keep: impl Fn(&Node) -> bool) {
+        macro_rules! transfer {
+            (maps: $($map:ident),*; sets: $($set:ident),*) => {
+                // Exhaustive so adding a decision requires a projection.
+                let Self { $($map,)* $($set,)* reference_keys } = self;
+                $($map.extend(from.$map.iter()
+                    .filter(|(site, _)| keep(site))
+                    .map(|(site, value)| (site.clone(), value.clone())));)*
+                $($set.extend(from.$set.iter().filter(|site| keep(site)).cloned());)*
+                debug_assert!(reference_keys.borrow().is_empty());
+                reference_keys.clone_from(&from.reference_keys);
+            };
+        }
+        transfer! {
+            maps: construction_casts, result_members, local_groups, call_plans, enum_lists,
+                top_lists, top_cells, float_cells, column_plans, buffered_plans, method_plans,
+                representations, fixed_roles, representation_calls, callback_inputs,
+                receiver_plans, numbers, lambdas;
+            sets: field_checks, reference_checks, binding_arrows, display_plans,
+                keyed_plans, operand_plans
+        }
     }
 }

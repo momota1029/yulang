@@ -15,7 +15,7 @@ mod functions;
 #[cfg(feature = "pdf")]
 pub(super) mod print;
 mod store;
-pub(super) use functions::Functions;
+pub(super) use functions::{FunctionWriter, Functions};
 use store::Slot;
 
 pub(super) struct Request<'a> {

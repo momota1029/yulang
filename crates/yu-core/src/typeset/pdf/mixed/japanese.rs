@@ -55,6 +55,7 @@ pub(super) fn display_margin(book: &Book) -> f32 {
 pub(super) struct PanelMetrics {
     width: f32,
     table_margin: f32,
+    tex_point: f32,
     height: f32,
     leading: f32,
     em: f32,
@@ -70,6 +71,7 @@ impl PanelMetrics {
             return Some(Self {
                 width: js.width,
                 table_margin,
+                tex_point: js.tex_point(),
                 height: js.height,
                 leading: js.leading,
                 em: js.em,
@@ -83,6 +85,7 @@ impl PanelMetrics {
             .then(|| Self {
                 width: book.width() as f32,
                 table_margin,
+                tex_point: PT,
                 height: book.height() as f32,
                 leading: book.settings.leading,
                 em: book.settings.size,
@@ -338,6 +341,7 @@ pub struct BlockStyle {
     pub(super) mono: Option<super::Typewriter>,
     pub(super) italic_ends: Vec<usize>,
     pub(super) xe: bool,
+    lua: bool,
     emergency_stretch: f32,
     // LuaTeX-ja's JFM allows the space after 。 to contract. Its
     // kanjiskip still uses the class size after an inline font change.
@@ -357,6 +361,7 @@ pub struct BlockStyle {
     body_change: Option<(u8, u32)>,
     end_size: Option<u8>,
     parskip: f32,
+    class_parskip: bool,
     size: u8,
     tabs: Option<[u16; 3]>,
     entry: Option<formula_index::Part>,
@@ -494,6 +499,10 @@ impl Paragraph {
 }
 
 impl BlockStyle {
+    pub(super) fn large_section(&self) -> bool {
+        self.role == Role::Section
+    }
+
     pub(super) fn plain_caption(&self) -> bool {
         self.role == Role::PlainCaption
     }
@@ -740,6 +749,7 @@ impl Layout {
                     | "node"
                     | "endgraph"
                     | "table"
+                    | "column-style"
                     | "row"
                     | "cell"
                     | "endtable"
@@ -1017,10 +1027,19 @@ impl Layout {
                 let class_pt = self
                     .style
                     .as_ref()
-                    .filter(|s| s.xe == 0 && !s.english && !s.custom)
+                    // Custom heading macros do not reset jsclasses'
+                    // \jsc@mpt for tabcolsep or arrayrulewidth.
+                    .filter(|s| s.xe == 0 && !s.english)
                     .map(|s| s.em / 10.);
                 self.table = Some(table::Builder::read(index, text, class_pt)?);
                 return Ok(());
+            }
+            "column-style" => {
+                return self
+                    .table
+                    .as_mut()
+                    .ok_or("column style requires a table")?
+                    .column_style(text);
             }
             "row" => {
                 if let Some(t) = self.table.as_mut() {
@@ -1466,12 +1485,18 @@ impl Layout {
                         p.block.align = Alignment::Left;
                     }
                     if let Some(cell) = style.cell {
-                        cell.apply(p, &mut style);
                         let normal = book.as_ref().map_or(10., |b| b.settings.size);
                         let ams = book
                             .as_ref()
                             .is_some_and(|b| b.style == super::book::PageStyle::AmsArticle);
                         let base = normal.round() as u8;
+                        cell.apply(p, &mut style, |size| {
+                            if ams {
+                                table::ams_dimensions(base, size).1
+                            } else {
+                                (f32::from(size) + 2.) * PT
+                            }
+                        });
                         let (em, pitch) = if ams {
                             table::ams_dimensions(base, style.size)
                         } else {
@@ -1530,7 +1555,10 @@ impl Layout {
         let shift_tags = match book.policy().line_settings.display_breaks {
             Some(super::book::BreakAlgorithm::Tex) => true,
             Some(super::book::BreakAlgorithm::Yumark) => false,
-            None => !js.custom && (js.xe == 0 || js.article_font.is_some()),
+            // The article class still uses TeX's equation-number
+            // placement under XeLaTeX. The resulting displacement also
+            // decides whether \abovedisplayshortskip is appropriate.
+            None => !js.custom,
         };
         js.validate(book)
             .map_err(|_| "invalid Japanese page dimensions")?;
@@ -1547,12 +1575,35 @@ impl Layout {
         }
         folios::prepare(&self.blocks, paragraphs);
         let mut last = None;
+        let mut caption_pane = None;
         let mut cover = false;
         let mut current_size = 10;
         let mut counter = 0;
         let mut parskip = js.parskip;
+        let mut class_parskip = js.class_parskip;
         for (i, p) in paragraphs.iter_mut().enumerate() {
             let mut b = self.blocks.remove(&i).unwrap_or_default();
+            // In a centered minipage a drawing and its caption form
+            // one block. The local font remains active at each internal
+            // paragraph break. The final line returns to the outer pitch.
+            if b.label.is_some() {
+                caption_pane = b.pane;
+            } else if b.role != Role::Center || caption_pane != b.pane {
+                caption_pane = None;
+            } else if caption_pane.is_some()
+                && b.end_size.is_none()
+                && self
+                    .blocks
+                    .get(&(i + 1))
+                    .is_some_and(|next| next.role == Role::Center && next.pane == caption_pane)
+                && let Some(size) = p.runs.first().and_then(|r| r.size)
+                && (5.0..=48.).contains(&size)
+                && p.runs
+                    .iter()
+                    .all(|r| matches!(r.content, Content::Glue(_)) || r.size == Some(size))
+            {
+                b.end_size = Some(size as u8);
+            }
             if b.need_lines != 0 && b.need_size == 0 {
                 b.need_size = current_size;
             }
@@ -1565,6 +1616,7 @@ impl Layout {
             }
             if let Some((size, gap)) = b.body_change {
                 current_size = size;
+                class_parskip = gap == 0 && js.class_parskip;
                 parskip = if gap == 0 {
                     js.parskip
                 } else {
@@ -1581,6 +1633,7 @@ impl Layout {
                 pair.outer_skip = parskip;
             }
             b.parskip = if b.pane.is_some() { 0. } else { parskip };
+            b.class_parskip = b.pane.is_none() && class_parskip;
             if let Some((sample, digits)) = &b.bib_label {
                 // \settowidth measures the sample in the current Roman
                 // face. The class set \labelsep to 0.5zw at document size.
@@ -1769,7 +1822,7 @@ impl Layout {
                 p.block.align = Alignment::Left;
             }
             if let Some(c) = b.cell {
-                c.apply(p, &mut b);
+                c.apply(p, &mut b, |size| js.body_pitch(size));
             }
             if let Some(seq) = b.sequence {
                 let em = js.em
@@ -2068,6 +2121,7 @@ impl PageStyle {
     }
     fn style(&self, p: &mut Paragraph, roman: bool) {
         use Role::*;
+        p.composition.lua = self.lua;
         let role = p.composition.role;
         let body = matches!(
             role,
@@ -2091,7 +2145,7 @@ impl PageStyle {
         );
         let n = if body { p.composition.size } else { 10 };
         let (factor, _) = relative_size(n);
-        let baseline_size = if role == Body {
+        let baseline_size = if role == Body || role == Center && p.composition.pane.is_some() {
             p.composition.end_size.unwrap_or(n)
         } else {
             n
@@ -2105,8 +2159,10 @@ impl PageStyle {
         }
         let factor = if self.xe > 0 {
             self.article_size(match role {
-                Subtitle if small_subtitle => 12,
-                Title | Subtitle => 17,
+                Title | Subtitle => front
+                    .map_or(if small_subtitle { 12 } else { 17 }, |(size, _)| {
+                        u32::from(size)
+                    }),
                 Author | Date | Subsection => 12,
                 Section => front.map_or(14, |(size, _)| u32::from(size)),
                 _ => n as u32,
@@ -2131,6 +2187,11 @@ impl PageStyle {
         };
         let pitch = if self.xe > 0 && body {
             body_pitch
+        } else if self.xe > 0
+            && matches!(role, Title | Subtitle)
+            && let Some((_, line)) = front
+        {
+            self.body_pitch(line)
         } else if self.xe > 0 {
             self.article_pitch(role)
         } else if let Some((_, line)) = front {
@@ -2162,6 +2223,7 @@ impl PageStyle {
                     _ => self.leading,
                 },
                 Title | Subtitle | Headline => self.cv * 25. / 16.,
+                Unit if p.composition.first_unit => self.body_pitch(14),
                 // jsclasses selects a sized baseline for the heading.
                 // baselinestretch changes it, but the class's Cvs is fixed.
                 Section | Subsection | SmallSection if self.columns => self.leading,
@@ -2375,7 +2437,10 @@ impl PageStyle {
                 let western = roman
                     && (c.is_ascii_graphic()
                         || matches!(c, ' ' | '\u{a0}')
-                        || (self.xe > 0 || p.composition.lua_skip.is_some()) && c == '§'
+                        || c == '§'
+                            && (self.xe > 0
+                                || p.composition.lua_skip.is_some()
+                                || p.section_signs.binary_search(&byte).is_ok())
                         || mono.is_none() && super::latin::western_mark(&p.text, byte, c)
                         || super::spacing::western(c))
                     && (c != '\\' || mono.is_some());
@@ -2410,12 +2475,7 @@ impl PageStyle {
                             // The JS template records a sans heading face.
                             // Standard article.cls uses bold roman for
                             // the run-in title and normal text after it.
-                            _ if self.article_font.is_some()
-                                && byte < p.composition.runin_end
-                                && r.face == 10 =>
-                            {
-                                3
-                            }
+                            _ if self.xe > 0 && byte < p.composition.runin_end && r.face == 10 => 3,
                             _ if p.composition.contents.is_some_and(|line| line.primary) => {
                                 if self.xe > 0 {
                                     3

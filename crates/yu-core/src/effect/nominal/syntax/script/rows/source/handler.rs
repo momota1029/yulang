@@ -2337,6 +2337,18 @@ fn demand_field(d: &Driver<'_>, g: &mut Graph, dot: &Dot, name: &str, schedule: 
         });
         return;
     }
+    // §4.6. The canonical reference has only the run field. Its
+    // built-in methods are resolved before this ordinary field demand.
+    // A reference annotation installs its nominal identity on the
+    // original graph port, so it cannot supply an arbitrary open field.
+    // The caller has ruled out competing role, companion and effect
+    // methods (including cast candidates); do not diagnose those here.
+    if g.is_reference(dot.value) && !matches!(name, "run" | "get" | "update") {
+        schedule
+            .invalid
+            .get_or_insert_with(|| d.locate(&dot.node, missing_projection(&dot.node, name, None)));
+        return;
+    }
     // A scalar cannot provide a record field. Retain the missing
     // member and its source span before solving the projection.
     let bound = g.receiver_bound(dot.value);

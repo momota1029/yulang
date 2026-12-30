@@ -1,0 +1,77 @@
+[
+  {
+    "name": "integer gap",
+    "source": "pub f((..0 | 2.. as x):int)=x\nsay 3",
+    "error": "RefutableParameter"
+  },
+  {
+    "name": "Boolean gap",
+    "source": "pub f((true | true as x):bool)=x\nsay 3",
+    "error": "RefutableParameter"
+  },
+  {
+    "name": "wrong pattern domain",
+    "source": "pub f((true | false as x):int)=x\nsay 3",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "different bound names",
+    "source": "pub f((x | y):int)=x\nsay 3",
+    "error": "AlternativeBindings"
+  },
+  {
+    "name": "different branch aliases",
+    "source": "pub f(((..0 as x) | (1.. as y)):int)=x\nsay 3",
+    "error": "AlternativeBindings"
+  },
+  {
+    "name": "duplicate path",
+    "source": "pub f(((..0 as x) | (1.. as x)) as x:int)=x\nsay 3",
+    "error": "Duplicate(\"x\")"
+  },
+  {
+    "name": "wrong actual",
+    "source": "pub f((..0 | 1.. as x):int)=x\nsay f(true)",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "wrong initializer",
+    "source": "my ((true | false) as x):bool = 3\nsay x",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "refutable Boolean initializer",
+    "source": "my ((true | true) as x):bool = true\nsay x",
+    "error": "RefutableParameter"
+  },
+  {
+    "name": "refutable integer initializer",
+    "source": "my ((..0 | 2..) as x):int = 0\nsay x",
+    "error": "RefutableParameter"
+  },
+  {
+    "name": "mismatched initializer names",
+    "source": "my ((x | y):int) = 3\nsay x",
+    "error": "AlternativeBindings"
+  },
+  {
+    "name": "branch-local annotation",
+    "source": "pub f(((x:int) | _))=7\nsay f(2)",
+    "error": null
+  },
+  {
+    "name": "shadowed domain name",
+    "source": "enum int = custom\npub f((..0 | 1.. as n):int)=n\nsay f(int::custom)",
+    "error": null
+  },
+  {
+    "name": "opened Boolean constructors",
+    "source": "enum choice = true | false\nuse choice::*\npub f((true | false):bool)=7\nsay f(true)",
+    "error": null
+  },
+  {
+    "name": "outer value alias above inner conversion",
+    "source": "struct user_id { value: int }\ncast (x: user_id): int = x.value\nmy (((..0 | 1..) as x):int) as y=user_id {value:3}\nsay (x,y.value)",
+    "error": "Unsupported(Pattern)"
+  }
+]

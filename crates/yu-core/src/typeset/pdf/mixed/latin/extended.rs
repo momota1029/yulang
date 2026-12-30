@@ -23,6 +23,15 @@ fn record(face: usize, row: [u16; 4]) -> Option<[i32; 4]> {
 }
 
 impl Letter {
+    pub(super) fn section(face: usize, large: bool) -> Option<Self> {
+        let dims = if large && face == 8 {
+            data::SECTION_LARGE
+        } else {
+            record(face, data::SECTION[0])?
+        };
+        Some(Self::Composed(dims))
+    }
+
     pub(super) fn read(face: usize, lm: bool, text: &str) -> Option<Self> {
         if let Some(n) = code(face, text) {
             return Some(Self::Plain(n));

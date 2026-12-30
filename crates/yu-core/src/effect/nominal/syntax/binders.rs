@@ -123,11 +123,11 @@ fn collect_path<const ARM: bool>(
             let mut parts = node.children();
             if let Some(head) = parts.next() {
                 // The first path summarizes an or-pattern's names.
-                // In a tuple choice, plain true/false are tests (as
-                // in the ordinary scalar matcher), not introductions.
+                // In a tuple or scalar choice, plain true/false are
+                // tests (as in the ordinary matcher), not introductions.
                 // Do not change bare declaration names or field names.
                 let tests = boolean_tests
-                    || head.kind() == K::ParenthesizedPattern
+                    || matches!(head.kind(), K::ParenthesizedPattern | K::IdentifierPattern)
                         && node
                             .children()
                             .any(|n| n.kind() == K::PatternAlternationTail);

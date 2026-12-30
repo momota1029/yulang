@@ -44,6 +44,12 @@ impl PageStyle {
         if self.xe > 0 { PT } else { 0.1 * self.em }
     }
 
+    // \bigskipamount is 12 physical TeX points before magnification.
+    // Unlike \lineskip in jsclasses this is independent of the body size.
+    pub(super) fn tex_point(&self) -> f32 {
+        self.table_skip / 12.
+    }
+
     pub(in super::super) fn blank_before(&self, index: usize, p: &Paragraph) -> bool {
         let b = &p.composition;
         if matches!(b.matter, Some(super::Matter::Front | super::Matter::Main)) {
@@ -159,7 +165,7 @@ impl PageStyle {
         } else {
             self.em
         };
-        end + 2000. * quad / self.zw <= row.inset
+        end + 2000. * quad / self.zw < row.inset
     }
 
     // amsthm starts a proof with \par and a trivlist. The opening
@@ -305,6 +311,12 @@ impl PageStyle {
             return r.up;
         }
         if let Some(t) = r.table.as_deref().filter(|t| t.long) {
+            if self.xe == 0 && t.repeat.is_none() && t.rules[0].1 == 0. {
+                // An unruled continuation starts with the alignment's
+                // row box. TeX pads a short strut up to topskip. A
+                // repeated header or split rule supplies its own top.
+                return r.up.max(mp(self.top_skip));
+            }
             return r.up + t.repeat.map_or(0, |h| h.height);
         }
         if r.table.as_ref().is_some_and(|t| t.label.is_some()) {
@@ -464,17 +476,12 @@ impl PageStyle {
         let mut breaks = vec![];
 
         let em = self.em;
-        // Table lineskip and explicit point lengths use TeX's physical
-        // point, including class magnification but not a font change.
-        let point = if self.xe == 0 {
-            self.table_skip / 12.
-        } else {
-            PT
-        };
-        let table_line = point;
+        let point = self.tex_point();
+        let table_line = self.line_skip();
         let mut after_display = 0.;
         let mut after_figure = 0.;
         let mut pre_float_depth = 0;
+        let mut outer_depth = None;
         let mut in_title = false;
         for i in 0..rows.len() {
             let (rest, t) = rows.split_at_mut(i);
@@ -582,6 +589,16 @@ impl PageStyle {
             }
             let before = ps[prev.paragraph].composition.role;
             let first = prev.paragraph != r.paragraph;
+            // longtable unboxes its alignment in the vertical list.
+            // Its rows occupy space but leave the enclosing prevdepth
+            // at that of the paragraph (or minipage) before the table.
+            if prev
+                .table
+                .as_ref()
+                .is_none_or(|t| !t.long || t.parallel.is_some())
+            {
+                outer_depth = Some(prev.down);
+            }
             if first && (p.composition.new_page || r.top_float) {
                 breaks.push(i);
                 r.locked = false;
@@ -739,12 +756,17 @@ impl PageStyle {
                         v += parskip;
                     }
                 }
+                // quote starts a list. jsclasses' \@listi evaluates
+                // \topsep at entry, with the outer \baselinestretch,
+                // before a \small inside the quotation changes pitch.
+                // center uses the previously stored trivlist skip.
+                let quote_skip = if self.xe == 0 { self.leading } else { self.cv } * 0.5;
                 if matches!(role, Center | Quote | Headline) {
                     if role == Quote && before == Quote && p.composition.quote_next {
                         v = 0.;
                     } else if matches!(before, Center | Headline) {
                         v = if role == Quote {
-                            self.cv * 0.5 + parskip
+                            quote_skip + parskip
                         } else if self.xe == 0
                             && role == Center
                             && before == Center
@@ -762,10 +784,18 @@ impl PageStyle {
                             parskip
                         };
                     } else {
-                        v += self.cv * 0.5;
+                        v += if role == Quote {
+                            quote_skip
+                        } else {
+                            self.cv * 0.5
+                        };
                     }
                 } else if matches!(before, Center | Quote | Headline) {
-                    v += self.cv * 0.5;
+                    v += if before == Quote {
+                        quote_skip
+                    } else {
+                        self.cv * 0.5
+                    };
                 }
                 if role == Picture && !p.composition.noindent {
                     // center is a trivlist. Its vertical glue follows
@@ -784,9 +814,6 @@ impl PageStyle {
                         } else {
                             0.
                         };
-                }
-                if role == Unit && p.composition.first_unit && before == Quote {
-                    v += 0.5 * em;
                 }
                 let scale = if p.composition.size == 9 { 0.9 } else { 1. };
                 if matches!(role, Sub | Claim) {
@@ -1122,7 +1149,7 @@ impl PageStyle {
                     // A list item can contain several ordinary paragraphs.
                     // Its \parsep applies between them and before the
                     // following item, even when the latter starts a link.
-                    if self.xe == 0
+                    if (self.xe == 0 || seq.group.compact)
                         && !seq.first
                         && (before == Entry || before == Body && prior.sequence.is_some())
                         && matches!(role, Entry | Body)
@@ -1161,7 +1188,15 @@ impl PageStyle {
                 if r.table.as_ref().is_some_and(|t| t.parallel.is_some())
                     || prev.table.as_ref().is_some_and(|t| t.parallel.is_some())
                 {
-                    if role == Rule || before == Rule {
+                    if r.table
+                        .as_ref()
+                        .is_some_and(|t| t.long && t.first && t.parallel.is_none())
+                    {
+                        // A longtable starts in vertical mode, even after
+                        // side-by-side minipages. LTpre is the only glue.
+                        step = extent;
+                        v = self.table_skip;
+                    } else if role == Rule || before == Rule {
                         step = extent;
                         v = 0.;
                     } else if self.xe == 0
@@ -1185,14 +1220,30 @@ impl PageStyle {
                             };
                     } else {
                         step = if extent > pitch { clearance } else { pitch };
-                        v = if page && r.table.as_ref().is_some_and(|t| t.parallel.is_some()) {
-                            p.composition
-                                .pairs
-                                .last()
-                                .map_or(0., |(pair, _)| pair.outer_skip)
+                        let after_heading = if self.xe == 0
+                            && matches!(before, Section | Subsection | SmallSection)
+                            && prev.table.is_none()
+                        {
+                            v - parskip
                         } else {
-                            parskip
+                            0.
                         };
+                        v = after_heading
+                            + if page && r.table.as_ref().is_some_and(|t| t.parallel.is_some()) {
+                                p.composition
+                                    .pairs
+                                    .last()
+                                    .map_or(0., |(pair, _)| pair.outer_skip)
+                            } else {
+                                parskip
+                            };
+                        if prev
+                            .table
+                            .as_ref()
+                            .is_some_and(|t| t.long && t.last && t.parallel.is_none())
+                        {
+                            v += self.table_skip;
+                        }
                         if ps[prev.paragraph].composition.listing_line.is_some()
                             && prev.table.as_ref().is_none_or(|t| t.parallel.is_none())
                         {
@@ -1219,10 +1270,10 @@ impl PageStyle {
                     if !heading && !inline {
                         v = v.max(topsep + parskip);
                     }
-                    step = extent + mp(PT);
+                    step = extent + mp(line_skip);
                 } else if before == Node && prev.table.is_some() {
                     step = if r.up > pitch {
-                        extent + mp(PT)
+                        extent + mp(line_skip)
                     } else {
                         prev.down + pitch
                     };
@@ -1258,7 +1309,11 @@ impl PageStyle {
                         // follows the section's after-skip, even when
                         // there is no intervening paragraph.
                         self.long_table_pre(before, v - parskip)
-                    } else if matches!(before, Section | Subsection | SmallSection) {
+                    } else if matches!(before, Section | Subsection | SmallSection)
+                        || p.composition.cell.is_some_and(|cell| !cell.centered())
+                    {
+                        // A plain alignment has no center environment's
+                        // list glue. Retain a preceding heading's own skip.
                         v + ps[prev.paragraph].composition.parskip + table_line
                     } else {
                         ps[prev.paragraph].composition.parskip + self.cv * 0.5 + table_line
@@ -1269,10 +1324,24 @@ impl PageStyle {
                         // The alignment ends the vertical box. The next
                         // paragraph gets a full baseline skip after LTpost.
                         step = prev.down + pitch.max(r.up);
-                        // jsclasses inserts a null box before the next
-                        // heading. Its before-skip survives \LTpost.
+                        // jsclasses inserts a null box then backs up a
+                        // baseline before the heading's own before-skip.
+                        // The null box uses the outer interline glue.
                         if self.xe == 0 && matches!(role, Section | Subsection | SmallSection) {
                             v += self.table_skip;
+                            if p.composition
+                                .heading_style
+                                .map_or(!self.columns || role == Section, |s| s.above > 0)
+                            {
+                                let glue = outer_depth.map_or(0., |depth| {
+                                    if depth > mp(self.leading) {
+                                        line_skip
+                                    } else {
+                                        self.leading - depth as f32 / 1000.
+                                    }
+                                });
+                                v += glue - self.leading;
+                            }
                         } else {
                             v = self.table_skip + parskip;
                         }
@@ -1300,7 +1369,14 @@ impl PageStyle {
                             .is_some_and(|c| c.centered());
                         v = parskip + if centered { self.cv * 0.5 } else { 0. };
                     } else {
-                        v += self.cv * 0.5 + table_line;
+                        if ps[prev.paragraph]
+                            .composition
+                            .cell
+                            .is_some_and(|cell| cell.centered())
+                        {
+                            v += self.cv * 0.5;
+                        }
+                        v += table_line;
                     }
                 } else if first && role == LongCaption {
                     step = extent;
@@ -1418,6 +1494,14 @@ impl PageStyle {
                 step = step
                     .saturating_add_signed((glue * 1000.).round() as i64)
                     .max(extent);
+            } else if !p.line_gaps.is_empty() {
+                // The line builder stores positive explicit skips before
+                // the next line and subtracts negative ones from its pitch.
+                // Apply the class magnification only to that adjustment.
+                let nominal = r.pitch.map_or(pitch, |n| u64::from(n.get()));
+                let extra = nominal as i64 - pitch as i64 + r.before as i64;
+                let delta = (extra as f64 * f64::from(point / PT)).round() as i64;
+                step = step.saturating_add_signed(delta).max(extent);
             }
             if first && super::floats::resumes(rest, ps) {
                 // LaTeX places the float above a newly opened text
@@ -1659,6 +1743,28 @@ impl PageStyle {
                         // Ordinary jsclasses paragraphs have zero parskip shrink.
                         if self.xe > 0 && prev.paragraph != r.paragraph {
                             let next = &ps[r.paragraph].composition;
+                            // article.cls adds 0pt plus 1pt to a new
+                            // paragraph. The stretch affects TeX's page
+                            // costs even on ragged-bottom pages. A display
+                            // and the continuation of its sentence share
+                            // one paragraph, as do rows of an alignment.
+                            if next.class_parskip
+                                && next.sequence.is_none()
+                                && match a {
+                                    Body => {
+                                        b != Display
+                                            || next.new_par
+                                            || next.after_statement
+                                            || next.proof.is_some()
+                                            || next.after_proof.is_some()
+                                    }
+                                    Statement | Section | Subsection | SmallSection => true,
+                                    Display => next.new_par && !next.ams_row,
+                                    _ => false,
+                                }
+                            {
+                                stretch += mp(PT);
+                            }
                             let (plus, minus) = if a == Display || b == Display {
                                 let (grow, shrink) =
                                     if b == Display && !(a == Display && next.ams_row) {

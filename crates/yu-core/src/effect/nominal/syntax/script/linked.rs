@@ -770,6 +770,7 @@ impl<'link> Driver<'link> {
         items: &modules::Statements,
         mut revision: Option<(&mut rows::Revision<'old>, &Node)>,
         mut pass: rows::HeaderPass<'_>,
+        programs: Option<&mut rows::ProgramPass>,
         #[cfg(not(target_family = "wasm"))] imported: Option<&mut cache::Functions>,
     ) -> Check<(Headers<'link>, bool)> {
         let predict = matches!(pass, rows::HeaderPass::Record(_));
@@ -872,7 +873,11 @@ impl<'link> Driver<'link> {
         // Local methods can call these functions and vice versa. The
         // receiver decides the method edge during the ordinary SCC solve.
         let mut methods: Vec<_> = self.open_methods().cloned().collect();
-        methods.sort_by_key(|f| f.body.text_range().start());
+        // Offsets are relative to one source. Methods in different
+        // modules can have exactly the same offset. Break those ties
+        // by the declaring slot, never by the method table's hash seed:
+        // saved wait edges use the order of this entire group.
+        methods.sort_by_key(|f| (f.body.text_range().start(), f.position));
         open.extend(methods);
         self.infer_impl_premises()?;
         let linked_waits = linked_waits.filter(|_| has_initializers);
@@ -891,20 +896,23 @@ impl<'link> Driver<'link> {
                 pass = rows::HeaderPass::Fresh;
             }
             #[cfg(not(target_family = "wasm"))]
-            if !has_initializers
+            if matches!(pass, rows::HeaderPass::Fresh)
                 && let Some(batch) = imported
-                && let Some(result) = self.check_imported(&open, batch)
             {
-                result?;
+                self.check_imported(&open, linked_waits, batch)?;
                 return Ok((
                     Headers {
                         start,
                         entries: headers,
                     },
-                    false,
+                    has_initializers,
                 ));
             }
-            pass.check(self, &open, entry_literals, linked_waits)?;
+            if let (rows::HeaderPass::Fresh, Some(programs)) = (&pass, programs) {
+                programs.check(self, &open, linked_waits)?;
+            } else {
+                pass.check(self, &open, entry_literals, linked_waits)?;
+            }
         }
         Ok((
             Headers {

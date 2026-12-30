@@ -441,6 +441,171 @@ theorem edit {Programs : Type} (check : Input → Result)
     cases h
     rfl
 
+namespace Bundled
+
+/-!
+Only the context key and the independent recursive components survive.
+`Programs` includes their closed solutions, pending dependencies and plans.
+`Input` includes the current client's functions, initializers and body.
+Unlike `CheckedPrefix.edit`, the cache never needs the old client or the
+result of its check. Both declaration checking and finishing can fail.
+-/
+variable {Key Programs Failure : Type}
+
+structure Pass (Input Key Programs Result Failure Answer : Type) where
+  context : Input → Key
+  accept : Key → Input → Bool
+  check : Input → Except Failure Result
+  project : Input → Result → Option Programs
+  resume : Programs → Input → Except Failure Result
+  finish : Input → Result → Except Failure Answer
+
+variable (p : Pass Input Key Programs Result Failure Answer)
+
+/-- Separate obligations on the implementation. Matching keys must cover
+all inputs to the library solve. Projection may decline to save a group.
+Resuming checks the current client's declarations in the ordinary order. -/
+structure Sound (library : Key → Programs) : Prop where
+  context : ∀ k i, p.accept k i → library k = library (p.context i)
+  project : ∀ i r s, p.check i = .ok r → p.project i r = some s →
+    s = library (p.context i)
+  resume : ∀ k i, p.accept k i → p.resume (library (p.context i)) i = p.check i
+
+abbrev Cache (Key Programs : Type) := Option (Entry Key Programs)
+
+def headers (cache : Cache Key Programs) (i : Input) : Except Failure Result :=
+  match cache with
+  | some old => if p.accept old.input i then p.resume old.output i else p.check i
+  | none => p.check i
+
+def inspect (cache : Cache Key Programs) (i : Input) :
+    Except Failure Answer × Cache Key Programs :=
+  match headers p cache i with
+  | .error e => (.error e, cache)
+  | .ok r =>
+    match p.finish i r with
+    | .error e => (.error e, cache)
+    | .ok a =>
+      match p.project i r with
+      | none => (.ok a, cache)
+      | some s => (.ok a, some ⟨p.context i, s⟩)
+
+variable {library : Key → Programs}
+
+theorem step (sound : Sound p library) (cache : Cache Key Programs)
+    (valid : Valid library cache) (i : Input) :
+    let next := inspect p cache i
+    next.1 = (p.check i).bind (p.finish i) ∧ Valid library next.2 ∧
+      ∀ e, next.1 = .error e → next.2 = cache := by
+  have same : headers p cache i = p.check i := by
+    unfold headers
+    cases cache with
+    | none => rfl
+    | some old =>
+      simp only
+      split
+      · rename_i hit
+        rw [valid old rfl, sound.context _ _ hit, sound.resume _ _ hit]
+      · rfl
+  simp only [inspect, same]
+  cases h : p.check i with
+  | error => exact ⟨rfl, valid, fun _ _ => rfl⟩
+  | ok r =>
+    simp only [Except.bind]
+    cases p.finish i r with
+    | error => exact ⟨rfl, valid, fun _ _ => rfl⟩
+    | ok a =>
+      cases saved : p.project i r with
+      | none => exact ⟨rfl, valid, fun _ _ => rfl⟩
+      | some s =>
+        refine ⟨rfl, ?_, by simp⟩
+        intro entry eq
+        cases eq
+        exact sound.project _ _ _ h saved
+
+/-- Each request is a separate check, including those following an error. -/
+def run : List Input → Cache Key Programs → List (Except Failure Answer) × Cache Key Programs
+  | [], cache => ([], cache)
+  | i :: rest, cache =>
+    let next := inspect p cache i
+    let later := run rest next.2
+    (next.1 :: later.1, later.2)
+
+theorem run_exact (sound : Sound p library) (inputs : List Input)
+    (cache : Cache Key Programs) (valid : Valid library cache) :
+    (run p inputs cache).1 = inputs.map (fun i => (p.check i).bind (p.finish i)) ∧
+    Valid library (run p inputs cache).2 := by
+  induction inputs generalizing cache with
+  | nil => exact ⟨rfl, valid⟩
+  | cons i rest ih =>
+    have first := step p sound cache valid i
+    have later := ih _ first.2.1
+    simp only [run, List.map_cons, first.1, later.1, later.2, and_self]
+
+/-!
+The first client has no in-memory entry. A build can supply an image
+of a checked projection. The current key must match before decoding,
+and decoding can still fail when rebinding sites or dependencies.
+-/
+variable {Image : Type}
+
+structure Embedded (Input Key Image Programs : Type) where
+  lookup : Input → Option (Entry Key Image)
+  decode : Image → Input → Option Programs
+
+variable (images : Embedded Input Key Image Programs)
+
+/-- A successful decode under an accepted key must reproduce a projection
+from a successful build. The build input can differ from the client.
+This premise concerns the producer and the decoder, including relocation. -/
+def Trusted : Prop :=
+  ∀ i entry s, images.lookup i = some entry → p.accept entry.input i →
+    images.decode entry.output i = some s →
+    ∃ b r a, entry.input = p.context b ∧ p.check b = .ok r ∧
+      p.finish b r = .ok a ∧ p.project b r = some s
+
+/-- Consult the embedded image only on the ordinary check path. The
+in-memory cache is still updated by `inspect` after the client succeeds. -/
+def withEmbedded : Pass Input Key Programs Result Failure Answer :=
+  { p with check := fun i =>
+      match images.lookup i with
+      | none => p.check i
+      | some entry =>
+        if p.accept entry.input i then
+          match images.decode entry.output i with
+          | none => p.check i
+          | some s => p.resume s i
+        else p.check i }
+
+theorem embedded_exact (sound : Sound p library) (trusted : Trusted p images) (i : Input) :
+    (withEmbedded p images).check i = p.check i := by
+  simp only [withEmbedded]
+  cases found : images.lookup i with
+  | none => rfl
+  | some entry =>
+    simp only
+    split
+    · rename_i accepted
+      cases decoded : images.decode entry.output i with
+      | none => rfl
+      | some s =>
+        obtain ⟨b, r, _, key, checked, _, projected⟩ := trusted i entry s found accepted decoded
+        rw [sound.project b r s checked projected, ← key, sound.context _ _ accepted]
+        exact sound.resume _ _ accepted
+    · rfl
+
+/-- From an empty cache, every answer or diagnostic and the final cache
+agree with the same sequence of checks without any embedded images. -/
+theorem cold_run_exact (sound : Sound p library) (trusted : Trusted p images)
+    (inputs : List Input) :
+    run (withEmbedded p images) inputs none = run p inputs none := by
+  have same : withEmbedded p images = p := by
+    change { p with check := (withEmbedded p images).check } = p
+    rw [funext (embedded_exact p images sound trusted)]
+  rw [same]
+
+end Bundled
+
 end CheckedPrefix
 
 /-!
@@ -609,3 +774,152 @@ theorem published_exact (check : Key → List Interface) (write : Interface → 
     exact (Option.some.inj restored).symm
 
 end Yulang.ModuleInterfaceCache.Publication
+
+namespace Yulang.ModuleInterfaceCache.Scheduled
+
+/- A key includes the original declaration and its lexical environment.
+   Independent singletons have a context-independent interface. Other
+   components may read and change the entire state. -/
+variable {Key Interface Image State Failure : Type}
+
+inductive Component (Key Interface State Failure : Type) where
+  | ordinary (check : State → Except Failure State)
+  | independent (key : Key) (install : Interface → State → Except Failure State)
+
+def run (infer : Key → Interface) (cached : Key → Option Interface) :
+    List (Component Key Interface State Failure) → State → Except Failure State
+  | [], s => .ok s
+  | job :: jobs, s =>
+    let step := match job with
+      | .ordinary check => check s
+      | .independent k install =>
+        match cached k with
+        | none => install (infer k) s
+        | some x => install x s
+    match step with
+    | .error e => .error e
+    | .ok next => run infer cached jobs next
+
+/-- Previously verified singletons can be restored at their scheduled
+    positions. Other jobs can include client checks, initializers and recursive
+    declarations. The first error is part of the result. -/
+theorem sparse_exact (infer : Key → Interface) (write : Interface → Option Image)
+    (read : Image → Option Interface) (saved : Key → Option Image)
+    (verified : ∀ k i, saved k = some i → write (infer k) = some i)
+    (roundtrip : ∀ x i, write x = some i → read i = some x)
+    (jobs : List (Component Key Interface State Failure)) (s : State) :
+    run infer (fun k => (saved k).bind read) jobs s =
+      run infer (fun _ => none) jobs s := by
+  induction jobs generalizing s with
+  | nil => rfl
+  | cons job jobs ih =>
+    cases job with
+    | ordinary check =>
+      cases h : check s <;> simp [run, h, ih]
+    | independent k install =>
+      have same : (saved k).bind read = none ∨ (saved k).bind read = some (infer k) := by
+        cases h : saved k with
+        | none => exact Or.inl rfl
+        | some i => exact Or.inr (roundtrip _ _ (verified _ _ h))
+      rcases same with h | h <;>
+        cases t : install (infer k) s <;> simp [run, h, t, ih]
+
+open Yulang.ModuleIncremental
+
+/-!
+The pure projection of an eligible singleton now depends on its complete
+ordered list of earlier interfaces. A slot key identifies the declaration
+and all other immutable inputs. Changed clients can add arbitrary ordinary
+jobs. Components that cannot be projected this way remain ordinary.
+-/
+variable {n : Nat}
+
+private def unavailable (eligible : Fin n → Bool) (slots : Fin n → Option Image)
+    (i : Nat) : Bool :=
+  if h : i < n then !eligible ⟨i, h⟩ || (slots ⟨i, h⟩).isNone else true
+
+/-- On either pass, skip precisely the missing or ineligible slots and
+    their transitive callers. Earlier slots are indexed by `Fin i`. -/
+def closed (deps : Dependencies) (eligible : Fin n → Bool) (slots : Fin n → Option Image) :
+    Fin n → Option Image :=
+  let skip := dirty (unavailable eligible slots) deps n
+  fun i => if skip i then none else slots i
+
+private theorem closed_miss (deps : Dependencies) (eligible : Fin n → Bool)
+    (slots : Fin n → Option Image) (i : Fin n) :
+    closed deps eligible slots i = none ↔ Affected (unavailable eligible slots) deps i := by
+  by_cases h : dirty (unavailable eligible slots) deps n i = true
+  · simp [closed, h, (dirty_exact _ _ _ _).mp h]
+  · have clean := mt (dirty_exact _ _ _ _).mpr h
+    have present : slots i ≠ none := by
+      intro missing
+      exact clean (.changed _ (by simp [unavailable, i.isLt, missing]))
+    simp [closed, h, clean, present]
+
+/-- The transitive guard can be checked one component at a time by
+    consulting just the outcomes of its direct predecessors. -/
+theorem closed_none_iff (deps : Dependencies) (eligible : Fin n → Bool)
+    (slots : Fin n → Option Image) (i : Fin n) :
+    closed deps eligible slots i = none ↔
+      eligible i = false ∨ slots i = none ∨
+      ∃ j ∈ deps i, closed deps eligible slots ⟨j, Nat.lt_trans j.isLt i.isLt⟩ = none := by
+  rw [closed_miss, affected_iff]
+  simp only [closed_miss]
+  simp [unavailable, i.isLt, or_assoc]
+
+/-- Producer guard. A failing encoder or a failed eligibility check at
+    any depth also suppresses publication of the dependent record. -/
+def publish (infer : Key → List Interface → Interface) (write : Interface → Option Image)
+    (source : Nat → Key) (deps : Dependencies) (eligible : Fin n → Bool) :
+    Fin n → Option Image :=
+  let checked := build infer source deps n
+  closed deps eligible (fun i => write (checked i))
+
+variable [DecidableEq Key]
+
+/-- Reader guard. Compare identities and ordered edges in the two clients.
+    Rejecting a predecessor prevents reuse even if this slot matches. -/
+def admit (before after : Nat → Key) (oldDeps newDeps : Dependencies)
+    (eligible : Fin n → Bool) (saved : Fin n → Option Image) : Fin n → Option Image :=
+  closed newDeps (fun i => eligible i && decide (before i = after i ∧ oldDeps i = newDeps i)) saved
+
+/-- Only a round trip of one interface is assumed. Agreement of the
+    transitive inputs is derived from the guards, not required of clients.
+    Installations, initializers and diagnostics still follow the current
+    client's schedule, including on the first failure. -/
+theorem dependent_exact (infer : Key → List Interface → Interface)
+    (write : Interface → Option Image) (read : Image → Option Interface)
+    (roundtrip : ∀ x i, write x = some i → read i = some x)
+    (before after : Nat → Key) (oldDeps newDeps : Dependencies)
+    (capture restore : Fin n → Bool)
+    (jobs : List (Component (Fin n) Interface State Failure)) (s : State) :
+    let saved := publish infer write before oldDeps capture
+    let hits := admit before after oldDeps newDeps restore saved
+    run (build infer after newDeps n) (fun i => (hits i).bind read) jobs s =
+      run (build infer after newDeps n) (fun _ => none) jobs s := by
+  intro saved hits
+  apply sparse_exact _ write _ hits _ roundtrip
+  intro i image hit
+  let eligible := fun j : Fin n =>
+    restore j && decide (before j = after j ∧ oldDeps j = newDeps j)
+  have keys : ∀ j, unavailable eligible saved j = false →
+      before j = after j ∧ oldDeps j = newDeps j := by
+    intro j clean
+    unfold unavailable at clean
+    split at clean
+    · simp [eligible] at clean
+      exact clean.1.2
+    · contradiction
+  change closed newDeps eligible saved i = some image at hit
+  simp only [closed] at hit
+  split at hit
+  · contradiction
+  · rename_i clean
+    rw [← clean_build_changed_graph infer before after oldDeps newDeps
+      (unavailable eligible saved) keys n i (by simpa using clean)]
+    simp only [saved, publish, closed] at hit
+    split at hit
+    · contradiction
+    · exact hit
+
+end Yulang.ModuleInterfaceCache.Scheduled

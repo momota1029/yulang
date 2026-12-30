@@ -26,8 +26,8 @@ mod rebuild;
 mod reduce;
 mod reply;
 mod results;
-#[cfg(feature = "ssa")]
 mod ssa;
+pub(super) use ssa::PlanCache;
 mod state;
 mod transfer;
 
@@ -689,7 +689,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                 Reduce(fun, acc) => self.traverse_numeric::<false>(fun, acc)?,
                 Map(fun, acc) => self.traverse_numeric::<true>(fun, acc)?,
                 Batch(id) => self.batch(&self.p.plans[id as usize])?,
-                Bounds => self.skip_silent_loop(),
+                Bounds => self.skip_silent_loop()?,
                 StepFields(position, fields, width, end) => {
                     self.step_fields(position, fields, width, end)?;
                 }

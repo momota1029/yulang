@@ -3,6 +3,10 @@
 use super::*;
 use std::ops::Range;
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug)]
 pub(super) struct Equality {
     fields: Vec<String>,

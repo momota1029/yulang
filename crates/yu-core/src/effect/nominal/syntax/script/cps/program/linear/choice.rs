@@ -1,6 +1,6 @@
-//! A test may choose a different immediate transfer on each path.
-//! Both paths must establish linear use independently. A continuation
-//! used as a predicate, saved as data or returned is not an immediate use.
+//! Each leaf either resumes once through the same owner, or returns
+//! directly without touching the continuation. A split must leave at
+//! least one live path for the caller of the operation.
 use super::*;
 
 // Only arms of the previously verified single-force handler can share
@@ -27,29 +27,69 @@ pub(in super::super) fn branch(p: &Program, table: usize, key: usize) -> Option<
         return None;
     }
     let (mut builder, input) = Builder::arm(p, owner, action);
-    let Exit::Split {
-        test,
-        yes,
-        no,
-        locals,
-    } = builder.exit::<true>(arm.pc, input, None)?
-    else {
-        return None;
-    };
-    // The copies retain the prefix's temporary numbers and remaining
-    // fuel. A second split or non-tail call rejects the entire choice.
-    let path = |pc| {
-        let mut b = builder.clone();
-        let end = b.exit::<true>(pc, locals.clone(), None)?;
-        let transfer = b.finish(end, owner, action, grant)?;
-        (!transfer.retained).then_some(transfer)
-    };
-    Some(Choice {
-        test,
-        yes: path(yes)?,
-        no: path(no)?,
-        prefix: builder.operations,
-    })
+    let end = builder.exit::<true>(arm.pc, input, None)?;
+    Tree {
+        owner,
+        action,
+        grant,
+        splits: 8,
+    }
+    .choice(builder, end)
+}
+
+struct Tree {
+    owner: usize,
+    action: usize,
+    grant: usize,
+    splits: usize,
+}
+
+impl Tree {
+    fn choice(&mut self, builder: Builder<'_>, end: Exit) -> Option<Choice> {
+        let Exit::Split {
+            test,
+            yes,
+            no,
+            locals,
+        } = end
+        else {
+            return None;
+        };
+        // Builder fuel limits a single path. Share a separate budget
+        // across siblings to bound re-visits of a common suffix.
+        self.splits = self.splits.checked_sub(1)?;
+        let yes = self.path(builder.clone(), yes, locals.clone())?;
+        let no = self.path(builder.clone(), no, locals)?;
+        if matches!((&yes, &no), (Path::Stop { .. }, Path::Stop { .. })) {
+            return None;
+        }
+        Some(Choice {
+            test,
+            yes,
+            no,
+            prefix: builder.operations,
+        })
+    }
+
+    fn path(&mut self, mut b: Builder<'_>, pc: usize, locals: Slots) -> Option<Path> {
+        // Keep the full prefix so temporary numbers retain their meaning.
+        // Lowering emits only the suffix introduced on the selected path.
+        let end = b.exit::<true>(pc, locals, None)?;
+        Some(match end {
+            Exit::Split { .. } => Path::Branch(Box::new(self.choice(b, end)?)),
+            Exit::Return(result) => Path::Stop {
+                operations: b.operations,
+                result,
+            },
+            Exit::Call(..) => {
+                let transfer = b.finish(end, self.owner, self.action, self.grant)?;
+                if transfer.retained {
+                    return None;
+                }
+                Path::Resume(transfer)
+            }
+        })
+    }
 }
 
 #[cfg(test)]
@@ -86,9 +126,12 @@ say: total(numbers 10, 0)"#
             c.prefix.as_slice(),
             [Eval::Binary(Arithmetic::Less, ..)]
         ));
-        assert_eq!(c.yes.owner, c.no.owner);
-        assert_eq!(c.yes.grant, c.no.grant);
-        for (t, op) in [(&c.yes, Arithmetic::Add), (&c.no, Arithmetic::Sub)] {
+        let (Path::Resume(yes), Path::Resume(no)) = (&c.yes, &c.no) else {
+            panic!("both arms resume")
+        };
+        assert_eq!(yes.owner, no.owner);
+        assert_eq!(yes.grant, no.grant);
+        for (t, op) in [(yes, Arithmetic::Add), (no, Arithmetic::Sub)] {
             assert!(!t.retained);
             assert!(matches!(t.args[1], Input::Temporary(1)));
             assert!(matches!(t.operations.as_slice(), [
@@ -99,8 +142,47 @@ say: total(numbers 10, 0)"#
     }
 
     #[test]
-    fn a_missing_or_repeated_resume_on_one_path_rejects_both() {
-        assert!(selected("if v < 3: total(k (), s+v) else: s").is_none());
+    fn a_direct_return_can_end_either_path() {
+        let c = selected("if v < 3: total(k (), s+v) else: s").unwrap();
+        assert!(matches!(c.yes, Path::Resume(_)));
+        assert!(matches!(
+            c.no,
+            Path::Stop {
+                result: Input::Owner(Src::Local(2)),
+                ..
+            }
+        ));
+        let c = selected("if v < 3: s+v else: total(k (), s-v)").unwrap();
+        assert!(matches!(
+            c.yes,
+            Path::Stop {
+                result: Input::Temporary(1),
+                ..
+            }
+        ));
+        assert!(matches!(c.no, Path::Resume(_)));
+    }
+
+    #[test]
+    fn nested_paths_keep_their_prefix_temporary_numbers() {
+        let c = selected("if v < 3: s else: if v < 7: total(k (), s+v) else: s-v").unwrap();
+        let Path::Branch(inner) = c.no else {
+            panic!("the second test is nested")
+        };
+        assert_eq!(inner.prefix.len(), 2);
+        assert!(matches!(inner.test, Input::Temporary(1)));
+        assert!(matches!(inner.yes, Path::Resume(_)));
+        assert!(matches!(
+            inner.no,
+            Path::Stop {
+                result: Input::Temporary(2),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_repeated_resume_on_one_path_rejects_both() {
         assert!(
             selected("if v < 3: total(k (), s+v) else: total(k (), s)+total(k (), s)").is_none()
         );

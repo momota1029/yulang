@@ -18,6 +18,7 @@ struct Scope {
 // No solver port, grant or lower bound belongs to both graphs.
 pub(in super::super) enum CaptureOwner {
     Direct(Head),
+    Reference,
     Sequence(Container, Box<Self>),
     Fields(Product<Option<Self>>),
 }
@@ -90,6 +91,11 @@ impl Graph {
             return None;
         }
         *left -= 1;
+        // The reference constructor has no ordinary structure Layout.
+        // Its exact nominal identity nevertheless survives a lexical lift.
+        if self.is_reference(value) {
+            return Some(CaptureOwner::Reference);
+        }
         if let Some(head) = self.captured_structure(value) {
             return Some(CaptureOwner::Direct(head.clone()));
         }

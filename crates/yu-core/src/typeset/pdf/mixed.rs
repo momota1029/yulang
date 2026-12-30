@@ -333,6 +333,9 @@ pub struct Paragraph {
     // Additional space after the line containing each UTF-8 boundary.
     slide_skips: Vec<(usize, u32)>,
     line_gaps: Vec<(usize, i32)>,
+    // Explicit Latin signs in a paragraph which can also contain
+    // full-width Japanese § characters.
+    section_signs: Vec<usize>,
     slide_format: Option<slides::Format>,
     // Extra alignment spacing in thousandths of a TeX point.
     slide_alignment: Option<SlideAlignment>,
@@ -547,6 +550,10 @@ impl Paragraph {
 
     pub fn text(&mut self, text: &str) {
         self.styled_text(text, 0, None);
+    }
+
+    pub fn mark_section_sign(&mut self) {
+        self.section_signs.push(self.text.len());
     }
 
     /// A zero-based body font and optional size in points. Coalesce adjacent

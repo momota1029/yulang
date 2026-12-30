@@ -33,6 +33,10 @@ impl Registry {
 
 // The checked interface must outlive syntax cursors. The first slots
 // are the public parameters; the remaining ones witness applications.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 pub(super) struct Parameters {
     pub slots: HashMap<String, usize>,

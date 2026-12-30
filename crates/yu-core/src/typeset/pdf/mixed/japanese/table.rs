@@ -83,13 +83,67 @@ pub struct Spec {
     /// Percentage of the live measure for a resized box. Zero keeps the
     /// natural dimensions (or the explicit scale of older documents).
     pub width: u8,
+    /// Like tabular* with \extracolsep{\fill}. Stretch the intercolumn
+    /// glue to this percentage of the measure, never the contents.
+    pub spread: u8,
     pub stretch: f32,
+}
+impl Spec {
+    fn gaps(self, start: usize, end: usize) -> f32 {
+        // The first @{\extracolsep{...}} replaces the two half-pads
+        // at that boundary. Later gaps keep their ordinary padding.
+        let gaps = end - start - 1;
+        let replaced = self.spread != 0 && start == 0 && gaps > 0;
+        (gaps - usize::from(replaced)) as f32 * self.gap
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Col {
     pub width: Option<f32>,
     pub align: Alignment,
     pub flexible: bool,
+    pub size: Option<u8>,
+    pub color: Option<[u8; 3]>,
+}
+
+impl Col {
+    /// Read one 1-based preamble declaration. Both writers use the
+    /// parsed numbers, including for TeX's >{...} argument.
+    pub fn set_style(cols: &mut [Self], text: &str) -> Result<(), &'static str> {
+        let bad = "invalid table column style";
+        let mut args = text.split_ascii_whitespace();
+        let col = args
+            .next()
+            .and_then(|n| n.parse::<usize>().ok())
+            .and_then(|n| n.checked_sub(1))
+            .and_then(|i| cols.get_mut(i))
+            .ok_or("invalid table column")?;
+        let size = match args.next().ok_or(bad)?.parse::<u8>().map_err(|_| bad)? {
+            0 => None,
+            n @ 5..=48 => Some(n),
+            _ => return Err("invalid table column size"),
+        };
+        let color = match args.next().ok_or(bad)? {
+            "-" => None,
+            hex => {
+                let rgb = hex
+                    .strip_prefix('#')
+                    .filter(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .ok_or("invalid table column color")?;
+                let n = u32::from_str_radix(rgb, 16).map_err(|_| bad)?;
+                Some([(n >> 16) as u8, (n >> 8) as u8, n as u8])
+            }
+        };
+        if args.next().is_some() || size.is_none() && color.is_none() {
+            return Err(bad);
+        }
+        if col.size.is_some() || col.color.is_some() {
+            return Err("duplicate table column style");
+        }
+        col.size = size;
+        col.color = color;
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -99,6 +153,9 @@ pub(super) struct Cell {
     column: usize,
     span: usize,
     col: Col,
+    strut: f32,
+    vertical_ink: bool,
+    pub(super) final_strut: bool,
     stack: Option<Alignment>,
     before: Rule,
     after: Rule,
@@ -112,6 +169,7 @@ pub(super) struct Cell {
 pub enum CellLayout {
     #[default]
     Column,
+    Ink([u8; 3]),
     Align(Alignment),
     Span(usize, Alignment),
     Stack(Alignment),
@@ -126,6 +184,20 @@ impl CellLayout {
     }
 
     pub fn read(text: &str) -> Result<Self, &'static str> {
+        if let Some(tail) = text.strip_prefix("ink ") {
+            let mut fields = tail.split_ascii_whitespace();
+            let mut rgb = [0; 3];
+            for c in &mut rgb {
+                *c = fields
+                    .next()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or("invalid table cell color")?;
+            }
+            if fields.next().is_some() {
+                return Err("invalid table cell color");
+            }
+            return Ok(Self::Ink(rgb));
+        }
         if let Some(tail) = text.strip_prefix("span ") {
             let (count, side) = tail.split_once(' ').ok_or("invalid table span")?;
             let count = count
@@ -242,8 +314,8 @@ impl Builder {
         // follows changes to the paper or margins.
         if let Some(text) = src.strip_prefix("measured ") {
             let mut table = Self::measured(start, text, false, class_pt)?;
-            if long.is_some() && table.spec.width != 0 {
-                return Err("a longtable cannot be resized as a single box");
+            if long.is_some() && (table.spec.width != 0 || table.spec.spread != 0) {
+                return Err("a longtable cannot be resized or spread as a single box");
             }
             table.spec.long = long;
             table.spec.head = head;
@@ -275,6 +347,7 @@ impl Builder {
             stroke: 0.4 * PT,
             scale: 1.,
             width: 0,
+            spread: 0,
             stretch: 1.,
         };
         let mut cols = vec![];
@@ -299,6 +372,8 @@ impl Builder {
                 align,
                 width,
                 flexible: false,
+                size: None,
+                color: None,
             });
         }
         if let Some(tag) = fields.next() {
@@ -422,15 +497,25 @@ impl Builder {
                 align,
                 width,
                 flexible,
+                size: None,
+                color: None,
             });
         }
-        let width = match fields.next() {
-            None => 0,
-            Some(option) if !slide && scale == 1. && !cols.iter().any(|c| c.flexible) => option
-                .strip_prefix("width-")
-                .and_then(|value| value.parse::<u8>().ok())
-                .filter(|p| (1..=100).contains(p) && fields.next().is_none())
-                .ok_or("invalid table width")?,
+        let (width, spread) = match fields.next() {
+            None => (0, 0),
+            Some(option) if !slide && scale == 1. && !cols.iter().any(|c| c.flexible) => {
+                let (mode, percent) = option.split_once('-').ok_or("invalid table width")?;
+                let percent = percent
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|p| (1..=100).contains(p) && fields.next().is_none())
+                    .ok_or("invalid table width")?;
+                match mode {
+                    "width" => (percent, 0),
+                    "spread" if cols.len() >= 2 => (0, percent),
+                    _ => return Err("invalid table width"),
+                }
+            }
             Some(_) => return Err("unexpected table option"),
         };
         // jsclasses defines the default tabcolsep and arrayrulewidth
@@ -443,6 +528,7 @@ impl Builder {
             size,
             centered,
             width,
+            spread,
             long: None,
             head: 0,
             bars,
@@ -459,6 +545,12 @@ impl Builder {
             cols,
             rows: vec![],
         })
+    }
+    pub fn column_style(&mut self, text: &str) -> Result<(), &'static str> {
+        if !self.rows.is_empty() {
+            return Err("table column style must precede the first row");
+        }
+        Col::set_style(&mut self.cols, text)
     }
     pub fn row(&mut self, index: usize, text: &str) -> Result<(), &'static str> {
         let (before, after) = text.split_once(' ').ok_or("invalid row")?;
@@ -545,6 +637,8 @@ impl Builder {
                             align: side,
                             width: None,
                             flexible: false,
+                            size: None,
+                            color: None,
                         };
                         None
                     }
@@ -563,6 +657,12 @@ impl Builder {
                         column,
                         span,
                         col,
+                        strut: 0.,
+                        final_strut: index + 1 == pair[1].0
+                            && (col.width.is_some() || col.flexible),
+                        vertical_ink: matches!(layout, CellLayout::Ink(_))
+                            && (col.width.is_some() || col.flexible)
+                            && col.color.is_none(),
                         stack,
                         before,
                         after,
@@ -577,8 +677,28 @@ impl Builder {
 }
 
 impl Cell {
-    pub fn apply(self, p: &mut Paragraph, b: &mut BlockStyle) {
-        b.size = self.spec.size;
+    pub fn apply(self, p: &mut Paragraph, b: &mut BlockStyle, pitch: impl FnOnce(u8) -> f32) {
+        // array.sty builds the strut before it selects a column's
+        // smaller face. Wrapped lines use the local baseline skip.
+        if self.col.size.is_some() {
+            b.cell = Some(Self {
+                strut: pitch(self.spec.size) * self.spec.scale,
+                ..self
+            });
+        }
+        b.size = self.col.size.unwrap_or(self.spec.size);
+        if let Some(ink) = self.col.color {
+            // Black is the implicit paragraph paint. Restore the column
+            // colour after each local colour or hyperlink ends.
+            if !p.colors.first().is_some_and(|&(i, _)| i == 0) {
+                p.colors.insert(0, (0, ink));
+            }
+            for (_, c) in &mut p.colors {
+                if *c == [0; 3] {
+                    *c = ink;
+                }
+            }
+        }
         b.parskip = 0.;
         p.block.indent = 0;
         p.block.align = if self.col.align == Alignment::Justify {
@@ -681,6 +801,7 @@ fn resize(p: &mut Paragraph, factor: f32) {
     c.spec.right *= factor;
     c.spec.gap *= factor;
     c.spec.stroke *= factor;
+    c.strut *= factor;
     c.extra *= factor;
     c.space_after *= factor;
     if let Some(w) = &mut c.col.width {
@@ -730,8 +851,7 @@ impl Spans {
             if flex & ((1 << end) - (1 << start)) != 0 {
                 continue;
             }
-            let mut taken =
-                widths[start..end].iter().sum::<f32>() + (end - start - 1) as f32 * spec.gap;
+            let mut taken = widths[start..end].iter().sum::<f32>() + spec.gaps(start, end);
             if spec.advance {
                 taken += (spec.bars & inner_rules(start, end)).count_ones() as f32 * spec.stroke;
             }
@@ -782,6 +902,11 @@ pub(in super::super) fn fit_columns<'a, 'b: 'a>(
                 flex |= 1 << c.column;
             }
             i += 1;
+        }
+        // tabular* is set at its natural font size, even when the
+        // requested width leaves no space to stretch.
+        if spec.spread != 0 {
+            continue;
         }
         let g = geometry(start);
         let available = ps[start]
@@ -905,7 +1030,7 @@ pub(in super::super) fn prepare(
         let mut width = spec.left
             + spec.right
             + widths.iter().sum::<f32>()
-            + spec.gap * (widths.len() - 1) as f32
+            + spec.gaps(0, widths.len())
             + advance * spec.bars.count_ones() as f32;
         let p = &ps[rows[a].paragraph];
         let available = p
@@ -925,7 +1050,13 @@ pub(in super::super) fn prepare(
             js.table_margin
         };
         let mut gap = spec.gap;
-        if width > available + room && widths.len() > 1 {
+        let mut extra = 0.;
+        if spec.spread != 0 && widths.len() > 1 {
+            let target = available * f32::from(spec.spread) / 100.;
+            extra = (target - width).max(0.) / (widths.len() - 1) as f32;
+            // An overfull alignment still has the specified rule length.
+            width = target;
+        } else if width > available + room && widths.len() > 1 {
             let cut = (width - available) / (widths.len() - 1) as f32;
             if cut <= gap * 0.5 {
                 gap -= cut;
@@ -956,17 +1087,21 @@ pub(in super::super) fn prepare(
         let mut positions = vec![];
         let mut bars = vec![];
         let mut x = left;
+        let half_gap = |i: usize| {
+            let fixed = if spec.spread != 0 && i == 1 { 0. } else { gap };
+            (fixed + extra) / 2.
+        };
         for (i, &w) in widths.iter().enumerate() {
             if spec.bars & (1 << i) != 0 {
                 bars.push(x + offset);
                 x += advance;
             }
-            x += if i == 0 { spec.left } else { gap / 2. };
+            x += if i == 0 { spec.left } else { half_gap(i) };
             positions.push(x);
             x += w + if i + 1 == widths.len() {
                 spec.right
             } else {
-                gap / 2.
+                half_gap(i + 1)
             };
         }
         if spec.bars & (1 << widths.len()) != 0 {
@@ -1001,7 +1136,7 @@ pub(in super::super) fn prepare(
                     above[j] = above[j + 1] + pair[0].down + mp(3. * PT * spec.scale) + pair[1].up;
                 }
             }
-            let origin = above[0];
+            let mut origin = above[0] as i64;
             let mut up = 0;
             let mut down = 0;
             let mut prev = None;
@@ -1026,7 +1161,8 @@ pub(in super::super) fn prepare(
                     };
                 r.inset = inset / scale;
                 let pitch = u64::from(ps[r.paragraph].line_pitch.map_or(1, |v| v.get()));
-                let strut = (pitch as f32 * spec.stretch).round() as u64;
+                let normal = if c.strut > 0. { mp(c.strut) } else { pitch };
+                let strut = (normal as f32 * spec.stretch).round() as u64;
                 if c.stack.is_some() {
                     up = up.max((r.up + above[j]).max(strut * 7 / 10));
                     down = down.max(
@@ -1034,11 +1170,23 @@ pub(in super::super) fn prepare(
                     );
                     offset = 0;
                 } else if prev != Some(c.column) {
-                    up = up.max(r.up.max(strut * 7 / 10));
+                    let ascent = r.up.max(strut * 7 / 10);
+                    if c.vertical_ink {
+                        // The first item in the vtop is a colour special,
+                        // so its reference point precedes the first line.
+                        // The surrounding row still has its normal strut.
+                        up = up.max(strut * 7 / 10);
+                        offset = ascent;
+                        if j == 0 {
+                            origin = -(offset as i64);
+                        }
+                    } else {
+                        up = up.max(ascent);
+                        offset = 0;
+                    }
                     // A positive \\[length] extends the strut once. It
                     // does not add a skip to a taller multiline cell.
                     down = down.max(strut * 3 / 10 + mp(c.extra.max(0.)));
-                    offset = 0;
                 } else {
                     let extent = descent + r.up;
                     offset += if extent > pitch {
@@ -1056,7 +1204,7 @@ pub(in super::super) fn prepare(
                     repeat,
                     first: first_line == a,
                     last: stop == b,
-                    offset: (offset + origin) as i64 - above[j] as i64,
+                    offset: offset as i64 + origin - above[j] as i64,
                     label: (j > 0).then_some((r.up, r.down)),
                     ..Placement::default()
                 }));
@@ -1064,8 +1212,8 @@ pub(in super::super) fn prepare(
                     r.locked = true;
                 }
             }
-            up -= origin;
-            down += origin;
+            up = up.saturating_add_signed(-origin);
+            down = down.saturating_add_signed(origin);
             let (a1, h1, b1) = first.before.dimensions(js.em * spec.scale, spec.stroke);
             let (a2, h2, b2) = first.after.dimensions(js.em * spec.scale, spec.stroke);
             // \LT@hline puts matching strokes on either side of a legal

@@ -33,9 +33,9 @@ integer coverage criterion formalized by
 bits or an irrefutable binding. The shared scalar alternative reader also
 preserves the binding-name equality of §3b.6. This is a local
 source-domain validation improvement, not a new theorem connecting the
-Rust frontend to Lean. Exhaustive scalar formal disjunctions are not
-thereby supported when actually called; general choice parameter
-lowering remains a separate obligation.
+Rust frontend to Lean. Total scalar choices in a written integer or
+Boolean domain also have a [whole-input binding path](../scalar-choice-bindings/README.md).
+General choice parameter lowering remains a separate obligation.
 
 The negative fixture checks dormant finite literals, a range gap in
 both orders, repeated bits, nested lambdas, grouping, aliases, local

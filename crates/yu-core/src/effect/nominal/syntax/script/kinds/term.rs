@@ -2,6 +2,10 @@
 //! A variable with arguments is a constructor, never a wildcard.
 use super::*;
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) enum Constructor {
     Top,
@@ -73,6 +77,10 @@ impl Constructor {
     }
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) enum Head {
     Known(Constructor),
@@ -80,6 +88,10 @@ pub(in super::super) enum Head {
     Hole,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) struct Term {
     pub head: Head,

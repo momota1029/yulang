@@ -4,14 +4,16 @@
 use super::*;
 
 mod arguments;
-mod floats;
 mod groups;
+#[cfg(not(target_family = "wasm"))]
+pub(in super::super) mod image;
 pub(super) use groups::RoleSlots;
 #[cfg(test)]
 mod observations;
 mod packed;
 #[cfg(not(target_family = "wasm"))]
 pub(in super::super) mod portable;
+mod scalars;
 mod transport;
 use packed::Flags;
 pub(in super::super::super) use transport::Arguments;
@@ -58,11 +60,19 @@ impl Sites {
 // supply independent lower and upper bits. A missing hit does not imply
 // that it is safe to discard the exclusion bit for future calls.
 #[derive(Debug)]
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 struct Table(Vec<Flags>);
 
 // CSR.Rust.exact preserves the order and multiplicity of outgoing
 // edges, including empty rows. One sentinel terminates the last row.
 #[derive(Debug)]
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(super) struct Successors {
     offsets: Vec<usize>,
     edges: Vec<Id>,
@@ -349,9 +359,14 @@ impl Site {
 }
 
 #[derive(Debug)]
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(in super::super) struct Cache {
     after: Successors,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     snapshot: Option<String>,
     base: Table,
     has_wide: bool,
@@ -361,7 +376,12 @@ pub(in super::super) struct Cache {
 }
 
 #[derive(Debug, Clone)]
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(in super::super) struct Bindings {
+    #[cfg_attr(not(target_family = "wasm"), serde(with = "image::owner"))]
     cache: Arc<Cache>,
     body: i64,
     inputs: Box<[(String, Id)]>,

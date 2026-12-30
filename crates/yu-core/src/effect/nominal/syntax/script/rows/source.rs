@@ -930,6 +930,17 @@ fn bind_parameter(
             optional_record,
             ..
         } => {
+            if let Some(plan) = d.checked_scalar_bindings.get(node) {
+                if !shadow && plan.names.iter().any(|name| params.contains_key(name)) {
+                    return None;
+                }
+                let id = g.port();
+                if let Err(e) = annotate_parameter(d, g, id, &plan.ty, variables)? {
+                    return Some(Err(e));
+                }
+                params.extend(plan.names.iter().cloned().map(|name| (name, id)));
+                return Some(Ok(id));
+            }
             match d.tuple_binding(node) {
                 Ok(Some(plan)) => {
                     let id = g.port();

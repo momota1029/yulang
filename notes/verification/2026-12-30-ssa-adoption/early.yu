@@ -1,0 +1,14 @@
+act out:
+    our give: int -> ()
+my numbers n =
+    for i in 0..<n: out::give i
+my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> if v < 1: total(k (), s+1) else: s+v
+    _ -> s
+my many n =
+    my $a = 0
+    for j in 0..<n:
+        my v = total(numbers 16384, j)
+        &a += v
+    $a
+say: many 512

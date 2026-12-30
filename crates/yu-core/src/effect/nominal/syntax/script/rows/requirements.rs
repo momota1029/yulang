@@ -3,12 +3,20 @@
 //! all requests (for display or instantiation) remains linear.
 use super::*;
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 pub(super) enum Requirements {
     All(Vec<Element>),
     Edited(Box<Edits>),
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 pub(super) struct Edits {
     original: Arc<Scheme>,

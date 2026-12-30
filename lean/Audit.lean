@@ -2316,6 +2316,12 @@ run_cmd do
 #print axioms Yulang.RegisterLoops.resume
 #print axioms Yulang.RegisterLoops.rollback
 #print axioms Yulang.RegisterLoops.speculate_exact
+#print axioms Yulang.RegisterLoops.Affine.cut
+#print axioms Yulang.RegisterLoops.Affine.rollback
+#print axioms Yulang.RegisterLoops.Affine.speculate_exact
+#print axioms Yulang.RegisterLoops.Native.reuse
+#print axioms Yulang.RegisterLoops.Native.tier
+#print axioms Yulang.RegisterLoops.Native.rebind
 #print axioms Yulang.RegisterLoops.Uses.within
 #print axioms Yulang.RegisterLoops.Uses.at_most_once
 #print axioms Yulang.RegisterLoops.Uses.exactly_once
@@ -6586,6 +6592,10 @@ run_cmd do
 #print axioms Yulang.ModuleInterfaceCache.Demand.selected_sites
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.step
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.edit
+#print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.step
+#print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.run_exact
+#print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.embedded_exact
+#print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.cold_run_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.collect_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedImage.publish_valid
 #print axioms Yulang.ModuleInterfaceCache.CheckedImage.dispatch_exact
@@ -6599,6 +6609,9 @@ run_cmd do
 #print axioms Yulang.ModuleInterfaceCache.Examples.unchanged_interface_stops_recompilation
 #print axioms Yulang.ModuleInterfaceCache.Publication.local_exact
 #print axioms Yulang.ModuleInterfaceCache.Publication.published_exact
+#print axioms Yulang.ModuleInterfaceCache.Scheduled.sparse_exact
+#print axioms Yulang.ModuleInterfaceCache.Scheduled.closed_none_iff
+#print axioms Yulang.ModuleInterfaceCache.Scheduled.dependent_exact
 
 -- Additional solver and operation-count kernels.
 #print axioms Yulang.TypeSimplificationSize.row_substitution_identity

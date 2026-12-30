@@ -2,6 +2,10 @@
 //! nesting Rust values. The layout on each head supplies its arity.
 use super::*;
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug)]
 pub(in super::super) struct Packed(Arc<[Head]>);
 

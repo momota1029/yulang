@@ -980,6 +980,15 @@ impl Source<'_, '_> {
         defaults: &mut Vec<Fallback>,
         actual: Option<Id>,
     ) -> Option<()> {
+        if let Some(plan) = self.d.checked_scalar_bindings.get(pat) {
+            let declared = self.g.port();
+            annotate_value(self.d, self.g, declared, &plan.ty, false)?;
+            self.g.note_strict_binding_view(declared, &plan.ty);
+            let checked = self.g.expected(value, declared);
+            self.g.flow(checked, declared);
+            names.extend(plan.names.iter().cloned().map(|name| (name, declared)));
+            return Some(());
+        }
         match self.d.tuple_binding(pat) {
             Ok(Some(plan)) => {
                 bind_tuple_choices(self.g, names, plan, value);
