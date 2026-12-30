@@ -24,26 +24,41 @@ pub(super) fn kind(v: &V) -> Option<Kind> {
     }
 }
 
-pub(super) fn bind<'a>(regs: &'a mut [V], ids: &[usize], vectors: &[Vector]) -> Option<Memory<'a>> {
+pub(super) fn bind<'a>(
+    regs: &'a mut [V],
+    ids: &[usize],
+    saved: &'a mut [V],
+    vectors: &[Vector],
+) -> Option<Memory<'a>> {
     // Distinct names may refer to the same cell on a later call.
     fn columns<'a, const N: usize>(
         regs: &'a mut [V],
         ids: [usize; N],
+        saved: &'a mut [V],
         vectors: &[Vector],
     ) -> Option<Memory<'a>> {
-        regs.get_disjoint_mut(ids)
-            .ok()?
-            .into_iter()
-            .zip(vectors)
-            .map(|(v, input)| Column::bind(v, *input))
+        let mut cells = regs.get_disjoint_mut(ids).ok()?.into_iter();
+        let mut snapshots = saved.iter_mut();
+        // Preserve instruction order even when a read-only argument
+        // appears between two stores. Only registers can be written.
+        vectors
+            .iter()
+            .map(|&input| {
+                let value = if input.place.immutable().is_some() {
+                    snapshots.next()?
+                } else {
+                    cells.next()?
+                };
+                Column::bind(value, input)
+            })
             .collect()
     }
     match *ids {
-        [] => Some(Memory::new()),
-        [a] => columns(regs, [a], vectors),
-        [a, b] => columns(regs, [a, b], vectors),
-        [a, b, c] => columns(regs, [a, b, c], vectors),
-        [a, b, c, d] => columns(regs, [a, b, c, d], vectors),
+        [] => columns(regs, [], saved, vectors),
+        [a] => columns(regs, [a], saved, vectors),
+        [a, b] => columns(regs, [a, b], saved, vectors),
+        [a, b, c] => columns(regs, [a, b, c], saved, vectors),
+        [a, b, c, d] => columns(regs, [a, b, c, d], saved, vectors),
         _ => None,
     }
 }

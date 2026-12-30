@@ -455,3 +455,40 @@ say "end""#;
     assert_eq!(out, b"start\n");
     assert!(p.observe(65536).is_err());
 }
+
+#[test]
+fn global_inputs_and_a_written_alias_bind_in_instruction_order() {
+    let t = check(
+        r#"my left = (0..<601).map: \i -> i+2
+my right = (0..<601).map: \i -> i+3
+my $work = left
+my $sum = 0
+for i in 1..600:
+    my old = $work[i]
+    &work[i] = left[i-1]+right[i]
+    &sum = $sum+old
+say: (left[0],left[600],$work[0],$work[600],$sum)"#,
+        "(2, 602, 2, 1204, 181500)\n",
+    );
+    assert!(t.local_steps >= 600, "{t:?}");
+}
+
+#[test]
+fn read_only_columns_are_rebound_for_each_closure() {
+    let t = check(
+        r#"my build (ys:list int) =
+    my scan n =
+        my $s = 0
+        my $last = 0
+        for i in 0..<n:
+            &s = $s+ys[i]
+            &last = ys[i]
+        ($s,$last)
+    scan
+my a = build ((0..<512).map: \i -> i+1)
+my b = build ((0..<711).map: \i -> i+7)
+say: (a 512, b 711, a 500)"#,
+        "((131328, 512), (257382, 717), (125250, 500))\n",
+    );
+    assert!(t.local_steps >= 1723, "{t:?}");
+}
