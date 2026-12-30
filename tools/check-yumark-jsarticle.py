@@ -1865,6 +1865,58 @@ See \section_sign;4 and \section_sign;a. Keep §6.""")
             raise ValueError((pdf, wanted, got))
 
 
+def check_lua_description(root, tool):
+    yu = YU.replace("jsarticle(", "ltjsarticle(").replace("@", "0").replace("BODY", r"""
+\itemize(spacing=0):
+    - 項目。
+
+\description:
+    - \term[例] 項目の説明。
+
+    - \term[Term] Meaning.
+""")
+    (root / "article.yu").write_text(yu, encoding="utf8")
+    run(root, tool, "article.yu", "-o", "export.tex")
+    tex = (root / "export.tex").read_text(encoding="utf8")
+    if r"\setlist[description,1]{labelsep=1\zw}" not in tex or r"\item[例]" not in tex:
+        raise ValueError(tex)
+    if (shutil.which("lualatex") and shutil.which("kpsewhich")
+            and subprocess.run(["kpsewhich", "ltjsarticle.cls"], stdout=subprocess.DEVNULL).returncode == 0):
+        run(root, "lualatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+
+
+def check_xetex_spaces(root, tool):
+    if not shutil.which("xelatex"):
+        return
+    # XeTeX derives interword glue from the selected OpenType face.
+    # An uppercase initial suppresses the extra sentence space.
+    sentence = "Alpha. Beta, C. Delta! Echo? Form: Gold."
+    heading = "Run-in heading with text."
+    source = YU.split("jsarticle(")[0] + """xearticle(size=10, stock="a4", margin=23, english=true, manuscript::get())
+...
+""" + r"\paragraph_title[" + heading + "] " + sentence
+    (root / "article.yu").write_text(source, encoding="utf8")
+    original = r"""\documentclass[10pt,a4paper]{article}
+\usepackage[margin=23mm]{geometry}
+\usepackage{fontspec}
+\begin{document}
+\pagestyle{empty}
+""" + r"\paragraph{" + heading + "} " + sentence + "\n" + r"\end{document}"
+    (root / "original.tex").write_text(original, encoding="utf8")
+    run(root, "xelatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "original.tex")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+
+    def positions(pdf):
+        data = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        pos = [float(c.get("x")) for c in ET.fromstring(data).iter("char") if c.get("c").isupper()]
+        return [x - pos[0] for x in pos]
+
+    expected = positions("original.pdf")
+    actual = positions("native.pdf")
+    if len(expected) != 8 or len(actual) != 8 or any(abs(x - y) > .04 for x, y in zip(actual, expected)):
+        raise ValueError((expected, actual))
+
+
 def check_colored_opening(root, tool):
     # Starting a paragraph with \textcolor forces horizontal mode before
     # jsclasses can remove the leading half-width on the opening bracket.
@@ -2239,6 +2291,10 @@ def main():
         check_ragged_heading(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_colored_opening(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_xetex_spaces(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_lua_description(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_section_sign(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

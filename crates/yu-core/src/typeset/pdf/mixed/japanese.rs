@@ -2457,12 +2457,7 @@ impl PageStyle {
                             // The JS template records a sans heading face.
                             // Standard article.cls uses bold roman for
                             // the run-in title and normal text after it.
-                            _ if self.article_font.is_some()
-                                && byte < p.composition.runin_end
-                                && r.face == 10 =>
-                            {
-                                3
-                            }
+                            _ if self.xe > 0 && byte < p.composition.runin_end && r.face == 10 => 3,
                             _ if p.composition.contents.is_some_and(|line| line.primary) => {
                                 if self.xe > 0 {
                                     3

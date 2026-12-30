@@ -1201,6 +1201,29 @@ mod tests {
     }
 
     #[test]
+    fn description_labels_use_the_class_specific_japanese_width() {
+        let head = BOOK.replace(
+            "zw=9.25",
+            "zw=9.247 cv=16 size=10 engine=js mag=fixed stock=a4 sheetscale=1 parskip=5",
+        );
+        let body = concat!(
+            "statement-end 1 list\ndescription 1 0 0 false\n|\n",
+            "list-start 1 sequence\ndescription\n|0 -\nterm-start 1 \n\n|\n",
+            "text 1 \n\n|Title\nterm-end 1 \n\n|\ntext 1 \n\n|Details.\n",
+            "statement-end 1 list\nend\n|\n",
+        );
+        for class in ["article", "report", "book"] {
+            let input = head.replace("class=book", &format!("class={class}")) + body;
+            for (engine, unit) in [("js", "zw"), ("lua", r"\zw")] {
+                let tex = export(&input.replace("engine=js", &format!("engine={engine}"))).unwrap();
+                let expected = format!(r"\setlist[description,1]{{labelsep=1{unit}}}");
+                assert_eq!(tex.matches(&expected).count(), 1, "{tex}");
+                assert!(tex.contains(r"\begin{description}"), "{tex}");
+            }
+        }
+    }
+
+    #[test]
     fn uptex_embeds_japanese_faces_without_replacing_the_latin_family() {
         let head = BOOK.replace(
             "zw=9.25",

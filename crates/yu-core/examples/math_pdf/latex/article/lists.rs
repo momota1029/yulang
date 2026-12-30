@@ -183,8 +183,17 @@ impl ArticlePage {
             if descriptions {
                 writeln!(out, r"\setlist[description,1]{{labelsep={zw:.5}bp}}").unwrap();
             }
-        } else if descriptions && self.is_native() && self.xe.is_none() {
-            out.push_str("\\setlist[description,1]{labelsep=1zw}\n");
+        } else if descriptions
+            && self.xe.is_none()
+            && let Some(native) = &self.native
+        {
+            // LuaTeX-ja exposes a dimension, while upTeX has a primitive unit.
+            writeln!(
+                out,
+                r"\setlist[description,1]{{labelsep=1{}}}",
+                native.zw_unit
+            )
+            .unwrap();
         }
     }
 }

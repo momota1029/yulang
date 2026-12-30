@@ -832,6 +832,20 @@ pub(in super::super) fn layout(
                         }
                     } else if i == 0 && !tied {
                         after.width = 0.;
+                    } else if p.composition.xe && !tied {
+                        // XeTeX takes the natural space from the OpenType
+                        // face. Its font dimensions 3, 4 and 7 are half,
+                        // one third and one third of that space. Apply
+                        // the same sfcode as for TeX's TFM-based fonts.
+                        let factor = super::super::latin::paragraph_factor(
+                            p,
+                            &p.text[..item.text_range.start],
+                        );
+                        after.stretch = after.width * 0.5 * factor;
+                        after.shrink = after.width / (3. * factor);
+                        if factor >= 2. {
+                            after.width += after.width / 3.;
+                        }
                     } else if let Some([stretch, shrink, _]) = super::super::latin::space(
                         p,
                         run.face,

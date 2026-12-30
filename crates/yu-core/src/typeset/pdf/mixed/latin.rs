@@ -417,6 +417,21 @@ pub(super) fn space_factor(before: &str) -> f64 {
     }
 }
 
+pub(super) fn paragraph_factor(p: &Paragraph, before: &str) -> f64 {
+    // thebibliography resets the period's sfcode to 1000. Author
+    // initials and an explicit control space suppress sentence spacing.
+    if p.article_control_space == Some(before.len())
+        || (p.composition.hanging
+            && before
+                .trim_end_matches([')', ']', '\'', '’', '”'])
+                .ends_with('.'))
+    {
+        1.
+    } else {
+        space_factor(before)
+    }
+}
+
 pub(super) fn space(p: &Paragraph, slot: usize, before: &str) -> Option<[f64; 3]> {
     if p.composition.xe
         || p.slide_format
@@ -431,18 +446,7 @@ pub(super) fn space(p: &Paragraph, slot: usize, before: &str) -> Option<[f64; 3]
         widths::SPACE
     };
     let [stretch, shrink, extra] = spaces[face - 2].map(|n| f64::from(n) / EM);
-    // thebibliography resets the period's sfcode to 1000. Author
-    // initials and the title do not acquire sentence-ending space.
-    let factor = if p.article_control_space == Some(before.len())
-        || (p.composition.hanging
-            && before
-                .trim_end_matches([')', ']', '\'', '’', '”'])
-                .ends_with('.'))
-    {
-        1.
-    } else {
-        space_factor(before)
-    };
+    let factor = paragraph_factor(p, before);
     Some([
         stretch * factor,
         shrink / factor,
