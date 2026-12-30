@@ -462,6 +462,7 @@ impl<'link> Driver<'link> {
         items: &modules::Statements,
         mut revision: Option<(&mut rows::Revision<'old>, &Node)>,
         mut pass: rows::HeaderPass<'_>,
+        programs: Option<&mut rows::ProgramPass>,
         #[cfg(not(target_family = "wasm"))] imported: Option<&mut cache::Functions>,
     ) -> Check<(Headers<'link>, bool)> {
         let predict = matches!(pass, rows::HeaderPass::Record(_));
@@ -595,7 +596,11 @@ impl<'link> Driver<'link> {
                     has_initializers,
                 ));
             }
-            pass.check(self, &open, entry_literals, linked_waits)?;
+            if let (rows::HeaderPass::Fresh, Some(programs)) = (&pass, programs) {
+                programs.check(self, &open, linked_waits)?;
+            } else {
+                pass.check(self, &open, entry_literals, linked_waits)?;
+            }
         }
         Ok((
             Headers {

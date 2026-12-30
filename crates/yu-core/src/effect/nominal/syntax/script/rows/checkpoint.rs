@@ -5,6 +5,8 @@
 use super::*;
 use editor::Members;
 
+mod bundled;
+pub(in super::super) use bundled::ProgramPass;
 mod programs;
 #[cfg(test)]
 mod tests;
@@ -237,10 +239,24 @@ impl Published {
         {
             return None;
         }
+        Self::freeze(
+            group,
+            inputs,
+            waits,
+            std::borrow::Cow::Borrowed(&d.decisions),
+        )
+    }
+
+    fn freeze(
+        group: &[Rc<Definition>],
+        inputs: Vec<bool>,
+        waits: Option<&mut LinkedWaits>,
+        plans: std::borrow::Cow<'_, Decisions>,
+    ) -> Option<Self> {
         if group
             .iter()
             .filter_map(|f| f.inferred.get())
-            .chain(local_schemes(&d.decisions))
+            .chain(local_schemes(&plans))
             .any(|s| !s.closed_header())
         {
             return None;
@@ -258,10 +274,10 @@ impl Published {
             })
             .collect();
         Some(Self {
-            live_calls: live_calls(&headers, &d.decisions),
+            live_calls: live_calls(&headers, &plans),
             waits: waits.map(|t| t.save(group)).unwrap_or_default(),
             headers,
-            plans: d.decisions.clone(),
+            plans: plans.into_owned(),
         })
     }
 }

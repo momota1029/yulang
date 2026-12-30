@@ -562,6 +562,11 @@ impl Capture {
         self.facts.reference_args.insert(arg.clone());
     }
 
+    // The source row checker can also write these two tables.
+    pub(in super::super) fn empty_header_evidence(&self) -> bool {
+        self.facts.selections.is_empty() && self.facts.numeric.is_empty()
+    }
+
     pub(in super::super) fn select(&mut self, site: &Node, selection: Selection) {
         // A dictionary is usable only if every visit identifies the same
         // enclosing definition and each call selects a unique method.

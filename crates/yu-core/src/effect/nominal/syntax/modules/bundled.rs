@@ -71,6 +71,17 @@ impl Link {
         })
     }
 
+    // Retain the lexical position even of a program with no functions.
+    pub(in super::super) fn program_order(&self) -> Vec<(usize, Node)> {
+        let mut order: Vec<_> = self
+            .program_roots
+            .iter()
+            .map(|(n, i)| (*i, n.clone()))
+            .collect();
+        order.sort_unstable_by_key(|(i, _)| *i);
+        order
+    }
+
     // Test the declaration tree itself. Importing a bundled program
     // does not grant its private primitives to the importing file.
     pub(in super::super) fn in_bundled_program(&self, site: &Node) -> bool {

@@ -25,6 +25,7 @@ fn restored(source: &str) -> Vec<String> {
             &items,
             None,
             HeaderPass::Fresh,
+            None,
             Some(&mut batch),
         )
         .unwrap();

@@ -1438,12 +1438,23 @@ impl Prelude {
             ))
         .then(|| cache::Functions::new(scope, &surface, d.cps.is_some()))
         .flatten();
+        let mut programs = (self.standard_entry
+            && !test
+            && tests.is_none()
+            && revision.is_none()
+            && matches!(
+                report,
+                None | Some(Inspection::Public(_) | Inspection::Cps(cps::Target::Prefer(_)))
+            ))
+        .then(|| rows::ProgramPass::begin(&d, scope, &surface))
+        .flatten();
         let (mut headers, has_initializers) = d.linked_headers(
             scope,
             linked_waits.as_mut(),
             &statements,
             revision.as_deref_mut().map(|r| (r, &root)),
             pass,
+            programs.as_mut(),
             #[cfg(not(target_family = "wasm"))]
             imported.as_mut(),
         )?;
@@ -1729,6 +1740,7 @@ impl Prelude {
                     if !solution.check_steps(&mut d.steps, |i| Event::kind(&d.publish, i)) {
                         return Err(mismatch(&root));
                     }
+                    rows::ProgramPass::publish(programs);
                     #[cfg(not(target_family = "wasm"))]
                     cache::Functions::publish(imported);
                     return Ok(None);
@@ -1748,6 +1760,7 @@ impl Prelude {
                 &d.effects.catalog,
             )
         {
+            rows::ProgramPass::publish(programs);
             #[cfg(not(target_family = "wasm"))]
             cache::Functions::publish(imported);
             return Ok(None);
@@ -1784,6 +1797,7 @@ impl Prelude {
                 packets: d.effects.packets,
             });
         }
+        rows::ProgramPass::publish(programs);
         #[cfg(not(target_family = "wasm"))]
         cache::Functions::publish(imported);
         Ok(Some(script))

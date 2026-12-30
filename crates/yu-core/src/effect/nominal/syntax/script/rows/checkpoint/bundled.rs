@@ -1,0 +1,204 @@
+//! CheckedPrefix.Bundled.run_exact. Only the linked standard programs
+//! form an independent prefix. A file module may read the entry.
+use super::*;
+use crate::effect::nominal::syntax::{modules::Link, surface::Surface};
+use std::cell::RefCell;
+
+// Rowan cursors and plans are thread-local. Bound retention to the last
+// successful environment, even when a host opens many unrelated files.
+thread_local! {
+    static LAST: RefCell<Option<(Context, Published)>> = const { RefCell::new(None) };
+}
+
+#[derive(PartialEq, Eq)]
+struct Context {
+    programs: Vec<(usize, Node)>,
+    declarations: Vec<(usize, String)>,
+    local: Vec<&'static str>,
+    libraries: std::collections::BTreeSet<&'static str>,
+    render: Option<(&'static str, &'static str)>,
+    features: [bool; 17],
+    manuscript: bool,
+    waits: bool,
+}
+
+pub(in super::super::super) struct ProgramPass {
+    key: Context,
+    checked: Option<Published>,
+}
+
+impl ProgramPass {
+    pub(in super::super::super) fn begin(
+        d: &Driver<'_>,
+        link: &Link,
+        surface: &Surface,
+    ) -> Option<Self> {
+        #[cfg(test)]
+        if tests::DISABLED.get() {
+            return None;
+        }
+        let Surface {
+            root,
+            sites,
+            handlers,
+            flow,
+            args,
+            float_rows,
+            hdf5,
+            read_stream,
+            time,
+            files,
+            net,
+            config,
+            testing,
+            math,
+            math_type,
+        } = surface;
+        if link.flat
+            || link.has_chapters()
+            || !link.sources.is_empty()
+            || link.program_files().next().is_none()
+            || sites.infixes.has_imports()
+            || *handlers
+            || !sites.anchors.is_empty()
+            || !sites.embeds.is_empty()
+            || d.selections.is_some()
+        {
+            return None;
+        }
+        let mut declarations = Vec::new();
+        for (i, item) in root.children().enumerate() {
+            // Nothing here can introduce an implementation, change a
+            // visible type, or add a new lexical scope to the prefix.
+            let declaration = match item.kind() {
+                K::UseDeclaration => item,
+                K::BindingStatement => item.first_child()?,
+                K::OperatorChain | K::PostfixIfExpression | K::ForStatement | K::Manuscript => {
+                    continue;
+                }
+                _ => return None,
+            };
+            declarations.push((i, declaration.text().to_string()));
+        }
+        Some(Self {
+            key: Context {
+                programs: link.program_order(),
+                declarations,
+                local: sites.local_libraries.clone(),
+                libraries: link.libraries.clone(),
+                render: d.lib.render_site,
+                features: [
+                    sites.control_names,
+                    sites.case_blocks,
+                    sites.needs_pattern_checks,
+                    sites.parser_actions,
+                    *flow,
+                    *args,
+                    *float_rows,
+                    *hdf5,
+                    *read_stream,
+                    *time,
+                    *files,
+                    *net,
+                    *config,
+                    *testing,
+                    *math,
+                    *math_type,
+                    d.cps.is_some(),
+                ],
+                manuscript: d.effects.manuscript.is_some(),
+                waits: false,
+            },
+            checked: None,
+        })
+    }
+
+    pub(in super::super::super) fn check(
+        &mut self,
+        d: &mut Driver<'_>,
+        group: &[Rc<Definition>],
+        mut waits: Option<&mut LinkedWaits>,
+    ) -> Check<()> {
+        let link = d.link.expect("linked programs");
+        if !Published::eligible(d, group) || !clean(d) {
+            return d.infer_linked_rows(group, waits);
+        }
+        let mut programs = Vec::with_capacity(group.len());
+        let mut entry = Vec::new();
+        for f in group {
+            if link.in_bundled_program(&f.body) {
+                programs.push(f.clone());
+            } else if f.unbound_module_function() && matches!(link.source_of(&f.body), Some(None)) {
+                entry.push(f.clone());
+            } else {
+                return d.infer_linked_rows(group, waits);
+            }
+        }
+        if programs.is_empty() {
+            return d.infer_linked_rows(group, waits);
+        }
+        self.key.waits = waits.is_some();
+        let installed = LAST.with_borrow(|slot| {
+            let (key, saved) = slot.as_ref()?;
+            if *key != self.key || !saved.matches(&programs) {
+                return None;
+            }
+            // Some calls (e.g. any in the typesetter) target a prelude
+            // scheme. Require that exact allocation in this driver.
+            let prelude: Vec<_> = d
+                .globals
+                .names
+                .values()
+                .filter_map(Data::row_definition)
+                .filter_map(|f| f.inferred.get())
+                .collect();
+            let schemes = saved
+                .headers
+                .iter()
+                .filter_map(|h| h.scheme.as_ref())
+                .chain(local_schemes(&saved.plans))
+                .chain(prelude);
+            if !graph::representations::closed_calls(schemes, &saved.plans) {
+                return None;
+            }
+            saved.install(&programs, waits.as_deref_mut());
+            d.decisions.copy_sites(&saved.plans, |_| true);
+            #[cfg(test)]
+            tests::restored(&saved.headers);
+            Some(())
+        });
+        if installed.is_some() {
+            return d.infer_linked_rows(&entry, waits);
+        }
+
+        let inputs = initial_flags(&programs);
+        d.infer_linked_rows(group, waits.as_deref_mut())?;
+        if clean(d)
+            && programs.iter().any(|f| f.inferred.get().is_some())
+            && let Some(plans) = d.decisions.project(|site| link.in_bundled_program(site))
+        {
+            self.checked =
+                Published::freeze(&programs, inputs, waits, std::borrow::Cow::Owned(plans));
+        }
+        Ok(())
+    }
+
+    pub(in super::super::super) fn publish(pass: Option<Self>) {
+        if let Some(Self {
+            key,
+            checked: Some(saved),
+        }) = pass
+        {
+            LAST.replace(Some((key, saved)));
+        }
+    }
+}
+
+fn clean(d: &Driver<'_>) -> bool {
+    !d.stored.active()
+        && d.arrays.is_empty()
+        && d.cps.as_ref().is_none_or(|c| c.empty_header_evidence())
+}
+
+#[cfg(test)]
+mod tests;
