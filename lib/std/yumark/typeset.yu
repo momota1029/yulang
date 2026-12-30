@@ -2417,9 +2417,9 @@ my pair_kern(f: metrics, p: frame, words: list str, i, sans, row) =
 // Ordinary parentheses leave their contents on TeX's math list, so
 // (0 <= j <= J) contributes four flexible spaces to an inline line.
 // Look only through simple atoms and scripts. A fixed pair can also
-// contain compound scripts. Keep their rows and operators local to
-// the script. Nested body rows and tall material in an automatic pair
-// still need the ordinary reduction and its fence sizing.
+// contain compound scripts, roots and fractions. Keep rows and
+// operators in those boxes local. A tall automatic pair still
+// needs the ordinary reduction and its fence sizing.
 my flexible_pair(words: list str, i: int, count: int, inline: bool) =
     if not (i+8 < count) or not (words[i+2] == "/mo>" and words[i+3] == "mrow>"): 0
     else:
@@ -2433,9 +2433,22 @@ my flexible_pair(words: list str, i: int, count: int, inline: bool) =
         my $right = 0
         my $elastic = false
         my $scripts = 0
+        my $boxes = 0
         if not (close == ""):
             for j in (i+4)..<count:
                 my w = words[j]
+                if fixed:
+                    if w == "msqrt>" or w == "mroot>" or w == "mfrac>":
+                        &boxes = $boxes+1
+                        next
+                    if w == "/msqrt>" or w == "/mroot>" or w == "/mfrac>":
+                        if $boxes == 0: last
+                        &boxes = $boxes-1
+                        next
+                    if $boxes > 0: next
+                    // A plain \Vert in \Vert\cdot\Vert is an ordinary
+                    // atom. The central dot retains both medium skips.
+                    if w == "mo fence='false'>‖" or w == "mo fence='false'>|": next
                 if w == "msup>" or w == "msub>" or w == "msubsup>":
                     &scripts = $scripts+1
                     next

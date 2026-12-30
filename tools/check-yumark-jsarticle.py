@@ -601,6 +601,38 @@ def check_float_table(root, tool):
     check_export_rows(root, a)
 
 
+def check_flexible_radical(root, tool):
+    # The sixth and eighth paragraphs need the medium skips beside \cdot.
+    # Scripts and the contents of the radical remain independent boxes.
+    tex = TEX.replace("@", "0").replace(r"\begin{document}", "\\usepackage{amssymb}\n\\begin{document}\n\\pagestyle{empty}")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    def body(eq):
+        return "\n\n".join("例" * k + eq + "の補題Standardによりこの集合に含まれる。"
+                           for k in range(3, 15))
+
+    (root / "original.tex").write_text(tex.replace("BODY", body(
+        r"$(\mathbb{F}^{n\times k_n},\sqrt{\beta n}\|\cdot\|_F)$")), encoding="utf8")
+    (root / "article.yu").write_text(yu.replace("BODY", body(
+        "$ fixed((bb(F)^(n times k_n),sqrt(beta n)|| dot ||_F)) $")), encoding="utf8")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+    run(root, tool, "article.yu", "-o", "export.tex")
+    for stem in ("original", "export"):
+        run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", stem + ".tex")
+        run(root, "dvipdfmx", "-q", stem + ".dvi")
+
+    def marks(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name)
+        return [(float(ch.get("x")), float(ch.get("y")))
+                for ch in ET.fromstring(xml).iter("char") if ch.get("c") == "補"]
+
+    expected = marks("original.pdf")
+    for name in ("native.pdf", "export.pdf"):
+        actual = marks(name)
+        if len(expected) != 12 or any(max(abs(x - u), abs(y - v)) > 0.12
+                                     for (x, y), (u, v) in zip(expected, actual, strict=True)):
+            raise ValueError((name, expected, actual))
+
+
 def check_colored_opening(root, tool):
     # Starting a paragraph with \textcolor forces horizontal mode before
     # jsclasses can remove the leading half-width on the opening bracket.
@@ -975,6 +1007,8 @@ def main():
         check_ragged_heading(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_colored_opening(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_flexible_radical(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_float_table(Path(folder), str(Path(tool).resolve()))
     for placement in ("htbp", "t"):
