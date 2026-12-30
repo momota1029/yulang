@@ -204,6 +204,58 @@ my b=hide(box {v:a})
 }
 
 #[test]
+fn nested_nominal_sequence_arguments_preserve_each_element_type() {
+    for outer in ["list", "array"] {
+        for inner in ["list", "array"] {
+            for supplied_outer in ["list", "array"] {
+                for supplied_inner in ["list", "array"] {
+                    let annotation = format!("box ({outer} ({inner} int))");
+                    let prefix = format!(
+                        "struct box 'a {{v:'a}}\nmy a:{supplied_outer} ({supplied_inner} int)=[[7]]\n"
+                    );
+                    let accepts =
+                        (outer == "list" || supplied_outer == "array") && inner == supplied_inner;
+                    for body in [
+                        format!("our f(x:{annotation})=x.v\nf(box {{v:a}})"),
+                        format!("my b:{annotation}=box {{v:a}}\nb.v"),
+                        format!("my b=box {{v:a}} as {annotation}\nb.v"),
+                        format!("our f():{annotation}=box {{v:a}}\nf().v"),
+                    ] {
+                        let source = format!("{prefix}{body}");
+                        if accepts {
+                            assert_eq!(roots(&source), ["[[7]]"], "{source}");
+                        } else {
+                            rejects(&[&source]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let prefix = r#"struct box 'a {v:'a}
+our hide(x:box (array (array int))):box (list (array int))=x
+our demand(x:array int)=x[0]
+our demand_outer(x:array (array int))=x[0][0]
+my a:array (array int)=[[7]]
+my b=hide(box {v:a})
+"#;
+    assert_eq!(
+        roots(&format!("{prefix}(demand(b.v[0]),demand_outer(a))")),
+        ["(7, 7)"]
+    );
+    rejects(&[
+        &format!("{prefix}demand_outer(b.v)"),
+        "struct box 'a {v:'a}\nour f(x:box (list (array int)))=x.v\nmy a:list (array float)=[[7.0]]\nf(box {v:a})",
+    ]);
+    assert_eq!(
+        roots(
+            "struct box 'a {v:'a}\ntype items=list (array int)\nour f(x:box items)=x.v\nmy a:array (array int)=[[7]]\nf(box {v:a})"
+        ),
+        ["[[7]]"]
+    );
+}
+
+#[test]
 fn a_returned_record_uses_the_declared_sequence_view() {
     let hide = r#"pub hide(p:{data:array int}):{data:list int}=p
 pub demand(p:{data:array int})=p.data[1]

@@ -34,6 +34,32 @@ for (const [alias, annotation, requiredArray] of [
     }
   }
 }
+for (const outer of ['list', 'array']) for (const inner of ['list', 'array']) {
+  const annotation = `box (${outer} (${inner} int))`;
+  for (const suppliedOuter of ['list', 'array']) for (const suppliedInner of ['list', 'array']) {
+    const kind = `${suppliedOuter} (${suppliedInner} int)`;
+    const prefix = box + `my a:${kind}=[[7]]\n`;
+    const output = (outer === 'list' || suppliedOuter === 'array') && inner === suppliedInner
+      ? '[[7]]\n' : null;
+    for (const [boundary, body] of [
+      ['parameter', `our f(x:${annotation})=x.v\nsay:f(box {v:a})`],
+      ['binding', `my b:${annotation}=box {v:a}\nsay b.v`],
+      ['ascription', `my b=box {v:a} as ${annotation}\nsay b.v`],
+      ['result', `our f():${annotation}=box {v:a}\nsay f().v`],
+    ]) cases.push([`${annotation} / ${kind} / ${boundary}`, prefix + body, output]);
+  }
+}
+const nestedHide = box +
+  'our hide(x:box (array (array int))):box (list (array int))=x\n' +
+  'our demand(x:array int)=x[0]\nour demand_outer(x:array (array int))=x[0][0]\n' +
+  'my a:array (array int)=[[7]]\nmy b=hide(box {v:a})\n';
+cases.push(
+  ['inner array and original outer array remain available',
+    nestedHide + 'say:(demand(b.v[0]),demand_outer(a))', '(7, 7)\n'],
+  ['nested returned list cannot become array', nestedHide + 'say:demand_outer(b.v)', null],
+  ['nested wrong scalar', box + 'our f(x:box (list (array int)))=x.v\nmy a:list (array float)=[[7.0]]\nsay:f(box {v:a})', null],
+  ['nested monomorphic alias', box + 'type items=list (array int)\nour f(x:box items)=x.v\nmy a:array (array int)=[[7]]\nsay:f(box {v:a})', '[[7]]\n'],
+);
 const hide = box + 'our hide(x:box (array int)):box (list int)=x\n' +
   'our demand(x:array int)=x[0]\nmy a:array int=[7]\nmy b=hide(box {v:a})\n';
 cases.push(

@@ -900,7 +900,7 @@ impl Driver<'_> {
                 if let Some(key) = product::open_argument(&item) {
                     return Some(StructureArgument::Open(key));
                 }
-                if let Some(sequence) = self.scalar_sequence_argument(&item) {
+                if let Some(sequence) = self.closed_sequence_argument(&item) {
                     return Some(StructureArgument::Sequence(sequence));
                 }
                 let bound = match link.and_then(|link| link.structure_annotation(&item)) {
@@ -963,7 +963,7 @@ impl Driver<'_> {
 
     // A monomorphic alias retains the declaration's original syntax and
     // scope. Do not collapse list and array to the common kinded term.
-    fn scalar_sequence_argument(&self, ty: &Node) -> Option<Node> {
+    fn closed_sequence_argument(&self, ty: &Node) -> Option<Node> {
         let ty = product::transparent_type_group(ty, false).unwrap_or_else(|| ty.clone());
         // Alias expansion can remove a written leading row. Such syntax
         // is not part of this ordinary closed sequence-field path.
@@ -971,15 +971,31 @@ impl Driver<'_> {
             return None;
         }
         let ty = self.types_at(&ty).aliases.plain_at(&ty).unwrap_or(ty);
-        if ty.children().any(|n| n.kind() == K::BracketRow) || !kinds::standard_list_head(self, &ty)
-        {
-            return None;
+        // Walk the written standard constructors, not the erased kind.
+        // Every step descends through an argument of the original tree;
+        // only the outer monomorphic alias is expanded. The graph and
+        // execution paths receive the entire outer annotation, so nested
+        // sequence elements remain invariant, including their heads.
+        let mut sequence = ty.clone();
+        loop {
+            if sequence.children().any(|n| n.kind() == K::BracketRow)
+                || !kinds::standard_list_head(self, &sequence)
+            {
+                return None;
+            }
+            let item = one(
+                &self.annotation_list_argument(&sequence).ok()?,
+                K::TypeExpression,
+            )
+            .ok()?;
+            let item = product::transparent_type_group(&item, false).unwrap_or(item);
+            if let Ok(base) = self.annotation_scalar_element(&sequence) {
+                return (kinds::Constructor::at(self, &item)
+                    == Some(kinds::Constructor::Scalar(base)))
+                .then_some(ty);
+            }
+            sequence = item;
         }
-        let base = self.annotation_scalar_element(&ty).ok()?;
-        let item = one(&self.annotation_list_argument(&ty).ok()?, K::TypeExpression).ok()?;
-        let item = product::transparent_type_group(&item, false).unwrap_or(item);
-        (kinds::Constructor::at(self, &item) == Some(kinds::Constructor::Scalar(base)))
-            .then_some(ty)
     }
 }
 

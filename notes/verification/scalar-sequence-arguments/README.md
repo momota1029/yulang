@@ -25,10 +25,10 @@ source programs and a UTF-8 edit from an accepted array source to a rejected
 list source, followed by restoration. The module test covers aliases from
 another source file and renamed imports.
 
-The implementation is confined to fixed scalar-element standard sequences
+The implementation is confined to fixed standard sequence towers with scalar leaves
 in nonnested structures whose parameters all have direct field witnesses.
 It preserves the original resolved annotation node to use the ordinary
 sequence rules on the field. It does not extend generic applied aliases,
 higher-kinded terms, open parameters, recursive/invariant layouts or
-general nominal conversion. The §6 relationship is the established resolved
-constructor and invariant element boundary, not a new Lean theorem.
+general nominal conversion. Nested sequence heads are part of the invariant element type; only the outer array-to-list view is permitted. The §6 relationship is the established resolved
+constructor and invariant element boundary, not a new Lean theorem. In particular, `ArrayVariance.sequence_iff` compares the complete invariant element, not merely its final scalar leaf.
