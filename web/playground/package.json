@@ -8,7 +8,8 @@
     "build:yumark": "sh scripts/build-preview.sh --playground",
     "build": "npm run build:wasm && npm run build:yumark && tsc --noEmit && vite build",
     "dev": "npm run build:wasm && npm run build:yumark && vite --host 127.0.0.1",
-    "test": "node scripts/check.mjs && node scripts/browser.mjs && node scripts/check-modes.mjs",
+    "test": "node scripts/check.mjs && node scripts/browser.mjs && npm run check:projects && node scripts/check-modes.mjs",
+    "check:projects": "node scripts/check-project-bundle.mjs && node scripts/check-projects.mjs",
     "check:math": "node scripts/check-math.mjs"
   },
   "devDependencies": {
