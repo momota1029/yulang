@@ -7,9 +7,9 @@ on your **extension host**. A local Windows window uses the Windows package. A w
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
-## Work with LaTeX in 0.3.27
+## Work with LaTeX in 0.3.28
 
-[Get the VSIX for your extension host](https://github.com/momota1029/yuami/releases/tag/v0.2.0-preview.26).
+[Get the VSIX for your extension host](https://github.com/momota1029/yuami/releases/tag/v0.2.0-preview.27).
 For TeX input, install [Fuzukue 3 preview.14 or later](https://github.com/momota1029/fuzukue/releases/tag/v3.0.0-preview.14)
 on that host as well. The extension finds its bundled `fuzukue-v3-server`
 in the default installation directory. Set `yumark.sync.serverPath` to the
@@ -52,6 +52,20 @@ Replaced originals are kept under `Fuzukue-backups/`.
   save of an existing pair. It never creates a new pair on save.
 - Sync operates on local files. You decide which changes to commit or share.
   [Workflow and limits](https://github.com/momota1029/fuzukue/blob/main/docs/tex-sync.md)
+
+## New in 0.3.28
+
+Use `\table(spread=80)[l,l,l]` to fill 80% of the line by changing
+the space between columns. The font size stays the same. The LaTeX
+exporter writes `tabular*`. In a Japanese appendix,
+`\appendix(heading_only=true, "ja")` keeps the prefix in the heading
+while references and lemmas use A and A.1.
+
+Run XeLaTeX for LaTeX exported from `xearticle`, even for English text.
+Choose `article` for pdfLaTeX. Built-in PDF preview requires no TeX installation.
+
+For matching imports and synchronization, update Fuzukue to v3 preview.28
+or later on the extension host.
 
 ## New in 0.3.27
 
