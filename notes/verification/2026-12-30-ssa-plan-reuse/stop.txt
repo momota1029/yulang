@@ -1,0 +1,31 @@
+# Overhead       Samples  Command          Shared Object    Symbol
+    24.24%          1711  bench-new-plain  bench-new-plain  [.] <Machine<false>>::run::<execute<false>::{closure#0}>
+    24.24%          1711  bench-new-plain  bench-new-plain  [.] ssa::portable::run
+     4.36%           308  bench-new-plain  bench-new-plain  [.] <Machine<false>>::call
+     4.26%           301  bench-new-plain  bench-new-plain  [.] <Machine<false>>::ssa_loop
+     3.98%           281  bench-new-plain  bench-new-plain  [.] <Machine<false>>::enter
+     3.71%           262  bench-new-plain  bench-new-plain  [.] <Machine<false>>::send_target
+     3.33%           235  bench-new-plain  bench-new-plain  [.] <Machine<false>>::push
+     2.21%           156  bench-new-plain  libc.so.6        [.] __memmove_avx_unaligned_erms
+     1.98%           140  bench-new-plain  bench-new-plain  [.] <Machine<false>>::pop
+     1.83%           129  bench-new-plain  bench-new-plain  [.] <bounds::Analysis<false>>::run
+     1.77%           125  bench-new-plain  bench-new-plain  [.] <bounds::Analysis<false>>::read
+     1.59%           112  bench-new-plain  bench-new-plain  [.] core::ptr::drop_glue::<yu_core::effect::nominal::syntax::script::cps::program::value::V>
+     1.53%           108  bench-new-plain  bench-new-plain  [.] <yu_core::effect::nominal::syntax::script::cps::program::value::V as core::clone::Clone>::clone
+     1.52%           107  bench-new-plain  bench-new-plain  [.] <Machine<false>>::gather::<[yu_core::effect::nominal::syntax::script::cps::program::value::V; 2]>
+     1.37%            97  bench-new-plain  bench-new-plain  [.] <yu_core::effect::nominal::syntax::script::cps::program::value::V>::step
+     1.12%            79  bench-new-plain  bench-new-plain  [.] <Machine<false>>::returned
+     1.03%            73  bench-new-plain  bench-new-plain  [.] <Machine<false>>::extend_guards
+     1.01%            71  bench-new-plain  libc.so.6        [.] cfree@GLIBC_2.2.5
+     0.95%            67  bench-new-plain  bench-new-plain  [.] <Machine<false>>::unwind
+     0.82%            58  bench-new-plain  bench-new-plain  [.] <Machine<false>>::detached
+     0.81%            57  bench-new-plain  bench-new-plain  [.] <ssa::Template>::rebind::<false>
+     0.79%            56  bench-new-plain  bench-new-plain  [.] core::ptr::drop_glue::<yu_core::effect::nominal::syntax::script::cps::program::value::V>
+     0.79%            56  bench-new-plain  bench-new-plain  [.] yu_core::effect::nominal::syntax::script::cps::program::linear::choice::branch_grant
+     0.76%            54  bench-new-plain  bench-new-plain  [.] <Machine<false>>::ssa_stop
+     0.67%            47  bench-new-plain  bench-new-plain  [.] <Machine<false>>::consume
+     0.65%            46  bench-new-plain  bench-new-plain  [.] <Machine<false>>::sent_column
+     0.58%            41  bench-new-plain  bench-new-plain  [.] <Machine<false>>::local_range
+     0.55%            39  bench-new-plain  bench-new-plain  [.] <Machine<false>>::cell
+     0.48%            34  bench-new-plain  bench-new-plain  [.] <batch::Source>::from
+     0.45%            32  bench-new-plain  bench-new-plain  [.] <yu_core::effect::call::Permission>::allows

@@ -1,0 +1,18 @@
+act out:
+    our give: int -> int
+my numbers offset =
+    my $a = offset
+    for i in 0..<64:
+        my delta = out::give (i+offset)
+        &a += delta
+    $a
+my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> if v < 500: total(k (s+1), s+v) else: total(k (s-3), s-v)
+    ans -> ans+s
+my many n =
+    my $a = 0
+    for j in 0..<n:
+        my v = total(numbers j, j*7)
+        &a += v
+    $a
+say: many 1024

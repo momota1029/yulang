@@ -1,0 +1,9 @@
+# Overhead       Samples  Command          Shared Object    Symbol
+    83.94%          4553  bench-new-plain  bench-new-plain  [.] ssa::portable::run
+     7.06%           383  bench-new-plain  bench-new-plain  [.] <Machine<false>>::run::<execute<false>::{closure#0}>
+     1.24%            67  bench-new-plain  bench-new-plain  [.] <Machine<false>>::ssa_loop
+     0.90%            49  bench-new-plain  libc.so.6        [.] __memmove_avx_unaligned_erms
+     0.85%            46  bench-new-plain  bench-new-plain  [.] <bounds::Analysis<false>>::run
+     0.53%            29  bench-new-plain  libc.so.6        [.] cfree@GLIBC_2.2.5
+     0.52%            28  bench-new-plain  bench-new-plain  [.] <yu_core::effect::nominal::syntax::script::cps::program::value::V>::step
+     0.46%            25  bench-new-plain  bench-new-plain  [.] core::ptr::drop_glue::<yu_core::effect::nominal::syntax::script::cps::program::value::V>

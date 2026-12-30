@@ -1,0 +1,21 @@
+# Overhead       Samples  Command          Shared Object    Symbol
+    64.16%          3362  bench-new-plain  bench-new-plain  [.] ssa::portable::run
+    11.97%           627  bench-new-plain  bench-new-plain  [.] <Machine<false>>::run::<execute<false>::{closure#0}>
+     2.75%           144  bench-new-plain  bench-new-plain  [.] <Machine<false>>::ssa_loop
+     1.62%            85  bench-new-plain  bench-new-plain  [.] <Machine<false>>::call
+     1.49%            78  bench-new-plain  bench-new-plain  [.] <Machine<false>>::enter
+     1.43%            75  bench-new-plain  bench-new-plain  [.] <Machine<false>>::push
+     1.28%            67  bench-new-plain  bench-new-plain  [.] <Machine<false>>::send_target
+     1.22%            64  bench-new-plain  bench-new-plain  [.] <Machine<false>>::returned
+     1.09%            57  bench-new-plain  libc.so.6        [.] __memmove_avx_unaligned_erms
+     0.88%            46  bench-new-plain  bench-new-plain  [.] <Machine<false>>::pop
+     0.80%            42  bench-new-plain  bench-new-plain  [.] <bounds::Analysis<false>>::run
+     0.78%            41  bench-new-plain  bench-new-plain  [.] <yu_core::effect::nominal::syntax::script::cps::program::value::V>::step
+     0.76%            40  bench-new-plain  bench-new-plain  [.] <ssa::Template>::rebind::<false>
+     0.74%            39  bench-new-plain  bench-new-plain  [.] <bounds::Analysis<false>>::read
+     0.73%            38  bench-new-plain  bench-new-plain  [.] <yu_core::effect::nominal::syntax::script::cps::program::value::V as core::clone::Clone>::clone
+     0.63%            33  bench-new-plain  bench-new-plain  [.] core::ptr::drop_glue::<yu_core::effect::nominal::syntax::script::cps::program::value::V>
+     0.59%            31  bench-new-plain  bench-new-plain  [.] <Machine<false>>::gather::<[yu_core::effect::nominal::syntax::script::cps::program::value::V; 2]>
+     0.59%            31  bench-new-plain  bench-new-plain  [.] <Machine<false>>::unwind
+     0.52%            27  bench-new-plain  bench-new-plain  [.] core::ptr::drop_glue::<yu_core::effect::nominal::syntax::script::cps::program::value::V>
+     0.48%            25  bench-new-plain  bench-new-plain  [.] <Machine<false>>::cell
