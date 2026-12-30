@@ -4,7 +4,7 @@ use super::super::{
     DiagramPath, Page,
     runs::{InlineFrame, Shaped},
 };
-use super::{BlockStyle, Error, Layout, Row};
+use super::{BlockStyle, Content, Error, Layout, Paragraph, Row};
 use krilla::geom::Point;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -41,6 +41,28 @@ pub(super) fn weight(tag: &str) -> Result<u16, &'static str> {
         .ok_or("invalid proof rule")
 }
 
+// amsthm's \openbox is .675em high. Its .77778em width is encoded
+// as 778 thousandths of the local em in the inline glue.
+fn proof_height(width: f32) -> f32 {
+    0.675 * (width / 0.778)
+}
+
+impl Paragraph {
+    pub(in super::super) fn measure_proof_boxes(&self, dims: &mut [(f64, u64, u64)], scale: f64) {
+        // Only the marked glue contributes ink. The preceding stretchable
+        // gap, and any earlier lines of the proof, keep their own heights.
+        for &(start, _, style) in &self.composition.lines {
+            if let Line::Qed(_) = style
+                && let Ok(i) = self.runs.binary_search_by_key(&start, |run| run.start)
+                && let Content::Glue(g) = self.runs[i].content
+            {
+                let width = f64::from(self.glues[g].width) * dims[i].0 * scale;
+                dims[i].1 = proof_height(width as f32).round() as u64;
+            }
+        }
+    }
+}
+
 fn proof_box(
     canvas: &mut dyn Page,
     x: f32,
@@ -53,7 +75,7 @@ fn proof_box(
     // between vertical rules inside a centered .77778em box.
     let quad = w / 0.778;
     let thick = (f32::from(weight) / 1000.).min(0.08 * quad);
-    let height = 0.675 * quad;
+    let height = proof_height(w);
     let width = 0.6 * quad + 2. * thick;
     let left = x + (w - width) * 0.5;
     for edge in [left, left + width - thick] {
