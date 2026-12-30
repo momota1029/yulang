@@ -2256,6 +2256,13 @@ run_cmd do
 #print axioms Yulang.PureCallDAG.dispatch_exact
 #print axioms Yulang.PureCallDAG.Forwarding.twice_exact
 #print axioms Yulang.PureCallDAG.Examples.strict_projection
+#print axioms Yulang.ScalarCheckDAG.body_replay
+#print axioms Yulang.ScalarCheckDAG.table_replay
+#print axioms Yulang.ScalarCheckDAG.read_exact
+#print axioms Yulang.ScalarCheckDAG.dispatch_exact
+#print axioms Yulang.ScalarCheckDAG.share_exact
+#print axioms Yulang.ScalarCheckDAG.record_shared
+#print axioms Yulang.ScalarCheckDAG.Examples.later_call
 #print axioms Yulang.DirectCalls.join_run
 #print axioms Yulang.DirectCalls.enter_run
 #print axioms Yulang.DirectCalls.plug_run

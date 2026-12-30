@@ -36,7 +36,7 @@ pub(super) struct Trace<'a> {
     pub(super) names: &'a [String],
     pub(super) shape: &'a Shape,
     pub(super) remaining: usize,
-    pub(super) calls: std::vec::IntoIter<(Node, Rc<Summary>)>,
+    pub(super) calls: std::vec::IntoIter<Child>,
     pub(super) nested: usize,
 }
 
@@ -96,7 +96,14 @@ impl Trace<'_> {
                             last = a;
                             rest = after;
                         }
-                        let (site, called) = self.calls.next()?;
+                        let Child {
+                            site,
+                            summary: called,
+                            ..
+                        } = self.calls.next()?;
+                        let Output::Project(result) = &called.output else {
+                            return None;
+                        };
                         let Shape::Tuple(parameters) = called.input.as_ref() else {
                             return None;
                         };
@@ -105,10 +112,10 @@ impl Trace<'_> {
                         }
                         self.nested = self.nested.max(called.frames);
                         let parts: Vec<_> = args.into_iter().flat_map(|p| p.slots).collect();
-                        let slots = called.output.slots.iter().map(|&i| parts[i]).collect();
+                        let slots = result.slots.iter().map(|&i| parts[i]).collect();
                         (
                             Projection {
-                                shape: called.output.shape.clone(),
+                                shape: result.shape.clone(),
                                 slots,
                             },
                             rest,

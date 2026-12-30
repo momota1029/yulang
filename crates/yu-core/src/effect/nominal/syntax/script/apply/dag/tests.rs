@@ -3,6 +3,7 @@ use std::cell::Cell;
 
 thread_local! {
     pub(super) static EXECUTE: Cell<bool> = const { Cell::new(false) };
+    pub(super) static SCALARS: Cell<usize> = const { Cell::new(0) };
     pub(super) static HITS: Cell<usize> = const { Cell::new(0) };
     pub(super) static EXPANSIONS: Cell<usize> = const { Cell::new(0) };
 }
@@ -137,5 +138,138 @@ say c";
     for types in [false, true] {
         let found = lib.check_at(source.into(), None, types).unwrap_err();
         assert_eq!(found, expected);
+    }
+}
+
+fn arithmetic(depth: usize, param: &str, body: &str, seed: &str) -> String {
+    let mut source = format!("my f0 {param} = {body}\n");
+    for k in 0..depth {
+        source.push_str(&format!("my f{} {param} = f{k} (f{k} x)\n", k + 1));
+    }
+    format!("{source}say: f{depth} {seed}")
+}
+
+#[test]
+fn scalar_check_shares_computed_calls() {
+    let lib = Prelude::standard().unwrap();
+    for (param, body, seed) in [
+        ("(x:int):int", "x * x + 1", "(1+2)"),
+        ("(x:int):int", "if x < 1: x + 2 else: x - 1", "(1+2)"),
+        ("(x:int):int", "if x < 1: 1 else: x", "3"),
+        ("x", "if x < 1: x + 2 else: x - 1", "3"),
+        (
+            "(x:float):float",
+            "if x < 1.0: x + 2.0 else: x * 0.5",
+            "3.0",
+        ),
+    ] {
+        for n in [4, 7, 10] {
+            let source = arithmetic(n, param, body, seed);
+            HITS.set(0);
+            EXPANSIONS.set(0);
+            lib.check_at(source.into(), None, true).unwrap();
+            // A literal first argument and its computed result have two
+            // different layouts. Otherwise one expansion per definition.
+            let expected = if seed.starts_with('(') {
+                n + 1
+            } else {
+                2 * n + 1
+            };
+            assert_eq!(EXPANSIONS.get(), expected, "{param} {body} depth={n}");
+            assert!(HITS.get() >= n, "{param} {body} depth={n}");
+        }
+    }
+}
+
+#[test]
+fn checking_both_arms_preserves_the_report_and_later_errors() {
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        "pub f x = if x < 1: x + 2 else: x - 1\nsay: (f 1,f 3,f 1.5,f 2.5)",
+        "pub f x y = if x < y: x + y else: x - y\nsay: (f 1 2,f 3 2)",
+        "pub f x = x / 2\nsay: (f 1,f 3,f 2.0,f 4.0)",
+        "pub f x = x + 1\nmy g x = f (f x)\nsay: (g 2,g 3)",
+        "pub f x = x * x\nmy $a = [1,2]\n&a[0] = f 3\n&a[1] = f 4\nsay $a",
+    ] {
+        let (image, types) = lib.inspect_at(source.into(), None).unwrap();
+        for requested in [true, false] {
+            HITS.set(0);
+            let (warnings, actual) = lib.check_at(source.into(), None, requested).unwrap();
+            assert_eq!(warnings, image.warnings());
+            assert_eq!(actual, if requested { types.clone() } else { vec![] });
+            assert!(HITS.get() > 0, "{source}");
+        }
+    }
+    for source in [
+        "my f x = if x < 1: x + 2 else: x - 1\nsay: (f 1, f 2, f true)",
+        "my f x = x + 1\nsay: (f 1, f 2)\nmy invalid:bool = f 3",
+        "my f x = x / 2\nsay: f 1\nmy invalid:int = f 4",
+        "my f x = if x < 1: x + 1 else: x + true\nsay: (f 0,f 2)",
+    ] {
+        let expected = lib.compile_script(source.into()).err().expect(source);
+        for requested in [true, false] {
+            assert_eq!(
+                lib.check_at(source.into(), None, requested).unwrap_err(),
+                expected,
+                "{source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn scalar_checks_keep_computations_out_of_the_execution_driver() {
+    for source in [
+        "my f x = if x < 1: x + 2 else: x - 1\nsay: (f 1,f 3)",
+        "my f x = x * x + 1\nsay: (f 2,f 3)",
+    ] {
+        assert_eq!(compare(source), 0, "{source}");
+    }
+}
+
+#[test]
+fn scalar_check_preserves_the_first_failing_entry() {
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(|| {
+            let lib = Prelude::standard().unwrap();
+            let mut text = String::from("my f0 (x:int) = if x < 1: x + 2 else: x - 1\n");
+            for i in 0..bindings::CALL_LIMIT {
+                text.push_str(&format!("my f{} (x:int) = f{i} x\n", i + 1));
+            }
+            let last = bindings::CALL_LIMIT;
+            text.push_str(&format!("say: f{} 1\nsay: f{last} 2", last - 1));
+            let expected = lib.compile_script(text.clone().into()).err().unwrap();
+            let found = lib.check_at(text.into(), None, false).unwrap_err();
+            assert_eq!(found, expected);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "inspect sharing on full standard library clients"]
+fn scalar_sharing_in_clients() {
+    let lib = Prelude::standard().unwrap();
+    for (name, text) in [
+        (
+            "report",
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../notes/verification/2026-12-30-embedded-headers/report.yu"
+            )),
+        ),
+        (
+            "pcatools",
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../examples/bioc/pcatools.yu"
+            )),
+        ),
+    ] {
+        SCALARS.set(0);
+        lib.check_at(text.into(), None, false).unwrap();
+        eprintln!("{name} scalar summaries reused: {}", SCALARS.get());
     }
 }
