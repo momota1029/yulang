@@ -3192,6 +3192,13 @@ run_cmd do
 #print axioms Yulang.RecursiveFrames.Native.handler_order
 #print axioms Yulang.RecursiveFrames.Native.handler_capacity
 #print axioms Yulang.RecursiveFrames.Native.handler_complete
+#print axioms Yulang.RecursiveFrames.Native.Projections.reset
+#print axioms Yulang.RecursiveFrames.Native.Projections.rewind
+#print axioms Yulang.RecursiveFrames.Native.Projections.read_exact
+#print axioms Yulang.RecursiveFrames.Native.Projections.block_exact
+#print axioms Yulang.RecursiveFrames.Native.Projections.execute_exact
+#print axioms Yulang.RecursiveFrames.Native.Projections.dispatch_exact
+#print axioms Yulang.RecursiveFrames.Native.Projections.same_path
 #print axioms Yulang.NativeRequests.handled
 #print axioms Yulang.NativeRequests.denied
 #print axioms Yulang.NativeRequests.one_suffix
