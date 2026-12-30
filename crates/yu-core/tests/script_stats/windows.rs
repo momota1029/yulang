@@ -64,6 +64,37 @@ fn adjusted_ewm_normalizes_short_histories_and_debiases_variance() {
 }
 
 #[test]
+fn adjusted_means_keep_the_scale_when_the_range_overflows() {
+    assert_eq!(
+        roots(
+            r#"use std::stats::sliding::ewm_mean
+my top = 1.7976931348623157e308
+my a = ewm_mean 0.5 [top,-top,top]
+my b = ewm_mean 1.0 [-0.0,5e-324,top,-top]
+my c = ewm_mean 5e-324 [1,2,3]
+ewm_mean 0.5 []
+a[0] == top
+a[1] < -5e307 and a[1] > -6e307
+a[2] > 7e307 and a[2] < 8e307
+b[0]
+b[1] == 5e-324
+b[2] == top and b[3] == -top
+c"#
+        ),
+        [
+            "[]",
+            "true",
+            "true",
+            "true",
+            "0.0",
+            "true",
+            "true",
+            "[1.0, 1.5, 2.0]"
+        ]
+    );
+}
+
+#[test]
 fn centered_trend_and_forecasts_keep_the_correct_phase_after_an_update() {
     let source = r#"use std::stats::methods::*
 use std::stats::smoothing::*
@@ -104,6 +135,9 @@ fn degenerate_windows_and_invalid_seasons_fail_clearly() {
         ("[1,1,2].rolling_correlation 2 [4,5,6]", "constant window"),
         ("[1,2,3].rolling_variance 1", "insufficient observations"),
         ("[2].rolling_quantile 3 1.2", "probability outside"),
+        ("[1,2].ewm_mean 0.0", "positive parameter"),
+        ("[1,2].ewm_mean 1.1", "probability outside"),
+        ("[1.0,1.0/0.0].ewm_mean 0.5", "expected finite values"),
         ("[1,2].ewm_variance 1.0", "alpha below one"),
         ("[2,3,1].decompose 2", "two complete periods"),
         (

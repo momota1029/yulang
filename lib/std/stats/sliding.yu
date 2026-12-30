@@ -123,8 +123,27 @@ pub expanding_sd xs = online 1.0 1 deviation xs xs
 pub expanding_covariance xs ys = online 1.0 1 cov xs ys
 pub expanding_correlation xs ys = online 1.0 1 corr xs ys
 
+// With a new point on the left of combine, its mass is one and
+// its scale and offset are zero. Only the first axis contributes
+// to the mean. Keep the same scaling and rounding at every step.
+my online_mean(decay: float, xs: list float) =
+    check_values xs
+    my step (out,n,a,s,u) x =
+        my weight = n*decay
+        my total = 1.0+weight
+        my (scale,offset) =
+            if weight == 0.0: (0.0,0.0)
+            else:
+                my (width,left,_,delta) = axis x 0.0 0.0 a s u
+                (width,0.0*left+delta*(weight/total))
+        my value = x+scale*offset
+        my mean = if finite value: value else: (x/scale+offset)*scale
+        (out+[mean],total,x,scale,offset)
+    my (out,_,_,_,_) = xs.fold ([],0.0,0.0,0.0,0.0) step
+    out
+
 my decay alpha = 1.0-positive(probability alpha)
-pub ewm_mean alpha xs = online (decay alpha) 0 average xs xs
+pub ewm_mean alpha xs = online_mean (decay alpha) xs
 pub ewm_variance alpha xs = online (decay alpha) 1 var xs xs
 pub ewm_sd alpha xs = online (decay alpha) 1 deviation xs xs
 pub ewm_covariance alpha xs ys = online (decay alpha) 1 cov xs ys
