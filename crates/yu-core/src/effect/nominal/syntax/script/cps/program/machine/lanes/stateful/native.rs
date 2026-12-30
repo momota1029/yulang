@@ -377,8 +377,20 @@ impl Body<'_> {
         for (pc, &op) in plan.code.iter().enumerate() {
             let reg = |s: Slot| slots[s as usize];
             match op {
-                Op::Binary(dst, op, x, y) => {
-                    slots[dst as usize] = Some(emit::integer(f, self.done, op, reg(x)?, reg(y)?)?);
+                Op::Binary(dst, kind, op, x, y) => {
+                    let (x, y) = (reg(x)?, reg(y)?);
+                    // Carries, memory and joins all retain their word ABI.
+                    // Convert only at an operation, preserving NaN normalization.
+                    slots[dst as usize] = Some(match kind {
+                        Kind::Int => emit::integer(f, self.done, op, x, y)?,
+                        Kind::Real => {
+                            let a = f.ins().bitcast(F64, MemFlagsData::new(), x);
+                            let b = f.ins().bitcast(F64, MemFlagsData::new(), y);
+                            let z = emit::float(f, op, a, b, true);
+                            f.ins().bitcast(I64, MemFlagsData::new(), z)
+                        }
+                        Kind::Bit => return None,
+                    });
                 }
                 Op::Division(dst, op, x, y) => {
                     slots[dst as usize] = Some(emit::divide(f, self.done, op, reg(x)?, reg(y)?));

@@ -1,4 +1,4 @@
-//! Integer range bodies at Bounds. Every commit corresponds to a normal
+//! Numeric updates over integer ranges at Bounds. Every commit corresponds to a normal
 //! Leave from the loop's handler. On any other path the Step, its current
 //! index and all input cells are a complete restart point (RegisterLoops.resume).
 use super::*;
@@ -66,7 +66,7 @@ struct Comparison {
 
 #[derive(Clone, Copy)]
 enum Op {
-    Binary(Slot, Arithmetic, Slot, Slot),
+    Binary(Slot, Kind, Arithmetic, Slot, Slot),
     Division(Slot, IntegerDivision, Slot, Slot),
     Not(Slot, Slot),
     // Keep the wide, forward-only target next to the byte operands.
@@ -212,8 +212,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 
     fn representation(&self, place: Place) -> Option<Repr> {
         if let Some(word) = self.operand(place) {
-            let kind = Kind::of(word)?;
-            return (kind != Kind::Real).then_some(Repr::Word(kind));
+            return Some(Repr::Word(Kind::of(word)?));
         }
         memory::kind(self.regs.get(self.location(place)?)?).map(Repr::Vector)
     }
