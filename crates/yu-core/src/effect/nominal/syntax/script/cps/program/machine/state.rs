@@ -88,11 +88,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 
     pub(super) fn append_lists(&mut self, dst: u32, left: V, right: V) -> Run<()> {
         let target = self.list_target(dst);
+        // RegisterCalls.dead_result. Both operands are saved. The
+        // temporary at dst can itself own the prefix of a nested sum.
+        // Slices and frozen resumptions still participate in Rc checks.
+        self.regs.truncate(self.base + dst as usize);
         if let Some((i, _)) = target {
-            // Only dead temporaries and the value about to be replaced
-            // lose ownership. Slices, aliases and frozen resumptions
-            // still participate in the normal Rc::get_mut checks.
-            self.regs.truncate(self.base + dst as usize);
             self.regs[i] = V::Unit;
         }
         // Numeric list conversion is elementwise, in left to right
@@ -114,7 +114,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             self.regs[i] = result.clone();
             self.pc += 1;
         }
-        self.write(dst, result);
+        self.regs.push(result);
         Ok(())
     }
 

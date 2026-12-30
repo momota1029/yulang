@@ -158,9 +158,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         args: [V; N],
         tail: bool,
     ) -> Run<()> {
-        if args.iter().any(V::mobile) {
-            // The original function may install guards that would be
-            // lost by skipping even an identity forwarding stage.
+        // A function-valued input with an open grant needs no protection.
+        // Forwarders may install other grants before reaching the target.
+        if args.iter().enumerate().any(|(i, x)| {
+            x.mobile()
+                && (function != target
+                    || !matches!(
+                        self.p.permissions[self.p.functions[function as usize].grants + i],
+                        Permission::Glob
+                    ))
+        }) {
             let start = self.regs.len();
             self.regs.push(V::Unit);
             self.regs.extend(args);

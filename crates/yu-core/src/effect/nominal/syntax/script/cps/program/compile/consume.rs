@@ -50,11 +50,50 @@ pub(super) fn mark(p: &mut Program) {
         match op {
             End => (),
             Return(x) | Write(x, _) => live.read(x),
-            Call { function, args, .. } => {
-                live.read(function);
-                for &x in args.slice(p) {
-                    live.read(x)
+            Call {
+                dest,
+                mut function,
+                args,
+                tail,
+                edge,
+            } => {
+                // The result can reuse the slot holding a partial
+                // application. Its next read refers to the new value.
+                live.0.remove(&dest);
+                let start = args.first as usize;
+                let actuals = &mut p.operands[start..start + args.count as usize];
+                for x in actuals.iter_mut().rev() {
+                    // Consumption is left to right, so on repeated reads
+                    // only the last occurrence can take the old value.
+                    if !tail && matches!(*x, Src::Local(i) if i < dest) {
+                        live.take(x);
+                    } else {
+                        live.read(*x);
+                    }
                 }
+                // CallOperands.snapshot. A partial can itself hold the
+                // only copy of an accumulator. Read the callee first at
+                // execution time, hence last in this backward pass.
+                if !tail && matches!(function, Src::Local(_)) {
+                    live.take(&mut function);
+                    p.code[pc] = Call {
+                        dest,
+                        function,
+                        args,
+                        tail,
+                        edge,
+                    };
+                } else {
+                    live.read(function);
+                }
+            }
+            Argument(dst, callee, mut x, true) => {
+                // Only a ready argument is already a value. Keep
+                // suspensions and their control flow as barriers.
+                live.0.remove(&dst);
+                live.read(callee);
+                live.take(&mut x);
+                p.code[pc] = Argument(dst, callee, x, true);
             }
             Primitive(_, _, args, _) | Closure(_, _, args) => {
                 for &x in args.slice(p) {
@@ -159,6 +198,41 @@ mod tests {
     use super::*;
     use Instr::{Binary, Build, Cast, Copy, Jump, Return, Unless};
     use Src::{Bit, Local, Shot, Take};
+
+    #[test]
+    fn a_partial_shares_its_result_slot_but_not_its_last_use() {
+        let reads = |f, after| {
+            let mut p = Program::default();
+            p.operands.extend([Local(1), Local(2), Local(1), Local(5)]);
+            p.code.extend([
+                Instr::Call {
+                    dest: 4,
+                    function: f,
+                    args: Args { first: 0, count: 4 },
+                    tail: false,
+                    edge: Edge::Ordinary,
+                },
+                after,
+            ]);
+            mark(&mut p);
+            let Instr::Call { function, .. } = p.code[0] else {
+                unreachable!()
+            };
+            (function, p.operands)
+        };
+        assert_eq!(
+            reads(Local(4), Return(Local(4))),
+            (Take(4), vec![Local(1), Take(2), Take(1), Local(5)])
+        );
+        assert_eq!(
+            reads(Local(2), Return(Local(1))),
+            (Local(2), vec![Local(1), Take(2), Local(1), Local(5)])
+        );
+        assert_eq!(
+            reads(Local(2), Jump(0)),
+            (Local(2), vec![Local(1), Local(2), Local(1), Local(5)])
+        );
+    }
 
     fn operands(end: &[Instr]) -> (Src, Src) {
         let mut p = Program::default();

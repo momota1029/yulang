@@ -7,6 +7,15 @@ use direct::Word;
 #[cfg(test)]
 mod tests;
 
+// A fused scalar call can retain a dead source. Its value is
+// unchanged, and the partial applications are never materialized.
+fn source_slot(src: Src) -> Src {
+    match src {
+        Src::Take(i) => Src::Local(i),
+        src => src,
+    }
+}
+
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn adjacent_application(
         &mut self,
@@ -27,7 +36,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return None;
         };
         if dest != dst
-            || function != source
+            || source_slot(function) != source
             || !matches!(source, Src::Local(i) if i < dst)
                 && !matches!(source, Src::Up(_) | Src::Global(_))
             || args.slice(self.p) != [Src::Local(dst)]
@@ -98,7 +107,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             Argument(arg, Src::Local(part), src, true),
             Call {
                 dest,
-                function: Src::Local(current),
+                function: Src::Local(current) | Src::Take(current),
                 args,
                 tail,
                 edge: Edge::Ordinary,
@@ -110,6 +119,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         };
         // Earlier writes truncate the register file at dst. An argument
         // must never read the partial itself or a discarded temporary.
+        let src = source_slot(src);
         if part != dst
             || current != dst
             || dest != dst

@@ -447,7 +447,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                 }
                 Argument(dst, f, x, ready) => {
                     let callee = self.read(f)?;
-                    let value = self.read(x)?;
+                    let value = self.consume(x)?;
                     if !TRACE
                         && !self.debugging
                         && ready
@@ -501,7 +501,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     // A register can hold the same closed function as a
                     // literal call target. Closures and transported functions
                     // still enter via call.
-                    let callee = self.read(function)?;
+                    let callee = self.consume(function)?;
                     if let V::Function(id) = callee
                         && edge == Edge::Ordinary
                         && let f = &self.p.functions[id as usize]
