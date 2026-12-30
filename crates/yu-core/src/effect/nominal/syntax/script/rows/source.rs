@@ -3285,6 +3285,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
             if self.d.lib.reference_export(&owner, &name) {
                 return self.reference_call(parts, now);
             }
+            if owner == "float" && name == "pi" {
+                let pi = self.g.literal(Bound::scalar(Base::Float));
+                return self.arguments(pi, parts, now);
+            }
             if owner == "builtin" && name == "abort" {
                 // §4.6. The message is evaluated normally, the primitive
                 // itself has the closed signature str -> never.

@@ -1,0 +1,2 @@
+my step ((out, n) as pair) i = (pair, out+[i], n+i)
+say: step ([1,2], 4) 9

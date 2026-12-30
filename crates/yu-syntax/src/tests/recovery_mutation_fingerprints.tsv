@@ -164,13 +164,14 @@ spec/03b-patterns.md:23	286e44a48a03b5ce	de572de00b2d0712
 spec/03b-patterns.md:43	81cd097b801c910e	1c34bbd122adf1ee
 spec/03b-patterns.md:66	774468a99c27c22e	fca2d6de2d5a2eb2
 spec/03b-patterns.md:81	b932468d2ae74f92	4c0c2370a09bb89d
-spec/03b-patterns.md:87	56ea519adfd2a4fd	e6f29eef5964cb2d
+spec/03b-patterns.md:89	9f4ee9f8aa431715	ef769fc427d3c049
 spec/03b-patterns.md:113	5d75bf07e532048e	6a339c26854694df
 spec/03b-patterns.md:121	7428c6ad05b09efd	86d3b86278340a0c
 spec/03b-patterns.md:130	df04b7f63fe453f5	bed5b8f33cc1b65d
-spec/03b-patterns.md:138	3006a36fd716f48d	aaefff4273e73110
+spec/03b-patterns.md:146	c0b7d660a75ccb04	c50c95497c6f75ae
 spec/03b-patterns.md:149	85ad0671e99faae8	8a8742d1aef40ad6
 spec/03b-patterns.md:170	c851c2f03287b7d6	d5765adb4b2287db
+spec/03b-patterns.md:178	194b2eab4d2fc222	3c9b903e07963e7f
 spec/03c-control.md:10	b69697ab818cfa6d	f7af1a02dd67b924
 spec/03c-control.md:19	3c236a321100dda8	a40c206a204499e6
 spec/03c-control.md:29	9ecfe0e75f22df31	5536e45fc8a89437
@@ -200,8 +201,11 @@ spec/04-types.md:142	475e0f7239a6f163	43433076c8cbbe02
 spec/04-types.md:152	e8282cc1d8f8eee9	9794b3959f7a55ee
 spec/04-types.md:183	84d5bbd523f805d2	48eaee1ff651a2b1
 spec/04-types.md:206	8b6fbe5750b6bc4c	25609f404ed75094
+spec/04-types.md:213	9f8ca71e8fd1120c	4afa367f07cdb89e
 spec/04-types.md:217	9965841c71b493af	c975ef4fdd2032df
-spec/04-types.md:221	66dde341db75e01d	44925a1218d093fd
+spec/04-types.md:221	14d619f295966947	da01055e1524deb1
+spec/04-types.md:225	2f35023823c5250c	6092176d616d7fbb
+spec/04-types.md:292	66dde341db75e01d	44925a1218d093fd
 spec/04-types.md:256	74cc71231da78a96	39943e460b99f0b4
 spec/04-types.md:277	fdff4ca42dc0b757	5054b48586469861
 spec/04b-arrays.md:22	317b60b96b469835	77e11e021954215e
@@ -230,7 +234,6 @@ spec/06-roles.md:65	c8e20414ddf1614e	3d8722ca7ad53326
 spec/06-roles.md:78	be99a7a3bef845bd	a83c94f042b99fea
 spec/06-roles.md:82	8fae7bed4ade834e	70801e4d5b7a13cf
 spec/06-roles.md:284	2af2e219a5a78a09	542d81ca65b6cfc0
-spec/06-roles.md:293	27d5aef1413de2f0	ac5721fd4e876c31
 spec/06-roles.md:318	48deb0ce4921219f	4e53b1b300a0f325
 spec/06-roles.md:329	fc31d3a01bda4767	697e699fb5062d9c
 spec/06-roles.md:319	60977930fc9ccbe8	8fc980b68531b4d4
@@ -239,6 +242,8 @@ spec/06-roles.md:433	ac9de0176d597945	385fac5ccbd0590d
 spec/06-roles.md:348	f910e5e69b5979ac	76f2fa7b19b579cf
 spec/06-roles.md:377	36be6ee40e85ae00	2626eaf816541e40
 spec/06-roles.md:385	97029c11730d32fb	ef2439152efe8b12
+spec/06-roles.md:388	5f6e03df6dd4e31d	a9ead33d920355ab
+spec/06-roles.md:400	3f9d43bd4bc9bcd9	df3e421657634570
 spec/06-roles.md:539	104725af574b18bd	07bd934167f7cbf2
 spec/06-roles.md:464	dc064523cae0d60d	334b65887b7b311c
 spec/06-roles.md:465	0b3468df44046a59	b1ba1f819b331c3a

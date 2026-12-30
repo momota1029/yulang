@@ -1898,7 +1898,7 @@ pub(super) fn solve_body(
             // own receiver before we can use the default method.
             if !d.methods.named(name).any(|(owner, f)| {
                 !owner.is_empty()
-                    && !matches!(owner.as_str(), "str" | "list" | "result" | "opt")
+                    && !matches!(owner.as_str(), "str" | "float" | "list" | "result" | "opt")
                     && (!d.bundled.has_structure(owner)
                         || solved.declared_owner(dot.value) == Some(owner))
                     && f.visible_at(&dot.node)
@@ -2333,7 +2333,7 @@ fn value_method(d: &Driver<'_>, name: &str, site: &Node) -> bool {
 // must not change the constraints on an unrelated abstract receiver.
 fn ordinary_method(d: &Driver<'_>, name: &str, site: &Node) -> bool {
     d.methods.named(name).any(|(owner, f)| {
-        !matches!(owner.as_str(), "str" | "list" | "result" | "opt")
+        !matches!(owner.as_str(), "str" | "float" | "list" | "result" | "opt")
             && (d.interfaces.is_none() || text::opaque(owner).is_none())
             && d.method_visible(owner, f, site)
     })

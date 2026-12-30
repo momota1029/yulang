@@ -1,0 +1,7 @@
+my step (out,base) i = (out+[i],base)
+my src=[1,2,3]
+my seed=(src,src)
+my final = (4..8).fold seed step
+say: final
+say: seed
+say: src

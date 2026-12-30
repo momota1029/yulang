@@ -28,6 +28,9 @@ inline RHSはcommaを所有するlistではない。
 lower thresholdまたはML argumentでのcandidateはpendingのまま残り、`AssignmentTail`もrecoveryも作らない。
 `x=-y`では`-y`はinline RHSである。
 `x==y`ではdynamic LED operatorの受理が優先し、assignment tailにはならない。
+`x == -1` や `x==-y` でも、`==` が中置演算子として登録され、右辺の初めで
+`-` が前置演算子として成立すれば、`==` 全体を中置演算子として受理する。
+右辺の先頭を探すとき、浅い改行やフェンスの境界は越えない。
 
 RHSが成功するとtailは閉じ、別のouter continuationを走査しない。
 inline slotでactive stop、separator、close、non-NUD bracket opener、non-continuing layout、fence boundary、EOFがRHSを妨げると、slotはabsenceをrecoverする。

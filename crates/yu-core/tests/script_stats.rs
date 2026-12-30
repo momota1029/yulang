@@ -862,3 +862,40 @@ fn example_programs_need_no_native_statistics_provider() {
         assert!(text.contains(expected), "{text}");
     }
 }
+
+#[test]
+fn native_numeric_wrappers_keep_zero_nonfinite_values_and_diagnostics() {
+    for (expr, message) in [
+        ("root (-1.0)", "stats: negative square root"),
+        ("ln (-1.0)", "stats: negative logarithm argument"),
+        ("ln (-1.0/0.0)", "stats: negative logarithm argument"),
+        ("root (-1.0/0.0)", "stats: negative square root"),
+    ] {
+        let src = format!("use std::stats::numeric::*\n{expr}");
+        assert!(
+            matches!(execute(&src, &mut Vec::new()), Err(RunError::Abort(s)) if s.as_ref() == message)
+        );
+    }
+    let values = roots(
+        r#"use std::stats::numeric::*
+my infinity = 1.0/0.0
+my nan = 0.0/0.0
+(root (-0.0), ln (-0.0), ln 0.0)
+(root infinity, ln infinity, exponential infinity, exponential (-infinity))
+(root nan, ln nan, exponential nan)
+(exponential 709.782712893384 < infinity, exponential 710.0)
+(exponential (-745.1332191019411) > 0.0, exponential (-746.0))
+(log1p 0.0,expm1 0.0,sigmoid 0.0)"#,
+    );
+    assert_eq!(
+        values,
+        [
+            "(-0.0, -inf, -inf)",
+            "(inf, inf, inf, 0.0)",
+            "(NaN, NaN, NaN)",
+            "(true, inf)",
+            "(true, 0.0)",
+            "(0.0, 0.0, 0.5)"
+        ]
+    );
+}

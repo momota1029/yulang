@@ -1,0 +1,3 @@
+my step (out, sum) i = (out+[1.0*i],sum+i)
+my (a,n) = (0..<1024).fold ([],0) step
+say: (builtin::length a,a[0],a[1023],n)

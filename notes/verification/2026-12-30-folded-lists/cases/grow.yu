@@ -1,0 +1,6 @@
+my step (out, total, prev) i =
+    my value = (total-prev)*0.5+i
+    if i < 4: (out,total+value,value)
+    else: (out+[value],total+value,value)
+my (xs,_,_) = (0..<512).fold ([],0.0,0.0) step
+say: (builtin::length xs, xs[0],xs[1])

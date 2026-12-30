@@ -329,6 +329,7 @@ impl Modules {
 }
 
 pub(super) const CONSOLE: &str = "std::io::console";
+pub(super) const FLOATS: &str = "std::float";
 pub(super) const STRINGS: &str = "std::text::str";
 pub(super) const LIST: &str = "std::data::list";
 pub(super) const RESULT: &str = "std::data::result";
@@ -852,7 +853,7 @@ impl Driver<'_> {
         Ok(value.nominal())
     }
 
-    pub(super) fn string_method(
+    pub(super) fn scalar_method(
         &mut self,
         value: &Data,
         key: &str,
@@ -860,6 +861,14 @@ impl Driver<'_> {
         if value.is_reference() {
             self.load_module(STRINGS, Module::Strings)?;
             return Ok(self.methods.get(STR_REF, key).cloned());
+        }
+        if matches!(
+            value,
+            Data::Scalar(Base::Float, _) | Data::Inferred(..) | Data::Pending(_)
+        ) && Primitive::is_float_method(key)
+        {
+            self.load_module(FLOATS, Module::Floats)?;
+            return Ok(self.methods.get("float", key).cloned());
         }
         if !matches!(
             value,
@@ -1104,6 +1113,7 @@ impl Driver<'_> {
                 Base::Str => product::text(""),
                 Base::Bool => Expr::Literal(Value::Bit(false)),
                 Base::Int => Expr::Literal(Value::Num(0.into())),
+                Base::Float => Expr::Literal(Value::Float(0)),
                 _ => unreachable!(),
             });
             Data::Scalar(ty, Expr::Read(slot + 1))

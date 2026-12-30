@@ -1028,6 +1028,11 @@ impl Driver<'_> {
             self.construct_shape(env, key, &mut rest, site)?
         } else if let Some(value) = self.qualified(&name, &path, first) {
             value.clone()
+        } else if name == "float" && path == "pi" {
+            Data::Scalar(
+                Base::Float,
+                Expr::Literal(Value::float(std::f64::consts::PI)),
+            )
         } else if name == "builtin"
             && path == "list_view_raw"
             && self.types.owner(lists::VIEW).is_some()
@@ -1719,7 +1724,7 @@ impl Driver<'_> {
         } else if let Some(f) = self.open_method(key, t) {
             Some(Member::Function(f.clone()))
         } else {
-            self.string_method(&v, key)?.map(Member::Function)
+            self.scalar_method(&v, key)?.map(Member::Function)
         };
         if let Some(r) = receiver {
             if self.decisions.method_plans.contains_key(t) {

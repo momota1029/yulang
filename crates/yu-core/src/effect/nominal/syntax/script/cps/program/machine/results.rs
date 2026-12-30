@@ -5,7 +5,7 @@ use super::*;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn unpack(&mut self, dst: u32, x: Src, n: u32) -> Run<()> {
-        let value = self.read(x)?;
+        let value = self.consume(x)?;
         self.regs.truncate(self.base + dst as usize);
         match value {
             V::Tuple(items, _) if items.len() == n as usize => match Rc::try_unwrap(items) {

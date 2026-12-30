@@ -13,7 +13,8 @@ my w = x.weighted_procrustes [3.0,3,3,3,0] target
 f.coordinates
 f.residuals
 f.rotation
-[f.scale,f.correlation,f.disparity,f.rmse]
+// The independent square roots can move a perfect score by two ulps.
+((f.scale-2.0).abs < 5e-16, (f.correlation-1.0).abs < 3e-16, f.disparity.abs < 5e-16, f.rmse)
 f.apply_procrustes [[3.0,2]]
 f.weights == w.weights
 f.coordinates == w.coordinates
@@ -25,7 +26,7 @@ f.coordinates == w.coordinates
             "[[10.0, 18.0], [10.0, 20.0], [12.0, 18.0], [12.0, 20.0], [14.0, 22.0]]",
             "[0.0, 0.0, 0.0, 0.0, 5.0]",
             "[[0.0, 1.0], [1.0, 0.0]]",
-            "[2.0, 1.0, 0.0, 0.0]",
+            "(true, true, true, 0.0)",
             "[[14.0, 24.0]]",
             "true",
             "true",
@@ -66,15 +67,19 @@ my y = [[-1.0],[1.0],[1.0]]
 my u = [[1.0e16,0.0],[1.0000000000000002e16,0.0],[1.0e16,2],[1.0000000000000002e16,2]]
 my t = [[0.0,0.0],[1.0,0.0],[0.0,1.0],[1.0,1.0]]
 my fit = u.procrustes t
-[fit.scale,fit.rmse]
-fit.coordinates"#;
+((fit.scale-0.5).abs < 2e-16, fit.rmse.abs < 2e-16)
+builtin::length fit.coordinates
+(0..<4).map: \i ->
+    my p = fit.coordinates[i]
+    (builtin::length p, (p[0]-t[i][0]).abs < 2e-16, (p[1]-t[i][1]).abs < 2e-16)"#;
     assert_eq!(
         roots(src),
         [
             "true",
             "true",
-            "[0.5, 0.0]",
-            "[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]"
+            "(true, true)",
+            "4",
+            "[(2, true, true), (2, true, true), (2, true, true), (2, true, true)]"
         ]
     );
 }

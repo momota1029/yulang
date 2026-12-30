@@ -813,10 +813,15 @@ impl Graph {
                 }
                 _ => None,
             }
-        } else if self.receiver_bound(i) == Bound::scalar(Base::Str) {
-            all.get(text::STRINGS)
         } else {
-            None
+            let bound = self.receiver_bound(i);
+            if bound == Bound::scalar(Base::Str) {
+                all.get(text::STRINGS)
+            } else if bound == Bound::scalar(Base::Float) {
+                all.get(text::FLOATS)
+            } else {
+                None
+            }
         }
     }
 

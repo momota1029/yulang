@@ -258,6 +258,11 @@ impl V {
         state: Option<&mut primitive::TextState>,
         mut put: impl FnMut(usize, V) -> Option<()>,
     ) -> Run<V> {
+        if let primitive::Op::Float(method) = op
+            && let Some(answer) = method.run(|i| args.get(i)?.exact_real())
+        {
+            return Ok(V::Float(answer.to_bits()));
+        }
         if let (primitive::Op::Decimal, [s]) = (op, args)
             && let Some((valid, n)) = primitive::decimal_word(s.text()?)
         {

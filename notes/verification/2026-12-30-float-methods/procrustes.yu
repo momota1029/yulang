@@ -1,0 +1,11 @@
+use std::bioc::procrustes::*
+my x = [[0.0,0],[1.0,0],[0.0,1],[1.0,1],[2.0,2]]
+my target = [[10.0,18],[10.0,20],[12.0,18],[12.0,20],[19.0,22]]
+my f = x.procrustes_at [3,0,1,2] target
+my u = [[1.0e16,0.0],[1.0000000000000002e16,0.0],[1.0e16,2],[1.0000000000000002e16,2]]
+my t = [[0.0,0.0],[1.0,0.0],[0.0,1.0],[1.0,1.0]]
+my fit = u.procrustes t
+for v in [f.scale,f.correlation,f.disparity,f.rmse,fit.scale,fit.rmse]:
+    say: v
+for row in fit.coordinates:
+    for v in row: say: v
