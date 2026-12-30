@@ -614,6 +614,12 @@ impl ArticlePage {
         self.xe.is_none() && !self.is_native()
     }
 
+    // Both article templates share the design size. Only ordinary
+    // article specifies an OT1 or Latin Modern text family.
+    pub(super) fn xearticle(&self) -> bool {
+        self.xe.is_some() && self.article_font.is_none() && !self.is_native()
+    }
+
     pub(super) fn is_native(&self) -> bool {
         self.native.is_some()
     }
@@ -968,6 +974,38 @@ mod tests {
         "paper 1 layout\njs-v1 class=book unit=10 em=10 zw=9.25 left=54 even=128 top=100 ",
         "width=400 height=620 leading=16 indent=9.25 open=1 cover=true equations=section\n|595 842\n",
     );
+
+    #[test]
+    fn xearticle_keeps_its_engine_when_the_last_japanese_word_is_removed() {
+        let page = BOOK.replace("class=book", "class=article xe=10");
+        let source = |page: &str, text: &str| {
+            export(&format!("{page}paragraph 1 \n\n|\ntext 0 \n\n|{text}\n")).unwrap()
+        };
+        let latin = source(&page, "Café");
+        assert!(latin.starts_with("% !TeX program = xelatex\n"), "{latin}");
+        assert!(latin.contains(r"\usepackage{fontspec}"), "{latin}");
+        for package in [
+            "{lmodern}",
+            "{fontenc}",
+            "{inputenc}",
+            "{xeCJK}",
+            r"\yuHeadingFont",
+        ] {
+            assert!(!latin.contains(package), "{latin}");
+        }
+        let mixed = source(&page, "Café と珈琲");
+        assert!(mixed.starts_with("% !TeX program = xelatex\n"));
+        assert!(mixed.contains(r"\usepackage{xeCJK}"));
+        for face in ["cm", "lmodern"] {
+            let plain = source(
+                &page.replace("xe=10", &format!("xe=10 article_font={face}")),
+                "Café",
+            );
+            assert!(plain.starts_with("% !TeX program = pdflatex\n"), "{plain}");
+            assert_eq!(plain.contains(r"\usepackage{lmodern}"), face == "lmodern");
+            assert!(!plain.contains("fontspec"));
+        }
+    }
 
     #[test]
     fn headings_retain_extended_latin_letters_with_a_japanese_class() {

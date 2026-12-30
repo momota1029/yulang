@@ -1157,7 +1157,7 @@ impl Scheme {
         Some((owner, None))
     }
 
-    pub(super) fn pure_result(&self, arity: usize) -> Option<PureResult> {
+    fn pure_output(&self, arity: usize) -> Option<&Ty> {
         if !self.error_lifts.is_empty() || !self.weak_names.is_empty() {
             return None;
         }
@@ -1171,6 +1171,15 @@ impl Scheme {
             }
             current = result;
         }
+        Some(current)
+    }
+
+    pub(super) fn pure_call(&self, arity: usize) -> bool {
+        self.pure_output(arity).is_some()
+    }
+
+    pub(super) fn pure_result(&self, arity: usize) -> Option<PureResult> {
+        let current = self.pure_output(arity)?;
         fn scalar_union_member(ty: &Ty) -> bool {
             match ty {
                 Ty::Input(..) | Ty::Output(..) => true,
@@ -2226,6 +2235,10 @@ impl Driver<'_> {
                 if let Some(writes) = recorded {
                     writes.set(false);
                 }
+                #[cfg(not(target_family = "wasm"))]
+                if schedule.delayed.is_some() && schedule.restore_delayed(component, group, self) {
+                    continue;
+                }
                 if let Some(schemes) = source::component(self, &members, schedule, &mut buffers) {
                     for (f, s) in members.iter().zip(schemes?) {
                         let scheme = match revision.as_deref_mut() {
@@ -2246,6 +2259,10 @@ impl Driver<'_> {
                     // An uninitialized slot cannot change during this
                     // solve, but it can change before the next cut.
                     suspended.record(component, group, schedule, self.missed_slot.get());
+                }
+                #[cfg(not(target_family = "wasm"))]
+                if let Some(delayed) = schedule.delayed.as_mut() {
+                    delayed.record(component, group, self);
                 }
                 if let Some(rev) = revision.as_deref_mut()
                     && before == Some(self.plan_count())
@@ -2299,6 +2316,8 @@ type Candidates = smallvec::SmallVec<[usize; 2]>;
 struct Schedule {
     #[cfg(not(target_family = "wasm"))]
     imported: Option<Box<imported::Batch>>,
+    #[cfg(not(target_family = "wasm"))]
+    delayed: Option<Box<checkpoint::Pass>>,
     preview: Option<Preview>,
     // A private query for the shape of a returned value. It cannot
     // publish a scheme, a method selection or an effect bound.

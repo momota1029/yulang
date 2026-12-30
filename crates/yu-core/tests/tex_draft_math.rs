@@ -692,8 +692,9 @@ fn explicit_ams_imports_and_escaped_number_sign_render_together() {
 $\dfrac12+\binom nk+\|x\|+\# A$",
     );
     let yu = d["source"].as_str().unwrap();
-    assert!(yu.contains(r##"$ dfrac(1,2)+binom(n,k)+lr(|| x ||)+"#"A $"##));
+    assert!(yu.contains(r##"$ dfrac(1,2)+binom(n,k)+|| x ||+"#"A $"##));
     let text = render_latex(yu);
+    assert!(text.contains(r"\Vert x \Vert"), "{text}");
     assert!(text.contains(r"\#"), "{text}");
 }
 
@@ -1638,7 +1639,12 @@ xearticle(size=10, english=true, manuscript::get())
     assert!(tex.contains(r"\usepackage{xeCJK}"), "{tex}");
     assert!(!tex.contains(r"\renewcommand{\figurename}"), "{tex}");
     let plain = render_latex(&src.replace('．', "."));
-    assert!(plain.contains("program = pdflatex"), "{plain}");
+    assert!(plain.contains("program = xelatex"), "{plain}");
+    assert!(plain.contains(r"\usepackage{fontspec}"), "{plain}");
+    assert!(!plain.contains("xeCJK"), "{plain}");
+    let article = render_latex(&src.replace('．', ".").replace("xearticle(", "article("));
+    assert!(article.contains("program = pdflatex"), "{article}");
+    assert!(!article.contains("fontspec"), "{article}");
 }
 
 #[test]

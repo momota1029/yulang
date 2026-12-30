@@ -45,7 +45,7 @@ fn normal_delimiters_differ_from_left_right_only_for_tall_content() {
         (r"[\sqrt{x},y)", "fixed([sqrt(x),y))"),
         (r"\|\frac12\|", "fixed(|| frac(1,2) ||)"),
         (r"\|\cdot\|_p", "|| ⋅ ||_p"),
-        (r"N=\Vert\cdot\Vert", "N=‖⋅‖"),
+        (r"N=\Vert\cdot\Vert", "N=|| ⋅ ||"),
         (r"|\cdot|", "|⋅|"),
         (r"\lVert\cdot\rVert_p", "lr(|| ⋅ ||)_p"),
         (r"\lvert\cdot\rvert", "abs(⋅)"),
@@ -99,10 +99,16 @@ fn infix_fraction_moves_the_whole_group_and_each_macro_range() {
 #[test]
 fn double_bars_letters_and_arrow_labels_keep_their_roles() {
     for (tex, yu) in [
-        (r"D(P\|Q)+\|x\|", "D(P‖Q)+lr(|| x ||)"),
+        (r"D(P\|Q)+\|x\|", "D(P‖Q)+|| x ||"),
+        (r"\sum_i\|x_i\|", "sum_i || x_i ||"),
+        (r"\|x\|\|y\|", "|| x || || y ||"),
+        (r"\|x,y\|", "lr(|| x,y ||)"),
+        (r"\sum_a\|U_{n,a}\|_2", "sum_a || U_(n,a) ||_2"),
+        (r"\sum_a\Vert U_{n,a}\Vert_2", "sum_a || U_(n,a) ||_2"),
+        (r"D(P\Vert Q)+\Vert y\Vert", "D(P‖Q)+|| y ||"),
         (r"D(s_*\|\pi)", "D(s_∗‖π)"),
         (r"D(P_i\|Q_j)+D(P\|\gamma)", "D(P_i‖Q_j)+D(P‖γ)"),
-        (r"a\|f(x)\|^2", "a lr(|| f(x) ||)^2"),
+        (r"a\|f(x)\|^2", "a || f(x) ||^2"),
         (r"\xrightarrow P0", "xrightarrow(P)0"),
         (r"Q\xrightarrow[i]\mu P", "Q xrightarrow(μ,i)P"),
         (r"Q\xrightarrow[i]{}P", r#"Q xrightarrow("",i)P"#),
@@ -320,9 +326,30 @@ fn operators_and_vertical_pairs_keep_scripts_and_delimiters() {
 }
 
 #[test]
+fn ordinary_norm_scripts_preserve_operator_glue_and_nested_macro_positions() {
+    let source = r"\A+\sum_i\|\A_i\|^2+\A";
+    let out = translate(source, false, &mut |name| {
+        Ok((name == "A").then_some(Target::Value))
+    })
+    .unwrap();
+    assert_eq!(out.text, r"\A;+sum_i || \A;_i ||^2+\A;");
+    assert_eq!(out.uses.len(), 3);
+    for site in out.uses {
+        assert_eq!(&source[site.start..site.end], r"\A");
+        assert_eq!(&out.text[site.yu_start..site.yu_end], "A");
+    }
+    let body = translate(r"\|#1\|_{K,E}", true, &mut |_| Ok(None)).unwrap();
+    assert_eq!(body.text, r"|| \arg; ||_(K,E)");
+}
+
+#[test]
 fn thin_space_and_paired_norms_keep_scripts_and_delimiter_sizes() {
     for (tex, expected, normalized) in [
-        (r"\|x\|_p\,y", "lr(|| x ||)_p thin y", false),
+        (r"\|x\|_p\,y", "|| x ||_p thin y", false),
+        (r"\|x\| ^2", "|| x ||^2", false),
+        (r"\lVert x\rVert_p", "lr(|| x ||)_p", false),
+        (r"\left\|x\right\|^2", "lr(|| x ||)^2", false),
+        (r"\|\frac12\|_2", "fixed(|| frac(1,2) ||)_2", false),
         (r"\left\|\lvert x\rvert\right\|", "lr(|| abs(x) ||)", false),
         (r"\bigl\|v\bigr\|", "lr(|| v ||)", true),
         (r"\Bigl[\biggl(x\biggr),a\Bigr)", "[(x),a)", true),

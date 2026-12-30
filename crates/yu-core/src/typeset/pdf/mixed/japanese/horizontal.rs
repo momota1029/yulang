@@ -369,7 +369,7 @@ fn choose(
     optics: &optical::Optics,
     first: u32,
     width: u32,
-    correction: f64,
+    correction: [f64; 2],
     p: &Paragraph,
     pass: Pass,
     settings: LineSettings,
@@ -420,7 +420,7 @@ fn choose(
             .and_then(|paths| paths.divided_parents(i, settings.adjacent, division_limit));
         let a = points[i].end;
         let room = f64::from(if i == 0 { first } else { width });
-        let available = (room + correction).max(1.);
+        let available = (room + correction[usize::from(i != 0)]).max(1.);
         let left = metrics.get(a)?;
         let start = left.sum - left.after;
         for j in i + 1..=n {
@@ -590,7 +590,7 @@ fn choose(
                         let run = &p.runs[previous - 1];
                         p.composition.enabled && matches!(run.content, Content::Object(_))
                             || byte == points[i].byte
-                                && run.typewriter
+                                && run.typewriter()
                                 && p.text
                                     .as_bytes()
                                     .get(byte.saturating_sub(1))
@@ -653,6 +653,7 @@ pub(in super::super) fn layout(
     pieces: &[Piece],
     first: u32,
     width: u32,
+    correction: [f64; 2],
     caption_margin: u32,
     scale: f32,
     emergency_stretch: f32,
@@ -917,7 +918,12 @@ pub(in super::super) fn layout(
                 // Shaping reserves whole units per box. Justification
                 // must round the accumulated width only once, even when
                 // an inline formula is split at several operators.
-                after.width = f64::from(obj.width) * unit / 1000.;
+                let width = p
+                    .inline_advances
+                    .as_ref()
+                    .and_then(|widths| widths.get(&obj.id))
+                    .map_or(f64::from(obj.width), |&w| f64::from(w));
+                after.width = width * unit / 1000.;
                 Object
             }
             Content::Page(_) => {
@@ -992,7 +998,15 @@ pub(in super::super) fn layout(
             SpaceBox::default()
         } else if let Some(cut) = cut {
             use super::super::MathBreak::*;
-            let w = f64::from(cut.space()) * unit / 1000.;
+            let w = if p.inline_advances.is_some() {
+                match cut {
+                    Relation(278) => unit * 5. / 18.,
+                    Binary(222) => unit * 4. / 18.,
+                    _ => f64::from(cut.space()) * unit / 1000.,
+                }
+            } else {
+                f64::from(cut.space()) * unit / 1000.
+            };
             let (stretch, shrink, cost) = match cut {
                 Relation(_) => (w, 0., settings.relation),
                 Binary(_) => (w * 0.5, w, settings.binary),
@@ -1088,7 +1102,15 @@ pub(in super::super) fn layout(
             // with no extra JFM half-space before the fill.
             let before_skip = match run.content {
                 Content::Glue(k) => !(p.glues[k].keep && p.glues[k].stretch.limit.is_none()),
-                _ => right == Space,
+                // The end of a jsclasses run-in heading preserves
+                // the final punctuation's JFM bearing before the
+                // \write and 1zw skip. The body starts a fresh run.
+                _ => {
+                    right == Space
+                        || p.composition.runin_end > 0
+                            && item.text_range.start == p.composition.runin_end
+                            && &p.text[item.text_range.clone()] == "　"
+                }
             };
             let after_skip = i > 0
                 && (matches!(p.runs[owners[i - 1]].content, Content::Glue(_)) || left == Space);
@@ -1180,7 +1202,21 @@ pub(in super::super) fn layout(
                 }
                 glue
             } else {
-                right.before(left, zw, quad)
+                let mut glue = right.before(left, zw, quad);
+                if p.composition.enabled && !p.composition.xe && glue.stretch > 0. {
+                    // pTeX scans the coefficients of \kanjiskip and
+                    // \xkanjiskip to 16 fractional bits before scaling
+                    // by zw or em. The JFM bearings themselves are fixed.
+                    let fraction = |n: f64| (65536. * n).round() / 65536.;
+                    if left.japanese() && right.japanese() {
+                        glue.stretch = zw * fraction(0.1);
+                        glue.shrink = zw * fraction(0.01);
+                    } else {
+                        glue.stretch = quad * fraction(0.15);
+                        glue.shrink = quad * fraction(0.06);
+                    }
+                }
+                glue
             }
         };
         // The leading theorem and its list label form one natural-width
@@ -1320,8 +1356,8 @@ pub(in super::super) fn layout(
             && visible < owners.len()
             && piece.end > 0
             && piece.end < p.text.len()
-            && p.runs[owners[visible - 1]].typewriter
-            && p.runs[owners[visible]].typewriter
+            && p.runs[owners[visible - 1]].typewriter()
+            && p.runs[owners[visible]].typewriter()
             && p.text.as_bytes()[piece.end - 1].is_ascii_graphic()
             && p.text.as_bytes()[piece.end].is_ascii_graphic()
             && !(p.composition.lua && p.text.as_bytes()[piece.end - 1] == b'-')
@@ -1366,9 +1402,6 @@ pub(in super::super) fn layout(
     if article {
         identifiers::extend(p, g, &mut points, &mut metrics, scale, &em);
     }
-    // Both margins and the sheet's outer width were rounded down for
-    // the integral placement grid. Use the original measure for breaks.
-    let correction = p.slide_width_correction(width, scale);
     // The byline begins with centring glue. The abstract's label is
     // boxed. Neither exposes a character at the first left margin.
     let inset = first < width
@@ -1553,6 +1586,7 @@ pub(in super::super) fn layout(
         let part = &points[next];
         let start = points[i].byte;
         let room = if i == 0 { first } else { width };
+        let correction = correction[usize::from(i != 0)];
         let (ratio, columns, expansion) = if let Some(line) = optics.line(points[i].end, part) {
             let a = points[i].end;
             let mut total = metrics[part.visible - 1].sum - (metrics[a].sum - metrics[a].after);

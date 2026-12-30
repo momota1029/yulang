@@ -202,9 +202,16 @@ pub(super) struct Member {
     pub closing: Option<u8>,
     pub first: bool,
     pub last: bool,
+    pub headed: bool,
 }
 
 impl Member {
+    // A list that starts in a pending theorem/proof label inherits
+    // LaTeX's \@noparlist. Its end does not add another \topsep.
+    pub fn closing_skip(&self) -> bool {
+        self.last && !self.headed
+    }
+
     pub fn left(&self, em: f32, default: f32) -> f32 {
         let local = self.group.margin.map_or(default, |length| length.bp(em));
         local + self.outer * em + self.outer_bp + f32::from(self.outer_default) * default

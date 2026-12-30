@@ -438,6 +438,40 @@ pub(super) struct InlineSpace {
 }
 
 impl Paragraph {
+    /// Recover sub-unit advances for inline TeX math before deciding
+    /// paragraph breaks. Keep the original boxes for drawing and links.
+    pub fn measure_inline_math(
+        &mut self,
+        style: &PageStyle,
+        mut width: impl FnMut(super::Object, usize) -> Option<f32>,
+    ) {
+        if self.display_math || self.slide.is_some() || style.xe != 0 || style.modern || style.lua {
+            return;
+        }
+        let advances = self.inline_advances.get_or_insert_with(Default::default);
+        let table_scale = self.composition.cell.map_or(1., table::Cell::scale);
+        for run in &self.runs {
+            let Content::Object(obj) = run.content else {
+                continue;
+            };
+            // jsclasses has already applied magnification and any table
+            // scaling to the run. Recover the unscaled optical design.
+            let size = run.size.unwrap_or(style.em) / table_scale;
+            let pt = if style.fixed_design {
+                10. * size / style.em
+            } else {
+                size / PT
+            };
+            let design = [5.5, 6.5, 7.5, 8.5, 9.5, 11.5].partition_point(|&limit| pt >= limit);
+            if let Some(w) = width(obj, design)
+                && w.is_finite()
+                && w >= 0.
+            {
+                advances.insert(obj.id, w);
+            }
+        }
+    }
+
     /// Use the same Roman script in an equation tag and in references
     /// in prose, even when fallback split the digits from the base.
     pub fn article_tag_script(&mut self, base: f32, face: usize, size: f32) {
@@ -917,6 +951,10 @@ impl Layout {
                         }
                     }
                     let italic = self.blocks.get(&start).is_some_and(|b| b.italic_label);
+                    let headed = self
+                        .blocks
+                        .get(&start)
+                        .is_some_and(|b| b.inline_label_end > 0);
                     for i in start..index {
                         let b = self.blocks.entry(i).or_default();
                         // Inner lists close first and own their own markers.
@@ -933,6 +971,7 @@ impl Layout {
                             closing: None,
                             first: i == start,
                             last: i + 1 == index,
+                            headed,
                         });
                         // A nested list can end on the same paragraph as
                         // its parent. Both own a closing topsep.
@@ -2399,6 +2438,10 @@ impl PageStyle {
             let line_number = p.composition.number_gap.is_some()
                 && next.is_some_and(|n| matches!(n.content, Content::Glue(_)));
             let mono = p.composition.mono.and_then(|m| m.resize(r.face, design));
+            // Both pLaTeX and LuaTeX-ja select gtfamily with em. The
+            // Latin shape, its italic correction and xeCJK are independent.
+            let gothic = r.face == 10
+                || (r.form == super::runs::TextForm::Emphasis && self.xe == 0 && !self.bx_xe);
             if r.face == 2
                 && next.is_none_or(|n| n.face != 2)
                 && end + '\u{fffc}'.len_utf8() != p.composition.inline_label_end
@@ -2428,7 +2471,7 @@ impl PageStyle {
                         face: 0,
                         size: Some(pt * quad),
                         points: r.points,
-                        typewriter: r.typewriter,
+                        form: r.form,
                         content: Content::Text,
                     });
                     last = None;
@@ -2544,8 +2587,8 @@ impl PageStyle {
                         2
                     }
                 } else if self.ipa {
-                    if bold || r.face == 10 { 18 } else { 17 }
-                } else if bold || r.face == 10 {
+                    if bold || gothic { 18 } else { 17 }
+                } else if bold || gothic {
                     1
                 } else {
                     0

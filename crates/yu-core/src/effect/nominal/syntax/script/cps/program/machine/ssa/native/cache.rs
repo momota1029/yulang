@@ -1,6 +1,7 @@
 //! Keep only generated code and the inputs to code generation. The VM,
 //! its operand buffers and handler chain never enter the cache.
-use super::super::Report;
+use super::super::{Column, Report};
+use super::memory::{Layout, Layouts};
 use super::{Function, Plan, compile};
 use std::{
     cell::RefCell,
@@ -34,6 +35,7 @@ pub(in super::super) struct Executable {
     pub(super) function: Function,
     pub(super) plan: Plan,
     pub(super) inputs: usize,
+    pub(super) layouts: Layouts,
 }
 
 const CAPACITY: usize = 8;
@@ -43,15 +45,25 @@ thread_local! {
 }
 
 impl Executable {
-    pub(in super::super) fn lookup(plan: &Plan, inputs: usize) -> Option<Rc<Self>> {
+    pub(in super::super) fn lookup(
+        plan: &Plan,
+        inputs: usize,
+        columns: &[Column],
+    ) -> Option<Rc<Self>> {
         // A hit pins the module through the call, independently of the
         // table borrow. TLS destruction can only disable reuse.
         RECENT
             .try_with(|recent| {
                 let mut entries = recent.try_borrow_mut().ok()?;
-                let i = entries
-                    .iter()
-                    .position(|e| e.inputs == inputs && e.plan == *plan)?;
+                let i = entries.iter().position(|e| {
+                    e.inputs == inputs
+                        && e.layouts.len() == columns.len()
+                        && e.plan == *plan
+                        && e.layouts
+                            .iter()
+                            .zip(columns)
+                            .all(|(&expected, c)| Layout::of(c) == Some(expected))
+                })?;
                 entries[..=i].rotate_right(1);
                 Some(Rc::clone(&entries[0]))
             })
@@ -63,12 +75,19 @@ impl Executable {
         plan: &Plan,
         inputs: usize,
         report: &mut Report,
+        columns: &[Column],
     ) -> Option<Rc<Self>> {
+        // Tagged elements must retain their per-read guards. Decline
+        // these columns before allocating a module or starting a timer.
+        let layouts = columns
+            .iter()
+            .map(Layout::of)
+            .collect::<Option<Layouts>>()?;
         // Compile outside the borrow. Do not evict working code on failure.
         let start = Instant::now();
         let mut bytes = 0;
         let function = Function::new(|module| {
-            let (id, size) = compile(module, plan, inputs)?;
+            let (id, size) = compile(module, plan, inputs, &layouts)?;
             bytes = size;
             Some(id)
         })?;
@@ -79,6 +98,7 @@ impl Executable {
             function,
             plan: plan.clone(),
             inputs,
+            layouts,
         });
         let _ = RECENT.try_with(|recent| {
             if let Ok(mut entries) = recent.try_borrow_mut() {

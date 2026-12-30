@@ -1,0 +1,5 @@
+my walk xs n a b =
+    if n == 0: b
+    else: walk xs (n-1) b (a+xs[std::int::mod (b+n) 64])
+my xs = (0..<64).map \i -> i*17+3
+say: walk xs 32771 0 7

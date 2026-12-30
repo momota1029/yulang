@@ -6,6 +6,8 @@ use std::cell::RefCell;
 
 #[cfg(not(target_family = "wasm"))]
 mod image;
+#[cfg(not(target_family = "wasm"))]
+pub(in super::super) use image::Pass;
 
 // Rowan cursors and plans are thread-local. Bound retention to the last
 // successful environment, even when a host opens many unrelated files.
@@ -28,6 +30,8 @@ struct Context {
 pub(in super::super::super) struct ProgramPass {
     key: Context,
     checked: Option<Published>,
+    #[cfg(not(target_family = "wasm"))]
+    delayed: image::Delayed,
 }
 
 impl ProgramPass {
@@ -113,6 +117,8 @@ impl ProgramPass {
                 waits: false,
             },
             checked: None,
+            #[cfg(not(target_family = "wasm"))]
+            delayed: image::Delayed::default(),
         })
     }
 
@@ -156,11 +162,12 @@ impl ProgramPass {
         }
 
         #[cfg(not(target_family = "wasm"))]
-        if let Some(saved) = image::read(&self.key, d)
+        if let Some((saved, later)) = image::read(&self.key, d, &mut self.delayed)
             && saved.restore(d, &programs, waits.as_deref_mut()).is_some()
         {
             #[cfg(test)]
             image::restored(&saved.headers);
+            self.delayed = later;
             self.checked = Some(saved);
             return d.infer_linked_rows(&entry, waits);
         }
@@ -177,10 +184,29 @@ impl ProgramPass {
         Ok(())
     }
 
+    // Only inference can be replayed. The ordinary statement loop has
+    // already run the initializer and computed the actual group at this cut.
+    pub(in super::super::super) fn delayed(
+        pass: Option<&mut Self>,
+        d: &mut Driver<'_>,
+        group: &[Rc<Definition>],
+        waits: Option<&mut LinkedWaits>,
+        cut: Option<usize>,
+    ) -> Check<()> {
+        #[cfg(not(target_family = "wasm"))]
+        if let Some(pass) = pass {
+            return pass.delayed.check(&pass.key, d, group, waits, cut);
+        }
+        #[cfg(target_family = "wasm")]
+        let _ = (pass, cut);
+        d.infer_linked_rows(group, waits)
+    }
+
     pub(in super::super::super) fn publish(pass: Option<Self>) {
         if let Some(Self {
             key,
             checked: Some(saved),
+            ..
         }) = pass
         {
             LAST.replace(Some((key, saved)));

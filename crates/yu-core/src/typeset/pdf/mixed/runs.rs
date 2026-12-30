@@ -15,22 +15,46 @@ pub(super) enum Content {
     Glue(usize),
 }
 
+// These spans can share a face with adjacent text. A typewriter word
+// breaks differently from a path, and emphasis can switch the Japanese
+// family in the middle of an otherwise italic Latin run.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) enum TextForm {
+    #[default]
+    Ordinary,
+    Typewriter,
+    Emphasis,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Run {
     pub points: Option<super::FontPoints>,
-    // Preserve the difference between a typewriter word and a path even
-    // when the two share the same font, size and color.
-    pub typewriter: bool,
+    pub form: TextForm,
     pub start: usize,
     pub face: usize,
     pub size: Option<f32>,
     pub content: Content,
 }
 
+impl Run {
+    pub(super) fn typewriter(&self) -> bool {
+        self.form == TextForm::Typewriter
+    }
+}
+
 impl Paragraph {
     /// Keep newly appended words in an ordinary typewriter face together.
     /// Font fallback and script sizing may already have split this span.
     pub fn typewriter_from(&mut self, start: usize) {
+        self.form_from(start, TextForm::Typewriter);
+    }
+
+    /// Keep explicit emphasis separate from ordinary italic text.
+    pub fn emphasis_from(&mut self, start: usize) {
+        self.form_from(start, TextForm::Emphasis);
+    }
+
+    fn form_from(&mut self, start: usize, form: TextForm) {
         if start >= self.text.len() || !self.text.is_char_boundary(start) {
             return;
         }
@@ -53,7 +77,7 @@ impl Paragraph {
             self.runs.insert(first, Run { start, ..run });
         }
         for r in &mut self.runs[first..] {
-            r.typewriter = true;
+            r.form = form;
         }
     }
 
@@ -295,7 +319,7 @@ fn typewriter_does_not_change_adjacent_code_or_fallback_faces() {
     let runs: Vec<_> = p
         .runs
         .iter()
-        .map(|r| (r.start, r.face, r.typewriter))
+        .map(|r| (r.start, r.face, r.typewriter()))
         .collect();
     assert_eq!(
         runs,
@@ -903,6 +927,33 @@ pub(super) fn reflow<'a>(
         } else {
             Vec::new()
         };
+        // Glyph placement and clipping require integer units. Preserve the
+        // fractional measure for TeX's line costs, including the separately
+        // rounded first-line indent and the margins of a hanging paragraph.
+        let correction =
+            if p.composition.enabled && area.is_none() && !p.composition.natural_column() {
+                let units = base / f64::from(geo.settings.size);
+                let measure = p
+                    .composition
+                    .column_width()
+                    .map_or(geo.measure, |w| geo.measure.min(f64::from(w)));
+                let error = |length: f32| {
+                    let u = f64::from(length) * units;
+                    u.round() - u
+                };
+                let side = error(p.composition.side.unwrap_or(p.side_inset as f32));
+                let room = measure * units - f64::from(full)
+                    + if p.composition.left_only {
+                        side
+                    } else {
+                        2. * side
+                    };
+                let first = room + p.composition.indent.map_or(0., error)
+                    - if p.composition.hanging { side } else { 0. };
+                [first, room]
+            } else {
+                [p.slide_width_correction(text_width - caption_margin, geo.scale); 2]
+            };
         let layout = super::japanese::horizontal::layout(
             p,
             shapers,
@@ -915,6 +966,7 @@ pub(super) fn reflow<'a>(
             &pieces,
             first - caption_margin,
             text_width - caption_margin,
+            correction,
             caption_margin,
             geo.scale,
             geo.breaks.emergency_stretch

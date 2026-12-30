@@ -2681,3 +2681,20 @@ pub(in super::super) fn merge_float_cells(
             .or_insert(float);
     }
 }
+
+#[cfg(not(target_family = "wasm"))]
+impl Graph {
+    // Only the decision tables are transportable. A register check, a
+    // specialized result or a CPS selection must run in the new driver.
+    pub(super) fn can_record(&self, d: &Driver<'_>) -> bool {
+        self.sequence_cells.is_empty()
+            && self.casts.is_none()
+            && self.result_calls.is_none()
+            && self.local_result_plans.is_none()
+            && (d.cps.is_none()
+                || self
+                    .methods
+                    .iter()
+                    .all(|(_, m)| matches!(m, MethodPlan::Effect(_))))
+    }
+}

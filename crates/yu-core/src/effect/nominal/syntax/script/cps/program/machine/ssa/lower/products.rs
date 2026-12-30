@@ -106,3 +106,52 @@ impl<const T: bool> Builder<'_, '_, T> {
         Some(exit)
     }
 }
+
+// Expand only a bounded, already evaluated literal sequence. Each
+// application gets the previous answer, even when the outer accumulator
+// participates only after the last inner item.
+impl<const T: bool> Builder<'_, '_, T> {
+    pub(super) fn fold(
+        &mut self,
+        k: &mut Continuation,
+        fun: Src,
+        acc: u32,
+        step: usize,
+        limit: usize,
+        d: usize,
+    ) -> Option<usize> {
+        let Instr::Step(item, seq, Src::Local(pos), exit) = *self.p.code.get(step)? else {
+            return None;
+        };
+        if exit > limit
+            || exit <= step
+            || item != pos.checked_add(1)?
+            || acc >= pos
+            || pos.checked_sub(self.item)? as usize + 1 != k.slots.len()
+        {
+            return None;
+        }
+        let cursor = self.read(k, Src::Local(pos))?.id()?;
+        if self.kind(cursor) != Kind::Int
+            || !matches!(self.body.plan.nodes[cursor].op, Op::Constant(0))
+        {
+            return None;
+        }
+        let Term::List(i) = self.read(k, seq)? else {
+            return None;
+        };
+        let target = self.read(k, fun)?;
+        let mut carry = self.read(k, Src::Local(acc))?;
+        let n = self.products[i].len();
+        for j in 0..n {
+            let x = self.products[i][j];
+            carry = self.apply(target, vec![carry, x], CallMode::default(), d + 1)?;
+            carry.id()?;
+        }
+        k.slots[acc.checked_sub(self.item)? as usize] = carry;
+        // The traversal cursor is a private temporary. Do not assume
+        // whether the VM would have advanced it or skipped the Step.
+        *k.slots.last_mut()? = Term::Dead;
+        Some(exit)
+    }
+}

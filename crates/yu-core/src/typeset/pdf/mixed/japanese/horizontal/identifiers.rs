@@ -86,7 +86,7 @@ pub(super) fn extend(
     let mut extra = vec![];
     let mut adjusted = false;
     for (i, run) in p.runs.iter().enumerate() {
-        if run.typewriter
+        if run.typewriter()
             || !matches!(run.content, Content::Text)
             || mono.resize(run.face, 10.).is_none()
         {

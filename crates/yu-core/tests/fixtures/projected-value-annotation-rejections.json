@@ -1,0 +1,27 @@
+[
+  {
+    "name": "wrong tuple component",
+    "source": "my (x,y):(float,int)=(true,2)\nsay (x,y)",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "wrong tuple arity",
+    "source": "my (x,y):(float,int)=(1,2,3)\nsay (x,y)",
+    "error": "Arity"
+  },
+  {
+    "name": "missing record field",
+    "source": "my {x,y}:{x:float,y:int}={x:1,z:2}\nsay (x,y)",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "wrong record component",
+    "source": "my {x,y}:{x:float,y:int}={x:true,y:2}\nsay (x,y)",
+    "error": "InconsistentTypes"
+  },
+  {
+    "name": "wrong nested component",
+    "source": "my ((x,y),z):((float,rat),int)=((1,true),3)\nsay (x,y,z)",
+    "error": "InconsistentTypes"
+  }
+]

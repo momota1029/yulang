@@ -336,7 +336,7 @@ struct Alias {
 
 enum Item {
     Inactive,
-    Pattern(Node, Node),
+    Pattern(Node, Node, Option<Shape>),
     Unopened(usize),
     State(u32, String, Node, Option<Shape>),
     Function(u32, Definition),
@@ -509,7 +509,7 @@ impl<'a> Compiler<'a> {
                         // A full pattern can introduce names absent from counts.
                         fixed_names = false;
                         allow_entry_aliases = false;
-                        items.push(Item::Pattern(p, def.body));
+                        items.push(Item::Pattern(p, def.body, def.ty));
                         continue;
                     }
                     if let Some(key) = def.name.strip_prefix('$') {
@@ -678,9 +678,13 @@ impl<'a> Compiler<'a> {
                     fixed += 1;
                     self.top = fixed;
                 }
-                Item::Pattern(pattern, body) => {
+                Item::Pattern(pattern, body, ty) => {
                     self.initializer(&body);
                     let x = self.expr(&body, 0)?;
+                    // Like a local value binding, publish projections of
+                    // the checked subject. A whole product annotation
+                    // can change its representation before any field is read.
+                    let x = self.cast(x, ty);
                     let old = self.bound.len();
                     self.bind_result(&pattern, x, fixed, 0)?;
                     let mut globals = Vec::new();

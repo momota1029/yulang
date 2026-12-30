@@ -285,6 +285,8 @@ struct Geometry<'a> {
     /// Zero for narrow columns, slides and unframed text.
     display_margin: u32,
     width: NonZeroU32,
+    /// Unrounded line width in PDF points, before the shaper's grid.
+    measure: f64,
     rows: NonZeroU32,
     height: u64,
     scale: f32,
@@ -357,6 +359,7 @@ impl<'a> Geometry<'a> {
             display_margin: 0,
             height: (available * 1000.).floor() as u64,
             width: NonZeroU32::new(units as u32).ok_or(Error::Geometry)?,
+            measure: width,
             rows: NonZeroU32::new(count as u32).ok_or(Error::Geometry)?,
             scale,
             ascent,

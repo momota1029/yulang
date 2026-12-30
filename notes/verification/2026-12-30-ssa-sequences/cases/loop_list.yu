@@ -1,0 +1,7 @@
+my xs = (0..<64).map \i -> i*17+3
+my ys = (0..<32771).map \i -> i*3
+my sum xs ys =
+    my $s=3
+    for i in ys: &s=xs[std::int::mod ($s+i) 64]
+    $s
+say: sum xs ys

@@ -174,6 +174,25 @@ fn function_arguments_do_not_acquire_an_inner_atom_gap() {
 }
 
 #[test]
+fn a_prime_next_to_a_compound_power_keeps_ordinary_parentheses() {
+    let row = concat!(
+        "<mi>M</mi><mrow><mo>(</mo>",
+        "<msubsup><mi>Γ</mi><mn>0</mn><mrow><msub><mo>×</mo><mn>1</mn></msub>",
+        "<mo>∞</mo></mrow></msubsup>",
+        "<mrow><mo>(</mo><msup><mi>K</mi><mo>′</mo></msup><mo>)</mo></mrow><mo>)</mo></mrow>"
+    );
+    let plain = formula(row).unwrap();
+    assert!(
+        plain.contains(r"\prime") && !plain.contains(r"\left"),
+        "{plain}"
+    );
+    let power = formula(&row.replace("<mo>′</mo>", "<mn>2</mn>")).unwrap();
+    assert!(power.contains(r"\left("), "{power}");
+    let explicit = formula(&row.replacen("<mo>(</mo>", "<mo stretchy='true'>(</mo>", 1)).unwrap();
+    assert!(explicit.contains(r"\left("), "{explicit}");
+}
+
+#[test]
 fn ordinary_fences_allow_line_breaks_and_terminate_control_words() {
     let set = "<mo>{</mo><mi>x</mi><mo>∈</mo><mi>X</mi><mo>}</mo>";
     assert_eq!(formula(set).unwrap(), r"\{x \in X\}");

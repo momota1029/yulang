@@ -94,9 +94,11 @@ enum Inspection<'a> {
     CellLayouts(
         &'a std::cell::RefCell<references::Layouts>,
         &'a rows::LayoutHeaders,
+        bool,
     ),
     Cps(cps::Target<'a>),
     Public(&'a mut Types),
+    Check(Option<&'a mut Types>),
     Editor(
         Option<&'a mut editor::Analysis>,
         &'a editor::Members,
@@ -623,6 +625,33 @@ impl Prelude {
         )
     }
 
+    /// Validate the same declarations and transfers as a runnable script.
+    /// Render public types only on request. No executable image is retained.
+    pub fn check_at(
+        &self,
+        text: Arc<str>,
+        file: Option<&std::path::Path>,
+        types: bool,
+    ) -> Result<(Vec<Warning>, Types), Diagnostic> {
+        let surface = self.surface_at(text.clone(), file, None)?;
+        let link = self.link_script(&surface, file, false, None, None)?;
+        let entry = Entry::new(file, Some(&text));
+        let mut report = Vec::new();
+        let image = self
+            .compile_body(
+                surface,
+                &link,
+                &entry,
+                false,
+                Some(Inspection::Check(types.then_some(&mut report))),
+                None,
+                None,
+            )
+            .map_err(|e| entry.publish(e))?;
+        debug_assert!(image.is_none());
+        Ok((entry.warnings.take(), report))
+    }
+
     #[cfg(not(target_family = "wasm"))]
     pub(super) fn check_release(&self, text: Arc<str>, path: &std::path::Path) -> Check<()> {
         let file = Some(path);
@@ -841,10 +870,15 @@ impl Prelude {
                 })
         };
         let layout_headers = rows::LayoutHeaders::default();
-        let demand = self.cell_layout_query(&surface, link, entry, test, &layout_headers);
+        let check_only = matches!(report, Some(Inspection::Check(_)));
+        let demand =
+            self.cell_layout_query(&surface, link, entry, test, &layout_headers, check_only);
         let mut d = self.script_driver(imports)?;
+        d.calls = apply::Calls::for_check(
+            check_only || matches!(report, Some(Inspection::CellLayouts(.., true))),
+        );
         d.cell_planning = Some(match report.as_ref() {
-            Some(Inspection::CellLayouts(found, _)) => references::Planning::Collect(found),
+            Some(Inspection::CellLayouts(found, ..)) => references::Planning::Collect(found),
             _ => references::Planning::Apply(&demand),
         });
         d.interfaces = text::Lookup::new(self);
@@ -1441,36 +1475,32 @@ impl Prelude {
         .then(rows::LinkedWaits::default);
         let pass = match (editor, &report) {
             (Some(pass), _) => rows::HeaderPass::Editor(pass),
-            (_, Some(Inspection::CellLayouts(_, saved))) => rows::HeaderPass::Collect(saved),
-            (_, None | Some(Inspection::Public(_) | Inspection::Cps(_)))
+            (_, Some(Inspection::CellLayouts(_, saved, _))) => rows::HeaderPass::Collect(saved),
+            (_, None | Some(Inspection::Check(_) | Inspection::Public(_) | Inspection::Cps(_)))
                 if record_layout_headers =>
             {
                 rows::HeaderPass::Record(&layout_headers)
             }
             _ => rows::HeaderPass::Fresh,
         };
-        // Only the native standard check of a complete entry can issue a
-        // local release record. Diagnostic/editor and layout probes stay fresh.
+        // Editor and layout probes must still observe the full check.
+        let standard_check = self.standard_entry
+            && matches!(
+                report,
+                None | Some(
+                    Inspection::Check(_)
+                        | Inspection::Public(_)
+                        | Inspection::Cps(cps::Target::Prefer(_))
+                )
+            );
+        // Only the native check of a complete entry can issue a local release record.
         #[cfg(not(target_family = "wasm"))]
-        let mut imported = (self.standard_entry
-            && self.render_site.is_none()
-            && record_layout_headers
-            && matches!(
-                report,
-                None | Some(Inspection::Public(_) | Inspection::Cps(cps::Target::Prefer(_)))
-            ))
-        .then(|| cache::Functions::new(scope, &surface, d.cps.is_some()))
-        .flatten();
-        let mut programs = (self.standard_entry
-            && !test
-            && tests.is_none()
-            && revision.is_none()
-            && matches!(
-                report,
-                None | Some(Inspection::Public(_) | Inspection::Cps(cps::Target::Prefer(_)))
-            ))
-        .then(|| rows::ProgramPass::begin(&d, scope, &surface))
-        .flatten();
+        let mut imported = (standard_check && self.render_site.is_none() && record_layout_headers)
+            .then(|| cache::Functions::new(scope, &surface, d.cps.is_some()))
+            .flatten();
+        let mut programs = (standard_check && !test && tests.is_none() && revision.is_none())
+            .then(|| rows::ProgramPass::begin(&d, scope, &surface))
+            .flatten();
         let (mut headers, has_initializers) = d.linked_headers(
             scope,
             linked_waits.as_mut(),
@@ -1595,7 +1625,13 @@ impl Prelude {
                 // Resolve pending readers at the first cut where all
                 // statically known captures have been initialized.
                 if let Some(ready) = frontier.remove(&i) {
-                    d.infer_linked_rows(&ready, linked_waits.as_mut())?;
+                    rows::ProgramPass::delayed(
+                        programs.as_mut(),
+                        &mut d,
+                        &ready,
+                        linked_waits.as_mut(),
+                        Some(i),
+                    )?;
                 }
             } else if item.kind() == K::CastDeclaration {
                 let (_, header) = cast_headers.next().unwrap();
@@ -1617,7 +1653,13 @@ impl Prelude {
             // A computed capture can supply a type after its initializer.
             // Retry only components which could not yet be generalized.
             deferred.retain(|f| f.inferred.get().is_none());
-            d.infer_linked_rows(&deferred, linked_waits.as_mut())?;
+            rows::ProgramPass::delayed(
+                programs.as_mut(),
+                &mut d,
+                &deferred,
+                linked_waits.as_mut(),
+                None,
+            )?;
         }
         // Calls check the open body before specialization. Check every
         // remaining member, including unused or overlapping instances.
@@ -1690,6 +1732,7 @@ impl Prelude {
                 None
             }
             Some(Inspection::Public(types)) => Some(types),
+            Some(Inspection::Check(types)) => types,
             None => None,
         };
         if let Some(interfaces) = d.interfaces.take() {
@@ -1702,6 +1745,7 @@ impl Prelude {
         drop(d.list_roots);
         drop(d.attached);
         drop(d.decisions);
+        drop(d.calls);
         drop(d.scalar_calls);
         if captured.is_none() {
             d.globals = Env::default();
@@ -1710,7 +1754,7 @@ impl Prelude {
             equal: d.weak.ties,
             flow,
         };
-        let shared = if d.library.functions.is_empty()
+        let shared = if !check_only && d.library.functions.is_empty()
             && links.equal.is_empty() && links.flow.is_empty()
             && d.cells.has_spans()
             // Resumption, capture preparation and Set inspect absolute operands.
@@ -1745,6 +1789,29 @@ impl Prelude {
                     revision.and_then(|r| r.bodies()),
                 )
                 .map_err(diagnostic)?;
+                if check_only {
+                    // RegisterCalls.ordered_subset. A failed order probe may
+                    // still succeed after pruning a stop. Deferred steps need
+                    // the linked image to check their operand ranges.
+                    let kind = |i| Event::kind(&d.publish, i);
+                    let valid = match prepared.inspect(&d.steps) {
+                        Some(solution) => solution.check_steps(&mut d.steps, kind),
+                        None => prepared
+                            .link()
+                            .map_err(diagnostic)?
+                            .check_steps(&mut d.steps, kind),
+                    };
+                    if !valid {
+                        return Err(mismatch(&root));
+                    }
+                    if report.is_some() {
+                        exports::finish(public, &d.stored, report, d.deferred.is_some());
+                    }
+                    rows::ProgramPass::publish(programs);
+                    #[cfg(not(target_family = "wasm"))]
+                    cache::Functions::publish(imported);
+                    return Ok(None);
+                }
                 // A solved module still owns its instructions. If selection
                 // declines, finish that same module without inferring twice.
                 if matches!(
@@ -2037,6 +2104,7 @@ struct Driver<'a> {
     parameters: rustc_hash::FxHashMap<Node, effects::Parameter>,
     checked_scalar_bindings: rustc_hash::FxHashMap<Node, formals::ScalarBinding>,
     annotations: Annotations<'a>,
+    calls: Option<Box<apply::Calls>>,
     scalar_calls: scalar_calls::Cache,
     records: rustc_hash::FxHashMap<Node, Rc<[product::Entry]>>,
     record_arms: patterns::RecordArms,

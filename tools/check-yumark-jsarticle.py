@@ -54,8 +54,13 @@ HEAD_LIST_TEX = r"""\documentclass[uplatex,dvipdfmx,11pt]{jsarticle}
 \item この場合にも成立する。
 \item 証明は同様である。
 \end{enumerate}
+\noindent 以上が二通りの場合である。
 \end{lemma}
-最後の文章。
+\paragraph{結論．}（補足）最後の文章。
+\begin{enumerate}
+\item 結論の理由。
+\end{enumerate}
+\paragraph{補足，}特別な場合。
 \end{document}
 """
 
@@ -86,7 +91,16 @@ jsarticle(size=11, manuscript::get())
 
         2. 証明は同様である。
 
-最後の文章。
+    \noindent()
+
+    以上が二通りの場合である。
+
+\paragraph_title[結論．]（補足）最後の文章。
+
+\enumerate(spacing=0.25, margin=2, around=0.4):
+    1. 結論の理由。
+
+\paragraph_title[補足，]特別な場合。
 """
 
 
@@ -213,6 +227,38 @@ def check_local_height(root, tool):
         raise ValueError((counts, tex, yu))
 
 
+def check_fractional_measure(root, tool):
+    # Both widths map to the same integer grid in the shaper. TeX fits
+    # the 26th character only in the wider column.
+    text = "和文の段落を組み立てるときには版面の横幅に合わせて文字の間隔を調整する。"
+    for width, count in (("84.188", 25), ("84.1885", 26)):
+        tex = TEX.replace("right=102mm", f"width={width}mm").replace("@", "0")
+        yu = YU.replace("width=83", f"width={width}").replace("@", "0")
+        lines, _, _ = typeset(root, tool, yu.replace("BODY", "\\noindent()\n\n" + text),
+                              tex.replace("BODY", r"\noindent " + text))
+        if lines[0][2] != text[:count]:
+            raise ValueError((width, lines[0]))
+
+
+def check_inline_math_widths(root, tool):
+    # Rounding each math atom to thousandths of an em before
+    # measuring the line moves one character off the second line of this example.
+    tex = TEX.replace("@", "0").replace("BODY", (
+        r"表の第一列には$12\mu$を置き$\mu-\nu$の次の欄には$\mu$と$\mu+\nu$を並べ"
+        r"$\mu+\mu+\mu$のように同じ項が重なる場合も読みやすくする。"))
+    yu = YU.replace("@", "0").replace("BODY", (
+        "表の第一列には$ 12 mu $を置き$ mu-nu $の次の欄には$ mu $と$ mu+nu $を並べ"
+        "$ mu+mu+mu $のように同じ項が重なる場合も読みやすくする。"))
+    typeset(root, tool, yu, tex)
+
+    # Both closing bars carry a script. In particular, the second
+    # absolute value follows an operator where TeX can start a new line.
+    line = "ここで単位円の上にある任意の点については$ |x|^2+|y|^2=1 $が成り立つ。したがって両者を同時に評価できる。"
+    tex = TEX.replace("@", "0").replace("BODY", line)
+    yu = YU.replace("@", "0").replace("BODY", line)
+    typeset(root, tool, yu, tex)
+
+
 def check_heading_list(root, tool, upright):
     tex, yu = HEAD_LIST_TEX, HEAD_LIST_YU
     label = r"(\alph*)"
@@ -221,7 +267,7 @@ def check_heading_list(root, tool, upright):
         tex = tex.replace(r"(\alph*)", label)
         yu = yu.replace('label="(a)"', 'label="(a)", upright=true')
     rows_tex, _, export = typeset(root, tool, yu, tex)
-    if len(rows_tex) != 8 or export.count("label=" + label + ",") != 2:
+    if len(rows_tex) != 11 or export.count("label=" + label + ",") != 2:
         raise ValueError((rows_tex, export))
     if r"\begin{lemma}[最小性と支配]\label{min}" not in export:
         raise ValueError(export)
@@ -1036,6 +1082,81 @@ def check_article_sizes(root, tool):
                 raise ValueError((size, spread, name, expected, actual))
 
 
+def check_article_front(root, tool):
+    # A date closes at normalsize even though its glyphs are large.
+    # With no date the author's tabular strut can touch the abstract.
+    for size, par, spread, date, family in (
+            (10, 3.5, 1.22, "2026年10月19日", "ja"),
+            (11, 8, 1, "", "ja"),
+            (12, 3.5, 1.22, "April 20", "cm"),
+            (10, 3.5, 1.22, "April 20", "xe"),
+            (11, 8, 1, "", "xe")):
+        jp = family == "ja"
+        engine = "pdflatex" if family == "cm" else "xelatex"
+        if not shutil.which(engine):
+            continue
+        if jp and (not shutil.which("kpsewhich") or subprocess.run(
+                ["kpsewhich", "xeCJK.sty"], stdout=subprocess.DEVNULL).returncode):
+            continue
+        name = "概要" if jp else "Abstract"
+        fonts = (r"\usepackage{xeCJK}" "\n"
+                 r"\setCJKmainfont[BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiMincho-Regular.otf}"
+                 if jp else r"\usepackage{fontspec}" if family == "xe" else "")
+        tex = rf"""\documentclass[{size}pt,a4paper]{{article}}
+\usepackage[margin=23mm]{{geometry}}
+{fonts}
+\renewcommand{{\abstractname}}{{{name}}}
+\setlength{{\parskip}}{{{par}pt}}
+\linespread{{{spread}}}
+\title{{Simple title}}
+\author{{A. Author}}
+\date{{{date}}}
+\begin{{document}}
+\maketitle
+\begin{{abstract}}First line.\end{{abstract}}
+Body.
+\end{{document}}
+"""
+        writer = "article" if family == "cm" else "xearticle"
+        when = r"\date: " + date if date else ""
+        yu = YU.split("jsarticle(")[0] + rf"""{writer}(size={size}, stock="a4", margin=23, parskip={par}, stretch={spread}, english=true, manuscript::get())
+...
+
+\title: Simple title
+
+\author: A. Author
+
+{when}
+
+\abstract(name="{name}"):
+    First line.
+
+Body.
+"""
+        (root / "article.yu").write_text(yu, encoding="utf8")
+        (root / "original.tex").write_text(tex, encoding="utf8")
+        run(root, tool, "article.yu", "-o", "native.pdf")
+        run(root, tool, "article.yu", "-o", "export.tex")
+        output = (root / "export.tex").read_text(encoding="utf8")
+        if not output.startswith("% !TeX program = " + engine + "\n"):
+            raise ValueError(output[:600])
+        if family == "xe" and (r"\usepackage{fontspec}" not in output or any(
+                s in output for s in ("{xeCJK}", "{inputenc}", "{fontenc}", "{lmodern}", r"\yuHeadingFont"))):
+            raise ValueError(output[:600])
+        for stem in ("original", "export"):
+            run(root, engine, "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", stem + ".tex")
+
+        def baselines(filename):
+            return [(y, s) for _, y, s in rows(root, filename) if y < 500]
+
+        expected = baselines("original.pdf")
+        for filename in ("native.pdf", "export.pdf"):
+            actual = baselines(filename)
+            if (len(expected) != 5 + bool(date) or len(actual) != len(expected)
+                    or any(t != s or abs(x - y) > .02 for (x, t), (y, s) in zip(expected, actual))):
+                raise ValueError((size, filename, expected, actual))
+
+
 def check_contents_name(root, tool):
     def check(options, title):
         source = YU.split("jsarticle(")[0] + r"""xearticle(stock="a4", size=11, margin=23, english=true, manuscript::get())
@@ -1134,7 +1255,7 @@ $$ gathered(g; rowgap(3); h) $$
 
 
 def check_article_proof(root, tool):
-    if not shutil.which("pdflatex"):
+    if not shutil.which("xelatex"):
         return
     src = YU.split("jsarticle(")[0] + r"""my proof = newproof "Proof"
 my local_style = theorem_style(mark=".", above=0.6, below=0.6, "local")
@@ -1171,7 +1292,7 @@ Last.
         (root / "article.yu").write_text(src.replace("size=10", f"size={size}"), encoding="utf8")
         run(root, tool, "article.yu", "-o", "native.pdf")
         run(root, tool, "article.yu", "-o", "export.tex")
-        run(root, "pdflatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+        run(root, "xelatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
         def markers(doc):
             return [(text, y) for page, y, text in rows(root, doc)
                     if page == 0 and any(word in text for word in ("Lemma", "Proof", "First", "Last", "After"))]
@@ -1209,7 +1330,7 @@ Next.
 \end{document}
 """
     yu = YU.split("jsarticle(")[0] + r"""use std::mark::ams::math::*
-xearticle(stock="a4", margin=25, width=83, parindent=0, parskip=3.5, english=true, folio="none", manuscript::get())
+article(stock="a4", margin=25, width=83, parindent=0, parskip=3.5, english=true, folio="none", manuscript::get())
 ...
 Let
 
@@ -1908,7 +2029,7 @@ F & G \\
 
 
 def check_compact_parskip(root, tool):
-    if not shutil.which("pdflatex"):
+    if not shutil.which("xelatex"):
         return
     # enumitem's nosep replaces the surrounding paragraph skip between
     # entries. Both ends of the list still see the document's parskip.
@@ -1932,7 +2053,7 @@ Last.
     (root / "article.yu").write_text(src, encoding="utf8")
     run(root, tool, "article.yu", "-o", "native.pdf")
     run(root, tool, "article.yu", "-o", "export.tex")
-    run(root, "pdflatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+    run(root, "xelatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
     def markers(pdf):
         return [y for page, y, text in rows(root, pdf)
                 if any(w in text for w in ("Before", "First", "Second", "Third", "After", "Last"))]
@@ -2069,6 +2190,169 @@ End $ p_6 $.""")
         if len(digits) != 6 or any(abs(v - (6 if k in "25" else 7) * 72 / 72.27) > .04
                                    for k, v in digits.items()):
             raise ValueError((pdf, digits))
+
+
+def check_norm_spacing(root, tool):
+    # The two TeX spellings have different atom classes. Check the
+    # original class as well as the positions after both print paths.
+    cases = [
+        (r"\nK{\cdot}", "nK(dot)"),
+        (r"\|\cdot\|_{K,E}", "|| dot ||_(K,E)"),
+        (r"\sum_i\|x_i\|^2", "sum_i || x_i ||^2"),
+        (r"\sum_i\lVert x_i\rVert^2", "sum_i lr(|| x_i ||)^2"),
+        (r"\mathbb E[\|T\|^2;\,b\|T\|>u]", "bb(E)[|| T ||^2;thin b || T ||>u]"),
+    ]
+    tex = TEX.replace("right=102mm", "right=25mm").replace("@", "0")
+    tex = tex.replace(r"\begin{document}", r"""\usepackage{amsmath,amssymb}
+\newcommand{\nK}[1]{\|#1\|_{K,E}}
+\begin{document}""")
+    yu = YU.replace("width=83", "width=160").replace("@", "0").replace("jsarticle(", r"""my nK arg = '$|| \arg; ||_(K,E)$
+jsarticle(""")
+    def lines(seq):
+        return "\n\n".join("始$ " + s + " $終" for s in seq)
+
+    original = lines(x for x, _ in cases) + r"""
+
+前。
+\[
+\|F-T_\rho F\|_2^2=\sum_{d\ge1}(1-\rho^d)^2\|F_d\|_2^2 \le (1-\rho)\Lambda.
+\]
+後。
+"""
+    source = lines(y for _, y in cases) + r"""
+
+前。
+
+$$ || F-T_rho F ||_2^2=sum_(d>=1)(1-rho^d)^2 || F_d ||_2^2 <= (1-rho) Lambda. $$
+
+後。
+"""
+    (root / "original.tex").write_text(tex.replace("BODY", original), encoding="utf8")
+    (root / "article.yu").write_text(yu.replace("BODY", source), encoding="utf8")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+    run(root, tool, "article.yu", "-o", "export.tex")
+    out = (root / "export.tex").read_text(encoding="utf8")
+    for pattern in (r"\Vert \cdot \Vert", r"\sum_{i} \Vert", r"\sum_{i} \lVert"):
+        if pattern not in out:
+            raise ValueError((pattern, out[-650:]))
+    for name in ("original", "export"):
+        run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", name + ".tex")
+        run(root, "dvipdfmx", "-q", name + ".dvi")
+
+    def measurements(name):
+        text = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name + ".pdf")
+        chars = list(ET.fromstring(text).iter("char"))
+        def at(ch, axis):
+            return [float(c.get(axis)) for c in chars if c.get("c") == ch]
+        widths = [b - a for a, b in zip(at("始", "x"), at("終", "x"))]
+        height = at("後", "y")[0] - at("前", "y")[0]
+        if len(widths) != len(cases) or widths[2] - widths[3] < 1.5:
+            raise ValueError((name, widths))
+        return widths + [height]
+    expected = measurements("original")
+    for name in ("native", "export"):
+        actual = measurements(name)
+        if any(abs(a - b) > .05 for a, b in zip(actual, expected)):
+            raise ValueError((name, expected, actual))
+
+
+def check_appendix_heading(root, tool):
+    tex = r"""\documentclass[uplatex,dvipdfmx]{jsarticle}
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath,amsthm}
+\newtheorem{lemma}{補題}[section]
+\numberwithin{equation}{section}
+\makeatletter
+\let\savedApp\appendix
+\renewcommand{\appendix}{\savedApp
+    \gdef\thesection{\@Alph\c@section}%
+    \gdef\@seccntformat##1{\expandafter\ifx\csname ##1\endcsname\section 付録\fi\csname the##1\endcsname\quad}}
+\makeatother
+\begin{document}
+\section{本文}\label{body}
+付録\ref{aa}と\ref{bb}。補題\ref{al}。第\ref{body}節。
+\appendix
+\section{計算}\label{aa}
+\subsection{細部}\label{sub}
+\begin{lemma}\label{al}主張。番号は\ref{aa}と\ref{sub}。\end{lemma}
+\section{補足}\label{bb}
+\begin{lemma}\label{bl}次。補題\ref{bl}。\end{lemma}
+\end{document}
+"""
+    yu = YU.split("jsarticle(")[0] + r"""my lemma = newtheorem("補題", "lemma", "section")
+jsarticle(margin=25, manuscript::get())
+...
+#:body 本文
+
+付録\number_ref:aa;と\number_ref:bb;。補題\number_ref:al;。第\number_ref:body;節。
+
+\appendix(heading_only=true, "ja")
+
+#:aa 計算
+
+##:sub 細部
+
+\lemma(ref="al"):
+    主張。番号は\number_ref:aa;と\number_ref:sub;。
+
+#:bb 補足
+
+\lemma(ref="bl"):
+    次。補題\number_ref:bl;。
+"""
+    (root / "article.yu").write_text(yu, encoding="utf8")
+    (root / "original.tex").write_text(tex, encoding="utf8")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+    run(root, tool, "article.yu", "-o", "export.tex")
+    for name in ("original", "export"):
+        for _ in range(2):
+            run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", name + ".tex")
+        run(root, "dvipdfmx", "-q", name + ".dvi")
+        aux = (root / (name + ".aux")).read_text(encoding="utf8")
+        for key, value in (("aa", "A"), ("bb", "B"), ("sub", "A.1"), ("al", "A.1"), ("bl", "B.1")):
+            if "\\newlabel{" + key + "}{{" + value + "}" not in aux:
+                raise ValueError((name, key, aux[-650:]))
+    for name in ("original", "native", "export"):
+        body = [s for _, _, s in rows(root, name + ".pdf")]
+        for line in ("付録AとB。補題A.1。第1節。", "付録A計算", "A.1細部",
+                     "補題A.1.主張。番号はAとA.1。", "付録B補足", "補題B.1.次。補題B.1。"):
+            if line not in body:
+                raise ValueError((name, line, body))
+
+
+def check_japanese_emphasis(root, tool):
+    # pLaTeX's \em selects a family for Japanese independently of
+    # Latin italics. \textit changes just the Latin shape. The inner
+    # \em restores both families, including in a single mixed word.
+    tex = TEX.replace("@", "0").replace("BODY", r"前\emph{甲x乙}次\textit{丙y丁}後\emph{戊\emph{己z}庚}文")
+    yu = YU.replace("@", "0").replace("BODY", r"前\emph[甲x乙]次\textit[丙y丁]後\emph[戊\emph[己z]庚]文")
+    a, _, result = typeset(root, tool, yu, tex)
+    if r"\emph{甲x乙}次\textit{丙y丁}" not in result or r"\emph{戊\emph{己z}庚}" not in result:
+        raise ValueError(result[-600:])
+    check_export_rows(root, a)
+
+    def positions(pdf):
+        data = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        glyphs = {}
+        for font in ET.fromstring(data).iter("font"):
+            face = font.get("name")
+            for c in font.iter("char"):
+                ch = c.get("c")
+                if ch in "前甲x乙次丙y丁後戊己z庚文":
+                    gothic = "Goth" in face
+                    italic = "Italic" in face or "CMTI" in face
+                    if gothic != (ch in "甲乙戊庚") or italic != (ch in "xy"):
+                        raise ValueError((pdf, ch, face))
+                    glyphs[ch] = float(c.get("x"))
+        if set(glyphs) != set("前甲x乙次丙y丁後戊己z庚文"):
+            raise ValueError((pdf, glyphs))
+        return glyphs
+
+    expected = positions("original.pdf")
+    for pdf in ("native.pdf", "export.pdf"):
+        got = positions(pdf)
+        if any(abs(got[c] - x) > .05 for c, x in expected.items()):
+            raise ValueError((pdf, expected, got))
 
 
 def check_section_sign(root, tool):
@@ -2535,6 +2819,10 @@ def main():
     for upright in (False, True):
         with TemporaryDirectory() as folder:
             check_heading_list(Path(folder), str(Path(tool).resolve()), upright)
+    with TemporaryDirectory() as folder:
+        check_inline_math_widths(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_fractional_measure(Path(folder), str(Path(tool).resolve()))
     for height, first in [(54, 7), (59, 8), (62, 8)]:
         with TemporaryDirectory() as folder:
             check_display_page(Path(folder), str(Path(tool).resolve()), height, first)
@@ -2554,6 +2842,9 @@ def main():
         check_lua_description(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_section_sign(Path(folder), str(Path(tool).resolve()))
+        check_japanese_emphasis(Path(folder), str(Path(tool).resolve()))
+        check_appendix_heading(Path(folder), str(Path(tool).resolve()))
+        check_norm_spacing(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_column_math(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
@@ -2602,6 +2893,8 @@ def main():
         check_contents_name(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_sizes(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_article_front(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_statement_hyphens(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

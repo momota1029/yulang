@@ -87,8 +87,19 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 )
                 && let Some((Source::Range(start), len)) = Source::from(&sequence)
             {
-                return self.ssa_loop(start, len, item, exit);
+                return self.ssa_loop(start, len, item, exit, None);
             }
+        } else if !TRACE
+            && !self.debugging
+            && matches!(sequence, V::List(..))
+            && position.checked_add(1) == Some(item)
+            && matches!(
+                self.regs.get(self.base + position as usize),
+                Some(V::Small(0))
+            )
+            && let Ok(len) = sequence.len()
+        {
+            return self.ssa_loop(0, len, item, exit, Some(seq));
         }
         Ok(())
     }

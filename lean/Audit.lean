@@ -2232,6 +2232,13 @@ run_cmd do
 #print axioms Yulang.BoundaryElision.bucket_apart
 #print axioms Yulang.BoundaryElision.watch_live
 #print axioms Yulang.BoundaryElision.select_eq
+#print axioms Yulang.PureCallDAG.apply_read
+#print axioms Yulang.PureCallDAG.body_exact
+#print axioms Yulang.PureCallDAG.table_exact
+#print axioms Yulang.PureCallDAG.guard_exact
+#print axioms Yulang.PureCallDAG.dispatch_exact
+#print axioms Yulang.PureCallDAG.Forwarding.twice_exact
+#print axioms Yulang.PureCallDAG.Examples.strict_projection
 #print axioms Yulang.DirectCalls.join_run
 #print axioms Yulang.DirectCalls.enter_run
 #print axioms Yulang.DirectCalls.plug_run
@@ -2322,6 +2329,10 @@ run_cmd do
 #print axioms Yulang.RegisterLoops.Native.reuse
 #print axioms Yulang.RegisterLoops.Native.tier
 #print axioms Yulang.RegisterLoops.Native.rebind
+#print axioms Yulang.RegisterLoops.Callback.column
+#print axioms Yulang.RegisterLoops.Callback.fold
+#print axioms Yulang.RegisterLoops.Callback.gather
+#print axioms Yulang.RegisterLoops.Callback.tail
 #print axioms Yulang.RegisterLoops.Uses.within
 #print axioms Yulang.RegisterLoops.Uses.at_most_once
 #print axioms Yulang.RegisterLoops.Uses.exactly_once
@@ -6596,6 +6607,7 @@ run_cmd do
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.run_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.embedded_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.cold_run_exact
+#print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.Bundled.Delayed.replay_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedPrefix.collect_exact
 #print axioms Yulang.ModuleInterfaceCache.CheckedImage.publish_valid
 #print axioms Yulang.ModuleInterfaceCache.CheckedImage.dispatch_exact

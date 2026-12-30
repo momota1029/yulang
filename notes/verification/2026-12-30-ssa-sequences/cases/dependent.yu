@@ -1,0 +1,4 @@
+my next xs n =
+    (0..<n).fold 3 \s i -> xs[std::int::mod (s+i) 64]
+my xs = (0..<64).map \i -> i*17+3
+say: next xs 32771

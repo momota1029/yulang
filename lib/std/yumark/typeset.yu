@@ -1905,7 +1905,7 @@ my add_child(f: metrics, parent: frame, p: frame, tall) =
         my left = if parent.mark == "brack": "[" else if binomial: "(" else: parent.mark
         my body = enclose(f, em_at f parent.level, left, parent.a, p.mark, binomial, parent.level, p.atom == "plain-fence" or (f.tex and not tall and not binomial))
         my kind = if binomial: "ord"
-            else if f.tex and atom_class(left) == "open": "paired"
+            else if f.tex and (atom_class(left) == "open" or (left == "‖" and (not tall or p.atom == "plain-fence"))): "paired"
             else: "close"
         push(f, start parent.tag parent.level parent.tight, body, kind)
     else: add_script_or_atom f parent p
@@ -2709,6 +2709,28 @@ my flexible_group(words: list str, i: int, count: int, inline: bool) =
 // Fixing the delimiter size does not freeze the glue inside the pair.
 my norm_bar word =
     word == "mo>‖" or word == "mo>|" or word == "mo stretchy='false'>‖" or word == "mo stretchy='false'>|"
+my bar_with_script(words: list str, i: int, count: int, bar: str) =
+    i+1 < count and words[i+1] == bar and
+        (words[i] == "msub>" or words[i] == "msup>" or words[i] == "msubsup>")
+// In |x|^q the script owns the second bar. The first is an
+// ordinary TeX atom, not a pending fence for the rest of the formula.
+// Look only at siblings, leaving lr(...) and nested pairs intact.
+my scripted_bar(words: list str, i: int, count: int) =
+    my $depth = 0
+    my $found = false
+    for j in (i+2)..<count:
+        my w = words[j]
+        if w.starts_with "/":
+            if $depth == 0: last
+            &depth = $depth-1
+        else:
+            if $depth == 0:
+                if w == words[i]: last
+                if bar_with_script words j count words[i]:
+                    &found = true
+                    last
+            if not (w.ends_with "/>"): &depth = $depth+1
+    $found
 // In an ordinary TeX norm, the final script belongs to the closing
 // bar. The top-level binary operators in the body remain breakable.
 // A function adds a row around the pair. A fixed delimiter and its
@@ -2903,7 +2925,18 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             else: &top = add_space f parent units (units == 36 or word == "mspace width='1em'/>")
             next
         my closing = closes parent.tag word
+        // A script removes the right bar from the row's siblings.
+        // Even a display or an alignment cell must close that pair
+        // before considering the next norm on the same line.
+        my ordinary_bar = f.tex and (word == "mo>|" or word == "mo>‖")
+            and parent.tag == "mrow" and parent.mark == ""
+            and scripted_bar words i count
         my atom = if closing: parent
+            // An ordinary bar inside [...] must not request taller
+            // brackets the way an explicitly sized delimiter does.
+            else if ordinary_bar:
+                my plain = if word == "mo>|": "mo fence='false'>|" else: "mo fence='false'>‖"
+                open_child(f, parent, plain, $heavy > 0, $sans_depth > 0)
             else if ($right > 0 and (i == $left or i == $right)) or (group_child and set_delimiter word): row_delimiter f level word
             else: pair_kern(f, open_child(f, parent, word, $heavy > 0, $sans_depth > 0), words, i, $sans_depth > 0, parent.tag == "mrow")
         // A set-builder colon is a relation. A fixed brace pair has
@@ -2947,6 +2980,15 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         else:
             &skip = true
             parent
+        // A formula argument adds a row. Recover the original class of
+        // a single placeholder such as dot in || \arg; ||_(K,E) before
+        // the bars and their script join the surrounding expression.
+        if f.tex and closing and p.tag == "mrow" and prev.tag == "mrow" and i >= 5 and
+            norm_bar words[i-5] and bar_with_script words (i+1) count words[i-5]:
+            my kind = note_atom words i
+            if kind == "bin" or kind == "rel":
+                &top = push f prev (finish f p) kind
+                next
         // amsmath's \binrel@ measures the nucleus alone. An isolated + or
         // = in the base row of \overset or \underset retains its class
         // until it joins the surrounding expression. A multi-atom base
@@ -3190,6 +3232,7 @@ pub fragment(d: _ -> [typography] _) = d:paper {site:"",}
 // This keeps outline references and reusable fragments from counting twice.
 act numbering:
     our step: str -> str
+    our section_prefix: () -> str
     our nested: int -> str
     our statement: str -> str
     our enclosing: () -> (str,str)
@@ -3220,7 +3263,8 @@ my part_number(n: int) = {
     $result
 }
 my appendix_section appendix =
-    appendix == "appendix-section" or appendix == "appendix-ja" or appendix == "appendix-ja-short"
+    appendix == "appendix-section" or appendix == "appendix-ja" or
+        appendix == "appendix-ja-short" or appendix == "appendix-ja-heading"
 my section_number ch sec appendix book series =
     my c = if not (series == ""): series + "."
         else if ch > 0 or not (book == ""): ordinal ch (appendix == "appendix-chapter") + "." else: ""
@@ -3329,6 +3373,9 @@ my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, na
             adjust_float name value relative names nums
         else: (names,nums)
         with_counters k() c s e th f b next keys values appendix book series continuous count
+    numbering::section_prefix(), k ->
+        my prefix = if appendix == "appendix-ja-heading": "付録" else: ""
+        with_counters k(prefix) ch sec eq th fig tab path names nums appendix book series continuous parts
     numbering::step family, k ->
         // jsbook and jsreport have section 0.1 before chapter one.
         // Equations normally restart with the chapter, not each section.
@@ -3340,6 +3387,7 @@ my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, na
         my (label,c,s,e,t,f,b) = case family:
             "appendix-ja" -> ("",0,0,if continuous: eq else: 1,1,1,1)
             "appendix-ja-short" -> ("",0,0,if continuous: eq else: 1,1,1,1)
+            "appendix-ja-heading" -> ("",0,0,if continuous: eq else: 1,1,1,1)
             "appendix-section" -> ("",0,0,if continuous: eq else: 1,1,1,1)
             "appendix-chapter" -> ("",0,0,1,1,1,1)
             "part" -> (part_number (parts+1),ch,sec,eq,th,fig,tab)
@@ -4641,6 +4689,9 @@ my write_part(english: bool, body_em: int, part: span, scales: (int,int,str,int)
     my address = part.target.family == "web-url" and part.content == part.target.name
     if not web and part.kind == "text" and part.target.family == "typewriter":
         print_job::line: "style typewriter " + size.show
+    else if not web and not english and part.kind == "text" and slot == 2 and
+        part.target.family == any ["tex-emph","tex-emph-corrected"]:
+        print_job::line: "style emphasis " + size.show
     else if not web and part.kind == "text" and (part.target.family == "literal" or address):
         print_job::line: "style mono " + size.show
     else: print_job::line: "style " + xy slot size
@@ -4758,12 +4809,17 @@ my write_block(english: bool, left: bool, leading: int, base:int, jot:int, part:
             print_command: "bookmark " + rank.show + (if visible: " " + n else: "")
             if not major: print_command: "running " + part.target.family + " " + field part.content
             my unit = if major: "部" else if part.target.family == "chapter": "章" else: "節"
+            my separator = if english: ". " else: "　"
+            my label = if visible and part.target.family == "section" and part.target.level == 1:
+                numbering::section_prefix()
+            else: ""
             if not (part.target.name == ""):
                 my reference = if english: (if major: "Part " else: "Section ") + n else: "第" + n + unit
                 print_job::line: "ref-text " + reference
                 print_job::line: "anchor " + key part.target
-            my separator = if english: ". " else: "　"
-            my prefix = if visible: n + separator else: ""
+                // The contents and links use the undecorated heading.
+                if not (label == ""): print_job::line: "end-tag " + n + separator + field part.content
+            my prefix = if visible: label + n + separator else: ""
             print_job::line: "heading " + prefix + field part.content
         "section" ->
             print_command: "running section " + field part.content

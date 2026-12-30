@@ -5,7 +5,7 @@ use super::super::lanes::{
     self,
     native::{Function, emit},
 };
-use super::{Id, Kind, Op, Outcome, Plan};
+use super::{Column, Id, Kind, Op, Outcome, Plan};
 use cranelift_codegen::ir::{
     AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, UserFuncName, Value as Reg,
     condcodes::IntCC,
@@ -16,6 +16,7 @@ use cranelift_jit::JITModule;
 use cranelift_module::{FuncId, Linkage, Module};
 
 mod cache;
+mod memory;
 pub(super) use cache::{Executable, Heat, THRESHOLD};
 
 impl Executable {
@@ -25,6 +26,7 @@ impl Executable {
         len: usize,
         inputs: &[i64],
         state: &mut [i64],
+        columns: &[Column],
     ) -> Option<Outcome> {
         if inputs.len() != self.inputs
             || state.len() != self.plan.outputs.len()
@@ -33,15 +35,26 @@ impl Executable {
             return None;
         }
         start.checked_add((len - 1) as i64)?;
+        let table = memory::bind(&self.layouts, columns)?;
         let ptr = self.function.pointer()?;
-        type Entry = unsafe extern "C" fn(i64, usize, *const i64, *mut i64, *mut i64) -> i64;
+        type Entry = unsafe extern "C" fn(
+            i64,
+            usize,
+            *const i64,
+            *mut i64,
+            *mut i64,
+            *const memory::Buffer,
+        ) -> i64;
         let mut stop = [0i64; 4];
-        // SAFETY: compile requires a 64-bit target, emits five I64 arguments
-        // and an I64 return value with the native ABI. Slice offsets are
-        // statically checked. Stop writes exactly four words to its own
-        // buffer. The slice lengths match those checked by this exact
-        // compilation. The owning module stays alive through the call,
-        // the buffers are disjoint and no pointer escapes.
+        // SAFETY: compile requires a 64-bit target, emits six I64 arguments
+        // and an I64 return value with the native ABI. Offsets into
+        // inputs, state and the descriptor table are checked at compile
+        // time against the same layouts and lengths verified here.
+        // memory::bind borrows only live, immutable slices. Every read
+        // checks the visible bound, and range code uses no data pointer.
+        // The two writable buffers (state and the four stop words) are
+        // disjoint from each other and from all inputs. The module and
+        // columns live through this synchronous call. No pointer escapes.
         let call = unsafe { std::mem::transmute::<*const u8, Entry>(ptr) };
         let status = unsafe {
             call(
@@ -50,6 +63,7 @@ impl Executable {
                 inputs.as_ptr(),
                 state.as_mut_ptr(),
                 stop.as_mut_ptr(),
+                table.as_ptr(),
             )
         };
         match status {
@@ -72,14 +86,19 @@ fn offset(slot: usize) -> Option<i32> {
     i32::try_from(slot.checked_mul(8)?).ok()
 }
 
-fn compile(module: &mut JITModule, plan: &Plan, inputs: usize) -> Option<(FuncId, usize)> {
+fn compile(
+    module: &mut JITModule,
+    plan: &Plan,
+    inputs: usize,
+    layouts: &[memory::Layout],
+) -> Option<(FuncId, usize)> {
     let target = module.target_config();
     if target.pointer_type() != I64 {
         return None;
     }
     let mut ctx = module.make_context();
     let sig = &mut ctx.func.signature;
-    sig.params.extend([AbiParam::new(I64); 5]);
+    sig.params.extend([AbiParam::new(I64); 6]);
     sig.returns.push(AbiParam::new(I64));
     let id = module
         .declare_function("yu_ssa", Linkage::Local, sig)
@@ -93,9 +112,10 @@ fn compile(module: &mut JITModule, plan: &Plan, inputs: usize) -> Option<(FuncId
     let done = f.create_block();
     f.append_block_params_for_function_params(entry);
     f.switch_to_block(entry);
-    let &[start, len, env, dst, stop] = f.block_params(entry) else {
+    let &[start, len, env, dst, stop, table] = f.block_params(entry) else {
         return None;
     };
+    let columns = memory::inputs(&mut f, table, layouts)?;
     let zero = f.ins().iconst(I64, 0);
     let mut args: Vec<BlockArg> = vec![zero.into()];
     let pos = f.append_block_param(header, I64);
@@ -122,7 +142,18 @@ fn compile(module: &mut JITModule, plan: &Plan, inputs: usize) -> Option<(FuncId
     f.ins().jump(header, &args);
     f.switch_to_block(header);
     let index = f.ins().iadd(start, pos);
-    body(&mut f, plan, &mut values, index, pos, stop, fail)?;
+    body(
+        &mut f,
+        plan,
+        &mut values,
+        &columns,
+        Iteration {
+            index,
+            pos,
+            stop,
+            fail,
+        },
+    )?;
     let next = f.ins().iadd_imm_s(pos, 1);
     let more = f.ins().icmp(IntCC::UnsignedLessThan, next, len);
     args[0] = next.into();
@@ -154,15 +185,26 @@ struct Split {
     end: usize,
 }
 
-fn body(
-    f: &mut FunctionBuilder,
-    plan: &Plan,
-    values: &mut [Option<Reg>],
+struct Iteration {
     index: Reg,
     pos: Reg,
     stop: Reg,
     fail: Block,
+}
+
+fn body(
+    f: &mut FunctionBuilder,
+    plan: &Plan,
+    values: &mut [Option<Reg>],
+    columns: &[memory::Input],
+    iter: Iteration,
 ) -> Option<()> {
+    let Iteration {
+        index,
+        pos,
+        stop,
+        fail,
+    } = iter;
     let mut stack = Vec::new();
     let mut args = Vec::<BlockArg>::new();
     let mut pc = 0;
@@ -174,6 +216,7 @@ fn body(
         values[id] = Some(match node.op {
             Op::Constant(_) | Op::Input(_) | Op::State(_) => continue,
             Op::Index => index,
+            Op::Read(c, x) => columns.get(c)?.read(f, fail, reg(x)?, node.kind)?,
             Op::Not(x) => f.ins().bxor_imm_u(reg(x)?, 1),
             Op::Divide(op, x, y) => emit::divide(f, fail, op, reg(x)?, reg(y)?),
             Op::Binary(op, x, y) => {

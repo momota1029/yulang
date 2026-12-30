@@ -90,7 +90,15 @@ pub textit(d: _ -> [typography] phrase) =
 pub emph(d: _ -> [typography] phrase) =
     my face = if current().fonts.regular == 2: 0 else: 2
     if editor_latex: latex_phrase("emph", in_text d)
-    else: with_body(in_text d, face)
+    else:
+        my body = with_body(in_text d, face)
+        // pLaTeX also switches the Japanese family. Preserve the distinction
+        // from textit until the print class chooses a face for each script.
+        my mark(p:span) =
+            if p.kind == "text" and p.font.fonts.regular == 2 and p.target.family == "":
+                span {font:p.font,kind:p.kind,content:p.content,target:cite "tex-emph" ""}
+            else: p
+        if face == 0: body else: phrase {items:body.items.map mark,}
 pub sans_serif(d: _ -> [typography] phrase) =
     if editor_latex: latex_phrase("sans", in_text d)
     else: with_body(in_text d, 10)
@@ -301,9 +309,11 @@ pub link_colors({link = "000000", cite = link, url = link, toc = "section"}) =
     rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite_at "layout" settings 0}],}
 
 pub nocite(names: str) = phrase {items:[span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("nocite " + names)}],}
-// jsarticle can keep 付録A in section headings and use A.1 inside the appendix.
-pub appendix({short=false},level: str) =
-    my mode = if short and level == "ja": "ja-short" else: level
+// jsarticle can use 付録A as the section label, or add 付録 only
+// when printing the heading. Both variants can number lemmas A.1.
+pub appendix({short=false,heading_only=false},level: str) =
+    my mode = if heading_only and level == "ja": "ja-heading"
+        else if short and level == "ja": "ja-short" else: level
     rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "tex-appendix" mode}],}
 pub number_ref name = phrase {items:[span {font:current(),kind:"auto-ref",content:name,target:cite "tex-number" ""}],}
 pub plain_ref name = phrase {items:[span {font:current(),kind:"auto-ref",content:name,target:cite "tex-plain-number" ""}],}

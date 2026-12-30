@@ -29,6 +29,7 @@ impl Prelude {
             parameters: Default::default(),
             checked_scalar_bindings: Default::default(),
             annotations: Default::default(),
+            calls: None,
             scalar_calls: Default::default(),
             records: Default::default(),
             record_arms: Default::default(),

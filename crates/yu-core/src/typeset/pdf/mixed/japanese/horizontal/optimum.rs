@@ -192,6 +192,7 @@ mod tests {
             &pieces,
             room,
             room,
+            [0.; 2],
             0,
             1.,
             0.,

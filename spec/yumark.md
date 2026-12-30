@@ -1845,6 +1845,8 @@ pTeX では用いる書体、字幅、数字との間隔が異なる。既存の
 LaTeX に書き出すときは `lmodern` を読み込む。
 直接 PDF の字形には付属の Latin Modern フォントを使う。
 TeX から取り込むときは `fontspec` や `xeCJK` を読む原稿には `xearticle` を使用する。
+`xearticle` から書き出した LaTeX は XeLaTeX で組む。欧文のみのときは
+`\usepackage{fontspec}` を使い、和文を含むときは `xeCJK` を使う。
 文字数と行数で指定する従来の `std::mark::article` の `article` は従来どおり使える。
 出典　2026-12-30 のユーザー決定（欧文 article とフォントの選択）。
 
@@ -1883,7 +1885,10 @@ LaTeX の出力先は同名のクラスとなる。upLaTeX で組んだあと dv
 節ごとの番号は `equations="section"` で、従来通り省略時もこの動作となる。
 和文の book、report 系は章ごとが既定で、節ごとにも変更できる。
 付録で節名を「付録A」、節内の式と定理を「A.1」の形で採番する場合は
-`\appendix(short=true, "ja")` と書く。
+`\appendix(short=true, "ja")` と書く。節参照も「付録A」とする。
+見出しだけを「付録A」とし、節参照を「A」、式と定理を「A.1」にする場合は
+`\appendix(heading_only=true, "ja")` と書く。
+本文では `付録\number_ref:app;` と `\number_ref:app;` を書き分けられる。
 `newproof` で定義した証明に `separate=true` を渡すと、証明終了記号を
 独立した行の右端に置く。TeX 出力でも証明の末尾に空行を残す。
 

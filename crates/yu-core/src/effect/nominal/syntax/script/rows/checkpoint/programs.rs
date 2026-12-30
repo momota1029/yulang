@@ -92,22 +92,27 @@ impl Decisions {
     // Copy only the requested sites: the retained capacity must not grow
     // with the size of an unrelated entry. On installation leave the new
     // driver's literal and prelude decisions in place.
-    pub(super) fn copy_sites(&mut self, from: &Self, keep: impl Fn(&Node) -> bool) {
+    pub(in super::super) fn copy_sites(&mut self, from: &Self, keep: impl Fn(&Node) -> bool) {
         macro_rules! transfer {
             (maps: $($map:ident),*; sets: $($set:ident),*) => {
                 // Exhaustive so adding a decision requires a projection.
-                let Self { $($map,)* $($set,)* reference_keys } = self;
+                let Self { $($map,)* $($set,)* float_cells, reference_keys } = self;
+                // Multiple visits must agree on a float cell. Preserve
+                // earlier negative evidence when applying an SCC delta.
+                graph::merge_float_cells(float_cells, from.float_cells.iter()
+                    .filter(|(site, _)| keep(site)).map(|(site, &value)| (site.clone(), value)));
                 $($map.extend(from.$map.iter()
                     .filter(|(site, _)| keep(site))
                     .map(|(site, value)| (site.clone(), value.clone())));)*
                 $($set.extend(from.$set.iter().filter(|site| keep(site)).cloned());)*
-                debug_assert!(reference_keys.borrow().is_empty());
-                reference_keys.clone_from(&from.reference_keys);
+                // The delayed check validates the preceding allocation
+                // count and contributes only new, disjoint binder sites.
+                reference_keys.borrow_mut().extend(from.reference_keys.borrow().iter().map(|(k, v)| (k.clone(), *v)));
             };
         }
         transfer! {
             maps: construction_casts, result_members, local_groups, call_plans, enum_lists,
-                top_lists, top_cells, float_cells, column_plans, buffered_plans, method_plans,
+                top_lists, top_cells, column_plans, buffered_plans, method_plans,
                 representations, fixed_roles, representation_calls, callback_inputs,
                 receiver_plans, numbers, lambdas;
             sets: field_checks, reference_checks, binding_arrows, display_plans,

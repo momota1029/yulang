@@ -1,0 +1,219 @@
+//! Close a callback over its lexical arguments, not the caller's register
+//! numbers. A virtual partial application has no run-time identity: it can
+//! only be consumed by another checked application in this same traversal.
+use super::*;
+use cache::Part;
+
+pub(super) struct Callee {
+    pub(super) id: u32,
+    pub(super) captures: Vec<Term>,
+    pub(super) supplied: Vec<Term>,
+}
+
+impl<const T: bool> Builder<'_, '_, T> {
+    pub(super) fn input(&mut self, src: Src) -> Option<Term> {
+        let src = if let Src::Take(i) = src {
+            Src::Local(i)
+        } else {
+            src
+        };
+        if let Some(&(_, term)) = self.inputs.iter().find(|&&(s, _)| s == src) {
+            return Some(term);
+        }
+        let term = match src {
+            Src::Small(_) | Src::Const(_) | Src::Bit(_) => {
+                Term::Value(self.literal(self.m.number_operand(src)?)?)
+            }
+            Src::Function(id) => self.function(id, vec![], vec![])?,
+            Src::Local(_) | Src::Up(_) | Src::Global(_) => {
+                self.external(Location::new(src), &self.m.read(src).ok()?)?
+            }
+            _ => return None,
+        };
+        self.inputs.push((src, term));
+        Some(term)
+    }
+
+    fn external(&mut self, at: Location, v: &V) -> Option<Term> {
+        if at.captures.len() > 8 || self.body.bindings.len() >= 64 {
+            return None;
+        }
+        if let Some((kind, bits)) = Word::number(v).and_then(Kind::pack) {
+            self.body.bindings.push((at, Guard::Word(kind)));
+            let i = self.args.inputs.len();
+            self.args.inputs.push(bits);
+            return Some(Term::Value(self.emit(kind, Op::Input(i))?));
+        }
+        // RegisterCalls.checks_crossing: the function is only a
+        // compile-time handle. Its entire application must produce a
+        // number without sending, capturing control or exporting a value.
+        match v.numeric_view()? {
+            V::Partial(p) if p.args.len() <= 16 => {
+                self.body
+                    .bindings
+                    .push((at.clone(), Guard::Partial(p.args.len())));
+                let mut target = at.clone();
+                target.captures.push(Part::Target);
+                let Term::Function(i) = self.external(target, &p.callee)? else {
+                    return None;
+                };
+                let mut supplied = Vec::new();
+                for (j, x) in p.args.iter().enumerate() {
+                    let mut arg = at.clone();
+                    arg.captures.push(Part::Argument(j));
+                    supplied.push(self.external(arg, x)?);
+                }
+                let f = &mut self.functions[i];
+                f.supplied.extend(supplied);
+                (f.supplied.len() < self.p.functions[f.id as usize].arity)
+                    .then_some(Term::Function(i))
+            }
+            V::Function(id) => {
+                self.body.bindings.push((at, Guard::Function(*id, 0)));
+                self.function(*id, vec![], vec![])
+            }
+            V::Closure(id, c) if c.guard.is_none() && c.captures.len() <= 16 => {
+                self.body
+                    .bindings
+                    .push((at.clone(), Guard::Function(*id, c.captures.len())));
+                let mut terms = Vec::new();
+                for (i, x) in c.captures.iter().enumerate() {
+                    let mut field = at.clone();
+                    field.captures.push(Part::Capture(i));
+                    terms.push(self.external(field, x)?);
+                }
+                self.function(*id, terms, vec![])
+            }
+            V::Struct(_, false) | V::Record(_, false) | V::Tuple(_, false) => {
+                let i = self.body.bindings.len();
+                self.body.bindings.push((at, Guard::Object));
+                Some(Term::Object(i))
+            }
+            _ if !v.mobile() => {
+                let column = Column::new(v)?;
+                self.body.bindings.push((at, Guard::Column(column.kind())));
+                let i = self.args.columns.len();
+                self.args.columns.push(column);
+                Some(Term::Column(i))
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn project(&mut self, x: Term, key: u32) -> Option<Term> {
+        let projection = self.p.projections.get(key as usize)?;
+        if let (Term::Tuple(i), Projection::Item(j)) = (x, projection) {
+            return self.products[i].get(*j).copied();
+        }
+        let Term::Object(i) = x else { return None };
+        if !matches!(
+            projection,
+            Projection::Named(_) | Projection::Item(_) | Projection::Length
+        ) {
+            return None;
+        }
+        let mut at = self.body.bindings[i].0.clone();
+        at.captures.push(Part::Project(key));
+        let value = at.read(self.m)?;
+        self.external(at, &value)
+    }
+
+    pub(super) fn element(&mut self, column: Option<Src>, i: Id) -> Option<Term> {
+        match column {
+            None => Some(Term::Value(i)),
+            Some(src) => {
+                let col = self.input(src)?;
+                self.index(col, i)
+            }
+        }
+    }
+
+    pub(super) fn index(&mut self, col: Term, i: Id) -> Option<Term> {
+        let Term::Column(j) = col else { return None };
+        if self.kind(i) != Kind::Int {
+            return None;
+        }
+        let id = self.value(self.args.columns[j].kind(), Op::Read(j, i))?;
+        Some(Term::Value(id))
+    }
+
+    pub(super) fn function(
+        &mut self,
+        id: u32,
+        captures: Vec<Term>,
+        supplied: Vec<Term>,
+    ) -> Option<Term> {
+        let i = self.functions.len();
+        if i >= 64 {
+            return None;
+        }
+        self.functions.push(Callee {
+            id,
+            captures,
+            supplied,
+        });
+        Some(Term::Function(i))
+    }
+
+    pub(super) fn strict(&self, term: Term) -> Option<usize> {
+        let Term::Function(i) = term else { return None };
+        let f = self.p.functions.get(self.functions[i].id as usize)?;
+        (f.delayed == 0 && f.erased == 0 && matches!(f.entry, Entry::Code)).then_some(i)
+    }
+
+    pub(super) fn apply(
+        &mut self,
+        callee: Term,
+        mut args: Vec<Term>,
+        mode: CallMode,
+        d: usize,
+    ) -> Option<Term> {
+        let i = self.strict(callee)?;
+        let fun = &self.functions[i];
+        let f = &self.p.functions[fun.id as usize];
+        if !matches!(
+            mode.edge,
+            Edge::Ordinary | Edge::Conditional | Edge::Invoke | Edge::Dispatch
+        ) || self.stack.len() >= 8
+            || self.stack.iter().any(|&j| self.functions[j].id == fun.id)
+            || f.arity > 16
+        {
+            return None;
+        }
+        if !fun.supplied.is_empty() {
+            args.splice(..0, fun.supplied.iter().copied());
+        }
+        if args.len() < f.arity {
+            return self.function(fun.id, fun.captures.clone(), args);
+        }
+        if args.len() != f.arity {
+            return None;
+        }
+        for (j, &arg) in args.iter().enumerate() {
+            match arg {
+                Term::Function(_)
+                    if matches!(self.p.permissions.get(f.grants + j), Some(Permission::Glob)) =>
+                {
+                    ()
+                }
+                Term::Value(_) | Term::Column(_) | Term::Object(_) | Term::Unit => (),
+                _ => return None,
+            }
+        }
+        // Every non-scalar call charges at most one level. Guard the
+        // longest inlined path on *each* activation, including cache hits.
+        self.stack.push(i);
+        self.body.depth = self.body.depth.max(self.stack.len());
+        let saved = std::mem::replace(&mut self.item, 0);
+        let mut k = Continuation {
+            slots: vec![callee],
+            versions: vec![],
+            installs: 0,
+        };
+        k.slots.extend(args);
+        let result = self.return_value(&mut k, f.pc, d + 1)?;
+        self.item = saved;
+        self.stack.pop();
+        Some(result)
+    }
+}

@@ -111,12 +111,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             if let Some(result) = dots
                 .or_else(|| self.nested::<MAP>(id, up, sequence, value))
                 .or_else(|| self.indexed::<MAP>(id, up, sequence, value))
+                .or_else(|| {
+                    if MAP {
+                        None
+                    } else {
+                        self.ssa_fold(fun, acc, sequence, position)
+                    }
+                })
             {
                 self.regs[dst] = result;
                 self.pc = exit;
             }
             return Ok(());
         }
+        let input = sequence;
         let sequence = self.read(sequence)?;
         let Some((source, length)) = Source::from(&sequence) else {
             return Ok(());
@@ -142,6 +150,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 None,
             )
         {
+            self.regs[dst] = result;
+            self.pc = exit;
+            return Ok(());
+        }
+        // Keep the established column paths first. Captured functions
+        // and aggregate values otherwise need a callback at every item.
+        let tried_ssa = !MAP
+            && up.iter().any(|x| {
+                matches!(
+                    x,
+                    V::Function(_) | V::Closure(..) | V::List(..) | V::Struct(..) | V::Record(..)
+                )
+            });
+        if tried_ssa && let Some(result) = self.ssa_fold(fun, acc, input, position) {
             self.regs[dst] = result;
             self.pc = exit;
             return Ok(());
@@ -234,6 +256,15 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 (!MAP).then_some(value).as_slice(),
                 None,
             )
+        {
+            self.regs[dst] = result;
+            self.pc = exit;
+            return Ok(());
+        }
+        if !MAP
+            && !tried_ssa
+            && done == 0
+            && let Some(result) = self.ssa_fold(fun, acc, input, position)
         {
             self.regs[dst] = result;
             self.pc = exit;
