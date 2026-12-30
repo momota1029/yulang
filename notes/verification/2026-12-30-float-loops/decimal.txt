@@ -1,0 +1,3 @@
+case values sha256 plain_grouped jit_grouped native_steps
+points 13520 7b9d80b93dae9bdbfa2c538ff7ad47051d3aaf9425ecc8cd246a00fbe05ad385 14040 14040 0
+reduce 6 ba1dac2dec668587af6408b78a939dfabd38b74b31bfb31a809f044d9d98aab6 229359 229359 196608
