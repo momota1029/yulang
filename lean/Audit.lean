@@ -2102,6 +2102,23 @@ run_cmd do
 #print axioms Yulang.ClauseCursor.reads_le
 #print axioms Yulang.ClauseCursor.retry_budget
 
+-- Incremental multiplicity and visits at handler gates
+#print axioms Yulang.VisitDeltas.bounded
+#print axioms Yulang.VisitDeltas.Cold.least
+#print axioms Yulang.VisitDeltas.pulse_one
+#print axioms Yulang.VisitDeltas.pending_iff
+#print axioms Yulang.VisitDeltas.many_iff
+#print axioms Yulang.VisitDeltas.zero_iff
+#print axioms Yulang.VisitDeltas.updated_closed
+#print axioms Yulang.VisitDeltas.update_least
+#print axioms Yulang.VisitDeltas.cold_exact
+#print axioms Yulang.VisitDeltas.trigger_iff
+#print axioms Yulang.VisitDeltas.Run.solved
+#print axioms Yulang.VisitDeltas.Run.subset_stable
+#print axioms Yulang.VisitDeltas.final_exact
+#print axioms Yulang.VisitDeltas.drain_exact
+#print axioms Yulang.VisitDeltas.Example.cycle
+
 -- Isolation of repeated activations
 #print axioms Yulang.RequestCrossing.add_mem
 #print axioms Yulang.RequestCrossing.resume_mem

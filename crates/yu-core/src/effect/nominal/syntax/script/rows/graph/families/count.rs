@@ -2,6 +2,10 @@
 //! two before idempotent row union hides distinct evaluations. Each
 //! increment travels down every outgoing edge once, even on cycles.
 use super::*;
+use std::borrow::Cow;
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Default, Clone)]
 pub(in super::super) struct Counts {
@@ -64,35 +68,18 @@ impl Graph {
                 counts.increase(self, i, n, &mut pending);
             }
         }
-        // propagate() can skip the transpose for a component that only
-        // forwards unannotated callbacks.
-        let edges;
-        let next = if self.next.len() == self.rows.len() {
-            &self.next
-        } else {
-            edges = self.route_successors();
-            &edges
-        };
-        while let Some((i, n)) = pending.pop() {
-            for &to in &next[i] {
-                if self.duplicate_shot(i, to) {
-                    continue;
-                }
-                let old = counts.values[to];
-                if old == 2 {
-                    continue;
-                }
-                // For addition each pulse contributes one. At a choice,
-                // n is the new absolute bound for this particular arm.
-                let new = if self.choices.contains(&to) {
-                    old.max(n)
-                } else {
-                    old + 1
-                };
-                counts.increase(self, to, new, &mut pending);
-            }
-        }
+        counts.propagate(self, &self.count_edges(), &mut pending, |_| {});
         counts
+    }
+
+    // propagate() can skip the transpose for a component that only
+    // forwards unannotated callbacks. Reconstruct it once per batch.
+    pub(in super::super) fn count_edges(&self) -> Cow<'_, [Successors]> {
+        if self.next.len() == self.rows.len() {
+            Cow::Borrowed(&self.next)
+        } else {
+            Cow::Owned(self.route_successors())
+        }
     }
 
     // Unknown parameters may later denote the same operation. Count
@@ -109,11 +96,15 @@ impl Graph {
         }
         // A later handler can use even a monomorphic operation as
         // the trigger for an arm that emits a polymorphic request.
-        let keys: HashSet<_> = self
-            .operations
-            .iter()
-            .map(|(_, op)| (op.parent, op.op))
-            .collect();
+        if self.operations.is_empty() {
+            return result;
+        }
+        let edges = self.count_edges();
+        let mut sources = rustc_hash::FxHashMap::<Key, Successors>::default();
+        for &(i, ref op) in &self.operations {
+            sources.entry((op.parent, op.op)).or_default().push(i);
+        }
+        let mut wave = Wave::new(self.rows.len());
         #[cfg(test)]
         let observed = self.families.as_ref().and_then(|family| {
             let mut requests = family
@@ -124,17 +115,17 @@ impl Graph {
             let key = requests.next()?;
             requests.all(|other| other == key).then_some(key)
         });
-        for key in keys {
-            let counts = self.counts(self.emissions_of(&[key]));
-            for (row, &n) in counts.values.iter().enumerate() {
-                if n == 2 {
+        for (key, starts) in sources {
+            wave.solve(self, &edges, key, &starts);
+            for &row in &wave.touched {
+                if wave.counts.values[row] == 2 {
                     result.operations.insert((row, key));
                 }
             }
             #[cfg(test)]
             if observed == Some(key) {
                 result.visit = self.visit_witness();
-                result.witness = Some((key, counts));
+                result.witness = Some((key, wave.counts.clone()));
                 result.inputs = self
                     .rows
                     .iter()
@@ -156,14 +147,18 @@ impl Graph {
         for (i, op) in &self.operations {
             let key = (op.parent, op.op);
             if keys.binary_search(&key).is_ok() {
-                seeds[*i] = if self.repeated_emissions.contains(&(*i, key)) {
-                    2
-                } else {
-                    (seeds[*i] + 1).min(2)
-                };
+                self.add_emission(&mut seeds[*i], *i, key);
             }
         }
         seeds
+    }
+
+    fn add_emission(&self, seed: &mut u8, i: Id, key: Key) {
+        *seed = if self.repeated_emissions.contains(&(i, key)) {
+            2
+        } else {
+            (*seed + 1).min(2)
+        };
     }
 
     // With no formal singled out, every open computation may supply
@@ -196,6 +191,37 @@ impl Graph {
 }
 
 impl Counts {
+    fn propagate(
+        &mut self,
+        g: &Graph,
+        next: &[Successors],
+        pending: &mut Vec<(Id, u8)>,
+        mut first: impl FnMut(Id),
+    ) {
+        while let Some((i, n)) = pending.pop() {
+            for &to in &next[i] {
+                if g.duplicate_shot(i, to) {
+                    continue;
+                }
+                let old = self.values[to];
+                if old == 2 {
+                    continue;
+                }
+                if old == 0 {
+                    first(to);
+                }
+                // For addition each pulse contributes one. At a choice,
+                // n is the new absolute bound for this particular arm.
+                let new = if g.choices.contains(&to) {
+                    old.max(n)
+                } else {
+                    old + 1
+                };
+                self.increase(g, to, new, pending);
+            }
+        }
+    }
+
     fn increase(&mut self, g: &Graph, row: Id, n: u8, pending: &mut Vec<(Id, u8)>) {
         let old = self.values[row];
         if n <= old {
@@ -208,5 +234,58 @@ impl Counts {
         for tick in old + 1..=n {
             pending.push((row, tick));
         }
+    }
+}
+
+// Seed sites and zero-to-positive transitions are disjoint. Together
+// they are exactly the rows to read and reset before the next key.
+struct Wave {
+    counts: Counts,
+    touched: Vec<Id>,
+    pending: Vec<(Id, u8)>,
+}
+
+impl Wave {
+    fn new(rows: usize) -> Self {
+        Self {
+            counts: Counts {
+                values: vec![0; rows],
+                #[cfg(test)]
+                steps: vec![],
+                #[cfg(test)]
+                seeds: vec![0; rows],
+            },
+            touched: Vec::new(),
+            pending: Vec::new(),
+        }
+    }
+
+    fn solve(&mut self, g: &Graph, edges: &[Successors], key: Key, starts: &[Id]) {
+        let counts = &mut self.counts;
+        #[cfg(test)]
+        counts.steps.clear();
+        for i in self.touched.drain(..) {
+            counts.values[i] = 0;
+            #[cfg(test)]
+            {
+                counts.seeds[i] = 0;
+            }
+        }
+        // Collect all seeds before sending pulses, even at a choice.
+        for &i in starts {
+            if counts.values[i] == 0 {
+                self.touched.push(i);
+            }
+            g.add_emission(&mut counts.values[i], i, key);
+        }
+        for &i in &self.touched {
+            let seed = std::mem::take(&mut counts.values[i]);
+            #[cfg(test)]
+            {
+                counts.seeds[i] = seed;
+            }
+            counts.increase(g, i, seed, &mut self.pending);
+        }
+        counts.propagate(g, edges, &mut self.pending, |i| self.touched.push(i));
     }
 }

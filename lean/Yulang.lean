@@ -79,6 +79,7 @@ import Yulang.DirectedHigherOrder
 import Yulang.DirectedBounds
 import Yulang.FreshBoundaries
 import Yulang.FreshRowInference
+import Yulang.VisitDeltas
 import Yulang.Polymorphism
 import Yulang.RowInference
 import Yulang.RecursiveRows
