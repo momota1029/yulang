@@ -3,6 +3,10 @@
 //! each use. Nominal fields still require declaration-site visibility.
 use super::*;
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug, Clone, Copy)]
 pub(in super::super) struct Position<T, Input = T> {
     pub input: Input,

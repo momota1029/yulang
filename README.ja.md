@@ -233,6 +233,15 @@ cargo build --release --locked -p yu-core -p yumark-app --features yu-core/synta
 ```
 
 クリックの例を実行すると、`[left, right]` と表示されます。
+
+配布版と同じく、統計や組版でよく使う標準モジュールの検査済みの型情報を組み込むには、次のコマンドを Bash で実行します。
+ビルド中に一度コンパイラを動かして型情報を生成するので、ビルド環境で実行できる対象に限ります。
+読み込むモジュールと検査条件が合えば、CLI の初回起動から型情報を再利用できます。
+
+```sh
+bash scripts/release/build-checked.sh -p yumark-app --bin yumark-app --example math_pdf
+```
+
 [組版用の書体](#yumark-原稿を-pdf-に組む)を用意すると、冒頭の紙面も作れます。
 
 ```sh

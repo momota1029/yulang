@@ -542,6 +542,68 @@ theorem run_exact (sound : Sound p library) (inputs : List Input)
     have later := ih _ first.2.1
     simp only [run, List.map_cons, first.1, later.1, later.2, and_self]
 
+/-!
+The first client has no in-memory entry. A build can supply an image
+of a checked projection. The current key must match before decoding,
+and decoding can still fail when rebinding sites or dependencies.
+-/
+variable {Image : Type}
+
+structure Embedded (Input Key Image Programs : Type) where
+  lookup : Input → Option (Entry Key Image)
+  decode : Image → Input → Option Programs
+
+variable (images : Embedded Input Key Image Programs)
+
+/-- A successful decode under an accepted key must reproduce a projection
+from a successful build. The build input can differ from the client.
+This premise concerns the producer and the decoder, including relocation. -/
+def Trusted : Prop :=
+  ∀ i entry s, images.lookup i = some entry → p.accept entry.input i →
+    images.decode entry.output i = some s →
+    ∃ b r a, entry.input = p.context b ∧ p.check b = .ok r ∧
+      p.finish b r = .ok a ∧ p.project b r = some s
+
+/-- Consult the embedded image only on the ordinary check path. The
+in-memory cache is still updated by `inspect` after the client succeeds. -/
+def withEmbedded : Pass Input Key Programs Result Failure Answer :=
+  { p with check := fun i =>
+      match images.lookup i with
+      | none => p.check i
+      | some entry =>
+        if p.accept entry.input i then
+          match images.decode entry.output i with
+          | none => p.check i
+          | some s => p.resume s i
+        else p.check i }
+
+theorem embedded_exact (sound : Sound p library) (trusted : Trusted p images) (i : Input) :
+    (withEmbedded p images).check i = p.check i := by
+  simp only [withEmbedded]
+  cases found : images.lookup i with
+  | none => rfl
+  | some entry =>
+    simp only
+    split
+    · rename_i accepted
+      cases decoded : images.decode entry.output i with
+      | none => rfl
+      | some s =>
+        obtain ⟨b, r, _, key, checked, _, projected⟩ := trusted i entry s found accepted decoded
+        rw [sound.project b r s checked projected, ← key, sound.context _ _ accepted]
+        exact sound.resume _ _ accepted
+    · rfl
+
+/-- From an empty cache, every answer or diagnostic and the final cache
+agree with the same sequence of checks without any embedded images. -/
+theorem cold_run_exact (sound : Sound p library) (trusted : Trusted p images)
+    (inputs : List Input) :
+    run (withEmbedded p images) inputs none = run p inputs none := by
+  have same : withEmbedded p images = p := by
+    change { p with check := (withEmbedded p images).check } = p
+    rw [funext (embedded_exact p images sound trusted)]
+  rw [same]
+
 end Bundled
 
 end CheckedPrefix

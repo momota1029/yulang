@@ -13,6 +13,8 @@ use graph::{Graph, Id};
 pub(super) mod arithmetic;
 pub(super) use graph::representations::{Arguments as Received, Instance as Representations};
 pub(super) use stored::Stamp;
+#[cfg(not(target_family = "wasm"))]
+mod bundled_scheme;
 mod checkpoint;
 pub(super) use checkpoint::{CheckedHeaders, HeaderPass, LayoutHeaders, ProgramPass};
 mod computation;
@@ -59,6 +61,10 @@ pub(super) use graph::{ColumnPlan, PortableColumns};
 // Which part of the solved list element needs tagged storage.
 // Only Item permits arbitrary values. A finite join must retain its
 // alternatives when the location is opened by a later statement.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum AnyPosition {
     Item,
@@ -81,6 +87,10 @@ pub(super) enum AnyPosition {
 
 // A known arrangement of slots may still contain uninstantiated
 // mapper inputs. Only a solved layout can be used as type evidence.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum ProductLayout {
     Solved(Rc<ItemCenter>),
@@ -88,6 +98,10 @@ pub(super) enum ProductLayout {
     Unknown,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct AnyPath {
     // A missing key may stop a projection only at an optional field.
@@ -128,6 +142,10 @@ impl AnyPosition {
 // The closed part of a structural list's element type can cross
 // declaration graphs. Never retain a graph port or reopen a weak
 // variable as a fresh type at every write.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum ItemCenter<L = Bound> {
     Any,
@@ -181,6 +199,10 @@ pub(super) struct Decisions {
 
 pub(super) const TREE_LIMIT: usize = 4096;
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 pub(super) struct FreshCallback {
     pub name: String,
@@ -191,6 +213,10 @@ pub(super) struct FreshCallback {
 
 // An arm parameter has an assigned register before the first clause.
 // Bindings introduced later need a slot per runtime leaf at Make.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 pub(super) enum Capture {
     Parameter,
@@ -213,6 +239,10 @@ struct GuardSyntax {
 
 // §6.3, §7.6. The two roles share their result type and projection
 // machinery but select different dictionaries on the same receiver.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Formatting {
     Display,
@@ -221,6 +251,10 @@ pub(super) enum Formatting {
 
 // A written premise may have no corresponding method site. Carry
 // its origin through generalization so a closed call still checks it.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 struct FormatRequirement {
     receiver: Ty,
@@ -252,6 +286,14 @@ impl Formatting {
     }
 }
 
+// A bundled scheme comes from this exact compiler build and declaration
+// environment. Preserve all solved port IDs, constraints and source witnesses.
+// A live store, capture or saved prefix belongs to its original driver and
+// must reject the image. Test-only observations never enter the format.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 pub struct Scheme {
     result_requirements: Option<Arc<[source::ResultRequirement]>>,
@@ -263,49 +305,71 @@ pub struct Scheme {
     pub(super) live_variables: bool,
     pure_rows: Vec<CheckedRow>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     collector_report: Option<Box<str>>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     guard_report: Option<Box<str>>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     fold_report: Option<Box<str>>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     index_report: Option<Box<str>>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     loop_report: Option<Box<str>>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     state_report: Option<Box<str>>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     reply_report: Option<Box<str>>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     exchange_report: Option<Box<str>>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     local_report: Option<Box<str>>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     family_report: Option<Box<str>>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     multiplicity_report: Option<Box<str>>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     guard_syntax: Option<Box<GuardSyntax>>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     callback_state: Option<Box<CallbackState>>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     transfers: Option<Box<str>>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     context_report: Option<Box<context::Report>>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     sequence: Option<Box<sequence::Source>>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     shared_report: Option<Box<str>>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     branches_report: Option<Box<str>>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     dictionary_report: Option<Box<str>>,
     #[cfg(test)]
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     arithmetic_report: Option<Box<str>>,
     pub(super) callback_sources: Box<[CallbackRoute]>,
     pub(super) fresh_callbacks: Box<[FreshCallback]>,
     pub(super) scalar_bindings: Box<[rowan::TextRange]>,
+    #[cfg_attr(not(target_family = "wasm"), serde(with = "bundled_scheme::absent"))]
     stored: Option<usize>,
+    #[cfg_attr(not(target_family = "wasm"), serde(with = "bundled_scheme::absent"))]
     captures: Option<Box<graph::shared::Captures>>,
     weak_names: Box<[Id]>,
     ty: Ty,
@@ -319,11 +383,16 @@ pub struct Scheme {
     dispatch: Option<Box<graph::representations::Bindings>>,
     forwarding: Option<Box<graph::representations::Links>>,
     // A value prefix can retain a strict subset of the original slots.
+    #[cfg_attr(not(target_family = "wasm"), serde(with = "bundled_scheme::absent"))]
     saved: Option<Arc<stored::Paths>>,
     has_origins: bool,
     template: Option<Box<Template>>,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug)]
 struct Order {
     inputs: [Box<[Id]>; 2],
@@ -331,6 +400,10 @@ struct Order {
     methods: Option<Arc<[String]>>,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 pub(super) struct CallbackRoute {
     pub name: String,
@@ -351,6 +424,10 @@ struct CallbackState {
 
 // §6.3. Fold has one input, keyed roles have a second independent input.
 // The associated item is a value variable in the same scheme.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 struct Element {
     inputs: Vec<Id>,
@@ -367,6 +444,10 @@ struct Element {
 
 // Constraints on the selected dictionary's value are not lookup keys.
 // A nullary struct has no arguments to reopen, only its declaration.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug, Clone)]
 enum ItemBound {
     Scalar(Bound),
@@ -376,6 +457,10 @@ enum ItemBound {
     Views(smallvec::SmallVec<[Arc<Ty>; 1]>),
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug, Default)]
 struct IndexKey {
     collection: bool,
@@ -452,6 +537,10 @@ impl Selector {
     }
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 struct Requirement {
     // Scalar bounds are sets. A reopened matrix multiplication still
@@ -478,6 +567,10 @@ impl Requirement {
 // §4b.1. A declaration fixes an invariant center even when a
 // literal also contributes. This order is independent of the choice
 // of representative and of the list/array lower bound.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 enum ItemOrigin {
     #[default]
@@ -486,12 +579,20 @@ enum ItemOrigin {
     Declaration,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 enum ListHead {
     Known(Container, ItemOrigin),
     Indexed { site: Id, sources: Box<[Id]> },
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 enum Ty {
     // A positive top is a producer. In negative position an unrestricted
@@ -509,6 +610,10 @@ enum Ty {
 
 /// The conversions an inferred input can require (§6.5). Everything
 /// polymorphic or invariant is absent.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Expected {
     Name(Arc<str>),
@@ -569,16 +674,36 @@ impl Scheme {
     }
 }
 
+// A name is obtained from the standard registry. The alias avoids
+// treating the spelling as a borrow from the serialized input.
+type OpaqueName = &'static str;
+
 // §4. A bare payload parameter and a projected Fold item are both
 // covariant. Keep the two declaration spaces disjoint.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Nominal {
     Enum(usize),
     MultiEnum(usize),
-    Error { parent: u64, unary: bool },
-    Struct { id: usize, unary: bool },
+    Error {
+        parent: u64,
+        unary: bool,
+    },
+    Struct {
+        id: usize,
+        unary: bool,
+    },
     Projected(usize),
-    Opaque(&'static str),
+    Opaque(
+        #[cfg_attr(
+            not(target_family = "wasm"),
+            serde(deserialize_with = "bundled_scheme::opaque")
+        )]
+        OpaqueName,
+    ),
     Reference,
     // §4.5 closed structural variants, distinct from a nominal enum.
     Symbols,
@@ -586,16 +711,22 @@ enum Nominal {
 
 impl Nominal {
     fn projected(name: &str, id: usize) -> Self {
+        Self::opaque_name(name).map_or(Self::Projected(id), Self::Opaque)
+    }
+
+    fn opaque_name(name: &str) -> Option<OpaqueName> {
         if name == text::REF_LINES {
-            Self::Opaque(text::REF_LINES)
-        } else if let Some(key) = text::opaque(name) {
-            Self::Opaque(key)
+            Some(text::REF_LINES)
         } else {
-            Self::Projected(id)
+            text::opaque(name)
         }
     }
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug, Clone)]
 struct Head {
     owner: Nominal,
@@ -614,12 +745,20 @@ impl Head {
 
 // Independent causes of repetition. Resuming twice can repeat a
 // suffix, but another arm visit requires another captured request.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 struct Replay {
     multi: Vec<Key>,
     enter: Vec<Key>,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 struct ArrowRows {
     // Preserve a block quote returned by a generalized document function.
@@ -652,12 +791,20 @@ struct ArrowRows {
 // An arm can resume the whole suffix. After projection, the evidence
 // concerns one particular result key. It can require a joint bound
 // across several possible triggering operations.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Resume {
     Arm(Key),
     Projected(Key, Option<Arc<[Key]>>),
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 pub(super) struct Family {
     pub name: String,
@@ -666,6 +813,10 @@ pub(super) struct Family {
 
 // §5.1a. None identifies a request on this result row. Some(r)
 // identifies an arm that can see operations from input row r.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug)]
 struct Exchange<T> {
     family: Arc<Family>,
@@ -680,6 +831,10 @@ struct Exchange<T> {
     callbacks: Box<[(usize, Id)]>,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 struct LatentPacket {
     id: Id,
@@ -689,6 +844,10 @@ struct LatentPacket {
     suffixes: Box<[(Id, Resume)]>,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Atom {
     Import(Id, Grant, Vec<Id>),
@@ -700,12 +859,20 @@ type Key = (u64, u64);
 
 // A fixed callback annotation constrains the operations supplied by
 // the caller. It does not handle any of them in the constructor.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 struct CheckedRow {
     actual: Vec<Atom>,
     stored: Option<Arc<[Key]>>,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Last {
     Junction,
@@ -731,6 +898,10 @@ pub(super) struct Callback {
     pub grant: Grant,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Grant {
     pub permission: Permission,
@@ -756,12 +927,20 @@ impl Default for Grant {
 
 /// Distinguish a callback forwarded as a value from one that runs.
 /// This internal distinction is independent of the public row spelling.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Transport {
     Call,
     Forward,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) struct Operation {
     pub parent: u64,
@@ -771,6 +950,10 @@ pub(super) struct Operation {
     pub name: Arc<str>,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Bound {
     scalars: Union,

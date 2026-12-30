@@ -4,6 +4,10 @@
 use super::*;
 use crate::effect::nominal::syntax::operators::Infix;
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) enum Arithmetic {
     Add,

@@ -228,6 +228,10 @@ impl Driver<'_> {
 
 // A reusable scheme contains ordered paths, never a red source node or
 // a process-local dictionary index. The caller solves a fresh obligation.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 pub(in super::super) struct ResultRequirement {
     pub signature: Arc<Signature>,

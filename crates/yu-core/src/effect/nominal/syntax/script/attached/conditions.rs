@@ -7,6 +7,10 @@ use super::*;
 
 // Substitution acts only on parameters. A nominal identity is neither a
 // parameter index nor permission to inspect the key's fields.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) enum PremiseKey {
     Unary,
@@ -63,12 +67,20 @@ impl Catalog {
 
 // Concrete where outputs are caps. Only numeric atoms admit a
 // nontrivial widening here. Nominal identities never compare by shape.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) enum Upper {
     Scalar(Base),
     Nominal(usize),
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in super::super) struct Need {
     pub param: usize,

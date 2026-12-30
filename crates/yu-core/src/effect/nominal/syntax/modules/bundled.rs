@@ -71,6 +71,22 @@ impl Link {
         })
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    pub(in super::super) fn preamble_ids(&self) -> Vec<usize> {
+        self.preamble.opened.iter().map(|h| *h as usize).collect()
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub(in super::super) fn program_ids(&self) -> Vec<(usize, usize)> {
+        let mut ids: Vec<_> = self
+            .programs
+            .iter()
+            .map(|(&module, &owner)| (owner, module as usize))
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
     // Retain the lexical position even of a program with no functions.
     pub(in super::super) fn program_order(&self) -> Vec<(usize, Node)> {
         let mut order: Vec<_> = self

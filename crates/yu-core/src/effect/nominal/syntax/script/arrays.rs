@@ -4,6 +4,10 @@ use super::{Check, Data, Node, Step, identifier, mismatch};
 use crate::recursive::branch::lists::Op;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Container {
     List,

@@ -2,6 +2,10 @@
 //! or prerequisite participates in this lookup.
 use super::*;
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in super::super) struct UnaryTable {
     entries: Vec<UnaryInstance>,

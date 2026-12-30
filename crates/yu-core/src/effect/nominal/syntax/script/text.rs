@@ -26,6 +26,10 @@ pub(super) struct Modules {
 
 // Function interfaces outlive their syntax trees. Retain only the
 // private nominal identities visible at the definition of a read.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug)]
 pub(super) struct FieldScope(Option<Arc<Vec<String>>>);
 

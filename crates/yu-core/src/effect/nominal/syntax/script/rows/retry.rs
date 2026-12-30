@@ -58,6 +58,10 @@ pub(in super::super) struct LinkedWaits {
     definitions: rustc_hash::FxHashMap<*const Definition, Held<Rc<Definition>>>,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 struct Held<T> {
     recursive: bool,
     missing: Option<T>,
@@ -68,6 +72,10 @@ struct Held<T> {
 // verified the complete group. Never retain an old Definition or
 // interpret a missing target outside the group as no dependency.
 #[derive(Default)]
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(super) struct SavedWaits(Vec<(usize, Held<usize>)>);
 
 impl SavedWaits {

@@ -8,10 +8,20 @@ pub(super) struct Sites {
     pub(super) calls_at: Vec<(Id, Id, Node)>,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug, Clone)]
 pub(in super::super) struct DemandSite {
     pub(super) bound: Bound,
     kind: OriginKind,
+    // The bundled prefix has no external files. Keep its source-free
+    // witnesses and decline any demand that belongs to a file revision.
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        serde(with = "super::super::bundled_scheme::absent")
+    )]
     source: Option<super::super::super::super::SourceFile>,
     range: std::ops::Range<usize>,
 }

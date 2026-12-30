@@ -85,6 +85,10 @@ pub(super) struct Catalog {
     pub fold_bodies: Vec<Traversal>,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug)]
 enum Method {
     Field(String),
@@ -143,12 +147,20 @@ pub(super) enum Calls {
     MayReenter,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Column {
     Parameter(usize),
     Fixed(Base),
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug)]
 pub(super) struct Dictionary {
     pub output: Option<Output>,
@@ -213,6 +225,10 @@ fn dictionary(entries: &Entries, role: u64, key: InputKey) -> Result<&Dictionary
 
 // The same selected entry supplies the associated type to the solver
 // and the projection to the specializer. A collision poisons just one key.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug)]
 pub(super) struct Layout {
     pub id: usize,
@@ -240,6 +256,10 @@ pub(super) struct Layout {
     entries: Entries,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug)]
 pub(super) enum DebugPlan {
     Structural,
@@ -288,6 +308,10 @@ pub(super) enum Selection {
 
 // One identity per declaration, shared by all of its methods. The first
 // two demand identifiers are reserved for the standard Fold and Index.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum ReceiverKey {
     Scalar(Base),
@@ -308,6 +332,10 @@ impl ReceiverKey {
     }
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct UnaryInstance {
     pub input: ReceiverKey,
@@ -316,6 +344,10 @@ pub(super) struct UnaryInstance {
     pub methods: Vec<(MemberSite, usize)>,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Signature {
     pub id: u64,
@@ -330,6 +362,10 @@ pub(super) struct Signature {
     pub unary: Option<UnaryTable>,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct MemberSite {
     pub name: String,

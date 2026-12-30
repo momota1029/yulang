@@ -111,6 +111,10 @@ pub struct TypeOrigin {
     pub ty: String,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OriginKind {
     TypeAnnotation,

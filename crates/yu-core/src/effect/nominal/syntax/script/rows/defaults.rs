@@ -7,6 +7,10 @@ use super::*;
 // visible. A single receiver can be read from more than one scope.
 pub(super) type FieldReads = Arc<Product<text::FieldScope>>;
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 pub(super) struct Layout {
     pub reads: Option<FieldReads>,
@@ -38,12 +42,20 @@ impl Layout {
     }
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 pub(super) enum Origin {
     Parameter(Id),
     Literal(Ty),
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug)]
 pub(super) struct Choice<T> {
     // Pattern defaults carry their immediate row on a private arrow.
@@ -67,6 +79,10 @@ impl<T> Choice<T> {
     }
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 pub(super) enum Template {
     Defaults { body: Ty, defaults: Vec<Choice<Ty>> },
@@ -88,6 +104,10 @@ pub(super) enum BindingPath {
     Field(Rc<Self>, Field),
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 pub(super) struct RecordPresence {
     // The declared keys, before constraints can introduce producer fields.
@@ -101,6 +121,10 @@ impl RecordPresence {
     }
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 pub(super) struct RecordResultView {
     pub declared: Arc<RecordPresence>,

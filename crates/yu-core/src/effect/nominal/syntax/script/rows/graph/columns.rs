@@ -12,6 +12,10 @@ mod returned;
 use mapper::Mapper;
 
 #[derive(Clone)]
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(in super::super::super) enum ColumnPlan {
     Fixed(RowShape),
     Scalar(Bound),
@@ -251,6 +255,10 @@ impl ColumnPlan {
 // when the collection being indexed is empty. The graph has already
 // distinguished an element projection from a product field.
 #[derive(Clone, Hash, PartialEq, Eq)]
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(in super::super::super) enum Origin {
     Item,
     Binding(String),

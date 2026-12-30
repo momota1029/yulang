@@ -88,7 +88,7 @@ impl Rendering {
 /// widths do not imply equal element types or product shapes.
 #[derive(Clone, PartialEq, Eq)]
 #[cfg_attr(
-    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    all(feature = "syntax", not(target_family = "wasm")),
     derive(serde::Serialize, serde::Deserialize)
 )]
 pub(crate) enum RowShape {

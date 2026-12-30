@@ -87,6 +87,10 @@ fn choice_in(ty: &Ty) -> bool {
     }
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(in super::super::super::super) struct Mapper {
     ty: Ty,
     input: Option<Id>,

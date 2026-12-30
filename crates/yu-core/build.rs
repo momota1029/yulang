@@ -44,7 +44,7 @@ fn main() {
             .split(',')
             .any(|family| family == "wasm");
         if native {
-            image::identify();
+            image::identify(&out);
         }
         mark::prepare(&out, &prelude, native);
     }

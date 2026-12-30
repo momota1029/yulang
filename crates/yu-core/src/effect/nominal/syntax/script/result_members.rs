@@ -20,6 +20,10 @@ struct Role {
     mixed: bool,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Debug)]
 pub(super) struct Signature {
     pub name: String,

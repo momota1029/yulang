@@ -6,6 +6,10 @@ use std::collections::BTreeMap;
 mod ports;
 pub(super) use ports::FieldPorts;
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub(in super::super) enum Field {
     Index(usize),
@@ -115,6 +119,10 @@ pub(super) type Product<T> = BTreeMap<Field, T>;
 
 // The explicit fields of a spread always win. An explicit field
 // following the tail has already been turned into an optional lookup.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 #[derive(Clone, Debug)]
 pub(super) struct Spread<T> {
     pub tail: T,
