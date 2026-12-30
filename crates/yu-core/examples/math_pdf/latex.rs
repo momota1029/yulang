@@ -2562,11 +2562,15 @@ impl Paper {
                 page.design,
                 page.geometry.as_str(),
                 format!("Scale={:.6},", page.cjk),
-                ".25\\textwidth",
+                page.emergency
+                    .or_else(|| page.article_font.map(|_| 0.))
+                    .map_or_else(|| ".25\\textwidth".to_string(), |n| format!("{n}em")),
             ),
             None => match &self.grid {
-                Some((size, geometry)) => (*size, geometry.as_str(), String::new(), "2em"),
-                None => (10, "", String::new(), "2em"),
+                Some((size, geometry)) => {
+                    (*size, geometry.as_str(), String::new(), "2em".to_string())
+                }
+                None => (10, "", String::new(), "2em".to_string()),
             },
         };
         let class = self.page.as_ref().map_or(Class::Article, |p| p.class);
@@ -2617,6 +2621,12 @@ impl Paper {
 \renewcommand{\refname}{参考文献}"
                 };
             format!("\\usepackage{{xeCJK}}\n{face}{names}")
+        } else if let Some(lmodern) = self.page.as_ref().and_then(|p| p.article_font) {
+            structured::fonts::TextFonts {
+                lmodern,
+                amsart: false,
+            }
+            .preamble(text(), self.index.t1_literal)
         } else {
             r"\usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
@@ -2647,16 +2657,18 @@ impl Paper {
         } else {
             format!(
                 r"% !TeX program = {engine}
-\documentclass[a4paper,{design}pt{options}]{{{class_name}}}
+\documentclass[{stock}{design}pt{options}]{{{class_name}}}
 {geometry}{fonts}
 \usepackage{{amsmath,amsthm,amssymb,mathtools,bm}}
 \usepackage{{graphicx,tikz,booktabs}}
 {page_fonts}\usepackage[hidelinks]{{hyperref}}
 {counters}\emergencystretch={emergency}
 ",
+                stock = self.page.as_ref().map_or("a4paper,", |p| p.stock),
                 page_fonts = self
                     .page
                     .as_ref()
+                    .filter(|p| p.article_font.is_none() || document.contains(r"\begin{yuClaim}"))
                     .map(|p| p.heading_fonts(ja, &document))
                     .unwrap_or_default(),
                 class_name = class.name(),

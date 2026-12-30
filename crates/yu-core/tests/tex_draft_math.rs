@@ -1396,6 +1396,39 @@ a\thinspace()b\medspace()c\thickspace()d\enspace()e\quad()f\qquad()g
 }
 
 #[test]
+fn grouped_equations_preserve_row_gaps_and_keep_nested_rows_separate() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+xearticle(manuscript::get())
+...
+
+$$ cases(a & x>0, rowgap(0.4em), b & x<=0) $$
+
+$$ aligned(c & =1; rowgap(-2); d & = gathered(x; rowgap(3); y); & = 5) $$
+
+$$ split(e & =3; rowgap(1mm); & =4) $$
+"#,
+    );
+    for option in [r"\\[0.4em]", r"\\[-2pt]", r"\\[3pt]", r"\\[1mm]"] {
+        assert_eq!(tex.matches(option).count(), 1, "{tex}");
+    }
+    for kind in ["cases", "aligned", "split", "gathered"] {
+        assert_eq!(
+            tex.matches(&format!(r"\begin{{{kind}}}")).count(),
+            1,
+            "{tex}"
+        );
+    }
+    assert_eq!(tex.matches(r"\begin{equation*}").count(), 3, "{tex}");
+    assert!(!tex.contains("rowgap"), "{tex}");
+}
+
+#[test]
 fn arrays_preserve_empty_cells_rules_alignment_and_explicit_row_gaps() {
     let tex = render_latex(
         r#"use std::mark::format::*
@@ -1582,6 +1615,30 @@ jsarticle(manuscript::get())
         tex.contains(r"Models\texorpdfstring{\hfill{}}{ }Notes"),
         "{tex}"
     );
+}
+
+#[test]
+fn a_theorem_mark_can_be_the_only_japanese_character_in_an_article() {
+    let src = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+my local_style = theorem_style(mark="．", "local")
+my lemma = local_style("Lemma", "lemma", "section")
+xearticle(size=10, english=true, manuscript::get())
+...
+
+\lemma:
+    First.
+"#;
+    let tex = render_latex(src);
+    assert!(tex.contains("program = xelatex"), "{tex}");
+    assert!(tex.contains(r"\usepackage{xeCJK}"), "{tex}");
+    assert!(!tex.contains(r"\renewcommand{\figurename}"), "{tex}");
+    let plain = render_latex(&src.replace('．', "."));
+    assert!(plain.contains("program = pdflatex"), "{plain}");
 }
 
 #[test]

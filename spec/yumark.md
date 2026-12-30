@@ -1016,6 +1016,13 @@ LaTeX に書き出すと `\mathsf{x_{i} + \mathcal{P}}` のようにまとまっ
   `array("@lcr@"; a & b & c; d & colspan(2; e+f))` は表の両端の空きを省き、
   第 2 行の後ろ二列を結合して式を中央に置く。`@` を列間に置いた場合は
   その境界に左右の列の空きを加えない。式の一部にセミコロンを置く場合は `";"` と書く。
+- `cases(a & x>0, rowgap(0.4em), b & x<=0)` は第 1 行の後ろに空きを指定する。
+  `aligned(x & =a; rowgap(-2); & =b)`、`split`、`gathered` では行と同じく
+  セミコロンで区切る。単位と符号は `array` の `rowgap` と同じで、先頭、末尾、
+  連続した指定は認めない。指定自体を一つの行や式番号には数えない。
+  LaTeX 出力は対応する行末に `\\[0.4em]`、`\\[-2pt]` のように空きを付ける。
+
+  出典　2026-12-30 のユーザー決定（複数行の式の行間に置く `rowgap`）。
 - 行列の要素はコンマ、行はセミコロンで区切る。各列は中央揃え。
   `mat(a,b;c,d)` は丸括弧、`bmat` は角括弧、`Bmat` は波括弧、`vmat` は縦棒、
   `Vmat` は二重縦棒、`matrix` は囲みなしとする。
@@ -1764,6 +1771,17 @@ LaTeX では対応する指定を持つ `lstlisting` に書き出す。環境を
 論文の PDF では、段落に `\anchor("key")` だけを書いてから見出しや本文を
 続けると、その行は高さを取らない。リンク先は後続の段落と同じページに置く。
 1 つの段落に複数の名前を付けることもできる。
+
+`std::mark::js` の `article(manuscript::get())` は欧文の LaTeX `article` クラスの
+版面を使う。既定はレター判、10 pt、英文の見出しで、`size` は 10、11、12 を取る。
+例えば `article(size=11, stock="a4", margin=25, manuscript::get())` は A4 判で
+四辺の余白を 25 mm にする。欧文と数式の寸法は Computer Modern を基準にする。
+`article(lmodern=true, manuscript::get())` は Latin Modern の寸法を使い、
+LaTeX に書き出すときは `lmodern` を読み込む。
+直接 PDF の字形には付属の Latin Modern フォントを使う。
+TeX から取り込むときは `fontspec` や `xeCJK` を読む原稿には `xearticle` を使用する。
+文字数と行数で指定する従来の `std::mark::article` の `article` は従来どおり使える。
+出典　2026-12-30 のユーザー決定（欧文 article とフォントの選択）。
 
 `std::mark::js` では `\authors{…}` 内の著者を段落で分け、`\thanks[…]` で注を付ける。
 `left_head` と `right_head` は柱の文面、`head_rule` は柱の下の罫線の太さ（TeX ポイント）を指定する。

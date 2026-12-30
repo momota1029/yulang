@@ -658,19 +658,25 @@ pub(in super::super) fn layout(
     // TeX line breaks. Keep its own body font and paragraph style.
     let tex_paragraph = p.article_ink || (!p.composition.enabled && p.slide.is_none());
     // jsclasses can interleave English and Japanese without whitespace.
+    // A standard article can also have entire paragraphs in English.
+    // Keep xeCJK's spacing and break search for mixed paragraphs.
     // Keep the same search even for a purely English paragraph with an
     // explicit zero value of \emergencystretch. The first paragraph of
     // a proof or theorem has a heading but still hyphenates as prose.
     // Tables, listings and presentation frames keep their own rules.
-    let japanese_text = p.composition.enabled
-        && !p.composition.xe
+    let article_prose = p.composition.enabled
         && p.slide.is_none()
         && matches!(
             p.composition.role,
             super::Role::Body | super::Role::Statement
         )
         && p.composition.cell.is_none()
-        && p.composition.listing_line.is_none();
+        && p.composition.listing_line.is_none()
+        && (!p.composition.xe
+            || !p
+                .text
+                .char_indices()
+                .any(|(i, c)| !c.is_ascii() && ideographic(&p.text[i..])));
     // A ragged p column has infinite side glue even when all of its
     // cells are Latin. Try whole words first, just as in a mixed cell.
     let ragged_column = p.composition.enabled
@@ -682,7 +688,7 @@ pub(in super::super) fn layout(
         || first == 0
         || g.items.len() > 100_000
         || g.items.len() != owners.len()
-        || !tex_paragraph && !japanese_text && !ragged_column && p.text.is_ascii()
+        || !tex_paragraph && !article_prose && !ragged_column && p.text.is_ascii()
     {
         return None;
     }
@@ -694,7 +700,7 @@ pub(in super::super) fn layout(
     } else {
         f64::from(p.composition.quad / scale)
     };
-    let article = !p.composition.xe && p.slide_format.is_none();
+    let article = (!p.composition.xe || article_prose) && p.slide_format.is_none();
     // The same blank also marks structural separations (a reference
     // label, heading, table column or title). Only body text has an
     // ideographic space that should receive ordinary JFM bearings.
@@ -703,7 +709,6 @@ pub(in super::super) fn layout(
         && !p.composition.runin
         && p.composition.item.is_none();
     let luaja = !p.composition.xe && p.slide_format.is_some_and(|s| s.themed());
-    let xe_slide = p.composition.xe && p.slide_format.is_some();
     // xeCJK's quanjiao style can reduce the outside margin of a mark
     // down to its opposite bearing. Both values belong to the mark's
     // own font, even at the boundary of a size or weight change.
@@ -749,7 +754,7 @@ pub(in super::super) fn layout(
                     .is_some_and(|m| m.japanese(item.text_range.start).is_some())
                 {
                     NoteMark
-                } else if xe_slide && matches!(text, "：" | "；" | "！" | "？") {
+                } else if p.composition.xe && matches!(text, "：" | "；" | "！" | "？") {
                     // xeCJK quanjiao keeps the left bearing and only
                     // releases positive excess on the right. A centred
                     // colon thus cannot help fit one more glyph.
@@ -797,7 +802,7 @@ pub(in super::super) fn layout(
                 // No break is allowed there, but justification still
                 // stretches or shrinks it. Like an explicit control space
                 // it does not take on the preceding sentence factor.
-                let tied = (tex_paragraph || japanese_text || ragged_column) && text == "\u{a0}";
+                let tied = (tex_paragraph || article_prose || ragged_column) && text == "\u{a0}";
                 if k == Space && (text == " " || tied) && !p.article_title {
                     if p.article_head_space == Some(item.text_range.start) {
                         // amsthm's headsep is 5pt plus 1pt minus 1pt,
@@ -994,11 +999,7 @@ pub(in super::super) fn layout(
             offset = 0.;
             SpaceBox {
                 width: 0.,
-                shrink: if xe_slide {
-                    shrink_punct(i, true)
-                } else {
-                    unit * 0.25
-                },
+                shrink: shrink_punct(i, true),
                 stretch: 0.,
             }
         } else if p.composition.xe
@@ -1135,7 +1136,10 @@ pub(in super::super) fn layout(
                     _ => {}
                 }
                 glue
-            } else if xe_slide && matches!(right, Ja | Half | Dash) {
+            } else if p.composition.xe
+                && (matches!(right, Ja | Half | Dash)
+                    || matches!(left, Dot | Close) && matches!(right, Object | Latin | Space))
+            {
                 // CJKglue between ordinary characters stretches but does
                 // not shrink. The glue after a closing mark is separate.
                 let mut glue = right.before(left, zw, quad);
@@ -1169,7 +1173,7 @@ pub(in super::super) fn layout(
         prev = class;
         prev_cell = cell;
     }
-    if !any && p.inline_cuts.is_empty() && !tex_paragraph && !japanese_text {
+    if !any && p.inline_cuts.is_empty() && !tex_paragraph && !article_prose {
         return None;
     }
     if p.composition.tabs.is_some()
@@ -1234,14 +1238,14 @@ pub(in super::super) fn layout(
         // U+FFFC admits breaks on both sides. In "$1$-Lipschitz"
         // the legal discretionary follows the printed hyphen. Keep
         // math-internal cuts and hard breaks in their original places.
-        if (tex_paragraph || japanese_text)
+        if (tex_paragraph || article_prose)
             && !piece.hard
             && p.text[..piece.end].ends_with('\u{fffc}')
             && p.text[piece.end..].starts_with(['-', '‐'])
         {
             continue;
         }
-        if japanese_text && !piece.hard && piece.visible == piece.end {
+        if article_prose && !piece.hard && piece.visible == piece.end {
             // pTeX inserts xkanjiskip between prose and a formula only
             // on the Japanese side. A numeral followed by a fraction
             // (3$\frac12$), or an adjacent Latin suffix, is one word.
@@ -1296,7 +1300,6 @@ pub(in super::super) fn layout(
         // xeCJK cancels the space to the right of a full-width mark
         // exactly at a line break. Inside the line it keeps that glue.
         let trim = if p.composition.xe
-            && p.slide_format.is_some()
             && visible > 0
             && matches!(metrics[visible - 1].class, Dot | Close | Mid)
         {
@@ -1321,7 +1324,7 @@ pub(in super::super) fn layout(
             // The printed mark is already present. An automatic split
             // instead has a Dash carrying the width of the inserted ink.
             hyphenated: article
-                && (!any || japanese_text)
+                && (!any || article_prose)
                 && !piece.hard
                 && piece.visible == piece.end
                 && (p.text[..piece.end].ends_with(['-', '‐'])
@@ -1384,9 +1387,9 @@ pub(in super::super) fn layout(
     let extra = f64::from(stretch / scale);
     let overhang = match settings.overfull {
         Overfull::Reflow => 0.,
-        Overfull::Tex if tex_paragraph || japanese_text => f64::INFINITY,
+        Overfull::Tex if tex_paragraph || article_prose => f64::INFINITY,
         Overfull::Auto if tex_paragraph => f64::INFINITY,
-        _ if japanese_text => quad * 0.5,
+        _ if article_prose => quad * 0.5,
         _ => extra / 6.,
     };
     // AMS front matter has stretchable side skips. It still uses
@@ -1404,7 +1407,7 @@ pub(in super::super) fn layout(
             add_hyphens: division_limit > 0 && settings.hyphen < 10_000,
             ..ordinary(f64::from(settings.tolerance))
         }),
-        (justify && (!any || japanese_text) && extra > 0.).then_some(Pass {
+        (justify && (!any || article_prose) && extra > 0.).then_some(Pass {
             final_extra: caption_margin,
             tolerance: f64::from(settings.tolerance),
             add_hyphens: false,
@@ -1415,7 +1418,7 @@ pub(in super::super) fn layout(
     ];
     let mut choices = passes.into_iter().flatten().find_map(|pass| {
         if pass.add_hyphens
-            && (!any && (extra > 0. || tex_paragraph) || japanese_text)
+            && (!any && (extra > 0. || tex_paragraph) || article_prose)
             && checks > 0
         {
             let default = Hyphenation::default();
@@ -1532,7 +1535,7 @@ pub(in super::super) fn layout(
         };
         #[cfg(feature = "layout-trace")]
         if (p.article_ink && super::super::layout_trace::enabled())
-            || (japanese_text && super::super::layout_trace::japanese())
+            || ((article_prose || p.composition.xe) && super::super::layout_trace::japanese())
         {
             let a = points[i].end;
             let b = part.visible;

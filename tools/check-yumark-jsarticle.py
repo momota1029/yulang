@@ -1091,6 +1091,144 @@ Third text.
     check('depth=3', "Contents")
 
 
+def check_formula_gaps(root, tool):
+    # All four displays have their own row separator and an optional
+    # length. A cases strut takes 1.2 times the local baseline. The
+    # other three use an independent 3pt jot, even with linespread.
+    def distances(pdf, expected):
+        positions = {s: y for page, y, s in rows(root, pdf) if page == 0}
+        pairs = [("ax>0", "bx≤0"), ("c=1", "d=2"), ("e=3", "=4"), ("g", "h")]
+        for (top, bottom), points in zip(pairs, expected):
+            actual = positions[bottom] - positions[top]
+            if abs(actual - points * 72 / 72.27) > .055:
+                raise ValueError((pdf, top, bottom, actual, points, positions))
+
+    for size, stretch, em, leading in [(10, 1.22, 10, 12), (11, 1, 10.95, 13.6), (12, 1, 12, 14.5)]:
+        source = YU.split("jsarticle(")[0] + (
+            f'xearticle(stock="a4", size={size}, stretch={stretch:.2f}, margin=23, english=true, manuscript::get())'
+        ) + r"""
+...
+
+場合分けと行列。
+
+$$ cases(a & x>0, rowgap(0.4em), b & x<=0) $$
+
+$$ aligned(c & =1; rowgap(-2); d & =2) $$
+
+$$ split(e & =3; rowgap(1mm); & =4) $$
+
+$$ gathered(g; rowgap(3); h) $$
+"""
+        (root / "article.yu").write_text(source, encoding="utf8")
+        pitch = leading * stretch
+        expected = [pitch * 1.2 + em * .4, pitch + 1, pitch + 3 + 72.27 / 25.4, pitch + 6]
+        run(root, tool, "article.yu", "-o", "native.pdf")
+        distances("native.pdf", expected)
+        run(root, tool, "article.yu", "-o", "export.tex")
+        if size == 10:
+            run(root, tool, "article.yu", "-o", "article.html")
+        if (shutil.which("xelatex") and shutil.which("kpsewhich")
+                and subprocess.run(["kpsewhich", "xeCJK.sty"], stdout=subprocess.DEVNULL).returncode == 0):
+            run(root, "xelatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+            distances("export.pdf", expected)
+
+
+def check_article_proof(root, tool):
+    if not shutil.which("pdflatex"):
+        return
+    src = YU.split("jsarticle(")[0] + r"""my proof = newproof "Proof"
+my local_style = theorem_style(mark=".", above=0.6, below=0.6, "local")
+my lemma = local_style("Lemma", "lemma", "section")
+
+xearticle(size=10, stock="a4", margin=23, parskip=3.5, stretch=1.22, english=true, manuscript::get())
+...
+
+First.
+
+\lemma:
+    Before.
+
+\proof:
+    First proof.
+
+\lemma:
+    Middle.
+
+\proof:
+    Second proof.
+
+After.
+
+\proof:
+    Third proof.
+
+\proof:
+    Fourth proof.
+
+Last.
+"""
+    for size in (10,11,12):
+        (root / "article.yu").write_text(src.replace("size=10", f"size={size}"), encoding="utf8")
+        run(root, tool, "article.yu", "-o", "native.pdf")
+        run(root, tool, "article.yu", "-o", "export.tex")
+        run(root, "pdflatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+        def markers(doc):
+            return [(text, y) for page, y, text in rows(root, doc)
+                    if page == 0 and any(word in text for word in ("Lemma", "Proof", "First", "Last", "After"))]
+        native, tex = markers("native.pdf"), markers("export.pdf")
+        if len(native) != 9 or [s for s, y in native] != [s for s, y in tex]:
+            raise ValueError((size, native, tex))
+        # The theorem's 0.6em uses the selected face's quad. In 12pt
+        # pdfLaTeX the T1 Latin Modern quad differs from the XeTeX face.
+        if any(abs(a - b) > .2 for (_, a), (_, b) in zip(native, tex)):
+            raise ValueError((size, native, tex))
+
+
+def check_article_fonts(root, tool):
+    if not shutil.which("pdflatex"):
+        return
+    body = r"""
+...
+
+Café. The same text in an ordinary article.
+
+Before
+
+$$ integral_a^b f(x) d x $$
+
+After
+
+$$ cases(a & x>0, rowgap(0.4em), b & x<=0) $$
+
+Last
+"""
+    for size in (10, 11, 12):
+        for modern in (False, True):
+            font = "lmodern=true, " if modern else ""
+            call = f'article(size={size}, margin=25, {font}manuscript::get())'
+            source = YU.split("jsarticle(")[0] + call + body
+            (root / "article.yu").write_text(source, encoding="utf8")
+            run(root, tool, "article.yu", "-o", "native.pdf")
+            run(root, tool, "article.yu", "-o", "export.tex")
+            tex = (root / "export.tex").read_text()
+            if (r"\usepackage{lmodern}" in tex) != modern or "xeCJK" in tex:
+                raise ValueError((size, modern, tex[:430]))
+            run(root, "pdflatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+            if (rf"\documentclass[letterpaper,{size}pt]{{article}}" not in tex
+                    or r"\usepackage[margin=25mm]{geometry}" not in tex
+                    or r"\emergencystretch=0em" not in tex):
+                raise ValueError((size, modern, tex[:1600]))
+            # Compare the integration limits and the following case rows.
+            # A scaled lmex10 would make the display over 4pt too high at
+            # 12pt. Using the nominal body size for em adds another .1pt.
+            def positions(doc):
+                return {s: y for page, y, s in rows(root, doc) if page == 0}
+            direct, latex = positions("native.pdf"), positions("export.pdf")
+            for mark in ("Before", "b", "a", "After", "ax>0", "bx≤0", "Last"):
+                if abs(direct[mark] - latex[mark]) > .055:
+                    raise ValueError((size, modern, mark, direct, latex))
+
+
 def check_colored_opening(root, tool):
     # Starting a paragraph with \textcolor forces horizontal mode before
     # jsclasses can remove the leading half-width on the opening bracket.
@@ -1465,6 +1603,12 @@ def main():
         check_ragged_heading(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_colored_opening(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_article_fonts(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_article_proof(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_formula_gaps(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_contents_name(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

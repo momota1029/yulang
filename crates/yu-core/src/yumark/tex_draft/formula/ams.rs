@@ -48,6 +48,18 @@ pub(in super::super) fn aligned(
 }
 
 impl Formula<'_, '_> {
+    fn row_gap(&mut self) -> Result<Option<yumark_array::Gap>, String> {
+        self.space();
+        if !self.consume("[") {
+            return Ok(None);
+        }
+        let (gap, _) = self.rest().split_once(']').ok_or("missing row gap")?;
+        let extra = yumark_array::Gap::parse(gap, true).ok_or("unsupported array gap")?;
+        self.at += gap.len() + 1;
+        self.space();
+        Ok((extra.value != 0).then_some(extra))
+    }
+
     fn array_rule(&mut self) -> Result<(), String> {
         self.space();
         if self.consume(r"\hline") {
@@ -141,14 +153,8 @@ impl Formula<'_, '_> {
             if !self.consume(r"\\") {
                 return Err("unexpected array cell".into());
             }
-            self.space();
-            if self.consume("[") {
-                let (gap, _) = self.rest().split_once(']').ok_or("missing row gap")?;
-                let extra = yumark_array::Gap::parse(gap, true).ok_or("unsupported array gap")?;
-                self.at += gap.len() + 1;
-                if extra.value != 0 {
-                    self.emit(&format!("; rowgap({})", extra.length(false)));
-                }
+            if let Some(extra) = self.row_gap()? {
+                self.emit(&format!("; rowgap({})", extra.length(false)));
             }
             self.array_rule()?;
             if self.consume(r"\end{array}") {
@@ -162,7 +168,7 @@ impl Formula<'_, '_> {
     // Convert table cells in place so macro-use spans still refer to the
     // original formula. Reject ragged matrices and unsupported row options.
     pub(super) fn grid(&mut self, env: &str, depth: usize) -> Result<(), String> {
-        if env == "aligned" && self.rest().trim_start().starts_with('[') {
+        if matches!(env, "aligned" | "gathered") && self.rest().trim_start().starts_with('[') {
             // The optional alignment position is metadata, not a
             // bracketed expression in the first cell.
             return Err("unsupported aligned row option".into());
@@ -175,6 +181,7 @@ impl Formula<'_, '_> {
             "vmatrix" => "vmat",
             "Vmatrix" => "Vmat",
             "cases" => "cases",
+            "gathered" => "gathered",
             "aligned" => "aligned",
             "split"
                 if self.s.trim().starts_with(r"\begin{split}")
@@ -213,7 +220,14 @@ impl Formula<'_, '_> {
                     && columns == 1
                     && self.rest().starts_with('&');
                 if !continuation {
-                    self.row(if aligned { End::ArrayCell } else { End::Cell }, depth + 1)?;
+                    self.row(
+                        if aligned || target == "gathered" {
+                            End::ArrayCell
+                        } else {
+                            End::Cell
+                        },
+                        depth + 1,
+                    )?;
                 }
                 if !self.consume("&") {
                     break;
@@ -229,7 +243,7 @@ impl Formula<'_, '_> {
             }
             if (matches!(env, "cases" | "rcases" | "split") && columns > 2)
                 || (target == "aligned" && columns != 2)
-                || (env == "array" && columns != 1)
+                || (matches!(env, "array" | "gathered") && columns != 1)
                 || (!matches!(target, "cases" | "split") && width.is_some_and(|n| n != columns))
             {
                 return Err(format!("unsupported columns: {env}"));
@@ -243,15 +257,27 @@ impl Formula<'_, '_> {
                 return Err(format!("missing end of {env}"));
             }
             self.space();
+            let gap = if matches!(target, "cases" | "aligned" | "split" | "gathered") {
+                self.row_gap()?
+            } else {
+                None
+            };
             if self.rest().starts_with(['[', '*']) {
                 return Err("unsupported table row option".into());
             }
             // A trailing row terminator is allowed by amsmath.
             if self.consume(&closing) {
+                if gap.is_some() {
+                    return Err("missing row after row gap".into());
+                }
                 self.emit(")");
                 return Ok(());
             }
-            self.emit(if env == "cases" { ", " } else { "; " });
+            let sep = if env == "cases" { ", " } else { "; " };
+            self.emit(sep);
+            if let Some(extra) = gap {
+                self.emit(&format!("rowgap({}){sep}", extra.length(false)));
+            }
         }
     }
 

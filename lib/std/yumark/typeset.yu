@@ -151,7 +151,7 @@ my data = if web or builtin::length args < 2: [] else: case args:
     _ -> []
 // Resolve offsets once, independent of how many formulas use the same face.
 struct tex_levels {script:int,nested:int,main_index:int,script_index:int,nested_index:int}
-struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,levels:tex_levels,tex:bool,alphabet:str,inline_js:bool,mathtools:bool}
+struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,levels:tex_levels,tex:bool,alphabet:str,inline_js:bool,mathtools:bool,article_pitch:int}
 my offsets(i: int) = {
     if i == builtin::length data: []
     else:
@@ -161,11 +161,11 @@ my offsets(i: int) = {
         [i] + offsets end
 }
 my starts = offsets 0
-my measured_face(slot: int, body: int, roman: int, pt: int, design: int, tex: bool, alphabet: str) = {
+my measured_face(slot: int, body: int, roman: int, pt: int, design: int, tex: bool, alphabet: str, pitch: int) = {
     if slot < 0 or not (slot < builtin::length starts): builtin::abort "unknown math font"
-    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:false,mathtools:false}
+    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:false,mathtools:false,article_pitch:pitch}
 }
-my math_face(slot: int, body: int, roman: int, pt: int, tex: bool) = measured_face slot body roman pt pt tex ""
+my math_face(slot: int, body: int, roman: int, pt: int, tex: bool) = measured_face slot body roman pt pt tex "" 0
 my face slot = math_face slot 0 0 standard.size false
 my maximum(a: int, b: int) = if a > b: a else: b
 my half(n: int) = std::int::div n 2
@@ -1260,12 +1260,16 @@ my array_gap(f: metrics, n: int, unit: int) =
     else if unit == 1 and n > (-35001) and n < 35001:
         my length = physical f: std::int::div(7227*(if n < 0: 0-n else: n) + 1270, 2540)
         if n < 0: 0-length else: length
-    else if unit == 2 and n > (-10001) and n < 10001: n
+    else if unit == 2 and n > (-10001) and n < 10001:
+        // TeX evaluates em in the current text face, even inside a
+        // display. A 12pt cmr12 quad is approximately 11.75pt.
+        if n < 0: 0 - scaled (text_quad f) (0-n) else: scaled (text_quad f) n
     else: builtin::abort "invalid array gap"
 // amsart defines the array strut with the current size's baseline.
 // At 11pt the font is actually 10.95pt and the baseline is 13pt.
 my array_pitch(f: metrics) =
-    if f.inline_js: 1600
+    if f.article_pitch > 0: physical f f.article_pitch
+    else if f.inline_js: 1600
     else if f.tex and is_ams f.alphabet:
         my pt = f.pt
         if pt < 7500: physical f (pt + 1000)
@@ -1358,7 +1362,7 @@ my array_box(f: metrics, cells: list int, base: int, cols: int, rows: int, mark:
 
 // Cells are pushed in reading order. An inner matrix consumes its own
 // suffix before becoming one cell of the outer matrix.
-my matrix(f: metrics, level, cells: list int, cols, rows, kind: str) = {
+my matrix(f: metrics, level, cells: list int, cols, rows, kind: str, spacing: str) = {
     if cols < 1 or rows < 1: builtin::abort "empty matrix"
     my size = em_at f level
     my compact = kind == "substack" or kind == "subarray"
@@ -1367,10 +1371,13 @@ my matrix(f: metrics, level, cells: list int, cols, rows, kind: str) = {
     if aligned and not (cols == 2): builtin::abort "aligned needs a pair of columns"
     if compact and not (cols == 1): builtin::abort "expected one subarray column"
     my base = builtin::length cells - 4*cols*rows
+    if not (spacing == "" or kind == "cases" or aligned or kind == "gathered"): builtin::abort "unexpected row gap"
     if array_table kind: array_box f cells base cols rows kind
-    else: matrix_rows f size cells base cols rows compact flush_left aligned (kind == "gathered")
+    else:
+        my gaps = if spacing == "": [] else: builtin::str_decimals: spacing.split " "
+        matrix_rows f size cells base cols rows compact flush_left aligned (kind == "gathered") gaps
 }
-my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flush_left, aligned, gathered) = {
+my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flush_left, aligned, gathered, gaps: list int) = {
     my $widths = []
     for j in 0..<cols:
         my $width = 0
@@ -1382,8 +1389,9 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
     my $out = empty
     // amsmath's aligned uses a strut lowered by half the line-skip
     // limit. Its baseline distance includes jot even for tall rows.
-    my js_align = aligned and f.tex and f.alphabet == ""
-    my ams_align = (aligned or gathered) and f.tex and is_ams f.alphabet
+    my article_align = (aligned or gathered) and f.article_pitch > 0
+    my js_align = (aligned or gathered) and not article_align and f.tex and f.alphabet == ""
+    my ams_align = (aligned or gathered) and not article_align and f.tex and is_ams f.alphabet
     my pitch = array_pitch f
     // Matrix columns meet at two \arraycolsep spaces. Cases substitutes
     // \quad and aligned has no gap at its alignment tab.
@@ -1392,6 +1400,8 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
     my strut = if flush_left: scaled pitch 1200 else: pitch
     my h = scaled strut 700 - (if js_align: 150 else if ams_align: physical f 1500 else: 0)
     my d = scaled strut 300 + (if js_align: 50 else if ams_align: physical f 500 else: 0)
+    my $index = 0
+    my $extra = 0
     for i in 0..<rows:
         my $line = empty
         my $x = 0
@@ -1415,13 +1425,23 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
         // amsmath's matrix uses an array strut. The cases environment
         // stretches it by 1.2 and leaves its columns flush left.
         my raw = $line
+        my k = $index
+        my skip = if k < builtin::length gaps and gaps[k] == i:
+            if not (i+1 < rows and k+2 < builtin::length gaps): builtin::abort "invalid row gap"
+            &index = k+3
+            array_gap f gaps[k+1] gaps[k+2]
+        else: 0
+        // A positive option in an array extends its strut, so a deep
+        // fraction can absorb it. amsmath alignments add a separate skip.
+        my extend = f.tex and flush_left and skip > 0
+        my depth = scaled size d + (if extend: skip else: 0)
         my row = if f.tex and not compact:
-            box {id:raw.id,width:raw.width,up:maximum raw.up (scaled size h),down:maximum raw.down (scaled size d),slot:(-1)}
+            box {id:raw.id,width:raw.width,up:maximum raw.up (scaled size h),down:maximum raw.down depth,slot:(-1)}
         else: raw
         my above = $out
         // amsmath's subarray uses script style, no array strut and
         // the numerator/denominator shifts of a rule-less fraction.
-        my y = if compact:
+        my step = if compact:
             my script = em_at f 2
             my top = stack_info f + 3
             my (pitch,gap) = if is_ams f.alphabet:
@@ -1431,6 +1451,14 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
             else: (metric(f,script,top) + metric(f,script,top+1),metric(f,script,top+2))
             maximum pitch: above.down + gap + row.up
         else if js_align: maximum (scaled size (pitch+300)) (above.down + scaled size 400 + row.up)
+        else if article_align:
+            // The standard article class has zero lineskiplimit. With
+            // \openup\jot, only rows taller than the normal strut take
+            // the extra 1pt of lineskip. The 3pt jot is independent of em.
+            my occupied = above.down + row.up
+            my normal = scaled size pitch
+            if occupied > normal: occupied + physical f 4000
+            else: normal + physical f 3000
         else if ams_align:
             // \openup\jot raises both the normal baseline distance and
             // the minimum clearance. amsart sets \jot to 1/4 baseline.
@@ -1440,9 +1468,12 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
             scaled normal 250 + maximum normal (occupied + physical f 1000)
         else if aligned: above.down + physical(f,3000) + row.up
         else: above.down + (if f.tex: 0 else: scaled size 400) + row.up
+        my y = step + $extra
+        &extra = if extend: 0 else: skip
         &out = if i == 0: row else:
             my id = pair above.id 0 0 row.id 0 y
             box {id:id,width:row.width,up:above.up,down:y+row.down,slot:(-1)}
+    if not ($index == builtin::length gaps): builtin::abort "invalid row gap"
     recenter(metric f size 0, $out)
 }
 // A row folds its children into a, keeping an unmatched left fence in mark.
@@ -1736,7 +1767,7 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
             "mfrac" -> p
             _ -> builtin::abort: "unsupported MathML element " + tag
 }
-my tally(p: frame, cols, rows) = frame {tag:p.tag,level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:"",mark:p.mark,cols:cols,rows:rows}
+my tally(p: frame, cols, rows, gaps) = frame {tag:p.tag,level:p.level,tight:p.tight,a:empty,b:empty,c:empty,atom:gaps,mark:p.mark,cols:cols,rows:rows}
 my add_script_or_atom(f: metrics, parent: frame, p: frame) =
     // The front end preserves upper-first evaluation by nesting msup.
     if parent.tag == "msub" and parent.a.id < 0 and p.tag == "msup" and p.b.id > (-1):
@@ -1817,12 +1848,16 @@ my cell_columns(p: frame) =
             _ -> builtin::abort "invalid column span"
 my reduce_cell(f: metrics, parent: frame, p: frame, cells: list int, tall) = {
     if p.tag == "mtd" and parent.tag == "mtr":
-        tally(parent, parent.cols + cell_columns p, 0)
+        tally(parent, parent.cols + cell_columns p, 0, "")
     else if p.tag == "mtr" and parent.tag == "mtable":
         if parent.rows > 0 and not (parent.cols == p.cols): builtin::abort "unequal matrix row lengths"
-        tally parent p.cols: parent.rows+1
+        // The table frame owns sparse row indices and fixed-point gaps.
+        // Nested tables each carry their own row count and units.
+        my gaps = if p.mark == "": parent.atom
+            else: parent.atom + (if parent.atom == "": "" else: " ") + parent.rows.show + " " + p.mark
+        tally(parent,p.cols,parent.rows+1,gaps)
     else if p.tag == "mtable":
-        my body = matrix f p.level cells p.cols p.rows p.mark
+        my body = matrix f p.level cells p.cols p.rows p.mark p.atom
         if p.mark == "cases" and parent.tag == "mrow" and parent.mark == "{" and parent.a.id < 0:
             my size = em_at f p.level
             my axis = metric f size 0
@@ -1910,6 +1945,7 @@ my sans_capital(f: metrics, level, text: str) =
         box {id:b.id,width:b.width,up:scaled(size,694),down:0,slot:base}
 my extra_tag(raw: str) =
     if raw.len > 17 and (std::text::str::index_range_raw raw 0 15) == "mtd columnspan=": "mtd"
+    else if raw.len > 18 and (std::text::str::index_range_raw raw 0 16) == "mtr data-rowgap=": "mtr"
     else if raw.len < 20: raw
     else if (std::text::str::index_range_raw raw 0 8) == "mpadded ": "mpadded"
     else if (std::text::str::index_range_raw raw 0 14) == "mover data-yu=": "overprint"
@@ -2186,6 +2222,11 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             frame {tag:tag,level:0,tight:false,a:empty,b:empty,c:empty,atom:"",mark:"box",cols:0,rows:0}
         else if raw == "mfrac linethickness='0'":
             frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"stack",cols:0,rows:0}
+        else if tag == "mtr" and not (raw == "mtr"):
+            case raw.split "'":
+                ["mtr data-rowgap=",gap,""] ->
+                    frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:gap,cols:0,rows:0}
+                _ -> builtin::abort "invalid row gap"
         else if tag == "mtd" and not (raw == "mtd"):
             case raw.split "'":
                 ["mtd columnspan=",count,""] ->
@@ -2195,8 +2236,9 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             frame {tag:tag,level:0,tight:false,a:empty,b:empty,c:empty,atom:"",mark:"aligned",cols:0,rows:0}
         else if raw == "mtable columnalign='right left' data-ams-split='true'":
             frame {tag:tag,level:0,tight:false,a:empty,b:empty,c:empty,atom:"",mark:"split",cols:0,rows:0}
-        else if raw == "mtable columnalign='center'" and f.tex and is_ams f.alphabet:
-            frame {tag:tag,level:0,tight:false,a:empty,b:empty,c:empty,atom:"",mark:"gathered",cols:0,rows:0}
+        else if raw == "mtable columnalign='center'":
+            my level = if f.tex and (is_ams f.alphabet or f.alphabet == ""): 0 else: q.level
+            frame {tag:tag,level:level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"gathered",cols:0,rows:0}
         // amsmath's matrix and cases are arrays. Their cells start in
         // text style, even in a display. An explicit style still wins.
         else if f.tex and (raw == "mtable" or raw == "mtable columnalign='left'"):
@@ -2849,7 +2891,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
 // Each occurrence gets its own drawing ids, including identical formulas.
 // A replay has to preserve both the drawing stream and its final cursor.
 act math_job:
-    our shape: (int,int,int,int,int,int,str,bool,int,bool,int,str) -> (int,int,int,int,int,str)
+    our shape: (int,int,int,int,int,int,str,bool,int,bool,int,str,int) -> (int,int,int,int,int,str)
 // The formula key includes the number that will actually be printed.
 // Labels can move between revisions without changing the formula source.
 my math_reference_token = "<mtext data-ref='"
@@ -2880,15 +2922,16 @@ my bind_references(source: str, refs: list str) =
                 &out = $out + "<mtext data-number='" + kind + "'>" + name + "\t" + shown + "</mtext>" + after
         $out
 my compose_math(a: [math_job] _, refs: list str, mathtools: bool) = catch a:
-    math_job::shape (slot,offset,body,roman,pt,level,raw,wrap,height,tex,design,alphabet), k ->
+    math_job::shape (slot,offset,body,roman,pt,level,raw,wrap,height,tex,design,alphabet,pitch), k ->
         my source = bind_references raw refs
         // jsclasses switches to narrow baselines in everydisplay.
         // Preserve the outer context when an array changes its cell style.
         my inline_js = tex and alphabet == "" and not (level == 0)
-        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:inline_js,mathtools:mathtools}
+        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,levels:tex_levels_for(design),tex:tex,alphabet:alphabet,inline_js:inline_js,mathtools:mathtools,article_pitch:pitch}
         my mode = if tex: if wrap: 3 else: 2 else: if wrap: 1 else: 0
         my first = drawing::cursor()
-        my family = if mathtools: alphabet+"+mathtools" else: alphabet
+        my profile = if pitch == 0: alphabet else: alphabet+"+article"+pitch.show
+        my family = if mathtools: profile+"+mathtools" else: profile
         my key = ([first.show,slot.show,offset.show,body.show,roman.show,pt.show,level.show,height.show,mode.show,design.show,family.len.show,family,source]).join " "
         my saved = print_job::recall key
         my result = if saved == "":
@@ -2905,7 +2948,7 @@ my compose_math(a: [math_job] _, refs: list str, mathtools: bool) = catch a:
         compose_math(k result, refs, mathtools)
     v -> v
 my request_math(f: metrics, level, source, wrap, height) = {
-    my (id,w,u,d,slot,parts) = math_job::shape (f.slot,f.offset,f.body,f.roman,f.pt,level,source,wrap,height,f.tex,f.design,f.alphabet)
+    my (id,w,u,d,slot,parts) = math_job::shape (f.slot,f.offset,f.body,f.roman,f.pt,level,source,wrap,height,f.tex,f.design,f.alphabet,f.article_pitch)
     (box {id:id,width:w,up:u,down:d,slot:slot},parts)
 }
 my typeset_math(f: metrics, level, m: math) = {
@@ -3117,6 +3160,7 @@ my tex_statement_count(kind: str, ch, sec, th, names: list str, nums: list int, 
     if tagged and scope == "texstar": ("", th, names, nums)
     else if tagged and (scope == "texdoc" or scope == "texsec" or scope == "texchap" or scope == "texalpha"):
         my prefix = if scope == "texsec" and not (book == ""): section_number ch sec appendix book series + "."
+            else if scope == "texsec" and ch == 0 and sec == 0 and appendix == "" and series == "": "0."
             else if scope == "texsec": hierarchy ch sec appendix book series
             else if scope == "texchap" and series == "" and not (book == "") and ch == 0: "0."
             else if scope == "texchap": hierarchy ch 0 appendix book series
@@ -4205,8 +4249,8 @@ my read_display(source: str) = {
         display_info {table:false,raw:source,content:source,multline:false,split:false,name:"",automatic:false,branch:false,parent:"",lines:[row]}
 }
 
-my write_display(slot: int, body: int, roman: int, pt: int, source: str, spacing: math_spacing, design: int, sites: list str, alphabet: str) = {
-    my make() = measured_face slot body roman pt design (design > 0) alphabet
+my write_display(slot: int, body: int, roman: int, pt: int, source: str, spacing: math_spacing, design: int, sites: list str, alphabet: str, pitch: int) = {
+    my make() = measured_face slot body roman pt design (design > 0) alphabet pitch
     my eq = read_display source
     // amsmath implements a stand-alone split via gather. Its outer
     // display always uses normal skips, even after a short line.
@@ -4301,10 +4345,30 @@ my formula_points(n: int, scale: int, alphabet: str) =
     else if n == 20: scaled scale 20740
     else if n == 22: scaled scale 24880
     else: n*scale
-my write_inline(font: style, body: int, source: str, scale: int, optical: int, alphabet: str, english: bool) = {
-    my pt = if scale > 0: formula_points font.size scale alphabet else: font.size
-    my design = formula_points font.size optical alphabet
-    my f = measured_face font.formula body font.fonts.regular pt design (scale > 0) alphabet
+// The article size files select a pair of design size and baseline
+// (thousandths of a TeX point). Only the baseline takes linespread.
+my formula_geometry(size: int, scale: int, optical: int, alphabet: str, stretch: int) =
+    if stretch == 0:
+        my pt = if scale > 0: formula_points size scale alphabet else: size
+        (pt, formula_points size optical alphabet, 0)
+    else:
+        my large = scale == 1200
+        my small = scale == 1000
+        my (pt,pitch) = case size:
+            6 -> if small: (5000,6000) else: (6000,7000)
+            7 -> if small: (7000,8000) else: (8000,9500)
+            8 -> if small: (8000,9500) else if large: (10000,12000) else: (9000,11000)
+            9 -> if small: (9000,11000) else if large: (10950,13600) else: (10000,12000)
+            12 -> if large: (14400,18000) else: (12000,14000)
+            14 -> if large: (17280,22000) else: (14400,18000)
+            17 -> if large: (20740,25000) else: (17280,22000)
+            20 -> if large: (24880,30000) else: (20740,25000)
+            22 -> (24880,30000)
+            _ -> (size*scale, if small: 12000 else if large: 14500 else: 13600)
+        (pt,pt,scaled pitch stretch)
+my write_inline(font: style, body: int, source: str, scale: int, optical: int, alphabet: str, stretch: int, english: bool) = {
+    my (pt,design,pitch) = formula_geometry font.size scale optical alphabet stretch
+    my f = measured_face font.formula body font.fonts.regular pt design (scale > 0) alphabet pitch
     // TeX-style AMS paragraphs can justify at either side of an
     // operator, but only break after it. Retain the whole alternative
     // for ordinary Yumark lines and non-justified headings.
@@ -4351,8 +4415,14 @@ my design_scale(tag: str) =
             else if face == "ipa-serifmath" or face == "ja-latin-serifmath": face
             else if face == "ipa-newtx" or face == "ja-latin-newtx" or face == "ja-newtx": "newtx"
             else: "slide"
-        _ -> ""
-    (real, scale_value tag " optical=" real, alphabet)
+        _ ->
+            // In article.cls use the same CM/LM font metrics as amsart.
+            // The class pitch below still controls array and alignment rows.
+            my (latin,_,name) = builtin::str_partition tag " article_font="
+            if not latin: ""
+            else if name.starts_with "lmodern ": "ams-lmodern"
+            else: "ams"
+    (real, scale_value tag " optical=" real, alphabet, scale_value tag " article_stretch=" 0)
 // Counter changes are shared by the drawing pass and the small forward
 // reference scan. Neither pass runs the manuscript or a resource handler.
 my counter_event(part: span) =
@@ -4396,8 +4466,8 @@ my write_heading(part: span) = {
 
 // The outline accepts only title fragments. Supply the block renderer
 // from the body so the compiler expands display math at just one site.
-my write_part(english: bool, body_em: int, part: span, scales: (int,int,str), block) =
-    my (scale,optical,alphabet) = scales
+my write_part(english: bool, body_em: int, part: span, scales: (int,int,str,int), block) =
+    my (scale,optical,alphabet,stretch) = scales
     my formula = part.kind == "inline" or part.kind == "display"
     // In an AMS theorem, \text inherits the enclosing prose face.
     // operator_box still uses upright metrics for named operators.
@@ -4447,7 +4517,7 @@ my write_part(english: bool, body_em: int, part: span, scales: (int,int,str), bl
             print_job::line: command + field part.content
         "prefix-ref" -> print_job::line: "prefix-ref " + page_text part.content + "\t" + key part.target
         "ref" -> print_job::line: "ref " + key part.target
-        "inline" -> if web: print_job::line: "inline " + field part.content else: write_inline font slot part.content scale optical alphabet english
+        "inline" -> if web: print_job::line: "inline " + field part.content else: write_inline font slot part.content scale optical alphabet stretch english
         _ -> block font slot size
     if linked: print_job::line "end-link" else: ()
 
@@ -4460,8 +4530,8 @@ my display_fields(part: span) =
         if rows: (style, sites.split "\n") else: (t.name, [])
     else if part.kind == "display" and t.family == "tex-align": ("",t.name.split "\n")
     else: (t.name,[])
-my write_block(english: bool, left: bool, leading: int, base:int, jot:int, part: span, scales: (int,int,str), font: style, slot: int, size: int) =
-    my (scale,optical,alphabet) = scales
+my write_block(english: bool, left: bool, leading: int, base:int, jot:int, part: span, scales: (int,int,str,int), font: style, slot: int, size: int) =
+    my (scale,optical,alphabet,stretch) = scales
     case part.kind:
         "font-size" -> print_job::line: "font-size " + field part.content
         "end-font-size" -> print_job::line "end-font-size"
@@ -4548,9 +4618,8 @@ my write_block(english: bool, left: bool, leading: int, base:int, jot:int, part:
         "heading" -> write_heading part
         "display" ->
             my (_,sites) = display_fields part
-            my pt = if scale > 0: formula_points size scale alphabet else: size
-            my design = formula_points size optical alphabet
-            write_display(font.formula, slot, font.fonts.regular, pt, part.content, display_spacing english left leading font base jot, design, sites, alphabet)
+            my (pt,design,pitch) = formula_geometry size scale optical alphabet stretch
+            write_display(font.formula, slot, font.fonts.regular, pt, part.content, display_spacing english left leading font base jot, design, sites, alphabet, pitch)
         _ -> builtin::abort "unknown span"
 // Preserve an invalid opening space for the usual diagnostic.
 my opening(p: para, gap: int) =
@@ -4581,7 +4650,7 @@ my outline_entry(h: span, i: int) =
     else:
         my label = cite_at h.target.family ("@contents/" + i.show) h.target.level
         span {font:h.font,kind:h.kind,content:h.content,target:label}
-my write_outline(item: span, sections: list span, indexes: list int, gap: int, english: bool, leading: int, scales: (int,int,str)) = {
+my write_outline(item: span, sections: list span, indexes: list int, gap: int, english: bool, leading: int, scales: (int,int,str,int)) = {
     my kind = if item.kind == "auto-outline": "auto-page-end" else: "page-end"
     my depth = outline_depth item
     my ams = english and depth > 0 and not web
@@ -4907,7 +4976,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
     my $skip_gap = false
     my $final_dot = false
     my $frame_number = 0
-    my $tex_metrics = (0,0,"")
+    my $tex_metrics = (0,0,"",0)
     my $ams_face = "ams"
     my $jot = 0 - 1
     my $body_design = em
@@ -5226,7 +5295,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             // in the formula identity so edits invalidate measured boxes.
             my scales = if english and print_article and formula:
                 my scale = if effective.font.size == 11: 995 else: 1000
-                (scale,scale,$ams_face)
+                (scale,scale,$ams_face,0)
             else: $tex_metrics
             // A table of contents replays the heading, but only the body
             // owns the PDF destination (including multi-span headings).

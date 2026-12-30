@@ -554,6 +554,7 @@ fn article_grid_preserves_paragraph_defaults_and_validates_extensions() {
 // Only bounded numbers are interpolated into the generated preamble.
 pub(super) struct ArticlePage {
     native: Option<native::Native>,
+    pub(super) stock: &'static str,
     pub(super) design: u8,
     pub(super) em: f32,
     pub(super) leading: f32,
@@ -567,6 +568,8 @@ pub(super) struct ArticlePage {
     section_equations: bool,
     document_equations: bool,
     pub(super) english: bool,
+    pub(super) emergency: Option<f64>,
+    pub(super) article_font: Option<bool>,
     xe: Option<u8>,
     parskip: f32,
     spread: f32,
@@ -768,12 +771,54 @@ impl ArticlePage {
             (12, 14.5)
         };
         let spread = leading * 72.27 / (72. * skip);
-        let mut geometry = format!(
-            r"\usepackage[paperwidth={pw:.6}bp,paperheight={ph:.6}bp,left={left:.6}bp,top={top:.6}bp,textwidth={width:.6}bp,textheight={height:.6}bp]{{geometry}}
-\linespread{{{spread:.6}}}
-\setlength{{\parindent}}{{{indent:.6}bp}}
-"
-        );
+        let article = fields.contains_key("article_font");
+        let mm = 72. / 25.4;
+        let same = |a: f64, b: f64| (a - b).abs() < 0.0001;
+        // Identify only stock sizes article.cls itself can name. Custom
+        // and rotated sheets keep their exact geometry below.
+        let stock = if fields.contains_key("xe") {
+            [
+                ("letterpaper,", 612., 792.),
+                ("legalpaper,", 612., 1008.),
+                ("a4paper,", 210. * mm, 297. * mm),
+                ("a5paper,", 148. * mm, 210. * mm),
+                ("b5paper,", 176. * mm, 250. * mm),
+            ]
+            .into_iter()
+            .find(|&(_, w, h)| same(pw, w) && same(ph, h))
+            .map_or("", |(name, _, _)| name)
+        } else {
+            "a4paper,"
+        };
+        let mut geometry = String::new();
+        if article
+            && !stock.is_empty()
+            && same(left, top)
+            && same(pw - width, 2. * left)
+            && same(ph - height, 2. * top)
+        {
+            let margin = (left / mm * 1e6).round() / 1e6;
+            writeln!(geometry, r"\usepackage[margin={margin}mm]{{geometry}}").unwrap();
+        } else {
+            writeln!(geometry,r"\usepackage[paperwidth={pw:.6}bp,paperheight={ph:.6}bp,left={left:.6}bp,top={top:.6}bp,textwidth={width:.6}bp,textheight={height:.6}bp]{{geometry}}").unwrap();
+        }
+        if !article || !same(spread, 1.) {
+            writeln!(geometry, r"\linespread{{{spread:.6}}}").unwrap();
+        }
+        let tex_pt = 72. / 72.27;
+        if !article
+            || design == 12
+            || !same(
+                indent,
+                if design == 11 {
+                    17. * tex_pt
+                } else {
+                    15. * tex_pt
+                },
+            )
+        {
+            writeln!(geometry, r"\setlength{{\parindent}}{{{indent:.6}bp}}").unwrap();
+        }
         // Keep old js-v1 documents readable when optional lengths are absent.
         // A zero footskip means the class printed the folio in the header.
         for (key, command) in [
@@ -787,7 +832,15 @@ impl ArticlePage {
             // in two-column documents when TeX justifies the column.
             if let Some(size) = length(key).filter(|&v| (v > 0. || key == "parskip") && v < height)
             {
-                writeln!(geometry, r"\setlength{{\{command}}}{{{size:.6}bp}}").unwrap();
+                let class_default = match key {
+                    "top_skip" => f64::from(design),
+                    "footskip" => 30.,
+                    "jot" => 3.,
+                    _ => -1.,
+                };
+                if !article || !same(size, class_default * tex_pt) {
+                    writeln!(geometry, r"\setlength{{\{command}}}{{{size:.6}bp}}").unwrap();
+                }
             }
         }
         let class = match fields.get("class").copied() {
@@ -834,6 +887,7 @@ impl ArticlePage {
         let mag = native.as_ref().map_or(1., |js| js.mag);
         Some(Self {
             native,
+            stock,
             design,
             em: (em / mag) as f32,
             leading: (leading / mag) as f32,
@@ -849,6 +903,12 @@ impl ArticlePage {
             section_equations: fields.get("equations") == Some(&"section"),
             document_equations: fields.get("equations") == Some(&"document"),
             english: fields.get("english") == Some(&"true"),
+            emergency: length("emergency"),
+            article_font: match fields.get("article_font").copied() {
+                Some("cm") => Some(false),
+                Some("lmodern") => Some(true),
+                _ => None,
+            },
             xe: fields
                 .get("xe")
                 .and_then(|s| s.parse().ok())

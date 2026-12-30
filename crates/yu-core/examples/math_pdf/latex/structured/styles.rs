@@ -22,6 +22,10 @@ fn length(v: &str) -> Result<u16, String> {
 }
 
 impl Styles {
+    pub(super) fn punctuation(&self) -> impl Iterator<Item = char> + '_ {
+        self.0.values().flat_map(|style| style.mark.chars())
+    }
+
     pub(super) fn resolve(&mut self, style: &str) -> Result<String, String> {
         let Some(fields) = style.strip_prefix("style ") else {
             return Ok(match style {

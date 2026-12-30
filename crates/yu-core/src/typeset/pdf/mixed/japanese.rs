@@ -1604,11 +1604,15 @@ impl Layout {
             b.enabled = true;
             b.italic = fonts.italic;
             b.mono = fonts.mono;
-            b.ink_metrics = js.bx_xe || js.xe > 0;
-            b.xe = js.xe > 0;
+            b.xe = js.xe > 0 && js.article_font.is_none();
+            b.ink_metrics = js.bx_xe || b.xe;
+            if let Some(lmodern) = js.article_font {
+                p.lmodern = lmodern;
+            }
             // jsclasses and BXjscls set \emergencystretch to 3zw.
-            if !b.xe && !js.custom {
-                b.emergency_stretch = js.emergency_stretch.map_or(3. * js.zw, |em| em * js.em);
+            if !js.custom {
+                let default = if js.xe > 0 { 0. } else { 3. * js.zw };
+                b.emergency_stretch = js.emergency_stretch.map_or(default, |em| em * js.em);
             }
             if p.display_math && b.cell.is_none() {
                 b.role = Role::Display;
@@ -1994,8 +1998,11 @@ impl PageStyle {
             if let Some(style) = note.marks.as_ref().and_then(|m| m.body) {
                 note.composition.enabled = true;
                 note.composition.size = 8;
-                note.composition.xe = self.xe > 0;
-                note.composition.ink_metrics = self.bx_xe || self.xe > 0;
+                note.composition.xe = self.xe > 0 && self.article_font.is_none();
+                note.composition.ink_metrics = self.bx_xe || note.composition.xe;
+                if let Some(lmodern) = self.article_font {
+                    note.lmodern = lmodern;
+                }
                 self.style(note, self.roman);
                 // Keep the existing 7pt fallback for older font sets.
                 if self.xe == 0

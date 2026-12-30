@@ -429,6 +429,22 @@ fn ams_grid_cells_preserve_literal_commas_and_nested_groups() {
             "aligned(x & =y; t & =z)",
         ),
         (r"\begin{split}x&=y\\&=z\end{split}", "split(x & =y; & =z)"),
+        (
+            r"\begin{split}x&=y\\[-2pt]&=z\end{split}",
+            "split(x & =y; rowgap(-2); & =z)",
+        ),
+        (
+            r"\begin{aligned}x&=y\\[-.1em]&=z\end{aligned}",
+            "aligned(x & =y; rowgap(-0.1em); & =z)",
+        ),
+        (
+            r"\begin{cases}x&x>0\\[.4em]0&x\le 0\end{cases}",
+            "cases(x & x>0, rowgap(0.4em), 0 & x≤0)",
+        ),
+        (
+            r"\begin{gathered}x,y\\[1mm]z\end{gathered}",
+            "gathered(x,y; rowgap(1mm); z)",
+        ),
         (r"\begin{split}x+y\\ &\leq z\end{split}", "split(x+y; & ≤z)"),
         (
             r"w=\begin{split}x&=a\\&=b\end{split}",
@@ -458,6 +474,11 @@ fn ams_grid_cells_preserve_literal_commas_and_nested_groups() {
         r"\begin{cases}a&b&c\end{cases}",
         r"\begin{aligned}a\\b\end{aligned}",
         r"\begin{aligned}[l]x&=y\end{aligned}",
+        r"\begin{cases}x\\[11em]y\end{cases}",
+        r"\begin{cases}x\\[1pt]\end{cases}",
+        r"\begin{split}x&=y\\[1ex]&=z\end{split}",
+        r"\begin{gathered}a&b\\c\end{gathered}",
+        r"\begin{gathered}[t]x\\y\end{gathered}",
         r"\begin{split}a&b&c\end{split}",
         r"\begin{split}a&\\&=b\end{split}",
         r"\left.\begin{aligned}x &=a\\ y\end{aligned}\right\}",

@@ -135,6 +135,24 @@ fn arguments(g: &Node) -> bool {
     delimiters(g) == Some(("(", ")"))
 }
 
+fn row_gap(part: &[Item]) -> Check<Option<yumark_array::Gap>> {
+    let [T(t), N(g)] = part else {
+        return Ok(None);
+    };
+    if t.text() != "rowgap" || !arguments(g) {
+        return Ok(None);
+    }
+    let args = items(g);
+    if args.iter().any(|item| symbol(item).is_empty()) {
+        return Err(unsupported(g));
+    }
+    let text = args.iter().map(symbol).collect::<String>();
+    yumark_array::Gap::parse(&text, false)
+        .filter(|gap| gap.value != 0)
+        .map(Some)
+        .ok_or_else(|| unsupported(g))
+}
+
 pub(in super::super) fn plan(n: &Node) -> Check<Vec<Part>> {
     // The projected manuscript gives a declared group its own site.
     // Quoted and nested formulas retain the literal identifier token.
@@ -288,21 +306,11 @@ impl Output {
                 line = true;
                 continue;
             }
-            if let [T(t), N(g)] = part
-                && t.text() == "rowgap"
-                && arguments(g)
-            {
+            if let Some(extra) = row_gap(part)? {
                 if rows.is_empty() || gap.value != 0 {
                     return Err(unsupported(n));
                 }
-                let args = items(g);
-                if args.iter().any(|item| symbol(item).is_empty()) {
-                    return Err(unsupported(g));
-                }
-                let text = args.iter().map(symbol).collect::<String>();
-                gap = yumark_array::Gap::parse(&text, false)
-                    .filter(|gap| gap.value != 0)
-                    .ok_or_else(|| unsupported(g))?;
+                gap = extra;
                 continue;
             }
             if part.iter().all(|x| symbol(x) == "&") {
@@ -382,7 +390,14 @@ impl Output {
             _ => "<mtable columnalign='left'>",
         });
         let separator = if cases { "," } else { ";" };
-        for line in xs.split(|x| symbol(x) == separator) {
+        // Keep row gaps on the preceding row, never as a phantom cell.
+        // A nested expression has its own separators and row settings.
+        let gaps = matches!(op, "cases" | "aligned" | "split" | "gathered");
+        let mut lines = xs.split(|x| symbol(x) == separator).peekable();
+        while let Some(line) = lines.next() {
+            if gaps && row_gap(line)?.is_some() {
+                return Err(unsupported(n));
+            }
             let mut cells = line.split(|x| symbol(x) == "&");
             let value = cells.next().unwrap();
             let test = cells.next();
@@ -395,7 +410,21 @@ impl Output {
             {
                 return Err(error(n, Cause::Arity));
             }
-            self.push("<mtr><mtd>");
+            if gaps
+                && let Some(next) = lines.peek()
+                && let Some(gap) = row_gap(next)?
+            {
+                lines.next();
+                if lines.peek().is_none() {
+                    return Err(unsupported(n));
+                }
+                self.push(&format!(
+                    "<mtr data-rowgap='{} {}'><mtd>",
+                    gap.value, gap.unit
+                ));
+            } else {
+                self.push("<mtr><mtd>");
+            }
             if !value.is_empty() {
                 self.row(n, value)?;
             }

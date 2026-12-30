@@ -89,14 +89,121 @@ impl PageStyle {
     // The predisplay penalty binds that line to the formula, leaving a
     // legal break after the preceding paragraph.
     fn empty_display_line(&self, p: &Paragraph, before: Role) -> bool {
-        self.xe == 0
-            && !p.composition.ams_row
+        !p.composition.ams_row
             && (p.composition.new_par
-                || before == Display && p.composition.ams_branches
-                || matches!(
-                    before,
-                    Rule | Sub | Claim | Section | Subsection | SmallSection
-                ))
+                || self.xe == 0
+                    && (before == Display && p.composition.ams_branches
+                        || matches!(
+                            before,
+                            Rule | Sub | Claim | Section | Subsection | SmallSection
+                        )))
+    }
+
+    // Above and below a short display the article class uses two
+    // different glue registers. The normal pair is symmetric. Values
+    // from size10/11/12.clo are in TeX points, not fractions of an em.
+    fn article_display(&self, size: u8) -> [(f32, f32, f32); 3] {
+        match (self.xe, size) {
+            (10, 8) => [(6., 2., 4.), (0., 1., 0.), (3., 1., 2.)],
+            (10, 9) => [(8.5, 3., 4.), (0., 2., 0.), (4., 2., 2.)],
+            (11, 8) => [(8., 2., 4.), (0., 1., 0.), (4., 2., 2.)],
+            (10, _) | (11, 9) | (12, 8) => [(10., 2., 5.), (0., 3., 0.), (6., 3., 3.)],
+            (11, _) | (12, 9) => [(11., 3., 6.), (0., 3., 0.), (6.5, 3.5, 3.)],
+            _ => [(12., 3., 7.), (0., 3., 0.), (6.5, 3.5, 3.)],
+        }
+    }
+
+    fn short_display(
+        &self,
+        row: &Row,
+        prior: Option<&Row>,
+        ps: &[Paragraph],
+        shaped: &[Shaped],
+    ) -> bool {
+        let p = &ps[row.paragraph];
+        if p.composition.ams_first || p.composition.ams_row {
+            return false;
+        }
+        let Some(prev) = prior else { return true };
+        let before = &ps[prev.paragraph].composition;
+        if before.role == Display || self.empty_display_line(p, before.role) {
+            return true;
+        }
+        // TeX adds two text quads to the previous line's width.
+        let glyphs = &shaped[prev.paragraph].glyphs;
+        let end = prev.inset
+            + (glyphs.position(prev.glyphs.end) - glyphs.position(prev.glyphs.start)) as f32;
+        let quad = if self.xe == 0 && before.role == Body {
+            self.em * super::relative_size(before.size).0
+        } else {
+            self.em
+        };
+        end + 2000. * quad / self.zw <= row.inset
+    }
+
+    // amsthm starts a proof with \par and a trivlist. The opening
+    // skip includes \parskip. The closing skip precedes any new
+    // paragraph's \parskip. Consecutive lists retain the larger glue.
+    fn proof_skip(&self, b: &super::BlockStyle) -> Option<f32> {
+        let part = match self.xe {
+            0 => 0.,
+            10 => 2. * PT,
+            _ => 3. * PT,
+        };
+        let par = if self.xe > 0 { b.parskip } else { 0. };
+        b.proof
+            .map(|gap| gap as f32 / 1000. + part + par)
+            .into_iter()
+            .chain(
+                b.after_proof
+                    .map(|gap| gap as f32 / 1000. + part + if b.role == Body { par } else { 0. }),
+            )
+            .reduce(f32::max)
+    }
+
+    fn proof_flex(&self) -> (f32, f32) {
+        // \topsep contributes 6pt of stretch, \partopsep 1pt or
+        // 2pt of both stretch and shrink.
+        let part = if self.xe == 12 { 2. } else { 1. };
+        ((6. + part) * PT, part * PT)
+    }
+
+    fn article_display_flex(
+        &self,
+        at: usize,
+        above: bool,
+        rows: &[Row],
+        ps: &[Paragraph],
+        shaped: &[Shaped],
+    ) -> (f32, f32) {
+        let r = &rows[at];
+        let b = &ps[r.paragraph].composition;
+        if above && b.ams_row {
+            return (0., 0.);
+        }
+        let short = self.short_display(r, at.checked_sub(1).map(|i| &rows[i]), ps, shaped);
+        // When a proof follows a display, \addvspace can replace the
+        // entire below-display glue, including both flexible components.
+        if !above
+            && let Some(next) = rows.get(at + 1).map(|row| &ps[row.paragraph].composition)
+            && !matches!(next.role, Section | Subsection | SmallSection | Display)
+            && let Some(gap) = self.proof_skip(next)
+            && gap > self.display_skips(&ps[r.paragraph], short).1
+        {
+            return self.proof_flex();
+        }
+        if !short && let Some(flex) = self.display_flex {
+            return flex;
+        }
+        let index = if !short {
+            0
+        } else if above {
+            1
+        } else {
+            2
+        };
+        let (_, plus, minus) = self.article_display(b.size)[index];
+        (plus * PT, minus * PT)
     }
 
     fn display_elasticity(&self, p: &Paragraph, short_above: bool) -> (f32, f32) {
@@ -109,6 +216,14 @@ impl PageStyle {
     }
 
     fn display_skips(&self, p: &Paragraph, short: bool) -> (f32, f32) {
+        if self.xe > 0 && matches!(p.composition.size, 8 | 9) {
+            let [normal, above, below] = self.article_display(p.composition.size);
+            return if short {
+                (above.0 * PT, below.0 * PT)
+            } else {
+                (normal.0 * PT, normal.0 * PT)
+            };
+        }
         let compact = match (self.xe, p.composition.size) {
             (0, 9) => Some(0.9 * self.em),
             (0, 8) => Some(0.6 * self.em),
@@ -291,13 +406,11 @@ impl PageStyle {
             // A display entered from vertical mode starts an empty
             // paragraph. Topskip belongs to that line. A continued
             // alignment on another page does not start a new one.
-            Display
-                if self.xe == 0
-                    && (r.paragraph == 0 || p.composition.new_par && !p.composition.ams_row) =>
-            {
+            Display if r.paragraph == 0 || p.composition.new_par && !p.composition.ams_row => {
                 let (above, _) = self.display_skips(p, !p.composition.ams_first);
                 let pitch = u64::from(p.line_pitch.map_or(1, NonZeroU32::get));
-                return mp(self.top_skip + above) + pitch.max(r.up + mp(0.1 * em));
+                let line = self.line_skip();
+                return mp(self.top_skip + above) + pitch.max(r.up + mp(line));
             }
             _ => self.top_skip,
         };
@@ -513,9 +626,7 @@ impl PageStyle {
                         v += self.rule_after;
                     }
                 } else if role == Display {
-                    let g = &shaped[prev.paragraph].glyphs;
-                    let end = prev.inset
-                        + (g.position(prev.glyphs.end) - g.position(prev.glyphs.start)) as f32;
+                    let short = self.short_display(r, Some(prev), ps, shaped);
                     // In vertical mode TeX first starts a paragraph,
                     // then adds an empty line before the display. Its
                     // depth is zero even for a very tall formula.
@@ -523,21 +634,13 @@ impl PageStyle {
                     // destination in subequations also occupies an empty
                     // text line before align starts its own display.
                     let empty = self.empty_display_line(p, before);
-                    // TeX adds two quads of the text font to the
-                    // preceding line before selecting short skips.
-                    let size = ps[prev.paragraph].composition.size;
-                    let quad = if self.xe == 0 && before == Body {
-                        em * super::relative_size(size).0
-                    } else {
-                        em
-                    };
+                    // Reuse that same decision during page breaking.
                     // Consecutive displays start with no preceding text.
                     // TeX keeps the previous below skip and chooses a new
                     // above skip. Rows in one AMS alignment share both.
                     let consecutive = before == Display && !p.composition.ams_row;
                     let below = if consecutive { after_display } else { 0. };
-                    let short = !p.composition.ams_first
-                        && (empty || consecutive || end + 2000. * quad / self.zw <= r.inset);
+                    // Rows within an alignment take only the fixed jot.
                     v = if p.composition.ams_row {
                         self.jot
                     } else {
@@ -547,7 +650,7 @@ impl PageStyle {
                     };
                     v += below;
                     if empty {
-                        let line = mp(0.1 * em);
+                        let line = mp(self.line_skip());
                         let heading = if before == Rule {
                             // A vertical rule sets TeX's prevdepth to
                             // ignore_depth. The empty box has no height.
@@ -900,13 +1003,13 @@ impl PageStyle {
                     {
                         v = v.max(p.composition.theorem_skip(self.em, topsep));
                     }
-                    // Adjacent trivlists use the larger of the two skips.
-                    for gap in [p.composition.proof, p.composition.after_proof]
-                        .into_iter()
-                        .flatten()
-                    {
-                        v = v.max(gap as f32 / 1000.);
-                    }
+                }
+                if !matches!(before, Section | Subsection | SmallSection)
+                    && !matches!(role, Section | Subsection | SmallSection | Display)
+                    && (before != Display || self.xe > 0)
+                    && let Some(skip) = self.proof_skip(&p.composition)
+                {
+                    v = v.max(skip);
                 }
                 let prior = &ps[prev.paragraph].composition;
                 // jsclasses resets the first-level list skips in \small
@@ -1477,41 +1580,55 @@ impl PageStyle {
                         // Only custom fixed-page notes deliberately squeeze a page.
                         // Ordinary jsclasses paragraphs have zero parskip shrink.
                         if self.xe > 0 && prev.paragraph != r.paragraph {
-                            // size10/11/12.clo gives topsep and display
-                            // glue explicit minus components. Paragraph
-                            // baselines and fixed parskip do not shrink.
-                            let list = match self.xe {
-                                10 => 4.,
-                                11 => 5.,
-                                _ => 5.,
-                            };
-                            let limit = if ps[r.paragraph].composition.runin {
-                                0.0862 * em
-                            } else if a == Display || b == Display {
-                                4.
-                            } else if matches!(a, Entry | Statement | Center | Node)
-                                || matches!(b, Entry | Statement | Center | Node)
-                                || ps[r.paragraph].composition.after_statement
-                            {
-                                list
-                            } else if matches!(a, Section | Subsection | SmallSection) {
-                                0.0862 * em
-                            } else {
-                                0.
-                            };
-                            skip = (r.baseline - prev.baseline)
-                                .saturating_sub(extent)
-                                .min(mp(limit * PT));
-                            if !r.table.as_ref().is_some_and(|t| t.continuation) {
-                                stretch += mp(if a == Display || b == Display || limit == list {
-                                    3. * PT
-                                } else if matches!(a, Section | Subsection | SmallSection) {
-                                    0.431 * em
-                                } else if matches!(b, Section | Subsection | SmallSection) {
-                                    0.0862 * em
+                            let next = &ps[r.paragraph].composition;
+                            let (plus, minus) = if a == Display || b == Display {
+                                let (grow, shrink) =
+                                    if b == Display && !(a == Display && next.ams_row) {
+                                        self.article_display_flex(at - 1, false, rows, ps, shaped)
+                                    } else {
+                                        (0., 0.)
+                                    };
+                                let (add, remove) = if a == Display {
+                                    self.article_display_flex(at, true, rows, ps, shaped)
                                 } else {
-                                    0.
-                                });
+                                    (0., 0.)
+                                };
+                                (grow + add, shrink + remove)
+                            } else if next.runin || matches!(a, Section | Subsection | SmallSection)
+                            {
+                                (0.431 * em, 0.0862 * em)
+                            } else if matches!(b, Section | Subsection | SmallSection) {
+                                (0.0862 * em, 0.)
+                            } else if next.proof.is_some() || next.after_proof.is_some() {
+                                self.proof_flex()
+                            } else if matches!(a, Entry | Statement | Center | Node)
+                                || matches!(b, Entry | Center | Node)
+                                || next.after_statement
+                            {
+                                let (grow, shrink) = match self.xe {
+                                    10 => (2., 4.),
+                                    11 => (3., 5.),
+                                    _ => (4., 6.),
+                                };
+                                let gap = if a == Statement {
+                                    next.theorem_before
+                                } else {
+                                    next.theorem_after
+                                };
+                                let ratio = match gap {
+                                    Some(super::TheoremGap::MilliEm(_)) => 0.,
+                                    Some(super::TheoremGap::HalfTopSep) => 0.5,
+                                    None => 1.,
+                                };
+                                (ratio * grow * PT, ratio * shrink * PT)
+                            } else {
+                                (0., 0.)
+                            };
+                            if !r.table.as_ref().is_some_and(|t| t.continuation) {
+                                skip = (r.baseline - prev.baseline)
+                                    .saturating_sub(prev.down + r.up)
+                                    .min(mp(minus));
+                                stretch += mp(plus);
                             }
                         } else if self.custom
                             && !matches!(a, Rule | Unit | Headline | Part | Chapter)

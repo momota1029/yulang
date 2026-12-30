@@ -264,6 +264,31 @@ fn comments_do_not_draw_split_paragraphs_or_introduce_holes() {
 }
 
 #[test]
+fn row_gaps_are_boundaries_in_grouped_formulas() {
+    let out = output(
+        "say ('$cases(a & x>0, rowgap(0.4em), gathered(c; rowgap(-1mm); d) & x<=0,)$).mathml",
+    );
+    assert_eq!(out.matches("<mtr").count(), 4, "{out}");
+    assert_eq!(out.matches("data-rowgap='400 2'").count(), 1, "{out}");
+    assert_eq!(out.matches("data-rowgap='-1000 1'").count(), 1, "{out}");
+    assert_eq!(out.matches("<mtd>").count(), 6, "{out}");
+    let lib = Prelude::standard().unwrap();
+    for body in [
+        "cases(rowgap(1),x,y)",
+        "cases(x,y,rowgap(1))",
+        "gathered(a; rowgap(2); rowgap(-1); b)",
+        "gathered(a; rowgap(1ex); b)",
+        "gathered(a; rowgap(36mm); b)",
+        "aligned(x & =y; rowgap(0); & =z)",
+        "split(x & =y; rowgap(11em); & =z)",
+        "split(x & =y; rowgap(2pt))",
+    ] {
+        let src = format!("say ('$$ {body} $$).mathml");
+        assert!(lib.compile_script(src.into()).is_err(), "{body}");
+    }
+}
+
+#[test]
 fn cases_and_matrices_keep_nested_cells_and_order() {
     let out = output(
         r#"my ping s = { say s; '$x$ }

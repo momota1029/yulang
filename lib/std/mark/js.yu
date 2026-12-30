@@ -144,7 +144,7 @@ pub heading level key title =
 // baselines, paragraph indent and math display spacing. Override only the
 // dimensions that differ from the class.
 my japanese family engine {
-    size = 10, stock = if engine == "xe": "letter" else: "a4", class_stock = class_paper stock, landscape = false, columns = 1,
+    size = 10, stock = if engine == "xe" or engine == "article": "letter" else: "a4", class_stock = class_paper stock, landscape = false, columns = 1,
     margin = -1.0, horizontal = margin, vertical = margin,
     left = horizontal, right = horizontal, top = vertical, bottom = vertical,
     parskip = 0.0, parindent = -1.0, stretch = 1.0, emergency_stretch = -1.0,
@@ -160,12 +160,12 @@ my japanese family engine {
     head_size = "small", left_head_size = head_size, right_head_size = head_size,
     running = if right_head == "": left_head else if left_head == "": "" else: left_head+"　　　"+right_head,
     folio = "center",
-    english = false, cover = not (family == "article"), twoside = family == "book",
+    english = engine == "article", cover = not (family == "article"), twoside = family == "book",
     opening = if family == "book": 1 else: 0,
     scale = design size, magnify = engine == "js", fixed = engine == "lua",
-    modern = engine == "lua" or engine == "xe", xurl = false, width = -1.0, height = -1.0,
+    lmodern = false, modern = engine == "lua" or engine == "xe" or lmodern, xurl = false, width = -1.0, height = -1.0,
     headheight = -1.0, headsep = -1.0, footskip = -1.0, sheetscale = 1.0,
-    japanese_scale = if engine == "js": 0.92469 else if engine == "xe": 1.0 else: 0.924715,
+    japanese_scale = if engine == "js": 0.92469 else if engine == "xe" or engine == "article": 1.0 else: 0.924715,
     ipaex = false, bx_xe = false, sans_tags = false, sheet_width = -1.0, sheet_height = -1.0,
     custom = false, title_scale = 1.44,
     rule_before = 0.0, rule_after = 0.0, rule_only = 0.0, sub_before = 0.0, sub_after = 0.0,
@@ -181,7 +181,7 @@ my japanese family engine {
     my pt = point*magnification
     my em = 10.0*scale*point
     my zw = japanese_scale*em
-    my xe = engine == "xe"
+    my xe = engine == "xe" or engine == "article"
     my xe_leading = if size == 11: 13.6 else if size == 12: 14.5 else: 12.0
     my baseline = if xe: xe_leading*pt else if size == 8 or size == 9: 1.5*em else: 1.6*em
     my leading = baseline*stretch
@@ -242,7 +242,8 @@ my japanese family engine {
     my links = if foot_links == "": "" else: " links="+foot_links
     my palette key value = if value == "": "" else: " "+key+"="+value
     my colors = palette("ink",text_ink)+palette("muted",muted)+palette("blueink",blueink)+palette("mint",mint)+palette("teal",teal)
-    my options = (if xe: " xe="+size.show else: "")+(if ipaex: " ipaex=true" else: "")+(if bx_xe: " bx_xe=true" else: "")+(if sans_tags: " tag=sans" else: "")
+    my latin = if engine == "article": (if modern: " article_font=lmodern" else: " article_font=cm") else: ""
+    my options = latin+(if xe: " xe="+size.show+" article_stretch="+(nearest(1000.0*stretch)).show else: "")+(if ipaex: " ipaex=true" else: "")+(if bx_xe: " bx_xe=true" else: "")+(if sans_tags: " tag=sans" else: "")
     my sheet = "js-v1 class="+family+" unit=10 em="+em.show+" zw="+zw.show+" cv="+baseline.show+" leading="+leading.show+" top_skip="+skip.show
     my area = " left="+inner.show+" even="+even.show+" top="+down.show+" width="+line.show+" height="+block.show+" indent="+indent.show+" parskip="+(parskip*pt).show
     my title_style = " title="+title.show+" rule_before="+(rule_before*pt).show+" rule_only="+(rule_only*pt).show+" rule_after="+(rule_after*pt).show+" sub_before="+(sub_before*pt).show+" sub_after="+(sub_after*pt).show
@@ -308,7 +309,7 @@ my japanese family engine {
             else if optical < 1150: 1.022217
             else: 1.00001
         my thm_gap = nearest((1000.0 * nearest(5000.0*pt))/one)
-        my proof_gap = if engine == "xe": thm_gap else: nearest((1000.0 * nearest(500.0*zw))/one)
+        my proof_gap = if xe: thm_gap else: nearest((1000.0 * nearest(500.0*zw))/one)
         my content = body.items.map: \p ->
             if captions == "colon" and p.target.family == "layout" and p.target.name == "caption":
                 structural (if editor_latex: "colon-caption" else: "plain-caption") p
@@ -320,19 +321,22 @@ my japanese family engine {
                 my kind = if family == "article": "section" else: "listed-section"
                 span {font:p.font,kind:kind,content:"",target:cite_at "chapter" "" 1}
             else if p.kind == "runin-mark":
-                if engine == "xe": span {font:p.font,kind:"statement-end",content:"",target:cite "plain" ""}
+                if xe: span {font:p.font,kind:"statement-end",content:"",target:cite "plain" ""}
                 else: span {font:p.font,kind:"text",content:"■",target:cite "" ""}
             else if p.kind == "runin-gap":
-                if engine == "xe": span {font:p.font,kind:"glue",content:"1000 0 0 1 0 0 1",target:cite "runin-gap" ""}
+                if xe: span {font:p.font,kind:"glue",content:"1000 0 0 1 0 0 1",target:cite "runin-gap" ""}
                 else: span {font:p.font,kind:"text",content:"　",target:cite "runin-gap" ""}
             else if p.target.family == "depth" and not editor_latex:
                 my title = if not (p.target.name == ""): p.target.name else if english: "Contents" else: "目次"
-                my kind = if engine == "xe": "plain" else if family == "article": "article" else: "book"
-                my depth = if p.target.level > 0: p.target.level else if engine == "xe": 3 else if family == "article": 2 else: 1
+                my kind = if xe: "plain" else if family == "article": "article" else: "book"
+                my depth = if p.target.level > 0: p.target.level else if xe: 3 else if family == "article": 2 else: 1
                 span {font:p.font,kind:p.kind,content:p.content,target:cite_at "depth" (kind+" "+title) depth}
             else: front_matter line pt thm_gap proof_gap italic_em p
         rows {items:start+content,}
 
+// Standard article.cls shares page dimensions with the XeLaTeX template.
+// Its Latin faces and mathematical extension font use TeX metrics.
+pub article = japanese "article" "article"
 pub xearticle = japanese "article" "xe"
 pub jsarticle = japanese "article" "js"
 pub jsbook = japanese "book" "js"

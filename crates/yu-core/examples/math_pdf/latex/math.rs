@@ -101,6 +101,12 @@ fn validate(n: Element<'_>) -> Result<(), String> {
     for attr in n.attributes() {
         match (tag, attr.name(), attr.value()) {
             ("mtable", "data-array", _) if n.attributes().len() == 1 => (),
+            ("mtr", "data-rowgap", value)
+                if n.attributes().len() == 1
+                    && super::super::scene::array::row_gap(value).is_some() =>
+            {
+                ()
+            }
             ("mtable", "data-ams-split", "true")
                 if n.attributes().len() == 2
                     && n.attribute("columnalign") == Some("right left") =>

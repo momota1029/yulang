@@ -2,6 +2,12 @@
 //! column codes, vertical rules and checked fixed-point lengths are accepted.
 use yu_syntax::yumark_array::{Gap, columns};
 
+pub(crate) fn row_gap(data: &str) -> Option<Gap> {
+    let (number, unit) = data.split_once(' ')?;
+    let gap = Gap::checked(number.parse().ok()?, unit.parse().ok()?)?;
+    (gap.value != 0 && format!("{} {}", gap.value, gap.unit) == data).then_some(gap)
+}
+
 #[derive(Debug)]
 pub(crate) struct Array<'a> {
     pub spec: &'a str,

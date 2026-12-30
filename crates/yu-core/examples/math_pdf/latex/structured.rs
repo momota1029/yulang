@@ -404,6 +404,7 @@ impl Structure {
             .iter()
             .flat_map(|s| s.title.chars())
             .chain(self.proof.iter().flat_map(|(name, _)| name.chars()))
+            .chain(self.styles.punctuation())
     }
 
     // Name the default once. An optional proof heading remains local,

@@ -432,11 +432,21 @@ pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) ->
         return Err("split requires a displayed equation".into());
     }
     let mut rows = Vec::new();
+    let mut gaps = Vec::new();
     let mut width = None;
     for row in children(n) {
         if !row.has_tag_name("mtr") {
             return Err("expected matrix row in <mtable>".into());
         }
+        let gap = row
+            .attribute("data-rowgap")
+            .map(|value| {
+                super::super::super::scene::array::row_gap(value)
+                    .filter(|_| n.has_attribute("columnalign") && !n.has_attribute("scriptlevel"))
+                    .ok_or("invalid row gap")
+            })
+            .transpose()?;
+        gaps.push(gap);
         let cells = children(row);
         let mut columns = 0;
         let mut values = Vec::new();
@@ -489,6 +499,9 @@ pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) ->
         });
     }
     let width = width.ok_or("empty MathML matrix")?;
+    if gaps.last().is_some_and(Option::is_some) {
+        return Err("missing row after row gap".into());
+    }
     if let Some(spec) = n.attribute("data-array") {
         let geometry = super::super::super::scene::array::Array::read(spec)
             .filter(|g| g.columns == width && g.edges.len() == rows.len() + 1 && env == "matrix")
@@ -529,12 +542,25 @@ pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) ->
     // Inside a display, keep the rows of each nested matrix or
     // cases environment on separate source lines. The document writer
     // applies the outer margin later. Keep prose and subscripts compact.
-    let body =
-        if rows.len() > 1 && n.document().root_element().attribute("display") == Some("block") {
-            format!("\n{}\n", rows.join(" \\\\\n"))
-        } else {
-            rows.join(" \\\\ ")
-        };
+    let block = rows.len() > 1 && n.document().root_element().attribute("display") == Some("block");
+    let mut body = String::new();
+    for (i, row) in rows.iter().enumerate() {
+        if i != 0 {
+            body.push_str(r" \\");
+            if let Some(gap) = gaps[i - 1] {
+                body.push_str(&format!("[{}]", gap.length(true)));
+            }
+        }
+        if block {
+            body.push('\n');
+        } else if i != 0 {
+            body.push(' ');
+        }
+        body.push_str(row);
+    }
+    if block {
+        body.push('\n');
+    }
     if n.attribute("columnalign") == Some("right left") {
         if env != "matrix" || width != 2 {
             return Err("aligned requires two cells per row".into());

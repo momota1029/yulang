@@ -1003,6 +1003,10 @@ fn validate(fragment: &str) -> Result<(), String> {
             .strip_prefix("mtable data-array='")
             .and_then(|s| s.strip_suffix('\''))
             .and_then(super::scene::array::Array::read);
+        let row_gap = tag
+            .strip_prefix("mtr data-rowgap='")
+            .and_then(|s| s.strip_suffix('\''))
+            .and_then(super::scene::array::row_gap);
         let span = tag
             .strip_prefix("mtd columnspan='")
             .and_then(|s| s.strip_suffix('\''))
@@ -1073,6 +1077,7 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mtr"
                 | "mtd"
         ) || array.is_some()
+            || row_gap.is_some()
             || span.is_some() && tables.last().is_some_and(|t| t.2.is_some())
             || tag
                 .strip_prefix("mpadded data-yu='")
