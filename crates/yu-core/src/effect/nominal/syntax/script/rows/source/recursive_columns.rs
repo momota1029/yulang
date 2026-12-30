@@ -36,7 +36,11 @@ impl Driver<'_> {
             else {
                 return None;
             };
-            if kind.numeric() || matches!(&**item, Ty::Top | Ty::Union(_)) {
+            // A union in a scheme can join the caller's element variable
+            // with the constructor supplied by a recursive extension.
+            // Reopen both at this call. The applied plan still requires
+            // one layout for the complete join (§4.7b, RecursiveColumns).
+            if kind.numeric() || matches!(&**item, Ty::Top) {
                 return None;
             }
             if let Some(row) = item.closed_row(self) {

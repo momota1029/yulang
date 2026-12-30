@@ -7,6 +7,8 @@ use num_traits::Zero;
 use serde::{Deserialize, Serialize};
 use std::{fmt, sync::Arc};
 
+mod fractions;
+
 pub use crate::interval::Rational;
 
 // Fresh.Number.showFloat. An odd numerator over 2^k needs exactly k
@@ -148,8 +150,8 @@ impl Arithmetic {
 
     fn exact(self, x: BigRational, y: BigRational) -> Exit<Value> {
         let q = match self {
-            Self::Add => x + y,
-            Self::Sub => x - y,
+            Self::Add => fractions::sum(x, y),
+            Self::Sub => fractions::sum(x, -y),
             Self::Mul => x * y,
             Self::Div if y.is_zero() => return Exit::Abort("division by zero".into()),
             Self::Div => x / y,

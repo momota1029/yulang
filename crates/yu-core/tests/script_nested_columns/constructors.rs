@@ -304,3 +304,48 @@ for i in 0..<3:
 $w[0].n";
     assert_eq!(run(src), ["()", "6"]);
 }
+
+#[test]
+fn a_mutual_sequence_result_reopens_the_supplied_element_and_its_extension() {
+    let append = r#"struct Q {n:int}
+my p i v=q i v
+my q i v=if i==0: v else: p (i-1) (v+[Q {n:i}])
+p 2 [Q {n:7}]
+(p 2 [Q {n:7}])[1].n
+(p 2 [])[1].n"#;
+    assert_eq!(
+        run(append),
+        ["[Q { n: 7 }, Q { n: 2 }, Q { n: 1 }]", "2", "1"]
+    );
+    let replace = r#"my q i v=if i==0: v else: p (i-1) [(i,i+7)]
+my p i v=q i v
+p 0 [(7,8)]
+p 2 [(7,8)]
+p 2 []"#;
+    assert_eq!(run(replace), ["[(7, 8)]", "[(1, 8)]", "[(1, 8)]"]);
+}
+
+#[test]
+fn a_mutual_sequence_result_still_respects_the_declared_center() {
+    let lib = Prelude::standard().unwrap();
+    for body in [
+        "my xs:list P=[P {n:7}]\np 2 xs",
+        "my xs:list any=[Q {n:7}]\n(p 2 xs)[0].n",
+    ] {
+        let src = format!(
+            "struct Q {{n:int}}\nstruct P {{n:int}}\nmy p i v=q i v\n\
+             my q i v=if i==0: v else: p (i-1) (v+[Q {{n:i}}])\n{body}"
+        );
+        let Err(err) = lib.compile_script(src.clone().into()) else {
+            panic!("{src}");
+        };
+        assert!(
+            matches!(
+                err.cause,
+                Cause::InconsistentTypes
+                    | Cause::Branch(yu_core::recursive::branch::Error::Inconsistent)
+            ),
+            "{src}: {err:?}"
+        );
+    }
+}

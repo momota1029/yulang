@@ -136,6 +136,8 @@ impl super::Program {
 #[derive(Default, Debug)]
 pub struct Report {
     #[cfg(test)]
+    wide_folds: usize,
+    #[cfg(test)]
     rebuilt: usize,
     pub calls: usize,
     /// Calls entered with the copyable register representation.
@@ -176,6 +178,8 @@ pub struct Report {
     pub checked_steps: usize,
     /// Complete iterations committed by an integer range with local state.
     pub local_steps: usize,
+    #[cfg(test)]
+    table_steps: usize,
     /// Local steps executed by the optional native back end.
     pub local_native_steps: usize,
     /// Transfers to Step with the first uncommitted item still pending.

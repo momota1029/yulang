@@ -391,6 +391,35 @@ fn bounds_errors_abort_at_the_dimension_being_indexed() {
 }
 
 #[test]
+fn empty_arguments_acquire_the_layout_of_a_recursive_extension() {
+    let src = r#"my records i a =
+    if i==4: a
+    else: records (i+1) (a+[{x:i,y:i+2}])
+my chunks i a =
+    if i==4: a
+    else: chunks (i+1) (a+[[i]])
+my options i a =
+    if i==4: a
+    else: options (i+1) (a+[just i])
+my seed=[]
+(records 1 seed)[1].y
+case chunks 1 seed: [x,..] -> x, _ -> [9]
+options 1 seed
+records 4 seed
+seed"#;
+    assert_eq!(
+        run(src),
+        [
+            "4",
+            "[1]",
+            "[opt::just 1, opt::just 2, opt::just 3]",
+            "[]",
+            "[]"
+        ]
+    );
+}
+
+#[test]
 fn a_recursive_reply_outgrows_its_empty_column_seed() {
     let src = r#"my build i a f=if i==0: a else: f (build (i-1) a f) i
 my rows=build 3 [] (\a v -> a+[(v,v*10)])

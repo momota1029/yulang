@@ -36,6 +36,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             V::Closure(id, c) if c.guard.is_none() => (*id, c.captures.as_slice()),
             _ => return Ok(()),
         };
+        if !MAP
+            && !TRACE
+            && !self.debugging
+            && up.is_empty()
+            && let Some(value) = self.integer_range(id, sequence, &self.regs[dst])
+        {
+            #[cfg(test)]
+            {
+                self.report.wide_folds += 1;
+            }
+            self.regs[dst] = value;
+            self.pc = exit;
+            return Ok(());
+        }
         if !MAP && let V::Tuple(fields, false) = &self.regs[dst] {
             let fields = fields.clone();
             if let Some(result) = self.carry_fields(id, up, sequence, &fields) {

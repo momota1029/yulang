@@ -12,6 +12,7 @@ use memory::Memory;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 mod native;
 mod portable;
+mod rows;
 
 const MAX_ARRAYS: usize = 4;
 const ITEM: Slot = 0;
@@ -37,6 +38,7 @@ impl Place {
 enum Repr {
     Word(Kind),
     Vector(Kind),
+    Table(usize),
 }
 
 #[derive(Clone, Copy)]
@@ -92,6 +94,7 @@ enum Op {
 struct Exit {
     writes: SmallVec<[(Slot, Slot); MAX_FIELDS]>,
     indexed: Option<Indexed>,
+    rows: Box<[(Slot, rows::Fields)]>,
     calls: usize,
 }
 
@@ -120,6 +123,7 @@ impl Plan {
 
 struct Plan {
     inner: Option<Slot>,
+    table: Option<rows::Table>,
     inputs: Vec<Input>,
     vectors: SmallVec<[Vector; MAX_ARRAYS]>,
     literals: Vec<(Slot, i64)>,
@@ -226,7 +230,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if let Some(x) = place.immutable() {
             return memory::kind(&self.read(x).ok()?).map(Repr::Vector);
         }
-        memory::kind(self.regs.get(self.location(place)?)?).map(Repr::Vector)
+        let v = self.regs.get(self.location(place)?)?;
+        if let Some(kind) = memory::kind(v) {
+            return Some(Repr::Vector(kind));
+        }
+        if TRACE || self.debugging || !matches!(place, Place::Cell(_)) {
+            return None;
+        }
+        rows::layout(self.p, v).map(Repr::Table)
     }
 
     pub(in super::super) fn local_range(
@@ -307,34 +318,50 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
         }
 
-        // Resolve locations on each invocation. A plan never owns an
-        // address, an array length or a copy of a register value.
-        let mut indices = SmallVec::<[usize; MAX_ARRAYS]>::new();
-        // A global or capture has no mutable register address. Hold the
-        // immutable value only for this invocation. A cell sharing its
-        // storage detaches on write, preserving all earlier readers.
-        let mut saved = SmallVec::<[V; MAX_ARRAYS]>::new();
-        for v in &plan.vectors {
-            if let Some(src) = v.place.immutable() {
-                saved.push(self.read(src).ok()?);
-                continue;
-            }
-            let i = self.location(v.place)?;
-            if cells.iter().any(|&(p, ..)| p == i) {
+        // A table occupies its own column window. It cannot share a
+        // cell with the scalar inputs and is validated on every entry.
+        let done = if let Some(table) = plan.table {
+            let index = self.location(table.place)?;
+            if cells.iter().any(|&(i, ..)| i == index) || !plan.vectors.is_empty() {
                 return None;
             }
-            indices.push(i);
-        }
-        let mut memory = memory::bind(&mut self.regs, &indices, &mut saved, &plan.vectors)?;
-        // All cells are now disjoint. Only a complete iteration can
-        // publish a write, even if a later iteration has to resume.
-        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-        let done = runner
-            .site
-            .run::<TRACE>(plan, window, &mut memory, self.report);
-        #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
-        let done = portable::run::<TRACE>(plan, window, &mut memory, 0..window.len);
-        drop(memory);
+            let done = table.run(self.p, self.regs.get_mut(index)?, plan, window)?;
+            #[cfg(test)]
+            {
+                self.report.table_steps += done;
+            }
+            done
+        } else {
+            // Resolve locations on each invocation. A plan never owns an
+            // address, an array length or a copy of a register value.
+            let mut indices = SmallVec::<[usize; MAX_ARRAYS]>::new();
+            // A global or capture has no mutable register address. Hold the
+            // immutable value only for this invocation. A cell sharing its
+            // storage detaches on write, preserving all earlier readers.
+            let mut saved = SmallVec::<[V; MAX_ARRAYS]>::new();
+            for v in &plan.vectors {
+                if let Some(src) = v.place.immutable() {
+                    saved.push(self.read(src).ok()?);
+                    continue;
+                }
+                let i = self.location(v.place)?;
+                if cells.iter().any(|&(p, ..)| p == i) {
+                    return None;
+                }
+                indices.push(i);
+            }
+            let mut memory = memory::bind(&mut self.regs, &indices, &mut saved, &plan.vectors)?;
+            // All cells are now disjoint. Only a complete iteration can
+            // publish a write, even if a later iteration has to resume.
+            #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+            let done = runner
+                .site
+                .run::<TRACE>(plan, window, &mut memory, self.report);
+            #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
+            let done = portable::run::<TRACE>(plan, window, &mut memory, 0..window.len);
+            drop(memory);
+            done
+        };
         if done != 0 {
             for (index, slot, kind) in cells {
                 self.regs[index] = kind.unpack(window.slots[slot as usize]).expand();
