@@ -212,6 +212,12 @@ impl<'link> Driver<'link> {
         let Some(at) = self.link.zip(position).map(|(link, i)| link.at(i)) else {
             return Ok(());
         };
+        self.check_type_paths(Some(at), ty)
+    }
+
+    // A struct in a flat file has no statement position and no lexical
+    // modules. Its qualified types must still resolve their namespace.
+    pub(super) fn check_type_paths(&self, at: Option<modules::At<'_>>, ty: &Node) -> Check<()> {
         let mut walk = ty.preorder();
         while let Some(event) = walk.next() {
             let rowan::WalkEvent::Enter(ty) = event else {
@@ -235,7 +241,8 @@ impl<'link> Driver<'link> {
                 continue;
             }
             let name = identifier(&ty)?;
-            if name == "std" && !at.has_module(&name) {
+            let local = at.is_some_and(|at| at.has_module(&name));
+            if name == "std" && !local {
                 let path: Vec<_> = children
                     .take_while(|node| node.kind() == K::TypePathTail)
                     .collect();
@@ -258,7 +265,7 @@ impl<'link> Driver<'link> {
                 }
             }
             if !matches!(name.as_str(), "std" | "builtin")
-                && !at.has_module(&name)
+                && !local
                 && !self.implicit_namespace(&name, &ty)
             {
                 return Err(error(&ty, Cause::Unknown(name)));

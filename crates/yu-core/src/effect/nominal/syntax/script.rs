@@ -1379,11 +1379,11 @@ impl Prelude {
         // All nominal identities and parameter kinds are now available,
         // even without the linked module annotation table. Check the
         // user's field declarations, not synthesized or bundled shapes.
-        for (node, name, _, _) in structures {
+        for (node, name, position, _) in structures {
             if node.ancestors().last().as_ref() == Some(&root)
                 || link.as_ref().is_some_and(|l| l.source_of(&node).is_some())
             {
-                d.check_structure_field_names(&node, &name)?;
+                d.check_structure_field_names(&node, &name, position)?;
             }
         }
         // A cast can refer to a later type or applied alias. Resolve both
