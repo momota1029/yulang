@@ -207,3 +207,48 @@ my b:list C=if false: v else: [C::red 7]
         "{bad}: {error:?}"
     );
 }
+
+#[test]
+fn applied_struct_items_keep_their_constructor_and_payload_in_lists() {
+    let types = "struct R 'a {n:'a}\nstruct S 'a {n:'a}\nenum A 'a = yes 'a | no";
+    for (body, want) in [
+        ("my f(xs:list (R int))=xs[0].n\nf [R {n:7}]", "7"),
+        (
+            "my f():list (R (int,int))=[R {n:(7,1)}]\ncase f(): [r] -> r.n.0, _ -> 0",
+            "7",
+        ),
+        (
+            "my xs:list (A (R int))=[A::yes (R {n:7})]\ncase xs[0]: A::yes p -> p.n, _ -> 0",
+            "7",
+        ),
+        (
+            "my xs:list (opt (R (list int)))=[just (R {n:[7]})]\ncase xs[0]: just p -> p.n[0], _ -> 0",
+            "7",
+        ),
+    ] {
+        assert_eq!(run(&format!("{types}\n{body}")), [want], "{body}");
+    }
+}
+
+#[test]
+fn stored_payload_demands_reach_writes_and_unused_functions() {
+    let types = "struct R 'a {n:'a}\nstruct S 'a {n:'a}\nenum A 'a = yes 'a | no";
+    let prelude = Prelude::standard().unwrap();
+    for body in [
+        "my f(xs:list (R int))=7\nmy bad()=f [R {n:true}]\n3",
+        "my f():list (opt (R (int,int)))=[just (R {n:(true,2)})]\n3",
+        "my $xs:list (R (list int))=[]\n&xs = $xs + [R {n:[true]}]",
+        "my $xs:list (A (R int))=[A::yes (R {n:2})]\n&xs[0] = A::yes (S {n:2})",
+        "my $xs:array (A (R int))=[A::yes (R {n:2})]\n&xs[0] = A::yes (R {n:true})",
+    ] {
+        let source = format!("{types}\n{body}\n");
+        let err = prelude
+            .compile_script(source.into())
+            .err()
+            .unwrap_or_else(|| panic!("{body}"));
+        assert!(
+            matches!(err.cause, Cause::InconsistentTypes),
+            "{body}: {err:?}"
+        );
+    }
+}

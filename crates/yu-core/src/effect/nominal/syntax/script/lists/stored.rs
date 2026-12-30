@@ -1,6 +1,6 @@
-//! A user enum has a constructor table. Its values cannot occupy a
-//! scalar slot of a homogeneous column. Under prelude options retain
-//! the stored values, or a length prefix with no payload at all.
+//! User enums and applied structures can require more than a
+//! homogeneous scalar column. Retain their stored values. Under
+//! prelude options a length prefix alone can witness absence.
 //! See OptionalRows.same_owner and OptionalRows.extend.
 use super::*;
 
@@ -8,7 +8,7 @@ use super::*;
 mod replay;
 
 impl Driver<'_> {
-    pub(in super::super) fn enum_item_depth(&self, ty: &Node) -> Option<usize> {
+    pub(in super::super) fn stored_item_depth(&self, ty: &Node) -> Option<usize> {
         let mut item = ty.clone();
         let mut depth = 0;
         for _ in 0..rows::TREE_LIMIT {
@@ -23,6 +23,9 @@ impl Driver<'_> {
                 depth += 1;
                 item = next;
                 continue;
+            }
+            if self.applied_record_term(&item).is_some() {
+                return Some(depth);
             }
             let (owner, path) = self.annotated_enum(&item)?;
             let args = item.children().skip(path);
@@ -40,7 +43,7 @@ impl Driver<'_> {
         None
     }
 
-    pub(in super::super) fn contains_enum_argument(&self, ty: &Node) -> bool {
+    pub(in super::super) fn contains_stored_argument(&self, ty: &Node) -> bool {
         // A single name can hide the whole option chain, or a
         // product whose fields have independent declared owners.
         // Visit the defining nodes so imports retain their scope.
@@ -48,7 +51,7 @@ impl Driver<'_> {
         let mut pending = vec![ty.clone()];
         while let Some(root) = pending.pop() {
             for n in root.descendants().filter(|n| n.kind() == K::TypeExpression) {
-                if self.enum_item_depth(&n).is_some() {
+                if self.stored_item_depth(&n).is_some() {
                     return true;
                 }
                 if super::super::super::aliases::atomic(&n)
@@ -73,7 +76,7 @@ impl Driver<'_> {
         let Ok(item) = one(&arg, K::TypeExpression) else {
             return false;
         };
-        self.enum_item_depth(&item).is_some()
+        self.contains_stored_argument(&item)
     }
 
     pub(in super::super) fn demand_stored_rows(

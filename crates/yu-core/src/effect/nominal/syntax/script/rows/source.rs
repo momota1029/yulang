@@ -67,7 +67,7 @@ impl Driver<'_> {
     }
 
     pub(in super::super) fn stored_item_position(&self, ty: &Node) -> Option<AnyPosition> {
-        if !self.contains_enum_argument(ty) {
+        if !self.contains_stored_argument(ty) {
             return None;
         }
         let mut g = Graph::with_outputs(&self.attached, &self.effects.catalog);
@@ -1413,11 +1413,9 @@ fn annotate_scoped(
             layout: Some(layout.clone()),
         };
         g.annotate_variant(id, head, args);
-    } else if let Some((term, layout)) = d.applied_record_term(ty)
-        && (layout.has_invariant_arguments() || !d.casts.is_empty())
-    {
-        // Nested and recursive fields do not fit the scalar-only closed_structure
-        // path. Their storage constrains the caller even without casts.
+    } else if let Some((term, _)) = d.applied_record_term(ty) {
+        // AppliedItems.input_iff. A concrete argument demands the payload
+        // at its own path, even if the callee never reads that field.
         g.annotate_structure(d, id, &term)?;
     } else if scope.top_annotation(ty) {
         g.annotate_top(id);

@@ -1091,10 +1091,15 @@ impl Graph {
             if self.enum_sites.get(&i) == Some(&false)
                 && let (Some((lower, args)), Some((upper, expected))) =
                     (self.variants.get(&origin), self.variants.get(&i))
-                && (matches!(lower.owner, Nominal::Projected(_) | Nominal::Reference)
-                    || self.option_head(lower)
-                    || (self.declared_variants.contains(&origin)
-                        && self.declared_variants.contains(&i)))
+                // Infer payloads on the same owner even if only one end
+                // of this edge came from a declaration.
+                && matches!(
+                    lower.owner,
+                    Nominal::Projected(_)
+                        | Nominal::Reference
+                        | Nominal::Enum(_)
+                        | Nominal::MultiEnum(_)
+                )
                 && lower.owner == upper.owner
             {
                 connect(*args, *expected);

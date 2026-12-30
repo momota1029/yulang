@@ -602,10 +602,7 @@ impl Head {
     // the enclosing reader is generalized and opened again.
     fn list_input_payload(&self) -> bool {
         matches!(self.owner, Nominal::Enum(_) | Nominal::MultiEnum(_))
-            || self
-                .layout
-                .as_ref()
-                .is_some_and(|layout| layout.has_invariant_arguments())
+            || self.layout.as_ref().is_some_and(|layout| layout.arity != 0)
     }
 }
 
