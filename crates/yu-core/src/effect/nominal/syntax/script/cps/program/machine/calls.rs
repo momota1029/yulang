@@ -384,13 +384,25 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             && matches!(fun.entry, Entry::Code)
             && matches!(self.p.code[fun.pc], Instr::Case(..))
             && self.calls.last().is_none_or(|r| r.root != SCALAR)
-            && let Some(value) = self.rebuild(id, mode, &self.regs[start + 1..])
+            && let Some(change) = self.rebuild(id, mode, &self.regs[start + 1..])
         {
             #[cfg(test)]
             {
                 self.report.rebuilt += 1;
             }
-            let answer = self.unwind(value, self.boundaries - boundary)?;
+            let root = std::mem::replace(&mut self.regs[start + change.input], V::Unit);
+            // When the continuation consists solely of returning this
+            // result, release the obsolete argument before checking
+            // ownership. No pending argument crossing may be skipped.
+            if mode.tail
+                && self.boundaries == boundary
+                && !self.calls.is_empty()
+                && matches!(self.p.code.get(self.pc),Some(Instr::Return(Src::Local(i)|Src::Take(i))) if *i==dest)
+            {
+                self.regs.truncate(self.base);
+                return self.returned(change.apply(self.p, root));
+            }
+            let answer = self.unwind(change.apply(self.p, root), self.boundaries - boundary)?;
             self.write(dest, answer);
             return Ok(());
         }

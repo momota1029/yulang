@@ -5,10 +5,38 @@
 use super::*;
 use value::Components;
 
-struct Parent<'a> {
-    fields: &'a [V],
-    tag: &'a Arc<Tag>,
+struct Parent {
+    tag: u32,
     child: usize,
+}
+
+pub(super) struct Change {
+    pub(super) input: usize,
+    parents: SmallVec<[Parent; 16]>,
+    replacement: V,
+}
+impl Change {
+    // The checked path contains no caller references. The root is the
+    // exact argument that was inspected. Copying a shared prefix makes
+    // its original children shared too, all the way to the edited slot.
+    pub(super) fn apply(self, p: &Program, mut root: V) -> V {
+        let mut place = &mut root;
+        for parent in self.parents {
+            let V::Variant(entry, false) = place else {
+                unreachable!()
+            };
+            let (tag, child) = Rc::make_mut(entry);
+            if !Arc::ptr_eq(tag, &p.tags[parent.tag as usize]) {
+                *tag = p.tags[parent.tag as usize].clone();
+            }
+            let Some(V::Tuple(fields, false)) = child else {
+                unreachable!()
+            };
+            place = &mut Rc::make_mut(fields)[parent.child];
+        }
+        *place = self.replacement;
+        root
+    }
 }
 
 fn local(src: Src) -> Option<u32> {
@@ -18,7 +46,7 @@ fn local(src: Src) -> Option<u32> {
     }
 }
 
-fn constructor(p: &Program, pc: usize, root: u32) -> Option<(&Arc<Tag>, &[Src])> {
+fn constructor(p: &Program, pc: usize, root: u32) -> Option<(u32, &[Src])> {
     let [
         Instr::Call {
             dest,
@@ -47,7 +75,7 @@ fn constructor(p: &Program, pc: usize, root: u32) -> Option<(&Arc<Tag>, &[Src])>
     if args.count as usize != ctor.arity || ctor.enter(p, id, Some(root), mode).0 != 0 {
         return None;
     }
-    Some((&p.tags[tag as usize], args.slice(p)))
+    Some((tag, args.slice(p)))
 }
 
 // A base arm has no bindings. Its constructor can contain either
@@ -75,7 +103,10 @@ fn base(p: &Program, mut pc: usize, root: u32, params: [&V; 2]) -> Option<V> {
         .copied()
         .map(read)
         .collect::<Option<Components>>()?;
-    Some(V::tagged(tag.clone(), Some(V::components(values))))
+    Some(V::tagged(
+        p.tags[tag as usize].clone(),
+        Some(V::components(values)),
+    ))
 }
 
 fn choose(p: &Program, mut pc: usize, input: u32, key: &V, fields: &[V]) -> Option<usize> {
@@ -116,7 +147,7 @@ fn choose(p: &Program, mut pc: usize, input: u32, key: &V, fields: &[V]) -> Opti
 }
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
-    pub(super) fn rebuild(&self, id: u32, mode: CallMode, args: &[V]) -> Option<V> {
+    pub(super) fn rebuild(&self, id: u32, mode: CallMode, args: &[V]) -> Option<Change> {
         let p = self.p;
         let f = &p.functions[id as usize];
         let Instr::Case(Src::Local(tree @ 1..=2), _, _) = p.code[f.pc] else {
@@ -137,8 +168,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let mut budget = self.depth.checked_sub(self.used)?;
         let mut caller = self.calls.last().map(|r| r.root);
         let mut mode = mode;
-        let mut path = SmallVec::<[Parent<'_>; 16]>::new();
-        let mut result = loop {
+        let mut path = SmallVec::<[Parent; 16]>::new();
+        let result = loop {
             let V::Variant(label, false) = t else {
                 return None;
             };
@@ -214,23 +245,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     return None;
                 }
             }
-            path.push(Parent {
-                fields,
-                tag,
-                child: next,
-            });
+            path.push(Parent { tag, child: next });
             t = fields.get(next)?;
             caller = Some(root);
             mode = CallMode { tail: false, edge };
         };
-        while let Some(Parent { fields, tag, child }) = path.pop() {
-            let mut parts = Components::with_capacity(fields.len());
-            parts.extend(fields[..child].iter().cloned());
-            parts.push(result);
-            parts.extend(fields[child + 1..].iter().cloned());
-            result = V::tagged(tag.clone(), Some(V::components(parts)));
-        }
-        Some(result)
+        Some(Change {
+            input: tree as usize,
+            parents: path,
+            replacement: result,
+        })
     }
 }
 
@@ -291,6 +315,25 @@ say: (walk(a,7),walk(b,7),walk(c,7),walk(add(a,55),7))"#
         check(
             &format!("{src}my a = add(tree::leaf,55)\nsay: walk(add(a,2),7)"),
             1,
+        );
+    }
+
+    #[test]
+    fn a_tail_call_must_not_change_shared_ancestors_or_an_earlier_result() {
+        check(
+            &format!(
+                r#"{TREE}
+my twice t k = (add(t,k),add(t,0-k),t)
+my step t k = add(t,k)
+my a = add(tree::leaf,4)
+my b = step a 9
+my c = step b 1
+my d = step c 7
+my (l,r,t) = twice d 8
+say: (walk(l,2),walk(r,3),walk(t,4),walk(d,4))
+say: (walk(a,0),walk(b,0),walk(c,0),walk(d,0))"#
+            ),
+            6,
         );
     }
 }
