@@ -1,0 +1,47 @@
+[
+  [
+    "our f(x:str)=x\nsay: f \"a\"",
+    "a\n",
+    true
+  ],
+  [
+    "our f(0:never)=7\nsay 42",
+    "42\n",
+    false
+  ],
+  [
+    "our f((0:int,x:never))=7\nsay 42",
+    "42\n",
+    true
+  ],
+  [
+    "our f = \\(true | false:bool) -> 7\nsay 42",
+    "42\n",
+    false
+  ],
+  [
+    "enum choice=true|false\nuse choice::*\npub f(true:bool)=7\nsay 42",
+    "42\n",
+    true
+  ],
+  [
+    "enum dye=red|blue\npub f(red:int)=red\nsay: f(3)",
+    "3\n",
+    true
+  ],
+  [
+    "enum dye:\n    red int\n    blue\nuse dye::*\npub f(red:int)=red\nsay: f(3)",
+    "3\n",
+    true
+  ],
+  [
+    "say: case \"x\": \"x\" -> 3, _ -> 7",
+    "3\n",
+    true
+  ],
+  [
+    "say: case 1: 1.. -> 3, _ -> 7",
+    "3\n",
+    true
+  ]
+]

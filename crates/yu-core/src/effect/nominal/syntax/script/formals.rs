@@ -140,16 +140,21 @@ impl Driver<'_> {
                 if target == name && types.aliases.contains_at(&ty, name) {
                     return Ok(());
                 }
-                let refutable = match (target, head.kind()) {
-                    ("int", K::IntegerPattern) => true,
-                    // The int domain is unbounded. A validated range with
-                    // any finite endpoint necessarily misses an integer.
-                    ("int", K::RangePattern) => matches!(
+                if Base::from_name(target).is_none() {
+                    return Ok(());
+                }
+                // A literal does not cover any of these inhabited scalar
+                // domains, whether it compares only some values or has
+                // an incompatible kind. A finite-ended integer range also
+                // cannot cover an inhabited whole scalar domain.
+                let refutable = match head.kind() {
+                    K::IntegerPattern => true,
+                    K::RangePattern => matches!(
                         Atom::read(types, &head),
                         Ok(Atom::Int { lo: Some(_), .. } | Atom::Int { hi: Some(_), .. })
                     ),
-                    ("str", K::StringLiteral) => super::super::plain_string(&head).is_ok(),
-                    ("bool", K::IdentifierPattern) => plain_identifier(&head).is_some_and(|word| {
+                    K::StringLiteral => super::super::plain_string(&head).is_ok(),
+                    K::IdentifierPattern => plain_identifier(&head).is_some_and(|word| {
                         matches!(word, "true" | "false")
                             && !types.opens_constructor(word)
                             && !self.lib.exports.opens_constructor(word)

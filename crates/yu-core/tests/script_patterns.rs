@@ -1595,6 +1595,30 @@ fn resolved_scalar_aliases_and_finite_literal_formals_require_total_patterns() {
 }
 
 #[test]
+fn whole_written_scalar_domains_reject_literal_tests_of_other_kinds() {
+    let cases: Vec<(String, String)> = serde_json::from_str(include_str!(
+        "fixtures/scalar-formal-domain-mismatches.json"
+    ))
+    .unwrap();
+    let lib = Prelude::standard().unwrap();
+    for (source, leaf) in cases {
+        for error in [
+            lib.compile_script(source.clone().into()).err(),
+            lib.inspect_script(source.clone().into()).err(),
+        ] {
+            let error = error.expect(&source);
+            assert_eq!(error.cause, Cause::RefutableParameter, "{source}");
+            assert_eq!(&source[error.range], leaf, "{source}");
+        }
+    }
+    let controls: Vec<(String, String, bool)> =
+        serde_json::from_str(include_str!("fixtures/scalar-formal-domain-controls.json")).unwrap();
+    for (source, stdout, _) in controls {
+        assert_eq!(run(&source).1, stdout, "{source}");
+    }
+}
+
+#[test]
 fn aliases_of_total_scalar_formals_keep_both_bindings() {
     let source = include_str!("fixtures/total-scalar-as-formals.yu");
     assert_eq!(run(source).1, "42\nfalse\n");

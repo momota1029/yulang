@@ -3199,6 +3199,18 @@ for (const [source, leaf] of JSON.parse(read("../../../crates/yu-core/tests/fixt
     assert.equal(result.stdout, "", source);
     assert.deepEqual(result.roots, [], source);
 }
+for (const [source, leaf] of JSON.parse(read("../../../crates/yu-core/tests/fixtures/scalar-formal-domain-mismatches.json").toString("utf8"))) {
+    const result = run(source);
+    assert.equal(result.error.message, "RefutableParameter", source);
+    assert.equal(source.slice(result.error.start, result.error.end), leaf, source);
+    assert.equal(result.stdout, "", source);
+    assert.deepEqual(result.roots, [], source);
+}
+for (const [source, stdout] of JSON.parse(read("../../../crates/yu-core/tests/fixtures/scalar-formal-domain-controls.json").toString("utf8"))) {
+    const result = run(source);
+    assert.equal(result.error, null, source);
+    assert.equal(result.stdout, stdout, source);
+}
 const totalScalarAsFormals = run(read("../../../crates/yu-core/tests/fixtures/total-scalar-as-formals.yu").toString("utf8"));
 assert.equal(totalScalarAsFormals.error, null);
 assert.equal(totalScalarAsFormals.stdout, "42\nfalse\n");

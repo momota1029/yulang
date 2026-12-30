@@ -1864,6 +1864,51 @@ fn scalar_alias_and_finite_literal_formals_reject_in_both_entryways() {
 }
 
 #[test]
+fn whole_written_scalar_domains_reject_tests_before_execution() {
+    let cases: Vec<(String, String)> = serde_json::from_str(include_str!(
+        "fixtures/scalar-formal-domain-mismatches.json"
+    ))
+    .unwrap();
+    for (source, leaf) in cases {
+        let results = [
+            cli(&["run", "-e", &source]),
+            check_stdin("--types-full", &source),
+            #[cfg(feature = "cps-experiment")]
+            cli(&["run", "--experimental-cps", "-e", &source]),
+        ];
+        let start = source.find(&leaf).unwrap();
+        for out in results {
+            assert!(
+                !out.status.success() && out.stdout.is_empty(),
+                "{source}: {out:?}"
+            );
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains(&format!(
+                    ":{start}..{}: RefutableParameter",
+                    start + leaf.len()
+                )),
+                "{source}: {out:?}"
+            );
+        }
+    }
+    let controls: Vec<(String, String, bool)> =
+        serde_json::from_str(include_str!("fixtures/scalar-formal-domain-controls.json")).unwrap();
+    for (source, stdout, cps) in controls {
+        let out = cli(&["run", "-e", &source]);
+        assert!(out.status.success(), "{source}: {out:?}");
+        assert_eq!(out.stdout, stdout.as_bytes());
+        // The experimental CPS subset has no standalone integer formal
+        // pattern at never or exhaustive or-formal lowering yet. Keep those
+        // controls on the ordinary surface, rather than pretending CPS runs.
+        if cfg!(feature = "cps-experiment") && cps {
+            let out = cli(&["run", "--experimental-cps", "-e", &source]);
+            assert!(out.status.success(), "{source}: {out:?}");
+            assert_eq!(out.stdout, stdout.as_bytes());
+        }
+    }
+}
+
+#[test]
 fn aliases_of_total_scalar_formals_run_and_check() {
     let source = include_str!("fixtures/total-scalar-as-formals.yu");
     let out = cli(&["run", "-e", source]);
