@@ -438,6 +438,34 @@ pub(super) struct InlineSpace {
 }
 
 impl Paragraph {
+    pub(super) fn article_heading(&self) -> bool {
+        self.composition.enabled
+            && self.block.align == Alignment::Justify
+            && matches!(
+                self.composition.role,
+                Role::Section | Role::Subsection | Role::SmallSection
+            )
+    }
+
+    pub(super) fn heading_label_end(&self) -> Option<usize> {
+        let label = &self.composition.number;
+        if label.is_empty() || !self.article_heading() {
+            return None;
+        }
+        self.text.strip_prefix(label.as_str())?.strip_prefix('　')?;
+        Some(label.len() + '　'.len_utf8())
+    }
+
+    /// A list marker or the \@hangfrom box in article.cls is already
+    /// packed when microtype adjusts the rest of the line. Neither its
+    /// outer margin nor its character widths participate in that pass.
+    pub(super) fn in_fixed_label(&self, byte: usize) -> bool {
+        self.composition
+            .item_label
+            .is_some_and(|(end, _)| byte < end)
+            || self.heading_label_end().is_some_and(|end| byte < end)
+    }
+
     /// Recover sub-unit advances for inline TeX math before deciding
     /// paragraph breaks. Keep the original boxes for drawing and links.
     pub fn measure_inline_math(
@@ -533,12 +561,6 @@ impl Paragraph {
 }
 
 impl BlockStyle {
-    /// The item marker is a separate box. Its glyph widths are fixed
-    /// before the line containing the item body is justified.
-    pub(super) fn in_item_label(&self, byte: usize) -> bool {
-        self.item_label.is_some_and(|(end, _)| byte < end)
-    }
-
     pub(super) fn large_section(&self) -> bool {
         self.role == Role::Section
     }
@@ -1846,8 +1868,12 @@ impl Layout {
                 if js.xe > 0 {
                     // article.cls uses a \small quotation with \leftmargini
                     // on both sides and a 1.5em first-line indent.
-                    b.side = Some((2.5 * js.em).min(js.width * 0.2));
-                    let quad = if js.xe == 10 { 1.027771 } else { 1. };
+                    b.side = Some((2.5 * js.article_quad()).min(js.width * 0.2));
+                    let quad = if js.xe == 10 && js.article_font.is_some() {
+                        1.027771
+                    } else {
+                        1.
+                    };
                     b.indent = Some(1.5 * js.em * js.article_size(9) * quad);
                 } else {
                     b.side = Some((if js.columns { 2. } else { 3. } * js.zw).min(js.width * 0.2));
@@ -2017,6 +2043,15 @@ impl Layout {
                     p.english = None;
                 } else if b.role == Role::Subtitle {
                     p.block.align = Alignment::Center;
+                } else if js.xe > 0
+                    && matches!(
+                        b.role,
+                        Role::Section | Role::Subsection | Role::SmallSection
+                    )
+                {
+                    // article.cls retains the normal left and right skips.
+                    // A heading that is just too wide can shrink its spaces.
+                    p.block.align = Alignment::Justify;
                 } else if !matches!(
                     b.role,
                     Role::Title | Role::Subtitle | Role::Author | Role::Date | Role::Headline
@@ -2063,7 +2098,7 @@ impl Layout {
                 p.block.align = Alignment::Left;
             }
             p.composition = b;
-            js.style(p, roman);
+            js.style(p, roman, fonts);
             last = Some(p.composition.role);
         }
         book.composition = Some(js);
@@ -2116,7 +2151,7 @@ impl PageStyle {
                 if let Some(lmodern) = self.article_font {
                     note.lmodern = lmodern;
                 }
-                self.style(note, self.roman);
+                self.style(note, self.roman, fonts);
                 // Keep the existing 7pt fallback for older font sets.
                 if self.xe == 0
                     && let (Some(run), Some(face)) = (note.runs.first_mut(), fonts.footnote_roman)
@@ -2164,7 +2199,7 @@ impl PageStyle {
             _ => 10,
         })
     }
-    fn style(&self, p: &mut Paragraph, roman: bool) {
+    fn style(&self, p: &mut Paragraph, roman: bool, fonts: super::SlideFonts) {
         use Role::*;
         p.composition.lua = self.lua;
         let role = p.composition.role;
@@ -2469,6 +2504,18 @@ impl PageStyle {
                     let quad = match role {
                         Unit if p.composition.first_unit => 1.125,
                         Unit => 1.100006,
+                        // article.cls inserts the number's \quad after
+                        // selecting \bfseries. TFM bold quads are wider
+                        // than one em. fontspec uses the OpenType em.
+                        Section | Subsection | SmallSection if self.xe > 0 => {
+                            if self.article_font.is_none() {
+                                1.
+                            } else if design >= 11.5 {
+                                1.125
+                            } else {
+                                1.149994
+                            }
+                        }
                         Section | Subsection if !self.modern && factor > 1. => 0.9791565,
                         _ => 1.,
                     };
@@ -2536,6 +2583,14 @@ impl PageStyle {
                             }
                             Index if ratio == 0.9 => 9,
                             Index => 10,
+                            SummaryTitle if self.xe == 10 => fonts.bold_face(9.),
+                            SmallSection if self.xe > 0 => {
+                                if self.xe == 12 {
+                                    15
+                                } else {
+                                    3
+                                }
+                            }
                             Section | Subsection if self.xe > 0 => 15,
                             Headline => 15,
                             Unit if p.composition.first_unit => 15,

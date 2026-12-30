@@ -674,10 +674,11 @@ pub(in super::super) fn layout(
     // Tables, listings and presentation frames keep their own rules.
     let article_prose = p.composition.enabled
         && p.slide.is_none()
-        && matches!(
-            p.composition.role,
-            super::Role::Body | super::Role::Statement
-        )
+        && (p.article_heading()
+            || matches!(
+                p.composition.role,
+                super::Role::Body | super::Role::Statement
+            ))
         && p.composition.cell.is_none()
         && p.composition.listing_line.is_none()
         && (!p.composition.xe

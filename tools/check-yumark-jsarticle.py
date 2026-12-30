@@ -1094,6 +1094,124 @@ def check_article_class_grid(root, tool):
                 raise ValueError((opts, name, ref, actual))
 
 
+def check_article_headings(root, tool):
+    # A title in the optional argument of \twocolumn occupies one wide
+    # box. The abstract below it is an unnumbered, single-column section.
+    # The number and the title of each level share a bold Roman font.
+    def initials(stem):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", stem + ".pdf")
+        return {c.get("c"): (float(c.get("x")), float(c.get("y")))
+                for c in ET.fromstring(xml).iter("char") if c.get("c") in "TASXYZ"}
+
+    for engine, size, column, author in (
+            ("pdflatex", 10, False, "Writer"), ("pdflatex", 12, False, "Writer"),
+            ("pdflatex", 11, True, ""), ("pdflatex", 12, True, "Writer"),
+            ("xelatex", 10, True, "Writer")):
+        if not shutil.which(engine):
+            continue
+        opts = ",twocolumn" if column else ""
+        fonts = r"\usepackage{fontspec}" if engine == "xelatex" else ""
+        tex = rf"""\documentclass[{size}pt{opts}]{{article}}
+{fonts}
+\title{{Title}}\author{{{author}}}\date{{}}
+\begin{{document}}
+\maketitle
+\begin{{abstract}}Summary.\end{{abstract}}
+\section{{Xray}}First.
+\subsection{{Yard}}Next.
+\subsubsection{{Zero}}Last.
+\end{{document}}
+"""
+        writer = "xearticle" if fonts else "article"
+        by = r"\author: " + author if author else ""
+        yu = YU.split("jsarticle(")[0] + rf"""{writer}(size={size}, columns={2 if column else 1}, english=true, manuscript::get())
+...
+\title: Title
+
+{by}
+
+\abstract(column={str(column).lower()}):
+    Summary.
+
+# Xray
+
+First.
+
+## Yard
+
+Next.
+
+### Zero
+
+Last.
+"""
+        (root / "original.tex").write_text(tex, encoding="utf8")
+        (root / "article.yu").write_text(yu, encoding="utf8")
+        run(root, tool, "article.yu", "-o", "native.pdf")
+        run(root, tool, "article.yu", "-o", "export.tex")
+        for stem in ("original", "export"):
+            run(root, engine, "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", stem + ".tex")
+        ref = initials("original")
+        for name in ("native", "export"):
+            actual = initials(name)
+            if (len(ref) != 6 or actual.keys() != ref.keys()
+                    or any(abs(x - y) > .05 for k in ref for x, y in zip(ref[k], actual[k]))):
+                raise ValueError((engine, size, column, name, ref, actual))
+
+
+def check_article_wrapping(root, tool):
+    # The first title fits on one line only with interword shrink. Subsequent
+    # titles have a hanging indent equal to the number and a bold quad.
+    if not shutil.which("pdflatex"):
+        return
+    parts = (
+        (1, "Samples and the stability of nearby disjoint sets in the plane", "First"),
+        (2, "A long title containing many words about transformations of the plane "
+            "and their local properties under composition", "Second"),
+        (3, "A detailed description of examples and counterexamples in the applications "
+            "of elementary geometric estimates", "Third"),
+        (1, "Comparison of several natural notions of distance between closed sets and "
+            "the limits of sequences in the plane", "Last"),
+    )
+
+    def rows(stem):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", stem + ".pdf")
+        lines = {}
+        for c in ET.fromstring(xml).iter("char"):
+            if not c.get("c").isspace():
+                lines.setdefault(float(c.get("y")), []).append((float(c.get("x")), c.get("c")))
+        return [("".join(c for _, c in line), line[0][0], y, line[-1][0])
+                for y, line in sorted(lines.items()) if y < 750]
+
+    # Moving the margins in by 1 mm makes microtype compress the text
+    # of the first heading. The number stays at the nominal left edge.
+    for margin, fonts, options, items, count in (
+            (25, "", "", parts, 11),
+            (26, r"\usepackage[T1]{fontenc}\usepackage{lmodern,microtype}",
+             "lmodern=true, microtype=true, ", parts[:1], 2)):
+        tex = (r"\documentclass[a4paper,11pt]{article}" "\n"
+               rf"\usepackage[margin={margin}mm]{{geometry}}" "\n"
+               + fonts + "\n" + r"\begin{document}" + "\n")
+        yu = (YU.split("jsarticle(")[0] +
+              f'article(stock="a4", size=11, margin={margin}, {options}manuscript::get())\n...\n')
+        for level, title, label in items:
+            tex += "\\" + "sub" * (level - 1) + "section{" + title + "}\n" + label + " line.\n"
+            yu += "\n" + "#" * level + f" {title}\n\n{label} line.\n"
+        (root / "original.tex").write_text(tex + "\\end{document}\n", encoding="utf8")
+        (root / "paper.yu").write_text(yu, encoding="utf8")
+        run(root, tool, "paper.yu", "-o", "native.pdf")
+        run(root, tool, "paper.yu", "-o", "export.tex")
+        for stem in ("original", "export"):
+            run(root, "pdflatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", stem + ".tex")
+        ref = rows("original")
+        for stem in ("native", "export"):
+            actual = rows(stem)
+            if (len(ref) != count or len(actual) != len(ref)
+                    or any(a != b or abs(x - u) > .05 or abs(y - v) > .05 or abs(r - s) > .4
+                           for (a, x, y, r), (b, u, v, s) in zip(ref, actual))):
+                raise ValueError((stem, ref, actual))
+
+
 def check_article_sizes(root, tool):
     if (not shutil.which("xelatex") or not shutil.which("kpsewhich")
             or subprocess.run(["kpsewhich", "xeCJK.sty"], stdout=subprocess.DEVNULL).returncode):
@@ -2941,6 +3059,10 @@ def main():
         check_contents_name(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_class_grid(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_article_headings(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_article_wrapping(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_sizes(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

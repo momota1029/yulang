@@ -6,6 +6,27 @@ use super::super::{columns::Region, cuts::insertion, typeset};
 use super::{Error, PageStyle, Paragraph, Role, Row};
 
 impl PageStyle {
+    // An empty author tabular still advances a baseline, but only a
+    // nonempty row contributes strut depth. With no date, the final
+    // \vskip 1em and the center's \addvspace coalesce.
+    fn column_title_end(&self, role: Role) -> Option<(f32, f32)> {
+        use Role::*;
+        if self.xe == 0 {
+            return self.undated_title(role);
+        }
+        if !matches!(role, Title | Subtitle | Author) {
+            return None;
+        }
+        let quad = self.article_quad();
+        let pitch = self.article_pitch(Author);
+        let center = self.article_center_skip().max(quad);
+        Some(if role == Author {
+            (center, 0.3 * pitch)
+        } else {
+            (center + 1.5 * quad + pitch, 0.)
+        })
+    }
+
     pub(super) fn column_regions(
         &self,
         rows: &mut [Row],
@@ -50,7 +71,7 @@ impl PageStyle {
                 let depth = if span
                     && idx + 1 == stop
                     && !self.cover
-                    && let Some((_, depth)) = self.undated_title(para(r).composition.role)
+                    && let Some((_, depth)) = self.column_title_end(para(r).composition.role)
                 {
                     (depth * 1000.).round() as u64
                 } else if span {
@@ -96,12 +117,18 @@ impl PageStyle {
                 let gap = match last.composition.role {
                     Role::Chapter => 3. * self.cv,
                     Role::Summary => 1.5 * self.em,
+                    Role::Date if self.xe > 0 => {
+                        self.article_center_skip() + 1.5 * self.article_quad()
+                    }
+                    Role::Title | Role::Subtitle | Role::Author if self.xe > 0 => {
+                        1.5 * self.article_quad()
+                    }
                     _ => 0.5 * self.cv + 1.5 * self.em,
                 };
                 let tail = if self.cover {
                     0.
                 } else {
-                    self.undated_title(last.composition.role)
+                    self.column_title_end(last.composition.role)
                         .map_or(0., |(gap, _)| gap)
                 };
                 top = bottom + ((gap + tail) * 1000.).round() as u64;
