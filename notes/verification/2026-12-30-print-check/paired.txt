@@ -1,0 +1,11 @@
+series edit rounds faster median_before_over_after
+whole-link cold 12 6 1.0
+whole-link heading 12 12 5.707
+whole-link many 12 12 5.377
+whole-link math 12 12 4.791
+whole-link off 12 8 1.097
+whole-link remove 12 5 0.943
+whole-link same 12 7 1.034
+whole-link section 12 12 5.987
+whole-link text 12 5 0.983
+whole-link title 12 8 1.169
