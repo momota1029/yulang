@@ -141,7 +141,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         return Ok(root);
                     }
                     let idx = slot.checked_index(&p)?;
-                    if n + 1 == steps.len() {
+                    let last = n + 1 == steps.len();
+                    if last {
                         let word = match value {
                             V::Small(x) => Some((Base::Int, x)),
                             V::Bit(bit) => Some((Base::Bool, i64::from(bit))),
@@ -159,6 +160,18 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     // suffix still needs its visible origin normalized.
                     if !matches!(slot, V::List(0, xs) if matches!(&**xs, value::Sequence::Flat(..)))
                     {
+                        // A scalar store can seed a later numeric loop. Use the
+                        // same representation as its first write to a lazy range.
+                        if last
+                            && let V::Small(x) = value
+                            && let Some((batch::Source::Range(first), len)) =
+                                batch::Source::from(slot)
+                            && let Some(range) = IntegerRange::new(first, len)
+                            && let Some(updated) = range.updated(idx, x)
+                        {
+                            *slot = updated;
+                            return Ok(root);
+                        }
                         let old = std::mem::replace(slot, V::Unit);
                         let (items, kind) = old.into_flat()?;
                         *slot = V::list(items, kind);
@@ -176,5 +189,34 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
         *slot = value;
         Ok(root)
+    }
+}
+
+/// Visible portion of a list whose consecutive values all fit in an i64.
+/// The allocation limit applies only to writes, never to reads.
+pub(super) struct IntegerRange {
+    pub(super) first: i64,
+    pub(super) len: usize,
+}
+
+impl IntegerRange {
+    pub(super) fn new(first: i64, len: usize) -> Option<Self> {
+        if len > 0 {
+            first.checked_add(i64::try_from(len - 1).ok()?)?;
+        }
+        Some(Self { first, len })
+    }
+
+    pub(super) fn updated(&self, i: usize, x: i64) -> Option<V> {
+        if i >= self.len || self.len > lanes::MAX_CELLS {
+            return None;
+        }
+        // ColumnSum.range_set_eq. Construct the new owner privately;
+        // existing snapshots keep the original range and its bounds.
+        let mut words = Vec::new();
+        words.try_reserve_exact(self.len).ok()?;
+        words.extend((0..self.len).map(|j| self.first + j as i64));
+        words[i] = x;
+        Some(V::packed(Base::Int, words, None))
     }
 }

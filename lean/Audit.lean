@@ -3381,6 +3381,7 @@ run_cmd do
 #print axioms Yulang.FoldGraph.least
 #print axioms Yulang.ColumnSum.pack_eq
 #print axioms Yulang.ColumnSum.replace_eq
+#print axioms Yulang.ColumnSum.range_set_eq
 #print axioms Yulang.ColumnSum.add_eq
 #print axioms Yulang.ColumnSum.sum_eq
 #print axioms Yulang.ColumnSum.chunks_eq

@@ -8,8 +8,7 @@ pub(super) enum Column<'a> {
     Read(&'a [i64]),
     Write(&'a mut [i64]),
     Range {
-        first: i64,
-        len: usize,
+        range: state::IntegerRange,
         owner: Option<&'a mut V>,
     },
 }
@@ -72,12 +71,8 @@ impl<'a> Column<'a> {
             if input.kind != Kind::Int || !v.is_list() {
                 return None;
             }
-            if len > 0 {
-                first.checked_add(i64::try_from(len - 1).ok()?)?;
-            }
             return Some(Self::Range {
-                first,
-                len,
+                range: state::IntegerRange::new(first, len)?,
                 owner: input.written.then_some(v),
             });
         }
@@ -98,7 +93,7 @@ impl<'a> Column<'a> {
         match self {
             Self::Read(xs) => xs.get(i).copied(),
             Self::Write(xs) => xs.get(i).copied(),
-            Self::Range { first, len, .. } => (i < *len).then(|| *first + index),
+            Self::Range { range, .. } => (i < range.len).then(|| range.first + index),
         }
     }
 
@@ -106,24 +101,18 @@ impl<'a> Column<'a> {
     pub(super) fn write(&mut self, index: i64, x: i64) -> Option<()> {
         let i = usize::try_from(index).ok()?;
         match self {
-            Self::Read(_) => None,
+            Self::Read(_) | Self::Range { owner: None, .. } => None,
             Self::Write(xs) => {
                 *xs.get_mut(i)? = x;
                 Some(())
             }
-            Self::Range { first, len, owner } => {
-                if i >= *len || *len > MAX_CELLS {
-                    return None;
-                }
-                // LoopColumns.range and read. The last value fits by
-                // the binding check, and no other cell is modified.
+            Self::Range { range, owner } => {
+                let updated = range.updated(i, x)?;
                 let v = owner.take()?;
-                let words = (0..*len).map(|j| *first + j as i64).collect();
-                *v = V::packed(Base::Int, words, None);
+                *v = updated;
                 let xs = v
                     .writable_words(Base::Int)
                     .expect("new packed integer vector");
-                xs[i] = x;
                 *self = Self::Write(xs);
                 Some(())
             }

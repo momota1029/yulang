@@ -138,14 +138,9 @@ impl Executable {
                     }
                     (xs.as_mut_ptr(), xs.len(), 0)
                 }
-                (
-                    Access::ReadInt,
-                    memory::Column::Range {
-                        first,
-                        len,
-                        owner: None,
-                    },
-                ) => (std::ptr::null_mut(), *len, *first),
+                (Access::ReadInt, memory::Column::Range { range, owner: None }) => {
+                    (std::ptr::null_mut(), range.len, range.first)
+                }
                 // A writable range still needs a successful checked store.
                 _ => return None,
             };

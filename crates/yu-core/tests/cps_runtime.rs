@@ -1275,6 +1275,9 @@ mod bounds;
 #[path = "cps_runtime/local_loops.rs"]
 mod local_loops;
 
+#[path = "cps_runtime/range_updates.rs"]
+mod range_updates;
+
 #[path = "cps_runtime/direct.rs"]
 mod direct;
 
