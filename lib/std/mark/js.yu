@@ -5,7 +5,7 @@ use std::mark::tabular::{*, table, row, cells, cell, aligned_cell, shortstack}
 use std::mark::drawing::*
 use std::mark::typeset::*
 use std::mark::print::{*, reference_rows}
-use std::mark::article::{*, write_article_with_equations, paragraph_group, float_block, runin_source, list_item, description_list, term, numbered_list, bullet_list, note, contents, center, author, affiliation, keywords}
+use std::mark::article::{*, write_article_with_equations, paragraph_group, float_block, runin_source, list_item, description_list, term, numbered_list, bullet_list, note, contents, center, title_line, affiliation, keywords}
 
 pub use table
 pub use row
@@ -35,7 +35,13 @@ pub use contents
 // Standard titles use the document face. An explicit strong run inside a
 // title chooses bold, without painting all title text in the sample ink.
 pub title(d: _ -> [typography] _) = center "title" d 19 0
-pub use author
+// Each author occupies one tabular. Line breaks inside it introduce
+// an affiliation or another line of the same author's contact details.
+pub author(d: _ -> [typography] _) =
+    my body = center "author" d 12 8
+    case body.items:
+        [head,..rest] -> rows {items:[head] + rest.map(title_line),}
+        _ -> body
 pub use affiliation
 pub use keywords
 // The physical face is shared with affiliations, but separate date

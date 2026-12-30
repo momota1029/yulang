@@ -232,9 +232,18 @@ impl<'a> Span<'a> {
         }
     }
 
-    fn colored(&self, body: String) -> String {
+    fn colored(&self, body: String, index: &Index) -> String {
         if let Some([r, g, b]) = self.article_ink {
-            format!(r"\textcolor[RGB]{{{r},{g},{b}}}{{{body}}}")
+            // \textcolor enters horizontal mode before the first glyph.
+            // Let jsclasses see an opening bracket at the paragraph
+            // boundary so it can remove the leading half-width bearing.
+            if index.metrics.is_some_and(|m| m.native_mag.is_some())
+                && body.starts_with(['（', '「', '『', '【', '〈', '《', '［'])
+            {
+                format!(r"{{\color[RGB]{{{r},{g},{b}}}{body}}}")
+            } else {
+                format!(r"\textcolor[RGB]{{{r},{g},{b}}}{{{body}}}")
+            }
         } else {
             body
         }
@@ -877,7 +886,7 @@ fn inline_fragment(
         ("text" | "inline", family) => text_style(family, body),
         _ => body,
     };
-    let body = s.colored(body);
+    let body = s.colored(body, index);
     if let Some(explicit) = s.points {
         let factor = index
             .metrics
@@ -1070,7 +1079,7 @@ fn inline_run(
         text.push_str(&inline(part, index)?.ok_or("missing inline text")?);
     }
     if uniform {
-        text = first.colored(text);
+        text = first.colored(text, index);
     }
     let Some(name) = name else {
         return Ok(Some(text));
@@ -1147,8 +1156,8 @@ fn take_lines(spans: &mut &[Span], index: &mut Index, centered: bool) -> Tex {
     let mut out = String::new();
     while let Some((first, mut tail)) = spans.split_first() {
         if centered && first.kind == "line-break" && first.text.is_empty() {
-            // amsart defines \\ for centered lines. \newline would
-            // stretch the right edge and shift the first line left.
+            // amsart centers each line. jsclasses puts each author in a
+            // tabular where \\ ends the row and \newline does not.
             push_inline(&mut out, first, tail, "\\\\\n", index);
             if tail
                 .first()
@@ -1852,8 +1861,12 @@ impl Paper {
                     index.class_front = subtitle.is_some()
                         || native
                             && matches!(part.name, "title" | "author" | "date" | "affiliation");
-                    let centered =
-                        structure.ams.is_some() && matches!(part.family, "title" | "author");
+                    let role = if part.family == "layout" {
+                        part.name.split_ascii_whitespace().next().unwrap_or("")
+                    } else {
+                        part.family
+                    };
+                    let centered = role == "author" || structure.ams.is_some() && role == "title";
                     let text = structured::front_text(&mut spans, index, centered)?;
                     index.class_front = false;
                     if let Some(ams) = &mut structure.ams
@@ -1861,11 +1874,6 @@ impl Paper {
                     {
                         continue;
                     }
-                    let role = if part.family == "layout" {
-                        part.name.split_ascii_whitespace().next().unwrap_or("")
-                    } else {
-                        part.family
-                    };
                     match role {
                         "title" if title.is_empty() => *title = text,
                         "subtitle" if !title.is_empty() => {
@@ -2171,9 +2179,10 @@ impl Paper {
                     let label = index.label(part.name, part.family, data)?;
                     let counter = statements.step_counter(part);
                     let caption = escape(data)?;
-                    let text = part.colored(format!(
-                        r"\textbf{{{caption}\csname the{counter}\endcsname}}"
-                    ));
+                    let text = part.colored(
+                        format!(r"\textbf{{{caption}\csname the{counter}\endcsname}}"),
+                        index,
+                    );
                     write!(body, r"\noindent\refstepcounter{{{counter}}}{label}{text}").unwrap();
                 }
                 "heading" => {

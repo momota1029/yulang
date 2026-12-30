@@ -347,6 +347,191 @@ def check_reserved_lines(root, tool):
         raise ValueError((a, b))
 
 
+def check_export_rows(root, a):
+    run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+    run(root, "dvipdfmx", "-q", "export.dvi")
+    b = rows(root, "export.pdf")
+    if len(a) != len(b) or any(p != q or abs(y - z) > .12 or s != t
+                              for (p, y, s), (q, z, t) in zip(a, b)):
+        raise ValueError((a, b))
+
+
+def check_opening_statement(root, tool):
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""\title{講義}
+\author{著者}
+\date{}
+\maketitle
+\begin{lemma}
+ここに補題を書く。
+\end{lemma}
+本文。
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + r"""\title: 講義
+
+\author: 著者
+
+\lemma:
+    ここに補題を書く。
+
+本文。
+"""
+    a, _, source = typeset(root, tool, yu, tex)
+    if r"\begin{lemma}" not in source:
+        raise ValueError(source)
+    check_export_rows(root, a)
+
+
+def check_one_author(root, tool, date):
+    # jsclasses uses one [t] tabular for an author, including contact
+    # details. Its depth forces lineskip to the next line's real ascent.
+    tex = TEX.replace("@", "0").replace("BODY", r"""\title{講義}
+\author{著者\\大学\\\texttt{a@example.org}}
+\date{DATE}
+\maketitle
+本文。""".replace("DATE", date))
+    yu = YU.replace("@", "0").replace("BODY", r"""\title: 講義
+
+\author:
+    著者
+
+    大学
+
+    \code("a@example.org")
+
+DATE本文。""".replace("DATE", ("\\date: " + date + "\n\n") if date else ""))
+    a, _, source = typeset(root, tool, yu, tex)
+    if "\\author{著者\\\\\n  大学\\\\\n  \\texttt{a@example.org}}" not in source:
+        raise ValueError(source)
+    check_export_rows(root, a)
+
+
+def check_typewriter_kern(root, tool):
+    # pTeX still has an unpenalized break at the italic correction,
+    # just after the penalty for the final Japanese character.
+    start = "これから定理を証明するため"
+    tex = TEX.replace("@", "0").replace("BODY", start + r"\texttt{reference:examples}で")
+    yu = YU.replace("@", "0").replace("BODY", start + r'\typewriter("reference:examples")で')
+    a, _, _ = typeset(root, tool, yu, tex)
+    if len(a) != 2 or a[-1][2] != "で":
+        raise ValueError(a)
+    check_export_rows(root, a)
+
+
+def check_vertical_display(root, tool):
+    # amsmath starts a paragraph in vertical mode. A break before that
+    # paragraph is legal, and its empty line does not shrink when the
+    # short skip is zero. The base LaTeX \[ instead opens a box here.
+    tex = TEX.replace("@", "0").replace("bottom=25mm", "height=48.5mm")
+    tex = tex.replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, height=48.5, folio="none",')
+    rows = ["先頭。", "一番。", "二番。", "三番。", "最後。"]
+    formulas = ["a=b", "b=c", "c=d", "d=e"]
+    items = []
+    blocks = []
+    for text, formula in zip(rows, formulas):
+        items.extend([text, r"\[" + formula + r"\]"])
+        blocks.extend([text, "$$ " + formula + " $$"])
+    tex = tex.replace("BODY", "\\pagestyle{empty}\n" + "\n\n".join(items + rows[-1:]))
+    yu = yu.replace("BODY", "\n\n\\new_paragraph()\n\n".join(blocks + rows[-1:]))
+    a, _, _ = typeset(root, tool, yu, tex)
+    if [s for page, _, s in a if page == 1][0] != "c=d":
+        raise ValueError(a)
+    check_export_rows(root, a)
+
+
+def check_align_page(root, tool):
+    # Only the first equation fits after the introduction. amsmath
+    # keeps both rows and the introductory line on the second page.
+    tex = TEX.replace("@", "0").replace("bottom=25mm", "height=48.5mm")
+    tex = tex.replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}")
+    tex = tex.replace("BODY", r"""\pagestyle{empty}
+先頭。
+
+二番。
+
+三番。
+
+四番。
+
+五番。
+
+六番。
+
+さらに，
+\begin{align}
+x &= 1\label{x}\\
+y &= 2\label{y}
+\end{align}
+本文。""")
+    yu = "use std::mark::ams::math::*\n" + YU.replace("@", "0").replace("width=83,", 'width=83, height=48.5, equations="document", folio="none",')
+    yu = yu.replace("BODY", r"""先頭。
+
+二番。
+
+三番。
+
+四番。
+
+五番。
+
+六番。
+
+さらに，
+
+\align:
+    $$:x
+        x & =1
+    $$
+
+    $$:y
+        y & =2
+    $$
+
+本文。""")
+    a, _, source = typeset(root, tool, yu, tex)
+    if [p for p, _, _ in a] != [0] * 6 + [1] * 4 or r"\begin{align}" not in source:
+        raise ValueError((a, source))
+    check_export_rows(root, a)
+
+
+def check_mixed_number(root, tool):
+    # The digit and its inline fractional part form a single number.
+    # Only the preceding word may hyphenate on the narrower line.
+    head = "次の文献に収められた各章のうち最初に必要"
+    tex = TEX.replace("@", "0").replace("BODY", "\n\n".join(
+        prefix + r"Chapter~3$\frac12$の例を参照。" for prefix in (head[:-1], head)))
+    yu = YU.replace("@", "0").replace("BODY", "\n\n".join(
+        prefix + "Chapter\u00a03$ frac(1,2) $の例を参照。" for prefix in (head[:-1], head)))
+    a, _, _ = typeset(root, tool, yu, tex)
+    if not any(s.endswith("Chap-") for _, _, s in a):
+        raise ValueError(a)
+    check_export_rows(root, a)
+
+
+def check_colored_opening(root, tool):
+    # Starting a paragraph with \textcolor forces horizontal mode before
+    # jsclasses can remove the leading half-width on the opening bracket.
+    note = "（位置を確かめる。前 → 後の順。）"
+    tex = TEX.replace("@", "0").replace(r"\begin{document}", "\\usepackage{xcolor}\n\\begin{document}")
+    tex = tex.replace("BODY", r"{\color{blue}" + note + "}\n\n本文。")
+    yu = YU.replace("@", "0").replace("BODY", r"\textcolor(0,0,255)[" + note + "]\n\n本文。")
+    a, _, source = typeset(root, tool, yu, tex)
+    if r"{\color[RGB]{0,0,255}" + note + "}" not in source:
+        raise ValueError(source)
+    check_export_rows(root, a)
+
+    def openings(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name)
+        return [float(ch.get("x")) for ch in ET.fromstring(xml).iter("char") if ch.get("c") == "（"]
+
+    x, = openings("original.pdf")
+    for name in ["native.pdf", "export.pdf"]:
+        actual, = openings(name)
+        if abs(actual - x) > .12:
+            raise ValueError((name, x, actual))
+
+
 def check_ragged_heading(root, tool):
     # A single line would have to squeeze the bearings around punctuation.
     # jsarticle sets \part with a stretchable right margin.
@@ -696,6 +881,21 @@ def main():
         check_reserved_lines(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_ragged_heading(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_colored_opening(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_mixed_number(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_align_page(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_vertical_display(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_typewriter_kern(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_opening_statement(Path(folder), str(Path(tool).resolve()))
+    for date in ["", "12月", "December"]:
+        with TemporaryDirectory() as folder:
+            check_one_author(Path(folder), str(Path(tool).resolve()), date)
     with TemporaryDirectory() as folder:
         check_bibliography_margin(Path(folder), str(Path(tool).resolve()))
     for size, scale in [(11, 1.095), (12, 1.2)]:

@@ -1,5 +1,5 @@
 use std::mark::typeset::{*, line_balance}
-use std::mark::article::{*, center, article_summary, article_block, article_runin, list_item, term, measured_list, note, contents, float_block, figcaption, tablecaption, theorem_note, newtheorem, paragraph_group}
+use std::mark::article::{*, center, title_line, article_summary, article_block, article_runin, list_item, term, measured_list, note, contents, float_block, figcaption, tablecaption, theorem_note, newtheorem, paragraph_group}
 use std::mark::page::{*, newpage, clearpage, thispagestyle, vspace, vskip, noindent}
 
 pub use line_balance
@@ -68,15 +68,6 @@ my quoted_block tag {size = "normal"} (d: _ -> [typography] rows) =
         rows {items:$parts,}
 pub quote = quoted_block "quote"
 pub quotation = quoted_block "quotation"
-
-// An AMS title or author is one declaration, also when the manuscript
-// gives each of its lines a separate paragraph. Keep the first marker
-// and all source boundaries. Subsequent lines use the same class role.
-my title_line(part: span) =
-    if part.kind == "paragraph" and part.content == "":
-        if editor_latex: span {font:part.font,kind:"line-break",content:"",target:cite "" ""}
-        else: span {font:part.font,kind:"text",content:"\n",target:cite "" ""}
-    else: part
 
 // Keep the same front-matter tags for the semantic exporters. Display
 // capitals and the abstract label belong to the print rendering.

@@ -142,17 +142,25 @@ impl Metrics {
                 && s[..i].ends_with(['，', '、', '。', '．', '）', '」', '』', '】', '〉', '》'])
                 && s[i + 1..].starts_with(super::super::japanese_letter)
         };
-        if !s.contains(['■', '　']) && !s.match_indices(' ').any(|(i, _)| space(i)) {
+        // In Japanese prose jsclasses measures the JIS arrows as text.
+        // Entering math mode would change the face and both boundaries.
+        let arrow = |c: char| self.native_mag.is_some() && matches!(c, '←' | '↑' | '→' | '↓');
+        if !s.contains(['■', '　'])
+            && !s.contains(arrow)
+            && !s.match_indices(' ').any(|(i, _)| space(i))
+        {
             return super::super::escape(s);
         }
         let mut buf = String::new();
         let mut start = 0;
         for (i, c) in s
             .char_indices()
-            .filter(|&(i, c)| matches!(c, '■' | '　') || c == ' ' && space(i))
+            .filter(|&(i, c)| matches!(c, '■' | '　') || arrow(c) || c == ' ' && space(i))
         {
             buf.push_str(&super::super::escape(&s[start..i])?);
-            if c == ' ' {
+            if arrow(c) {
+                buf.push(c);
+            } else if c == ' ' {
                 // xeCJK swallows an ordinary source space after a CJK
                 // punctuation mark. pTeX keeps an interword glue node.
                 buf.push_str(r"\hskip .333333em plus .166667em minus .111111em\relax ");

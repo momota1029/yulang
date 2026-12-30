@@ -80,6 +80,29 @@ impl PageStyle {
         })
     }
 
+    // A display started in vertical mode carries an empty initial line.
+    // The predisplay penalty binds that line to the formula, leaving a
+    // legal break after the preceding paragraph.
+    fn empty_display_line(&self, p: &Paragraph, before: Role) -> bool {
+        self.xe == 0
+            && !p.composition.ams_row
+            && (p.composition.new_par
+                || before == Display && p.composition.ams_branches
+                || matches!(
+                    before,
+                    Rule | Sub | Claim | Section | Subsection | SmallSection
+                ))
+    }
+
+    fn display_elasticity(&self, p: &Paragraph, short_above: bool) -> (f32, f32) {
+        let (plus, minus) = match p.composition.size {
+            8 => (0.2 * self.em, 0.3 * self.em),
+            9 => (0.3 * self.em, 0.4 * self.em),
+            _ => self.display_flex.unwrap_or((0.3 * self.em, 0.4 * self.em)),
+        };
+        (plus, if short_above { 0. } else { minus })
+    }
+
     fn display_skips(&self, p: &Paragraph, short: bool) -> (f32, f32) {
         let compact = match (self.xe, p.composition.size) {
             (0, 9) => Some(0.9 * self.em),
@@ -257,7 +280,10 @@ impl PageStyle {
             // A display entered from vertical mode starts an empty
             // paragraph. Topskip belongs to that line. A continued
             // alignment on another page does not start a new one.
-            Display if r.paragraph == 0 && self.xe == 0 => {
+            Display
+                if self.xe == 0
+                    && (r.paragraph == 0 || p.composition.new_par && !p.composition.ams_row) =>
+            {
                 let (above, _) = self.display_skips(p, !p.composition.ams_first);
                 let pitch = u64::from(p.line_pitch.map_or(1, NonZeroU32::get));
                 return mp(self.top_skip + above) + pitch.max(r.up + mp(0.1 * em));
@@ -408,6 +434,7 @@ impl PageStyle {
             else if first
                 && (self.xe > 0 || !self.custom)
                 && role == Display
+                && !self.empty_display_line(p, before)
                 && matches!(before, Body | Statement | Entry)
             {
                 r.locked = true;
@@ -483,14 +510,7 @@ impl PageStyle {
                     // After another display, the parent counter's link
                     // destination in subequations also occupies an empty
                     // text line before align starts its own display.
-                    let empty = self.xe == 0
-                        && !p.composition.ams_row
-                        && (p.composition.new_par
-                            || before == Display && p.composition.ams_branches
-                            || matches!(
-                                before,
-                                Rule | Sub | Claim | Section | Subsection | SmallSection
-                            ));
+                    let empty = self.empty_display_line(p, before);
                     // TeX adds two quads of the text font to the
                     // preceding line before selecting short skips.
                     let size = ps[prev.paragraph].composition.size;
@@ -719,21 +739,24 @@ impl PageStyle {
                         0.9 * em
                     };
                 }
-                if role == Date
-                    && before == Author
+                // A [t] tabular's depth includes all but its first row.
+                // TeX then uses lineskip from the last strut to the actual
+                // ascent of the next line. Older files use one Author
+                // paragraph per row, newer ones have explicit line breaks.
+                let multiline_author = before == Author
                     && !self.cover
                     && self.xe == 0
-                    && prev.paragraph > 0
-                    && ps[prev.paragraph - 1].composition.role == Author
-                {
-                    // The [t] tabular's depth contains all but the first row.
-                    // With multiple rows TeX falls back to lineskip.
-                    step = mp(0.30 * self.cv * (if self.columns { 1. } else { 17. / 16. })
-                        + 0.1 * em
-                        + 0.88 * 1.2 * self.zw);
+                    && i >= 2
+                    && ps[rest[i - 2].paragraph].composition.role == Author;
+                if role == Date && multiline_author {
                     v = em;
                 }
-                if matches!(before, Author | Title | Subtitle | Date) && role == Body {
+                // \@maketitle ends with a centered block and 1.5em of
+                // vertical space. If the paper opens with a theorem,
+                // \addvspace keeps the larger skip, just like body text.
+                if matches!(before, Author | Title | Subtitle | Date)
+                    && (role == Body || self.xe == 0 && role == Statement)
+                {
                     v += 2.3 * em;
                 }
                 if !self.cover
@@ -742,7 +765,7 @@ impl PageStyle {
                     && let Some((gap, depth)) = self.undated_title(before)
                 {
                     v += gap;
-                    if role == SummaryTitle {
+                    if role == SummaryTitle && !multiline_author {
                         let lineskip = mp(depth + 0.1 * em) + r.up;
                         step = if self.columns {
                             lineskip
@@ -750,6 +773,14 @@ impl PageStyle {
                             pitch.max(lineskip)
                         };
                     }
+                }
+                if multiline_author
+                    && (role == Date
+                        || role == SummaryTitle
+                        || matches!(role, Body | Statement) && !self.columns)
+                    && let Some((_, depth)) = self.undated_title(before)
+                {
+                    step = mp(depth).max(prev.down) + mp(line_skip) + r.up;
                 }
                 if self.xe > 0 {
                     let ex = 0.431 * em;
@@ -1325,6 +1356,11 @@ impl PageStyle {
                             let (plus, minus) = self.heading_flex(p);
                             stretch += mp(plus);
                             skip = mp(minus).min(first.saturating_sub(a.up));
+                        } else if b.role == Display && !b.ams_row && (a.paragraph == 0 || b.new_par)
+                        {
+                            let (plus, minus) = self.display_elasticity(p, !b.ams_first);
+                            stretch += mp(plus);
+                            skip = mp(minus);
                         }
                     }
                     if at > start {
@@ -1411,9 +1447,24 @@ impl PageStyle {
                                     // A second consecutive display starts
                                     // with a short skip. Keep its stretch as
                                     // well as the full below skip of the first.
-                                    let (plus, minus) =
-                                        self.display_flex.unwrap_or((0.3 * em, 0.4 * em));
-                                    (if a == b { plus * 2. } else { plus }, minus)
+                                    // The empty line before a fresh display
+                                    // is not shrinkable space. Treat its
+                                    // zero above skip independently of the
+                                    // space occupied by the line itself.
+                                    let next = &ps[r.paragraph];
+                                    let (above, shrink) = if a == Display {
+                                        let short = !next.composition.ams_first
+                                            && (b == Display || self.empty_display_line(next, b));
+                                        self.display_elasticity(next, short)
+                                    } else {
+                                        (0., 0.)
+                                    };
+                                    let (below, reduce) = if b == Display {
+                                        self.display_elasticity(&ps[prev.paragraph], false)
+                                    } else {
+                                        (0., 0.)
+                                    };
+                                    (above + below, shrink + reduce)
                                 } else if matches!(b, Section | Subsection | SmallSection) {
                                     // \@nobreak suppresses the before-skip of
                                     // an immediately following heading. The
@@ -1658,6 +1709,21 @@ impl PageStyle {
                             }
                             break;
                         }
+                    }
+                    // amsmath inserts \interdisplaylinepenalty between
+                    // rows of the same align. An earlier legal break wins,
+                    // however tight the preceding page becomes. Preserve
+                    // the last fitting row for an oversized alignment on
+                    // an otherwise empty sheet.
+                    if self.xe == 0
+                        && !self.custom
+                        && ps[rows[end].paragraph].composition.ams_row
+                        && ps[rows[at].paragraph].composition.role == Display
+                    {
+                        if best == i32::MAX {
+                            last = end;
+                        }
+                        continue;
                     }
                     if rows[end].locked {
                         // A full-page tabular may fit only without the

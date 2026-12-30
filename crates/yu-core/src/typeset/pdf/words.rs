@@ -96,14 +96,19 @@ impl Hyphenation {
 
     /// Emit candidate byte boundaries in increasing order. The caller
     /// chooses line breaks and checks shaped glyph cluster boundaries.
-    pub fn points(&self, text: &str, mut emit: impl FnMut(usize)) {
-        self.tokens(text, |offset, word, key, override_points| {
+    pub fn points(&self, text: &str, emit: impl FnMut(usize)) {
+        self.prose_points(text, false, emit);
+    }
+
+    pub(super) fn prose_points(&self, text: &str, japanese: bool, mut emit: impl FnMut(usize)) {
+        let ptex = japanese && self.patterns == Patterns::Tex;
+        self.tokens(text, ptex, |offset, word, key, override_points| {
             // An author's exact exception can include a mixed-case name
             // or explicitly allow a shorter fragment than the patterns.
             let points = if override_points.is_some() {
                 override_points
             } else if word.len() < LEFT + RIGHT
-                || !word.as_bytes()[1..].iter().all(u8::is_ascii_lowercase)
+                || !ptex && !word.as_bytes()[1..].iter().all(u8::is_ascii_lowercase)
             {
                 return;
             } else {
@@ -138,14 +143,19 @@ impl Hyphenation {
         if self.exceptions.is_none() {
             return;
         }
-        self.tokens(text, |offset, word, _, points| {
+        self.tokens(text, false, |offset, word, _, points| {
             if let Some(points) = points {
                 emit(offset..offset + word.len(), points);
             }
         });
     }
 
-    fn tokens(&self, text: &str, mut emit: impl FnMut(usize, &str, &str, Option<&[u8]>)) {
+    fn tokens(
+        &self,
+        text: &str,
+        ptex: bool,
+        mut emit: impl FnMut(usize, &str, &str, Option<&[u8]>),
+    ) {
         // Keep a whole token intact for classification. Splitting into
         // letter runs first would hyphenate parts of URLs and identifiers.
         // Han and kana are boundaries in mixed prose even without spaces.
@@ -155,6 +165,7 @@ impl Hyphenation {
         let separator = |c: char| {
             c.is_whitespace()
                 || (!tex && matches!(c, '—' | '–'))
+                || (ptex && matches!(c, '（' | '）' | '「' | '」' | '『' | '』' | '：' | '；'))
                 || matches!(c, '\u{fffc}' | '、' | '。' | '，' | '．'
                 | '\u{3041}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}'
                 | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{323af}')
@@ -168,6 +179,19 @@ impl Hyphenation {
             let word = token.trim_end_matches([
                 ')', ']', '"', '\'', '’', '”', '」', '』', '）', '.', ',', ':', ';', '?', '!',
             ]);
+            // jsclasses sets \uchyph=1. In roman prose the first period
+            // ends the letter run in a file name such as SampleFile.tex.
+            // Keep paths, URLs and identifiers containing underscores
+            // intact. The caller also excludes typewriter glyphs.
+            let word = if ptex
+                && let Some((base, extension)) = word.split_once('.')
+                && !extension.is_empty()
+                && extension.bytes().all(|b| b.is_ascii_alphanumeric())
+            {
+                base
+            } else {
+                word
+            };
             if !(2..=MAX_WORD).contains(&word.len()) {
                 continue;
             }
@@ -347,6 +371,31 @@ present presents project projects reci-procity re-cog-ni-zance ref-or-ma-tion re
             ),
             "式example_extensiveとhttps://example.org/hyphenationを参照"
         );
+    }
+
+    #[test]
+    fn ptex_uses_lowercase_patterns_for_a_mixed_case_roman_file_name() {
+        let input = "参照（ProfileLimitMinimality.lean）；文";
+        let h = Hyphenation::default().for_layout(true, false, Patterns::Tex);
+        let points = |h: &Hyphenation, text, japanese| {
+            let mut cuts = Vec::new();
+            h.prose_points(text, japanese, |at| cuts.push(at));
+            cuts
+        };
+        // upLaTeX \showhyphens: Pro-file-Lim-it-Min-i-mal-ity.lean
+        let start = "参照（".len();
+        assert_eq!(
+            points(&h, input, true),
+            [3, 7, 10, 12, 15, 16, 19].map(|n| start + n)
+        );
+        assert!(points(&h, input, false).is_empty());
+        assert!(points(&h, "参照（path/SomeExample.lean）；文", true).is_empty());
+        assert!(points(&h, "Some_Example.lean https://www.example.org", true).is_empty());
+        let fixed = Hyphenation::new("en", "ProfileLimitMinimality")
+            .unwrap()
+            .for_layout(true, false, Patterns::Tex);
+        assert!(points(&fixed, input, true).is_empty());
+        assert!(points(&Hyphenation::default(), input, true).is_empty());
     }
 
     #[test]

@@ -54,6 +54,13 @@ my front(tag, value: rows) = case value.items:
         if first.kind == "paragraph": rows {items:[head] + rest,} else: value
     _ -> value
 our center(tag, d: _ -> [typography] _, n, gap) = front tag: paragraph(with_size fragment(d) n, para {align:"center",indent:0,before:gap})
+// Separate paragraphs in one title or author declaration are centered
+// lines. Keep the boundaries for editing and one field for the class.
+our title_line(part: span) =
+    if part.kind == "paragraph" and part.content == "":
+        if editor_latex: span {font:part.font,kind:"line-break",content:"",target:cite "" ""}
+        else: span {font:part.font,kind:"text",content:"\n",target:cite "" ""}
+    else: part
 // Let the LaTeX class style its headings. Only an author's explicit
 // color belongs inside a moving argument such as \title or \section.
 pub title(d: _ -> [typography] _) =

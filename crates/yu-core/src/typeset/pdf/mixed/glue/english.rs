@@ -50,7 +50,8 @@ pub(in super::super) fn discretionary_points(
 ) -> Vec<(usize, usize, Dash)> {
     let mut points = Vec::new();
     let mut last = None;
-    patterns.points(text, |byte| {
+    let japanese = p.composition.enabled && !p.composition.xe && p.slide.is_none();
+    patterns.prose_points(text, japanese, |byte| {
         if points.len() > budget {
             return;
         }

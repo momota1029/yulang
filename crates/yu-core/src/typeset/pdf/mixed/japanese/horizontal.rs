@@ -574,7 +574,23 @@ fn choose(
             {
                 // pTeX's jcharwidowpenalty discourages a final line
                 // with just one ideograph and a closing punctuation mark.
-                cost += 500. * 500.;
+                // pTeX inserts that penalty before the zero-width
+                // italic correction at the end of \texttt. A break
+                // at the kern, before xkanjiskip, still costs zero.
+                let byte = points[i].byte;
+                let kern = !p.composition.xe
+                    && p.composition.lua_skip.is_none()
+                    && p.runs
+                        .partition_point(|run| run.start < byte)
+                        .checked_sub(1)
+                        .is_some_and(|index| p.runs[index].typewriter)
+                    && p.text
+                        .as_bytes()
+                        .get(byte.saturating_sub(1))
+                        .is_some_and(u8::is_ascii_alphabetic);
+                if !kern {
+                    cost += 500. * 500.;
+                }
             }
             if !hard && matches!(metrics[b - 1].class, Open) {
                 cost += 1e8;
@@ -767,7 +783,7 @@ pub(in super::super) fn layout(
                 // No break is allowed there, but justification still
                 // stretches or shrinks it. Like an explicit control space
                 // it does not take on the preceding sentence factor.
-                let tied = tex_paragraph && text == "\u{a0}";
+                let tied = (tex_paragraph || japanese_text) && text == "\u{a0}";
                 if k == Space && (text == " " || tied) && !p.article_title {
                     if p.article_head_space == Some(item.text_range.start) {
                         // amsthm's headsep is 5pt plus 1pt minus 1pt,
@@ -1191,12 +1207,25 @@ pub(in super::super) fn layout(
         // U+FFFC admits breaks on both sides. In "$1$-Lipschitz"
         // the legal discretionary follows the printed hyphen. Keep
         // math-internal cuts and hard breaks in their original places.
-        if tex_paragraph
+        if (tex_paragraph || japanese_text)
             && !piece.hard
             && p.text[..piece.end].ends_with('\u{fffc}')
             && p.text[piece.end..].starts_with(['-', '‐'])
         {
             continue;
+        }
+        if japanese_text && !piece.hard && piece.visible == piece.end {
+            // pTeX inserts xkanjiskip between prose and a formula only
+            // on the Japanese side. A numeral followed by a fraction
+            // (3$\frac12$), or an adjacent Latin suffix, is one word.
+            // The cuts inside the formula remain separate objects.
+            let (left, right) = p.text.split_at(piece.end);
+            let latin = |c: char| c.is_ascii_alphanumeric();
+            if left.ends_with(latin) && right.starts_with('\u{fffc}')
+                || left.ends_with('\u{fffc}') && right.starts_with(latin)
+            {
+                continue;
+            }
         }
         let mut visible = g.boundary(piece.visible)?;
         let mut visible_byte = piece.visible;
@@ -1475,7 +1504,9 @@ pub(in super::super) fn layout(
             (ratio, columns, 0)
         };
         #[cfg(feature = "layout-trace")]
-        if p.article_ink && super::super::layout_trace::enabled() {
+        if (p.article_ink && super::super::layout_trace::enabled())
+            || (japanese_text && super::super::layout_trace::japanese())
+        {
             let a = points[i].end;
             let b = part.visible;
             let total = metrics[b - 1].sum - (metrics[a].sum - metrics[a].after);
@@ -1494,7 +1525,12 @@ pub(in super::super) fn layout(
                     )
                 })
                 .collect();
-            super::super::layout_trace::record(serde_json::json!({
+            let record = if p.article_ink && super::super::layout_trace::enabled() {
+                super::super::layout_trace::record
+            } else {
+                super::super::layout_trace::record_js
+            };
+            record(serde_json::json!({
                 "kind": "break", "start": a, "end": b,
                 "natural": bp(total.width - part.trim), "target": bp(f64::from(room) + correction),
                 "stretch": bp(total.stretch), "shrink": bp(total.shrink),

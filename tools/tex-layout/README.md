@@ -576,7 +576,10 @@ YUMARK_TRACE_JS=1 target/debug/yulang paper.yu -o paper.pdf 2>layout.log
 ```
 
 標準エラーの `YUMARK_JS ` に続く JSON を使う。ページ参照の解決などで複数回組み直した場合は、
-最後の `page-search` 以降を見る。`candidate` は各行までの高さ `total`、その直前の空きの縮み量の上限 `minus`、
+最後の `page-search` 以降に採用されたページ配置がある。その前に出力される `break` は本文の行分割で、
+`natural` と `target` は自然幅と目標幅、`stretch` と `shrink` は伸縮量、`ratio` は調整の割合を示す。
+`clusters` の各要素は段落内の UTF-8 バイト位置と、その位置での幅、伸び、縮みの順。寸法は PDF ポイントで表す。
+`candidate` は各行までの高さ `total`、その直前の空きの縮み量の上限 `minus`、
 ページでの上限の累計 `shrink` を PDF ポイントで記録する。`cost` は通常の改ページ候補のペナルティと評価値、
 `chosen` は採用した範囲と必要な縮み `need`、縮める割合 `ratio`（負）を示す。
 実際に描いた行の位置は `row` の `x` と `y` で照合する。ログには本文を記録しない。
