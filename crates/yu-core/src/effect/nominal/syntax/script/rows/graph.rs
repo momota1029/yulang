@@ -30,6 +30,14 @@ pub(super) type Id = usize;
 pub(super) type PortMap<V> = rustc_hash::FxHashMap<Id, V>;
 type PortSet = rustc_hash::FxHashSet<Id>;
 
+#[derive(Clone)]
+pub(super) struct WrittenStructureInput {
+    pub declaration: Node,
+    // The existing Display check requires the direct flat spelling;
+    // linked declaration provenance alone is not its contract.
+    pub direct_display: bool,
+}
+
 // Most expansions fit one or two arrows. Keep the child order when
 // a larger product spills into a separate allocation.
 type ExpandedPorts = smallvec::SmallVec<[Id; 4]>;
@@ -465,7 +473,7 @@ pub(super) struct Graph {
     pub written_computation_inputs: PortSet,
     // A written structure input belongs to its original declaration.
     // This tracks the source binding, not a constructed nominal value.
-    pub written_structure_inputs: PortMap<Node>,
+    pub written_structure_inputs: PortMap<WrittenStructureInput>,
     // A common input sends the computation to each alternative.
     // Permissions and subtraction belong to the individual paths.
     alternatives: HashMap<Id, Vec<Id>>,

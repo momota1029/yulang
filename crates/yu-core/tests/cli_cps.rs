@@ -447,3 +447,44 @@ fn missing_written_projection_member_prevents_output_in_both_execution_modes() {
         }
     }
 }
+
+#[test]
+fn linked_missing_written_fields_fail_before_any_cli_output() {
+    use std::{io::Write, process::Stdio};
+    // The experimental CPS route deliberately does not accept module
+    // declarations. Test linked modules through the supported ordinary route.
+    for (prefix, ty) in [
+        ("mod m:\n    pub struct point {x:int}\n", "m::point"),
+        (
+            "mod m:\n    pub struct point {x:int}\nuse m::point as alias\n",
+            "alias",
+        ),
+    ] {
+        for body in ["p.missing", "p.(x,missing)", "p.{first:x,second:missing}"] {
+            let source = format!("{prefix}pub pick(p:{ty})={body}\nsay 42");
+            let mut check = Command::new(env!("CARGO_BIN_EXE_yulang"))
+                .args(["check", "--types", "-"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            check
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(source.as_bytes())
+                .unwrap();
+            let checked = check.wait_with_output().unwrap();
+            assert!(!checked.status.success(), "{source}: {checked:?}");
+            assert!(String::from_utf8_lossy(&checked.stderr).contains("Unknown(\"missing\")"));
+            let run = cli(&["run", "-e", &source]);
+            assert!(!run.status.success(), "{source}: {run:?}");
+            assert!(run.stdout.is_empty(), "{run:?}");
+            assert!(
+                String::from_utf8_lossy(&run.stderr).contains("record {missing}"),
+                "{run:?}"
+            );
+        }
+    }
+}

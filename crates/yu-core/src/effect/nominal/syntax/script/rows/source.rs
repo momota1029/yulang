@@ -995,22 +995,39 @@ fn bind_parameter(
                     if !shadow
                         && name != "_"
                         && let Some(owner) = g.declared_owner(id)
-                        && ty.first_child().is_none()
-                        && d.link.is_none_or(|link| link.flat)
-                        && let Some(token) = tokens(&ty).next()
-                        && token.kind() == K::Identifier
-                        && token.text() == owner
-                        && spellings(&ty.green()).count() == 1
                         && !d.bundled.has_structure(owner)
                         && d.shapes.get(owner).is_some_and(|shape| shape.named_struct)
                         && d.attached
                             .layouts
                             .get(owner)
                             .is_some_and(|layout| layout.arity == 0)
-                        && let Some(declaration) =
-                            node.ancestors().find(|n| n.kind() == K::BindingStatement)
                     {
-                        g.written_structure_inputs.insert(id, declaration);
+                        // The old flat spelling remains the witness for
+                        // Display. For field reads the lexical linker can
+                        // also certify a written, unapplied structure path
+                        // or an imported constructor name. Use its original
+                        // site and the owner just put on this exact port.
+                        let direct = ty.first_child().is_none()
+                            && d.link.is_none_or(|link| link.flat)
+                            && tokens(&ty).next().is_some_and(|token| {
+                                token.kind() == K::Identifier && token.text() == owner
+                            })
+                            && spellings(&ty.green()).count() == 1;
+                        let linked = super::super::super::aliases::atomic(&ty)
+                            && d.link.and_then(|link| link.structure_annotation(&ty))
+                                == Some(owner);
+                        if (direct || linked)
+                            && let Some(declaration) =
+                                node.ancestors().find(|n| n.kind() == K::BindingStatement)
+                        {
+                            g.written_structure_inputs.insert(
+                                id,
+                                graph::WrittenStructureInput {
+                                    declaration,
+                                    direct_display: direct,
+                                },
+                            );
+                        }
                     }
                     id
                 }

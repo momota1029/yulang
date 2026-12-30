@@ -2517,6 +2517,40 @@ for (const body of ["p.(x,x)", "p.{first:x,second:x}"]) {
     assert.deepEqual(repaired.types, initial.types);
 }
 
+// Module paths and imported constructor names are resolved at the written
+// parameter, including when a function remains unused throughout editing.
+for (const [prefix, type] of [
+    ["mod m:\n    pub struct point {x:int}\n", "m::point"],
+    ["mod m:\n    pub struct point {x:int}\nuse m::point as alias\n", "alias"],
+]) {
+    for (const [body, invalidBody, span] of [
+        ["p.x", "p.missing", ".missing"],
+        ["p.(x,x)", "p.(x,missing)", "missing"],
+        ["p.{first:x,second:x}", "p.{first:x,second:missing}", "missing"],
+    ]) {
+        const source = `// 編集 🦋\n${prefix}pub pick(p:${type})=${body}\nsay 42`;
+        const engine = new Playground();
+        const initial = JSON.parse(engine.run(source));
+        assert.equal(initial.error, null);
+        assert.equal(initial.stdout, "42\n");
+        const at = Buffer.byteLength(source.slice(0, source.lastIndexOf("x")));
+        const invalidSource = source.replace(body, invalidBody);
+        const invalid = JSON.parse(engine.run_edit(at, at + 1, "missing"));
+        const fresh = run(invalidSource);
+        assert.deepEqual(invalid.error, fresh.error);
+        assert.equal(invalid.error.message, 'Unknown("missing")');
+        const rangeStart = span.startsWith(".") ? at - 1 : at;
+        assert.equal(invalid.error.start, rangeStart);
+        assert.equal(invalid.error.end, at + "missing".length);
+        assert.equal(invalid.stdout, "");
+        assert.deepEqual(invalid.roots, []);
+        const repaired = JSON.parse(engine.run_edit(at, at + "missing".length, "x"));
+        assert.equal(repaired.error, null);
+        assert.equal(repaired.stdout, initial.stdout);
+        assert.deepEqual(repaired.types, initial.types);
+    }
+}
+
 const projectedCalls = run(String.raw`pub read() = {my $cell = "kept"; my r = &cell; r.(get(), get())}
 pub apply_record() = {my r = {call:(\n -> n+1),item:7}; r.(item, call(5))}
 (read(), apply_record())`);

@@ -2405,7 +2405,7 @@ fn tuple_with_alias(node: &Node) -> Option<(Node, Vec<String>)> {
 // port. Names with the same spelling or computed/cast receivers do not
 // establish that identity.
 fn plain_written_structure_receiver<'a>(g: &'a Graph, dot: &Dot, tail: &Node) -> Option<&'a Node> {
-    let declaration = g.written_structure_inputs.get(&dot.value)?;
+    let declaration = &g.written_structure_inputs.get(&dot.value)?.declaration;
     let mut receiver = tail.prev_sibling()?;
     if receiver.prev_sibling().is_some() {
         return None;
@@ -2425,6 +2425,9 @@ fn plain_written_structure_receiver<'a>(g: &'a Graph, dot: &Dot, tail: &Node) ->
 // The Display default has a narrower contract: only the direct formal
 // at the head of its own expression body.
 fn written_structure_receiver<'a>(g: &'a Graph, dot: &Dot) -> Option<&'a str> {
+    if !g.written_structure_inputs.get(&dot.value)?.direct_display {
+        return None;
+    }
     let declaration = plain_written_structure_receiver(g, dot, &dot.node)?;
     let body = dot.node.parent()?.parent()?;
     if body.kind() != K::BindingBody || body.parent().as_ref() != Some(declaration) {
