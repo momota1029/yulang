@@ -540,6 +540,13 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             );
         }
         if fun.charged && fun.delayed == 0 && !self.debugging {
+            if !TRACE
+                && mode.edge == Edge::Ordinary
+                && caller != Some(id)
+                && let Some(value) = self.ssa_tail(id)
+            {
+                return self.returned(value);
+            }
             self.direct()?;
         }
         Ok(())

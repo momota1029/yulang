@@ -3,21 +3,27 @@
 use super::*;
 
 mod control;
+mod functions;
+mod tail;
+use cache::{Guard, Location};
+use functions::Callee;
 mod effects;
 mod products;
 
 pub(super) fn build<const TRACE: bool>(
     m: &Machine<'_, TRACE>,
-    item: u32,
-    exit: usize,
+    site: Site,
 ) -> Option<(Template, Bindings)> {
     let p = m.p;
     let mut b = Builder {
         m,
         p,
-        item,
+        item: 0,
+        functions: Vec::new(),
+        stack: Vec::new(),
         body: Template {
             pc: m.pc,
+            site: Some(site),
             ..Template::default()
         },
         args: Bindings::default(),
@@ -35,7 +41,24 @@ pub(super) fn build<const TRACE: bool>(
         versions: Vec::new(),
         installs: 0,
     };
-    b.iteration(&mut k, m.pc, m.pc + 1, exit, item.checked_sub(1)?, 0)?;
+    match site {
+        Site::Loop { item, exit, column } => {
+            b.item = item;
+            k.slots[0] = b.element(column, index)?;
+            b.iteration(&mut k, m.pc, m.pc + 1, exit, item.checked_sub(1)?, 0)?;
+        }
+        Site::Fold { fun, acc, column } => {
+            let slot = b.initial(acc)?;
+            let seed = Term::Value(b.roots[slot]);
+            let x = b.element(column, index)?;
+            let callee = b.input(fun)?;
+            let result = b
+                .apply(callee, vec![seed, x], CallMode::default(), 0)?
+                .id()?;
+            k.bind(&b, slot, result)?;
+        }
+        Site::Tail(counter) => b.cycle(&mut k, counter)?,
+    }
     if b.body.cells.is_empty() && b.body.handler.is_none() {
         return None;
     }
@@ -60,7 +83,9 @@ struct Builder<'m, 'p, const TRACE: bool> {
     body: Template,
     args: Bindings,
     roots: Vec<Id>,
-    inputs: Vec<(Src, Id)>,
+    inputs: Vec<(Src, Term)>,
+    functions: Vec<Callee>,
+    stack: Vec<usize>,
     products: Vec<Vec<Term>>,
     handlers: Vec<usize>,
     response: Option<linear::Response<'m>>,
@@ -79,6 +104,9 @@ struct Continuation {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Term {
     Value(Id),
+    Object(usize),
+    Column(usize),
+    Function(usize),
     Tuple(usize),
     List(usize),
     Unit,
@@ -197,24 +225,26 @@ impl<const T: bool> Builder<'_, '_, T> {
             }
             Src::Unit => Some(Term::Unit),
             Src::Local(i) if i + 1 == self.item => None, // The VM cursor changes on the back edge.
-            _ => {
-                if let Some(&(_, id)) = self.inputs.iter().find(|&&(s, _)| s == src) {
-                    return Some(Term::Value(id));
-                }
-                let v = self.m.number_operand(src)?;
-                let id = if matches!(src, Src::Small(_) | Src::Const(_) | Src::Bit(_)) {
-                    self.literal(v)?
-                } else {
-                    let (kind, bits) = Kind::pack(v)?;
-                    let i = self.body.inputs.len();
-                    self.body.inputs.push((src, kind));
-                    self.args.inputs.push(bits);
-                    self.emit(kind, Op::Input(i))?
-                };
-                self.inputs.push((src, id));
-                Some(Term::Value(id))
+            Src::Up(i) if !self.stack.is_empty() => {
+                let f = &self.functions[*self.stack.last()?];
+                f.captures.get(i as usize).copied()
             }
+            Src::Local(_)
+            | Src::Up(_)
+            | Src::Small(_)
+            | Src::Const(_)
+            | Src::Bit(_)
+            | Src::Function(_)
+            | Src::Global(_) => self.input(src),
+            _ => None,
         }
+    }
+
+    fn initial(&mut self, i: u32) -> Option<usize> {
+        let offset = i as usize;
+        let slot = self.root(Word::number(self.m.regs.get(self.m.base + offset)?)?)?;
+        self.body.cells.push((offset, slot));
+        Some(slot)
     }
 
     fn root(&mut self, word: Word) -> Option<usize> {

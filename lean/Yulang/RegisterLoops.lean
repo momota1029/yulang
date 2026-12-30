@@ -314,6 +314,106 @@ theorem rebind {Ref Cell α : Type} [DecidableEq Cell]
     exact List.getElem?_set_ne (fun h => apart (slot w) i localRead (Nat.add_left_cancel h))
 
 end Native
+
+-- Each invocation supplies the current input column and closure. An
+-- unsuccessful guard need not predict the reference result. A successful
+-- callback must represent the next state or the very same terminal answer.
+namespace Callback
+
+variable (expand : Words → State)
+
+def Agrees (fast : Except (Option Answer) Words) (original : Except Answer State) : Prop :=
+  match fast with
+  | .ok next => original = .ok (expand next)
+  | .error (some a) => original = .error a
+  | .error none => True
+
+-- The offset is relative to the visible slice. A miss declines the whole
+-- attempt, leaving the meaning of an invalid index to the original code.
+def read {α : Type} (data : Array α) (start width : Nat) (index : Int)
+    (next : α → Except (Option Answer) Words) : Except (Option Answer) Words :=
+  if 0 ≤ index ∧ index.toNat < width then
+    match data[start + index.toNat]? with
+    | some v => next v
+    | none => .error none
+  else .error none
+
+-- The continuation may itself perform more checked reads. Its evidence
+-- is needed only for the element reached through this invocation's view.
+theorem column {α : Type} (data : Array α) (start width : Nat) (index : Int)
+    (next : α → Except (Option Answer) Words) (original : Except Answer State)
+    (ok : ∀ v, 0 ≤ index → ((data.toList.drop start).take width)[index.toNat]? = some v →
+      Agrees expand (next v) original) :
+    Agrees expand (read data start width index next) original := by
+  unfold read
+  split
+  · rename_i guard
+    cases h : data[start + index.toNat]? with
+    | some v =>
+      apply ok v guard.1
+      rw [List.getElem?_take, ite_eq_left guard.2, List.getElem?_drop, Array.getElem?_toList, h]
+    | none => trivial
+  · trivial
+
+variable (step : State → Item → Except Answer State)
+  (invoke : Words → Item → Except (Option Answer) Words)
+  (ok : ∀ w x, Agrees expand (invoke w x) (step (expand w) x))
+
+-- Both folds are ordered. The seed is carried through the callback, with
+-- neither reassociation nor a requirement that the callback always resume.
+include ok in
+theorem fold (initial : Words) (items : List Item) :
+    Affine.speculate step invoke expand initial items = items.foldlM step (expand initial) := by
+  refine (Affine.speculate_exact step invoke expand ?_ ?_ initial items).trans ?_
+  · intro s x t h
+    simpa only [Agrees, h] using ok s x
+  · intro s x a h
+    simpa only [Agrees, h] using ok s x
+  · generalize expand initial = s
+    induction items generalizing s with
+    | nil => rfl
+    | cons x xs ih =>
+      rw [run, List.foldlM_cons]
+      cases step s x with
+      | error => rfl
+      | ok t => exact ih t
+
+-- A gathered fold is allowed to choose its next index from the current
+-- accumulator, so the order of reads need not be known in advance.
+theorem gather {α : Type} (data : Array α) (start width : Nat)
+    (index : Words → Item → Int) (next : Words → Item → α → Except (Option Answer) Words)
+    (hit : ∀ w x v, 0 ≤ index w x →
+      ((data.toList.drop start).take width)[(index w x).toNat]? = some v →
+      Agrees expand (next w x v) (step (expand w) x))
+    (initial : Words) (items : List Item) :
+    Affine.speculate step (fun w x => read data start width (index w x) (next w x))
+      expand initial items = items.foldlM step (expand initial) :=
+  fold expand step _ (fun w x => column expand data start width _ _ _ (hit w x)) initial items
+
+-- A counted self tail call can compute the current item from its
+-- iteration number. The cursor and carried arguments advance together.
+def recur (item : Nat → Item) : Nat → Nat → State → Except Answer State
+  | 0, _, s => .ok s
+  | n + 1, i, s => match step s (item i) with
+    | .ok t => recur item n (i + 1) t
+    | .error a => .error a
+
+include ok in
+theorem tail (item : Nat → Item) (count start : Nat) (initial : Words) :
+    Affine.speculate step invoke expand initial ((List.range' start count).map item) =
+      recur step item count start (expand initial) := by
+  rw [fold expand step invoke ok]
+  generalize expand initial = s
+  induction count generalizing start s with
+  | zero => rfl
+  | succ n ih =>
+    rw [recur, List.range'_succ, List.map_cons, List.foldlM_cons]
+    cases step s (item start) with
+    | error => rfl
+    | ok t => exact ih (start + 1) t
+
+end Callback
+
 end
 
 -- Paths for one continuation in a finite arm. Leaves count known

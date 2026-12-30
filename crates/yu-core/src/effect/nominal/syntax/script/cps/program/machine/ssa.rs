@@ -6,7 +6,11 @@ use direct::Word;
 use std::sync::{Arc, OnceLock};
 
 mod cache;
+mod columns;
+use columns::Column;
+mod traverse;
 pub(in super::super) use cache::PlanCache;
+use traverse::Site;
 
 mod lower;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
@@ -29,6 +33,7 @@ enum Op {
     Input(usize),
     State(usize),
     Index,
+    Read(usize, Id),
     Binary(Arithmetic, Id, Id),
     Divide(real::IntegerDivision, Id, Id),
     Not(Id),
@@ -63,6 +68,7 @@ struct HandlerState {
 }
 #[derive(Default)]
 struct Bindings {
+    columns: SmallVec<[Column; 2]>,
     inputs: SmallVec<[i64; 8]>,
     state: SmallVec<[i64; 16]>,
 }
@@ -75,7 +81,9 @@ struct Template {
     prepared: OnceLock<Option<portable::Prepared>>,
     #[cfg(all(feature = "jit", target_pointer_width = "64"))]
     heat: native::Heat,
-    inputs: Vec<(Src, Kind)>,
+    site: Option<Site>,
+    depth: usize,
+    bindings: Vec<(cache::Location, cache::Guard)>,
     // All positions are relative to the current frame. Every reference
     // must resolve to its recorded position, even when two alias.
     references: Vec<(u32, usize)>,
@@ -101,16 +109,26 @@ enum Outcome {
 }
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
-    pub(super) fn ssa_loop(&mut self, start: i64, len: usize, item: u32, exit: usize) -> Run<()> {
+    pub(super) fn ssa_loop(
+        &mut self,
+        start: i64,
+        len: usize,
+        item: u32,
+        exit: usize,
+        column: Option<Src>,
+    ) -> Run<()> {
         if !(64..=lanes::MAX_CELLS).contains(&len)
             || start.checked_add((len - 1) as i64).is_none()
             || self.regs.len() != self.base + item as usize
         {
             return Ok(());
         }
-        let Some((body, mut args)) = self.ssa_plan(item, exit) else {
+        let Some((body, mut args)) = self.ssa_plan(Site::Loop { item, exit, column }) else {
             return Ok(());
         };
+        if !body.fits(self) {
+            return Ok(());
+        }
         let Some((outcome, native_from)) = body.evaluate(start, len, &mut args, self.report) else {
             self.report.ssa_rollbacks += 1;
             return Ok(());
@@ -151,21 +169,32 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 iter + 1
             }
         };
+        self.completed(&body, outcome, len, steps, native_from);
+        Ok(())
+    }
+
+    fn completed(
+        &mut self,
+        _body: &Template,
+        _outcome: Outcome,
+        _len: usize,
+        steps: usize,
+        native_from: Option<usize>,
+    ) {
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-        if native_from.is_none() && len < native::THRESHOLD {
+        if native_from.is_none() && _len < native::THRESHOLD {
             // Only count fully completed iterations after publication. A
             // cut never earns credit for the last, partial iteration.
-            let completed = match outcome {
-                Outcome::Done => len,
+            let completed = match _outcome {
+                Outcome::Done => _len,
                 Outcome::Stopped { iter, .. } => iter,
             };
-            body.heat.record(completed);
+            _body.heat.record(completed);
         }
         self.report.ssa_steps += steps;
         if let Some(prefix) = native_from {
             self.report.ssa_native_steps += steps - prefix;
         }
-        Ok(())
     }
 
     fn publish_loop(
@@ -194,6 +223,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 }
 
 impl Template {
+    fn fits<const T: bool>(&self, m: &Machine<'_, T>) -> bool {
+        m.depth.checked_sub(m.used).is_some_and(|d| d >= self.depth)
+    }
+
     fn evaluate(
         &self,
         start: i64,
@@ -201,12 +234,19 @@ impl Template {
         args: &mut Bindings,
         _report: &mut Report,
     ) -> Option<(Outcome, Option<usize>)> {
+        // Bound total temporary storage to 32 KiB and preparation to
+        // at most one element per four planned steps, across all inputs.
+        let mut budget = (len / 4).min(4096);
+        for column in &mut args.columns {
+            column.prepare(&mut budget);
+        }
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-        if let Some(code) = native::Executable::lookup(&self.plan, args.inputs.len()) {
+        if let Some(code) = native::Executable::lookup(&self.plan, args.inputs.len(), &args.columns)
+        {
             // The prefix and threshold pay for compilation only. Even a
             // short run can use an already compiled full loop from item 0.
             _report.ssa_native_hits += 1;
-            let outcome = code.run(start, len, &args.inputs, &mut args.state)?;
+            let outcome = code.run(start, len, &args.inputs, &mut args.state, &args.columns)?;
             return Some((outcome, Some(0)));
         } else if len >= native::THRESHOLD || self.heat.claim() {
             // A large upper bound need not mean a long run. At the first
@@ -220,31 +260,62 @@ impl Template {
                 0
             };
             if prefix != 0 {
-                let early = portable::run(self, start, prefix, &args.inputs, &mut args.state)?;
+                let early = portable::run(
+                    self,
+                    start,
+                    prefix,
+                    &args.inputs,
+                    &mut args.state,
+                    &args.columns,
+                )?;
                 if matches!(early, Outcome::Stopped { .. }) {
                     return Some((early, None));
                 }
             }
             let next = start + prefix as i64;
             let remaining = len - prefix;
-            let (mut outcome, from) =
-                match native::Executable::build(&self.plan, args.inputs.len(), _report) {
-                    Some(code) => (
-                        code.run(next, remaining, &args.inputs, &mut args.state)?,
-                        Some(prefix),
-                    ),
-                    None => (
-                        portable::run(self, next, remaining, &args.inputs, &mut args.state)?,
-                        None,
-                    ),
-                };
+            let (mut outcome, from) = match native::Executable::build(
+                &self.plan,
+                args.inputs.len(),
+                _report,
+                &args.columns,
+            ) {
+                Some(code) => (
+                    code.run(
+                        next,
+                        remaining,
+                        &args.inputs,
+                        &mut args.state,
+                        &args.columns,
+                    )?,
+                    Some(prefix),
+                ),
+                None => (
+                    portable::run(
+                        self,
+                        next,
+                        remaining,
+                        &args.inputs,
+                        &mut args.state,
+                        &args.columns,
+                    )?,
+                    None,
+                ),
+            };
             if let Outcome::Stopped { iter, .. } = &mut outcome {
                 *iter += prefix;
             }
             return Some((outcome, from));
         }
         Some((
-            portable::run(self, start, len, &args.inputs, &mut args.state)?,
+            portable::run(
+                self,
+                start,
+                len,
+                &args.inputs,
+                &mut args.state,
+                &args.columns,
+            )?,
             None,
         ))
     }
