@@ -375,6 +375,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             self.write(dest, answer);
             return Ok(());
         }
+        // The same entry handles a direct call and the final argument
+        // of a partial application. Keep debugger stops and observations
+        // on the ordinary instruction stream.
+        if !TRACE
+            && !self.debugging
+            && let Entry::Ordered(plan) = fun.entry
+            && mode.edge == Edge::Ordinary
+            && self.calls.last().is_none_or(|r| r.root != SCALAR)
+            && let Some(value) = self.ordered(plan, &self.regs[start + 1..])
+        {
+            let answer = self.unwind(value, self.boundaries - boundary)?;
+            self.write(dest, answer);
+            return Ok(());
+        }
         let caller = self.regs.get(self.base).and_then(V::function);
         let (cost, root) = fun.enter(self.p, id, self.calls.last().map(|r| r.root), mode);
         if self.used > self.depth - cost {

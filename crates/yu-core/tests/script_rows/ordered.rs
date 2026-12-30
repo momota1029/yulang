@@ -329,3 +329,50 @@ fn an_unannotated_comparator_preserves_integer_keys_in_an_uncalled_function() {
         "just 4\n"
     );
 }
+
+#[test]
+fn captures_of_a_descending_string_map_retain_their_root() {
+    let src = r#"use std::data::map::*
+my cmp (a: str) (b: str) = b < a
+my first = from_list cmp [("水",3),("空",7),("朝",1),("夜",8)]
+my original = get first
+my write = insert first "空"
+my last_map = remove (write 11) "朝"
+say: to_list last_map
+say: original "空"
+say: get last_map "空"
+say: original "朝"
+say: get last_map "朝"
+say: size first
+say: size last_map"#;
+    assert_eq!(
+        output(src),
+        "[(空, 11), (水, 3), (夜, 8)]\njust 7\njust 11\njust 1\nnil\n4\n3\n"
+    );
+}
+
+#[test]
+fn scalar_order_preserves_depth_errors_during_updates() {
+    let items: Vec<_> = (0..127).map(|i| ((i * 23) % 127, i)).collect();
+    let src = format!(
+        r#"use std::data::map::*
+my lt (a: int) (b: int) = a < b
+my tree = from_list lt {items:?}
+my next_tree = remove (insert tree 142 22) 69
+say: get next_tree 142
+say: get next_tree 69"#
+    );
+    let (_, program) = Prelude::standard()
+        .unwrap()
+        .compile_cps_at(src.into(), None)
+        .unwrap();
+    for depth in 1..=36 {
+        let normal = program.run(depth).map_err(|e| format!("{e:?}"));
+        let observed = program
+            .observe(depth)
+            .map(|r| r.0)
+            .map_err(|e| format!("{e:?}"));
+        assert_eq!(normal, observed, "depth {depth}");
+    }
+    assert_eq!(program.run(512).unwrap(), b"just 22\nnil\n");
+}
