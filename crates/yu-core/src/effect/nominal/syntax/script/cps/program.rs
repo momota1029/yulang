@@ -29,7 +29,6 @@ mod value;
 #[derive(Default)]
 #[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
 pub(super) struct Program {
-    #[cfg(feature = "ssa")]
     #[cfg_attr(not(target_family = "wasm"), serde(skip))]
     ssa: machine::PlanCache,
     code: Vec<Instr>,
@@ -133,7 +132,6 @@ impl super::Program {
 
     /// Compare the real execution path with observe(), which retains
     /// every individual request and its original handler identity.
-    #[cfg(feature = "ssa")]
     #[doc(hidden)]
     pub fn evaluate_ssa(&self, depth: usize) -> Result<(Vec<u8>, Report), RuntimeError> {
         let mut report = Report::default();
@@ -148,32 +146,21 @@ impl super::Program {
 
 #[derive(Default, Debug)]
 pub struct Report {
-    #[cfg(feature = "ssa")]
     pub ssa_steps: usize,
     /// Successful lowerings and rebindings, including later arithmetic failures.
-    #[cfg(feature = "ssa")]
     pub ssa_plan_builds: usize,
-    #[cfg(feature = "ssa")]
     pub ssa_plan_hits: usize,
-    #[cfg(feature = "ssa")]
     pub ssa_native_steps: usize,
     /// Successful code builds and reuses, including calls that later roll back.
-    #[cfg(feature = "ssa")]
     pub ssa_native_builds: usize,
-    #[cfg(feature = "ssa")]
     pub ssa_native_hits: usize,
     /// Cranelift construction through finalization, only on successful misses.
-    #[cfg(feature = "ssa")]
     pub ssa_native_build_nanos: u128,
     /// Generated function bodies, excluding page rounding and module metadata.
-    #[cfg(feature = "ssa")]
     pub ssa_native_code_bytes: usize,
-    #[cfg(feature = "ssa")]
     pub ssa_requests: usize,
     /// Requests that returned from the handler instead of resuming.
-    #[cfg(feature = "ssa")]
     pub ssa_stops: usize,
-    #[cfg(feature = "ssa")]
     pub ssa_rollbacks: usize,
     #[cfg(test)]
     wide_folds: usize,

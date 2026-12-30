@@ -80,7 +80,6 @@ mod tests {
         assert!(Program::decode(&bytes).is_none());
     }
 
-    #[cfg(feature = "ssa")]
     #[test]
     fn loop_plans_are_local_to_each_loaded_program() {
         let src = r"act out:

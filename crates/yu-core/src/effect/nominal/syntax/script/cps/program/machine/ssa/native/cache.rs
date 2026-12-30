@@ -2,7 +2,33 @@
 //! its operand buffers and handler chain never enter the cache.
 use super::super::Report;
 use super::{Function, Plan, compile};
-use std::{cell::RefCell, rc::Rc, time::Instant};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    sync::atomic::{AtomicUsize, Ordering::Relaxed},
+    time::Instant,
+};
+
+pub(in super::super) const THRESHOLD: usize = 32_768;
+
+// This hint lives as long as the guarded template. It never publishes
+// code or values: generated functions remain local to their thread.
+#[derive(Default)]
+pub(in super::super) struct Heat(AtomicUsize);
+
+impl Heat {
+    pub(in super::super) fn record(&self, completed: usize) {
+        if completed != 0 {
+            self.0.fetch_add(completed, Relaxed);
+        }
+    }
+
+    pub(in super::super) fn claim(&self) -> bool {
+        // Spend the credit even on failure or eviction. A failed
+        // compilation must not cause a retry on every short call.
+        self.0.load(Relaxed) >= THRESHOLD && self.0.swap(0, Relaxed) >= THRESHOLD
+    }
+}
 
 pub(in super::super) struct Executable {
     pub(super) function: Function,

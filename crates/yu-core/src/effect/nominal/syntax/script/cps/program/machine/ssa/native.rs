@@ -16,7 +16,7 @@ use cranelift_jit::JITModule;
 use cranelift_module::{FuncId, Linkage, Module};
 
 mod cache;
-pub(super) use cache::Executable;
+pub(super) use cache::{Executable, Heat, THRESHOLD};
 
 impl Executable {
     pub(super) fn run(

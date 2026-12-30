@@ -116,7 +116,6 @@ struct Destination {
     mark: usize,
     base: usize,
     transfer: Option<usize>,
-    #[cfg(feature = "ssa")]
     table: usize,
     seed: i64,
     grant: Option<usize>,
@@ -201,7 +200,6 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
     // Both exits of a branching arm must independently prove an
     // immediate transfer to this same owner. Never install a decision
     // made here into the general VM's unconditional arm table.
-    #[cfg(feature = "ssa")]
     pub(in super::super::super) fn ssa_handler(
         &self,
         key: usize,
@@ -216,7 +214,6 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
 
     // A table is immutable within one Program, but its installation,
     // guards, payload permissions and state belong to this invocation.
-    #[cfg(feature = "ssa")]
     pub(in super::super::super) fn ssa_seed(&self, key: usize, table: usize) -> Option<i64> {
         let target = self.send_target(key, true)?;
         (target.table == table).then_some(target.seed)
@@ -225,7 +222,6 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
     // Only called after a successful private evaluation of the plan
     // selected above. Revalidate the dynamic guards without rebuilding
     // the immutable branch graph.
-    #[cfg(feature = "ssa")]
     pub(in super::super::super) fn ssa_commit(
         &mut self,
         key: usize,
@@ -240,7 +236,6 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
     // As in cut followed by Return, discard the producer and its private
     // cells, then return a scalar from the handler to its caller. No new
     // delimiter or guard is installed by the last, non-resuming request.
-    #[cfg(feature = "ssa")]
     pub(in super::super::super) fn ssa_stop(
         &mut self,
         key: usize,
@@ -317,7 +312,6 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
                 }
                 t.grant
             }
-            #[cfg(feature = "ssa")]
             None if ssa => {
                 // The ordinary path would capture before testing the
                 // branch, then either tail-enter its owner or finish the arm.
@@ -358,7 +352,6 @@ impl<'p, const TRACE: bool> Machine<'p, TRACE> {
             mark: i,
             base: at.base,
             transfer,
-            #[cfg(feature = "ssa")]
             table,
             seed,
             grant,

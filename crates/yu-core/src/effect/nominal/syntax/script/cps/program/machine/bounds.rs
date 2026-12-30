@@ -72,14 +72,12 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
             }
         }
-        #[cfg(feature = "ssa")]
         let original = self.pc;
         if let V::Range(ref span) = sequence
             && position.checked_add(1) == Some(item)
         {
             self.local_range(span, position, item, exit);
             // A partially executed loop always resumes on the original tape.
-            #[cfg(feature = "ssa")]
             if !TRACE
                 && !self.debugging
                 && self.pc == original

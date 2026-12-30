@@ -259,6 +259,32 @@ theorem reuse (capacity : Nat)
   · exact sound
   · exact ok row (List.mem_filter.mp rest).1
 
+-- History can affect only the offer to compile a short loop. A cache
+-- hit can run at any count. A declined guard restarts the original
+-- traversal, whereas a stopping arm returns its answer immediately.
+theorem tier (work : Plan → Nat) (offer : Nat → Option (Code Input Words Item Answer))
+    (ok : ∀ row ∈ cache, Sound attempt valid row.1 row.2)
+    (built : ∀ n f, offer n = some f → Sound attempt valid key f)
+    (step : State → Item → Except Answer State) (expand : Words → State)
+    (inputs : List Input) (initial : Words) (items : List Item)
+    (arity : inputs.length = key.2) (allowed : valid key.1 inputs initial items)
+    (resume : ∀ s x t, attempt key.1 inputs s x = .ok t → step (expand s) x = .ok (expand t))
+    (stop : ∀ s x a, attempt key.1 inputs s x = .error (some a) → step (expand s) x = .error a) :
+    let result := match choose cache key (offer (work key.1)) with
+      | some code => code inputs initial items
+      | none => run (attempt key.1 inputs) initial items
+    (match result with
+      | .ok final => .ok (expand final)
+      | .error (some answer) => .error answer
+      | .error none => run step (expand initial) items) = run step (expand initial) items := by
+  have exactRun := Affine.speculate_exact step (attempt key.1 inputs) expand resume stop initial items
+  cases selected : choose cache key (offer (work key.1)) with
+  | none => exact exactRun
+  | some code =>
+    have sound := (reuse attempt valid cache key cache.length ok _ (built _) code selected).1
+    simp only [sound inputs initial items arity allowed]
+    exact exactRun
+
 -- Cell indexes only the distinct state roots of one plan. The site,
 -- handler choice, permissions and kinds are checked separately. Each
 -- reference must resolve again in the current frame, including aliases.

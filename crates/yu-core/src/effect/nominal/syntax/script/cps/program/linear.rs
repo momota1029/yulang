@@ -16,7 +16,7 @@ pub(super) struct Transfer {
 }
 
 #[cfg_attr(not(target_family = "wasm"), derive(Serialize, Deserialize))]
-#[cfg_attr(feature = "ssa", derive(Clone))]
+#[derive(Clone)]
 pub(super) enum Eval {
     Binary(Arithmetic, Input, Input),
     List(Vec<Input>),
@@ -136,18 +136,14 @@ fn compile(p: &Program, owner: usize, action: usize, pc: usize, grant: usize) ->
     builder.finish(end, owner, action, grant)
 }
 
-#[cfg(feature = "ssa")]
 mod choice;
-#[cfg(feature = "ssa")]
 pub(super) use choice::{branch, branch_grant};
 
-#[cfg(feature = "ssa")]
 pub(super) enum Response<'a> {
     Direct(&'a Transfer),
     Branch(Box<Choice>),
 }
 
-#[cfg(feature = "ssa")]
 pub(super) struct Choice {
     pub prefix: Vec<Eval>,
     pub test: Input,
@@ -155,7 +151,6 @@ pub(super) struct Choice {
     pub no: Path,
 }
 
-#[cfg(feature = "ssa")]
 pub(super) enum Path {
     Resume(Transfer),
     Stop {
@@ -186,9 +181,7 @@ impl Symbol {
 type Slots = SmallVec<[Symbol; 8]>;
 enum Exit {
     Call(Symbol, Slots),
-    #[cfg(feature = "ssa")]
     Return(Input),
-    #[cfg(feature = "ssa")]
     Split {
         test: Input,
         yes: usize,
@@ -201,13 +194,12 @@ impl Exit {
     fn call(self) -> Option<(Symbol, Slots)> {
         match self {
             Self::Call(function, args) => Some((function, args)),
-            #[cfg(feature = "ssa")]
             Self::Split { .. } | Self::Return(_) => None,
         }
     }
 }
 
-#[cfg_attr(feature = "ssa", derive(Clone))]
+#[derive(Clone)]
 struct Builder<'a> {
     p: &'a Program,
     operations: Vec<Eval>,
@@ -295,7 +287,6 @@ impl<'a> Builder<'a> {
                 Src::Local(i) | Src::Shot(i) => locals.get(i as usize).copied(),
                 // The direct transfer pass precedes ownership marking.
                 // A later scalar read may now consume its final operand.
-                #[cfg(feature = "ssa")]
                 Src::Take(i)
                     if CHOICE
                         && matches!(
@@ -311,7 +302,6 @@ impl<'a> Builder<'a> {
                     };
                     Some(Symbol::Value(value))
                 }
-                #[cfg(feature = "ssa")]
                 Src::Take(_) | Src::Global(_) if CHOICE => None,
                 Src::Up(i) | Src::CapturedShot(i) if captures.is_some() => {
                     captures?.get(i as usize).copied()
@@ -348,11 +338,9 @@ impl<'a> Builder<'a> {
                     pc = to;
                     continue;
                 }
-                #[cfg(feature = "ssa")]
                 Instr::Return(x) if CHOICE && captures.is_none() && self.reply.is_none() => {
                     return Some(Exit::Return(operand(x)?));
                 }
-                #[cfg(feature = "ssa")]
                 Instr::Unless(x, no)
                     if CHOICE && captures.is_none() && self.reply.is_none() && no >= pc =>
                 {
