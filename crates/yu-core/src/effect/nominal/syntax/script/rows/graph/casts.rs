@@ -626,7 +626,100 @@ impl Graph {
         true
     }
 
+    // A direct conditional can already have two independent record
+    // producers before the deferred field receiver is solved. Do not
+    // demand their unconverted join merely to discover these heads.
+    fn direct_record_arms(&self, value: Id) -> Option<[Id; 2]> {
+        let casts = self.casts.as_ref()?;
+        let &arms = casts.branches.get(&value)?;
+        let port = self.ports.get(value)?;
+        (port.branch_join
+            && !port.top
+            && !port.top_skeleton
+            && arms.iter().all(|&arm| {
+                self.ports
+                    .get(arm)
+                    .is_some_and(|p| !p.top && !p.top_skeleton)
+                    && !casts.branches.contains_key(&arm)
+                    && !self.variants.contains_key(&arm)
+                    && self.declared_owner(arm).is_none()
+                    // A product assembled from field demands alone is
+                    // not evidence that an open input supplies a record.
+                    && self.closed_product(arm)
+                    && self.record_kind(arm) == Some(true)
+            })
+            // Unequal record widths already have a valid ordinary
+            // join. Leave that path unchanged; only a common closed
+            // field layout needs this earlier conversion.
+            && self.products.get(&arms[0])?.keys().eq(self.products.get(&arms[1])?.keys()))
+        .then_some(arms)
+    }
+
+    // §3.3. The same independent producer witness decides that a
+    // direct record conditional supplies, rather than omits, a
+    // replayable record parameter. Do not wait for an omission probe
+    // that would have to close the unconverted branch.
+    pub(in super::super) fn direct_record_argument(&self, value: Id, input: Id) -> bool {
+        self.direct_record_input(value, input).is_some()
+    }
+
+    fn direct_record_input(&self, value: Id, target: Id) -> Option<(Id, [Id; 2], Product<Id>)> {
+        let casts = self.casts.as_ref()?;
+        let row = self.written(target);
+        if row == target
+            || !self.field_reads.contains_key(&row)
+            || casts.read_rows.get(&target) != Some(&Some(row))
+            || casts.read_modules.contains_key(&row)
+            || self.writable_record_read(target, row)
+            || self.ports[target].top
+            || self.ports[target].top_skeleton
+            || self.ports[row].top
+            || self.ports[row].top_skeleton
+            || self.optional.get(&row).is_some_and(|keys| !keys.is_empty())
+        {
+            return None;
+        }
+        let fields = self.fields(row)?;
+        if fields.is_empty()
+            || !fields.iter().all(|(key, &field)| {
+                matches!(key, Field::Name(_))
+                    && self
+                        .expected_name(field)
+                        .and_then(Base::from_name)
+                        .is_some()
+            })
+        {
+            return None;
+        }
+        Some((row, self.direct_record_arms(value)?, fields))
+    }
+
+    fn direct_record_boundary(&mut self, value: Id, target: Id) -> Option<Id> {
+        let (row, mut arms, fields) = self.direct_record_input(value, target)?;
+        // The ordinary receiver resolver can consume the converted
+        // source later, but the branch's raw fields must never meet
+        // this expected row. Apply the same boundary to each arm.
+        let returned = self.casts.as_ref()?.read_results.contains_key(&row);
+        for arm in &mut arms {
+            let checked = self.enter_fields(*arm, row, fields.clone());
+            self.flow(checked, row);
+            if returned {
+                // An argument returned as a value retains the common
+                // width of the converted records, not the raw join.
+                let view = self.port();
+                self.spread(view, *arm, fields.clone());
+                *arm = view;
+            } else {
+                *arm = checked;
+            }
+        }
+        Some(self.join_branch_values(arms[0], arms[1]))
+    }
+
     fn enter(&mut self, value: Id, target: Id) -> Id {
+        if let Some(checked) = self.direct_record_boundary(value, target) {
+            return checked;
+        }
         if self.record_call(target, None) {
             return value;
         }
