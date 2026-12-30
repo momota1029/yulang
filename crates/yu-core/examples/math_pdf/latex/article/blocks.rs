@@ -39,10 +39,11 @@ fn center_step<'a>(spans: &[Span<'a>], title: bool) -> Option<CenterStep<'a>> {
     None
 }
 
-// A lecture title and its byline are separate paragraphs. TeX chooses
+// A lecture title and its byline or a picture and its caption can
+// occupy separate paragraphs inside one center. TeX chooses
 // the baseline at \par, while the paragraph's font is still active.
 // Lift only shared attributes. Preserve mixed runs and explicit sizes.
-fn title_line(spans: &mut &[Span], index: &mut Index) -> super::super::Tex {
+fn center_line(spans: &mut &[Span], index: &mut Index, title: bool) -> super::super::Tex {
     let count = spans
         .iter()
         .take_while(|p| matches!(p.kind, "text" | "inline" | "glue"))
@@ -59,7 +60,7 @@ fn title_line(spans: &mut &[Span], index: &mut Index) -> super::super::Tex {
             .get(count)
             .is_none_or(|p| matches!(p.kind, "statement-end" | "paragraph"))
     {
-        let bold = line.iter().filter(plain).all(|p| p.family == "tex-strong");
+        let bold = title && line.iter().filter(plain).all(|p| p.family == "tex-strong");
         let ink = first.article_ink.filter(|&rgb| {
             line.iter()
                 .filter(plain)
@@ -87,7 +88,7 @@ fn title_line(spans: &mut &[Span], index: &mut Index) -> super::super::Tex {
         let text = take_text(&mut runs.as_slice(), index)?;
         *spans = &spans[count..];
         // The final group ends before \end{center} ends the paragraph.
-        let end = if center_step(spans, true).is_some() {
+        let end = if center_step(spans, title).is_some() {
             r"\par"
         } else {
             ""
@@ -280,6 +281,35 @@ impl ArticlePage {
         Ok(Some(text))
     }
 
+    // A centered minipage can contain a drawing followed by several
+    // lines of explanation. Closing and reopening center here inserts
+    // another \topsep between the picture and its own caption.
+    pub(in super::super) fn picture_caption(
+        &self,
+        spans: &mut &[Span],
+        index: &mut Index,
+        out: &mut String,
+    ) -> Result<(), String> {
+        if self.is_native() {
+            let mut first = true;
+            while let Some(step) = center_step(spans, false) {
+                if first {
+                    out.push_str("\\par\n");
+                    first = false;
+                } else {
+                    out.push('\n');
+                }
+                if let Some(gap) = step.gap {
+                    let gap = self.unscaled(super::gap(gap)?);
+                    writeln!(out, r"\vspace{{{gap:.4}bp}}").unwrap();
+                }
+                *spans = &spans[step.consumed..];
+                out.push_str(&center_line(spans, index, false)?);
+            }
+        }
+        Ok(())
+    }
+
     pub(in super::super) fn block(
         &self,
         name: &str,
@@ -300,7 +330,7 @@ impl ArticlePage {
                             let text = take_text(spans, index)?;
                             format!(r"{{\{command} {text}\par}}")
                         } else if title {
-                            title_line(spans, index)?
+                            center_line(spans, index, true)?
                         } else {
                             take_text(spans, index)?
                         };

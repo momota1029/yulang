@@ -1546,6 +1546,11 @@ impl Paper {
                     } else if boxed {
                         body.push_str("%\n}\\par\n");
                     } else if groups.is_empty() {
+                        if minipages.active()
+                            && let Some(page) = page.as_ref()
+                        {
+                            page.picture_caption(&mut spans, index, body)?;
+                        }
                         body.push_str("\n\\end{center}\n");
                     } else {
                         groups::end_object(body, &spans);

@@ -148,7 +148,8 @@ my japanese family engine {
     size = 10, stock = if engine == "xe" or engine == "article": "letter" else: "a4", class_stock = class_paper stock, landscape = false, columns = 1,
     margin = -1.0, horizontal = margin, vertical = margin,
     left = horizontal, right = horizontal, top = vertical, bottom = vertical,
-    parskip = 0.0, parindent = -1.0, stretch = 1.0, emergency_stretch = -1.0,
+    parskip = if engine == "article": -1.0 else: 0.0,
+    parindent = -1.0, stretch = 1.0, emergency_stretch = -1.0,
     hyphen_pages=false, broken_penalty = if hyphen_pages: 0 else: 10000,
     club_penalty=150, widow_penalty=150, display_widow_penalty=50,
     pretolerance=100, tolerance=200, line_penalty=10,
@@ -246,7 +247,10 @@ my japanese family engine {
     my latin = if engine == "article": (if modern: " article_font=lmodern" else: " article_font=cm") else: ""
     my options = latin+(if xe: " xe="+size.show+" article_stretch="+(nearest(1000.0*stretch)).show else: "")+(if ipaex: " ipaex=true" else: "")+(if bx_xe: " bx_xe=true" else: "")+(if sans_tags: " tag=sans" else: "")
     my sheet = "js-v1 class="+family+" unit=10 em="+em.show+" zw="+zw.show+" cv="+baseline.show+" leading="+leading.show+" top_skip="+skip.show
-    my area = " left="+inner.show+" even="+even.show+" top="+down.show+" width="+line.show+" height="+block.show+" indent="+indent.show+" parskip="+(parskip*pt).show
+    // article.cls uses zero natural space with 1pt of stretch. An
+    // explicit parskip=0 is rigid and must survive a round trip.
+    my paragraph_space = if engine == "article" and parskip == (-1.0): "" else: " parskip="+(parskip*pt).show
+    my area = " left="+inner.show+" even="+even.show+" top="+down.show+" width="+line.show+" height="+block.show+" indent="+indent.show+paragraph_space
     my title_style = " title="+title.show+" rule_before="+(rule_before*pt).show+" rule_only="+(rule_only*pt).show+" rule_after="+(rule_after*pt).show+" sub_before="+(sub_before*pt).show+" sub_after="+(sub_after*pt).show
     my furniture = if left_head == "" and right_head == "" and left_foot == "": "" else: " head_rule="+(head_rule*pt).show+" folio="+folio
     // jsbook fixes its running width before geometry changes the stock

@@ -571,7 +571,7 @@ pub(super) struct ArticlePage {
     pub(super) emergency: Option<f64>,
     pub(super) article_font: Option<bool>,
     xe: Option<u8>,
-    parskip: f32,
+    parskip: Option<f32>,
     spread: f32,
     cv: f32,
     columns: bool,
@@ -653,7 +653,11 @@ impl ArticlePage {
             return Ok(());
         }
         let skip = if gap == 0 {
-            self.parskip
+            let Some(skip) = self.parskip else {
+                writeln!(out, r"\setlength{{\parskip}}{{0pt plus 1pt}}").unwrap();
+                return Ok(());
+            };
+            skip
         } else {
             self.unscaled((gap - 1) as f32 / 1000.)
         };
@@ -913,7 +917,10 @@ impl ArticlePage {
                 .get("xe")
                 .and_then(|s| s.parse().ok())
                 .filter(|n| (10..=12).contains(n)),
-            parskip: (length("parskip").filter(|&v| v < height).unwrap_or(0.) / mag) as f32,
+            parskip: length("parskip")
+                .filter(|&v| v < height)
+                .map(|v| (v / mag) as f32)
+                .or_else(|| (!article).then_some(0.)),
             spread: spread as f32,
             cv: (length("cv")
                 .filter(|v| (0.6..=3.).contains(&(v / em)))

@@ -30,6 +30,7 @@ pub struct PageStyle {
     pub(super) top_skip: f32,
     pub(super) indent: f32,
     pub(super) parskip: f32,
+    pub(super) class_parskip: bool,
     pub(super) emergency_stretch: Option<f32>,
     pub(super) rule_only: f32,
     pub(super) title: f32,
@@ -120,6 +121,7 @@ impl PageStyle {
                 .ok_or("invalid layout color")?;
             Ok([(n >> 16) as u8, (n >> 8) as u8, n as u8])
         };
+        let class_parskip = values.contains_key("article_font") && !values.contains_key("parskip");
         Ok(Self {
             guides,
             english: values.get("english") == Some(&"true"),
@@ -184,7 +186,8 @@ impl PageStyle {
             leading: dim("leading", 3., 288.)?,
             top_skip: gap("top_skip")?,
             indent: gap("indent")?,
-            parskip: gap("parskip")?,
+            parskip: if class_parskip { 0. } else { gap("parskip")? },
+            class_parskip,
             emergency_stretch: values
                 .contains_key("emergency")
                 .then(|| dim("emergency", 0., 14400.))

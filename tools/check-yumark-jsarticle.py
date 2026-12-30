@@ -1507,6 +1507,122 @@ End.
                 raise ValueError((width, mark, ys))
 
 
+def check_cramped_scripts(root, tool):
+    # In the denominator a pair of scripts can need extra clearance.
+    # TeX then raises the pair until the superscript clears .8 x-height.
+    # It may lift the subscript higher than its original baseline.
+    tex = TEX.replace("@", "0").replace(
+        r"\begin{document}", r"\usepackage{amsmath}\begin{document}\pagestyle{empty}")
+    tex = tex.replace("BODY", r"""本文。
+\[
+\frac{f(q)^p}{f_p^p}
+\]
+次の行。
+\[
+\frac{a}{b_i^p}+\frac{a}{b_1^2}
+\]
+以上。""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", r"""本文。
+$$ frac(f(q)^p,f_p^p) $$
+次の行。
+$$ frac(a,b_i^p)+frac(a,b_1^2) $$
+以上。""")
+    original, _, _ = typeset(root, tool, yu, tex)
+    check_export_rows(root, original)
+
+
+def check_minipage_caption(root, tool):
+    tex = TEX.replace("@", "0").replace(
+        r"\begin{document}", r"\usepackage{tikz}\begin{document}\pagestyle{empty}")
+    tex = tex.replace("BODY", r"""\noindent\begin{minipage}{0.4\linewidth}
+左側
+\end{minipage}\hfill%
+\begin{minipage}{0.5\linewidth}\centering
+\begin{tikzpicture}
+\draw (0,0)--(1,2);
+\end{tikzpicture}\\
+{\color{blue}\small 図は $a$．\\説明の続き．}
+\end{minipage}
+
+次の段落。""")
+    yu = ("use std::mark::sketch::{*, sketch, segment}\n"
+          + YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",'))
+    yu = yu.replace("BODY", r"""\my left_pane:
+    左側
+
+\minipages(widths=(0.4, 0.5), align = "center", left_pane):
+    \center:
+        \sketch:
+            \segment((0, 0), (1, 2))
+
+        \textcolor(0,0,255)[\small[図は $ a $．]]
+
+        \textcolor(0,0,255)[\small[説明の続き．]]
+
+次の段落。""")
+    original, _, exported = typeset(root, tool, yu, tex)
+    if exported.count(r"\begin{center}") != 1:
+        raise ValueError(exported)
+    check_export_rows(root, original)
+
+
+def check_substack_pitch(root, tool):
+    # amsmath's subarray uses script-size symbol and extension fonts.
+    # A deep first row meets the second via \lineskip, not \baselineskip.
+    tex = TEX.replace("@", "0").replace(
+        r"\begin{document}", r"\usepackage{amsmath,amssymb}\begin{document}\pagestyle{empty}")
+    tex = tex.replace("BODY", r"""本文。
+\[
+\inf_{\substack{x\in X(y)\\S\subset X\times Y}}\max f
+\]
+続き。
+\[
+\min_{\substack{a\\b}} F
+\]
+以上。""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", r"""本文。
+$$ limits("inf")_(substack(x in X(y); S subset X times Y))limits("max") f $$
+続き。
+$$ limits("min")_(substack(a;b)) F $$
+以上。""")
+    original, _, _ = typeset(root, tool, yu, tex)
+    check_export_rows(root, original)
+
+
+def check_parskip_break(root, tool):
+    if not shutil.which("pdflatex"):
+        return
+    # Thirty-six earlier paragraph skips have no natural width.
+    # Their stretch makes the break before "Consider" less costly
+    # than shrinking a display immediately below it.
+    body = "\n\n".join(f"Row {n}." for n in range(1, 38)) + r"""
+
+Consider the following equation in two variables.
+
+$$ x=y $$
+
+Now continue.
+
+More.
+"""
+    for option in ("", "parskip=0, "):
+        call = f'article(margin=25, height=165.6, folio="none", {option}manuscript::get())'
+        source = YU.split("jsarticle(")[0] + call + "\n...\n\n" + body
+        (root / "article.yu").write_text(source, encoding="utf8")
+        run(root, tool, "article.yu", "-o", "native.pdf")
+        run(root, tool, "article.yu", "-o", "export.tex")
+        tex = (root / "export.tex").read_text()
+        if (r"\setlength{\parskip}" in tex) != bool(option):
+            raise ValueError((option, tex[:600]))
+        run(root, "pdflatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+        for f in ("native.pdf", "export.pdf"):
+            pages = [p for p, _, text in rows(root, f) if text == "x=y"]
+            if pages != ([0] if option else [1]):
+                raise ValueError((option, f, pages))
+
+
 def check_colored_opening(root, tool):
     # Starting a paragraph with \textcolor forces horizontal mode before
     # jsclasses can remove the leading half-width on the opening bracket.
@@ -1881,6 +1997,14 @@ def main():
         check_ragged_heading(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_colored_opening(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_parskip_break(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_substack_pitch(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_minipage_caption(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_cramped_scripts(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inference_rules(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

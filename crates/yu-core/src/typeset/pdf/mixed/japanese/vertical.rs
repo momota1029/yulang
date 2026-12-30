@@ -1659,6 +1659,28 @@ impl PageStyle {
                         // Ordinary jsclasses paragraphs have zero parskip shrink.
                         if self.xe > 0 && prev.paragraph != r.paragraph {
                             let next = &ps[r.paragraph].composition;
+                            // article.cls adds 0pt plus 1pt to a new
+                            // paragraph. The stretch affects TeX's page
+                            // costs even on ragged-bottom pages. A display
+                            // and the continuation of its sentence share
+                            // one paragraph, as do rows of an alignment.
+                            if next.class_parskip
+                                && next.sequence.is_none()
+                                && match a {
+                                    Body => {
+                                        b != Display
+                                            || next.new_par
+                                            || next.after_statement
+                                            || next.proof.is_some()
+                                            || next.after_proof.is_some()
+                                    }
+                                    Statement | Section | Subsection | SmallSection => true,
+                                    Display => next.new_par && !next.ams_row,
+                                    _ => false,
+                                }
+                            {
+                                stretch += mp(PT);
+                            }
                             let (plus, minus) = if a == Display || b == Display {
                                 let (grow, shrink) =
                                     if b == Display && !(a == Display && next.ams_row) {

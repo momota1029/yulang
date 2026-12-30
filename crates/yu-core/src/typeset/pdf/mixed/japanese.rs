@@ -357,6 +357,7 @@ pub struct BlockStyle {
     body_change: Option<(u8, u32)>,
     end_size: Option<u8>,
     parskip: f32,
+    class_parskip: bool,
     size: u8,
     tabs: Option<[u16; 3]>,
     entry: Option<formula_index::Part>,
@@ -1547,12 +1548,35 @@ impl Layout {
         }
         folios::prepare(&self.blocks, paragraphs);
         let mut last = None;
+        let mut caption_pane = None;
         let mut cover = false;
         let mut current_size = 10;
         let mut counter = 0;
         let mut parskip = js.parskip;
+        let mut class_parskip = js.class_parskip;
         for (i, p) in paragraphs.iter_mut().enumerate() {
             let mut b = self.blocks.remove(&i).unwrap_or_default();
+            // In a centered minipage a drawing and its caption form
+            // one block. The local font remains active at each internal
+            // paragraph break. The final line returns to the outer pitch.
+            if b.label.is_some() {
+                caption_pane = b.pane;
+            } else if b.role != Role::Center || caption_pane != b.pane {
+                caption_pane = None;
+            } else if caption_pane.is_some()
+                && b.end_size.is_none()
+                && self
+                    .blocks
+                    .get(&(i + 1))
+                    .is_some_and(|next| next.role == Role::Center && next.pane == caption_pane)
+                && let Some(size) = p.runs.first().and_then(|r| r.size)
+                && (5.0..=48.).contains(&size)
+                && p.runs
+                    .iter()
+                    .all(|r| matches!(r.content, Content::Glue(_)) || r.size == Some(size))
+            {
+                b.end_size = Some(size as u8);
+            }
             if b.need_lines != 0 && b.need_size == 0 {
                 b.need_size = current_size;
             }
@@ -1565,6 +1589,7 @@ impl Layout {
             }
             if let Some((size, gap)) = b.body_change {
                 current_size = size;
+                class_parskip = gap == 0 && js.class_parskip;
                 parskip = if gap == 0 {
                     js.parskip
                 } else {
@@ -1581,6 +1606,7 @@ impl Layout {
                 pair.outer_skip = parskip;
             }
             b.parskip = if b.pane.is_some() { 0. } else { parskip };
+            b.class_parskip = b.pane.is_none() && class_parskip;
             if let Some((sample, digits)) = &b.bib_label {
                 // \settowidth measures the sample in the current Roman
                 // face. The class set \labelsep to 0.5zw at document size.
@@ -2091,7 +2117,7 @@ impl PageStyle {
         );
         let n = if body { p.composition.size } else { 10 };
         let (factor, _) = relative_size(n);
-        let baseline_size = if role == Body {
+        let baseline_size = if role == Body || role == Center && p.composition.pane.is_some() {
             p.composition.end_size.unwrap_or(n)
         } else {
             n

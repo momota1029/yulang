@@ -617,7 +617,10 @@ my scripts(f: metrics, size, small, level, tight, italic, tall, a: box, sub: box
         my bottom = if ams: scaled size 344 else: metric f size 27
         maximum 0: bottom + sup.down - rise
     else: 0
-    my add = if ams or lift < extra: lift else: extra
+    // TeX's make_scripts raises both scripts together. Limiting that
+    // rise to the missing clearance displaces the entire pair in a
+    // cramped denominator. Keep the limit for OpenType composition.
+    my add = if f.tex or lift < extra: lift else: extra
     my u = rise + add
     my d = drop + extra - add
     my base = edge_of f size a 0
@@ -1498,7 +1501,10 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
         my step = if compact:
             my script = em_at f 2
             my top = stack_info f + 3
-            my (pitch,gap) = if is_ams f.alphabet:
+            // jsclasses also loads Computer Modern for the standard
+            // math alphabet. In particular cmex7 has a heavier rule
+            // than cmex10. OpenType stacks use their own metrics.
+            my (pitch,gap) = if is_ams f.alphabet or (f.tex and f.alphabet == "" and f.design > 0):
                 my (p,g) = cm_subarray: level_points f 1
                 my space = if f.alphabet == "ams-lmodern": 3 * extension_rule(f,script) else: scaled script g
                 (scaled script p,space)
