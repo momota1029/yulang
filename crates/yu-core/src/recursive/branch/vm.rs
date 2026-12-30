@@ -538,6 +538,7 @@ impl Program {
         let mut choices = choices::Choices::default();
         let mut handlers = handlers::Runtime::new(&mut provider);
         let mut walks = lists::Walks::default();
+        let mut text_state = primitive::TextState::default();
         let (mut pc, steps) = session.start(steps, &mut machine.stack)?;
         loop {
             let Some(step) = steps.get(pc) else {
@@ -582,6 +583,7 @@ impl Program {
                         &mut machine.stack,
                         &mut choices,
                         memo.as_deref_mut().map(|m| &mut m.primitives),
+                        &mut text_state,
                     )? {
                         if let Some((path, source, range)) = failure.resource {
                             report(&path, &source, range);

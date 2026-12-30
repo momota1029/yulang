@@ -2,6 +2,7 @@
 //! dynamic boundaries of higher-order calls occur on the evidence stack.
 use super::super::visibility::{Crossing, Visibility};
 use super::*;
+use crate::recursive::branch::primitive;
 use smallvec::SmallVec;
 use std::rc::Rc;
 use value::{Partial, Transport, V};
@@ -100,6 +101,7 @@ struct Machine<'a, const TRACE: bool> {
     words: Vec<direct::Word>,
     numeric_stack: numeric::Stack,
     lanes: Option<Box<lanes::Engine>>,
+    text_state: primitive::TextState,
     base: usize,
     calls: Vec<Return>,
     used: usize,
@@ -150,6 +152,7 @@ fn execute_with<'a, const TRACE: bool>(
         words: Vec::new(),
         numeric_stack: numeric::Stack::default(),
         lanes: None,
+        text_state: primitive::TextState::default(),
         base: 0,
         calls: Vec::new(),
         used: 1,
@@ -603,7 +606,12 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     };
                     self.write(dst, v);
                 }
-                Index(dst, x, i) => self.write(dst, self.read(x)?.index(&self.read(i)?)?),
+                Index(dst, x, i) => {
+                    let value = self
+                        .read(x)?
+                        .index(&self.read(i)?, &mut self.text_state.positions)?;
+                    self.write(dst, value);
+                }
                 Range(dst, x, y, inclusive) => {
                     let first = self.read(x)?.integer()?;
                     let end = Some(self.read(y)?.integer()?);

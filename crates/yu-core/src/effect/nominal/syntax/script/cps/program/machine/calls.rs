@@ -3,7 +3,7 @@
 use super::*;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
-    pub(super) fn primitive(&self, op: Builtin, args: Args) -> Run<V> {
+    pub(super) fn primitive(&mut self, op: Builtin, args: Args) -> Run<V> {
         // RegisterLoops.division, miss. Preserve both operands for the
         // original zero diagnostic or an overflowing signed quotient.
         if let Builtin::Native(native) = op
@@ -14,6 +14,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             && let Some(result) = kind.checked(a, b)
         {
             return Ok(V::Small(result));
+        }
+        if let Builtin::Native(primitive::Op::Slice) = op
+            && let &[s, x, y] = args.slice(self.p)
+            && let Some(direct::Word::Int(lo)) = self.number_operand(x)
+            && let Some(direct::Word::Int(hi)) = self.number_operand(y)
+        {
+            return self.read(s)?.slice(&mut self.text_state.positions, lo, hi);
+        }
+        if let Builtin::Native(primitive::Op::SliceRange) = op
+            && let &[s, x] = args.slice(self.p)
+        {
+            return self
+                .read(s)?
+                .index(&self.read(x)?, &mut self.text_state.positions);
         }
         self.primitive_inputs(args, |values| op.run(self.p, values))
     }

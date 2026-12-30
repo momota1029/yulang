@@ -11,6 +11,14 @@ use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 #[cfg(feature = "syntax")]
 pub(crate) mod columns;
 mod fields;
+mod positions;
+pub(crate) use positions::Positions;
+
+#[derive(Default)]
+pub(crate) struct TextState {
+    pub(crate) positions: Positions,
+}
+
 #[cfg(feature = "syntax")]
 mod regular;
 mod scalar;
@@ -328,6 +336,7 @@ impl Call {
         cells: &mut [Slot],
         choices: &mut Choices,
         memo: Option<&mut Memo>,
+        text_state: &mut TextState,
     ) -> Computation {
         let end = self.result.checked_add(self.op.signature().1.len())?;
         let cells = cells.get_mut(..end)?;
@@ -343,6 +352,9 @@ impl Call {
             outputs[1] = Slot::scalar(Value::Num(n));
             return Some(Ok(()));
         }
+        if matches!(self.op, Op::Slice | Op::SliceRange | Op::SplitRange) {
+            return self.calculate_in(inputs, outputs, Some(text_state));
+        }
         if let Some(memo) = memo {
             return memo.run(self, inputs, outputs);
         }
@@ -350,6 +362,15 @@ impl Call {
     }
 
     fn calculate(&self, inputs: &[Slot], outputs: &mut [Slot]) -> Computation {
+        self.calculate_in(inputs, outputs, None)
+    }
+
+    fn calculate_in(
+        &self,
+        inputs: &[Slot],
+        outputs: &mut [Slot],
+        text_state: Option<&mut TextState>,
+    ) -> Computation {
         let val = |k: usize| Some(&inputs.get(self.args[k])?.atom()?.value);
         let text = |k| match val(k)? {
             Value::Text(s) => Some(s),
@@ -503,7 +524,7 @@ impl Call {
                 put(0, Slot::List(values))?;
                 return Some(Ok(()));
             }
-            op => match op.scalar(val, |i, v| put(i, Slot::scalar(v)))? {
+            op => match op.scalar(val, |i, v| put(i, Slot::scalar(v)), text_state)? {
                 Ok(v) => v,
                 Err(message) => return abort(message),
             },
@@ -548,6 +569,12 @@ fn line_bounds(s: &str, mut line: usize) -> Option<(usize, usize)> {
 
 pub(crate) fn slice(s: &str, lo: usize, hi: usize) -> Option<(usize, usize)> {
     let width = hi.checked_sub(lo)?;
+    // Only CR LF joins adjacent ASCII bytes. Check the boundary
+    // after the prefix too: a combining mark may follow ordinary ASCII.
+    let prefix = s.as_bytes().get(..hi)?;
+    if prefix.is_ascii() && !prefix.contains(&b'\r') && fields::plain_edge(s, hi) {
+        return Some((lo, hi));
+    }
     let mut edges = s.grapheme_indices(true).map(|(i, _)| i).chain([s.len()]);
     let start = edges.nth(lo)?;
     let end = if width == 0 {
@@ -586,7 +613,12 @@ fn decimal_batch_matches_scalar_calls_and_discards_a_partial_result() {
             Slot::scalar(Value::Bit(false)),
         ];
         assert!(matches!(
-            scalar.execute(&mut cells, &mut Choices::default(), None),
+            scalar.execute(
+                &mut cells,
+                &mut Choices::default(),
+                None,
+                &mut TextState::default()
+            ),
             Some(Ok(()))
         ));
         assert_eq!(cells[1].atom().unwrap().value, Value::Bit(true));
@@ -633,7 +665,12 @@ fn short_decimal_replies_match_full_width_even_with_memoization() {
             Slot::scalar(Value::Num(99.into())),
         ];
         assert!(matches!(
-            scalar.execute(&mut cells, &mut Choices::default(), Some(&mut memo)),
+            scalar.execute(
+                &mut cells,
+                &mut Choices::default(),
+                Some(&mut memo),
+                &mut TextState::default()
+            ),
             Some(Ok(()))
         ));
         assert_eq!(cells[1].atom().unwrap().value, Value::Bit(valid), "{s:?}");

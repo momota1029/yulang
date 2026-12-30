@@ -7,6 +7,7 @@ impl Op {
         self,
         val: impl Fn(usize) -> Option<&'a Value>,
         mut put: impl FnMut(usize, Value) -> Option<()>,
+        text_state: Option<&mut TextState>,
     ) -> Option<Result<Value, &'static str>> {
         let text = |k| match val(k)? {
             Value::Text(s) => Some(s),
@@ -99,7 +100,12 @@ impl Op {
             }
             Op::Slice | Op::SliceRange | Op::SplitRange => {
                 let s = text(0)?;
-                let range = index(1).zip(index(2)).and_then(|(lo, hi)| slice(s, lo, hi));
+                let range = index(1)
+                    .zip(index(2))
+                    .and_then(|(lo, hi)| match text_state {
+                        Some(state) => state.positions.slice(s, lo, hi),
+                        None => slice(s, lo, hi),
+                    });
                 let Some((start, stop)) = range else {
                     return Some(Err("string range out of bounds"));
                 };
