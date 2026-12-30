@@ -31,7 +31,10 @@ impl Optics {
         unit: f32,
         indented: bool,
     ) -> Self {
-        if !p.article_ink || mode == Microtype::default() {
+        // Ordinary Latin article paragraphs use the same TFM faces
+        // as amsart, with the js-v1 page model and class dimensions.
+        let article = p.composition.enabled && !p.composition.xe && p.slide.is_none();
+        if mode == Microtype::default() || !(p.article_ink || article) {
             return Self(Vec::new());
         }
         let mut sum = 0.;

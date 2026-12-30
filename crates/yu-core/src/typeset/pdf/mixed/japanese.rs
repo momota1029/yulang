@@ -1555,7 +1555,10 @@ impl Layout {
         let shift_tags = match book.policy().line_settings.display_breaks {
             Some(super::book::BreakAlgorithm::Tex) => true,
             Some(super::book::BreakAlgorithm::Yumark) => false,
-            None => !js.custom && (js.xe == 0 || js.article_font.is_some()),
+            // The article class still uses TeX's equation-number
+            // placement under XeLaTeX. The resulting displacement also
+            // decides whether \abovedisplayshortskip is appropriate.
+            None => !js.custom,
         };
         js.validate(book)
             .map_err(|_| "invalid Japanese page dimensions")?;
@@ -2156,8 +2159,10 @@ impl PageStyle {
         }
         let factor = if self.xe > 0 {
             self.article_size(match role {
-                Subtitle if small_subtitle => 12,
-                Title | Subtitle => 17,
+                Title | Subtitle => front
+                    .map_or(if small_subtitle { 12 } else { 17 }, |(size, _)| {
+                        u32::from(size)
+                    }),
                 Author | Date | Subsection => 12,
                 Section => front.map_or(14, |(size, _)| u32::from(size)),
                 _ => n as u32,
@@ -2182,6 +2187,11 @@ impl PageStyle {
         };
         let pitch = if self.xe > 0 && body {
             body_pitch
+        } else if self.xe > 0
+            && matches!(role, Title | Subtitle)
+            && let Some((_, line)) = front
+        {
+            self.body_pitch(line)
         } else if self.xe > 0 {
             self.article_pitch(role)
         } else if let Some((_, line)) = front {

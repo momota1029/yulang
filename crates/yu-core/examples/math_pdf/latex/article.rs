@@ -570,6 +570,7 @@ pub(super) struct ArticlePage {
     pub(super) english: bool,
     pub(super) emergency: Option<f64>,
     pub(super) article_font: Option<bool>,
+    pub(super) microtype: yu_core::typeset::pdf::mixed::book::Microtype,
     xe: Option<u8>,
     parskip: Option<f32>,
     spread: f32,
@@ -615,6 +616,10 @@ impl ArticlePage {
 
     pub(super) fn is_native(&self) -> bool {
         self.native.is_some()
+    }
+
+    pub(super) fn class_title(&self) -> bool {
+        self.is_native() || self.xe.is_some()
     }
 
     // In two-column jsarticle the abstract in the full-width title box
@@ -913,6 +918,10 @@ impl ArticlePage {
                 Some("lmodern") => Some(true),
                 _ => None,
             },
+            microtype: yu_core::typeset::pdf::mixed::book::Microtype::parse(
+                fields.get("microtype").copied(),
+            )
+            .ok()?,
             xe: fields
                 .get("xe")
                 .and_then(|s| s.parse().ok())

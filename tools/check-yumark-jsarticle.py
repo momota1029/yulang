@@ -1184,6 +1184,116 @@ Last.
             raise ValueError((size, native, tex))
 
 
+def check_article_display_tag(root, tool):
+    if not shutil.which("pdflatex"):
+        return
+    # A long tag shifts the display left into the preceding line's
+    # predisplay size. Its top and bottom skips must both be normal.
+    tex = r"""\documentclass[10pt,a4paper]{article}
+\usepackage[left=25mm,top=25mm,textwidth=83mm]{geometry}
+\usepackage{amsmath}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3.5pt}
+\begin{document}
+Let
+\[
+12345678901234567890123456789012\tag{Result}
+\]
+After.
+\[
+x=y
+\]
+
+Next.
+\end{document}
+"""
+    yu = YU.split("jsarticle(")[0] + r"""use std::mark::ams::math::*
+xearticle(stock="a4", margin=25, width=83, parindent=0, parskip=3.5, english=true, folio="none", manuscript::get())
+...
+Let
+
+$$ 12345678901234567890123456789012 \tag("Result") $$
+
+After.
+
+$$ x=y $$
+
+\new_paragraph()
+
+Next.
+"""
+    (root / "original.tex").write_text(tex, encoding="utf8")
+    (root / "article.yu").write_text(yu, encoding="utf8")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+    run(root, tool, "article.yu", "-o", "export.tex")
+    for name in ("original", "export"):
+        run(root, "pdflatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", name + ".tex")
+
+    def positions(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name + ".pdf")
+        return {ch.get("c"): (float(ch.get("x")), float(ch.get("y")))
+                for ch in ET.fromstring(xml).iter("char") if ch.get("c") in "L0RAN"}
+
+    ref = positions("original")
+    if len(ref) != 5:
+        raise ValueError(ref)
+    for name in ("native", "export"):
+        actual = positions(name)
+        if actual.keys() != ref.keys() or any(abs(u - v) > .1 for k in ref
+                                              for u, v in zip(actual[k], ref[k])):
+            raise ValueError((name, ref, actual))
+
+
+def check_article_title_and_optics(root, tool):
+    if not shutil.which("pdflatex"):
+        return
+    tex = r"""\documentclass[letterpaper,11pt]{article}
+\usepackage[margin=25mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype}
+\title{A short title\\\large First continuation\\Second continuation}
+\author{A. Writer}
+\date{Autumn}
+\begin{document}
+\maketitle
+One.
+\end{document}"""
+    yu = YU.split("jsarticle(")[0] + r"""article(size=11, margin=25, lmodern=true, microtype=true, manuscript::get())
+
+...
+
+\title: A short title
+
+\subtitle: First continuation
+
+\subtitle: Second continuation
+
+\author: A. Writer
+
+\date: Autumn
+
+One.
+"""
+    (root / "original.tex").write_text(tex)
+    (root / "article.yu").write_text(yu)
+    run(root, tool, "article.yu", "-o", "native.pdf")
+    run(root, tool, "article.yu", "-o", "export.tex")
+    result = (root / "export.tex").read_text()
+    if (result.count(r"\usepackage{microtype}") != 1 or
+            r"\title{A short title\\\large First continuation" not in result or
+            r"\author{A. Writer}" not in result):
+        raise ValueError(result[:1800])
+    for name in ("original", "export"):
+        run(root, "pdflatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", name + ".tex")
+    expected = rows(root, "original.pdf")
+    for pdf in ("native.pdf", "export.pdf"):
+        actual = rows(root, pdf)
+        for (p, y, s), (q, z, t) in zip(expected[:5], actual[:5], strict=True):
+            if p != q or s != t or abs(y-z) > .05:
+                raise ValueError((pdf, expected, actual))
+
+
 def check_article_fonts(root, tool):
     if not shutil.which("pdflatex"):
         return
@@ -2480,6 +2590,10 @@ def main():
         check_column_spans(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_fonts(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_article_title_and_optics(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_article_display_tag(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_proof(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

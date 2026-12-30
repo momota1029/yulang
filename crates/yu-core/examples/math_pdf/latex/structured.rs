@@ -1,10 +1,19 @@
 //! Structures carried by the article writers before any PDF styling.
 use super::{Class, Index, Span, Tex, escape, take_lines, take_text};
 use std::{collections::BTreeMap, fmt::Write};
-use yu_core::typeset::pdf::mixed::book::{CaptionSettings, FloatSettings};
+use yu_core::typeset::pdf::mixed::book::{CaptionSettings, FloatSettings, Microtype};
 
 pub(super) mod fonts;
 mod styles;
+
+pub(super) fn microtype_package(mode: Microtype) -> &'static str {
+    match (mode.protrusion, mode.expansion) {
+        (true, true) => "\\usepackage{microtype}\n",
+        (true, false) => "\\usepackage[expansion=false]{microtype}\n",
+        (false, true) => "\\usepackage[protrusion=false]{microtype}\n",
+        (false, false) => "",
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Structure {
@@ -243,14 +252,7 @@ impl Ams {
                 writeln!(out, "\\usepackage{{{package}}}").unwrap();
             }
         }
-        out.push_str(
-            match (self.microtype.protrusion, self.microtype.expansion) {
-                (true, true) => "\\usepackage{microtype}\n",
-                (true, false) => "\\usepackage[expansion=false]{microtype}\n",
-                (false, true) => "\\usepackage[protrusion=false]{microtype}\n",
-                (false, false) => "",
-            },
-        );
+        out.push_str(microtype_package(self.microtype));
         out.push_str("\\usepackage[hidelinks]{hyperref}\n");
         if self.japanese.is_some() {
             out.push_str("\\usepackage{pxjahyper}\n");

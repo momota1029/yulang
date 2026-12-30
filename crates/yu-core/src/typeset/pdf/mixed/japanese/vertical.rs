@@ -165,7 +165,7 @@ impl PageStyle {
         } else {
             self.em
         };
-        end + 2000. * quad / self.zw <= row.inset
+        end + 2000. * quad / self.zw < row.inset
     }
 
     // amsthm starts a proof with \par and a trivlist. The opening

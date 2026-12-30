@@ -1880,9 +1880,9 @@ impl Paper {
                     .unwrap();
                 }
                 "paragraph" if data == "front" => {
-                    // Let jsclasses set the standard title, date and author
+                    // Let the class set the standard title, date and author
                     // sizes. Preserve explicit point sizes and custom roles.
-                    let native = page.as_ref().is_some_and(ArticlePage::is_native);
+                    let native = page.as_ref().is_some_and(ArticlePage::class_title);
                     let subtitle = native
                         .then(|| article::subtitle_command(part.name))
                         .flatten();
@@ -2678,10 +2678,15 @@ impl Paper {
 {geometry}{fonts}
 \usepackage{{amsmath,amsthm,amssymb,mathtools,bm}}
 \usepackage{{graphicx,tikz,booktabs}}
-{page_fonts}\usepackage[hidelinks]{{hyperref}}
+{optics}{page_fonts}\usepackage[hidelinks]{{hyperref}}
 {counters}\emergencystretch={emergency}
 ",
                 stock = self.page.as_ref().map_or("a4paper,", |p| p.stock),
+                optics = self
+                    .page
+                    .as_ref()
+                    .filter(|p| p.article_font.is_some())
+                    .map_or("", |p| structured::microtype_package(p.microtype)),
                 page_fonts = self
                     .page
                     .as_ref()
