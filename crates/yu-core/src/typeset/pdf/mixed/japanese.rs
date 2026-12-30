@@ -917,6 +917,10 @@ impl Layout {
                         }
                     }
                     let italic = self.blocks.get(&start).is_some_and(|b| b.italic_label);
+                    let headed = self
+                        .blocks
+                        .get(&start)
+                        .is_some_and(|b| b.inline_label_end > 0);
                     for i in start..index {
                         let b = self.blocks.entry(i).or_default();
                         // Inner lists close first and own their own markers.
@@ -933,6 +937,7 @@ impl Layout {
                             closing: None,
                             first: i == start,
                             last: i + 1 == index,
+                            headed,
                         });
                         // A nested list can end on the same paragraph as
                         // its parent. Both own a closing topsep.

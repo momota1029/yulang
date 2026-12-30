@@ -54,8 +54,13 @@ HEAD_LIST_TEX = r"""\documentclass[uplatex,dvipdfmx,11pt]{jsarticle}
 \item この場合にも成立する。
 \item 証明は同様である。
 \end{enumerate}
+\noindent 以上が二通りの場合である。
 \end{lemma}
-最後の文章。
+\paragraph{結論．}（補足）最後の文章。
+\begin{enumerate}
+\item 結論の理由。
+\end{enumerate}
+\paragraph{補足，}特別な場合。
 \end{document}
 """
 
@@ -86,7 +91,16 @@ jsarticle(size=11, manuscript::get())
 
         2. 証明は同様である。
 
-最後の文章。
+    \noindent()
+
+    以上が二通りの場合である。
+
+\paragraph_title[結論．]（補足）最後の文章。
+
+\enumerate(spacing=0.25, margin=2, around=0.4):
+    1. 結論の理由。
+
+\paragraph_title[補足，]特別な場合。
 """
 
 
@@ -221,7 +235,7 @@ def check_heading_list(root, tool, upright):
         tex = tex.replace(r"(\alph*)", label)
         yu = yu.replace('label="(a)"', 'label="(a)", upright=true')
     rows_tex, _, export = typeset(root, tool, yu, tex)
-    if len(rows_tex) != 8 or export.count("label=" + label + ",") != 2:
+    if len(rows_tex) != 11 or export.count("label=" + label + ",") != 2:
         raise ValueError((rows_tex, export))
     if r"\begin{lemma}[最小性と支配]\label{min}" not in export:
         raise ValueError(export)

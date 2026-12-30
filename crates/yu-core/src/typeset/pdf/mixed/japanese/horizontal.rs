@@ -1088,7 +1088,15 @@ pub(in super::super) fn layout(
             // with no extra JFM half-space before the fill.
             let before_skip = match run.content {
                 Content::Glue(k) => !(p.glues[k].keep && p.glues[k].stretch.limit.is_none()),
-                _ => right == Space,
+                // The end of a jsclasses run-in heading preserves
+                // the final punctuation's JFM bearing before the
+                // \write and 1zw skip. The body starts a fresh run.
+                _ => {
+                    right == Space
+                        || p.composition.runin_end > 0
+                            && item.text_range.start == p.composition.runin_end
+                            && &p.text[item.text_range.clone()] == "　"
+                }
             };
             let after_skip = i > 0
                 && (matches!(p.runs[owners[i - 1]].content, Content::Glue(_)) || left == Space);

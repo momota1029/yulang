@@ -884,23 +884,16 @@ impl PageStyle {
                     {
                         v += 0.5 * self.cv;
                     }
-                    if p.composition.runin && !matches!(before, Section | Subsection | SmallSection)
+                    if self.xe > 0
+                        && p.composition.runin
+                        && !matches!(before, Section | Subsection | SmallSection)
                     {
-                        if self.xe > 0 && before == Display {
+                        if before == Display {
                             // article.cls uses \addvspace for \paragraph.
                             // Keep the larger skip and its own elasticity.
                             v = after_display.max(3.25 * self.article_ex()) + parskip;
                         } else {
-                            v += if self.xe > 0 {
-                                3.25 * self.article_ex()
-                            } else if prev.table.as_ref().is_some_and(|t| t.last) {
-                                // The centered tabular and the run-in heading
-                                // request the same half-line with \addvspace.
-                                // The table boundary below already supplies it.
-                                0.
-                            } else {
-                                0.5 * self.cv
-                            };
+                            v += 3.25 * self.article_ex();
                         }
                     }
                 }
@@ -1166,7 +1159,7 @@ impl PageStyle {
                         }
                     }
                 } else if let Some(seq) = prior.sequence {
-                    if seq.last && !p.composition.qed_row {
+                    if seq.closing_skip() && !p.composition.qed_row {
                         let em = prior.item.as_ref().map_or(self.em, |it| it.em);
                         v = end_list(v, seq.group.top(em, list_top(prior)));
                     }
@@ -1178,6 +1171,17 @@ impl PageStyle {
                     };
                 } else if before == Entry && !p.composition.qed_row {
                     v = end_list(v, list_top(prior));
+                }
+                // The one-column jsclasses \paragraph also starts with a
+                // null box. Add its positive skip *after* the preceding
+                // list, theorem or proof has resolved its closing glue.
+                if self.xe == 0
+                    && !self.columns
+                    && p.composition.runin
+                    && !matches!(before, Section | Subsection | SmallSection)
+                    && !prev.table.as_ref().is_some_and(|t| t.last)
+                {
+                    v += 0.5 * self.cv;
                 }
                 // amsthm ends a trivlist. The following ordinary
                 // paragraph contributes a new parskip. Consecutive
@@ -1795,7 +1799,7 @@ impl PageStyle {
                                 )
                             } else if let prior = &ps[prev.paragraph].composition
                                 && let Some(seq) = prior.sequence
-                                && seq.last
+                                && seq.closing_skip()
                             {
                                 ArticleList::new(self.xe, prior.size, seq.depth)
                                     .flex(seq.group, true, false)
@@ -1931,7 +1935,8 @@ impl PageStyle {
                                 && !self.columns
                             {
                                 // The run-in skip has +0.5 Cdp and -0.2 Cdp.
-                                (0.06 * self.zw, 0.024 * self.zw)
+                                let proof = ps[r.paragraph].composition.after_proof.unwrap_or(0);
+                                (0.06 * self.zw + proof as f32 / 1000., 0.024 * self.zw)
                             } else if let Some(skip) = ps[r.paragraph]
                                 .composition
                                 .proof
