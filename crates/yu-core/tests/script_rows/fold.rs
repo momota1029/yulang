@@ -349,6 +349,31 @@ say $calls"#;
 }
 
 #[test]
+fn a_rebuilt_function_field_survives_the_guarded_first_step() {
+    let src = r#"struct state 'a {apply:int -> int, value:'a}
+my plus (x:int) (y:int) = x+y
+my run delta (xs:list int) =
+    my start = state {apply:plus 4, value:0}
+    my final = xs.fold start: \s k ->
+        say k
+        state {apply:s.apply, value:if k < 2: delta else: k}
+    final.apply final.value
+say: run 17 []
+say: run 17 [1]
+say: run 17 [1,2]"#;
+    let mut out = Vec::new();
+    compile(src).run(&mut out, 512).unwrap();
+    assert_eq!(out, b"4\n1\n21\n1\n2\n6\n");
+
+    let lists = src
+        .replace("int -> int", "int -> list int")
+        .replace("= x+y", "= [x+y]");
+    out.clear();
+    compile(&lists).run(&mut out, 512).unwrap();
+    assert_eq!(out, b"[4]\n1\n[21]\n1\n2\n[6]\n");
+}
+
+#[test]
 fn constructor_prefix_keeps_the_instance_projection_order() {
     let src = r#"struct duo 'a {left:'a,right:'a} with:
     impl Fold:
