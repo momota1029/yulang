@@ -1027,17 +1027,27 @@ impl Boundary {
                 let supplied = g.ports[item].item_origin == ItemOrigin::Construction
                     && g.products.get(&item).is_some_and(|f| !product::tuple(f))
                     && !g.required.contains_key(&item);
+                // A constructor flowing into the caller's item variable
+                // supplies a lower bound. Its payload is an output even
+                // on the negative (read) side of a reference. Keep the
+                // caller's variable alongside it for an existing center.
+                let written = g.enum_sites.get(&item) != Some(&false)
+                    && g.variants
+                        .get(&item)
+                        .is_some_and(|(head, _)| fixed || head.list_input_payload());
                 let appended = !pos
-                    && !fixed
-                    && g.ports[item].item_origin == ItemOrigin::Construction
-                    && ((g.option_payload(item).is_some() && !g.enum_sites.contains_key(&item))
-                        || (g
-                            .products
-                            .get(&item)
-                            .is_some_and(|fields| product::tuple(fields))
-                            && !g.provided.contains(&item)
-                            && !g.declared_record_presence.contains_key(&item)
-                            && g.known_record_sources(item)));
+                    && (written
+                        || g.ports[item].item_origin == ItemOrigin::Construction
+                            && (g.lists.contains_key(&item)
+                                || (g.option_payload(item).is_some()
+                                    && !g.enum_sites.contains_key(&item))
+                                || (g
+                                    .products
+                                    .get(&item)
+                                    .is_some_and(|fields| product::tuple(fields))
+                                    && !g.provided.contains(&item)
+                                    && !g.declared_record_presence.contains_key(&item)
+                                    && g.known_record_sources(item))));
                 if appended {
                     self.appended.insert(item);
                 }
@@ -1457,7 +1467,8 @@ impl Boundary {
                 && (!g.provided.contains(&center)
                     || g.declared_record_presence.contains_key(&center));
             // An inner list still has the polarity of the outer reader.
-            let nested_input = !pos && g.lists.contains_key(&center);
+            let nested_input =
+                !pos && !self.appended.contains(&center) && g.lists.contains_key(&center);
             let mut item = self.read(g, center, !(input_variant || input_product || nested_input));
             if self.appended.contains(&center) {
                 item = Ty::join(vec![Ty::Output(vec![center], Bound::NEVER), item]);
