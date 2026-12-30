@@ -80,6 +80,9 @@ import Yulang.DirectedBounds
 import Yulang.FreshBoundaries
 import Yulang.FreshRowInference
 import Yulang.VisitDeltas
+import Yulang.UpperDelta
+import Yulang.UpperSinks
+import Yulang.LowerDelta
 import Yulang.Polymorphism
 import Yulang.RowInference
 import Yulang.RecursiveRows

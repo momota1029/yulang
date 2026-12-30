@@ -705,6 +705,24 @@ fn one_range_witness_constrains_all_writes_through_the_same_reference() {
 }
 
 #[test]
+fn a_late_string_write_constrains_repeated_writes_through_a_long_key_alias() {
+    let mut body = String::from("our edit &doc key =\n    my a0 = key\n");
+    for i in 1..32 {
+        body.push_str(&format!("    my a{i} = a{}\n", i - 1));
+    }
+    body.push_str(&"    &doc[a31] = \"a\"\n".repeat(32));
+    body.push_str("    &doc[0..<1] = \"b\"\nmy $s = \"xx\"\n");
+    assert_eq!(run(&format!("{body}edit &s (1..<2)\nsay $s\n")).1, "ba\n");
+    let bad = format!("{body}edit &s 1\nsay $s\n");
+    let err = compile(&bad).err().unwrap();
+    assert!(matches!(
+        err.cause,
+        yu_core::effect::nominal::syntax::Cause::InconsistentTypes
+    ));
+    assert_eq!(&bad[err.range], "edit &s 1");
+}
+
+#[test]
 fn find_preserves_bound_constructors_in_nested_patterns() {
     let source = r#"our range_pair(value: opt range): (int, int) = case value:
     just (range::within (bound::included start, bound::excluded end)) -> (start, end)

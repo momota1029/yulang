@@ -80,7 +80,7 @@ private theorem merged {u v : Cap} (hu : Normal u) (hv : Normal v) : Normal (mee
   cases e
   exact normal_meet _ _
 
-private def NormalState (s : State) := ∀ i, Normal (s.read i)
+def NormalState (s : State) := ∀ i, Normal (s.read i)
 
 private theorem sent {s : State} {u : Cap} (hu : Normal u) (hs : NormalState s) (j : Nat) :
     NormalState (send u s j) := by
@@ -103,7 +103,7 @@ private theorem scanned {s : State} {u : Cap} (hu : Normal u) (hs : NormalState 
   | nil => exact hs
   | cons j xs ih => exact ih (sent hu hs j)
 
-private theorem finished {s r : State} (hs : NormalState s) (run : Loop g s order r) :
+theorem finished {s r : State} (hs : NormalState s) (run : Loop g s order r) :
     NormalState r := by
   induction run with
   | done => exact hs

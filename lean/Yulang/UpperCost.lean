@@ -151,7 +151,7 @@ inductive Run (g : Graph) : State → Nat → Nat → State → Prop where
   | step {a : Array Cap} {i p e : Nat} {xs : List Nat} {r : State} :
       Run g (pop g a i xs) p e r → Run g ⟨a,i::xs⟩ (p+1) ((next g i).length+e) r
 
-private theorem terminates (ok : Bounded g) (h : Correct g seed s)
+theorem terminates (ok : Bounded g) (h : Correct g seed s)
     (cheap : Cheap k s) (fuel : Nat) (enough : credit k (fun _ => 1) s ≤ fuel) :
     ∃ p e, Run g s p e (execute g fuel s) := by
   induction fuel generalizing s with

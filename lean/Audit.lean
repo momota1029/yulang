@@ -1070,6 +1070,15 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.History.checkSweeps_iff
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.History.checkWithWrites_iff
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.History.checked_open_ground
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Rust.DropSinks.cost
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Rust.Loop.omitSinks
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Rust.DropSinks.filter
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Rust.withoutSinks_iff
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.full
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.result
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.sparse
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.resume
+#print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.unchanged
 #print axioms Yulang.UnifiedInference.PendingTuple.opened_iff
 #print axioms Yulang.UnifiedInference.PendingTuple.independent
 #print axioms Yulang.UnifiedInference.PendingTuple.Allocation.independent
@@ -1090,6 +1099,10 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.unpack
 #print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.supply_iff
 #print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.cost
+#print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.Delta.terminates
+#print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.Delta.reached
+#print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.Delta.raw_table
+#print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.Delta.canonical
 #print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.order
 #print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.problem_iff
 #print axioms Yulang.UnifiedInference.SccProjection.WeakDisplays.accepted_iff
