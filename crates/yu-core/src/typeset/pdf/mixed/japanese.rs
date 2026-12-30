@@ -533,6 +533,12 @@ impl Paragraph {
 }
 
 impl BlockStyle {
+    /// The item marker is a separate box. Its glyph widths are fixed
+    /// before the line containing the item body is justified.
+    pub(super) fn in_item_label(&self, byte: usize) -> bool {
+        self.item_label.is_some_and(|(end, _)| byte < end)
+    }
+
     pub(super) fn large_section(&self) -> bool {
         self.role == Role::Section
     }

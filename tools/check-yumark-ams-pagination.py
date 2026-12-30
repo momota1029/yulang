@@ -1601,6 +1601,59 @@ The proof continues here.
             raise ValueError(printed)
 
 
+def check_item_microtype(root, tool):
+    # The label sits in a separate box. The first F of the italic body
+    # protrudes into \labelsep, even when a display precedes the item.
+    short = "For the first interval we use a fixed scale."
+    long = (
+        "For each positive integer, choose the first interval that contains "
+        "the point and record its diameter. Repeat this construction at every "
+        "scale and compare the resulting sequence of nested intervals."
+    )
+    tex = r"""\documentclass{amsart}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,enumitem}
+\newtheorem{lemma}{Lemma}[section]
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+\begin{lemma}
+We consider the following cases.
+\begin{enumerate}[leftmargin=2em]
+\item[(a)] """ + short + r"""
+\[ x=y. \]
+\item[(b)] """ + long + r"""
+\end{enumerate}
+\end{lemma}
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::theorem::*
+use std::mark::print::*
+my lemma = newtheorem("Lemma", "lemma", "section")
+amsart(lmodern=true, microtype=true, manuscript::get())
+
+...
+
+\lemma:
+    We consider the following cases.
+
+    \enumerate(margin=2):
+        - \term[(a)] """ + short + r"""
+
+        $$ x=y. $$
+
+        - \term[(b)] """ + long + "\n"
+    def item_starts(pages):
+        return [dict(page, lines=[line for line in page["lines"]
+                                  if line["key"].startswith(("afor", "bfor"))])
+                for page in pages]
+
+    roundtrip_positions(root, tool, tex, yu, 90, project=item_starts)
+
+
 def check_split_equation(root, tool):
     tex = r"""\documentclass[reqno]{amsart}
 \pdfpagewidth=\paperwidth
@@ -3437,7 +3490,7 @@ if __name__ == "__main__":
                      check_inline_fences, check_heading_list, check_runin_counter,
                      check_ligature_breaks, check_nested_spacing, check_final_protrusion, check_lower_arrows,
                      check_list_displays, check_list_points, check_item_terms,
-                     check_split_equation, check_ams_relations):
+                     check_item_microtype, check_split_equation, check_ams_relations):
             with tempfile.TemporaryDirectory() as tmp:
                 case(Path(tmp), Path(path).resolve())
         for forbid in (False, True):

@@ -2048,6 +2048,11 @@ pub fn layout_book_deferred<T: BookTarget>(
                     let color = runs.colors[..stop].last().map_or([0; 3], |&(_, c)| c);
                     let k = runs.owners[a];
                     let run = p.runs[k];
+                    let expansion = if p.composition.in_item_label(run.start) {
+                        0
+                    } else {
+                        row.expansion
+                    };
                     let size = run.size.unwrap_or(s.size) * diagram_scale;
                     if let Content::Glue(index) = run.content {
                         if let Ok(at) = p.leaders.binary_search_by_key(&index, |e| e.0) {
@@ -2065,10 +2070,10 @@ pub fn layout_book_deferred<T: BookTarget>(
                         // final drawing, including wrapped parts and turns.
                         let mut draw =
                             |id, left: f32, baseline: f32, size: f32| -> Result<(), Error> {
-                                if row.expansion != 0
+                                if expansion != 0
                                     && let Some(ink) = p.inline_ink.get(id, run.size)
                                 {
-                                    ink.paint(canvas, left, baseline, size, color, row.expansion);
+                                    ink.paint(canvas, left, baseline, size, color, expansion);
                                 } else {
                                     canvas.object(id, left, baseline, size, color);
                                 }
@@ -2152,11 +2157,11 @@ pub fn layout_book_deferred<T: BookTarget>(
                         while b < end && runs.owners[b] == k {
                             b += 1;
                         }
-                        let expansion = if row.expansion != 0
+                        let expansion = if expansion != 0
                             && run.content == Content::Text
                             && latin::metric_face(p, run.face).is_some_and(latin::expandable)
                         {
-                            row.expansion
+                            expansion
                         } else {
                             0
                         };
