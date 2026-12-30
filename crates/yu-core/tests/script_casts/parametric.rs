@@ -289,6 +289,62 @@ my original={x:uid {raw:7},y:2}";
 }
 
 #[test]
+fn direct_conditional_records_enter_the_same_inferred_field_boundary() {
+    let declarations = "struct uid {raw:int}
+struct R {x:int,y:int}
+cast(x:uid): int=x.raw
+my use_int(n:int)=n+1
+my u=uid {raw:7}
+my g p=(use_int p.x,p.x+1)
+my r={x:u,y:3}
+my s={x:2,y:3}";
+    let prelude = Prelude::standard().unwrap();
+    for (body, expected) in [
+        (
+            "(g (if true: r else: s),g (if false: r else: s),r.x.raw)",
+            Some("((8, 8), (3, 3), 7)"),
+        ),
+        ("g(if true: r else: s)", Some("(8, 8)")),
+        ("g (if true: {x:u,y:3} else: {x:2,y:3})", Some("(8, 8)")),
+        ("g (if true: r else: {x:2,z:3})", Some("(8, 8)")),
+        (
+            "my hold p=(use_int p.x,p.x+1,p)\nmy q=hold (if true: r else: s)\n(q.2.x+2,r.x.raw)",
+            Some("(9, 7)"),
+        ),
+        (
+            "my hold p=(use_int p.x,p.x+1,p)\nmy q=hold (if false: r else: s)\n(q.2.x+2,q.2.y)",
+            Some("(4, 3)"),
+        ),
+        (
+            "my hold p=(use_int p.x,p.x+1,p)\nmy q=hold (if true: r else: {x:2,z:3})\nq.2.y",
+            None,
+        ),
+        ("g (if true: R {x:7,y:3} else: R {x:2,y:3})", Some("(8, 8)")),
+        ("g (if true: r else: R {x:2,y:3})", None),
+        ("g (if true: r else: {x:\"bad\",y:3})", None),
+        ("g (if true: r else: {z:2,y:3})", None),
+        ("{my $q=u; g (if true: r else: {x:&q,y:3})}", None),
+    ] {
+        let source = format!("{declarations}\n{body}");
+        let script = prelude.compile_script(source.clone().into());
+        if let Some(expected) = expected {
+            let script = script.unwrap_or_else(|e| panic!("{source}\n{e:?}"));
+            assert_eq!(
+                script.run(&mut Vec::new(), 200).unwrap(),
+                [expected],
+                "{source}"
+            );
+        } else {
+            assert_eq!(
+                script.err().expect(&source).cause,
+                Cause::InconsistentTypes,
+                "{source}"
+            );
+        }
+    }
+}
+
+#[test]
 fn nested_record_reads_reopen_their_own_argument_boundaries() {
     let declarations = "struct uid {raw:int}
 cast(x:uid): int = x.raw
