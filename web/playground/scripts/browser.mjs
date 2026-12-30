@@ -102,6 +102,29 @@ try {
     await ready();
     assert.equal(await page.locator(".diagnostic-source-range").textContent(), "bad_name");
     assert.equal(await result.locator(".diagnostic-related").count(), 0);
+    const unfinished = '// 和文 🦋\nsay ("猫" + "犬"';
+    await source.fill(unfinished);
+    await source.press("Control+Enter");
+    await ready();
+    assert.ok((await result.textContent()).includes("expected `)`"));
+    assert.equal(await result.locator(".missing").count(), 1);
+    const location = result.getByRole("button", {name: "エディタの 2 行 15 列に移動"});
+    await location.press("Enter");
+    assert.ok(await source.evaluate(e => e === document.activeElement));
+    assert.deepEqual(await source.evaluate(e => [e.selectionStart, e.selectionEnd]),
+        [unfinished.length, unfinished.length]);
+    await page.keyboard.insertText(")");
+    await source.press("Control+Enter");
+    await ready();
+    assert.equal(await result.textContent(), "猫犬");
+    assert.equal(await result.locator(".diagnostic-source-frame").count(), 0);
+    await source.fill("say [1, 2\n");
+    await source.press("Control+Enter");
+    await ready();
+    assert.ok((await result.textContent()).includes("expected `]`"));
+    assert.deepEqual(await result.locator(".diagnostic-source-text").allTextContents(), ["say [1, 2", ""]);
+    await result.locator(".diagnostic-source-frame").click();
+    assert.equal(await source.evaluate(e => e.selectionStart), "say [1, 2\n".length);
     await source.fill("// 日本語 🦋\nmy x: int = true");
     await source.press("Control+Enter");
     await ready();
@@ -111,6 +134,8 @@ try {
     assert.deepEqual(await result.locator(".diagnostic-related .diagnostic-source-gutter").allTextContents(), ["2", "2"]);
     await page.locator('[data-language-choice="en"]').click();
     assert.deepEqual(await origins.allTextContents(), ["Expected int", "Actual bool"]);
+    await result.locator(".diagnostic-related-range").last().click();
+    assert.equal(await source.evaluate(e => e.value.slice(e.selectionStart, e.selectionEnd)), "true");
     // The ordinary checker rejects a missing member before a dormant
     // function is invoked. The source range is the established family site.
     const operation = "act ask:\n    our get: () -> int\nour f()=ask::get()\nsay 1";

@@ -243,13 +243,13 @@ function renderRunOutput(): void {
         const { start, end, message, hint, related } = output.error;
         result.textContent = output.stdout + message;
         if (start !== null && end !== null) {
-            result.append(renderDiagnosticSourceFrame(source, start, end));
+            result.append(renderDiagnosticSourceFrame(source, start, end, activeLang, assist.select));
         }
         if (hint) {
             result.append(document.createTextNode("\n" + hint));
         }
         if (related?.length) {
-            result.append(renderRelatedDiagnostics(source, related, activeLang));
+            result.append(renderRelatedDiagnostics(source, related, activeLang, assist.select));
         }
         return;
     }

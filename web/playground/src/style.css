@@ -510,6 +510,10 @@ html[data-lang="en"] .lang-ja {
 .diagnostic-source-frame {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
+  width: 100%;
+  text-align: start;
+  cursor: pointer;
+  padding: 0;
   margin-top: 9px;
   border: 1px solid var(--soft-border);
   border-radius: 4px;
@@ -524,6 +528,11 @@ html[data-lang="en"] .lang-ja {
   overflow-x: auto;
   tab-size: 2;
   white-space: pre;
+}
+
+.diagnostic-source-frame:is(:hover, :focus-visible) {
+  border-color: var(--accent);
+  background: var(--hover-surface-bg);
 }
 
 .diagnostic-source-row {
@@ -825,10 +834,12 @@ code {
 #suggestions button { padding: 5px 10px; }
 #suggestions button:hover, #suggestions button.active { background: var(--selection-bg); }
 .tok.issue { text-decoration: underline wavy var(--error-text); text-decoration-skip-ink: none; }
-#editor-highlight-content .missing {
+#editor-highlight-content .missing,
+.diagnostic-source-text .missing {
   position: relative;
 }
-#editor-highlight-content .missing::after {
+#editor-highlight-content .missing::after,
+.diagnostic-source-text .missing::after {
   content: "";
   position: absolute;
   bottom: 0;
