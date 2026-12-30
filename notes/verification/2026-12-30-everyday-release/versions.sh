@@ -5,4 +5,4 @@ root=$(realpath "$1")
 mkdir "$root/before"
 git archive 84d3fd19da | tar -xf - -C "$root/before"
 cp -a "$root/before" "$root/after"
-git diff --binary 54d1ba1ce9^ 68b8396fcb -- crates/yu-core/src | git -C "$root/after" apply
+git diff --binary 8981e7cd97^ 8728452724 -- crates/yu-core/src | git -C "$root/after" apply
