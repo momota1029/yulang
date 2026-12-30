@@ -6,6 +6,6 @@ mkdir "$d/base"
 git archive a39339bc58 | tar -xf - -C "$d/base"
 git diff --binary 8981e7cd97^ 8728452724 -- crates/yu-core/src | git -C "$d/base" apply
 cp -a "$d/base" "$d/combined"
-git diff --binary 26cb7d87d6^ 162b90b4ad -- crates/yu-core/src | git -C "$d/combined" apply
+git diff --binary 44ffbc7460^ 459fa88f02 -- crates/yu-core/src | git -C "$d/combined" apply
 cp -a "$d/combined" "$d/plain"
-git diff --binary 57ebde3960^ 57ebde3960 -- crates/yu-core/src | git -C "$d/plain" apply
+git diff --binary 35b5780451^ 35b5780451 -- crates/yu-core/src | git -C "$d/plain" apply
