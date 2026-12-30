@@ -183,6 +183,23 @@ try {
     await p.click("#submit");
     await p.waitForSelector("#rows .row:nth-child(3)");
     assert.equal(await p.locator("#rows .project", {hasText: "年度末のゼミ"}).count(), 1);
+    // A visit to /yumark/ has its own draft, separate from /yumark/index.html.
+    await p.goto(base + "yumark/");
+    await p.waitForSelector("#source:enabled");
+    await p.fill("#source", manuscript);
+    await p.waitForFunction(() => document.querySelector("#draft").textContent === "下書き保存済み");
+    const link = await p.locator("#projects-link").evaluate(a => a.href);
+    assert.equal(link, url);
+    await p.goto(link);
+    await p.click("#new");
+    await p.locator("#fields select").first().selectOption("preview");
+    await p.click("#submit");
+    await p.waitForSelector("#source:enabled");
+    assert.equal(await p.inputValue("#source"), manuscript);
+    await p.fill("#source", manuscript + "\n");
+    await p.click("#back");
+    await p.waitForSelector("#rows .row:nth-child(4)");
+    assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem("yumark:draft:1:/yumark/")).files["main.yu"]), manuscript);
     assert.deepEqual(errors, []);
     console.log("Project autosave, folders, batch PDFs and sources, cross-profile restore, conflict, failed PDF, mobile and trash passed.");
 } finally {

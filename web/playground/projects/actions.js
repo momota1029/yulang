@@ -95,13 +95,20 @@ function destination(folders, current) {
     ], current);
 }
 
+// The public preview and the embedded Playground historically save to
+// different paths, even though they serve the same HTML.
+const drafts = new Map([
+    ["preview", ["../", t("組版プレビューの下書きのコピー", "Copy of preview draft")]],
+    ["draft", ["../index.html", t("Playground の下書きのコピー", "Copy of Playground draft")]],
+]);
+function savedDraft(type) {
+    return localStorage.getItem(draftKey(lang, new URL(drafts.get(type)[0], location.href).pathname));
+}
+
 async function template(type) {
-    const locale = type === "empty" || type === "draft" ? lang : type;
+    if (drafts.has(type)) return {...decode(savedDraft(type)), lang};
+    const locale = type === "empty" ? lang : type;
     const book = {active: "main.yu", files: {}, lang: locale};
-    if (type === "draft") {
-        const path = new URL("../index.html", location.href).pathname;
-        return {...decode(localStorage.getItem(draftKey(locale, path))), lang: locale};
-    }
     for (const name of filenames) book.files[name] = "";
     const read = async name => {
         const response = await fetch("../" + (locale === "ja" ? "" : "en/") + name);
@@ -128,8 +135,9 @@ export function create(folders, current, start = "empty") {
     const options = [["empty", t("白紙の原稿", "Blank page")], ["ja", t("日本語の論文", "Japanese article")],
         ["en", t("英語の論文", "English article")]];
     try {
-        const path = new URL("../index.html", location.href).pathname;
-        if (localStorage.getItem(draftKey(lang, path))) options.push(["draft", t("Playground の下書きのコピー", "Copy of Playground draft")]);
+        for (const [key, [, label]] of drafts) {
+            if (savedDraft(key)) options.push([key, label]);
+        }
     } catch {} // The sample editor can be used without localStorage.
     const name = nameField(t("プロジェクト名", "Project name"), t("無題", "Untitled"));
     const type = choose(t("テンプレート", "Template"), options, start);

@@ -30,6 +30,12 @@ export function display(switchBook, project) {
         if (next === active) return;
         root.lang = active = next;
         document.title = "Yumark · " + (project?.name ?? text("組版プレビュー", "Typesetting preview"));
+        // The standalone HTML and the other local demos have no project list.
+        if (!host && !project && !globalThis.yumarkFiles && new URL(".", location.href).pathname.endsWith("/yumark/")) {
+            const projects = document.getElementById("projects-link");
+            projects.href = "./projects/index.html?lang=" + next;
+            projects.hidden = false;
+        }
         for (const translate of labels) translate();
         switchBook(next);
     }
