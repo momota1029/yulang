@@ -307,6 +307,7 @@ import Lean
 #print axioms Yulang.AppliedItems.shared_iff
 #print axioms Yulang.AppliedItems.write_iff
 #print axioms Yulang.AppliedItems.replacements_iff
+#print axioms Yulang.AppliedItems.history_iff
 #print axioms Yulang.TreeCallbacks.single
 #print axioms Yulang.TreeCallbacks.double
 #print axioms Yulang.TreeCallbacks.node_iff
