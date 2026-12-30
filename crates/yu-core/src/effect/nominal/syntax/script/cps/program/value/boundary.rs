@@ -3,6 +3,9 @@
 //! a run to pass an argument reverses both the sign and the stride.
 use super::*;
 
+#[cfg(test)]
+mod tests;
+
 impl Transport {
     // CallbackRuns.covered. A single activation interval must cover
     // both endpoints of this increasing progression.
