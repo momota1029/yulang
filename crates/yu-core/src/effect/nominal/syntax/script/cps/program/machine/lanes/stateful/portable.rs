@@ -70,6 +70,7 @@ pub(super) fn run<const TRACE: bool>(
                             memory[which as usize].write(bank[i as usize], bank[x as usize])
                         }
                         Some(Indexed::Range(fill)) => fill.commit(bank, memory),
+                        None if !exit.rows.is_empty() => rows::commit(&exit.rows, bank, memory),
                         None => Some(()),
                     };
                     if written.is_none() {

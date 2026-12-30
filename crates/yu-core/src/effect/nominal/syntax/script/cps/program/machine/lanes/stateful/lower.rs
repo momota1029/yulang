@@ -12,6 +12,8 @@ const MAX_BRANCHES: usize = 12;
 enum Name {
     Number(Slot, Kind),
     Array(Slot, Kind),
+    Table,
+    Row(rows::Fields),
     Unused,
 }
 
@@ -35,6 +37,7 @@ struct Path {
     locals: SmallVec<[Name; 8]>,
     stores: SmallVec<[(Slot, Slot); MAX_FIELDS]>,
     indexed: Option<(Slot, Slot, Slot)>,
+    rows: rows::Writes,
     // Reads that dominate this path. Branches inherit the prefix,
     // never a sibling's reads. Slots are single-assignment until Commit.
     reads: [Option<(Slot, Slot, Slot)>; MAX_ARRAYS],
@@ -80,6 +83,7 @@ pub(super) fn build(
         slots: 2,
         plan: Plan {
             inner: None,
+            table: None,
             inputs: vec![],
             vectors: SmallVec::new(),
             literals: vec![],
@@ -91,6 +95,7 @@ pub(super) fn build(
         locals: smallvec::smallvec![Name::Number(ITEM, Kind::Int)],
         stores: SmallVec::new(),
         indexed: None,
+        rows: SmallVec::new(),
         reads: [None; MAX_ARRAYS],
         facts: [0; 2],
         calls: 0,
@@ -101,7 +106,8 @@ pub(super) fn build(
     // loops without local state or indexed operands.
     let plan = b.plan;
     (!plan.exits.is_empty()
-        && (!plan.vectors.is_empty()
+        && (plan.table.is_some()
+            || !plan.vectors.is_empty()
             || plan
                 .inputs
                 .iter()
@@ -125,13 +131,22 @@ impl Builder<'_> {
         if let Some(i) = self.plan.vectors.iter().position(|v| v.place == place) {
             return Some(Name::Array(i as Slot, self.plan.vectors[i].kind));
         }
+        if self.plan.table.is_some_and(|t| t.place == place) {
+            return Some(Name::Table);
+        }
         match (self.resolve)(place)? {
             Repr::Word(kind) => {
                 let slot = self.slot()?;
                 self.plan.inputs.push(Input { place, slot, kind });
                 Some(Name::Number(slot, kind))
             }
-            Repr::Vector(kind) if self.plan.vectors.len() < MAX_ARRAYS => {
+            Repr::Table(layout) if self.plan.table.is_none() && self.plan.vectors.is_empty() => {
+                self.plan.table = Some(rows::Table { place, layout });
+                Some(Name::Table)
+            }
+            Repr::Vector(kind)
+                if self.plan.vectors.len() < MAX_ARRAYS && self.plan.table.is_none() =>
+            {
                 let id = self.plan.vectors.len() as Slot;
                 self.plan.vectors.push(Vector {
                     place,
@@ -177,6 +192,20 @@ impl Builder<'_> {
 
     fn store(&mut self, path: &mut Path, r: Src, x: Src, key: u32) -> Option<()> {
         let place = self.cell(r)?;
+        if let Name::Table = place {
+            let [PathItem::Index(at)] = self.p.updates.get(key as usize)?.as_slice() else {
+                return None;
+            };
+            let Name::Row(values) = self.read(path, x)? else {
+                return None;
+            };
+            let index = self.read(path, *at)?.at(Kind::Int)?;
+            if path.rows.len() >= MAX_FIELDS {
+                return None;
+            }
+            path.rows.push((index, values));
+            return Some(());
+        }
         let (src, t) = self.read(path, x)?.scalar()?;
         match (place, self.p.updates.get(key as usize)?.as_slice()) {
             (Name::Number(dst, k), []) if t == k => {
@@ -272,6 +301,7 @@ impl Builder<'_> {
         let exit = Exit {
             writes: path.stores,
             indexed,
+            rows: path.rows.into_boxed_slice(),
             calls: path.calls,
         };
         self.plan
@@ -325,13 +355,62 @@ impl Builder<'_> {
                     path.calls += 1;
                     (dst, Name::Number(out, Kind::Int))
                 }
-                Instr::Index(dst, x, i) if path.indexed.is_none() => {
-                    let Name::Array(id, kind) = self.read(&path, x)? else {
+                Instr::Index(dst, x, i) if path.indexed.is_none() && path.rows.is_empty() => {
+                    let receiver = self.read(&path, x)?;
+                    let index = self.read(&path, i)?.at(Kind::Int)?;
+                    match receiver {
+                        Name::Array(id, kind) => {
+                            (dst, Name::Number(self.lookup(&mut path, id, index)?, kind))
+                        }
+                        Name::Table => {
+                            let width = self.p.layouts[self.plan.table?.layout].keys.len();
+                            let mut values = [0; MAX_ARRAYS];
+                            for (id, field) in values[..width].iter_mut().enumerate() {
+                                *field = self.lookup(&mut path, id as Slot, index)?;
+                            }
+                            (dst, Name::Row(values))
+                        }
+                        _ => return None,
+                    }
+                }
+                Instr::Project(dst, x, key) if self.plan.table.is_some() => {
+                    let Name::Row(values) = self.read(&path, x)? else {
                         return None;
                     };
-                    let index = self.read(&path, i)?.at(Kind::Int)?;
-                    let out = self.lookup(&mut path, id, index)?;
-                    (dst, Name::Number(out, kind))
+                    let layout = &self.p.layouts[self.plan.table?.layout];
+                    let i = match &self.p.projections[key as usize] {
+                        Projection::Named(name) => layout.field(name).ok()?,
+                        Projection::Item(i) if *i < layout.keys.len() => *i,
+                        _ => return None,
+                    };
+                    (dst, Name::Number(values[i], Kind::Int))
+                }
+                Instr::Call {
+                    dest,
+                    function: Src::Function(id),
+                    args,
+                    edge: Edge::Ordinary,
+                    tail: false,
+                } if self.plan.table.is_some() => {
+                    let f = &self.p.functions[id as usize];
+                    let Entry::Structure(layout) = f.entry else {
+                        break;
+                    };
+                    // The ordinary entry must construct the row without
+                    // charging depth, crossing a boundary or executing code.
+                    if layout != self.plan.table?.layout
+                        || f.arity != args.count as usize
+                        || f.arity != self.p.layouts[layout].keys.len()
+                        || f.charged
+                        || !matches!(f.depth, Depth::Closed)
+                    {
+                        return None;
+                    }
+                    let mut values = [0; MAX_ARRAYS];
+                    for (field, &src) in values.iter_mut().zip(args.slice(self.p)) {
+                        *field = self.read(&path, src)?.at(Kind::Int)?;
+                    }
+                    (dest, Name::Row(values))
                 }
                 Instr::Not(dst, x) => {
                     let a = self.read(&path, x)?.at(Kind::Bit)?;
@@ -397,7 +476,7 @@ impl Builder<'_> {
                     pc = target;
                     continue;
                 }
-                Instr::Range(..) => {
+                Instr::Range(..) if self.plan.table.is_none() => {
                     let Some(fill) = self.fill(&path, pc - 1) else {
                         break;
                     };
