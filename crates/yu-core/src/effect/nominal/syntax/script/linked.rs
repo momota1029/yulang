@@ -462,6 +462,7 @@ impl<'link> Driver<'link> {
         items: &modules::Statements,
         mut revision: Option<(&mut rows::Revision<'old>, &Node)>,
         mut pass: rows::HeaderPass<'_>,
+        #[cfg(not(target_family = "wasm"))] imported: Option<&mut cache::Functions>,
     ) -> Check<(Headers<'link>, bool)> {
         let predict = matches!(pass, rows::HeaderPass::Record(_));
         let mut editor = match &mut pass {
@@ -580,6 +581,20 @@ impl<'link> Driver<'link> {
             // still runs the isolated layout collector on demand.
             if predict && !(entry_cell && entry_loop) {
                 pass = rows::HeaderPass::Fresh;
+            }
+            #[cfg(not(target_family = "wasm"))]
+            if !has_initializers
+                && let Some(batch) = imported
+                && let Some(result) = self.check_imported(&open, batch)
+            {
+                result?;
+                return Ok((
+                    Headers {
+                        start,
+                        entries: headers,
+                    },
+                    false,
+                ));
             }
             pass.check(self, &open, entry_literals, linked_waits)?;
         }

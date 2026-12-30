@@ -12,7 +12,7 @@ function setting(name) {
     try { return localStorage.getItem("yumark:" + name); } catch { return null; }
 }
 
-export function display(switchBook) {
+export function display(switchBook, project) {
     const labels = [];
     for (const [attr, field] of [["data-en", "textContent"], ["data-en-label", "ariaLabel"], ["data-en-title", "title"]]) {
         for (const node of document.querySelectorAll("[" + attr + "]")) {
@@ -26,10 +26,16 @@ export function display(switchBook) {
         const choice = host?.dataset.resolvedTheme ?? theme.value;
         const resolved = choice === "system" ? (media.matches ? "dark" : "light") : choice;
         root.dataset.resolvedTheme = root.style.colorScheme = resolved;
-        const next = host?.lang ?? language.value;
+        const next = project?.ui ?? host?.lang ?? language.value;
         if (next === active) return;
         root.lang = active = next;
-        document.title = "Yumark · " + text("組版プレビュー", "Typesetting preview");
+        document.title = "Yumark · " + (project?.name ?? text("組版プレビュー", "Typesetting preview"));
+        // The standalone HTML and the other local demos have no project list.
+        if (!host && !project && !globalThis.yumarkFiles && new URL(".", location.href).pathname.endsWith("/yumark/")) {
+            const projects = document.getElementById("projects-link");
+            projects.href = "./projects/index.html?lang=" + next;
+            projects.hidden = false;
+        }
         for (const translate of labels) translate();
         switchBook(next);
     }
@@ -37,7 +43,7 @@ export function display(switchBook) {
     if (host) {
         new MutationObserver(sync).observe(host, {attributes: true, attributeFilter: ["lang", "data-resolved-theme"]});
     } else {
-        for (const field of [theme, language]) {
+        for (const field of project ? [theme] : [theme, language]) {
             const stored = setting(field.id);
             if ([...field.options].some(option => option.value === stored)) field.value = stored;
             else if (field === language) field.value = navigator.language.startsWith("ja") ? "ja" : "en";

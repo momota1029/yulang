@@ -47,6 +47,10 @@ impl Snapshot {
         Ok(Self::assemble(files, release, None))
     }
 
+    pub fn check_main(&self, root: &Path) -> Result<(), Error> {
+        super::check::check_main(root, &self.files)
+    }
+
     pub(super) fn remote(
         mut files: Contents,
         version: &str,
@@ -167,14 +171,7 @@ impl Snapshot {
             .prefix(".install-")
             .tempdir_in(parent)
             .map_err(|e| Error::io(parent, e))?;
-        for (relative, bytes) in &self.files {
-            let dest = tmp.path().join(relative);
-            fs::create_dir_all(dest.parent().unwrap()).map_err(|e| Error::io(&dest, e))?;
-            use std::io::Write;
-            fs::File::create_new(&dest)
-                .and_then(|mut f| f.write_all(bytes))
-                .map_err(|e| Error::io(&dest, e))?;
-        }
+        write_files(tmp.path(), &self.files, root)?;
         let meta = tmp.path().join(SNAPSHOT);
         let bytes = serde_json::to_vec_pretty(&self.meta)
             .map_err(|e| Error::invalid(&meta, e.to_string()))?;
@@ -196,6 +193,18 @@ impl Snapshot {
             Err(e) => Err(Error::io(root, e)),
         }
     }
+}
+
+pub(super) fn write_files(stage: &Path, files: &Contents, root: &Path) -> Result<(), Error> {
+    use std::io::Write;
+    for (relative, bytes) in files {
+        let dest = stage.join(relative);
+        fs::create_dir_all(dest.parent().unwrap())
+            .and_then(|()| fs::File::create_new(&dest))
+            .and_then(|mut f| f.write_all(bytes))
+            .map_err(|e| Error::io(&root.join(relative), e))?;
+    }
+    Ok(())
 }
 
 fn read_file(path: &Path) -> Result<Vec<u8>, Error> {

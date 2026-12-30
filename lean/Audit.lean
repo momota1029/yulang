@@ -6597,6 +6597,8 @@ run_cmd do
 #print axioms Yulang.ModuleInterfaceCache.clean_same_input
 #print axioms Yulang.ModuleInterfaceCache.called_implies_affected
 #print axioms Yulang.ModuleInterfaceCache.Examples.unchanged_interface_stops_recompilation
+#print axioms Yulang.ModuleInterfaceCache.Publication.local_exact
+#print axioms Yulang.ModuleInterfaceCache.Publication.published_exact
 
 -- Additional solver and operation-count kernels.
 #print axioms Yulang.TypeSimplificationSize.row_substitution_identity

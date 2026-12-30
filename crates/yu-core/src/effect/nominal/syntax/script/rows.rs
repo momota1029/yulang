@@ -19,6 +19,7 @@ mod computation;
 #[cfg(test)]
 mod context;
 mod defaults;
+pub(super) mod floats;
 mod frontier;
 use defaults::{Choice, Layout, Template};
 mod display;
@@ -29,12 +30,16 @@ mod requirements;
 mod retry;
 use requirements::Requirements;
 pub(super) use retry::LinkedWaits;
+#[cfg(not(target_family = "wasm"))]
+mod imported;
 mod library;
 pub(super) use incremental::{Deferred, Evidence, Revision};
 pub use incremental::{EditError, Incremental, InferenceStats};
 pub(super) use library::LibraryCache;
 pub(in super::super) use library::LibrarySchemes;
 mod nominal;
+#[cfg(not(target_family = "wasm"))]
+mod portable;
 mod product;
 #[cfg(test)]
 mod sequence;

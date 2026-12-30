@@ -1,5 +1,6 @@
 //! §2.6. Native local installations. A library is scoped to a compilation:
 //! a repeated import observes the same verified snapshot and version list.
+mod check;
 mod error;
 mod lock;
 mod manifest;
@@ -45,6 +46,7 @@ pub fn install(path: &Path, version: Option<&str>) -> Result<PathBuf, Error> {
     let dest = dest.join(&version);
     let frozen = manifest::subdir(&path, Path::new(".yulang/versions"), true)?.join(&version);
     let snapshot = Snapshot::freeze(&path, release, &library)?;
+    snapshot.check_main(&path)?;
     snapshot.publish(&frozen, &name)?;
     snapshot.publish(&dest, &name)?;
     Ok(dest)

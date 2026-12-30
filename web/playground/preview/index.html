@@ -22,8 +22,14 @@
 <link rel="stylesheet" href="editor.css">
 <link rel="stylesheet" href="preview.css">
 <header>
+  <a id="back" href="./projects/index.html" hidden></a>
   <h1>Yumark</h1><span class="subtitle" data-en="Typesetting preview">組版プレビュー</span>
   <span class="grow"></span>
+  <a id="projects-link" target="_blank" rel="noopener" hidden
+     aria-label="プロジェクト一覧" data-en-label="Projects" title="プロジェクト一覧" data-en-title="Projects">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h8l2 3h10v12H2z"/></svg>
+    <span data-en="Projects">プロジェクト一覧</span>
+  </a>
   <div id="preferences" hidden>
     <select id="theme" aria-label="配色" data-en-label="Theme">
       <option value="system" data-en="Auto">自動</option>

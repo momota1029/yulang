@@ -623,6 +623,21 @@ impl Prelude {
         )
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    pub(super) fn check_release(&self, text: Arc<str>, path: &std::path::Path) -> Check<()> {
+        let file = Some(path);
+        let surface = self.surface_at(text.clone(), file, None)?;
+        let mut link = self.link_script(&surface, file, false, None, None)?;
+        // The staged entry has no persistent identity. Do not let its
+        // temporary directory participate in a client's cache.
+        if let Some(link) = &mut link {
+            link.disk_entry = None;
+        }
+        let entry = Entry::new(file, Some(&text));
+        self.compile_linked(surface, &link, entry, false, None, None, None)
+            .map(drop)
+    }
+
     /// Render available public types from the same compilation as the image.
     pub fn inspect_script(&self, text: Arc<str>) -> Result<(Script, Types), Diagnostic> {
         self.inspect_at(text, None)
@@ -1411,12 +1426,26 @@ impl Prelude {
             }
             _ => rows::HeaderPass::Fresh,
         };
+        // Only the native standard check of a complete entry can issue a
+        // local release record. Diagnostic/editor and layout probes stay fresh.
+        #[cfg(not(target_family = "wasm"))]
+        let mut imported = (self.standard_entry
+            && self.render_site.is_none()
+            && record_layout_headers
+            && matches!(
+                report,
+                None | Some(Inspection::Public(_) | Inspection::Cps(cps::Target::Prefer(_)))
+            ))
+        .then(|| cache::Functions::new(scope, &surface, d.cps.is_some()))
+        .flatten();
         let (mut headers, has_initializers) = d.linked_headers(
             scope,
             linked_waits.as_mut(),
             &statements,
             revision.as_deref_mut().map(|r| (r, &root)),
             pass,
+            #[cfg(not(target_family = "wasm"))]
+            imported.as_mut(),
         )?;
         if let Some(slots) = &d.deferred {
             public.reserve(slots.public_count() + 1);
@@ -1700,6 +1729,8 @@ impl Prelude {
                     if !solution.check_steps(&mut d.steps, |i| Event::kind(&d.publish, i)) {
                         return Err(mismatch(&root));
                     }
+                    #[cfg(not(target_family = "wasm"))]
+                    cache::Functions::publish(imported);
                     return Ok(None);
                 }
                 prepared.link().map_err(diagnostic)?
@@ -1717,6 +1748,8 @@ impl Prelude {
                 &d.effects.catalog,
             )
         {
+            #[cfg(not(target_family = "wasm"))]
+            cache::Functions::publish(imported);
             return Ok(None);
         }
         if let (Some(plan), Some(link)) = (tests, link) {
@@ -1751,6 +1784,8 @@ impl Prelude {
                 packets: d.effects.packets,
             });
         }
+        #[cfg(not(target_family = "wasm"))]
+        cache::Functions::publish(imported);
         Ok(Some(script))
     }
 }

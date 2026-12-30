@@ -1,4 +1,6 @@
 //! Prepare the standard list lookup and native standard library syntax.
+#[path = "build/floats.rs"]
+mod floats;
 #[path = "build/image.rs"]
 mod image;
 #[path = "build/index.rs"]
@@ -14,6 +16,8 @@ fn main() {
         LIST,
         "build.rs",
         "build/index.rs",
+        "build/floats.rs",
+        "src/recursive/branch/vm/primitive/float/signature.rs",
         "build/mark.rs",
         "build/mark_sources.rs",
         "build/module_sources.rs",

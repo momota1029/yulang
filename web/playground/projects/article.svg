@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 126 108" color="#1e726d">
+<rect fill="#d9f0e8" width="126" height="108"/>
+<g fill="none" stroke="currentColor" stroke-width=".9" opacity="0.22">
+<path d="M-18 10Q27 -17 57 25T149 12"/><path d="M-18 16Q27 -10 57 31T149 18"/><path d="M-18 22Q27 -3 57 37T149 24"/><path d="M-18 28Q27 4 57 43T149 30"/><path d="M-18 34Q27 11 57 49T149 36"/><path d="M-18 40Q27 18 57 55T149 42"/><path d="M-18 46Q27 25 57 61T149 48"/><path d="M-18 52Q27 32 57 67T149 54"/><path d="M-18 58Q27 39 57 73T149 60"/><path d="M-18 64Q27 46 57 79T149 66"/><path d="M-18 70Q27 53 57 85T149 72"/><path d="M-18 76Q27 60 57 91T149 78"/><path d="M-18 82Q27 67 57 97T149 84"/><path d="M-18 88Q27 74 57 103T149 90"/>
+</g>
+<g transform="rotate(-6 63 55)">
+<rect x="25" y="15" width="79" height="106" rx="3" fill="currentColor" opacity=".14"/>
+<rect x="23" y="12" width="79" height="106" rx="3" fill="#fff"/>
+<text fill="currentColor" font-family="serif" font-weight="bold" font-size="9" x="35" y="33">論文の題名</text><rect fill="currentColor" x="35" y="39" width="24" height="1.8"/><path d="M36 49h54m-54 5h54m-54 5h38" stroke-width="2.2" stroke="#bfd6d2"/><path d="M35 87v-20m0 20h28m-24-3 7-12 6 4 8-10" stroke-width="1.6" stroke="currentColor" fill="none"/><path d="M68 68h23m-23 5h23m-23 5h23m-23 5h15" stroke-width="2" stroke="#bfd6d2"/>
+</g>
+</svg>

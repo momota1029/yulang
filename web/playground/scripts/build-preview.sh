@@ -48,7 +48,14 @@ if [ "$example" != article ]; then
 fi
 cp examples/yumark_"$example"/*.yu web/playground/preview/* "$dest/"
 cp examples/yumark_"$example"/en/*.yu "$dest/en/"
-if [ "${1:-}" = --playground ]; then exit 0; fi
+if [ "${1:-}" = --playground ]; then
+    mkdir -p "$dest/projects"
+    cp web/playground/projects/* "$dest/projects/"
+    zip=web/playground/node_modules/@zip.js/zip.js
+    cp "$zip/index.min.js" "$dest/projects/zip.js"
+    cp "$zip/LICENSE" "$dest/projects/zip-LICENSE.txt"
+    exit 0
+fi
 node web/playground/scripts/pack-preview.mjs "$dest"
 printf "Open %s.html\n" "$dest"
 printf 'python3 -m http.server 8765 --bind 127.0.0.1 --directory "%s"\n' "$dest"
