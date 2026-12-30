@@ -1028,6 +1028,10 @@ impl Graph {
         cap
     }
 
+    pub(super) fn is_top(&self, id: Id) -> bool {
+        self.ports[id].top
+    }
+
     pub(super) fn annotate_top(&mut self, id: Id) {
         self.has_top = true;
         self.ports[id].top = true;
