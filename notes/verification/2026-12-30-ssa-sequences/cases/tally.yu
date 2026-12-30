@@ -1,0 +1,5 @@
+my loop f i n s =
+    if i < n: loop f (i+1) n (s+f i)
+    else: s
+my go k = loop (\i -> if i < k: i*7 else: i-k) 0 32771 0
+say: go 41

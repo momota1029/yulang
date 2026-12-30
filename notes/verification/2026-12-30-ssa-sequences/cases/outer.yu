@@ -1,0 +1,5 @@
+my h a b = a*3+b
+my total f xs n =
+    (0..<n).fold 0 \s i -> s+f i xs[std::int::mod i 64]
+my xs=(0..<64).map \i -> i*3
+say: total h xs 32771

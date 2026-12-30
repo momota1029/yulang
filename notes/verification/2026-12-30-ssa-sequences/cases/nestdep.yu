@@ -1,0 +1,4 @@
+my total xs n =
+    (0..<n).fold 0 \s i -> s+(0..<10).fold 0 (\t j -> t+xs[std::int::mod (i*j+t) 64])
+my xs=(0..<64).map \i -> i*3
+say: total xs 32771

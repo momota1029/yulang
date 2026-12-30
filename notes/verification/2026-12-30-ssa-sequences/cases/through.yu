@@ -1,0 +1,5 @@
+my xs = (0..<64).map \i -> i*17+3
+my ys = (0..<32771).map \i -> i*3
+my sum xs ys =
+    ys.fold 3 \s i -> xs[std::int::mod (s+i) 64]
+say: sum xs ys

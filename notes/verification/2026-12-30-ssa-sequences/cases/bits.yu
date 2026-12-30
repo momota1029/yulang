@@ -1,0 +1,3 @@
+my xs=(0..<64).map \i -> i<23
+my total xs n = (0..<n).fold 0 \s i -> if xs[std::int::mod (s+i) 64]: s+1 else: s+2
+say: total xs 32771

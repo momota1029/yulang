@@ -1,0 +1,5 @@
+my walk xs i s =
+    if i < builtin::length xs: walk xs (i+1) (s+xs[i])
+    else: s
+my xs = (0..<32771).map \i -> i*3
+say: walk xs 0 17
