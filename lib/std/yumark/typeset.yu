@@ -3447,11 +3447,11 @@ our composed_heading(head: rows, numbered: bool, toc: bool, toc_title: str, text
         _ -> head
 pub auto_outline() = rows {items:[plain current() "auto-outline" "8"],}
 pub outline(sample: str) = rows {items:[plain current() "outline" sample],}
-our section_outline(depth: int, sample: str) =
-    if depth < 1 or depth > 3: builtin::abort "contents depth must be 1, 2 or 3"
+our section_outline(depth: int, sample: str, name: str) =
+    if depth < 0 or depth > 3: builtin::abort "contents depth must be 1, 2 or 3"
     my kind = if sample == "": "auto-outline" else: "outline"
     my text = if sample == "": "8" else: sample
-    rows {items:[span {font:current(),kind:kind,content:text,target:cite_at "depth" "" depth}],}
+    rows {items:[span {font:current(),kind:kind,content:text,target:cite_at "depth" (field name) depth}],}
 my panel kind data = rows {items:[plain current() kind data],}
 pub two_columns(gutter: int, before: int) = panel "columns": xy gutter before
 // Page dimensions in points. A template may emit one setup block anywhere
@@ -4561,7 +4561,9 @@ my opening(p: para, gap: int) =
 // destination. Neither introduces a label in the manuscript or LaTeX.
 my is_heading(kind: str) = kind == "section" or kind == "listed-section" or kind == "division" or kind == "plain-division"
 my outline_depth(h: span) =
-    if h.target.family == "depth": h.target.level else: 0
+    if not (h.target.family == "depth"): 0
+    else if h.target.level == 0: 2
+    else: h.target.level
 my independent_entry(kind: str, target: citation) = kind == "statement-end" and target.family == "contents-entry"
 // amsart's thebibliography starts with a starred section, whether the
 // entries are hand-written or produced from a bibliography database.
@@ -4584,7 +4586,7 @@ my write_outline(item: span, sections: list span, indexes: list int, gap: int, e
     my depth = outline_depth item
     my ams = english and depth > 0 and not web
     my (special,style,title) = builtin::str_partition item.target.name " "
-    my js = special and depth > 0 and not web and (style == "article" or style == "book" or style == "plain")
+    my js = special and depth > 0 and not web and not ams and (style == "article" or style == "book" or style == "plain")
     if js or ams: print_job::line: "layout contents-depth " + depth.show
     my $before = gap
     if ams:
@@ -4592,7 +4594,8 @@ my write_outline(item: span, sections: list span, indexes: list int, gap: int, e
         print_job::line "article-part contents"
         print_job::line "paragraph"
         outline_style item.font
-        print_job::line "text Contents"
+        my name = if item.target.name == "": "Contents" else: item.target.name
+        print_job::line: "text " + field name
         print_job::line "keep"
         &before = scaled leading 500
     if js:
@@ -4600,7 +4603,7 @@ my write_outline(item: span, sections: list span, indexes: list int, gap: int, e
         write_para: para {align:"left",indent:0,before:0}
         print_job::line "paragraph"
         outline_style item.font
-        print_job::line: "heading " + title
+        print_job::line: "heading " + field title
         print_job::line "whole"
         print_job::line "keep"
         &before = 0

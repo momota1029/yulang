@@ -449,10 +449,13 @@ impl Metrics {
 
     pub(super) fn font(self, size: u8) -> (f32, f32) {
         let (width, pitch) = imported::dimensions(size, self.em, self.leading);
-        let xe = self
-            .xe
-            .and_then(|design| imported::article_design(design, u32::from(size)));
-        (xe.unwrap_or(width), pitch)
+        let Some(design) = self.xe else {
+            return (width, pitch);
+        };
+        (
+            imported::article_design(design, u32::from(size)).unwrap_or(width),
+            imported::article_pitch(design, size, self.leading).unwrap_or(pitch),
+        )
     }
 }
 

@@ -1447,6 +1447,13 @@ AMS の目次は同じ深さまでの番号なしの見出しも収録する。�
 `\contents(depth=2, page_number_sample="888")()` と書ける。
 LaTeX 出力では深さを `\setcounter{tocdepth}{2}` に戻し、`\tableofcontents` を使う。
 
+目次の表題だけを変えるには `\contents(name="目次", depth=3)()` と書く。
+`name` を省略した場合は従来どおりテンプレートに従う。
+章、図表、要旨などの名前や言語には影響しない。
+LaTeX 出力ではその目次を囲むグループの中で `\contentsname` を指定する。
+
+出典　2026-12-30 のユーザー決定（目次ごとの表題）。
+
 出典　2026-12-18 のユーザー決定（目次の自動幅と見本を指定する呼び出し、
 [unit の適用](03-expressions.md)）。
 

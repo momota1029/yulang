@@ -2208,14 +2208,23 @@ impl Paper {
                     writeln!(body, "\n\\end{{{env}}}").unwrap();
                 }
                 "outline" | "auto-outline" => {
+                    let named = part.family == "depth" && !part.name.is_empty();
                     if part.family == "depth" {
-                        if !(1..=3).contains(&part.level) {
+                        if (1..=3).contains(&part.level) {
+                            writeln!(body, "\n\\setcounter{{tocdepth}}{{{}}}", part.level).unwrap();
+                        } else if !named || part.level != 0 {
                             return Err("invalid table of contents depth".into());
                         }
-                        writeln!(body, "\n\\setcounter{{tocdepth}}{{{}}}", part.level).unwrap();
                     }
                     *outline = true;
-                    body.push_str("\n\\tableofcontents\n");
+                    if named {
+                        // This is a local title, independent of the language
+                        // selected for the other class-provided captions.
+                        writeln!(body, "\n\\begingroup\n\\renewcommand{{\\contentsname}}{{{}}}\n\\tableofcontents\n\\endgroup",
+                            escape(part.name)?).unwrap();
+                    } else {
+                        body.push_str("\n\\tableofcontents\n");
+                    }
                 }
                 "list-start" | "list-item" => {
                     let (depth, n) = data.split_once(' ').ok_or("invalid list item")?;

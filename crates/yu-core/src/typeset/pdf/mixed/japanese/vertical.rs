@@ -734,7 +734,14 @@ impl PageStyle {
                     // jsbook inserts a running mark after the contents
                     // title. Without that mark (jsreport), \addvspace
                     // coalesces with the chapter's larger 3 Cvs skip.
-                    v += if entry.part { 2.25 * em } else { em };
+                    // article.cls measures \l@section's 1em skip at
+                    // the local size in effect around \tableofcontents.
+                    let unit = if self.xe > 0 {
+                        em * self.article_size(u32::from(p.composition.size))
+                    } else {
+                        em
+                    };
+                    v += if entry.part { 2.25 * unit } else { unit };
                 }
                 if role == Subtitle {
                     v = 0.;

@@ -162,8 +162,8 @@ pub term(d: _ -> [typography] phrase) =
         phrase {items:[start] + title.items + [end,gap],}
 pub note text = bottom_text note_size "＊" text
 // An empty sample leaves the width to the print layout.
-pub contents {page_number_sample = "", depth = 0} () =
-    if not (depth == 0): section_outline depth page_number_sample
+pub contents {page_number_sample = "", depth = 0, name = ""} () =
+    if not (depth == 0 and name == ""): section_outline depth page_number_sample name
     else if page_number_sample == "": auto_outline()
     else: outline page_number_sample
 my base = body_style layout indent

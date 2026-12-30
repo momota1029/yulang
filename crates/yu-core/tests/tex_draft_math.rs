@@ -1996,6 +1996,19 @@ amsart(manuscript::get())
     assert!(!tex.contains("@contents/"));
     let tex = render_latex(&yu.replace("(depth=2)", ""));
     assert!(!tex.contains("tocdepth"), "{tex}");
+    assert!(!tex.contains("contentsname"), "{tex}");
+    let tex = render_latex(&yu.replace("(depth=2)", r#"(name="Maps & spaces")"#));
+    assert!(!tex.contains("tocdepth"), "{tex}");
+    assert!(
+        tex.contains(
+            r"\begingroup
+\renewcommand{\contentsname}{Maps \& spaces}
+\tableofcontents
+\endgroup"
+        ),
+        "{tex}"
+    );
+    assert!(!tex.contains(r"\renewcommand{\figurename}"), "{tex}");
 }
 
 #[test]

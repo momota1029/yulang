@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Check mixed Japanese and English lines against upLaTeX, without a guide.
 
-Needs pLaTeX, upLaTeX, TikZ, dvipdfmx and mutool. Set YULANG to the binary to test
-and YUMARK_FONTS to the directory containing the preview fonts.
+Needs pLaTeX, upLaTeX, TikZ, dvipdfmx and mutool. The article size comparison
+also runs when XeLaTeX and xeCJK are installed. Set YULANG to the binary to
+test and YUMARK_FONTS to the directory containing the preview fonts.
 """
 import os
 from pathlib import Path
@@ -999,6 +1000,97 @@ def check_statement_hyphens(root, tool):
     check_export_rows(root, original)
 
 
+def check_article_sizes(root, tool):
+    if (not shutil.which("xelatex") or not shutil.which("kpsewhich")
+            or subprocess.run(["kpsewhich", "xeCJK.sty"], stdout=subprocess.DEVNULL).returncode):
+        return
+    paragraphs = "Alpha text.\n\nBeta text.\n\nGamma text.\n\n"
+    samples = (("small", 9), ("footnotesize", 8), ("normalsize", 10), ("large", 12))
+    for size, spread in ((10, "1.22"), (11, "1.0"), (12, "1.0")):
+        tex = (rf"\documentclass[{size}pt,a4paper]{{article}}" + "\n"
+               + r"\usepackage[margin=25mm]{geometry}" + "\n"
+               + rf"\linespread{{{spread}}}\begin{{document}}" + "\n"
+               + "".join("\\" + cmd + "\n" + paragraphs for cmd, _ in samples)
+               + "\\end{document}\n")
+        yu = YU.split("jsarticle(")[0] + rf"""xearticle(stock="a4", size={size}, stretch={spread}, margin=25, english=true, manuscript::get())
+...
+
+""" + "".join(rf"\body_font(parskip=0, {n})" + "\n\n" + paragraphs for _, n in samples)
+        (root / "article.yu").write_text(yu, encoding="utf8")
+        (root / "original.tex").write_text(tex, encoding="utf8")
+        run(root, tool, "article.yu", "-o", "native.pdf")
+        run(root, tool, "article.yu", "-o", "export.tex")
+        for stem in ("original", "export"):
+            run(root, "xelatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", stem + ".tex")
+
+        def pitches(name):
+            lines = [y for _, y, s in rows(root, name) if s.endswith("text.")]
+            if len(lines) != 3 * len(samples):
+                raise ValueError((name, lines))
+            return [lines[i] - lines[i - 1] for i in range(1, len(lines)) if i % 3]
+
+        expected = pitches("original.pdf")
+        for name in ("native.pdf", "export.pdf"):
+            actual = pitches(name)
+            if any(abs(x - y) > .02 for x, y in zip(actual, expected)):
+                raise ValueError((size, spread, name, expected, actual))
+
+
+def check_contents_name(root, tool):
+    def check(options, title):
+        source = YU.split("jsarticle(")[0] + r"""xearticle(stock="a4", size=11, margin=23, english=true, manuscript::get())
+...
+
+\body_font(parskip=0, 9)
+
+\contents(""" + options + r""")()
+
+\body_font(10)
+
+\newpage()
+
+# Intro
+
+## First
+
+First text.
+
+## Second
+
+Second text.
+
+## Third
+
+Third text.
+"""
+        (root / "article.yu").write_text(source, encoding="utf8")
+        run(root, tool, "article.yu", "-o", "native.pdf")
+        run(root, tool, "article.yu", "-o", "export.tex")
+        out = (root / "export.tex").read_text(encoding="utf8")
+        if title != "Contents":
+            local = "\\begingroup\n\\renewcommand{\\contentsname}{" + title + "}\n\\tableofcontents\n\\endgroup"
+            if local not in out or r"\renewcommand{\figurename}" in out:
+                raise ValueError(out)
+        elif "contentsname" in out:
+            raise ValueError(out)
+        docs = ["native.pdf"]
+        if (shutil.which("xelatex") and shutil.which("kpsewhich")
+                and subprocess.run(["kpsewhich", "xeCJK.sty"], stdout=subprocess.DEVNULL).returncode == 0):
+            for _ in range(2):
+                run(root, "xelatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+            docs.append("export.pdf")
+        for doc in docs:
+            entries = [(y, text) for page, y, text in rows(root, doc) if page == 0]
+            if not entries or entries[0][1] != title.replace(" ", ""):
+                raise ValueError((doc, entries))
+            y = [y for y, s in entries if any(word in s for word in ("First", "Second", "Third"))]
+            if len(y) != 3 or any(abs(b - a - 12 * 72 / 72.27) > .02 for a, b in zip(y, y[1:])):
+                raise ValueError((doc, entries))
+    check('name="目次", depth=3', "目次")
+    check('name="Topic index"', "Topic index")
+    check('depth=3', "Contents")
+
+
 def check_colored_opening(root, tool):
     # Starting a paragraph with \textcolor forces horizontal mode before
     # jsclasses can remove the leading half-width on the opening bracket.
@@ -1373,6 +1465,10 @@ def main():
         check_ragged_heading(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_colored_opening(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_contents_name(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_article_sizes(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_statement_hyphens(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

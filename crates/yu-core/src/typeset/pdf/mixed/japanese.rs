@@ -155,6 +155,27 @@ pub mod imported {
         let i = usize::from(design.checked_sub(10)?);
         Some(*triple.get(i)? * super::PT)
     }
+    /// Baselines from article.cls size10, size11 and size12, including
+    /// the document's line spread. Class sizes change in discrete steps.
+    pub fn article_pitch(design: u8, size: u8, leading: f32) -> Option<f32> {
+        let i = usize::from(design.checked_sub(10)?);
+        let normal = [12., 13.6, 14.5];
+        let triple = match size {
+            6 => [6., 7., 7.],
+            7 => [8., 9.5, 9.5],
+            8 => [9.5, 11., 12.],
+            9 => [11., 12., 13.6],
+            10 => normal,
+            12 => [14., 14., 18.],
+            14 => [18., 18., 22.],
+            17 => [22., 22., 25.],
+            20 => [25., 25., 30.],
+            22 => [30.; 3],
+            _ => return None,
+        };
+        Some(leading * (triple.get(i)? / normal[i]))
+    }
+
     /// Article font size and baseline distance in PDF points.
     pub fn dimensions(size: u8, em: f32, leading: f32) -> (f32, f32) {
         let (factor, pitch) = super::relative_size(size);
@@ -1836,7 +1857,11 @@ impl Layout {
                 p.block.align = Alignment::Left;
             }
             if let Some(entry) = &mut b.contents {
-                let unit = if js.xe > 0 { js.em } else { js.zw };
+                let unit = if js.xe > 0 {
+                    js.em * js.article_size(u32::from(current_size))
+                } else {
+                    js.zw
+                };
                 b.indent = Some(entry.inset * unit);
                 if entry.part && js.xe == 0 {
                     // \large ends before the paragraph break in \l@part.
@@ -1995,7 +2020,9 @@ impl PageStyle {
     }
 
     fn body_pitch(&self, size: u8) -> f32 {
-        if size == 10 || self.columns && size == 12 {
+        if let Some(pitch) = imported::article_pitch(self.xe, size, self.leading) {
+            pitch
+        } else if size == 10 || self.columns && size == 12 {
             self.leading
         } else {
             self.leading * relative_size(size).1 / 16.
@@ -2006,34 +2033,16 @@ impl PageStyle {
         imported::article_design(self.xe, n).map_or(n as f32 / self.unit, |size| size / self.em)
     }
     fn small_pitch(&self) -> f32 {
-        PT * [11., 12., 13.6][usize::from(self.xe - 10)]
+        self.body_pitch(9)
     }
     fn article_pitch(&self, role: Role) -> f32 {
         use Role::*;
-        PT * match role {
-            Title | Subtitle => {
-                if self.xe == 12 {
-                    25.
-                } else {
-                    22.
-                }
-            }
-            Author | Date | Subsection => {
-                if self.xe == 12 {
-                    18.
-                } else {
-                    14.
-                }
-            }
-            Section => {
-                if self.xe == 12 {
-                    22.
-                } else {
-                    18.
-                }
-            }
-            _ => return self.leading,
-        }
+        self.body_pitch(match role {
+            Title | Subtitle => 17,
+            Author | Date | Subsection => 12,
+            Section => 14,
+            _ => 10,
+        })
     }
     fn style(&self, p: &mut Paragraph, roman: bool) {
         use Role::*;
@@ -2098,8 +2107,8 @@ impl PageStyle {
                 _ => factor,
             }
         };
-        let pitch = if self.xe > 0 && matches!(role, Cell | Summary | SummaryTitle) && n == 9 {
-            self.small_pitch()
+        let pitch = if self.xe > 0 && body {
+            body_pitch
         } else if self.xe > 0 {
             self.article_pitch(role)
         } else if let Some((_, line)) = front {
