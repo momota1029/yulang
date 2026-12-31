@@ -2918,6 +2918,10 @@ my flexible_pair(words: list str, i: int, count: int, inline: bool) =
                     &scripts = $scripts-1
                     next
                 if fixed and $scripts > 0: next
+                // Let flexible_group flatten literal bars along with
+                // the outer parentheses. Pairing just the parentheses
+                // in (1-|s-t|) would box s-t and freeze both skips.
+                if inline and not fixed and $scripts == 0 and (w == "mo>|" or w == "mo>‖"): last
                 if inline and w.starts_with "mo class='dots'>": next
                 if w == "/mrow>":
                     if $elastic and j+3 < count and words[j+1] == close and words[j+2] == "/mo>" and words[j+3] == "/mrow>": &right = j+1

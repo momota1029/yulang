@@ -3081,6 +3081,21 @@ End $ p_6 $.""")
             raise ValueError((pdf, digits))
 
 
+def check_parenthesized_distance(root, tool):
+    # The four subtractions each contribute two flexible skips. Boxing
+    # the second absolute value moves the final あ to the next line.
+    start = "この区間の差分は$ |t-s|(1-|t-s|)W_a(h-W_a)"
+    end = " $である．この条件を満たす場合を考える．"
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"\noindent " + start
+    tex += r" \ge 0 $である．また$ \gamma_t^a=(1-t)\alpha_{a,0}+t\alpha_{a,1}" + end
+    yu = HEAD_LIST_YU.split("上の結果")[0] + "\\noindent()\n\n" + start
+    yu += " >= 0 $である．また$ gamma_t^a=(1-t)alpha_(a,0)+t alpha_(a,1)" + end
+    rows_tex, _, _ = typeset(root, tool, yu + "\n", tex + "\n\\end{document}\n")
+    if not any(text.endswith("であ") for _, _, text in rows_tex):
+        raise ValueError(rows_tex)
+    check_export_rows(root, rows_tex)
+
+
 def check_norm_spacing(root, tool):
     # The three TeX spellings have different atom classes. Check the
     # original class as well as the positions after both print paths.
@@ -3904,6 +3919,7 @@ def main():
         check_emphasis_break(Path(folder), str(Path(tool).resolve()))
         check_appendix_heading(Path(folder), str(Path(tool).resolve()))
         check_norm_spacing(Path(folder), str(Path(tool).resolve()))
+        check_parenthesized_distance(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_column_math(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
