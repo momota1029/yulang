@@ -4,6 +4,7 @@ use super::super::native::{Function, address, emit};
 use super::*;
 
 mod fill;
+mod recent;
 pub(super) mod table;
 use cranelift_codegen::ir::{
     AbiParam, Block, BlockArg, InstBuilder, MemFlagsData, Value as Reg,
@@ -15,8 +16,9 @@ use cranelift_frontend::FunctionBuilder;
 #[derive(Default)]
 pub(super) struct Site {
     seen: usize,
-    attempted: bool,
-    compiled: Option<Executable>,
+    probed: bool,
+    local: std::cell::OnceCell<Option<Executable>>,
+    shared: Option<Rc<recent::Entry>>,
 }
 
 impl Site {
@@ -27,39 +29,33 @@ impl Site {
         memory: &mut Memory<'_>,
         report: &mut Report,
     ) -> usize {
-        // An open interval often ends at the first item. Charge only
-        // completed work on such sites and never retry a failed build.
-        const THRESHOLD: usize = 32_768;
-        if !self.attempted && (self.seen >= THRESHOLD || (window.finite && window.len >= THRESHOLD))
-        {
-            self.attempted = true;
-            self.compiled = Executable::new::<TRACE>(plan);
-        }
         let mut start = 0;
-        if let Some(code) = &self.compiled {
-            // FirstColumn.tail: only a committed write may turn a
-            // deferred range into a slice. Never replay this item,
-            // even if the chosen arm did not write.
+        if let Some(code) = self.prepare::<TRACE>(plan, window) {
+            // FirstColumn.tail: a writable range needs a committed write.
+            // A uniform column can also stop on the first item without
+            // allocating. Never replay a completed item.
             if window.len > 1
-                && memory
-                    .iter()
-                    .any(|c| matches!(c, memory::Column::Range { owner: Some(_), .. }))
+                && memory.iter().any(|c| {
+                    matches!(
+                        c,
+                        memory::Column::Range { owner: Some(_), .. }
+                            | memory::Column::Uniform { .. }
+                    )
+                })
             {
-                if portable::run::<TRACE>(plan, window, memory, 0..1) == 0 {
+                if portable::run::<TRACE>(plan, window, memory.as_mut_slice(), 0..1) == 0 {
                     return 0;
                 }
                 start = 1;
             }
-            let prior = if TRACE { plan.inner_steps(window) } else { 0 };
+            let prior = plan.inner_steps(window);
             if let Some(n) = code.run(window, memory, start) {
-                if TRACE {
-                    report.local_native_steps += n + plan.inner_steps(window) - prior;
-                }
+                report.local_native_steps += n + plan.inner_steps(window) - prior;
                 return start + n;
             }
         }
-        let n = portable::run::<TRACE>(plan, window, memory, start..window.len);
-        self.seen = self.seen.saturating_add(n);
+        let n = portable::run::<TRACE>(plan, window, memory.as_mut_slice(), start..window.len);
+        self.record::<TRACE>(plan, n);
         n
     }
 }
@@ -126,6 +122,7 @@ impl Executable {
         let mut count = window.len.checked_sub(start)?;
         let mut buffers = SmallVec::<[Buffer; MAX_ARRAYS]>::new();
         for (column, &mode) in memory.iter_mut().zip(&self.access) {
+            column.expand_uniform()?;
             let (data, len, first) = match (mode, column) {
                 (Access::Read | Access::ReadInt, memory::Column::Read(xs)) => {
                     (xs.as_ptr().cast_mut(), xs.len(), 0)
@@ -423,6 +420,10 @@ impl Body<'_> {
                     } else {
                         slots[dst as usize] = Some(self.load(f, id, index)?);
                     }
+                }
+                Op::Forward(dst, i, at, new, old) => {
+                    let hit = f.ins().icmp(IntCC::Equal, reg(i)?, reg(at)?);
+                    slots[dst as usize] = Some(f.ins().select(hit, reg(new)?, reg(old)?));
                 }
                 Op::Unless(c, target) => split(f, &mut pending, target, reg(c)?, slots),
                 Op::Commit(_) | Op::Stop => {

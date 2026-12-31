@@ -134,7 +134,7 @@ pub(super) fn select_supplied_lists(
 /// a receiver of several types keeps the ordinary selection.
 pub(super) fn possible(d: &Driver<'_>, site: &Node, name: &str) -> bool {
     !d.casts.is_empty()
-        && !d.effects.catalog.has_method(name)
+        && !d.effects.catalog.has_method_at(name, site)
         && !matches!(name, "get" | "run" | "update" | "throw")
         && (printed(d, name) || d.open_method(name, site).is_none())
         && d.fold_default(name).is_none()

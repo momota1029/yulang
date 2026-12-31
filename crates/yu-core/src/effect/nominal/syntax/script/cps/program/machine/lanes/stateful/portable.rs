@@ -5,7 +5,7 @@ use super::*;
 pub(super) fn run<const TRACE: bool>(
     plan: &Plan,
     window: &mut Window,
-    memory: &mut impl Storage,
+    memory: &mut (impl Storage + ?Sized),
     rows: std::ops::Range<usize>,
 ) -> usize {
     let bank = &mut window.slots;
@@ -56,6 +56,14 @@ pub(super) fn run<const TRACE: bool>(
                         return done;
                     }
                 }
+                Op::Forward(dst, i, at, new, old) => {
+                    let src = if bank[i as usize] == bank[at as usize] {
+                        new
+                    } else {
+                        old
+                    };
+                    bank[dst as usize] = bank[src as usize];
+                }
                 Op::Not(dst, bit) => bank[dst as usize] = bank[bit as usize] ^ 1,
                 Op::Unless(c, no) => {
                     if bank[c as usize] == 0 {
@@ -104,7 +112,7 @@ pub(super) trait Storage {
     fn commit(&mut self, bank: &mut Bank, exit: &Exit) -> Option<()>;
 }
 
-impl Storage for Memory<'_> {
+impl Storage for [memory::Column<'_>] {
     #[inline]
     fn lookup(&self, bank: &mut Bank, dst: Slot, which: Slot, index: i64) -> Option<()> {
         bank[dst as usize] = self[which as usize].get(index)?;
@@ -124,7 +132,7 @@ impl Storage for Memory<'_> {
 }
 
 impl Fill {
-    fn commit(self, bank: &mut Bank, memory: &mut Memory<'_>) -> Option<()> {
+    fn commit(self, bank: &mut Bank, memory: &mut [memory::Column<'_>]) -> Option<()> {
         let word = |slot: Slot| bank[slot as usize];
         let first = word(self.first);
         let end = word(self.end);
@@ -145,6 +153,7 @@ impl Fill {
         // StridedWrites.endpoints: the last index and a successful
         // first write suffice even for a decreasing or constant index.
         col.get(finish)?;
+        col.expand_uniform()?;
         col.write(start, value)?;
         let memory::Column::Write(xs) = col else {
             unreachable!()

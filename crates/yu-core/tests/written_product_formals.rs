@@ -1,6 +1,7 @@
 #![cfg(feature = "syntax")]
-//! A closed inhabited positional argument must be matched in full,
-//! even when the function is never invoked.
+//! A positional argument must be matched in full, even when the
+//! function is never invoked. Only a component written as never
+//! leaves the other tests without a value to miss.
 use std::{fs, process::Command};
 use yu_core::effect::nominal::syntax::{Cause, Prelude, script::cps::Error};
 

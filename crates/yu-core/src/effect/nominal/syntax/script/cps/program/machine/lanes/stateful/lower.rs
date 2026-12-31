@@ -12,6 +12,9 @@ const MAX_BRANCHES: usize = 12;
 enum Name {
     Number(Slot, Kind),
     Array(Slot, Kind),
+    // Only a load of the cell after its single pending store has this
+    // version. Copies preserve the version at their original load.
+    Updated(Kind),
     Table,
     Row(rows::Fields),
     Unused,
@@ -220,7 +223,6 @@ impl Builder<'_> {
             }
             (Name::Array(id, k), [PathItem::Index(at)]) if t == k && path.indexed.is_none() => {
                 let index = self.read(path, *at)?.at(Kind::Int)?;
-                self.plan.vectors[id as usize].written = true;
                 path.indexed = Some((id, index, src));
             }
             _ => return None,
@@ -228,9 +230,23 @@ impl Builder<'_> {
         Some(())
     }
 
-    // No reads are lowered after an indexed store. A previous read
-    // from this column with this same index slot has therefore succeeded
-    // with the same word, even when its local name has gone out of scope.
+    // Forward.read and Forward.same. The store checks its own index at
+    // Commit. A failed check discards all speculative results of this item.
+    fn updated(&mut self, path: &mut Path, index: Slot) -> Option<Slot> {
+        let (id, at, value) = path.indexed?;
+        if at == index {
+            return Some(value);
+        }
+        let prior = self.lookup(path, id, index, 1)?;
+        let out = self.slot()?;
+        self.plan
+            .code
+            .push(Op::Forward(out, index, at, value, prior));
+        Some(out)
+    }
+
+    // Lookup always reads the input version. Never cache a forwarded
+    // word here, even when the original local has gone out of scope.
     // A table and individual vectors never coexist. Consequently each
     // id has one fixed width, including on reuses of a dominating read.
     fn lookup(&mut self, path: &mut Path, id: Slot, index: Slot, width: usize) -> Option<Slot> {
@@ -303,6 +319,10 @@ impl Builder<'_> {
     }
 
     fn commit(&mut self, path: Path, indexed: Option<Indexed>) -> Option<()> {
+        // A store on a path ending in Stop never needs a writable column.
+        if let Some(Indexed::One(id, ..)) = indexed {
+            self.plan.vectors[id as usize].written = true;
+        }
         let exit = Exit {
             writes: path.stores,
             indexed,
@@ -336,6 +356,9 @@ impl Builder<'_> {
                                 .map_or(slot, |&(_, src)| src);
                             Name::Number(from, t)
                         }
+                        Name::Array(id, kind) if path.indexed.is_some_and(|w| w.0 == id) => {
+                            Name::Updated(kind)
+                        }
                         array => array,
                     };
                     (dst, value)
@@ -360,7 +383,7 @@ impl Builder<'_> {
                     path.calls += 1;
                     (dst, Name::Number(out, Kind::Int))
                 }
-                Instr::Index(dst, x, i) if path.indexed.is_none() && path.rows.is_empty() => {
+                Instr::Index(dst, x, i) if path.rows.is_empty() => {
                     let receiver = self.read(&path, x)?;
                     let index = self.read(&path, i)?.at(Kind::Int)?;
                     match receiver {
@@ -368,6 +391,9 @@ impl Builder<'_> {
                             dst,
                             Name::Number(self.lookup(&mut path, id, index, 1)?, kind),
                         ),
+                        Name::Updated(kind) => {
+                            (dst, Name::Number(self.updated(&mut path, index)?, kind))
+                        }
                         Name::Table => {
                             let width = self.p.layouts[self.plan.table?.layout].keys.len();
                             let start = self.lookup(&mut path, 0, index, width)?;

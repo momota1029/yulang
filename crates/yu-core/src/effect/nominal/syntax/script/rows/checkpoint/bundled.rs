@@ -97,7 +97,7 @@ impl ProgramPass {
                 features: [
                     d.may_use_any,
                     // case_blocks is read only by entry_warnings after this pass.
-                    sites.needs_pattern_checks,
+                    sites.needs_site_checks,
                     sites.parser_actions,
                     *flow,
                     *args,

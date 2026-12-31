@@ -49,9 +49,12 @@ for (const [text, message] of negatives) {
   assert.equal(result.stdout, '', source);
   assert.deepEqual(result.roots, [], source);
 }
-const booleanNames = fresh('my true=42\nmy false=3\nsay (true,false,if true: 1 else: 0)');
+const booleanNames = fresh('my true x=42\nmy false x=3\nsay (true,false,if true: 1 else: 0)');
 assert.equal(booleanNames.error, null, JSON.stringify(booleanNames.error));
 assert.equal(booleanNames.stdout, '(true, false, 1)\n');
+const booleanValue = fresh('my true=42\nsay 3');
+assert.equal(booleanValue.error?.message, 'RefutableParameter');
+assert.equal(booleanValue.stdout, '');
 
 const source = '// 型 🦋\nmy ((x,0) | (_,x)) = (1,2)\nsay x';
 const p = new api.Playground();

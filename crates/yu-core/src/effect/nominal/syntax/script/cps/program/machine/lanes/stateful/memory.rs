@@ -1,5 +1,6 @@
 //! Bind distinct locations, never cached addresses. A range stays lazy
-//! until its first successful store; snapshots continue to see the input.
+//! until its first successful store. Uniform integer columns keep their
+//! bounded changes until a consumer actually needs a contiguous slice.
 use super::*;
 
 pub(super) type Memory<'a> = SmallVec<[Column<'a>; MAX_ARRAYS]>;
@@ -7,6 +8,10 @@ pub(super) type Memory<'a> = SmallVec<[Column<'a>; MAX_ARRAYS]>;
 pub(super) enum Column<'a> {
     Read(&'a [i64]),
     Write(&'a mut [i64]),
+    Uniform {
+        owner: Option<&'a mut V>,
+        written: bool,
+    },
     Range {
         range: state::IntegerRange,
         owner: Option<&'a mut V>,
@@ -71,9 +76,13 @@ impl<'a> Column<'a> {
         if input.written && !matches!(input.place, Place::Cell(_)) {
             return None;
         }
-        if !v.is_int_fill()
-            && let (Source::Range(first), len) = Source::from(v)?
-        {
+        if v.is_int_fill() {
+            return (input.kind == Kind::Int).then_some(Self::Uniform {
+                owner: Some(v),
+                written: input.written,
+            });
+        }
+        if let (Source::Range(first), len) = Source::from(v)? {
             if input.kind != Kind::Int || !v.is_list() {
                 return None;
             }
@@ -93,11 +102,29 @@ impl<'a> Column<'a> {
         }))
     }
 
+    // A failed expansion ends this attempt. The actual register still
+    // owns the complete committed prefix, including earlier patches.
+    pub(super) fn expand_uniform(&mut self) -> Option<()> {
+        if let Self::Uniform { owner, written } = self {
+            let v = owner.take()?;
+            *self = if *written {
+                Self::Write(v.writable_words(Base::Int)?)
+            } else {
+                let (Source::Words(xs), _) = Source::from(v)? else {
+                    return None;
+                };
+                Self::Read(xs)
+            };
+        }
+        Some(())
+    }
+
     #[inline]
     pub(super) fn get(&self, index: i64) -> Option<i64> {
         let i = usize::try_from(index).ok()?;
         match self {
             Self::Read(xs) => xs.get(i).copied(),
+            Self::Uniform { owner, .. } => owner.as_ref()?.int_word(i),
             Self::Write(xs) => xs.get(i).copied(),
             Self::Range { range, .. } => (i < range.len).then(|| range.first + index),
         }
@@ -112,6 +139,7 @@ impl<'a> Column<'a> {
                 *xs.get_mut(i)? = x;
                 Some(())
             }
+            Self::Uniform { .. } => self.patch(i, x),
             Self::Range { range, owner } => {
                 let updated = range.updated(i, x)?;
                 let v = owner.take()?;
@@ -123,5 +151,30 @@ impl<'a> Column<'a> {
                 Some(())
             }
         }
+    }
+
+    // Keep detaching the owner and expanding a full patch log out of
+    // the inlined dense store in the portable interpreter.
+    #[inline(never)]
+    fn patch(&mut self, i: usize, x: i64) -> Option<()> {
+        let Self::Uniform {
+            owner,
+            written: true,
+        } = self
+        else {
+            return None;
+        };
+        let v = owner.as_mut()?;
+        if i >= v.len().ok()? {
+            return None;
+        }
+        if !v.patch_fill(&[(i, x)]) {
+            self.expand_uniform()?;
+            let Self::Write(xs) = self else {
+                unreachable!()
+            };
+            xs[i] = x;
+        }
+        Some(())
     }
 }
