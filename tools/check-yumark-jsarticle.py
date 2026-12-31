@@ -2448,6 +2448,16 @@ def check_norm_spacing(root, tool):
          r'limits("max")_i|\Ent;(x)-\Ent;(y)|'),
         (r"\log\bigl(2x\bigr)", 'op("log") big(paren.l) 2x big(paren.r)'),
         (r"\log\bigl(-x\bigr)", 'op("log") big(paren.l) -x big(paren.r)'),
+        (r"x\Bigm|y", "x Big(mid) y"),
+        (r"x\Big|y", "x Big(bar) y"),
+        (r"|\Gamma(f_v)-q(v)|", "|Gamma (f_v)-q(v)|"),
+        (r"t\operatorname{Ent}_m(x)", r"t \Ent;_m (x)"),
+        (r"\operatorname{Var}(x)", 'op("Var")(x)'),
+        (r"\operatorname*{ess\,sup}_m f_m", 'limits("ess sup")_m f_m'),
+        (r"\operatorname{arg\,min}(x)", 'op("arg min")(x)'),
+        (r"(A)\text{は条件}1", '(A)"は条件"1'),
+        (r"A\text{ はBorelで }B", 'A" はBorelで "B'),
+        (r"A=\text{条件}", 'A="条件"'),
     ]
     tex = TEX.replace("right=102mm", "right=25mm").replace("@", "0")
     tex = tex.replace(r"\begin{document}", r"""\usepackage{amsmath,amssymb}
@@ -2480,7 +2490,9 @@ $$ || F-T_rho F ||_2^2=sum_(d>=1)(1-rho^d)^2 || F_d ||_2^2 <= (1-rho) Lambda. $$
     run(root, tool, "article.yu", "-o", "native.pdf")
     run(root, tool, "article.yu", "-o", "export.tex")
     out = (root / "export.tex").read_text(encoding="utf8")
-    for pattern in (r"\Vert \cdot \Vert", r"\sum_{i} \Vert", r"\sum_{i} \lVert"):
+    for pattern in (r"\Vert \cdot \Vert", r"\sum_{i} \Vert", r"\sum_{i} \lVert",
+                    r"x \Bigm| y", r"x \Big| y", r"t \operatorname{Ent}_{m}",
+                    r"\operatorname*{ess\,sup}", r"\operatorname{arg\,min}"):
         if pattern not in out:
             raise ValueError((pattern, out[-650:]))
     for name in ("original", "export"):

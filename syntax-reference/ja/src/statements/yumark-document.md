@@ -350,6 +350,12 @@ AMS 論文と `article`、和文の js 系クラスでは、数式の `:` は Te
 の波括弧と式の間を 0.7ex、外側を 0.5ex にする。省略時は両方とも 3pt。
 指定した場合は、TeX に書き出すときにも `mathtools` を読み込む。
 大きさを指定する括弧は、例えば `$ big(paren.l) x+y big(paren.r) $` と書く。
+`Big(mid)` は `\Bigm|` に対応し、関係記号として前後を空ける。
+`Big(bar)` は `\Big|` に対応する。どちらも `big`、`Big`、`bigg`、`Bigg` の4段階を選べる。
+
+`op("arg min")` や `limits("ess sup")` は英単語の間に3muの空きを入れる。
+TeXに戻すと、それぞれ `\operatorname{arg\,min}`、`\operatorname*{ess\,sup}` になる。
+単語は半角空白1個で区切る。数字や句読点を含む名前は文字列として組む。
 
 `std::mark::ams::math` の `pmod`、`pod`、`modulo` は、それぞれ
 `\pmod`、`\pod`、`\mod` に対応する。`$ a equiv b pmod(p^2) $` のように書く。

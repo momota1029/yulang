@@ -340,6 +340,14 @@ With `amsart(mathtools=true, manuscript::get())`, both `underbrace` and
 outside it. The default is 3pt on each side. TeX export loads `mathtools`
 when this option is enabled. For fixed-size parentheses, write
 `$ big(paren.l) x+y big(paren.r) $`.
+`Big(mid)` corresponds to `\Bigm|`, with relation spacing on both sides.
+`Big(bar)` corresponds to `\Big|`. Both bars come in four sizes,
+`big`, `Big`, `bigg` and `Bigg`.
+
+`op("arg min")` and `limits("ess sup")` put 3mu between words.
+They export as `\operatorname{arg\,min}` and `\operatorname*{ess\,sup}`.
+Separate words with a single ASCII space. Names containing digits or
+punctuation are set as text.
 
 In `std::mark::ams::math`, `pmod`, `pod` and `modulo` correspond to
 `\pmod`, `\pod` and `\mod`. For example, write `$ a equiv b pmod(p^2) $`.
