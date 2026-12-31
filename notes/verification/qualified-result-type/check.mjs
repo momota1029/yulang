@@ -128,7 +128,16 @@ if (mode==='cli') {
     const changed=JSON.parse(p.run_edit(at,at+1,'false'));
     assert.ok(changed.error?.message.includes('InconsistentTypes'));
     assert.equal(changed.stdout,''); assert.deepEqual(changed.roots,[]);
-    const restored=JSON.parse(p.run_edit(at,at+5,'7'));
+    // A rejected edit keeps the last successful source revision.
+    const recovered=JSON.parse(p.run_edit(at,at+1,'8'));
+    const fresh=new Playground();
+    try {
+      const expected=JSON.parse(fresh.run(source.replace('7','8')));
+      assert.equal(recovered.error,null);
+      assert.equal(recovered.stdout,'ok 8\nerr "sad"\n');
+      for (const field of ['error','stdout','types','roots']) assert.deepEqual(recovered[field],expected[field]);
+    } finally {fresh.free();}
+    const restored=JSON.parse(p.run_edit(at,at+1,'7'));
     for (const field of ['error','stdout','types','roots']) assert.deepEqual(restored[field],first[field]);
   } finally {p.free();}
 }
