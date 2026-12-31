@@ -170,9 +170,14 @@ impl Texts {
         if needs_roman(source)
             || mixed
             || !slides
-                && strings
-                    .iter()
-                    .any(|s| s.chars().any(char::is_alphabetic) && !s.chars().any(japanese))
+                && strings.iter().any(|s| {
+                    // A comma, a digit or a space can be the only text
+                    // in a formula. Its face must not depend on another
+                    // formula happening to contain a Latin letter.
+                    !s.is_empty()
+                        && (s.is_ascii()
+                            || s.chars().any(char::is_alphabetic) && !s.chars().any(japanese))
+                })
         {
             slots.extend([
                 ("rm7".to_owned(), 6),
@@ -1020,6 +1025,25 @@ mod tests {
             ]
         );
         assert!(strings.contains("Borel") && strings.contains("は") && strings.contains(" A"));
+    }
+
+    #[test]
+    #[ignore = "requires YUMARK_FONTS with jsclasses optical faces"]
+    fn punctuation_alone_requests_roman_metrics_in_japanese_math() {
+        let dir = std::path::PathBuf::from(std::env::var_os("YUMARK_FONTS").unwrap());
+        let mut faces = vec![Vec::new(), Vec::new()];
+        faces.extend(
+            super::ROMAN
+                .into_iter()
+                .chain(super::JAPANESE)
+                .map(|(name, _)| std::fs::read(dir.join(name)).unwrap()),
+        );
+        for text in [",", "2", " "] {
+            let mut args = vec!["--flow".to_owned()];
+            let strings = [text.to_owned()].into_iter().collect();
+            super::Texts::prepare_flow(&faces, &mut args, strings, "use std::mark::js::*");
+            assert!(args[2].contains(&format!("rm10:{text}<")), "{}", args[2]);
+        }
     }
 
     #[test]
