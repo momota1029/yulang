@@ -118,8 +118,8 @@ say: choose: run ()"#,
 }
 
 #[test]
-fn short_columns_preserve_both_uniforms_and_the_order_of_subtraction() {
-    for n in [1, 15, 16, 17, 255, 256, 257] {
+fn resizing_columns_preserves_uniforms_and_the_order_of_subtraction() {
+    for n in [1, 15, 16, 17, 85, 86, 255, 256, 257, 513] {
         let sum = (1..=n as i64).fold(7, |s, x| 10 - (x * 3 + 1) - s);
         let report = check(
             &format!("say: (1..{n}).fold 7: \\s x -> 10-(x*3+1)-s"),
@@ -139,4 +139,17 @@ say: (1..3).fold base: \s i -> s+i"#,
          9223372036854775811\n",
     );
     assert_eq!((report.batch_elements, report.batch_fallbacks), (0, 2));
+}
+
+#[test]
+fn a_narrow_final_block_overflows_after_the_committed_prefix() {
+    // The result is MAX at index 256. The next row overflows, so only
+    // the first 256 rows may be committed by the batch evaluator.
+    let report = check(
+        r#"my base = 9223372036854775295
+my xs = (0..<258).map: \i -> base + i*2
+say: (xs[0], xs[255], xs[256], xs[257])"#,
+        "(9223372036854775295, 9223372036854775805, 9223372036854775807, 9223372036854775809)\n",
+    );
+    assert_eq!((report.batch_elements, report.batch_fallbacks), (256, 1));
 }
