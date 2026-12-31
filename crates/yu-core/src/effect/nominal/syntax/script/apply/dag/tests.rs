@@ -4,6 +4,7 @@ use std::cell::Cell;
 thread_local! {
     pub(super) static EXECUTE: Cell<bool> = const { Cell::new(false) };
     pub(super) static SCALARS: Cell<usize> = const { Cell::new(0) };
+    pub(super) static MAX_ROWS: Cell<usize> = const { Cell::new(0) };
     pub(super) static HITS: Cell<usize> = const { Cell::new(0) };
     pub(super) static PREPARATIONS: Cell<usize> = const { Cell::new(0) };
     pub(super) static EXPANSIONS: Cell<usize> = const { Cell::new(0) };
@@ -130,7 +131,8 @@ fn empty_lists_do_not_inherit_a_previous_layout() {
 }
 
 #[test]
-fn a_duplicated_product_is_not_flattened_without_a_bound() {
+fn a_duplicated_product_needs_one_row_per_level() {
+    MAX_ROWS.set(0);
     let lib = Prelude::standard().unwrap();
     HITS.set(0);
     EXPANSIONS.set(0);
@@ -140,8 +142,9 @@ fn a_duplicated_product_is_not_flattened_without_a_bound() {
     }
     s.push_str("say: (f7 1).0.0.0.0.0.0.0");
     lib.check_at(s.into(), None, false).unwrap();
-    assert!(HITS.get() > 0);
-    assert!(EXPANSIONS.get() > 8);
+    assert_eq!(MAX_ROWS.get(), 7);
+    assert_eq!(HITS.get(), 7);
+    assert_eq!(EXPANSIONS.get(), 8);
 }
 
 #[test]
@@ -400,4 +403,40 @@ fn an_equal_constant_does_not_certify_an_argument_coordinate() {
     let source = "my f x = (1,x+1)\nsay: (f 1,f 2)";
     lib.check_at(source.into(), None, true).unwrap();
     assert_eq!(HITS.get(), 0);
+}
+
+#[test]
+fn wide_forwarding_observes_the_product_once_per_definition() {
+    let lib = Prelude::standard().unwrap();
+    let tuple = (0..72).map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+    for n in [2, 6, 10] {
+        HITS.set(0);
+        EXPANSIONS.set(0);
+        let s = doubling(n, false).replace("[7]", &format!("({tuple})"));
+        lib.check_at(s.into(), None, false).unwrap();
+        assert_eq!(HITS.get(), n);
+        assert_eq!(EXPANSIONS.get(), n + 1);
+    }
+}
+
+#[test]
+fn wide_aliases_do_not_identify_two_independent_parent_coordinates() {
+    let tuple = (0..20).map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+    let s = format!(
+        "my pick a b c d = b.0\nmy via x y = pick x y x y\nmy p = ({tuple})\nmy q = (88,{})\nsay: (via p p,via p q,via q p)",
+        &tuple[2..]
+    );
+    assert!(compare(&s) > 0);
+}
+
+#[test]
+fn shared_arguments_and_different_values_are_rebound() {
+    let mut s = String::from("my flip p = (p.1,p.0)\nmy a0 = (1,1)\nmy b0 = (2,3)\n");
+    for i in 0..6 {
+        for name in ["a", "b"] {
+            s.push_str(&format!("my {name}{} = ({name}{i},{name}{i})\n", i + 1));
+        }
+    }
+    s.push_str("say: ((flip a6).0.0.0.0.0.0,(flip b6).1.0.0.0.0.0)");
+    assert!(compare(&s) > 0);
 }

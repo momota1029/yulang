@@ -166,6 +166,7 @@ import Yulang.SourceCalls
 import Yulang.BoundaryElision
 import Yulang.DirectCalls
 import Yulang.PureCallDAG
+import Yulang.ProductCircuit
 import Yulang.DelayedOrigins
 import Yulang.ScalarCheckDAG
 import Yulang.KnownCalls

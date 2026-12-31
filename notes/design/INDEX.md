@@ -2,6 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [呼び出し先の式と引数の射影を共有する](2027-01-01-expression-sharing.md) — Draft。入力番号と組構築の合成、照合と再利用。
 - [列の捕捉元を必要な葉で展開する](2027-01-01-delayed-origins.md) — Draft。束縛環境の遅延読み出しと優先順。
 - [仮検査が参照するポートと元のグラフ](2027-01-01-bound-observations.md) — Draft。上限と注釈の被覆、決定前のグラフの共有。
 - [条件が変わった要求だけを再判定する](2027-01-01-solve-sharing.md) — Draft。未解決要求の順序と制約の再検査。

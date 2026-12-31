@@ -2766,6 +2766,16 @@ run_cmd do
 #print axioms Yulang.PureCallDAG.dispatch_exact
 #print axioms Yulang.PureCallDAG.Forwarding.twice_exact
 #print axioms Yulang.PureCallDAG.Examples.strict_projection
+#print axioms Yulang.ProductCircuit.Code.work
+#print axioms Yulang.ProductCircuit.Code.run_map
+#print axioms Yulang.ProductCircuit.Code.expand_exact
+#print axioms Yulang.ProductCircuit.Code.substitution
+#print axioms Yulang.ProductCircuit.Code.run_remap
+#print axioms Yulang.ProductCircuit.Code.call_exact
+#print axioms Yulang.ProductCircuit.Valid.empty
+#print axioms Yulang.ProductCircuit.Valid.extend
+#print axioms Yulang.ProductCircuit.reuse
+#print axioms Yulang.ProductCircuit.Doubling.counts
 #print axioms Yulang.DelayedOrigins.first_append
 #print axioms Yulang.DelayedOrigins.defer
 #print axioms Yulang.DelayedOrigins.expansions_exact
