@@ -14,6 +14,7 @@ pub(super) use written::WrittenKinds;
 #[derive(Default)]
 pub(super) struct Registry {
     pub active: bool,
+    written: written::Facts,
     expansions: HashMap<usize, Term>,
     declarations: Option<Box<Declarations>>,
     pub higher: HashMap<Constructor, Vec<bool>>,
@@ -475,6 +476,16 @@ pub(super) fn install<I: Iterator<Item = Node>>(
     // The ordinary path records only definite written Type/Row witnesses.
     // It does not activate constructor elaboration or reject a head on
     // the basis of its arity; those checks retain their existing owners.
+    d.attached.kinds.written = written::infer(
+        d,
+        ordinary
+            .iter()
+            .copied()
+            .chain(bodies.iter().filter_map(|(owner, _, _)| match owner {
+                Constructor::Structure(id) => Some(*id),
+                _ => None,
+            })),
+    );
     for id in ordinary {
         if let Some((name, _)) = d.attached.layout_by_id(id)
             && let Some(shape) = d.shapes.get(name.as_ref())

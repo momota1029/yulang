@@ -192,6 +192,21 @@ fn perpendicular_and_bottom_share_the_glyph_but_not_the_atom_class() {
 }
 
 #[test]
+fn fixed_mid_is_a_relation_bar_at_each_delimiter_size() {
+    let s = output(r#"say ('$big(mid) Big(mid) bigg(mid) Bigg(mid) Big(bar)$).mathml"#);
+    for em in ["1.2", "1.8", "2.4", "3"] {
+        assert!(
+            s.contains(&format!("<mo minsize='{em}em' maxsize='{em}em'>∣</mo>")),
+            "{s}"
+        );
+    }
+    assert!(
+        s.contains("<mo minsize='1.8em' maxsize='1.8em'>|</mo>"),
+        "{s}"
+    );
+}
+
+#[test]
 fn math_marks_wrap_one_argument_and_keep_dot_and_explicit_calls() {
     let printed = output(
         r#"my hat n = { say n; '$x$ }
@@ -541,6 +556,21 @@ fn split_owns_one_display_and_keeps_alignment_cells_separate() {
         let src = format!("say ('{body}).mathml");
         assert!(lib.compile_script(src.into()).is_err(), "{body}");
     }
+}
+
+#[test]
+fn upright_words_keep_their_face_and_are_not_operators() {
+    let xml = output(r#"say ('$upright(Sep) upright(F)_x upright(sin) "Sep" op("Sep")$).mathml"#);
+    for word in ["Sep", "F", "sin"] {
+        assert!(
+            xml.contains(&format!("<mi mathvariant='normal'>{word}</mi>")),
+            "{xml}"
+        );
+    }
+    assert!(
+        xml.contains("<mtext>Sep</mtext>") && xml.contains(">Sep</mo>"),
+        "{xml}"
+    );
 }
 
 #[test]

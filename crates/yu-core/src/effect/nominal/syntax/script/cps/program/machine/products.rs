@@ -7,12 +7,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn comparison(&self, left: &mut V, right: &mut V) -> Option<u32> {
         loop {
             match (&*left, &*right) {
-                (V::Variant(a, _), V::Variant(b, _)) if Arc::ptr_eq(&a.0, &b.0) => {
-                    if let Some(cmp) = &a.0.comparison {
+                (a, b)
+                    if let (Some(x), Some(y)) = (a.variant_tag(), b.variant_tag())
+                        && Arc::ptr_eq(x, y) =>
+                {
+                    if let Some(cmp) = &x.comparison {
                         return Some(cmp.function);
                     }
+                    // A tuple cannot select a list method. Leave
+                    // both inputs intact for structural equality.
+                    if a.plain_fields().is_some() && b.plain_fields().is_some() {
+                        return None;
+                    }
                     self.p.list_comparison?;
-                    (*left, *right) = (a.1.clone()?, b.1.clone()?);
+                    (*left, *right) = (a.variant_payload()?, b.variant_payload()?);
                 }
                 (V::Struct(a, _), V::Struct(b, _)) if Arc::ptr_eq(&a.layout, &b.layout) => {
                     return a.layout.comparison;

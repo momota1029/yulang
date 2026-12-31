@@ -617,27 +617,13 @@ fn emit_string_escape(
         return emit_unicode_escape(i, part_origin, fence, mode);
     }
 
-    let at_close = i
-        .token(|lex| Some(is_string_close_source(lex.remainder(), mode)))
-        .expect("the literal close probe is total");
-    let escaped_quote_before_close = mode == StringMode::Normal
-        && i.token(|lex| Some(lex.remainder().starts_with("\"\"")))
-            .expect("the escaped-quote close probe is total");
-    let at_eof = i
-        .token(|lex| Some(lex.remainder().is_empty()))
-        .expect("the literal EOF probe is total");
-    if (at_close && !escaped_quote_before_close) || at_eof {
+    // The scalar after a backslash is always its target, so an escaped
+    // quote never closes the string. Only the end of input leaves none.
+    let Some((target, after_line)) = i.token(scan_simple_escape_target) else {
         emit_literal_missing(i.rb(), *part_origin);
         i.state.finish_node();
-        if at_eof {
-            return EscapeExit::Boundary(current_boundary_item(i.rb(), *part_origin, fence));
-        }
-        return EscapeExit::Continue;
-    }
-
-    let (target, after_line) = i
-        .token(scan_simple_escape_target)
-        .expect("a non-sentinel escape target is one scalar");
+        return EscapeExit::Boundary(current_boundary_item(i.rb(), *part_origin, fence));
+    };
     advance_item_origin(part_origin, &target);
     emit_literal_item(&mut i, target, SyntaxKind::StringEscapeSimple);
     i.state.finish_node();

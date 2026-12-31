@@ -1,6 +1,13 @@
 use super::*;
 
 #[test]
+fn rebind_a_wide_parent_with_a_compact_child() {
+    let r = compiled(MIXED);
+    assert_eq!((r.calls, r.misses, r.restarts), (2, 0, 0));
+    assert_eq!((r.decoded, r.replayed), (3, 3));
+}
+
+#[test]
 fn alternating_roots_with_the_same_shape_do_not_share_values() {
     let r = compiled(&format!(
         r#"{TREE}my other = tree::node(tip 30, 70, tip 20)
@@ -108,4 +115,20 @@ say: run right 8"#
     ));
     assert_eq!((r.calls, r.misses, r.restarts), (4, 0, 0));
     assert_eq!((r.decoded, r.replayed), (14, 14));
+}
+
+#[test]
+fn a_single_projection_can_replay_the_parent_and_tuple_at_distinct_sites() {
+    let r = compiled(
+        r#"enum bin = tip(int, int) | fork(bin, bin)
+my visit t f = case t:
+    bin::tip(_,v) -> f v
+    bin::fork(l,_) -> visit l f
+my scale v = v*10
+my t = bin::fork(bin::tip(4,1), bin::tip(9,2))
+say: visit t scale
+say: visit t scale"#,
+    );
+    assert_eq!((r.calls, r.misses, r.restarts), (2, 0, 0));
+    assert_eq!((r.decoded, r.replayed), (4, 4));
 }

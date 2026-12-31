@@ -1,0 +1,5 @@
+my xs = (0..<1021).map: \i -> (std::int::mod (i*233) 1021, i+1)
+my step s i =
+    my (k,v) = xs[std::int::mod (i*421) 1021]
+    s+k+v
+say: (0..<16384).fold 0 step

@@ -323,8 +323,9 @@ upLaTeX horizontal metrics. Omitting the option keeps the existing automatic
 font selection. TeX export records the requested engine on the first line.
 Use dvipdfmx to turn the resulting DVI file into a PDF.
 
-In an AMS article, the colon in `$ f:X arrow.r Y $` is a relation, like
-TeX's literal `:`. Write `$ f colon X arrow.r Y $` for `\colon`.
+In AMS articles, `article` and the Japanese js classes, a literal `:` in math
+is a relation. For example, `jsarticle` sets `$ f:X arrow.r Y $` as TeX's
+`$f:X\to Y$`. Write `$ f colon X arrow.r Y $` for `\colon`.
 It keeps 2mu on the left and 6mu on the right even in scripts.
 In older manuscripts, change `:` to `colon` where the previous mapping
 spacing is intended. The symbols `:=` and `=:` each remain a single atom.
@@ -339,6 +340,14 @@ With `amsart(mathtools=true, manuscript::get())`, both `underbrace` and
 outside it. The default is 3pt on each side. TeX export loads `mathtools`
 when this option is enabled. For fixed-size parentheses, write
 `$ big(paren.l) x+y big(paren.r) $`.
+`Big(mid)` corresponds to `\Bigm|`, with relation spacing on both sides.
+`Big(bar)` corresponds to `\Big|`. Both bars come in four sizes,
+`big`, `Big`, `bigg` and `Bigg`.
+
+`op("arg min")` and `limits("ess sup")` put 3mu between words.
+They export as `\operatorname{arg\,min}` and `\operatorname*{ess\,sup}`.
+Separate words with a single ASCII space. Names containing digits or
+punctuation are set as text.
 
 In `std::mark::ams::math`, `pmod`, `pod` and `modulo` correspond to
 `\pmod`, `\pod` and `\mod`. For example, write `$ a equiv b pmod(p^2) $`.
@@ -417,7 +426,10 @@ only if it exceeds half the line width.
 In Japanese classes, use `\minipage:` to keep a full column-width block
 together, for example a program with its explanation. The native PDF
 can split a block taller than a page. TeX export retains a `minipage`
-environment. Place two boxes side by side with
+environment. Use `\minipage(width=0.91, frame=true):` to center a box with
+an inner measure of 91% of the line width. An explicit `width` (0.02 to 1)
+centers the box. The optional frame sits outside that measure.
+Place two boxes side by side with
 `\minipages(widths=(0.45, 0.5), divider=true){Left}{Right}`.
 Use `- \term[$ F_i $] Family of maps` in a `\description:` list.
 Items without a term still align with the other definitions.
@@ -489,6 +501,9 @@ In math, `*` denotes an operator and `"*"` quotes the character.
 `mathcal(F)` and `mathbb(R)` are aliases for `cal(F)` and `bb(R)`.
 Use `bold(X)` for an upright bold variable and `bold(italic(X))` for a
 bold italic one. Greek forms include `bold(Gamma)` and `bold(theta.alt)`.
+Use `upright(Sep)` for upright math letters and digits (`\mathrm{Sep}` in TeX).
+The word is an ordinary math atom, even in `upright(sin)`. Use `"Sep"` for text
+and `op("Sep")` for an operator with operator spacing.
 Use `sans(Cov)` for a word or `sans(x_i+y)` for an expression. In
 `sans(x_i+frac(y,2)+cal(P))` the subscript `i` and denominator `2` also
 use the sans serif face. The inner `cal(P)` keeps its own alphabet.

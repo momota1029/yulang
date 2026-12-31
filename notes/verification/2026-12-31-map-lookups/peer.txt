@@ -1,0 +1,3 @@
+case median_ms min_ms max_ms
+probe 1.427293 1.378238 1.445949
+setup 0.175476 0.159264 0.194788

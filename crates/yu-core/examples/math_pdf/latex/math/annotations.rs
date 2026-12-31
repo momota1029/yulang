@@ -118,6 +118,19 @@ fn arrow(n: Element<'_>) -> Option<&'static str> {
     None
 }
 
+// A quoted op("...") adds a transparent row. Bracing that operator
+// would make it ordinary and remove the thin space in t\operatorname{Ent}_x.
+fn operator_row(base: Element<'_>) -> bool {
+    base.has_tag_name("mrow")
+        && base.attributes().len() == 0
+        && base.first_element_child().is_some_and(|op| {
+            op.next_sibling_element().is_none()
+                && op.has_tag_name("mo")
+                && op.attribute("form") == Some("prefix")
+                && op.attribute("movablelimits") == Some("false")
+        })
+}
+
 fn scripts(base: Element<'_>, sub: Option<Element<'_>>, sup: Option<Element<'_>>) -> Tex {
     let mut value = render(base)?;
     // A stand-alone affiliation marker starts a fresh math list. Elsewhere
@@ -136,6 +149,7 @@ fn scripts(base: Element<'_>, sub: Option<Element<'_>>, sup: Option<Element<'_>>
         base.tag_name().name(),
         "mrow" | "msup" | "msub" | "msubsup" | "mover" | "munder" | "munderover"
     ) && !super::row::plain_fences(base)
+        && !operator_row(base)
     {
         value = format!("{{{value}}}");
     }

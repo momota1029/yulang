@@ -157,6 +157,7 @@ pub(in super::super) fn prepare(
                 relative: offset,
                 up: r.up,
                 down: r.down,
+                centered: false,
                 rules: Vec::new(),
             });
             r.table = Some(Box::new(place));

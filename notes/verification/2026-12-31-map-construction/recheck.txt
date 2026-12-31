@@ -1,0 +1,10 @@
+case version median_ms new_over_base min_ratio max_ratio
+indexed base 4.863763 1.0 1.0 1.0
+indexed compact 4.97824 1.050004 0.991186 1.130337
+indexed jit 3.873795 0.802916 0.633456 0.899471
+literal base 0.277754 1.0 1.0 1.0
+literal compact 0.301823 1.054067 1.020819 1.116475
+literal jit 0.289061 1.032893 1.00459 1.050769
+log base 0.236959 1.0 1.0 1.0
+log compact 0.233649 1.00203 0.974007 1.174054
+log jit 0.237524 1.021405 0.956523 1.259919

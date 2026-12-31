@@ -133,7 +133,7 @@ fn validate(n: Element<'_>) -> Result<(), String> {
             )
             | ("mo", "movablelimits" | "stretchy", "true" | "false")
             | ("mo", "class", "brace" | "wide" | "varnothing")
-            | ("mi", "mathvariant", "script")
+            | ("mi", "mathvariant", "script" | "normal")
             | ("mi", "class", "normal")
             | ("mrow", "class", "sans" | "infer")
             | ("mtable", "class", "premises")
@@ -169,6 +169,9 @@ fn fixed_delimiter(n: Element<'_>) -> Tex {
         return Err("expected matching minsize and maxsize".into());
     }
     let text = n.text().unwrap_or("");
+    if text == "∣" {
+        return Ok(format!("\\{size}m|"));
+    }
     let side = match text {
         "(" | "[" | "{" | "⟨" | "⌊" | "⌈" => "l",
         ")" | "]" | "}" | "⟩" | "⌋" | "⌉" => "r",
@@ -271,6 +274,12 @@ fn render(n: Element<'_>) -> Tex {
     let tag = n.tag_name().name();
     let text = n.text().unwrap_or("");
     match tag {
+        "mi" if n.attribute("mathvariant") == Some("normal") => {
+            if text.is_empty() || !text.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                return Err("expected upright letters or digits".into());
+            }
+            Ok(format!(r"\mathrm{{{text}}}"))
+        }
         "mi" if n.attribute("mathvariant") == Some("script") => {
             if !matches!(text.as_bytes(), [b'A'..=b'Z']) {
                 return Err("expected one script capital".into());

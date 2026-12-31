@@ -28,6 +28,7 @@ pub fn yumark_math_builtin(name: &str) -> bool {
             | "sans"
             | "italic"
             | "normal"
+            | "upright"
             | "bold"
             | "tilde"
             | "arrow"

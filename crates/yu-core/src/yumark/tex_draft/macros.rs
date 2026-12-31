@@ -514,6 +514,7 @@ pub(in super::super) fn previous_macro_name(name: &str, arity: u8) -> String {
                 | "ring"
                 | "italic"
                 | "normal"
+                | "upright"
                 | "cancel"
                 | "bold"
                 | "cal"
@@ -599,6 +600,7 @@ fn alphabet(body: &str) -> Option<String> {
         "mathsf" => "sans",
         "mathit" => "italic",
         "mathnormal" => "normal",
+        "mathrm" => "upright",
         _ => return None,
     };
     Some(format!("{family}({letter})"))

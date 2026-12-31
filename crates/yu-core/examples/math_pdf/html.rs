@@ -1048,6 +1048,7 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mo class='brace' stretchy='true'"
                 | "mo class='wide' stretchy='true'"
                 | "mi mathvariant='script'"
+                | "mi mathvariant='normal'"
                 | "mi class='normal'"
                 | "mover accent='false'"
                 | "munder accentunder='false'"

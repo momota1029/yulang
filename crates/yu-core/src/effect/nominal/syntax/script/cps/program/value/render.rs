@@ -149,7 +149,9 @@ impl V {
                 }
             }
             Self::Variant(tag, _) if tag.1.is_none() => out.push_str(tag.0.spelling(arg)),
-            x @ Self::Variant(..) => x.constructor(out, arg)?,
+            x @ (Self::Variant(..) | Self::Node(_) | Self::WideNode(_)) => {
+                x.constructor(out, arg)?
+            }
             Self::Closure(..) | Self::Function(_) | Self::Partial(_)
                 if mode == Rendering::Debug =>
             {
@@ -173,6 +175,9 @@ impl V {
                 return odd ^ fields.iter().any(Self::spaced);
             }
             value = x.shown();
+        }
+        if let Some((_, fields)) = value.node_parts() {
+            return !odd ^ fields.iter().any(Self::spaced);
         }
         odd ^ match value {
             Self::Struct(data, _) => !data.layout.positional && data.layout.name.as_ref() != PATH,
@@ -202,9 +207,13 @@ impl V {
                 let Self::Tuple(fields, _) = core else {
                     return Err(Invalid);
                 };
-                columns = Some(fields);
+                columns = Some(fields.as_slice());
                 break;
             }
+        }
+        if let Some((tag, fields)) = core.node_parts() {
+            names.push(tag.spelling(mode));
+            columns = Some(fields);
         }
         let grouped =
             columns.map_or_else(|| core.spaced(), |fields| fields.iter().any(Self::spaced));

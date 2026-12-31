@@ -181,6 +181,7 @@ fn distribute(rows: &mut [Row], ps: &[Paragraph], c: Column, capacity: u64) -> R
                     relative: dy as i64,
                     up: r.up,
                     down: r.down,
+                    centered: false,
                     rules: vec![],
                 });
                 t.continuation = i > 0;

@@ -178,6 +178,11 @@ my physical(f: metrics, n: int) =
     my raw = if f.tex: n*1000 else: n
     std::int::div(raw + half pt, pt)
 my is_ams(name: str) = name == "ams" or name == "ams-lmodern"
+// For TeX documents the empty alphabet selects jsclasses, or xearticle
+// when the article pitch is present. Only the latter keeps contextual
+// colons. article.cls and amsart both use the AMS math alphabet.
+my tex_math_spacing(alphabet: str, article: bool) =
+    is_ams alphabet or (alphabet == "" and not article)
 // cmex7..10 fontdimens 8, 12 and 13. amsfonts uses cmex7 below 7.5pt.
 my cm_extension(pt: int) =
     if pt < 7500: (49,611,143)
@@ -294,13 +299,14 @@ my tex_italic(s: str) =
     else: math_italic s
 // Roman operators and mathrm words have math-size metrics, including
 // the optical script sizes. Keep natural language with the shaping engine.
-my tex_word(s: str) =
+my word_in(s: str, alphabet: str) =
     my $ok = s.len > 0
     for i in 0..<s.len:
         my ch = std::text::str::index_range_raw s i: i+1
-        my (found,_,_) = builtin::str_partition "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" ch
+        my (found,_,_) = builtin::str_partition alphabet ch
         if not found: &ok = false
     $ok
+my tex_word(s: str) = word_in s "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 // The default newtxmath size declarations are distinct from fontmath.ltx.
 my newtx_points(pt: int, level: int) =
     if pt < 7500: 5500
@@ -338,6 +344,34 @@ my kern_units(size: int, design: int, steps: int) =
     my units = [34723,32407,30755,29514,28549,27779,27199]
     my v = size*units[design]*steps
     std::int::div (v + (if v < 0: (-500000) else: 500000)) 1000000
+// Uppercase OT1 kern pairs from cmr5..12 and rm-lmr5..12. Every
+// design has the same step counts, including V-a in Var and T-o in Tor.
+my capital_steps(left: str, right: str, lm: bool) =
+    if left == "F" or left == "V" or left == "W":
+        if right == "A": (-4)
+        else if "CGOQ".contains(right): (-1)
+        else if "aeoru".contains(right) or (lm and "cdgmnpsvwyz".contains(right)): (-3)
+        else: 0
+    else if left == "T" or left == "Y":
+        if left == "T" and right == "y": (-1)
+        else if "Aaeoru".contains(right) or (lm and "cdgnpsvwxz".contains(right)): (-3)
+        else: 0
+    else if left == "A" or left == "R" or left == "L":
+        if right == "V" or right == "W": (-4)
+        else if right == "T" or right == "Y": (-3)
+        else if left == "L": 0
+        else if "CGOQUt".contains(right): (-1)
+        else if lm and left == "R" and "uvwy".contains(right): (-1)
+        else if lm and left == "A":
+            if right == "v": (-4) else if right == "w" or right == "y": (-3)
+            else if "cdeoqu".contains(right): (-1) else: 0
+        else: 0
+    else if left == "P": if right == "A": (-3) else if "aeo".contains(right): (-1) else: 0
+    else if left == "D" or left == "O": if "AVWXY".contains(right): (-1) else: 0
+    else if left == "K" and lm: if right == "v": (-3) else if "CGQow".contains(right): (-1) else: 0
+    else if left == "K" or left == "X": if "CGOQ".contains(right): (-1) else: 0
+    else if left == "I" and right == "I": 1
+    else: 0
 my roman_kern(f: metrics, level, size, text: str, i, right: str) =
     my left = std::text::str::index_range_raw text (i-1) i
     // The sets below contain literal one-character strings. Keep
@@ -355,10 +389,18 @@ my roman_kern(f: metrics, level, size, text: str, i, right: str) =
     else if (left == "v" or left == "w" or left == "k" or left == "y") and (right == "e" or right == "a" or right == "o" or right == "c"):
         if right == "a" and (left == "v" or (left == "k" and f.alphabet == "ams")): (-2)
         else if right == "c" and left == "y": 0 else: (-1)
-    else: 0
+    else: capital_steps left right (f.alphabet == "ams-lmodern")
     if steps == 0: 0 else:
         my pt = level_points f: maximum 0: level-1
         kern_units size (tex_design pt) steps
+// In TeX, make_ord can replace two or three OT1 letters in one family.
+// Prefer the longest available ligature before applying the next kern.
+my roman_ligature(text: str, i: int) =
+    my n = text.len-i
+    my three = if n < 3: "" else: std::text::str::index_range_raw text i (i+3)
+    if three == "ffi" or three == "ffl": three else:
+        my two = if n < 2: "" else: std::text::str::index_range_raw text i (i+2)
+        if two == any ["ff","fi","fl"]: two else: ""
 my token(f: metrics, level, tag: str, s: str) =
     my size = em_at f level
     // MathML treats ∂ as an operator. TeX uses the same OML font as
@@ -370,8 +412,19 @@ my token(f: metrics, level, tag: str, s: str) =
     my $out = empty
     // jsclasses and the AMS articles share OT1 operator letters.
     // Their pair kern affects both the glyph positions and the line break.
-    my upright = tag == "mn" and text.len > 1 and f.tex and (is_ams f.alphabet or f.alphabet == "") and tex_word text
+    my ot = f.tex and (is_ams f.alphabet or f.alphabet == "")
+    my roman = tag == "upright" and ot
+    my upright = text.len > 1 and ot and (roman or (tag == "mn" and tex_word text))
+    // Keep math widths, kern pairs and script attachment. Only the ink
+    // comes from the corresponding optical Roman design, including in
+    // italic theorems. Older hosts can omit any of these faces.
+    my face = if roman:
+        my design = level_index f: maximum 0: level-1
+        "rm" + ["5","6","7","8","9","10","12"][design] + ":"
+    else: ""
+    my $until = 0
     for i in 0..<text.len:
+        if i < $until: next
         my ch = std::text::str::index_range_raw text i: i+1
         my base = find_slot ch
         my slot = style_slot f level base
@@ -382,9 +435,24 @@ my token(f: metrics, level, tag: str, s: str) =
         my inner = upright and i+1 < text.len
         my chosen = if inner or alt < 0: slot else: alt
         my index = glyph_index f chosen
+        if roman and ch == "f":
+            my lig = roman_ligature text i
+            my entry = if lig == "": "" else: locate_text (face+lig) 0: builtin::length text_pool
+            if not (entry == ""):
+                my run = measured_text size entry
+                &until = i+lig.len
+                // The terminal ff carries the correction of f.
+                my correction = if lig == "ff" and $until == text.len: signed size data[f.offset+index+3] else: 0
+                my piece = box {id:run.id,width:run.width+correction,up:run.up,down:run.down,slot:(-1)}
+                &out = if i == 0: piece else: beside $out 0 piece
+                next
+        my entry = if roman: locate_text (face+ch) 0: builtin::length text_pool else: ""
         // The Unicode white triangles fill a large operator square.
         // OML slots 46 and 47 are small binary operators on the axis.
-        my b = if f.tex and alt < 0 and (ch == "▷" or ch == "◁"):
+        my b = if not (entry == ""):
+            my run = measured_text size entry
+            box {id:run.id,width:metric f size index,up:signed size data[f.offset+index+1],down:signed size data[f.offset+index+2],slot:chosen}
+        else if f.tex and alt < 0 and (ch == "▷" or ch == "◁"):
             my ink = data[f.offset+18] + 4*chosen
             my width = metric f size index
             my natural = maximum 1 data[f.offset+ink]
@@ -1031,15 +1099,34 @@ my tex_quad(pt: int) =
     if design == 0: 1472 else if design == 1: 1278 else if design == 2: 1171 else if design == 3: 1063 else if design == 4: 1028 else: 1000
 my math_quad(f: metrics, level: int) =
     my size = em_at f level
-    if not (is_ams f.alphabet): size
-    else: scaled size: tex_quad: level_points f (maximum 0 (level-1))
+    // Explicit mu skips, including the two sides of a mapping colon,
+    // scale with cmsy7 or cmsy5 in jsclasses scripts.
+    if f.tex and tex_math_spacing f.alphabet (f.article_pitch > 0):
+        scaled size: tex_quad: level_points f (maximum 0 (level-1))
+    else: size
 // \quad and \qquad use the text font's dimension 6, including in
 // scripts. cmr12 and ec-lmr12 are narrower than a 12pt symbol quad.
 my text_quad(f: metrics) =
     if not (is_ams f.alphabet): 1000
     else if not (f.design < 11500) and f.design < 16500: 979
     else: tex_quad f.design
-my math_gap(f: metrics, level: int, left, right) =
+// jsclasses use xkanjiskip on the Latin edge of a Japanese run.
+// The low slots for Greek letters in OML do not trigger that skip.
+my kanji_start(atom) = atom == "kanji" or atom == "kanji-start"
+my kanji_end(atom) = atom == "kanji" or atom == "kanji-end"
+// An explicit space interrupts Japanese inter-script spacing but must
+// leave ordinary TeX glue (for example after a comma) in effect.
+my after_space(f: metrics, atom) =
+    if not (f.tex and f.alphabet == "" and f.article_pitch == 0): atom
+    else if atom == "ord" or kanji_end atom: "spaced"
+    else if atom == "paired": "spaced-pair"
+    else if atom == "close": "spaced-close"
+    else: atom
+my math_gap(f: metrics, level: int, before, after) =
+    my left = if before == "greek" or before == "spaced" or kanji_end before: "ord"
+        else if before == "spaced-pair": "paired"
+        else if before == "spaced-close": "close" else: before
+    my right = if after == "greek" or kanji_start after: "ord" else: after
     // A matched (...) is reduced as one row. On its left it still
     // behaves like an opening delimiter, notably after a named operator.
     my gap = if f.tex and left == "op" and right == "paired": 0
@@ -1049,7 +1136,11 @@ my math_gap(f: metrics, level: int, left, right) =
         else if level < 2 and left == "inner" and (right == "punct" or right == "open" or right == "ord" or right == "inner"): 167
         else if level < 2 and right == "inner" and (left == "ord" or left == "close"): 167
         else: atom_gap level left right
-    if f.tex and gap > 0 and f.design < 9500: scaled (tex_quad f.design) gap
+    // In jsclasses xkanjiskip is a quarter of the text em, not a mu
+    // skip. Do not insert it across explicit blanks or a relation.
+    if level < 2 and kanji_start after and (before == "ord" or before == "close" or before == "paired"): 250
+    else if level < 2 and kanji_end before and (after == "ord" or after == "open" or after == "paired"): 250
+    else if f.tex and gap > 0 and f.design < 9500: scaled (tex_quad f.design) gap
     else: gap
 // fontmath.ltx builds these relations from two pieces with a -3mu join.
 // Retain one editable symbol and one relation for inter-atom spacing.
@@ -1734,6 +1825,31 @@ my optical_text(f: metrics, key: str) =
     my n = builtin::length text_pool
     my modern = if f.alphabet == "ams-lmodern": locate_text ("ec-" + key) 0 n else: ""
     if modern == "": locate_text key 0 n else: modern
+// A JFM character and a Roman word keep their own faces inside \text.
+// Only an adjacent pair receives xkanjiskip. Literal blanks are already
+// part of the measured Roman run.
+my mixed_literal(f: metrics, level, size, runs: str) =
+    my design = optical_design: level_points f: maximum 0: level-1
+    my $out = empty
+    my $first = false
+    my $last_east = false
+    for run in runs.split "\t":
+        my (_,gap,tail) = builtin::str_partition run ":"
+        my (_,face,part) = builtin::str_partition tail ":"
+        &last_east = face == "0"
+        if $out.id < 0: &first = $last_east
+        my key = design+":"+part
+        my italic = if f.body == 2 and face == "rm":
+            my js = optical_text f ("js-ti"+key)
+            if js == "": optical_text f ("ti"+key) else: js
+        else: ""
+        my entry = if not (italic == ""): italic
+            else if face == "rm": optical_text f ("rm"+key)
+            else: optical_text f (face+":"+part)
+        my b = if entry == "": text_box 0 size part else: measured_text size entry
+        &out = if $out.id < 0: b else: beside $out (scaled size number(gap)) b
+    my atom = if $first and $last_east: "kanji" else if $first: "kanji-start" else if $last_east: "kanji-end" else: "ord"
+    ($out,atom)
 my literal_box(f: metrics, level, text: str) =
     my size = em_at f level
     // In Japanese TeX classes the prose inside a formula can still be
@@ -1754,18 +1870,28 @@ my literal_box(f: metrics, level, text: str) =
     if not (extra == ""): measured_text size extra
     else if f.tex and tex_word text: token f level "mn" text
     else: text_box (if f.tex and f.body > 1: 0 else: f.body) size text
-my operator_box(f: metrics, level, text: str) =
-    my size = em_at f level
-    if f.tex and tex_word text: token f level "mn" text
-    // amsopn uses two upright math words separated by \, (3 mu).
-    // A text run here would change both the width and the depth used
-    // to place the subscript and the next alignment row.
-    else if f.tex and text == any ["lim inf","lim sup","inj lim","proj lim"]:
-        my (_,left,right) = builtin::str_partition text " "
-        my pt = level_points f: maximum 0: level-1
-        my gap = std::int::div(scaled size (tex_quad pt) + 3, 6)
-        beside (token f level "mn" left) gap (token f level "mn" right)
+// Separate alphabetic words with three math units. Keep labels with
+// punctuation, digits or extra blanks on the ordinary text path.
+my operator_words(text: str) =
+    if not (text.contains(" ")): []
     else:
+        my words = text.split " "
+        my $ok = true
+        for word in words:
+            if not (word_in word "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"): &ok = false
+        if $ok: words else: []
+my operator_box(f: metrics, level, text: str) =
+    my words = operator_words text
+    if f.tex and tex_word text: token f level "mn" text
+    else if builtin::length words > 0:
+        my gap = std::int::div(math_quad f level + 3, 6)
+        my $out = empty
+        for word in words:
+            my part = token f level "mn" word
+            &out = if $out.id < 0: part else: beside $out gap part
+        $out
+    else:
+        my size = em_at f level
         my extra = if f.tex:
             my pt = level_points f: maximum 0 (level-1)
             my name = "rm" + optical_design pt
@@ -1813,14 +1939,20 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
     my size = em_at f level
     my p = start tag level tight
     if tag == "mtext":
-        my b = literal_box f level text
-        frame {tag:tag,level:level,tight:tight,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
+        my runs = if f.tex and f.alphabet == "" and f.article_pitch == 0 and (f.body == 0 or f.body == 2):
+            locate_text ("js:"+text) 0: builtin::length text_pool
+        else: ""
+        my (b,atom) = if runs == "" or runs == "kanji":
+            (literal_box f level text, if runs == "kanji": "kanji" else: "ord")
+        else: mixed_literal f level size runs
+        frame {tag:tag,level:level,tight:tight,a:b,b:empty,c:empty,atom:atom,mark:"",cols:0,rows:0}
     else if tag == "mi" or tag == "mn" or tag == "mo":
         if text.len == 0: builtin::abort: "empty " + tag
         my slide = f.tex and not (f.alphabet == "" or is_ams f.alphabet)
         my dots = f.tex and not slide and (text == "…" or text == "⋯")
         my atom = if tag == "mi" and text == "⊥": "ord"
-            else if tag == "mo" and text == ":" and is_ams f.alphabet: "rel"
+            else if tag == "mi" and f.tex and f.alphabet == "" and f.article_pitch == 0 and "ΓΔΘΛΞΠΣΥΦΨΩαβγδεζηθικλμνξοπρςστυφχψωϵϑϕϱϖ".contains(text): "greek"
+            else if tag == "mo" and text == ":" and f.tex and tex_math_spacing f.alphabet (f.article_pitch > 0): "rel"
             else if dots or (slide and text == "…"): "inner"
             else if f.tex and not (tag == "mn"): tex_atom text else if tag == "mo": atom_class text else: "ord"
         my op = atom == "op" or atom == "limits"
@@ -1862,6 +1994,7 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
         my kind = if is_arrow p or (p.tag == "menclose" and not (p.mark == "box")): "rel"
             else if p.mark == "note" and (p.atom == "bin" or p.atom == "rel"): p.atom
             else if f.tex and p.tag == "mrow" and p.atom == "paired": "paired"
+            else if p.tag == "mtext" and parent.tag == "mrow": p.atom
             else if p.tag == "mo" or (f.tex and p.tag == "mi") or p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup": p.atom
             else: "ord"
         // Finish the inner brace with the same code as an ordinary atom.
@@ -1916,7 +2049,14 @@ my add_child(f: metrics, parent: frame, p: frame, tall) =
     else if fence and parent.a.id > (-1) and (matches parent.mark p.mark or (parent.mark == "binom" and p.mark == ")") or (parent.mark == "brack" and p.mark == "]")):
         my binomial = parent.mark == "binom" or parent.mark == "brack"
         my left = if parent.mark == "brack": "[" else if binomial: "(" else: parent.mark
-        my body = enclose(f, em_at f parent.level, left, parent.a, p.mark, binomial, parent.level, p.atom == "plain-fence" or (f.tex and not tall and not binomial))
+        my plain = p.atom == "plain-fence" or (f.tex and not tall and not binomial)
+        // A short right brace uses a CMSY slot with xspcode=3. A
+        // stretched delimiter is a box and has no inter-script glue.
+        my a = parent.a
+        my content = if plain and p.mark == "}" and parent.level < 2 and kanji_end parent.atom:
+            box {id:a.id,width:a.width+250,up:a.up,down:a.down,slot:a.slot}
+        else: a
+        my body = enclose(f, em_at f parent.level, left, content, p.mark, binomial, parent.level, plain)
         my kind = if binomial: "ord"
             else if f.tex and (atom_class(left) == "open" or (left == "‖" and (not tall or p.atom == "plain-fence"))): "paired"
             else: "close"
@@ -2218,6 +2358,7 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             "mi" -> raw
             "mi class='normal'" -> "mi"
             "mi mathvariant='script'" -> "mi"
+            "mi mathvariant='normal'" -> "mi"
             "mtext data-number='ref'" -> "ref"
             "mtext data-number='ref*'" -> "ref*"
             "mtext data-number='eqref'" -> "eqref"
@@ -2325,11 +2466,11 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             my b = token f level "mo" text
             frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
         else if fixed > 0:
-            my b = fixed_delimiter f level text fixed
-            // As in the LaTeX writer, \bigl and \bigr retain their
-            // opening/closing classes. A fixed vertical bar is ordinary.
+            // \Bigm| and \Big| share a glyph. Only mid is a relation.
+            my bar = text == "∣"
+            my b = fixed_delimiter f level (if bar: "|" else: text) fixed
             my side = atom_class text
-            my kind = if f.tex and (side == "open" or side == "close"): side else: "ord"
+            my kind = if bar: "rel" else if f.tex and (side == "open" or side == "close"): side else: "ord"
             frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:kind,mark:"fixed",cols:0,rows:0}
         else if tag == "link" or tag == "link-page":
             my b = caption_reference f level text (tag == "link-page")
@@ -2337,6 +2478,10 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
         else if tag == "ref" or tag == "ref*" or tag == "eqref" or tag == "text-ref" or tag == "text-ref*":
             my b = numeric_reference f level text tag
             frame {tag:"mtext",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
+        else if raw == "mi mathvariant='normal'":
+            if not (tex_word text): builtin::abort "expected upright letters or digits"
+            my b = token f level "upright" text
+            frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
         else if raw == "mi mathvariant='script'":
             my b = script_capital f level text
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
@@ -2412,7 +2557,9 @@ my add_space(f: metrics, p: frame, units: int, text: bool) =
     // Math spaces are expressed in eighteenth-em units (mu). A bare
     // negative kern must not turn a complete box into a negative width.
     my level = next_level p
-    my em = if text and is_ams f.alphabet: text_quad f else: math_quad f level
+    my em = if not text: math_quad f level
+        else if is_ams f.alphabet: text_quad f
+        else: em_at f level
     my width = if units < 0:
         if p.tag == "mrow": maximum(0 - p.a.width, 0 - std::int::div(3 * em + 9, 18))
         else: 0
@@ -2421,7 +2568,7 @@ my add_space(f: metrics, p: frame, units: int, text: bool) =
     my b = box {id:id,width:width,up:0,down:0,slot:(-1)}
     if p.tag == "mrow":
         my row = if p.a.id < 0: b else: beside p.a 0 b
-        frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:after_space f p.atom,mark:p.mark,cols:0,rows:0}
     else: push f p b "ord"
 
 my expects_accent(p: frame) = is_annotation p and not (has_note p) and p.a.id > (-1)
@@ -2674,6 +2821,10 @@ my set_delimiter(word: str) =
 my prefix_name(word: str) = word.starts_with "mo form='prefix' movablelimits='false'>"
 my operator_row(words: list str, i: int, count: int) =
     i+3 < count and words[i] == "mrow>" and prefix_name words[i+1] and words[i+2] == "/mo>" and words[i+3] == "/mrow>"
+// Scripts inherit the class of their base. A row inside a subscript
+// or superscript itself cannot determine the class of the outer atom.
+my operator_parent(p: frame) =
+    p.tag == "mrow" or (p.a.id < 0 and (p.tag == "msub" or p.tag == "msup" or p.tag == "msubsup"))
 my group_close(word: str, inline: bool) = case word:
     "mo>{" -> "mo>}"
     "mo stretchy='false'>{" -> "mo stretchy='false'>}"
@@ -2781,7 +2932,8 @@ my scripted_bar(words: list str, i: int, count: int) =
 // bar. The top-level binary operators in the body remain breakable.
 // A function adds a row around the pair. A fixed delimiter and its
 // argument can each add a row around the body. Unwrap only matching
-// spans. A nested pair or tall material needs ordinary fence sizing.
+// spans. Keep short parenthesized arguments grouped, as in |f(x)-g(x)|.
+// Nested bars or tall material still need ordinary fence sizing.
 my flexible_norm(words: list str, i: int, count: int, bare: bool) =
     my $right = 0
     my outer = not bare and i+1 < count and words[i+1] == "mrow>"
@@ -2792,9 +2944,10 @@ my flexible_norm(words: list str, i: int, count: int, bare: bool) =
         my begin = left+2+inner
         my $elastic = false
         my $script = false
+        my $rows = 0
         for j in begin..<count:
             my w = words[j]
-            if not $script and w == (if inner > 0: "/mrow>" else: words[left]):
+            if not $script and $rows == 0 and w == (if inner > 0: "/mrow>" else: words[left]):
                 if inner == 2 and not (j+1 < count and words[j+1] == "/mrow>"): last
                 my end = j+inner
                 if $elastic and end+1 < count and words[end] == words[left] and words[end+1] == "/mo>" and (bare or (end+2 < count and words[end+2] == "/mrow>")):
@@ -2810,13 +2963,21 @@ my flexible_norm(words: list str, i: int, count: int, bare: bool) =
                 &script = false
                 next
             if $script and (w == "mrow>" or w == "/mrow>"): next
+            if w == "mrow>":
+                if $rows == 0 and not (j+1 < count and (words[j+1] == "mo>(" or words[j+1] == "mo>[")): last
+                &rows = $rows+1
+                next
+            if w == "/mrow>" and $rows > 0:
+                &rows = $rows-1
+                next
+            if $rows > 0 and (w == "mo>(" or w == "mo>)" or w == "mo>[" or w == "mo>]"): next
             if not (w.starts_with "mo>"): last
             my atom = case w.split ">":
                 [_,text] -> tex_atom: operator_glyph text
                 _ -> ""
             if atom == "bin" or atom == "rel":
                 if j == begin: last
-                if not $script: &elastic = true
+                if not $script and $rows == 0: &elastic = true
             else if not (atom == "ord" or atom == "punct"): last
     // A row which begins with a pair, such as {(s,i) | s >= r_i},
     // can have the same prefix shape as a norm with a grouped argument.
@@ -3017,7 +3178,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         // row. Preserve the operator's thin space after an ordinary atom.
         // A longer expression ending in an operator stays grouped.
         else if f.tex and closing and atom.atom == "op" and i >= 3 and operator_row words (i-3) count
-            and builtin::length $parents > 0 and $parents[0].outer.tag == "mrow":
+            and builtin::length $parents > 0 and operator_parent $parents[0].outer:
             frame {tag:"mo",level:atom.level,tight:atom.tight,a:atom.a,b:empty,c:empty,atom:"op",mark:"",cols:0,rows:0}
         else: atom
         if p.tag == "mpadded":
@@ -3111,7 +3272,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         if f.tex and not $tall and tall_atom p: &tall = true
         my reduced = reduce_frame f pending p $cells $tall
         if adjust and $space == two_quads and prev.a.id < 0 and can_break(reduced, wrap, $parents, $implicit):
-            &space = two_quads + math_gap f level prev.atom reduced.atom
+            &space = two_quads + math_gap f level (after_space f prev.atom) reduced.atom
         if p.tag == "mtd":
             my blank = blank_case p prev $parents
             my b = if blank: empty else: cell p
@@ -5652,7 +5813,7 @@ our table_target(line:float, pt:float, p:span) =
 
 my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
     my $js = false
-    my $relation_colon = ams
+    my $literal_colon = ams
     my $inks = [black]
     for part in doc.items:
         if not (part.kind == "enter" or part.kind == "leave"):
@@ -5673,7 +5834,10 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
             if part.kind == "paper":
                 my (found,prefix,_) = builtin::str_partition t.name "js-v1 "
                 &js = found and prefix == "" and t.family == "layout"
-                &relation_colon = ams or ($js and t.name.contains(" article_font="))
+                &literal_colon = if $js:
+                    my (_,_,alphabet,stretch) = design_scale t.name
+                    tex_math_spacing alphabet (stretch > 0)
+                else: ams
             // A heading with an explicit TeX page break carries the full
             // page skip on its opening paragraph, before the heading span.
             if $js and part.kind == "paragraph" and part.font.paragraph.before == 842:
@@ -5725,7 +5889,7 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
             my text: str = if skip: t.level.show else: (builtin::str_split part.content "\r\n").join "\n"
             // AMS and article.cls use TeX's plain relation, even in a map.
             // Explicit mapping signs already carry their own spacing.
-            my content: str = if $relation_colon and (part.kind == "inline" or part.kind == "display"):
+            my content: str = if $literal_colon and (part.kind == "inline" or part.kind == "display"):
                 (text.split "<mo>:</mo>").join "<mo form='infix'>:</mo>"
             else: text
             print_job::line: "|" + (content.split "\n").join "\n|"

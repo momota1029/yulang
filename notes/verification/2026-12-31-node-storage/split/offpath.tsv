@@ -1,0 +1,5 @@
+version	case	execute	call	enter	walk	ordered_fold	tree_fold	base_case	template	input	discard	apply	map	lines	collect
+base	log	5798076	-	-	-	-	-	-	-	-	-	-	2170376	2278094	-
+base	knapsack	20066646	-	-	-	-	-	-	-	-	-	-	4492	-	-
+jit	log	5899798	-	-	-	-	-	-	-	-	-	-	2053384	2481778	-
+jit	knapsack	20070142	-	-	-	-	-	-	-	-	-	-	4480	-	-

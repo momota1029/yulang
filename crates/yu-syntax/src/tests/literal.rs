@@ -794,25 +794,47 @@ fn simple_escape_scalar_lf_and_crlf_keep_the_selected_item_split() {
 }
 
 #[test]
-fn escape_sentinel_keeps_quote_or_boundary_for_the_string_owner() {
-    let boundary = active_fence(2);
-    let (green, exit, remainder) = run_string("\"\\\"tail", 0, &boundary);
-    assert_eq!(exit, StringLiteralExit::Complete);
-    assert_eq!(remainder, "tail");
-    assert_eq!(node_count(&green, SyntaxKind::Missing), 1);
-    assert_eq!(
-        syntax_tokens(&green),
-        [
-            (SyntaxKind::StringStart, "\"".to_owned()),
-            (SyntaxKind::StringEscapeLead, "\\".to_owned()),
-            (SyntaxKind::StringEnd, "\"".to_owned()),
-        ]
-    );
+fn an_escaped_quote_never_closes_the_string() {
+    let open = fence(FencePrefixPolicy::None);
+    for (source, shape) in [
+        (
+            r#""a\"b""#,
+            r#"Root(StringLiteral(StringStart("\""),StringText("a"),StringEscape(StringEscapeLead("\\"),StringEscapeSimple("\"")),StringText("b"),StringEnd("\"")))"#,
+        ),
+        (
+            "\"\\\"\n\"",
+            r#"Root(StringLiteral(StringStart("\""),StringEscape(StringEscapeLead("\\"),StringEscapeSimple("\"")),StringText("\n"),StringEnd("\"")))"#,
+        ),
+        (
+            r#""\"\"""#,
+            r#"Root(StringLiteral(StringStart("\""),StringEscape(StringEscapeLead("\\"),StringEscapeSimple("\"")),StringEscape(StringEscapeLead("\\"),StringEscapeSimple("\"")),StringEnd("\"")))"#,
+        ),
+        // The first quote of a would-be heredoc close is escaped, so the
+        // remaining two are text.
+        (
+            r#""""\""" x""""#,
+            r#"Root(StringLiteral(StringStart("\"\"\""),StringEscape(StringEscapeLead("\\"),StringEscapeSimple("\"")),StringText("\"\" x"),StringEnd("\"\"\"")))"#,
+        ),
+    ] {
+        let (green, exit, remainder) = run_string(source, 0, &open);
+        assert_eq!(exit, StringLiteralExit::Complete, "{source}");
+        assert_eq!(remainder, "", "{source}");
+        assert_eq!(syntax_shape(&green), shape, "{source}");
+    }
+
+    // Without another quote the string is simply left open.
+    let (green, exit, remainder) = run_string(r#""\"tail"#, 0, &open);
+    assert!(matches!(exit, StringLiteralExit::Boundary(_)));
+    assert_eq!(remainder, "");
     assert_eq!(
         syntax_shape(&green),
-        r#"Root(StringLiteral(StringStart("\""),StringEscape(StringEscapeLead("\\"),Missing()),StringEnd("\"")))"#
+        r#"Root(StringLiteral(StringStart("\""),StringEscape(StringEscapeLead("\\"),StringEscapeSimple("\"")),StringText("tail"),Missing()))"#
     );
+}
 
+#[test]
+fn escape_sentinel_keeps_a_boundary_for_the_string_owner() {
+    let boundary = active_fence(2);
     let source = "\"\\\n> > ```\nrest";
     let (green, exit, remainder) = run_string(source, 0, &boundary);
     let StringLiteralExit::Boundary(pending) = exit else {

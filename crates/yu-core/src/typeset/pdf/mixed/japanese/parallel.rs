@@ -20,17 +20,20 @@ pub(super) struct Pair {
     left: f32,
     right: f32,
     align: char,
+    centered: bool,
     rule: bool,
     fixed: bool,
 }
 
 /// Bounded values shared by layout and LaTeX export. A zero second
-/// width denotes one full-width box, distinct from a pair and its separator.
+/// width denotes a single pane. For a centered pane the rule is a
+/// surrounding frame, while a pair can have a vertical separator.
 #[derive(Clone, Copy)]
 pub struct PaneSpec {
     pub align: char,
     pub left: u16,
     pub right: u16,
+    pub centered: bool,
     pub rule: bool,
     pub fixed: bool,
 }
@@ -44,14 +47,12 @@ impl PaneSpec {
             Some("b") => 'b',
             _ => return Err("invalid minipage alignment"),
         };
-        if single {
-            if fields.next().is_some() {
-                return Err("invalid minipage alignment");
-            }
+        if single && fields.clone().next().is_none() {
             return Ok(Self {
                 align,
                 left: 10000,
                 right: 0,
+                centered: false,
                 rule: false,
                 fixed: false,
             });
@@ -63,11 +64,11 @@ impl PaneSpec {
                 .ok_or("invalid minipage")
         };
         let left = next()?;
-        let right = next()?;
+        let right = if single { 0 } else { next()? };
         let rule = next()?;
-        let fixed = next()?;
+        let fixed = if single { 0 } else { next()? };
         if left < 200
-            || right < 200
+            || !single && right < 200
             || u32::from(left) + u32::from(right) > 10000
             || rule > 1
             || fixed > 1
@@ -79,6 +80,7 @@ impl PaneSpec {
             align,
             left,
             right,
+            centered: single,
             rule: rule == 1,
             fixed: fixed == 1,
         })
@@ -100,6 +102,7 @@ impl Pair {
             bounds,
             left,
             right,
+            centered: spec.centered,
             rule: spec.rule,
             fixed: spec.fixed,
             align: spec.align,
@@ -111,12 +114,20 @@ impl Pair {
         }
         Ok(())
     }
+    fn first_pane(&self) -> Pane {
+        let inset = if self.centered {
+            (self.bounds.width - self.left) * 0.5
+        } else {
+            0.
+        };
+        Pane {
+            x: self.bounds.x + inset,
+            width: self.left,
+        }
+    }
     pub fn current(&self) -> Pane {
         if self.middle.is_none() {
-            Pane {
-                x: self.bounds.x,
-                width: self.left,
-            }
+            self.first_pane()
         } else {
             Pane {
                 x: self.bounds.x + self.bounds.width - self.right,
@@ -138,10 +149,7 @@ impl Pair {
         };
         for i in self.first..end {
             let pane = if i < mid {
-                Pane {
-                    x: self.bounds.x,
-                    width: self.left,
-                }
+                self.first_pane()
             } else {
                 self.current()
             };
@@ -167,6 +175,7 @@ pub(in super::super) struct Position {
     pub relative: i64,
     pub up: u64,
     pub down: u64,
+    pub centered: bool,
     pub rules: Vec<(f32, f32, f32, f32)>,
 }
 
@@ -292,8 +301,16 @@ impl PageStyle {
                     'b' => (-(ld as i64), -(rd as i64)),
                     _ => ((la as i64 - ld as i64) / 2, (ra as i64 - rd as i64) / 2),
                 };
-                let top = (delta_l - la as i64).min(delta_r - ra as i64);
-                let bottom = (delta_l + ld as i64).max(delta_r + rd as i64);
+                // \fbox adds \fboxsep and \fboxrule on all sides.
+                // The declared measure refers to the inner minipage.
+                let framed = pair.centered && pair.rule;
+                let pad = if framed {
+                    mp(3.4 * self.tex_point()) as i64
+                } else {
+                    0
+                };
+                let top = (delta_l - la as i64).min(delta_r - ra as i64) - pad;
+                let bottom = (delta_l + ld as i64).max(delta_r + rd as i64) + pad;
                 let height = (bottom - top) as u64;
                 // Leave an overfull pair breakable. Never discard a line
                 // merely because a requested fixed height was too small.
@@ -302,7 +319,7 @@ impl PageStyle {
                 }
                 let rise = match pair.align {
                     't' => (-top) as u64,
-                    'b' => height,
+                    'b' => height - pad as u64,
                     _ => (height / 2 + mp(0.25 * self.em)).min(height),
                 };
                 let depth = if pair.fixed {
@@ -332,10 +349,27 @@ impl PageStyle {
                             relative: 0,
                             up,
                             down,
+                            centered: false,
                             rules: Vec::new(),
                         });
                         physical.dy = dy;
-                        if first_row && pair.rule {
+                        physical.centered = pair.centered;
+                        if first_row && framed {
+                            let edge = pad as f32 / 1000.;
+                            let stroke = 0.4 * self.tex_point();
+                            let x = pair.first_pane().x - edge;
+                            let y = -(rise as i64 + dy) as f32 / 1000.;
+                            let w = pair.left + 2. * edge;
+                            let h = height as f32 / 1000.;
+                            for top in [y, y + h - stroke] {
+                                physical.rules.push((x + w * 0.5, top, w, stroke));
+                            }
+                            for center in [x + stroke * 0.5, x + w - stroke * 0.5] {
+                                physical
+                                    .rules
+                                    .push((center, y + stroke, stroke, h - 2. * stroke));
+                            }
+                        } else if first_row && pair.rule {
                             let x =
                                 pair.bounds.x + (pair.left + pair.bounds.width - pair.right) * 0.5;
                             let h = if pair.fixed {

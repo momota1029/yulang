@@ -1,0 +1,5 @@
+clock engine case old_ms new_ms new_over_old min_ratio max_ratio
+wall_ns jit indexed 4.893261 3.874069 0.786589 0.773652 0.866924
+wall_ns jit scan 0.430179 0.228945 0.53221 0.520126 0.552749
+cpu_ns jit indexed 4.897029 3.877146 0.788114 0.773742 0.867024
+cpu_ns jit scan 0.431369 0.229446 0.531903 0.52058 0.552891

@@ -1,6 +1,67 @@
 use super::formula;
 
 #[test]
+fn upright_words_remain_math_even_for_operator_names() {
+    for word in ["Sep", "sin", "F", "GL2"] {
+        assert_eq!(
+            formula(&format!("<mi mathvariant='normal'>{word}</mi>")).unwrap(),
+            format!(r"\mathrm{{{word}}}")
+        );
+    }
+    assert!(formula("<mi mathvariant='normal'>x}</mi>").is_err());
+    assert_eq!(formula("<mtext>Sep</mtext>").unwrap(), r"\text{Sep}");
+}
+
+#[test]
+fn operator_words_keep_thin_spaces_but_labels_stay_text() {
+    let op = |name, limits| {
+        formula(&format!(
+            "<mo form='prefix' movablelimits='{limits}'>{name}</mo>"
+        ))
+        .unwrap()
+    };
+    assert_eq!(op("ess sup", true), r"\operatorname*{ess\,sup}");
+    assert_eq!(op("arg min", false), r"\operatorname{arg\,min}");
+    assert_eq!(op("lim sup", true), r"\limsup");
+    assert_eq!(op("case 1", false), r"\operatorname{\text{case 1}}");
+}
+
+#[test]
+fn scripts_on_a_single_operator_preserve_its_class() {
+    let op = "<mo form='prefix' movablelimits='false'>Ent</mo>";
+    let expr = |body: &str| {
+        formula(&format!(
+            "<msubsup><mrow>{body}</mrow><mi>u</mi><mn>2</mn></msubsup>"
+        ))
+        .unwrap()
+    };
+    assert_eq!(expr(op), r"\operatorname{Ent}_{u}^{2}");
+    assert_eq!(
+        expr(&format!("<mi>t</mi>{op}")),
+        r"{t \operatorname{Ent}}_{u}^{2}"
+    );
+}
+
+#[test]
+fn a_sized_relation_bar_is_distinct_from_an_ordinary_bar() {
+    for (em, size) in [
+        ("1.2", "big"),
+        ("1.8", "Big"),
+        ("2.4", "bigg"),
+        ("3", "Bigg"),
+    ] {
+        let bar = |symbol| {
+            formula(&format!(
+                "<mo minsize='{em}em' maxsize='{em}em'>{symbol}</mo>"
+            ))
+            .unwrap()
+        };
+        assert_eq!(bar('∣'), format!(r"\{size}m|"));
+        assert_eq!(bar('|'), format!(r"\{size}|"));
+    }
+}
+
+#[test]
 fn evaluation_bar_scales_only_its_group_and_keeps_the_scripts() {
     let row = "<mrow><mrow><mfrac><mi>a</mi><mi>b</mi></mfrac></mrow>\
                <mo stretchy='true'>|</mo></mrow>";

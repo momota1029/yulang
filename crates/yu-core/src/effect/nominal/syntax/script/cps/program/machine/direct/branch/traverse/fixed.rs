@@ -7,6 +7,7 @@ use super::*;
 #[derive(Clone, Copy)]
 enum Bound<'a> {
     Value(&'a V),
+    Fields(&'a [V]),
     Integer(i64),
     Slot(u8),
 }
@@ -165,22 +166,32 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             };
             let (dst, out) = match instr {
                 Instr::Case(src, i, miss) => {
-                    let Bound::Value(V::Variant(tag, false)) = read(src)? else {
+                    let Bound::Value(subject) = read(src)? else {
                         return None;
                     };
+                    if subject.mobile() {
+                        return None;
+                    }
+                    let tag = subject.variant_tag()?;
                     let arm = &self.p.cases[i as usize];
-                    if tag.0.name != arm.name {
+                    if tag.name != arm.name {
                         frame.pc = miss;
                         continue;
                     }
                     let Some(dst) = arm.payload else {
                         continue;
                     };
-                    (dst, Bound::Value(tag.1.as_ref()?))
+                    let payload = match subject {
+                        V::Variant(v, false) => Bound::Value(v.1.as_ref()?),
+                        _ => Bound::Fields(subject.node_parts()?.1),
+                    };
+                    (dst, payload)
                 }
                 Instr::Unpack(dst, x, n) => {
-                    let Bound::Value(V::Tuple(fields, false)) = read(x)? else {
-                        return None;
+                    let fields = match read(x)? {
+                        Bound::Value(V::Tuple(fields, false)) => fields.as_slice(),
+                        Bound::Fields(fields) => fields,
+                        _ => return None,
                     };
                     if fields.len() != n as usize || n > 8 {
                         return None;

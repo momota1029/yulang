@@ -1,0 +1,3 @@
+case	requests	reallocs	bytes	peak	live	after_drop	result
+indexed	1075	21	117890	91272	16	0	"16725243\n"
+scan	1061	17	116682	90576	8	0	"1042441\n"

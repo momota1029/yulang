@@ -26,6 +26,7 @@ impl DebugValue<'_> {
             V::Record(fields, _) => fields.len(),
             V::Struct(data, _) if !data.layout.positional => data.fields.len(),
             V::Variant(tag, _) => usize::from(tag.1.is_some()),
+            V::Node(_) | V::WideNode(_) => 1,
             _ => 0,
         }
     }
@@ -57,9 +58,11 @@ impl DebugValue<'_> {
                 .take(range.len())
                 .map(|(name, value)| field(name, value))
                 .collect(),
-            V::Variant(tag, _) if range.contains(&0) => {
-                tag.1.iter().map(|value| field("payload", value)).collect()
-            }
+            v if range.contains(&0) && v.variant_tag().is_some() => v
+                .variant_payload()
+                .into_iter()
+                .map(|v| ("payload".to_owned(), Self::new(v)))
+                .collect(),
             value => (range.start..range.end.min(self.indexed_len()))
                 .filter_map(|i| value.at(i).ok().map(|v| (format!("[{i}]"), Self::new(v))))
                 .collect(),
@@ -108,6 +111,13 @@ fn small(value: &V, remaining: &mut usize) -> bool {
         V::Record(fields, _) => fields.values().all(|v| small(v, remaining)),
         V::Struct(data, _) => data.fields.iter().all(|v| small(v, remaining)),
         V::Variant(tag, _) => tag.1.as_ref().is_none_or(|v| small(v, remaining)),
+        v if let Some((_, fields)) = v.node_parts() => {
+            if *remaining == 0 {
+                return false;
+            }
+            *remaining -= 1;
+            fields.iter().all(|v| small(v, remaining))
+        }
         V::Tuple(items, _) => items.iter().all(|v| small(v, remaining)),
         v if v.is_list() => v.len().is_ok_and(|n| {
             n <= *remaining && (0..n).all(|i| v.at(i).is_ok_and(|x| small(&x, remaining)))

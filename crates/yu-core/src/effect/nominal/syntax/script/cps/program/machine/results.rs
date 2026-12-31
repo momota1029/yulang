@@ -3,6 +3,11 @@
 //! the ordinary boxed representation.
 use super::*;
 
+pub(super) enum Payload {
+    Value(Option<V>),
+    Fields(value::TagFields),
+}
+
 impl<const TRACE: bool> Machine<'_, TRACE> {
     // The cursor survives Leave. Redo re-enters the handler with the
     // same fields, while Next advances it just as for a boxed sequence.
@@ -50,6 +55,18 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
         }
         Ok(())
+    }
+
+    // Only a private Unpack can replace the indexed tuple with its fields.
+    // Read both operands before changing the window. Leave other index
+    // types and bounds errors to the ordinary instruction.
+    pub(super) fn indexed_pair(&self, list: Src, index: Src) -> Option<[i64; 2]> {
+        let list = self.read(list).ok()?;
+        let rows = list.integer_pairs()?;
+        let V::Small(i) = self.read(index).ok()? else {
+            return None;
+        };
+        rows.get(usize::try_from(i).ok()?).copied()
     }
 
     pub(super) fn receives(&self, pc: usize, dst: u32, n: u32) -> bool {
@@ -134,15 +151,36 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             value = self.read(src)?;
             &value
         };
-        let V::Variant(tag, _) = subject else {
-            return Err(Invalid);
-        };
-        if tag.0.name != arm.name {
+        let tag = subject.variant_tag().ok_or(Invalid)?;
+        if tag.name != arm.name {
             self.pc = miss;
         } else if let Some(dst) = arm.payload {
-            let payload = tag
-                .1
-                .clone()
+            // A private unpack overwrites the payload. Keep the owner
+            // alive across truncation even when it is the source slot.
+            if !self.debugging
+                && !TRACE
+                && let Some((_, fields)) = subject.node_parts()
+            {
+                if self.receives(self.pc, dst, fields.len() as u32) {
+                    let owner = subject.clone();
+                    self.regs.truncate(self.base + dst as usize);
+                    self.regs
+                        .extend_from_slice(owner.node_parts().ok_or(Invalid)?.1);
+                    self.pc += 1;
+                    return Ok(());
+                }
+                if let Some(&Instr::Project(target, Src::Local(x), k)) = self.p.code.get(self.pc)
+                    && x == dst
+                    && target == dst
+                    && let Projection::Item(i) = self.p.projections[k as usize]
+                {
+                    self.write(dst, fields.get(i).ok_or(Invalid)?.clone());
+                    self.pc += 1;
+                    return Ok(());
+                }
+            }
+            let payload = subject
+                .variant_payload()
                 .or_else(|| arm.name.starts_with(':').then_some(V::Unit));
             self.write(dst, payload.ok_or(Invalid)?);
         }
@@ -166,7 +204,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         None
     }
 
-    pub(super) fn tag_result(&mut self, dst: u32, key: u32, payload: Option<V>) -> Run<()> {
+    pub(super) fn tag_result(&mut self, dst: u32, key: u32, payload: Payload) -> Run<()> {
         let tag = &self.p.tags[key as usize];
         let (pc, bind) = if let Some(target) = self.tag_target(self.pc, dst, tag) {
             self.regs.truncate(self.base + dst as usize);
@@ -179,14 +217,25 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             self.pop_return()?;
             target
         } else {
-            self.write(dst, V::tagged(tag.clone(), payload));
+            self.write(
+                dst,
+                match payload {
+                    Payload::Value(value) => V::tagged(tag.clone(), value),
+                    Payload::Fields(fields) => V::tagged_fields(tag.clone(), fields),
+                },
+            );
             return Ok(());
         };
         // Keep the original numbering of every payload binding and
         // of any local captured while running the selected arm.
         self.regs.push(V::Unit);
         if bind {
-            let payload = payload.or_else(|| tag.name.starts_with(':').then_some(V::Unit));
+            let payload = match payload {
+                Payload::Value(value) => {
+                    value.or_else(|| tag.name.starts_with(':').then_some(V::Unit))
+                }
+                Payload::Fields(fields) => Some(V::tag_tuple(fields)),
+            };
             self.regs.push(payload.ok_or(Invalid)?);
         }
         self.pc = pc;

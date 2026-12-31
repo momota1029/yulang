@@ -190,7 +190,11 @@ pub struct Report {
     pub walk_native: WalkNative,
 
     #[cfg(test)]
-    ordered_folds: usize,
+    tree_folds: usize,
+    #[cfg(test)]
+    pair_reads: usize,
+    #[cfg(test)]
+    pair_maps: usize,
     #[cfg(test)]
     walks: usize,
     #[cfg(test)]

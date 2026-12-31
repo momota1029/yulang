@@ -146,6 +146,16 @@ impl V {
                 Ok(Self::flat(items))
             }
             // A derived Eq method sees a constructor's private columns.
+            (Projection::Named(name), Self::Node(_) | Self::WideNode(_)) => {
+                let (tag, fields) = self.node_parts().ok_or(Invalid)?;
+                let columns = &tag.comparison.as_ref().ok_or(Invalid)?.fields;
+                let index = columns.iter().position(|k| k == name).ok_or(Invalid)?;
+                if columns.len() == 1 {
+                    self.variant_payload().ok_or(Invalid)
+                } else {
+                    fields.get(index).cloned().ok_or(Invalid)
+                }
+            }
             (Projection::Named(name), Self::Variant(tag, _)) => {
                 let value = tag.1.as_ref().ok_or(Invalid)?;
                 if !tag.0.named.is_empty() {
@@ -321,12 +331,12 @@ impl V {
     // floor. Apply it to the pair, never to the whole list in advance.
     pub(super) fn equal_reals(&self, other: &Self) -> Run<bool> {
         match (self, other) {
-            (Self::Variant(a, _), Self::Variant(b, _)) => {
-                if !Arc::ptr_eq(&a.0, &b.0) {
+            (a, b) if let (Some(x), Some(y)) = (a.variant_tag(), b.variant_tag()) => {
+                if !Arc::ptr_eq(x, y) {
                     return Ok(false);
                 }
-                match (&a.1, &b.1) {
-                    (Some(x), Some(y)) => x.equal_reals(y),
+                match (a.variant_payload(), b.variant_payload()) {
+                    (Some(x), Some(y)) => x.equal_reals(&y),
                     (None, None) => Ok(true),
                     _ => Err(Invalid),
                 }

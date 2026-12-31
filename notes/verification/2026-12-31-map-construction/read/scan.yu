@@ -1,0 +1,3 @@
+my xs = (0..<1021).map: \i -> (std::int::mod (i*233) 1021, i+1)
+my add s (k,v) = s+k+v
+say: xs.fold 0 add

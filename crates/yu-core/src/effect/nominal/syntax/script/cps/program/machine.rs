@@ -611,9 +611,10 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         (Some(b), V::Scalar(v)) if v.kind() != b && v.kind().below(b) => {
                             value.widen(Some(&Shape::Number(b)))?
                         }
-                        (Some(Base::Float), V::List(..) | V::Variant(..)) if comparison => {
-                            V::CompareReal(Rc::new(value))
-                        }
+                        (
+                            Some(Base::Float),
+                            V::List(..) | V::Variant(..) | V::Node(_) | V::WideNode(_),
+                        ) if comparison => V::CompareReal(Rc::new(value)),
                         _ => value,
                     };
                     self.write(dst, widened);
@@ -626,7 +627,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                 }
                 Tag(dst, key, x) => {
                     let v = x.map(|src| self.read(src)).transpose()?;
-                    self.tag_result(dst, key, v)?;
+                    self.tag_result(dst, key, results::Payload::Value(v))?;
                 }
                 Build(dst, shape) => {
                     let shape = &self.p.products[shape as usize];
@@ -649,6 +650,20 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     self.write(dst, v);
                 }
                 Index(dst, x, i) => {
+                    if self.receives(self.pc, dst, 2)
+                        && !TRACE
+                        && !self.debugging
+                        && let Some([a, b]) = self.indexed_pair(x, i)
+                    {
+                        self.write(dst, V::Small(a));
+                        self.regs.push(V::Small(b));
+                        self.pc += 1;
+                        #[cfg(test)]
+                        {
+                            self.report.pair_reads += 1;
+                        }
+                        continue;
+                    }
                     let value = match (x, i) {
                         (Src::Local(a), Src::Local(b)) => self.regs[self.base + a as usize].index(
                             &self.regs[self.base + b as usize],

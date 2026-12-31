@@ -665,8 +665,19 @@ impl PageStyle {
                             | SmallSection
                     ))
             {
-                r.locked =
-                    !(role == Rule && prev.table.as_ref().is_some_and(|t| t.parallel.is_some()));
+                // A closing \hrule followed by a skip and a heading
+                // can end the page. Keep the line with the preceding
+                // material and let the heading penalty score the cut.
+                let closing_rule = self.xe == 0
+                    && !self.custom
+                    && before == Rule
+                    && ps[prev.paragraph].composition.bare_rule
+                    && p.composition.gap > 0
+                    && p.composition.skip_flex != 0
+                    && (matches!(role, Section | Subsection | SmallSection)
+                        || role == Rule && p.composition.bare_rule);
+                r.locked = !(closing_rule
+                    || role == Rule && prev.table.as_ref().is_some_and(|t| t.parallel.is_some()));
             }
             // In article.cls the author is a top-aligned tabular. Its
             // final strut still contributes depth when the date is empty.
@@ -728,6 +739,17 @@ impl PageStyle {
                     step = extent;
                     if !ps[prev.paragraph].composition.bare_rule {
                         v += self.rule_after;
+                    } else if self.xe == 0
+                        && !self.columns
+                        && !self.custom
+                        && matches!(role, Section | Subsection | SmallSection)
+                        && p.composition.heading_style.is_none()
+                    {
+                        // \hrule resets \prevdepth. The null box at the
+                        // start of a jsclasses heading gets no baseline
+                        // glue, but the negative body baseline remains.
+                        step = pitch;
+                        v -= self.leading;
                     }
                 } else if role == Display {
                     let short = self.short_display(r, Some(prev), ps, shaped);
@@ -1299,6 +1321,20 @@ impl PageStyle {
                         {
                             v += 6. * PT;
                         }
+                    }
+                    // The center environment surrounds the outer box. Its
+                    // skips sit outside the frame and disappear at a break.
+                    if [prev, &*r].iter().any(|line| {
+                        line.table
+                            .as_ref()
+                            .and_then(|t| t.parallel.as_ref())
+                            .is_some_and(|pos| pos.centered)
+                    }) {
+                        v += if self.xe == 0 {
+                            self.cv * 0.5
+                        } else {
+                            self.article_center_skip()
+                        };
                     }
                 } else if role == Node && r.table.is_some() {
                     let heading = matches!(before, Section | Subsection | SmallSection);
@@ -1873,6 +1909,22 @@ impl PageStyle {
                             } else {
                                 (0., 0.)
                             };
+                            // \@maketitle closes a center in vertical mode.
+                            // Its \topsep + \partopsep precedes the fixed
+                            // 1.5em skip and can shrink independently of
+                            // any heading or list that follows the title.
+                            let (plus, minus) = if matches!(b, Title | Subtitle | Author | Date)
+                                && !matches!(a, Title | Subtitle | Author | Date)
+                            {
+                                let (grow, shrink) = match self.xe {
+                                    11 => (4., 6.),
+                                    12 => (6., 8.),
+                                    _ => (3., 5.),
+                                };
+                                (plus + grow * PT, minus + shrink * PT)
+                            } else {
+                                (plus, minus)
+                            };
                             if !r.table.as_ref().is_some_and(|t| t.continuation) {
                                 skip = (r.baseline - prev.baseline)
                                     .saturating_sub(prev.down + r.up)
@@ -2155,7 +2207,19 @@ impl PageStyle {
                             }
                         }
                         last = end;
-                        break_depth = 0;
+                        // An explicit \newpage inserts \vfil before its
+                        // penalty. The depth of the last line is already
+                        // part of the total when TeX packs that page.
+                        break_depth = if self.xe == 0
+                            && !self.custom
+                            && end < rows.len()
+                            && ps[rows[end].paragraph].composition.new_page
+                            && used(end) + pending_depth(&rows[at]) <= capacity + elastic
+                        {
+                            pending_depth(&rows[at])
+                        } else {
+                            0
+                        };
                         break;
                     }
                     // Test the remaining height before adding the next

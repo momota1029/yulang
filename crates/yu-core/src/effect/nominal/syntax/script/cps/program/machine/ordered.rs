@@ -7,6 +7,7 @@ use std::cmp::Ordering::{self, Equal};
 
 mod fold;
 mod lower;
+pub(super) use lower::Key;
 #[cfg(test)]
 mod tests;
 
@@ -52,49 +53,35 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let layout = Layout::new(self.p, plan)?;
         let mut budget = walk_budget(self.depth, self.used)?;
         let mut path = SmallVec::<[(&V, bool); 12]>::new();
-        let mut hit = false;
-        let mut current = root;
-        let mut result = loop {
-            budget = budget.checked_sub(1)?;
-            if layout.empty(current) {
-                match plan.op {
-                    MapOp::Get { nil, .. } => {
-                        return Some(V::tagged(self.p.tags[nil as usize].clone(), None));
-                    }
-                    MapOp::Remove => return Some(V::Struct(map?.clone(), true)),
-                    MapOp::Insert | MapOp::Put => {
-                        break layout.make(1, 1, (key, change?), current.clone(), current.clone());
-                    }
-                }
-            }
-            let branch = layout.node(current)?;
-            let direction = query.compare(branch.item.0)?;
-            if direction == Equal {
-                match plan.op {
-                    MapOp::Get { just, .. } => {
-                        return Some(V::tagged(
-                            self.p.tags[just as usize].clone(),
-                            Some(branch.item.1.clone()),
-                        ));
-                    }
-                    MapOp::Remove => break layout.replace(branch, budget)?,
-                    MapOp::Insert | MapOp::Put => {
-                        hit = true;
-                        break layout.make(
-                            branch.height,
-                            branch.size,
-                            (key, change?),
-                            branch.left.clone(),
-                            branch.right.clone(),
-                        );
-                    }
-                }
-            }
-            let left = direction == order;
+        let found = layout.seek(root, query, order, &mut budget, |parent, left| {
             if !matches!(plan.op, MapOp::Get { .. }) {
-                path.push((current, left));
+                path.push((parent, left));
             }
-            current = if left { branch.left } else { branch.right };
+        })?;
+        let replacement =
+            matches!(found, Target::Hit(_)) && matches!(plan.op, MapOp::Insert | MapOp::Put);
+        let mut result = match (found, plan.op) {
+            (Target::Empty(_), MapOp::Get { nil, .. }) => {
+                return Some(V::tagged(self.p.tags[nil as usize].clone(), None));
+            }
+            (Target::Hit(branch), MapOp::Get { just, .. }) => {
+                return Some(V::tagged(
+                    self.p.tags[just as usize].clone(),
+                    Some(branch.item.1.clone()),
+                ));
+            }
+            (Target::Empty(_), MapOp::Remove) => return Some(V::Struct(map?.clone(), true)),
+            (Target::Hit(branch), MapOp::Remove) => layout.replace(branch, budget)?,
+            (Target::Empty(empty), MapOp::Insert | MapOp::Put) => {
+                layout.make(1, 1, (key, change?), empty.clone(), empty.clone())
+            }
+            (Target::Hit(branch), MapOp::Insert | MapOp::Put) => layout.make(
+                branch.height,
+                branch.size,
+                (key, change?),
+                branch.left.clone(),
+                branch.right.clone(),
+            ),
         };
         while let Some((parent, left)) = path.pop() {
             let branch = layout.node(parent)?;
@@ -105,7 +92,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             };
             // OrderedTree.Update.change_exact: replacement changes
             // neither height nor size anywhere on the return path.
-            result = if hit {
+            result = if replacement {
                 layout.make(branch.height, branch.size, branch.item, l, r)
             } else {
                 layout.balance(branch.item, l, r)?
@@ -135,6 +122,7 @@ impl<'a> Query<'a> {
         }
     }
 
+    #[inline]
     fn compare(&self, other: &V) -> Option<Ordering> {
         match (self, other) {
             (Self::Integer(x), V::Small(y)) => Some(x.cmp(y)),
@@ -159,6 +147,11 @@ struct Branch<'a> {
     right: &'a V,
 }
 
+enum Target<'a> {
+    Hit(Branch<'a>),
+    Empty(&'a V),
+}
+
 impl<'p> Layout<'p> {
     fn new(p: &'p Program, plan: Ordered) -> Option<Self> {
         Some(Self {
@@ -167,17 +160,39 @@ impl<'p> Layout<'p> {
         })
     }
 
+    // A miss is a successful walk. Only updates need the parent edges.
+    #[inline]
+    fn seek<'a>(
+        &self,
+        mut tree: &'a V,
+        key: Query<'_>,
+        order: Ordering,
+        budget: &mut usize,
+        mut descend: impl FnMut(&'a V, bool),
+    ) -> Option<Target<'a>> {
+        loop {
+            *budget = budget.checked_sub(1)?;
+            if self.empty(tree) {
+                return Some(Target::Empty(tree));
+            }
+            let branch = self.node(tree)?;
+            let direction = key.compare(branch.item.0)?;
+            if direction == Equal {
+                return Some(Target::Hit(branch));
+            }
+            let left = direction == order;
+            descend(tree, left);
+            tree = if left { branch.left } else { branch.right };
+        }
+    }
+
+    #[inline]
     fn node<'a>(&self, tree: &'a V) -> Option<Branch<'a>> {
-        let V::Variant(tag, false) = tree else {
-            return None;
-        };
-        if !Arc::ptr_eq(&tag.0, self.node) {
+        let (tag, fields) = tree.plain_fields()?;
+        if !Arc::ptr_eq(tag, self.node) {
             return None;
         }
-        let V::Tuple(fields, false) = tag.1.as_ref()? else {
-            return None;
-        };
-        let [V::Small(height), V::Small(size), key, value, left, right] = fields.as_slice() else {
+        let [V::Small(height), V::Small(size), key, value, left, right] = fields else {
             return None;
         };
         Some(Branch {
@@ -202,15 +217,17 @@ impl<'p> Layout<'p> {
     }
 
     fn make(&self, height: i64, size: i64, (key, value): EntryRef<'_>, left: V, right: V) -> V {
-        let fields = value::Components::from_vec(vec![
-            V::Small(height),
-            V::Small(size),
-            key.clone(),
-            value.clone(),
-            left,
-            right,
-        ]);
-        V::tagged(self.node.clone(), Some(V::components(fields)))
+        V::tagged_six(
+            self.node.clone(),
+            [
+                V::Small(height),
+                V::Small(size),
+                key.clone(),
+                value.clone(),
+                left,
+                right,
+            ],
+        )
     }
 
     fn grow(&self, item: EntryRef<'_>, left: V, right: V) -> Option<V> {

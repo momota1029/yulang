@@ -106,7 +106,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         // a time. Borrowing the entire root must not turn that into
         // recursive Rust destruction when the real frame is popped.
         for arg in &mut self.regs[self.base + 1..] {
-            if matches!(arg, V::Variant(_, false) | V::Tuple(_, false)) {
+            if matches!(
+                arg,
+                V::Variant(_, false) | V::Tuple(_, false) | V::Node(_) | V::WideNode(_)
+            ) {
                 discard(std::mem::replace(arg, V::Unit));
             }
         }
@@ -119,18 +122,18 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 fn nested(root: &V) -> bool {
     fn candidate(x: &V) -> bool {
         match x {
-            V::Variant(pair, false) => matches!(pair.1, Some(V::Tuple(..) | V::Variant(..))),
-            V::Tuple(..) => true,
+            V::Variant(pair, false) => matches!(
+                pair.1,
+                Some(V::Tuple(..) | V::Variant(..) | V::Node(_) | V::WideNode(_))
+            ),
+            V::Tuple(..) | V::Node(_) | V::WideNode(_) => true,
             _ => false,
         }
     }
-    let V::Variant(pair, false) = root else {
-        return false;
-    };
-    match &pair.1 {
-        Some(V::Tuple(fields, false)) => fields.iter().take(16).any(candidate),
-        Some(payload) => candidate(payload),
-        None => false,
+    if let Some((_, fields)) = root.plain_fields() {
+        fields.iter().take(16).any(candidate)
+    } else {
+        matches!(root, V::Variant(pair, false) if pair.1.as_ref().is_some_and(candidate))
     }
 }
 
@@ -147,6 +150,16 @@ fn discard(root: V) {
             V::Tuple(v, false) => {
                 if let Ok(fields) = Rc::try_unwrap(v) {
                     pending.extend(fields);
+                }
+            }
+            V::Node(v) => {
+                if let Ok(node) = Rc::try_unwrap(v) {
+                    pending.extend(node.fields);
+                }
+            }
+            V::WideNode(v) => {
+                if let Ok(node) = Rc::try_unwrap(v) {
+                    pending.extend(node.fields);
                 }
             }
             _ => (),
@@ -194,9 +207,47 @@ enum Step {
     Reject,
 }
 
+// A compact constructor and its logical tuple share an owner. Only
+// matching the constructor can produce a handle for its tuple.
+#[derive(Clone, Copy)]
+enum Handle<'a> {
+    Value(&'a V),
+    Fields(&'a V),
+}
+
+impl<'a> Handle<'a> {
+    fn variant(self) -> Option<(&'a Tag, Option<Self>)> {
+        match self {
+            Self::Value(V::Variant(pair, false)) => {
+                Some((&pair.0, pair.1.as_ref().map(Self::Value)))
+            }
+            Self::Value(v) => Some((v.node_parts()?.0, Some(Self::Fields(v)))),
+            Self::Fields(_) => None,
+        }
+    }
+
+    fn fields(self) -> Option<&'a [V]> {
+        match self {
+            Self::Value(V::Tuple(fields, false)) => Some(fields),
+            Self::Fields(v) => Some(v.node_parts()?.1),
+            _ => None,
+        }
+    }
+
+    fn cell(self) -> Option<Cell<'a>> {
+        match self {
+            Self::Value(v) => Cell::input(v),
+            Self::Fields(v) => Some(Cell::Fields(v)),
+        }
+    }
+}
+
+// Keep both borrowed alternatives pointer-sized in each portable
+// register. The decoder's handle table never needs room for a Word.
 #[derive(Clone, Copy)]
 enum Cell<'a> {
     Data(&'a V),
+    Fields(&'a V),
     Scalar(Word),
 }
 
@@ -212,6 +263,14 @@ impl<'a> Cell<'a> {
             Some(Self::Data(v))
         } else {
             None
+        }
+    }
+
+    fn handle(self) -> Option<Handle<'a>> {
+        match self {
+            Self::Data(v) => Some(Handle::Value(v)),
+            Self::Fields(v) => Some(Handle::Fields(v)),
+            Self::Scalar(_) => None,
         }
     }
 

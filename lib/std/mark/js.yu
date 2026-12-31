@@ -765,9 +765,14 @@ my pane_position align =
         "center" -> "c"
         "bottom" -> "b"
         _ -> builtin::abort "invalid minipage alignment"
-pub minipage({align = "center"}, d: _ -> [typography] rows) =
-    my body = fragment d
-    rows {items:[cue ("pane "+pane_position align)]+body.items+[cue "endpane"],}
+pub minipage({align = "center", width = -1.0, frame = false}, d: _ -> [typography] rows) =
+    my scale = if width == -1.0: 1.0 else: width
+    if not (scale >= 0.02 and scale <= 1.0): builtin::abort "invalid minipage width"
+    my position = pane_position align
+    my flag = if frame: " 1" else: " 0"
+    my suffix = if width == -1.0 and not frame: "" else: " "+(nearest(scale*10000.0)).show+flag
+    my body = pane_items scale d
+    rows {items:[cue ("pane "+position+suffix)]+body+[cue "endpane"],}
 pub minipages({widths=(0.5,0.5), align = "top", divider=false, full_height=false}, left: _ -> [typography] rows, right: _ -> [typography] rows) =
     my (a,b) = widths
     if not (a > 0.0 and b > 0.0) or a+b > 1.000001: builtin::abort "invalid minipage widths"

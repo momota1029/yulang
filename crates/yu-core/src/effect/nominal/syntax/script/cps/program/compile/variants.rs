@@ -319,22 +319,36 @@ impl Compiler<'_> {
             p.first_child()
                 .is_some_and(|n| plain_identifier(&n) == Some("_"))
         };
+        // Matching nothing needs only the tag. A compact product
+        // can supply a short, private register window directly, even
+        // when some of those registers have no source-level name.
+        let mut selected = patterns.iter().enumerate().filter(|(_, p)| !ignore(p));
+        let first = product.then(|| selected.next()).flatten();
+        let skip = product && first.is_none();
         let arm = self.p.cases.len();
         self.p.cases.push(TagCase {
             name: name.into(),
-            payload: (!patterns.is_empty()).then_some(self.top),
+            payload: (!skip && !patterns.is_empty()).then_some(self.top),
             private: false,
         });
         fail.sites.push(self.emit(Instr::Case(x, arm as u32, 0)));
-        if product && !patterns.iter().any(ignore) {
+        if let Some((i, pat)) = first
+            && selected.next().is_none()
+        {
+            // The sole field replaces the private tuple immediately.
+            let value = self.project(self.top, Src::Local(self.top), Projection::Item(i));
+            self.pattern(pat, value, fail, d + 1)?;
+        } else if product && !skip && (patterns.len() <= 6 || !patterns.iter().any(ignore)) {
             let start = self.top;
             let len = patterns.len() as u32;
             self.emit(Instr::Unpack(start, Src::Local(start), len));
             self.top += len;
             for (i, pat) in patterns.iter().enumerate() {
-                self.pattern(pat, Src::Local(start + i as u32), fail, d + 1)?;
+                if !ignore(pat) {
+                    self.pattern(pat, Src::Local(start + i as u32), fail, d + 1)?;
+                }
             }
-        } else if !patterns.is_empty() {
+        } else if !skip && !patterns.is_empty() {
             let payload = Src::Local(self.top);
             self.top += 1;
             for (i, pat) in patterns.iter().enumerate() {

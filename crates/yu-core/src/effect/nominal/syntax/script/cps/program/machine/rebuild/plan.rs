@@ -115,7 +115,7 @@ impl Lower<'_> {
                     no,
                 })
             }
-            Instr::Return(s) if local(s)? == self.tree => Some(Choice::Keep),
+            Instr::Return(s) if local(s)? == self.tree => Some(Choice::Finish(Step::Keep)),
             Instr::Call {
                 dest,
                 function: Src::Function(child),
@@ -144,11 +144,11 @@ impl Lower<'_> {
                         return None;
                     }
                 }
-                Some(Choice::Child {
+                Some(Choice::Finish(Step::Child {
                     ctor,
                     index: next as u8,
                     edge,
-                })
+                }))
             }
             _ => None,
         }

@@ -61,6 +61,14 @@ pub(super) fn token(n: Element<'_>, text: &str) -> Tex {
         if star == "*" && matches!(text, "lim inf" | "lim sup" | "inj lim" | "proj lim") {
             return Ok(format!("\\{}", text.replace(' ', "")));
         }
+        if text.contains(' ')
+            && text
+                .split(' ')
+                .all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphabetic()))
+        {
+            let name = text.replace(' ', r"\,");
+            return Ok(format!(r"\operatorname{star}{{{name}}}"));
+        }
         if text.bytes().all(|b| b.is_ascii_alphabetic()) {
             let standard = if star.is_empty() {
                 matches!(

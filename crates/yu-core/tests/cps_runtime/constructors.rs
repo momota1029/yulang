@@ -120,3 +120,21 @@ say: weight (branch (leaf 3) (branch (leaf 4) (leaf 5)))"#;
         check(source, "12\n");
     }
 }
+
+#[test]
+fn wide_product_guards_leave_the_original_available_to_the_next_arm() {
+    check(
+        r#"enum sample derives Eq, Debug:
+    row int int int int int int
+my a = sample::row(1,2,3,4,5,6)
+my read x = case x:
+    sample::row(_,_,v,_,_,_) if {say v;false} -> 0
+    sample::row(_,_,_,_,_,_) if {say 7;false} -> 1
+    sample::row(p,_,_,_,_,q) -> p*10+q
+say: read a
+say: a == sample::row(1,2,3,4,5,6)
+say: a == sample::row(1,2,3,4,5,7)
+say: a.debug"#,
+        "3\n7\n16\ntrue\nfalse\nsample::row 1 2 3 4 5 6\n",
+    );
+}

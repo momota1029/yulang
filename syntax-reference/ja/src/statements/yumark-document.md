@@ -335,7 +335,8 @@ TeX出力ではそれぞれ `\needspace` と `\Needspace` に対応し、`fill=t
 AMS 論文の設定を保つ。指定を省いた場合は `"auto"` で、従来のフォント選択を使う。
 TeX への書き出しでは指定したエンジンを先頭のコメントに記録し、DVI を dvipdfmx で PDF にする。
 
-AMS 論文では、`$ f:X arrow.r Y $` の `:` は TeX の `:` と同じ関係記号になる。
+AMS 論文と `article`、和文の js 系クラスでは、数式の `:` は TeX の `:` と同じ関係記号になる。
+たとえば `jsarticle` では `$ f:X arrow.r Y $` を `$f:X\to Y$` として組む。
 写像の `\colon` に対応する書き方は `$ f colon X arrow.r Y $`。
 後者は左に 2mu、右に 6mu の空きを入れる。この空きは添字の中でも残る。
 従来の原稿で写像の空きを保ちたい箇所は `:` を `colon` に書き換える。
@@ -349,6 +350,12 @@ AMS 論文では、`$ f:X arrow.r Y $` の `:` は TeX の `:` と同じ関係�
 の波括弧と式の間を 0.7ex、外側を 0.5ex にする。省略時は両方とも 3pt。
 指定した場合は、TeX に書き出すときにも `mathtools` を読み込む。
 大きさを指定する括弧は、例えば `$ big(paren.l) x+y big(paren.r) $` と書く。
+`Big(mid)` は `\Bigm|` に対応し、関係記号として前後を空ける。
+`Big(bar)` は `\Big|` に対応する。どちらも `big`、`Big`、`bigg`、`Bigg` の4段階を選べる。
+
+`op("arg min")` や `limits("ess sup")` は英単語の間に3muの空きを入れる。
+TeXに戻すと、それぞれ `\operatorname{arg\,min}`、`\operatorname*{ess\,sup}` になる。
+単語は半角空白1個で区切る。数字や句読点を含む名前は文字列として組む。
 
 `std::mark::ams::math` の `pmod`、`pod`、`modulo` は、それぞれ
 `\pmod`、`\pod`、`\mod` に対応する。`$ a equiv b pmod(p^2) $` のように書く。
@@ -419,6 +426,8 @@ TeX 出力では `\enlargethispage{2\baselineskip}` と `\enlargethispage{-3pt}`
 
 和文クラスの `\minipage:` は段幅いっぱいに、見出し、コードやその解説をひとまとまりにして置く。
 PDF で一段に収まらない場合は途中で改ページできる。TeX では `minipage` 環境になる。
+`\minipage(width=0.91, frame=true):` は本文幅の 91% を内幅にして中央に置き、外側に枠を描く。
+`width` は 0.02 から 1 までの割合で、指定すると中央に置く。`frame` を省くと枠は付かない。
 左右の幅を決めて並べる場合は `\minipages(widths=(0.45, 0.5), divider=true){左}{右}` と書く。
 `\description:` の項目に `- \term[$ F_i $] 写像の族` と書くと、用語と説明を分けて組む。
 用語を省いた項目の説明も同じ位置から始まる。
@@ -480,6 +489,8 @@ price = "$7"
 数式中の書体は `bb(R)`、`cal(N)`、`scr(F)`、`frak(g)`、`sans(A)`、`mono(X)`、
 `bold(x)`、`italic(hi)`、`normal(x)` のように指定する。引数には対応する英数字の列を使う。
 `cal` と `scr` は英大文字、`frak` は英字を取る。`normal` は通常の数式用文字を使う。
+`upright(Sep)` は立体の数式用英数字を一つの通常の記号として組み、TeX では `\mathrm{Sep}` になる。
+`"Sep"` は文章、`op("Sep")` は演算子として扱う。`upright(sin)` に演算子の空きは付かない。
 `sans` は `sans(Cov)` のような文字列のほか、`sans(x_i+y)` のような式も取る。
 `sans(x_i+frac(y,2)+cal(P))` では添字の `i` と分母の `2` もサンセリフ体になり、
 `P` には指定した `cal` が使われる。`mathsf` は `sans` の別名である。

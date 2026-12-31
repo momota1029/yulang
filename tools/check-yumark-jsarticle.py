@@ -420,6 +420,21 @@ $$ 1=1 $$
         raise ValueError((a, b))
 
 
+def check_depth_before_newpage(root, tool):
+    # The final line has depth but no explicit skip before \newpage.
+    # TeX commits that depth when it inserts the page-filling glue.
+    text = [f"第{i}行。" for i in range(1, 9)]
+    tex = TEX.replace("@", "0").replace("bottom=25mm", "height=58mm")
+    tex = tex.replace("BODY", "\\pagestyle{empty}\n" + "\n\\par\\medskip\n".join(text)
+                      + "\n\\newpage\n結論。")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, height=58, folio="none",')
+    yu = yu.replace("BODY", "\n\n\\medskip()\n\n".join(text) + "\n\n\\newpage()\n\n結論。")
+    a, _, _ = typeset(root, tool, yu, tex)
+    if [p for p, _, _ in a] != [0] * 8 + [1]:
+        raise ValueError(a)
+    check_export_rows(root, a)
+
+
 def check_reserved_lines(root, tool):
     # At this height three lines fit after the sixth paragraph. Asking
     # for them after a medskip moves the next paragraph to another sheet.
@@ -1320,6 +1335,62 @@ def check_article_sizes(root, tool):
                 raise ValueError((size, spread, name, expected, actual))
 
 
+def check_article_title_shrink(root, tool):
+    # With no paragraph glue, only the closing center in \maketitle
+    # can shrink enough to fit the second line on this short page.
+    if not shutil.which("xelatex"):
+        return
+    tex = r"""\documentclass[11pt,a4paper]{article}
+\usepackage[left=25mm,right=25mm,top=25mm,textheight=57mm]{geometry}
+\usepackage{fontspec}
+\setlength{\parskip}{0pt}
+\title{Simple title}
+\author{A. Author}
+\date{April 20}
+\begin{document}
+\maketitle
+First.
+
+Second.
+
+Third.
+
+Fourth.
+\end{document}
+"""
+    yu = YU.split("jsarticle(")[0] + r"""xearticle(size=11, stock="a4", margin=25, height=57, parskip=0, english=true, manuscript::get())
+...
+
+\title: Simple title
+
+\author: A. Author
+
+\date: April 20
+
+First.
+
+Second.
+
+Third.
+
+Fourth.
+"""
+    (root / "article.yu").write_text(yu, encoding="utf8")
+    (root / "original.tex").write_text(tex, encoding="utf8")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+    run(root, "xelatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "original.tex")
+
+    def signals(stem):
+        return [(p, y, s) for p, y, s in rows(root, stem + ".pdf")
+                if s in ("First.", "Second.", "Third.", "Fourth.")]
+
+    a, b = signals("original"), signals("native")
+    if ([p for p, _, _ in a] != [0, 0, 1, 1] or len(b) != 4
+            or any(p != q or abs(y - z) > .05 or s != t
+                   for (p, y, s), (q, z, t) in zip(a, b))):
+        raise ValueError((a, b))
+
+
 def check_article_front(root, tool):
     # A date closes at normalsize even though its glyphs are large.
     # With no date the author's tabular strut can touch the abstract.
@@ -1886,6 +1957,49 @@ F & Sample item root tree qm-space data.\\\hline
     check_export_rows(root, a)
 
 
+def check_rule_before_heading(root, tool):
+    # The rule resets prevdepth. A following heading may stay on this
+    # page or break after the rule and its closing medskip.
+    for height in (90, 50.2):
+        tex = TEX.replace("@", "0").replace("bottom=25mm", f"height={height}mm")
+        tex = tex.replace("BODY", r"""\pagestyle{empty}
+一行目。\par 二行目。\par 三行目。\par 四行目。
+\par 五行目。\par 六行目。\par 七行目。\par 八行目。
+\par\medskip\hrule\medskip
+\subsection*{次の項目}
+最後の行。""")
+        yu = YU.replace("@", "0").replace("width=83,", f'width=83, height={height}, folio="none",')
+        yu = yu.replace("BODY", r"""一行目。
+
+二行目。
+
+三行目。
+
+四行目。
+
+五行目。
+
+六行目。
+
+七行目。
+
+八行目。
+
+\medskip()
+
+\hrule()
+
+\medskip()
+
+\subsection_title[次の項目]
+
+最後の行。""")
+        a, _, _ = typeset(root, tool, yu, tex)
+        if len(a) != 10 or a[7][0] != 0 or a[8][0] != int(height < 60):
+            raise ValueError(a)
+        check_export_rows(root, a)
+
+
 def check_named_skip_before_heading(root, tool):
     # The section penalty follows \bigskip. At that breakpoint TeX
     # counts both the glue and the depth of the last body line.
@@ -1998,6 +2112,30 @@ $$ frac(f(q)^p,f_p^p) $$
 $$ frac(a,b_i^p)+frac(a,b_1^2) $$
 以上。""")
     original, _, _ = typeset(root, tool, yu, tex)
+    check_export_rows(root, original)
+
+
+def check_centered_minipage(root, tool):
+    tex = TEX.replace("@", "0").replace("BODY", r"""前の段落。
+\begin{center}
+\fbox{\begin{minipage}{0.91\textwidth}
+\textbf{主張。}本文の幅に対して箱の内側の幅を決める。長い文は枠の内側で自然に折り返す。
+
+続きの段落。
+\end{minipage}}
+\end{center}
+次の段落。""")
+    yu = YU.replace("@", "0").replace("BODY", r"""前の段落。
+
+\minipage(width=0.91, frame=true):
+    \strong[主張。]本文の幅に対して箱の内側の幅を決める。長い文は枠の内側で自然に折り返す。
+
+    続きの段落。
+
+次の段落。""")
+    original, _, exported = typeset(root, tool, yu, tex)
+    if r"\fbox{\begin{minipage}{0.91\linewidth}" not in exported:
+        raise ValueError(exported)
     check_export_rows(root, original)
 
 
@@ -2443,11 +2581,29 @@ def check_norm_spacing(root, tool):
         # PDF backends encode the norm bars with different Unicode values.
         (r"\|r-c\|", "||r-c||"),
         (r"\operatorname{Ent}(x)", 'op("Ent")(x)'),
+        (r"\mathrm{Sep}(Y)", "upright(Sep)(Y)"),
+        (r"t\mathrm{sin}(x)", "t upright(sin)(x)"),
+        (r"\mathrm{F}_i", "upright(F)_i"),
+        (r"X_{\mathrm{row}}\mathrm{fi}", "X_(upright(row)) upright(fi)"),
         (r"x\operatorname{Ent}(y)", r"x \Ent;(y)"),
         (r"\max_i|\operatorname{Ent}(x)-\operatorname{Ent}(y)|",
          r'limits("max")_i|\Ent;(x)-\Ent;(y)|'),
         (r"\log\bigl(2x\bigr)", 'op("log") big(paren.l) 2x big(paren.r)'),
         (r"\log\bigl(-x\bigr)", 'op("log") big(paren.l) -x big(paren.r)'),
+        (r"x\Bigm|y", "x Big(mid) y"),
+        (r"x\Big|y", "x Big(bar) y"),
+        (r"|\Gamma(f_v)-q(v)|", "|Gamma (f_v)-q(v)|"),
+        (r"t\operatorname{Ent}_m(x)", r"t \Ent;_m (x)"),
+        (r"\operatorname{Var}(x)", 'op("Var")(x)'),
+        (r"\operatorname*{ess\,sup}_m f_m", 'limits("ess sup")_m f_m'),
+        (r"\operatorname{arg\,min}(x)", 'op("arg min")(x)'),
+        (r"(A)\text{は条件}1", '(A)"は条件"1'),
+        (r"A\text{ はBorelで }B", 'A" はBorelで "B'),
+        (r"A=\text{条件}", 'A="条件"'),
+        (r"\pi\text{で}\pi", 'pi "で" pi'),
+        (r"\{r\text{となる}\}", 'lr(brace.l r"となる" brace.r)'),
+        (r"\{X\text{ はmm空間}\}", 'lr(brace.l X" はmm空間" brace.r)'),
+        (r"A\quad\text{条件}\quad B", 'A quad "条件" quad B'),
     ]
     tex = TEX.replace("right=102mm", "right=25mm").replace("@", "0")
     tex = tex.replace(r"\begin{document}", r"""\usepackage{amsmath,amssymb}
@@ -2480,7 +2636,9 @@ $$ || F-T_rho F ||_2^2=sum_(d>=1)(1-rho^d)^2 || F_d ||_2^2 <= (1-rho) Lambda. $$
     run(root, tool, "article.yu", "-o", "native.pdf")
     run(root, tool, "article.yu", "-o", "export.tex")
     out = (root / "export.tex").read_text(encoding="utf8")
-    for pattern in (r"\Vert \cdot \Vert", r"\sum_{i} \Vert", r"\sum_{i} \lVert"):
+    for pattern in (r"\Vert \cdot \Vert", r"\sum_{i} \Vert", r"\sum_{i} \lVert",
+                    r"x \Bigm| y", r"x \Big| y", r"t \operatorname{Ent}_{m}",
+                    r"\operatorname*{ess\,sup}", r"\operatorname{arg\,min}"):
         if pattern not in out:
             raise ValueError((pattern, out[-650:]))
     for name in ("original", "export"):
@@ -2886,9 +3044,44 @@ def check_arrays(root, tool, inline):
             tex.replace("BODY", "\n\n".join(original)))
 
 
+def check_js_colons(root, tool):
+    # A relation loses its glue in a script. The explicit skips of
+    # amsmath's mapping colon instead use the script symbol font's quad.
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""同じ写像 $f:X\to Y$ と $g\colon X\to Y$ の字間を比べる。
+\[
+  f:X\to Y,\quad g\colon X\to Y
+\]
+添字 $A_{1:k}$ と $B_{a\colon b}$ を比べる。
+
+条件 $\{x:x\in X\}$ と $\{y\colon y\in Y\}$ を比べる。
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0] + r"""同じ写像 $ f:X arrow.r Y $ と $ g colon X arrow.r Y $ の字間を比べる。
+
+$$ f:X arrow.r Y, quad g colon X arrow.r Y $$
+
+添字 $ A_(1:k) $ と $ B_(a colon b) $ を比べる。
+
+条件 $ fixed(brace.l x:x in X brace.r) $ と $ fixed(brace.l y colon y in Y brace.r) $ を比べる。
+"""
+    _, _, exported = typeset(root, tool, yu, tex)
+    if exported.count(r"\colon") != 4 or exported.count(" : ") != 4:
+        raise ValueError(exported)
+
+    def positions(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name + ".pdf")
+        return [(c, float(ch.get("x"))) for ch in ET.fromstring(xml).iter("char")
+                if (c := unicodedata.normalize("NFKC", ch.get("c"))) in (":", "X", "b", "k", "を")]
+
+    ref, actual = positions("original"), positions("native")
+    if sum(c == ":" for c, _ in ref) != 8 or len(ref) != len(actual) or any(
+            c != d or abs(x-y) > .05 for (c, x), (d, y) in zip(ref, actual)):
+        raise ValueError((ref, actual))
+
+
 def check_overlined_set(root, tool):
     # A rule over a set with a wide accent changes the required delimiter
-    # size. The colon separating the condition is a relation, unlike f: X → Y.
+    # size. The condition uses a relation, unlike an explicit \colon.
     before, after = "次で定義する。", "これでよい。"
     inner = r"A,\overline{\{\widehat x|_D:x\in E\}}^{\mathrm{op}}"
     source = 'A,overline(lr(brace.l widehat(x)|_D:x in E brace.r))^("op")'
@@ -3080,6 +3273,7 @@ def main():
             check_display_page(Path(folder), str(Path(tool).resolve()), height, first)
     with TemporaryDirectory() as folder:
         check_rule_page(Path(folder), str(Path(tool).resolve()))
+        check_depth_before_newpage(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_reserved_lines(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
@@ -3117,12 +3311,14 @@ def main():
         check_substack_pitch(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_minipage_caption(Path(folder), str(Path(tool).resolve()))
+        check_centered_minipage(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_cramped_scripts(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inference_rules(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_named_skip_before_heading(Path(folder), str(Path(tool).resolve()))
+        check_rule_before_heading(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_spanning_header(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
@@ -3153,6 +3349,7 @@ def main():
         check_article_sizes(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_article_front(Path(folder), str(Path(tool).resolve()))
+        check_article_title_shrink(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_statement_hyphens(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
@@ -3206,6 +3403,8 @@ def main():
     for inline in (False, True):
         with TemporaryDirectory() as folder:
             check_arrays(Path(folder), str(Path(tool).resolve()), inline)
+    with TemporaryDirectory() as folder:
+        check_js_colons(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_overlined_set(Path(folder), str(Path(tool).resolve()))
     print("jsarticle mixed lines, page breaks, theorem lists, displays, arrays and fences OK")

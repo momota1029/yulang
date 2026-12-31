@@ -5,6 +5,15 @@ fn simple(tex: &str) -> Result<String, String> {
 }
 
 #[test]
+fn roman_letters_preserve_their_math_alphabet() {
+    assert_eq!(simple(r"\mathrm{Sep}").unwrap(), "upright(Sep)");
+    assert_eq!(simple(r"\mathrm F").unwrap(), "upright(F)");
+    assert_eq!(simple(r"\mathrm{sin2}").unwrap(), "upright(sin2)");
+    assert_eq!(simple(r"\operatorname{Sep}").unwrap(), r#"op("Sep")"#);
+    assert!(simple(r"\mathrm{}").is_err());
+}
+
+#[test]
 fn evaluation_bar_preserves_the_left_boundary_and_scripts() {
     for close in ["|", r"\rvert", r"\vert"] {
         let tex = format!(r"a+\left. \frac{{d}}{{dt}}f(t)\right {close}_{{t=0}}");
@@ -355,6 +364,37 @@ fn ordinary_norm_scripts_preserve_operator_glue_and_nested_macro_positions() {
     }
     let body = translate(r"\|#1\|_{K,E}", true, &mut |_| Ok(None)).unwrap();
     assert_eq!(body.text, r"|| \arg; ||_(K,E)");
+}
+
+#[test]
+fn operator_words_recover_math_spacing_and_limit_placement() {
+    assert_eq!(
+        simple(r"\operatorname*{ess\,sup}_m").unwrap(),
+        r#"limits("ess sup")_m"#
+    );
+    assert_eq!(
+        simple(r"\operatorname{arg\,min}").unwrap(),
+        r#"op("arg min")"#
+    );
+    assert_eq!(
+        simple(r"\operatorname*{rank}").unwrap(),
+        r#"limits("rank")"#
+    );
+    assert!(simple(r"\operatorname*{ess\,\cmd}").is_err());
+}
+
+#[test]
+fn sized_middle_bars_keep_their_relation_class() {
+    for size in ["big", "Big", "bigg", "Bigg"] {
+        for tex in [
+            format!(r"\{size}m|"),
+            format!(r"\mathrel{{ \{size}\vert }}"),
+        ] {
+            assert_eq!(simple(&tex).unwrap(), format!("{size}(mid)"));
+        }
+    }
+    assert!(simple(r"\mathrel{\Big|x}").is_err());
+    assert!(simple(r"\Bigm\|").is_err());
 }
 
 #[test]

@@ -167,6 +167,29 @@ case read_prefix "a\nbrest!" mark:
 }
 
 #[test]
+fn an_escaped_quote_can_stand_anywhere_in_a_string() {
+    for (src, output) in [
+        (r#"say "a\"b""#, "a\"b\n"),
+        (r#"say "\"b\"""#, "\"b\"\n"),
+        (r#"say "\\\"b""#, "\\\"b\n"),
+        ("say \"\\\"a\nb\"", "\"a\nb\n"),
+        (r#"say "%{"x\"y"}\"z""#, "x\"y\"z\n"),
+        (r#"say """a\"""b""""#, "a\"\"\"b\n"),
+    ] {
+        assert_eq!(run(src).1, output, "{src}");
+    }
+    let src = r#"our quoted s = case s:
+    "a\"b" -> true
+    _ -> false
+quoted "a\"b"
+quoted "ab"
+case "a\"b!": rule { "a\"b" "!" } -> true, _ -> false"#;
+    assert_eq!(run(src).0, ["true", "false", "true"]);
+    // The backslash escapes the last quote, which leaves the string open.
+    assert!(compile(r#"say "a\""#).is_err());
+}
+
+#[test]
 fn unicode_escapes_decode_one_scalar_in_expressions_and_static_tokens() {
     let src = r#"pub face () = "\u{1F600}"
 face() == "😀"
