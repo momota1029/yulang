@@ -6,6 +6,7 @@ use super::*;
 mod centers;
 #[cfg(test)]
 mod declarations;
+mod elements;
 
 impl Scheme {
     pub(in super::super::super) fn returns_any_list(&self, arity: usize) -> bool {
@@ -1409,6 +1410,9 @@ impl Graph {
     // closed receiver is an error even if the function is never used.
     // Only a concrete producer can close the demand, never an upper bound.
     pub(super) fn resolve_scalar_elements(&mut self) -> Option<bool> {
+        if self.elements.is_empty() {
+            return Some(true);
+        }
         // A later instantiation cannot replace a selected Index or Fold
         // dictionary with a field of the same name (§6.4).
         if self.elements.iter().any(|(source, key, _)| {
@@ -1429,63 +1433,7 @@ impl Graph {
                 selector.member = None;
             }
         }
-        if self.elements.is_empty()
-            || self.product_bounds.is_empty() && !self.ports.iter().any(|p| p.lower != Bound::NEVER)
-        {
-            return Some(true);
-        }
-        let inputs = self.element_inputs();
-        for (source, key, item) in std::mem::take(&mut self.elements) {
-            let mut lower = Bound::default();
-            let mut open = false;
-            let check_bounds = !self.product_bounds.is_empty()
-                && key.as_ref().is_none_or(|k| k.declaration.is_none());
-            let mut missing = false;
-            visit(
-                source,
-                |i| &self.before[i],
-                |i| {
-                    lower = lower.join(self.ports[i].lower);
-                    open |= self.ports[i].waiting(inputs.contains(&i));
-                    if check_bounds && let Some(bounds) = self.product_bounds.get(&i) {
-                        missing |= bounds.iter().any(|&id| self.missing_element_method(id));
-                    }
-                },
-            );
-            if missing {
-                return Some(false);
-            }
-            if key.is_some() {
-                if !open
-                    && lower != Bound::NEVER
-                    && !lower.scalars.contains(Base::Str)
-                    && !self.fixed_receiver(lower, key.as_ref())
-                {
-                    return Some(false);
-                }
-                self.elements.push((source, key, item));
-            } else if !open && lower == Bound::RANGE {
-                if self.ports[item].arrow.is_some()
-                    || self.products.contains_key(&item)
-                    || self.lists.contains_key(&item)
-                    || self.variants.contains_key(&item)
-                {
-                    return None;
-                }
-                self.ports[item].lower = self.ports[item].lower.join(Bound::scalar(Base::Int));
-            } else if !open
-                && lower != Bound::NEVER
-                && !lower.range
-                && !lower.scalars.contains(Base::Str)
-            {
-                // In this catalog the only scalar traversal is range.
-                // Leave str to §3c.1's still unprojected string iterator.
-                return Some(false);
-            } else {
-                self.elements.push((source, None, item));
-            }
-        }
-        Some(true)
+        self.scalar_wave()
     }
 
     pub(in super::super) fn list_center(&self, id: Id) -> Option<Id> {
