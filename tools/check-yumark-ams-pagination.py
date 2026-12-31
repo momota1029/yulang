@@ -3338,7 +3338,8 @@ def check_operator_expansion(root, yulang):
 
 def check_nested_operator_fences(root, yulang, size=11):
     # A named limit such as min without a script has ordinary height.
-    # An actual sum still requires scalable delimiters.
+    # A sum or a named operator with a limit above or below the nucleus
+    # can stretch the whole pair, changing the following baseline.
     tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
     tex += r"""\begin{document}
 Define the truncated function by
@@ -3346,6 +3347,10 @@ Define the truncated function by
 Next compare the minimum and the truncated minimum.
 \[x(\min\{a,b\})y + \left(\sum_{i=1}^n b_i\right)c.\]
 These formulas also hold at the two endpoints.
+\[D(E,F)=\max\left\{\sup_{x\in E}\inf_{y\in F}d(x,y),\sup_{y\in F}\inf_{x\in E}d(x,y)\right\}.\]
+The distance is symmetric.
+\[\left(\sup^{n} u\right)V + W\left[\inf_{x}^{y}v\right]Z.\]
+Finally compare the two bounds.
 \end{document}
 """
     yu = r"""use std::mark::format::*
@@ -3365,9 +3370,18 @@ Next compare the minimum and the truncated minimum.
 $$ x(limits("min")lr(brace.l a,b brace.r))y + (sum_(i=1)^n b_i)c. $$
 
 These formulas also hold at the two endpoints.
+
+$$ D(E,F)=limits("max")lr(brace.l limits("sup")_(x in E)limits("inf")_(y in F)d(x,y),limits("sup")_(y in F)limits("inf")_(x in E)d(x,y) brace.r). $$
+
+The distance is symmetric.
+
+$$ lr((limits("sup")^n u))V + W lr([limits("inf")_x^y v])Z. $$
+
+Finally compare the two bounds.
 """.replace("SIZE", str(size))
-    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 100)
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 220)
     assert r"\max \{" in returned and r"\left(" in returned
+    assert r"\max \left\{ \sup_{" in returned and r"\left[ \inf_" in returned
 
 
 def check_ligature_breaks(root, yulang):
