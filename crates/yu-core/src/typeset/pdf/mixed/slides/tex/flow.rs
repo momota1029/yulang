@@ -22,7 +22,7 @@ pub(super) struct Setting {
     column: Option<Column>,
     new_paragraph: bool,
     cover_box: bool,
-    pub(super) explicit_label: bool,
+    pub(super) marker: super::marker::Kind,
     pub(super) short_display: bool,
     spacing: Spacing,
     pub(super) color_box: Option<ColorBox>,
@@ -262,8 +262,8 @@ impl Setting {
         if new_paragraph {
             key = args.next();
         }
-        let explicit_label = key == Some("item-label");
-        if explicit_label {
+        let marker = super::marker::Kind::read(key);
+        if marker != super::marker::Kind::Default {
             key = args.next();
         }
         let before_shrink = if key == Some("minus") {
@@ -343,7 +343,7 @@ impl Setting {
             column,
             new_paragraph,
             cover_box,
-            explicit_label,
+            marker,
             short_display: false,
             color_box,
             box_tail: 0,
@@ -450,6 +450,19 @@ impl Setting {
     }
     pub(super) fn marker_raise(self) -> f32 {
         if self.spacing.depth > 1 { 1.5 } else { 1.25 }
+    }
+    pub(super) fn projected_size(self) -> f32 {
+        // size8.clo through size12.clo, item projected is \tiny.
+        if self.class < 11000 { 5. } else { 6. }
+    }
+    pub(super) fn list_quad(self) -> f32 {
+        // The list margin and labelsep are in em. The sphere itself
+        // scales with the x-height of the nominal size, not this quad.
+        if self.cm_sans && self.in_list() {
+            super::stock::sans_quad((self.class / 1000) as u8)
+        } else {
+            self.quad()
+        }
     }
     pub(super) fn in_list(self) -> bool {
         self.spacing.depth > 0

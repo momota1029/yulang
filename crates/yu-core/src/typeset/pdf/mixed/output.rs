@@ -1,6 +1,8 @@
 //! Paint the final pages in layout order. Coordinates and em sizes are
 //! points from the top left. Glyph metrics are in fractions of an em.
 use super::*;
+mod ball;
+pub use ball::SlideBall;
 
 pub trait BookTarget {
     type Output;
@@ -118,6 +120,10 @@ pub struct SlideLine {
 }
 
 pub trait Page {
+    /// Projected list marker after the final line breaks and reveal steps.
+    fn slide_ball(&mut self, ball: SlideBall) -> Result<(), Error> {
+        ball.paths(|at, path| self.diagram_path(at, path))
+    }
     /// Final font size of a display, after fitting to its text column.
     fn display_size(&mut self, _paragraph: usize, _size: f32) {}
     /// Origins of the final slide lines, once per logical paragraph even
@@ -239,6 +245,9 @@ pub(in super::super) struct PdfPage<'a, 'p> {
 }
 
 impl Page for PdfPage<'_, '_> {
+    fn slide_ball(&mut self, ball: SlideBall) -> Result<(), Error> {
+        ball.paint(self.surface)
+    }
     fn rotate_row(&mut self, at: Point, angle: f32) {
         if angle == 0. {
             self.surface.pop();

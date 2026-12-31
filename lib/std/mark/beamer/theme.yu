@@ -181,9 +181,12 @@ my title_lines(t:design,s:frame_state) =
 my underline_y(t:design,y:float) =
     my pitch = if t.page.size == 10: 12.0 else if t.page.size == 12: 14.5 else: 13.6
     y+t.heading.underline.before+pitch*pt_unit
+// The quad and the x-height are independent in the optical CMSS fonts.
+my stock_quad(n:int) =
+    if n == 8: 8.50012 else if n == 9: 9.24994 else if n == 11: 10.95 else if n == 12: 11.74988 else: 1.0*n
 my body_top(t:design,s:frame_state,titled:bool,sub:bool) =
     my (y,_) = title_lines t s
-    my em = if t.page.size == 11: 10.95 else: 1.0*t.page.size
+    my em = if t.fonts.family == "ja": stock_quad t.page.size else if t.page.size == 11: 10.95 else: 1.0*t.page.size
     my start = y+t.heading.below
     if not titled: if s.plain: 0.0 else: header_height t s
     else if t.heading.underline.weight > 0.0: underline_y(t,y)+t.heading.below+0.25*em*pt_unit
@@ -541,10 +544,30 @@ my list_body(kind:str,body:rows) =
             &body = $body+[label]
         else: &body = $body+[p]
     rows {items:$body,}
-my frame_bullet(t:design,p:span) =
+// The paragraph starts before its marker. Look through the editor's
+// source boundaries so even the first item gets its own template.
+my frame_marker(t:design,items:list span,at:int,outer:bool) =
+    my $label = ""
+    for i in at..<(builtin::length items):
+        my p = items[i]
+        if p.kind == "list-label" or p.kind == "bullet":
+            my numbered = p.kind == "list-label" and not (p.content == "▶")
+            // Boadilla loads the rounded inner theme. An explicit dot
+            // template overrides itemize, never the enumerate numbers.
+            if p.target.family == "explicit": &label = " item-label"
+            else if outer and t.theme.boadilla and (numbered or not t.theme.dot):
+                my shape = if numbered: " number-ball" else: " item-ball"
+                &label = if t.theme.seagull: shape+"-gray" else: shape
+            last
+        if not (p.kind == "enter" or p.kind == "leave" or (p.kind == "text" and p.content.trim == "")): last
+    $label
+my frame_bullet(t:design,p:span,projected:bool) =
     my numbered = p.kind == "list-label" and (p.target.family == "explicit" or not (p.content == "▶"))
     my c = if numbered: t.fonts.number else: t.fonts.marker
-    my shown = if numbered: p.content else if t.theme.dot: "•" else: "▶"
+    my shown = if projected and numbered:
+        my (_,digits,_) = builtin::str_partition p.content "."
+        digits
+    else if numbered: p.content else if t.theme.dot or projected: "•" else: "▶"
     my text = span {font:change p.font {ink:c,},kind:"text",content:shown,target:cite "" ""}
     [text]+with_style(glue(500),p.font).items
 // TeX rounds each length before adding the values. In particular, a
@@ -751,7 +774,7 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
     my $column = ""
     my $column_skip = ""
     my $paragraph = ""
-    my $label = ""
+    my $projected = false
     my $gap = 0
     my $shrink = 0
     my $trailing = 0
@@ -790,7 +813,9 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
             &out = [span {font:standard,kind:"statement-end",content:"",target:key}]
     my tag = "slide-v1 "+flow_tag t s titled $subtitle $trailing
     my content = if tables: identify_cells body else: body
-    for p in content.items:
+    my spans = content.items
+    for i in 0..<(builtin::length spans):
+        my p = spans[i]
         if p.kind == "subtitle-start": &inside = true
         else if p.kind == "subtitle-end":
             &inside = false
@@ -804,8 +829,8 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
             &placed = $placed - 1
             &out = $out + [p]
         else if p.kind == "list-label" or p.kind == "bullet":
-            if p.target.family == "explicit": &label = " item-label"
-            &out = $out+frame_bullet t p
+            &out = $out+frame_bullet t p $projected
+            &projected = false
         else if p.kind == "column":
             if $column == "":
                 &outer_side = $side
@@ -846,7 +871,9 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
             my position = tag+" "+($stretch).show+" "+($total).show+" "+($gap).show+" "+$side
             my cell = if p.target.family == "table": " cell "+p.target.name else: ""
             my minus = if $shrink == 0: "" else: " minus "+($shrink).show
-            my info = position+$spacing+" "+p.font.size.show+$paragraph+$label+minus+$column+cell
+            my label = if p.kind == "paragraph": frame_marker t spans (i+1) (builtin::length $lists == 1) else: ""
+            &projected = not (label == "" or label == " item-label")
+            my info = position+$spacing+" "+p.font.size.show+$paragraph+label+minus+$column+cell
             // The first line is the slide style. Keep each alignment
             // row's source range for the editor, even without numbers.
             my data = if p.target.family == "tex-align": info+"\n"+p.target.name else: info
@@ -854,7 +881,6 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
             &gap = 0
             &shrink = 0
             &paragraph = ""
-            &label = ""
         else: &out = $out + [p]
     $out
 }
@@ -1116,9 +1142,6 @@ my stock_grid(t:design,s:frame_state,title:phrase,body:rows) =
     my line = if builtin::length sub.items == 0: [] else: heading_line head small lead (y+step) false color sub
     my content = dynamic style s $present (place_columns page main false)
     on_slide: rows {items:label+line+content,}
-// The quad and the x-height are independent in the optical CMSS fonts.
-my stock_quad(n:int) =
-    if n == 8: 8.50012 else if n == 9: 9.24994 else if n == 11: 10.95 else if n == 12: 11.74988 else: 1.0*n
 // beamerinnerthemedefault.sty puts the title and subtitle together,
 // then author, institute and date in separate centered color boxes.
 // Keep both stretch slots and all four 8pt paddings, even for a blank

@@ -5,6 +5,7 @@ use super::super::{Alignment, Content, Paragraph, Row, Run};
 use std::num::NonZeroU32;
 mod flow;
 mod label;
+mod marker;
 pub(in super::super) use label::fit_labels;
 mod stack;
 mod table;
@@ -22,6 +23,7 @@ pub struct SlideFonts {
     pub gothic_regular: Option<usize>,
     pub liberation: Option<usize>,
     pub symbols: Option<usize>,
+    pub latin_math: Option<usize>,
     pub italic: Option<usize>,
     pub sans_oblique: Option<usize>,
     pub termes: Option<usize>,
@@ -253,6 +255,7 @@ impl Paragraph {
         let mut label = None;
         let (zone, flow) = if name == "flow" {
             let mut settings = flow::Setting::read(&mut fields, em, sheet)?;
+            settings.marker.validate(self)?;
             settings.cm_sans = matches!(font, "ja" | "ja-bold");
             settings.heros = matches!(font, "heros" | "bold") && fonts.heros.is_some();
             settings.title_padding(self);
@@ -419,14 +422,19 @@ impl Paragraph {
         let numbered = label
             .strip_suffix('.')
             .is_some_and(|s| s.parse::<u16>().is_ok());
-        let explicit = style
+        let labelled = style
             .flow
-            .is_some_and(|s| s.explicit_label || s.side == 'v');
-        let item = (bullet || numbered || explicit) && style.label.is_none();
+            .is_some_and(|s| s.marker != marker::Kind::Default || s.side == 'v');
+        let item = (bullet || numbered || labelled) && style.label.is_none();
         let marker_len = marker.len();
-        let symbol = fonts
-            .symbols
-            .filter(|_| bullet && (style.stock.is_some() || style.themed()));
+        // The optional text symbol face has the AMS triangle but no
+        // bullet. Use the math face for an explicit $\bullet$ template.
+        let symbol = if dot && style.flow.is_some_and(|f| f.cm_sans && !labelled) {
+            fonts.latin_math.or(fonts.symbols)
+        } else {
+            fonts.symbols
+        }
+        .filter(|_| bullet && (style.stock.is_some() || style.themed()));
         style.symbol = symbol.is_some();
         let title = first && zone.boxed();
         let pt = if title {
@@ -436,7 +444,7 @@ impl Paragraph {
         };
         let quad = style.flow.map_or_else(
             || style.stock.map_or(10.95, |st| st.quad),
-            flow::Setting::quad,
+            flow::Setting::list_quad,
         ) * PT;
         if item || style.flow.is_some_and(flow::Setting::in_list) {
             self.composition.side = Some(style.flow.map_or(2., flow::Setting::indent) * quad);
@@ -449,7 +457,7 @@ impl Paragraph {
             self.composition.left_only = true;
             quad
         } else if item {
-            let width = if dot || explicit {
+            let width = if dot || labelled {
                 pt * 0.5
             } else if symbol.is_some() {
                 pt * (7. / 9.)
@@ -544,6 +552,7 @@ impl Paragraph {
             self.composition.tag = Some((latin(pt, 0, false), pt, color));
             self.composition.tag_zw = ja_scale;
         }
+        let projection = style.flow.filter(|f| f.marker.projected());
         let old = std::mem::take(&mut self.runs);
         let mut index = Vec::with_capacity(old.len());
         for (i, r) in old.iter().enumerate() {
@@ -579,7 +588,12 @@ impl Paragraph {
                     || c == ' '
                     || ('\u{a0}'..='\u{ff}').contains(&c)
                     || super::super::spacing::western(c);
-                let id = if let Some(face) = symbol.filter(|_| r.start + offset == label_start) {
+                let projected =
+                    projection.filter(|_| (label_start..marker_len).contains(&(r.start + offset)));
+                let pt = projected.map_or(pt, |f| f.projected_size() * PT);
+                let id = if projected.is_some() {
+                    latin(pt, 0, false)
+                } else if let Some(face) = symbol.filter(|_| r.start + offset == label_start) {
                     face
                 } else if let Some(id) = mono.filter(|_| western) {
                     id
@@ -600,7 +614,10 @@ impl Paragraph {
                 } else {
                     1
                 };
-                let mark = bullet && r.start + offset == label_start && symbol.is_none();
+                let mark = bullet
+                    && projected.is_none()
+                    && r.start + offset == label_start
+                    && symbol.is_none();
                 let sub = style.label.is_some() && ('₀'..='₉').contains(&c);
                 if last != Some((id, western, mark, sub)) {
                     self.runs.push(Run {
@@ -610,7 +627,7 @@ impl Paragraph {
                             5. * PT
                         } else if sub {
                             pt * 0.7
-                        } else if western || symbol == Some(id) {
+                        } else if projected.is_some() || western || symbol == Some(id) {
                             pt
                         } else {
                             ja

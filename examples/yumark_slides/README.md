@@ -134,6 +134,12 @@ cargo build --release -p yu-core --features syntax,pdf --bin yuami --example yum
 target/release/yuami examples/yumark_slides/beamer.yu -o talk.pptx
 ```
 
+`std::mark::beamer::theme::*` の `beamer(theme = "Boadilla", …)` では、
+第1階層の `\enumerate:` と `\itemize:` に丸いマーカーを使う。
+数字は文字のまま残り、`colors = "seagull"` なら灰色の丸に黒字で入る。
+`bullets = "dot"` は箇条書きだけを黒丸にする。`\item_label("(*)")` のような
+個別のラベルには丸を描かず、番号も進めない。
+
 ### TeX の下書きを作る
 
 原稿があるディレクトリで `YUMARK_FONTS` を設定し、次を実行する。

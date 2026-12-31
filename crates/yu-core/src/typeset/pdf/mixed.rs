@@ -69,7 +69,9 @@ pub mod text_box;
 pub use glue::Leader;
 pub use glue::{Flex, Glue};
 pub(super) mod output;
-pub use output::{BookTarget, DiagramPath, Page, SlideCell, SlideLayer, SlideLine, SlideTable};
+pub use output::{
+    BookTarget, DiagramPath, Page, SlideBall, SlideCell, SlideLayer, SlideLine, SlideTable,
+};
 mod bookmarks;
 mod deferred;
 mod outline;
@@ -2292,6 +2294,21 @@ pub fn layout_book_deferred<T: BookTarget>(
                                 size,
                                 color,
                             );
+                        } else if p.slide_format.is_some()
+                            && let Some(ball) =
+                                p.slide_ball(g.items[a].text_range.start, x(a), x(b), y, size)
+                        {
+                            canvas.slide_ball(ball)?;
+                            if let Some(at) = ball.digit {
+                                canvas.text(
+                                    Point::from_xy(x(a), at),
+                                    &g.items[a..b],
+                                    run.face,
+                                    &p.text,
+                                    size,
+                                    if ball.gray { [0; 3] } else { [255; 3] },
+                                );
+                            }
                         } else {
                             canvas.expanded_text(
                                 Point::from_xy(x(a), y),

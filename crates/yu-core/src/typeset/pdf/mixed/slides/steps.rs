@@ -98,6 +98,62 @@ fn untitled_measured_frame_keeps_its_glue_and_fractional_measure() {
 }
 
 #[test]
+fn projected_beamer_markers_use_the_label_glue_and_keep_the_body_at_normal_size() {
+    use super::super::{Flex, Glue, SlideFonts};
+    let spec =
+        "ja 8000 9500 0 0 left flow 0 240000 c 0 0 0 l s 0 1 2989 2989 2989 2491 2989 2491 8";
+    let build = |text: &str, kind: &str| {
+        let mut p = paragraph((0, 0));
+        let fixed = Flex {
+            order: 0,
+            weight: 1,
+            limit: Some(0),
+        };
+        p.text(text);
+        p.glue(
+            Glue {
+                width: 500,
+                stretch: fixed,
+                shrink: fixed,
+                keep: false,
+            },
+            None,
+        );
+        p.text("Body");
+        let fonts = SlideFonts {
+            latin_math: Some(30),
+            ..Default::default()
+        };
+        p.slide_format(&format!("{spec} {kind}"), fonts, false)?;
+        Ok::<_, String>(p)
+    };
+    const PT: f32 = 72. / 72.27;
+    for (label, tag, digit) in [("10", "number-ball-gray", true), ("•", "item-ball", false)] {
+        let p = build(label, tag).unwrap();
+        let size = p.runs[0].size.unwrap();
+        assert!((size - 5. * PT).abs() < 0.001);
+        assert!((p.runs[2].size.unwrap() - 8. * PT).abs() < 0.001);
+        assert!((p.composition.side.unwrap() - 2. * 8.5 * PT).abs() < 0.001);
+        let ball = p.slide_ball(0, 14., 20., 100., size).unwrap();
+        assert_eq!(ball.center.x, 17.);
+        assert_eq!(ball.digit.is_some(), digit);
+        assert!(
+            p.slide_ball(p.runs[2].start, 25., 50., 100., size)
+                .is_none()
+        );
+    }
+    for (label, kind) in [("(*)", "item-label"), ("•", "")] {
+        let p = build(label, kind).unwrap();
+        assert!(p.slide_ball(0, 14., 20., 100., 8. * PT).is_none());
+        if kind.is_empty() {
+            assert_eq!(p.runs[0].face, 30);
+        }
+    }
+    assert!(build("Body", "item-ball").is_err());
+    assert!(build("•", "number-ball").is_err());
+}
+
+#[test]
 fn continuations_count_as_frames_but_overlay_steps_do_not() {
     let book = Book::symmetric(Settings {
         width: 453.,

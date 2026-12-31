@@ -32,6 +32,7 @@ pub mod selection;
 type Ink = [u8; 3];
 enum Draw {
     Turn(Point, f32),
+    Ball(mixed::SlideBall),
     Path(Point, Box<mixed::DiagramPath>),
     Text(Point, Range<usize>, usize, Range<usize>, f32, Ink, i8),
     Rule(f32, f32, f32, f32, Ink),
@@ -101,6 +102,7 @@ impl Pages {
                 for draw in &self.commands[*start..end] {
                     match *draw {
                         Draw::Turn(at, angle) => page.rotate_row(at, angle),
+                        Draw::Ball(ball) => page.slide_ball(ball)?,
                         Draw::Path(at, ref path) => page.diagram_path(at, path)?,
                         Draw::Text(at, ref glyphs, face, ref text, size, ink, expansion) => page
                             .expanded_text(
@@ -129,6 +131,10 @@ impl Pages {
 }
 
 impl Page for Pages {
+    fn slide_ball(&mut self, ball: mixed::SlideBall) -> Result<(), Error> {
+        self.commands.push(Draw::Ball(ball));
+        Ok(())
+    }
     fn rotate_row(&mut self, at: Point, angle: f32) {
         self.commands.push(Draw::Turn(at, angle));
     }

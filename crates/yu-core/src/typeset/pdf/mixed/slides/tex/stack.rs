@@ -60,7 +60,10 @@ fn label_gap(p: &Paragraph) -> Option<(usize, usize)> {
         if !name.trim_start().starts_with('[') || !name.ends_with(']') {
             return None;
         }
-    } else if !flow.explicit_label && flow.side != 'v' && name.trim_start() != "•" {
+    } else if flow.marker == super::marker::Kind::Default
+        && flow.side != 'v'
+        && name.trim_start() != "•"
+    {
         return None;
     }
     p.runs
@@ -91,7 +94,11 @@ fn arrange_labels(ps: &mut [Paragraph], widths: &[f32]) {
                     let gap = em * p.glues[glue].width as f32 / 1000.;
                     p.glues[glue].keep = true;
                     let flow = p.slide_format.unwrap().flow.unwrap();
-                    if flow.side == 'v' {
+                    if flow.marker.projected() {
+                        let gap = flow.projected_gap(w);
+                        p.glues[glue].width = (1000. * gap / em).round() as u32;
+                        p.slide_format.as_mut().unwrap().hang = w + gap;
+                    } else if flow.side == 'v' {
                         // Beamer's default description width is 2cm.
                         let sep = 0.5 * flow.quad() * 72.0 / 72.27;
                         let edge = 72.0 / 2.54 * 2. + sep;
