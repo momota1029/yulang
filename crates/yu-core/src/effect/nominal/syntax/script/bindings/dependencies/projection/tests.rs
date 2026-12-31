@@ -87,16 +87,18 @@ fn pending_names_records_and_annotations_survive_replay() {
             {x, y} -> (\a -> (x, y, a, f))
     f x"#,
     );
-    assert!(bodies.nested.borrow().values().any(|s| {
-        s.events
-            .entries
-            .iter()
-            .any(|(_, e)| matches!(e, Event::Inline(_)))
-    }));
+    assert!(bodies.nested.borrow().values().any(|s| !s.types.is_empty()));
+    assert!(
+        bodies
+            .nested
+            .borrow()
+            .values()
+            .all(|s| s.events.types.len() == 1)
+    );
 }
 
 #[test]
-fn separate_defaults_do_not_make_a_partial_slice() {
+fn defaults_keep_the_complete_enclosing_slice() {
     let bodies = compare(
         r#"my outer x =
     my f y =
@@ -106,11 +108,22 @@ fn separate_defaults_do_not_make_a_partial_slice() {
     h x"#,
     );
     let slices = bodies.nested.borrow();
-    assert_eq!(slices.len(), 2);
-    assert!(
-        slices
-            .keys()
-            .all(|node| !node.text().to_string().contains("a = x"))
+    assert_eq!(slices.len(), 3);
+    let (_, f) = slices
+        .iter()
+        .find(|(n, _)| n.text().to_string().contains("a = x"))
+        .unwrap();
+    let mut reads = all();
+    f.replay(&mut reads, "f", &|word| word == "y");
+    // x in a's default is free, a in b's default is bound, and
+    // g is in scope for the call following its definition.
+    assert_eq!(
+        reads
+            .references
+            .iter()
+            .map(SyntaxToken::text)
+            .collect::<Vec<_>>(),
+        ["x"]
     );
 }
 
@@ -122,9 +135,10 @@ fn blocks_preserve_every_occurrence_and_slice_boundary() {
         .unwrap();
     let mut events = Events::default();
     for i in 0..97 {
-        events
-            .entries
-            .push(((i * 29) % 17, Event::Inline(tree.root.clone())));
+        events.entries.push((
+            (i * 29) % 17,
+            Event(tree.root.first_token().unwrap(), Mode::Word),
+        ));
     }
     events.minima.resize(events.entries.len(), 0);
     events.build(0..events.entries.len());
@@ -205,4 +219,31 @@ fn nested_closed_bodies_walk_only_the_outer_tree() {
         assert_eq!(new, step * n + leaf.visited);
         eprintln!("nested reads {n} {old} {new}");
     }
+}
+
+#[test]
+fn a_deep_default_and_inline_types_preserve_all_ancestor_slices() {
+    let mut body = "{ my g {a = seed, b = a+x} = a+b; 0 }".to_string();
+    for _ in 0..12 {
+        body = format!("{{ my f x = {body}; (x as int) }}");
+    }
+    let bodies = compare(&format!("my outer x = {body}"));
+    let slices = bodies.nested.borrow();
+    assert_eq!(slices.len(), 13);
+    let mut hits = 0;
+    for (node, slice) in &*slices {
+        // A local function reads the names, without asking for inline
+        // types belonging to the outer module's name-checking phase.
+        let mut actual = Reads::default();
+        bodies.read(&mut actual, None, node, "f", &|s| s == "x");
+        assert_eq!(actual.visited, 0);
+        let mut direct = Reads::default();
+        direct.scan(None, node, "f", &|s| s == "x");
+        same(&direct, &actual);
+        hits += usize::from(actual.references.iter().any(|t| t.text() == "seed"));
+        if !slice.types.is_empty() {
+            assert!(actual.inline_types.is_none());
+        }
+    }
+    assert_eq!(hits, 12);
 }

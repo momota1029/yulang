@@ -49,29 +49,27 @@ impl Bodies {
 struct Slice {
     events: Rc<Events>,
     range: Range<usize>,
+    types: Range<usize>,
+    patterns: Range<usize>,
     depth: usize,
 }
 
 impl Slice {
     fn replay(&self, reads: &mut Reads, name: &str, bound: &dyn Fn(&str) -> bool) {
         self.events
-            .select(self.range.clone(), self.depth, |event| match event {
-                Event::Token(t, mode) => {
-                    if matches!(mode, Mode::Path) || !bound(t.text()) {
-                        reads.token(t.clone(), *mode, name);
-                    }
-                }
-                Event::Inline(ty) => {
-                    if let Some(types) = &mut reads.inline_types {
-                        types.push(ty.clone());
-                    }
-                }
-                Event::Choice(tail) => {
-                    if let Some(choices) = &mut reads.case_choices {
-                        choices.record(tail);
-                    }
+            .select(self.range.clone(), self.depth, |Event(t, mode)| {
+                if matches!(mode, Mode::Path) || !bound(t.text()) {
+                    reads.token(t.clone(), *mode, name);
                 }
             });
+        if let Some(types) = &mut reads.inline_types {
+            types.extend_from_slice(&self.events.types[self.types.clone()]);
+        }
+        if let Some(choices) = &mut reads.case_choices {
+            for pat in &self.events.patterns[self.patterns.clone()] {
+                choices.insert(pat.clone());
+            }
+        }
     }
 }
 
@@ -90,16 +88,22 @@ impl Reads {
     }
 }
 
-pub(super) enum Event {
-    Token(SyntaxToken, Mode),
-    Inline(Node),
-    Choice(Node),
+pub(super) struct Event(pub(super) SyntaxToken, pub(super) Mode);
+
+// Only references depend on shadowing. Keep the other two channels
+// independently sliceable so that an unrequested channel costs nothing.
+struct Start {
+    tokens: usize,
+    types: usize,
+    patterns: usize,
 }
 
 #[derive(Default)]
 struct Events {
     entries: Vec<(usize, Event)>,
     minima: Vec<usize>,
+    types: Vec<Node>,
+    patterns: Vec<Node>,
     choices: bool,
     inline: bool,
 }
@@ -168,25 +172,30 @@ impl Events {
 #[derive(Default)]
 pub(super) struct Capture {
     active: Vec<Open>,
-    completed: Vec<(Node, usize, Range<usize>)>,
+    completed: Vec<(Open, usize, Start)>,
     events: Events,
-    defaults: usize,
 }
 
 struct Open {
     at: usize,
     root: Node,
-    start: usize,
-    defaults: usize,
+    start: Start,
 }
 
 impl Capture {
+    fn position(&self) -> Start {
+        Start {
+            tokens: self.events.entries.len(),
+            types: self.events.types.len(),
+            patterns: self.events.patterns.len(),
+        }
+    }
+
     pub(super) fn enter(&mut self, at: usize, root: Node) {
         self.active.push(Open {
             at,
             root,
-            start: self.events.entries.len(),
-            defaults: self.defaults,
+            start: self.position(),
         });
     }
 
@@ -194,10 +203,7 @@ impl Capture {
         while self.active.last().is_some_and(|body| body.at >= at) {
             let depth = self.depth();
             let open = self.active.pop().unwrap();
-            if open.defaults == self.defaults {
-                self.completed
-                    .push((open.root, depth, open.start..self.events.entries.len()));
-            }
+            self.completed.push((open, depth, self.position()));
         }
     }
 
@@ -205,10 +211,16 @@ impl Capture {
         self.active.len()
     }
 
-    // A default runs a separate scan with earlier fields in scope.
-    // Do not publish an enclosing slice that omits those occurrences.
-    pub(super) fn separate_default(&mut self) {
-        self.defaults += 1;
+    pub(super) fn annotation(&mut self, ty: &Node) {
+        if self.depth() != 0 {
+            self.events.types.push(ty.clone());
+        }
+    }
+
+    pub(super) fn choice(&mut self, pat: &Node) {
+        if self.depth() != 0 {
+            self.events.patterns.push(pat.clone());
+        }
     }
 
     pub(super) fn record(&mut self, threshold: usize, event: Event) {
@@ -231,13 +243,21 @@ impl Capture {
         }
         let events = Rc::new(events);
         let mut nested = bodies.nested.borrow_mut();
-        for (root, depth, range) in self.completed {
+        for (open, depth, end) in self.completed {
+            if nested
+                .get(&open.root)
+                .is_some_and(|s| s.events.covers(reads))
+            {
+                continue;
+            }
             nested.insert(
-                root,
+                open.root,
                 Slice {
                     events: events.clone(),
                     depth,
-                    range,
+                    range: open.start.tokens..end.tokens,
+                    types: open.start.types..end.types,
+                    patterns: open.start.patterns..end.patterns,
                 },
             );
         }

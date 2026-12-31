@@ -1404,6 +1404,12 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ReadProjection.skip_append
 #print axioms Yulang.UnifiedInference.ReadProjection.Index.emit_exact
 #print axioms Yulang.UnifiedInference.ReadProjection.indexed_scan
+#print axioms Yulang.UnifiedInference.ReadProjection.threshold_append
+#print axioms Yulang.UnifiedInference.ReadProjection.threshold_deep
+#print axioms Yulang.UnifiedInference.ReadProjection.defaults_cut
+#print axioms Yulang.UnifiedInference.ReadProjection.defaults_exact
+#print axioms Yulang.UnifiedInference.ReadProjection.split_events
+#print axioms Yulang.UnifiedInference.ReadProjection.split_reads
 #print axioms Yulang.UnifiedInference.ProductCheck.project
 #print axioms Yulang.UnifiedInference.ProductCheck.separate
 #print axioms Yulang.UnifiedInference.ProductCheck.exact

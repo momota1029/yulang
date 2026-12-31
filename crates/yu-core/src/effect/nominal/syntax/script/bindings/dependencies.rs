@@ -382,11 +382,8 @@ pub(super) struct CaseChoices {
 }
 
 impl CaseChoices {
-    fn record(&mut self, tail: &Node) {
-        if let Some(pat) = super::super::patterns::choice_pattern_of(tail)
-            .or_else(|| super::super::patterns::nominal_payload_choice_of(tail))
-            && self.seen.insert(pat.clone())
-        {
+    fn insert(&mut self, pat: Node) {
+        if self.seen.insert(pat.clone()) {
             self.patterns.push(pat);
         }
     }
@@ -411,8 +408,10 @@ impl Reads {
         bound: &dyn Fn(&str) -> bool,
         bodies: Option<&Bodies>,
     ) {
-        let mut scope = Scope {
-            capture: Capture::default(),
+        let mut capture = Capture::default();
+        Scope {
+            capture: &mut capture,
+            inherited: None,
             reads: self,
             link,
             name,
@@ -420,9 +419,45 @@ impl Reads {
             until: HashMap::new(),
             pending: Vec::new(),
             records: Vec::new(),
-        };
+        }
+        .visit(body, bodies.is_some());
+        if let Some(bodies) = bodies {
+            capture.finish(bodies, self);
+        }
+    }
+}
+
+fn excludes_inline(kind: K) -> bool {
+    matches!(
+        kind,
+        K::BindingHeader
+            | K::Pattern
+            | K::RoleDeclaration
+            | K::ImplDeclaration
+            | K::ActDeclaration
+            | K::StructDeclaration
+            | K::CastDeclaration
+            | K::DeclarationCompanion
+            | K::InlineDocumentExpression
+            | K::BlockDocumentExpression
+            | K::Manuscript
+            | K::RuleItem
+    )
+}
+
+impl Scope<'_> {
+    fn visit(&mut self, body: &Node, nested: bool) {
+        let scope = self;
+        let link = scope.link;
         let green = body.green();
         let mut walk = walk::Walk::new(body, &green);
+        // A default is visited separately under a pattern. Preserve
+        // ancestors outside the starting node, once per walk.
+        let outer = std::cell::LazyCell::new(|| {
+            body.ancestors().skip(1).any(|n| excludes_inline(n.kind()))
+        });
+        let inline = scope.reads.inline_types.is_some();
+        let mut barrier = usize::MAX;
         let mut next_function = false;
         let infixes = std::cell::LazyCell::new(|| link.and_then(|l| l.file_infixes(body)));
         while let Some(kind) = walk.next() {
@@ -430,8 +465,15 @@ impl Reads {
             {
                 scope.reads.visited += 1;
             }
-            if scope.capture.depth() != 0 {
+            if nested && scope.capture.depth() != 0 {
                 scope.capture.leave(walk.depth());
+            }
+            if inline && walk.depth() <= barrier {
+                barrier = if excludes_inline(kind) {
+                    walk.depth()
+                } else {
+                    usize::MAX
+                };
             }
             match kind {
                 K::OperatorChain => {
@@ -451,7 +493,7 @@ impl Reads {
                 K::BindingHeader => {
                     // The pattern visitor scans each default in its own
                     // environment, before introducing its bindings.
-                    next_function = bodies.is_some()
+                    next_function = nested
                         && walk.next_kind() == Some(K::BindingBody)
                         && super::super::super::modules::function_header(walk.green());
                     if let Some(binding) = walk.node().parent() {
@@ -468,7 +510,7 @@ impl Reads {
                 K::LambdaExpression => {
                     let depth = walk.depth();
                     let lambda = walk.node();
-                    if bodies.is_some() && depth > 1 {
+                    if nested && depth > 1 {
                         scope.capture.enter(depth, lambda.clone());
                     }
                     scope.lambda(lambda);
@@ -477,46 +519,26 @@ impl Reads {
                     walk.skip_subtree();
                 }
                 K::CaseArm | K::CatchArm => scope.arm(walk.node()),
-                K::TypeAnnotationTail if walk.parent_kind() == Some(K::OperatorChain) => {
-                    if let Some(types) = &mut scope.reads.inline_types {
-                        let tail = walk.node();
-                        // An ordinary expression annotation retains its own lexical
-                        // site, including in a body that will never be specialized.
-                        // Other declaration, document, and default paths have
-                        // their own elaborators; do not change them here.
-                        if tail.ancestors().skip(1).all(|ancestor| {
-                            !matches!(
-                                ancestor.kind(),
-                                K::BindingHeader
-                                    | K::Pattern
-                                    | K::RoleDeclaration
-                                    | K::ImplDeclaration
-                                    | K::ActDeclaration
-                                    | K::StructDeclaration
-                                    | K::CastDeclaration
-                                    | K::DeclarationCompanion
-                                    | K::InlineDocumentExpression
-                                    | K::BlockDocumentExpression
-                                    | K::Manuscript
-                                    | K::RuleItem
-                            )
-                        }) {
-                            if let Ok(ty) = one(tail, K::TypeExpression) {
-                                if scope.capture.depth() != 0 {
-                                    scope.capture.record(0, ReadEvent::Inline(ty.clone()));
-                                }
-                                types.push(ty);
-                            }
-                        }
+                K::TypeAnnotationTail
+                    if inline
+                        && barrier == usize::MAX
+                        && !*outer
+                        && walk.parent_kind() == Some(K::OperatorChain) =>
+                {
+                    if let Ok(ty) = one(walk.node(), K::TypeExpression) {
+                        scope.capture.annotation(&ty);
+                        scope.reads.inline_types.as_mut().unwrap().push(ty);
                     }
                 }
                 K::PatternAlternationTail | K::PatternAliasTail | K::SymbolPattern => {
                     if let Some(choices) = &mut scope.reads.case_choices {
                         let tail = walk.node();
-                        if scope.capture.depth() != 0 {
-                            scope.capture.record(0, ReadEvent::Choice(tail.clone()));
+                        if let Some(pat) = super::super::patterns::choice_pattern_of(tail)
+                            .or_else(|| super::super::patterns::nominal_payload_choice_of(tail))
+                        {
+                            scope.capture.choice(&pat);
+                            choices.insert(pat);
                         }
-                        choices.record(tail);
                     }
                 }
                 K::BracedStatementBlockExpression => scope.braces(walk.node()),
@@ -570,9 +592,6 @@ impl Reads {
                 _ => (),
             }
         }
-        if let Some(bodies) = bodies {
-            scope.capture.finish(bodies, scope.reads);
-        }
     }
 }
 
@@ -581,7 +600,8 @@ struct Scope<'a> {
     link: Option<&'a Link>,
     name: &'a str,
     bound: &'a dyn Fn(&str) -> bool,
-    capture: Capture,
+    capture: &'a mut Capture,
+    inherited: Option<&'a mut dyn FnMut(&str) -> usize>,
     until: HashMap<String, Visibility>,
     pending: Vec<(u32, u32, HashSet<String>, usize)>,
     records: Vec<u32>,
@@ -747,12 +767,41 @@ impl Scope<'_> {
         let pc = pat.text_range().start().into();
         self.advance(pc);
         binders::with_defaults(pat, |rhs, earlier| {
-            self.capture.separate_default();
-            self.reads.scan(self.link, rhs, self.name, &|key| {
-                earlier.contains(key)
-                    || self.until.get(key).is_some_and(|span| pc < span.end)
-                    || (self.bound)(key)
-            });
+            if self.capture.depth() == 0 {
+                self.reads.scan(self.link, rhs, self.name, &|key| {
+                    earlier.contains(key)
+                        || self.until.get(key).is_some_and(|span| pc < span.end)
+                        || (self.bound)(key)
+                });
+                return;
+            }
+            // A default has its own local environment. It contributes to
+            // every open body, but does not itself open a replayable cut.
+            // Earlier fields and local binders hide from every such body.
+            let mut inherited = |word: &str| {
+                if earlier.contains(word) {
+                    return usize::MAX;
+                }
+                let outer = self.inherited.as_mut().map_or(0, |f| f(word));
+                let here = self
+                    .until
+                    .get_mut(word)
+                    .filter(|s| pc < s.end)
+                    .map_or(0, |s| s.threshold(pc));
+                here.max(outer)
+            };
+            Scope {
+                reads: self.reads,
+                link: self.link,
+                name: self.name,
+                bound: self.bound,
+                capture: self.capture,
+                inherited: Some(&mut inherited),
+                until: HashMap::new(),
+                pending: Vec::new(),
+                records: Vec::new(),
+            }
+            .visit(rhs, false);
         })
     }
 
@@ -796,19 +845,19 @@ impl Scope<'_> {
             return None;
         }
         self.advance(pc);
-        let Some(span) = self.until.get_mut(name).filter(|span| pc < span.end) else {
-            return Some(0);
-        };
-        if depth == 0 {
-            return None;
+        let mut min = self.inherited.as_mut().map_or(0, |f| f(name));
+        if let Some(span) = self.until.get_mut(name).filter(|span| pc < span.end) {
+            if depth == 0 {
+                return None;
+            }
+            min = min.max(span.threshold(pc));
         }
-        let min = span.threshold(pc);
         (min <= depth).then_some(min)
     }
 
     fn emit(&mut self, t: SyntaxToken, mode: Mode, min: usize) {
         if self.capture.depth() != 0 {
-            self.capture.record(min, ReadEvent::Token(t.clone(), mode));
+            self.capture.record(min, ReadEvent(t.clone(), mode));
             if min > 0 || (!matches!(mode, Mode::Path) && (self.bound)(t.text())) {
                 return;
             }
