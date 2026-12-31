@@ -228,6 +228,50 @@ struct Metric {
     after: SpaceBox,
     sum: SpaceBox,
 }
+
+// amsart.cls defines ~ as \unskip\nobreak\ \ignorespaces. An
+// ordinary blank on either side (including a folded source newline)
+// therefore neither adds glue nor offers a line break. Keep the byte
+// ranges for links and selection. The last tie supplies the one glue.
+struct Tie {
+    start: usize,
+    keep: usize,
+    end: usize,
+}
+
+fn joined_ties(p: &Paragraph) -> Vec<Tie> {
+    let mut ties = Vec::new();
+    if !p.article_ink {
+        return ties;
+    }
+    let mut tail = p.text.as_str();
+    while let Some(i) = tail.find('\u{a0}') {
+        let start = p.text.len() - tail.len() + tail[..i].trim_end_matches(' ').len();
+        tail = tail[i..].trim_start_matches([' ', '\u{a0}']);
+        let end = p.text.len() - tail.len();
+        if end - start > '\u{a0}'.len_utf8() {
+            let keep = start + p.text[start..end].trim_end_matches(' ').len() - '\u{a0}'.len_utf8();
+            ties.push(Tie { start, keep, end });
+        }
+    }
+    ties
+}
+
+#[test]
+fn only_ams_joins_blanks_adjacent_to_a_tie() {
+    let mut p = Paragraph {
+        text: "α\u{a0}1 B \u{a0}2 C\u{a0} \u{a0} 3 D\u{a0}\nE".into(),
+        ..Paragraph::default()
+    };
+    assert!(joined_ties(&p).is_empty());
+    p.article_ink = true;
+    let ties = joined_ties(&p);
+    assert_eq!(ties.len(), 2);
+    assert_eq!(&p.text[ties[0].start..ties[0].end], " \u{a0}");
+    assert_eq!(&p.text[ties[1].start..ties[1].end], "\u{a0} \u{a0} ");
+    assert_eq!(&p.text[ties[1].keep..ties[1].end], "\u{a0} ");
+}
+
 // The three U+3000 separators are editable fallbacks. Use them as tab
 // stops only on marked makebox rows. Do not draw over a wide formula:
 // if the cells cannot fit, use ordinary paragraph breaking.
@@ -733,6 +777,7 @@ pub(in super::super) fn layout(
             em(i) * (if opening { -excess } else { excess }).clamp(0., 1.)
         })
     };
+    let ties = joined_ties(p);
     let mut metrics = Vec::with_capacity(g.items.len());
     let mut prev = Other;
     let mincho = p.article_japanese == Some(super::super::book::ArticleJapanese::Ptex);
@@ -834,8 +879,16 @@ pub(in super::super) fn layout(
                 // stretches or shrinks it. Like an explicit control space
                 // it does not take on the preceding sentence factor.
                 let tied = (tex_paragraph || article_prose || ragged_column) && text == "\u{a0}";
-                if k == Space && (text == " " || tied) && !p.article_title {
-                    if p.article_head_space == Some(item.text_range.start) {
+                let at = item.text_range.start;
+                if k == Space
+                    && !ties.is_empty()
+                    && ties
+                        .get(ties.partition_point(|t| t.end <= at))
+                        .is_some_and(|t| t.start <= at && at != t.keep)
+                {
+                    after = SpaceBox::default();
+                } else if k == Space && (text == " " || tied) && !p.article_title {
+                    if p.article_head_space == Some(at) {
                         // amsthm's headsep is 5pt plus 1pt minus 1pt,
                         // independent of the body size and sentence factor.
                         let pt = (72. / 72.27) / f64::from(scale);
@@ -1309,6 +1362,14 @@ pub(in super::super) fn layout(
     points.push(Boundary::default());
     for piece in pieces {
         if !piece.hard && piece.end < label_end {
+            continue;
+        }
+        if !piece.hard
+            && !ties.is_empty()
+            && ties
+                .get(ties.partition_point(|t| t.end < piece.end))
+                .is_some_and(|t| t.start <= piece.end)
+        {
             continue;
         }
         // amsart's \author@andify prefers the comma before the final

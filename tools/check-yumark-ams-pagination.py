@@ -2670,6 +2670,35 @@ amsart(lmodern=true, microtype=true, manuscript::get())
     assert any(line["key"] == "family" for line in ref[0]["lines"]), ref
 
 
+def check_ams_ties(root, yulang):
+    # In amsart a tie consumes adjacent interword glue, even at a
+    # source line boundary. Keep the link after it on the same line.
+    address = "https://example.org/part"
+    text = """See Part~ 2, Part ~3, Part ~~ 4 and Section~ $ X $.
+
+The computation for the larger interval follows from the estimate of Section~ LINK in the next chapter.
+
+Use the same bounds in the remainder of the proof."""
+    original = text.replace("~ LINK", "~\n" + r"\href{" + address + "}{13.4}")
+    draft = text.replace("~", "\u00a0").replace("LINK", r'\link("' + address + '")[13.4]')
+    tex = r"""\documentclass{amsart}
+\usepackage[hidelinks]{hyperref}
+\begin{document}
+""" + original + "\n\\end{document}"
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::print::*
+amsart(manuscript::get())
+
+...
+
+""" + draft + "\n"
+    returned, ref, _ = roundtrip_positions(root, yulang, tex, yu, 138)
+    assert any("section134" in row["key"] for row in ref[0]["lines"])
+    assert r"\href{" + address + "}{13.4}" in returned
+
+
 def check_ligature_breaks(root, yulang):
     # An unbroken word keeps its original ligatures. Near the right
     # margin the same ff/ffi can become f- followed by f or fi.
@@ -3569,7 +3598,7 @@ if __name__ == "__main__":
                      check_paragraph_table, check_table_row_alignment, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_runin_counter,
-                     check_ligature_breaks, check_nested_spacing, check_final_protrusion, check_lower_arrows,
+                     check_ams_ties, check_ligature_breaks, check_nested_spacing, check_final_protrusion, check_lower_arrows,
                      check_list_displays, check_list_points, check_item_terms,
                      check_item_microtype, check_split_equation, check_ams_relations):
             with tempfile.TemporaryDirectory() as tmp:
