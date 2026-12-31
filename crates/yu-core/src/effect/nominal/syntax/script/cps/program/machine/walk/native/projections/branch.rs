@@ -27,11 +27,11 @@ impl Branch {
         })
     }
 
-    pub(super) fn covers(&self, row: &[Slot], payload: usize) -> bool {
+    pub(super) fn covers(&self, row: &[Slot], owner: usize) -> bool {
         row.len() == self.children.len() + 2
             && row[0].tag > 0
             && row[1].tag == DATA
-            && row[1].bits == payload as i64
+            && row[1].bits == reader::tuple_id(owner)
     }
 
     pub(super) fn refresh(&self, root: &V, rows: &mut [Slot]) -> bool {
@@ -86,12 +86,16 @@ fn mixed_layout_rebinding_requires_the_same_allocations_and_releases_them() {
     let branch = Branch::shared(&old).unwrap();
     let mut row = [
         Slot { tag: 1, bits: 0 },
-        Slot { tag: DATA, bits: 1 },
+        Slot {
+            tag: DATA,
+            bits: reader::tuple_id(0),
+        },
         Slot { tag: DATA, bits: 2 },
         Slot { tag: INT, bits: 2 },
         Slot { tag: DATA, bits: 3 },
     ];
-    assert!(branch.covers(&row, 1));
+    assert!(branch.covers(&row, 0));
+    assert!(!branch.covers(&row, 1));
     let updated = V::tagged_fields(tag.clone(), fields(5, &child));
     assert!(branch.refresh(&updated, &mut row));
     assert_eq!(row[3].bits, 5);

@@ -39,7 +39,7 @@ impl Graph {
             .icmp(IntCC::UnsignedGreaterThanOrEqual, pos, self.stop);
         emit::reject(f, self.retry, exhausted);
         // Every data handle was issued by the decoder or input packing.
-        // 18 bits of handle and 8 bits of instruction index fit in a word.
+        // 18 index bits, a tuple bit and 8 site bits fit in a word.
         let prefix = f.ins().ishl_imm_u(id, 8);
         let want = f.ins().iadd_imm_s(prefix, pc as i64);
         let key = f.ins().load(I64, MemFlagsData::new(), pos, 8);

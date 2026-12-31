@@ -123,21 +123,22 @@ impl Trace {
         if self.disabled {
             return;
         }
-        // A replaceable first row must unpack the complete root. Its
-        // payload gets the first fresh handle. No suffix read may use
-        // that handle or the root itself; only the children are stable.
+        // A replaceable first row must unpack the complete root.
+        // No suffix read may use this root or its tuple. The header
+        // preserves the distinction for replay at the same site.
+        let owner = id & !reader::PAYLOAD;
         if let Some(branch) = &self.branch {
             let valid = if self.rows.is_empty() {
-                id == self.root_id && branch.covers(row, self.inputs)
+                id == self.root_id && branch.covers(row, self.root_id)
             } else {
-                id != self.root_id && id != self.inputs
+                owner != self.root_id
             };
             if !valid {
                 self.branch = None;
             }
         }
         let needed = self.rows.len() + row.len();
-        if (id < self.inputs && id != self.root_id) || needed > LIMIT {
+        if (owner < self.inputs && owner != self.root_id) || needed > LIMIT {
             self.disabled = true;
             self.rows = Vec::new();
         } else {

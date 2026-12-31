@@ -322,7 +322,9 @@ impl Compiler<'_> {
         // Matching nothing needs only the tag. A compact product
         // can supply a short, private register window directly, even
         // when some of those registers have no source-level name.
-        let skip = product && patterns.iter().all(ignore);
+        let mut selected = patterns.iter().enumerate().filter(|(_, p)| !ignore(p));
+        let first = product.then(|| selected.next()).flatten();
+        let skip = product && first.is_none();
         let arm = self.p.cases.len();
         self.p.cases.push(TagCase {
             name: name.into(),
@@ -330,7 +332,13 @@ impl Compiler<'_> {
             private: false,
         });
         fail.sites.push(self.emit(Instr::Case(x, arm as u32, 0)));
-        if product && !skip && (patterns.len() <= 6 || !patterns.iter().any(ignore)) {
+        if let Some((i, pat)) = first
+            && selected.next().is_none()
+        {
+            // The sole field replaces the private tuple immediately.
+            let value = self.project(self.top, Src::Local(self.top), Projection::Item(i));
+            self.pattern(pat, value, fail, d + 1)?;
+        } else if product && !skip && (patterns.len() <= 6 || !patterns.iter().any(ignore)) {
             let start = self.top;
             let len = patterns.len() as u32;
             self.emit(Instr::Unpack(start, Src::Local(start), len));

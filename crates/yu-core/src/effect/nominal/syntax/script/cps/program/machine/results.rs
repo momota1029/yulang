@@ -148,14 +148,24 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             if !self.debugging
                 && !TRACE
                 && let Some((_, fields)) = subject.node_parts()
-                && self.receives(self.pc, dst, fields.len() as u32)
             {
-                let owner = subject.clone();
-                self.regs.truncate(self.base + dst as usize);
-                self.regs
-                    .extend_from_slice(owner.node_parts().ok_or(Invalid)?.1);
-                self.pc += 1;
-                return Ok(());
+                if self.receives(self.pc, dst, fields.len() as u32) {
+                    let owner = subject.clone();
+                    self.regs.truncate(self.base + dst as usize);
+                    self.regs
+                        .extend_from_slice(owner.node_parts().ok_or(Invalid)?.1);
+                    self.pc += 1;
+                    return Ok(());
+                }
+                if let Some(&Instr::Project(target, Src::Local(x), k)) = self.p.code.get(self.pc)
+                    && x == dst
+                    && target == dst
+                    && let Projection::Item(i) = self.p.projections[k as usize]
+                {
+                    self.write(dst, fields.get(i).ok_or(Invalid)?.clone());
+                    self.pc += 1;
+                    return Ok(());
+                }
             }
             let payload = subject
                 .variant_payload()

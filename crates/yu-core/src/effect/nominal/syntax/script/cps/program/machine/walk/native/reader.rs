@@ -5,6 +5,27 @@ use super::*;
 
 pub(super) const ROW: usize = 18;
 
+// A positional tuple can reuse its parent's ordinal. This bit is
+// part of the replay key, never a tag on a Rust pointer.
+pub(super) const PAYLOAD: usize = run::MAX_VALUES;
+const _: () = assert!(PAYLOAD.is_power_of_two() && PAYLOAD <= 1 << 18);
+
+pub(super) fn tuple_id(owner: usize) -> i64 {
+    (owner | PAYLOAD) as i64
+}
+
+fn lookup<'a>(data: &[&'a V], id: usize) -> Option<Handle<'a>> {
+    let owner = Handle::Value(*data.get(id & !PAYLOAD)?);
+    if id & PAYLOAD == 0 {
+        return Some(owner);
+    }
+    let (_, Some(payload)) = owner.variant()? else {
+        return None;
+    };
+    payload.fields()?;
+    Some(payload)
+}
+
 pub(super) struct View<'p, 'a, 's> {
     pub(super) p: &'p Program,
     pub(super) t: &'p Template,
@@ -12,16 +33,16 @@ pub(super) struct View<'p, 'a, 's> {
     pub(super) record: Option<&'s mut Trace>,
     pub(super) calls: usize,
     pub(super) row: [Slot; ROW],
-    pub(super) data: SmallVec<[Handle<'a>; 32]>,
+    pub(super) data: SmallVec<[&'a V; 64]>,
 }
 
 impl<'a> View<'_, 'a, '_> {
     pub(super) fn pack(&mut self, x: Cell<'a>) -> Option<Slot> {
         match x {
             Cell::Scalar(w) => Slot::scalar(w),
-            _ if self.data.len() < run::MAX_VALUES => {
+            Cell::Data(v) if self.data.len() < run::MAX_VALUES => {
                 let bits = self.data.len() as i64;
-                self.data.push(x.handle()?);
+                self.data.push(v);
                 Some(Slot { tag: DATA, bits })
             }
             _ => None,
@@ -40,7 +61,7 @@ impl<'a> View<'_, 'a, '_> {
     }
 
     fn read(&mut self, pc: usize, id: usize) -> Option<(i64, usize)> {
-        let value = *self.data.get(id)?;
+        let value = lookup(&self.data, id)?;
         match (*self.t.code.get(pc)?, value) {
             (Step::Case(..), v) => {
                 let (tag, payload) = v.variant()?;
@@ -51,7 +72,14 @@ impl<'a> View<'_, 'a, '_> {
                     let mut len = 1;
                     if arm.payload.is_some() {
                         let payload = payload?;
-                        self.row[1] = self.pack(payload.cell()?)?;
+                        self.row[1] = if arm.unpack.is_some() || payload.fields().is_some() {
+                            Slot {
+                                tag: DATA,
+                                bits: tuple_id(id),
+                            }
+                        } else {
+                            self.pack(payload.cell()?)?
+                        };
                         len = 2;
                         if let Some((_, n)) = arm.unpack {
                             len = self.unpack(2, payload, n)?;
@@ -98,4 +126,22 @@ pub(super) unsafe extern "C" fn project(
         trace.record(id, &view.row[..len]);
     }
     view.row.as_ptr()
+}
+
+#[test]
+fn an_ordinal_can_address_its_tuple_but_never_a_scalar_or_another_node() {
+    let tag = super::super::tests::link_tag();
+    let compact = V::tagged_fields(tag.clone(), smallvec::smallvec![V::Small(1), V::Unit]);
+    let legacy = V::tagged(tag.clone(), Some(V::tuple(vec![V::Small(2), V::Unit])));
+    let unary = V::tagged(tag, Some(V::Small(3)));
+    let data = [&compact, &legacy, &unary];
+    for i in 0..2 {
+        assert!(lookup(&data, i).unwrap().fields().is_none());
+        let tuple = lookup(&data, tuple_id(i) as usize).unwrap();
+        assert!(tuple.variant().is_none());
+        assert!(matches!(tuple.fields().unwrap()[0],V::Small(x) if x == i as i64 + 1));
+    }
+    assert!(lookup(&data, tuple_id(2) as usize).is_none());
+    assert!(lookup(&data, tuple_id(3) as usize).is_none());
+    assert!(lookup(&data, usize::MAX).is_none());
 }
