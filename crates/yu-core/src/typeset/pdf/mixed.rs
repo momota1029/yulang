@@ -1098,7 +1098,13 @@ pub fn layout_book_deferred<T: BookTarget>(
             &geo
         }
     };
-    let columns = japanese::table::fit_columns(paragraphs, data, geometry, max_pieces)?;
+    let columns = japanese::table::fit_columns(
+        paragraphs,
+        data,
+        geometry,
+        japanese::table_margin(book),
+        max_pieces,
+    )?;
     let paragraphs = columns.as_deref().unwrap_or(paragraphs);
     let labels = slides::fit_labels(paragraphs, &mut shapers)?;
     let paragraphs = labels.as_deref().unwrap_or(paragraphs);

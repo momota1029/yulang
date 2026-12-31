@@ -23,10 +23,23 @@ pub(super) mod table;
 mod vertical;
 pub use settings::PageStyle;
 
-/// TeX keeps an overfull display on one line when possible. Leave at
-/// least an em on the sheet, on either parity. Never extend a column
-/// into its neighbour, or use the paper margin for a local frame.
+/// Only an explicit overfull="tex" lets single displays use the last
+/// em. Tables retain the usual inset. Both faces of the sheet must fit.
 pub(super) fn display_margin(book: &Book) -> f32 {
+    outer_margin(
+        book,
+        book.policy().line_settings.overfull == super::book::Overfull::Tex,
+    )
+}
+
+pub(super) fn table_margin(book: &Book) -> f32 {
+    table::margin(
+        book.policy().line_settings.overfull,
+        outer_margin(book, false),
+    )
+}
+
+fn outer_margin(book: &Book, to_edge: bool) -> f32 {
     use super::book::BreakAlgorithm;
     if book.columns.is_some() {
         return 0.;
@@ -47,7 +60,8 @@ pub(super) fn display_margin(book: &Book) -> f32 {
         None => return 0.,
     };
     let left = book.left(0).max(book.left(1));
-    (book.settings.width - left - book.width() as f32 - em).max(0.)
+    let inset = if to_edge { 0. } else { em };
+    (book.settings.width - left - book.width() as f32 - inset).max(0.)
 }
 
 // Vector diagrams and tables have their own geometry. A manuscript can
@@ -65,8 +79,7 @@ pub(super) struct PanelMetrics {
 
 impl PanelMetrics {
     pub(super) fn for_book(book: &Book, paragraphs: &[Paragraph]) -> Option<Self> {
-        let table_margin =
-            table::margin(book.policy().line_settings.overfull, display_margin(book));
+        let table_margin = table_margin(book);
         if let Some(js) = &book.composition {
             return Some(Self {
                 width: js.width,

@@ -335,6 +335,11 @@ TeX出力ではそれぞれ `\needspace` と `\Needspace` に対応し、`fill=t
 AMS 論文の設定を保つ。指定を省いた場合は `"auto"` で、従来のフォント選択を使う。
 TeX への書き出しでは指定したエンジンを先頭のコメントに記録し、DVI を dvipdfmx で PDF にする。
 
+単独の別行数式が余白を使うときも、通常は紙の端に1emを残す。
+`jsarticle(overfull="tex", manuscript::get())`を指定すると、左右どちらのページでも紙に収まる範囲で最後の1emも使う。
+この指定はTeX式で組む段落のはみ出しにも効く。
+表、枠内の数式、段組みの数式と`display_breaks="yumark"`の数式が使う余白は変わらない。
+
 AMS 論文と `article`、和文の js 系クラスでは、数式の `:` は TeX の `:` と同じ関係記号になる。
 たとえば `jsarticle` では `$ f:X arrow.r Y $` を `$f:X\to Y$` として組む。
 写像の `\colon` に対応する書き方は `$ f colon X arrow.r Y $`。

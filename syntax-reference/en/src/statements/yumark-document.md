@@ -323,6 +323,12 @@ upLaTeX horizontal metrics. Omitting the option keeps the existing automatic
 font selection. TeX export records the requested engine on the first line.
 Use dvipdfmx to turn the resulting DVI file into a PDF.
 
+When a single display can use the outer margin, it normally leaves 1em
+at the paper edge. Use `jsarticle(overfull="tex", manuscript::get())`
+to let it use that last em if it fits on both left and right pages.
+This setting also controls overfull lines in TeX paragraphs.
+It leaves tables, framed displays, columns and `display_breaks="yumark"` unchanged.
+
 In AMS articles, `article` and the Japanese js classes, a literal `:` in math
 is a relation. For example, `jsarticle` sets `$ f:X arrow.r Y $` as TeX's
 `$f:X\to Y$`. Write `$ f colon X arrow.r Y $` for `\colon`.

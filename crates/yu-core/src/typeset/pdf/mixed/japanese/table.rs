@@ -871,6 +871,7 @@ pub(in super::super) fn fit_columns<'a, 'b: 'a>(
     ps: &[Paragraph],
     data: &[Data],
     geometry: impl Fn(usize) -> &'a Geometry<'b>,
+    table_margin: f32,
     mut budget: usize,
 ) -> Result<Option<Vec<Paragraph>>, Error> {
     if !ps.iter().any(|p| p.composition.cell.is_some()) {
@@ -948,10 +949,7 @@ pub(in super::super) fn fit_columns<'a, 'b: 'a>(
                 let room = if ps[start].composition.pane_width().is_some() {
                     0.
                 } else {
-                    margin(
-                        g.breaks.line_settings.overfull,
-                        g.display_margin as f32 * g.scale,
-                    )
+                    table_margin
                 };
                 let gaps = (count - 1) as f32 * spec.gap;
                 // The placement pass can absorb a small excess by

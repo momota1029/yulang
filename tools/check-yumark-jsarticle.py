@@ -1058,6 +1058,28 @@ $$ aligned(x & =a; & =b; & =c) $$
     check_export_rows(root, a)
 
 
+def check_display_edge(root, tool):
+    # At 10pt, 98 digits and four compact plus signs leave about 5pt
+    # on A4. Two more digits extend beyond the paper even after tightening.
+    yu = YU.replace("@", "0").replace("width=83,", 'width=160, folio="none",')
+    for setting, count, lines in (("", 18, 2), ('overfull="tex",', 18, 1),
+                                  ('overfull="tex",', 20, 2)):
+        formula = "+".join([c * 20 for c in "1234"] + ["5" * count])
+        sample = yu.replace("folio=", setting + ' display_breaks="tex", folio=')
+        sample = sample.replace("BODY", "導入。\n\n$$ " + formula + " $$\n\n末尾。")
+        (root / "article.yu").write_text(sample, encoding="utf8")
+        run(root, tool, "article.yu", "-o", "edge.pdf")
+        display = rows(root, "edge.pdf")[1:-1]
+        if len(display) != lines or "".join(row[2] for row in display) != formula:
+            raise ValueError((setting, count, display))
+        if lines == 1:
+            data = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", "edge.pdf")
+            page = ET.fromstring(data).find("page")
+            right = max(float(x) for ch in page.iter("char") for x in ch.get("quad").split()[::2])
+            if not 0 < float(page.get("width")) - right < 10:
+                raise ValueError((setting, right))
+
+
 def check_wide_tabular(root, tool):
     # 45 digits plus two 12pt gaps are about 13pt wider than the
     # measure. TeX keeps the three cells on a common baseline.
@@ -3441,6 +3463,8 @@ def main():
         check_remark_gap(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_bibliography_gap(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_display_edge(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_wide_tabular(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
