@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 
-def prepare(tree: Path):
+def prepare(tree: Path, extra=None):
     if any((p / ".git").exists() for p in (tree.resolve(), *tree.resolve().parents)):
         raise RuntimeError("use a disposable git archive outside all worktrees")
     root = tree / "crates/yu-core"
@@ -135,6 +135,8 @@ impl Graph {
             "let inputs = self.element_inputs();",
             step("pending", "self.elements.len()"),
         )
+    if extra:
+        extra(script, insert, step)
     k = len(kinds)
     with (root / "src/lib.rs").open("a") as f:
         f.write(
@@ -151,7 +153,7 @@ pub(crate) fn inference_work(i: usize, n: usize) {
         c.set(data)
     });
 }
-pub fn take_inference_work() -> Work { WORK.take() }
+pub fn take_inference_work() -> Work { WORK.replace([(0,0); KINDS]) }
 """.replace("KINDS", str(k))
         )
     main.write_text(
