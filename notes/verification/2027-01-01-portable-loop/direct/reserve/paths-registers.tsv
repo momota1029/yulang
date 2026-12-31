@@ -1,0 +1,13 @@
+case	code	registers	calls	marks
+border	67	14	2	5
+changing	45	15	1	4
+either	61	14	2	5
+inner	55	18	4	1
+inside	64	14	2	5
+mixed	65	14	2	5
+offset	111	26	2	6
+pair	35	10	1	0
+queue100	60	14	2	6
+resume	81	14	2	6
+stop	50	12	2	5
+variable91	44	15	1	3
