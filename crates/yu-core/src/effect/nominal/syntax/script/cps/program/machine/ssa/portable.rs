@@ -3,6 +3,8 @@
 //! need remapping. A phi reads the slot on the taken edge exclusively.
 use super::*;
 
+mod block;
+
 /// Only constants and slot mappings survive across invocations. Neither
 /// an environment nor a partially executed branch can seed the next call.
 pub(super) struct Prepared {
@@ -66,6 +68,11 @@ pub(super) fn run(
         values[i] = *inputs.get(j)?;
     }
     let pairs = pair_prefix(plan, prepared, &views, start, len);
+    if let Some((rows, slots)) = pairs
+        && let Some(block) = block::Block::bind(plan, prepared, slots)
+    {
+        return block.run(rows, values, state, mapped);
+    }
     let mut visits = 0;
     for iter in 0..len {
         values[prepared.index] = start + iter as i64;
