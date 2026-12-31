@@ -301,6 +301,7 @@ fn wrapped<'a>(parts: &[Span<'a>], lines: &[SlideLine]) -> Option<Vec<Vec<Piece<
             && matches!(
                 part.family,
                 "" | "literal"
+                    | "typewriter"
                     | "web-url"
                     | "text-link"
                     | "tex-italic"

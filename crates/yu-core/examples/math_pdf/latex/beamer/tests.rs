@@ -206,6 +206,25 @@ fn a_wrapped_path_keeps_its_font_and_measured_baselines() {
 }
 
 #[test]
+fn a_wrapped_typewriter_paragraph_stays_on_its_measured_rows() {
+    let input = format!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nparagraph 1 layout\nslide-v1 {FLOW}\n|\ntext 1 typewriter\n\n|paper_ref --test 資料\nslide-end 1 \n\n|\n"
+    );
+    let lines = [
+        at(25., 92., 0, 9),
+        at(25., 104., 10, "--test 資料".len() + 10),
+    ];
+    let tex = placed(&input, &[(FLOW, &lines)]).unwrap();
+    let body = tex.split_once(r"\begin{document}").unwrap().1;
+    assert!(!body.contains(r"\yuParagraph{"), "{body}");
+    let (one, two) = body.split_once(r"\yuAt{25.000}{104.000}").unwrap();
+    assert!(one.contains(r"\yuAt{25.000}{92.000}"));
+    assert!(one.contains(r"\texttt{paper\_ref}"));
+    assert!(two.contains(r"\texttt{-{}-test 資料}"));
+    assert!(!body.contains(r"\nolinkurl"));
+}
+
+#[test]
 fn operators_inside_one_inline_do_not_displace_the_following_run() {
     let input = format!(
         "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nparagraph 1 layout\nslide-v1 {FLOW}\n|\ntext 1 \n\n|式\ninline 1 \n\n|<mrow><mi>x</mi><mo>+</mo><mi>y</mi></mrow>\ntext 1 \n\n|を使う\nslide-end 1 \n\n|\n"
