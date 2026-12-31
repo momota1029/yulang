@@ -2,19 +2,6 @@
 //! source order, but every update adds the same integer atom.
 use super::*;
 
-#[derive(Default, Copy, Clone)]
-struct Facts {
-    lower: Bound,
-    missing: bool,
-}
-
-impl Facts {
-    fn include(&mut self, other: Self) {
-        self.lower = self.lower.join(other.lower);
-        self.missing |= other.missing;
-    }
-}
-
 // Small cones have bounded cost even when requested repeatedly. Use
 // the same reduction on completed SCCs when an input is shared deeply.
 fn read<T: Copy>(
@@ -44,12 +31,8 @@ enum Action {
     Missing,
 }
 
-impl Facts {
-    fn decide(self, g: &Graph, key: Option<&Selector>) -> Action {
-        if self.missing && key.is_none_or(|k| k.declaration.is_none()) {
-            return Action::Missing;
-        }
-        let lower = self.lower;
+impl Action {
+    fn decide(lower: Bound, g: &Graph, key: Option<&Selector>) -> Action {
         if lower == Bound::NEVER || lower.scalars.contains(Base::Str) {
             return Action::Keep;
         }
@@ -104,27 +87,43 @@ impl Written {
 
 impl Graph {
     pub(super) fn scalar_wave(&mut self) -> Option<bool> {
-        let mut table = Cones::default();
-        let mut actions = smallvec::SmallVec::<[(Facts, Action); 8]>::new();
-        let mut silent = true;
+        // ElementSupport.empty_pass. Even a dense graph can be empty.
         let products = !self.product_bounds.is_empty();
+        if !products && !self.ports.iter().any(|p| p.lower != Bound::NEVER) {
+            return Some(true);
+        }
+        let mut table = Cones::default();
+        let mut missing = Cones::default();
+        let mut actions = smallvec::SmallVec::<[(Bound, Action); 8]>::new();
+        let mut silent = true;
         for &(source, ref key, _) in &self.elements {
-            let facts = read(
+            let lower = read(
                 self,
                 &mut table,
                 source,
-                |i| Facts {
-                    lower: Bound::NEVER.join(self.ports[i].lower),
-                    missing: products
-                        && self.product_bounds.get(&i).is_some_and(|bounds| {
-                            bounds.iter().any(|&id| self.missing_element_method(id))
-                        }),
-                },
-                Facts::include,
+                |i| Bound::NEVER.join(self.ports[i].lower),
+                |x, y| *x = x.join(y),
             );
-            let action = facts.decide(self, key.as_ref());
+            // A declared key ignores the missing-method flag. Even a
+            // shallow input can have an expensive record-source check.
+            let action = if products
+                && key.as_ref().is_none_or(|k| k.declaration.is_none())
+                && missing.read(
+                    source,
+                    |i| &self.before[i],
+                    |i| {
+                        self.product_bounds.get(&i).is_some_and(|bounds| {
+                            bounds.iter().any(|&id| self.missing_element_method(id))
+                        })
+                    },
+                    |x, y| *x |= y,
+                ) {
+                Action::Missing
+            } else {
+                Action::decide(lower, self, key.as_ref())
+            };
             silent &= action == Action::Keep;
-            actions.push((facts, action));
+            actions.push((lower, action));
         }
         // Waiting can turn a rejection or range into Keep. It can
         // never enable an action, or hide a missing method.
@@ -132,20 +131,20 @@ impl Graph {
             return Some(true);
         }
         drop(table);
+        drop(missing);
         let inputs = self.element_inputs();
         let mut waiting = Cones::default();
         let mut written: Option<Written> = None;
         let requests = std::mem::take(&mut self.elements);
         let n = requests.len();
-        for (index, ((source, key, item), (mut facts, mut action))) in
+        for (index, ((source, key, item), (lower, mut action))) in
             requests.into_iter().zip(actions).enumerate()
         {
-            if written.as_ref().is_some_and(|w| w.marked[source]) {
-                facts.lower = facts.lower.join(Bound::scalar(Base::Int));
-                action = facts.decide(self, key.as_ref());
-            }
             if action == Action::Missing {
                 return Some(false);
+            }
+            if written.as_ref().is_some_and(|w| w.marked[source]) {
+                action = Action::decide(lower.join(Bound::scalar(Base::Int)), self, key.as_ref());
             }
             if action == Action::Keep
                 || read(

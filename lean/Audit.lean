@@ -1448,6 +1448,10 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ElementsWave.wave_exact
 #print axioms Yulang.UnifiedInference.ElementsWave.residual
 #print axioms Yulang.UnifiedInference.ElementsWave.silent
+#print axioms Yulang.UnifiedInference.ElementSupport.unchecked
+#print axioms Yulang.UnifiedInference.ElementSupport.empty_pass
+#print axioms Yulang.UnifiedInference.ElementSupport.step
+#print axioms Yulang.UnifiedInference.ElementSupport.exact_trace
 #print axioms Yulang.ProjectionSupport.Valid.add_name
 #print axioms Yulang.ProjectionSupport.reuse_exact
 #print axioms Yulang.ProjectionSupport.fresh_changes

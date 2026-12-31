@@ -93,6 +93,33 @@ fn check(mut g: Graph) -> Option<bool> {
 }
 
 #[test]
+fn empty_dense_graph_retains_every_request() {
+    let mut g = Graph::default();
+    let ports: Vec<_> = (0..64).map(|_| g.port()).collect();
+    for &i in &ports {
+        for &j in &ports {
+            g.before.push(i, j);
+        }
+        g.elements.push((i, Some(index(i)), i));
+        g.elements.push((i, None, i));
+    }
+    assert_eq!(check(g), Some(true));
+}
+
+#[test]
+fn an_unchanged_int_supply_needs_no_mark_for_later_consumers() {
+    let mut g = Graph::default();
+    let range = g.literal(Bound::RANGE);
+    let item = g.literal(Bound::scalar(Base::Int));
+    g.ports[item].annotated = true;
+    let later = g.port();
+    g.before.push(later, item);
+    g.elements.push((range, None, item));
+    g.elements.push((later, Some(index(item)), item));
+    assert_eq!(check(g), Some(false));
+}
+
+#[test]
 fn only_earlier_range_projections_may_affect_a_later_index() {
     for annotated in [true, false] {
         for reverse in [false, true] {
