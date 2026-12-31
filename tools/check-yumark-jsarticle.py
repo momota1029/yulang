@@ -2461,6 +2461,7 @@ def check_norm_spacing(root, tool):
         (r"\pi\text{で}\pi", 'pi "で" pi'),
         (r"\{r\text{となる}\}", 'lr(brace.l r"となる" brace.r)'),
         (r"\{X\text{ はmm空間}\}", 'lr(brace.l X" はmm空間" brace.r)'),
+        (r"A\quad\text{条件}\quad B", 'A quad "条件" quad B'),
     ]
     tex = TEX.replace("right=102mm", "right=25mm").replace("@", "0")
     tex = tex.replace(r"\begin{document}", r"""\usepackage{amsmath,amssymb}

@@ -1080,8 +1080,18 @@ my text_quad(f: metrics) =
 // The low slots for Greek letters in OML do not trigger that skip.
 my kanji_start(atom) = atom == "kanji" or atom == "kanji-start"
 my kanji_end(atom) = atom == "kanji" or atom == "kanji-end"
+// An explicit space interrupts Japanese inter-script spacing but must
+// leave ordinary TeX glue (for example after a comma) in effect.
+my after_space(f: metrics, atom) =
+    if not (f.tex and f.alphabet == "" and f.article_pitch == 0): atom
+    else if atom == "ord" or kanji_end atom: "spaced"
+    else if atom == "paired": "spaced-pair"
+    else if atom == "close": "spaced-close"
+    else: atom
 my math_gap(f: metrics, level: int, before, after) =
-    my left = if before == "greek" or kanji_end before: "ord" else: before
+    my left = if before == "greek" or before == "spaced" or kanji_end before: "ord"
+        else if before == "spaced-pair": "paired"
+        else if before == "spaced-close": "close" else: before
     my right = if after == "greek" or kanji_start after: "ord" else: after
     // A matched (...) is reduced as one row. On its left it still
     // behaves like an opening delimiter, notably after a named operator.
@@ -2519,7 +2529,7 @@ my add_space(f: metrics, p: frame, units: int, text: bool) =
     my b = box {id:id,width:width,up:0,down:0,slot:(-1)}
     if p.tag == "mrow":
         my row = if p.a.id < 0: b else: beside p.a 0 b
-        frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:row,b:p.b,c:p.c,atom:after_space f p.atom,mark:p.mark,cols:0,rows:0}
     else: push f p b "ord"
 
 my expects_accent(p: frame) = is_annotation p and not (has_note p) and p.a.id > (-1)
@@ -3223,7 +3233,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         if f.tex and not $tall and tall_atom p: &tall = true
         my reduced = reduce_frame f pending p $cells $tall
         if adjust and $space == two_quads and prev.a.id < 0 and can_break(reduced, wrap, $parents, $implicit):
-            &space = two_quads + math_gap f level prev.atom reduced.atom
+            &space = two_quads + math_gap f level (after_space f prev.atom) reduced.atom
         if p.tag == "mtd":
             my blank = blank_case p prev $parents
             my b = if blank: empty else: cell p
