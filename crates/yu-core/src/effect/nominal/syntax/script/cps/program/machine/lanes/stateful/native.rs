@@ -37,13 +37,17 @@ impl Site {
         }
         let mut start = 0;
         if let Some(code) = &self.compiled {
-            // FirstColumn.tail: only a committed write may turn a
-            // deferred range into a slice. Never replay this item,
-            // even if the chosen arm did not write.
+            // FirstColumn.tail: a writable range needs a committed write.
+            // A uniform column can also stop on the first item without
+            // allocating. Never replay a completed item.
             if window.len > 1
-                && memory
-                    .iter()
-                    .any(|c| matches!(c, memory::Column::Range { owner: Some(_), .. }))
+                && memory.iter().any(|c| {
+                    matches!(
+                        c,
+                        memory::Column::Range { owner: Some(_), .. }
+                            | memory::Column::Uniform { .. }
+                    )
+                })
             {
                 if portable::run::<TRACE>(plan, window, memory, 0..1) == 0 {
                     return 0;
@@ -126,6 +130,7 @@ impl Executable {
         let mut count = window.len.checked_sub(start)?;
         let mut buffers = SmallVec::<[Buffer; MAX_ARRAYS]>::new();
         for (column, &mode) in memory.iter_mut().zip(&self.access) {
+            column.expand_uniform()?;
             let (data, len, first) = match (mode, column) {
                 (Access::Read | Access::ReadInt, memory::Column::Read(xs)) => {
                     (xs.as_ptr().cast_mut(), xs.len(), 0)
@@ -423,6 +428,10 @@ impl Body<'_> {
                     } else {
                         slots[dst as usize] = Some(self.load(f, id, index)?);
                     }
+                }
+                Op::Forward(dst, i, at, new, old) => {
+                    let hit = f.ins().icmp(IntCC::Equal, reg(i)?, reg(at)?);
+                    slots[dst as usize] = Some(f.ins().select(hit, reg(new)?, reg(old)?));
                 }
                 Op::Unless(c, target) => split(f, &mut pending, target, reg(c)?, slots),
                 Op::Commit(_) | Op::Stop => {

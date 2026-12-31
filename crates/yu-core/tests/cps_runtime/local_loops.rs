@@ -2,6 +2,8 @@
 //! The small cases keep the normal VM exercised even after loop selection.
 use super::*;
 
+#[path = "local_loops/forward.rs"]
+mod forward;
 #[path = "local_loops/long.rs"]
 mod long;
 

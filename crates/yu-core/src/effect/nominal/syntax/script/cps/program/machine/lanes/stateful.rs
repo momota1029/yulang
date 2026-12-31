@@ -88,6 +88,8 @@ enum Op {
     // Zero means fall through.
     Compare(Comparison, u16),
     Lookup(Slot, Slot, Slot),
+    // Result, read index, write index, new word, old word.
+    Forward(Slot, Slot, Slot, Slot, Slot),
     Unless(Slot, u16),
     Commit(u16),
     Stop,

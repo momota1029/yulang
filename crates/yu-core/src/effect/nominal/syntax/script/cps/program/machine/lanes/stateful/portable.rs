@@ -56,6 +56,14 @@ pub(super) fn run<const TRACE: bool>(
                         return done;
                     }
                 }
+                Op::Forward(dst, i, at, new, old) => {
+                    let src = if bank[i as usize] == bank[at as usize] {
+                        new
+                    } else {
+                        old
+                    };
+                    bank[dst as usize] = bank[src as usize];
+                }
                 Op::Not(dst, bit) => bank[dst as usize] = bank[bit as usize] ^ 1,
                 Op::Unless(c, no) => {
                     if bank[c as usize] == 0 {
@@ -145,6 +153,7 @@ impl Fill {
         // StridedWrites.endpoints: the last index and a successful
         // first write suffice even for a decreasing or constant index.
         col.get(finish)?;
+        col.expand_uniform()?;
         col.write(start, value)?;
         let memory::Column::Write(xs) = col else {
             unreachable!()
