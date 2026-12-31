@@ -307,6 +307,7 @@ pub struct Paragraph {
     inline_ink: equations::InlineInk,
     /// A display tag, right-aligned unless the class selects the left margin.
     pub end_label: Option<String>,
+    tag_parentheses: bool,
     left_label: bool,
     pub heading: Option<Heading>,
     pub block: Block,

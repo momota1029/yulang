@@ -60,7 +60,7 @@ impl Paragraph {
         self.slots = out.slots;
         self.colors = out.colors;
         self.references = out.references;
-        self.end_label = None;
+        self.set_equation_tag(None);
         self.cells.clear();
         self.multline.clear();
         self.equation = None;

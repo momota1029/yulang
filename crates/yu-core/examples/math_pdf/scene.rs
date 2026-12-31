@@ -1003,8 +1003,8 @@ impl Scene {
                 || line.starts_with("work-anchor ")
             {
                 // Already indexed, including forward references.
-            } else if let Some(label) = line.strip_prefix("tag ") {
-                tag = Some(label.to_owned());
+            } else if let Some(label) = references::equation_tag(line) {
+                tag = Some(label);
             } else if let Some(spec) = line.strip_prefix("graphic ") {
                 let area = layout
                     .picture_area()
@@ -1585,7 +1585,7 @@ impl Scene {
                         p.block.align = Alignment::Center;
                     }
                     p.set_initial_ink(ink);
-                    p.end_label = tag.take();
+                    p.set_equation_tag(tag.take());
                     paragraphs.push(p);
                     open = false;
                 }
@@ -1616,7 +1616,7 @@ impl Scene {
                     .map_err(|_| fail("invalid multline dimensions"))?;
                 p.block.before = block.before;
                 p.set_initial_ink(ink);
-                p.end_label = tag.take();
+                p.set_equation_tag(tag.take());
                 paragraphs.push(p);
                 open = false;
             } else if line.starts_with("inline ") || line.starts_with("display ") {
@@ -1647,7 +1647,7 @@ impl Scene {
                     }
                     p.set_ink(ink);
                     p.styled_object(obj, math_size);
-                    p.end_label = tag.take();
+                    p.set_equation_tag(tag.take());
                     paragraphs.push(p);
                     open = false;
                 } else {

@@ -1853,9 +1853,7 @@ where
                 && p.ams_fields().is_none()
                 && !p.tagged_equation()
             {
-                let (_, advance) =
-                    p.composition
-                        .display_label(label, shapers, g.settings.size, units)?;
+                let (_, advance) = p.display_label(label, shapers, g)?;
                 width -= advance as f32 + shapers[0].face.units_per_em() as f32;
             }
             if object.width > 0

@@ -716,6 +716,62 @@ use std::mark::ams::article::*
                 raise ValueError((size, name, source, before, after))
 
 
+def check_tag_protrusion(root, yulang, size, mode, right, lmodern):
+    # microtype's eqnum patch kerns both parentheses of the display
+    # tag. It leaves \eqref and hand-written parentheses in \tag* alone.
+    option = {"microtype": "", "protrusion": "[expansion=false]",
+              "expansion": "[protrusion=false]"}[mode]
+    tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt" + (",reqno" if right else ""))
+    if lmodern:
+        tex += "\\usepackage[T1]{fontenc}\n\\usepackage{lmodern}\n"
+    tex += "\\usepackage" + option + "{microtype}\n"
+    tex += r"""\begin{document}
+The estimate below has a custom tag.
+\begin{equation*}
+\left\|(I-H_{n,d})A\right\|_{(d)} \leq
+\frac{2pq}{\sqrt{d(d-1)(n-2d+4)}}\lVert S\rVert_{(p)}\lVert T\rVert_{(q)}.
+\tag{DH5}\label{bound}
+\end{equation*}
+Use \eqref{bound} twice. Keep the next tag as written.
+\begin{equation*}x=y\tag*{(RAW)}\label{raw}\end{equation*}
+The last equation has an automatic number.
+\begin{equation}\label{last}z=x+y\end{equation}
+See \eqref{last} again.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::print::*
+use std::mark::ams::article::*
+amsart(OPTIONSmanuscript::get())
+
+...
+
+The estimate below has a custom tag.
+
+$$
+    lr(|| (I-H_(n,d))A ||)_((d)) <=
+    frac(2 p q,sqrt(d(d-1)(n-2 d+4)))fixed(|| S ||)_((p))fixed(|| T ||)_((q)).
+    \tag("DH5") \label("bound")
+$$
+
+Use \paren_ref:bound; twice. Keep the next tag as written.
+
+$$ x=y \tag_plain("(RAW)") \label("raw") $$
+
+The last equation has an automatic number.
+
+$$:last
+    z=x+y
+$$
+
+See \paren_ref:last; again.
+""".replace("OPTIONS", f"size={size}, {mode}=true, " + ('tags="right", ' if right else "")
+            + ("lmodern=true, " if lmodern else ""))
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 134)
+    assert r"\tag*{(RAW)}" in returned
+
+
 def check_tags(root, yulang, size):
     # Two-digit subscripts must have one scriptspace in the display,
     # prose and inline math. Text after each reference measures its width.
@@ -3714,6 +3770,12 @@ if __name__ == "__main__":
         # overflows the target height by 0.58pt. Stretch the section skip.
         with tempfile.TemporaryDirectory() as tmp:
             check(Path(tmp), Path(path).resolve(), 0, paragraph="hyphen", optical=11)
+        for size, mode, right, lm in [(11, "microtype", False, True),
+                                       (11, "microtype", True, True),
+                                       (10, "protrusion", False, False),
+                                       (10, "expansion", True, False)]:
+            with tempfile.TemporaryDirectory() as tmp:
+                check_tag_protrusion(Path(tmp), Path(path).resolve(), size, mode, right, lm)
         for size in range(8, 13):
             for mode in ("microtype", "expansion", "protrusion"):
                 for lmodern in (False, True):

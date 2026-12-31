@@ -1,6 +1,6 @@
 //! Running heads, folios and coloured paragraphs share the line breaker's
 //! page offsets. A footer link points to the final paragraph destination.
-use super::super::{Book, Error, Page, Paragraph, Point, Rect, Row, Shaper, label};
+use super::super::{Book, Error, Geometry, Page, Paragraph, Point, Rect, Row, Shaper, label};
 use super::{LocalStyle, PageStyle, Role};
 
 // The class's textcomp bullet has a half-em advance at the Latin
@@ -232,8 +232,46 @@ impl<S: AsRef<str>> Line<S> {
 // Equation tags are shaped before line breaking and drawn after page
 // placement. Save the runs, including their original fonts and sizes.
 // In jsarticle an appendix label such as (付録A.1) uses both fonts.
-impl super::BlockStyle {
+impl Paragraph {
+    /// The visible string includes any parentheses supplied by the class.
+    /// A plain tag may have exactly the same text.
+    pub fn set_equation_tag(&mut self, tag: Option<(&str, bool)>) {
+        self.end_label = tag.map(|(text, _)| text.to_owned());
+        self.tag_parentheses = tag.is_some_and(|(_, wrapped)| wrapped);
+    }
+
     pub(in super::super) fn display_label(
+        &self,
+        text: &str,
+        shapers: &[Shaper<'_, '_>],
+        geo: &Geometry<'_>,
+    ) -> Result<(Line<String>, u64), Error> {
+        let (mut line, mut advance) =
+            self.composition
+                .shape_tag(text, shapers, geo.settings.size, geo.scale)?;
+        // microtype's eqnum patch puts a negative kern at each end of
+        // \tagform@. Both affect the space reserved for the number,
+        // even when TeX shifts the equation to make room for it.
+        if self.tag_parentheses
+            && geo.breaks.microtype.protrusion
+            && let Some((slot, em, _)) = self.composition.tag
+            && let Some(face) = super::super::latin::metric_face(self, slot)
+        {
+            let margin = |c| super::super::latin::protrusion(face, c, f64::from(em));
+            let left = f32::from(margin("(")[0]) * em / 10_000.;
+            let right = f32::from(margin(")")[1]) * em / 10_000.;
+            for (_, _, _, offset, _) in &mut line.runs {
+                *offset -= left;
+            }
+            line.width -= left + right;
+            advance = (line.width / geo.scale).round() as u64;
+        }
+        Ok((line, advance))
+    }
+}
+
+impl super::BlockStyle {
+    fn shape_tag(
         &self,
         text: &str,
         shapers: &[Shaper<'_, '_>],

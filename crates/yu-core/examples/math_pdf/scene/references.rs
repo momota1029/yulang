@@ -82,6 +82,17 @@ pub(crate) struct Index<'a> {
     pub names: names::Names,
 }
 
+pub(super) fn equation_tag(command: &str) -> Option<(&str, bool)> {
+    command
+        .strip_prefix("tag ")
+        .map(|label| (label, true))
+        .or_else(|| {
+            command
+                .strip_prefix("plain-tag ")
+                .map(|label| (label, false))
+        })
+}
+
 fn key(pair: &str) -> Result<(&str, &str), String> {
     pair.split_once(' ')
         .filter(|(family, name)| !family.is_empty() && !name.is_empty())
@@ -198,7 +209,7 @@ impl<'a> Index<'a> {
                         text,
                         count.checked_sub(1).ok_or("heading outside paragraph")?,
                     )
-                } else if let Some(text) = next.strip_prefix("tag ") {
+                } else if let Some((text, _)) = equation_tag(next) {
                     (text, count)
                 } else {
                     return Err(format!("anchor {name:?} has no heading or tag"));
@@ -225,7 +236,7 @@ impl<'a> Index<'a> {
                         i + 1
                     ));
                 }
-            } else if command.starts_with("tag ") && !next.starts_with("display ") {
+            } else if equation_tag(command).is_some() && !next.starts_with("display ") {
                 return Err(format!("tag without display at command {}", i + 1));
             }
         }

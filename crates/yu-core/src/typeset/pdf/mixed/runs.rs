@@ -522,10 +522,7 @@ pub(super) fn reflow<'a>(
         label: p
             .end_label
             .as_ref()
-            .map(|text| {
-                p.composition
-                    .display_label(text, shapers, geo.settings.size, geo.scale)
-            })
+            .map(|text| p.display_label(text, shapers, geo))
             .transpose()?,
         glyphs: Glyphs {
             trim_open: geo.frame.is_some_and(|f| f.trim_open),

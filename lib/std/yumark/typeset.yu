@@ -4475,7 +4475,9 @@ my write_tag(name: str, parent: str, i: int, custom: str, parens: bool, automati
         if not (name == ""):
             print_job::line: "ref-text 式" + visible
             print_job::line: "anchor equation " + field name
-        print_job::line: "tag " + visible
+        // Keep the origin of the parentheses. A plain tag may itself
+        // contain parentheses without opting into optical margins.
+        print_job::line: (if parens: "tag " else: "plain-tag ") + visible
 }
 my row_number(r: equation_row, parent, i) = {
     if not r.hidden: write_tag r.name parent i r.custom r.parens r.automatic
