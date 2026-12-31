@@ -1729,8 +1729,14 @@ impl Paper {
                     environments.push((env, part.article_ink.is_some()));
                 }
                 "proof-start" => {
-                    let caption = structure.proof_caption(part.name)?;
-                    let note = structured::note(&mut spans, index, data, Some(&caption))?;
+                    let upright = part.name.strip_prefix("upright ");
+                    let caption = structure.proof_caption(upright.unwrap_or(part.name))?;
+                    let note = structured::note(
+                        &mut spans,
+                        index,
+                        data,
+                        Some((&caption, upright.is_some())),
+                    )?;
                     part.statement_color(body);
                     writeln!(body, "\n\\begin{{proof}}{note}").unwrap();
                     if part.family == "manual"
@@ -3260,6 +3266,29 @@ mod tests {
         assert!(out.contains("\\end{enumerate}\n  \\item Last"));
         assert!(export("list-item 1 \n\n|0 -\n").is_err());
         assert!(export("list-start 1 \n\n|0 -\nlist-item 1 \n\n|2 -\n").is_err());
+    }
+
+    #[test]
+    fn proof_titles_keep_their_shape_and_protect_both_optional_arguments() {
+        let tex = export(concat!(
+            "proof-start 1 auto\nupright normal Proof\n|[Case & proof]\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|First.\nproof-end 1 \n\n|\n",
+            "proof-start 1 auto\nnormal Proof\n|An [ordinary] case\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Next.\nproof-end 1 \n\n|\n",
+            "proof-start 1 auto\nupright normal Proof\n|Proof\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Last.\nproof-end 1 \n\n|\n",
+            "proof-start 1 auto\nnormal Proof\n|Proof\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Done.\nproof-end 1 \n\n|\n",
+        ))
+        .unwrap();
+        for expected in [
+            "\\begin{proof}[\\textup{[Case \\& proof]}]\n  First.",
+            "\\begin{proof}[{{An [ordinary] case}}]\n  Next.",
+            "\\begin{proof}[\\textup{Proof}]\n  Last.",
+            "\\begin{proof}\n  Done.",
+        ] {
+            assert!(tex.contains(expected), "{expected} missing in {tex}");
+        }
     }
 
     #[test]

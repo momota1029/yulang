@@ -297,6 +297,47 @@ def check_scripted_pairs(root, tool):
             raise ValueError(((c, x, y), (d, u, v)))
 
 
+def check_proof_title_shape(root, tool):
+    tex = HEAD_LIST_TEX.split("上の結果")[0] + r"""前の段落。
+\begin{proof}[\textup{[First case]}]First body.\end{proof}
+\begin{proof}[\textup{Done?}]Second body.\end{proof}
+\begin{proof}[{{A [third] case}}]Third body.\end{proof}
+\begin{proof}Last body.\end{proof}
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("上の結果")[0].replace("jsarticle(", 'my proof = newproof "Proof"\njsarticle(') + r"""前の段落。
+
+\proof(title="[First case]", upright=true):
+    First body.
+
+\proof(title="Done?", upright=true):
+    Second body.
+
+\proof(title="A [third] case"):
+    Third body.
+
+\proof:
+    Last body.
+"""
+    _, _, export = typeset(root, tool, yu, tex)
+    for title in (r"\textup{[First case]}", r"\textup{Done?}", "{{A [third] case}}"):
+        if r"\begin{proof}[" + title + "]" not in export:
+            raise ValueError(export)
+    run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+    run(root, "dvipdfmx", "-q", "export.dvi")
+
+    def positions(name):
+        doc = ET.fromstring(run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name))
+        return [(c.get("c"), float(c.get("x")), float(c.get("y")))
+                for c in doc.iter("char") if c.get("c").isascii() and not c.get("c").isspace()]
+
+    expected = positions("original.pdf")
+    for name in ("native.pdf", "export.pdf"):
+        for (c, x, y), (d, u, v) in zip(expected, positions(name), strict=True):
+            if c != d or max(abs(x - u), abs(y - v)) > 0.12:
+                raise ValueError((name, (c, x, y), (d, u, v)))
+
+
 def check_heading_break(root, tool):
     # The first list follows a labelled heading with a rich note. The
     # second follows a proof heading. Both should start below the title.
@@ -3260,6 +3301,8 @@ def main():
     for upright in (False, True):
         with TemporaryDirectory() as folder:
             check_heading_list(Path(folder), str(Path(tool).resolve()), upright)
+    with TemporaryDirectory() as folder:
+        check_proof_title_shape(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_heading_break(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

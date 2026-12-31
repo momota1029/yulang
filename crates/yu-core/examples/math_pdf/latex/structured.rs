@@ -835,7 +835,7 @@ pub(super) fn note(
     spans: &mut &[Span],
     index: &mut Index,
     title: &str,
-    proof: Option<&str>,
+    proof: Option<(&str, bool)>,
 ) -> Tex {
     // The first body paragraph is already begun by the environment.
     if let [p, tail @ ..] = *spans
@@ -860,7 +860,12 @@ pub(super) fn note(
     } else {
         escape(title.trim())?
     };
-    if let Some(caption) = proof {
+    if let Some((caption, upright)) = proof {
+        // Keep an explicitly upright title even if its words match the
+        // class default. The environment supplies its own punctuation.
+        if upright {
+            return Ok(format!(r"[\textup{{{title}}}]"));
+        }
         // amsthm still adds a period to an explicitly empty heading.
         // Omitting [] here would put the class's default proof name back.
         if title == "." {
@@ -871,6 +876,11 @@ pub(super) fn note(
         }
         if title == caption {
             title.clear();
+        }
+        // amsthm reads the optional argument twice. The outer group
+        // disappears when proof passes its title to \item[...].
+        if title.contains(']') {
+            return Ok(format!("[{{{{{title}}}}}]"));
         }
     }
     // An opening citation is part of the proof, never its optional title.

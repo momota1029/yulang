@@ -410,6 +410,12 @@ TeX 出力では `\enlargethispage{2\baselineskip}` と `\enlargethispage{-3pt}`
 `\text_box(align="center", 8, 6, 72, 4, ink(0,0,0))[題]` の4番目の寸法は文字サイズ。
 `\speaker_notes{…}` は投影面に出さない。
 
+`std::mark::ams::theorem`の証明と、`std::mark::js`の`newproof`で宣言した証明では、
+`\proof(title="[First case]", upright=true):`で見出しだけを立体にする。
+TeXには`\begin{proof}[\textup{[First case]}]`と出力する。
+終止符は証明環境が補う。
+証明の本文と、次の証明の見出しは元の書体を保つ。
+
 `std::mark::ams::theorem` で参照や数式を含む証明の見出しには、証明の冒頭で
 `\proof_heading[Proof for $x = 0$.]` を使う。`\qed_here()` は直前の別行式に証明の終端記号を置く。
 `std::mark::bibliography` の `\bib_at("key", "p. 15")` はその引用だけにページを添える。

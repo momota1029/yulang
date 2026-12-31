@@ -3795,6 +3795,12 @@ impl RenderInline paper citation:
         phrase {items:located_one f.site p,}
     }
 
+// amsthm adds its own period after the title group unless the last
+// character already ends a sentence. Keep it out of the upright span.
+pub proof_period(title: str) =
+    if title.ends_with "." or title.ends_with "!" or title.ends_with "?": ""
+    else: "."
+
 // Keep semantic boundaries until the LaTeX writer. Typeset prose,
 // punctuation and a square at the end are not proof delimiters.
 pub latex_proof = latex_named_proof ""

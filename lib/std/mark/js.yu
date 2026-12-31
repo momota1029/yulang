@@ -983,12 +983,16 @@ pub proof_title(d: _ -> [typography] phrase) =
     else:
         my title = proof_intro: with_body(d(paper {site:"",}),2)
         phrase {items:[head_flag "proof-title"] + title.items,}
-my proof_with bold caption {title = caption, mark = true, separate = false} (d: _ -> [typography] rows) =
+my proof_with bold caption {title = caption, mark = true, separate = false, upright = false} (d: _ -> [typography] rows) =
     my body = fragment d
-    my name = (if bold: "bold " else: "normal ") + caption
-    // A bold proof name ends before amsthm inserts its italic period.
+    my name = (if upright: "upright " else: "") + (if bold: "bold " else: "normal ") + caption
+    // A shape change ends before amsthm inserts its italic period.
     my start =
-        if bold and title == caption:
+        if upright:
+            my word = with_body(head_text title,0)
+            my period = with_body(head_text(proof_period title),2)
+            proof_intro: phrase {items:word.items+period.items,}
+        else if bold and title == caption:
             my heavy = change current() {fonts:single 1,}
             my word = span {font:heavy,kind:"text",content:title,target:cite "" ""}
             my period = with_body(head_text ".",2)

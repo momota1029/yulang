@@ -406,6 +406,11 @@ The arguments of `crop` are the fractions to trim from the left, top, right and 
 In `\text_box(align="center", 8, 6, 72, 4, ink(0,0,0))[Title]`, the fourth dimension
 is the font size in millimetres. Use `\speaker_notes{…}` for notes hidden on screen.
 
+With `std::mark::ams::theorem` or a proof declared with `newproof` in `std::mark::js`,
+`\proof(title="[First case]", upright=true):` sets just the heading upright.
+LaTeX export preserves `\begin{proof}[\textup{[First case]}]`. The proof
+environment supplies the final period. The body and later headings keep their styles.
+
 With `std::mark::ams::theorem`, start a proof with `\proof_heading[Proof for $x = 0$.]`
 to use math or references in its heading. Write `\qed_here()` immediately after a
 display to place the end-of-proof symbol on the display.
