@@ -44,14 +44,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         // Size the heap fallback to one block, even for a short, wide plan.
         let width = len.min(WIDTH);
         let words = (plan.ops.len() + 1).checked_mul(width).ok_or(Invalid)?;
-        let inline = words <= SCRATCH - 2 * width;
-        let used = 2 * width + if inline { words } else { 0 };
-        let mut local = arrayvec::ArrayVec::<i64, SCRATCH>::new();
-        local.extend(std::iter::repeat_n(0, used));
+        let mut local = [0; SCRATCH];
         let (uniforms, space) = local.split_at_mut(2 * width);
         let mut heap;
-        let blocks = if inline {
-            space
+        let blocks = if words <= space.len() {
+            &mut space[..words]
         } else {
             heap = vec![0; words];
             &mut heap[..]
