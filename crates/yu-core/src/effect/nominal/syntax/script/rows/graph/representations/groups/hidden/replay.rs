@@ -59,7 +59,7 @@ fn interface(g: &Graph) -> (Vec<Id>, Edges) {
             || p.upper.is_some()
             || p.lower != Bound::NEVER
             || p.arrow.is_some()
-            || g.products.contains_key(&i)
+            || g.has_product(i)
         {
             visible.insert(i);
         }

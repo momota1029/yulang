@@ -441,7 +441,7 @@ impl Source<'_, '_> {
                     self.g.expected(rhs, current)
                 };
             if op.is_none()
-                && (self.g.products.contains_key(&checked) || self.g.list_center(checked).is_some())
+                && (self.g.has_product(checked) || self.g.list_center(checked).is_some())
             {
                 // A replacement supplies a lower bound. Only a resolved
                 // storage demand can choose a structural layout for it.

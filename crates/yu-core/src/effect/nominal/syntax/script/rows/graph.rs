@@ -533,9 +533,8 @@ impl Graph {
             None
         };
         let (source, target) = thunks.map_or((d.from, d.to), |(a, b)| (a.output, b.output));
-        let structural = open.products.contains_key(&source)
-            || (d.missing.is_none()
-                && (open.has_list(source) || open.variants.contains_key(&source)));
+        let structural = open.has_product(source)
+            || (d.missing.is_none() && (open.has_list(source) || open.has_variant(source)));
         // DefaultTuple.both. A positional projection is already a
         // demand for a product, even before we know its arity. The
         // probe must see the same alternatives as an ordinary join.
@@ -562,10 +561,19 @@ impl Graph {
     }
 
     pub(super) fn leaf(&self, id: Id) -> bool {
-        !self.products.contains_key(&id)
-            && !self.has_list(id)
-            && !self.variants.contains_key(&id)
-            && self.ports[id].arrow.is_none()
+        let port = &self.ports[id];
+        let leaf = !(port.has_product()
+            || port.has_variant()
+            || port.item.is_some()
+            || port.arrow.is_some());
+        debug_assert_eq!(
+            leaf,
+            !self.products.contains_key(&id)
+                && !self.has_list(id)
+                && !self.variants.contains_key(&id)
+                && port.arrow.is_none()
+        );
+        leaf
     }
 
     // A helper can call this method through an instantiated dictionary.
@@ -784,7 +792,7 @@ impl Graph {
             || p.upper.is_some()
             || p.lower != Bound::default()
             || self.has_list(id)
-            || self.variants.contains_key(&id)
+            || self.has_variant(id)
         {
             return Some(false);
         }
@@ -1456,10 +1464,8 @@ impl Graph {
             PortSet::default()
         } else {
             self.product_write_demands(writes.iter().filter_map(|&(center, _, rhs, old, _)| {
-                (old.is_none()
-                    && evidence.free_leaf(center)
-                    && evidence.products.contains_key(&rhs))
-                .then_some(center)
+                (old.is_none() && evidence.free_leaf(center) && evidence.has_product(rhs))
+                    .then_some(center)
             }))
         };
         let choices = self.unresolved_item_choices(
@@ -1510,9 +1516,9 @@ impl Graph {
                 && evidence
                     .list_center(center)
                     .is_some_and(|id| choices.contains(&id))
-                && (evidence.products.contains_key(&rhs)
+                && (evidence.has_product(rhs)
                     || evidence.has_list(rhs)
-                    || evidence.variants.contains_key(&rhs))
+                    || evidence.has_variant(rhs))
             {
                 self.structure_bound(item, checked);
                 continue;
@@ -1532,10 +1538,10 @@ impl Graph {
                                 && p.lower == Bound::NEVER
                         })
                 }) && !evidence.provided.contains(&id)
-                    && self.products.contains_key(&rhs)
+                    && self.has_product(rhs)
             });
             if old.is_none()
-                && evidence.products.contains_key(&rhs)
+                && evidence.has_product(rhs)
                 && (evidence.free_leaf(center) || read_tuple)
             {
                 self.write_product(
@@ -1703,7 +1709,7 @@ impl Graph {
                         .products
                         .get(&receiver)
                         .is_some_and(|fields| !product::tuple(fields))
-                    || self.variants.contains_key(&receiver) && !self.constructor_value(receiver))
+                    || self.has_variant(receiver) && !self.constructor_value(receiver))
             {
                 return Some(false);
             }
@@ -1957,8 +1963,8 @@ impl Graph {
                     // A closed nominal payload can flow unchanged. The target
                     // still has its own nominal site. Never copy an open
                     // payload or share its directional bounds.
-                    if self.closed_nominals.contains(&s) && !self.variants.contains_key(&t) {
-                        self.variants.insert(t, self.variants[&s].clone());
+                    if self.closed_nominals.contains(&s) && !self.has_variant(t) {
+                        self.insert_variant(t, self.variants[&s].clone());
                         self.closed_nominals.insert(t);
                     }
                     let mut payload = |i| {
@@ -1973,7 +1979,7 @@ impl Graph {
                         if head.owner == Nominal::Reference {
                             reference_payloads.insert(child);
                         }
-                        self.variants.insert(i, (head.clone(), child));
+                        self.insert_variant(i, (head.clone(), child));
                         Some(child)
                     };
                     let from = payload(s)?;
@@ -2072,7 +2078,7 @@ impl Graph {
         {
             self.closed_nominals.insert(id);
         }
-        self.variants.insert(id, (head, item));
+        self.insert_variant(id, (head, item));
         self.enum_sites.insert(id, provided);
         id
     }
@@ -2109,7 +2115,7 @@ impl Graph {
         if matches!(head.owner, Nominal::Enum(_) | Nominal::MultiEnum(_)) {
             self.declared_variants.insert(id);
         }
-        self.variants.insert(id, (head, item));
+        self.insert_variant(id, (head, item));
         self.enum_sites.insert(id, false);
     }
 

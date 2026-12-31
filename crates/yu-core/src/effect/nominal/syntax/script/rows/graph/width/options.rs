@@ -59,7 +59,7 @@ impl Graph {
     // Only a known head disjoint from both constructors gives the
     // empty payload. An arbitrary leaf can itself be an option.
     fn excludes_option(&self, id: Id) -> bool {
-        self.products.contains_key(&id)
+        self.has_product(id)
             || self.has_list(id)
             || self
                 .variants
@@ -102,9 +102,7 @@ impl Graph {
         let separated = self
             .pending
             .iter()
-            .filter_map(|&(s, t)| {
-                (self.products.contains_key(&t) && !self.provided.contains(&t)).then_some(s)
-            })
+            .filter_map(|&(s, t)| (self.has_product(t) && !self.provided.contains(&t)).then_some(s))
             .collect::<PortSet>();
         let mut seeds = Vec::new();
         let mut heads = PortMap::default();

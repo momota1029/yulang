@@ -114,7 +114,7 @@ fn deferred(g: &Graph) -> bool {
 }
 
 fn competing(g: &Graph, i: Id) -> bool {
-    g.is_top(i) || g.products.contains_key(&i) || g.declared_head(i).is_some() || g.is_arrow(i)
+    g.is_top(i) || g.has_product(i) || g.declared_head(i).is_some() || g.is_arrow(i)
 }
 
 // Follow only direct applications. Each step strictly decreases the

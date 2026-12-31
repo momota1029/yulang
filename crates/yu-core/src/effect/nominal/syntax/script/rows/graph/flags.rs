@@ -1,7 +1,7 @@
 //! PortFlags.read_write and replay. A single port may have several of
 //! these properties, including both a top lower bound and an annotation.
 //! Keep them independent of the raw upper and lower bounds.
-use super::Port;
+use super::{Graph, Head, Id, Port, product};
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Flags(u16);
@@ -29,7 +29,7 @@ macro_rules! flags {
         }
 
         #[cfg(test)]
-        const ACCESS: [(fn(&Port) -> bool, fn(&mut Port, bool)); 11] = [
+        const ACCESS: [(fn(&Port) -> bool, fn(&mut Port, bool)); 13] = [
             $((Port::$read, Port::$set),)*
         ];
     };
@@ -61,6 +61,55 @@ flags! {
     // The top probe can allocate structural fields before the width
     // pass. These carry payload edges only, just like Width::align.
     10 => top_skeleton, set_top_skeleton;
+    11 => has_product, set_has_product;
+    12 => has_variant, set_has_variant;
+}
+
+// Presence follows the key, including empty products. Structural entries
+// can be replaced but never removed during a port's lifetime.
+impl Graph {
+    pub(in super::super) fn insert_product(&mut self, id: Id, fields: product::FieldPorts) {
+        self.ports[id].set_has_product(true);
+        self.products.insert(id, fields);
+    }
+
+    pub(super) fn insert_variant(&mut self, id: Id, variant: (Head, Id)) {
+        self.ports[id].set_has_variant(true);
+        self.variants.insert(id, variant);
+    }
+
+    pub(super) fn variant_or_insert(&mut self, id: Id, make: impl FnOnce() -> (Head, Id)) -> Id {
+        self.ports[id].set_has_variant(true);
+        self.variants.entry(id).or_insert_with(make).1
+    }
+
+    #[inline]
+    pub(in super::super) fn has_product(&self, id: Id) -> bool {
+        let known = self.ports.get(id).is_some_and(Port::has_product);
+        debug_assert_eq!(known, self.products.contains_key(&id));
+        known
+    }
+
+    #[inline]
+    pub(in super::super) fn has_variant(&self, id: Id) -> bool {
+        let known = self.ports.get(id).is_some_and(Port::has_variant);
+        debug_assert_eq!(known, self.variants.contains_key(&id));
+        known
+    }
+}
+
+#[test]
+fn empty_product_is_structural_only_in_the_modified_graph() {
+    let mut g = Graph::default();
+    let id = g.port();
+    let snapshot = g.clone();
+    g.insert_product(id, Default::default());
+    assert!(!g.leaf(id));
+    assert!(g.has_product(id));
+    assert!(!g.has_variant(id));
+    assert!(snapshot.leaf(id));
+    assert!(!snapshot.has_product(id));
+    assert!(!snapshot.has_product(id + 1));
 }
 
 #[test]

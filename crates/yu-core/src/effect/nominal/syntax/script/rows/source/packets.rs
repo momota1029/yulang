@@ -602,13 +602,13 @@ impl Source<'_, '_> {
 
     fn record_part(&mut self, head: &Node, id: Id, input: Id, frame: &mut Frame) -> Option<bool> {
         let mut total = true;
-        let known = self.g.products.contains_key(&id) && !self.g.spreads.contains_key(&id);
+        let known = self.g.has_product(id) && !self.g.spreads.contains_key(&id);
         if known && product::tuple(&self.g.products[&id]) {
             return None;
         }
         let mut fields = Product::new();
         let source = if known { id } else { self.g.port() };
-        let declared = self.g.products.contains_key(&input) && !self.g.spreads.contains_key(&input);
+        let declared = self.g.has_product(input) && !self.g.spreads.contains_key(&input);
         let mut supplied = Product::new();
         let demand = if input == id {
             source
@@ -760,7 +760,7 @@ impl Source<'_, '_> {
                 // A sole unguarded arm may demand a field from both
                 // producers together. Still respect declared optionality.
                 let raw = if (known && present.is_none())
-                    || (frame.mode == Mode::Sole && !self.g.products.contains_key(&original))
+                    || (frame.mode == Mode::Sole && !self.g.has_product(original))
                 {
                     value
                 } else {

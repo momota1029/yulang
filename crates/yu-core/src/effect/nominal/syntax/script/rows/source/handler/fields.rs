@@ -154,7 +154,7 @@ pub(super) fn resolve(
                 let result = *g.products[&row].get(key)?;
                 field.project(d, g, source, result, None, false)?;
             }
-        } else if solved.products.contains_key(&source) {
+        } else if solved.has_product(source) {
             #[cfg(test)]
             inputs::record(g, solved, source, row);
             g.connect_record_read(solved, source, row);
@@ -253,7 +253,7 @@ impl Dot {
         if self.index.is_some()
             || g.field_writes.contains(&self.result)
             || schedule.frozen.contains_key(&self.site)
-            || g.products.contains_key(&self.value)
+            || g.has_product(self.value)
             || g.is_reference(self.value)
         {
             return None;

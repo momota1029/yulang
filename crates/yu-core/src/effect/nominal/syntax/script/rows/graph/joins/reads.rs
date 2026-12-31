@@ -383,7 +383,7 @@ impl Graph {
                 // widths again when the resulting array is indexed.
                 !self.has_list(id)
                     && self.ports[id].arrow.is_none()
-                    && (!self.variants.contains_key(&id)
+                    && (!self.has_variant(id)
                         || (!self.elements.is_empty() || !self.declared_record_presence.is_empty())
                             && self.option_payload(id).is_some())
             }

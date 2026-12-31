@@ -480,6 +480,18 @@ impl Graph {
         self.product_bounds = bounds;
         self.pending = original;
         debug_assert!(self.arrows.iter().all(|&(i, _)| i < ports));
+        debug_assert!(
+            self.products
+                .keys()
+                .chain(self.variants.keys())
+                .all(|&i| i < ports)
+        );
+        debug_assert!(
+            self.list_heads
+                .values()
+                .all(|&id| id < ports && self.list_center(id).is_some_and(|i| i < ports))
+        );
+        debug_assert!(self.covariant_joins.values().all(|&id| id < ports));
         self.ports.truncate(ports);
         #[cfg(test)]
         {

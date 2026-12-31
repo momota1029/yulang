@@ -1511,6 +1511,9 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.PortFlags.roundtrip
 #print axioms Yulang.UnifiedInference.PortFlags.step_eq
 #print axioms Yulang.UnifiedInference.PortFlags.replay
+#print axioms Yulang.UnifiedInference.PortFlags.product_write
+#print axioms Yulang.UnifiedInference.PortFlags.variant_write
+#print axioms Yulang.UnifiedInference.PortFlags.leaf
 #print axioms Yulang.SingleTable.empty
 #print axioms Yulang.SingleTable.Agree.get
 #print axioms Yulang.SingleTable.Agree.grow

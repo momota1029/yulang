@@ -183,7 +183,7 @@ impl Graph {
             if op == Arithmetic::Eq {
                 if self.has_list(id) {
                     self.list_sites.entry(id).or_insert(false);
-                } else if self.variants.contains_key(&id) {
+                } else if self.has_variant(id) {
                     self.enum_sites.entry(id).or_insert(false);
                 }
             }

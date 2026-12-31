@@ -56,7 +56,7 @@ impl Width {
         expanded: &mut ExpandedPorts,
     ) -> Option<()> {
         for id in [from, to] {
-            if g.products.contains_key(&id) {
+            if g.has_product(id) {
                 continue;
             }
             if shape.len() > TREE_LIMIT.saturating_sub(expanded.len()) {
@@ -616,9 +616,7 @@ impl Graph {
     }
 
     pub(in super::super) fn note_strict_binding_view(&mut self, view: Id, site: &Node) {
-        if self.products.contains_key(&view)
-            && site.ancestors().any(|n| n.kind() == K::LambdaExpression)
-        {
+        if self.has_product(view) && site.ancestors().any(|n| n.kind() == K::LambdaExpression) {
             self.strict_binding_views.push((view, site.clone()));
         }
     }
@@ -642,7 +640,7 @@ impl Graph {
     pub(in super::super) fn record_inputs(&self) -> HashSet<Id> {
         let mut inputs = HashSet::new();
         self.mark_interface(self.members.iter().copied(), |id, pos| {
-            if !pos && self.products.contains_key(&id) {
+            if !pos && self.has_product(id) {
                 inputs.insert(id);
             }
         });
@@ -871,7 +869,7 @@ impl Graph {
                 },
             );
         };
-        if self.products.contains_key(&id) {
+        if self.has_product(id) {
             inspect(id);
         } else if !self.product_bounds.is_empty() {
             visit(

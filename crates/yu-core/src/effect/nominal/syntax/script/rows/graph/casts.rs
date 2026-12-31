@@ -593,7 +593,7 @@ impl Graph {
         }
         let parts = fields.keys().map(|k| (k.clone(), self.port())).collect();
         let domain = self.product_like(target, &parts, false);
-        if self.leaf(value) && self.products.contains_key(&domain) {
+        if self.leaf(value) && self.has_product(domain) {
             self.casts.as_mut().unwrap().product_inputs.insert(value);
         }
         self.flow(value, domain);

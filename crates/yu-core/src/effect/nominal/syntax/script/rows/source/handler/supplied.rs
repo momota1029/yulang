@@ -157,9 +157,7 @@ impl Attempt {
             proposed.flow(s, t);
         }
         if !finish_graph(&mut proposed, &[])?
-            || !reads
-                .iter()
-                .all(|&(s, _)| proposed.products.contains_key(&s))
+            || !reads.iter().all(|&(s, _)| proposed.has_product(s))
         {
             return None;
         }

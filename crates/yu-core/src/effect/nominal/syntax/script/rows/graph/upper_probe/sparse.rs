@@ -84,8 +84,7 @@ fn fixture() -> Trace {
     for _ in 0..10 {
         g.literal(Bound::scalar(Base::Int));
     }
-    g.products
-        .insert(1, [(Field::Index(0), 2), (Field::Index(1), 3)].into());
+    g.insert_product(1, [(Field::Index(0), 2), (Field::Index(1), 3)].into());
     g.required.entry(1).or_default().insert(Field::Index(0));
     g.install_arrow(
         0,

@@ -54,7 +54,7 @@ impl Graph {
         receivers.retain(|center| {
             reads
                 .list_center(*center)
-                .is_some_and(|id| projected.contains(&id) || reads.products.contains_key(&id))
+                .is_some_and(|id| projected.contains(&id) || reads.has_product(id))
         });
         receivers
     }
@@ -114,7 +114,7 @@ impl Graph {
             let mut shell = Product::default();
             for (k, &v) in &fields {
                 let child = self.port();
-                if evidence.products.contains_key(&v) {
+                if evidence.has_product(v) {
                     self.structure_bound(child, v);
                 } else {
                     self.flow(v, child);

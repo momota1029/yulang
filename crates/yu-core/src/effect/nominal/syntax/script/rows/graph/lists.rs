@@ -638,7 +638,7 @@ impl Graph {
             .and_then(|i| self.list_center(self.list_constructions[i].1))
             .is_some_and(|item| {
                 !self.declared_record_presence.contains_key(&item)
-                    && (self.products.contains_key(&item) || self.has_list(item))
+                    && (self.has_product(item) || self.has_list(item))
             })
     }
 
@@ -784,7 +784,7 @@ impl Graph {
     }
 
     pub(super) fn projects_top(&self, id: Id) -> bool {
-        self.products.contains_key(&id) || self.option_payload(id).is_some()
+        self.has_product(id) || self.option_payload(id).is_some()
     }
 
     // Joins follow positive fields and option payloads. Only storage
@@ -902,7 +902,7 @@ impl Graph {
                 keys.push((key.clone(), self.is_optional(id, key)));
                 let position = if self.ports[child].top() {
                     AnyPosition::Item
-                } else if self.has_list(child) || self.variants.contains_key(&child) {
+                } else if self.has_list(child) || self.has_variant(child) {
                     self.item_center(child)?.position()?
                 } else {
                     work.push((child, keys));
@@ -1363,11 +1363,7 @@ impl Graph {
                     && matches!(head.owner, Nominal::Struct { .. })
                 {
                     equations.push_back((*child, item));
-                    let actual = self
-                        .variants
-                        .entry(source)
-                        .or_insert_with(|| (head.clone(), item))
-                        .1;
+                    let actual = self.variant_or_insert(source, || (head.clone(), item));
                     self.flow(actual, item);
                 } else {
                     self.elements.push((source, None, item));
@@ -1405,7 +1401,7 @@ impl Graph {
         self.variants
             .get(&source)
             .is_some_and(|(head, _)| self.option_head(head) && head.layout.is_none())
-            || self.products.contains_key(&source) && self.known_record_sources(source)
+            || self.has_product(source) && self.known_record_sources(source)
     }
 
     // §6.2, Qualified.unique_exact. A missing implementation on a
@@ -1425,13 +1421,13 @@ impl Graph {
         }
         for (source, key, _) in &mut self.elements {
             let Some(selector) = key else { continue };
-            if self.products.contains_key(source) || self.ports[*source].arrow.is_some() {
+            if self.has_product(*source) || self.ports[*source].arrow.is_some() {
                 return Some(false);
             }
             // A nominal argument carries its layout. Once its shape is
             // known, a binary method needs no scalar dispatch site in
             // the stored interface. Unary sites also own diagnostics.
-            if selector.unary().is_none() && self.variants.contains_key(&selector.port) {
+            if selector.unary().is_none() && self.has_variant(selector.port) {
                 selector.member = None;
             }
         }

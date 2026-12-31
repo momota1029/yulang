@@ -247,7 +247,7 @@ impl Graph {
         let mut overlap = false;
         self.visit_member_inputs(|input| {
             let root = shapes.representative(input);
-            if (root == first || others.contains(&root)) && !self.products.contains_key(&input) {
+            if (root == first || others.contains(&root)) && !self.has_product(input) {
                 overlap = true;
             }
         });

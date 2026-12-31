@@ -3,7 +3,7 @@ import Std
 /-!
 # Independent observations of a value port
 
-The eleven properties can coexist on one port. Decoding the packed table
+The thirteen properties can coexist on one port. Decoding the packed table
 commutes with edits, fresh IDs and rollback, including when continuing a
 snapshot with a different sequence of changes. Other fields are arbitrary.
 -/
@@ -12,6 +12,7 @@ namespace Yulang.UnifiedInference.PortFlags
 inductive Flag where
   | needsArrow | blockDocument | annotated | top | dividing | listPin
   | explicitItemReadsOnly | literalCenter | branchJoin | joinedItems | topSkeleton
+  | product | variant
   deriving DecidableEq
 
 abbrev Word := BitVec 16
@@ -29,6 +30,8 @@ def slot : Flag → Fin 16
   | .branchJoin => 8
   | .joinedItems => 9
   | .topSkeleton => 10
+  | .product => 11
+  | .variant => 12
 
 def mask (f : Flag) : Word := 1#16 <<< (slot f).val
 
@@ -90,7 +93,7 @@ theorem inherit_request (w : Word) (b : Bool) :
 
 private def all : List Flag :=
   [.needsArrow, .blockDocument, .annotated, .top, .dividing, .listPin,
-   .explicitItemReadsOnly, .literalCenter, .branchJoin, .joinedItems, .topSkeleton]
+   .explicitItemReadsOnly, .literalCenter, .branchJoin, .joinedItems, .topSkeleton, .product, .variant]
 
 def pack (s : Facts) : Word := all.foldl (fun w f => write w f (s f)) 0#16
 
@@ -143,5 +146,25 @@ theorem replay (a : Array (α × Word)) (es : List (Edit α)) :
   induction es generalizing a with
   | nil => rfl
   | cons e es ih => rw [List.foldl_cons, List.foldl_cons, ih, step_eq]
+
+/-- A field map can be empty and still be a product declaration.
+The two facts remain independent even in a conflicting graph. -/
+def heads (w : Word) (p : Option α) (v : Option β) : Prop :=
+  read w .product = p.isSome ∧ read w .variant = v.isSome
+
+theorem product_write {w : Word} {p : Option α} {v : Option β}
+    (ok : heads w p v) (x : α) : heads (write w .product true) (some x) v := by
+  simp [heads, read_write, update, ok.2]
+
+theorem variant_write {w : Word} {p : Option α} {v : Option β}
+    (ok : heads w p v) (x : β) : heads (write w .variant true) p (some x) := by
+  simp [heads, read_write, update, ok.1]
+
+theorem leaf {w : Word} {p : Option α} {v : Option β}
+    (ok : heads w p v) (list arrow : Bool) :
+    (!(read w .product || read w .variant || list || arrow)) =
+      (!p.isSome && !list && !v.isSome && !arrow) := by
+  rw [ok.1, ok.2]
+  cases p <;> cases v <;> simp
 
 end Yulang.UnifiedInference.PortFlags

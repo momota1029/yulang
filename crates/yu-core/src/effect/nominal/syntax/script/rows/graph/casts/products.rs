@@ -98,7 +98,7 @@ impl Graph {
                 mixed = true;
                 p
             } else {
-                mixed |= xs.iter().any(|i| self.variants.contains_key(i))
+                mixed |= xs.iter().any(|i| self.has_variant(*i))
                     && xs.iter().any(|&i| self.ports[i].lower != Bound::NEVER);
                 Projection::Values(xs)
             };

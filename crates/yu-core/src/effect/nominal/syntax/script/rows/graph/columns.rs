@@ -574,7 +574,7 @@ impl Graph {
                 target: Target::Captured,
             });
         }
-        if self.has_list(a.input) || self.products.contains_key(&a.input) {
+        if self.has_list(a.input) || self.has_product(a.input) {
             let mut env = params.clone();
             unbind(&mut env, node);
             if let Param::Pattern { node, .. } = item {
@@ -749,7 +749,7 @@ impl Graph {
             }
             if !matches!(target, Target::Reply | Target::Captured)
                 && !self.has_list(id)
-                && !self.products.contains_key(&id)
+                && !self.has_product(id)
             {
                 continue;
             }

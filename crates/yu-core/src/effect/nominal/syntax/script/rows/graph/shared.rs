@@ -324,7 +324,7 @@ impl Graph {
         let mut pending: Vec<_> = fields
             .values()
             .copied()
-            .filter(|port| self.products.contains_key(port))
+            .filter(|port| self.has_product(*port))
             .collect();
         let mut seen = HashSet::new();
         while let Some(port) = pending.pop() {
@@ -514,7 +514,7 @@ impl Captures {
                     .get(&target)
                     .is_some_and(|(h, _)| h.owner == head.owner),
                 Shape::Product { reads: Some(_), .. } => true,
-                Shape::Product { .. } => g.products.contains_key(&target),
+                Shape::Product { .. } => g.has_product(target),
             };
             if !compatible && !g.leaf(target) {
                 let witness = g.port();
@@ -593,7 +593,7 @@ impl Captures {
                         *item
                     } else {
                         let item = g.port();
-                        g.variants.insert(target, (head.clone(), item));
+                        g.insert_variant(target, (head.clone(), item));
                         g.enum_sites.insert(target, !*demand);
                         item
                     };

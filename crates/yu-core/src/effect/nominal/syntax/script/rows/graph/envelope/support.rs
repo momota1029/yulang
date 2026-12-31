@@ -95,7 +95,7 @@ impl Support {
     }
 
     pub(in super::super::super) fn record(&self, g: &Graph, i: Id) -> bool {
-        g.products.contains_key(&i) || self.marks[i].touched && self.shapes.product(i).is_some()
+        g.has_product(i) || self.marks[i].touched && self.shapes.product(i).is_some()
     }
 
     pub(in super::super::super) fn collection(&self, i: Id) -> Option<Collection> {

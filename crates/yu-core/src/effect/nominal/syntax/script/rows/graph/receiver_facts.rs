@@ -22,8 +22,8 @@ impl Graph {
         if self.has_top
             || p.arrow.is_some()
             || self.has_casts()
-            || self.variants.contains_key(&i)
-            || self.products.contains_key(&i)
+            || self.has_variant(i)
+            || self.has_product(i)
         {
             return None;
         }

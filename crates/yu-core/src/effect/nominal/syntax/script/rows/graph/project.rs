@@ -791,7 +791,7 @@ impl Boundary {
         let requests = || (0..len).map(|i| &g.elements[keep.map_or(i, |indices| indices[i])]);
         for &(_, _, item) in requests() {
             if g.indexed_inputs.contains_key(&item)
-                || g.products.contains_key(&item) && g.required.contains_key(&item)
+                || g.has_product(item) && g.required.contains_key(&item)
             {
                 // An unresolved Index or Fold can supply a whole row.
                 // Keep its relation to the indexed receiver in the
@@ -890,7 +890,7 @@ impl Boundary {
                 item,
                 upper: if g.leaf(item) {
                     g.ports[item].upper.map(ItemBound::Scalar)
-                } else if self.indexed.contains(&item) || g.products.contains_key(&item) {
+                } else if self.indexed.contains(&item) || g.has_product(item) {
                     Some(ItemBound::Views(smallvec::smallvec![Arc::new(
                         series.read(self, item, false)
                     )]))
@@ -914,7 +914,7 @@ impl Boundary {
         let mut reader = self.reader(g);
         for demand in &mut grouped {
             if let [source] = demand.inputs.as_slice()
-                && g.variants.contains_key(source)
+                && g.has_variant(*source)
             {
                 if demand.lower != Bound::NEVER {
                     return None;
@@ -941,7 +941,7 @@ impl Boundary {
         }
         if !g.products.is_empty() {
             g.mark_interface([root], |id, pos| {
-                if !pos && g.products.contains_key(&id) {
+                if !pos && g.has_product(id) {
                     env.records.insert(id);
                 }
             });

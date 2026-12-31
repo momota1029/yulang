@@ -31,7 +31,7 @@ impl Width {
                     .edit()
                     .extend(inherited.iter().map(|(k, &v)| (k.clone(), v)));
             }
-            g.products.insert(tail, inherited);
+            g.insert_product(tail, inherited);
             self.before.insert(out, smallvec::smallvec![tail]);
             self.after.insert(tail, smallvec::smallvec![out]);
         }

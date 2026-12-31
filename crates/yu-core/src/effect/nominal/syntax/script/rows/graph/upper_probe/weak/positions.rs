@@ -122,8 +122,7 @@ pub(super) fn cyclic() {
         .map(|_| g.literal(Bound::scalar(Base::Int)))
         .collect::<Vec<_>>();
     let [p, a, b, r, s, h, k, hidden, tmp, list] = ids.try_into().unwrap();
-    g.products
-        .insert(p, [(Field::Index(0), a), (Field::Index(1), b)].into());
+    g.insert_product(p, [(Field::Index(0), a), (Field::Index(1), b)].into());
     g.required.entry(p).or_default().insert(Field::Index(0));
     g.insert_list(list, r);
     g.before.extend(r, [s, s]);
@@ -191,7 +190,7 @@ fn check_weak_displays_mixed_polarities() {
                         g.insert_list(i, pick(n));
                     }
                     2 => {
-                        g.products.insert(
+                        g.insert_product(
                             i,
                             [(Field::Index(0), pick(n)), (Field::Index(1), pick(n))].into(),
                         );
@@ -281,7 +280,7 @@ fn shared_cones() {
         }
         let extra = g.literal(Bound::scalar(Base::Int));
         let tuple = g.literal(Bound::scalar(Base::Int));
-        g.products.insert(tuple, [(Field::Index(0), extra)].into());
+        g.insert_product(tuple, [(Field::Index(0), extra)].into());
 
         for kind in ["empty", "shared", "single"] {
             match kind {

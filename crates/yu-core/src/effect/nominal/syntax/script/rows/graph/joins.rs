@@ -309,7 +309,7 @@ impl Graph {
         pending.retain(|&(from, to)| {
             let key = self.join_key(to);
             if let Some(plan) = mixed.get(&key)
-                && (self.products.contains_key(&from)
+                && (self.has_product(from)
                     || plan.branches()
                     || origins.as_ref().is_some_and(|map| map.contains_key(&from)))
             {
