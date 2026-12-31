@@ -3886,6 +3886,23 @@ for (const source of [defaultFormal, defaultOverridden, defaultFormal.split("imp
     assert.equal(bad.stdout, "");
 }
 
+// Two projected arguments keep their original named slots under grouping.
+const groupedProjection = read("../../../crates/yu-core/tests/fixtures/grouped-projected-role-arguments.yu").toString("utf8");
+const groupedProjectionOutput = "left|right\nfirst|second\n";
+assert.equal(run(groupedProjection).stdout, groupedProjectionOutput);
+const projectedRight = groupedProjection.indexOf("((r))");
+const duplicateProjected = edit(projectedRight, projectedRight + "((r))".length, "((l))");
+assert.equal(duplicateProjected.error.message, 'Duplicate("l")');
+assert.equal(duplicateProjected.stdout, "");
+const freshProjection = new Playground();
+try {
+    assert.deepEqual(duplicateProjected.error, JSON.parse(freshProjection.run(groupedProjection.replace("((r))", "((l))"))).error);
+} finally {
+    freshProjection.free();
+}
+assert.equal(edit(projectedRight, projectedRight + "((r))".length, "r").stdout, groupedProjectionOutput);
+assert.equal(edit(projectedRight, projectedRight + 1, "((r))").stdout, groupedProjectionOutput);
+
 // Key formals are checked before the direct-field optimization.
 const keyedFormal = `use std::list::*
 struct box 'a {value: 'a} with:

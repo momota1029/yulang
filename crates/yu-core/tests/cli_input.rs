@@ -2409,3 +2409,50 @@ fn wrapped_error_result_root_identity_in_the_cps_subset() {
         "{output:?}"
     );
 }
+
+#[test]
+fn projected_role_grouping_does_not_make_new_arguments() {
+    let fixture = include_str!("fixtures/grouped-projected-role-arguments.yu");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("main.yu");
+    let file = path.to_str().unwrap();
+    for flags in [
+        &["check"][..],
+        &["run"][..],
+        #[cfg(feature = "cps-experiment")]
+        &["run", "--experimental-cps"][..],
+    ] {
+        std::fs::write(&path, fixture).unwrap();
+        let output = cli(&[flags, &[file]].concat());
+        assert!(output.status.success(), "{output:?}");
+        if flags[0] == "run" {
+            assert_eq!(output.stdout, b"left|right\nfirst|second\n");
+        }
+        let header = fixture
+            .split("my c=carrier")
+            .next()
+            .unwrap()
+            .replace("l + \"|\" + r", "\"done\"");
+        for (left, right, cause) in [
+            ("true", "r", "RefutableParameter"),
+            ("l", "nil", "RefutableParameter"),
+            ("((true))", "r", "Unsupported(IdentifierPattern)"),
+            ("l", "((nil))", "Unsupported(IdentifierPattern)"),
+            ("((l,))", "r", "Unsupported(Pattern)"),
+            ("l", "()", "Unsupported(Pattern)"),
+            ("l", "((l))", "Duplicate(\"l\")"),
+        ] {
+            let source = header.replace("((l))", left).replace("((r))", right);
+            std::fs::write(&path, &source).unwrap();
+            let output = cli(&[flags, &[file]].concat());
+            assert!(
+                !output.status.success() && output.stdout.is_empty(),
+                "{source}: {output:?}"
+            );
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains(cause),
+                "{source}: {output:?}"
+            );
+        }
+    }
+}

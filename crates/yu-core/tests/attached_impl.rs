@@ -377,3 +377,77 @@ fn keyed_role_arguments_are_irrefutable_bindings() {
         );
     }
 }
+
+#[test]
+fn projected_role_arguments_preserve_their_order_through_groups() {
+    let src = include_str!("fixtures/grouped-projected-role-arguments.yu");
+    for (left, right) in [
+        ("l", "r"),
+        ("((l))", "r"),
+        ("l", "((r))"),
+        ("((l))", "((r))"),
+    ] {
+        let source = src.replace("((l))", left).replace("((r))", right);
+        let mut out = Vec::new();
+        compile(&source).unwrap().run(&mut out, 128).unwrap();
+        assert_eq!(out, b"left|right\nfirst|second\n", "{source}");
+    }
+    let header = src
+        .split("my c=carrier")
+        .next()
+        .unwrap()
+        .replace("l + \"|\" + r", "\"done\"");
+    for (left, right) in [("true", "r"), ("l", "nil")] {
+        let source = header.replace("((l))", left).replace("((r))", right) + "say 4";
+        assert_eq!(error(&source).cause, Cause::RefutableParameter, "{source}");
+    }
+    for (left, right) in [("((false))", "r"), ("l", "((nil))")] {
+        let source = header.replace("((l))", left).replace("((r))", right);
+        let issue = error(&source);
+        assert_eq!(
+            issue.cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::IdentifierPattern),
+            "{source}"
+        );
+    }
+    for (left, right) in [
+        ("((l,))", "r"),
+        ("l", "((r,))"),
+        ("()", "r"),
+        ("l", "()"),
+        ("(l as a)", "r"),
+        ("l", "(r:int)"),
+    ] {
+        let source = header.replace("((l))", left).replace("((r))", right);
+        assert_eq!(
+            error(&source).cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::Pattern),
+            "{source}"
+        );
+    }
+    let duplicate = header.replace("((r))", "((l))");
+    assert_eq!(error(&duplicate).cause, Cause::Duplicate("l".into()));
+    let wildcard = header.replace("((l))", "((_))").replace("((r))", "((_))")
+        + "say: (carrier {mark:3,}).combine \"left\" \"right\"";
+    let mut out = Vec::new();
+    compile(&wildcard).unwrap().run(&mut out, 128).unwrap();
+    assert_eq!(out, b"done\n");
+
+    // An opened nullary constructor is still a test. A name that
+    // denotes a unary constructor only when applied can bind a value.
+    for prefix in [
+        "enum color=red|blue\n",
+        "enum color:\n    red int\n    blue\nuse color::*\n",
+    ] {
+        let source = prefix.to_owned() + &src.replace("((l))", "((red))").replace("l +", "red +");
+        let mut out = Vec::new();
+        compile(&source).unwrap().run(&mut out, 128).unwrap();
+        assert_eq!(out, b"left|right\nfirst|second\n");
+    }
+    let source =
+        "enum color=red|blue\nuse color::*\n".to_owned() + &header.replace("((r))", "((red))");
+    assert_eq!(
+        error(&source).cause,
+        Cause::Unsupported(yu_syntax::SyntaxKind::IdentifierPattern)
+    );
+}
