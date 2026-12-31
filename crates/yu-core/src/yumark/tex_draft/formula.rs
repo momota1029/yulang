@@ -697,6 +697,7 @@ impl<'s> Formula<'s, '_> {
             "xrightarrow" | "xleftarrow" | "xmapsto" | "underbrace" | "overbrace" => {
                 self.annotation(name, depth)?
             }
+            "bigm" | "Bigm" | "biggm" | "Biggm" | "mathrel" => self.sized_mid(name)?,
             "left" | "big" | "Big" | "bigg" | "Bigg" | "bigl" | "Bigl" | "biggl" | "Biggl" => {
                 self.sized_fence(name, depth)?
             }

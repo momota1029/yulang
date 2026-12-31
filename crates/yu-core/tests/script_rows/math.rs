@@ -192,6 +192,21 @@ fn perpendicular_and_bottom_share_the_glyph_but_not_the_atom_class() {
 }
 
 #[test]
+fn fixed_mid_is_a_relation_bar_at_each_delimiter_size() {
+    let s = output(r#"say ('$big(mid) Big(mid) bigg(mid) Bigg(mid) Big(bar)$).mathml"#);
+    for em in ["1.2", "1.8", "2.4", "3"] {
+        assert!(
+            s.contains(&format!("<mo minsize='{em}em' maxsize='{em}em'>∣</mo>")),
+            "{s}"
+        );
+    }
+    assert!(
+        s.contains("<mo minsize='1.8em' maxsize='1.8em'>|</mo>"),
+        "{s}"
+    );
+}
+
+#[test]
 fn math_marks_wrap_one_argument_and_keep_dot_and_explicit_calls() {
     let printed = output(
         r#"my hat n = { say n; '$x$ }

@@ -169,6 +169,9 @@ fn fixed_delimiter(n: Element<'_>) -> Tex {
         return Err("expected matching minsize and maxsize".into());
     }
     let text = n.text().unwrap_or("");
+    if text == "∣" {
+        return Ok(format!("\\{size}m|"));
+    }
     let side = match text {
         "(" | "[" | "{" | "⟨" | "⌊" | "⌈" => "l",
         ")" | "]" | "}" | "⟩" | "⌋" | "⌉" => "r",

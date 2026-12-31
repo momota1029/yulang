@@ -358,6 +358,20 @@ fn ordinary_norm_scripts_preserve_operator_glue_and_nested_macro_positions() {
 }
 
 #[test]
+fn sized_middle_bars_keep_their_relation_class() {
+    for size in ["big", "Big", "bigg", "Bigg"] {
+        for tex in [
+            format!(r"\{size}m|"),
+            format!(r"\mathrel{{ \{size}\vert }}"),
+        ] {
+            assert_eq!(simple(&tex).unwrap(), format!("{size}(mid)"));
+        }
+    }
+    assert!(simple(r"\mathrel{\Big|x}").is_err());
+    assert!(simple(r"\Bigm\|").is_err());
+}
+
+#[test]
 fn thin_space_and_paired_norms_keep_scripts_and_delimiter_sizes() {
     for (tex, expected, normalized) in [
         (r"\|x\|_p\,y", "|| x ||_p thin y", false),

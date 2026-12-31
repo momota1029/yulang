@@ -53,6 +53,41 @@ impl Formula<'_, '_> {
         false
     }
 
+    // An infix bar has no partner. Do not let it open or close a
+    // surrounding pair, and never discard another \mathrel nucleus.
+    pub(super) fn sized_mid(&mut self, name: &str) -> Result<(), String> {
+        self.space();
+        let size = if name == "mathrel" {
+            if !self.consume("{") {
+                return Err("expected a braced relation".into());
+            }
+            self.space();
+            let mut found = None;
+            for size in ["big", "Big", "bigg", "Bigg"] {
+                if self.take_command(size)? {
+                    found = Some(size);
+                    break;
+                }
+            }
+            self.space();
+            found.ok_or("unsupported relation")?
+        } else {
+            name.strip_suffix('m').ok_or("expected a delimiter size")?
+        };
+        if !(self.consume("|") || self.take_command("vert")?) {
+            return Err("expected a vertical relation bar".into());
+        }
+        if name == "mathrel" {
+            self.space();
+            if !self.consume("}") {
+                return Err("unsupported compound relation".into());
+            }
+        }
+        self.emit(size);
+        self.emit("(mid)");
+        Ok(())
+    }
+
     // The target derives fence sizes from the contents. Match both the
     // TeX size and delimiter before recording that normalization.
     pub(super) fn sized_fence(&mut self, name: &str, depth: usize) -> Result<(), String> {

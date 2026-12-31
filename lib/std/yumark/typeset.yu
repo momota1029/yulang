@@ -2361,11 +2361,11 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             my b = token f level "mo" text
             frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
         else if fixed > 0:
-            my b = fixed_delimiter f level text fixed
-            // As in the LaTeX writer, \bigl and \bigr retain their
-            // opening/closing classes. A fixed vertical bar is ordinary.
+            // \Bigm| and \Big| share a glyph. Only mid is a relation.
+            my bar = text == "∣"
+            my b = fixed_delimiter f level (if bar: "|" else: text) fixed
             my side = atom_class text
-            my kind = if f.tex and (side == "open" or side == "close"): side else: "ord"
+            my kind = if bar: "rel" else if f.tex and (side == "open" or side == "close"): side else: "ord"
             frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:kind,mark:"fixed",cols:0,rows:0}
         else if tag == "link" or tag == "link-page":
             my b = caption_reference f level text (tag == "link-page")
@@ -2819,7 +2819,8 @@ my scripted_bar(words: list str, i: int, count: int) =
 // bar. The top-level binary operators in the body remain breakable.
 // A function adds a row around the pair. A fixed delimiter and its
 // argument can each add a row around the body. Unwrap only matching
-// spans. A nested pair or tall material needs ordinary fence sizing.
+// spans. Keep short parenthesized arguments grouped, as in |f(x)-g(x)|.
+// Nested bars or tall material still need ordinary fence sizing.
 my flexible_norm(words: list str, i: int, count: int, bare: bool) =
     my $right = 0
     my outer = not bare and i+1 < count and words[i+1] == "mrow>"
@@ -2830,9 +2831,10 @@ my flexible_norm(words: list str, i: int, count: int, bare: bool) =
         my begin = left+2+inner
         my $elastic = false
         my $script = false
+        my $rows = 0
         for j in begin..<count:
             my w = words[j]
-            if not $script and w == (if inner > 0: "/mrow>" else: words[left]):
+            if not $script and $rows == 0 and w == (if inner > 0: "/mrow>" else: words[left]):
                 if inner == 2 and not (j+1 < count and words[j+1] == "/mrow>"): last
                 my end = j+inner
                 if $elastic and end+1 < count and words[end] == words[left] and words[end+1] == "/mo>" and (bare or (end+2 < count and words[end+2] == "/mrow>")):
@@ -2848,13 +2850,21 @@ my flexible_norm(words: list str, i: int, count: int, bare: bool) =
                 &script = false
                 next
             if $script and (w == "mrow>" or w == "/mrow>"): next
+            if w == "mrow>":
+                if $rows == 0 and not (j+1 < count and (words[j+1] == "mo>(" or words[j+1] == "mo>[")): last
+                &rows = $rows+1
+                next
+            if w == "/mrow>" and $rows > 0:
+                &rows = $rows-1
+                next
+            if $rows > 0 and (w == "mo>(" or w == "mo>)" or w == "mo>[" or w == "mo>]"): next
             if not (w.starts_with "mo>"): last
             my atom = case w.split ">":
                 [_,text] -> tex_atom: operator_glyph text
                 _ -> ""
             if atom == "bin" or atom == "rel":
                 if j == begin: last
-                if not $script: &elastic = true
+                if not $script and $rows == 0: &elastic = true
             else if not (atom == "ord" or atom == "punct"): last
     // A row which begins with a pair, such as {(s,i) | s >= r_i},
     // can have the same prefix shape as a norm with a grouped argument.

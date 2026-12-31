@@ -938,6 +938,7 @@ impl Output {
                             "ceil.l" | "⌈" => "⌈",
                             "ceil.r" | "⌉" => "⌉",
                             "bar" | "|" => "|",
+                            "mid" | "∣" => "∣",
                             "norm" | "‖" => "‖",
                             "slash" => "/",
                             _ => return Err(unsupported(g)),

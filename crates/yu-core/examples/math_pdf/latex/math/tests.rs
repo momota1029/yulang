@@ -1,6 +1,25 @@
 use super::formula;
 
 #[test]
+fn a_sized_relation_bar_is_distinct_from_an_ordinary_bar() {
+    for (em, size) in [
+        ("1.2", "big"),
+        ("1.8", "Big"),
+        ("2.4", "bigg"),
+        ("3", "Bigg"),
+    ] {
+        let bar = |symbol| {
+            formula(&format!(
+                "<mo minsize='{em}em' maxsize='{em}em'>{symbol}</mo>"
+            ))
+            .unwrap()
+        };
+        assert_eq!(bar('∣'), format!(r"\{size}m|"));
+        assert_eq!(bar('|'), format!(r"\{size}|"));
+    }
+}
+
+#[test]
 fn evaluation_bar_scales_only_its_group_and_keeps_the_scripts() {
     let row = "<mrow><mrow><mfrac><mi>a</mi><mi>b</mi></mfrac></mrow>\
                <mo stretchy='true'>|</mo></mrow>";
