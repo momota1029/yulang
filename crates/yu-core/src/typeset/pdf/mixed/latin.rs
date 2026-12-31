@@ -483,10 +483,10 @@ pub(super) fn dimensions(p: &Paragraph, slot: usize, size: f32, text: &str) -> O
 // LaTeX inserts \/ at the end of an italic span unless immediately
 // followed by a period or a comma.
 fn corrected(p: &Paragraph, face: usize, end: usize) -> bool {
-    (17..MONO).contains(&face)
-        && (p.article_corrections.binary_search(&end).is_ok()
-            || p.composition.italic_ends.binary_search(&end).is_ok()
-                && !p.text[end..].starts_with(['.', ',']))
+    p.article_corrections.binary_search(&end).is_ok()
+        || (17..MONO).contains(&face)
+            && p.composition.italic_ends.binary_search(&end).is_ok()
+            && !p.text[end..].starts_with(['.', ','])
 }
 
 /// An explicit italic correction immediately before pTeX's inter-script

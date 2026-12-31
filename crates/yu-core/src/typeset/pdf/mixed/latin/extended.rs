@@ -65,16 +65,12 @@ impl Letter {
             Self::Plain(n) => n,
         };
         let [w, h, d] = metric(lm, face, n)?;
-        let correction = if (17..MONO).contains(&face) {
-            let corrections = if lm {
-                super::lmodern::CORRECTION
-            } else {
-                super::widths::CORRECTION
-            };
-            corrections[face - 17][super::column(n)]
+        let corrections = if lm {
+            super::lmodern::CORRECTION
         } else {
-            0
+            super::widths::CORRECTION
         };
+        let correction = corrections[face - 2][super::column(n)];
         Some([w, h, d, correction])
     }
 

@@ -5145,7 +5145,7 @@ my span_number(part: span) =
     else if (part.kind == "division" or part.kind == "plain-division") and part.target.level > 1: numbering::nested part.target.level
     else: numbering::step part.target.family
 
-my write_heading(part: span) = {
+my write_heading(part: span, ams: bool) = {
     my n = span_number part
     if not (part.target.name == ""):
         my (owner,number) = if part.target.family.starts_with "texstar-": numbering::enclosing() else: ("","")
@@ -5158,6 +5158,8 @@ my write_heading(part: span) = {
             print_job::line: "anchor " + key (cite owner part.target.name)
             print_job::line: "end-tag " + number
     print_job::line: "heading " + field part.content + n
+    if ams and not (n == "") and part.content.ends_with " ":
+        print_job::line: "article-part theorem-number " + n
 }
 
 // The outline accepts only title fragments. Supply the block renderer
@@ -5323,8 +5325,7 @@ my write_block(english: bool, left: bool, leading: int, base:int, jot:int, part:
             print_command: "running section " + field part.content
             if not (part.target.name == ""): print_job::line: "anchor " + key part.target
             print_job::line: "heading " + field part.content
-        "step-heading" -> write_heading part
-        "heading" -> write_heading part
+        "step-heading" | "heading" -> write_heading part (english and flow)
         "display" ->
             my (_,sites) = display_fields part
             my (pt,design,pitch) = formula_geometry size scale optical alphabet stretch

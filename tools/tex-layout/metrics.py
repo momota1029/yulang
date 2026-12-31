@@ -318,7 +318,9 @@ def generate_text(lmodern=False):
     yield "];"
     yield "#[rustfmt::skip]"
     yield "pub(super) const CORRECTION: &[[i32;100]] = &["
-    for name in names[15:20]:
+    # \textup also asks TeX for the preceding glyph's italic correction
+    # when the theorem name is in an upright bold face.
+    for name in names:
         glyphs = load(name)[0]
         yield f"    [ // {name}"
         for i in range(0, len(codes), 10):

@@ -3178,6 +3178,41 @@ def check_compound_slashes(root, yulang):
     roundtrip_positions(root, yulang, tex + "\\end{document}\n", yu, 176)
 
 
+def check_theorem_number(root, yulang):
+    # T1 lmbx10 has a correction after "a" even in upright type.
+    # A number written inside a starred heading is ordinary text.
+    tex = TEX[:TEX.index(r"\title")].replace("10pt", "11pt")
+    tex += r"""\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\newtheorem{lemma}{Lemma}
+\newtheorem*{plain}{Lemma 1}
+\begin{document}
+\begin{lemma}Every element has a unique minimal representative.\end{lemma}
+\begin{plain}Every element has a unique minimal representative.\end{plain}
+\begin{lemma}The converse follows from the previous statement.\end{lemma}
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+my lemma = newtheorem("Lemma", "lemma", "document")
+my plain = newtheorem("Lemma 1", "plain", "unnumbered")
+amsart(size=11, lmodern=true, manuscript::get())
+
+...
+
+\lemma:
+    Every element has a unique minimal representative.
+
+\plain:
+    Every element has a unique minimal representative.
+
+\lemma:
+    The converse follows from the previous statement.
+"""
+    roundtrip_positions(root, yulang, tex, yu, 123)
+
+
 def check_reference_expansion(root, yulang):
     tex, yu = optical_article()
     lead = "First fix the following equality.\n"
@@ -4163,7 +4198,8 @@ if __name__ == "__main__":
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_runin_counter,
                      check_ams_ties, check_ligature_breaks, check_nested_spacing, check_final_protrusion, check_lower_arrows,
-                     check_compound_slashes, check_reference_expansion, check_operator_expansion, check_proof_labels,
+                     check_compound_slashes, check_theorem_number, check_reference_expansion,
+                     check_operator_expansion, check_proof_labels,
                      check_nested_operator_fences,
                      check_list_displays, check_list_points, check_item_terms,
                      check_item_microtype, check_split_equation, check_ams_relations):

@@ -543,6 +543,13 @@ impl Scene {
                         .filter(|_| open)
                         .ok_or_else(|| fail("italic correction outside paragraph"))?
                         .italic_correction();
+                } else if let Some(number) = role.strip_prefix("theorem-number ") {
+                    paragraphs
+                        .last_mut()
+                        .filter(|_| open)
+                        .ok_or_else(|| fail("theorem number outside paragraph"))?
+                        .article_theorem_number(number)
+                        .map_err(fail)?;
                 } else if role == "run-in" {
                     class.run_in(
                         paragraphs

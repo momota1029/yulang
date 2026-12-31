@@ -448,6 +448,26 @@ impl Paragraph {
         self.article_corrections.push(self.text.len());
     }
 
+    /// amsthm wraps the counter in \textup. Its initial correction
+    /// reaches back across the preceding space, even in upright bold.
+    pub fn article_theorem_number(&mut self, number: &str) -> Result<(), &'static str> {
+        let name = self
+            .text
+            .strip_suffix(number)
+            .and_then(|s| s.strip_suffix(' '))
+            .ok_or("missing theorem number")?;
+        if number.is_empty()
+            || self
+                .article_corrections
+                .last()
+                .is_some_and(|&n| n >= name.len())
+        {
+            return Err("invalid theorem number boundary");
+        }
+        self.article_corrections.push(name.len());
+        Ok(())
+    }
+
     /// The class supplies these separators. Keep them distinguishable from
     /// commas and conjunctions inside an author's own name.
     pub fn mark_author_separator(&mut self, start: usize) {
