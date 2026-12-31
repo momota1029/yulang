@@ -1,0 +1,13 @@
+case engine median_us min_us max_us
+paired yuami 2.7585 2.7235 2.958
+paired node 6.253 5.87 7.293
+paired python 3.9928 3.9625 4.0338
+overlap yuami 14.691 14.6445 14.772
+overlap node 20.4105 18.1318 20.4745
+overlap python 322.3138 317.2745 327.322
+dual yuami 12.187 11.6143 15.2543
+dual node 20.528 20.211 20.9642
+dual python 196.0115 190.4503 196.0755
+four yuami 11.0542 10.9375 12.2188
+four node 14.1958 13.8558 16.337
+four python 389.6795 384.1815 391.177

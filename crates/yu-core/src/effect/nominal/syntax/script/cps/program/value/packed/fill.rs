@@ -119,12 +119,27 @@ impl V {
             .is_some_and(|f| f.dense.get().is_none() && count <= PATCHES - f.edits.len())
     }
 
-    // The caller checked every subscript. Keep the log bounded and never
-    // modify a version after exposing its dense image to another consumer.
-    pub(in super::super::super) fn patch_fill(&mut self, edits: &[(usize, i64)]) -> bool {
-        if !self.can_patch_fill(edits.len()) {
+    // Consecutive iterations often end and start at the same index.
+    // Reclaim superseded entries only when a whole batch would overflow.
+    pub(in super::super::super) fn prepare_fill_batch(&mut self, count: usize) -> bool {
+        if !self.can_patch_fill(0) {
             return false;
         }
+        let f = self.detach_fill();
+        if count <= PATCHES - f.edits.len() {
+            return true;
+        }
+        f.edits.dedup_by(|later, earlier| {
+            if earlier.0 != later.0 {
+                return false;
+            }
+            earlier.1 = later.1;
+            true
+        });
+        count <= PATCHES - f.edits.len()
+    }
+
+    fn detach_fill(&mut self) -> &mut Fill {
         let Self::List(_, seq) = self else {
             unreachable!()
         };
@@ -135,6 +150,16 @@ impl V {
         else {
             unreachable!()
         };
+        f
+    }
+
+    // The caller checked every subscript. Keep the log bounded and never
+    // modify a version after exposing its dense image to another consumer.
+    pub(in super::super::super) fn patch_fill(&mut self, edits: &[(usize, i64)]) -> bool {
+        if !self.can_patch_fill(edits.len()) {
+            return false;
+        }
+        let f = self.detach_fill();
         debug_assert!(edits.iter().all(|&(i, _)| i < f.len));
         f.edits.extend_from_slice(edits);
         true
@@ -163,6 +188,23 @@ impl V {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preparing_a_batch_keeps_the_last_edit_of_each_run_and_old_owners() {
+        let mut xs = V::repeated_int(4, 2048);
+        for i in 0..PATCHES {
+            assert!(xs.patch_fill(&[(i / 2, i as i64)]));
+        }
+        let saved = xs.clone();
+        assert!(xs.prepare_fill_batch(2));
+        assert!(!saved.can_patch_fill(1));
+        for i in 0..PATCHES / 2 {
+            assert_eq!(xs.int_word(i), Some((2 * i + 1) as i64));
+        }
+        assert!(xs.patch_fill(&[(0, -1), (0, -2)]));
+        assert_eq!(xs.int_word(0), Some(-2));
+        assert_eq!(saved.int_word(0), Some(1));
+    }
 
     #[test]
     fn fill_splits_without_invalidating_an_older_dense_view() -> Run<()> {

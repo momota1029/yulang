@@ -5,7 +5,7 @@ use super::*;
 impl Builder<'_> {
     pub(super) fn fill(&mut self, path: &Path, pc: usize) -> Option<Fill> {
         use Instr::*;
-        if path.indexed.is_some() {
+        if path.indexed.len != 0 {
             return None;
         }
         let &[
@@ -88,7 +88,7 @@ impl Builder<'_> {
         if !outer(factor) || !outer(x) {
             return None;
         }
-        let Name::Array(column, kind) = self.cell(r)? else {
+        let Name::Array(column, kind, _) = self.cell(r)? else {
             return None;
         };
         let value = self.read(path, x)?.at(kind)?;

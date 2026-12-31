@@ -178,3 +178,83 @@ impl<'a> Column<'a> {
         Some(())
     }
 }
+
+// Ordered.preflight. Even a valid range index can fail to materialize.
+// Prepare lazy columns without changing a logical value, then publish in
+// source order. No guard may return to the VM once the first store runs.
+pub(super) fn commit_many(columns: &mut [Column<'_>], bank: &Bank, writes: &[Store]) -> Option<()> {
+    let mut prepared = [false; MAX_ARRAYS];
+    for &(id, at, _) in writes {
+        let index = usize::try_from(bank[at as usize]).ok()?;
+        let column = &mut columns[id as usize];
+        match column {
+            Column::Write(xs) if index < xs.len() => (),
+            Column::Range {
+                range,
+                owner: Some(_),
+            } if index < range.len => {
+                let first = range.first;
+                column.write(0, first)?;
+            }
+            Column::Uniform {
+                owner: Some(v),
+                written: true,
+            } if index < v.len().ok()? => {
+                if !prepared[id as usize] {
+                    let count = writes.iter().filter(|w| w.0 == id).count();
+                    if !v.prepare_fill_batch(count) {
+                        column.expand_uniform()?;
+                    }
+                    prepared[id as usize] = true;
+                }
+            }
+            _ => return None,
+        }
+    }
+    for &(id, at, src) in writes {
+        let index = bank[at as usize] as usize;
+        let value = bank[src as usize];
+        match &mut columns[id as usize] {
+            Column::Write(xs) => xs[index] = value,
+            Column::Uniform { owner: Some(v), .. } => {
+                assert!(v.patch_fill(&[(index, value)]));
+            }
+            _ => unreachable!("prepared writable column"),
+        }
+    }
+    Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failure_on_another_column_cannot_publish_the_first_write() {
+        let mut bank = [0; BANK_WORDS];
+        bank[2] = 77;
+        let mut dense = [11];
+        let mut lazy = V::repeated_int(5, 1024);
+        let mut owner = V::Small(0);
+        let mut columns = [
+            Column::Write(&mut dense),
+            Column::Uniform {
+                owner: Some(&mut lazy),
+                written: true,
+            },
+            Column::Range {
+                range: state::IntegerRange::new(0, MAX_CELLS + 1).unwrap(),
+                owner: Some(&mut owner),
+            },
+        ];
+        // In bounds, but the last column is too large to materialize.
+        let writes = [(0, 0, 2), (1, 0, 2), (2, 0, 2)];
+        assert!(commit_many(&mut columns, &bank, &writes).is_none());
+        for bad in [-1, 1024] {
+            bank[3] = bad;
+            assert!(commit_many(&mut columns, &bank, &[(0, 0, 2), (1, 3, 2)]).is_none());
+        }
+        assert_eq!(columns[0].get(0), Some(11));
+        assert_eq!(columns[1].get(0), Some(5));
+    }
+}
