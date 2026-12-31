@@ -18,8 +18,8 @@ impl super::super::Program {
     }
 
     pub(in super::super::super) fn decode(bytes: &[u8]) -> Option<Self> {
-        let (p, rest) = postcard::take_from_bytes(bytes).ok()?;
-        rest.is_empty().then_some(Self(p))
+        let (p, rest): (Program, _) = postcard::take_from_bytes(bytes).ok()?;
+        rest.is_empty().then(|| Self(p.link()))
     }
 }
 

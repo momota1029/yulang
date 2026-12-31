@@ -1,11 +1,16 @@
-//! Local continuations carry ordinary values and versions of state.
-//! Only closed control graphs reach either evaluator. Rejection leaves
-//! the original Step, handler chain and all live values intact.
+//! A continuation per register entry. The general graph passes arbitrary
+//! values and the live effect context. Closed regions can privately
+//! specialize their arguments and publish through the same exits.
 use super::*;
 use direct::Word;
 use std::sync::{Arc, OnceLock};
 use value::{Row, RowLayout};
 
+mod definition;
+mod execute;
+mod graph;
+use graph::Exit;
+pub(in super::super) use graph::Graph;
 mod cache;
 mod columns;
 use columns::Column;
