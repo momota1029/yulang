@@ -46,7 +46,12 @@ pub(super) fn build<const TRACE: bool>(
         Site::Loop { item, exit, column } => {
             b.item = item;
             k.slots[0] = b.element(column, index)?;
-            b.iteration(&mut k, m.pc, m.pc + 1, exit, item.checked_sub(1)?, 0)?;
+            let mut enter = m.pc + 1;
+            if matches!(p.code.get(enter), Some(Instr::Unpack(..))) {
+                b.statements(&mut k, enter, enter + 1)?;
+                enter += 1;
+            }
+            b.iteration(&mut k, m.pc, enter, exit, item.checked_sub(1)?, 0)?;
         }
         Site::Fold { fun, acc, column } => {
             let seed = b.accumulator(acc)?;
@@ -57,7 +62,7 @@ pub(super) fn build<const TRACE: bool>(
             b.body.result = Some(0);
         }
         Site::Map { fun, column } => {
-            let x = b.element(Some(column), index)?;
+            let x = b.element(column, index)?;
             let callee = b.input(fun)?;
             let result = b.apply(&mut k, callee, vec![x], CallMode::default(), 0)?;
             b.collect(result)?;

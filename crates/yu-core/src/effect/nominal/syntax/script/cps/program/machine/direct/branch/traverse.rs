@@ -328,7 +328,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             let result = if let Source::Range(first) = xs
                 && join.index.is_none()
             {
-                self.promote_range_fold(first, len, || run(&Source::Range(first)))
+                self.promote_range::<false>(first, len, || run(&Source::Range(first)))
             } else {
                 run(&xs)
             };

@@ -16,7 +16,7 @@ pub(super) enum Site {
     },
     Map {
         fun: Src,
-        column: Src,
+        column: Option<Src>,
     },
     Recursion(Counter),
 }
@@ -47,7 +47,7 @@ impl<const T: bool> Machine<'_, T> {
             (
                 Site::Map {
                     fun,
-                    column: sequence,
+                    column: Some(sequence),
                 },
                 Finish::Map(acc, exit),
             )
@@ -105,15 +105,15 @@ impl<const T: bool> Machine<'_, T> {
 
     // The direct integer traversal has already checked this callback.
     // Keep its cheaper decoder until the same site earns native code.
-    // Only a pure range fold may return a private scalar to that caller.
+    // The only private results here are a scalar fold or a pair column.
     #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-    pub(in super::super) fn promote_range_fold(
+    pub(in super::super) fn promote_range<const MAP: bool>(
         &mut self,
         first: i64,
         len: usize,
         direct: impl FnOnce() -> Option<V>,
     ) -> Option<V> {
-        let Some((body, mut args)) = self.integer_fold_plan() else {
+        let Some((body, mut args)) = self.integer_range_plan::<MAP>() else {
             return direct();
         };
         let code =
@@ -130,19 +130,30 @@ impl<const T: bool> Machine<'_, T> {
             body.heat.record(len);
             return Some(result);
         };
-        if let Some(Outcome::Done) = code.run(first, len, &mut args, &mut []) {
+        let mut output = collect::Output::new(&body.plan, len)?;
+        if let Some(Outcome::Done) = code.run(first, len, &mut args, output.words()) {
             self.report.ssa_steps += len;
             self.report.ssa_native_steps += len;
-            return Some(V::Small(args.state[0]));
+            return Some(if MAP {
+                output.finish()
+            } else {
+                V::Small(args.state[0])
+            });
         }
         self.report.ssa_rollbacks += 1;
         None
     }
 
     #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-    fn integer_fold_plan(&mut self) -> Option<(Arc<Template>, Bindings)> {
-        let Instr::Reduce(fun, acc) = *self.p.code.get(self.pc.checked_sub(1)?)? else {
-            return None;
+    fn integer_range_plan<const MAP: bool>(&mut self) -> Option<(Arc<Template>, Bindings)> {
+        let site = match *self.p.code.get(self.pc.checked_sub(1)?)? {
+            Instr::Map(fun, _) if MAP => Site::Map { fun, column: None },
+            Instr::Reduce(fun, acc) if !MAP => Site::Fold {
+                fun,
+                acc,
+                column: None,
+            },
+            _ => return None,
         };
         let Instr::Step(_, _, Src::Local(pos), _) = self.p.code[self.pc] else {
             return None;
@@ -150,18 +161,21 @@ impl<const T: bool> Machine<'_, T> {
         if !matches!(self.regs.get(self.base + pos as usize), Some(V::Small(0))) {
             return None;
         }
-        let (body, args) = self.ssa_plan(Site::Fold {
-            fun,
-            acc,
-            column: None,
-        })?;
+        let (body, args) = self.ssa_plan(site)?;
         if self.depth.checked_sub(self.used)? < body.depth
             || body.handler.is_some()
             || body.installs != 0
-            || body.result != Some(0)
+            || !args.columns.is_empty()
+        {
+            return None;
+        }
+        if MAP {
+            if !body.plan.outputs.is_empty() || body.plan.mapped.len() != 2 {
+                return None;
+            }
+        } else if body.result != Some(0)
             || body.plan.outputs.len() != 1
             || body.plan.nodes[body.plan.outputs[0]].kind != Kind::Int
-            || !args.columns.is_empty()
         {
             return None;
         }
