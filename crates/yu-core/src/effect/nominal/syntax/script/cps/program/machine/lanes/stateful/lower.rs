@@ -43,6 +43,9 @@ struct Path {
     // Reads that dominate this path. Branches inherit the prefix,
     // never a sibling's reads. Slots are single-assignment until Commit.
     reads: [Option<(Slot, Slot, Slot)>; MAX_ARRAYS],
+    // Ordered.reuse. A repeated subscript like i+1 can then forward
+    // directly from a store, including through a saved array version.
+    integers: [Option<(Arithmetic, Slot, Slot, Slot)>; MAX_STORES],
     facts: [u64; 2],
     calls: usize,
 }
@@ -99,6 +102,7 @@ pub(super) fn build(
         indexed: Stores::default(),
         rows: SmallVec::new(),
         reads: [None; MAX_ARRAYS],
+        integers: [None; MAX_STORES],
         facts: [0; 2],
         calls: 0,
     };
@@ -276,16 +280,31 @@ impl Builder<'_> {
         Some(out)
     }
 
-    fn binary(&mut self, path: &Path, op: Arithmetic, x: Src, y: Src) -> Option<Name> {
+    fn binary(&mut self, path: &mut Path, op: Arithmetic, x: Src, y: Src) -> Option<Name> {
         let (a, t) = self.read(path, x)?.scalar()?;
         let b = self.read(path, y)?.at(t)?;
-        let dst = self.slot()?;
         use Arithmetic::*;
         use Predicate::*;
+        if t == Kind::Int && matches!(op, Add | Sub | Mul) {
+            if let Some(&(_, _, _, dst)) = path
+                .integers
+                .iter()
+                .flatten()
+                .find(|&&(prev, x, y, _)| (prev, x, y) == (op, a, b))
+            {
+                return Some(Name::Number(dst, t));
+            }
+            let dst = self.slot()?;
+            path.integers.rotate_right(1);
+            path.integers[0] = Some((op, a, b, dst));
+            self.plan.code.push(Op::Binary(dst, t, op, a, b));
+            return Some(Name::Number(dst, t));
+        }
+        let dst = self.slot()?;
         // Both reads have already succeeded in source order. Only the
         // slots change places for greater-than, including unordered reals.
         let (test, x, y) = match (t, op) {
-            (Kind::Int, Add | Sub | Mul) | (Kind::Real, Add | Sub | Mul | Div) => {
+            (Kind::Real, Add | Sub | Mul | Div) => {
                 self.plan.code.push(Op::Binary(dst, t, op, a, b));
                 return Some(Name::Number(dst, t));
             }
@@ -381,7 +400,7 @@ impl Builder<'_> {
                     self.store(&mut path, r, x, key)?;
                     continue;
                 }
-                Instr::Binary(dst, op, x, y) => (dst, self.binary(&path, op, x, y)?),
+                Instr::Binary(dst, op, x, y) => (dst, self.binary(&mut path, op, x, y)?),
                 Instr::Primitive(dst, Builtin::Native(op), args, _) => {
                     // The caller excluded closed scalar activations.
                     let Some(kind) = IntegerDivision::primitive(op) else {

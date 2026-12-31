@@ -130,3 +130,38 @@ say: ($xs[0], $xs[3])"#,
     );
     assert_eq!(stats.local_steps, 0);
 }
+
+#[test]
+fn repeated_subscripts_are_local_to_the_defining_branch() {
+    let stats = check(
+        r#"my $xs = (0..<520).map: \i -> i*i
+my $s = 0
+for i in 0..<1024:
+    if i == 4: last
+    if i < 2:
+        &xs[i+1] = i*3
+    else:
+        &xs[i+1] = i*3+1
+    my mid = $xs
+    &xs[i+1] = $xs[i+1]+5
+    &s += mid[i+1]+$xs[i+1]
+say: ($s, $xs[2], $xs[4])"#,
+        "(60, 8, 15)\n",
+    );
+    assert_eq!((stats.local_steps, stats.local_stops), (4, 1));
+}
+
+#[test]
+fn integer_results_do_not_outlive_a_change_of_operand() {
+    let stats = check(
+        r#"my $xs = (0..<520).map: \i -> i*i
+my $j = 0
+for i in 0..<4:
+    &xs[$j+1] = i+10
+    &j += 1
+    &xs[$j+1] = i+20
+say: ($xs[1], $xs[2], $xs[4], $xs[5])"#,
+        "(10, 11, 13, 23)\n",
+    );
+    assert_eq!((stats.local_steps, stats.local_stops), (4, 0));
+}

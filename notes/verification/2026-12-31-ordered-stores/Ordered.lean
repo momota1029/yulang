@@ -37,6 +37,13 @@ theorem preflight (ok : Store → Bool) (b : Bank) (ss : List Store) :
     · rw [ite_eq_left h, h, Bool.true_and]
     · rw [ite_eq_right h, Bool.eq_false_iff.mpr h, Bool.false_and]; rfl
 
+theorem reuse (checked : Int64 → Int64 → Option Int64) (x y : Int64)
+    (next : Int64 → Int64 → Option Int64) :
+    (checked x y).bind (fun a => (checked x y).bind (next a)) =
+    (checked x y).bind (fun a => next a a) := by
+  cases checked x y <;> rfl
+
+#print axioms reuse
 #print axioms read
 #print axioms latest
 #print axioms preflight
