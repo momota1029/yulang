@@ -479,9 +479,10 @@ my variable_box(size: int, entry: str, correct: bool) =
         _ -> builtin::abort "invalid variable metrics"
 // Beamer assigns pureletters to slanted cmss and OT1 operators to
 // upright cmss. A named Roman alphabet and the OML symbols stay intact.
+my stock_design(pt: int) =
+    if pt < 8500: "0" else if pt < 9500: "1" else if pt < 11500: "2" else if pt < 15800: "3" else: "4"
 my stock_face(f: metrics, level, tag: str, s: str) =
-    my pt = level_points f: maximum 0 (level-1)
-    my design = if pt < 8500: "0" else if pt < 9500: "1" else if pt < 11500: "2" else if pt < 15800: "3" else: "4"
+    my design = stock_design: level_points f: maximum 0 (level-1)
     if tag == "mi" and word_in s "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz": ("bsi"+design+":",s)
     else if word_in s sans_letters: ("bss"+design+":",alphabet_token s sans_letters latin_letters)
     else if word_in s bold_letters: ("bsb:",alphabet_token s bold_letters latin_letters)
@@ -1462,12 +1463,20 @@ my fence_box(f: metrics, size, symbol, need, axis, fixed) =
     else: ordinary_fence f size symbol need axis fixed
 my ordinary_fence(f: metrics, size, symbol, need, axis, fixed) =
     my slot = find_slot symbol
+    // Ordinary round and square fences belong to the operators family.
+    // Even a 6 pt Beamer subscript uses cmss8 rather than cmr6. Large
+    // fences have already taken the CMEX route in fence_box.
+    my sans = if f.alphabet == "stock-sans" and "()[]".contains(symbol):
+        my design = stock_design: scaled size f.design
+        locate_text ("bss"+design+":"+symbol) 0: builtin::length text_pool
+    else: ""
     // Angle brackets can have finite sizes but no extensible assembly.
     my finite = if fixed: false else:
         my r = construction f slot
         r > 0 and data[f.offset+r+1] == data[f.offset+r+2]
     my small = f.tex and size < 1000 and not (height f size slot < need)
-    my b = if small or finite:
+    my b = if not (sans == ""): variable_box size sans false
+        else if small or finite:
             my chosen = if small:
                 my entry = stack_info(f)+6+2*slot+(if size < 600: 1 else: 0)
                 data[f.offset+entry]
