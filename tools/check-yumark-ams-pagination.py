@@ -2906,6 +2906,38 @@ amsart(manuscript::get())
     assert r"\href{" + address + "}{13.4}" in returned
 
 
+def optical_article():
+    tex = TEX[:TEX.index(r"\title")].replace("10pt", "11pt")
+    tex += r"""\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype}
+\usepackage[hidelinks]{hyperref}
+\begin{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::math::*
+use std::mark::print::*
+amsart(size=11, lmodern=true, microtype=true, manuscript::get())
+
+...
+
+"""
+    return tex, yu
+
+
+def check_compound_slashes(root, yulang):
+    tex, yu = optical_article()
+    # Neither slash adds a legal break to a TeX word.
+    text = ("For each closed interval the following construction gives a test of "
+            "right/left continuity at both endpoints of the interval.\n\n"
+            "The resulting bound holds for each compact metric space with the "
+            "weak/strong convergence hypotheses given above.\n")
+    tex += text
+    yu += text
+    roundtrip_positions(root, yulang, tex + "\\end{document}\n", yu, 176)
+
+
 def check_ligature_breaks(root, yulang):
     # An unbroken word keeps its original ligatures. Near the right
     # margin the same ff/ffi can become f- followed by f or fi.
@@ -3807,6 +3839,7 @@ if __name__ == "__main__":
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_runin_counter,
                      check_ams_ties, check_ligature_breaks, check_nested_spacing, check_final_protrusion, check_lower_arrows,
+                     check_compound_slashes,
                      check_list_displays, check_list_points, check_item_terms,
                      check_item_microtype, check_split_equation, check_ams_relations):
             with tempfile.TemporaryDirectory() as tmp:

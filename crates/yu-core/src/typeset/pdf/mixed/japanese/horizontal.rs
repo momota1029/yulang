@@ -1413,6 +1413,22 @@ pub(in super::super) fn layout(
         }
         let mut visible = g.boundary(piece.visible)?;
         let mut visible_byte = piece.visible;
+        // The Unicode break after '/' is absent in TeX prose. In a
+        // compound such as right/left, TeX inserts no discretionary
+        // there. Keep explicit breaks and the path rules for mono runs.
+        if p.article_ink
+            && !piece.hard
+            && piece.end == piece.visible
+            && visible > 0
+            && p.text[..piece.end]
+                .strip_suffix('/')
+                .is_some_and(|left| left.ends_with(char::is_alphanumeric))
+            && p.text[piece.end..].starts_with(char::is_alphanumeric)
+            && super::super::latin::metric_face(p, p.runs[owners[visible - 1]].face)
+                .is_some_and(super::super::latin::expandable)
+        {
+            continue;
+        }
         // A color pop is a whatsit. When it follows the final space
         // TeX cannot remove that glue before appending parfill. Keep
         // both candidates, including a last line with just the pop.
