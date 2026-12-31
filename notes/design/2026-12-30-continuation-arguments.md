@@ -231,6 +231,33 @@ my walk xs n a b =
 で、保護境界や遅延引数のない二引数関数を確認する。範囲とリストが対象で、長さは
 4〜4,194,304。観測中、デバッグ中、境界を横断中の反復は短縮しない。
 
+### 列挙値の位置引数と共有
+
+[節の表現](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/value/node.rs)
+では、新たに作る位置引数の組が 2〜6 成分で、保護が移動する値を含まなければ、
+タグと成分を一つの `Rc` に格納する。容量は 3 と 6 の二種類で、実際の項数は別に保持する。
+既に値となった組、名前付きの引数、エラー、関数や継続を含む組は従来の表現を使う。
+通常の組の容量とレジスタの大きさは変わらない。
+
+[パターンの命令化](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/compile/variants.rs)
+で全項を無視できる場合はタグのみを見る。6 項までの単純な名前の列では一部に
+`_` があっても一度に分解する。失敗し得るパターン、別名、型の変換は元の順に扱う。
+[照合](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/results.rs)
+の直後に同じレジスタを上書きして全項を取り出す場合、元の節を保持してから各項を複製する。
+それ以外の場合と命令の観測中は、必要な組を値に戻す。参照をたどる走査では、
+節への参照とその組への参照を区別し、組を列挙値として再び分岐に使うことを防ぐ。
+
+親の一項を更新する場合は、経路上の各節を `Rc::make_mut` で分離する。
+従来の表現では内側の組も共有され得るので二段階で分離する。
+[JIT が保存する読み出し](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/walk/native/projections.rs)
+は、配置の種類と弱参照で各節を区別する。唯一の所有者が更新した場合も、以前の弱参照とは
+別の位置になる。根を入れ替える場合は各枝の同一性をすべて調べてから数値を更新する。
+
+[NodeStorage](../verification/2026-12-31-node-storage/Node.lean) の `construct` は
+組の格納前後でタグ、成分と保護の移動の有無が一致することを示す。
+`update` と `read_after_update` は保護が移動しない親と子を仮定した一項の置換を扱う。
+参照の分離、保護の判定そのもの、Rust での命令の選択と JIT のキャッシュは証明の範囲外である。
+
 ### 任意の列挙型の一経路の更新
 
 [分岐の読み取り](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/rebuild/plan.rs)
