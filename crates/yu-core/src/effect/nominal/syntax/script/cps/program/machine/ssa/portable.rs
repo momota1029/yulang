@@ -40,12 +40,20 @@ pub(super) fn run(
     body: &Template,
     start: i64,
     len: usize,
-    inputs: &[i64],
-    state: &mut [i64],
-    columns: &[Column],
+    args: &mut Bindings,
+    mapped: &mut [i64],
 ) -> Option<Outcome> {
     use Code::*;
+    let Bindings {
+        inputs,
+        state,
+        columns,
+    } = args;
     let plan = &body.plan;
+    let width = plan.mapped.len();
+    if mapped.len() != len.checked_mul(width)? {
+        return None;
+    }
     let prepared = body.prepared.get_or_init(|| prepare(plan)).as_ref()?;
     let mut views = SmallVec::<[columns::View<'_>; 2]>::new();
     for column in columns {
@@ -125,6 +133,9 @@ pub(super) fn run(
                     });
                 }
             };
+        }
+        for (j, &id) in plan.mapped.iter().enumerate() {
+            mapped[iter * width + j] = values[id];
         }
         for (dst, &id) in state.iter_mut().zip(&plan.outputs) {
             *dst = values[id];

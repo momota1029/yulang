@@ -5,7 +5,7 @@ use super::*;
 enum Exit {
     At(usize),
     Leave,
-    Returned(Id),
+    Returned(Term),
 }
 
 impl<const T: bool> Builder<'_, '_, T> {
@@ -49,7 +49,7 @@ impl<const T: bool> Builder<'_, '_, T> {
         let Exit::Returned(x) = self.segment(k, pc, self.p.code.len(), d)? else {
             return None;
         };
-        Some(Term::Value(x))
+        Some(x)
     }
 
     pub(super) fn statements(&mut self, k: &mut Continuation, pc: usize, end: usize) -> Option<()> {
@@ -124,7 +124,13 @@ impl<const T: bool> Builder<'_, '_, T> {
                     (dest, result)
                 }
                 Return(x) if !self.stack.is_empty() => {
-                    return Some(Exit::Returned(self.read(k, x)?.id()?));
+                    let result = self.read(k, x)?;
+                    match result {
+                        Term::Value(_) => (),
+                        Term::Tuple(i) if self.scalar_fields(i) => (),
+                        _ => return None,
+                    }
+                    return Some(Exit::Returned(result));
                 }
                 Binary(dst, op, x, y) => {
                     let a = self.read(k, x)?.id()?;
@@ -232,10 +238,10 @@ impl<const T: bool> Builder<'_, '_, T> {
                     let no = self.segment(&mut other, to, stop, d + 1)?;
                     if let (Exit::Returned(a), Exit::Returned(b)) = (yes, no) {
                         self.join(alternate)?;
-                        // Return both the scalar and the versions
-                        // of state live on the selected edge.
+                        // Join the returned fields and the versions of
+                        // state live on the selected edge.
                         self.merge_state(k, &other, test)?;
-                        return Some(Exit::Returned(self.parameter(test, a, b)?));
+                        return Some(Exit::Returned(self.merge_value(test, a, b)?));
                     }
                     if yes != no {
                         return None;
@@ -316,12 +322,7 @@ impl<const T: bool> Builder<'_, '_, T> {
         for (i, x) in k.slots.iter_mut().enumerate() {
             let y = other.slots.get(i).copied().unwrap_or(Term::Dead);
             if *x != y {
-                *x = match (*x, y) {
-                    (Term::Value(a), Term::Value(b)) if self.kind(a) == self.kind(b) => {
-                        Term::Value(self.parameter(test, a, b)?)
-                    }
-                    _ => Term::Dead,
-                };
+                *x = self.merge_value(test, *x, y).unwrap_or(Term::Dead);
             }
         }
         Some(())

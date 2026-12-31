@@ -7,6 +7,7 @@ use super::*;
 pub(super) enum Finish {
     Loop(usize),
     Fold(u32, usize),
+    Map(u32, usize),
     Return,
 }
 
@@ -28,7 +29,10 @@ impl<const T: bool> Machine<'_, T> {
         if remaining < body.depth {
             return None;
         }
-        let Some((outcome, native)) = body.evaluate(start, len, &mut args, self.report) else {
+        let mut output = collect::Output::new(&body.plan, len)?;
+        let Some((outcome, native)) =
+            body.evaluate(start, len, &mut args, output.words(), self.report)
+        else {
             self.report.ssa_rollbacks += 1;
             return None;
         };
@@ -36,7 +40,7 @@ impl<const T: bool> Machine<'_, T> {
             Outcome::Done => {
                 let installs = body.installs.checked_mul(len)?;
                 let slot = match finish {
-                    Finish::Loop(_) => 0,
+                    Finish::Loop(_) | Finish::Map(..) => 0,
                     _ => body.result?,
                 };
                 let value = |i: usize| {
@@ -58,7 +62,15 @@ impl<const T: bool> Machine<'_, T> {
                         self.pc = exit;
                     }
                     Finish::Fold(acc, exit) => {
-                        self.regs[self.base + acc as usize] = value(slot);
+                        self.regs[self.base + acc as usize] = if body.tuple_width == 0 {
+                            value(slot)
+                        } else {
+                            V::components((0..body.tuple_width).map(value).collect())
+                        };
+                        self.pc = exit;
+                    }
+                    Finish::Map(acc, exit) => {
+                        self.regs[self.base + acc as usize] = output.finish();
                         self.pc = exit;
                     }
                     Finish::Return => {

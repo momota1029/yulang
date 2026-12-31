@@ -3,7 +3,7 @@
 use super::*;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
-    pub(in super::super::super) fn map_pairs(&self, id: u32, up: &[V], seq: Src) -> Option<V> {
+    pub(in super::super::super) fn map_pairs(&mut self, id: u32, up: &[V], seq: Src) -> Option<V> {
         let p = self.p;
         let f = p.functions.get(id as usize)?;
         if !matches!(f.entry, Entry::Code)
@@ -46,23 +46,32 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return None;
         }
         let (a, b) = (state.read(a)?, state.read(b)?);
-        let mut slots = Bank::default();
         let direct::Word::Int(_) = xs.word(0)? else {
             return None;
         };
-        let mut rows = Vec::new();
-        rows.try_reserve_exact(len).ok()?;
-        for i in 0..len {
-            let direct::Word::Int(x) = xs.word(i)? else {
-                return None;
-            };
-            let item = V::Small(x);
-            evaluate(&code, 0, &mut slots, &item, None)?;
-            rows.push([
-                a.integer(&slots, &item, None)?,
-                b.integer(&slots, &item, None)?,
-            ]);
+        let direct = || {
+            let mut slots = Bank::default();
+            let mut rows = Vec::new();
+            rows.try_reserve_exact(len).ok()?;
+            for i in 0..len {
+                let direct::Word::Int(x) = xs.word(i)? else {
+                    return None;
+                };
+                let item = V::Small(x);
+                evaluate(&code, 0, &mut slots, &item, None)?;
+                rows.push([
+                    a.integer(&slots, &item, None)?,
+                    b.integer(&slots, &item, None)?,
+                ]);
+            }
+            Some(V::pairs(rows))
+        };
+        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+        if len >= 64
+            && let batch::Source::Range(first) = xs
+        {
+            return self.promote_range::<true>(first, len, direct);
         }
-        Some(V::pairs(rows))
+        direct()
     }
 }

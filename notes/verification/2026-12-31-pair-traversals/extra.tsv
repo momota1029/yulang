@@ -1,0 +1,7 @@
+case	result
+generate	"4096\n"
+indexed	"16777216\n"
+loop	"16777216\n"
+resume	"25167872\n"
+retain	"([(0, 1)], [(2048, 2049)], [(4095, 4096)])\n"
+stop	"2048\n"

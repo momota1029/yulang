@@ -365,6 +365,41 @@ my walk xs n a b =
 節番号から木を復元する処理は
 [別に検査する](../verification/2026-12-31-map-construction/README.md)。
 
+## 整数の組を繰り返し走査する
+
+[列の読み取り](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ssa/columns.rs)
+では、見えている区間だけを保持する。添字 `i` を二つの位置 `2*i` と `2*i+1` に変換し、
+計算の桁あふれと各位置の範囲を検査する。通常の整数列と組の列は再利用の条件を分ける。
+`for (x,y)` の分解はループのハンドラを設置する直前に評価する。
+入力が組のときの `map` と `fold` も同じ読み取りから始める。各走査は独立しており、
+同じ入力を別の関数から再び読める。
+
+[組の各項](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ssa/lower/products.rs)
+はすでに評価された値を指す。関数に渡しても、返された組から同じ項を二度取り出しても、
+計算や送信は増えない。二つの枝から戻るときは同じ条件で各項と状態の版を選ぶ。
+`fold` では単一の値または 2〜16 項の組をループの引数にできる。各項は小さい整数、小数、
+真偽値のいずれかで、次の全項を求めてから一緒に置き換える。再利用時には項数と項ごとの型を
+検査し、呼び出しごとに初期値を読み直す。通常の命令で組が必要な場合は、以前の組が結果や
+捕捉済みの継続に残っていないことを参照数から確認できるときだけその領域を再利用する。
+
+[map の出力](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ssa/collect.rs)
+は、ループに戻る値とは別に各行に書き込む。1 語の値または整数の組で、領域は最大 32 MiB。
+途中で機械語に移るときは未処理の行だけを渡し、渡す長さが行数と幅の積に一致することを確認する。
+[確定時](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ssa/publish.rs)
+には、最後まで走査できて、必要な応答を確定できた場合だけ列を公開する。打ち切りでは
+作業中の列を捨ててハンドラの答えを渡す。検査に失敗した場合は作業中の更新も捨て、
+元の命令から再開する。複数回再開する継続の扱いは従来どおりである。
+
+この走査への変換は 64 件から試みる。入力を作る純粋な範囲の `map` には先の整数演算の検査も
+適用する。機械語を使えるときは、同じ計画がすでに機械語になっているか、今回の長さまたは
+以前の処理件数が 32,768 に達したときに[機械語の経路](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/ssa/traverse.rs)
+を試みる。機械語を生成しない場合は先の直接実行を使う。
+
+[Consumers.lean](../verification/2026-12-31-pair-traversals/Consumers.lean) は
+個々の呼び出しの検査が成功すれば展開した値を純粋に返すという仮定の下で、左畳み込みと
+変換の順序、失敗時の再実行を扱う。Rust の検査との対応、効果を送信する場合と機械語の
+書き込みは補題の範囲外であり、[実行結果を比較する](../verification/2026-12-31-pair-traversals/README.md)。
+
 ## 再帰する値と関数引数
 
 [再帰する分岐の変換](../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/walk/lower.rs)

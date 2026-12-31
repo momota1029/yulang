@@ -105,6 +105,7 @@ struct Machine<'a, const TRACE: bool> {
     pc: usize,
     regs: Vec<V>,
     spare: Option<Rc<Packet>>,
+    pair: Option<Rc<value::Components>>,
     words: Vec<direct::Word>,
     numeric_stack: numeric::Stack,
     lanes: Option<Box<lanes::Engine>>,
@@ -158,6 +159,7 @@ fn execute_with<'a, const TRACE: bool>(
         pc: 0,
         regs: Vec::new(),
         spare: None,
+        pair: None,
         words: Vec::new(),
         numeric_stack: numeric::Stack::default(),
         lanes: None,
@@ -721,7 +723,15 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         return Err(Invalid);
                     };
                     let seq = self.read(seq)?;
-                    if let Some(x) = seq.step(i as usize)? {
+                    let item = if !TRACE
+                        && !self.debugging
+                        && let Some(rows) = seq.integer_pairs()
+                    {
+                        rows.get(i as usize).map(|&row| self.pair_item(row))
+                    } else {
+                        seq.step(i as usize)?
+                    };
+                    if let Some(x) = item {
                         self.write(dst, x);
                     } else {
                         self.pc = end;

@@ -11,12 +11,28 @@ pub(super) struct Column {
 
 enum Storage {
     Shared(V),
+    Pairs(V),
     Range(i64),
     Single(i64),
     Checked(Box<[i64]>),
 }
 
 impl Column {
+    // One borrowed column, two adjacent words per logical index.
+    // Keep its guard distinct from an ordinary integer vector.
+    pub(super) fn pairs(value: &V) -> Option<Self> {
+        let len = value.integer_pairs()?.len().checked_mul(2)?;
+        Some(Self {
+            storage: Storage::Pairs(value.clone()),
+            kind: Kind::Int,
+            len,
+        })
+    }
+
+    pub(super) fn is_pairs(&self) -> bool {
+        matches!(self.storage, Storage::Pairs(_))
+    }
+
     pub(super) fn new(value: &V) -> Option<Self> {
         if !value.is_list() {
             return None;
@@ -87,6 +103,7 @@ impl Column {
             Storage::Single(x) => View::Words(std::slice::from_ref(x).get(..self.len)?),
             Storage::Range(first) => View::Range(*first, self.len),
             Storage::Checked(words) => View::Words(words),
+            Storage::Pairs(value) => View::Words(value.integer_pairs()?.as_flattened()),
             Storage::Shared(value) => match Source::from(value)?.0 {
                 Source::Words(xs) | Source::Bits(xs) | Source::Reals(xs) => View::Words(xs),
                 Source::Flat(xs, skip) => View::Flat(xs, skip, self.len, self.kind),
