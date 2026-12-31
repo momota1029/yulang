@@ -77,6 +77,17 @@ fn beamer_uses_live_author_year_fields_and_description_labels() {
     assert!(!tex.contains(r"\setbeamertemplate{bibliography item}[text]"));
     let round = export(&input.replace("author-year-square", "author-year")).unwrap();
     assert!(!round.contains(r"\bibpunct"));
+    // The output of a byline starts with '[' although its source
+    // span is a reference. It must not become an optional list label.
+    let byline = input.replace(
+        "list-label 0 explicit\n\n|[Title]\n",
+        "list-label 0 \n\n|\nref 0 tex-bib\nbib-book\n|byline\n",
+    );
+    let tex = export(&byline).unwrap();
+    assert!(
+        tex.contains(r"\item {}[\citeauthor{book}]Details."),
+        "{tex}"
+    );
 }
 
 #[test]

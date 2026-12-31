@@ -266,6 +266,7 @@ pub(super) fn write(
             writeln!(paper.body, "{}", size_command(n, base)).unwrap();
             current = n;
         }
+        let mut item_text = false;
         if let Some(label) = item.take() {
             paper.body.push_str(&label);
             if matches!(
@@ -282,9 +283,7 @@ pub(super) fn write(
                 paper.body.push('\n');
             } else {
                 paper.body.push(' ');
-                if p.text.trim_start().starts_with('[') {
-                    paper.body.push_str("{}");
-                }
+                item_text = true;
             }
         }
         match p.kind {
@@ -554,12 +553,19 @@ pub(super) fn write(
             }
             _ => {
                 let mut rest = body;
-                let text = paragraph_text(&mut rest, &mut paper.index, current, base)?;
-                if rest.len() == body.len() {
-                    let text = block(paper, &body[..1])?;
-                    writeln!(paper.body, "{}", text.trim()).unwrap();
-                } else {
-                    writeln!(paper.body, "{}", text.trim()).unwrap();
+                let mut text = paragraph_text(&mut rest, &mut paper.index, current, base)?;
+                let consumed = rest.len() != body.len();
+                if !consumed {
+                    text = block(paper, &body[..1])?;
+                }
+                // A rendered reference can start with '[' even if its
+                // source span does not. Protect it from \item's option.
+                let text = text.trim();
+                if item_text && text.starts_with('[') {
+                    paper.body.push_str("{}");
+                }
+                writeln!(paper.body, "{text}").unwrap();
+                if consumed {
                     body = rest;
                     continue;
                 }
