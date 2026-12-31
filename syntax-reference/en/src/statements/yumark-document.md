@@ -329,6 +329,11 @@ to let it use that last em if it fits on both left and right pages.
 This setting also controls overfull lines in TeX paragraphs.
 It leaves tables, framed displays, columns and `display_breaks="yumark"` unchanged.
 
+In a Japanese paragraph, use `Arzelà\ja_dash;Ascoli` from `std::mark::print`
+for an en dash with a Japanese advance of one full character.
+TeX export keeps the literal `–` for upLaTeX. The usual `--` and `–`
+between Latin words keep their Latin spacing and export as `--`.
+
 In AMS articles, `article` and the Japanese js classes, a literal `:` in math
 is a relation. For example, `jsarticle` sets `$ f:X arrow.r Y $` as TeX's
 `$f:X\to Y$`. Write `$ f colon X arrow.r Y $` for `\colon`.

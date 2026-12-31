@@ -432,7 +432,7 @@ fn choose(
             let split = points[j].dash.is_some()
                 || points[j].hyphenated
                     && (super::super::runs::continues_word(&p.text, points[j].byte)
-                        || super::super::latin::after_dash(&p.text, points[j].byte));
+                        || super::super::latin::after_dash(p, points[j].byte));
             let prior = if split { divided.or(parents) } else { parents };
             if prior.is_some_and(|p| !p[0].0.is_finite()) {
                 continue;
@@ -768,12 +768,14 @@ pub(in super::super) fn layout(
                     // releases positive excess on the right. A centred
                     // colon thus cannot help fit one more glyph.
                     Close
+                } else if text == "–" && p.script_mark_at(item.text_range.start) {
+                    // A literal upTeX en dash occupies one zw even
+                    // when it separates two Latin words.
+                    Ja
                 } else if text == "§"
                     && (p.composition.xe
                         || p.composition.lua_skip.is_some()
-                        || p.section_signs
-                            .binary_search(&item.text_range.start)
-                            .is_ok())
+                        || p.script_mark_at(item.text_range.start))
                     || article && run.face >= 2 && super::super::latin::is_mark(text)
                 {
                     Latin
@@ -1400,7 +1402,7 @@ pub(in super::super) fn layout(
                 && !piece.hard
                 && piece.visible == piece.end
                 && (p.text[..piece.end].ends_with(['-', '‐'])
-                    || tex_paragraph && super::super::latin::after_dash(&p.text, piece.end)),
+                    || tex_paragraph && super::super::latin::after_dash(p, piece.end)),
             dash: None,
         });
     }

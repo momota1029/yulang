@@ -913,11 +913,11 @@ pub(super) fn reflow<'a>(
     let caption_margin = 2 * caption_side;
     let tex_dash = tex_lines && p.text.contains(['–', '—']);
     if tex_dash {
-        super::glue::join(&mut pieces, |end| super::latin::before_dash(&p.text, end));
+        super::glue::join(&mut pieces, |end| super::latin::before_dash(p, end));
     }
     if geo.breaks.line_settings.explicit_hyphen == 10_000 || division_limit == 0 {
         super::glue::join(&mut pieces, |end| {
-            continues_word(&p.text, end) || tex_dash && super::latin::after_dash(&p.text, end)
+            continues_word(&p.text, end) || tex_dash && super::latin::after_dash(p, end)
         });
     }
     let horizontal = if (area.is_none() || p.slide_format.is_some())
@@ -1317,7 +1317,7 @@ pub(super) fn reflow<'a>(
             && p.slide.is_none()
             && (shaped.hyphens.binary_search_by_key(&a, |h| h.0).is_ok()
                 || continues_word(&p.text, line.source.start)
-                || tex_dash && super::latin::after_dash(&p.text, line.source.start));
+                || tex_dash && super::latin::after_dash(p, line.source.start));
         let broken_penalty = if divided_word {
             geo.breaks.broken_penalty
         } else {

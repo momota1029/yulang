@@ -55,15 +55,15 @@ fn adjacent(c: char) -> bool {
     c.is_ascii_graphic() || super::spacing::western(c) || c == '\u{fffc}'
 }
 
-pub(super) fn before_dash(text: &str, end: usize) -> bool {
-    let (left, right) = text.split_at(end);
-    right.starts_with(['–', '—']) && left.ends_with(adjacent)
+pub(super) fn before_dash(p: &Paragraph, end: usize) -> bool {
+    let (left, right) = p.text.split_at(end);
+    right.starts_with(['–', '—']) && left.ends_with(adjacent) && !p.script_mark_at(end)
 }
 
-pub(super) fn after_dash(text: &str, end: usize) -> bool {
-    let (left, right) = text.split_at(end);
+pub(super) fn after_dash(p: &Paragraph, end: usize) -> bool {
+    let (left, right) = p.text.split_at(end);
     left.strip_suffix(['–', '—'])
-        .is_some_and(|s| s.ends_with(adjacent))
+        .is_some_and(|s| s.ends_with(adjacent) && !p.script_mark_at(s.len()))
         && right.starts_with(adjacent)
 }
 
@@ -75,11 +75,19 @@ fn unspaced_western_ligatures_only_allow_a_break_after_the_dash() {
         ("café", "—", "a"),
         ("a", "—", "\u{fffc}"),
     ] {
-        let text = format!("{a}{mid}{b}");
-        assert!(before_dash(&text, a.len()));
-        assert!(!after_dash(&text, a.len()));
-        assert!(!before_dash(&text, a.len() + mid.len()));
-        assert!(after_dash(&text, a.len() + mid.len()));
+        let mut p = Paragraph {
+            text: format!("{a}{mid}{b}"),
+            ..Paragraph::default()
+        };
+        assert!(before_dash(&p, a.len()));
+        assert!(!after_dash(&p, a.len()));
+        assert!(!before_dash(&p, a.len() + mid.len()));
+        assert!(after_dash(&p, a.len() + mid.len()));
+        if mid == "–" {
+            p.script_signs.push(a.len());
+            assert!(!before_dash(&p, a.len()));
+            assert!(!after_dash(&p, a.len() + mid.len()));
+        }
     }
     for (a, b) in [
         ("North-", "South"),
@@ -89,8 +97,12 @@ fn unspaced_western_ligatures_only_allow_a_break_after_the_dash() {
         ("語", "—字"),
         ("a—", ""),
     ] {
-        assert!(!before_dash(&format!("{a}{b}"), a.len()));
-        assert!(!after_dash(&format!("{a}{b}"), a.len()));
+        let p = Paragraph {
+            text: format!("{a}{b}"),
+            ..Paragraph::default()
+        };
+        assert!(!before_dash(&p, a.len()));
+        assert!(!after_dash(&p, a.len()));
     }
 }
 
@@ -455,7 +467,7 @@ pub(super) fn space(p: &Paragraph, slot: usize, before: &str) -> Option<[f64; 3]
 }
 
 fn letter(p: &Paragraph, face: usize, text: &str) -> Option<Letter> {
-    if text == "§" && !p.lmodern && !p.section_signs.is_empty() {
+    if text == "§" && !p.lmodern && p.script_signs.iter().any(|&i| p.text[i..].starts_with('§')) {
         return Letter::section(face, p.composition.large_section());
     }
     Letter::read(face, p.lmodern, text)

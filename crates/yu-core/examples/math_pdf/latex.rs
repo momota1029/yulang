@@ -725,6 +725,7 @@ fn inline_fragment(
         "line-break" => super::scene::line_gap::latex(data).ok_or("invalid line gap")?,
         "text" if s.family == "beamer-title" => r"\insertframetitle".into(),
         "text" if s.family == "section-sign" && data == "§" => r"\S{}".into(),
+        "text" if s.family == "ja-dash" && data == "–" => "–".into(),
         "text" if matches!(s.family, "tex-external-ref" | "tex-external-pageref") => {
             index.external_value(s)?
         }

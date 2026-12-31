@@ -340,6 +340,10 @@ TeX への書き出しでは指定したエンジンを先頭のコメントに�
 この指定はTeX式で組む段落のはみ出しにも効く。
 表、枠内の数式、段組みの数式と`display_breaks="yumark"`の数式が使う余白は変わらない。
 
+和文の段落でダッシュを全角の幅で組むときは、`std::mark::print`の`ja_dash`を使って`Arzelà\ja_dash;Ascoli`と書く。
+upLaTeXに書き出すと`Arzelà–Ascoli`になる。
+欧文の単語をつなぐ通常の`--`と`–`は欧文の幅を保ち、TeXには`--`で書き出す。
+
 AMS 論文と `article`、和文の js 系クラスでは、数式の `:` は TeX の `:` と同じ関係記号になる。
 たとえば `jsarticle` では `$ f:X arrow.r Y $` を `$f:X\to Y$` として組む。
 写像の `\colon` に対応する書き方は `$ f colon X arrow.r Y $`。

@@ -1433,6 +1433,7 @@ impl Scene {
                 .strip_prefix("text ")
                 .or_else(|| line.strip_prefix("heading "))
                 .or_else(|| (line == "section-sign").then_some("§"))
+                .or_else(|| (line == "ja-dash").then_some("–"))
             {
                 let text = if line.starts_with("heading ") {
                     layout.heading(paragraphs.len().saturating_sub(1), text)
@@ -1445,8 +1446,8 @@ impl Scene {
                     .ok_or_else(|| fail("text outside paragraph"))?;
                 p.set_ink(ink);
                 let start = p.byte_len();
-                if line == "section-sign" {
-                    p.mark_section_sign();
+                if matches!(line, "section-sign" | "ja-dash") {
+                    p.mark_script_sign();
                 }
                 if let Some(class) = &article {
                     p.xurl = xurl;

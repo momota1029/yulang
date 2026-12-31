@@ -2563,8 +2563,10 @@ impl PageStyle {
                         || c == '§'
                             && (self.xe > 0
                                 || p.composition.lua_skip.is_some()
-                                || p.section_signs.binary_search(&byte).is_ok())
-                        || mono.is_none() && super::latin::western_mark(&p.text, byte, c)
+                                || p.script_mark_at(byte))
+                        || mono.is_none()
+                            && super::latin::western_mark(&p.text, byte, c)
+                            && !p.script_mark_at(byte)
                         || super::spacing::western(c))
                     && (c != '\\' || mono.is_some());
                 let term = p.composition.term_end.is_some_and(|(end, _)| byte < end);

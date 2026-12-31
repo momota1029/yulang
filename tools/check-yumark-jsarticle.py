@@ -157,7 +157,12 @@ def typeset(root, tool, manuscript, original):
     for (p, y, t), (q, z, s) in zip(tex, yu):
         # The automatic dash is drawn separately in Yumark so that
         # selecting both halves of a word preserves the original spelling.
-        if p != q or abs(y - z) > 0.12 or t.removesuffix("-") != s:
+        expected = t.removesuffix("-")
+        if r"\ja_dash;" in manuscript:
+            # dvipdfmx can map the shared Japanese glyph CID 114 back
+            # to U+2012. Native output retains the input U+2013.
+            expected = expected.replace("‒", "–")
+        if p != q or abs(y - z) > 0.12 or expected != s:
             raise ValueError((tex, yu))
     return tex, yu, exported
 
@@ -2889,6 +2894,34 @@ See \section_sign;4 and \section_sign;a. Keep §6.""")
             raise ValueError((pdf, wanted, got))
 
 
+def check_ja_dash(root, tool):
+    tex = TEX.replace("@", "0").replace("BODY", r"""\pagestyle{empty}
+\section*{A–B}
+1–2 and 3--4 and 5--6.
+
+See \S7–8 and §9.""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", r"""\section_title[A\ja_dash;B]
+
+1\ja_dash;2 and 3--4 and 5–6.
+
+See \section_sign;7\ja_dash;8 and §9.""")
+    a, _, result = typeset(root, tool, yu, tex)
+    for part in (r"\section*{A–B}", "1–2 and 3--4 and 5--6.", r"\S7–8 and §9."):
+        if part not in result:
+            raise ValueError(result[-600:])
+    check_export_rows(root, a)
+
+    def positions(pdf):
+        data = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return [float(c.get("x")) for c in ET.fromstring(data).iter("char") if c.get("c") in "B24689"]
+    expected = positions("original.pdf")
+    for pdf in ("native.pdf", "export.pdf"):
+        actual = positions(pdf)
+        if len(expected) != 6 or len(actual) != 6 or any(abs(x - y) > .12 for x, y in zip(expected, actual)):
+            raise ValueError((pdf, expected, actual))
+
+
 def check_lua_description(root, tool):
     yu = YU.replace("jsarticle(", "ltjsarticle(").replace("@", "0").replace("BODY", r"""
 \itemize(spacing=0):
@@ -3395,6 +3428,8 @@ def main():
         check_lua_description(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_section_sign(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_ja_dash(Path(folder), str(Path(tool).resolve()))
         check_japanese_emphasis(Path(folder), str(Path(tool).resolve()))
         check_appendix_heading(Path(folder), str(Path(tool).resolve()))
         check_norm_spacing(Path(folder), str(Path(tool).resolve()))
