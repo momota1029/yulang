@@ -1,10 +1,12 @@
 import Yulang.DemandInterface
+import Yulang.DemandDagMethod
 
 /-!
 Differential checks for reusable open forms. The reference compiles
 whole expressions with the skipping method, closes each captured binding
 and tries a finite row pool. A pending reference is reported separately.
-The new side summarizes a supplier once, before iterating over all targets.
+The graph and the previous tree summarize each supplier before trying the
+targets. Compare the direct, least-input and open symbolic routes as well.
 -/
 
 open Yulang
@@ -68,6 +70,32 @@ private def bodies (n : Nat) : List (String × E) :=
     ("betaDiscard", .app (.lam (.lit .int)) y),
     ("betaBad", .app (.lam (.lit .int)) (.request 0 (.lit .str)))]
 
+-- The old constructor only exposed leaves through a binder. Exercise
+-- compound data, latent effects and resumption, including invalid guards.
+private def compound (n : Nat) : List (String × E) :=
+  let x : E := .var 0
+  let y : E := .var (n-1)
+  let xy := Expr.pair x y
+  let choice := Expr.branch (.lit .bool) x y
+  let first := Expr.fst (Expr.var 0 : E)
+  let second := Expr.snd (Expr.var 0 : E)
+  let resume : E := .app (.var 1) (.lit .str)
+  let copies : E := .pair (.var 0) (.var 0)
+  let mix : E := .branch (.lit .bool) (.var 0) (.var 1)
+  [("letPair", .letE xy (.var 0)), ("letTag", .letE (.variant 3 x) (.var 0)),
+   ("chooseTwice", .letE choice copies), ("betaPair", .app (.lam (.var 0)) xy),
+   ("betaBoundary", .app (.lam copies) (.boundary (.release 0 Directed.allowNone) y)),
+   ("handlerPair", .handler 0 xy (.var 0) resume),
+   ("handlerChoice", .handler 0 choice (.var 0) resume),
+   ("handlerRequest", .handler 0 (.request 0 x) (.var 0) resume),
+   ("badChoice", .letE (.branch (.lit .str) xy xy) (.var 0)),
+   ("samePair", .branch (.lit .bool) xy xy),
+   ("combine", .letE choice (.letE mix mix)),
+   ("invalidPayload", .letE xy (.request 0 (.var 0))),
+   ("left", .letE xy first), ("right", .letE xy second),
+   ("swap", .letE xy (.pair second first)),
+   ("betaLeft", .app (.lam first) xy)]
+
 -- Vary widths, signed balances, branch correlations and each argument's
 -- row. All outer computation rows are empty, as for the supplier itself.
 private def targetsFor (n : Nat) : List T :=
@@ -102,7 +130,7 @@ private def reference (caps : List C) (e : E) (t : T) : Option Bool :=
   (closed.solve [(.top, wide), (.top, [])]).decided
 
 private def integrated (caps : List C) (e : E) (t : T) : Option Bool :=
-  let plan := compileWith sig .full (Interface.method sig .full ⟨8, none⟩) e (caps.map some) (t, [])
+  let plan := compileWith sig .full (Interface.Dag.method sig .full ⟨8, none⟩) e (caps.map some) (t, [])
   let closed := caps.foldl (fun acc c => Plan.under c acc) plan
   (closed.solve [(.top, wide), (.top, [])]).decided
 
@@ -137,14 +165,19 @@ def main : IO Unit := do
   let mut forked : Counts := {}
   let mut separated := 0
   let mut suppliers := 0
+  let mut prior := 0
   for n in [1, 2, 3] do
     let goals := targetsFor n
     for (caps, env) in environments.zipIdx do
-      for (name, e) in bodies n do
+      for (name, e) in bodies n ++ compound n do
         let body := Spine.lams (n-1) e
         let supplier := Expr.lam body
         let site := s!"arity={n} env={env} body={name}"
-        let some form := Interface.summarize sig body (caps.map some)
+        let old := Interface.summarize sig body (caps.map some)
+        if old.isSome then prior := prior + 1
+        else if (bodies n).any (fun x => x.1 == name) then
+          throw (IO.userError s!"{site} missing prior summary")
+        let some form := Interface.Dag.summarize sig body (caps.map some)
           | throw (IO.userError s!"{site} no summary")
         suppliers := suppliers + 1
         let prepared := form.prepare none
@@ -158,8 +191,17 @@ def main : IO Unit := do
             | throw (IO.userError s!"{id} pending second instance")
           unless form.check limit (.require 0 (a, [])) == some first do
             throw (IO.userError s!"{id} single-use paths disagree")
-          unless form.form.answer none (.atom (a, [])) == some first do
+          unless form.many none (.atom (a, [])) == some first do
             throw (IO.userError s!"{id} specialization and existential projection disagree")
+          let some (projected, _) := form.graph.shared (.atom (a, []))
+            | throw (IO.userError s!"{id} missing open projection")
+          unless Interface.Dag.decide none projected == some first do
+            throw (IO.userError s!"{id} open and fixed assignments disagree")
+          if let some earlier := old then
+            unless earlier.single none (a, []) == some first do
+              throw (IO.userError s!"{id} prior direct answer")
+            unless earlier.form.answer none (.atom (a, [])) == some first do
+              throw (IO.userError s!"{id} prior symbolic projection")
           single ← single.check id (reference caps supplier a) first
           let some joint := form.check limit (twice a b)
             | throw (IO.userError s!"{id} pending shared use")
@@ -181,4 +223,4 @@ def main : IO Unit := do
   fresh.report "independent"
   forked.report "disjunction"
   unless separated > 0 do throw (IO.userError "shared and fresh results never differed")
-  IO.println s!"suppliers={suppliers} independentOnly={separated}"
+  IO.println s!"suppliers={suppliers} oldSummaries={prior} independentOnly={separated}"
