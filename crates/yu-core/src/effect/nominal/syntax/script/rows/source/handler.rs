@@ -1529,7 +1529,7 @@ pub(super) fn solve_body(
         }
         #[cfg(test)]
         roles::tests::probe(&dots);
-        let mut solved = g.probe();
+        let mut solved = g.decision_probe();
         let mut formats = false;
         for dot in &dots {
             if let Field::Name(name) = &dot.key {
@@ -1589,7 +1589,7 @@ pub(super) fn solve_body(
                     }))
                     && (g.mixed_supplied_tuple_widths() || g.has_tuple_alternative())
                 {
-                    let mut alternatives = g.probe();
+                    let mut alternatives = g.decision_probe();
                     for dot in &dots {
                         if matches!(dot.key, Field::Index(_)) {
                             alternatives.position_input(dot.result);
@@ -1610,6 +1610,7 @@ pub(super) fn solve_body(
                 return None;
             }
         }
+        let mut facts = solved.receiver_facts();
         let wave = receivers::Wave::new(
             d,
             g,
@@ -1627,7 +1628,7 @@ pub(super) fn solve_body(
         let mut selected = Vec::new();
         let mut projected = false;
         let count = positions.len();
-        if !g.resolve_positions(&solved, &mut positions, |g, slot, owner| {
+        if !g.resolve_positions(&mut facts, &mut positions, |g, slot, owner| {
             // Only a public layout is visible independently of which
             // client opened the scheme. Never project type arguments.
             if !d.bundled.public_layout(owner) {
@@ -1652,7 +1653,7 @@ pub(super) fn solve_body(
         projected |= positions.len() < count;
         if !reads.is_empty() {
             let count = reads.len();
-            if !fields::resolve(d, g, &solved, &mut reads)? {
+            if !fields::resolve(d, g, &mut facts, &mut reads)? {
                 return Some(false);
             }
             projected |= reads.len() < count;
@@ -1809,7 +1810,7 @@ pub(super) fn solve_body(
                     projected = true;
                     continue;
                 }
-                if solved.record_kind(dot.value).is_some() {
+                if facts.record_kind(dot.value).is_some() {
                     return Some(false);
                 }
                 pending.push(dot);
@@ -1877,7 +1878,7 @@ pub(super) fn solve_body(
                 continue;
             }
             if let Some(all) = d.interfaces.as_ref()
-                && let Some(scheme) = solved
+                && let Some(scheme) = facts
                     .companion(dot.value, all)
                     .and_then(|ts| ts.methods.get(name))
             {
@@ -1957,7 +1958,7 @@ pub(super) fn solve_body(
                 if let Some(role) = formatting_role(d, name) {
                     if wait_for_element
                         && solved.declared_owner(dot.value).is_none()
-                        && solved.receiver_bound(dot.value) == Bound::default()
+                        && facts.bound(dot.value) == Bound::default()
                     {
                         pending.push(dot);
                         waiting = true;
@@ -1992,7 +1993,7 @@ pub(super) fn solve_body(
                     // A method of some other nominal type cannot be a
                     // candidate for this statically known scalar.
                     || (d.attached.scalar_methods.enabled()
-                        && solved.receiver_bound(dot.value).scalars.sole_atom().is_some_and(|b| {
+                        && facts.bound(dot.value).scalars.sole_atom().is_some_and(|b| {
                             let role = d.attached.signature(name).map_or(attached::INDEX, |(r, _)| r.id);
                             d.attached.scalar_methods.has_receiver(b, role)
                         })))
@@ -2016,8 +2017,7 @@ pub(super) fn solve_body(
                 arithmetic.push((dot, op));
                 continue;
             }
-            if dot.in_arm || value_method(d, name, &dot.node) || !solved.effect_receiver(dot.value)
-            {
+            if dot.in_arm || value_method(d, name, &dot.node) || !facts.effect_receiver(dot.value) {
                 pending.push(dot);
                 continue;
             }
@@ -2124,7 +2124,7 @@ pub(super) fn solve_body(
                     // A same-named field on another visible declaration
                     // must not hide a missing projection on an opaque one.
                     // A private representation cannot supply a field here.
-                    && (solved.record_kind(dot.value) != Some(false)
+                    && (facts.record_kind(dot.value) != Some(false)
                         || solved.declared_owner(dot.value).is_some_and(|owner|
                             !d.bundled.visible(owner, &dot.node)
                             && d.shapes.get(owner).is_some_and(|s| s.ordered.iter().any(|(key,_)|key==name))))
@@ -2167,7 +2167,7 @@ pub(super) fn solve_body(
                     let Field::Index(index) = dot.key else {
                         return None;
                     };
-                    if !solved.unknown_tuple(dot.value) || g.field_writes.contains(&dot.result) {
+                    if !facts.unknown_tuple(dot.value) || g.field_writes.contains(&dot.result) {
                         return None;
                     }
                     dot.share_field_uses(g);

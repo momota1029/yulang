@@ -18,6 +18,8 @@ mod incoming;
 mod origins;
 mod ports;
 mod positions;
+mod receiver_facts;
+pub(super) use receiver_facts::ReceiverFacts;
 mod sites;
 mod visits;
 mod weak_keys;
@@ -311,6 +313,9 @@ pub(super) struct Graph {
     pub(super) pure_rows: Vec<Id>,
     stored_rows: PortMap<StoredRow>,
     probing: bool,
+    // Discard after receiver or argument selection. Never project this
+    // graph as a scheme, or install it as the solution of a definition.
+    pub(super) decision_only: bool,
     comparisons: Vec<(Id, Id, Comparison)>,
     pub order_error: Option<Node>,
     #[cfg(test)]
@@ -750,6 +755,18 @@ impl Graph {
     }
 
     pub fn record_kind(&self, id: Id) -> Option<bool> {
+        self.record_kind_with(id, || {
+            let mut concrete = false;
+            visit(
+                id,
+                |i| &self.ports[i].before,
+                |i| concrete |= self.ports[i].lower != Bound::default(),
+            );
+            concrete
+        })
+    }
+
+    fn record_kind_with(&self, id: Id, concrete: impl FnOnce() -> bool) -> Option<bool> {
         if let Some(fields) = self.products.get(&id) {
             return Some(!product::tuple(fields));
         }
@@ -763,13 +780,7 @@ impl Graph {
         {
             return Some(false);
         }
-        let mut concrete = false;
-        visit(
-            id,
-            |i| &self.ports[i].before,
-            |i| concrete |= self.ports[i].lower != Bound::default(),
-        );
-        concrete.then_some(false)
+        concrete().then_some(false)
     }
 
     // A closed scalar use contributes a constant to the shared
@@ -804,6 +815,15 @@ impl Graph {
     // Follow the same incoming edges for nominal selection and the
     // effect-method fallback. A union with a non-string alternative cannot select a string method.
     pub fn companion<'a>(&self, i: Id, all: &text::Lookup<'a>) -> Option<&'a text::Interface> {
+        self.companion_with(i, all, || self.receiver_bound(i))
+    }
+
+    fn companion_with<'a>(
+        &self,
+        i: Id,
+        all: &text::Lookup<'a>,
+        lower: impl FnOnce() -> Bound,
+    ) -> Option<&'a text::Interface> {
         if self.lists.contains_key(&i) {
             all.get(text::LIST)
         } else if let Some((head, _)) = self.variants.get(&i) {
@@ -816,7 +836,7 @@ impl Graph {
                 _ => None,
             }
         } else {
-            let bound = self.receiver_bound(i);
+            let bound = lower();
             if bound == Bound::scalar(Base::Str) {
                 all.get(text::STRINGS)
             } else if bound == Bound::scalar(Base::Float) {
@@ -842,14 +862,6 @@ impl Graph {
             },
         );
         lower
-    }
-
-    pub fn effect_receiver(&self, i: Id) -> bool {
-        let lower = self.receiver_bound(i);
-        // §5.8a. The companion lookup already had priority on a
-        // known string. A method absent there can still handle its row.
-        self.ports[i].arrow.is_none()
-            && (lower == Bound::scalar(Base::Str) || !lower.scalars.contains(Base::Str))
     }
 
     pub fn row(&mut self) -> Id {
@@ -2129,7 +2141,9 @@ impl Graph {
                 return Some(false);
             }
         }
-        self.trace_demands();
+        if !self.decision_only {
+            self.trace_demands();
+        }
         for p in self.ports.iter_mut() {
             if p.annotated {
                 // Annotations.models. All producers already received

@@ -77,10 +77,6 @@ impl Graph {
         hidden
     }
 
-    pub(in super::super) fn unknown_tuple(&self, input: Id) -> bool {
-        self.unconstrained(input) && !self.ports[input].annotated
-    }
-
     fn supplied_tuple_width(&self, input: Id, budget: &mut usize) -> Option<usize> {
         let fields = self
             .item_product(input)
@@ -222,10 +218,11 @@ impl Graph {
     // at its actual width or keeps the entire obligation for later.
     pub(in super::super) fn resolve_positions(
         &mut self,
-        solved: &Self,
+        facts: &mut ReceiverFacts<'_>,
         positions: &mut Vec<Position<Id>>,
         mut declared: impl FnMut(&mut Self, Position<Id>, &str) -> Option<bool>,
     ) -> Option<bool> {
+        let solved = facts.graph();
         let mut deferred = Vec::new();
         for slot in positions.drain(..) {
             if let Some(fields) = solved.products.get(&slot.input) {
@@ -236,9 +233,9 @@ impl Graph {
                 if !declared(self, slot, owner)? {
                     return Some(false);
                 }
-            } else if solved.unknown_tuple(slot.input) {
+            } else if facts.unknown_tuple(slot.input) {
                 deferred.push(slot);
-            } else if solved.record_kind(slot.input).is_some() {
+            } else if facts.record_kind(slot.input).is_some() {
                 return Some(false);
             } else {
                 return None;
@@ -261,7 +258,10 @@ impl Graph {
             probe.tuple_reads.push(slot.input);
             probe.position_input(slot.result);
         }
-        if !probe.solve()? || !self.resolve_positions(&probe, &mut positions, |_, _, _| None)? {
+        if !probe.solve()?
+            || !self
+                .resolve_positions(&mut probe.receiver_facts(), &mut positions, |_, _, _| None)?
+        {
             return Some(false);
         }
         for slot in &positions {

@@ -231,7 +231,11 @@ impl Graph {
             let callee = f;
             let value = self.constructor_argument(callee, value, &node);
             f = self.call_from_source(f, value, row, now, site);
-            self.argument_site(callee, &node);
+            // This records only a non-producer occurrence for later
+            // dispatch. Failure diagnostics still see every producer.
+            if !self.decision_only {
+                self.argument_site(callee, &node);
+            }
         }
         f
     }
@@ -275,7 +279,9 @@ impl Graph {
     fn resolve_call(&mut self, call: Pending, insert: bool) {
         self.enter_module(&call.site);
         let out = self.positions(call.callee, call.args, call.now, insert, &call.site);
-        self.plans.push((call.site, insert));
+        if !self.decision_only {
+            self.plans.push((call.site, insert));
+        }
         self.select_method(call.result, out);
         self.flow(out, call.result);
         if self.is_block_document(out) {
@@ -306,23 +312,24 @@ impl Graph {
         while !pending.is_empty() {
             // Solve the formal and actual independently. Adding the
             // ordinary argument edge first could rule out omission.
-            let mut probe = self.probe();
+            let mut probe = self.decision_probe();
             if !probe.solve_defaults()? {
                 self.product_error = probe.product_error;
                 self.failed_bound = probe.failed_bound;
                 self.undeclared = probe.undeclared;
                 return Some(false);
             }
+            let mut facts = probe.receiver_facts();
             let count = pending.len();
             let mut later = Vec::new();
             for call in pending {
                 match probe.accepts_empty(call.input) {
-                    Some(true) => match probe.record_kind(call.args[0].0) {
+                    Some(true) => match facts.record_kind(call.args[0].0) {
                         Some(record) => self.resolve_call(call, !record),
                         None => later.push(call),
                     },
                     Some(false) => self.resolve_call(call, false),
-                    None if probe.record_kind(call.input) == Some(false) => {
+                    None if facts.record_kind(call.input) == Some(false) => {
                         self.resolve_call(call, false);
                     }
                     None => later.push(call),

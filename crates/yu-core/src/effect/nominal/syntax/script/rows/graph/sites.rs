@@ -11,6 +11,46 @@ pub(in super::super) enum SiteTable<T> {
 }
 
 impl Graph {
+    // The collector and the published solution own occurrence plans,
+    // deferred source work and exported use sites. Neither the solver
+    // nor a receiver decision reads those outputs. Keep the original
+    // producers, field demands, rows and diagnostic origins in the probe.
+    pub(in super::super) fn decision_probe(&mut self) -> Self {
+        macro_rules! without_outputs {
+            ($($field:ident),+ $(,)?) => {{
+                $(let $field = std::mem::take(&mut self.$field);)+
+                let mut probe = self.probe();
+                $(self.$field = $field;)+
+                probe.decision_only = true;
+                probe
+            }};
+        }
+        without_outputs!(
+            pending_infix,
+            field_uses,
+            source_closures,
+            column_sites,
+            column_plans,
+            inner_calls,
+            inner_representations,
+            inner_fixed_roles,
+            local_numbers,
+            lambda_slots,
+            local_groups,
+            local_result_plans,
+            result_calls,
+            plans,
+            methods,
+            display_sites,
+            keyed_sites,
+            operand_sites,
+            callback_inputs,
+            receiver_sites,
+            list_cases,
+            demands,
+        )
+    }
+
     pub(in super::super) fn snapshot(&mut self) -> Self {
         self.ports.enable_reuse();
         self.rows.enable_reuse();
@@ -95,5 +135,35 @@ mod tests {
         assert_eq!(live.handled[&row], [(1, 2), (5, 6)]);
         assert_eq!(live.operator_sites[&site].len(), 1);
         assert_eq!(cut.operator_sites[&site].len(), 1);
+    }
+
+    #[test]
+    fn decision_probe_keeps_failures_and_leaves_source_work_on_the_collector() {
+        use super::super::{Base, Bound, FieldUses};
+        let mut live = Graph::default();
+        let i = live.literal(Bound::scalar(Base::Int));
+        let j = live.port();
+        live.flow(i, j);
+        live.require(j, Bound::scalar(Base::Str));
+        live.field_uses.insert(
+            i,
+            FieldUses {
+                projection: 3,
+                reads: vec![j],
+            },
+        );
+        let mut full = live.probe();
+        let mut selection = live.decision_probe();
+        assert!(selection.decision_only);
+        assert!(!live.decision_only && !full.decision_only);
+        assert_eq!(live.field_uses[&i].reads, [j]);
+        assert_eq!(full.field_uses[&i].reads, [j]);
+        assert!(selection.field_uses.is_empty());
+        assert!(std::ptr::eq(&*live.origins, &*selection.origins));
+        assert!(std::ptr::eq(&*live.dispatch, &*selection.dispatch));
+        assert_eq!(selection.solve(), Some(false));
+        assert_eq!(full.solve(), Some(false));
+        assert_eq!(selection.ports[i].upper, full.ports[i].upper);
+        assert_eq!(live.ports[i].upper, None);
     }
 }

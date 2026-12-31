@@ -130,9 +130,10 @@ impl<'a> Declared<'a> {
 pub(super) fn resolve(
     d: &Driver<'_>,
     g: &mut Graph,
-    solved: &Graph,
+    facts: &mut graph::ReceiverFacts<'_>,
     reads: &mut Vec<(Id, Id)>,
 ) -> Option<bool> {
+    let solved = facts.graph();
     let mut later = Vec::new();
     for (source, row) in reads.drain(..) {
         if let Some(owner) = solved.declared_owner(source) {
@@ -157,7 +158,7 @@ pub(super) fn resolve(
             #[cfg(test)]
             inputs::record(g, solved, source, row);
             g.connect_record_read(solved, source, row);
-        } else if !methods(d, g, solved, source, row)? {
+        } else if !methods(d, g, facts, source, row)? {
             later.push((source, row));
         }
     }
@@ -168,12 +169,18 @@ pub(super) fn resolve(
 // CompanionInputs.exact_iff. A delayed field read has an empty
 // immediate row. Applying the receiver must be pure. The result keeps
 // its full type, including effects of any following applications.
-fn methods(d: &Driver<'_>, g: &mut Graph, solved: &Graph, source: Id, row: Id) -> Option<bool> {
-    let reference = solved.is_reference(source);
+fn methods(
+    d: &Driver<'_>,
+    g: &mut Graph,
+    facts: &mut graph::ReceiverFacts<'_>,
+    source: Id,
+    row: Id,
+) -> Option<bool> {
+    let reference = facts.graph().is_reference(source);
     let interface = d
         .interfaces
         .as_ref()
-        .and_then(|all| solved.companion(source, all));
+        .and_then(|all| facts.companion(source, all));
     if !reference && interface.is_none() {
         return Some(false);
     }
@@ -216,7 +223,8 @@ impl Graph {
         while !reads.is_empty() {
             let before = reads.len();
             let mut probe = self.probe();
-            if !probe.solve_stored()? || !resolve(d, self, &probe, &mut reads)? {
+            if !probe.solve_stored()? || !resolve(d, self, &mut probe.receiver_facts(), &mut reads)?
+            {
                 return Some(false);
             }
             if reads.len() == before {

@@ -327,3 +327,60 @@ pub(super) fn closure_result(
         callee: None,
     }))
 }
+
+#[cfg(test)]
+#[test]
+fn omitted_record_keeps_the_source_of_a_failed_argument_without_copying_dispatch() {
+    let text: Arc<str> = "1".into();
+    let header = Arc::new(yu_syntax::scan_header(text.clone()));
+    let parsed = yu_syntax::parse_file(text, header, Arc::default());
+    let site = Node::new_root(parsed.green().clone());
+    let mut live = Graph::default();
+    let row = live.row();
+    let now = live.row();
+    let domain = live.port();
+    live.product(domain, Product::new(), false);
+    let input = live.port();
+    let out = live.port();
+    let body = live.arrow(input, out, row);
+    let callee = live.arrow(domain, body, row);
+    let value = live.literal(Bound::scalar(Base::Int));
+    live.expression_site(value, &site);
+    let wanted = Bound::scalar(Base::Str);
+    live.require(input, wanted);
+    live.record_demand(
+        input,
+        DemandSite {
+            bound: wanted,
+            kind: OriginKind::TypeAnnotation,
+            source: None,
+            range: 0..1,
+        },
+    );
+    let result = live.port();
+    live.pending_calls.push(defaults::Pending {
+        site: site.clone(),
+        input: domain,
+        callee,
+        block_draws: Vec::new(),
+        args: vec![(value, None, site.clone())],
+        now,
+        result,
+    });
+
+    let mut decision = live.decision_probe();
+    let mut full = live.probe();
+    assert_eq!(full.solve(), Some(false));
+    assert_eq!(decision.solve(), Some(false));
+    assert_eq!(full.plans, vec![(site.clone(), true)]);
+    assert!(decision.plans.is_empty());
+    assert!(std::ptr::eq(&*decision.dispatch, &*live.dispatch));
+    assert!(!std::ptr::eq(&*full.dispatch, &*live.dispatch));
+    for g in [&full, &decision] {
+        let failure = g.failed_bound.as_ref().unwrap();
+        assert_eq!(failure.expression, site);
+        assert_eq!(failure.lower, Bound::scalar(Base::Int));
+        assert_eq!(failure.expected.annotation(None), Some((wanted, 0..1)));
+        assert!(failure.callee.is_none());
+    }
+}
