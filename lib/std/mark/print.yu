@@ -417,9 +417,17 @@ my decoration(name:str,padding:int,d: _ -> [typography] phrase) =
 my decorated(name:str) = decoration name 0
 pub framed = decoration "frame" 340
 
+my box_cue name = span {font:standard,kind:"statement-end",content:"",target:cite "layout" name}
+
+// Keep a theorem or proof heading on its own line before a list.
+// The boundary stops the leading item from absorbing the heading
+// without adding an empty paragraph or a fixed amount of space.
+pub heading_break() =
+    my boundary = span {font:standard,kind:"statement-end",content:"",target:cite "heading-option" "break"}
+    rows {items:[if editor_latex: box_cue "heading-break" else: boundary],}
+
 // A titled block keeps its original paragraphs. Both the title (which
 // may be empty) and the content can contain math, links and styled text.
-my box_cue name = span {font:standard,kind:"statement-end",content:"",target:cite "layout" name}
 my box_ink(c:(int,int,int)) =
     my (r,g,b) = c
     r.show+" "+g.show+" "+b.show

@@ -294,6 +294,29 @@ def check_scripted_pairs(root, tool):
             raise ValueError(((c, x, y), (d, u, v)))
 
 
+def check_heading_break(root, tool):
+    # The first list follows a labelled heading with a rich note. The
+    # second follows a proof heading. Both should start below the title.
+    tex = HEAD_LIST_TEX.replace(r"\label{min}", r"\label{min}\leavevmode")
+    tex = tex.replace("\\begin{lemma}\n", "\\begin{proof}\\leavevmode\n")
+    tex = tex.replace("\\end{lemma}\n\\paragraph", "\\end{proof}\n\\paragraph")
+    yu = HEAD_LIST_YU.replace("jsarticle(", 'my proof = newproof "Proof"\njsarticle(')
+    yu = yu.replace("\\lemma:\n", "\\proof:\n")
+    yu = yu.replace("    \\enumerate(", "    \\heading_break()\n\n    \\enumerate(")
+    expected, _, export = typeset(root, tool, yu, tex)
+    if export.count(r"\leavevmode") != 2:
+        raise ValueError(export)
+    for heading in (r"\begin{lemma}[最小性と支配]\label{min}", r"\begin{proof}"):
+        if heading + "\n  \\leavevmode\n  \\begin{enumerate}" not in export:
+            raise ValueError(export)
+    run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+    run(root, "dvipdfmx", "-q", "export.dvi")
+    got = rows(root, "export.pdf")
+    for (p, y, t), (q, z, s) in zip(expected, got, strict=True):
+        if p != q or t != s or abs(y-z) > .12:
+            raise ValueError((expected, got))
+
+
 def check_heading_list(root, tool, upright):
     tex, yu = HEAD_LIST_TEX, HEAD_LIST_YU
     label = r"(\alph*)"
@@ -3031,6 +3054,8 @@ def main():
     for upright in (False, True):
         with TemporaryDirectory() as folder:
             check_heading_list(Path(folder), str(Path(tool).resolve()), upright)
+    with TemporaryDirectory() as folder:
+        check_heading_break(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inline_math_widths(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
