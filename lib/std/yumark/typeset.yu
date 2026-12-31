@@ -1621,7 +1621,10 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
                 (scaled script p,space)
             else: (metric(f,script,top) + metric(f,script,top+1),metric(f,script,top+2))
             maximum pitch: above.down + gap + row.up
-        else if js_align: maximum (scaled size (pitch+300)) (above.down + scaled size 400 + row.up)
+        else if js_align:
+            // jsclasses scales lineskip with the font. The 3pt jot is
+            // independent of that scale under nomag and nomag*.
+            physical f 3000 + maximum (scaled size pitch) (above.down + scaled size 100 + row.up)
         else if article_align:
             // The standard article class has zero lineskiplimit. With
             // \openup\jot, only rows taller than the normal strut take

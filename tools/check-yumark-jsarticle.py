@@ -2303,6 +2303,21 @@ $$ frac(3,4) $$
     check_export_rows(root, expected)
 
 
+def check_fixed_jot(root, tool):
+    # With nomag* the font grows, but the 3pt amsmath jot does not.
+    tex = TEX.replace("@", "0").replace("10pt,a4paper", "11pt,nomag*,a4paper")
+    tex = tex.replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}\n\\pagestyle{empty}")
+    tex = tex.replace("BODY", r"""始め。
+\[\begin{aligned}1&=2 \\ &=3\end{aligned}\]
+終わり。""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, size=11, magnify=false, fixed=true, folio="none",')
+    yu = yu.replace("BODY", r"""始め。
+$$ aligned(1 & =2; & =3) $$
+終わり。""")
+    expected, _, _ = typeset(root, tool, yu, tex)
+    check_export_rows(root, expected)
+
+
 def check_single_tag(root, tool):
     # TeX moves the number to its own baseline if the entire formula
     # fits but the number does not. The below-display skip disappears.
@@ -3898,6 +3913,8 @@ def main():
         check_longtable_depth(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_js_formula_text(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_fixed_jot(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_single_tag(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
