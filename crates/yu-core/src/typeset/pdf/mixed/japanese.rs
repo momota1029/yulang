@@ -2712,6 +2712,16 @@ impl PageStyle {
                                     2
                                 }
                             }
+                            // Select the design before jsclasses applies
+                            // magnification, just as for cmti above. In
+                            // particular a script can itself be bold.
+                            _ if bold
+                                && self.xe == 0
+                                && !self.bx_xe
+                                && (6.5..9.5).contains(&design) =>
+                            {
+                                fonts.bold_face(design)
+                            }
                             _ if ratio < 0.8 => 6,
                             _ if bold
                                 && design >= 11.5

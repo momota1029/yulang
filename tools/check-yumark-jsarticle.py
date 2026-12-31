@@ -369,6 +369,17 @@ jsarticle(size=11, manuscript::get())
     assert r"\textbf{カード\csname" in exported and r"\textbf{Step \csname" in exported
 
 
+def check_small_bold(root, tool):
+    # At 11pt the 9pt face is magnified to 9.82bp. Rounding the
+    # physical size to choose the face incorrectly selects cmbx10.
+    for n, command in [(7, "scriptsize"), (8, "footnotesize"), (9, "small")]:
+        tex = (HEAD_LIST_TEX.split("上の結果")[0] + "\\" + command + "\n"
+               + r"\noindent\textbf{well-definedness.}" + "\n\\end{document}\n")
+        yu = (HEAD_LIST_YU.split("上の結果")[0] + rf"\body_font({n})"
+              + "\n\n" + r"\noindent()" + "\n\n" + r"\strong[well-definedness.]" + "\n")
+        compare_math_anchors(root, tool, yu, tex, ["w", "."], .08)
+
+
 def compare_math_anchors(root, tool, yu, tex, anchors, tolerance):
     (root / "article.yu").write_text(yu, encoding="utf8")
     (root / "original.tex").write_text(tex, encoding="utf8")
@@ -4078,6 +4089,8 @@ def main():
         check_script_runs(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_step_caption_spacing(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_small_bold(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_script_measure(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
