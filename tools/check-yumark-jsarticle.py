@@ -420,6 +420,21 @@ $$ 1=1 $$
         raise ValueError((a, b))
 
 
+def check_depth_before_newpage(root, tool):
+    # The final line has depth but no explicit skip before \newpage.
+    # TeX commits that depth when it inserts the page-filling glue.
+    text = [f"第{i}行。" for i in range(1, 9)]
+    tex = TEX.replace("@", "0").replace("bottom=25mm", "height=58mm")
+    tex = tex.replace("BODY", "\\pagestyle{empty}\n" + "\n\\par\\medskip\n".join(text)
+                      + "\n\\newpage\n結論。")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, height=58, folio="none",')
+    yu = yu.replace("BODY", "\n\n\\medskip()\n\n".join(text) + "\n\n\\newpage()\n\n結論。")
+    a, _, _ = typeset(root, tool, yu, tex)
+    if [p for p, _, _ in a] != [0] * 8 + [1]:
+        raise ValueError(a)
+    check_export_rows(root, a)
+
+
 def check_reserved_lines(root, tool):
     # At this height three lines fit after the sixth paragraph. Asking
     # for them after a medskip moves the next paragraph to another sheet.
@@ -3257,6 +3272,7 @@ def main():
             check_display_page(Path(folder), str(Path(tool).resolve()), height, first)
     with TemporaryDirectory() as folder:
         check_rule_page(Path(folder), str(Path(tool).resolve()))
+        check_depth_before_newpage(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_reserved_lines(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

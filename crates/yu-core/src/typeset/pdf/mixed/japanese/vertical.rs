@@ -2207,7 +2207,19 @@ impl PageStyle {
                             }
                         }
                         last = end;
-                        break_depth = 0;
+                        // An explicit \newpage inserts \vfil before its
+                        // penalty. The depth of the last line is already
+                        // part of the total when TeX packs that page.
+                        break_depth = if self.xe == 0
+                            && !self.custom
+                            && end < rows.len()
+                            && ps[rows[end].paragraph].composition.new_page
+                            && used(end) + pending_depth(&rows[at]) <= capacity + elastic
+                        {
+                            pending_depth(&rows[at])
+                        } else {
+                            0
+                        };
                         break;
                     }
                     // Test the remaining height before adding the next
