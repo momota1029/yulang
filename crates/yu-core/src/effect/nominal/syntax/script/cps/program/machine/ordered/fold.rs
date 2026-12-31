@@ -116,24 +116,40 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let layout = Layout::new(p, plan.map)?;
         let budget = budget()?;
         let mut result = root.clone();
-        let mut slots = Bank::default();
-        while items.len() != 0 {
-            let mut tree = builder::Builder::new(&layout, &result);
-            for item in items.by_ref() {
-                let item = item?;
-                if item.mobile()
-                    || plan.pair && !matches!(&item,V::Tuple(fields,false) if fields.len()==2)
-                {
-                    return None;
-                }
-                evaluate(&plan.prefix, 0, &mut slots, &item, None)?;
-                let key = plan.key.read(&slots, &item, None)?;
-                tree.apply(key, order, budget, |old| plan.value(&mut slots, &item, old))?;
-                if tree.full() {
-                    break;
-                }
+        // A direct pair insertion needs neither a tuple object nor a
+        // callback at each step. Do not skip a discarded prefix operation.
+        if plan.pair
+            && plan.prefix.is_empty()
+            && let (lower::Input::Field(k), Action::Insert(lower::Input::Field(v))) =
+                (plan.key, &plan.action)
+            && let Some(rows) = source.integer_pairs()
+        {
+            let mut rest = rows;
+            while !rest.is_empty() {
+                let mut tree = builder::Builder::new(&layout, &result);
+                rest = tree.insert_pairs(rest, k, *v, order, budget)?;
+                result = tree.finish();
             }
-            result = tree.finish();
+        } else {
+            let mut slots = Bank::default();
+            while items.len() != 0 {
+                let mut tree = builder::Builder::new(&layout, &result);
+                for item in items.by_ref() {
+                    let item = item?;
+                    if item.mobile()
+                        || plan.pair && !matches!(&item,V::Tuple(fields,false) if fields.len()==2)
+                    {
+                        return None;
+                    }
+                    evaluate(&plan.prefix, 0, &mut slots, &item, None)?;
+                    let key = plan.key.read(&slots, &item, None)?;
+                    tree.apply(key, order, budget, |old| plan.value(&mut slots, &item, old))?;
+                    if tree.full() {
+                        break;
+                    }
+                }
+                result = tree.finish();
+            }
         }
         Some(match map {
             None => result,

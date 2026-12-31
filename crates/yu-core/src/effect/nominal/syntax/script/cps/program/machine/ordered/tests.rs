@@ -273,3 +273,48 @@ say: to_list original"#
         );
     }
 }
+
+#[test]
+fn checked_pairs_survive_insertion_and_repeated_observation() {
+    let src = r#"use std::data::map::*
+my lt (a:int) (b:int) = a < b
+my rows n = (0..<35).map: \i -> (std::int::mod (i*17) n,i+1)
+my xs = rows 11
+my table = from_list lt xs
+say: (size table, xs[19])
+say: to_list table
+say: xs"#;
+    let (_, p) = Prelude::standard()
+        .unwrap()
+        .compile_cps_at(src.into(), None)
+        .unwrap();
+    let mut t = Report::default();
+    let output = execute::<false>(&p.0, 65536, &mut t, None).unwrap();
+    assert_eq!(output, p.observe(65536).unwrap().0);
+    assert_eq!(t.pair_maps, 1);
+    assert_eq!(t.tree_folds, 1);
+    compare(src, 1);
+}
+
+#[test]
+fn pair_mapping_replays_large_results_and_observable_operations() {
+    for (body, fast) in [
+        ("(i+1,i*3)", 1),
+        ("(i*2000000000*500000000,i)", 0),
+        ("{say: i; (i+1,i)}", 0),
+    ] {
+        let src = format!(
+            r#"my xs = (0..<12).map: \i -> {body}
+say: xs"#
+        );
+        let (_, p) = Prelude::standard()
+            .unwrap()
+            .compile_cps_at(src.clone().into(), None)
+            .unwrap();
+        let mut t = Report::default();
+        let out = execute::<false>(&p.0, 65536, &mut t, None).unwrap();
+        assert_eq!(out, p.observe(65536).unwrap().0);
+        assert_eq!(t.pair_maps, fast, "{body}");
+        compare(&src, 0);
+    }
+}

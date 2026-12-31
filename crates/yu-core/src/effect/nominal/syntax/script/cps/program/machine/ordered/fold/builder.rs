@@ -43,6 +43,25 @@ impl<'a> Builder<'a> {
         self.nodes.len() > CAPACITY - PATH
     }
 
+    pub(super) fn insert_pairs<'r>(
+        &mut self,
+        rows: &'r [[i64; 2]],
+        key: usize,
+        value: usize,
+        order: Ordering,
+        budget: usize,
+    ) -> Option<&'r [[i64; 2]]> {
+        for (i, pair) in rows.iter().enumerate() {
+            self.apply(V::Small(pair[key]), order, budget, |_| {
+                Some(V::Small(pair[value]))
+            })?;
+            if self.full() {
+                return Some(&rows[i + 1..]);
+            }
+        }
+        Some(&[])
+    }
+
     pub(super) fn apply(
         &mut self,
         key: V,

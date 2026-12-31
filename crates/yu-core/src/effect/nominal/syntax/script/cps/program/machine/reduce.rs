@@ -64,6 +64,22 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
             _ => return Ok(()),
         };
+        if MAP
+            && !TRACE
+            && !self.debugging
+            && self.crossings == 0
+            && matches!(self.regs[self.base + position as usize], V::Small(0))
+            && self.regs[dst].len()? == 0
+            && let Some(pairs) = self.map_pairs(id, up, sequence)
+        {
+            #[cfg(test)]
+            {
+                self.report.pair_maps += 1;
+            }
+            self.regs[dst] = pairs;
+            self.pc = exit;
+            return Ok(());
+        }
         if !MAP
             && !TRACE
             && !self.debugging

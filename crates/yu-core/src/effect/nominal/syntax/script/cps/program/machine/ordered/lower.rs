@@ -5,6 +5,7 @@
 use super::*;
 
 mod lookup;
+mod pairs;
 pub(super) use lookup::Lookup;
 
 const LIMIT: usize = 16;
@@ -90,6 +91,7 @@ struct State<'a> {
     p: &'a Program,
     pc: usize,
     up: &'a [V],
+    first_temp: usize,
     pair: bool,
     regs: [Option<Input>; LIMIT],
     next: usize,
@@ -106,6 +108,7 @@ impl<'a> State<'a> {
             p,
             pc,
             up,
+            first_temp: 3,
             pair: false,
             regs: [None; LIMIT],
             next: 0,
@@ -129,7 +132,7 @@ impl<'a> State<'a> {
     // Machine::write discards the suffix, even for a plain Copy.
     fn write(&mut self, dst: u32, value: Option<Input>) -> Option<()> {
         let i = dst as usize;
-        if !(3..LIMIT).contains(&i) {
+        if !(self.first_temp..LIMIT).contains(&i) {
             return None;
         }
         self.regs[i..].fill(None);
@@ -201,7 +204,7 @@ impl<'a> State<'a> {
             self.pc += 1;
             let (dst, val) = match instr {
                 Unpack(3, Src::Take(2) | Src::Local(2), 2)
-                    if option.is_none() && !self.pair && self.next == 0 =>
+                    if self.first_temp == 3 && option.is_none() && !self.pair && self.next == 0 =>
                 {
                     self.pair = true;
                     self.write(3, Some(Input::Field(0)))?;

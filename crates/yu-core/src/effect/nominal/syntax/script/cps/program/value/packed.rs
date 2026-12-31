@@ -1,4 +1,4 @@
-//! Number lists and rectangular lists of number lists. A row is a
+//! Number lists, integer pairs, and rectangular number lists. A matrix row is a
 //! shared view, so extracting it or capturing it in a continuation
 //! never depends on the lifetime of the traversal's scratch space.
 use super::*;
@@ -13,6 +13,7 @@ pub(in super::super) struct Packed {
 #[derive(Clone)]
 enum Storage {
     Vector(Vec<i64>),
+    Pairs(Vec<[i64; 2]>),
     Rows(Rc<Vec<i64>>, NonZeroUsize),
     Row(Rc<Vec<i64>>, usize, usize),
 }
@@ -31,7 +32,7 @@ impl Sequence {
         let words = match storage {
             Storage::Vector(words) => words,
             Storage::Rows(words, _) => words.as_ref(),
-            Storage::Row(..) => return None,
+            Storage::Row(..) | Storage::Pairs(_) => return None,
         };
         if words.capacity() > 2 * words.len() {
             return None;
@@ -78,6 +79,31 @@ impl V {
         Self::List(0, Rc::new(Sequence::Packed(Packed { base, storage })))
     }
 
+    pub(in super::super) fn pairs(rows: Vec<[i64; 2]>) -> Self {
+        Self::List(
+            0,
+            Rc::new(Sequence::Packed(Packed {
+                base: Base::Int,
+                storage: Storage::Pairs(rows),
+            })),
+        )
+    }
+
+    // Offsets and prefix bounds count pairs, including after multiple slices.
+    pub(in super::super) fn integer_pairs(&self) -> Option<&[[i64; 2]]> {
+        let Self::List(skip, sequence) = self else {
+            return None;
+        };
+        let Sequence::Packed(Packed {
+            storage: Storage::Pairs(rows),
+            ..
+        }) = sequence.storage()
+        else {
+            return None;
+        };
+        rows.get(*skip as usize..sequence.len())
+    }
+
     pub(in super::super) fn real_rows(&self) -> Option<(usize, &[i64])> {
         let Self::List(skip, sequence) = self else {
             return None;
@@ -101,13 +127,15 @@ impl Packed {
         let xs = match &self.storage {
             Storage::Vector(xs) => xs.as_slice(),
             Storage::Row(xs, start, end) => &xs[*start..*end],
-            Storage::Rows(..) => return None,
+            Storage::Rows(..) | Storage::Pairs(_) => return None,
         };
         Some((self.base, xs))
     }
 
     pub(super) fn matches(&self, item: &Shape) -> bool {
         match self.storage {
+            Storage::Pairs(_) => matches!(item, Shape::Tuple(fields)
+                if fields.len() == 2 && fields.iter().all(|f| matches!(f, None | Some(Shape::Number(Base::Int))))),
             Storage::Rows(..) => {
                 matches!(item, Shape::List(row) if matches!(row.as_ref(), Shape::Number(t) if *t == self.base))
             }
@@ -117,7 +145,7 @@ impl Packed {
 
     pub(super) fn kind(&self) -> Elements {
         match self.storage {
-            Storage::Rows(..) => Elements::Plain,
+            Storage::Rows(..) | Storage::Pairs(_) => Elements::Plain,
             _ => Elements::Numbers(self.base),
         }
     }
@@ -125,12 +153,17 @@ impl Packed {
     pub(super) fn len(&self) -> usize {
         match &self.storage {
             Storage::Vector(data) => data.len(),
+            Storage::Pairs(rows) => rows.len(),
             Storage::Rows(data, width) => data.len() / width.get(),
             Storage::Row(_, start, end) => end - start,
         }
     }
 
     pub(super) fn get(&self, i: usize) -> Run<V> {
+        if let Storage::Pairs(rows) = &self.storage {
+            let &[a, b] = rows.get(i).ok_or(Invalid)?;
+            return Ok(V::components(smallvec::smallvec![V::Small(a), V::Small(b)]));
+        }
         if let Storage::Rows(data, width) = &self.storage {
             if i >= self.len() {
                 return Err(Invalid);
@@ -150,5 +183,39 @@ impl Packed {
             Base::Bool => Ok(V::Bit(x != 0)),
             _ => Err(Invalid),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pair_windows_preserve_bounds_and_tuple_conversions() -> Run<()> {
+        let original = V::pairs((0..12).map(|x| [x, -x]).collect());
+        let mid = original
+            .project(&Projection::Rest(2, 1))?
+            .project(&Projection::Rest(1, 2))?;
+        assert_eq!(
+            mid.integer_pairs().unwrap(),
+            &original.integer_pairs().unwrap()[3..9]
+        );
+        assert!(matches!(mid.at(5)?, V::Tuple(_, false)));
+        assert!(mid.at(6).is_err());
+        let list = |base| {
+            Shape::List(Arc::new(Shape::Tuple(
+                [Some(Shape::Number(base)), None].into(),
+            )))
+        };
+        assert_eq!(
+            mid.clone().widen(Some(&list(Base::Int)))?.integer_pairs(),
+            mid.integer_pairs()
+        );
+        let floats = mid.clone().widen(Some(&list(Base::Float)))?;
+        assert!(matches!(floats.at(0)?.at(0)?, V::Float(x) if x == 3f64.to_bits()));
+        assert!(matches!(floats.at(0)?.at(1)?, V::Small(-3)));
+        assert_eq!(original.integer_pairs().unwrap().len(), 12);
+        assert!(matches!(mid.at(0)?.at(0)?, V::Small(3)));
+        Ok(())
     }
 }
