@@ -366,6 +366,23 @@ def check_inline_limit_groups(root, tool):
         raise ValueError(lines)
 
 
+def check_inline_set_space(root, tool):
+    # A literal space after the comma must not hide the break after
+    # a binary or relation sign in a short set.
+    prefix = "ここで次の条件を満たしている点の全体を集めた集合"
+
+    def body(elem):
+        return "\n\n".join(prefix[:n] + "$ " + elem + " $を考えることで結論が従う。"
+                           for n in (15, 16))
+
+    tex = TEX.replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}")
+    lines, _, _ = typeset(root, tool,
+                          YU.replace("@", "0").replace("BODY", body('lr(brace.l x:x>0," "x-a<b brace.r)')),
+                          tex.replace("@", "0").replace("BODY", body(r"\{x:x>0,\text{ }x-a<b\}")))
+    if [s[-1] for _, _, s in lines if s.startswith("ここで")] != ["<", "−"]:
+        raise ValueError(lines)
+
+
 def check_inline_implications(root, tool):
     # The shorter prefix fits P and Q on one line. One more character
     # pushes Q to the next line and discards both skips after the arrow.
@@ -3676,6 +3693,8 @@ def main():
         check_scripted_pairs(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inline_limit_groups(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_inline_set_space(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inline_implications(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

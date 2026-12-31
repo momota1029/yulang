@@ -2905,6 +2905,9 @@ my flexible_group(words: list str, i: int, count: int, inline: bool) =
                     _ -> ()
                 next
             if w.starts_with "mi>" or w.starts_with "mi mathvariant=" or w.starts_with "mn>" or w == "/mi>" or w == "/mn>" or w == "/mo>": next
+            // An explicit text space has no height. It cannot enlarge
+            // the enclosing delimiters or freeze the surrounding list.
+            if inline and (w == "mtext> " or w == "/mtext>"): next
             // Inline named limits set ordinary side scripts. In
             // {sup_{T_M} |g(T)-f(T)|, 1} the entire T_M stays in the
             // script, but the minus remains a legal line break.
