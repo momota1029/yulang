@@ -117,47 +117,45 @@ impl<const T: bool> Builder<'_, '_, T> {
         limit: usize,
         d: usize,
     ) -> Option<usize> {
-        let (pos, exit, rows, enter) = match self.p.code[step] {
+        // All fields are evaluated before the first iteration.
+        let mut fields = SmallVec::<[Term; 12]>::new();
+        let (pos, exit, stride, enter) = match self.p.code[step] {
             Instr::Step(dst, seq, Src::Local(pos), exit) if dst == pos + 1 => {
                 let (Term::List(items) | Term::Range(items)) = self.iterable(k, seq)? else {
                     return None;
                 };
                 let mut enter = step + 1;
-                let mut rows = Vec::new();
+                let stride;
                 if let Instr::Unpack(out, Src::Local(r) | Src::Take(r), width) = self.p.code[enter]
                 {
                     if out != dst + 1 || r != dst {
                         return None;
                     }
                     enter += 1;
+                    stride = width as usize + 1;
                     for &x in &self.products[items] {
-                        let Term::Tuple(fields) = x else {
+                        let Term::Tuple(row) = x else {
                             return None;
                         };
-                        if self.products[fields].len() != width as usize {
+                        if self.products[row].len() != width as usize {
                             return None;
                         }
-                        let mut args = vec![x];
-                        args.extend_from_slice(&self.products[fields]);
-                        rows.push(args);
+                        fields.push(x);
+                        fields.extend_from_slice(&self.products[row]);
                     }
                 } else {
-                    rows.extend(self.products[items].iter().map(|&x| vec![x]));
+                    stride = 1;
+                    fields.extend_from_slice(&self.products[items]);
                 }
-                (pos, exit, rows, enter)
+                (pos, exit, stride, enter)
             }
             Instr::StepFields(pos, args, w, exit)
                 if (1..=16).contains(&w) && args.count <= w * 16 && args.count % w == 0 =>
             {
-                let mut rows = Vec::new();
-                for row in args.slice(self.p).chunks_exact(w as usize) {
-                    rows.push(
-                        row.iter()
-                            .map(|&x| self.read(k, x))
-                            .collect::<Option<Vec<_>>>()?,
-                    );
+                for &src in args.slice(self.p) {
+                    fields.push(self.read(k, src)?);
                 }
-                (pos, exit, rows, step + 1)
+                (pos, exit, w as usize, step + 1)
             }
             _ => return None,
         };
@@ -166,7 +164,7 @@ impl<const T: bool> Builder<'_, '_, T> {
             || self.kind(i) != Kind::Int
             || exit > limit
             || exit <= enter
-            || rows.is_empty()
+            || fields.is_empty()
         {
             return None;
         }
@@ -174,15 +172,15 @@ impl<const T: bool> Builder<'_, '_, T> {
             .slots
             .get(..pos.checked_sub(self.item)? as usize)?
             .to_vec();
-        let len = rows.len();
-        for (i, args) in rows.into_iter().enumerate() {
+        let len = fields.len() / stride;
+        for (i, args) in fields.chunks_exact(stride).enumerate() {
             k.slots.clone_from(&prefix);
             k.slots
                 .push(Term::Value(self.literal(Word::Int(i as i64))?));
-            k.slots.extend(args);
+            k.slots.extend_from_slice(args);
             self.iteration(k, step, enter, exit, pos, d)?;
         }
-        k.slots = prefix;
+        k.slots.clone_from(&prefix);
         k.slots
             .push(Term::Value(self.literal(Word::Int(len as i64))?));
         Some(exit)
@@ -234,12 +232,13 @@ impl<const T: bool> Builder<'_, '_, T> {
             if let Some(len) = len {
                 let index = self.literal(Word::Int(j as i64))?;
                 let test = self.binary(Arithmetic::Less, index, len)?;
-                let skip = k.alternative();
+                let skip = self.alternative(k);
                 let split = self.split(test)?;
                 let result = self.apply(k, target, vec![carry, x], CallMode::default(), d + 1)?;
                 let alt = self.otherwise(split)?;
                 self.join(alt)?;
                 self.merge_state(k, &skip, test)?;
+                self.recycle(skip);
                 carry = Term::Value(self.parameter(test, result.id()?, carry.id()?)?);
             } else {
                 carry = self.apply(k, target, vec![carry, x], CallMode::default(), d + 1)?;

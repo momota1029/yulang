@@ -214,9 +214,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if len > lanes::MAX_CELLS {
             return None;
         }
-        let mut words = Vec::new();
-        words.try_reserve_exact(len).ok()?;
-        words.resize(len, word);
+        let output = if base == Base::Int && len >= 1024 {
+            V::repeated_int(word, len)
+        } else {
+            let mut words = Vec::new();
+            words.try_reserve_exact(len).ok()?;
+            words.resize(len, word);
+            V::packed(base, words, None)
+        };
         if TRACE {
             self.report.calls += analysis.calls * len;
             self.report.grouped_steps += len;
@@ -227,7 +232,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 self.report.reduced += len;
             }
         }
-        Some(V::packed(base, words, None))
+        Some(output)
     }
 }
 

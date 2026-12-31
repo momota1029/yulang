@@ -14,6 +14,10 @@ pub(super) enum Column<'a> {
 }
 
 pub(super) fn kind(v: &V) -> Option<Kind> {
+    // Probing a possible plan must not force a dense copy.
+    if v.is_int_fill() {
+        return Some(Kind::Int);
+    }
     match Source::from(v)?.0 {
         Source::Bits(_) => Some(Kind::Bit),
         Source::Words(_) => Some(Kind::Int),
@@ -67,7 +71,9 @@ impl<'a> Column<'a> {
         if input.written && !matches!(input.place, Place::Cell(_)) {
             return None;
         }
-        if let (Source::Range(first), len) = Source::from(v)? {
+        if !v.is_int_fill()
+            && let (Source::Range(first), len) = Source::from(v)?
+        {
             if input.kind != Kind::Int || !v.is_list() {
                 return None;
             }
