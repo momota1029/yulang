@@ -2,6 +2,7 @@
 //! opening a callee. A record field and a callback result can both supply
 //! evidence without any corresponding payload being evaluated.
 
+use super::super::super::opening::Values;
 use super::*;
 
 impl Flags {
@@ -149,7 +150,7 @@ impl Graph {
         site: &Node,
         root: Id,
         links: &Links,
-        values: &HashMap<Id, Id>,
+        values: &Values,
     ) {
         let names: Box<[_]> = links
             .names
@@ -173,7 +174,7 @@ impl Graph {
         site: &Node,
         root: Id,
         bindings: &Bindings,
-        values: &HashMap<Id, Id>,
+        values: &Values,
     ) {
         if values.is_empty() {
             return;

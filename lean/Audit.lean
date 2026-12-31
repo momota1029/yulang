@@ -1388,6 +1388,11 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.WriteCut.Network.array_iff
 #print axioms Yulang.UnifiedInference.WriteCut.Network.positive
 #print axioms Yulang.UnifiedInference.WriteCut.Network.restrict
+#print axioms Yulang.UnifiedInference.Opening.replace_read
+#print axioms Yulang.UnifiedInference.Opening.promotion
+#print axioms Yulang.UnifiedInference.Opening.put_read
+#print axioms Yulang.UnifiedInference.Opening.update
+#print axioms Yulang.UnifiedInference.Opening.trace
 #print axioms Yulang.UnifiedInference.OperandDemand.preserved
 #print axioms Yulang.UnifiedInference.OperandDemand.steps
 #print axioms Yulang.UnifiedInference.OperandDemand.exact

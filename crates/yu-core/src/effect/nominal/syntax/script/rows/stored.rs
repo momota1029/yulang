@@ -456,13 +456,13 @@ impl Graph {
 
 impl Instance<'_> {
     pub(super) fn value(&mut self, g: &mut Graph, id: Id) -> Id {
-        *self.values.entry(id).or_insert_with(|| match self.stored {
+        self.values.intern(id, || match self.stored {
             Some(key) => g.shared_value((key, id)),
             None => g.port(),
         })
     }
     pub(super) fn tail(&mut self, g: &mut Graph, id: Id) -> Id {
-        *self.tails.entry(id).or_insert_with(|| match self.stored {
+        self.tails.intern(id, || match self.stored {
             Some(key) => g.shared_tail((key, id)),
             None => g.row(),
         })

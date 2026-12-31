@@ -43,6 +43,7 @@ pub use incremental::{EditError, Incremental, InferenceStats};
 pub(super) use library::LibraryCache;
 pub(in super::super) use library::LibrarySchemes;
 mod nominal;
+mod opening;
 mod output_inputs;
 #[cfg(not(target_family = "wasm"))]
 mod portable;
@@ -1518,11 +1519,11 @@ struct Instance<'a> {
     arithmetic: &'a [Requirement],
     derived: output_inputs::Derived<'a>,
     stored: Option<usize>,
-    values: HashMap<Id, Id>,
-    lists: HashMap<Id, Id>,
-    indexed: HashMap<Id, Id>,
-    tails: HashMap<Id, Id>,
-    records: HashMap<Id, Id>,
+    values: opening::Values,
+    lists: opening::Names<4>,
+    indexed: opening::Names<2>,
+    tails: opening::Names<2>,
+    records: opening::Names<2>,
     preserve_boundary: bool,
 }
 
@@ -1848,10 +1849,10 @@ impl Instance<'_> {
                         g.sequence(center, pos, *kind)
                     }
                     ListHead::Indexed { site, sources } => {
-                        let id = *self.indexed.entry(*site).or_insert_with(|| g.port());
+                        let id = self.indexed.intern(*site, || g.port());
                         g.bind_indexed(id, center, pos);
                         for &source in sources {
-                            let from = *self.indexed.entry(source).or_insert_with(|| g.port());
+                            let from = self.indexed.intern(source, || g.port());
                             g.flow(from, id);
                         }
                         id
@@ -1901,9 +1902,7 @@ impl Instance<'_> {
                     }
                     for src in &layout.sources {
                         let item = match src {
-                            defaults::Origin::Parameter(i) => {
-                                *self.records.entry(*i).or_insert_with(|| g.port())
-                            }
+                            defaults::Origin::Parameter(i) => self.records.intern(*i, || g.port()),
                             defaults::Origin::Literal(t) => self.open(g, t, true),
                         };
                         g.flow(item, id);
@@ -1948,7 +1947,7 @@ impl Instance<'_> {
                 let actual = if product::tuple(fields) {
                     id
                 } else {
-                    let actual = *self.records.entry(layout.id).or_insert_with(|| g.port());
+                    let actual = self.records.intern(layout.id, || g.port());
                     if let Some(reads) = &layout.reads {
                         g.field_reads.insert(id, reads.clone());
                         g.pending_reads.push((actual, id));

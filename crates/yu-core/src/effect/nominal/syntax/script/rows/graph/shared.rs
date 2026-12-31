@@ -543,7 +543,7 @@ impl Captures {
                     #[cfg(test)]
                     g.shared_rows.push((target, a.latent));
                     for &r in actions {
-                        let row = *instance.tails.entry(r).or_insert_with(|| g.row());
+                        let row = instance.tails.intern(r, || g.row());
                         g.add_action(a.input, row);
                     }
                 }
@@ -556,7 +556,7 @@ impl Captures {
                     let item = g.lists.get(&target).copied().unwrap_or_else(|| g.port());
                     g.lists.insert(target, item);
                     g.list_sites.insert(target, !*demand);
-                    if *demand || instance.lists.contains_key(id) {
+                    if *demand || instance.lists.get(id).is_some() {
                         // ArrayVariance.reopen. Restore the producer's lower
                         // bound. Only a fixed row also supplies the reverse
                         // edge, independent of the order of the uses.
@@ -599,7 +599,7 @@ impl Captures {
                         // A captured just (a,b) under opt _ contributes a
                         // lower bound. Reusing its product as the payload
                         // would force late arguments to have that width.
-                        let lower = *instance.values.entry(*local).or_insert_with(|| g.port());
+                        let lower = instance.values.intern(*local, || g.port());
                         if lower != item {
                             g.structure_bound(item, lower);
                         }
@@ -724,7 +724,7 @@ impl Captures {
 impl Instance<'_> {
     // Two invariant list paths can meet at the same center.
     fn bind_child(&mut self, g: &mut Graph, local: Id, child: Id) {
-        let other = *self.values.entry(local).or_insert(child);
+        let other = self.values.intern(local, || child);
         g.flow(other, child);
         g.flow(child, other);
     }
