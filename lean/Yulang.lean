@@ -217,6 +217,9 @@ import Yulang.OutputShare
 import Yulang.CarrierShare
 import Yulang.ConeWork
 import Yulang.ScalarShare
+import Yulang.ScalarTrie
+import Yulang.OrderedCalls
+import Yulang.OutputInputs
 import Yulang.ReceiverOutputs
 import Yulang.InlineTree
 import Yulang.QuotedInline

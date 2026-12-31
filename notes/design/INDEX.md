@@ -2,6 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [変数の和と検査順を必要な形で読む](2026-12-31-inference-sets.md) — Draft。変数集合の列挙、派生結果を経由する入力、自己辺と前方辺の検査順。
 - [使用位置をまたいで制約の伝播を共有する](2026-12-31-propagation-sharing.md) — Draft。辞書選択での先行点の要約と再帰群の入力成分ごとの一括伝播。
 - [未解決の型変数を共有し、直積を作らずに解く](2026-12-31-open-inference.md) — Draft。辺数の下界、必要な上下限、固定行の下での最小解、閉じた式の型付けの探索。
 - [生成側と要求側の直積を作らずに比較する](2026-12-31-polar-inference.md) — Draft。式から導く極性、構成子ごとの一括比較、短絡と先読みの上界。
