@@ -36,7 +36,7 @@ private theorem payload {a p : Ty d K} {l j : Nat}
   | variant inner => exact ⟨rfl, inner.sound⟩
   | record shape => cases shape
 
-private theorem arrowBounds {a b p q : Comp (model d K)}
+theorem arrowBounds {a b p q : Comp (model d K)}
     (h : Subtype (Comp.arrow M p q) (Comp.arrow M a b)) :
     Comp.le M a p ∧ Comp.le M q b := by
   obtain ⟨atp, ar⟩ := a
