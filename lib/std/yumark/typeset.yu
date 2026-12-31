@@ -2085,7 +2085,9 @@ my power_rise(words: list str, i: int) =
             $kind
         _ -> 1
 my tall_atom(p: frame) = case p.tag:
-    "mo" -> p.mark == "fixed" or p.atom == "limits" or p.atom == "stretch-norm" or integral_count p.mark > 0
+    // A named limit such as min has no large operator glyph. Only
+    // its actual underscript, if present, makes the argument tall.
+    "mo" -> p.mark == "fixed" or (p.atom == "limits" and not (p.mark == "")) or p.atom == "stretch-norm" or integral_count p.mark > 0
     "mover" -> has_note p or p.mark == "⏞" or p.mark == "‾"
     "munder" -> true
     "mfrac" -> true

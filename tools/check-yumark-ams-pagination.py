@@ -3010,6 +3010,40 @@ def check_operator_expansion(root, yulang):
     assert returned.count(r"\operatorname{dist}") == 2
 
 
+def check_nested_operator_fences(root, yulang, size=11):
+    # A named limit such as min without a script has ordinary height.
+    # An actual sum still requires scalable delimiters.
+    tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
+    tex += r"""\begin{document}
+Define the truncated function by
+\[T(t)=\max\{-R,\min\{R,t\}\},\qquad S(t)=T(t)+1.\]
+Next compare the minimum and the truncated minimum.
+\[x(\min\{a,b\})y + \left(\sum_{i=1}^n b_i\right)c.\]
+These formulas also hold at the two endpoints.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::math::*
+amsart(size=SIZE, manuscript::get())
+
+...
+
+Define the truncated function by
+
+$$ T(t)=limits("max")lr(brace.l -R,limits("min")lr(brace.l R,t brace.r) brace.r),wide S(t)=T(t)+1. $$
+
+Next compare the minimum and the truncated minimum.
+
+$$ x(limits("min")lr(brace.l a,b brace.r))y + (sum_(i=1)^n b_i)c. $$
+
+These formulas also hold at the two endpoints.
+""".replace("SIZE", str(size))
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 100)
+    assert r"\max \{" in returned and r"\left(" in returned
+
+
 def check_ligature_breaks(root, yulang):
     # An unbroken word keeps its original ligatures. Near the right
     # margin the same ff/ffi can become f- followed by f or fi.
@@ -3912,6 +3946,7 @@ if __name__ == "__main__":
                      check_inline_fences, check_heading_list, check_runin_counter,
                      check_ams_ties, check_ligature_breaks, check_nested_spacing, check_final_protrusion, check_lower_arrows,
                      check_compound_slashes, check_reference_expansion, check_operator_expansion,
+                     check_nested_operator_fences,
                      check_list_displays, check_list_points, check_item_terms,
                      check_item_microtype, check_split_equation, check_ams_relations):
             with tempfile.TemporaryDirectory() as tmp:
