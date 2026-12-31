@@ -212,7 +212,7 @@ impl Graph {
         if self.applied_target(target).is_some() {
             return true;
         }
-        if let Some(a) = self.ports[target].arrow {
+        if let Some(a) = self.arrow_at(target) {
             return self.convertible(a.input, depth) || self.convertible(a.output, depth);
         }
         self.fields(target)
@@ -277,7 +277,7 @@ impl Graph {
         let known = self.casts.as_ref().and_then(|c| c.methods.get(&method));
         let formal = match known {
             Some(&Callee::Known { input, output }) => Some((input, output)),
-            _ => self.ports[method].arrow.map(|a| (a.input, Some(a.output))),
+            _ => self.arrow_at(method).map(|a| (a.input, Some(a.output))),
         };
         match formal {
             Some((input, output)) => self.select_formal(f, input, output),
@@ -312,7 +312,7 @@ impl Graph {
     }
 
     fn select_result(&mut self, f: Id, method: Option<Id>) {
-        if let Some(a) = self.ports[f].arrow {
+        if let Some(a) = self.arrow_at(f) {
             match method {
                 Some(method) => self.select_method(a.output, method),
                 None => self.release_method(a.output),
@@ -368,7 +368,7 @@ impl Graph {
         for id in selections.chain(self.pending_calls.iter().map(|call| call.result)) {
             let mut stage = Some(id);
             while let Some(f) = stage.filter(|&f| found.insert(f)) {
-                stage = self.ports[f].arrow.map(|a| a.output);
+                stage = self.arrow_at(f).map(|a| a.output);
             }
         }
         found
@@ -648,15 +648,15 @@ impl Graph {
         let casts = self.casts.as_ref()?;
         let &arms = casts.branches.get(&value)?;
         let port = self.ports.get(value)?;
-        (port.branch_join
-            && !port.top
-            && !port.top_skeleton
+        (port.branch_join()
+            && !port.top()
+            && !port.top_skeleton()
             && arms.iter().all(|&arm| {
                 self.ports
                     .get(arm)
-                    .is_some_and(|p| !p.top && !p.top_skeleton)
+                    .is_some_and(|p| !p.top() && !p.top_skeleton())
                     && !casts.branches.contains_key(&arm)
-                    && !self.variants.contains_key(&arm)
+                    && !self.has_variant(arm)
                     && self.declared_owner(arm).is_none()
                     // A product assembled from field demands alone is
                     // not evidence that an open input supplies a record.
@@ -686,10 +686,10 @@ impl Graph {
             || casts.read_rows.get(&target) != Some(&Some(row))
             || casts.read_modules.contains_key(&row)
             || self.writable_record_read(target, row)
-            || self.ports[target].top
-            || self.ports[target].top_skeleton
-            || self.ports[row].top
-            || self.ports[row].top_skeleton
+            || self.ports[target].top()
+            || self.ports[target].top_skeleton()
+            || self.ports[row].top()
+            || self.ports[row].top_skeleton()
             || self.optional.get(&row).is_some_and(|keys| !keys.is_empty())
         {
             return None;
@@ -765,8 +765,8 @@ impl Graph {
         if !self.convertible(target, DEPTH) {
             return value;
         }
-        if let Some(a) = self.ports[target].arrow {
-            let known = self.ports[value].arrow.map(|a| a.input);
+        if let Some(a) = self.arrow_at(target) {
+            let known = self.arrow_at(value).map(|a| a.input);
             let input = self.leave(a.input, known);
             let output = self.port();
             let domain = self.arrow(input, output, a.latent);
@@ -790,7 +790,7 @@ impl Graph {
         }
         let parts = fields.keys().map(|k| (k.clone(), self.port())).collect();
         let domain = self.product_like(target, &parts, false);
-        if self.leaf(value) && self.products.contains_key(&domain) {
+        if self.leaf(value) && self.has_product(domain) {
             self.casts.as_mut().unwrap().product_inputs.insert(value);
         }
         self.flow(value, domain);
@@ -815,8 +815,8 @@ impl Graph {
             };
             return self.supplied(target, known, None).unwrap_or(target);
         }
-        if let Some(a) = self.ports[target].arrow {
-            let known = known.and_then(|id| self.ports[id].arrow);
+        if let Some(a) = self.arrow_at(target) {
+            let known = known.and_then(|id| self.arrow_at(id));
             let input = self.port();
             let checked = self.enter(input, a.input);
             self.flow(checked, a.input);
@@ -1108,7 +1108,7 @@ impl Graph {
         self.mark_interface(
             self.members.iter().chain(&self.projections).copied(),
             |i, pos| {
-                if !pos && !self.ports[i].annotated && self.leaf(i) {
+                if !pos && !self.ports[i].annotated() && self.leaf(i) {
                     open.insert(i);
                 }
             },
@@ -1186,8 +1186,7 @@ impl Graph {
             .iter()
             .filter(move |d| alternative(d) && d.to == id)
             .map(|d| &d.from);
-        self.ports[id]
-            .before
+        self.before[id]
             .iter()
             .chain(bounds)
             .chain(defaults)

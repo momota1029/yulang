@@ -4,7 +4,7 @@ use super::*;
 impl Graph {
     pub(in super::super) fn supplies(&self, from: Id, to: Id) -> bool {
         let mut seen = false;
-        visit(to, |i| &self.ports[i].before, |i| seen |= i == from);
+        visit(to, |i| &self.before[i], |i| seen |= i == from);
         seen
     }
 

@@ -105,7 +105,11 @@ def source : String :=
     String.join (schedule.map Delivery.rust) ++
   "        Self::propagate(after, |i| ports[i])\n" ++
   "    }\n\n" ++
-  "    pub(super) fn transmit(&self, extra: Option<&Table>, links: &[(Id, Id)]) -> Vec<(Id, Flags)> {\n" ++
+  "    pub(super) fn transmit(\n" ++
+  "        &self,\n" ++
+  "        extra: Option<&Incoming>,\n" ++
+  "        links: &[(Id, Id)],\n" ++
+  "    ) -> Vec<(Id, Flags)> {\n" ++
   "        let mut values = Vec::new();\n" ++
   "        for &(j, i) in links {\n" ++
   "            let base = self.flags(j);\n" ++

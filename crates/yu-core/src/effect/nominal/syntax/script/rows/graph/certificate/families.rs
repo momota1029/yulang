@@ -22,12 +22,7 @@ impl Graph {
         if links.is_empty() || links.iter().any(|&(x, y)| !self.leaf(x) || !self.leaf(y)) {
             return None;
         }
-        let base: Vec<_> = self
-            .ports
-            .iter()
-            .enumerate()
-            .flat_map(|(i, p)| p.before.iter().map(move |&j| (j, i)))
-            .collect();
+        let base: Vec<_> = self.before.edges().collect();
         let keys: BTreeSet<_> = family
             .requests
             .iter()
@@ -81,8 +76,8 @@ impl Graph {
         {
             return None;
         }
-        let a = self.ports[root].arrow?;
-        let b = self.ports[a.output].arrow?;
+        let a = self.arrow_at(root)?;
+        let b = self.arrow_at(a.output)?;
         let Ty::Arrow(x, row, tail) = ty else {
             return None;
         };
@@ -97,7 +92,7 @@ impl Graph {
             return None;
         }
         let (out, item) = match &**result {
-            Ty::List(id, t, None, _) if self.lists.get(&b.output) == Some(id) => (*id, &**t),
+            Ty::List(id, t, None, _) if self.list_center(b.output) == Some(*id) => (*id, &**t),
             t => (b.output, t),
         };
         let Ty::Output(vars, Bound::NEVER) = item else {

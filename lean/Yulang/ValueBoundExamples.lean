@@ -20,12 +20,12 @@ def mixed : TypeCode := .union (.base .int) (.base .str)
 private theorem signed_solved (problem : Problem m Row)
     (checked : accepts StructuralDecisions.checkSigned problem (least problem) = true) :
     solveSigned problem = some (least problem) := by
-  simp only [solveSigned, solve, checked, ↓reduceIte]
+  simp only [solveSigned_eq, solve, checked, ↓reduceIte]
 
 private theorem signed_rejected (problem : Problem m Row)
     (checked : accepts StructuralDecisions.checkSigned problem (least problem) = false) :
     solveSigned problem = none := by
-  simp only [solveSigned, solve, checked, Bool.false_eq_true, ↓reduceIte]
+  simp only [solveSigned_eq, solve, checked, Bool.false_eq_true, ↓reduceIte]
 
 /-- Both seeds enter a strongly connected component and then flow to its exit. -/
 def cycle : Problem 3 Row :=

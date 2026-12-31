@@ -4,7 +4,7 @@ use super::*;
 
 pub(in super::super) struct Wave<'a> {
     pub(in super::super) graph: &'a Graph,
-    pub(in super::super) open: &'a HashSet<Id>,
+    pub(in super::super) reads: &'a Reads,
 }
 
 impl Wave<'_> {
@@ -14,7 +14,7 @@ impl Wave<'_> {
         }
         // A child returning a type parameter is an arbitrary
         // producer too. An independent literal cannot fix it.
-        let (r, rigid) = self.graph.output_range(input, self.open)?;
+        let (r, rigid) = self.graph.output_range(input, self.reads)?;
         if rigid.is_some() {
             return Err(Selection::Open);
         }
@@ -45,7 +45,7 @@ impl Inputs<Id> for Wave<'_> {
             let layout = head.layout.as_ref().ok_or(Selection::Missing)?;
             return Ok(Found::Rule(layout.dictionary(role, key)?));
         }
-        if let Some(answer) = self.graph.assumed_at(input, role, key) {
+        if let Some(answer) = self.graph.assumed_at(input, role, key, self.reads) {
             return Ok(Found::Given(answer));
         }
         if !self.graph.leaf(input) {

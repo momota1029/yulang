@@ -55,15 +55,26 @@ impl<'a> Lookup<'a> {
         self.failure.into_inner().map_or(Ok(()), Err)
     }
 
-    pub(in super::super) fn get(&self, key: &str) -> Option<&'a Interface> {
+    fn owner_group(key: &str) -> Option<usize> {
         let path = match key {
             STR_REF | LINES | REF_LINES | CHAR => STRINGS,
             other => other,
         };
-        let i = GROUPS
+        GROUPS
             .iter()
-            .position(|group| group.iter().any(|&(p, _)| p == path))?;
-        self.group(i)?.get(key)
+            .position(|group| group.iter().any(|&(p, _)| p == path))
+    }
+
+    pub(in super::super) fn get(&self, key: &str) -> Option<&'a Interface> {
+        self.group(Self::owner_group(key)?)?.get(key)
+    }
+
+    // A proposed selection may be discarded. Do not start a load or
+    // record a library error until the ordinary resolver asks for it.
+    pub(in super::super) fn loaded(&self, key: &str) -> Option<&'a Interface> {
+        self.lib.interfaces().0[Self::owner_group(key)?]
+            .get()?
+            .get(key)
     }
 
     pub(in super::super) fn enumeration(&self, id: usize) -> Option<&'a Interface> {

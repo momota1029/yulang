@@ -44,20 +44,20 @@ impl Graph {
             {
                 continue;
             }
-            if let Some(arrow) = self.ports[id].arrow
-                && self.ports[arrow.input].before.is_empty()
+            if let Some(arrow) = self.arrow_at(id)
+                && self.before[arrow.input].is_empty()
             {
                 hidden.insert(arrow.input);
             }
         }
         if !hidden.is_empty() {
-            for p in self.ports.iter() {
-                for from in &p.before {
+            for i in 0..self.ports.len() {
+                for from in &self.before[i] {
                     hidden.remove(from);
                 }
-                if let Some(a) = p.arrow {
-                    hidden.remove(&a.output);
-                }
+            }
+            for a in self.all_arrows() {
+                hidden.remove(&a.output);
             }
             for slot in &self.positions {
                 hidden.remove(&slot.result);
@@ -67,18 +67,14 @@ impl Graph {
                     hidden.remove(x);
                 }
             }
-            for x in self.lists.values() {
-                hidden.remove(x);
+            for x in self.ordered_items() {
+                hidden.remove(&x);
             }
             for (_, x) in self.variants.values() {
                 hidden.remove(x);
             }
         }
         hidden
-    }
-
-    pub(in super::super) fn unknown_tuple(&self, input: Id) -> bool {
-        self.unconstrained(input) && !self.ports[input].annotated
     }
 
     fn supplied_tuple_width(&self, input: Id, budget: &mut usize) -> Option<usize> {
@@ -168,9 +164,9 @@ impl Graph {
             // shape materialized solely for a consumer.
             if alternative
                 && (self.list_sites.get(&port) == Some(&true)
-                    || self.lists.get(&port).is_some_and(|&item| {
+                    || self.list_center(port).is_some_and(|item| {
                         self.ports[item].item_origin != ItemOrigin::Unknown
-                            || self.ports[item].list_pin
+                            || self.ports[item].list_pin()
                     })
                     || self
                         .products
@@ -183,7 +179,7 @@ impl Graph {
             if non_tuple && shortest != usize::MAX {
                 return Some(PositionConflict::NonTuple);
             }
-            let before = &self.ports[port].before;
+            let before = &self.before[port];
             let bounds = self.product_bounds.get(&port).into_iter().flatten();
             let count = before.len() + self.product_bounds.get(&port).map_or(0, |xs| xs.len());
             if count > budget.saturating_sub(work.len()) {
@@ -222,10 +218,11 @@ impl Graph {
     // at its actual width or keeps the entire obligation for later.
     pub(in super::super) fn resolve_positions(
         &mut self,
-        solved: &Self,
+        facts: &mut ReceiverFacts<'_>,
         positions: &mut Vec<Position<Id>>,
         mut declared: impl FnMut(&mut Self, Position<Id>, &str) -> Option<bool>,
     ) -> Option<bool> {
+        let solved = facts.graph();
         let mut deferred = Vec::new();
         for slot in positions.drain(..) {
             if let Some(fields) = solved.products.get(&slot.input) {
@@ -236,9 +233,9 @@ impl Graph {
                 if !declared(self, slot, owner)? {
                     return Some(false);
                 }
-            } else if solved.unknown_tuple(slot.input) {
+            } else if facts.unknown_tuple(slot.input) {
                 deferred.push(slot);
-            } else if solved.record_kind(slot.input).is_some() {
+            } else if facts.record_kind(slot.input).is_some() {
                 return Some(false);
             } else {
                 return None;
@@ -261,7 +258,10 @@ impl Graph {
             probe.tuple_reads.push(slot.input);
             probe.position_input(slot.result);
         }
-        if !probe.solve()? || !self.resolve_positions(&probe, &mut positions, |_, _, _| None)? {
+        if !probe.solve()?
+            || !self
+                .resolve_positions(&mut probe.receiver_facts(), &mut positions, |_, _, _| None)?
+        {
             return Some(false);
         }
         for slot in &positions {

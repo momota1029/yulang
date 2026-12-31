@@ -47,7 +47,7 @@ impl Graph {
     // Only unwrap a guard's own delimiter. Pattern defaults or other
     // work on the same row must still be accounted for separately.
     pub(super) fn guard_source(&self, test: Id, local: &HashSet<Id>) -> Option<Id> {
-        let [filter] = self.rows[test].as_slice() else {
+        let [filter] = &self.rows[test] else {
             return None;
         };
         let roots = &self.conditions.as_ref()?.roots;
@@ -56,7 +56,7 @@ impl Graph {
         let (_, action) = roots[i];
         (!local.contains(&test)
             && !self.repeated.contains(&test)
-            && self.rows[*filter].as_slice() == [action])
+            && &self.rows[*filter] == [action])
         .then_some(action)
     }
 
@@ -70,7 +70,7 @@ impl Graph {
         if self.opened.contains_key(&action)
             && !self.grants.contains_key(&action)
             && !local.contains(&action)
-            && let [arg] = self.rows[action].as_slice()
+            && let [arg] = &self.rows[action]
         {
             action = *arg;
         }
@@ -96,7 +96,7 @@ impl Graph {
         if lone(stage) {
             return true;
         }
-        let [from] = self.rows[stage].as_slice() else {
+        let [from] = &self.rows[stage] else {
             return false;
         };
         if local.contains(&stage) {
@@ -108,7 +108,7 @@ impl Graph {
             return self.rows[*from].iter().all(|&arm| {
                 lone(arm)
                     || (!local.contains(&arm)
-                        && matches!(self.rows[arm].as_slice(), [source] if lone(*source)))
+                        && matches!(&self.rows[arm], [source] if lone(*source)))
             });
         }
         if !self.rows[*from].is_empty() {
@@ -152,7 +152,7 @@ impl Graph {
         while let Some(id) = pending.pop() {
             if !local.contains(&id)
                 && let Some(parts) = self.conditions.as_ref().and_then(|c| c.parts.get(&id))
-                && self.rows[id].as_slice() == parts.as_slice()
+                && &self.rows[id] == parts.as_slice()
             {
                 pending.extend(parts.iter().rev());
             } else {
@@ -213,7 +213,7 @@ impl Graph {
         let mut helpers = Vec::new();
         if has_helpers {
             self.interface(self.members.iter().copied(), |i, pos| {
-                if pos && let Some(a) = self.ports[i].arrow {
+                if pos && let Some(a) = self.arrow_at(i) {
                     helpers.push(a.latent);
                 }
             });
@@ -235,7 +235,7 @@ impl Graph {
             self.stages(root, &locals, |id| {
                 let offer = offers(id);
                 let helper = !locals.contains(&id)
-                    && matches!(self.rows[id].as_slice(), [from]
+                    && matches!(&self.rows[id], [from]
                     if matches!(self.last.get(from), Some(Last::Junction)) && self.rows[*from].is_empty());
                 // Unordered subexpressions are one opaque stage.
                 if again || (offer && !helper) {

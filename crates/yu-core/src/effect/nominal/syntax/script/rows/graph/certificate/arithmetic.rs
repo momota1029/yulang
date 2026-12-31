@@ -23,7 +23,7 @@ impl Graph {
         let mut seeds = Vec::new();
         let mut port = root;
         while let Ty::Arrow(input, _, tail) = ty {
-            let a = self.ports[port].arrow?;
+            let a = self.arrow_at(port)?;
             if !matches!(input.as_ref(), Ty::Input(i,None) if *i == a.input) {
                 return None;
             }
@@ -64,7 +64,7 @@ impl Graph {
         for &(i, _) in &views {
             visit(
                 i,
-                |j| &self.ports[j].before,
+                |j| &self.before[j],
                 |j| {
                     slice.insert(j);
                 },
@@ -76,7 +76,7 @@ impl Graph {
             if !self.leaf(i) || p.upper.is_some() || p.lower != Bound::default() {
                 return None;
             }
-            edges.extend(p.before.iter().map(|&j| (j, i)));
+            edges.extend(self.before[i].iter().map(|&j| (j, i)));
         }
         let values = format!("⟨{edges:?},{seeds:?},{views:?}⟩");
         if self.computations.is_empty() {

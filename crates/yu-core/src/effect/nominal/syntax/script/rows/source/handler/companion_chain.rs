@@ -1,23 +1,19 @@
-//! A call such as (s.split ",").join "-" supplies its next receiver
-//! through the result of the method, possibly after more arguments.
+//! ReceiverLayers.exact_run. Independent uses of selected results can
+//! become ready together. Install each layer in the original site order.
 use super::*;
+use smallvec::SmallVec;
 
-// Never pay for repeated full candidate solves on successively shorter
-// suffixes of a failing chain.
 #[derive(Default)]
 pub(super) struct Attempt {
     tried: bool,
 }
 
 impl Attempt {
-    // The ordinary wave has already selected the first method. Check the
-    // entire remaining path before copying the graph. Keep the full solve,
-    // including the original arguments, latent rows and result demands.
     pub(super) fn finish(
         &mut self,
         d: &Driver<'_>,
         g: &mut Graph,
-        first: (Id, &Scheme),
+        roots: &[(Id, &Scheme)],
         dots: &[Dot],
         schedule: &Schedule,
     ) -> Option<()> {
@@ -29,51 +25,85 @@ impl Attempt {
             return None;
         }
         let all = d.interfaces.as_ref()?;
-        let mut previous = first;
-        let mut plan = smallvec::SmallVec::<[(&text::Interface, &Scheme); 4]>::new();
-        for dot in dots {
-            let Field::Name(name) = &dot.key else {
-                return None;
-            };
-            if dot.index.is_some()
-                || g.field_writes.contains(&dot.result)
-                || schedule.frozen.contains_key(&dot.site)
-                || competing(g, dot.value)
+        let mut outputs = graph::PortMap::default();
+        let mut steps = SmallVec::<[Step; 4]>::new();
+        let mut layers = SmallVec::<[Option<usize>; 8]>::new();
+        // A port must have a unique direct producer. A terminal result
+        // needs no output certificate of its own.
+        for &(id, scheme) in roots {
+            if let Some((port, key)) = receiver(g, id, scheme)
+                && outputs.insert(port, (key, 0usize)).is_some()
             {
                 return None;
             }
-            let owner = all.get(receiver(g, previous, dot.value)?)?;
-            let method = owner.methods.get(name)?.as_deref()?;
-            plan.push((owner, method));
-            previous = (dot.result, method);
         }
-
+        for dot in dots {
+            let name = dot.read_name(g, schedule)?;
+            if competing(g, dot.value) {
+                return None;
+            }
+            let &(key, rank) = outputs.get(&dot.value)?;
+            let owner = all.get(key)?;
+            let method = owner.methods.get(name)?.as_deref()?;
+            if rank == layers.len() {
+                layers.push(None);
+            }
+            steps.push(Step {
+                owner,
+                method,
+                rank,
+                next: None,
+            });
+            if let Some((port, key)) = receiver(g, dot.result, method)
+                && outputs.insert(port, (key, rank + 1)).is_some()
+            {
+                return None;
+            }
+        }
+        // Link backwards so siblings are read forwards, even when the
+        // traversal visited one entire path before the next one.
+        for (i, step) in steps.iter_mut().enumerate().rev() {
+            step.next = layers[step.rank].replace(i);
+        }
         self.tried = true;
         #[cfg(test)]
         tests::ATTEMPTS.update(|n| n + 1);
         let mut candidate = g.snapshot();
-        for (dot, &(_, method)) in dots.iter().zip(&plan) {
-            candidate.enter_module(&dot.node);
-            let f = method.instantiate(&mut candidate);
-            dot.apply_method(&mut candidate, f);
+        for mut head in layers {
+            while let Some(i) = head {
+                let dot = &dots[i];
+                candidate.enter_module(&dot.node);
+                let f = steps[i].method.instantiate(&mut candidate);
+                dot.apply_method(&mut candidate, f);
+                head = steps[i].next;
+            }
         }
-        // A scheme can itself add deferred projections. Leave these for
-        // the ordinary resolver, including their priority over methods.
+        // An opened scheme may itself add deferred projections. Keep
+        // their priority, including errors, on the ordinary path.
         if deferred(&candidate) || !finish_graph(&mut candidate, &[])? {
             return None;
         }
-        for (dot, &(owner, _)) in dots.iter().zip(&plan) {
+        let mut facts = candidate.receiver_facts();
+        for (dot, step) in dots.iter().zip(&steps) {
             if competing(&candidate, dot.value)
-                || !std::ptr::eq(candidate.companion(dot.value, all)?, owner)
+                || !std::ptr::eq(facts.companion(dot.value, all)?, step.owner)
             {
                 return None;
             }
         }
         #[cfg(test)]
         tests::LINKS.update(|n| n + dots.len());
+        drop(facts);
         *g = candidate;
         Some(())
     }
+}
+
+struct Step<'a> {
+    owner: &'a text::Interface,
+    method: &'a Scheme,
+    rank: usize,
+    next: Option<usize>,
 }
 
 fn deferred(g: &Graph) -> bool {
@@ -84,13 +114,12 @@ fn deferred(g: &Graph) -> bool {
 }
 
 fn competing(g: &Graph, i: Id) -> bool {
-    g.is_top(i) || g.products.contains_key(&i) || g.declared_head(i).is_some() || g.is_arrow(i)
+    g.is_top(i) || g.has_product(i) || g.declared_head(i).is_some() || g.is_arrow(i)
 }
 
-// Follow only direct application results, never an input, a join or a
-// scalar with a variable lower bound. The type strictly decreases even
-// if the graph contains a cycle.
-fn receiver(g: &Graph, (mut port, method): (Id, &Scheme), value: Id) -> Option<&'static str> {
+// Follow only direct applications. Each step strictly decreases the
+// scheme even when the graph contains a cycle.
+fn receiver(g: &Graph, mut port: Id, method: &Scheme) -> Option<(Id, &'static str)> {
     if method.template.is_some() {
         return None;
     }
@@ -98,23 +127,17 @@ fn receiver(g: &Graph, (mut port, method): (Id, &Scheme), value: Id) -> Option<&
         return None;
     };
     let mut ty = output.as_ref();
-    while port != value {
-        let Ty::Arrow(_, _, next) = ty else {
-            return None;
-        };
+    while let Ty::Arrow(_, _, next) = ty {
         port = g.arrow_output(port)?;
         ty = next;
     }
-    match ty {
-        Ty::List(_, _, _, ListHead::Known(..)) => Some(text::LIST),
-        Ty::Output(vars, b) if vars.is_empty() && *b == Bound::scalar(Base::Str) => {
-            Some(text::STRINGS)
-        }
-        Ty::Output(vars, b) if vars.is_empty() && *b == Bound::scalar(Base::Float) => {
-            Some(text::FLOATS)
-        }
-        _ => None,
-    }
+    let key = match ty {
+        Ty::List(_, _, _, ListHead::Known(..)) => text::LIST,
+        Ty::Output(vars, b) if vars.is_empty() && *b == Bound::scalar(Base::Str) => text::STRINGS,
+        Ty::Output(vars, b) if vars.is_empty() && *b == Bound::scalar(Base::Float) => text::FLOATS,
+        _ => return None,
+    };
+    Some((port, key))
 }
 
 #[cfg(test)]
@@ -183,5 +206,48 @@ say: f "a,b""#;
         assert_eq!(error, ordinary);
         assert_eq!(LINKS.take(), 0);
         assert_eq!(ATTEMPTS.take(), 1);
+    }
+
+    #[test]
+    fn independently_supplied_receivers_keep_the_whole_wave() {
+        let lib = Prelude::standard().unwrap();
+        let run = |source: &str, disabled| {
+            DISABLE.set(disabled);
+            LINKS.take();
+            ATTEMPTS.take();
+            let (script, types) = lib.inspect_script(source.into())?;
+            let mut bytes = Vec::new();
+            script.run(&mut bytes, 128).unwrap();
+            Ok::<_, Diagnostic>((types, bytes))
+        };
+        for width in [2, 5, 33] {
+            let trim = ".trim".repeat(width);
+            let source = format!(
+                r#"my f (s:str) (x:float) = (s{trim}.len,x.sqrt.sqrt,((s.split ",").join "-"){trim})
+say: f " a,b " 16.0"#
+            );
+            let expected = run(&source, true).unwrap();
+            let actual = run(&source, false).unwrap();
+            assert_eq!(actual, expected);
+            assert_eq!(actual.1, b"(3, 2.0, a-b)\n");
+            assert_eq!(ATTEMPTS.take(), 1);
+            assert!(LINKS.take() >= 2 * width + 2);
+        }
+    }
+
+    #[test]
+    fn a_failure_in_another_path_does_not_commit_earlier_layers() {
+        let lib = Prelude::standard().unwrap();
+        let source = r#"my f (s:str) = (s.trim.trim.len, ((s.split ",").join "-").split 1)
+say: f " a,b ""#;
+        let issue = |disabled| {
+            DISABLE.set(disabled);
+            ATTEMPTS.take();
+            LINKS.take();
+            lib.inspect_script(source.into()).err().unwrap()
+        };
+        assert_eq!(issue(true), issue(false));
+        assert_eq!(ATTEMPTS.take(), 1);
+        assert_eq!(LINKS.take(), 0);
     }
 }

@@ -46,18 +46,8 @@ impl Plan {
         }
     }
 
-    pub(in super::super) fn restore<T: Clone>(
-        &self,
-        outer: &HashMap<String, T>,
-        inner: &mut HashMap<String, T>,
-    ) {
-        for key in &self.private {
-            if let Some(value) = outer.get(key) {
-                inner.insert(key.clone(), value.clone());
-            } else {
-                inner.remove(key);
-            }
-        }
+    pub(in super::super) fn private(&self) -> &[String] {
+        &self.private
     }
 }
 

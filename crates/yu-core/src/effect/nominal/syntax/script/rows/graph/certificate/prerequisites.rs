@@ -51,6 +51,7 @@ impl Graph {
     }
 
     fn ground(&self, root: Id) -> Option<String> {
+        let reads = super::super::prerequisites::Reads::default();
         let mut stack = vec![(root, false)];
         let mut items = Vec::new();
         let mut seen = HashSet::new();
@@ -72,7 +73,7 @@ impl Graph {
             } else {
                 let env = super::super::prerequisites::Wave {
                     graph: self,
-                    open: &HashSet::new(),
+                    reads: &reads,
                 };
                 items.push(atom(env.atom(id).ok()?));
             }

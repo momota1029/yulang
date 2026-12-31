@@ -146,7 +146,7 @@ pub(super) struct OpenedProduct {
 pub(super) struct Pending {
     pub site: Node,
     pub input: Id,
-    pub callee: Id,
+    pub callee: CallTarget,
     pub block_draws: Vec<source::BlockDraw>,
     pub args: Vec<(Id, Option<Id>, Node)>,
     pub now: Id,
@@ -216,7 +216,7 @@ impl Graph {
 
     pub fn positions(
         &mut self,
-        mut f: Id,
+        mut f: CallTarget,
         args: Vec<(Id, Option<Id>, Node)>,
         now: Id,
         insert: bool,
@@ -225,15 +225,20 @@ impl Graph {
         if insert {
             let empty = self.port();
             self.product(empty, Product::new(), true);
-            f = self.call_from_source(f, empty, None, now, site);
+            f = self.call_from_source(f, empty, None, now, site).into();
         }
         for (value, row, node) in args {
             let callee = f;
             let value = self.constructor_argument(callee, value, &node);
-            f = self.call_from_source(f, value, row, now, site);
-            self.argument_site(callee, &node);
+            f = self.call_from_source(f, value, row, now, site).into();
+            // This records only a non-producer occurrence for later
+            // dispatch. Failure diagnostics still see every producer.
+            if !self.decision_only {
+                self.argument_site(callee, &node);
+            }
         }
-        f
+        f.value()
+            .expect("a positional call supplies at least one argument")
     }
 
     pub fn or_else(
@@ -275,7 +280,9 @@ impl Graph {
     fn resolve_call(&mut self, call: Pending, insert: bool) {
         self.enter_module(&call.site);
         let out = self.positions(call.callee, call.args, call.now, insert, &call.site);
-        self.plans.push((call.site, insert));
+        if !self.decision_only {
+            self.plans.push((call.site, insert));
+        }
         self.select_method(call.result, out);
         self.flow(out, call.result);
         if self.is_block_document(out) {
@@ -296,35 +303,40 @@ impl Graph {
             self.record_read_result(source, row, source);
             self.flow(source, row);
         }
-        self.literal_alternatives();
+        let mut ready = self.prepare_literals();
+        if self.pending_calls.is_empty() {
+            return self.solve_defaults(ready.as_mut());
+        }
+        debug_assert!(ready.is_none());
         let mut pending = std::mem::take(&mut self.pending_calls);
         if self.products.is_empty() && self.automatic.is_empty() {
             for call in pending {
                 self.resolve_call(call, false);
             }
-            return self.solve_defaults();
+            return self.solve_defaults(None);
         }
         while !pending.is_empty() {
             // Solve the formal and actual independently. Adding the
             // ordinary argument edge first could rule out omission.
-            let mut probe = self.probe();
-            if !probe.solve_defaults()? {
+            let mut probe = self.decision_probe();
+            if !probe.solve_defaults(None)? {
                 self.product_error = probe.product_error;
                 self.reference_operator_error = probe.reference_operator_error;
                 self.failed_bound = probe.failed_bound;
                 self.undeclared = probe.undeclared;
                 return Some(false);
             }
+            let mut facts = probe.receiver_facts();
             let count = pending.len();
             let mut later = Vec::new();
             for call in pending {
                 match probe.accepts_empty(call.input) {
-                    Some(true) => match probe.record_kind(call.args[0].0) {
+                    Some(true) => match facts.record_kind(call.args[0].0) {
                         Some(record) => self.resolve_call(call, !record),
                         None => later.push(call),
                     },
                     Some(false) => self.resolve_call(call, false),
-                    None if probe.record_kind(call.input) == Some(false) => {
+                    None if facts.record_kind(call.input) == Some(false) => {
                         self.resolve_call(call, false);
                     }
                     None => later.push(call),
@@ -348,26 +360,34 @@ impl Graph {
             }
             pending = later;
         }
-        self.solve_defaults()
+        self.solve_defaults(None)
     }
 
-    fn solve_defaults(&mut self) -> Option<bool> {
+    fn solve_defaults(&mut self, ready: Option<&mut graph::ShapeWork>) -> Option<bool> {
         self.default_thunks
             .extend(self.defaults.iter().filter(|d| d.thunk).map(|d| d.to));
         if !self.has_structured_bounds() {
+            debug_assert!(ready.is_none());
             for d in std::mem::take(&mut self.defaults) {
                 self.flow(d.from, d.to);
             }
         }
         if self.defaults.is_empty() {
-            return self.solve_inner(None);
+            return self.solve_inner(ready);
         }
         // First project the constraints with the conditional edges cut.
         // Width computes the remaining sources of possible absence.
         let mut open = self.snapshot();
         let mut prefix = self.default_prefix();
         let mut aligned = None;
-        if !open.solve_cut(prefix.clone().as_mut(), &mut aligned)? {
+        // Only the cut sees the original graph. Its continuation may
+        // add edges and uses at most the common ordered prefix.
+        let mut copied = if ready.is_none() {
+            prefix.clone()
+        } else {
+            None
+        };
+        if !open.solve_cut_from(ready.or(copied.as_mut()), &mut aligned, Some(self))? {
             self.product_error = open.product_error;
             self.reference_operator_error = open.reference_operator_error;
             self.failed_bound = open.failed_bound;

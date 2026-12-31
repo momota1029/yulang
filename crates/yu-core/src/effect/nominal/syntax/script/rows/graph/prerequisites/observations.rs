@@ -11,7 +11,7 @@ pub(super) fn read(
     accumulated: outputs::Reading,
 ) {
     attached::output_replay::observe(|log| {
-        let edges = g.ports.iter().map(|p| &p.before).collect::<Vec<_>>();
+        let edges = g.before.rows(g.ports.len());
         let snapshot = |freeze: Option<Id>, hide: Option<Id>, drop: Option<Id>| {
             let ports = g
                 .ports
@@ -25,11 +25,11 @@ pub(super) fn read(
                         .filter(|_| freeze != Some(i))
                         .map_or_else(|| "none".into(), |b| format!("some .{}", b.name()));
                     let rigid = g.rigid.iter().any(|&(id, _)| id == i);
-                    let annotated = p.annotated && hide != Some(i);
+                    let annotated = p.annotated() && hide != Some(i);
                     format!(
                         "⟨{},{cap},{},{annotated},{rigid}⟩",
                         lower(p.lower),
-                        (open.contains(&i) && drop != Some(i)) || p.dividing
+                        (open.contains(&i) && drop != Some(i)) || p.dividing()
                     )
                 })
                 .collect::<Vec<_>>()
@@ -53,7 +53,7 @@ pub(super) fn read(
             let mut negative = None;
             g.interface([root], |i, pos| {
                 order.push(2 * i + usize::from(!pos));
-                if !pos && !g.ports[i].dividing {
+                if !pos && !g.ports[i].dividing() {
                     negative = Some(i);
                 }
             });
@@ -88,7 +88,7 @@ pub(super) fn read(
             }
         } else {
             log.cover("resolved", result.greatest != Bound::NEVER);
-            if open.contains(&input) && g.ports[input].annotated {
+            if open.contains(&input) && g.ports[input].annotated() {
                 log.cover("annotated", true);
                 let hidden = snapshot(None, Some(input), None);
                 log.insert(format!("check {hidden} {answer} = false"));

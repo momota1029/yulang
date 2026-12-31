@@ -6,6 +6,7 @@ mod companion_chain;
 mod fields;
 mod receivers;
 mod roles;
+mod supplied;
 mod tagged;
 
 enum Values {
@@ -726,7 +727,7 @@ impl<'lib> Source<'_, 'lib> {
         result: Id,
         now: Id,
         position: Option<usize>,
-        context: Option<&HashMap<String, Id>>,
+        context: Option<&LexicalPorts>,
         mode: Values,
     ) -> Option<ArmResult> {
         let typed = !matches!(mode, Values::Catch);
@@ -934,7 +935,7 @@ impl<'lib> Source<'_, 'lib> {
                     record_completion &= one(&pattern::ungroup(node), K::IdentifierPattern).is_ok();
                 }
                 for name in &pat.binders {
-                    env.insert(name.clone(), bound);
+                    env.insert(&name, bound);
                 }
                 patterns.push((pat, arm.guard.is_some()));
             }
@@ -1145,7 +1146,7 @@ impl<'lib> Source<'_, 'lib> {
             self.g.flow(input, value);
             let stage = self.g.row();
             let function = self.g.arrow(input, tail, stage);
-            scope = HashMap::from([(q.state, state), (q.function, function)]);
+            scope = LexicalPorts::from([(q.state, state), (q.function, function)]);
             Some(&scope)
         } else if inline {
             Some(self.params)
@@ -1276,7 +1277,7 @@ impl<'lib> Source<'_, 'lib> {
             // Both views of k share their argument and return types.
             // Distinct use sites let dispatch sum a failed test with
             // the next alternative, even across a recursive call.
-            let bind = |g: &mut Graph, env: &mut HashMap<String, Id>| {
+            let bind = |g: &mut Graph, env: &mut LexicalPorts| {
                 reply.map(|reply| {
                     g.settle(reply);
                     let raw = if payload_port.is_some() || reply_port.is_some() {
@@ -1286,7 +1287,7 @@ impl<'lib> Source<'_, 'lib> {
                         g.include(action, raw);
                         raw
                     };
-                    env.insert(clause.k.clone(), g.arrow(reply, value, raw));
+                    env.insert(&clause.k, g.arrow(reply, value, raw));
                     raw
                 })
             };
@@ -1336,7 +1337,7 @@ impl<'lib> Source<'_, 'lib> {
 
     fn arm_scope<'a>(
         &'a mut self,
-        params: &'a HashMap<String, Id>,
+        params: &'a LexicalPorts,
         position: Option<usize>,
     ) -> Source<'a, 'lib> {
         let mut nested = self.scoped(params);
@@ -1489,7 +1490,8 @@ pub(super) fn solve_body(
     let mut positions = Vec::new();
     let mut reads = Vec::new();
     let mut chain = companion_chain::Attempt::default();
-    // Both shortcuts commit a graph that has already passed the final solve.
+    let mut supplied = supplied::Attempt::default();
+    // Each shortcut commits a graph that has already passed the final solve.
     let mut finished = false;
     // No selection of the previous wave could add a member any more.
     let mut settled = false;
@@ -1567,17 +1569,24 @@ pub(super) fn solve_body(
             }
             break;
         }
-        if reads.is_empty()
-            && positions.is_empty()
-            && g.pending_infix.is_empty()
-            && fields::through_inputs(d, g, &dots, schedule).is_some()
-        {
-            finished = true;
-            break;
+        if positions.is_empty() && g.pending_infix.is_empty() {
+            // Resolve only a whole wave. An earlier projection in a
+            // mixed wave can change what a later one sees.
+            let plan = match (dots.is_empty(), reads.is_empty()) {
+                (true, false) => supplied.reads(d, g, &reads),
+                (false, true) => supplied
+                    .finish(d, g, &dots, schedule)
+                    .or_else(|| fields::through_inputs(d, g, &dots, schedule)),
+                _ => None,
+            };
+            if plan.is_some() {
+                finished = true;
+                break;
+            }
         }
         #[cfg(test)]
         roles::tests::probe(&dots);
-        let mut solved = g.probe();
+        let mut solved = g.decision_probe();
         let mut formats = false;
         for dot in &dots {
             if let Field::Name(name) = &dot.key {
@@ -1638,7 +1647,7 @@ pub(super) fn solve_body(
                     }))
                     && (g.mixed_supplied_tuple_widths() || g.has_tuple_alternative())
                 {
-                    let mut alternatives = g.probe();
+                    let mut alternatives = g.decision_probe();
                     for dot in &dots {
                         if matches!(dot.key, Field::Index(_)) {
                             alternatives.position_input(dot.result);
@@ -1659,6 +1668,7 @@ pub(super) fn solve_body(
                 return None;
             }
         }
+        let mut facts = solved.receiver_facts();
         let wave = receivers::Wave::new(
             d,
             g,
@@ -1676,7 +1686,7 @@ pub(super) fn solve_body(
         let mut selected = Vec::new();
         let mut projected = false;
         let count = positions.len();
-        if !g.resolve_positions(&solved, &mut positions, |g, slot, owner| {
+        if !g.resolve_positions(&mut facts, &mut positions, |g, slot, owner| {
             // Only a public layout is visible independently of which
             // client opened the scheme. Never project type arguments.
             if !d.bundled.public_layout(owner) {
@@ -1701,7 +1711,7 @@ pub(super) fn solve_body(
         projected |= positions.len() < count;
         if !reads.is_empty() {
             let count = reads.len();
-            if !fields::resolve(d, g, &solved, &mut reads)? {
+            if !fields::resolve(d, g, &mut facts, &mut reads)? {
                 return Some(false);
             }
             projected |= reads.len() < count;
@@ -1733,7 +1743,7 @@ pub(super) fn solve_body(
                         if d.attached.fold_method(name, &dot.node)
                             || d.fold_default(name, &dot.node).is_some())
             });
-        let mut companion = None;
+        let mut companions = smallvec::SmallVec::<[(Id, &Scheme); 2]>::new();
         for mut dot in dots {
             g.enter_module(&dot.node);
             if let Some((method, h)) = schedule.frozen.get(&dot.site) {
@@ -1859,7 +1869,7 @@ pub(super) fn solve_body(
                     projected = true;
                     continue;
                 }
-                if solved.record_kind(dot.value).is_some() {
+                if facts.record_kind(dot.value).is_some() {
                     return Some(false);
                 }
                 pending.push(dot);
@@ -1927,12 +1937,12 @@ pub(super) fn solve_body(
                 continue;
             }
             if let Some(all) = d.interfaces.as_ref()
-                && let Some(scheme) = solved
+                && let Some(scheme) = facts
                     .companion(dot.value, all)
                     .and_then(|ts| ts.methods.get(name))
             {
                 let scheme = scheme.as_deref()?;
-                companion = Some((dot.result, scheme));
+                companions.push((dot.result, scheme));
                 let method = scheme.instantiate(g);
                 dot.apply_method(g, method);
                 projected = true;
@@ -2007,7 +2017,7 @@ pub(super) fn solve_body(
                 if let Some(role) = formatting_role(d, name) {
                     if wait_for_element
                         && solved.declared_owner(dot.value).is_none()
-                        && solved.receiver_bound(dot.value) == Bound::default()
+                        && facts.bound(dot.value) == Bound::default()
                     {
                         pending.push(dot);
                         waiting = true;
@@ -2042,7 +2052,7 @@ pub(super) fn solve_body(
                     // A method of some other nominal type cannot be a
                     // candidate for this statically known scalar.
                     || (d.attached.scalar_methods.enabled()
-                        && solved.receiver_bound(dot.value).scalars.sole_atom().is_some_and(|b| {
+                        && facts.bound(dot.value).scalars.sole_atom().is_some_and(|b| {
                             let role = d.attached.signature(name, &dot.node).map_or(attached::INDEX, |(r, _)| r.id);
                             d.attached.scalar_methods.has_receiver(b, role)
                         })))
@@ -2066,8 +2076,7 @@ pub(super) fn solve_body(
                 arithmetic.push((dot, op));
                 continue;
             }
-            if dot.in_arm || value_method(d, name, &dot.node) || !solved.effect_receiver(dot.value)
-            {
+            if dot.in_arm || value_method(d, name, &dot.node) || !facts.effect_receiver(dot.value) {
                 pending.push(dot);
                 continue;
             }
@@ -2191,7 +2200,7 @@ pub(super) fn solve_body(
                     // A same-named field on another visible declaration
                     // must not hide a missing projection on an opaque one.
                     // A private representation cannot supply a field here.
-                    && (solved.record_kind(dot.value) != Some(false)
+                    && (facts.record_kind(dot.value) != Some(false)
                         || solved.declared_owner(dot.value).is_some_and(|owner|
                             !d.bundled.visible(owner, &dot.node)
                             && d.shapes.get(owner).is_some_and(|s| s.ordered.iter().any(|(key,_)|key==name))))
@@ -2237,7 +2246,7 @@ pub(super) fn solve_body(
                     let Field::Index(index) = dot.key else {
                         return None;
                     };
-                    if !solved.unknown_tuple(dot.value) || g.field_writes.contains(&dot.result) {
+                    if !facts.unknown_tuple(dot.value) || g.field_writes.contains(&dot.result) {
                         return None;
                     }
                     dot.share_field_uses(g);
@@ -2251,13 +2260,15 @@ pub(super) fn solve_body(
                 break;
             }
         }
-        if let Some(previous) = companion
+        if !companions.is_empty()
             && !pending.is_empty()
             && selected.is_empty()
             && !waiting
             && reads.is_empty()
             && positions.is_empty()
-            && chain.finish(d, g, previous, &pending, schedule).is_some()
+            && chain
+                .finish(d, g, &companions, &pending, schedule)
+                .is_some()
         {
             finished = true;
             break;
@@ -2267,7 +2278,7 @@ pub(super) fn solve_body(
                 marker: None,
                 d,
                 position: h.position,
-                params: &HashMap::new(),
+                params: &LexicalPorts::new(),
                 locals,
                 g,
                 dots: &mut pending,

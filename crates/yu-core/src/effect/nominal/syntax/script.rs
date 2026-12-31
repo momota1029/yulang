@@ -1517,6 +1517,9 @@ impl Prelude {
         let mut imported = (standard_check && self.render_site.is_none() && record_layout_headers)
             .then(|| cache::Functions::new(scope, &surface, d.cps.is_some()))
             .flatten();
+        // Operation names, signatures, and nominal identities are now
+        // fixed for all the bodies checked by this driver.
+        d.branches = control::Branches::start();
         let mut programs = (standard_check && !test && tests.is_none() && revision.is_none())
             .then(|| rows::ProgramPass::begin(&d, scope, &surface))
             .flatten();
@@ -2130,6 +2133,7 @@ struct Driver<'a> {
     tagged_product_annotations: patterns::TaggedProductAnnotations,
     chains: expression::Chains,
     single_arms: rustc_hash::FxHashMap<Node, control::SingleArm>,
+    branches: Option<control::Branches>,
     strings: rustc_hash::FxHashMap<Node, Rc<[super::format::Chunk]>>,
     statements: rustc_hash::FxHashMap<Node, bindings::LocalStep>,
     lambda_references: bindings::LambdaReferences,

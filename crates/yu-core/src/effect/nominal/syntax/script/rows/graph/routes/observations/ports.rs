@@ -3,23 +3,34 @@ use super::*;
 
 pub(in super::super) fn registration(
     graph: &mut Graph,
-    root: Id,
+    root: CallTarget,
     lambda: bool,
-    stages: &[Id],
+    stages: &[CallTarget],
     start: usize,
 ) {
     if REPORT.with_borrow(Option::is_some) {
         // Include the last continuation even if no stage was emitted for
         // it, and the input of every arrow whose shape was consulted.
+        // The registration checker expects a name for the first stage.
+        // Extend its private table by the single equation of DirectArrow.
+        let direct = root;
+        let index = |f: CallTarget| f.value().unwrap_or(graph.ports.len());
+        let root = index(root);
         let mut read = BTreeSet::from([root]);
+        let mut walked = Vec::new();
         for &i in stages {
-            let a = graph.ports[i].arrow.unwrap();
-            read.extend([i, a.input, a.output]);
+            let a = i.arrow(graph).unwrap();
+            walked.push(index(i));
+            read.extend([index(i), a.input, a.output]);
         }
         let mut arrows = Vec::new();
         let mut computations = Vec::new();
         for i in read {
-            if let Some(a) = graph.ports[i].arrow {
+            if i == graph.ports.len() {
+                arrows.push((i, arrow(direct.arrow(graph).unwrap())));
+                continue;
+            }
+            if let Some(a) = graph.arrow_at(i) {
                 arrows.push((i, arrow(a)));
             }
             if graph.computations.contains_key(&i) {
@@ -32,7 +43,7 @@ pub(in super::super) fn registration(
             .map(|p| (arrow(p.arrow), p.direct, p.declared))
             .collect();
         graph.replay.get_or_insert_default().registrations.push(format!(
-            "⟨{arrows:?}, {computations:?}, {root}, {lambda}, {declared}, {stages:?}, {actual:?}⟩"
+            "⟨{arrows:?}, {computations:?}, {root}, {lambda}, {declared}, {walked:?}, {actual:?}⟩"
         ));
     }
 }
@@ -95,7 +106,7 @@ pub(in super::super::super) fn full(g: &Graph) -> String {
     let mut before = Vec::new();
     let mut bounds = Vec::new();
     for (i, port) in g.ports.iter().enumerate() {
-        if let Some(a) = port.arrow {
+        if let Some(a) = port.arrow_in(i, &g.arrows, &g.wide_arrows) {
             arrows.push((i, arrow(a)));
         }
         if let Some(fs) = g.products.get(&i) {
@@ -109,7 +120,7 @@ pub(in super::super::super) fn full(g: &Graph) -> String {
         if let Some(fs) = g.optional.get(&i) {
             optional.push((i, fs.iter().map(|k| ids[k]).collect::<Vec<_>>()));
         }
-        if let Some(&child) = g.lists.get(&i) {
+        if let Some(child) = g.list_center(i) {
             lists.push((i, child));
         }
         if let Some(&(_, child)) = g.variants.get(&i) {
@@ -121,8 +132,8 @@ pub(in super::super::super) fn full(g: &Graph) -> String {
             {
                 roots.push((i, root));
             }
-            if !port.before.is_empty() {
-                before.push((i, &port.before));
+            if !g.before[i].is_empty() {
+                before.push((i, &g.before[i]));
             }
             if let Some(xs) = g.product_bounds.get(&i) {
                 bounds.push((i, xs));

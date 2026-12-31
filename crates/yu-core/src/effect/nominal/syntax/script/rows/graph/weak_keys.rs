@@ -42,7 +42,7 @@ impl Wave<'_> {
 
         attached::output_replay::observe(|log| {
             let g = self.graph;
-            let edges: Vec<_> = g.ports.iter().map(|p| &p.before).collect();
+            let edges: Vec<_> = g.before.rows(g.ports.len());
             let seed = g
                 .ports
                 .iter()
@@ -90,7 +90,7 @@ impl Wave<'_> {
         let mut need = HashSet::new();
         let mut blocked = false;
         let mut pins = Vec::new();
-        let before = |i: Id| self.graph.ports[i].before.as_slice();
+        let before = |i: Id| &self.graph.before[i];
         visit(source, before, |i| {
             blocked |= self.blocked.contains(&i);
             if self.formal.contains(&i) {
@@ -159,14 +159,17 @@ impl Plan {
         }
 
         let formal = targets.inputs(g, open);
-        let shared = shared::Ports::new(g).leaves.into_iter().collect();
+        let shared = shared::Ports::leaves(g).collect();
         let blocked = g
             .elements
             .iter()
             .map(|d| d.2)
             .chain(g.ports.iter().enumerate().filter_map(|(i, p)| {
-                (p.dividing || g.rigid_source(i) || g.product_bounds.contains_key(&i) || !g.leaf(i))
-                    .then_some(i)
+                (p.dividing()
+                    || g.rigid_source(i)
+                    || g.product_bounds.contains_key(&i)
+                    || !g.leaf(i))
+                .then_some(i)
             }))
             .collect();
         // WeakDisplays.supply_iff. The table is a bitwise union. Only

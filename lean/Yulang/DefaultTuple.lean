@@ -192,7 +192,7 @@ impl Graph {
         while let Some((i, sent)) = stack.pop() {
             let old = table[i];
             let joined = old | sent;
-"# ++ (PackedDispatch.Rust.program.rust "            ").replace "&after[i]" "&self.ports[i].before" ++
+"# ++ (PackedDispatch.Rust.program.rust "            ").replace "&after[i]" "&self.before[i]" ++
   r#"        }
         table
     }

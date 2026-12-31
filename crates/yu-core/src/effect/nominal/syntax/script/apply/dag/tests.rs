@@ -171,6 +171,56 @@ fn arithmetic(depth: usize, param: &str, body: &str, seed: &str) -> String {
 }
 
 #[test]
+fn private_products_and_local_bindings_are_checked_once_per_layout() {
+    let lib = Prelude::standard().unwrap();
+    for (param, body, seed) in [
+        ("x", "(x.0 + 1,x.1 * 2)", "(1+2,3+4)"),
+        ("x", "\n    my y = x.0 + 1\n    (y,y)", "(1+2,3+4)"),
+        ("x", "((x.0.0 + 1,x.0.1 * 2),x.1 + 1)", "((1+2,3+4),5+6)"),
+        (
+            "(x:int):int",
+            "\n    my a = x+1\n    my b = a*2\n    a+b",
+            "(1+2)",
+        ),
+    ] {
+        for n in [3, 8] {
+            let source = arithmetic(n, param, body, seed);
+            HITS.set(0);
+            EXPANSIONS.set(0);
+            lib.check_at(source.into(), None, true).unwrap();
+            assert_eq!(EXPANSIONS.get(), n + 1, "{body} depth={n}");
+            assert_eq!(HITS.get(), n, "{body} depth={n}");
+        }
+    }
+}
+
+#[test]
+fn product_check_observes_later_inputs_and_leaves_execution_intact() {
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        "pub f x = (x.0 + 1,x.1 * 2)\nsay: (f (1,2),f (3,4),f (1.5,2.5),f (0.5,1.5))",
+        "pub f x =\n    my v = x+1\n    ((v,v),v*2)\nsay: (f 4,f 8)",
+        "pub f a b = ((a+b,b-a),a*b)\nmy g x = (f x 3).0\nsay: (g 1,g 2)",
+    ] {
+        let (script, types) = lib.inspect_at(source.into(), None).unwrap();
+        HITS.set(0);
+        let (warnings, got) = lib.check_at(source.into(), None, true).unwrap();
+        assert_eq!(warnings, script.warnings());
+        assert_eq!(types, got);
+        assert!(HITS.get() > 0, "{source}");
+        assert_eq!(compare(source), 0);
+    }
+    for source in [
+        "my f x = (x.0+1,x.1*2)\nsay: (f (1,2),f (3,4),f (5,true))",
+        "my f x = (x.0+1,x.1*2)\nsay: (f (1,2),f (3,4),f 5)",
+        "my f x =\n    my v = x+1\n    (v,v)\nsay: f 1\nmy fail:bool = (f 3).1",
+    ] {
+        let want = lib.compile_script(source.into()).err().expect(source);
+        assert_eq!(lib.check_at(source.into(), None, true).unwrap_err(), want);
+    }
+}
+
+#[test]
 fn scalar_check_shares_computed_calls() {
     let lib = Prelude::standard().unwrap();
     for (param, body, seed) in [
@@ -293,4 +343,61 @@ fn scalar_sharing_in_clients() {
         lib.check_at(text.into(), None, false).unwrap();
         eprintln!("{name} scalar summaries reused: {}", SCALARS.get());
     }
+}
+
+#[test]
+fn mixed_products_compose_across_nested_applications() {
+    let lib = Prelude::standard().unwrap();
+    for (body, seed) in [
+        ("(x.0,x.1 + 1)", "(1,2+3)"),
+        ("(x.0,x.1 + 1)", "(1+2,3+4)"),
+        ("\n    my y = x.0\n    (y,x.1 + 1)", "(1,2+3)"),
+    ] {
+        for depth in [3, 8] {
+            let source = arithmetic(depth, "x", body, seed);
+            HITS.set(0);
+            EXPANSIONS.set(0);
+            lib.check_at(source.into(), None, true).unwrap();
+            assert_eq!(EXPANSIONS.get(), depth + 1, "{body} seed={seed}");
+            assert_eq!(HITS.get(), depth, "{body} seed={seed}");
+        }
+    }
+}
+
+#[test]
+fn mixed_products_preserve_diagnostics_and_leave_execution_alone() {
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        "pub f x = (x,x+1,x)\nsay: (f 2,f 3,f 1.5,f 2.5)",
+        "pub f x =\n    my y = x+1\n    ((x,y),y,x)\nsay: (f 2,f 3)",
+        "pub f x y = (y,x+y,x)\nsay: (f 1 1,f 3 4)",
+    ] {
+        let (script, types) = lib.inspect_at(source.into(), None).unwrap();
+        HITS.set(0);
+        let (warnings, got) = lib.check_at(source.into(), None, true).unwrap();
+        assert_eq!(warnings, script.warnings());
+        assert_eq!(types, got);
+        assert!(HITS.get() > 0, "{source}");
+        assert_eq!(compare(source), 0);
+    }
+    for source in [
+        "my f x = (x,x+1)\nsay: (f 1,f 2,f true)",
+        "my f x = (x,x+1)\nsay: f 1\nmy fail:bool = (f 2).0",
+        "my f x = (x,x/2)\nsay: f 1\nmy fail:int = (f 2).1",
+    ] {
+        let expected = lib.compile_script(source.into()).err().expect(source);
+        assert_eq!(
+            lib.check_at(source.into(), None, true).unwrap_err(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn an_equal_constant_does_not_certify_an_argument_coordinate() {
+    let lib = Prelude::standard().unwrap();
+    HITS.set(0);
+    let source = "my f x = (1,x+1)\nsay: (f 1,f 2)";
+    lib.check_at(source.into(), None, true).unwrap();
+    assert_eq!(HITS.get(), 0);
 }

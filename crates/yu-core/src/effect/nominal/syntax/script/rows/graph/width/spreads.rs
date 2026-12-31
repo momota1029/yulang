@@ -31,7 +31,7 @@ impl Width {
                     .edit()
                     .extend(inherited.iter().map(|(k, &v)| (k.clone(), v)));
             }
-            g.products.insert(tail, inherited);
+            Graph::insert_product_at(&mut g.ports, &mut g.products, tail, inherited);
             self.before.insert(out, smallvec::smallvec![tail]);
             self.after.insert(tail, smallvec::smallvec![out]);
         }

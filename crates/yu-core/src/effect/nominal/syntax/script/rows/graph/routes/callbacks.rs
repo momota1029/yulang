@@ -127,8 +127,7 @@ impl Graph {
             order.push(i);
             for &to in &self.next[i] {
                 if !self
-                    .forwarded
-                    .get(&to)
+                    .forwarding(to)
                     .is_some_and(|sources| sources.contains(&i))
                 {
                     #[cfg(test)]

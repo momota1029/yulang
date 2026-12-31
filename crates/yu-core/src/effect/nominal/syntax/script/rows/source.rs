@@ -43,7 +43,7 @@ pub(super) use handler::{ListCase, Reentry};
 #[derive(Clone, Copy)]
 pub(super) struct ConstructionUses<'a> {
     pub position: usize,
-    bindings: &'a HashMap<String, Id>,
+    bindings: &'a LexicalPorts,
     // A method may introduce the result list itself. Keep the
     // initializer's pending selections in the disposable solve.
     dots: &'a [handler::Dot],
@@ -170,7 +170,7 @@ impl Driver<'_> {
     ) -> Check<()> {
         let mut g = Graph::with_casts(self, item);
         let now = g.row();
-        let mut params = HashMap::new();
+        let mut params = LexicalPorts::new();
         let mut demand = None;
         if let Some((rule, input, output)) = cast {
             let mut vars = HashMap::new();
@@ -181,7 +181,7 @@ impl Driver<'_> {
             let result = g
                 .term_port(self, &rule.pattern.target, &mut vars, false, Some(boundary))
                 .ok_or_else(|| unsupported(output))?;
-            params.insert(rule.param.clone(), arg);
+            params.insert(&rule.param, arg);
             demand = Some(result);
         }
         let mut schedule = Schedule::default();
@@ -199,7 +199,7 @@ impl Driver<'_> {
             owner: 0,
             schedule: &mut schedule,
         };
-        let mut bindings = HashMap::new();
+        let mut bindings = LexicalPorts::new();
         let output = if item.kind() == K::BindingStatement {
             let pattern = item.first_child().and_then(|h| h.first_child());
             source.initializer(pattern.as_ref(), &root, now).map(|id| {
@@ -330,21 +330,21 @@ impl Driver<'_> {
                     .is_none()
                     .then(|| g.split_bindings(&bindings))
                     .flatten();
-                for (name, port) in bindings {
+                for (name, &port) in bindings.iter() {
                     if g.is_arrow(port) && port == result {
-                        arrow_names.push(at.binding_key(&name));
+                        arrow_names.push(at.binding_key(name));
                         continue;
                     }
                     g.share_binding(port, &mut self.weak);
                     let view = split.as_mut().and_then(|parts| parts.remove(&port));
                     if let Some(mut s) =
                         self.stored
-                            .project(&mut g, port, item, &root, Some(&name), view)
+                            .project(&mut g, port, item, &root, Some(name), view)
                     {
                         s.stored = weak;
                         let s = Arc::new(s);
                         self.stored.note(&s);
-                        self.stored.values.insert(at.binding_key(&name), s);
+                        self.stored.values.insert(at.binding_key(name), s);
                         retained = true;
                     }
                 }
@@ -543,7 +543,7 @@ fn solve_component(
     let mut bodies = Vec::new();
     let mut checks = Vec::new();
     for &f in fs {
-        let mut params = HashMap::new();
+        let mut params = LexicalPorts::new();
         let mut defaults = Vec::new();
         let now = g.row();
         if let Some(row) = f.result.as_ref().and_then(annotation) {
@@ -636,7 +636,7 @@ fn solve_component(
                         out,
                     ));
                 }
-                params.insert(receiver.name.clone(), id);
+                params.insert(&receiver.name, id);
                 args.push((id, if f.params.is_empty() { now } else { g.row() }));
             }
             let mut scalar_stages = None;
@@ -934,7 +934,7 @@ fn solve_component(
 fn bind_parameter(
     d: &Driver<'_>,
     g: &mut Graph,
-    params: &mut HashMap<String, Id>,
+    params: &mut LexicalPorts,
     defaults: &mut Vec<products::Fallback>,
     param: &Param,
     stage: Id,
@@ -964,7 +964,7 @@ fn bind_parameter(
                 if let Err(e) = annotate_parameter(d, g, id, &plan.ty, variables)? {
                     return Some(Err(e));
                 }
-                params.extend(plan.names.iter().cloned().map(|name| (name, id)));
+                params.extend(plan.names.iter().map(|name| (name, id)));
                 return Some(Ok(id));
             }
             match d.tuple_binding(node) {
@@ -1024,8 +1024,8 @@ fn bind_parameter(
                 products::bind_aliases(g, params, aliases, input, None);
                 return Some(Ok(input));
             }
-            let name = identifier(&head).ok()?;
-            if matches!(name.as_str(), "true" | "false") || spellings(&head.green()).count() != 1 {
+            let name = identifier_text(&head).ok()?;
+            if matches!(name.as_ref(), "true" | "false") || spellings(&head.green()).count() != 1 {
                 return None;
             }
             let id = if let Some(ty) = written {
@@ -1081,18 +1081,10 @@ fn bind_parameter(
                 g.port()
             };
             if name != "_" {
-                use std::collections::hash_map::Entry;
-                match params.entry(name) {
-                    Entry::Vacant(p) => {
-                        p.insert(id);
-                    }
-                    Entry::Occupied(mut p) => {
-                        if !shadow && !allow_scalar_rebinding() {
-                            return None;
-                        }
-                        p.insert(id);
-                    }
+                if !shadow && params.contains_key(&name) && !allow_scalar_rebinding() {
+                    return None;
                 }
+                params.insert(name, id);
             }
             if !shadow && aliases.iter().any(|(name, _)| params.contains_key(name)) {
                 return None;
@@ -1748,7 +1740,7 @@ enum Reference<'a> {
 struct Source<'a, 'lib> {
     marker: Option<(Node, Id)>,
     d: &'a Driver<'lib>,
-    params: &'a HashMap<String, Id>,
+    params: &'a LexicalPorts,
     locals: &'a HashMap<*const Definition, Id>,
     g: &'a mut Graph,
     dots: &'a mut Vec<handler::Dot>,
@@ -1759,7 +1751,7 @@ struct Source<'a, 'lib> {
 }
 
 impl<'a, 'lib> Source<'a, 'lib> {
-    fn scoped<'b>(&'b mut self, params: &'b HashMap<String, Id>) -> Source<'b, 'lib> {
+    fn scoped<'b>(&'b mut self, params: &'b LexicalPorts) -> Source<'b, 'lib> {
         Source {
             marker: self.marker.clone(),
             d: self.d,
@@ -1941,7 +1933,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     } else {
                         let input = self.g.port();
                         if t.text() != "_" {
-                            env.insert(t.text().to_owned(), input);
+                            env.insert(t.text(), input);
                         }
                         input
                     }
@@ -2245,7 +2237,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
     // a literal lambda does not evaluate its body. Unknown computations
     // in the evaluation prefix must not lend a later expression evidence
     // that the prefix completes.
-    fn known_prefix_value(&self, env: &HashMap<String, Id>, value: &Node) -> bool {
+    fn known_prefix_value(&self, env: &LexicalPorts, value: &Node) -> bool {
         self.member_value(env, value)
             || Self::strict_source_value(value, &|name| {
                 if matches!(name, "true" | "false") {
@@ -2312,12 +2304,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
     }
 
-    fn local_value(
-        &mut self,
-        env: &mut HashMap<String, Id>,
-        item: &Node,
-        now: &mut Id,
-    ) -> Option<()> {
+    fn local_value(&mut self, env: &mut LexicalPorts, item: &Node, now: &mut Id) -> Option<()> {
         use super::super::super::children;
         let [header, body] = children(item, [K::BindingHeader, K::BindingBody]).ok()?;
         let pattern = one(&header, K::Pattern).ok()?;
@@ -2327,7 +2314,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
 
     fn local_parts(
         &mut self,
-        env: &mut HashMap<String, Id>,
+        env: &mut LexicalPorts,
         item: &Node,
         pattern: Node,
         rhs: Node,
@@ -2335,7 +2322,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
     ) -> Option<()> {
         use super::super::super::{children, expressions::strip};
         let head = pattern.first_child();
-        let cell = head.as_ref().is_some_and(references::cell_identifier);
+        let plain = head
+            .as_ref()
+            .and_then(|h| bindings::plain_local(&pattern, h));
+        let cell = plain.is_none() && head.as_ref().is_some_and(references::cell_identifier);
         let bare = strip(&rhs).ok().and_then(|chain| single(&chain).ok());
         let id = self.scoped(env).ordered(*now, |s, r| {
             // A fresh cell stores the actual value. Its reads go through
@@ -2353,10 +2343,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             if let Some((template, args)) = s.local_template(&rhs) {
                 let f = if args.len() == 0
-                    && pattern
-                        .children()
-                        .map(|n| n.kind())
-                        .eq([K::IdentifierPattern])
+                    && (plain.is_some()
+                        || pattern
+                            .children()
+                            .map(|n| n.kind())
+                            .eq([K::IdentifierPattern]))
                 {
                     let port = template.capture_port(s.g);
                     if let Some(node) = &bare
@@ -2399,15 +2390,17 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 });
         }
         self.g.bind_value(id);
-        if let Some(head) = head
+        if plain.is_none()
+            && let Some(head) = head.as_ref()
             && head.kind() == K::IdentifierPattern
             && spellings(&head.green()).next()?.0 == K::SigilIdentifier
         {
-            self.reference_binding(env, &head, id, now)?;
+            self.reference_binding(env, head, id, now)?;
             return Some(());
         }
-        if let Ok([head, ann]) =
-            children(&pattern, [K::IdentifierPattern, K::PatternTypeAnnotation])
+        if plain.is_none()
+            && let Ok([head, ann]) =
+                children(&pattern, [K::IdentifierPattern, K::PatternTypeAnnotation])
         {
             // §4.2. Retain the check even if the annotated
             // binding is discarded before the next statement.
@@ -2416,8 +2409,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 return None;
             }
             let declared = self.ascribe_binding(&pattern, id, &ty)?;
-            let name = identifier(&head).ok()?;
-            if matches!(name.as_str(), "true" | "false") {
+            let name = identifier_text(&head).ok()?;
+            if matches!(name.as_ref(), "true" | "false") {
                 return None;
             }
             if name != "_" {
@@ -2439,15 +2432,29 @@ impl<'a, 'lib> Source<'a, 'lib> {
             self.g.general_empty.insert(id);
         }
         let mut defaults = Vec::new();
-        self.destructure(env, &pattern, id, *now, &mut defaults, None)?;
-        if let Some(bindings) = &mut self.g.simple_value_bindings
-            && let Ok(head) = one(&pattern, K::IdentifierPattern)
-            && has_tokens(&head, [K::Identifier])
-            && let Ok(name) = identifier(&head)
-            && name != "_"
-            && let Some(&bound) = env.get(&name)
-        {
-            bindings.push((item.text_range(), bound));
+        if let Some(name) = plain {
+            // A direct local has no projection origin, nested aliases,
+            // type ascription or deferred fallback. Keep the alias port.
+            if matches!(name, "true" | "false") {
+                return None;
+            }
+            if name != "_" {
+                env.insert(name, id);
+                if let Some(bindings) = &mut self.g.simple_value_bindings {
+                    bindings.push((item.text_range(), id));
+                }
+            }
+        } else {
+            self.destructure(env, &pattern, id, *now, &mut defaults, None)?;
+            if let Some(bindings) = &mut self.g.simple_value_bindings
+                && let Ok(head) = one(&pattern, K::IdentifierPattern)
+                && has_tokens(&head, [K::Identifier])
+                && let Ok(name) = identifier(&head)
+                && name != "_"
+                && let Some(&bound) = env.get(&name)
+            {
+                bindings.push((item.text_range(), bound));
+            }
         }
         members::binding(self.d, self.g, &pattern, env);
         self.local_values(&pattern, env);
@@ -2522,7 +2529,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     // A value that another file can read has uses outside this one.
-    fn declared_values(&mut self, item: &Node, pattern: &Node, ports: &HashMap<String, Id>) {
+    fn declared_values(&mut self, item: &Node, pattern: &Node, ports: &LexicalPorts) {
         let Some(at) = self
             .position
             .and_then(|i| self.d.link.map(|link| link.at(i)))
@@ -2539,28 +2546,46 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
     }
 
-    fn local_values(&mut self, pattern: &Node, ports: &HashMap<String, Id>) {
+    fn local_values(&mut self, pattern: &Node, ports: &LexicalPorts) {
         self.g.name_values(pattern, ports, |_, head| {
             Some(ambiguity::Name::Local(head.clone()))
         });
     }
 
     fn global(&mut self, value: &Data, site: Option<&Node>) -> Option<Id> {
+        self.global_target(value, site, false)?.value()
+    }
+
+    fn global_target(
+        &mut self,
+        value: &Data,
+        site: Option<&Node>,
+        direct: bool,
+    ) -> Option<CallTarget> {
         if matches!(value, Data::Function(f) if !f.params.is_empty())
             && let Some(site) = site
         {
             self.g.record_source_closure(site, site);
         }
         if let Some(scheme) = self.d.stored.binding(value) {
-            return Some(scheme.instantiate_at(self.g, site));
+            return Some(scheme.instantiate_target(self.g, site, direct));
         }
         // Keep every arrow of a declared handler, including stages before
         // saturation. A reinstallation in the SCC is an ordinary back edge.
         if let Some(f) = value.row_definition() {
-            return self
-                .schedule
-                .reference(self.g, self.locals, self.owner, f, site);
+            return self.schedule.reference_target(
+                self.g,
+                self.locals,
+                self.owner,
+                f,
+                site,
+                direct,
+            );
         }
+        self.global_value(value, site).map(CallTarget::Value)
+    }
+
+    fn global_value(&mut self, value: &Data, site: Option<&Node>) -> Option<Id> {
         match value {
             Data::Parser(rule) => self.parser_plan(rule::Plan::Static(rule.clone()), site?),
             Data::Operation(id, owner, head) => {
@@ -2660,9 +2685,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn chain(&mut self, n: &Node, now: Id) -> Option<Id> {
-        // A previous pass can already own the entire operand. Only reuse
-        // the syntax. Resolve its names, arguments and effects in this graph.
-        if let Some(chain) = self.d.chains.get(n)
+        // Resolve names, arguments and effects on every pass. Avoid a
+        // lookup and a permanently retained copy on the ordinary path.
+        let retain = self.d.retain_operands();
+        if retain
+            && let Some(chain) = self.d.chains.get(n)
             && let expression::Chain::Application { nodes, .. } = &*chain
         {
             return self.chain_parts(n, nodes, now, false);
@@ -2690,13 +2717,19 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     Step::Functions(group) => self.local_functions(&mut env, group)?,
                 }
             }
-            plan.restore(self.params, &mut env);
+            for key in plan.private() {
+                if let Some(&value) = self.params.get(key) {
+                    env.insert(key, value);
+                } else {
+                    env.remove(key);
+                }
+            }
             return self.scoped(&env).chain_parts(n, operand, now, false);
         }
-        self.chain_parts(n, &nodes, now, true)
+        self.chain_parts(n, &nodes, now, retain)
     }
 
-    fn chain_parts(&mut self, n: &Node, nodes: &[Node], now: Id, whole: bool) -> Option<Id> {
+    fn chain_parts(&mut self, n: &Node, nodes: &[Node], now: Id, save: bool) -> Option<Id> {
         if let Some((operand, ty)) = expression::ascription(nodes).ok()? {
             let value = self.group(
                 condition::parse_in(self.d.lib, self.d.link, operand, n).ok()?,
@@ -2742,7 +2775,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 now,
             );
         }
-        if whole && !nodes.is_empty() {
+        if save && !nodes.is_empty() {
             self.d.chains.operand(n, nodes);
         }
         self.operand(nodes, now)
@@ -2798,7 +2831,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             Group::Prelude(op, first, second) => {
                 let (body, lazy) = self.d.lib.bodies.body(op)?;
                 let mut f = {
-                    let params = HashMap::new();
+                    let params = LexicalPorts::new();
                     let mut declaration = self.scoped(&params);
                     declaration.position = None;
                     declaration.in_arm = false;
@@ -3025,7 +3058,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         result
     }
 
-    fn argument(&mut self, f: Id, tail: &Node, now: Id) -> Option<Id> {
+    fn argument(&mut self, f: CallTarget, tail: &Node, now: Id) -> Option<Id> {
         let node = single(tail).ok()?;
         let (value, row) = self.computation(|source, row| source.actual(&node, row))?;
         let input = self.g.constructor_argument(f, value, &node);
@@ -3099,7 +3132,16 @@ impl<'a, 'lib> Source<'a, 'lib> {
             return self.handle(h, action, value, now, handler::Site::Named);
         }
         let before = self.g.operators.len();
-        let Some(f) = self.global(value, Some(head)) else {
+        let mut parts = parts.peekable();
+        let direct = matches!(value, Data::Function(_))
+            && !self.g.has_casts()
+            && parts.peek().is_some_and(|p| {
+                matches!(
+                    p.kind(),
+                    K::MlArgument | K::ColonApplicationTail | K::CallTail
+                )
+            });
+        let Some(f) = self.global_target(value, Some(head), direct) else {
             // The outer function may have no open signature.
             // Its actuals still constrain stored bindings. Keep
             // those obligations without inferring a result for the call.
@@ -3128,7 +3170,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
             }
             return None;
         };
-        self.read_global(head, f);
+        if let CallTarget::Value(id) = f {
+            self.read_global(head, id);
+        }
         // Report the argument's demands before the consuming call's
         // demands, just as for an inline operator. The dependency pass
         // still places associated results before their uses.
@@ -3183,13 +3227,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     && chain.children().next().as_ref() == Some(head)
                     && chain.children().skip(1).eq(parts.iter().cloned())
             });
-            let result = self.arguments(f, parts.into_iter(), now)?;
+            let result = self.target_arguments(f, parts.into_iter(), now)?;
             if partial && let Some(occurrence) = occurrence {
                 self.g.record_source_closure(&occurrence, &occurrence);
             }
             result
         } else {
-            self.arguments(f, parts, now)?
+            self.target_arguments(f, parts, now)?
         };
         if opened != 0 {
             self.g.operators[before..].rotate_left(opened);
@@ -3634,6 +3678,26 @@ impl<'a, 'lib> Source<'a, 'lib> {
         Some(self.g.arrow(input, output, latent))
     }
 
+    fn target_arguments(
+        &mut self,
+        f: CallTarget,
+        mut parts: impl Iterator<Item = Node>,
+        now: Id,
+    ) -> Option<Id> {
+        let result = match f {
+            CallTarget::Value(i) => i,
+            CallTarget::Direct(_) => {
+                let first = parts.next()?;
+                match first.kind() {
+                    K::MlArgument | K::ColonApplicationTail => self.argument(f, &first, now)?,
+                    K::CallTail => self.c_call(f, &first, now)?,
+                    _ => unreachable!("only positional function heads are opened directly"),
+                }
+            }
+        };
+        self.arguments(result, parts, now)
+    }
+
     fn arguments(&mut self, mut f: Id, parts: impl Iterator<Item = Node>, now: Id) -> Option<Id> {
         for arg in parts {
             match arg.kind() {
@@ -3642,9 +3706,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     f = self.g.literal(Bound::RANGE);
                 }
                 K::MlArgument | K::ColonApplicationTail => {
-                    f = self.argument(f, &arg, now)?;
+                    f = self.argument(f.into(), &arg, now)?;
                 }
-                K::CallTail => f = self.c_call(f, &arg, now)?,
+                K::CallTail => f = self.c_call(f.into(), &arg, now)?,
                 K::IndexTail => {
                     let key = single(&one(&arg, K::IndexItem).ok()?).ok()?;
                     let out = self.g.port();

@@ -33,7 +33,7 @@ impl Graph {
     pub(in super::super::super) fn name_values(
         &mut self,
         pattern: &Node,
-        ports: &HashMap<String, Id>,
+        ports: &LexicalPorts,
         name: impl Fn(&str, &Node) -> Option<Name>,
     ) {
         let Some(trace) = self.trace() else { return };
@@ -72,7 +72,7 @@ impl Graph {
         let named = casts.trace.names.iter().any(|&(_, _, id)| id == value);
         let join = casts.branches.contains_key(&value)
             || casts.trace.aliases.contains(&value)
-            || self.ports[value].before.len() > 1
+            || self.before[value].len() > 1
             || self.joined(value);
         if !named || !join || self.ports[value].arrow.is_some() {
             return value;
@@ -124,7 +124,7 @@ impl Graph {
                 .copied()
                 .chain(stored)
                 .chain(payloads)
-                .chain(self.lists.values().copied())
+                .chain(self.ordered_items())
                 .chain(self.sent.iter().copied()),
         );
         let named = |ports: &HashSet<Id>| {

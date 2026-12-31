@@ -149,7 +149,7 @@ impl Driver<'_> {
             .collect();
         let boundary = g.port();
         let mut vars = HashMap::new();
-        let mut params = HashMap::new();
+        let mut params = LexicalPorts::new();
         for (arg, ty) in f.params.iter().zip(&signature.inputs) {
             let concrete = ty.subst(&substitutions);
             let port = g
@@ -172,7 +172,7 @@ impl Driver<'_> {
                             .ok_or_else(|| unsupported(ty))?;
                     }
                     let key = identifier(&shape.head)?;
-                    if key != "_" && params.insert(key.clone(), port).is_some() {
+                    if key != "_" && params.insert(&key, port).is_some() {
                         return Err(error(node, Cause::Duplicate(key)));
                     }
                 }
@@ -314,7 +314,7 @@ impl Graph {
                         continue;
                     };
                     if let Some(port) = src.initializer(Some(&pat), &body, now) {
-                        let mut bound = HashMap::new();
+                        let mut bound = LexicalPorts::new();
                         if let Some(head) = pat.first_child()
                             && head.kind() == K::IdentifierPattern
                             && tokens(&head)
@@ -326,7 +326,9 @@ impl Graph {
                         } else {
                             src.declaration_ports(&pat, port, now, &mut bound);
                         }
-                        params.extend(bound);
+                        for (k, &v) in bound.iter() {
+                            params.insert(k, v);
+                        }
                     }
                 }
                 K::BindingStatement => {
@@ -352,7 +354,7 @@ impl Graph {
         d: &Driver<'_>,
         position: Option<usize>,
         root: &Node,
-        bindings: &HashMap<String, Id>,
+        bindings: &LexicalPorts,
     ) -> Check<()> {
         let Some(calls) = self.result_calls.as_deref() else {
             return Ok(());
@@ -418,7 +420,7 @@ impl Graph {
 impl Source<'_, '_> {
     fn bare_member(
         &self,
-        env: &HashMap<String, Id>,
+        env: &LexicalPorts,
         call: &bindings::values::Application,
     ) -> Option<&Arc<Signature>> {
         if call.head.kind() != K::IdentifierExpression {
@@ -457,7 +459,7 @@ impl Source<'_, '_> {
         })
     }
 
-    pub(super) fn member_value(&self, env: &HashMap<String, Id>, site: &Node) -> bool {
+    pub(super) fn member_value(&self, env: &LexicalPorts, site: &Node) -> bool {
         !self.d.attached.results.is_empty()
             && site.kind() == K::OperatorChain
             && bindings::values::Application::read(site)

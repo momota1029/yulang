@@ -34,7 +34,7 @@ impl Graph {
         let [Atom::Return(id, Transport::Call, excluded, None)] = row.result.as_slice() else {
             return None;
         };
-        let a = self.ports[root].arrow?;
+        let a = self.arrow_at(root)?;
         let bit = Bound::scalar(Base::Bool);
         if !vars.is_empty()
             || *bound != Bound::scalar(Base::Int)
@@ -56,13 +56,13 @@ impl Graph {
         let mut plain = true;
         visit(
             *guard,
-            |i| &self.ports[i].before,
+            |i| &self.before[i],
             |to| {
                 let p = &self.ports[to];
                 plain &= self.leaf(to)
                     && !self.product_bounds.contains_key(&to)
                     && (p.lower == Bound::default() || (to == input && p.lower == bit));
-                values.extend(p.before.iter().map(|&from| (from, to)));
+                values.extend(self.before[to].iter().map(|&from| (from, to)));
             },
         );
         let rows = self.report_edges();

@@ -276,7 +276,7 @@ impl Graph {
         if provided {
             self.provided.insert(id);
         }
-        self.products.insert(id, items.into());
+        self.insert_product(id, items.into());
     }
 
     pub fn require_field(&mut self, value: Id, name: String, result: Id) {

@@ -121,7 +121,7 @@ impl Graph {
         nodes.peek()?;
         let table = self
             .prepare_dispatch(true)?
-            .bind(root, &HashMap::new(), groups)?;
+            .bind(root, &LexicalPorts::new(), groups)?;
         let plan = Arc::new((*table).clone());
         self.lambda_slots.extend(nodes.map(|n| (n, plan.clone())));
         Some(table)

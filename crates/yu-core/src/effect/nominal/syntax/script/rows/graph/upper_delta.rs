@@ -14,7 +14,7 @@ impl UpperDelta {
     pub(super) fn changed(&mut self, g: &Graph, i: Id) {
         if let Some(work) = &mut self.0
             && g.ports[i].upper.is_some()
-            && !g.ports[i].before.is_empty()
+            && !g.before[i].is_empty()
         {
             work.push(i);
         }
@@ -68,7 +68,7 @@ mod tests {
         let mut upper = g.start_upper::<true>();
         for _ in 0..64 {
             let other = g.port();
-            g.ports[shared].before.push(other);
+            g.before.push(shared, other);
             upper.changed(&g, shared);
         }
         assert_eq!(upper.seeds().unwrap(), [shared]);
@@ -80,16 +80,15 @@ mod tests {
             let mut g = Graph::default();
             for i in 0..3 {
                 let id = g.port();
-                g.ports[id]
-                    .before
-                    .extend((0..3).filter(|j| mask & (1 << (3 * i + j)) != 0));
+                g.before
+                    .extend(id, (0..3).filter(|j| mask & (1 << (3 * i + j)) != 0));
             }
             g.require(0, Bound::scalar(Base::Float));
             g.require(1, Bound::scalar(Base::Rat));
             let mut upper = g.start_upper::<true>();
             assert!(upper.0.is_some());
             // Even an unchanged cap must cross a new edge.
-            g.ports[1].before.push(2);
+            g.before.push(1, 2);
             upper.changed(&g, 1);
             upper.close(&mut g);
             assert_eq!(g.ports[2].upper, Some(Bound::scalar(Base::Rat)));
@@ -107,7 +106,7 @@ mod tests {
         let mut g = Graph::default();
         let source = g.port();
         let target = g.port();
-        g.ports[target].before.push(source);
+        g.before.push(target, source);
         let mut raw = Bound::scalar(Base::Rat);
         raw.scalars = raw.scalars.join(Union::atom(Base::Int));
         g.require(target, raw);

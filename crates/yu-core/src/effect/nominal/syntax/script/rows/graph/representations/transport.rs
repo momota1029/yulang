@@ -2,6 +2,7 @@
 //! opening a callee. A record field and a callback result can both supply
 //! evidence without any corresponding payload being evaluated.
 
+use super::super::super::opening::Values;
 use super::*;
 
 impl Flags {
@@ -89,6 +90,10 @@ impl Bindings {
 }
 
 impl Links {
+    // A consumed expression cannot be exported as an alias. Keep
+    // this reserved value out of every table indexed by a value port.
+    pub(super) const CONSUMED: Id = Id::MAX;
+
     pub(in super::super::super) fn linked(&self) -> bool {
         self.callee.strong_count() != 0
     }
@@ -100,7 +105,7 @@ impl Links {
     pub(super) fn send(
         &self,
         base: &Table,
-        extra: Option<&Table>,
+        extra: Option<&Incoming>,
         #[cfg(test)] parent: Option<&str>,
     ) -> Option<Arguments> {
         let values = base.transmit(extra, &self.names);
@@ -147,9 +152,9 @@ impl Graph {
     pub(in super::super::super) fn rebind_arguments(
         &mut self,
         site: &Node,
-        root: Id,
+        root: CallTarget,
         links: &Links,
-        values: &HashMap<Id, Id>,
+        values: &Values,
     ) {
         let names: Box<[_]> = links
             .names
@@ -160,7 +165,7 @@ impl Graph {
             self.dispatch.edit().links.push((
                 site.clone(),
                 Links {
-                    root,
+                    root: root.value().unwrap_or(Links::CONSUMED),
                     names,
                     callee: links.callee.clone(),
                 },
@@ -171,9 +176,9 @@ impl Graph {
     pub(in super::super::super) fn bind_arguments(
         &mut self,
         site: &Node,
-        root: Id,
+        root: CallTarget,
         bindings: &Bindings,
-        values: &HashMap<Id, Id>,
+        values: &Values,
     ) {
         if values.is_empty() {
             return;
@@ -190,7 +195,7 @@ impl Graph {
             self.dispatch.edit().links.push((
                 site.clone(),
                 Links {
-                    root,
+                    root: root.value().unwrap_or(Links::CONSUMED),
                     callee: Arc::downgrade(cache),
                     names,
                 },
@@ -260,7 +265,7 @@ fn a_live_target_outside_the_replayed_plans_cannot_supply_arguments() {
         },
     );
     assert!(!closed_calls(std::iter::empty(), &plans));
-    let formals = HashMap::from([("n".to_owned(), id)]);
+    let formals = LexicalPorts::from([("n", id)]);
     let binding = target.bind(&site, &formals, &[]).unwrap();
     plans.lambdas.insert(site, Arc::from(binding));
     assert!(closed_calls(std::iter::empty(), &plans));

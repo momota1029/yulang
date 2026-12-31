@@ -181,9 +181,9 @@ impl Graph {
     pub(super) fn equality_sites(&mut self, shapes: &shape::Classes) {
         for &(id, _, op) in &self.operators {
             if op == Arithmetic::Eq {
-                if self.lists.contains_key(&id) {
+                if self.has_list(id) {
                     self.list_sites.entry(id).or_insert(false);
-                } else if self.variants.contains_key(&id) {
+                } else if self.has_variant(id) {
                     self.enum_sites.entry(id).or_insert(false);
                 }
             }
@@ -191,7 +191,9 @@ impl Graph {
         // Capture the demands themselves. A value containing a list
         // supplies a lower bound, but does not fix the type of a weak
         // sibling unless a consumer actually needs that shape.
-        if !self.shared.values.is_empty() && (!self.lists.is_empty() || !self.variants.is_empty()) {
+        if !self.shared.values.is_empty()
+            && (!self.list_heads.is_empty() || !self.variants.is_empty())
+        {
             // Equality and an established annotation constrain every
             // child. A use of opt _ demands only the option head.
             let mut recursive = self.equality_path(shapes);
@@ -199,9 +201,8 @@ impl Graph {
             for (&id, &provided) in self.list_sites.iter().chain(&self.enum_sites) {
                 if !provided && id < shapes.len() {
                     if self
-                        .lists
-                        .get(&id)
-                        .is_some_and(|&it| self.ports[it].item_origin == ItemOrigin::Declaration)
+                        .list_center(id)
+                        .is_some_and(|it| self.ports[it].item_origin == ItemOrigin::Declaration)
                         || self.ports[id].item_origin == ItemOrigin::Declaration
                     {
                         recursive.insert(shapes.representative(id));
@@ -313,7 +314,7 @@ impl Graph {
                     return false;
                 }
                 todo.push((id, true));
-                if let Some(&child) = self.lists.get(&id) {
+                if let Some(child) = self.list_center(id) {
                     if self.family(id).numeric() {
                         return false;
                     }

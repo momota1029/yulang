@@ -1,43 +1,32 @@
-//! The first few lexical bindings fit in a short sequential scan. Large
-//! scopes keep their randomized hash table even after individual removals.
-//! The spelling stays inside the key when short, and longer names share
-//! their bytes across cloned frames.
+//! ForkedNames.trace. A branch, suspension or closure holds a snapshot
+//! of the current names. Copy bindings only for a shared write. A small
+//! frame keeps its first entries in the same allocation as the counters.
 use super::{Data, Fields, HashMap};
+use smallvec::SmallVec;
 use smol_str::SmolStr;
+use std::rc::Rc;
 
 const LIMIT: usize = 7;
 
-pub(in super::super) enum Locals {
-    Few(Vec<(SmolStr, Data)>),
-    Many(HashMap<SmolStr, Data>),
-}
+type Short = SmallVec<[(SmolStr, Data); 4]>;
+type Table = HashMap<SmolStr, Data>;
 
-impl Clone for Locals {
-    fn clone(&self) -> Self {
-        match self {
-            Self::Many(map) => Self::Many(map.clone()),
-            Self::Few(xs) if xs.is_empty() => Self::default(),
-            Self::Few(xs) => {
-                // The block or pattern that forks a frame often adds
-                // another local. Preserve room, but never spill early.
-                let mut copy = Vec::with_capacity((xs.len() + 1).clamp(4, LIMIT));
-                copy.extend_from_slice(xs);
-                Self::Few(copy)
-            }
-        }
-    }
+#[derive(Clone)]
+pub(in super::super) enum Locals {
+    Few(Option<Rc<Short>>),
+    Many(Rc<Table>),
 }
 
 impl Default for Locals {
     fn default() -> Self {
-        Self::Few(Vec::new())
+        Self::Few(None)
     }
 }
 
 impl Locals {
     pub(in super::super) fn len(&self) -> usize {
         match self {
-            Self::Few(xs) => xs.len(),
+            Self::Few(xs) => xs.as_deref().map_or(0, Short::len),
             Self::Many(map) => map.len(),
         }
     }
@@ -50,6 +39,7 @@ impl Locals {
     pub(in super::super) fn get(&self, name: &str) -> Option<&Data> {
         match self {
             Self::Few(xs) => xs
+                .as_ref()?
                 .iter()
                 .find_map(|(k, v)| (name == k.as_str()).then_some(v)),
             Self::Many(map) => map.get(name),
@@ -58,10 +48,12 @@ impl Locals {
 
     pub(in super::super) fn get_mut(&mut self, name: &str) -> Option<&mut Data> {
         match self {
-            Self::Few(xs) => xs
-                .iter_mut()
-                .find_map(|(k, v)| (name == k.as_str()).then_some(v)),
-            Self::Many(map) => map.get_mut(name),
+            Self::Few(xs) => {
+                let xs = xs.as_mut()?;
+                let i = xs.iter().position(|(k, _)| k.as_str() == name)?;
+                Some(&mut Rc::make_mut(xs)[i].1)
+            }
+            Self::Many(map) => Rc::make_mut(map).get_mut(name),
         }
     }
 
@@ -71,35 +63,48 @@ impl Locals {
             .collect()
     }
 
-    fn promote(xs: &mut Vec<(SmolStr, Data)>, extra: usize) -> HashMap<SmolStr, Data> {
-        let capacity = xs.len().checked_add(extra).expect("capacity overflow");
-        let mut map = HashMap::with_capacity(capacity);
-        map.extend(std::mem::take(xs));
+    // Keep the randomized hash table even after individual removals.
+    fn promote(xs: &mut Option<Rc<Short>>, extra: usize) -> Table {
+        let capacity = xs
+            .as_deref()
+            .map_or(0, Short::len)
+            .checked_add(extra)
+            .expect("capacity overflow");
+        let mut map = Table::with_capacity(capacity);
+        if let Some(xs) = xs.take() {
+            map.extend(Rc::unwrap_or_clone(xs));
+        }
         map
     }
 
     pub(in super::super) fn reserve(&mut self, extra: usize) {
+        if extra == 0 {
+            return;
+        }
         match self {
-            Self::Many(map) => map.reserve(extra),
-            Self::Few(xs) if extra <= LIMIT - xs.len() => xs.reserve(extra),
-            Self::Few(xs) => *self = Self::Many(Self::promote(xs, extra)),
+            Self::Many(map) => Rc::make_mut(map).reserve(extra),
+            Self::Few(xs) if extra <= LIMIT - xs.as_deref().map_or(0, Short::len) => {
+                Rc::make_mut(xs.get_or_insert_with(Default::default)).reserve(extra);
+            }
+            Self::Few(xs) => *self = Self::Many(Rc::new(Self::promote(xs, extra))),
         }
     }
 
     pub(in super::super) fn insert(&mut self, name: SmolStr, value: Data) -> Option<Data> {
-        let xs = match self {
-            Self::Many(map) => return map.insert(name, value),
+        let slots = match self {
+            Self::Many(map) => return Rc::make_mut(map).insert(name, value),
             Self::Few(xs) => xs,
         };
-        if let Some((_, old)) = xs.iter_mut().find(|(k, _)| *k == name) {
-            return Some(std::mem::replace(old, value));
+        let xs = slots.get_or_insert_with(Default::default);
+        if let Some(i) = xs.iter().position(|(k, _)| *k == name) {
+            return Some(std::mem::replace(&mut Rc::make_mut(xs)[i].1, value));
         }
         if xs.len() < LIMIT {
-            xs.push((name, value));
+            Rc::make_mut(xs).push((name, value));
         } else {
-            let mut map = Self::promote(xs, 1);
+            let mut map = Self::promote(slots, 1);
             map.insert(name, value);
-            *self = Self::Many(map);
+            *self = Self::Many(Rc::new(map));
         }
         None
     }
@@ -107,16 +112,18 @@ impl Locals {
     pub(in super::super) fn remove(&mut self, name: &str) -> Option<Data> {
         match self {
             Self::Few(xs) => {
+                let xs = xs.as_mut()?;
                 let i = xs.iter().position(|(k, _)| k.as_str() == name)?;
-                Some(xs.remove(i).1)
+                Some(Rc::make_mut(xs).remove(i).1)
             }
-            Self::Many(map) => map.remove(name),
+            Self::Many(map) => Rc::make_mut(map).remove(name),
         }
     }
 
     pub(in super::super) fn iter(&self) -> impl Iterator<Item = (&str, &Data)> {
         let (few, many) = match self {
-            Self::Few(xs) => (xs.iter(), Default::default()),
+            Self::Few(Some(xs)) => (xs.iter(), Default::default()),
+            Self::Few(None) => Default::default(),
             Self::Many(map) => (Default::default(), map.iter()),
         };
         few.map(|(k, v)| (k, v))
@@ -126,8 +133,9 @@ impl Locals {
 
     pub(in super::super) fn iter_mut(&mut self) -> impl Iterator<Item = (&str, &mut Data)> {
         let (few, many) = match self {
-            Self::Few(xs) => (xs.iter_mut(), Default::default()),
-            Self::Many(map) => (Default::default(), map.iter_mut()),
+            Self::Few(Some(xs)) => (Rc::make_mut(xs).iter_mut(), Default::default()),
+            Self::Few(None) => Default::default(),
+            Self::Many(map) => (Default::default(), Rc::make_mut(map).iter_mut()),
         };
         few.map(|(k, v)| (&*k, v))
             .chain(many)
@@ -147,9 +155,14 @@ impl Locals {
     }
 
     pub(in super::super) fn into_entries(self) -> impl Iterator<Item = (SmolStr, Data)> {
+        // Keep the iterator small on the recursive compiler's stack.
         let (few, many) = match self {
-            Self::Few(xs) => (xs.into_iter(), Default::default()),
-            Self::Many(map) => (Default::default(), map.into_iter()),
+            Self::Few(Some(xs)) => (
+                Rc::unwrap_or_clone(xs).into_vec().into_iter(),
+                Default::default(),
+            ),
+            Self::Few(None) => Default::default(),
+            Self::Many(map) => (Default::default(), Rc::unwrap_or_clone(map).into_iter()),
         };
         few.chain(many)
     }
@@ -205,6 +218,45 @@ mod tests {
             .map(|(key, value)| (key, number(value)))
             .collect();
         assert_eq!(&entries, expected);
+    }
+
+    #[test]
+    fn forks_share_storage_until_the_first_write_and_consume_independently() {
+        fn shared(a: &Locals, b: &Locals) -> bool {
+            match (a, b) {
+                (Locals::Few(Some(a)), Locals::Few(Some(b))) => Rc::ptr_eq(a, b),
+                (Locals::Many(a), Locals::Many(b)) => Rc::ptr_eq(a, b),
+                _ => false,
+            }
+        }
+        for n in 1..=KEYS.len() {
+            let mut a = Locals::default();
+            a.extend(
+                KEYS[..n]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &key)| (key, Data::Abstract(i))),
+            );
+            let b = a.clone();
+            let mut c = b.clone();
+            let entries: Vec<_> = b.iter().map(|(k, v)| (k, number(v))).collect();
+            assert!(shared(&a, &c));
+            for v in c.values_mut() {
+                *v = Data::Abstract(number(v) + 10);
+            }
+            assert!(!shared(&a, &c) && shared(&a, &b));
+            let moved: Vec<_> = a.into_entries().map(|(k, v)| (k, number(&v))).collect();
+            assert!(
+                entries
+                    .iter()
+                    .copied()
+                    .eq(moved.iter().map(|(k, v)| (k.as_str(), *v)))
+            );
+            for (k, v) in entries {
+                assert_eq!(number(b.get(k).unwrap()), v);
+                assert_eq!(number(c.get(k).unwrap()), v + 10);
+            }
+        }
     }
 
     #[test]

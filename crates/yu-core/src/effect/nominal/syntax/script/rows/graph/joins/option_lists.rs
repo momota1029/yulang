@@ -13,7 +13,7 @@ impl Graph {
     // meet at one invariant center, even across chained appends.
     // Probe that center rather than cutting the list edges.
     pub(super) fn list_join_centers(&self, joins: &mut [bool], cut_options: bool) {
-        if self.lists.is_empty()
+        if self.list_heads.is_empty()
             || !cut_options && self.elements.is_empty() && !self.deferred_sequences()
         {
             return;
@@ -33,12 +33,12 @@ impl Graph {
             if let Some(n) = counts.get_mut(&to) {
                 *n += 1;
                 uses.entry(from).or_default().push(to);
-                if self.lists.contains_key(&from) {
+                if self.has_list(from) {
                     ready.push(from);
                 }
             } else if cut_options
-                && self.ports[to].literal_center
-                && !self.ports[to].joined_items
+                && self.ports[to].literal_center()
+                && !self.ports[to].joined_items()
                 && self.option_payload(from).is_some()
                 && self.free_leaf(to)
             {
@@ -64,7 +64,7 @@ impl Graph {
         }
         for &(from, to) in &self.pending {
             if counts.get(&to) == Some(&0)
-                && let Some(&center) = self.lists.get(&from)
+                && let Some(center) = self.list_center(from)
                 && items.contains(&center)
             {
                 joins[center] = true;
@@ -104,8 +104,8 @@ impl Graph {
         let mut known = PortMap::default();
         let mut waiting = PortMap::<ProductLinks>::default();
         let mut work: Vec<_> = self
-            .lists
-            .keys()
+            .list_heads
+            .values()
             .filter_map(|&id| Some((root(id), root(shapes.list(id)?))))
             .collect();
         #[cfg(test)]
@@ -204,7 +204,7 @@ impl Graph {
             } else if !shapes.unstructured(id)
                 || supplied[id]
                 || self.ports[*item].lower != Bound::NEVER
-                || self.ports[*item].top
+                || self.ports[*item].top()
             {
                 values.include(Heads::One(Payload::Structured(id)));
             }
@@ -249,19 +249,19 @@ impl Graph {
                 }
             }
         }
-        let mut rows = PortMap::<ProductLinks>::default();
+        let mut rows = JoinMap::<ProductLinks>::default();
         for &(from, to) in &self.pending {
             if bound((from, to))
                 && (shapes.product(from).is_some()
                     || self.joined_child(shapes, from).is_some()
                     || forwarded.contains_key(&shapes.representative(from)))
             {
-                rows.entry(shapes.representative(to))
+                rows.entry(self.join_key(shapes.representative(to)))
                     .or_default()
                     .push(from);
             }
         }
-        let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
+        let mut budget = self.structural_budget();
         let mut work: Vec<_> = rows.values().filter(|row| row.len() > 1).cloned().collect();
         let mut links = Vec::new();
         while let Some(ids) = work.pop() {
@@ -309,7 +309,7 @@ impl Graph {
                 // the same work budget across repeated aliases.
                 let mut children = ProductLinks::new();
                 for id in items {
-                    if let Some(bounds) = rows.get(&shapes.representative(id)) {
+                    if let Some(bounds) = rows.get(&self.join_key(shapes.representative(id))) {
                         budget = budget.checked_sub(bounds.len())?;
                         children.extend_from_slice(bounds);
                     }

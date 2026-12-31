@@ -18,9 +18,13 @@ mod finish;
 mod publish;
 #[cfg(test)]
 pub(super) mod replay;
+mod schedule;
 mod transpose;
 
+pub(crate) use schedule::Schedule;
 pub(crate) use transpose::transpose;
+#[cfg(feature = "syntax")]
+pub(crate) use transpose::transpose_by;
 
 pub(crate) fn partition(
     edges: &[impl AsRef<[usize]>],

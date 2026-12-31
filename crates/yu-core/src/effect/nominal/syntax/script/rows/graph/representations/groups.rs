@@ -23,7 +23,7 @@ pub(in super::super) struct RoleSlots {
 impl Graph {
     pub(in super::super::super) fn open_role_slots(
         &mut self,
-        root: Id,
+        root: CallTarget,
         first: usize,
         count: usize,
         site: Option<&Node>,
@@ -32,7 +32,10 @@ impl Graph {
         // Stored products use the value port as their address. Their
         // individual method slots are resolved at projection, not by
         // dispatching on the enclosing record.
-        let formal = self.ports[root].arrow.map_or(root, |a| a.input);
+        let formal = match root {
+            CallTarget::Value(i) => self.arrow_at(i).map_or(i, |a| a.input),
+            CallTarget::Direct(i) => self.direct.stages[i].1.input,
+        };
         for (slot, (_, key, item)) in self.elements[first..first + count].iter().enumerate() {
             if let Some(m) = key.as_ref().and_then(|k| k.member.as_ref()) {
                 let slots = self.role_slots.get_or_insert_default();
@@ -283,7 +286,7 @@ impl Shared {
     pub(super) fn select(
         &self,
         base: &Table,
-        incoming: &Table,
+        incoming: &Incoming,
         sent: Option<&HashMap<usize, Base>>,
     ) -> Box<Choices> {
         let keys = self

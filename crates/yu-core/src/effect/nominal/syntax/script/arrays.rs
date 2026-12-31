@@ -18,6 +18,7 @@ pub(super) enum Container {
 }
 
 pub(super) use crate::interval::variance::Variance;
+#[cfg(test)]
 use crate::interval::variance::{Parameter, permits};
 
 impl Container {
@@ -63,6 +64,8 @@ impl Container {
         }
     }
 
+    // Pairwise oracle for the two directed sequence passes.
+    #[cfg(test)]
     pub(super) fn accepts(self, source: Self) -> bool {
         let a = source.head();
         let b = self.head();

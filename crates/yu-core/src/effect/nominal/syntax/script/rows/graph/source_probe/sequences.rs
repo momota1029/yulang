@@ -28,22 +28,22 @@ fn reopen(scheme: &Scheme) -> Ends {
     let mut g = Graph::default();
     let mut result = scheme.instantiate(&mut g);
     let mut args = Vec::new();
-    while let Some(arrow) = g.ports[result].arrow {
+    while let Some(arrow) = g.arrow_at(result) {
         args.push(arrow.input);
         result = arrow.output;
     }
     let [_, xs, _, _] = args.as_slice() else {
         panic!("expected b, xs, x, y")
     };
-    let center = g.lists[xs];
-    if let Some(&out) = g.lists.get(&result) {
+    let center = g.list_center(*xs).unwrap();
+    if let Some(out) = g.list_center(result) {
         assert!(g.list_sites[&result]);
         assert_eq!(center, out);
     }
     let mut lo = Vec::new();
     let mut hi = Vec::new();
     for (label, id) in args.iter().skip(1).enumerate() {
-        if g.lists.get(id) == Some(&center) && !g.list_sites[id] {
+        if g.list_center(*id) == Some(center) && !g.list_sites[id] {
             lo.push(label);
             hi.push(label);
         }

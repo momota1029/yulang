@@ -23,8 +23,10 @@ impl Template {
         d: &mut Driver<'_>,
         input: usize,
         sources: &[usize],
-        output: &Output,
+        output: &Tree<Output>,
     ) -> Data {
+        #[cfg(test)]
+        tests::INLINE.update(|k| k + 1);
         let first = input + sources.len();
         let start = d.cells.len();
         let slot = |i: usize| {
@@ -65,7 +67,7 @@ impl Template {
             }
             d.steps.push(step);
         }
-        output.tag.data(Expr::Read(slot(output.slot - 1) + 1))
+        output.relocate(&slot)
     }
 }
 

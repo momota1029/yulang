@@ -1,5 +1,77 @@
 use super::*;
 
+thread_local! {
+    pub(super) static INLINE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[test]
+fn tuples_relocate_nested_reads_and_repeated_arguments() {
+    for (body, expected) in [
+        ("x.0+x.1", "(4, 7, 10, 7, 4)"),
+        (
+            "(x.0+x.1,x.0-x.1)",
+            "((4, 0), (7, -3), (10, 0), (7, 3), (4, 0))",
+        ),
+        (
+            "\n    my v = x.1-x.0\n    ((v,x.0),v)",
+            "(((0, 2), 0), ((3, 2), 3), ((0, 5), 0), ((-3, 5), -3), ((0, 2), 0))",
+        ),
+    ] {
+        INLINE.set(0);
+        let s = compile(&format!(
+            "my f x = {body}
+my a = 1+1
+my b = 3+2
+(f (a,a), f (a,b), f (b,b), f (b,a), f (a,a))"
+        ));
+        assert_eq!(s.run(&mut vec![], 1).unwrap(), [expected]);
+        assert_eq!(INLINE.get(), 3, "{body}");
+    }
+}
+
+#[test]
+fn product_replay_rejects_an_outer_read_and_mixed_tags() {
+    INLINE.set(0);
+    let s = compile(
+        "my a = 1+1
+my b = 2+3
+my f x = (x+1, a)
+(f b, f a, f b, f b)",
+    );
+    assert_eq!(
+        s.run(&mut vec![], 1).unwrap(),
+        ["((6, 2), (3, 2), (6, 2), (6, 2))"]
+    );
+    assert_eq!(INLINE.get(), 0);
+    let s = compile(
+        "my f x = (x.0+x.1,x.0*x.1)
+my a = 1+1
+my b = 3+2
+my c = 4.0+2.0
+(f (a,b),f (b,a),f (c,c),f (a,a))",
+    );
+    assert_eq!(
+        s.run(&mut vec![], 1).unwrap(),
+        ["((7, 10), (7, 10), (12.0, 36.0), (4, 4))"]
+    );
+    assert_eq!(INLINE.get(), 1);
+}
+
+#[test]
+fn relocated_product_checks_the_current_branch_and_its_abort() {
+    INLINE.set(0);
+    let s = compile(
+        "my f (x:int) =
+    if x < 0: builtin::abort \"negative\"
+    (x+x,x*x)
+my a = 1+1
+my b = 3+2
+(f a, f b, f (a-b))",
+    );
+    assert_eq!(INLINE.get(), 1);
+    assert!(matches!(s.run(&mut vec![], 1), Err(RunError::Abort(s)) if s.as_ref()=="negative"));
+}
+
 fn compile(src: &str) -> Script {
     Prelude::standard()
         .unwrap()

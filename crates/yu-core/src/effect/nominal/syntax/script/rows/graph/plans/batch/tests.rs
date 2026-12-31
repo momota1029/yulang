@@ -128,7 +128,7 @@ fn check_correlation(g: &Graph, b: &Boundary) {
             |i| {
                 if b.tails.contains_key(&i) {
                     targets.push(i);
-                } else if !g.forwarded.contains_key(&i) {
+                } else if g.forwarding(i).is_none() {
                     strict = true;
                 }
             },
@@ -202,7 +202,10 @@ fn relays_distinguish_aliases_strict_alternatives_and_intermediate_tails() {
             for (from, to) in [(0, 2), (2, 3), (3, 4), (4, 2), (3, 5)] {
                 g.include(from, to);
             }
-            g.forwarded.insert(6, alternatives.clone().into());
+            for &src in &alternatives {
+                g.rows.forward(src, 6);
+            }
+            g.rows.erase(6);
             for (site, receiver) in [(2, 0), (3, 6), (4, 6), (5, 1)] {
                 g.calls.insert(site, (receiver, Permission::Glob));
             }
@@ -539,7 +542,7 @@ fn scalar_walk_does_not_allocate_per_binding_for_disjoint_ports() {
     for _ in 0..256 {
         g.port();
     }
-    g.ports[1].before.push(0);
+    g.before.push(1, 0);
     let mut walk = Walk::default();
     let mut seen = vec![];
     walk.values(&g, 1, |i| seen.push(i));

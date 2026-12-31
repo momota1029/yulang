@@ -4,7 +4,7 @@ use super::*;
 #[inline]
 fn children(g: &Graph, i: Id, mode: usize, skip: bool, mut push: impl FnMut(Id, usize)) {
     if mode == 2 {
-        for &j in &g.ports[i].before {
+        for &j in &g.before[i] {
             push(j, 2);
         }
         if let Some(bounds) = g.product_bounds.get(&i) {
@@ -13,10 +13,10 @@ fn children(g: &Graph, i: Id, mode: usize, skip: bool, mut push: impl FnMut(Id, 
             }
         }
     } else if mode == 0 {
-        if let Some(arrow) = g.ports[i].arrow {
+        if let Some(arrow) = g.arrow_at(i) {
             push(arrow.input, 1);
             push(arrow.output, 0);
-        } else if let Some(&child) = g.lists.get(&i) {
+        } else if let Some(child) = g.list_center(i) {
             push(child, 0);
         } else if let Some(&(_, child)) = g.variants.get(&i) {
             push(child, 0);
@@ -28,10 +28,10 @@ fn children(g: &Graph, i: Id, mode: usize, skip: bool, mut push: impl FnMut(Id, 
             push(g.value_root(i), 2);
         }
     } else {
-        if let Some(arrow) = g.ports[i].arrow {
+        if let Some(arrow) = g.arrow_at(i) {
             push(arrow.input, 0);
             push(arrow.output, 1);
-        } else if let Some(&child) = g.lists.get(&i) {
+        } else if let Some(child) = g.list_center(i) {
             push(child, 1);
         } else if let Some(&(_, child)) = g.variants.get(&i) {
             push(child, 1);

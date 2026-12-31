@@ -13,6 +13,22 @@ pub(super) struct Inputs {
 }
 
 impl Graph {
+    // Only the declared stages expose formal inputs to a branch.
+    // Stop at a common suffix already visited from another member.
+    pub(in super::super) fn visit_member_inputs(&self, mut visit: impl FnMut(Id)) {
+        let mut visited = PortSet::default();
+        for &root in &self.members {
+            let mut cursor = root;
+            while let Some(a) = self.arrow_at(cursor) {
+                if !visited.insert(cursor) {
+                    break;
+                }
+                visit(a.input);
+                cursor = a.output;
+            }
+        }
+    }
+
     // The graph contains representatives, with a compact slot only
     // for classes touching a join. Never mark the shared empty slot.
     pub(super) fn branch_inputs(
@@ -67,26 +83,18 @@ impl Graph {
         }
         let mut marked = vec![false; edges.rows.len()];
         if !self.products.is_empty() {
-            let mut visited = PortSet::default();
-            for &id in &self.members {
-                let mut cursor = id;
-                while let Some(a) = self.ports[cursor].arrow {
-                    if !visited.insert(cursor) {
-                        break;
+            self.visit_member_inputs(|source| {
+                let input = shapes.representative(source);
+                if edges.slots[input] != 0 && shapes.unstructured(input) && !known[input] {
+                    #[cfg(test)]
+                    if let Some(r) = &mut evidence {
+                        r.input(input);
                     }
-                    let input = shapes.representative(a.input);
-                    if edges.slots[input] != 0 && shapes.unstructured(input) && !known[input] {
-                        #[cfg(test)]
-                        if let Some(r) = &mut evidence {
-                            r.input(input);
-                        }
-                        if !blocked(input) {
-                            work.push(input);
-                        }
+                    if !blocked(input) {
+                        work.push(input);
                     }
-                    cursor = a.output;
                 }
-            }
+            });
             while let Some(s) = work.pop() {
                 if !std::mem::replace(&mut marked[edges.slots[s]], true) {
                     work.extend_from_slice(&edges[s].outgoing);

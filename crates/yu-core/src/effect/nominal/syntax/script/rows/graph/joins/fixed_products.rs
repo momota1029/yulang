@@ -108,9 +108,9 @@ impl Graph {
         // ordinary collection centers and pattern binders.
         self.list_join_centers(&mut joins, false);
         let Some(mut shapes) = shape::JoinProbe::for_joins(
-            self.ports.iter().map(|p| p.arrow),
+            self.initial_arrows(),
             &self.products,
-            &self.lists,
+            self.list_pairs(),
             &self.variants,
             &self.pending,
             &joins,
@@ -168,7 +168,7 @@ impl Graph {
         // The extra join probe is optional and bounded. In a large
         // graph of unrelated record widths, decline this pass before
         // removing any edges rather than doing quadratic work.
-        let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
+        let mut budget = self.structural_budget();
         let mut blocked = Vec::new();
         let mut work = Vec::new();
         for (s, row) in edges.active() {
@@ -267,12 +267,11 @@ impl Graph {
         // the result of a case. Its stored inputs and any declared
         // view of the same center keep their own invariant roots.
         let mut invariant_work: Vec<_> = self
-            .lists
-            .values()
-            .filter(|&&i| {
+            .ordered_items()
+            .filter(|&i| {
                 !self.constructor_center(i) || self.ports[i].item_origin == ItemOrigin::Declaration
             })
-            .map(|&i| root(i))
+            .map(|i| root(i))
             .collect();
         // The built-in option's payload is covariant even in a
         // probe without general layout metadata. An enclosing fixed

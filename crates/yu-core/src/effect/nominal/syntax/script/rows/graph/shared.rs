@@ -67,6 +67,34 @@ enum Shape {
 }
 
 impl Ports {
+    // SharedLeaves.leaves_eq. Use the same value roots, child priority
+    // and stack order as new. Tuple witnesses, rows and declarations
+    // affect the captured shapes but never enqueue a value here.
+    pub(super) fn leaves(g: &Graph) -> impl Iterator<Item = Id> + '_ {
+        let mut pending: Vec<_> = g.shared.values.values().copied().collect();
+        let mut seen = PortSet::default();
+        std::iter::from_fn(move || {
+            while let Some(i) = pending.pop() {
+                if !seen.insert(i) {
+                    continue;
+                }
+                if g.leaf(i) {
+                    return Some(i);
+                }
+                if let Some(a) = g.arrow_at(i) {
+                    pending.extend([a.input, a.output]);
+                } else if let Some(center) = g.list_center(i) {
+                    pending.push(center);
+                } else if let Some((_, item)) = g.variants.get(&i) {
+                    pending.push(*item);
+                } else if let Some(fields) = g.products.get(&i) {
+                    pending.extend(fields.values().copied());
+                }
+            }
+            None
+        })
+    }
+
     pub(super) fn new(g: &Graph) -> Self {
         let mut ports = Self::default();
         if g.shared.is_empty() {
@@ -85,7 +113,7 @@ impl Ports {
             .collect();
         while let Some(i) = open.pop() {
             if g.ports[i].item_origin == ItemOrigin::Declaration
-                || g.ports[i].annotated
+                || g.ports[i].annotated()
                 || !literals.insert(i)
             {
                 continue;
@@ -99,7 +127,7 @@ impl Ports {
                 && g.option_head(head)
             {
                 open.push(*item);
-            } else if let Some(&item) = g.lists.get(&i) {
+            } else if let Some(item) = g.list_center(i) {
                 open.push(item);
             }
         }
@@ -108,7 +136,7 @@ impl Ports {
             if !seen.insert(i) {
                 continue;
             }
-            let shape = if let Some(a) = g.ports[i].arrow {
+            let shape = if let Some(a) = g.arrow_at(i) {
                 let actions: Box<[Id]> = g
                     .computations
                     .get(&a.input)
@@ -122,12 +150,12 @@ impl Ports {
                     output: a.output,
                     latent: a.latent,
                     actions,
-                    called: g.ports[i].needs_arrow,
+                    called: g.ports[i].needs_arrow(),
                 }
-            } else if let Some(&center) = g.lists.get(&i) {
+            } else if let Some(center) = g.list_center(i) {
                 pending.push(center);
                 let kind = g.family(i);
-                let fixed = kind.head() != Container::Array || g.ports[i].array_required;
+                let fixed = kind.head() != Container::Array || g.ports[i].sequence.required();
                 // The invariant item stores the selected view, which
                 // can be list even when [] supplied an array. Reopen
                 // an unconstrained producer with a lower bound only.
@@ -270,8 +298,7 @@ impl Graph {
             }
             if weak.contains(&self.value_root(origin)) {
                 self.weak_names.insert(target);
-            } else if let (Some(a), Some(b)) = (self.ports[target].arrow, self.ports[origin].arrow)
-            {
+            } else if let (Some(a), Some(b)) = (self.arrow_at(target), self.arrow_at(origin)) {
                 paths.extend([(a.input, b.input), (a.output, b.output)]);
             } else if let (Some(a), Some(b)) =
                 (self.products.get(&target), self.products.get(&origin))
@@ -280,7 +307,7 @@ impl Graph {
                     a.iter()
                         .filter_map(|(field, &id)| Some((id, *b.get(field)?))),
                 );
-            } else if let (Some(&a), Some(&b)) = (self.lists.get(&target), self.lists.get(&origin))
+            } else if let (Some(a), Some(b)) = (self.list_center(target), self.list_center(origin))
             {
                 paths.push((a, b));
             }
@@ -288,9 +315,7 @@ impl Graph {
     }
 
     fn weak_value_ports(&self) -> HashSet<Id> {
-        Ports::new(self)
-            .leaves
-            .into_iter()
+        Ports::leaves(self)
             .chain(self.weak_names.iter().copied())
             .map(|id| self.value_root(id))
             .collect()
@@ -325,7 +350,7 @@ impl Graph {
         let mut pending: Vec<_> = fields
             .values()
             .copied()
-            .filter(|port| self.products.contains_key(port))
+            .filter(|port| self.has_product(*port))
             .collect();
         let mut seen = HashSet::new();
         while let Some(port) = pending.pop() {
@@ -446,7 +471,7 @@ impl Boundary {
         // §4b.1. The element is invariant for both sequence heads.
         // A list view on a read can already have widened an array's
         // head, without changing which argument has to be shared.
-        let centers: PortSet = g.lists.values().copied().collect();
+        let centers: PortSet = g.ordered_items().collect();
         let captured_centers = g
             .shared
             .values
@@ -508,14 +533,14 @@ impl Captures {
             let compatible = match shape {
                 Shape::Arrow { .. } => g.is_arrow(target),
                 Shape::List { kind, .. } => {
-                    g.lists.contains_key(&target) && g.family(target).join(*kind).is_some()
+                    g.has_list(target) && g.family(target).join(*kind).is_some()
                 }
                 Shape::Variant { head, .. } => g
                     .variants
                     .get(&target)
                     .is_some_and(|(h, _)| h.owner == head.owner),
                 Shape::Product { reads: Some(_), .. } => true,
-                Shape::Product { .. } => g.products.contains_key(&target),
+                Shape::Product { .. } => g.has_product(target),
             };
             if !compatible && !g.leaf(target) {
                 let witness = g.port();
@@ -537,14 +562,16 @@ impl Captures {
                     called,
                 } => {
                     let a = g.materialize(target);
-                    g.ports[target].needs_arrow |= *called;
+                    if *called {
+                        g.ports[target].set_needs_arrow(true);
+                    }
                     instance.bind_child(g, *input, a.input);
                     instance.bind_child(g, *output, a.output);
                     instance.tails.insert(*latent, a.latent);
                     #[cfg(test)]
                     g.shared_rows.push((target, a.latent));
                     for &r in actions {
-                        let row = *instance.tails.entry(r).or_insert_with(|| g.row());
+                        let row = instance.tails.intern(r, || g.row());
                         g.add_action(a.input, row);
                     }
                 }
@@ -554,10 +581,10 @@ impl Captures {
                     fixed,
                     demand,
                 } => {
-                    let item = g.lists.get(&target).copied().unwrap_or_else(|| g.port());
-                    g.lists.insert(target, item);
+                    let item = g.list_center(target).unwrap_or_else(|| g.port());
+                    g.insert_list(target, item);
                     g.list_sites.insert(target, !*demand);
-                    if *demand || instance.lists.contains_key(id) {
+                    if *demand || instance.lists.get(id).is_some() {
                         // ArrayVariance.reopen. Restore the producer's lower
                         // bound. Only a fixed row also supplies the reverse
                         // edge, independent of the order of the uses.
@@ -592,7 +619,7 @@ impl Captures {
                         *item
                     } else {
                         let item = g.port();
-                        g.variants.insert(target, (head.clone(), item));
+                        g.insert_variant(target, (head.clone(), item));
                         g.enum_sites.insert(target, !*demand);
                         item
                     };
@@ -600,7 +627,7 @@ impl Captures {
                         // A captured just (a,b) under opt _ contributes a
                         // lower bound. Reusing its product as the payload
                         // would force late arguments to have that width.
-                        let lower = *instance.values.entry(*local).or_insert_with(|| g.port());
+                        let lower = instance.values.intern(*local, || g.port());
                         if lower != item {
                             g.structure_bound(item, lower);
                         }
@@ -725,8 +752,72 @@ impl Captures {
 impl Instance<'_> {
     // Two invariant list paths can meet at the same center.
     fn bind_child(&mut self, g: &mut Graph, local: Id, child: Id) {
-        let other = *self.values.entry(local).or_insert(child);
+        let other = self.values.intern(local, || child);
         g.flow(other, child);
         g.flow(child, other);
     }
+}
+
+#[test]
+fn leaf_projection_ignores_rows_and_preserves_capture_order() {
+    let mut g = Graph::default();
+    let tail = g.row();
+    g.shared.tails.insert((0, 0), tail);
+    assert_eq!(Ports::leaves(&g).collect::<Vec<_>>(), Ports::new(&g).leaves);
+
+    let a = g.port();
+    let b = g.port();
+    let c = g.port();
+    let hidden = g.port();
+    let tuple = g.port();
+    g.product(
+        tuple,
+        [(Field::Index(0), a), (Field::Index(1), b)].into(),
+        true,
+    );
+    let list = g.list(tuple, true);
+    let tag = g.variant(
+        Head {
+            owner: Nominal::Enum(0),
+            name: "choice".into(),
+            layout: None,
+        },
+        list,
+        true,
+    );
+    let latent = g.row();
+    let action = g.row();
+    g.add_action(tag, action);
+    let arrow = g.arrow(tag, c, latent);
+    // Before shape conflicts are diagnosed the arrow still wins.
+    g.insert_list(arrow, hidden);
+    g.shared.values.insert((0, 0), b);
+    g.shared.values.insert((0, 1), arrow);
+    g.shared.values.insert((0, 2), arrow);
+
+    let full = Ports::new(&g);
+    assert_eq!(full.rows, vec![tail, latent, action]);
+    assert_eq!(full.leaves, vec![c, b, a]);
+    assert_eq!(Ports::leaves(&g).collect::<Vec<_>>(), full.leaves);
+}
+
+#[test]
+fn leaf_projection_distinguishes_empty_products_and_cycles() {
+    let mut g = Graph::default();
+    let x = g.port();
+    let empty = g.port();
+    g.product(empty, Product::new(), true);
+    let cycle = g.port();
+    let list = g.list(cycle, true);
+    g.product(
+        cycle,
+        [(Field::Index(0), list), (Field::Index(1), x)].into(),
+        true,
+    );
+    g.shared.values.insert((0, 0), empty);
+    g.shared.values.insert((0, 1), list);
+
+    let full = Ports::new(&g);
+    assert_eq!(full.leaves, vec![x]);
+    assert_eq!(Ports::leaves(&g).collect::<Vec<_>>(), full.leaves);
 }

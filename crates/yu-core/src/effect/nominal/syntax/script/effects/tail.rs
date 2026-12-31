@@ -1106,13 +1106,13 @@ fn ordinary_locals(
     statements: impl Iterator<Item = Node>,
     reserved: impl Fn(&str) -> bool,
 ) -> Option<Vec<Node>> {
-    use super::super::bindings::LocalStep;
+    use super::super::bindings::{LocalStep, ValuePattern};
     let mut names = std::collections::BTreeSet::new();
     let mut bindings = Vec::new();
     for stmt in statements.filter(|n| n.kind() != K::BlockStatementSeparator) {
         let (item, pat) = match LocalStep::read(&stmt).ok()? {
             LocalStep::Expr(_) => continue,
-            LocalStep::Value(item, pat, _) => (item, pat),
+            LocalStep::Value(item, ValuePattern::Check(pat), _) => (item, pat),
             _ => return None,
         };
         let head = pat.parent()?;

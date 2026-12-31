@@ -27,14 +27,11 @@ impl Graph {
     // CallbackState.Transfer. Only a path which forwards a function
     // value can put its code in a different parameter slot. Equal
     // permissions and equal effect rows alone imply no such path.
-    pub(in super::super) fn callback_sources(
-        &self,
-        params: &HashMap<String, Id>,
-    ) -> Box<[CallbackRoute]> {
+    pub(in super::super) fn callback_sources(&self, params: &LexicalPorts) -> Box<[CallbackRoute]> {
         #[cfg(test)]
         let mut trace = observations::formals::Routes::default();
         if params.len() < 3
-            || self.forwarded.is_empty()
+            || !self.rows.has_transfers()
             || !params.values().any(|i| self.computations.contains_key(i))
         {
             #[cfg(test)]
@@ -43,7 +40,7 @@ impl Graph {
         }
         let functions: HashMap<_, _> = params
             .iter()
-            .filter_map(|(name, &i)| Some((self.ports[i].arrow?.latent, name)))
+            .filter_map(|(name, &i)| Some((self.arrow_at(i)?.latent, name)))
             .collect();
         if functions.len() < 2 {
             #[cfg(test)]
@@ -54,7 +51,7 @@ impl Graph {
         // parameter during dispatch would skip its protection boundary.
         let mut direct = HashMap::new();
         for &to in functions.keys() {
-            if !self.forwarded.contains_key(&to) {
+            if self.forwarding(to).is_none() {
                 continue;
             }
             let mut inputs = Vec::new();
@@ -89,15 +86,15 @@ impl Graph {
                     #[cfg(test)]
                     trace.second(to, i);
                     if i != to {
-                        sources.push(functions[&i].clone());
+                        sources.push(functions[&i].to_owned());
                     }
                 },
             );
             sources.sort_unstable();
-            let mut adjacent: Vec<_> = edges.iter().map(|i| functions[i].clone()).collect();
+            let mut adjacent: Vec<_> = edges.iter().map(|i| functions[i].to_owned()).collect();
             adjacent.sort_unstable();
             routes.push(CallbackRoute {
-                name: functions[&to].clone(),
+                name: functions[&to].to_owned(),
                 direct: adjacent,
                 sources,
             });
@@ -226,18 +223,18 @@ impl Graph {
     // Record the declared stages before substitution can turn a plain
     // result into a further arrow. In (id expose) cb the argument cb is
     // supplied to expose, after the boundary of id has already closed.
-    pub(in super::super) fn instantiated(&mut self, root: Id) {
-        self.register_parameters(root, false);
+    pub(in super::super) fn instantiated(&mut self, root: impl Into<CallTarget>) {
+        self.register_parameters(root.into(), false);
     }
 
     pub(in super::super) fn lambda_parameter(&mut self, root: Id) {
-        self.register_parameters(root, true);
+        self.register_parameters(root.into(), true);
     }
 
-    fn register_parameters(&mut self, mut root: Id, lambda: bool) {
+    fn register_parameters(&mut self, mut root: CallTarget, lambda: bool) {
         #[cfg(test)]
         let (start, n, mut visited) = (root, self.parameters.len(), Vec::new());
-        while let Some(a) = self.ports[root].arrow {
+        while let Some(a) = root.arrow(self) {
             #[cfg(test)]
             visited.push(root);
             let known = self.ports[a.input].arrow.is_some();
@@ -251,7 +248,7 @@ impl Graph {
             if lambda {
                 break;
             }
-            root = a.output;
+            root = a.output.into();
         }
         #[cfg(test)]
         observations::ports::registration(self, start, lambda, &visited, n);
@@ -275,7 +272,7 @@ impl Graph {
             }
             #[cfg(test)]
             visited.push(i);
-            if let Some(a) = self.ports[i].arrow {
+            if let Some(a) = self.arrow_at(i) {
                 #[cfg(test)]
                 actual.push(a);
                 emit(a);
@@ -284,7 +281,7 @@ impl Graph {
                 }
             } else if let Some(fields) = self.products.get(&i) {
                 work.extend(fields.values().copied());
-            } else if let Some(&child) = self.lists.get(&i) {
+            } else if let Some(child) = self.list_center(i) {
                 work.push(child);
             } else if let Some((_, child)) = self.variants.get(&i) {
                 work.push(*child);
@@ -361,7 +358,7 @@ impl Graph {
         self.interface([root], |i, pos| {
             #[cfg(test)]
             visited.push((i, pos));
-            if let Some(a) = self.ports[i].arrow {
+            if let Some(a) = self.arrow_at(i) {
                 if pos {
                     outputs.push(a.latent);
                     if let Some(&action) = self.computations.get(&a.input) {
@@ -494,7 +491,7 @@ impl Graph {
     ) -> Atom {
         // The two paths can coexist. A forwarded path bypasses every
         // catch, so the upper bound absorbs the released path (§7.3).
-        if from == to || self.forwarded.contains_key(&to) {
+        if from == to || self.forwarding(to).is_some() {
             let mut kept = false;
             visit(
                 to,

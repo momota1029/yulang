@@ -1,189 +1,254 @@
-//! Lower evidence for an operator depends only on its predecessors.
-//! Retain both endpoints: grouping an unresolved dictionary can observe
-//! its associated output even when no comparison reads that result.
-use super::{Graph, Id, Predecessors};
-use crate::recursive::graph::{Group, partition};
+//! OperatorFold.stream_exact and agree. Read the borrowed predecessor
+//! lists from both endpoints of every request. A completed component
+//! exposes one answer. Only whole answers cross annotation and division
+//! boundaries, neither transfer is used on an edge within that component.
+use super::*;
+use smallvec::SmallVec;
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub(super) struct Evidence {
+    pub lower: Bound,
+    pub live: bool,
+    pub structured: bool,
+}
+
+impl Evidence {
+    fn include(&mut self, rhs: Self) {
+        self.lower = self.lower.join(rhs.lower);
+        self.live |= rhs.live;
+        self.structured |= rhs.structured;
+    }
+
+    fn transfer(&mut self, from: Self, port: &Port, division: bool) {
+        if division {
+            if !from.live
+                && !from.structured
+                && from.lower != Bound::NEVER
+                && from.lower.meet(Bound::scalar(Base::Float)) == from.lower
+            {
+                self.lower = self.lower.join(from.lower).join(Bound::scalar(Base::Rat));
+            } else {
+                self.live = true;
+            }
+        } else if port.annotated() {
+            self.lower = self.lower.join(from.lower);
+        } else {
+            self.include(from);
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Entry {
+    // MAX is unvisited, [0,n) is a completed representative, and
+    // [n,2n) is the offset of the vertex on the active stack plus n.
+    mark: Id,
+    evidence: Evidence,
+}
 
 pub(super) struct Inputs {
-    pub index: Vec<Id>,
-    pub members: Vec<Group>,
+    entries: Vec<Entry>,
+    // Drained components, suppliers first. Only needed when more
+    // than one dictionary could survive selection.
+    order: Vec<Id>,
+    pub open: bool,
+    #[cfg(test)]
+    visits: usize,
+}
+
+struct Frame {
+    slot: usize,
+    low: usize,
+    next: usize,
+    total: Evidence,
 }
 
 impl Inputs {
-    pub fn new(g: &Graph) -> Self {
-        // Each request contributes two endpoints. When the seed stream
-        // alone covers a full scan in length, partition the borrowed
-        // predecessor lists directly, without copying or renumbering.
-        if g.operators.len() + g.comparisons.len() >= g.ports.len().div_ceil(2) {
-            let full = partition(&g.ports, std::iter::empty());
-            return Self {
-                index: full.index,
-                members: full.members,
-            };
+    pub fn new(g: &mut Graph) -> Self {
+        let mut inputs = Self::empty(g);
+        // The last temporary edge at an associated output determines
+        // its conditional transfer. Preserve earlier edges at a shared
+        // output in their insertion order, just as appending all and
+        // removing the last edge per output would do.
+        let mut division = Vec::new();
+        for &(carrier, out, op) in &g.operators {
+            if op == Arithmetic::Div {
+                if division.is_empty() {
+                    division.resize(g.ports.len(), Id::MAX);
+                }
+                let previous = std::mem::replace(&mut division[out], carrier);
+                if previous != Id::MAX {
+                    g.before.push(out, previous);
+                }
+            }
         }
+        inputs.seeds(g);
         let roots = g
             .operators
             .iter()
             .flat_map(|&(a, b, _)| [a, b])
             .chain(g.comparisons.iter().flat_map(|&(a, b, _)| [a, b]));
-        Self::collect(g, roots)
+        inputs.collect(g, roots, &division, g.operators.len() > 1);
+        inputs
     }
 
-    fn collect(g: &Graph, roots: impl Iterator<Item = Id>) -> Self {
-        let mut index = vec![Id::MAX; g.ports.len()];
-        let mut ports = Vec::with_capacity(roots.size_hint().0);
-        let mut local = |id: Id, ports: &mut Vec<Id>| {
-            if index[id] == Id::MAX {
-                index[id] = ports.len();
-                ports.push(id);
+    fn empty(g: &Graph) -> Self {
+        const { assert!(size_of::<Port>() >= 2) }
+        Self {
+            entries: vec![
+                Entry {
+                    mark: Id::MAX,
+                    evidence: Evidence::default()
+                };
+                g.ports.len()
+            ],
+            order: Vec::new(),
+            open: false,
+            #[cfg(test)]
+            visits: 0,
+        }
+    }
+
+    fn seeds(&mut self, g: &mut Graph) {
+        // Only the written structure can expose an input. Do not
+        // follow value predecessors through a projected product.
+        let hidden = (!g.product_bounds.is_empty()).then(|| std::mem::take(&mut g.before));
+        let shared: PortSet = shared::Ports::leaves(g).collect();
+        g.mark_interface(g.members.iter().chain(&g.projections).copied(), |i, pos| {
+            if !pos
+                && !g.ports[i].annotated()
+                && g.ports[i].closed_number.is_none()
+                && !shared.contains(&i)
+            {
+                // Even a seed outside the traversed slice starts
+                // graph-wide propagation of the upper bounds.
+                self.open = true;
+                self.entries[i].evidence.live = true;
             }
-            index[id]
+        });
+        if let Some(before) = hidden {
+            g.before = before;
+        }
+        for &(_, _, item) in &g.elements {
+            self.open = true;
+            self.entries[item].evidence.live = true;
+        }
+        for &target in g.product_bounds.keys() {
+            self.entries[target].evidence.structured = true;
+        }
+    }
+
+    fn collect(
+        &mut self,
+        g: &Graph,
+        roots: impl Iterator<Item = Id>,
+        division: &[Id],
+        keep_order: bool,
+    ) {
+        let n = self.entries.len();
+        let mut active = SmallVec::<[Id; 8]>::new();
+        let mut stack = SmallVec::<[Frame; 4]>::new();
+        let enter = |entries: &mut [Entry], active: &mut SmallVec<[Id; 8]>, i: Id| {
+            let slot = active.len();
+            entries[i].mark = n + slot;
+            active.push(i);
+            let mut total = entries[i].evidence;
+            total.lower = g.ports[i].lower;
+            Frame {
+                slot,
+                low: slot,
+                next: 0,
+                total,
+            }
         };
+        // Iterative Tarjan. A suffix can be retired as soon as its
+        // first vertex finishes without reaching an earlier active one.
         for root in roots {
-            local(root, &mut ports);
-        }
-        // A predecessor-closed subgraph contains every path starting at
-        // its roots, including entire cycles. Keep the temporary division
-        // edges here, before deciding which numerical transfers to emit.
-        // Use the empty predecessor storage released by a previous
-        // snapshot. Only the compact rows are copied into this buffer.
-        let mut rows = g.rows.empty_buffer();
-        rows.reserve(ports.len());
-        while let Some(&port) = ports.get(rows.len()) {
-            let mut row = Predecessors::new();
-            for &source in &g.ports[port].before {
-                row.push(local(source, &mut ports));
+            if self.entries[root].mark != Id::MAX {
+                continue;
             }
-            rows.push(row);
-        }
-        let mut members = partition(&rows, std::iter::empty()).members;
-        for (component, group) in members.iter_mut().enumerate() {
-            for id in group {
-                *id = ports[*id];
-                index[*id] = component;
+            stack.push(enter(&mut self.entries, &mut active, root));
+            while let Some(frame) = stack.last_mut() {
+                let i = active[frame.slot];
+                let before = &g.before[i];
+                let child = before.get(frame.next).copied().or_else(|| {
+                    (frame.next == before.len())
+                        .then(|| division.get(i).copied())
+                        .flatten()
+                        .filter(|&x| x != Id::MAX)
+                });
+                let completed = if let Some(j) = child {
+                    frame.next += 1;
+                    #[cfg(test)]
+                    {
+                        self.visits += 1;
+                    }
+                    let mark = self.entries[j].mark;
+                    if mark == Id::MAX {
+                        stack.push(enter(&mut self.entries, &mut active, j));
+                        continue;
+                    }
+                    if mark >= n {
+                        frame.low = frame.low.min(mark - n);
+                        continue;
+                    }
+                    self.entries[mark].evidence
+                } else {
+                    let done = stack.pop().unwrap();
+                    if done.low < done.slot {
+                        // Part of the parent's component. This subtree
+                        // contributes directly, even under an annotation.
+                        let parent = stack.last_mut().unwrap();
+                        parent.low = parent.low.min(done.low);
+                        parent.total.include(done.total);
+                        continue;
+                    }
+                    self.open |= done.total.live;
+                    self.entries[i].evidence = done.total;
+                    for j in active.drain(done.slot..) {
+                        self.entries[j].mark = i;
+                        if keep_order {
+                            self.order.push(j);
+                        }
+                    }
+                    if stack.is_empty() {
+                        break;
+                    }
+                    done.total
+                };
+                // The same transfer applies to an earlier component
+                // and to a child which has just closed.
+                let parent = stack.last_mut().unwrap();
+                let dst = active[parent.slot];
+                parent
+                    .total
+                    .transfer(completed, &g.ports[dst], parent.next > g.before[dst].len());
             }
         }
-        Self { index, members }
     }
 
-    // A live input outside the slice still triggers the graph-wide
-    // upper-bound pass. Its value cannot reach any dictionary here.
-    pub fn seed(&self, id: Id) -> Id {
-        self.index[id].min(self.members.len())
+    pub fn get(&self, i: Id) -> Evidence {
+        self.entries[self.entries[i].mark].evidence
+    }
+
+    // Unresolved division outputs are seeds themselves. Resolved
+    // divisions now have genuine edges to the corresponding carriers.
+    // Use the original components, in supplier-first order.
+    pub fn group(&mut self, g: &Graph) {
+        for &(carrier, out, _) in &g.operators {
+            for i in [carrier, out] {
+                let root = self.entries[i].mark;
+                self.entries[root].evidence.live = true;
+            }
+        }
+        for &i in &self.order {
+            let root = self.entries[i].mark;
+            if !self.entries[root].evidence.live && g.before[i].iter().any(|&k| self.get(k).live) {
+                self.entries[root].evidence.live = true;
+            }
+        }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::{Arithmetic, Base, Bound, Comparison, UpperDelta};
-    use super::*;
-
-    #[test]
-    fn every_three_port_slice_keeps_exactly_the_upstream_components() {
-        for bits in 0..512 {
-            let edges: Vec<Predecessors> = (0..3)
-                .map(|i| (0..3).filter(|j| bits & (1 << (3 * i + j)) != 0).collect())
-                .collect();
-            let full = partition(&edges, std::iter::empty());
-            let mut g = Graph::default();
-            for row in &edges {
-                let id = g.port();
-                g.ports[id].before = row.clone();
-            }
-            for mask in 0..8 {
-                let roots = (0..3).filter(|i| mask & (1 << i) != 0);
-                let inputs = Inputs::collect(&g, roots.clone());
-                let mut reached = [false; 3];
-                for i in roots {
-                    reached[i] = true;
-                }
-                for _ in 0..3 {
-                    for (i, row) in edges.iter().enumerate() {
-                        if reached[i] {
-                            for &j in row {
-                                reached[j] = true;
-                            }
-                        }
-                    }
-                }
-                for (i, &included) in reached.iter().enumerate() {
-                    if !included {
-                        assert_eq!(inputs.seed(i), inputs.members.len());
-                        continue;
-                    }
-                    let group = inputs.index[i];
-                    let expected = &full.members[full.index[i]];
-                    assert_eq!(inputs.members[group].len(), expected.len());
-                    assert!(expected.iter().all(|j| inputs.members[group].contains(j)));
-                    for &j in &edges[i] {
-                        assert!(inputs.index[j] <= group);
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn an_unrelated_open_parameter_still_starts_upper_propagation() {
-        let mut g = Graph::default();
-        let source = g.port();
-        let input = g.port();
-        g.ports[input].before.push(source);
-        let cap = Bound::scalar(Base::Int);
-        g.require(input, cap);
-        let row = g.row();
-        let output = g.port();
-        let member = g.arrow(input, output, row);
-        g.members.push(member);
-        let carrier = g.literal(cap);
-        g.request(carrier, carrier, Arithmetic::Add);
-        assert_eq!(g.resolve_operators(&mut UpperDelta::default()), Some(true));
-        assert_eq!(g.ports[source].upper, Some(cap));
-        assert!(g.operators.is_empty());
-    }
-
-    #[test]
-    fn structural_evidence_follows_the_declared_interface_only() {
-        for direct in [false, true] {
-            let mut g = Graph::default();
-            let receiver = g.literal(Bound::scalar(Base::Int));
-            let output = g.port();
-            let row = g.row();
-            let callback = g.arrow(receiver, output, row);
-            let source = g.port();
-            g.structure_bound(source, callback);
-            let alias = g.port();
-            g.ports[alias].before.push(source);
-            // Only an explicit structural bound on the projection can
-            // expose the receiver as an open callback parameter here.
-            g.projections.push(if direct { source } else { alias });
-            g.request(receiver, receiver, Arithmetic::Add);
-            assert_eq!(g.resolve_operators(&mut UpperDelta::default()), Some(true));
-            assert_eq!(g.operators.len(), usize::from(direct));
-            assert_eq!(g.ports[alias].before.as_slice(), [source]);
-        }
-    }
-
-    #[test]
-    fn a_joined_division_supplies_a_comparison_in_sparse_and_dense_graphs() {
-        for extra in [0, 24] {
-            let mut g = Graph::default();
-            let a = g.literal(Bound::scalar(Base::Int));
-            let b = g.literal(Bound::scalar(Base::Int));
-            let input = g.port();
-            let out = g.port();
-            for _ in 0..extra {
-                g.port();
-            }
-            g.ports[input].before.extend([a, b]);
-            g.request(input, out, Arithmetic::Div);
-            g.comparisons.push((out, out, Comparison::Equality));
-            assert_eq!(g.resolve_operators(&mut UpperDelta::default()), Some(true));
-            assert_eq!(g.ports[input].before.as_slice(), [a, b]);
-            assert_eq!(g.ports[out].before.as_slice(), [input]);
-            assert_eq!(g.ports[out].lower, Bound::scalar(Base::Rat));
-            assert_eq!(g.ports[out].upper, Some(Bound::scalar(Base::Float)));
-            assert!(g.operators.is_empty());
-        }
-    }
-}
+mod tests;

@@ -306,8 +306,10 @@ impl ErrorHandler<'_> {
             queue: None,
             parameters: Default::default(),
             result: None,
-            values: Vec::new(),
-            operations,
+            arms: Rc::new(catalog::Arms {
+                values: Vec::new(),
+                operations,
+            }),
             wrap: self.wrap.map(str::to_owned),
         })
     }

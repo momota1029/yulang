@@ -132,7 +132,7 @@ impl Graph {
             || !self.shared.is_empty()
             || !self.weak_names.is_empty()
             || !self.variants.is_empty()
-            || !self.lists.is_empty()
+            || !self.list_heads.is_empty()
             || !self.defaults.is_empty()
             || self.template.is_some()
             || !self.product_bounds.is_empty()
@@ -167,10 +167,8 @@ impl Graph {
             adj[i].push(j);
             adj[j].push(i);
         };
-        for (i, p) in self.ports.iter().enumerate() {
-            for &j in &p.before {
-                link(i, j);
-            }
+        for (j, i) in self.before.edges() {
+            link(i, j);
         }
         for (i, row) in self.rows.iter().enumerate() {
             for &j in row {
@@ -204,7 +202,7 @@ impl Graph {
             self.members.iter().chain(&self.projections).copied(),
             |i, _| {
                 block(i);
-                if let Some(a) = self.ports[i].arrow {
+                if let Some(a) = self.arrow_at(i) {
                     block(offset + a.latent);
                 }
             },
@@ -212,8 +210,8 @@ impl Graph {
         for (i, p) in self.ports.iter().enumerate() {
             if p.lower != Bound::NEVER
                 || p.upper.is_some()
-                || p.annotated
-                || p.dividing
+                || p.annotated()
+                || p.dividing()
                 || !self.leaf(i)
             {
                 block(i);

@@ -520,7 +520,7 @@ fn columns(
 // Bind patterns left to right while allocating the recursive group.
 // Lower each expression after all peer functions have an entry.
 pub(super) struct Fallback {
-    scope: HashMap<String, Id>,
+    scope: LexicalPorts,
     body: Node,
     value: Id,
     effects: Id,
@@ -528,7 +528,7 @@ pub(super) struct Fallback {
 
 pub(super) fn bind(
     g: &mut Graph,
-    names: &mut HashMap<String, Id>,
+    names: &mut LexicalPorts,
     pat: &Node,
     value: Id,
     stage: Id,
@@ -539,7 +539,7 @@ pub(super) fn bind(
 
 fn bind_value(
     g: &mut Graph,
-    names: &mut HashMap<String, Id>,
+    names: &mut LexicalPorts,
     pat: &Node,
     value: Id,
     stage: Id,
@@ -588,7 +588,7 @@ fn bind_value(
 /// indexed ports, and each name sees the join of its possible bindings.
 pub(super) fn bind_tuple_choices(
     g: &mut Graph,
-    names: &mut HashMap<String, Id>,
+    names: &mut LexicalPorts,
     plan: super::super::super::patterns::TupleBinding,
     value: Id,
 ) {
@@ -642,7 +642,7 @@ pub(super) fn bind_tuple_choices(
 
 pub(super) fn bind_aliases(
     g: &mut Graph,
-    names: &mut HashMap<String, Id>,
+    names: &mut LexicalPorts,
     aliases: Vec<(String, Node)>,
     value: Id,
     actual: Option<Id>,
@@ -699,7 +699,7 @@ fn check_list_leaves(d: &Driver<'_>, pattern: &Node) -> Check<()> {
 pub(super) fn bind_parameter_head(
     d: &Driver<'_>,
     g: &mut Graph,
-    names: &mut HashMap<String, Id>,
+    names: &mut LexicalPorts,
     head: &Node,
     value: Id,
     stage: Id,
@@ -723,7 +723,7 @@ pub(super) fn bind_parameter_head(
 
 fn bind_head(
     g: &mut Graph,
-    names: &mut HashMap<String, Id>,
+    names: &mut LexicalPorts,
     head: &Node,
     value: Id,
     stage: Id,
@@ -911,7 +911,7 @@ impl Source<'_, '_> {
         pat: &Node,
         value: Id,
         now: Id,
-        slots: &mut HashMap<String, Id>,
+        slots: &mut LexicalPorts,
     ) {
         // A $ binding has a sigil token and exports no immutable name.
         // Solve the written type of a mutable product or list just as
@@ -973,7 +973,7 @@ impl Source<'_, '_> {
 
     pub(super) fn destructure(
         &mut self,
-        names: &mut HashMap<String, Id>,
+        names: &mut LexicalPorts,
         pat: &Node,
         value: Id,
         stage: Id,
@@ -986,7 +986,7 @@ impl Source<'_, '_> {
             self.g.note_strict_binding_view(declared, &plan.ty);
             let checked = self.g.expected(value, declared);
             self.g.flow(checked, declared);
-            names.extend(plan.names.iter().cloned().map(|name| (name, declared)));
+            names.extend(plan.names.iter().map(|name| (name, declared)));
             return Some(());
         }
         match self.d.tuple_binding(pat) {

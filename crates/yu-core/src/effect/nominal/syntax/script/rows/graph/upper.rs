@@ -43,7 +43,7 @@ impl Graph {
         for (i, port) in self.ports.iter().enumerate() {
             if let Some(cap) = port.upper {
                 canonical = canonical && cap.scalars == cap.scalars.canonical();
-                if replay || !port.before.is_empty() {
+                if replay || !self.before[i].is_empty() {
                     work.push(i);
                 }
             }
@@ -67,8 +67,7 @@ impl Graph {
                 t.order.push(i);
             }
             let sent = self.ports[i].upper;
-            for n in 0..self.ports[i].before.len() {
-                let j = self.ports[i].before[n];
+            for &j in &self.before[i] {
                 let old = self.ports[j].upper;
                 let merged = Port::meet(old, sent);
                 if merged != old {

@@ -1,4 +1,4 @@
-import Yulang.ValueBounds
+import Yulang.ValueBoundSolvers
 
 /-!
 # Executable value inference for an expression fragment
@@ -44,7 +44,7 @@ def branchProblem (condition yes no : ValueType n Key) :
 /-- The fresh output slot is actually solved, not filled by the caller. -/
 def inferBranch [DecidableEq Key] (condition yes no : ValueType n Key) :
     Option (ValueType n Key) :=
-  (ValueBounds.solve StructuralDecisions.checkSigned (branchProblem condition yes no)).map
+  (ValueBoundSolvers.solveSigned (branchProblem condition yes no)).map
     (fun value => value 0)
 
 /-- Internal entry point; `solve` keeps unsupported syntax separate from failure. -/
@@ -139,6 +139,7 @@ theorem inferBranch_exact [DecidableEq Key] (condition yes no upper : ValueType 
     (∃ type, inferBranch condition yes no = some type ∧ SignedStructural.Subtype type upper) ↔
       SignedStructural.Subtype condition (.base .bool) ∧
       SignedStructural.Subtype yes upper ∧ SignedStructural.Subtype no upper := by
+  simp only [inferBranch, ValueBoundSolvers.solveSigned_eq]
   constructor
   · rintro ⟨type, found, below⟩
     obtain ⟨value, solved, equal⟩ := Option.map_eq_some_iff.mp found
@@ -164,7 +165,7 @@ theorem inferBranch_exact [DecidableEq Key] (condition yes no upper : ValueType 
       StructuralDecisions.checkSigned_exact (branchProblem condition yes no)
       (ValueBounds.least (branchProblem condition yes no))).mpr ⟨rfl, leastModel⟩
     refine ⟨_, ?_, ValueBounds.least_below model.lower 0⟩
-    simp only [inferBranch, solved, Option.map_some]
+    simp only [solved, Option.map_some]
 
 private theorem infer_sound_aux [DecidableEq Key] (expression : Expr)
     (types : List (ValueType n Key))

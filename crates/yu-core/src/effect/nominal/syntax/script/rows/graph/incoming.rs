@@ -20,6 +20,13 @@ struct Extra {
 }
 
 impl Incoming {
+    // The next sparse table validates every candidate index against
+    // its inverse, so neither a clear nor a sentinel initialisation
+    // is needed when transferring the allocation.
+    pub(super) fn into_scratch(self) -> Vec<Id> {
+        self.slots
+    }
+
     const JOIN: Id = 1 << (Id::BITS - 1);
     const EMPTY: Id = Id::MAX;
 

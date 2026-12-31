@@ -106,9 +106,9 @@ impl Driver<'_> {
         f: &Definition,
         env: &Env,
         seed: Option<&str>,
-    ) -> Option<(Graph, Id, HashMap<String, Id>)> {
+    ) -> Option<(Graph, Id, LexicalPorts)> {
         let scheme = f.inferred.get()?;
-        let mut origins = HashMap::new();
+        let mut origins = LexicalPorts::new();
         let mut budget = TREE_LIMIT;
         // The scheme and actual_shape supply the arguments. Avoid
         // instantiating unrelated definitions saved in the environment.
@@ -204,7 +204,7 @@ impl Source<'_, '_> {
         &mut self,
         head: &Node,
         env: &Env,
-        origins: &mut HashMap<String, Id>,
+        origins: &mut LexicalPorts,
         budget: &mut usize,
     ) -> Option<Id> {
         *budget = budget.checked_sub(1)?;
@@ -238,7 +238,7 @@ impl Source<'_, '_> {
         &mut self,
         value: &Data,
         site: &Node,
-        origins: &mut HashMap<String, Id>,
+        origins: &mut LexicalPorts,
         budget: &mut usize,
     ) -> Option<Id> {
         if !matches!(value, Data::Scalar(..) | Data::Never(_))
@@ -273,7 +273,7 @@ impl Source<'_, '_> {
                 Some(stage)
             }
             Data::Lambda(env, node, supplied) if depth > 0 => {
-                let mut params = HashMap::new();
+                let mut params = LexicalPorts::new();
                 for name in node
                     .descendants()
                     .filter(|n| n.kind() == K::IdentifierExpression)
@@ -304,7 +304,7 @@ impl Graph {
         &mut self,
         d: &Driver<'_>,
         arg: &RowShape,
-        origins: &mut HashMap<String, Id>,
+        origins: &mut LexicalPorts,
         budget: &mut usize,
     ) -> Option<Id> {
         *budget = budget.checked_sub(1)?;
@@ -391,7 +391,7 @@ impl Driver<'_> {
             let next = s.g.callable(fun).output;
             let arrow = s.g.callable(next);
             let input =
-                s.g.argument_shape(self, shape, &mut HashMap::new(), &mut budget)?;
+                s.g.argument_shape(self, shape, &mut LexicalPorts::new(), &mut budget)?;
             s.g.flow(input, arrow.input);
             Some(arrow.output)
         })?;

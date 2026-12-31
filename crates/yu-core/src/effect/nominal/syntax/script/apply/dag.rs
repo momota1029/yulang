@@ -1,4 +1,4 @@
-//! Share pure projections and fixed scalar checks within one driver.
+//! Share pure projections and fixed product checks within one driver.
 //! PureCallDAG.dispatch_exact and ScalarCheckDAG.share_exact.
 //! Ordinary application still resolves the callee and binds the arguments.
 use super::*;
@@ -107,12 +107,12 @@ impl Driver<'_> {
             let saved = saved.clone();
             let value = match &saved.output {
                 Output::Project(p) => p.read(&input.leaves),
-                Output::Scalar(base) => {
+                Output::Scalar(_) | Output::Product(_) => {
                     #[cfg(test)]
                     tests::SCALARS.update(|k| k + 1);
-                    // ScalarCheckDAG. Only a fresh private type witness escapes.
+                    // MixedProduct.replay. Rebind external leaves at this call.
                     // No runnable script is built from a check-only driver.
-                    self.store(*base, Expr::Literal(Self::filler(*base)))
+                    saved.output.witness(self, &input.leaves)
                 }
             };
             let end = Position::here(self);
@@ -185,6 +185,7 @@ enum Shape {
 enum Output {
     Project(Projection),
     Scalar(Base),
+    Product(Box<scalar::Product>),
 }
 
 struct Projection {
@@ -347,7 +348,12 @@ struct Input {
 impl Input {
     fn bind(d: &mut Driver<'_>, f: &Rc<Definition>, local: &Env) -> Option<Self> {
         if !f.module_binding
-            || f.body.kind() != K::OperatorChain
+            || !(f.body.kind() == K::OperatorChain
+                || (d.calls.as_ref()?.check_only
+                    && matches!(
+                        f.body.kind(),
+                        K::IndentedStatementBlock | K::BracedStatementBlockExpression
+                    )))
             || f.recursive.get()
             || f.receiver.is_some()
             || f.erased().is_some()

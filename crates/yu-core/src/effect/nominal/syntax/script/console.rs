@@ -36,6 +36,7 @@ impl Prelude {
             tagged_product_annotations: Default::default(),
             chains: Default::default(),
             single_arms: Default::default(),
+            branches: None,
             strings: Default::default(),
             statements: Default::default(),
             lambda_references: Default::default(),

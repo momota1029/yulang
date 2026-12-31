@@ -65,9 +65,9 @@ impl Graph {
         let Ty::Input(value, None) = &**input else {
             return None;
         };
-        let a = self.ports[root].arrow?;
+        let a = self.arrow_at(root)?;
         let (item, element): (_, &Ty) = match &**output {
-            Ty::List(item, element, None, _) if self.lists.get(&a.output) == Some(item) => {
+            Ty::List(item, element, None, _) if self.list_center(a.output) == Some(*item) => {
                 (item, element)
             }
             Ty::Enum(head, element) => {
@@ -83,13 +83,13 @@ impl Graph {
                 let &[(xs, key, read)] = self.reads.as_slice() else {
                     return None;
                 };
-                let item = *self.lists.get(&xs)?;
+                let item = self.list_center(xs)?;
                 let int = Bound::scalar(Base::Int);
                 if !elements.is_empty()
                     || self.ports[key].lower != int
                     || self.ports[key].upper != Some(int)
-                    || (item != read && self.ports[read].before.as_slice() != [item])
-                    || (read != a.output && self.ports[a.output].before.as_slice() != [read])
+                    || (item != read && &self.before[read] != [item])
+                    || (read != a.output && &self.before[a.output] != [read])
                 {
                     return None;
                 }
@@ -139,17 +139,17 @@ impl Graph {
         let mut plain = true;
         visit(
             *item,
-            |i| &self.ports[i].before,
+            |i| &self.before[i],
             |to| {
                 let p = &self.ports[to];
                 plain &= p.upper.is_none()
                     && p.lower == Bound::default()
                     && p.arrow.is_none()
                     && !self.products.contains_key(&to)
-                    && !self.lists.contains_key(&to)
+                    && !self.has_list(to)
                     && !self.variants.contains_key(&to)
                     && !self.product_bounds.contains_key(&to);
-                values.extend(p.before.iter().map(|&from| (from, to)));
+                values.extend(self.before[to].iter().map(|&from| (from, to)));
             },
         );
         let result = a.latent;

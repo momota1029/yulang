@@ -1,6 +1,6 @@
 //! Each graph owns its ports. A snapshot may take the empty allocation
 //! left by an earlier snapshot in the same group of declarations.
-use super::{Port, Predecessors};
+use super::Predecessors;
 use std::cell::Cell;
 use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
@@ -10,10 +10,18 @@ use std::rc::Rc;
 // Deeper nesting still works and never grows the number of idle buffers.
 type Spares<T> = Rc<Cell<[Vec<T>; 2]>>;
 
-#[derive(Default)]
 pub(super) struct Ports<T> {
     values: Vec<T>,
     spare: Option<Spares<T>>,
+}
+
+impl<T> Default for Ports<T> {
+    fn default() -> Self {
+        Self {
+            values: Vec::new(),
+            spare: None,
+        }
+    }
 }
 
 impl<T> Ports<T> {
@@ -46,22 +54,37 @@ fn copy_edges(edges: &Predecessors) -> Predecessors {
     }
 }
 
-impl Clone for Ports<Port> {
-    fn clone(&self) -> Self {
-        let mut copy = self.empty_buffer();
-        copy.values.extend(self.values.iter().map(|port| Port {
-            before: copy_edges(&port.before),
-            ..*port
-        }));
-        copy
-    }
-}
-
 impl Clone for Ports<Predecessors> {
     fn clone(&self) -> Self {
         let mut copy = self.empty_buffer();
         copy.values.extend(self.values.iter().map(copy_edges));
         copy
+    }
+}
+
+impl<T: Copy> Ports<T> {
+    fn duplicate(&self) -> Self {
+        let mut copy = self.empty_buffer();
+        copy.values.extend_from_slice(&self.values);
+        copy
+    }
+}
+
+impl Clone for Ports<super::Port> {
+    fn clone(&self) -> Self {
+        self.duplicate()
+    }
+}
+
+impl Clone for Ports<(super::Id, super::Arrow)> {
+    fn clone(&self) -> Self {
+        self.duplicate()
+    }
+}
+
+impl Clone for Ports<super::Id> {
+    fn clone(&self) -> Self {
+        self.duplicate()
     }
 }
 
@@ -106,6 +129,45 @@ mod tests {
     use super::super::{Base, Bound, Buffers, Graph};
 
     #[test]
+    fn arrow_seeds_follow_each_snapshot_across_out_of_order_declarations() {
+        use super::super::{Arrow, shape::Shape};
+        let mut buffers = Buffers::default();
+        for mask in 0..64 {
+            buffers.use_for(Graph::default(), |g| {
+                assert!(g.arrows.is_empty());
+                for _ in 0..10 {
+                    g.port();
+                    g.row();
+                }
+                let declaration = |i| Arrow { input: 6 + i % 2, output: 8 + i % 2, latent: i };
+                for i in [5, 3, 1, 4, 0, 2] {
+                    if mask & (1 << i) != 0 {
+                        g.install_arrow(i, declaration(i));
+                    }
+                }
+                let mut fork = g.snapshot();
+                for i in 0..6 {
+                    if mask & (1 << i) == 0 {
+                        fork.install_arrow(i, declaration(i));
+                    }
+                }
+                for (graph, bits) in [(&*g, mask), (&fork, 63)] {
+                    let shapes = graph.initial_shapes();
+                    for i in 0..10 {
+                        if bits & (1 << i) == 0 {
+                            assert!(graph.arrow_at(i).is_none() && shapes.unstructured(i));
+                        } else {
+                            let Arrow {input, output, latent} = graph.arrow_at(i).unwrap();
+                            assert_eq!((input, output, latent), (6 + i % 2, 8 + i % 2, i));
+                            assert!(matches!(shapes.head(i), Shape::Arrow(x, y) if (x, y) == (input, output)));
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    #[test]
     fn snapshots_keep_order_and_own_both_inline_and_spilled_edges() {
         let mut graph = Graph::default();
         for _ in 0..5 {
@@ -114,17 +176,17 @@ mod tests {
         }
         let sources = [0, 1, 0, 2];
         for i in 0..=sources.len() {
-            graph.ports[i].before.extend_from_slice(&sources[..i]);
-            graph.rows[i].extend_from_slice(&sources[..i]);
+            graph.before.extend(i, sources[..i].iter().copied());
+            graph.rows.extend(i, sources[..i].iter().copied());
         }
         let mut copy = graph.snapshot();
         for i in 0..=sources.len() {
-            assert_eq!(copy.ports[i].before.as_slice(), &sources[..i]);
-            assert_eq!(copy.rows[i].as_slice(), &sources[..i]);
-            copy.ports[i].before.clear();
-            copy.rows[i].push(4);
-            assert_eq!(graph.ports[i].before.as_slice(), &sources[..i]);
-            assert_eq!(graph.rows[i].as_slice(), &sources[..i]);
+            assert_eq!(&copy.before[i], &sources[..i]);
+            assert_eq!(&copy.rows[i], &sources[..i]);
+            copy.before.truncate(i, 0);
+            copy.rows.include(4, i);
+            assert_eq!(&graph.before[i], &sources[..i]);
+            assert_eq!(&graph.rows[i], &sources[..i]);
         }
     }
 
@@ -139,17 +201,17 @@ mod tests {
             g.include(a, b);
             let mut outer = g.probe();
             outer.supply(x, Bound::scalar(Base::Int));
-            outer.ports[y].before.push(x);
+            outer.before.push(y, x);
             for _ in 0..32 {
                 outer.port();
                 outer.row();
             }
             let mut inner = outer.snapshot();
             inner.require(x, Bound::scalar(Base::Str));
-            inner.rows[b].clear();
+            inner.rows.erase(b);
             assert_ne!(outer.ports.as_ptr(), inner.ports.as_ptr());
             assert_eq!(outer.ports[x].upper, None);
-            assert_eq!(outer.rows[b].as_slice(), [a]);
+            assert_eq!(&outer.rows[b], [a]);
             let inner_storage = (inner.ports.as_ptr(), inner.rows.as_ptr());
             drop(inner);
             let next = g.probe();
@@ -157,8 +219,8 @@ mod tests {
             assert_eq!(next.ports.len(), 2);
             assert_eq!(next.ports[x].lower, Bound::NEVER);
             assert_eq!(next.ports[x].upper, None);
-            assert!(next.ports[y].before.is_empty());
-            assert_eq!(next.rows[b].as_slice(), [a]);
+            assert!(next.before[y].is_empty());
+            assert_eq!(&next.rows[b], [a]);
             outer.ports.reserve(next.ports.capacity() + 1);
             outer.rows.reserve(next.rows.capacity() + 1);
             drop(next);

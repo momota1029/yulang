@@ -95,14 +95,14 @@ impl Graph {
 
     pub(in super::super::super) fn constructor_argument(
         &mut self,
-        f: Id,
+        f: CallTarget,
         value: Id,
         site: &Node,
     ) -> Id {
         if self.casts.is_none() {
             return value;
         }
-        let Some(arg) = self.ports[f].arrow else {
+        let Some(arg) = f.arrow(self) else {
             return value;
         };
         if self.invariant_input(arg.input) {
@@ -139,7 +139,7 @@ impl Graph {
     }
 
     fn construction_head(&self, value: Id) -> Option<C> {
-        if self.lists.contains_key(&value) {
+        if self.has_list(value) {
             Some(C::List)
         } else if let Some(fields) = self.products.get(&value) {
             Some(C::Tuple(fields.len()))

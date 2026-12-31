@@ -21,7 +21,7 @@ impl Routes {
     pub(in super::super::super) fn finish(
         self,
         g: &Graph,
-        params: &HashMap<String, Id>,
+        params: &LexicalPorts,
         routes: &[CallbackRoute],
     ) {
         REPORT.with_borrow_mut(|report| {
@@ -30,9 +30,9 @@ impl Routes {
             inputs.sort_unstable();
             let actions: Vec<_> = inputs.iter().copied()
                 .filter(|i| g.computations.contains_key(i)).collect();
-            let formals: Vec<_> = inputs.iter().filter_map(|&i| Some(g.ports[i].arrow?.latent))
+            let formals: Vec<_> = inputs.iter().filter_map(|&i| Some(g.arrow_at(i)?.latent))
                 .collect::<BTreeSet<_>>().into_iter().collect();
-            let row = |name: &String| g.ports[params[name]].arrow.unwrap().latent;
+            let row = |name: &String| g.arrow_at(*params.get(name).unwrap()).unwrap().latent;
             let mut output: Vec<_> = routes.iter().map(|r| {
                 let direct: Vec<_> = r.direct.iter().map(row).collect();
                 let sources: Vec<_> = r.sources.iter().map(row).collect();

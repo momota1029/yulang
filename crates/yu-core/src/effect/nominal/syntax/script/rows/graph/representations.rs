@@ -14,8 +14,10 @@ mod packed;
 #[cfg(not(target_family = "wasm"))]
 pub(in super::super) mod portable;
 mod scalars;
+mod symbolic;
 mod transport;
 use packed::Flags;
+use symbolic::Incoming;
 pub(in super::super::super) use transport::Arguments;
 pub(in super::super) use transport::{Links, closed_calls};
 
@@ -92,14 +94,8 @@ impl std::ops::Index<Id> for Successors {
     }
 }
 
-impl AsRef<[Id]> for Port {
-    fn as_ref(&self) -> &[Id] {
-        &self.before
-    }
-}
-
 pub(super) fn transpose(g: &Graph) -> Successors {
-    let (offsets, edges) = crate::recursive::graph::transpose(&g.ports);
+    let (offsets, edges) = crate::recursive::graph::transpose_by(g.ports.len(), |i| &g.before[i]);
     Successors { offsets, edges }
 }
 
@@ -126,7 +122,7 @@ impl Table {
         self.flags(i).key()
     }
 
-    fn read(&self, incoming: &Table, i: Id) -> Option<Base> {
+    fn read(&self, incoming: &Incoming, i: Id) -> Option<Base> {
         self.flags(i).add(incoming.flags(i)).key()
     }
 }
@@ -141,7 +137,7 @@ impl Graph {
     // packed pass already carries widening keys on scalars. A list
     // needs its element key even when the element widens.
     pub(super) fn retain_input(&mut self, source: Id, selector: &Selector, item: Id, key: Base) {
-        let list = selector.unary().is_some() && self.lists.contains_key(&source);
+        let list = selector.unary().is_some() && self.has_list(source);
         if !list && !matches!(key, Base::Int | Base::Str | Base::Bool) {
             return;
         }
@@ -158,8 +154,8 @@ impl Graph {
 
     // The formal port, not just the particular value that arrived,
     // determines which instance of a shared callback must be entered.
-    pub(in super::super) fn argument_site(&mut self, callee: Id, argument: &Node) {
-        if let Some(arrow) = self.ports[callee].arrow {
+    pub(in super::super) fn argument_site(&mut self, callee: CallTarget, argument: &Node) {
+        if let Some(arrow) = callee.arrow(self) {
             self.representation_site(arrow.input, argument);
         }
     }
@@ -251,6 +247,7 @@ impl Graph {
         }
         open.then(|| {
             Arc::new(Cache {
+                columns: symbolic::Columns::fresh(),
                 after,
                 #[cfg(test)]
                 snapshot,
@@ -283,7 +280,7 @@ impl Graph {
         self.mark_interface(
             self.members.iter().chain(&self.projections).copied(),
             |i, pos| {
-                if !pos && !self.ports[i].annotated {
+                if !pos && !self.ports[i].annotated() {
                     forbid(i);
                 }
             },
@@ -291,7 +288,7 @@ impl Graph {
         for (i, port) in self.ports.iter().enumerate() {
             if !self.leaf(i)
                 || self.product_bounds.contains_key(&i)
-                || (port.before.is_empty() && port.lower == Bound::NEVER)
+                || (self.before[i].is_empty() && port.lower == Bound::NEVER)
             {
                 forbid(i);
             }
@@ -364,6 +361,8 @@ impl Site {
     derive(serde::Serialize, serde::Deserialize)
 )]
 pub(in super::super) struct Cache {
+    #[cfg_attr(not(target_family = "wasm"), serde(skip))]
+    columns: symbolic::Columns,
     after: Successors,
     #[cfg(test)]
     #[cfg_attr(not(target_family = "wasm"), serde(skip))]
@@ -391,7 +390,7 @@ pub(in super::super) struct Bindings {
 pub(in super::super::super) struct Instance {
     cache: Arc<Cache>,
     delta: i64,
-    incoming: Table,
+    incoming: Incoming,
     #[cfg(test)]
     path: Option<String>,
     shared: Option<Box<groups::Choices>>,
@@ -405,7 +404,7 @@ impl Cache {
     pub(in super::super) fn bind(
         self: &Arc<Self>,
         body: &Node,
-        params: &HashMap<String, Id>,
+        params: &LexicalPorts,
         shared: &[Vec<usize>],
     ) -> Option<Box<Bindings>> {
         (!params.is_empty() || self.tracks_roles()).then(|| {
@@ -413,7 +412,7 @@ impl Cache {
                 cache: self.clone(),
                 body: offset(body),
                 shared: groups::bind(self.requests.as_deref(), shared),
-                inputs: params.iter().map(|(n, &i)| (n.clone(), i)).collect(),
+                inputs: params.iter().map(|(n, &i)| (n.to_owned(), i)).collect(),
             })
         })
     }
@@ -473,7 +472,23 @@ impl Bindings {
             observations::instance(&s.cache, entries(), supplied, None);
             return;
         }
-        let incoming = Table::receive(&s.cache.after, entries(), transferred());
+        let facts = entries()
+            .map(|(i, b)| (i, Flags::concrete(b)))
+            .chain(transferred());
+        let dense = || Table::receive(&s.cache.after, entries(), transferred());
+        let incoming = s
+            .cache
+            .columns
+            .interpret(&s.cache.after, &s.cache.base, facts)
+            .unwrap_or_else(|| Incoming::Dense(dense()));
+        #[cfg(test)]
+        {
+            let full = dense();
+            for i in 0..s.cache.after.len() {
+                let base = s.cache.base.flags(i);
+                assert_eq!(base.add(incoming.flags(i)), base.add(full.flags(i)));
+            }
+        }
         #[cfg(test)]
         let path = observations::instance(&s.cache, entries(), supplied, Some(&incoming));
         local.representations = Some(Rc::new(Instance {
@@ -658,9 +673,9 @@ fn outgoing_port_slices_preserve_empty_parallel_and_self_edges() {
     for _ in 0..5 {
         g.port();
     }
-    g.ports[0].before.extend([2, 3, 2]);
-    g.ports[1].before.extend([2, 1]);
-    g.ports[4].before.push(3);
+    g.before.extend(0, [2, 3, 2]);
+    g.before.extend(1, [2, 1]);
+    g.before.push(4, 3);
     let after = transpose(&g);
     assert_eq!(after.len(), 5);
     assert!(after[0].is_empty());

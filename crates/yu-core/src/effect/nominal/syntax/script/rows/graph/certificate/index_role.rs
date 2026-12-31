@@ -15,17 +15,16 @@ impl Graph {
             return None;
         };
         let arg = selector.port;
-        let first = self.ports[root].arrow?;
-        let last = self.ports[first.output].arrow?;
-        let xs = self.ports[first.input].arrow?;
-        let key = self.ports[last.input].arrow?;
+        let first = self.arrow_at(root)?;
+        let last = self.arrow_at(first.output)?;
+        let xs = self.arrow_at(first.input)?;
+        let key = self.arrow_at(last.input)?;
         let input = demand.key.as_ref()?;
         if input.declaration != selector.declaration {
             return None;
         }
         let unit = |id: Id| {
-            self.ports[id]
-                .before
+            self.before[id]
                 .iter()
                 .any(|&from| self.ports[from].lower == Bound::UNIT)
         };
@@ -37,7 +36,7 @@ impl Graph {
             || demand.upper.is_some()
             || self.members != [root]
             || !self.products.is_empty()
-            || !self.lists.is_empty()
+            || !self.list_heads.is_empty()
             || !self.variants.is_empty()
             || !self.computations.is_empty()
             || !self.operations.is_empty()
@@ -62,12 +61,7 @@ impl Graph {
         {
             return None;
         }
-        let values = self
-            .ports
-            .iter()
-            .enumerate()
-            .flat_map(|(to, p)| p.before.iter().map(move |&from| (from, to)))
-            .collect::<Vec<_>>();
+        let values = self.before.edges().collect::<Vec<_>>();
         let rows = self
             .rows
             .iter()

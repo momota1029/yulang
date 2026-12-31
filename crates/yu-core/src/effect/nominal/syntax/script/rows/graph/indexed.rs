@@ -48,14 +48,13 @@ impl Graph {
         let mut work = self.tuple_reads.clone();
         while let Some(id) = work.pop() {
             if projected.insert(id) {
-                work.extend_from_slice(&reads.ports[id].before);
+                work.extend_from_slice(&reads.before[id]);
             }
         }
         receivers.retain(|center| {
             reads
-                .lists
-                .get(center)
-                .is_some_and(|id| projected.contains(id) || reads.products.contains_key(id))
+                .list_center(*center)
+                .is_some_and(|id| projected.contains(&id) || reads.has_product(id))
         });
         receivers
     }
@@ -83,10 +82,10 @@ impl Graph {
         // also forward the original element to a fresh list center.
         let mut seen = PortSet::default();
         for center in receivers {
-            if let Some(&id) = evidence.lists.get(&center)
+            if let Some(id) = evidence.list_center(center)
                 && !choices.contains(&id)
                 && evidence.free_leaf(id)
-                && !evidence.ports[id].annotated
+                && !evidence.ports[id].annotated()
                 && seen.insert(id)
             {
                 let mut found = false;
@@ -96,7 +95,7 @@ impl Graph {
                 }
             }
         }
-        choices.retain(|&id| evidence.free_leaf(id) && !evidence.ports[id].annotated);
+        choices.retain(|&id| evidence.free_leaf(id) && !evidence.ports[id].annotated());
         choices
     }
 
@@ -115,7 +114,7 @@ impl Graph {
             let mut shell = Product::default();
             for (k, &v) in &fields {
                 let child = self.port();
-                if evidence.products.contains_key(&v) {
+                if evidence.has_product(v) {
                     self.structure_bound(child, v);
                 } else {
                     self.flow(v, child);

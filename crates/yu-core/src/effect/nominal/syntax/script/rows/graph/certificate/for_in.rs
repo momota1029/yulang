@@ -32,9 +32,9 @@ impl Graph {
         let [Atom::Return(id, Transport::Call, excluded, None)] = row.result.as_slice() else {
             return None;
         };
-        let xs = self.ports[root].arrow?;
-        let second = self.ports[xs.output].arrow?;
-        let cb = self.ports[second.input].arrow?;
+        let xs = self.arrow_at(root)?;
+        let second = self.arrow_at(xs.output)?;
+        let cb = self.arrow_at(second.input)?;
         if fold.key.is_some()
             || id != action
             || fold.inputs != [xs.input]
@@ -53,14 +53,14 @@ impl Graph {
         let mut values = Vec::new();
         visit(
             item,
-            |i| &self.ports[i].before,
+            |i| &self.before[i],
             |to| {
                 let p = &self.ports[to];
                 plain &= self.leaf(to)
                     && !self.product_bounds.contains_key(&to)
                     && p.upper.is_none()
                     && p.lower == Bound::default();
-                values.extend(p.before.iter().map(|&from| (from, to)));
+                values.extend(self.before[to].iter().map(|&from| (from, to)));
             },
         );
         let result = second.latent;
