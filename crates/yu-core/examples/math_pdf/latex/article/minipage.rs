@@ -42,7 +42,14 @@ impl Minipages {
                 }
                 let spec = PaneSpec::read(value, tag == "pane")?;
                 close_lists(lists, 0, out);
-                out.push_str("\n\n\\noindent");
+                if spec.centered {
+                    out.push_str("\n\n\\begin{center}\n");
+                    if spec.rule {
+                        out.push_str(r"\fbox{");
+                    }
+                } else {
+                    out.push_str("\n\n\\noindent");
+                }
                 begin(out, spec, spec.left);
                 self.0.push((spec, false));
             }
@@ -66,7 +73,15 @@ impl Minipages {
                     return Err("mismatched end of minipage".into());
                 }
                 close_lists(lists, 0, out);
-                out.push_str("\n\\end{minipage}\\par\n");
+                out.push_str("\n\\end{minipage}");
+                if spec.centered {
+                    if spec.rule {
+                        out.push('}');
+                    }
+                    out.push_str("\n\\end{center}\n");
+                } else {
+                    out.push_str("\\par\n");
+                }
             }
             _ => return Ok(false),
         }
@@ -107,8 +122,31 @@ mod tests {
     }
 
     #[test]
+    fn centered_frame_uses_the_inner_width_and_balances_the_wrapper() {
+        let mut panes = Minipages::default();
+        let mut out = String::new();
+        for token in ["pane c 9100 1", "endpane", "pane t 8000 0", "endpane"] {
+            assert!(panes.marker(token, &mut vec![], &mut out).unwrap());
+        }
+        panes.finish().unwrap();
+        assert!(out.contains(r"\fbox{\begin{minipage}{0.91\linewidth}%"));
+        assert!(out.contains(r"\begin{minipage}[t]{0.8\linewidth}%"));
+        assert_eq!(out.matches(r"\end{minipage}}").count(), 1);
+        assert_eq!(out.matches(r"\end{center}").count(), 2);
+    }
+
+    #[test]
     fn invalid_boxes_cannot_escape_into_the_document() {
-        for spec in ["pane t]{}", "pair t 9000 3000 0 1", "other", "endpair"] {
+        for spec in [
+            "pane t]{}",
+            "pane c 0 1",
+            "pane c 10001 0",
+            "pane t 9100 2",
+            "pane c 9100 1 extra",
+            "pair t 9000 3000 0 1",
+            "other",
+            "endpair",
+        ] {
             assert!(
                 Minipages::default()
                     .marker(spec, &mut Vec::new(), &mut String::new())

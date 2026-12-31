@@ -2057,6 +2057,30 @@ $$ frac(a,b_i^p)+frac(a,b_1^2) $$
     check_export_rows(root, original)
 
 
+def check_centered_minipage(root, tool):
+    tex = TEX.replace("@", "0").replace("BODY", r"""前の段落。
+\begin{center}
+\fbox{\begin{minipage}{0.91\textwidth}
+\textbf{主張。}本文の幅に対して箱の内側の幅を決める。長い文は枠の内側で自然に折り返す。
+
+続きの段落。
+\end{minipage}}
+\end{center}
+次の段落。""")
+    yu = YU.replace("@", "0").replace("BODY", r"""前の段落。
+
+\minipage(width=0.91, frame=true):
+    \strong[主張。]本文の幅に対して箱の内側の幅を決める。長い文は枠の内側で自然に折り返す。
+
+    続きの段落。
+
+次の段落。""")
+    original, _, exported = typeset(root, tool, yu, tex)
+    if r"\fbox{\begin{minipage}{0.91\linewidth}" not in exported:
+        raise ValueError(exported)
+    check_export_rows(root, original)
+
+
 def check_minipage_caption(root, tool):
     tex = TEX.replace("@", "0").replace(
         r"\begin{document}", r"\usepackage{tikz}\begin{document}\pagestyle{empty}")
@@ -3227,6 +3251,7 @@ def main():
         check_substack_pitch(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_minipage_caption(Path(folder), str(Path(tool).resolve()))
+        check_centered_minipage(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_cramped_scripts(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

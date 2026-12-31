@@ -426,6 +426,8 @@ TeX 出力では `\enlargethispage{2\baselineskip}` と `\enlargethispage{-3pt}`
 
 和文クラスの `\minipage:` は段幅いっぱいに、見出し、コードやその解説をひとまとまりにして置く。
 PDF で一段に収まらない場合は途中で改ページできる。TeX では `minipage` 環境になる。
+`\minipage(width=0.91, frame=true):` は本文幅の 91% を内幅にして中央に置き、外側に枠を描く。
+`width` は 0.02 から 1 までの割合で、指定すると中央に置く。`frame` を省くと枠は付かない。
 左右の幅を決めて並べる場合は `\minipages(widths=(0.45, 0.5), divider=true){左}{右}` と書く。
 `\description:` の項目に `- \term[$ F_i $] 写像の族` と書くと、用語と説明を分けて組む。
 用語を省いた項目の説明も同じ位置から始まる。

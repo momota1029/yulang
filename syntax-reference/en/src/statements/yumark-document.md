@@ -426,7 +426,10 @@ only if it exceeds half the line width.
 In Japanese classes, use `\minipage:` to keep a full column-width block
 together, for example a program with its explanation. The native PDF
 can split a block taller than a page. TeX export retains a `minipage`
-environment. Place two boxes side by side with
+environment. Use `\minipage(width=0.91, frame=true):` to center a box with
+an inner measure of 91% of the line width. An explicit `width` (0.02 to 1)
+centers the box. The optional frame sits outside that measure.
+Place two boxes side by side with
 `\minipages(widths=(0.45, 0.5), divider=true){Left}{Right}`.
 Use `- \term[$ F_i $] Family of maps` in a `\description:` list.
 Items without a term still align with the other definitions.

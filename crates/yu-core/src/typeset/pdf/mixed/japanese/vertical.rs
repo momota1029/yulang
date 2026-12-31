@@ -1300,6 +1300,20 @@ impl PageStyle {
                             v += 6. * PT;
                         }
                     }
+                    // The center environment surrounds the outer box. Its
+                    // skips sit outside the frame and disappear at a break.
+                    if [prev, &*r].iter().any(|line| {
+                        line.table
+                            .as_ref()
+                            .and_then(|t| t.parallel.as_ref())
+                            .is_some_and(|pos| pos.centered)
+                    }) {
+                        v += if self.xe == 0 {
+                            self.cv * 0.5
+                        } else {
+                            self.article_center_skip()
+                        };
+                    }
                 } else if role == Node && r.table.is_some() {
                     let heading = matches!(before, Section | Subsection | SmallSection);
                     let part = if heading {
