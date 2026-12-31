@@ -498,6 +498,9 @@ In math, `*` denotes an operator and `"*"` quotes the character.
 `mathcal(F)` and `mathbb(R)` are aliases for `cal(F)` and `bb(R)`.
 Use `bold(X)` for an upright bold variable and `bold(italic(X))` for a
 bold italic one. Greek forms include `bold(Gamma)` and `bold(theta.alt)`.
+Use `upright(Sep)` for upright math letters and digits (`\mathrm{Sep}` in TeX).
+The word is an ordinary math atom, even in `upright(sin)`. Use `"Sep"` for text
+and `op("Sep")` for an operator with operator spacing.
 Use `sans(Cov)` for a word or `sans(x_i+y)` for an expression. In
 `sans(x_i+frac(y,2)+cal(P))` the subscript `i` and denominator `2` also
 use the sans serif face. The inner `cal(P)` keeps its own alphabet.

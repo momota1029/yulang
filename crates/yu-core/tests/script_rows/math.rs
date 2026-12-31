@@ -559,6 +559,21 @@ fn split_owns_one_display_and_keeps_alignment_cells_separate() {
 }
 
 #[test]
+fn upright_words_keep_their_face_and_are_not_operators() {
+    let xml = output(r#"say ('$upright(Sep) upright(F)_x upright(sin) "Sep" op("Sep")$).mathml"#);
+    for word in ["Sep", "F", "sin"] {
+        assert!(
+            xml.contains(&format!("<mi mathvariant='normal'>{word}</mi>")),
+            "{xml}"
+        );
+    }
+    assert!(
+        xml.contains("<mtext>Sep</mtext>") && xml.contains(">Sep</mo>"),
+        "{xml}"
+    );
+}
+
+#[test]
 fn sans_styles_an_expression_without_replacing_an_explicit_alphabet() {
     let out = output(r#"say ('$sans(x_i+y+frac(A,2)+cal(P)+bb(R)+op("Cov")) z$).mathml"#);
     assert!(

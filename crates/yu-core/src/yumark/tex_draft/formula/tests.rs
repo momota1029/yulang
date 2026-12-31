@@ -5,6 +5,15 @@ fn simple(tex: &str) -> Result<String, String> {
 }
 
 #[test]
+fn roman_letters_preserve_their_math_alphabet() {
+    assert_eq!(simple(r"\mathrm{Sep}").unwrap(), "upright(Sep)");
+    assert_eq!(simple(r"\mathrm F").unwrap(), "upright(F)");
+    assert_eq!(simple(r"\mathrm{sin2}").unwrap(), "upright(sin2)");
+    assert_eq!(simple(r"\operatorname{Sep}").unwrap(), r#"op("Sep")"#);
+    assert!(simple(r"\mathrm{}").is_err());
+}
+
+#[test]
 fn evaluation_bar_preserves_the_left_boundary_and_scripts() {
     for close in ["|", r"\rvert", r"\vert"] {
         let tex = format!(r"a+\left. \frac{{d}}{{dt}}f(t)\right {close}_{{t=0}}");

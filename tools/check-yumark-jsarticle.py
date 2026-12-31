@@ -2443,6 +2443,9 @@ def check_norm_spacing(root, tool):
         # PDF backends encode the norm bars with different Unicode values.
         (r"\|r-c\|", "||r-c||"),
         (r"\operatorname{Ent}(x)", 'op("Ent")(x)'),
+        (r"\mathrm{Sep}(Y)", "upright(Sep)(Y)"),
+        (r"t\mathrm{sin}(x)", "t upright(sin)(x)"),
+        (r"\mathrm{F}_i", "upright(F)_i"),
         (r"x\operatorname{Ent}(y)", r"x \Ent;(y)"),
         (r"\max_i|\operatorname{Ent}(x)-\operatorname{Ent}(y)|",
          r'limits("max")_i|\Ent;(x)-\Ent;(y)|'),

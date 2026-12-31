@@ -2324,6 +2324,7 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
             "mi" -> raw
             "mi class='normal'" -> "mi"
             "mi mathvariant='script'" -> "mi"
+            "mi mathvariant='normal'" -> "mi"
             "mtext data-number='ref'" -> "ref"
             "mtext data-number='ref*'" -> "ref*"
             "mtext data-number='eqref'" -> "eqref"
@@ -2443,6 +2444,10 @@ my open_element(f: metrics, p: frame, word: str, heavy, sans) = case word.split 
         else if tag == "ref" or tag == "ref*" or tag == "eqref" or tag == "text-ref" or tag == "text-ref*":
             my b = numeric_reference f level text tag
             frame {tag:"mtext",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
+        else if raw == "mi mathvariant='normal'":
+            if not (tex_word text): builtin::abort "expected upright letters or digits"
+            my b = token f level "mn" text
+            frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
         else if raw == "mi mathvariant='script'":
             my b = script_capital f level text
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}

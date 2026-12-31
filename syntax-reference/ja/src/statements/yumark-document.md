@@ -487,6 +487,8 @@ price = "$7"
 数式中の書体は `bb(R)`、`cal(N)`、`scr(F)`、`frak(g)`、`sans(A)`、`mono(X)`、
 `bold(x)`、`italic(hi)`、`normal(x)` のように指定する。引数には対応する英数字の列を使う。
 `cal` と `scr` は英大文字、`frak` は英字を取る。`normal` は通常の数式用文字を使う。
+`upright(Sep)` は立体の数式用英数字を一つの通常の記号として組み、TeX では `\mathrm{Sep}` になる。
+`"Sep"` は文章、`op("Sep")` は演算子として扱う。`upright(sin)` に演算子の空きは付かない。
 `sans` は `sans(Cov)` のような文字列のほか、`sans(x_i+y)` のような式も取る。
 `sans(x_i+frac(y,2)+cal(P))` では添字の `i` と分母の `2` もサンセリフ体になり、
 `P` には指定した `cal` が使われる。`mathsf` は `sans` の別名である。

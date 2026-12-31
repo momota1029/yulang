@@ -122,7 +122,7 @@ impl Formula<'_, '_> {
         match name {
             "begin" if matches!(arg, "array" | "subarray") => self.array(arg, depth)?,
             "begin" => self.grid(arg, depth)?,
-            "mathrm" => self.emit(&format!("\"{arg}\"")),
+            "mathrm" => self.emit(&format!("upright({arg})")),
             _ => {
                 if arg.len() > 1 {
                     self.emit("lr(");

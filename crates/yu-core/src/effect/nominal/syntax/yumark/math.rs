@@ -774,7 +774,7 @@ impl Output {
                         self.sans = saved;
                     }
                     "scr" | "frak" | "bold" | "bb" | "cal" | "mono" | "sans" | "italic"
-                    | "normal" => {
+                    | "normal" | "upright" => {
                         // Compose bold and italic on literal letters. Keep
                         // embedded expressions out of alphabet lookups.
                         let nested = if op == "bold" {
@@ -801,6 +801,18 @@ impl Output {
                         }
                         if letters.is_empty() {
                             return Err(error(g, Cause::Arity));
+                        }
+                        // A math alphabet word is one ordinary nucleus. Keep
+                        // its explicit face even for one letter or a name
+                        // such as "sin" which would otherwise be an operator.
+                        if op == "upright" {
+                            if !letters.bytes().all(|c| c.is_ascii_alphanumeric()) {
+                                return Err(unsupported(g));
+                            }
+                            self.push("<mi mathvariant='normal'>");
+                            self.push(&letters);
+                            self.push("</mi>");
+                            return Ok(());
                         }
                         if op == "bold"
                             && let Some(glyph) = bold_greek(&letters)
@@ -1087,8 +1099,8 @@ fn take<'a>(n: &Node, xs: &mut &'a [Item]) -> Check<Primary<'a>> {
             | "Bigg" | "mat" | "bmat" | "Bmat" | "vmat" | "Vmat" | "matrix" | "array" | "cases"
             | "infer" | "premises" | "rcases" | "aligned" | "stack" | "substack" | "subarray"
             | "gathered" | "scr" | "frak" | "bold" | "bb" | "cal" | "mono" | "sans" | "italic"
-            | "normal" | "widehat" | "widetilde" | "bar" | "hat" | "tilde" | "arrow"
-            | "overline" | "underline" => {
+            | "normal" | "upright" | "widehat" | "widetilde" | "bar" | "hat" | "tilde"
+            | "arrow" | "overline" | "underline" => {
                 let Some((N(g), rest)) = tail.split_first() else {
                     return Err(unsupported(n));
                 };

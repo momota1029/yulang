@@ -1,6 +1,18 @@
 use super::formula;
 
 #[test]
+fn upright_words_remain_math_even_for_operator_names() {
+    for word in ["Sep", "sin", "F", "GL2"] {
+        assert_eq!(
+            formula(&format!("<mi mathvariant='normal'>{word}</mi>")).unwrap(),
+            format!(r"\mathrm{{{word}}}")
+        );
+    }
+    assert!(formula("<mi mathvariant='normal'>x}</mi>").is_err());
+    assert_eq!(formula("<mtext>Sep</mtext>").unwrap(), r"\text{Sep}");
+}
+
+#[test]
 fn operator_words_keep_thin_spaces_but_labels_stay_text() {
     let op = |name, limits| {
         formula(&format!(
