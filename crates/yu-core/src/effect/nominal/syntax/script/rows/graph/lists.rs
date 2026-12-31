@@ -472,7 +472,7 @@ impl Graph {
         self.containers
             .iter()
             .filter_map(|(&id, &kind)| {
-                let center = *self.lists.get(&id)?;
+                let center = self.list_center(id)?;
                 (kind == Container::Literal
                     && self.ports[center].literal_center()
                     && self.free_leaf(center))
@@ -488,7 +488,7 @@ impl Graph {
         let mut centers = self.literal_centers();
         centers.extend(
             self.covariant_joins
-                .iter()
+                .values()
                 .copied()
                 .filter(|&id| self.free_leaf(id)),
         );
@@ -505,12 +505,12 @@ impl Graph {
             // A declared top at the join accepts the whole value and
             // must not inherit the list shape of a replacement.
             let mut lists: PortSet = centers
-                .intersection(&self.covariant_joins)
-                .filter(|&&id| !probe.ports[id].top())
+                .iter()
+                .filter(|&&id| self.branch_join(id) && !probe.ports[id].top())
                 .copied()
                 .collect();
             for &(from, to) in &self.pending {
-                if !probe.lists.contains_key(&from) {
+                if !probe.has_list(from) {
                     lists.remove(&to);
                 }
             }
@@ -619,9 +619,8 @@ impl Graph {
             return self.literal_centers();
         };
         let value = self.list_constructions[i].1;
-        self.lists
-            .iter()
-            .filter_map(|(&id, &item)| {
+        self.list_pairs()
+            .filter_map(|(id, item)| {
                 let p = &self.ports[item];
                 let candidate = id == value
                     || self.ports[id].result == ResultKind::Empty
@@ -636,10 +635,10 @@ impl Graph {
     // against the consumer rather than replaced with a fresh skeleton.
     pub(super) fn structured_cell(&self) -> bool {
         self.inferred_cell
-            .and_then(|i| self.lists.get(&self.list_constructions[i].1))
+            .and_then(|i| self.list_center(self.list_constructions[i].1))
             .is_some_and(|item| {
-                !self.declared_record_presence.contains_key(item)
-                    && (self.products.contains_key(item) || self.lists.contains_key(item))
+                !self.declared_record_presence.contains_key(&item)
+                    && (self.products.contains_key(&item) || self.has_list(item))
             })
     }
 
@@ -663,7 +662,7 @@ impl Graph {
                 return true;
             }
             if !self.ports[i].top() && checked.insert(i) {
-                todo.extend(self.lists.get(&i));
+                todo.extend(self.list_center(i));
                 if let Some(fields) = self.products.get(&i) {
                     todo.extend(fields.values());
                 }
@@ -679,21 +678,20 @@ impl Graph {
     pub(super) fn restore_cell_row(&mut self, d: &Driver<'_>, centers: &mut PortSet, probe: &Self) {
         let Some(i) = self.inferred_cell else { return };
         let result = self.list_constructions[i].1;
-        let Some(&item) = probe.lists.get(&result) else {
+        let Some(item) = probe.list_center(result) else {
             return;
         };
         // A call can return one of its arguments. The consumer's
         // declaration may have become the representative in the
         // probe, so recover a shared construction by its list head.
         let open = centers.get(&item).copied().or_else(|| {
-            self.lists
-                .iter()
-                .filter_map(|(id, &slot)| {
-                    (centers.contains(&slot) && probe.lists.get(id) == Some(&item)).then_some(slot)
+            self.list_pairs()
+                .filter_map(|(id, slot)| {
+                    (centers.contains(&slot) && probe.list_center(id) == Some(item)).then_some(slot)
                 })
                 .min()
         });
-        if self.lists.contains_key(&result) && open.is_none() && !self.structured_cell() {
+        if self.has_list(result) && open.is_none() && !self.structured_cell() {
             return;
         }
         let (leaf, _) = probe.list_tail(item);
@@ -816,7 +814,7 @@ impl Graph {
         storage: bool,
         leaf: impl Fn(Id) -> bool,
     ) -> PortSet {
-        let branch = |id| self.projects_top(id) || storage && self.lists.contains_key(&id);
+        let branch = |id| self.projects_top(id) || storage && self.has_list(id);
         let mut parents = PortMap::<ProductLinks>::default();
         let mut visit = Vec::new();
         for id in roots {
@@ -834,8 +832,8 @@ impl Graph {
                 .get(&id)
                 .into_iter()
                 .flat_map(|xs| xs.values());
-            let items = self.lists.get(&id).filter(|_| storage);
-            for child in fields.chain(items).copied().chain(self.option_payload(id)) {
+            let items = self.list_center(id).filter(|_| storage);
+            for child in fields.copied().chain(items).chain(self.option_payload(id)) {
                 if leaf(child) {
                     tops.push(id);
                 } else if branch(child) {
@@ -904,7 +902,7 @@ impl Graph {
                 keys.push((key.clone(), self.is_optional(id, key)));
                 let position = if self.ports[child].top() {
                     AnyPosition::Item
-                } else if self.lists.contains_key(&child) || self.variants.contains_key(&child) {
+                } else if self.has_list(child) || self.variants.contains_key(&child) {
                     self.item_center(child)?.position()?
                 } else {
                     work.push((child, keys));
@@ -922,7 +920,7 @@ impl Graph {
     fn list_tail(&self, mut item: Id) -> (Id, Vec<Container>) {
         let mut kinds = Vec::new();
         while !self.ports[item].top() && kinds.len() < 128 {
-            let Some(&child) = self.lists.get(&item) else {
+            let Some(child) = self.list_center(item) else {
                 break;
             };
             let kind = self.family(item);
@@ -944,7 +942,7 @@ impl Graph {
             .map(|id| shapes.representative(id))
             .collect();
         !joined.is_empty()
-            && self.lists.iter().any(|(&id, &item)| {
+            && self.list_pairs().any(|(id, item)| {
                 joined.contains(&shapes.representative(id))
                     && matches!(shapes.head(item), shape::Shape::Conflict)
                     && self
@@ -975,12 +973,12 @@ impl Graph {
                 || self.pinned_item(item, 0, &mut left, &|_| None).is_some()
         };
         let mut todo = Vec::new();
-        if self.lists.len() > 1 {
+        if self.list_heads.len() > 1 {
             todo = self.shared_centers(shapes, &established);
             todo.retain(|&item| established(item));
         }
         if !receivers.is_empty() {
-            for (&id, &item) in &self.lists {
+            for (id, item) in self.list_pairs() {
                 if receivers.contains(&shapes.representative(id)) && established(item) {
                     todo.push(item);
                 }
@@ -1003,7 +1001,7 @@ impl Graph {
             } else if let Some(fields) = self.products.get(&item) {
                 todo.extend(fields.values().copied());
             }
-            if let Some(&child) = self.lists.get(&item) {
+            if let Some(child) = self.list_center(item) {
                 todo.push(child);
             } else if let Some((head, child)) = self.variants.get(&item)
                 && self.option_head(head)
@@ -1050,7 +1048,7 @@ impl Graph {
             })
         {
             Some(())
-        } else if let Some(&item) = self.lists.get(&id) {
+        } else if let Some(item) = self.list_center(id) {
             self.pinned_item(item, depth + 1, left, scalar)
         } else if let Some((head, item)) = self.variants.get(&id)
             && self.option_head(head)
@@ -1088,7 +1086,7 @@ impl Graph {
             && p.lower == b
         {
             Rc::new(ItemCenter::Fixed(b))
-        } else if self.projects_top(item) || self.lists.contains_key(&item) {
+        } else if self.projects_top(item) || self.has_list(item) {
             let mut left = TREE_LIMIT;
             let pinned = self
                 .pinned_item(
@@ -1125,7 +1123,7 @@ impl Graph {
             return;
         };
         let (_, id) = self.list_constructions[i];
-        let Some(&item) = self.lists.get(&id) else {
+        let Some(item) = self.list_center(id) else {
             return;
         };
         if Some(id) != self.initializer {
@@ -1155,7 +1153,9 @@ impl Graph {
     pub(in super::super) fn list_join_site(&mut self, site: &Node, id: Id, any: bool) {
         // A list of options can also need distinct payload layouts,
         // e.g. just xs and just 0, without any product in the graph.
-        if any || self.lists.len() >= 2 && (!self.products.is_empty() || !self.variants.is_empty())
+        if any
+            || self.list_heads.len() >= 2
+                && (!self.products.is_empty() || !self.variants.is_empty())
         {
             self.list_constructions.push((site.clone(), id));
         }
@@ -1190,7 +1190,7 @@ impl Graph {
                     continue;
                 }
             }
-            let Some(item) = self.lists.get(&id).copied() else {
+            let Some(item) = self.list_center(id) else {
                 continue;
             };
             let (item, kinds) = self.list_tail(item);
@@ -1261,7 +1261,7 @@ impl Graph {
     // §4.7. Allocate one weak coordinate per unpinned invariant center.
     // A use of an alias reconnects to it through the captured constraints.
     pub(super) fn share_list(&mut self, id: Id, groups: &mut weak::Groups) -> Option<stored::Slot> {
-        let center = *self.lists.get(&id)?;
+        let center = self.list_center(id)?;
         if self.ports[id].result == ResultKind::Empty || self.ports[center].upper.is_some() {
             return None;
         }
@@ -1340,7 +1340,9 @@ impl Graph {
     }
 
     pub(super) fn resolve_elements(&mut self, shapes: &mut shape::Classes) -> Option<()> {
-        while !self.elements.is_empty() && (!self.lists.is_empty() || !self.variants.is_empty()) {
+        while !self.elements.is_empty()
+            && (!self.list_heads.is_empty() || !self.variants.is_empty())
+        {
             let mut equations = VecDeque::new();
             for (source, key, item) in std::mem::take(&mut self.elements) {
                 if let Some(element) = shapes.list(source) {
@@ -1437,7 +1439,13 @@ impl Graph {
     }
 
     pub(in super::super) fn list_center(&self, id: Id) -> Option<Id> {
-        self.lists.get(&id).copied()
+        let p = self.ports.get(id)?;
+        self.wide_items.read(id, p.item)
+    }
+
+    #[inline]
+    pub(super) fn has_list(&self, id: Id) -> bool {
+        self.ports.get(id).is_some_and(|p| p.item.is_some())
     }
 
     pub(in super::super) fn pattern_list(&mut self, center: Id) -> Id {
@@ -1469,7 +1477,13 @@ impl Graph {
 
     pub fn pin_list_annotation(&mut self, d: &Driver<'_>, id: Id, item: Bound, site: &Node) {
         self.pin_list(id, item, false);
-        self.demand_site(d, self.lists[&id], item, site, OriginKind::TypeAnnotation);
+        self.demand_site(
+            d,
+            self.list_center(id).unwrap(),
+            item,
+            site,
+            OriginKind::TypeAnnotation,
+        );
     }
 }
 
@@ -1497,8 +1511,8 @@ impl Centers {
         element: Id,
         expanded: &mut ExpandedPorts,
     ) -> Option<()> {
-        let item = match (g.lists.get(&from), g.lists.get(&to)) {
-            (Some(&a), Some(&b)) => {
+        let item = match (g.list_center(from), g.list_center(to)) {
+            (Some(a), Some(b)) => {
                 let (x, y) = (self.root(a), self.root(b));
                 if x != y {
                     // §4.3, §4b.1. A closed row supplies the layout of
@@ -1521,7 +1535,7 @@ impl Centers {
                 }
                 return Some(());
             }
-            (Some(&a), None) | (None, Some(&a)) => a,
+            (Some(a), None) | (None, Some(a)) => a,
             (None, None) => {
                 if expanded.len() >= TREE_LIMIT {
                     return None;
@@ -1542,27 +1556,31 @@ impl Centers {
         #[cfg(test)]
         let before = declarations::before(g, &self);
         let mut rows = Vec::new();
-        let centers = g.direct.centers(&mut g.lists, |i| self.root(i));
-        for item in centers.values_mut() {
-            let root = self.root(*item);
-            if root != *item {
+        // SingleTable.Agree.sweep. Each owner occurs once. A shared
+        // target may itself be an owner, but its slot is not followed.
+        for &owner in g.list_heads.values() {
+            let item = g.list_center(owner).unwrap();
+            let root = self.root(item);
+            if root != item {
                 g.ports[root].item_origin =
-                    g.ports[root].item_origin.max(g.ports[*item].item_origin);
+                    g.ports[root].item_origin.max(g.ports[item].item_origin);
             }
-            if root != *item
-                && (g.declared_record_presence.contains_key(item)
-                    || g.declared_variants.contains(item))
+            if root != item
+                && (g.declared_record_presence.contains_key(&item)
+                    || g.declared_variants.contains(&item))
             {
-                rows.push((*item, root));
+                rows.push((item, root));
             }
-            if root != *item
+            if root != item
                 && !g.shared.is_empty()
                 && (g.declared_record_presence.contains_key(&root)
                     || g.declared_variants.contains(&root))
             {
-                rows.push((root, *item));
+                rows.push((root, item));
             }
-            *item = root;
+            if root != item {
+                g.ports[owner].item = g.wide_items.store(owner, root);
+            }
         }
         // §4b.1. Width applies when constructing each item. Joining two
         // declared element types must preserve every written key and

@@ -59,7 +59,7 @@ impl Source {
             action: g.computations.get(&a.input).copied(),
             kind: g.ports[a.output].result,
             early: g.early_results.len(),
-            lists: g.lists.len(),
+            lists: g.list_heads.len(),
         }
     }
 }
@@ -94,9 +94,9 @@ impl Before {
         };
         let early = &g.early_results[self.early..];
         let lists: Vec<_> = (ports..g.ports.len())
-            .filter_map(|i| Some((i, *g.lists.get(&i)?, g.list_sites[&i])))
+            .filter_map(|i| Some((i, g.list_center(i)?, g.list_sites[&i])))
             .collect();
-        assert_eq!(self.lists + lists.len(), g.lists.len());
+        assert_eq!(self.lists + lists.len(), g.list_heads.len());
         // DirectArrow.extend: introduce the missing outer variable at
         // the old boundary. Only the fresh result suffix moves by one.
         let gap = usize::from(f.value().is_none());

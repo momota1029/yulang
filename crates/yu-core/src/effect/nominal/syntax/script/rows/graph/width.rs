@@ -135,7 +135,7 @@ impl Width {
             if !seen.insert(id) {
                 continue;
             }
-            if let Some(&item) = g.lists.get(&id) {
+            if let Some(item) = g.list_center(id) {
                 todo.push(item);
             } else if tuple(id) {
                 centers.insert(id);
@@ -175,7 +175,7 @@ impl Width {
             .reference_centers
             .iter()
             .filter(|site| site.node.kind() == K::IdentifierPattern)
-            .filter_map(|site| g.lists.get(&site.input).copied())
+            .filter_map(|site| g.list_center(site.input))
             .collect();
         let mut seen = PortSet::default();
         while let Some(i) = pending.pop() {
@@ -186,7 +186,7 @@ impl Width {
             {
                 continue;
             }
-            if let Some(&child) = g.lists.get(&i) {
+            if let Some(child) = g.list_center(i) {
                 pending.push(child);
             } else if let Some((head, child)) = g.variants.get(&i) {
                 if g.option_head(head) {
@@ -1004,7 +1004,7 @@ impl Graph {
         let mut reads = PortMap::<ProductLinks>::default();
         for (source, key, item) in &self.elements {
             if key.as_ref().is_none_or(|k| k.declaration.is_none()) {
-                if let Some(&center) = self.lists.get(source) {
+                if let Some(center) = self.list_center(*source) {
                     after[center].push(*item);
                 }
                 reads.entry(*source).or_default().push(*item);
@@ -1056,7 +1056,7 @@ impl Graph {
             // the elements. A common shape alone is insufficient, e.g.
             // two branches of an unrelated union may differ in owner.
             if has_list_demand && self.list_sites.get(&origin) == Some(&true) {
-                let source = self.lists[&origin];
+                let source = self.list_center(origin).unwrap();
                 if joins.contains(&i) && !self.ports[source].top() {
                     let item = *first.entry(i).or_insert(source);
                     if item != source {
@@ -1070,7 +1070,7 @@ impl Graph {
                     }
                 }
                 if (self.list_sites.get(&i) == Some(&false) || self.sequence_consumers.contains(&i))
-                    && let Some(&target) = self.lists.get(&i)
+                    && let Some(target) = self.list_center(i)
                 {
                     connect(source, target);
                     if self.indexed_inputs.contains_key(&i)
@@ -1161,8 +1161,8 @@ impl Graph {
         // §6.5. Alignment can stop before decomposing a list append.
         // Keep its interval conflict distinct from the direct product
         // use above, which has its own diagnostic and source location.
-        if self.lists.len() < 2
-            || !self.lists.values().any(|&i| {
+        if self.list_heads.len() < 2
+            || !self.ordered_items().any(|i| {
                 !self.ports[i].top() && self.ports[i].item_origin == ItemOrigin::Declaration
             })
         {

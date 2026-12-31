@@ -22,7 +22,7 @@ impl Selection {
     ) -> Option<Self> {
         // A whole-choice alias has no product head. Such a leaf
         // needs alternatives supplied by its incoming value edges.
-        if !g.projects_top(port) && !g.lists.contains_key(&port) {
+        if !g.projects_top(port) && !g.has_list(port) {
             let mut choice = false;
             g.receiver_evidence(g.value_root(port), |k| {
                 choice |= g.product_bounds.contains_key(&k) || g.branch_join(k)

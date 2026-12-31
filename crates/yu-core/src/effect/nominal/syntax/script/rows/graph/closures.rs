@@ -39,7 +39,7 @@ impl Graph {
             if kind.numeric() {
                 break;
             }
-            value = outer.lists[&value];
+            value = outer.list_center(value).unwrap();
             input = self.capture_sequence(input, kind);
         }
         let p = &outer.ports[value];
@@ -93,7 +93,7 @@ impl Graph {
         if let Some(head) = self.captured_structure(value) {
             return Some(CaptureOwner::Direct(head.clone()));
         }
-        if let Some(&item) = self.lists.get(&value) {
+        if let Some(item) = self.list_center(value) {
             let kind = self.family(value);
             if !kind.numeric() {
                 let path = self.owner_path(item, left, depth + 1)?;
@@ -282,7 +282,7 @@ impl Graph {
             }
             return Some(Capture::Record(record));
         }
-        if self.lists.contains_key(&id) {
+        if self.has_list(id) {
             return Some(Capture::Value);
         }
         let bound = self.ports[id].lower;

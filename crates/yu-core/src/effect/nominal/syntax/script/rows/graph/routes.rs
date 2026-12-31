@@ -281,7 +281,7 @@ impl Graph {
                 }
             } else if let Some(fields) = self.products.get(&i) {
                 work.extend(fields.values().copied());
-            } else if let Some(&child) = self.lists.get(&i) {
+            } else if let Some(child) = self.list_center(i) {
                 work.push(child);
             } else if let Some((_, child)) = self.variants.get(&i) {
                 work.push(*child);

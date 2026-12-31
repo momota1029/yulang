@@ -989,7 +989,7 @@ impl Boundary {
                     if let Some((_, id)) = end {
                         // The current runtime represents family parameters
                         // by scalar slots and invariant list slots.
-                        if !g.leaf(id) && !g.lists.get(&id).is_some_and(|&c| g.leaf(c)) {
+                        if !g.leaf(id) && !g.list_center(id).is_some_and(|c| g.leaf(c)) {
                             return None;
                         }
                         self.scan_with(series, id, positive, left, depth + 1)?;
@@ -1022,7 +1022,7 @@ impl Boundary {
             } else {
                 self.scan_with(series, *item, pos, left, depth + 1)?;
             }
-        } else if let Some(&item) = g.lists.get(&i) {
+        } else if let Some(item) = g.list_center(i) {
             if g.indexed_inputs.contains_key(&i) {
                 self.indexed.insert(i);
             }
@@ -1050,7 +1050,7 @@ impl Boundary {
                 let appended = !pos
                     && (written
                         || g.ports[item].item_origin == ItemOrigin::Construction
-                            && (g.lists.contains_key(&item)
+                            && (g.has_list(item)
                                 || (g.option_payload(item).is_some()
                                     && !g.enum_sites.contains_key(&item))
                                 || (g
@@ -1352,7 +1352,7 @@ impl Boundary {
             };
             for key in written.written.keys() {
                 if let Some(&field) = fields.get(key) {
-                    if g.lists.contains_key(&field) {
+                    if g.has_list(field) {
                         return true;
                     }
                     if g.declared_record_presence.contains_key(&field) {
@@ -1406,7 +1406,7 @@ impl Reader<'_, '_> {
         let p = &g.ports[i];
         let ty = if pos && p.top() {
             Ty::Top
-        } else if let Some(a) = p.arrow_in(&g.arrows) {
+        } else if let Some(a) = p.arrow_in(i, &g.arrows, &g.wide_arrows) {
             let mut arguments = Box::default();
             let result = if pos {
                 if let Some(&action) = g.computations.get(&a.input) {
@@ -1480,7 +1480,7 @@ impl Reader<'_, '_> {
                     descriptions.get(&kinds::Constructor::Enum(owner)).cloned();
             }
             Ty::Enum(head.clone(), Box::new(payload))
-        } else if let Some(&center) = g.lists.get(&i) {
+        } else if let Some(center) = g.list_center(i) {
             let upper = g.ports[center].upper;
             // A list input demands the arguments of its declared element
             // type. Exporting these as outputs would allow a call to
@@ -1500,8 +1500,7 @@ impl Reader<'_, '_> {
                 && (!g.provided.contains(&center)
                     || g.declared_record_presence.contains_key(&center));
             // An inner list still has the polarity of the outer reader.
-            let nested_input =
-                !pos && !env.appended.contains(&center) && g.lists.contains_key(&center);
+            let nested_input = !pos && !env.appended.contains(&center) && g.has_list(center);
             let mut item = self.read(center, !(input_variant || input_product || nested_input));
             if env.appended.contains(&center) {
                 item = Ty::join(vec![Ty::Output(vec![center], Bound::NEVER), item]);

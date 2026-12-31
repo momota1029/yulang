@@ -28,7 +28,7 @@ impl Graph {
             return None;
         }
         // Shape requirements are never a positive range witness.
-        if self.lists.contains_key(&i) {
+        if self.has_list(i) {
             return (p.lower == Bound::NEVER).then_some(Collection::List);
         }
         (p.lower == Bound::RANGE).then_some(Collection::Range)

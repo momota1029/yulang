@@ -167,7 +167,7 @@ impl Graph {
         if self.ports[id].top() {
             return Some(Term::known(C::Top));
         }
-        if let Some(&item) = self.lists.get(&id) {
+        if let Some(item) = self.list_center(id) {
             return Some(Term::of(
                 C::List,
                 vec![self.read_type(view, item, fuel.descend()?)?],
@@ -205,7 +205,7 @@ impl Graph {
                     if layout.stores_input(i) {
                         self.arrow_at(arg)?.output
                     } else if layout.invariant_parameter(i) {
-                        *self.lists.get(&arg)?
+                        self.list_center(arg)?
                     } else {
                         arg
                     }

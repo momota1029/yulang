@@ -19,7 +19,7 @@ impl Graph {
             || fold.upper.is_some()
             || self.members != [root]
             || !self.products.is_empty()
-            || !self.lists.is_empty()
+            || !self.list_heads.is_empty()
             || !self.variants.is_empty()
             || !self.computations.is_empty()
             || !self.operations.is_empty()

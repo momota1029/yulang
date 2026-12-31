@@ -63,7 +63,9 @@ impl Graph {
         self.families
             .as_ref()
             .is_some_and(|f| !f.arms.is_empty() && !f.requests.is_empty())
-            && (!self.lists.is_empty() || !self.products.is_empty() || !self.variants.is_empty())
+            && (!self.list_heads.is_empty()
+                || !self.products.is_empty()
+                || !self.variants.is_empty())
     }
 
     // A listener on the input of a generalized function must be

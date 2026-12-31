@@ -137,7 +137,7 @@ impl Graph {
     // packed pass already carries widening keys on scalars. A list
     // needs its element key even when the element widens.
     pub(super) fn retain_input(&mut self, source: Id, selector: &Selector, item: Id, key: Base) {
-        let list = selector.unary().is_some() && self.lists.contains_key(&source);
+        let list = selector.unary().is_some() && self.has_list(source);
         if !list && !matches!(key, Base::Int | Base::Str | Base::Bool) {
             return;
         }

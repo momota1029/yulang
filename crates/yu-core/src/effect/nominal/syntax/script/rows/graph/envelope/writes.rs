@@ -13,7 +13,10 @@ impl Graph {
                 ShapeWork::BeforeWrites(m) => Some(m),
                 _ => None,
             },
-            None if self.casts.is_none() && self.families.is_none() && !self.lists.is_empty() => {
+            None if self.casts.is_none()
+                && self.families.is_none()
+                && !self.list_heads.is_empty() =>
+            {
                 Envelope::build(self)
             }
             _ => None,

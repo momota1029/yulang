@@ -27,7 +27,7 @@ impl Graph {
     // original required view and share its exact item center, so an
     // indexed write is checked in the reverse direction as well.
     pub(in super::super) fn supply_stored_sequence(&mut self, id: Id) {
-        if let Some(&item) = self.lists.get(&id) {
+        if let Some(item) = self.list_center(id) {
             let value = self.sequence(item, true, self.family(id));
             self.flow(value, id);
         }
@@ -53,7 +53,7 @@ impl Graph {
     }
 
     pub(in super::super) fn set_container(&mut self, id: Id, ty: &Node) {
-        if let Some(&item) = self.lists.get(&id) {
+        if let Some(item) = self.list_center(id) {
             // SequenceHole.fresh_cap. A hole under option tags leaves
             // the payload open. Keep each tag as a separate demand.
             // A named type variable still identifies a shared center.
@@ -189,7 +189,7 @@ impl Graph {
             .iter()
             .filter(|(_, k)| k.numeric())
             .all(|(i, _)| {
-                let Some(&center) = self.lists.get(i) else {
+                let Some(center) = self.list_center(*i) else {
                     return false;
                 };
                 let numeric = |b: Bound| {
@@ -292,15 +292,16 @@ impl Graph {
         let centers: PortSet = self
             .indexed_inputs
             .keys()
-            .filter_map(|id| self.lists.get(id).copied())
+            .filter_map(|id| self.list_center(*id))
             .collect();
         self.indexed_inputs.clear();
         if centers.is_empty() {
             return;
         }
         let mut work = Vec::new();
-        for (&id, center) in &self.lists {
-            if centers.contains(center) {
+        for &id in self.list_heads.values() {
+            let center = self.list_center(id).unwrap();
+            if centers.contains(&center) {
                 self.indexed_inputs.entry(id).or_default();
                 if let Some(&kind @ (Container::List | Container::Array)) = self.containers.get(&id)
                 {
@@ -359,7 +360,7 @@ fn only_a_consumer_can_require_the_array_head() {
             let item = refs.port();
             for i in 0..3 {
                 refs.open_sequence_head(i);
-                refs.lists.insert(i, item);
+                refs.insert_list(i, item);
                 refs.sequence_consumers.insert(i);
             }
             let solutions: Vec<_> = (0..8)

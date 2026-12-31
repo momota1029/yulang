@@ -17,7 +17,7 @@ impl Reads {
 
     pub(super) fn close(g: &Graph, shapes: &mut shape::Classes) -> Option<Self> {
         let mut plan = Self::default();
-        if g.elements.is_empty() || g.lists.is_empty() && g.variants.is_empty() {
+        if g.elements.is_empty() || g.list_heads.is_empty() && g.variants.is_empty() {
             return Some(plan);
         }
         let mut equations = VecDeque::new();

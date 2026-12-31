@@ -53,9 +53,8 @@ impl Graph {
         }
         receivers.retain(|center| {
             reads
-                .lists
-                .get(center)
-                .is_some_and(|id| projected.contains(id) || reads.products.contains_key(id))
+                .list_center(*center)
+                .is_some_and(|id| projected.contains(&id) || reads.products.contains_key(&id))
         });
         receivers
     }
@@ -83,7 +82,7 @@ impl Graph {
         // also forward the original element to a fresh list center.
         let mut seen = PortSet::default();
         for center in receivers {
-            if let Some(&id) = evidence.lists.get(&center)
+            if let Some(id) = evidence.list_center(center)
                 && !choices.contains(&id)
                 && evidence.free_leaf(id)
                 && !evidence.ports[id].annotated()

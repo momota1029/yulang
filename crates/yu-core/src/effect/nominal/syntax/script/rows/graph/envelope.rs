@@ -114,7 +114,7 @@ impl Envelope {
     // the colours of the whole graph, regardless of partial cut order.
     fn separate_origins(&self, g: &Graph) -> bool {
         let root = |i| self.shapes.representative(i);
-        let joins: PortSet = g.covariant_joins.iter().copied().map(root).collect();
+        let joins: PortSet = g.covariant_joins.values().copied().map(root).collect();
         for (&i, fields) in &g.products {
             if product::tuple(fields)
                 && !self
@@ -238,7 +238,7 @@ impl Graph {
         }
         let mut joins = self
             .covariant_joins
-            .iter()
+            .values()
             .filter_map(|&i| shapes.product(i).map(|_| shapes.representative(i)));
         let Some(first) = joins.next() else {
             return false;

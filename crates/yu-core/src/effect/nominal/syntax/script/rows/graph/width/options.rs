@@ -60,7 +60,7 @@ impl Graph {
     // empty payload. An arbitrary leaf can itself be an option.
     fn excludes_option(&self, id: Id) -> bool {
         self.products.contains_key(&id)
-            || self.lists.contains_key(&id)
+            || self.has_list(id)
             || self
                 .variants
                 .get(&id)
@@ -71,11 +71,11 @@ impl Graph {
     pub(in super::super) fn may_meet_option_inputs(&self) -> bool {
         self.option_owner.is_some()
             && self.variants.len() >= 3
-            && self.lists.len() >= 2
+            && self.list_heads.len() >= 2
             && self.enum_sites.values().any(|&producer| producer)
             // LeafExtension.nested. No change to the pending edges can
             // create the two written layers that seed the backward pass.
-            && self.lists.values().any(|&item| {
+            && self.ordered_items().any(|item| {
                 self.ports[item].item_origin == ItemOrigin::Declaration
                     && self.enum_sites.get(&item) == Some(&false)
                     && self.option_payload(item).is_some_and(|child| {
@@ -110,7 +110,7 @@ impl Graph {
         let mut heads = PortMap::default();
         let mut budget = self.structural_budget();
         let mut path = Vec::new();
-        for &item in self.ordered_items() {
+        for item in self.ordered_items() {
             if self.ports[item].item_origin != ItemOrigin::Declaration {
                 continue;
             }

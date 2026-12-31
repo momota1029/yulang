@@ -99,7 +99,7 @@ impl Ports {
                 && g.option_head(head)
             {
                 open.push(*item);
-            } else if let Some(&item) = g.lists.get(&i) {
+            } else if let Some(item) = g.list_center(i) {
                 open.push(item);
             }
         }
@@ -124,7 +124,7 @@ impl Ports {
                     actions,
                     called: g.ports[i].needs_arrow(),
                 }
-            } else if let Some(&center) = g.lists.get(&i) {
+            } else if let Some(center) = g.list_center(i) {
                 pending.push(center);
                 let kind = g.family(i);
                 let fixed = kind.head() != Container::Array || g.ports[i].sequence.required();
@@ -279,7 +279,7 @@ impl Graph {
                     a.iter()
                         .filter_map(|(field, &id)| Some((id, *b.get(field)?))),
                 );
-            } else if let (Some(&a), Some(&b)) = (self.lists.get(&target), self.lists.get(&origin))
+            } else if let (Some(a), Some(b)) = (self.list_center(target), self.list_center(origin))
             {
                 paths.push((a, b));
             }
@@ -445,7 +445,7 @@ impl Boundary {
         // §4b.1. The element is invariant for both sequence heads.
         // A list view on a read can already have widened an array's
         // head, without changing which argument has to be shared.
-        let centers: PortSet = g.lists.values().copied().collect();
+        let centers: PortSet = g.ordered_items().collect();
         let captured_centers = g
             .shared
             .values
@@ -507,7 +507,7 @@ impl Captures {
             let compatible = match shape {
                 Shape::Arrow { .. } => g.is_arrow(target),
                 Shape::List { kind, .. } => {
-                    g.lists.contains_key(&target) && g.family(target).join(*kind).is_some()
+                    g.has_list(target) && g.family(target).join(*kind).is_some()
                 }
                 Shape::Variant { head, .. } => g
                     .variants
@@ -555,7 +555,7 @@ impl Captures {
                     fixed,
                     demand,
                 } => {
-                    let item = g.lists.get(&target).copied().unwrap_or_else(|| g.port());
+                    let item = g.list_center(target).unwrap_or_else(|| g.port());
                     g.insert_list(target, item);
                     g.list_sites.insert(target, !*demand);
                     if *demand || instance.lists.get(id).is_some() {

@@ -17,7 +17,7 @@ pub(super) struct Before {
 
 pub(super) fn begin(g: &Graph, source: Id) -> Option<Before> {
     REPORTS.with_borrow(Option::is_some).then(|| Before {
-        center: g.lists.get(&source).copied(),
+        center: g.list_center(source),
         lookups: g.elements.len(),
         values: g.pending.len(),
         rows: g.rows.iter().map(|row| row.len()).collect(),

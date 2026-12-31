@@ -93,7 +93,7 @@ impl Graph {
         let item = self.fold_item(source);
         // Expose a known item before decomposing the step. Keep the
         // deferred lookup as well, for instance selection and sharing.
-        if let Some(&center) = self.lists.get(&source) {
+        if let Some(center) = self.list_center(source) {
             self.flow(center, item);
         }
         let seed = self.callable(result);

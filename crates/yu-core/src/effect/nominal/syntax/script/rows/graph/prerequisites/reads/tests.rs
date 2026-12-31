@@ -101,9 +101,10 @@ fn given_needs_one_distinct_origin_even_if_scalar_selection_suspends() {
     g.ports[left].lower = Bound::scalar(Base::Str);
     assert!(given(&g).is_none());
     g.ports[left].lower = Bound::NEVER;
-    g.lists.insert(left, right);
+    let before = g.snapshot();
+    g.insert_list(left, right);
     assert!(given(&g).is_none());
-    g.lists.remove(&left);
+    g = before;
     g.before.push(left, b);
     assert!(given(&g).is_none());
     assert!(g.output_range(root, &Reads::default()).is_err());

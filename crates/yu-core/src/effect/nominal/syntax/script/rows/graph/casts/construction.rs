@@ -139,7 +139,7 @@ impl Graph {
     }
 
     fn construction_head(&self, value: Id) -> Option<C> {
-        if self.lists.contains_key(&value) {
+        if self.has_list(value) {
             Some(C::List)
         } else if let Some(fields) = self.products.get(&value) {
             Some(C::Tuple(fields.len()))

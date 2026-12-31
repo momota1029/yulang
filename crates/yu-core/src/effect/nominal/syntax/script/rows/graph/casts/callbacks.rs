@@ -13,8 +13,8 @@ impl Graph {
         let mut arrows = Vec::new();
         self.pending.retain(|&(s, t)| {
             if let (Some(given), Some(wanted)) = (
-                self.ports[s].arrow_in(&self.arrows),
-                self.ports[t].arrow_in(&self.arrows),
+                self.ports[s].arrow_in(s, &self.arrows, &self.wide_arrows),
+                self.ports[t].arrow_in(t, &self.arrows, &self.wide_arrows),
             ) {
                 arrows.push((given, wanted));
                 return false;
@@ -60,7 +60,8 @@ impl Graph {
         // Each walk follows at most one successor per port.
         // Exhausting the graph size implies a cycle.
         for _ in 0..self.ports.len() {
-            let Some(next) = self.ports[result].arrow_in(&self.arrows) else {
+            let Some(next) = self.ports[result].arrow_in(result, &self.arrows, &self.wide_arrows)
+            else {
                 break;
             };
             result = next.output;

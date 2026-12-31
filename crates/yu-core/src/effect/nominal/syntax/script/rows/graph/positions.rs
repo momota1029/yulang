@@ -67,8 +67,8 @@ impl Graph {
                     hidden.remove(x);
                 }
             }
-            for x in self.lists.values() {
-                hidden.remove(x);
+            for x in self.ordered_items() {
+                hidden.remove(&x);
             }
             for (_, x) in self.variants.values() {
                 hidden.remove(x);
@@ -164,7 +164,7 @@ impl Graph {
             // shape materialized solely for a consumer.
             if alternative
                 && (self.list_sites.get(&port) == Some(&true)
-                    || self.lists.get(&port).is_some_and(|&item| {
+                    || self.list_center(port).is_some_and(|item| {
                         self.ports[item].item_origin != ItemOrigin::Unknown
                             || self.ports[item].list_pin()
                     })

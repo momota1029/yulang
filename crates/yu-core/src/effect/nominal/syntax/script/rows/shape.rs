@@ -128,7 +128,7 @@ impl Classes {
                 entries: &entries,
             },
             products,
-            lists,
+            lists.iter().map(|(&i, &child)| (i, child)),
             variants,
         )
     }
@@ -136,7 +136,7 @@ impl Classes {
     pub(super) fn seeded(
         arrows: Arrows<'_>,
         products: &PortMap<product::FieldPorts>,
-        lists: &PortMap<Id>,
+        lists: impl ExactSizeIterator<Item = (Id, Id)>,
         variants: &PortMap<(Head, Id)>,
     ) -> Self {
         Self::build(arrows, products, lists, variants, Clone::clone)
@@ -159,7 +159,7 @@ impl<'a> JoinProbe<'a> {
     pub(super) fn for_joins(
         arrows: Arrows<'_>,
         products: &PortMap<product::FieldPorts>,
-        lists: &PortMap<Id>,
+        lists: impl ExactSizeIterator<Item = (Id, Id)>,
         variants: &'a PortMap<(Head, Id)>,
         edges: &VecDeque<(Id, Id)>,
         joins: &[bool],
@@ -181,7 +181,7 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
     fn build<'a>(
         arrows: Arrows<'_>,
         products: &PortMap<product::FieldPorts>,
-        lists: &PortMap<Id>,
+        lists: impl ExactSizeIterator<Item = (Id, Id)>,
         variants: &'a PortMap<(Head, Id)>,
         store: impl Fn(&'a (Head, Id)) -> V,
     ) -> Self {
@@ -202,7 +202,7 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
                 shape.push(head);
             }
         };
-        for (&i, &child) in lists {
+        for (i, child) in lists {
             install(i, Shape::List(child));
         }
         let mut fields = Vec::new();

@@ -67,7 +67,7 @@ impl Graph {
         };
         let a = self.arrow_at(root)?;
         let (item, element): (_, &Ty) = match &**output {
-            Ty::List(item, element, None, _) if self.lists.get(&a.output) == Some(item) => {
+            Ty::List(item, element, None, _) if self.list_center(a.output) == Some(*item) => {
                 (item, element)
             }
             Ty::Enum(head, element) => {
@@ -83,7 +83,7 @@ impl Graph {
                 let &[(xs, key, read)] = self.reads.as_slice() else {
                     return None;
                 };
-                let item = *self.lists.get(&xs)?;
+                let item = self.list_center(xs)?;
                 let int = Bound::scalar(Base::Int);
                 if !elements.is_empty()
                     || self.ports[key].lower != int
@@ -146,7 +146,7 @@ impl Graph {
                     && p.lower == Bound::default()
                     && p.arrow.is_none()
                     && !self.products.contains_key(&to)
-                    && !self.lists.contains_key(&to)
+                    && !self.has_list(to)
                     && !self.variants.contains_key(&to)
                     && !self.product_bounds.contains_key(&to);
                 values.extend(self.before[to].iter().map(|&from| (from, to)));

@@ -254,7 +254,10 @@ impl Graph {
             return true;
         }
         let max = self.containers.len() + self.sequence_consumers.len() + edges.len() * 2;
-        let mut support = Support::new(index, self.lists.len().min(max).max(self.containers.len()));
+        let mut support = Support::new(
+            index,
+            self.list_heads.len().min(max).max(self.containers.len()),
+        );
         for (a, b) in edges {
             support.link(a, b);
         }

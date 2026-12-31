@@ -124,7 +124,7 @@ impl Graph {
                 .copied()
                 .chain(stored)
                 .chain(payloads)
-                .chain(self.lists.values().copied())
+                .chain(self.ordered_items())
                 .chain(self.sent.iter().copied()),
         );
         let named = |ports: &HashSet<Id>| {

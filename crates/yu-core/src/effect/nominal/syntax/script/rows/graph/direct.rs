@@ -42,37 +42,6 @@ impl CallTarget {
 pub(super) struct Direct {
     // Number of real ports at the point of each omitted declaration.
     pub(super) stages: ports::Ports<(Id, Arrow)>,
-    // Only created if a shifted key actually reaches a collection whose
-    // traversal order controls a shared structural search budget.
-    order: Option<Rc<Order>>,
-}
-
-#[derive(Clone, Default)]
-struct Order {
-    lists: Option<PortMap<Id>>,
-    joins: Option<PortSet>,
-}
-
-impl Direct {
-    // After unification both maps contain the same representatives.
-    // Visit the old layout for any order-sensitive side effects.
-    pub(super) fn centers<'a>(
-        &'a mut self,
-        physical: &'a mut PortMap<Id>,
-        mut root: impl FnMut(Id) -> Id,
-    ) -> &'a mut PortMap<Id> {
-        if let Some(old) = self.order.as_mut()
-            && old.lists.is_some()
-        {
-            let old = Rc::make_mut(old).lists.as_mut().unwrap();
-            for item in physical.values_mut() {
-                *item = root(*item);
-            }
-            old
-        } else {
-            physical
-        }
-    }
 }
 
 impl Graph {
@@ -111,94 +80,48 @@ impl Graph {
                     extra.next();
                     return Some(a);
                 }
-                let (_, p) = live.next()?;
-                if let Some(a) = p.arrow_in(&self.arrows) {
+                let (i, p) = live.next()?;
+                if let Some(a) = p.arrow_in(i, &self.arrows, &self.wide_arrows) {
                     return Some(a);
                 }
             }
         })
     }
 
-    // Copy the common prefix before the first shifted insertion. Subsequent
-    // inserts use the original keys, retaining the original hash table walk.
-    fn original_lists(&mut self, id: Id) -> Option<(&mut PortMap<Id>, Id)> {
-        if !self.has_direct() {
-            return None;
-        }
-        let key = self.logical_id(id);
-        if key == id && self.direct.order.as_ref().is_none_or(|o| o.lists.is_none()) {
-            return None;
-        }
-        let mirror = Rc::make_mut(self.direct.order.get_or_insert_default())
-            .lists
-            .get_or_insert_with(|| self.lists.clone());
-        Some((mirror, key))
-    }
-
+    // SingleTable.Agree.insert and orInsert. Keep the exact history of
+    // key operations, even if the item was already present.
     pub(super) fn insert_list(&mut self, id: Id, item: Id) {
-        if let Some((lists, key)) = self.original_lists(id) {
-            lists.insert(key, item);
-        }
-        self.lists.insert(id, item);
+        self.list_heads.insert(self.logical_id(id), id);
+        self.ports[id].item = self.wide_items.store(id, item);
     }
 
     pub(super) fn list_or_insert(&mut self, id: Id, item: Id) -> Id {
-        if let Some((lists, key)) = self.original_lists(id) {
-            lists.entry(key).or_insert(item);
+        self.list_heads.entry(self.logical_id(id)).or_insert(id);
+        if let Some(known) = self.list_center(id) {
+            return known;
         }
-        *self.lists.entry(id).or_insert(item)
+        self.ports[id].item = self.wide_items.store(id, item);
+        item
     }
 
-    pub(super) fn ordered_items(&self) -> impl Iterator<Item = &Id> {
-        self.direct
-            .order
-            .as_ref()
-            .and_then(|o| o.lists.as_ref())
-            .unwrap_or(&self.lists)
+    pub(super) fn ordered_items(&self) -> impl ExactSizeIterator<Item = Id> + '_ {
+        self.list_heads
             .values()
+            .map(|&i| self.list_center(i).unwrap())
+    }
+
+    pub(super) fn list_pairs(&self) -> impl ExactSizeIterator<Item = (Id, Id)> + Clone + '_ {
+        self.list_heads
+            .values()
+            .map(|&i| (i, self.list_center(i).unwrap()))
     }
 
     pub(super) fn insert_join(&mut self, id: Id) {
-        if self.has_direct() {
-            let key = self.logical_id(id);
-            if key != id
-                || self
-                    .direct
-                    .order
-                    .as_ref()
-                    .is_some_and(|o| o.joins.is_some())
-            {
-                Rc::make_mut(self.direct.order.get_or_insert_default())
-                    .joins
-                    .get_or_insert_with(|| self.covariant_joins.clone())
-                    .insert(key);
-            }
-        }
-        self.covariant_joins.insert(id);
+        self.covariant_joins.insert(self.logical_id(id), id);
     }
 
-    pub(super) fn ordered_joins(&self) -> impl Iterator<Item = Id> {
-        let old = self.direct.order.as_ref().and_then(|o| o.joins.as_ref());
-        old.unwrap_or(&self.covariant_joins)
-            .iter()
-            .map(move |&key| {
-                if old.is_none() {
-                    return key;
-                }
-                // A hole with index k occupied logical position anchor + k.
-                let gaps = &self.direct.stages;
-                let mut lo = 0;
-                let mut hi = gaps.len();
-                while lo < hi {
-                    let k = lo + (hi - lo) / 2;
-                    if gaps[k].0 + k < key {
-                        lo = k + 1;
-                    } else {
-                        hi = k;
-                    }
-                }
-                key - lo
-            })
+    pub(super) fn ordered_joins(&self) -> impl Iterator<Item = Id> + '_ {
+        self.covariant_joins.values().copied()
     }
 }
 

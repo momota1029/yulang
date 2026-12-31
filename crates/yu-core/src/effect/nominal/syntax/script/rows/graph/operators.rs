@@ -81,9 +81,10 @@ impl Graph {
         self.ports.iter().enumerate().all(|(i, p)| {
             self.before[i].is_empty()
                 && p.accepts_lower()
-                && p.arrow_in(&self.arrows).is_none_or(|a| {
-                    a.input < i && a.output < i && p.upper.is_none() && p.lower == Bound::NEVER
-                })
+                && p.arrow_in(i, &self.arrows, &self.wide_arrows)
+                    .is_none_or(|a| {
+                        a.input < i && a.output < i && p.upper.is_none() && p.lower == Bound::NEVER
+                    })
         }) && self.pending.iter().all(|&(s, t)| {
             self.ports[s].arrow.is_none()
                 && self.ports[t].arrow.is_none()
@@ -180,7 +181,7 @@ impl Graph {
     // List append alone has an independent invariant-center equation.
     pub(super) fn split_operator_bounds(&mut self) -> Option<OperatorShapes> {
         if self.operators.is_empty()
-            || (self.products.is_empty() && self.variants.is_empty() && self.lists.is_empty())
+            || (self.products.is_empty() && self.variants.is_empty() && self.list_heads.is_empty())
         {
             return Some(OperatorShapes::Rebuild);
         }
@@ -191,7 +192,7 @@ impl Graph {
             carriers[i] = Some(op);
         }
         let mut mixed = PortSet::default();
-        if !self.lists.is_empty() {
+        if !self.list_heads.is_empty() {
             for &(s, t) in &self.pending {
                 if carriers[t].is_some()
                     && (self.ports[s].lower != Bound::NEVER || self.ports[t].lower != Bound::NEVER)

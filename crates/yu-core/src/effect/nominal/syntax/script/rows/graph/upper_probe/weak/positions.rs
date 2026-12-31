@@ -15,10 +15,10 @@ pub(in super::super) fn port(g: &Graph, (i, p): (Id, &Port)) -> String {
         input,
         output,
         latent,
-    }) = p.arrow_in(&g.arrows)
+    }) = p.arrow_in(i, &g.arrows, &g.wide_arrows)
     {
         format!(".arrow {input} {output} {latent}")
-    } else if let Some(&j) = g.lists.get(&i) {
+    } else if let Some(j) = g.list_center(i) {
         format!(".child {j}")
     } else if let Some((_, j)) = g.variants.get(&i) {
         format!(".child {j}")
@@ -125,7 +125,7 @@ pub(super) fn cyclic() {
     g.products
         .insert(p, [(Field::Index(0), a), (Field::Index(1), b)].into());
     g.required.entry(p).or_default().insert(Field::Index(0));
-    g.lists.insert(list, r);
+    g.insert_list(list, r);
     g.before.extend(r, [s, s]);
     g.before.extend(s, [tmp, r]);
     g.install_arrow(
@@ -188,7 +188,7 @@ fn check_weak_displays_mixed_polarities() {
                         },
                     ),
                     1 => {
-                        g.lists.insert(i, pick(n));
+                        g.insert_list(i, pick(n));
                     }
                     2 => {
                         g.products.insert(

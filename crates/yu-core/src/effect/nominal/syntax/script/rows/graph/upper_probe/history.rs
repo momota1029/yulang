@@ -165,11 +165,11 @@ fn shapes(g: &Graph) -> Vec<String> {
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            if let Some(a) = p.arrow_in(&g.arrows) {
+            if let Some(a) = p.arrow_in(i, &g.arrows, &g.wide_arrows) {
                 format!(".arrow {} {}", a.input, a.output)
             } else if let Some((_, item)) = g.variants.get(&i) {
                 format!(".variant {item}")
-            } else if let Some(item) = g.lists.get(&i) {
+            } else if let Some(item) = g.list_center(i) {
                 format!(".list {item}")
             } else if let Some(fields) = g.products.get(&i) {
                 let positive = fields.values().copied().collect::<Vec<_>>();

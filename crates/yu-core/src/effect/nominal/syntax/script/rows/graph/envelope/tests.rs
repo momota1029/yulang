@@ -52,7 +52,10 @@ fn check_observations(mut g: Graph) {
     let plan = Envelope::build(&g).unwrap();
     let shapes = plan.install(&mut g);
     assert_eq!(g.pending, old.pending);
-    assert_eq!(g.lists, old.lists);
+    assert_eq!(
+        g.list_pairs().collect::<PortMap<_>>(),
+        old.list_pairs().collect::<PortMap<_>>()
+    );
     assert_eq!(g.sequence_consumers, old.sequence_consumers);
     assert_eq!(g.reads, old.reads);
     let pending = |g: &Graph| {
@@ -145,7 +148,10 @@ pub(super) fn same_graph(current: &Graph, baseline: &Graph) {
     assert_eq!(current.ports.len(), baseline.ports.len());
     assert_eq!(current.pending, baseline.pending);
     assert_eq!(current.product_bounds, baseline.product_bounds);
-    assert_eq!(current.lists, baseline.lists);
+    assert_eq!(
+        current.list_pairs().collect::<PortMap<_>>(),
+        baseline.list_pairs().collect::<PortMap<_>>()
+    );
     assert_eq!(current.sequence_consumers, baseline.sequence_consumers);
     for (i, (a, b)) in current.ports.iter().zip(baseline.ports.iter()).enumerate() {
         assert_eq!(a.upper, b.upper);

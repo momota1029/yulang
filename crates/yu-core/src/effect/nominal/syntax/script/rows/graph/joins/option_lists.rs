@@ -13,7 +13,7 @@ impl Graph {
     // meet at one invariant center, even across chained appends.
     // Probe that center rather than cutting the list edges.
     pub(super) fn list_join_centers(&self, joins: &mut [bool], cut_options: bool) {
-        if self.lists.is_empty()
+        if self.list_heads.is_empty()
             || !cut_options && self.elements.is_empty() && !self.deferred_sequences()
         {
             return;
@@ -33,7 +33,7 @@ impl Graph {
             if let Some(n) = counts.get_mut(&to) {
                 *n += 1;
                 uses.entry(from).or_default().push(to);
-                if self.lists.contains_key(&from) {
+                if self.has_list(from) {
                     ready.push(from);
                 }
             } else if cut_options
@@ -64,7 +64,7 @@ impl Graph {
         }
         for &(from, to) in &self.pending {
             if counts.get(&to) == Some(&0)
-                && let Some(&center) = self.lists.get(&from)
+                && let Some(center) = self.list_center(from)
                 && items.contains(&center)
             {
                 joins[center] = true;
@@ -104,8 +104,8 @@ impl Graph {
         let mut known = PortMap::default();
         let mut waiting = PortMap::<ProductLinks>::default();
         let mut work: Vec<_> = self
-            .lists
-            .keys()
+            .list_heads
+            .values()
             .filter_map(|&id| Some((root(id), root(shapes.list(id)?))))
             .collect();
         #[cfg(test)]

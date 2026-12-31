@@ -21,7 +21,7 @@ pub(super) fn before(g: &Graph, centers: &Centers) -> Option<Report> {
         return None;
     }
     let mut work = Vec::new();
-    for &item in g.lists.values() {
+    for item in g.ordered_items() {
         let mut root = item;
         while let Some(&p) = centers.parent.get(&root) {
             root = p;

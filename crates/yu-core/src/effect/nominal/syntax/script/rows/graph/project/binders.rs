@@ -17,7 +17,7 @@ impl Graph {
             || !self.operators.is_empty()
             || !self.displays.is_empty()
             || !self.variants.is_empty()
-            || !self.lists.is_empty()
+            || !self.list_heads.is_empty()
             || self.template.is_some()
             || self.families.is_some()
             || !self.defaults.is_empty()

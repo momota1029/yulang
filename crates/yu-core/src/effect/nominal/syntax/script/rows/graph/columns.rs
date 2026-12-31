@@ -380,7 +380,7 @@ impl Inputs<'_> {
         }
         // A selection can already have a structural demand. For
         // n.0.k the open input then lives at k, not at n.0.
-        if let Some(&element) = g.lists.get(&id) {
+        if let Some(element) = g.list_center(id) {
             self.add(
                 g,
                 element,
@@ -464,9 +464,9 @@ impl Site {
     fn step_item(&self, g: &Graph) -> Option<Id> {
         match self.target {
             Target::Reply | Target::Captured => Some(self.input),
-            Target::Cell => g.lists.get(&self.input).copied(),
+            Target::Cell => g.list_center(self.input),
             Target::Value | Target::CapturedStep if self.item.is_some() => {
-                g.lists.get(&self.input).copied()
+                g.list_center(self.input)
             }
             _ => None,
         }
@@ -541,7 +541,7 @@ impl Graph {
         let [earlier @ .., Param::Pattern { node, .. }, item] = f.params.as_slice() else {
             return;
         };
-        if self.lists.is_empty()
+        if self.list_heads.is_empty()
             && self.product_bounds.is_empty()
             && self.covariant_joins.is_empty()
         {
@@ -574,7 +574,7 @@ impl Graph {
                 target: Target::Captured,
             });
         }
-        if self.lists.contains_key(&a.input) || self.products.contains_key(&a.input) {
+        if self.has_list(a.input) || self.products.contains_key(&a.input) {
             let mut env = params.clone();
             unbind(&mut env, node);
             if let Param::Pattern { node, .. } = item {
@@ -659,7 +659,7 @@ impl Graph {
             node: head.clone(),
             input,
             item: None,
-            bindings: (self.lists.contains_key(&init) && !env.is_empty()).then(|| env.clone()),
+            bindings: (self.has_list(init) && !env.is_empty()).then(|| env.clone()),
             target: Target::Cell,
         });
     }
@@ -737,7 +737,7 @@ impl Graph {
             } = node;
             if target == Target::Value
                 && item.is_some()
-                && !self.lists.contains_key(&id)
+                && !self.has_list(id)
                 && (!self.product_bounds.is_empty() || !self.covariant_joins.is_empty())
                 && let Some(plan) = accumulators
                     .entry(id)
@@ -748,7 +748,7 @@ impl Graph {
                 continue;
             }
             if !matches!(target, Target::Reply | Target::Captured)
-                && !self.lists.contains_key(&id)
+                && !self.has_list(id)
                 && !self.products.contains_key(&id)
             {
                 continue;
@@ -1146,7 +1146,7 @@ impl<'a, 'd> Layout<'a, 'd> {
         }
         self.budget -= 1;
         let empty_site = self.target == Target::Value && !self.item;
-        if let Some(&child) = g.lists.get(&id) {
+        if let Some(child) = g.list_center(id) {
             self.lists = true;
             let row = self.child(g, child, depth + 1, in_sparse)?;
             return Some(List(g.family(id), Rc::new(row)));
@@ -1348,7 +1348,7 @@ impl Graph {
                         shape(if record.stores_input(i) {
                             self.arrow_at(v)?.output
                         } else if record.invariant_parameter(i) {
-                            *self.lists.get(&v)?
+                            self.list_center(v)?
                         } else {
                             v
                         })

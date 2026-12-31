@@ -106,7 +106,7 @@ pub(in super::super::super) fn full(g: &Graph) -> String {
     let mut before = Vec::new();
     let mut bounds = Vec::new();
     for (i, port) in g.ports.iter().enumerate() {
-        if let Some(a) = port.arrow_in(&g.arrows) {
+        if let Some(a) = port.arrow_in(i, &g.arrows, &g.wide_arrows) {
             arrows.push((i, arrow(a)));
         }
         if let Some(fs) = g.products.get(&i) {
@@ -120,7 +120,7 @@ pub(in super::super::super) fn full(g: &Graph) -> String {
         if let Some(fs) = g.optional.get(&i) {
             optional.push((i, fs.iter().map(|k| ids[k]).collect::<Vec<_>>()));
         }
-        if let Some(&child) = g.lists.get(&i) {
+        if let Some(child) = g.list_center(i) {
             lists.push((i, child));
         }
         if let Some(&(_, child)) = g.variants.get(&i) {

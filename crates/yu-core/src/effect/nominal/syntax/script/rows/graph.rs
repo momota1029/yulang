@@ -27,6 +27,7 @@ mod positions;
 mod receiver_facts;
 pub(super) use receiver_facts::{Collection, ReceiverFacts};
 mod sites;
+mod slots;
 mod visits;
 mod weak_keys;
 use incoming::Incoming;
@@ -63,8 +64,9 @@ pub(super) struct Arrow {
 #[derive(Clone, Copy, Default)]
 struct Port {
     result: lists::ResultKind,
-    // One-based slot in this graph's declaration order.
-    arrow: Option<std::num::NonZeroUsize>,
+    // Independent indices into the declaration and value arrays.
+    arrow: slots::Slot,
+    item: slots::Slot,
     flags: flags::Flags,
     // This is the written, resolved result cap, not an inferred demand.
     written_scalar_result: Option<Bound>,
@@ -81,8 +83,8 @@ struct Port {
 }
 
 impl Port {
-    fn arrow_in(&self, declarations: &[(Id, Arrow)]) -> Option<Arrow> {
-        Some(declarations[self.arrow?.get() - 1].1)
+    fn arrow_in(&self, i: Id, declarations: &[(Id, Arrow)], wide: &slots::Wide) -> Option<Arrow> {
+        Some(declarations[wide.read(i, self.arrow)?].1)
     }
 
     // Both dictionary selection and the scalar shape check must wait for
@@ -278,6 +280,8 @@ pub(super) struct Graph {
     before: inputs::Inputs,
     arrows: ports::Ports<(Id, Arrow)>,
     direct: direct::Direct,
+    wide_arrows: slots::Wide,
+    wide_items: slots::Wide,
     has_top: bool,
     // A speculative solve normally only reads the source witnesses.
     // Keep the propagated demands and all mutable constraints per graph.
@@ -326,7 +330,8 @@ pub(super) struct Graph {
     family_graph: Option<Box<str>>,
     // A list port owns an invariant element center. An unresolved +
     // supplies shape equalities, never evidence that the shape is list.
-    lists: PortMap<Id>,
+    // Original key to physical owner. The item lives only in ports.
+    list_heads: PortMap<Id>,
     containers: PortMap<Container>,
     // The local port, live sequence slot and source occurrence. Publish
     // bounds only after solving the complete statement.
@@ -426,7 +431,7 @@ pub(super) struct Graph {
     product_bounds: PortMap<Vec<Id>>,
     // Ordinary covariant arm-result joins, not pattern binding alternatives
     // or the shared invariant center of a collection.
-    covariant_joins: PortSet,
+    covariant_joins: PortMap<Id>,
     pub template: Option<Box<Graph>>,
     pub pending_calls: Vec<defaults::Pending>,
     pub pending_infix: Vec<InfixCall>,
@@ -518,7 +523,7 @@ impl Graph {
     // With a field or scalar demand, both alternatives still have to
     // meet it. Only defer choices whose target is a free output leaf.
     pub(super) fn has_structured_bounds(&self) -> bool {
-        !self.products.is_empty() || !self.lists.is_empty() || !self.variants.is_empty()
+        !self.products.is_empty() || !self.list_heads.is_empty() || !self.variants.is_empty()
     }
 
     fn include_default(&mut self, open: &Graph, d: &Choice<Id>, reads: &[bool]) {
@@ -530,7 +535,7 @@ impl Graph {
         let (source, target) = thunks.map_or((d.from, d.to), |(a, b)| (a.output, b.output));
         let structural = open.products.contains_key(&source)
             || (d.missing.is_none()
-                && (open.lists.contains_key(&source) || open.variants.contains_key(&source)));
+                && (open.has_list(source) || open.variants.contains_key(&source)));
         // DefaultTuple.both. A positional projection is already a
         // demand for a product, even before we know its arity. The
         // probe must see the same alternatives as an ordinary join.
@@ -558,7 +563,7 @@ impl Graph {
 
     pub(super) fn leaf(&self, id: Id) -> bool {
         !self.products.contains_key(&id)
-            && !self.lists.contains_key(&id)
+            && !self.has_list(id)
             && !self.variants.contains_key(&id)
             && self.ports[id].arrow.is_none()
     }
@@ -608,7 +613,7 @@ impl Graph {
             }
             if let Some(a) = self.arrow_at(i) {
                 work.extend([(a.input, !pos), (a.output, pos)]);
-            } else if let Some(&child) = self.lists.get(&i) {
+            } else if let Some(child) = self.list_center(i) {
                 work.push((child, pos));
             } else if let Some((_, child)) = self.variants.get(&i) {
                 work.push((*child, pos));
@@ -725,7 +730,10 @@ impl Graph {
 
     fn branch_join(&self, id: Id) -> bool {
         let joined = self.ports[id].branch_join();
-        debug_assert_eq!(joined, self.covariant_joins.contains(&id));
+        debug_assert_eq!(
+            joined,
+            self.covariant_joins.contains_key(&self.logical_id(id))
+        );
         joined
     }
 
@@ -775,7 +783,7 @@ impl Graph {
             || p.arrow.is_some()
             || p.upper.is_some()
             || p.lower != Bound::default()
-            || self.lists.contains_key(&id)
+            || self.has_list(id)
             || self.variants.contains_key(&id)
         {
             return Some(false);
@@ -824,7 +832,7 @@ impl Graph {
         all: &text::Lookup<'a>,
         lower: impl FnOnce() -> Bound,
     ) -> Option<&'a text::Interface> {
-        if self.lists.contains_key(&i) {
+        if self.has_list(i) {
             all.get(text::LIST)
         } else if let Some((head, _)) = self.variants.get(&i) {
             match head.owner {
@@ -966,12 +974,12 @@ impl Graph {
     fn install_arrow(&mut self, i: Id, a: Arrow) {
         assert!(self.ports[i].arrow.is_none());
         self.ports[a.input].sequence.mark_domain();
+        self.ports[i].arrow = self.wide_arrows.store(i, self.arrows.len());
         self.arrows.push((i, a));
-        self.ports[i].arrow = std::num::NonZeroUsize::new(self.arrows.len());
     }
 
     fn arrow_at(&self, i: Id) -> Option<Arrow> {
-        self.ports[i].arrow_in(&self.arrows)
+        self.ports[i].arrow_in(i, &self.arrows, &self.wide_arrows)
     }
 
     fn initial_arrows(&self) -> shape::Arrows<'_> {
@@ -1308,7 +1316,7 @@ impl Graph {
         // A method outside a structural join still needs the ordinary
         // complete probe, in particular at a module header cut.
         if self.products.is_empty()
-            || self.lists.is_empty()
+            || self.list_heads.is_empty()
             || (self.elements.is_empty() && self.indexed_writes.is_empty())
             || self.list_joins().next().is_none()
         {
@@ -1328,7 +1336,7 @@ impl Graph {
         let shapes = shape::Classes::seeded(
             self.initial_arrows(),
             &self.products,
-            &self.lists,
+            self.list_pairs(),
             &self.variants,
         );
         if self.has_top {
@@ -1436,11 +1444,7 @@ impl Graph {
         drop(upper);
         // After removing forced text writes, a reduced probe must
         // establish each remaining receiver independently of the RHS.
-        if deferred
-            && writes
-                .iter()
-                .any(|(id, ..)| !evidence.lists.contains_key(id))
-        {
+        if deferred && writes.iter().any(|(id, ..)| !evidence.has_list(*id)) {
             return None;
         }
         if !writes.is_empty() && evidence.has_top && !evidence.propagate_top() {
@@ -1470,9 +1474,8 @@ impl Graph {
             // at a solved top slot contributes no new payload shape.
             if old.is_none()
                 && evidence
-                    .lists
-                    .get(&center)
-                    .is_some_and(|&item| evidence.ports[item].top())
+                    .list_center(center)
+                    .is_some_and(|item| evidence.ports[item].top())
             {
                 continue;
             }
@@ -1483,9 +1486,8 @@ impl Graph {
             if old.is_none()
                 && evidence.has_top
                 && evidence
-                    .lists
-                    .get(&center)
-                    .is_some_and(|&id| evidence.projects_top(id))
+                    .list_center(center)
+                    .is_some_and(|id| evidence.projects_top(id))
             {
                 self.note_branch_join(item);
             }
@@ -1506,11 +1508,10 @@ impl Graph {
             let checked = self.in_module(module, |g| g.expected(rhs, item));
             if old.is_none()
                 && evidence
-                    .lists
-                    .get(&center)
-                    .is_some_and(|id| choices.contains(id))
+                    .list_center(center)
+                    .is_some_and(|id| choices.contains(&id))
                 && (evidence.products.contains_key(&rhs)
-                    || evidence.lists.contains_key(&rhs)
+                    || evidence.has_list(rhs)
                     || evidence.variants.contains_key(&rhs))
             {
                 self.structure_bound(item, checked);
@@ -1519,8 +1520,8 @@ impl Graph {
             // A product written to an open receiver is a lower bound.
             // Equating its shape with an unknown input would drop its
             // field types and fix the layout before a caller supplies any.
-            let read_tuple = evidence.lists.get(&center).is_some_and(|id| {
-                evidence.products.get(id).is_some_and(|xs| {
+            let read_tuple = evidence.list_center(center).is_some_and(|id| {
+                evidence.products.get(&id).is_some_and(|xs| {
                     product::tuple(xs)
                         && xs.values().all(|&v| {
                             let p = &evidence.ports[v];
@@ -1530,7 +1531,7 @@ impl Graph {
                                 && p.upper.is_none()
                                 && p.lower == Bound::NEVER
                         })
-                }) && !evidence.provided.contains(id)
+                }) && !evidence.provided.contains(&id)
                     && self.products.contains_key(&rhs)
             });
             if old.is_none()
@@ -1543,10 +1544,7 @@ impl Graph {
                     checked,
                     read_tuple || product_reads.contains(&center),
                 );
-            } else if old.is_none()
-                && evidence.lists.contains_key(&rhs)
-                && evidence.free_leaf(center)
-            {
+            } else if old.is_none() && evidence.has_list(rhs) && evidence.free_leaf(center) {
                 // A sequence also supplies a structural lower bound. Its
                 // caller may store the whole value in an any element.
                 self.structure_bound(item, checked);
@@ -2008,7 +2006,7 @@ impl Graph {
             || self
                 .products
                 .keys()
-                .chain(self.lists.keys())
+                .chain(self.list_heads.values())
                 .chain(self.variants.keys())
                 .any(|&i| bounded(&self.ports[i]))
         {
@@ -2456,7 +2454,7 @@ mod alignment_tests {
         assert_eq!(g.prepare_shapes(Some(&mut prefix)), Some(true));
         let actual = g.arrow_at(g.products[&alias][&key]).unwrap();
         assert_ne!(actual.input, input);
-        assert_eq!(g.lists[&actual.input], item);
+        assert_eq!(g.list_center(actual.input).unwrap(), item);
         assert_eq!(&g.before[actual.output], [output]);
         assert_ne!(actual.latent, latent);
         assert_eq!(&g.rows[actual.latent], [latent]);

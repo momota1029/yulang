@@ -209,9 +209,9 @@ impl Graph {
         let option_fields = self.option_owner.is_some() && self.variants.len() >= 2;
         let product_branches = !self.covariant_joins.is_empty()
             && (option_fields || !self.declared_record_presence.is_empty());
-        if self.products.is_empty() && self.lists.len() < 2
+        if self.products.is_empty() && self.list_heads.len() < 2
             || self.pending.len() < 2
-            || self.lists.is_empty() && !product_branches
+            || self.list_heads.is_empty() && !product_branches
         {
             return None;
         }
@@ -420,14 +420,17 @@ impl Graph {
             })
             .peekable();
         let wrapped = option_fields
-            || self.lists.len() >= 2
+            || self.list_heads.len() >= 2
                 && self
-                    .lists
-                    .values()
-                    .filter(|&&i| self.constructor_center(i))
+                    .ordered_items()
+                    .filter(|&i| self.constructor_center(i))
                     .nth(1)
                     .is_some();
-        if self.lists.len() < 2 && !wrapped && joins.peek().is_none() && nested.peek().is_none() {
+        if self.list_heads.len() < 2
+            && !wrapped
+            && joins.peek().is_none()
+            && nested.peek().is_none()
+        {
             return;
         }
         let options: PortSet = self
@@ -496,8 +499,8 @@ impl Graph {
             .chain(nested)
             .chain(slots)
             .chain(mixed.keys().map(|key| key.port))
-            .chain(self.ordered_items().copied().filter(|&i| {
-                (option_fields || !supplied.is_empty()) && self.ports[i].literal_center()
+            .chain(self.ordered_items().filter(|i| {
+                (option_fields || !supplied.is_empty()) && self.ports[*i].literal_center()
             }))
         {
             while seen.insert(root(id)) {
@@ -629,7 +632,7 @@ impl Graph {
         let bound = |(from, to)| {
             join(to)
                 && (self.item_product(from).is_some()
-                    || self.lists.contains_key(&from)
+                    || self.has_list(from)
                     || (self.constructor_center(to) || !other.is_empty() && other[to])
                         && (self.option_payload(from).is_some()
                             || !other.is_empty() && self.branch_join(from) && !other[from]))
@@ -720,7 +723,7 @@ impl Graph {
     }
 
     fn nested_literal(&self, id: Id) -> bool {
-        self.lists.contains_key(&id) || self.option_payload(id).is_some()
+        self.has_list(id) || self.option_payload(id).is_some()
     }
 
     fn joined_child(&self, shapes: &shape::Classes, id: Id) -> Option<Id> {
@@ -788,7 +791,7 @@ impl Graph {
         }
         let mut shared = Vec::new();
         let mut budget = self.structural_budget();
-        for id in self.list_joins().chain(self.ordered_items().copied()) {
+        for id in self.list_joins().chain(self.ordered_items()) {
             let mut p = id;
             while budget != 0 {
                 budget -= 1;
@@ -854,9 +857,9 @@ impl Graph {
                     }
                 }
             }
-            let list = sources.iter().any(|&i| {
-                self.lists.contains_key(&i) || aligned.is_some_and(|a| a.classes.list(i).is_some())
-            });
+            let list = sources
+                .iter()
+                .any(|&i| self.has_list(i) || aligned.is_some_and(|a| a.classes.list(i).is_some()));
             let option = sources.iter().any(|&i| {
                 self.option_payload(i).is_some()
                     || aligned.is_some_and(|a| {
@@ -1050,7 +1053,8 @@ impl Graph {
     }
 
     pub(super) fn mixed_branch_heads(&self) -> bool {
-        !self.covariant_joins.is_empty() && (!self.products.is_empty() || !self.lists.is_empty())
+        !self.covariant_joins.is_empty()
+            && (!self.products.is_empty() || !self.list_heads.is_empty())
     }
 
     // A heterogeneous branch can be the first clash in ordinary
@@ -1060,7 +1064,7 @@ impl Graph {
         if self.sequence_conflict(partial) {
             return true;
         }
-        if self.lists.len() < 2 || self.covariant_joins.is_empty() {
+        if self.list_heads.len() < 2 || self.covariant_joins.is_empty() {
             return false;
         }
         let Some((_, joins)) =
@@ -1086,7 +1090,7 @@ impl Graph {
     // no ordinary join edges. Their corresponding sequence fields must
     // still share a center, as in [(1,x), (2,y), 0].
     pub(super) fn deferred_sequences(&self) -> bool {
-        self.lists.len() >= 2 && !self.product_bounds.is_empty()
+        self.list_heads.len() >= 2 && !self.product_bounds.is_empty()
     }
 
     pub(super) fn split_join_bounds(&mut self) {
@@ -1101,7 +1105,7 @@ impl Graph {
         if !any && !deferred {
             return;
         }
-        let option_lists = !self.lists.is_empty()
+        let option_lists = !self.list_heads.is_empty()
             && self.option_owner.is_some()
             && self
                 .variants
@@ -1111,7 +1115,7 @@ impl Graph {
         let Some(mut shapes) = shape::JoinProbe::for_joins(
             self.initial_arrows(),
             &self.products,
-            &self.lists,
+            self.list_pairs(),
             &self.variants,
             &self.pending,
             &joins,
@@ -1245,7 +1249,7 @@ impl Graph {
             }
         }
         let mut shared = Vec::new();
-        if !self.lists.is_empty() {
+        if !self.list_heads.is_empty() {
             let mut budget = self.structural_budget();
             for (t, row) in edges.active() {
                 if (nominal[t]
@@ -1537,7 +1541,7 @@ fn borrowed_join_heads_match_owned_closure_on_aliases_and_cycles() {
         let probe = shape::JoinProbe::for_joins(
             g.initial_arrows(),
             &g.products,
-            &g.lists,
+            g.list_pairs(),
             &g.variants,
             &g.pending,
             &joins,

@@ -321,7 +321,7 @@ impl Graph {
                                 ReceiverKey::Nominal(id, self.variants[&source].0.name.clone());
                             role.unary_instance(&input)
                                 .inspect_err(|_| receiver = Some(input))?;
-                        } else if let Some(&center) = self.lists.get(&source) {
+                        } else if let Some(center) = self.list_center(source) {
                             let element = self.list_element_key(center, &reads)?;
                             if let attached::Upper::Scalar(b) = element {
                                 exact = Some(b);
@@ -443,7 +443,8 @@ impl Graph {
                     {
                         // A closed list instance is keyed on the element.
                         if selector.unary().is_some() {
-                            inputs.insert(self.lists.get(&source).copied().unwrap_or(source));
+                            let item = self.wide_items.read(source, self.ports[source].item);
+                            inputs.insert(item.unwrap_or(source));
                         } else {
                             inputs.insert(source);
                             inputs.insert(selector.port);
@@ -492,7 +493,7 @@ impl Graph {
             };
             for (arg, invariant) in consumed {
                 let arg = if invariant {
-                    *self.lists.get(&arg)?
+                    self.list_center(arg)?
                 } else {
                     arg
                 };

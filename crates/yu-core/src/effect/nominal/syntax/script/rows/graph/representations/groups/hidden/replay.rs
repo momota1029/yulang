@@ -15,7 +15,7 @@ fn obstacles(g: &Graph) -> Vec<usize> {
         usize::from(g.initializer.is_some()),
         usize::from(!g.shared.is_empty()),
         g.weak_names.len(),
-        g.lists.len(),
+        g.list_heads.len(),
         g.variants.len(),
         g.defaults.len(),
         usize::from(g.template.is_some()),

@@ -193,7 +193,7 @@ impl Graph {
             return Some(supplied);
         }
         let root = |i| shapes.representative(i);
-        let joins: PortSet = self.covariant_joins.iter().map(|&i| root(i)).collect();
+        let joins: PortSet = self.covariant_joins.values().map(|&i| root(i)).collect();
         let mut payloads = PortSet::default();
         for &(from, to) in &self.pending {
             let id = root(from);

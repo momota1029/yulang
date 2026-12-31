@@ -40,7 +40,7 @@ impl Graph {
             } else if !open && lower == Bound::RANGE {
                 if self.ports[item].arrow.is_some()
                     || self.products.contains_key(&item)
-                    || self.lists.contains_key(&item)
+                    || self.has_list(item)
                     || self.variants.contains_key(&item)
                 {
                     return None;

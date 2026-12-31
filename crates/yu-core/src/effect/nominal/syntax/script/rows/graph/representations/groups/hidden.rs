@@ -132,7 +132,7 @@ impl Graph {
             || !self.shared.is_empty()
             || !self.weak_names.is_empty()
             || !self.variants.is_empty()
-            || !self.lists.is_empty()
+            || !self.list_heads.is_empty()
             || !self.defaults.is_empty()
             || self.template.is_some()
             || !self.product_bounds.is_empty()

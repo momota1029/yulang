@@ -95,7 +95,7 @@ fn fixture() -> Trace {
             latent: 0,
         },
     );
-    g.lists.insert(4, 5);
+    g.insert_list(4, 5);
     g.before.extend(5, [6, 6]);
     g.before.extend(6, [5, 7]);
     g.install_arrow(
@@ -150,10 +150,10 @@ fn check_sparse_interface() {
     for _ in 0..44 {
         g.literal(Bound::scalar(Base::Int));
     }
-    g.lists.insert(0, 1);
+    g.insert_list(0, 1);
     g.mark_interface([0], |_, _| {});
-    g.lists.insert(1, 2);
-    g.lists.insert(2, 0);
+    g.insert_list(1, 2);
+    g.insert_list(2, 0);
     g.mark_interface([0], |_, _| {});
     let promoted = SAMPLES.with_borrow_mut(|s| s.as_mut().unwrap().pop().unwrap());
     let small = SAMPLES.with_borrow_mut(|s| s.as_mut().unwrap().pop().unwrap());

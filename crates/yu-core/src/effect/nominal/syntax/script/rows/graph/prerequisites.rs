@@ -269,7 +269,7 @@ impl Graph {
             }
             if layout.arity == 1 && layout.in_list(0) {
                 let list = self.parameter(input, 0)?;
-                let center = *self.lists.get(&list).ok_or(Selection::Open)?;
+                let center = self.list_center(list).ok_or(Selection::Open)?;
                 let element = self.list_element_key(center, reads)?;
                 return Ok(InputKey::ListField(layout.id, element));
             }

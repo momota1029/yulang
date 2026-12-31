@@ -19,7 +19,7 @@ impl Graph {
         &self,
         inputs: &JoinMap<ProductLinks>,
     ) -> Option<(ItemShapes, Vec<Replacement>)> {
-        if self.indexed_writes.is_empty() || inputs.is_empty() || self.lists.is_empty() {
+        if self.indexed_writes.is_empty() || inputs.is_empty() || self.list_heads.is_empty() {
             return None;
         }
         let mut classes = self.initial_shapes();
@@ -31,9 +31,8 @@ impl Graph {
             &self.spreads,
         )?;
         let fixed: PortSet = self
-            .lists
-            .values()
-            .filter_map(|&i| {
+            .ordered_items()
+            .filter_map(|i| {
                 let p = &self.ports[i];
                 (p.item_origin == ItemOrigin::Declaration || p.list_pin() || p.annotated())
                     .then(|| classes.representative(i))
@@ -88,7 +87,7 @@ impl Graph {
         joins: &mut [bool],
         cut_options: bool,
     ) -> Option<()> {
-        if !self.lists.is_empty() && !self.elements.is_empty() {
+        if !self.list_heads.is_empty() && !self.elements.is_empty() {
             self.join_reads(shapes, joins)?;
         }
         if cut_options {
@@ -107,7 +106,7 @@ impl Graph {
             shapes.close_stream(kept.into_iter(), &self.spreads)?;
         }
         if cut_options
-            || !self.elements.is_empty() && !self.lists.is_empty()
+            || !self.elements.is_empty() && !self.list_heads.is_empty()
             || self.deferred_sequences()
         {
             self.restore_list_sources(shapes, joins)?;
@@ -171,7 +170,7 @@ impl Graph {
             return None;
         }
         let multiple = inputs.values().any(|xs| xs.len() > 1);
-        let grouped = self.lists.len() >= 2
+        let grouped = self.list_heads.len() >= 2
             && (self.list_joins().next().is_some() || inputs.len() > 1 && multiple);
         if !grouped && !multiple {
             return None;
@@ -207,7 +206,7 @@ impl Graph {
         // Reopen homogeneous sources first. A read of a selected
         // sequence supplies its element to this literal, not the
         // sequence's invariant interval.
-        if !self.elements.is_empty() && self.lists.len() >= 2 {
+        if !self.elements.is_empty() && self.list_heads.len() >= 2 {
             let mut joins = vec![false; self.ports.len()];
             for (&id, _) in candidates.clone() {
                 joins[id] = true;
@@ -382,7 +381,7 @@ impl Graph {
                 // A just payload can itself be a pending read. Replaying
                 // all constructors before the reads would equate the
                 // widths again when the resulting array is indexed.
-                !self.lists.contains_key(&id)
+                !self.has_list(id)
                     && self.ports[id].arrow.is_none()
                     && (!self.variants.contains_key(&id)
                         || (!self.elements.is_empty() || !self.declared_record_presence.is_empty())

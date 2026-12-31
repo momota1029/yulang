@@ -110,7 +110,7 @@ impl Graph {
         let Some(mut shapes) = shape::JoinProbe::for_joins(
             self.initial_arrows(),
             &self.products,
-            &self.lists,
+            self.list_pairs(),
             &self.variants,
             &self.pending,
             &joins,
@@ -267,12 +267,11 @@ impl Graph {
         // the result of a case. Its stored inputs and any declared
         // view of the same center keep their own invariant roots.
         let mut invariant_work: Vec<_> = self
-            .lists
-            .values()
-            .filter(|&&i| {
+            .ordered_items()
+            .filter(|&i| {
                 !self.constructor_center(i) || self.ports[i].item_origin == ItemOrigin::Declaration
             })
-            .map(|&i| root(i))
+            .map(|i| root(i))
             .collect();
         // The built-in option's payload is covariant even in a
         // probe without general layout metadata. An enclosing fixed

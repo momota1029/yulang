@@ -49,6 +49,8 @@ fn preserve_late_arrows_equal_offsets_and_forks() {
 fn hash_walk_and_budget_match_a_graph_with_real_roots() {
     let (mut g, mut full) = (Graph::default(), Graph::default());
     let mut old = vec![];
+    let mut table = PortMap::default();
+    let mut joins = PortSet::default();
     let latent = g.row();
     assert_eq!(full.row(), latent);
     for i in 0..192 {
@@ -67,27 +69,23 @@ fn hash_walk_and_budget_match_a_graph_with_real_roots() {
         assert_eq!(g.logical_id(i), old[i]);
         for key in [i, i / 2, 0] {
             g.insert_join(key);
-            full.insert_join(old[key]);
+            joins.insert(old[key]);
             if i % 2 == 0 {
                 g.insert_list(key, i);
-                full.insert_list(old[key], old[i]);
+                table.insert(old[key], old[i]);
             } else {
                 assert_eq!(
                     old[g.list_or_insert(key, i)],
-                    full.list_or_insert(old[key], old[i])
+                    *table.entry(old[key]).or_insert(old[i])
                 );
             }
         }
         assert!(
             g.ordered_items()
-                .map(|&k| old[k])
-                .eq(full.lists.values().copied())
-        );
-        assert!(
-            g.ordered_joins()
                 .map(|k| old[k])
-                .eq(full.covariant_joins.iter().copied())
+                .eq(table.values().copied())
         );
+        assert!(g.ordered_joins().map(|k| old[k]).eq(joins.iter().copied()));
         assert_eq!(g.structural_budget(), full.structural_budget());
     }
 }
@@ -110,7 +108,7 @@ fn pending_call_and_list_layout_belong_to_their_own_graph() {
         let copy = g.snapshot();
         g.insert_list(list, output);
         g.insert_join(input);
-        assert!(g.ordered_items().copied().eq([output]));
+        assert!(g.ordered_items().eq([output]));
         (copy, f)
     });
     buffers.use_for(Graph::default(), |g| {
@@ -130,6 +128,66 @@ fn pending_call_and_list_layout_belong_to_their_own_graph() {
     let old = f.callable(&mut copy);
     assert_eq!(old.input, 0);
     assert_eq!(old.output, 1);
-    assert!(copy.ordered_items().copied().eq([old.input]));
+    assert!(copy.ordered_items().eq([old.input]));
     assert!(copy.ordered_joins().eq([2]));
+}
+
+#[test]
+fn list_and_arrow_on_one_port_preserve_both_witnesses() {
+    for list_first in [true, false] {
+        let mut g = Graph::default();
+        let head = g.port();
+        let input = g.port();
+        let item = g.port();
+        let output = g.port();
+        let latent = g.row();
+        if list_first {
+            g.insert_list(head, item);
+        }
+        g.install_arrow(
+            head,
+            Arrow {
+                input,
+                output,
+                latent,
+            },
+        );
+        if !list_first {
+            g.insert_list(head, item);
+        }
+        assert_eq!(g.arrow_at(head).unwrap().input, input);
+        assert_eq!(g.list_center(head), Some(item));
+        assert!(matches!(
+            g.initial_shapes().head(head),
+            shape::Shape::Conflict
+        ));
+    }
+}
+
+#[test]
+fn aligned_owners_change_once_even_when_their_items_are_lists() {
+    let mut g = Graph::default();
+    let low = g.port();
+    let high = g.port();
+    let latent = g.row();
+    g.direct_stage(Arrow {
+        input: low,
+        output: high,
+        latent,
+    });
+    let one = g.list(low, true);
+    let two = g.list(high, true);
+    let alias = g.list(high, false);
+    let nest = g.list(two, true);
+    let saved = g.snapshot();
+    let mut centers = lists::Centers::default();
+    centers
+        .align(&mut g, one, two, low, &mut ExpandedPorts::new())
+        .unwrap();
+    assert!(centers.finish(&mut g));
+    assert_eq!(g.list_center(alias), Some(low));
+    assert_eq!(g.list_center(two), Some(low));
+    assert_eq!(g.list_center(nest), Some(two));
+    assert_eq!(saved.list_center(alias), Some(high));
+    assert_eq!(g.list_heads, saved.list_heads);
 }
