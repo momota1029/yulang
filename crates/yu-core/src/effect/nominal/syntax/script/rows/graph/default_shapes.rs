@@ -13,6 +13,14 @@ pub(super) struct Cut {
 }
 
 impl Cut {
+    // No generated equations. Adding edges between leaves keeps
+    // only_scalar_edges true, even with isolated function declarations.
+    pub(super) fn observe_scalar(&mut self, g: &Graph) {
+        self.leaves =
+            g.shared.values.is_empty() && g.defaults.iter().all(|d| g.leaf(d.from) && g.leaf(d.to));
+        self.common_model = self.leaves;
+    }
+
     pub(super) fn observe(&mut self, g: &Graph, shapes: &shape::Classes) {
         // resolve_elements may rebuild the skeleton for a compound Fold
         // result. Otherwise it only adds equations. Two final leaves were
@@ -241,7 +249,7 @@ impl Graph {
         let mut history = self.upper_uses.clone();
         let mut delta = self.start_upper::<true>();
         let ok = self
-            .capped_ports()
+            .opposed_ports()
             .all(|(_, p)| !p.top() && p.accepts_lower())
             && self.numeric_elements();
         for (port, cap) in self.ports.iter_mut().zip(&mut caps) {
@@ -300,7 +308,7 @@ impl Graph {
                 upper = UpperDelta::default();
             }
             upper.finish(self);
-            self.capped_ports()
+            self.opposed_ports()
                 .all(|(_, p)| !p.top() && p.accepts_lower())
                 && self.numeric_elements()
         };
@@ -786,6 +794,97 @@ mod tests {
             }
         }
         assert!(count > 0 && count < 512, "fused {count}");
+    }
+
+    #[test]
+    fn product_free_defaults_match_two_fresh_solves() {
+        // Vary the structural pass, row visibility, display check,
+        // range read and whether a value depends on the new edge.
+        let mut combined = [0; 2];
+        for bits in 0..256 {
+            let mut g = Graph::default();
+            let arg = g.literal(if bits & 2 == 0 {
+                Bound::RANGE
+            } else {
+                Bound::scalar(Base::Int)
+            });
+            let source = g.literal(if bits & 4 == 0 {
+                Bound::RANGE
+            } else {
+                Bound::scalar(Base::Str)
+            });
+            let target = g.port();
+            let item = g.port();
+            let row = g.row();
+            if bits & 1 != 0 {
+                g.variant(
+                    Head {
+                        owner: Nominal::Enum(0),
+                        name: "choice".into(),
+                        layout: None,
+                    },
+                    item,
+                    true,
+                );
+            }
+            if bits & 8 != 0 {
+                g.elements
+                    .push((if bits & 16 == 0 { arg } else { target }, None, item));
+            }
+            if bits & 32 != 0 {
+                g.emit(
+                    Operation {
+                        parent: 1,
+                        op: 1,
+                        name: "op".into(),
+                    },
+                    row,
+                );
+            }
+            g.pure_rows.push(row);
+            let display = if bits & 64 == 0 {
+                target
+            } else {
+                g.arrow(arg, item, row)
+            };
+            g.displays.push((display, Formatting::Debug));
+            if bits & 128 != 0 {
+                g.flow(arg, target);
+            }
+            g.alternative(source, target);
+            let mut reference = g.clone();
+            let mut cut = g.snapshot();
+            let expected = cut.solve_inner(None).and_then(|ok| {
+                if ok {
+                    reference.solve_continuation(cut, None, None)
+                } else {
+                    Some(false)
+                }
+            });
+            let mut trial = g.snapshot();
+            let mut plan = None;
+            let actual = trial
+                .solve_cut_from(None, &mut plan, Some(CutOrigin::Saved(&g)))
+                .and_then(|ok| {
+                    if !ok {
+                        return Some(false);
+                    }
+                    if trial.defaults.is_empty() {
+                        combined[bits & 1] += 1;
+                        g = trial;
+                        Some(true)
+                    } else {
+                        g.solve_continuation(trial, None, plan)
+                    }
+                });
+            assert_eq!(actual, expected, "graph {bits}");
+            if actual == Some(true) {
+                assert_values(&g, &reference);
+                assert_eq!(g.visible(row), reference.visible(row));
+                assert_eq!(g.elements.len(), reference.elements.len());
+            }
+        }
+        assert!(combined.into_iter().all(|n| n > 0), "{combined:?}");
     }
 
     #[test]

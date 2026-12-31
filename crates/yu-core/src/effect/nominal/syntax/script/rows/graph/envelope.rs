@@ -221,9 +221,7 @@ impl Graph {
         if !self.variants.is_empty() && self.nominal_join(shapes) {
             return false;
         }
-        self.ports
-            .iter()
-            .enumerate()
+        self.positive_ports()
             .all(|(i, p)| p.lower == Bound::NEVER || shapes.unstructured(i))
             && !self.open_product_join(shapes)
     }

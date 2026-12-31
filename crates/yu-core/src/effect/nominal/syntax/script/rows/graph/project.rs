@@ -115,7 +115,11 @@ impl Graph {
         self.before.install(edges);
         for i in 0..self.ports.len() {
             let j = self.value_roots[i];
-            self.ports[j].lower = self.ports[j].lower.join(self.ports[i].lower);
+            let lower = self.ports[i].lower;
+            self.ports[j].lower = self.ports[j].lower.join(lower);
+            if i != j && lower != Bound::NEVER {
+                self.bound_support.supply(j);
+            }
         }
         // Removing an operation can break an otherwise strongly
         // connected component. Keep the edges for the per-key probes.

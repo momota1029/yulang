@@ -690,6 +690,9 @@ impl Graph {
     pub fn literal(&mut self, x: Bound) -> Id {
         let i = self.port();
         self.ports[i].lower = x;
+        if x != Bound::NEVER {
+            self.bound_support.supply(i);
+        }
         i
     }
 
@@ -854,6 +857,7 @@ impl Graph {
     // use, which every exported alias would otherwise traverse.
     pub fn supply(&mut self, i: Id, b: Bound) {
         self.ports[i].lower = self.ports[i].lower.join(b);
+        self.bound_support.supply(i);
     }
 
     pub fn unconstrained(&self, id: Id) -> bool {
@@ -1806,6 +1810,9 @@ impl Graph {
         // may add ports beyond the cached shape table.
         let prefix = prefix.filter(|_| !self.deferred_sequences());
         if prefix.is_none() && self.only_scalar_edges() {
+            if let Some(info) = cut {
+                info.observe_scalar(self);
+            }
             if !self.pending.is_empty() {
                 self.before.prepare(self.ports.len());
             }
@@ -2156,6 +2163,7 @@ impl Graph {
             for &to in &next[id] {
                 if !self.ports[to].top() {
                     self.ports[to].set_top(true);
+                    self.bound_support.supply(to);
                     work.push(to);
                 }
             }
@@ -2242,7 +2250,7 @@ impl Graph {
         }
         #[cfg(test)]
         self.assert_support();
-        let failure = self.capped_ports().find_map(|(id, p)| {
+        let failure = self.opposed_ports().find_map(|(id, p)| {
             ((p.top() && p.upper.is_some()) || !p.accepts_lower()).then_some(id)
         });
         if let Some(id) = failure {

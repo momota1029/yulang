@@ -89,7 +89,7 @@ impl Graph {
     pub(super) fn scalar_wave(&mut self) -> Option<bool> {
         // ElementSupport.empty_pass. Even a dense graph can be empty.
         let products = !self.product_bounds.is_empty();
-        if !products && !self.ports.iter().any(|p| p.lower != Bound::NEVER) {
+        if !products && !self.positive_ports().any(|(_, p)| p.lower != Bound::NEVER) {
             return Some(true);
         }
         let mut table = Cones::default();
@@ -167,6 +167,7 @@ impl Graph {
             let p = &mut self.ports[item];
             let old = p.lower;
             p.lower = old.join(Bound::scalar(Base::Int));
+            self.bound_support.supply(item);
             if p.annotated() && old != p.lower && index + 1 < n {
                 written.get_or_insert_with(|| Written::new(self)).add(item);
             }

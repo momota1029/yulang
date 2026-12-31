@@ -6,6 +6,7 @@ use super::*;
 #[derive(Clone, Copy, Default)]
 struct Block {
     caps: u64,
+    positive: u64,
     annotations: u64,
 }
 
@@ -31,6 +32,11 @@ impl Support {
     #[inline]
     pub(super) fn cap(&mut self, i: Id) {
         self.block(i).caps |= 1 << (i % 64);
+    }
+
+    #[inline]
+    pub(super) fn supply(&mut self, i: Id) {
+        self.block(i).positive |= 1 << (i % 64);
     }
 
     #[inline]
@@ -69,8 +75,38 @@ impl Graph {
             .map(|i| (i, &self.ports[i]))
     }
 
+    // An annotation supplies its declared type, including top.
+    pub(super) fn positive_ports(&self) -> impl Iterator<Item = (Id, &Port)> {
+        self.bound_support
+            .indices(self.ports.len(), |b| b.positive | b.annotations)
+            .map(|i| (i, &self.ports[i]))
+    }
+
+    // SignedSupport.first_failure. Never use this intersection as
+    // the seed of upper propagation: demands cross empty ports too.
+    pub(super) fn opposed_ports(&self) -> impl Iterator<Item = (Id, &Port)> {
+        self.bound_support
+            .indices(self.ports.len(), |b| b.caps & (b.positive | b.annotations))
+            .map(|i| (i, &self.ports[i]))
+    }
+
     #[cfg(test)]
     pub(super) fn assert_support(&self) {
+        let supplied = |(i, p): (Id, &Port)| (p.top() || p.lower != Bound::NEVER).then_some(i);
+        let failed = |(i, p): (Id, &Port)| {
+            ((p.top() && p.upper.is_some()) || !p.accepts_lower()).then_some(i)
+        };
+        let all = || self.ports.iter().enumerate();
+        assert!(
+            self.positive_ports()
+                .filter_map(supplied)
+                .eq(all().filter_map(supplied))
+        );
+        assert!(
+            self.opposed_ports()
+                .filter_map(failed)
+                .eq(all().filter_map(failed))
+        );
         assert!(
             self.capped_ports()
                 .filter_map(|(i, p)| p.upper.map(|_| i))
@@ -127,6 +163,33 @@ mod tests {
         child.assert_support();
         assert!(child.ports[256].upper.is_none());
         assert!(!child.ports[256].annotated());
+    }
+
+    #[test]
+    fn demands_cross_empty_ports_but_only_suppliers_can_fail() {
+        for n in [63, 64, 65, 1024, 4096] {
+            let mut g = Graph::default();
+            for i in 0..n {
+                g.port();
+                if i > 0 {
+                    g.before.push(i, i - 1);
+                }
+            }
+            g.supply(0, Bound::scalar(Base::Str));
+            g.require(n - 1, Bound::scalar(Base::Int));
+            assert_eq!(g.opposed_ports().count(), 0);
+            g.propagate_upper_bounds();
+            assert_eq!(g.capped_ports().count(), n);
+            assert_eq!(g.opposed_ports().map(|(i, _)| i).collect::<Vec<_>>(), [0]);
+            assert_eq!(g.check_bounds(), Some(false));
+
+            // A restored port and a reused index can retain old marks.
+            g.ports[0].lower = Bound::NEVER;
+            g.ports.truncate(n - 1);
+            let last = g.literal(Bound::scalar(Base::Str));
+            assert_eq!(last, n - 1);
+            assert_eq!(g.check_bounds(), Some(true));
+        }
     }
 
     #[test]
