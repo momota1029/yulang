@@ -177,16 +177,16 @@ mod tests {
         let sources = [0, 1, 0, 2];
         for i in 0..=sources.len() {
             graph.before.extend(i, sources[..i].iter().copied());
-            graph.rows[i].extend_from_slice(&sources[..i]);
+            graph.rows.extend(i, sources[..i].iter().copied());
         }
         let mut copy = graph.snapshot();
         for i in 0..=sources.len() {
             assert_eq!(&copy.before[i], &sources[..i]);
-            assert_eq!(copy.rows[i].as_slice(), &sources[..i]);
+            assert_eq!(&copy.rows[i], &sources[..i]);
             copy.before.truncate(i, 0);
-            copy.rows[i].push(4);
+            copy.rows.include(4, i);
             assert_eq!(&graph.before[i], &sources[..i]);
-            assert_eq!(graph.rows[i].as_slice(), &sources[..i]);
+            assert_eq!(&graph.rows[i], &sources[..i]);
         }
     }
 
@@ -208,10 +208,10 @@ mod tests {
             }
             let mut inner = outer.snapshot();
             inner.require(x, Bound::scalar(Base::Str));
-            inner.rows[b].clear();
+            inner.rows.erase(b);
             assert_ne!(outer.ports.as_ptr(), inner.ports.as_ptr());
             assert_eq!(outer.ports[x].upper, None);
-            assert_eq!(outer.rows[b].as_slice(), [a]);
+            assert_eq!(&outer.rows[b], [a]);
             let inner_storage = (inner.ports.as_ptr(), inner.rows.as_ptr());
             drop(inner);
             let next = g.probe();
@@ -220,7 +220,7 @@ mod tests {
             assert_eq!(next.ports[x].lower, Bound::NEVER);
             assert_eq!(next.ports[x].upper, None);
             assert!(next.before[y].is_empty());
-            assert_eq!(next.rows[b].as_slice(), [a]);
+            assert_eq!(&next.rows[b], [a]);
             outer.ports.reserve(next.ports.capacity() + 1);
             outer.rows.reserve(next.rows.capacity() + 1);
             drop(next);

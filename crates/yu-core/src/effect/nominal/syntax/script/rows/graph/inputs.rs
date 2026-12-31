@@ -4,6 +4,9 @@
 use super::{Id, Port, Predecessors, ports::Ports};
 use std::ops::Index;
 
+mod effects;
+pub(super) use effects::Rows;
+
 // A port and a join each occupy more than one byte. Both indices
 // therefore lie below HIGH - 1, including on wasm32.
 const HIGH: Id = 1 << (Id::BITS - 1);

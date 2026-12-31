@@ -186,7 +186,7 @@ impl Graph {
         let mut pending: Vec<_> = shots.contracts.keys().copied().collect();
         while let Some(at) = pending.pop() {
             for &to in self.next.get(at).into_iter().flatten() {
-                if self.rows[to].as_slice() == [at]
+                if &self.rows[to] == [at]
                     && !self.repeated.contains(&to)
                     && !local.contains(&to)
                     && self.contract(to).is_none()
@@ -247,7 +247,7 @@ impl Graph {
             if self.grants.contains_key(&row) {
                 return self.rows[row].is_empty().then_some(row);
             }
-            let [from] = self.rows[row].as_slice() else {
+            let [from] = &self.rows[row] else {
                 break;
             };
             row = *from;

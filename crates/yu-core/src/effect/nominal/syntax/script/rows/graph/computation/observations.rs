@@ -19,6 +19,12 @@ pub(in super::super) struct Evidence {
     group: Option<Rc<str>>,
 }
 
+fn transfers(g: &Graph) -> Vec<(Id, &[Id])> {
+    let mut edges: Vec<_> = g.rows.transfers().collect();
+    edges.sort_unstable();
+    edges
+}
+
 fn table<K: Ord, V, S>(map: &HashMap<K, V, S>) -> Vec<(&K, &V)> {
     let mut rows: Vec<_> = map.iter().collect();
     rows.sort_unstable_by_key(|x| x.0);
@@ -30,9 +36,9 @@ impl Evidence {
         REPORT.with_borrow_mut(|report| {
             let lines = report.as_mut().unwrap();
             let tails: Vec<_> = table(&b.tails).into_iter().map(|p| p.0).collect();
-            let forwarded: Vec<_> = table(&g.forwarded)
+            let forwarded: Vec<_> = transfers(g)
                 .into_iter()
-                .filter(|(i,_)| g.local_links(**i, &b.tails).is_some())
+                .filter(|(i,_)| g.local_links(*i, &b.tails).is_some())
                 .collect();
             let mut calls = Vec::new();
             let mut masks = Vec::new();
@@ -68,7 +74,7 @@ impl Evidence {
                 slots.sort_unstable();
                 format!(
                     "Yulang.ReceiverScope.check {:?} {slots:?}",
-                    table(&g.forwarded)
+                    transfers(g)
                 )
             };
             self.group = Some(lines.group(format!(
@@ -137,7 +143,7 @@ impl Split {
                 routes::observations::ports::full(g),
                 g.members
             ),
-            forwarded: format!("{:?}", table(&g.forwarded)),
+            forwarded: format!("{:?}", transfers(g)),
             slots: {
                 let mut slots: Vec<_> = g.receiver_slots.iter().copied().collect();
                 slots.sort_unstable();
@@ -146,11 +152,11 @@ impl Split {
             calls: g
                 .calls
                 .iter()
-                .filter(|(_, (r, _))| g.forwarded.contains_key(r))
+                .filter(|(_, (r, _))| g.forwarding(*r).is_some())
                 .map(|(&i, (r, m))| {
                     (
                         i,
-                        (format!("⟨{i}, {r}, {}, {:?}⟩", grant(m), g.rows[i]), None),
+                        (format!("⟨{i}, {r}, {}, {:?}⟩", grant(m), &g.rows[i]), None),
                     )
                 })
                 .collect(),
@@ -165,13 +171,13 @@ impl Split {
     pub(super) fn fork(&mut self, g: &Graph, site: Id, shared: Id) {
         let branches: Vec<_> = g.rows[site]
             .iter()
-            .map(|&i| format!("({:?}, {})", g.rows[i], call(g, i)))
+            .map(|&i| format!("({:?}, {})", &g.rows[i], call(g, i)))
             .collect();
         let edit = format!(
             "some ⟨{shared}, {:?}, {}, {:?}, {}, [{}]⟩",
-            g.rows[site],
+            &g.rows[site],
             call(g, site),
-            g.rows[shared],
+            &g.rows[shared],
             call(g, shared),
             branches.join(", ")
         );
@@ -230,7 +236,7 @@ pub(in super::super) fn defaults(g: &Graph, ports: &[Id], base: Id) {
         lines.cover("strict default", n > base);
         lines.insert(format!(
             "Yulang.ReceiverScope.defaults {arrows:?} {ports:?} {base} {n} {rows:?} {:?} = true",
-            table(&g.forwarded)
+            transfers(g)
         ));
     });
 }

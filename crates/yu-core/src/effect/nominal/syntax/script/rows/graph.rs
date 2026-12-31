@@ -203,7 +203,7 @@ pub(super) struct Buffers {
     ports: ports::Ports<Port>,
     before: inputs::Inputs,
     arrows: ports::Ports<(Id, Arrow)>,
-    rows: ports::Ports<Predecessors>,
+    rows: inputs::Rows,
     pending: VecDeque<(Id, Id)>,
 }
 
@@ -455,7 +455,7 @@ pub(super) struct Graph {
     required: PortMap<width::Required>,
     value_roots: Vec<Id>,
     row_roots: Vec<Id>,
-    rows: ports::Ports<Predecessors>,
+    rows: inputs::Rows,
     pub(super) repeated: HashSet<Id>,
     // Inputs of a choice row are mutually exclusive. Tests, guards,
     // and all following expressions use separate, additive edges.
@@ -474,9 +474,6 @@ pub(super) struct Graph {
     families: Option<Box<families::Routes>>,
     visible: Vec<Vec<Operation>>,
     handled: sites::SiteTable<PortMap<Vec<Key>>>,
-    // Subgraph of value forwarding. Calling the value releases its
-    // latent effects, while passing the value on preserves protection.
-    forwarded: PortMap<Predecessors>,
     closures: closures::Closures,
     pub(super) simple_value_bindings: Option<Vec<(rowan::TextRange, Id)>>,
     pub grants: HashMap<Id, Grant>,
@@ -879,14 +876,12 @@ impl Graph {
     }
 
     pub fn row(&mut self) -> Id {
-        let i = self.rows.len();
-        self.rows.push(Predecessors::new());
-        i
+        self.rows.new_row()
     }
 
     pub fn include(&mut self, from: Id, to: Id) {
         if from != to {
-            self.rows[to].push(from);
+            self.rows.include(from, to);
         }
     }
 
@@ -902,14 +897,13 @@ impl Graph {
     }
 
     pub fn forward(&mut self, from: Id, to: Id) {
-        self.include(from, to);
         if from != to {
-            self.forwarded.entry(to).or_default().push(from);
+            self.rows.forward(from, to);
         }
     }
 
     fn forwarding(&self, to: Id) -> Option<&[Id]> {
-        self.forwarded.get(&to).map(Predecessors::as_slice)
+        self.rows.forwarding(to)
     }
 
     // A conversion emits its target only if the source reaches this
@@ -1145,7 +1139,7 @@ impl Graph {
     // per signature, even after SCC condensation.
     pub fn argument(&mut self, row: Id, before: usize, pending: bool) -> Option<Id> {
         #[cfg(test)]
-        let incoming = self.rows[row].clone();
+        let incoming = Predecessors::from_slice(&self.rows[row]);
         let arg = if pending
             || !self.rows[row].is_empty()
             || self.operations[before..].iter().any(|(i, _)| *i == row)
@@ -1153,7 +1147,7 @@ impl Graph {
             Some(row)
         } else {
             if row + 1 == self.rows.len() {
-                self.rows.pop();
+                self.rows.pop_empty();
             }
             None
         };
@@ -2420,6 +2414,7 @@ mod alignment_tests {
                 g.flow(next, first);
                 let other = g.row();
                 g.include(other, row);
+                g.include(row, other);
             }
             None
         });
@@ -2463,7 +2458,7 @@ mod alignment_tests {
         assert_eq!(g.lists[&actual.input], item);
         assert_eq!(&g.before[actual.output], [output]);
         assert_ne!(actual.latent, latent);
-        assert_eq!(g.rows[actual.latent].as_slice(), [latent]);
+        assert_eq!(&g.rows[actual.latent], [latent]);
         assert!(g.rows[latent].is_empty());
     }
 

@@ -31,7 +31,7 @@ impl Graph {
         #[cfg(test)]
         let mut trace = observations::formals::Routes::default();
         if params.len() < 3
-            || self.forwarded.is_empty()
+            || !self.rows.has_transfers()
             || !params.values().any(|i| self.computations.contains_key(i))
         {
             #[cfg(test)]
@@ -51,7 +51,7 @@ impl Graph {
         // parameter during dispatch would skip its protection boundary.
         let mut direct = HashMap::new();
         for &to in functions.keys() {
-            if !self.forwarded.contains_key(&to) {
+            if self.forwarding(to).is_none() {
                 continue;
             }
             let mut inputs = Vec::new();
@@ -491,7 +491,7 @@ impl Graph {
     ) -> Atom {
         // The two paths can coexist. A forwarded path bypasses every
         // catch, so the upper bound absorbs the released path (§7.3).
-        if from == to || self.forwarded.contains_key(&to) {
+        if from == to || self.forwarding(to).is_some() {
             let mut kept = false;
             visit(
                 to,

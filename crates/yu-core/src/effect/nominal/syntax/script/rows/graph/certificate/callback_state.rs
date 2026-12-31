@@ -13,9 +13,9 @@ impl Graph {
         let mut ports: Vec<_> = params.values().filter_map(port).collect();
         ports.sort_unstable();
         let mut edges: Vec<_> = self
-            .forwarded
-            .iter()
-            .flat_map(|(&dest, srcs)| srcs.iter().map(move |&src| (dest, src)))
+            .rows
+            .transfers()
+            .flat_map(|(dest, srcs)| srcs.iter().map(move |&src| (dest, src)))
             .collect();
         edges.sort_unstable();
         let mut moves = Vec::new();

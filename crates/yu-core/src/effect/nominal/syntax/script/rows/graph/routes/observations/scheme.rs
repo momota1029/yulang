@@ -6,7 +6,8 @@ use super::*;
 /// to be saved: forwarding never runs on the condensed row identifiers.
 pub(in super::super::super) fn snapshot(g: &mut Graph) {
     if REPORT.with_borrow(Option::is_some) {
-        g.replay.get_or_insert_default().original = Some(g.rows.as_slice().into());
+        g.replay.get_or_insert_default().original =
+            Some(g.rows.iter().map(Predecessors::from_slice).collect());
     }
 }
 
@@ -31,9 +32,9 @@ pub(in super::super::super) fn project(
         let rows: Vec<_> = visited.iter().map(|&i| (i, &g.rows[i])).collect();
         let mut tails: Vec<_> = tails.iter().map(|(&i, xs)| (i, xs)).collect();
         tails.sort_unstable_by_key(|&(i, _)| i);
-        let original = g.replay.as_ref().and_then(|r| r.original.as_deref()).unwrap_or(&g.rows);
+        let original = g.replay.as_ref().and_then(|r| r.original.as_deref());
         let mut order = Vec::new();
-        visit(row, |i| &original[i], |i| order.push(i));
+        visit(row, |i| original.map_or(&g.rows[i], |rs| &rs[i]), |i| order.push(i));
         let forwarded = raw::forwarded(g);
         let mut ops = Vec::new();
         let mut modes = Vec::new();

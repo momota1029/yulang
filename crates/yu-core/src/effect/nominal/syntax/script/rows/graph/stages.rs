@@ -71,7 +71,7 @@ impl Graph {
                 if self.callback_rows.contains(&site) {
                     self.callback_rows.insert(row);
                 }
-                self.rows[row] = self.rows[site].clone();
+                self.rows.append_inputs(site, row);
                 self.include(row, dst);
                 gates.push(Gate {
                     row,
@@ -85,7 +85,7 @@ impl Graph {
         }
         let absent = self.closed_gates(&gates, None);
         for &row in &absent {
-            self.rows[row].clear();
+            self.rows.erase(row);
         }
         gates.retain(|g| !absent.contains(&g.row));
         if gates.is_empty() {
@@ -146,7 +146,7 @@ impl Graph {
             if self.callback_rows.contains(&row) {
                 self.callback_rows.insert(src);
             }
-            self.rows[src] = std::mem::take(&mut self.rows[row]);
+            self.rows.move_inputs(row, src);
             for plan in plans {
                 plan.install(self, src, row, |_, i| i);
             }

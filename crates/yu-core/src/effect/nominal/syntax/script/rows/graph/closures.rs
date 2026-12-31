@@ -198,7 +198,7 @@ impl Graph {
         body: &Node,
     ) -> Box<[FreshCallback]> {
         if self.closures.bodies.is_empty()
-            || self.forwarded.is_empty()
+            || !self.rows.has_transfers()
             || !params.values().any(|i| self.computations.contains_key(i))
         {
             return Box::default();

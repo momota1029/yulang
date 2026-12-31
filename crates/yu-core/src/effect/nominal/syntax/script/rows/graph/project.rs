@@ -134,13 +134,15 @@ impl Graph {
             }
             #[cfg(test)]
             routes::observations::scheme::snapshot(self);
+            let mut rows = self.rows.take_rows();
             #[cfg(test)]
-            let sweep = routes::observations::scc::Before::read(&self.rows, &tails);
-            self.row_roots = collapse(&mut self.rows, &tails);
+            let sweep = routes::observations::scc::Before::read(&rows, &tails);
+            self.row_roots = collapse(&mut rows, &tails);
             #[cfg(test)]
-            if let Some(pass) = sweep.check("row sweep", &self.row_roots, &self.rows, None) {
+            if let Some(pass) = sweep.check("row sweep", &self.row_roots, &rows, None) {
                 self.replay.get_or_insert_default().row_reads = Some(pass);
             }
+            self.rows.install(rows);
         }
     }
 

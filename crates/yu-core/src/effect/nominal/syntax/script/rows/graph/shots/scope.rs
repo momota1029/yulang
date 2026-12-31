@@ -6,7 +6,7 @@ impl Scope {
     pub(super) fn resolve(self, g: &mut Graph, local: &HashSet<Id>, shots: &mut Shots) {
         // An inline catch of a formal computation can have an extra
         // input edge. Reinstallation feeds the formal, not this alias.
-        let input = match g.rows[self.action].as_slice() {
+        let input = match &g.rows[self.action] {
             [r] if g.grants.contains_key(r)
                 && g.contract(self.action).is_none()
                 && !local.contains(&self.action)
@@ -187,7 +187,7 @@ impl Scope {
         for _ in 0..g.rows.len() {
             if row == self.out || self.dispatch.key(row).is_some() {
                 if row != self.out
-                    && (g.rows[row].as_slice() != [self.action]
+                    && (&g.rows[row] != [self.action]
                         || local.contains(&row)
                         || g.contract(row).is_some()
                         || g.repeated.contains(&row))

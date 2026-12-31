@@ -503,10 +503,10 @@ fn operator_edges_can_use_and_release_a_discarded_row_buffer() {
     // removed, and neither edge was written to a live effect row.
     assert_eq!(&g.before[out], [carrier]);
     assert!(g.rows[a].is_empty());
-    assert_eq!(g.rows[b].as_slice(), [a]);
+    assert_eq!(&g.rows[b], [a]);
     let next = g.snapshot();
     assert_eq!(next.rows.as_ptr(), storage);
     assert_eq!(next.rows.len(), 2);
     assert!(next.rows[a].is_empty());
-    assert_eq!(next.rows[b].as_slice(), [a]);
+    assert_eq!(&next.rows[b], [a]);
 }

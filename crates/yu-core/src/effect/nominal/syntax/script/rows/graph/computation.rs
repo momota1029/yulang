@@ -98,7 +98,7 @@ impl Graph {
     // argument is supplied. Follow the solved value-flow edges, including
     // aliases, and route the remaining argument contravariantly.
     pub(super) fn forward_arguments(&mut self) {
-        if self.computations.is_empty() || self.forwarded.is_empty() {
+        if self.computations.is_empty() || !self.rows.has_transfers() {
             return;
         }
         let mut actions = HashMap::new();
@@ -151,8 +151,7 @@ impl Graph {
             if let Some(&action) = actions.get(receiver)
                 && *mask == Permission::Glob
             {
-                let inputs = std::mem::take(&mut self.rows[site]);
-                self.rows[action].extend(inputs);
+                self.rows.move_inputs(site, action);
                 return false;
             }
             true
@@ -164,14 +163,14 @@ impl Graph {
     // grant across that alias only. Passing a function to an annotated
     // parameter never grants that permission to the enclosing function.
     pub(super) fn forward_callback_grants(&mut self) {
-        if self.forwarded.is_empty() || (self.opened.is_empty() && self.grants.is_empty()) {
+        if !self.rows.has_transfers() || (self.opened.is_empty() && self.grants.is_empty()) {
             return;
         }
         let mut aliases = Vec::new();
         self.interface(self.members.iter().copied(), |i, pos| {
             if pos
                 && let Some(a) = self.arrow_at(i)
-                && self.forwarded.contains_key(&a.latent)
+                && self.forwarding(a.latent).is_some()
                 && self.ports[a.input].arrow.is_some()
             {
                 aliases.push(a);
@@ -238,15 +237,15 @@ impl Graph {
     // argument once, branch at its use and join at the original site.
     // Do this before a known action can absorb a still-open alternative.
     pub(super) fn split_receivers(&mut self) {
-        if self.calls.is_empty() || self.forwarded.is_empty() {
+        if self.calls.is_empty() || !self.rows.has_transfers() {
             return;
         }
         let mut sites: Vec<_> = self
             .calls
             .iter()
             .filter_map(|(&site, &(receiver, _))| {
-                self.forwarded
-                    .contains_key(&receiver)
+                self.forwarding(receiver)
+                    .is_some()
                     .then_some((site, receiver))
             })
             .collect();
@@ -303,7 +302,7 @@ impl Graph {
             }
             let (_, mask) = self.calls.remove(&site).unwrap();
             let shared = self.row();
-            self.rows[shared] = std::mem::take(&mut self.rows[site]);
+            self.rows.move_inputs(site, shared);
             for &origin in origins.iter() {
                 let cut = self.consume(shared, origin, mask.clone(), site);
                 if self.callback_rows.contains(&site) {
@@ -344,7 +343,7 @@ impl Graph {
         self.sources(
             receiver,
             |i| self.forwarding(i),
-            |i| !self.forwarded.contains_key(&i),
+            |i| self.forwarding(i).is_none(),
         )
     }
 

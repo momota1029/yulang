@@ -234,6 +234,7 @@ import Yulang.SuppliedMethods
 import Yulang.ReceiverSupport
 import Yulang.WriteCut
 import Yulang.Opening
+import Yulang.EffectInputs
 import Yulang.OperandDemand
 import Yulang.LocalBlock
 import Yulang.SequenceSupport
