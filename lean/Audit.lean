@@ -1361,6 +1361,10 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ProductCheck.separate
 #print axioms Yulang.UnifiedInference.ProductCheck.exact
 #print axioms Yulang.UnifiedInference.ProductCheck.replay
+#print axioms Yulang.UnifiedInference.ProductReplay.input_unchanged
+#print axioms Yulang.UnifiedInference.ProductReplay.store_read
+#print axioms Yulang.UnifiedInference.ProductReplay.replay
+#print axioms Yulang.UnifiedInference.ProductReplay.relocated
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.bounded
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.path
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.extension_iff

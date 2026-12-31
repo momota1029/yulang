@@ -1059,6 +1059,7 @@ impl ReturnedSignature {
 
 pub(super) enum PureResult {
     Scalar,
+    Tuple,
     ClosedNominal,
 }
 
@@ -1193,6 +1194,7 @@ impl Scheme {
             Ty::Union(parts) if parts.iter().all(|part| scalar_union_member(part)) => {
                 Some(PureResult::Scalar)
             }
+            Ty::Product(fields, _) if product::tuple(fields) => Some(PureResult::Tuple),
             Ty::Packed(t) if t.head().layout.as_ref()?.arity == 0 => {
                 Some(PureResult::ClosedNominal)
             }

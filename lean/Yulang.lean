@@ -228,6 +228,7 @@ import Yulang.ShapeEnvelope
 import Yulang.Readers
 import Yulang.OperatorFold
 import Yulang.ProductCheck
+import Yulang.ProductReplay
 import Yulang.UpperExtension
 import Yulang.ReceiverOutputs
 import Yulang.InlineTree
