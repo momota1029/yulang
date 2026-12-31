@@ -107,8 +107,11 @@ fn single(p: &Paragraph, g: &mut Shaped, row: &mut Row, geo: &Geometry<'_>) {
     } else {
         (geo.settings.size, geo.settings.leading, PT)
     };
-    let high = em * 0.75;
-    let low = em * 0.25;
+    let (high, low) = p
+        .tag_dimensions()
+        .map_or((em * 0.75, em * 0.25), |(up, down)| {
+            (up as f32 / 1000., down as f32 / 1000.)
+        });
     if 2. * center < tag + size * quad(size) / geo.scale - 1. {
         let occupied = if p.left_label {
             row.up as f32 / 1000. + low

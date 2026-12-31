@@ -392,6 +392,7 @@ pub struct BlockStyle {
     pub(super) tag: Option<(usize, f32, [u8; 3])>,
     pub(super) tag_script: Option<super::label::Script>,
     pub(super) tag_zw: f32,
+    measure_tag: bool,
     pub(super) single_tag_skip: Option<f32>,
     front: Option<(u8, u8)>,
     author_columns: bool,
@@ -1817,6 +1818,7 @@ impl Layout {
                         && b.full_display())
                     .then(|| js.line_skip());
                     b.tag_zw = js.zw / js.em;
+                    b.measure_tag = js.xe == 0 && !js.sans_label;
                     b.tag = Some(if js.sans_label {
                         (if extra { 9 } else { 2 }, js.em * 0.9, js.link)
                     } else if js.xe == 0 {

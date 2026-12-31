@@ -19,6 +19,36 @@ pub(super) fn mp(pt: f32) -> u64 {
     (pt * 1000.).round() as u64
 }
 
+impl Paragraph {
+    // TeX packs the visible tag alongside the display. A plain tag has
+    // no implicit parentheses. The same dimensions determine whether
+    // a displaced tag needs lineskip and how deep the row becomes.
+    pub(in super::super) fn tag_dimensions(&self) -> Option<(u64, u64)> {
+        if !self.composition.measure_tag {
+            return None;
+        }
+        let (face, size, _) = self.composition.tag?;
+        let zw = size * self.composition.tag_zw;
+        let mut bounds = (0, 0);
+        for c in self
+            .end_label
+            .as_ref()?
+            .chars()
+            .filter(|c| !c.is_whitespace())
+        {
+            let (up, down) = if c.is_ascii() || super::super::spacing::western(c) {
+                super::super::latin::dimensions(self, face, size, c.encode_utf8(&mut [0; 4]))
+                    .unwrap_or((mp(0.75 * size), mp(0.25 * size)))
+            } else {
+                (mp(0.88 * zw), mp(0.12 * zw))
+            };
+            bounds.0 = bounds.0.max(up);
+            bounds.1 = bounds.1.max(down);
+        }
+        Some(bounds)
+    }
+}
+
 impl super::BlockStyle {
     // Adjacent amsthm trivlists combine the preceding postskip and
     // following preskip with addvspace, even for two distinct styles.
@@ -543,25 +573,13 @@ impl PageStyle {
                     r.down += mp(p.composition.side.unwrap_or(0.));
                 }
             }
-            if let Some((face, size, _)) = p.composition.tag
-                && let Some(label) = &p.end_label
-                && self.xe == 0
-                && !self.sans_label
+            // Single equations already include the tag at its final offset.
+            if p.composition.measure_tag
+                && !p.tagged_equation()
+                && let Some((up, down)) = p.tag_dimensions()
             {
-                // TeX packs the actual tag alongside the display. A plain
-                // tag has no implicit parentheses. Japanese characters can
-                // be taller and shallower than a pair of Roman parentheses.
-                let zw = size * p.composition.tag_zw;
-                for c in label.chars().filter(|c| !c.is_whitespace()) {
-                    let (up, down) = if c.is_ascii() || super::super::spacing::western(c) {
-                        super::super::latin::dimensions(p, face, size, c.encode_utf8(&mut [0; 4]))
-                            .unwrap_or((mp(0.75 * size), mp(0.25 * size)))
-                    } else {
-                        (mp(0.88 * zw), mp(0.12 * zw))
-                    };
-                    r.up = r.up.max(up);
-                    r.down = r.down.max(down);
-                }
+                r.up = r.up.max(up);
+                r.down = r.down.max(down);
             }
             if p.composition.qed.is_some() && p.composition.tag.is_some() {
                 // The equation number occupies the right margin.

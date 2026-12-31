@@ -2281,6 +2281,28 @@ F & G & H\\\hline
             raise ValueError((pdf, actual))
 
 
+def check_plain_tag_depth(root, tool):
+    # The second display is tall enough to expose the depth of the
+    # preceding tag. Only the last numbered line has parentheses.
+    tex = TEX.replace("@", "0").replace(
+        r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}\n\\pagestyle{empty}")
+    tex = tex.replace("BODY", r"""式。
+\begin{equation*}1=1\tag*{特例A}\end{equation*}
+\[\frac{1}{2}\]
+\begin{equation*}2=2\tag{通常B}\end{equation*}
+\[\frac{3}{4}\]
+以上。""")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    yu = yu.replace("BODY", r"""式。
+$$ 1=1 \tag_plain("特例A") $$
+$$ frac(1,2) $$
+$$ 2=2 \tag("通常B") $$
+$$ frac(3,4) $$
+以上。""")
+    expected, _, _ = typeset(root, tool, yu, tex)
+    check_export_rows(root, expected)
+
+
 def check_single_tag(root, tool):
     # TeX moves the number to its own baseline if the entire formula
     # fits but the number does not. The below-display skip disappears.
@@ -3878,6 +3900,8 @@ def main():
         check_js_formula_text(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_single_tag(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_plain_tag_depth(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_column_spans(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
