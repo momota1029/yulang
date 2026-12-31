@@ -58,6 +58,42 @@ fn scripted_extrema_preserve_the_authors_choice_of_delimiters() {
 }
 
 #[test]
+fn plain_tex_fences_around_large_operators_keep_their_size() {
+    for op in [
+        "sum",
+        "prod",
+        "coprod",
+        "bigwedge",
+        "bigvee",
+        "bigcap",
+        "bigcup",
+        "bigodot",
+        "bigoplus",
+        "bigotimes",
+        "biguplus",
+        "bigsqcup",
+    ] {
+        let body = format!(r"\{op}_i X_i");
+        let yu = simple(&body).unwrap();
+        assert_eq!(
+            simple(&format!("({body})")).unwrap(),
+            format!("fixed(({yu}))")
+        );
+        assert_eq!(
+            simple(&format!(r"\left({body}\right)")).unwrap(),
+            format!("({yu})")
+        );
+    }
+    let body = r"\widehat\bigoplus_{s\geq2}E_s";
+    let yu = simple(body).unwrap();
+    assert_eq!(
+        simple(&format!("({body})(x)")).unwrap(),
+        format!("fixed(({yu}))(x)")
+    );
+    assert_eq!(simple(r"(a\oplus b)").unwrap(), "(a⊕b)");
+}
+
+#[test]
 fn normal_delimiters_differ_from_left_right_only_for_tall_content() {
     for (tex, yu) in [
         (r"f(x)", "f(x)"),

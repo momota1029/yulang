@@ -626,7 +626,24 @@ impl<'s> Formula<'s, '_> {
             return self.fence(command, None, depth);
         }
         if let Some(value) = symbols::atom(name) {
-            if value == "integral"
+            // Count large operators before converting the glyphs to
+            // Yumark names. Even a single-token accent can hide one,
+            // as in (\widehat\bigoplus_i E_i).
+            if matches!(
+                value,
+                "sum"
+                    | "product"
+                    | "∐"
+                    | "⋀"
+                    | "⋁"
+                    | "⋂"
+                    | "⋃"
+                    | "⨀"
+                    | "⨁"
+                    | "⨂"
+                    | "⨄"
+                    | "⨆"
+            ) || value == "integral"
                 || value.starts_with("integral.")
                 || value.starts_with("limits(") && self.rest().trim_start().starts_with(['_', '^'])
             {
