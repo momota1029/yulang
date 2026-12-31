@@ -1057,7 +1057,10 @@ my math_gap(f: metrics, level: int, left, right) =
         else if level < 2 and left == "inner" and (right == "punct" or right == "open" or right == "ord" or right == "inner"): 167
         else if level < 2 and right == "inner" and (left == "ord" or left == "close"): 167
         else: atom_gap level left right
-    if f.tex and gap > 0 and f.design < 9500: scaled (tex_quad f.design) gap
+    // In jsclasses xkanjiskip is a quarter of the text em, not a mu
+    // skip. Do not insert it across explicit blanks or a relation.
+    if level < 2 and ((right == "kanji" and (left == "ord" or left == "close" or left == "paired")) or (left == "kanji" and (right == "ord" or right == "open" or right == "paired"))): 250
+    else if f.tex and gap > 0 and f.design < 9500: scaled (tex_quad f.design) gap
     else: gap
 // fontmath.ltx builds these relations from two pieces with a -3mu join.
 // Retain one editable symbol and one relation for inter-atom spacing.
@@ -1742,6 +1745,26 @@ my optical_text(f: metrics, key: str) =
     my n = builtin::length text_pool
     my modern = if f.alphabet == "ams-lmodern": locate_text ("ec-" + key) 0 n else: ""
     if modern == "": locate_text key 0 n else: modern
+// A JFM character and a Roman word keep their own faces inside \text.
+// Only an adjacent pair receives xkanjiskip. Literal blanks are already
+// part of the measured Roman run.
+my mixed_literal(f: metrics, level, size, runs: str) =
+    my design = optical_design: level_points f: maximum 0: level-1
+    my $out = empty
+    for run in runs.split "\t":
+        my (_,gap,tail) = builtin::str_partition run ":"
+        my (_,face,part) = builtin::str_partition tail ":"
+        my key = design+":"+part
+        my italic = if f.body == 2 and face == "rm":
+            my js = optical_text f ("js-ti"+key)
+            if js == "": optical_text f ("ti"+key) else: js
+        else: ""
+        my entry = if not (italic == ""): italic
+            else if face == "rm": optical_text f ("rm"+key)
+            else: optical_text f (face+":"+part)
+        my b = if entry == "": text_box 0 size part else: measured_text size entry
+        &out = if $out.id < 0: b else: beside $out (scaled size number(gap)) b
+    $out
 my literal_box(f: metrics, level, text: str) =
     my size = em_at f level
     // In Japanese TeX classes the prose inside a formula can still be
@@ -1821,8 +1844,12 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
     my size = em_at f level
     my p = start tag level tight
     if tag == "mtext":
-        my b = literal_box f level text
-        frame {tag:tag,level:level,tight:tight,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
+        my runs = if f.tex and f.alphabet == "" and f.article_pitch == 0 and (f.body == 0 or f.body == 2):
+            locate_text ("js:"+text) 0: builtin::length text_pool
+        else: ""
+        my atom = if runs == "kanji": "kanji" else: "ord"
+        my b = if runs == "" or runs == "kanji": literal_box f level text else: mixed_literal f level size runs
+        frame {tag:tag,level:level,tight:tight,a:b,b:empty,c:empty,atom:atom,mark:"",cols:0,rows:0}
     else if tag == "mi" or tag == "mn" or tag == "mo":
         if text.len == 0: builtin::abort: "empty " + tag
         my slide = f.tex and not (f.alphabet == "" or is_ams f.alphabet)
@@ -1870,6 +1897,7 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
         my kind = if is_arrow p or (p.tag == "menclose" and not (p.mark == "box")): "rel"
             else if p.mark == "note" and (p.atom == "bin" or p.atom == "rel"): p.atom
             else if f.tex and p.tag == "mrow" and p.atom == "paired": "paired"
+            else if p.tag == "mtext" and parent.tag == "mrow": p.atom
             else if p.tag == "mo" or (f.tex and p.tag == "mi") or p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup": p.atom
             else: "ord"
         // Finish the inner brace with the same code as an ordinary atom.

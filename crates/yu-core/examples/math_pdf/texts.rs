@@ -163,7 +163,12 @@ impl Texts {
         if source.contains("infer(") || source.contains("class='infer'") {
             slots.push(("sc".to_owned(), 5));
         }
+        let mixed = !slides
+            && strings
+                .iter()
+                .any(|s| s.chars().any(japanese) && s.bytes().any(|c| c.is_ascii_alphanumeric()));
         if needs_roman(source)
+            || mixed
             || !slides
                 && strings
                     .iter()
@@ -177,11 +182,15 @@ impl Texts {
                 ("rm12".to_owned(), 12),
             ]);
         }
-        if (source.contains(r"\tex_italic[") || source.contains(r"\textit["))
+        let italic = source.contains(r"\tex_italic[") || source.contains(r"\textit[");
+        if (italic || mixed)
             && let Some(start) = extended.italic
         {
+            // Enabling italic runs inside Japanese theorem text must not
+            // switch independent upright labels or subscripts to italic.
+            let prefix = if italic { "ti" } else { "js-ti" };
             for (i, size) in [7, 8, 9, 10, 12].into_iter().enumerate() {
-                slots.push((format!("ti{size}"), start + i));
+                slots.push((format!("{prefix}{size}"), start + i));
             }
         }
         if source.contains(r"\tex_sans[") || source.contains(r"\sans_serif[") {
@@ -221,12 +230,17 @@ impl Texts {
     fn measure<'a>(
         bodies: impl Iterator<Item = (String, usize, &'a [u8])>,
         args: &mut Vec<String>,
-        strings: BTreeSet<String>,
+        mut strings: BTreeSet<String>,
         scale: u16,
         tex_metrics: bool,
     ) -> Self {
         let mut result = Self::default();
-        let mut entries = Vec::new();
+        let mut latin = BTreeSet::new();
+        let mut entries = if tex_metrics && scale != 1000 {
+            mixed_literals(&mut strings, &mut latin)
+        } else {
+            Vec::new()
+        };
         for (name, slot, bytes) in bodies {
             // Formula variables are single Latin letters, independent
             // of the literal text strings found by the compiler.
@@ -241,6 +255,8 @@ impl Texts {
                     .map(|c| c.to_string())
                     .collect();
                 &alphabet
+            } else if name.starts_with("js-ti") {
+                &latin
             } else if name.starts_with("sg") {
                 alphabet = "ΓΔΘΛΞΠΣΥΦΨΩ".chars().map(|c| c.to_string()).collect();
                 &alphabet
@@ -253,10 +269,12 @@ impl Texts {
             let Ok(mut shaper) = FormulaShaper::new(bytes) else {
                 continue;
             };
+            let family = name.strip_prefix("js-").unwrap_or(&name);
             let optical = tex_metrics
                 .then(|| {
-                    name.strip_prefix("rm")
-                        .or_else(|| name.strip_prefix("ti"))?
+                    family
+                        .strip_prefix("rm")
+                        .or_else(|| family.strip_prefix("ti"))?
                         .parse::<u8>()
                         .ok()
                 })
@@ -268,7 +286,7 @@ impl Texts {
                 // One shaping pass supplies both families. Only store the
                 // alternative when a metric or a glyph position differs.
                 let modern = optical.and_then(|design| {
-                    let italic = name.starts_with("ti");
+                    let italic = family.starts_with("ti");
                     let modern = run.ams_metrics(text, design, italic, true);
                     if let Some(cm) = run.ams_metrics(text, design, italic, false) {
                         run = cm;
@@ -293,8 +311,8 @@ impl Texts {
                     run.up,
                     run.down
                 );
-                // A Japanese-only literal uses one zw per em. Keep mixed
-                // runs at natural size until they can use multiple faces.
+                // A Japanese-only run uses one zw per em. Retain the
+                // original unsplit entry for other styles and fallbacks.
                 if let Some(face) = &variable {
                     let correction = text.chars().next().and_then(|c| italic_correction(face, c));
                     entry.push(' ');
@@ -434,6 +452,56 @@ pub(super) fn ams_text(source: &str) -> bool {
 fn japanese(c: char) -> bool {
     matches!(c, '\u{3000}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'
         | '\u{ff01}'..='\u{ff60}' | '\u{20000}'..='\u{323af}')
+}
+
+// Split simple Japanese/Roman math text once per distinct literal. The
+// regular pool supplies the glyphs for each part, including optical Roman
+// sizes. Each descriptor records the inter-script gap and the face key.
+fn mixed_literals(strings: &mut BTreeSet<String>, latin: &mut BTreeSet<String>) -> Vec<String> {
+    let mut parts = BTreeSet::new();
+    let mut entries = Vec::new();
+    for text in strings.iter() {
+        if !text.is_empty() && text.chars().all(|c| japanese(c) && c.is_alphabetic()) {
+            entries.push(format!("js:{text}<kanji"));
+            continue;
+        }
+        if !text.chars().any(japanese)
+            || !text.bytes().any(|b| b.is_ascii_alphanumeric())
+            || !text.chars().all(|c| {
+                c.is_ascii_alphanumeric()
+                    || matches!(c, ' ' | '-')
+                    || japanese(c) && c.is_alphabetic()
+            })
+        {
+            continue;
+        }
+        let mut runs = Vec::new();
+        let mut rest = text.as_str();
+        let mut previous_blank = true;
+        while let Some(first) = rest.chars().next() {
+            let east = japanese(first);
+            let at = rest.find(|c| japanese(c) != east).unwrap_or(rest.len());
+            let (run, tail) = rest.split_at(at);
+            let gap = if previous_blank || first == ' ' {
+                0
+            } else {
+                250
+            };
+            let face = if east { "0" } else { "rm" };
+            runs.push(format!("{gap}:{face}:{run}"));
+            if east {
+                parts.insert(run.to_owned());
+            } else {
+                latin.insert(run.to_owned());
+            }
+            previous_blank = run.ends_with(' ');
+            rest = tail;
+        }
+        entries.push(format!("js:{text}<{}", runs.join("\t")));
+    }
+    strings.extend(parts);
+    strings.extend(latin.iter().cloned());
+    entries
 }
 
 // The generated js-v1 header contains physical em and zw lengths.
@@ -889,6 +957,26 @@ mod tests {
             "language-start en\npaper 10 grid 2\tfixed lmodern\ntext lmodern"
         ));
         assert!(!super::grid_roman("text paper 10 grid 2 lmodern\tnone"));
+    }
+
+    #[test]
+    fn mixed_formula_runs_keep_explicit_blanks_and_omit_a_second_gap() {
+        let mut strings = [" はBorelで ", "条件 A", "日本語", "text", "数式<test"]
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
+        let mut latin = std::collections::BTreeSet::new();
+        let runs = super::mixed_literals(&mut strings, &mut latin);
+        assert_eq!(latin, [" ", " A", "Borel"].map(str::to_owned).into());
+        assert_eq!(
+            runs,
+            [
+                "js: はBorelで <0:rm: \t0:0:は\t250:rm:Borel\t250:0:で\t0:rm: ",
+                "js:日本語<kanji",
+                "js:条件 A<0:0:条件\t0:rm: A",
+            ]
+        );
+        assert!(strings.contains("Borel") && strings.contains("は") && strings.contains(" A"));
     }
 
     #[test]
