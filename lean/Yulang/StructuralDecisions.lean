@@ -1,4 +1,4 @@
-import Yulang.StructuralFocusExact
+import Yulang.StructuralDispatch
 
 /-!
 # Executable decisions on finite types with signed rows
@@ -9,14 +9,41 @@ StructuralReference. This module provides the signed entry points.
 
 namespace Yulang.StructuralDecisions
 
-/-- This entry point needs no supplied subtype relation or row solver. Every
-signed occurrence, including negative balances, participates in inclusion. -/
+/-- Include products, tags and arrows because the first union against
+an intersection may be nested below a constructor. -/
+def grouped : SignedStructural.Ty n Key → SignedStructural.Ty n Key → Bool
+  | .bottom, _ | _, .top => false
+  | .union .., _ | _, .inter .. | .pair .., .pair ..
+  | .variant .., .variant .. | .arrow .., .arrow .. => true
+  | _, _ => false
+
+/-- First allow seven focused visits (a full two-by-two comparison
+of primitive leaves). Only larger comparisons pay for the adaptive
+scheduler. The cutoff affects the strategy alone. -/
 def checkSigned [DecidableEq Key] (source target : SignedStructural.Ty n Key) : Bool :=
-  Focus.scan Focus.plain source target
+  if grouped source target then
+    match Focus.scan Focus.probe source target 7 with
+    | some (answer, _) => answer
+    | none => (Batch.choose source target 15).run source target
+  else Focus.scan Focus.plain source target
 
 theorem checkSigned_exact [DecidableEq Key] (source target : SignedStructural.Ty n Key) :
-    checkSigned source target = true ↔ SignedStructural.Subtype source target :=
-  Focus.scan_plain source target
+    checkSigned source target = true ↔ SignedStructural.Subtype source target := by
+  unfold checkSigned
+  split
+  · rw [Focus.probe_exact]
+    split
+    · rename_i eq
+      split at eq <;> try contradiction
+      cases eq
+      rw [Focus.counted_exact]
+      exact Focus.scan_plain source target
+    · exact Batch.choose_exact source target _
+  · exact Focus.scan_plain source target
+
+theorem checkSigned_focus [DecidableEq Key] (source target : SignedStructural.Ty n Key) :
+    checkSigned source target = Focus.scan Focus.plain source target := by
+  rw [Bool.eq_iff_iff, checkSigned_exact, Focus.scan_plain]
 
 theorem checkSigned_reference [DecidableEq Key] (source target : SignedStructural.Ty n Key) :
     checkSigned source target = check signedRowCheck source target := by

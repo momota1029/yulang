@@ -82,14 +82,14 @@ private theorem one (i j : Nat) :
 
 private theorem scan_right (i m : Nat) :
     scan counted (offer i : T) (target (m + 1)) =
-      counted.visit (counted.both (scan counted (offer i : T) (target m))
+      counted.observe (counted.both (scan counted (offer i : T) (target m))
         (fun _ => scan counted (offer i : T) (demand (m + 1)))) := by
   rw [scan.eq_def]
   rfl
 
 private theorem scan_left (n m : Nat) :
     scan counted (source (n + 1) : T) (target m) =
-      counted.visit (counted.both (scan counted (source n : T) (target m))
+      counted.observe (counted.both (scan counted (source n : T) (target m))
         (fun _ => scan counted (offer (n + 1) : T) (target m))) := by
   cases m <;> rw [scan.eq_def] <;> rfl
 
@@ -99,7 +99,7 @@ private theorem one_offer (i m : Nat) :
   | zero => exact one i 0
   | succ m ih =>
     rw [scan_right, ih, one]
-    simp [counted, Nat.mul_succ]
+    simp [Ops.observe, counted, Nat.mul_succ]
 
 theorem scan_counted (n m : Nat) :
     scan counted (source n : T) (target m) =
@@ -109,7 +109,7 @@ theorem scan_counted (n m : Nat) :
     rw [source, one_offer, Nat.add_zero, Nat.zero_add, Nat.one_mul]
   | succ n ih =>
     rw [scan_left, ih, one_offer]
-    simp only [counted, ite_true, Nat.zero_add, Nat.succ_mul]
+    simp only [Ops.observe, counted, ite_true, Nat.zero_add, Nat.succ_mul]
     congr 1
     omega
 

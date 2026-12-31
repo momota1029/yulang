@@ -31,13 +31,13 @@ theorem size (n m : Nat) :
 
 private theorem scan_left {α : Type} (o : Ops α) (n m : Nat) :
     scan o (source (n + 1)) (target m) =
-      o.visit (o.both (scan o (source n) (target m))
+      o.observe (o.both (scan o (source n) (target m))
         (fun _ => scan o (.base .bool) (target m))) := by
   cases m <;> rw [scan.eq_def] <;> rfl
 
 private theorem scan_right {α : Type} (o : Ops α) (m : Nat) :
     scan o (source 0) (target (m + 1)) =
-      o.visit (o.both (scan o (source 0) (target m))
+      o.observe (o.both (scan o (source 0) (target m))
         (fun _ => scan o (source 0) (.base .bool))) := by
   rw [scan.eq_def]
   rfl

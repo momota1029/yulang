@@ -23,13 +23,15 @@ structure Ops (α : Type) where
   leaf : Bool → α
   search : Bool → α
   both : α → (Unit → α) → α
-  visit : α → α
+  visit : (Unit → α) → α
+
+def Ops.observe (o : Ops α) (x : α) : α := o.visit (fun _ => x)
 
 def plain : Ops Bool where
   leaf := id
   search := id
   both x y := x && y ()
-  visit := id
+  visit k := k ()
 
 structure Count where
   answer : Bool
@@ -44,7 +46,9 @@ def counted : Ops Count where
       let z := y ()
       ⟨z.answer, x.calls + z.calls, x.searches + z.searches⟩
     else x
-  visit x := {x with calls := x.calls + 1}
+  visit k :=
+    let x := k ()
+    {x with calls := x.calls + 1}
 
 def every (o : Ops α) (f : Nat → α) : List Nat → α
   | [] => o.leaf true
@@ -98,7 +102,7 @@ theorem rowCheck_exact (r s : Directed.Row d K) : rowCheck r s = true ↔ RowLe 
 def scan (o : Ops α) (a b : T) : α :=
   -- Reflexivity must precede both splits, including below constructors.
   -- Otherwise an equal mixed type can expose an exponential search.
-  o.visit <| if a = b then o.leaf true else match a, b with
+  o.visit fun _ => if a = b then o.leaf true else match a, b with
   | .bottom, _ | _, .top => o.leaf true
   | .union x y, t => o.both (scan o x t) (fun _ => scan o y t)
   | t, .inter x y => o.both (scan o t x) (fun _ => scan o t y)

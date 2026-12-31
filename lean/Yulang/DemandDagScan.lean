@@ -1,6 +1,6 @@
 import Yulang.DemandDagPrincipal
 import Yulang.DemandPolarCost
-import Yulang.StructuralFocusCount
+import Yulang.StructuralDispatchBound
 
 /-!
 # Ground comparisons available to a fixed consumer
@@ -8,7 +8,9 @@ import Yulang.StructuralFocusCount
 The guard is evaluated directly on the inputs. The output evaluator
 starts with the root demands, then dispatches tests from each missed
 register. Include every such path, even if short-circuiting or a cache
-hit actually avoids it. The bound is per ground comparison.
+hit actually avoids it. The bounds are per ground comparison. The focused
+counter describes the alternative used for short circuits. On pure
+record-free jobs we also bound both branches of the adaptive route.
 -/
 namespace Yulang.Demand.Interface.Dag
 
@@ -50,12 +52,27 @@ theorem Projected.direction (path : Projected g goals q) (h : AllOf Negative goa
     | value => exact out_demands p.out hx
     | row => exact fx_demands p.fx _
 
+omit [DecidableEq K] in
+theorem Polar.regular {sign : Bool} {a : T} (h : Polar sign a) (pure : Batch.RowFree a) :
+    Batch.Regular sign a := by
+  induction a generalizing sign with
+  | base | top | bottom => trivial
+  | record | emptyRecord => exact False.elim pure
+  | union _ _ l r | inter _ _ l r => exact ⟨h.1, l h.2.1 pure.1, r h.2.2 pure.2⟩
+  | pair _ _ l r => exact ⟨l h.1 pure.1, r h.2 pure.2⟩
+  | variant _ _ ih => exact ih h pure
+  | arrow _ _ _ _ l r => exact ⟨l h.1 pure.2.2.1, r h.2 pure.2.2.2⟩
+
 def BoundedScan (a b : T) : Prop :=
   let trace := Focus.scan Focus.counted a b
-  trace.answer = checkSigned a b ∧ trace.calls ≤ nodes a * nodes b ∧ trace.searches = 0
+  trace.answer = checkSigned a b ∧ trace.calls ≤ nodes a * nodes b ∧ trace.searches = 0 ∧
+    (Batch.RowFree a → Batch.RowFree b →
+      Batch.charge a b ≤ 7 + 3 * max 15 (4 * min (nodes a + nodes b) trace.calls))
 
-theorem bounded_scan {a b : T} (p : Polar true a) (n : Polar false b) : BoundedScan a b :=
-  ⟨Focus.counted_exact a b, Focus.scan_bound a b p n⟩
+theorem bounded_scan {a b : T} (p : Polar true a) (n : Polar false b) : BoundedScan a b := by
+  obtain ⟨cost, noSearch⟩ := Focus.scan_bound a b p n
+  exact ⟨(Focus.counted_exact a b).trans (checkSigned_focus a b).symm, cost, noSearch,
+    fun l r => Batch.charge_le (p.regular l) (n.regular r) l r⟩
 
 theorem DirectedGraph.guard_scan (dir : DirectedGraph g) (pos : ∀ j, Positive (w j))
     (mem : Test.value i t ∈ g.guard.atoms) : BoundedScan (w i).1 t :=

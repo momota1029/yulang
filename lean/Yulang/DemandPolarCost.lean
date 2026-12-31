@@ -27,7 +27,7 @@ private theorem Paid.weaken {c : Count} (h : Paid c n) (bound : n ≤ m) : Paid 
   ⟨Nat.le_trans h.1 bound, h.2⟩
 
 private theorem Paid.visit {c : Count} (h : Paid c n) (bound : n + 1 ≤ m) :
-    Paid (counted.visit c) m :=
+    Paid (counted.observe c) m :=
   ⟨Nat.le_trans (Nat.succ_le_succ h.1) bound, h.2⟩
 
 private theorem Paid.both {x y : Count}
@@ -50,7 +50,7 @@ private theorem positive (t : T) : 1 ≤ nodes t := by
   cases t <;> simp only [nodes] <;> omega
 
 private theorem paid_leaf (a b : T) (value : Bool) :
-    Paid (counted.visit (counted.leaf value)) (nodes a * nodes b) :=
+    Paid (counted.observe (counted.leaf value)) (nodes a * nodes b) :=
   (free value 0).visit (Nat.mul_pos (positive a) (positive b))
 
 private theorem field_polar {sign : Bool} {t u : T} {i : Nat} (h : Polar sign t)

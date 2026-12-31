@@ -9,9 +9,9 @@ open SignedStructural
 variable {d : Nat} {K : Type u}
 local notation "T" => Ty d K
 
-private theorem visit_answer (x : Count) : (counted.visit x).answer = x.answer := rfl
+private theorem visit_answer (x : Unit → Count) : (counted.visit x).answer = (x ()).answer := rfl
 
-private theorem visit_plain (x : Bool) : plain.visit x = x := rfl
+private theorem visit_plain (x : Unit → Bool) : plain.visit x = x () := rfl
 
 private theorem both_answer {x : Count} {y : Unit → Count} {a : Bool} {b : Unit → Bool}
     (left : x.answer = a) (right : (y ()).answer = b ()) :
