@@ -251,17 +251,12 @@ impl Syntax<'_> {
         while let Some(stmt) = statements.next() {
             self.remaining = self.remaining.checked_sub(1)?;
             match d.statements.get(&stmt)? {
-                bindings::LocalStep::Value(_, pat, rhs) => {
-                    let id = one(pat, K::IdentifierPattern).ok()?;
-                    if !has_tokens(&id, [K::Identifier]) || single(&pat.parent()?).ok()? != *pat {
-                        return None;
-                    }
-                    let name = identifier(&id).ok()?;
+                bindings::LocalStep::Value(_, bindings::ValuePattern::Bind(name), rhs) => {
                     if matches!(name.as_str(), "_" | "true" | "false") {
                         return None;
                     }
                     self.expr(d, rhs)?;
-                    self.locals.push(name);
+                    self.locals.push(name.to_string());
                 }
                 bindings::LocalStep::Expr(last) if statements.peek().is_none() => {
                     self.expr(d, last)?;

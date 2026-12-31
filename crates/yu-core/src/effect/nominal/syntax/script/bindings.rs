@@ -1,4 +1,4 @@
-use super::super::{binders, children, modules::Link};
+use super::super::{binders, children, has_children, modules::Link};
 use super::*;
 use rowan::GreenNodeData;
 
@@ -10,6 +10,8 @@ use parameter_shape::ParameterShape;
 mod methods;
 pub(super) use methods::Methods;
 mod local;
+#[cfg(test)]
+mod local_block;
 pub(super) mod with_scope;
 pub(super) use local::{Group, local_name};
 
@@ -516,7 +518,13 @@ pub(super) enum LocalStep {
     Expr(Node),
     Functions(Node),
     Continue(Node, Node, Node),
-    Value(Node, Node, Node),
+    Value(Node, ValuePattern, Node),
+}
+
+#[derive(Clone)]
+pub(super) enum ValuePattern {
+    Check(Node),
+    Bind(smol_str::SmolStr),
 }
 
 impl LocalStep {
@@ -529,9 +537,50 @@ impl LocalStep {
         } else {
             match local_binding(&item)? {
                 (pat, rhs, Some(marker)) => Self::Continue(pat, rhs, marker),
-                (pat, rhs, None) => Self::Value(item, pat, rhs),
+                (pat, rhs, None) => Self::Value(item, ValuePattern::Check(pat), rhs),
             }
         })
+    }
+
+    // LocalBlock.one. The ordinary declaration reader consults the
+    // namespace for annotations and published lambdas even when the
+    // name is plain. Exclude both before replacing the header.
+    fn prepare(&mut self, stmt: &Node) {
+        let Self::Value(_, target, _) = self else {
+            return;
+        };
+        let ValuePattern::Check(pat) = target else {
+            return;
+        };
+        let Some(head) = pat.parent() else { return };
+        if !has_tokens(&head, [K::MyKw, K::Equals])
+            || !has_children(&head, [K::Pattern])
+            || !stmt.parent().is_some_and(|block| match block.kind() {
+                K::BracedStatementBlockExpression => true,
+                K::IndentedStatementBlock => !block
+                    .parent()
+                    .is_some_and(|p| p.kind() == K::ModDeclaration),
+                _ => false,
+            })
+        {
+            return;
+        }
+        let Ok(id) = one(pat, K::IdentifierPattern) else {
+            return;
+        };
+        if id.first_child().is_none()
+            && let Some(name) = plain_identifier(&id)
+            && !name.starts_with('$')
+        {
+            #[cfg(test)]
+            {
+                if local_block::OPEN.get() {
+                    return;
+                }
+                local_block::PREPARED.update(|n| n + 1);
+            }
+            *target = ValuePattern::Bind(name.into());
+        }
     }
 }
 
@@ -921,6 +970,11 @@ impl Driver<'_> {
         self.binding_syntax(env, BindingSyntax::read(node)?, owner)
     }
 
+    fn restricted_rhs(&mut self, env: &mut Env, body: &Node, result: Option<&Node>) -> Check<Data> {
+        let value = self.error_constructor(env, body, result)?;
+        Ok(self.restrict_binding(value, body, env))
+    }
+
     fn binding_syntax(
         &mut self,
         env: &mut Env,
@@ -937,8 +991,7 @@ impl Driver<'_> {
                 id,
                 alias,
             } => {
-                let mut v = self.error_constructor(env, &body, result.as_ref())?;
-                v = self.restrict_binding(v, &body, env);
+                let mut v = self.restricted_rhs(env, &body, result.as_ref())?;
                 let arrow = !alias
                     && !name.starts_with('$')
                     && name != "_"
@@ -1378,8 +1431,18 @@ impl Driver<'_> {
                     local.install_continuation(marker, pat, stmt);
                     return self.expr(&mut local, &rhs);
                 }
-                LocalStep::Value(item, pat, rhs) => {
-                    self.bind_local_value(&mut local, &item, pat, rhs)?;
+                LocalStep::Value(item, ValuePattern::Bind(name), rhs) => {
+                    #[cfg(test)]
+                    local_block::INITIALIZED.update(|n| n + 1);
+                    let v = self.restricted_rhs(&mut local, &rhs, None)?;
+                    self.stored.bind(&item, &v, &self.weak, false);
+                    if name != "_" {
+                        local.names.insert(name, v);
+                    }
+                    Data::unit()
+                }
+                LocalStep::Value(item, ValuePattern::Check(pat), rhs) => {
+                    self.statement_syntax(&mut local, BindingSyntax::local(&item, pat, rhs)?)?;
                     Data::unit()
                 }
                 LocalStep::Expr(item) => self.expr(&mut local, &item)?,
@@ -1395,7 +1458,8 @@ impl Driver<'_> {
         if let Some(step) = self.statements.get(stmt) {
             return Ok(step.clone());
         }
-        let step = LocalStep::read(stmt)?;
+        let mut step = LocalStep::read(stmt)?;
+        step.prepare(stmt);
         self.statements.insert(stmt.clone(), step.clone());
         Ok(step)
     }
@@ -1415,16 +1479,6 @@ impl Driver<'_> {
             return Err(unsupported(clause));
         }
         Ok(group)
-    }
-
-    fn bind_local_value(
-        &mut self,
-        local: &mut Env,
-        item: &Node,
-        pat: Node,
-        rhs: Node,
-    ) -> Check<()> {
-        self.statement_syntax(local, BindingSyntax::local(item, pat, rhs)?)
     }
 }
 
