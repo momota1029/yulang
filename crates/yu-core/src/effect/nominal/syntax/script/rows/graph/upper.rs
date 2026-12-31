@@ -40,7 +40,9 @@ impl Graph {
         let replay = false;
         let mut work = Vec::new();
         let mut canonical = RESUME;
-        for (i, port) in self.ports.iter().enumerate() {
+        #[cfg(test)]
+        self.assert_support();
+        for (i, port) in self.capped_ports() {
             if let Some(cap) = port.upper {
                 canonical = canonical && cap.scalars == cap.scalars.canonical();
                 if replay || !self.before[i].is_empty() {
@@ -73,6 +75,9 @@ impl Graph {
                 let old = self.ports[j].upper;
                 let merged = Port::meet(old, sent);
                 if merged != old {
+                    if old.is_none() {
+                        self.bound_support.cap(j);
+                    }
                     self.ports[j].upper = merged;
                     changed(j);
                     #[cfg(test)]

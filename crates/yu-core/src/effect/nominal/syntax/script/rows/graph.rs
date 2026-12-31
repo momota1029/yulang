@@ -6,6 +6,7 @@ use super::super::lists::RowShape;
 use super::*;
 use std::collections::{HashSet, VecDeque};
 
+mod bound_support;
 mod cones;
 pub(super) mod constructors;
 mod envelope;
@@ -285,6 +286,7 @@ pub(super) struct Graph {
     #[cfg(test)]
     upper_uses: upper_probe::Inputs,
     ports: ports::Ports<Port>,
+    bound_support: bound_support::Support,
     before: inputs::Inputs,
     arrows: ports::Ports<(Id, Arrow)>,
     direct: direct::Direct,
@@ -702,7 +704,10 @@ impl Graph {
         let value = self.port();
         #[cfg(test)]
         self.upper_uses.copy(input, value);
-        self.ports[value].upper = self.ports[input].upper;
+        if let Some(cap) = self.ports[input].upper {
+            self.bound_support.cap(value);
+            self.ports[value].upper = Some(cap);
+        }
         self.flow(input, value);
         value
     }
@@ -860,6 +865,7 @@ impl Graph {
         #[cfg(test)]
         self.upper_uses.add(i, b);
         let p = &mut self.ports[i];
+        self.bound_support.cap(i);
         p.upper = Port::meet(p.upper, Some(b));
     }
 
@@ -869,6 +875,7 @@ impl Graph {
         self.require(i, b);
         let port = &mut self.ports[i];
         port.lower = port.lower.join(b);
+        self.bound_support.annotate(i);
         port.set_annotated(true);
     }
 
@@ -1131,6 +1138,7 @@ impl Graph {
     pub(super) fn annotate_top(&mut self, id: Id) {
         self.has_top = true;
         self.ports[id].set_top(true);
+        self.bound_support.annotate(id);
         self.ports[id].set_annotated(true);
     }
 
@@ -2231,20 +2239,23 @@ impl Graph {
             self.undeclared = self.undeclared_effect();
             return Some(false);
         }
-        for (id, p) in self.ports.iter().enumerate() {
-            if (p.top() && p.upper.is_some()) || !p.accepts_lower() {
-                self.failed_bound = self.bound_failure(id);
-                if p.list_pin() {
-                    self.product_error = Some(ProductError::Type);
-                }
-                return Some(false);
+        #[cfg(test)]
+        self.assert_support();
+        let failure = self.capped_ports().find_map(|(id, p)| {
+            ((p.top() && p.upper.is_some()) || !p.accepts_lower()).then_some(id)
+        });
+        if let Some(id) = failure {
+            self.failed_bound = self.bound_failure(id);
+            if self.ports[id].list_pin() {
+                self.product_error = Some(ProductError::Type);
             }
+            return Some(false);
         }
         if !self.decision_only {
             self.trace_demands();
         }
-        for (i, p) in self.ports.iter().enumerate() {
-            if p.annotated() {
+        for i in self.bound_support.annotations(self.ports.len()) {
+            if self.ports[i].annotated() {
                 // Annotations.models. All producers already received
                 // the cap. Project the converted value, keeping the
                 // signed row graph and the producers' checks intact.

@@ -217,8 +217,10 @@ impl Graph {
         #[cfg(test)]
         let mut history = self.upper_uses.clone();
         let mut delta = self.start_upper::<true>();
-        let ok =
-            self.ports.iter().all(|p| !p.top() && p.accepts_lower()) && self.numeric_elements();
+        let ok = self
+            .capped_ports()
+            .all(|(_, p)| !p.top() && p.accepts_lower())
+            && self.numeric_elements();
         for (port, cap) in self.ports.iter_mut().zip(&mut caps) {
             std::mem::swap(&mut port.upper, cap);
         }
@@ -275,7 +277,9 @@ impl Graph {
                 upper = UpperDelta::default();
             }
             upper.finish(self);
-            self.ports.iter().all(|p| !p.top() && p.accepts_lower()) && self.numeric_elements()
+            self.capped_ports()
+                .all(|(_, p)| !p.top() && p.accepts_lower())
+                && self.numeric_elements()
         };
 
         debug_assert_eq!(self.ports.len(), saved.len());

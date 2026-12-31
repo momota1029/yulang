@@ -107,9 +107,7 @@ impl Graph {
             // closure with the written caps. If it misses all targets,
             // even a raw mask follows exactly the original schedule.
             let seeds = self
-                .ports
-                .iter()
-                .enumerate()
+                .capped_ports()
                 .filter_map(|(i, p)| p.upper.is_some().then_some(i));
             if closure(self, &mut marks, &mut stack, seeds, READ, |i, _| targets[i]) {
                 return Some(targets);

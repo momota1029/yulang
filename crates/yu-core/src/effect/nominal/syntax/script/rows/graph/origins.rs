@@ -234,7 +234,7 @@ impl Graph {
     pub(super) fn undeclared_effect(&self) -> Option<Operation> {
         if !self.check_row_scopes()
             || !self.pure_rows.iter().all(|&r| self.covered(r, &[]))
-            || !self.ports.iter().all(Port::accepts_lower)
+            || !self.capped_ports().all(|(_, p)| p.accepts_lower())
         {
             return None;
         }

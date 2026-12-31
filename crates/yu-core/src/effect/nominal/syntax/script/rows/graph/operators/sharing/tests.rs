@@ -41,7 +41,7 @@ fn independent_roles_match_general_partition_with_cycles_and_dead_suppliers() {
             let i = g.port();
             *active = next(4) != 0;
             if next(2) == 0 {
-                g.ports[i].upper = Some(Bound::scalar(Base::Float));
+                g.require(i, Bound::scalar(Base::Float));
             }
         }
         for _ in 0..next(42) {

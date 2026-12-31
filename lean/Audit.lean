@@ -1432,6 +1432,16 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.FieldWitnesses.Run.scans_le
 #print axioms Yulang.UnifiedInference.SolveHandoff.handoff
 #print axioms Yulang.UnifiedInference.SolveHandoff.delayed_exact
+#print axioms Yulang.UnifiedInference.BoundSupport.ordered
+#print axioms Yulang.UnifiedInference.BoundSupport.Covers.select
+#print axioms Yulang.UnifiedInference.BoundSupport.read_write
+#print axioms Yulang.UnifiedInference.BoundSupport.Covers.insert
+#print axioms Yulang.UnifiedInference.BoundSupport.Covers.extend
+#print axioms Yulang.UnifiedInference.BoundSupport.Covers.restore
+#print axioms Yulang.UnifiedInference.BoundSupport.caps
+#print axioms Yulang.UnifiedInference.BoundSupport.senders
+#print axioms Yulang.UnifiedInference.BoundSupport.first_failure
+#print axioms Yulang.UnifiedInference.BoundSupport.annotations
 #print axioms Yulang.UnifiedInference.ProductCheck.project
 #print axioms Yulang.UnifiedInference.ProductCheck.separate
 #print axioms Yulang.UnifiedInference.ProductCheck.exact
