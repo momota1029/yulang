@@ -1,0 +1,181 @@
+use super::*;
+
+#[test]
+fn visits_stop_at_the_live_queue_length() {
+    let src =
+        include_str!("../../../../../notes/verification/2026-12-31-call-windows/daily/bfs.yu");
+    let r = trial(src.strip_prefix("use std::time::*\n").unwrap(), "24360\n");
+    assert_eq!((r.ssa_steps, r.ssa_rollbacks), (562, 0));
+}
+
+#[test]
+fn published_prefixes_and_original_aliases_are_distinct() {
+    let src = r"my run () =
+    my $q = [0]
+    my saved = $q
+    my $seen = (0..<300).map \_ -> 0
+    my initial = $seen
+    my $total = 0
+    for i in 0..<300:
+        if i == builtin::length $q: last
+        my x = $q[i]
+        &seen[x] = $seen[x]+1
+        if x < 134: &q += [x+1]
+        &total = $total+$seen[x]
+    ($total,builtin::length $q,$q[134],$seen[134],$seen[135],initial[134],saved)
+say: run()";
+    let r = trial(src, "(135, 135, 134, 1, 0, 0, [0])\n");
+    assert_eq!((r.ssa_steps, r.ssa_rollbacks), (136, 0));
+}
+
+#[test]
+fn stale_load_does_not_read_a_new_version() {
+    let src = r"my run () =
+    my $q = [0]
+    my $s = 0
+    for i in 0..<100:
+        my old = $q
+        &q += [i]
+        &s = $s+builtin::length old
+    ($s,builtin::length $q)
+say: run()";
+    trial(src, "(5050, 101)\n");
+}
+
+#[test]
+fn later_overflow_discards_the_entire_queue_and_array() {
+    let src = r"my run () =
+    my $q = [1]
+    my $xs = [0]
+    my $s = 9223372036854775750
+    for i in 0..<100:
+        &xs[0] = $xs[0]+1
+        &q += [i]
+        &s = $s+1
+    ($s,$xs[0],builtin::length $q)
+say: run()";
+    let r = trial(src, "(9223372036854775850, 100, 101)\n");
+    assert_eq!((r.ssa_steps, r.ssa_rollbacks), (0, 1));
+}
+
+#[test]
+fn queue_state_follows_the_resumed_edge_and_the_local_exit() {
+    let r = trial(
+        r#"act out:
+    our give: int -> int
+my numbers n =
+    my $q = [0]
+    my $s = 0
+    for i in 0..<n:
+        if i == 100: last
+        &q += [$q[i]+1]
+        my delta = out::give $q[i+1]
+        &s += delta
+    $s
+my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> total(k (v+1), s+v)
+    ans -> ans+s
+say: total(numbers 256, 0)"#,
+        "10200\n",
+    );
+    assert_eq!((r.ssa_steps, r.ssa_requests, r.ssa_stops), (101, 100, 0));
+}
+
+#[test]
+fn a_cut_drops_the_queue_without_running_the_suffix() {
+    let r = trial(
+        r#"act out:
+    our give: int -> ()
+my numbers n =
+    my $q = [0]
+    for i in 0..<n:
+        &q += [$q[i]+1]
+        out::give $q[i+1]
+my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> if v < 10: total(k (), s+v) else: s
+    _ -> s
+say: total(numbers 256, 0)"#,
+        "45\n",
+    );
+    assert_eq!((r.ssa_steps, r.ssa_requests, r.ssa_stops), (10, 10, 1));
+}
+
+#[test]
+fn rebind_uses_visible_slices_and_distinct_cells_with_the_same_initial_storage() {
+    let src = r"my run xs n =
+    my $left = xs
+    my $right = xs
+    for i in 0..<n:
+        if i == builtin::length $left: last
+        &left[i] = $right[i]+2
+        &right[i] = $right[i]+$left[i]
+    ($left[0],$right[0],xs[0],$right[(builtin::length $right)-1])
+my trim xs = case xs:
+    [_, ..inside, _] -> inside
+    _ -> []
+say: (run (trim [..(5..<10)]) 100,run [..(12..<80)] 100)";
+    let r = trial(src, "((8, 14, 6, 18), (14, 26, 12, 160))\n");
+    assert_eq!((r.ssa_steps, r.ssa_rollbacks), (4 + 69, 0));
+    assert!(r.ssa_plan_hits > 0);
+}
+
+#[cfg(all(feature = "jit", target_arch = "x86_64", target_os = "linux"))]
+#[test]
+fn native_queue_uses_the_live_length_and_returns_header_state() {
+    let src =
+        include_str!("../../../../../notes/verification/2026-12-31-call-windows/daily/bfs.yu");
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.strip_prefix("use std::time::*\n").unwrap().into(), None)
+        .unwrap();
+    for _ in 0..16 {
+        assert_eq!(p.run(65536).unwrap(), b"24360\n");
+    }
+    let (answer, r) = p.evaluate_ssa(65536).unwrap();
+    assert_eq!(answer, b"24360\n");
+    assert_eq!((r.ssa_native_steps, r.ssa_rollbacks), (562, 0));
+    assert!(r.ssa_native_hits > 0);
+}
+
+#[cfg(all(feature = "jit", target_arch = "x86_64", target_os = "linux"))]
+#[test]
+fn native_rebinding_and_retry_after_the_last_push() {
+    let src = r"my run initial seed =
+    my $q = initial
+    my $s = seed
+    for i in 0..<2048:
+        &q += [$q[i]+1]
+        &s += 1
+    (builtin::length $q,$q[2048],$s)
+say: run [0] 0
+say: run [1,2] 17
+say: run [0] 9223372036854773760";
+    let expected = b"(2049, 2048, 2048)\n(2050, 1025, 2065)\n(2049, 2048, 9223372036854775808)\n";
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    for _ in 0..9 {
+        assert_eq!(p.run(65536).unwrap(), expected);
+    }
+    let (out, r) = p.evaluate_ssa(65536).unwrap();
+    assert_eq!(out, expected);
+    assert_eq!(
+        (r.ssa_native_steps, r.ssa_native_hits, r.ssa_rollbacks),
+        (4096, 3, 1)
+    );
+}
+
+#[test]
+fn a_late_local_exit_must_preserve_current_iteration_writes() {
+    let src = r"my run n =
+    my $q = [0]
+    my $total = 0
+    for i in 0..<n:
+        &q += [i]
+        &total += i
+        if i == 15: last
+    ($total,$q[16],builtin::length $q)
+say: run 100";
+    trial(src, "(120, 15, 17)\n");
+}

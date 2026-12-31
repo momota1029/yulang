@@ -164,6 +164,10 @@ impl<const T: bool> Builder<'_, '_, T> {
         if self.kind(i) != Kind::Int {
             return None;
         }
+        if let Term::Array(c, version) = col {
+            let c = self.current_array(c, version)?;
+            return Some(Term::Value(self.emit(Kind::Int, Op::Peek(c, i))?));
+        }
         if let Term::List(list) | Term::Prefix(list, _) = col {
             let Op::Constant(n) = self.body.plan.nodes[i].op else {
                 return None;

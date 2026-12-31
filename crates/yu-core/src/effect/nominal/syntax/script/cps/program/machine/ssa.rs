@@ -17,6 +17,7 @@ use publish::Finish;
 use traverse::Site;
 
 mod lower;
+mod memory;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 mod native;
 mod portable;
@@ -43,6 +44,13 @@ enum Op {
     State(usize),
     Index,
     Read(usize, Id),
+    // These ordered operations consume the current memory on the
+    // selected edge. Loads and lengths must never be commoned.
+    Peek(usize, Id),
+    Size(usize),
+    Write(usize, Id, Id),
+    Push(usize, Id),
+    BreakIf(Id, usize),
     ToFloat(Id),
     Binary(Arithmetic, Id, Id),
     Divide(real::IntegerDivision, Id, Id),
@@ -74,6 +82,7 @@ struct Node {
 }
 #[derive(Default, Clone, PartialEq, Eq)]
 struct Plan {
+    memory: usize,
     nodes: Vec<Node>,
     outputs: Vec<Id>,
     // Values written to a private output row after a completed iteration.
@@ -88,6 +97,7 @@ struct HandlerState {
 }
 #[derive(Default)]
 struct Bindings {
+    memory: Vec<memory::Buffer>,
     columns: SmallVec<[Column; 2]>,
     inputs: SmallVec<[i64; 8]>,
     state: SmallVec<[i64; 16]>,
@@ -108,6 +118,8 @@ struct Template {
     // must resolve to its recorded position, even when two alias.
     references: Vec<(u32, usize)>,
     cells: Vec<(usize, usize)>,
+    arrays: Vec<memory::Array>,
+    can_break: bool,
     handler: Option<HandlerState>,
     installs: usize,
     result: Option<usize>,
@@ -126,6 +138,10 @@ enum Answer {
 
 enum Outcome {
     Done,
+    Break {
+        iter: usize,
+        installs: usize,
+    },
     Stopped {
         iter: usize,
         count: i64,
@@ -168,14 +184,21 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         native_from: Option<usize>,
     ) {
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-        if native_from.is_none() && _len < native::THRESHOLD {
+        if native_from.is_none() && (_len < native::THRESHOLD || _body.can_break) {
             // Only count fully completed iterations after publication. A
             // cut never earns credit for the last, partial iteration.
             let completed = match _outcome {
                 Outcome::Done => _len,
-                Outcome::Stopped { iter, .. } => iter,
+                Outcome::Stopped { iter, .. } | Outcome::Break { iter, .. } => iter,
             };
-            _body.heat.record(completed);
+            // A statically expanded loop visits one delimiter per inner
+            // iteration. Bound the credit and never count an unvisited suffix.
+            let weight = if _body.arrays.is_empty() {
+                1
+            } else {
+                _body.installs.clamp(1, 16)
+            };
+            _body.heat.record(completed * weight);
         }
         self.report.ssa_steps += steps;
         if let Some(prefix) = native_from {
@@ -207,13 +230,13 @@ impl Template {
             _report.ssa_native_hits += 1;
             let outcome = code.run(start, len, args, mapped)?;
             return Some((outcome, Some(0)));
-        } else if len >= native::THRESHOLD || self.heat.claim() {
+        } else if (!self.can_break && len >= native::THRESHOLD) || self.heat.claim() {
             // A large upper bound need not mean a long run. At the first
             // native iteration, compilation should already cost less than
             // executing the prefix in the ordinary VM (see affine-handlers).
             // A short loop qualified through previous executions
             // and can be shorter than this prefix.
-            let prefix = if len >= native::THRESHOLD && self.stop.is_some() {
+            let prefix = if !self.can_break && len >= native::THRESHOLD && self.stop.is_some() {
                 2_048
             } else {
                 0
