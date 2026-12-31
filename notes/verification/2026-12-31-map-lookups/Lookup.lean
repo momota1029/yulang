@@ -69,7 +69,66 @@ theorem selected (valid : Agrees lt cmp) (fuel : Nat) (t : Tree K V) (z : S)
         simp [walk, h, hl, hr] at ok
         simpa [lookup, hl, hr, select] using ok
 
-variable (t : Tree K V) (fuel : Nat) (query : S → I → Option K)
+variable (t : Tree K V) (fuel : Nat)
+
+namespace Memo
+
+/-- A completed walk saves the value or a dictionary miss, before applying
+either continuation. Failure to complete remains the outer none. -/
+def probe (k : K) : Option (Option V) :=
+  walk cmp k (fun v => some (some v)) (fun _ => some none) fuel t
+
+abbrev Table (K V : Type) := Nat → Option (K × Option V)
+
+def Valid (slots : Table K V) : Prop :=
+  ∀ i k v, slots i = some (k, v) → probe cmp t fuel k = some v
+
+theorem empty : Valid cmp t fuel (fun _ => none) := by
+  intro i k v h
+  cases h
+
+variable [DecidableEq K] (slots : Table K V) (i : Nat) (k : K)
+
+def get : Option (Option V) × Table K V :=
+  let fresh (_ : Unit) : Option (Option V) × Table K V :=
+    match probe cmp t fuel k with
+    | none => (none, slots)
+    | some v => (some v, fun j => if i = j then some (k, v) else slots j)
+  match slots i with
+  | some (stored, v) => if stored = k then (some v, slots) else fresh ()
+  | none => fresh ()
+
+/-- The slot index can be arbitrary at every access. With the same root,
+comparison and budget, even a collision preserves the invariant. -/
+theorem get_spec (ok : Valid cmp t fuel slots) :
+    let result := get cmp t fuel slots i k
+    result.1 = probe cmp t fuel k ∧ Valid cmp t fuel result.2 := by
+  unfold get
+  dsimp only
+  split
+  rename_i stored v present
+  split
+  · rename_i same
+    subst stored
+    exact ⟨(ok i k v present).symm, ok⟩
+  all_goals
+    cases done : probe cmp t fuel k with
+    | none => exact ⟨rfl, ok⟩
+    | some v =>
+      refine ⟨rfl, ?_⟩
+      intro j key value h
+      by_cases eq : i = j
+      · simp [eq] at h
+        rw [← h.1, ← h.2]
+        exact done
+      · exact ok j key value (by simpa [eq] using h)
+
+#print axioms empty
+#print axioms get_spec
+
+end Memo
+
+variable (query : S → I → Option K)
 variable (found : S → I → V → Option S) (absent : S → I → Unit → Option S)
 
 def step (s : S) (x : I) : Option S :=
