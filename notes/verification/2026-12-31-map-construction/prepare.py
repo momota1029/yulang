@@ -33,7 +33,7 @@ def prepare(folder, size, modulus, count, distinct):
     hits = [table[k] for k in queries if k in table]
     write("probe", probe, (len(hits), sum(hits)))
     write("setup", setup, len(table))
-    write("entries", f"my entries = {producer}\nsay: entries.len\n", len(pairs))
+    write("entries", f"my entries = {producer}\nsay: builtin::length entries\n", len(pairs))
     # Construct the same pair values at runtime without a mapping callback.
     literal = "[" + ",".join(f"({k},{v})" for k, v in pairs) + "]"
     write("literal", setup.replace(producer, literal), len(table))
@@ -60,7 +60,7 @@ def prepare(folder, size, modulus, count, distinct):
     # Keep the pair list observable after from_list, and an older map after edits.
     middle = size // 2
     reuse = setup.removesuffix("say: size original\n") + f"""my (k, v) = entries[{middle}]
-say: (size original, k, v, entries.len)
+say: (size original, k, v, builtin::length entries)
 """
     write("reuse", reuse, (len(table), *pairs[middle], len(pairs)))
     before, _ = create.split("say ", 1)
