@@ -2,6 +2,18 @@
 //! scan defers on an alias or a nested never. Do not infer an input type.
 use super::*;
 
+#[derive(Clone, Copy)]
+enum Evidence {
+    Value,
+    ValueType,
+}
+
+impl Evidence {
+    fn field(self, optional: bool) -> Self {
+        if optional { Self::ValueType } else { self }
+    }
+}
+
 impl Driver<'_> {
     // Use the source of a resolved record alias, including the scopes of
     // its fields. A spread or repeated label does not
@@ -60,41 +72,53 @@ impl Driver<'_> {
             && self.declared_structure(&ty).is_none()
     }
 
-    // [] inhabits the actual List constructor even at item type never.
-    // This fallback does not validate arbitrary item types or alias
-    // applications ahead of ordinary type checking.
-    fn written_empty_list(&self, ty: &Node) -> bool {
-        kinds::standard_list_head(self, ty)
-            && self.annotation_list_argument(ty).is_ok_and(|arg| {
-                one(&arg, K::TypeExpression).is_ok_and(|item| {
-                    self.written_never(&item) || self.written_formal_domain(item).is_some()
-                })
-            })
-            && ty
+    // A standard list or array can be empty at any value type (§4b.1,
+    // §6.5). Recognize only the complete resolved unary application;
+    // do not transfer a value from a different element type.
+    fn written_sequence_item(&self, ty: &Node) -> Option<Node> {
+        if !kinds::standard_list_head(self, ty)
+            || super::super::super::aliases::has_path(ty)
+                && !self.standard_type_path(ty, ["data", "list", "list"], true)
+            || !ty
                 .children()
                 .all(|n| matches!(n.kind(), K::TypePathTail | K::TypeApplyArgument))
+        {
+            return None;
+        }
+        one(&self.annotation_list_argument(ty).ok()?, K::TypeExpression).ok()
     }
 
-    // A field that is not tested (including a shorthand name binding)
-    // still contributes to the inhabitance of the declared record.
-    fn known_inhabited_written_type(&self, ty: Node, remaining: &mut usize) -> Option<()> {
-        let mut pending = vec![ty];
-        while let Some(ty) = pending.pop() {
+    fn written_scalar_witness(&self, ty: &Node) -> bool {
+        // A scalar-looking prefix is not a resolved qualified name,
+        // whether this component supplies a value or the failed test.
+        (!super::super::super::aliases::has_path(ty)
+            || self.types_at(ty).aliases.linked_scalar_at(ty).is_some())
+            && self.written_formal_domain(ty.clone()).is_some()
+    }
+
+    // A product value needs values of its required components, whereas
+    // forming a product type only requires their types. Thus (never,int)
+    // has no value, but it is a valid item type for an empty list.
+    fn written_evidence(&self, ty: Node, need: Evidence, remaining: &mut usize) -> Option<()> {
+        let mut pending = vec![(ty, need)];
+        while let Some((ty, need)) = pending.pop() {
             *remaining = remaining.checked_sub(1)?;
             let ty = super::super::super::aliases::ungroup_source(ty);
-            if self.written_formal_domain(ty.clone()).is_some() || self.written_empty_list(&ty) {
+            if self.written_scalar_witness(&ty)
+                || matches!(need, Evidence::ValueType) && self.written_never(&ty)
+            {
                 continue;
             }
-            if let Some(types) = self.written_tuple_types(&ty) {
-                pending.extend(types);
+            if let Some(item) = self.written_sequence_item(&ty) {
+                pending.push((item, Evidence::ValueType));
+            } else if let Some(types) = self.written_tuple_types(&ty) {
+                pending.extend(types.into_iter().map(|field| (field, need)));
             } else if let Some(fields) = self.written_fields(&ty) {
-                for (optional, field) in fields.into_values() {
-                    // Leave an optional never field absent. For other
-                    // fields establish a known well-formed value type.
-                    if !optional || !self.written_never(&field) {
-                        pending.push(field);
-                    }
-                }
+                pending.extend(
+                    fields
+                        .into_values()
+                        .map(|(optional, field)| (field, need.field(optional))),
+                );
             } else {
                 return None;
             }
@@ -161,7 +185,7 @@ impl Driver<'_> {
                         return None;
                     }
                     match (field.first_child(), field.children().count()) {
-                        (None, 0) => self.known_inhabited_written_type(ty, &mut remaining)?,
+                        (None, 0) => self.written_evidence(ty, Evidence::Value, &mut remaining)?,
                         (Some(pat), 1) if pat.kind() == K::Pattern => children
                             .push((bindings::BindingShape::read_parameter(&pat).ok()?, Some(ty))),
                         // Defaults and spreads have their own matching rules.
@@ -170,20 +194,18 @@ impl Driver<'_> {
                 }
                 // An omitted required sibling might have an empty type.
                 for (optional, ty) in declared.into_values() {
-                    if !optional || !self.written_never(&ty) {
-                        self.known_inhabited_written_type(ty, &mut remaining)?;
-                    }
+                    self.written_evidence(ty, Evidence::Value.field(optional), &mut remaining)?;
                 }
                 pending.extend(children.into_iter().rev());
             } else {
                 let ty = ty?;
-                if self.written_formal_domain(ty.clone()).is_none() {
+                if !self.written_scalar_witness(&ty) {
                     // This component need not supply the failing test,
                     // but it must be possible to construct a value in it.
                     if head.kind() != K::IdentifierPattern {
                         return None;
                     }
-                    self.known_inhabited_written_type(ty, &mut remaining)?;
+                    self.written_evidence(ty, Evidence::Value, &mut remaining)?;
                     continue;
                 }
                 if !matches!(

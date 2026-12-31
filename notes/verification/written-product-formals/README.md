@@ -15,6 +15,14 @@ Make `b` required instead and the record has no values, so its field test
 has nothing to miss. Likewise `never` as a tuple component is different
 from `list never` as a component. The empty list inhabits the latter.
 
+In [§4b.1](../../../spec/04b-arrays.md) and
+[§6.5](../../../spec/06-roles.md), the empty literal generalizes its
+element type. A standard array or list can therefore be empty at a
+well-formed element type even if the element type has no values. Thus
+`(1,[])` witnesses a miss for `(0,x):(int,list (never,int))`; it does
+not witness a miss for `(0,x):(int,(never,int))`. No change of an
+invariant element type is involved.
+
 The ordinary binding check descends into tuples, records and constructor
 payloads; a literal can miss even without an annotation, as in
 `pub f((0:int,x))=x`. A pattern alternative keeps its own coverage check.
@@ -26,6 +34,17 @@ label, including fields the pattern omits. Read a record alias's field types
 at its declaration, but interpret literals and opened constructor names in
 the pattern's scope. In particular, a constructor named `true` is not the
 builtin Boolean literal.
+
+The checker follows standard list and array applications, tuples and
+closed records under one traversal budget. To supply a tuple or record
+value it needs values for the required components. To form a sequence
+item type or to omit an optional field it only needs the corresponding
+type to be well-formed within this fragment. An unresolved constructor,
+an extra argument, or a nominal type shadowing a standard sequence
+supplies no empty-sequence witness. In the resolved core, [the nil typing
+rule](../../../lean/Yulang/CommonListNil.lean) admits every element type.
+It does not prove that a particular Rust source name denotes that
+constructor.
 
 The additional check does not infer missing domains, inspect patterns on
 optional fields, decide list-pattern coverage, or decide coverage of an

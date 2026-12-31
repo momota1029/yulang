@@ -62,5 +62,17 @@
   [
     "pub f((x,[]):(int,list never))=7\nsay 2",
     "2\n"
+  ],
+  [
+    "pub f((0,x):(int,(never,int)))=7\nsay 2",
+    "2\n"
+  ],
+  [
+    "pub f((x,y):(int,list (list never)))=x\nsay 2",
+    "2\n"
+  ],
+  [
+    "pub f((x,y):(int,array (list never)))=x\nsay 2",
+    "2\n"
   ]
 ]

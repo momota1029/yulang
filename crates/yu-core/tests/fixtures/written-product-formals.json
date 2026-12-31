@@ -118,5 +118,29 @@
   [
     "pub f ({a:0}:{a:int,b?:never})=7\nsay: f {a:1,}",
     "0"
+  ],
+  [
+    "pub f((0,x):(int,list (list never)))=7\nsay 2",
+    "0"
+  ],
+  [
+    "pub f((0,x):(int,list (never,int)))=7\nsay 2",
+    "0"
+  ],
+  [
+    "pub f((0,x):(int,list ({a:never})))=7\nsay 2",
+    "0"
+  ],
+  [
+    "pub f ({a:0}:{a:int,b?:(never,int)})=7\nsay 2",
+    "0"
+  ],
+  [
+    "pub f((0,x):(int,array (list never)))=7\nsay 2",
+    "0"
+  ],
+  [
+    "pub f((0,x):(int,std::data::list::list (list never)))=7\nsay 2",
+    "0"
   ]
 ]

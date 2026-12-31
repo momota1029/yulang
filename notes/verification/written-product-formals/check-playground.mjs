@@ -63,6 +63,7 @@ for (const [text, span, cause, output] of fixture('written-product-formal-deferr
 }
 for (const [text, binder, invalidBinder] of [
   ['pub f((x,y):(int,int))=y\nsay 2', 'x,y', '0,y'],
+  ['pub f((x,y):(int,list (list never)))=x\nsay 2', 'x,y', '0,y'],
   ['pub f ({a:x}: {a:int})=x\nsay 2', 'x}', '0}'],
 ]) {
   const source = prefix + text;
