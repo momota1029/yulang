@@ -237,6 +237,7 @@ import Yulang.Opening
 import Yulang.EffectInputs
 import Yulang.PreparedArms
 import Yulang.CutObservers
+import Yulang.CutProgram
 import Yulang.ElementsWave
 import Yulang.ProjectionSupport
 import Yulang.OperandDemand
