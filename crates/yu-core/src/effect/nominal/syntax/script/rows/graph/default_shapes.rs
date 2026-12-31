@@ -4,6 +4,7 @@
 use super::*;
 
 pub(super) struct Cut {
+    pub(super) initial: usize,
     ports: usize,
     leaves: bool,
 }
@@ -26,6 +27,30 @@ impl Cut {
 pub(in super::super) struct Alignment {
     initial: usize,
     saved: Option<Graph>,
+    closed: Option<Closed>,
+}
+
+// Keep a completed sweep separate until replay has established that
+// every old supplier edge is retained (Upper.Delta.resume_extension).
+struct Closed {
+    caps: Vec<Option<Bound>>,
+    delta: UpperDelta,
+    #[cfg(test)]
+    history: upper_probe::Inputs,
+}
+
+impl Closed {
+    fn install(self, g: &mut Graph) -> UpperDelta {
+        debug_assert_eq!(self.caps.len(), g.ports.len());
+        for (p, upper) in g.ports.iter_mut().zip(self.caps) {
+            p.upper = upper;
+        }
+        #[cfg(test)]
+        {
+            g.upper_uses = self.history;
+        }
+        self.delta
+    }
 }
 
 impl Graph {
@@ -37,8 +62,8 @@ impl Graph {
         // Keep phases that can rewrite the initial stream, observe
         // class identity or require another closure on the ordinary
         // path. Conditional presence still needs the open template.
-        if prefix.is_some()
-            || !self.indexed_writes.is_empty()
+        if !self.indexed_writes.is_empty()
+            || self.may_meet_option_inputs()
             || self.casts.is_some()
             || self.has_top
             || self.families.is_some()
@@ -52,27 +77,50 @@ impl Graph {
         }
         let initial = self.pending.len();
         let mut width = width::Width::new(self);
+        let width_idle = self.product_inputs.is_empty()
+            && self.tuple_reads.is_empty()
+            && self.field_reads.is_empty()
+            && self.required.is_empty()
+            && self.optional.is_empty();
         let mut cut = Cut {
+            initial,
             ports: self.ports.len(),
             leaves: false,
         };
-        if !self.align_with_cut(&mut width, None, Some(&mut cut))? || !width.finish(self) {
+        let shared_prefix = prefix.is_some();
+        if !self.align_with_cut(&mut width, prefix, Some(&mut cut))? || !width.finish(self) {
             return Some(false);
         }
         // With product inputs, Width runs even without defaults. With
         // no structural lower bounds it never walks scalar predecessors.
-        if cut.leaves && !self.product_inputs.is_empty() && self.product_bounds.is_empty() {
-            if self.check_leaf_cut() {
+        // Without products, the skipped width pass must also have
+        // nothing to consume (in particular no deferred tuple reads).
+        let same_width = !self.product_inputs.is_empty()
+            || (width_idle
+                && self.products.is_empty()
+                && self.tuple_reads.is_empty()
+                && self.field_reads.is_empty()
+                && self.required.is_empty()
+                && self.optional.is_empty());
+        if cut.leaves && same_width && self.product_bounds.is_empty() {
+            let mut closed = None;
+            if self.check_leaf_cut(&mut closed) {
                 *aligned = Some(Alignment {
                     initial,
                     saved: None,
+                    closed,
                 });
                 return Some(true);
             }
-            *aligned = Some(Alignment {
-                initial,
-                saved: Some(self.snapshot()),
-            });
+            // Do not introduce an extra whole-graph checkpoint where
+            // the old solver had a shared prefix or no product edges.
+            if !shared_prefix && !self.product_inputs.is_empty() {
+                *aligned = Some(Alignment {
+                    initial,
+                    saved: Some(self.snapshot()),
+                    closed: None,
+                });
+            }
         }
         self.finish_values()
     }
@@ -81,14 +129,16 @@ impl Graph {
     // only through the kinds of the alternative sources. They remain
     // leaves, so include_default always adds the original edge. No
     // conditional template or other result of this solve escapes.
-    fn check_leaf_cut(&mut self) -> bool {
-        // No selection, comparison, lexical scope, or row check may be
+    fn check_leaf_cut(&mut self, closed: &mut Option<Closed>) -> bool {
+        // No structural selection, lexical scope or row check may be
         // pending. Row routing alone cannot change a port's bounds.
         if self.has_top
             || !self.elements.is_empty()
             || self.role_slots.is_some()
-            || !self.operators.is_empty()
-            || !self.comparisons.is_empty()
+            || self
+                .operators
+                .iter()
+                .any(|&(i, _, op)| op == Arithmetic::Eq && !self.leaf(i))
             || !self.rigid.is_empty()
             || !self.local_rows.is_empty()
             || !self.pure_rows.is_empty()
@@ -101,18 +151,88 @@ impl Graph {
         {
             return false;
         }
-        // The only remaining obligations are the scalar intervals and
-        // numeric container bounds. Restore all caps before resuming:
-        // the cut must never publish a demand into the continuation.
-        // Fall back on failure for the ordinary diagnostics.
-        let saved: Vec<_> = self.ports.iter().map(|p| p.upper).collect();
+        if !self.operators.is_empty() || !self.comparisons.is_empty() {
+            return self.check_operator_cut();
+        }
+        // The open graph must expose its original caps to include_default.
+        // Reuse the same buffer to save the propagated caps. Raw masks
+        // may change representation on another meet, so restart them.
+        let mut caps: Vec<_> = self.ports.iter().map(|p| p.upper).collect();
+        #[cfg(test)]
+        let mut history = self.upper_uses.clone();
+        let mut delta = self.start_upper::<true>();
+        let ok = self.ports.iter().all(|p| !p.top && p.accepts_lower()) && self.numeric_elements();
+        for (port, cap) in self.ports.iter_mut().zip(&mut caps) {
+            std::mem::swap(&mut port.upper, cap);
+        }
+        #[cfg(test)]
+        std::mem::swap(&mut self.upper_uses, &mut history);
+        if ok
+            && self.quantified.is_empty()
+            && let Some(work) = &mut delta.0
+        {
+            for d in &self.defaults {
+                // A new edge may be the first predecessor of d.to. Test
+                // its closed cap, never the old adjacency or original cap.
+                if d.from != d.to && caps[d.to].is_some() && work.last() != Some(&d.to) {
+                    work.push(d.to);
+                }
+            }
+            *closed = Some(Closed {
+                caps,
+                delta,
+                #[cfg(test)]
+                history,
+            });
+        }
+        ok
+    }
+
+    // ValueCheckpoint.resume. With no structural equality, selection
+    // only tightens caps, resolves comparisons, appends carrier links,
+    // and can raise a division result's floor. Never call check_bounds
+    // on this path: publishing annotations can erase predecessors.
+    fn check_operator_cut(&mut self) -> bool {
+        let saved: Vec<_> = self
+            .ports
+            .iter()
+            .map(|p| (p.upper, p.lower, p.dividing, p.before.len()))
+            .collect();
+        let operators = self.operators.clone();
+        let comparisons = self.comparisons.clone();
+        let sites = self.operator_sites.clone();
+        let error = self.order_error.clone();
+        let projections = self.projections.len();
         #[cfg(test)]
         let history = self.upper_uses.clone();
-        self.propagate_upper_bounds();
-        let ok = self.ports.iter().all(|p| !p.top && p.accepts_lower()) && self.numeric_elements();
-        for (port, upper) in self.ports.iter_mut().zip(saved) {
-            port.upper = upper;
+
+        if let Some(root) = self.initializer
+            && self.is_arrow(root)
+        {
+            self.projections.push(root);
         }
+        let mut upper = UpperDelta::default();
+        let ok = self.resolve_operators(&mut upper) == Some(true) && {
+            if !self.quantified.is_empty() {
+                upper = UpperDelta::default();
+            }
+            upper.finish(self);
+            self.ports.iter().all(|p| !p.top && p.accepts_lower()) && self.numeric_elements()
+        };
+
+        debug_assert_eq!(self.ports.len(), saved.len());
+        for (p, (cap, lower, dividing, n)) in self.ports.iter_mut().zip(saved) {
+            p.upper = cap;
+            p.lower = lower;
+            p.dividing = dividing;
+            debug_assert!(p.before.len() >= n);
+            p.before.truncate(n);
+        }
+        self.operators = operators;
+        self.comparisons = comparisons;
+        self.operator_sites = sites;
+        self.projections.truncate(projections);
+        self.order_error = error;
         #[cfg(test)]
         {
             self.upper_uses = history;
@@ -137,16 +257,19 @@ impl Graph {
         for link in &open.defaults {
             self.include_default(&open, link, &reads);
         }
+        let mut closed = None;
         let resumed = if open.defaults.iter().any(|d| d.missing.is_some()) {
             self.template = Some(Box::new(open));
             false
         } else if let Some(alignment) = aligned {
+            closed = alignment.closed;
             self.resume_defaults(alignment.initial, alignment.saved.unwrap_or(open))
         } else {
             false
         };
         let result = if resumed {
-            self.finish_values()
+            let upper = closed.map(|c| c.install(self)).unwrap_or_default();
+            self.finish_values_from(upper)
         } else if self.pending.len() != initial {
             self.solve_linked_bounds(prefix)
         } else {
@@ -221,49 +344,69 @@ impl Graph {
         // structural head, even in the operator probe (a subset of
         // these equations). Do not add direct carrier inputs: they
         // also participate in the mixed list/scalar test.
-        #[derive(Clone, Copy, PartialEq)]
-        enum Order {
-            Child,
-            Initial,
-            Decline,
-        }
-        let mut order = vec![Order::Child; self.ports.len()];
-        for &(_, t) in self.pending.range(..initial) {
-            order[t] = Order::Initial;
-        }
-        for &(i, _, _) in &self.operators {
-            order[i] = Order::Decline;
-        }
-        // Initial edges precede defaults, generated equations follow.
-        // A longer row or a second addition needs ordinary FIFO replay.
-        for &(s, t) in self.pending.range(initial..) {
-            let before = &mut aligned.ports[t].before;
-            if order[t] == Order::Decline || !self.ports[t].before.is_empty() || before.len() > 1 {
+        let mut affected = vec![false; self.ports.len()];
+        for &(_, t) in self.pending.range(initial..) {
+            if !self.ports[t].before.is_empty() {
                 return false;
             }
-            if before.first() != Some(&s) {
-                if order[t] == Order::Initial {
-                    before.push(s);
-                } else {
-                    before.insert(0, s);
-                }
-            }
-            order[t] = Order::Decline;
+            affected[t] = true;
         }
-        // Even leaf edges can change which targets have multiple
-        // sources. Recheck both join cuts on the actual stream.
-        let original = self.pending.clone();
-        let bounds = std::mem::take(&mut self.product_bounds);
-        self.split_join_bounds();
-        self.split_fixed_product_joins();
-        if !self.product_bounds.is_empty() {
-            self.product_bounds = bounds;
-            self.pending = original;
+        if self.operators.iter().any(|&(i, ..)| affected[i]) || !self.same_join_stream() {
             return false;
+        }
+
+        // ShapeQueue.batchReplay. For each affected leaf, the old
+        // alignment has D(initial ++ children). Replay initial ++ added
+        // once, then the saved row, keeping the first copy of each edge.
+        // We can now use the original graph's empty rows as scratch:
+        // all declines are above, and we are about to replace it.
+        let mut seen = Incoming::new(self.ports.len());
+        for &(s, t) in &self.pending {
+            if affected[t] && seen.insert(s, t) {
+                self.ports[t].before.push(s);
+            }
+        }
+        for &(_, t) in self.pending.range(initial..) {
+            if std::mem::take(&mut affected[t]) {
+                let row = &mut self.ports[t].before;
+                let saved = &mut aligned.ports[t].before;
+                row.extend(saved.iter().copied().filter(|&s| seen.insert(s, t)));
+                std::mem::swap(row, saved);
+            }
         }
         aligned.defaults.clear();
         *self = aligned;
         true
+    }
+
+    // A leaf edge can create a new join. Recheck both cuts on the
+    // actual stream, including possible fresh sequence centers.
+    fn same_join_stream(&mut self) -> bool {
+        if self.pending.len() < 2
+            || (!self.has_nominal_heads()
+                && !self.mixed_branch_heads()
+                && !self.has_fixed_product_join_heads())
+        {
+            return true;
+        }
+        let ports = self.ports.len();
+        let original = self.pending.clone();
+        let bounds = std::mem::take(&mut self.product_bounds);
+        #[cfg(test)]
+        let history = self.upper_uses.clone();
+        self.split_join_bounds();
+        self.split_fixed_product_joins();
+        if self.product_bounds.is_empty() && self.ports.len() == ports {
+            return true;
+        }
+        self.product_bounds = bounds;
+        self.pending = original;
+        self.ports.truncate(ports);
+        #[cfg(test)]
+        {
+            self.upper_uses = history;
+        }
+        false
     }
 }
 
@@ -426,5 +569,215 @@ mod tests {
         assert!(cut.is_none());
         assert_eq!(g.solve(), Some(true));
         assert_eq!(g.product_bounds[&output], [source]);
+    }
+    fn assert_values(actual: &Graph, reference: &Graph) {
+        assert_eq!(actual.ports.len(), reference.ports.len());
+        for (p, q) in actual.ports.iter().zip(reference.ports.iter()) {
+            assert_eq!(p.before, q.before);
+            assert_eq!(p.lower, q.lower);
+            assert_eq!(p.upper, q.upper);
+            assert_eq!(p.dividing, q.dividing);
+        }
+        assert_eq!(actual.operators, reference.operators);
+        assert_eq!(actual.comparisons.len(), reference.comparisons.len());
+        assert_eq!(actual.projections, reference.projections);
+        assert_eq!(actual.rows.len(), reference.rows.len());
+        for (a, b) in actual.rows.iter().zip(reference.rows.iter()) {
+            assert_eq!(a, b);
+        }
+    }
+
+    #[test]
+    fn batches_preserve_the_initial_boundary_and_duplicate_order_at_each_target() {
+        let (mut g, child, out) = graph();
+        let second = g.port();
+        let sources: Vec<_> = (0..64)
+            .map(|_| g.literal(Bound::scalar(Base::Int)))
+            .collect();
+        for i in [1, 0, 1, 2] {
+            g.flow(sources[i], out);
+        }
+        for i in (0..64).rev() {
+            g.alternative(sources[i], out);
+            g.alternative(sources[i / 2], second);
+            g.alternative(sources[i], out);
+        }
+        g.alternative(child, second);
+        g.alternative(out, out);
+        let mut reference = g.clone();
+        let mut open = g.snapshot();
+        let mut cut = None;
+        assert_eq!(open.solve_cut(None, &mut cut), Some(true));
+        let alignment = cut.unwrap();
+        assert_eq!(
+            open.ports[out].before.as_slice(),
+            &[sources[1], sources[0], sources[2], child]
+        );
+        for d in std::mem::take(&mut g.defaults) {
+            g.flow(d.from, d.to);
+        }
+        assert!(g.resume_defaults(alignment.initial, alignment.saved.unwrap_or(open)));
+        assert_eq!(g.finish_values(), Some(true));
+        let mut full = reference.snapshot();
+        assert_eq!(full.solve_inner(None), Some(true));
+        assert_eq!(reference.solve_continuation(full, None, None), Some(true));
+        assert_values(&g, &reference);
+        assert_eq!(g.ports[out].before.last(), Some(&child));
+        assert_eq!(g.ports[out].before.len(), 65);
+        assert_eq!(g.ports[second].before.len(), 33);
+    }
+
+    #[test]
+    fn a_division_and_a_comparison_must_not_publish_their_tentative_caps_or_floor() {
+        for add in [Base::Int, Base::Str] {
+            let (mut g, value, output) = graph();
+            let arg = g.literal(Bound::scalar(add));
+            let out = g.arithmetic(output, value, Infix::Div, 2).unwrap();
+            g.reopen_order(output, value, None, None);
+            g.alternative(arg, output);
+            let mut reference = g.clone();
+            let mut full = reference.snapshot();
+            assert_eq!(full.solve_inner(None), Some(true));
+            let expected = reference.solve_continuation(full, None, None);
+            assert_eq!(expected, Some(add == Base::Int));
+
+            let mut open = g.snapshot();
+            let mut cut = None;
+            assert_eq!(open.solve_cut(None, &mut cut), Some(true));
+            assert!(cut.as_ref().is_some_and(|c| c.saved.is_none()));
+            assert!(open.ports[out].before.is_empty());
+            assert!(open.ports[out].dividing);
+            assert_eq!(open.ports[out].lower, Bound::NEVER);
+            assert_eq!(open.ports[output].upper, None);
+            assert_eq!(open.comparisons.len(), 1);
+            assert_eq!(open.operators, g.operators);
+            assert_eq!(g.solve_continuation(open, None, cut), expected);
+            assert_values(&g, &reference);
+        }
+    }
+
+    #[test]
+    fn an_unsuccessful_operator_trial_restores_the_graph_before_diagnosing() {
+        let (mut g, value, output) = graph();
+        let other = g.literal(Bound::scalar(Base::Bool));
+        g.arithmetic(value, value, Infix::Div, 1).unwrap();
+        g.reopen_order(value, other, None, None);
+        g.alternative(value, output);
+        let mut open = g.snapshot();
+        let mut cut = None;
+        let mut reference = g.clone();
+        let expected = reference.solve_inner(None);
+        assert_eq!(expected, Some(false));
+        assert_eq!(open.solve_cut(None, &mut cut), expected);
+        let saved = cut.unwrap().saved.unwrap();
+        assert_eq!(saved.comparisons.len(), 1);
+        assert_eq!(saved.operators, g.operators);
+        assert_values(&open, &reference);
+    }
+
+    #[test]
+    fn a_list_with_no_products_can_resume_from_a_prefix() {
+        let mut g = Graph::default();
+        let value = g.literal(Bound::scalar(Base::Int));
+        let child = g.port();
+        let a = g.list(value, true);
+        let b = g.list(child, false);
+        g.flow(a, b);
+        let another = g.literal(Bound::scalar(Base::Int));
+        g.alternative(another, child);
+        let mut full = g.clone();
+        let mut open = g.snapshot();
+        let mut prefix = g.default_prefix().unwrap();
+        let mut cut = None;
+        assert_eq!(open.solve_cut(Some(&mut prefix), &mut cut), Some(true));
+        assert!(cut.as_ref().is_some_and(|c| c.saved.is_none()));
+        assert_eq!(g.solve_continuation(open, None, cut), Some(true));
+        full.defaults.clear();
+        full.flow(another, child);
+        assert_eq!(full.solve(), Some(true));
+        assert_values(&g, &full);
+    }
+
+    #[test]
+    fn a_disjoint_input_cut_must_not_reintroduce_a_deleted_edge() {
+        let (mut g, value, _) = graph();
+        let (x, t, a, b) = (g.port(), g.port(), g.port(), g.port());
+        let r = record(&mut g, a, false);
+        let l = g.list(b, false);
+        // Directed narrowing runs only when the graph also includes
+        // a fixed element declaration and a second sequence.
+        let declared = g.port();
+        g.ports[declared].item_origin = ItemOrigin::Declaration;
+        g.list(declared, false);
+        g.require(x, Bound::scalar(Base::Int));
+        g.flow(x, r);
+        g.flow(x, l);
+        g.flow(x, t);
+        let other = g.literal(Bound::scalar(Base::Int));
+        g.alternative(value, t);
+        g.alternative(other, t);
+        let mut open = g.snapshot();
+        let mut cut = None;
+        assert_eq!(open.solve_cut(None, &mut cut), Some(true));
+        assert!(cut.is_none());
+        assert_eq!(g.solve_continuation(open, None, cut), Some(true));
+        assert_eq!(g.ports[t].before.as_slice(), &[value, other]);
+    }
+
+    #[test]
+    fn the_first_incoming_edge_needs_the_cap_computed_by_the_cut() {
+        let (mut g, _, _) = graph();
+        let (arg, demanded, early, late) = (g.port(), g.port(), g.port(), g.port());
+        let cap = Bound::scalar(Base::Int);
+        g.flow(arg, demanded);
+        g.require(demanded, cap);
+        g.flow(early, late);
+        g.flow(late, early);
+        g.alternative(late, arg);
+        g.alternative(late, arg);
+        for _ in 0..2048 {
+            let (a, b) = (g.port(), g.port());
+            g.flow(a, b);
+            g.require(b, cap);
+        }
+        let mut reference = g.clone();
+        let mut open = g.snapshot();
+        let mut cut = None;
+        assert_eq!(open.solve_cut(None, &mut cut), Some(true));
+        let closed = cut.as_ref().unwrap().closed.as_ref().unwrap();
+        assert_eq!(open.ports[arg].upper, None);
+        assert_eq!(closed.caps[arg], Some(cap));
+        assert_eq!(closed.delta.0.as_deref(), Some([arg].as_slice()));
+        assert_eq!(g.solve_continuation(open, None, cut), Some(true));
+        assert_eq!(g.ports[early].upper, Some(cap));
+        reference.defaults.clear();
+        reference.flow(late, arg);
+        assert_eq!(reference.solve(), Some(true));
+        assert_values(&g, &reference);
+    }
+
+    #[test]
+    fn a_raw_cap_cannot_seed_the_sparse_continuation() {
+        let (mut g, _, out) = graph();
+        let fresh = g.port();
+        let raw = Bound {
+            scalars: Union::atom(Base::Int).join(Union::atom(Base::Rat)),
+            ..Bound::NEVER
+        };
+        g.require(out, raw);
+        g.alternative(fresh, out);
+        let mut reference = g.clone();
+        let mut open = g.snapshot();
+        let mut cut = None;
+        assert_eq!(open.solve_cut(None, &mut cut), Some(true));
+        assert!(
+            cut.as_ref()
+                .is_some_and(|a| a.saved.is_none() && a.closed.is_none())
+        );
+        assert_eq!(g.solve_continuation(open, None, cut), Some(true));
+        reference.defaults.clear();
+        reference.flow(fresh, out);
+        assert_eq!(reference.solve(), Some(true));
+        assert_values(&g, &reference);
     }
 }

@@ -1609,6 +1609,17 @@ impl Graph {
     }
 
     pub(super) fn finish_values(&mut self) -> Option<bool> {
+        self.finish_values_from(UpperDelta::default())
+    }
+
+    fn finish_values_from(&mut self, mut initial: UpperDelta) -> Option<bool> {
+        debug_assert!(
+            initial.0.is_none()
+                || (self.elements.is_empty()
+                    && self.operators.is_empty()
+                    && self.comparisons.is_empty()
+                    && self.role_slots.is_none())
+        );
         self.settle_projections();
         let mut init = self.initializer;
         let mut upper = loop {
@@ -1635,7 +1646,7 @@ impl Graph {
             // The operator solver can close a division behind a cycle
             // of invariant list aliases that the acyclic wave left open.
             let pending = self.operators.len();
-            let mut upper = UpperDelta::default();
+            let mut upper = std::mem::take(&mut initial);
             if !self.resolve_operators(&mut upper)? {
                 return Some(false);
             }
@@ -1797,6 +1808,9 @@ impl Graph {
                 &mut retry
             }
         };
+        // Disjoint inputs can have lost their outgoing edges in either
+        // closure above. Check before element resolution appends new ones.
+        let cut = cut.filter(|c| c.initial == self.pending.len());
         if self.resolve_elements(shapes).is_none() {
             if shapes.len() != self.ports.len() {
                 return None;

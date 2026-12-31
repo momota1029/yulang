@@ -68,12 +68,15 @@ impl Graph {
             || self.leaf(id) && self.ports[id].upper.is_some_and(|b| !b.range)
     }
 
+    pub(in super::super) fn may_meet_option_inputs(&self) -> bool {
+        self.option_owner.is_some()
+            && self.variants.len() >= 3
+            && self.lists.len() >= 2
+            && self.enum_sites.values().any(|&producer| producer)
+    }
+
     pub(in super::super) fn meet_option_inputs(&mut self) -> bool {
-        if self.option_owner.is_none()
-            || self.variants.len() < 3
-            || self.lists.len() < 2
-            || !self.enum_sites.values().any(|&producer| producer)
-        {
+        if !self.may_meet_option_inputs() {
             return false;
         }
         // Reopening a written any can supply the annotated payload
