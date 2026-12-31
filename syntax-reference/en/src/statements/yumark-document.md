@@ -446,6 +446,10 @@ to use math or references in its heading. Write `\qed_here()` immediately after 
 display to place the end-of-proof symbol on the display.
 With `std::mark::bibliography`, `\bib_at("key", "p. 15")` adds a page to one citation
 and `\bibliography_as(english_reference, books)` selects English formatting.
+Use `\bib_note("key")[\section_sign;3$ frac(1,2) $.1]` to include a Latin
+section sign and a formula in the same citation.
+The `\section_sign;` command from `std::mark::print` exports as `\S`.
+In Japanese prose a literal `§` keeps its Japanese spacing.
 Group manual `\bibitem` entries in `\reference_list("References"){…}` or
 `\reference_section("参考文献"){…}`.
 

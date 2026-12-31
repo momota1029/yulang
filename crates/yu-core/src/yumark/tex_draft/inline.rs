@@ -168,6 +168,19 @@ impl Renderer<'_> {
         out.push(']');
     }
 
+    // \S is a Latin section sign even inside a Japanese citation.
+    // An explicit empty group ends the word without absorbing later space.
+    fn section_sign<'s>(&self, s: &'s str) -> Option<&'s str> {
+        let s = s.strip_prefix('\\')?;
+        let n = s.bytes().take_while(u8::is_ascii_alphabetic).count();
+        let (name, rest) = s.split_at(n);
+        if !matches!(name, "S" | "textsection") || self.catalog.declared(name) {
+            return None;
+        }
+        let rest = rest.trim_start_matches([' ', '\t', '\r', '\n']);
+        Some(rest.strip_prefix("{}").unwrap_or(rest))
+    }
+
     // Stage the whole heading or locator before recording formula sites.
     // A failed translation must give the fallback the original ranges.
     fn simple_phrase(&mut self, out: &mut String, mut text: &str) -> Option<()> {
@@ -183,23 +196,29 @@ impl Renderer<'_> {
             plain_fragment(&text).then_some(text)
         };
         let mut parts = Vec::new();
+        let mut run = String::new();
         while let Some(at) = text.find(['\\', '$']) {
             let (prefix, rest) = text.split_at(at);
+            run.push_str(&fold(prefix)?);
+            if let Some(after) = self.section_sign(rest) {
+                run.push_str(r"\section_sign;");
+                text = after;
+                continue;
+            }
             let f = delimited(rest)?;
-            let prefix = fold(prefix)?;
             if f.kind != "inline" {
                 return None;
             }
             let translated = self.catalog.translate(f.inner, &self.labels).ok()?;
             text = &rest[f.raw.len()..];
-            parts.push((prefix, f, translated));
+            parts.push((std::mem::take(&mut run), f, translated));
         }
-        let text = fold(text)?;
+        run.push_str(&fold(text)?);
         for (prefix, f, translated) in parts {
             out.push_str(&prefix);
             self.write_formula(out, f, Ok(translated), "");
         }
-        out.push_str(&text);
+        out.push_str(&run);
         Some(())
     }
 
@@ -276,6 +295,13 @@ impl Renderer<'_> {
                 }
                 continue;
             }
+            if first == '\\'
+                && let Some(after) = self.section_sign(s)
+            {
+                out.push_str(r"\section_sign;");
+                s = after;
+                continue;
+            }
             if matches!(first, '\\' | '{')
                 && let Some((letter, after)) = self.letter(s)
             {
@@ -329,14 +355,13 @@ impl Renderer<'_> {
                                     .all(|b| b.is_ascii_alphanumeric() || b".:/_-+".contains(&b))
                         })
                     {
-                        // Keep a formula in the optional argument of a single
+                        // Keep formatted text in the optional argument of a single
                         // citation. simple_phrase stages the complete note
                         // before adding any formula sites to the map.
                         // The locator is part of the citation in Japanese as
                         // well. Language only affects the fallback delimiters.
                         if !keys.contains(',')
-                            && let Some(extra) =
-                                locator.filter(|s| s.contains('$') || s.contains(r"\("))
+                            && let Some(extra) = locator.filter(|s| s.contains(['$', '\\']))
                         {
                             let start = out.len();
                             let key = keys.trim();

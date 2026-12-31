@@ -265,6 +265,39 @@ See \cite[Thm.~2--3]{abc} and \cite[$x$]{abc}.
 }
 
 #[test]
+fn latin_section_signs_share_a_citation_note_with_inline_math() {
+    let tex = r"\documentclass{amsart}
+\begin{document}
+\section{Test}
+See \S 6 and \cite[\S6 (i)--(iv)]{abc}.
+By \cite[\textsection{}3$\frac12$.3, \S 4]{abc} and \cite[§5]{abc}.
+Also \cite[\Section{}6]{abc}.
+\end{document}";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    assert!(
+        yu.contains(r#"See \section_sign;6 and \bib_note("abc")[\section_sign;6 (i)–(iv)]"#),
+        "{yu}"
+    );
+    assert!(
+        yu.contains(r#"\bib_note("abc")[\section_sign;3$ frac(1,2) $.3, \section_sign;4]"#),
+        "{yu}"
+    );
+    assert!(yu.contains(r#"\bib_at("abc", "§5")"#), "{yu}");
+    assert_eq!(yu.matches(r"\section_sign;").count(), 4, "{yu}");
+    let formulas = d["map"]["math"]["formulas"].as_array().unwrap();
+    assert_eq!(formulas.len(), 1);
+    assert_eq!(part(tex, &formulas[0], ""), r"$\frac12$");
+    assert_eq!(part(yu, &formulas[0], "yu_"), "$ frac(1,2) $");
+    let latex = render_latex(yu);
+    assert!(latex.contains(r"\cite[\S6 (i)--(iv)]{abc}"), "{latex}");
+    assert!(
+        latex.contains(r"\cite[\S3$ \frac{1}{2} $.3, \S4]{abc}"),
+        "{latex}"
+    );
+}
+
+#[test]
 fn mixed_article_note_preserves_the_citation_and_its_individual_math_sites() {
     let d = draft(
         r"\documentclass{amsart}

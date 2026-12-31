@@ -447,6 +447,9 @@ TeXには`\begin{proof}[\textup{[First case]}]`と出力する。
 `std::mark::ams::theorem` で参照や数式を含む証明の見出しには、証明の冒頭で
 `\proof_heading[Proof for $x = 0$.]` を使う。`\qed_here()` は直前の別行式に証明の終端記号を置く。
 `std::mark::bibliography` の `\bib_at("key", "p. 15")` はその引用だけにページを添える。
+節記号や数式を添えるときは`\bib_note("key")[\section_sign;3$ frac(1,2) $.1]`と書く。
+`std::mark::print`の`\section_sign;`は欧文書体の節記号で、TeXの引用注にも`\S`で戻る。
+和文書体の`§`を使うときはそのまま書く。
 `\bibliography_as(english_reference, books)` で英語の項目書式を指定できる。
 手入力の `\bibitem` は `\reference_list("References"){…}` または `\reference_section("参考文献"){…}` にまとめる。
 
