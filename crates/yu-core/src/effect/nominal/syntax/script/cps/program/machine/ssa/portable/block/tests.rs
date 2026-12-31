@@ -1,6 +1,6 @@
 use super::*;
 
-fn plan(tail: &[Op]) -> Plan {
+pub(super) fn plan(tail: &[Op]) -> Plan {
     let entry = [
         Op::Index,
         Op::Constant(2),
@@ -23,7 +23,7 @@ fn plan(tail: &[Op]) -> Plan {
     }
 }
 
-fn bind(plan: &Plan) -> Option<(Block, Prepared)> {
+pub(super) fn bind(plan: &Plan) -> Option<(Block, Prepared)> {
     let p = prepare(plan)?;
     let views = [columns::View::Words(&[0, 0])];
     let (_, slots) = pair_prefix(plan, &p, &views, 0, 1)?;

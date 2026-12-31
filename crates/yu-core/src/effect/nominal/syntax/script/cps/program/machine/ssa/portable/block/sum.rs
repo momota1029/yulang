@@ -1,0 +1,181 @@
+//! A pure, straight-line step may translate the accumulator by a quadratic
+//! in the index and a single floor quotient. Bound the original operations
+//! before using a different evaluation order, including unused results.
+use super::{Binary, Block, Body, Sink, lanes, real::IntegerDivision, value::Progression};
+use std::num::Wrapping;
+
+mod moments;
+
+type Word = Wrapping<i64>;
+// Coefficients in order 1, i, q, i², iq, q².
+type Terms = [Word; 6];
+
+#[derive(Clone, Copy, Default)]
+struct Form {
+    // Either the offset on its own or the old accumulator plus the offset.
+    carried: bool,
+    bound: i64,
+    offset: Terms,
+}
+
+impl Block {
+    pub(in super::super) fn sum(
+        &self,
+        columns: [Progression; 2],
+        len: usize,
+        values: &[i64],
+        seed: i64,
+    ) -> Option<i64> {
+        let (Body::Linear(steps), Sink::One(acc)) = (&self.body, &self.sink) else {
+            return None;
+        };
+        if steps.last()?.dst != *acc || !(1..=lanes::MAX_CELLS).contains(&len) {
+            return None;
+        }
+        let n = len as i64;
+        let (rows, quotient) = basis(columns, n)?;
+        let mut peak = 0;
+        let mut results = [Form::default(); super::MAX_STEPS];
+        for (i, step) in steps.iter().enumerate() {
+            let read = |id| {
+                if id == *acc {
+                    return Some(Form {
+                        carried: true,
+                        ..Form::default()
+                    });
+                }
+                if let Some(pos) = self.pair.iter().position(|&slot| slot == id) {
+                    return Some(rows[pos]);
+                }
+                if let Some(pos) = steps[..i].iter().position(|s| s.dst == id) {
+                    return Some(results[pos]);
+                }
+                Form::constant(*values.get(id as usize)?)
+            };
+            let result = read(step.x)?.combine(step.op, read(step.y)?)?;
+            if result.carried {
+                peak = peak.max(result.bound);
+            }
+            results[i] = result;
+        }
+        let delta = results[steps.len() - 1];
+        if !delta.carried {
+            return None;
+        }
+        // Before each step at most n-1 translations have occurred. This
+        // also bounds the last output, since peak includes the final step.
+        seed.checked_abs()?
+            .checked_add((n - 1).checked_mul(delta.bound)?)?
+            .checked_add(peak)?;
+        let sums = moments::sums(n as u64, quotient)?;
+        let mut total = Wrapping(seed);
+        for (coefficient, sum) in delta.offset.into_iter().zip(sums) {
+            total += coefficient * sum;
+        }
+        Some(total.0)
+    }
+}
+
+impl Form {
+    fn constant(x: i64) -> Option<Self> {
+        let mut form = Self {
+            bound: x.checked_abs()?,
+            ..Self::default()
+        };
+        form.offset[0] = Wrapping(x);
+        Some(form)
+    }
+
+    fn combine(self, op: Binary, rhs: Self) -> Option<Self> {
+        let (a, b) = (self.offset, rhs.offset);
+        let (bound, offset) = match op {
+            Binary::Add if !(self.carried && rhs.carried) => (
+                self.bound.checked_add(rhs.bound)?,
+                std::array::from_fn(|i| a[i] + b[i]),
+            ),
+            Binary::Sub if !rhs.carried => (
+                self.bound.checked_add(rhs.bound)?,
+                std::array::from_fn(|i| a[i] - b[i]),
+            ),
+            Binary::Mul if !self.carried && !rhs.carried => {
+                (self.bound.checked_mul(rhs.bound)?, product(a, b)?)
+            }
+            _ => return None,
+        };
+        Some(Self {
+            carried: self.carried || rhs.carried,
+            bound,
+            offset,
+        })
+    }
+}
+
+fn product(a: Terms, b: Terms) -> Option<Terms> {
+    let zero = Wrapping(0);
+    if a[1..] == [zero; 5] {
+        return Some(b.map(|v| v * a[0]));
+    }
+    if b[1..] == [zero; 5] {
+        return Some(a.map(|v| v * b[0]));
+    }
+    if a[3..] != [zero; 3] || b[3..] != [zero; 3] {
+        return None;
+    }
+    Some([
+        a[0] * b[0],
+        a[0] * b[1] + a[1] * b[0],
+        a[0] * b[2] + a[2] * b[0],
+        a[1] * b[1],
+        a[1] * b[2] + a[2] * b[1],
+        a[2] * b[2],
+    ])
+}
+
+type Quotient = (u64, u64, u64);
+
+// Choose a common orientation in which the divided numerator has a
+// nonnegative, nondecreasing magnitude. Reversal is only used for the
+// final sum. All prefix checks use bounds valid in the original order.
+fn basis(fields: [Progression; 2], n: i64) -> Option<([Form; 2], Option<Quotient>)> {
+    let last = |f: Progression| f.first.wrapping_add(f.step.wrapping_mul(n - 1));
+    let reverse = fields
+        .iter()
+        .any(|&f| f.division.is_some() && f.first.unsigned_abs() > last(f).unsigned_abs());
+    let mut quotient = None;
+    let mut rows = [Form::default(); 2];
+    for (row, f) in rows.iter_mut().zip(fields) {
+        let (mut start, mut end, mut step) = (f.first, last(f), Wrapping(f.step));
+        if reverse {
+            std::mem::swap(&mut start, &mut end);
+            step = -step;
+        }
+        row.offset[0] = Wrapping(start);
+        row.offset[1] = step;
+        let magnitude = start.unsigned_abs().max(end.unsigned_abs());
+        let Some((op, d)) = f.division else {
+            row.bound = magnitude.try_into().ok()?;
+            continue;
+        };
+        if quotient.is_some() || d == 0 || (start < 0 && end > 0) || (start > 0 && end < 0) {
+            return None;
+        }
+        let m = d.unsigned_abs();
+        quotient = Some((step.0.unsigned_abs(), start.unsigned_abs(), m));
+        let sign = Wrapping(if end < 0 { -1 } else { 1 });
+        match op {
+            IntegerDivision::Quotient => {
+                row.offset = [Wrapping(0); 6];
+                row.offset[2] = sign * Wrapping(d.signum());
+                row.bound = (magnitude / m).try_into().ok()?;
+            }
+            IntegerDivision::Remainder => {
+                row.offset[2] = -sign * Wrapping(m as i64);
+                row.bound = magnitude.min(m - 1) as i64;
+            }
+        }
+    }
+    Some((rows, quotient))
+}
+
+#[cfg(test)]
+mod tests;

@@ -36,11 +36,7 @@ impl V {
             && len < w.source.len - len
             && w.source.dense.get().is_none()
         {
-            let fields = w.source.fields.map(|f| Progression {
-                first: f.numerator(w.start),
-                ..f
-            });
-            return Some((Self::pair_series(fields, len), len));
+            return Some((Self::pair_series(w.fields(), len), len));
         }
         Some((self.clone(), len))
     }
@@ -121,6 +117,14 @@ impl Series {
 }
 
 impl<'a> Window<'a> {
+    // Move the numerator, never the divided value, to the visible origin.
+    pub(in super::super::super) fn fields(self) -> [Progression; 2] {
+        self.source.fields.map(|f| Progression {
+            first: f.numerator(self.start),
+            ..f
+        })
+    }
+
     pub(in super::super::super) fn slice(self, bounds: Range<usize>) -> Option<Self> {
         if bounds.end > self.len || bounds.start > bounds.end {
             return None;
