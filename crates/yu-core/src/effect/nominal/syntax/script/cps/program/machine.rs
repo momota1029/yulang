@@ -583,6 +583,8 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     };
                     self.addressed(dst, key, label, self.read(x)?)?;
                 }
+                Leave(Src::Unit) if !TRACE && !self.debugging && self.advance_range().is_some() => {
+                }
                 Leave(x) => self.leave(self.read(x)?)?,
                 Forward(width, table, key) => self.forward(width, table, key)?,
                 Send(dst, key, x) => self.send(dst, key, self.read(x)?, 0)?,

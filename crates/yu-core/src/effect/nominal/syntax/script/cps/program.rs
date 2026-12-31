@@ -205,6 +205,8 @@ pub struct Report {
     pub walk_native: WalkNative,
 
     #[cfg(test)]
+    range_advances: usize,
+    #[cfg(test)]
     tree_folds: usize,
     #[cfg(test)]
     pair_reads: usize,
