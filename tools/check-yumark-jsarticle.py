@@ -279,14 +279,17 @@ def check_scripted_pairs(root, tool):
         ("|r-c|", "|r-c|"),
         ("|r-c| |x-y|", "|r-c| |x-y|"),
         ("|r-c|W^2", "|r-c|W^2"),
+        ('|op("dis")_r S-op("dis")_c T|', r"|\operatorname{dis}_r S-\operatorname{dis}_c T|"),
+        ('abs(op("dis")_r S)', r"\lvert\operatorname{dis}_r S\rvert"),
     ]
 
     def body(index):
         return "\n\n".join(f"ここで関数$ {pair[index]} $の値が条件を満たすことを確かめる。"
                            for pair in pairs)
 
+    tex = TEX.replace(r"\begin{document}", "\\usepackage{amsmath}\n\\begin{document}")
     typeset(root, tool, YU.replace("@", "0").replace("BODY", body(0)),
-            TEX.replace("@", "0").replace("BODY", body(1)))
+            tex.replace("@", "0").replace("BODY", body(1)))
 
     def positions(pdf):
         xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)

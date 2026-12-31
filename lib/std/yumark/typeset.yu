@@ -2931,6 +2931,14 @@ my flexible_group(words: list str, i: int, count: int, inline: bool) =
 // Fixing the delimiter size does not freeze the glue inside the pair.
 my norm_bar word =
     word == "mo>‖" or word == "mo>|" or word == "mo stretchy='false'>‖" or word == "mo stretchy='false'>|"
+// A literal | in |\operatorname{dis}_R X| is ordinary. The operator
+// therefore gets its left thin space. The body in abs(...) or lr(...)
+// begins with its own row, so its opening delimiter stays a fence.
+my bar_before_operator(words: list str, i, count) =
+    if not (i+2 < count): false
+    else:
+        my at = if words[i+2] == any ["msub>","msup>","msubsup>"]: script_base words (i+2) count else: i+2
+        at < count and words[at].starts_with "mo form='prefix' movablelimits="
 my bar_with_script(words: list str, i: int, count: int, bar: str) =
     i+1 < count and words[i+1] == bar and
         (words[i] == "msub>" or words[i] == "msup>" or words[i] == "msubsup>")
@@ -3182,7 +3190,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         // before considering the next norm on the same line.
         my ordinary_bar = f.tex and (word == "mo>|" or word == "mo>‖")
             and parent.tag == "mrow" and parent.mark == ""
-            and scripted_bar words i count
+            and (scripted_bar words i count or bar_before_operator words i count)
         my atom = if closing: parent
             // An ordinary bar inside [...] must not request taller
             // brackets the way an explicitly sized delimiter does.
