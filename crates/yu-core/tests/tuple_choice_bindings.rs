@@ -85,7 +85,7 @@ fn flat_tuple_choices_do_not_admit_refutable_or_wrongly_typed_bindings() {
 #[test]
 fn scalar_literal_tests_do_not_change_bare_boolean_named_declarations() {
     let lib = Prelude::standard().unwrap();
-    let source = "my true=42\nmy false=3\nsay (true,false,if true: 1 else: 0)";
+    let source = "my true x=42\nmy false x=3\nsay (true,false,if true: 1 else: 0)";
     let (script, machine) = lib.compile_cps_at(source.into(), None).unwrap();
     let mut out = Vec::new();
     script

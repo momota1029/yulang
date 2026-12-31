@@ -42,5 +42,9 @@
   [
     "pub f = \\((0,x):(int,int)) -> x\nsay 2",
     "0"
+  ],
+  [
+    "pub f((0:int,x))=x\nsay 2",
+    "0"
   ]
 ]

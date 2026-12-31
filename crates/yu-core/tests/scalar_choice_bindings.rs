@@ -129,7 +129,7 @@ fn bare_names_and_outer_value_aliases_do_not_change_meaning() {
     let lib = Prelude::standard().unwrap();
     for (source, expected) in [
         (
-            "my true=42\nmy false=3\nsay (true,false,if true: 1 else: 0)",
+            "my true x=42\nmy false x=3\nsay (true,false,if true: 1 else: 0)",
             "(true, false, 1)\n",
         ),
         (

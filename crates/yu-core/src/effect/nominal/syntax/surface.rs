@@ -228,6 +228,10 @@ fn project_tree<const COLLECT: bool>(
                         Cause::RefutableParameter,
                     ));
                 }
+                if !sites.needs_pattern_checks && may_miss(node, &stack) && binding_pattern(&stack)
+                {
+                    sites.needs_pattern_checks = true;
+                }
                 stack.push(Frame::new(node, offset));
             }
             Some(NodeOrToken::Token(t)) => {
@@ -512,6 +516,38 @@ fn binding_pattern(stack: &[Frame<'_>]) -> bool {
         }
     }
     false
+}
+
+// A pattern of just this name can be a test instead of a binder.
+fn tested_name(word: &str) -> bool {
+    matches!(word, "true" | "false" | "nil")
+}
+
+// The spellings of §3b that can leave a value out. A constructor opened by
+// the program has no spelling of its own; its scope asks for the check.
+fn may_miss(node: &GreenNodeData, stack: &[Frame<'_>]) -> bool {
+    let kind = node.kind();
+    if kind == K::IntegerPattern.into()
+        || kind == K::RangePattern.into()
+        || kind == K::ListPattern.into()
+        || kind == K::PatternPathTail.into()
+    {
+        return true;
+    }
+    if kind == K::StringLiteral.into() {
+        return stack
+            .last()
+            .is_some_and(|f| f.node.kind() == K::Pattern.into());
+    }
+    if kind == K::IdentifierPattern.into() {
+        return super::spellings(node).any(|(_, word)| tested_name(word));
+    }
+    // The outer application of a binding head defines a function.
+    (kind == K::PatternCallTail.into() || kind == K::PatternMlApplicationTail.into())
+        && stack
+            .len()
+            .checked_sub(2)
+            .is_none_or(|i| stack[i].node.kind() != K::BindingHeader.into())
 }
 
 // §3b.1 / Fresh.Binders.exact_scan: a product binding introduces a set of

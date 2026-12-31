@@ -1434,11 +1434,20 @@ impl Prelude {
         d.attached.index_outputs();
         defaults.install(&mut d)?;
         d.infer_equalities()?;
-        if sites.needs_pattern_checks || link.as_ref().is_some_and(|l| l.needs_pattern_checks) {
+        if sites.needs_pattern_checks
+            || link.as_ref().is_some_and(|l| l.needs_pattern_checks)
+            || d.opens_constructors()
+        {
             // The active declaration stream includes unused bodies. Even there,
             // a binding must be total independently of specializing calls.
-            for item in scope.headers.iter().chain(statements.all()) {
-                d.check_binding_patterns(item)?;
+            // Without a module table the nominal declarations are not among
+            // the items, and every declaration is in this file.
+            if link.is_none() {
+                d.check_binding_patterns(&root)?;
+            } else {
+                for item in scope.headers.iter().chain(statements.all()) {
+                    d.check_binding_patterns(item)?;
+                }
             }
         }
         // Both checks below only consume PatternTypeAnnotation sites.

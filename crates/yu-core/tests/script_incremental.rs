@@ -45,6 +45,52 @@ fn closed_tag_edits_recheck_unused_calls_and_restore_the_public_type() {
     assert_eq!(compare(&mut session, &edited).0, expected);
 }
 
+// §3b.5. These sources contain only bare names, applications and
+// integers. The index of names is built during projection for exactly
+// this subset, and must not hide the patterns that need a check.
+#[test]
+fn literal_names_are_refutable_in_fresh_and_edited_sources() {
+    use yu_core::effect::nominal::syntax::{Cause, script::EditError};
+    let source = "my a = 1\nmy b = 2\nour f x = x\nour g y = 3\nsay: f a";
+    let mut session = Incremental::default();
+    assert_eq!(compare(&mut session, source).1, "1\n");
+    for (old, new, name) in [
+        ("my b", "my true", "true"),
+        ("my b", "our false", "false"),
+        ("our g y", "our g true", "true"),
+        ("our g y", "our g nil", "nil"),
+        ("our f x", "my false = 3\nour f x", "false"),
+        ("our f x", "our h true = 3\nour f x", "true"),
+        ("our f x", "our h nil = 3\nour f x", "nil"),
+    ] {
+        let bad = source.replacen(old, new, 1);
+        let batch = Prelude::standard()
+            .unwrap()
+            .inspect_script(bad.clone().into())
+            .err()
+            .expect(&bad);
+        assert_eq!(batch.cause, Cause::RefutableParameter, "{bad}");
+        assert_eq!(&bad[batch.range.clone()], name, "{bad}");
+        let fresh = Incremental::default().inspect_script(bad.clone().into());
+        assert_eq!(fresh.err().expect(&bad), batch, "{bad}");
+        let revised = session.inspect_script(bad.clone().into());
+        assert_eq!(revised.err().expect(&bad), batch, "{bad}");
+        let at = source.find(old).unwrap();
+        match session.inspect_edit(at..at + old.len(), new) {
+            Err(EditError::Compile(e)) => assert_eq!(e, batch, "{bad}"),
+            Err(e) => panic!("{bad}\n{e:?}"),
+            Ok(_) => panic!("accepted: {bad}"),
+        }
+        assert_eq!(compare(&mut session, source).1, "1\n");
+    }
+    // The head of a binding names a value or a function here.
+    for (new, output) in [("my nil", "1\n"), ("my true z", "1\n")] {
+        let good = source.replacen("my b", new, 1);
+        assert_eq!(compare(&mut session, &good).1, output, "{good}");
+        assert_eq!(compare(&mut Incremental::default(), &good).1, output);
+    }
+}
+
 #[test]
 fn an_edit_cannot_reuse_a_scheme_with_an_overflowing_float_literal() {
     use yu_core::effect::nominal::syntax::Cause;

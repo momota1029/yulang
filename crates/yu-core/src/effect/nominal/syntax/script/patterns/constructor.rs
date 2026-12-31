@@ -30,9 +30,12 @@ impl Driver<'_> {
         self.constructor_prefix(pat, false)
     }
 
-    // A source alternative may continue after the constructor. Only the
-    // binding precheck may inspect its prefix in isolation.
-    pub(super) fn nominal_payload_constructor(&self, pat: &Node) -> Check<Option<Constructor>> {
+    // A source alternative or a written type may continue after the
+    // constructor. Only the binding prechecks may inspect its prefix.
+    pub(in super::super) fn nominal_payload_constructor(
+        &self,
+        pat: &Node,
+    ) -> Check<Option<Constructor>> {
         self.constructor_prefix(pat, true)
     }
 
@@ -84,7 +87,12 @@ impl Driver<'_> {
             }
         }
         if source_prefix {
-            parts.next_if(|n| n.kind() == K::PatternAlternationTail);
+            parts.next_if(|n| {
+                matches!(
+                    n.kind(),
+                    K::PatternAlternationTail | K::PatternTypeAnnotation
+                )
+            });
         }
         if parts
             .peek()

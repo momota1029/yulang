@@ -466,6 +466,11 @@ impl Scope {
         Ok(self.owner(name))
     }
 
+    /// Whether this scope opens constructors beside those of the prelude.
+    pub(super) fn opens_constructors(&self) -> bool {
+        !self.open.is_empty()
+    }
+
     pub(super) fn opens_constructor(&self, name: &str) -> bool {
         self.open.contains_key(name)
     }

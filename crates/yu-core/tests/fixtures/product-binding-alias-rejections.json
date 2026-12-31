@@ -27,7 +27,7 @@
   {
     "name": "refutable child remains rejected",
     "source": "my (x,1) as pair=(0,1)\nsay (x,pair)",
-    "error": "Unsupported(IntegerPattern)"
+    "error": "RefutableParameter"
   },
   {
     "name": "late literal cannot preempt earlier projected binder",

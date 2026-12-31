@@ -112,6 +112,12 @@ impl Modules {
         }
     }
 
+    pub(super) fn opens_linked_constructors(&self) -> bool {
+        self.linked_enums
+            .values()
+            .any(|scope| scope.opens_constructors())
+    }
+
     // The standard prefix only exports console and control names.
     // Imports, private declarations and host modules belong to one image.
     pub(super) fn standard_exports(&self) -> Self {
