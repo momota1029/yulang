@@ -343,6 +343,32 @@ def check_script_runs(root, tool):
     compare_math_anchors(root, tool, yu, tex, ["下", "上"], .02)
 
 
+def check_step_caption_spacing(root, tool):
+    # Let upTeX insert xkanjiskip before a Japanese caption's counter.
+    # A Latin caption instead uses an ordinary word space.
+    tex = HEAD_LIST_TEX.split(r"\begin{document}")[0] + r"""\newcounter{card}
+\newcounter{stage}
+\begin{document}
+\noindent\refstepcounter{card}\textbf{カード\thecard：甲}
+
+\noindent\refstepcounter{stage}\textbf{Step \thestage：乙}
+\end{document}
+"""
+    yu = HEAD_LIST_YU.split("jsarticle(")[0] + r"""my card = step_heading(gap=false, "カード", "card")
+my stage = step_heading(gap=false, "Step", "stage")
+jsarticle(size=11, manuscript::get())
+...
+
+\card:first[：甲]
+
+\stage:second[：乙]
+"""
+    compare_math_anchors(root, tool, yu, tex, ["甲", "乙"], .08)
+    run(root, tool, "article.yu", "-o", "returned.tex")
+    exported = (root / "returned.tex").read_text()
+    assert r"\textbf{カード\csname" in exported and r"\textbf{Step \csname" in exported
+
+
 def compare_math_anchors(root, tool, yu, tex, anchors, tolerance):
     (root / "article.yu").write_text(yu, encoding="utf8")
     (root / "original.tex").write_text(tex, encoding="utf8")
@@ -4050,6 +4076,8 @@ def main():
         check_js_colons(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_script_runs(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_step_caption_spacing(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_script_measure(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

@@ -860,6 +860,14 @@ pub theorem_note(d: _ -> [typography] phrase) =
         my open = with_body(head_text "(",0)
         my close = with_body(head_text ")",0)
         phrase {items:[head_flag "theorem-note"] + open.items + title.items + close.items + [head_flag "note-mark",head_flag "note-gap"],}
+// Japanese captions meet the number at the normal xkanjiskip.
+// Only Latin captions need an extra word space.
+my step_caption(caption: str) =
+    my east = case std::text::regex::is_match "[\\p{Han}\\p{Hiragana}\\p{Katakana}ー]$" caption:
+        result::ok found -> found
+        result::err e -> builtin::abort e
+    if east or caption.ends_with " ": caption else: caption+" "
+
 // A run-in heading is part of the following paragraph. Its counter,
 // title and optional reference all survive reflow of the following text.
 pub step_heading {within = "document", ink = (0,0,0), gap = true} caption series ref (d: _ -> [typography] phrase) =
@@ -867,7 +875,7 @@ pub step_heading {within = "document", ink = (0,0,0), gap = true} caption series
     my (r,g,b)=ink
     my face = change current() {fonts:faces(heavy=1,1),ink:rgb {red:r,green:g,blue:b}}
     my title = with_style(d(paper {site:"",}),face)
-    my heading = span {font:face,kind:"step-heading",content:caption+" ",target:cite (prefix+series) ref}
+    my heading = span {font:face,kind:"step-heading",content:step_caption caption,target:cite (prefix+series) ref}
     my pad = if gap: glue(1000).items else: []
     phrase {items:[heading]+title.items+pad,}
 

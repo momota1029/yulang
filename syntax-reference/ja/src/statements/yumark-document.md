@@ -481,6 +481,8 @@ TeXには`\begin{proof}[\textup{[First case]}]`と出力する。
 `std::mark::js` では、宣言部に `my step = step_heading("Step", "proof")` と書き、
 本文で `\step:first[（準備）]まず $ x $ を選ぶ。` と呼び出す。
 番号と見出しは本文と同じ段落に置かれる。`\number_ref:first;` はその番号を参照する。
+`step_heading("カード", "card")` の「カード」と番号の間には和欧文間の空きを使う。
+`Step` のような欧文の末尾には単語間の空きを入れる。名前の末尾に明示した空白は保つ。
 `\smallskip()`、`\medskip()`、`\bigskip()` は独立した段落間の空きを入れる。
 
 `std::mark::js` で数式索引の書式を `my entry = formula_entry(limit=0.5)` と定義できる。

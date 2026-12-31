@@ -484,6 +484,8 @@ Group manual `\bibitem` entries in `\reference_list("References"){…}` or
 With `std::mark::js`, declare `my step = step_heading("Step", "proof")` and
 write `\step:first[. Preparation.]Choose $ x $.` in the manuscript. The number
 and title start the paragraph. Use `\number_ref:first;` to refer to the number.
+The counter follows a Japanese caption such as `カード` with the usual Japanese–Latin spacing.
+Latin captions such as `Step` take a word space. An explicit trailing space is preserved.
 Place `\smallskip()`, `\medskip()` or `\bigskip()` between paragraphs to add space.
 
 With `std::mark::js`, define a formula index entry with `my entry = formula_entry(limit=0.5)`.
