@@ -305,6 +305,25 @@ def check_scripted_pairs(root, tool):
             raise ValueError(((c, x, y), (d, u, v)))
 
 
+def check_inline_limit_groups(root, tool):
+    # All three lines fit up to the outer minus. The plus in T_{M+1}
+    # belongs to the subscript and must not offer another cut.
+    prefix = "一様収束から無限列に関する"
+    examples = [(12, 'limits("sup")_(T_M)', r"\sup_{T_M}"),
+                (13, 'limits("inf")', r"\inf"),
+                (11, 'limits("sup")_(T_(M+1))', r"\sup_{T_{M+1}}")]
+    yu, tex = [], []
+    for n, name, command in examples:
+        yu.append(prefix[:n] + '$ limits("max")fixed(brace.l ' + name
+                  + ' |g(T,A_n)-f(T)|,1 slash (M+1) brace.r) $であることがわかる。')
+        tex.append(prefix[:n] + r"$\max\{" + command
+                   + r" |g(T,A_n)-f(T)|,1/(M+1)\}$であることがわかる。")
+    lines, _, _ = typeset(root, tool, YU.replace("@", "0").replace("BODY", "\n\n".join(yu)),
+                          TEX.replace("@", "0").replace("BODY", "\n\n".join(tex)))
+    if sum(text.endswith("−") for _, _, text in lines) != len(examples):
+        raise ValueError(lines)
+
+
 def check_inline_implications(root, tool):
     # The shorter prefix fits P and Q on one line. One more character
     # pushes Q to the next line and discards both skips after the arrow.
@@ -3525,6 +3544,8 @@ def main():
         check_inline_math_widths(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_scripted_pairs(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_inline_limit_groups(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_inline_implications(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

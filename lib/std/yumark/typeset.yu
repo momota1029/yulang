@@ -2848,6 +2848,7 @@ my set_delimiter(word: str) =
 // exposing a cut. Scripts stay in their own frames, and tall material
 // or an explicitly sized delimiter still needs the original enclosure.
 my prefix_name(word: str) = word.starts_with "mo form='prefix' movablelimits='false'>"
+my prefix_limits(word: str) = word.starts_with "mo form='prefix' movablelimits='true'>"
 my operator_row(words: list str, i: int, count: int) =
     i+3 < count and words[i] == "mrow>" and prefix_name words[i+1] and words[i+2] == "/mo>" and words[i+3] == "/mrow>"
 // Scripts inherit the class of their base. A row inside a subscript
@@ -2904,8 +2905,17 @@ my flexible_group(words: list str, i: int, count: int, inline: bool) =
                     _ -> ()
                 next
             if w.starts_with "mi>" or w.starts_with "mi mathvariant=" or w.starts_with "mn>" or w == "/mi>" or w == "/mn>" or w == "/mo>": next
+            // Inline named limits set ordinary side scripts. In
+            // {sup_{T_M} |g(T)-f(T)|, 1} the entire T_M stays in the
+            // script, but the minus remains a legal line break.
+            if inline and w == any ["munder>","mover>","munderover>"] and j+1 < count and prefix_limits words[j+1]:
+                &scripts = $scripts+1
+                next
             if w == "msub>" or w == "msup>" or w == "msubsup>":
-                if script: last
+                if script:
+                    if not inline: last
+                    &scripts = $scripts+1
+                    next
                 if w == "msup>" and words[j-1] == "msub>": next
                 my row = script_base words j count
                 if inline and row+3 < count and words[row] == "mrow>" and words[row+2] == "/mo>" and not (group_close words[row+1] true == ""):
@@ -2914,10 +2924,10 @@ my flexible_group(words: list str, i: int, count: int, inline: bool) =
                     if row == j+2: &moves = $moves + [(j+1,0)]
                 else: &scripts = 1
                 next
-            if w == "/msub>" or w == "/msup>" or w == "/msubsup>":
+            if w == any ["/msub>","/msup>","/msubsup>","/munder>","/mover>","/munderover>"]:
                 &scripts = $scripts-1
                 next
-            if set_delimiter w or prefix_name w: next
+            if set_delimiter w or prefix_name w or (inline and prefix_limits w): next
             // A colon in the body of a set is a relation. Leave colons
             // in a nested expression under their original parent.
             if set and w == "mo>:" and not script and ($depth == 1 or ($depth == 2 and words[i+3] == "mrow>")):
