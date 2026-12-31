@@ -655,7 +655,7 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
     {
         // A deck of picture frames needs neither the flow compositor nor
         // article macros. Match the LuaTeX-ja font and glue model directly.
-        let stock = layout.paper_setup();
+        let stock = layout.paper_setup(false);
         let clip = if body.contains(r"\clipbox{") {
             r"\usepackage{trimclip}"
         } else {
@@ -687,14 +687,24 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
     // uses just the advances, moving entire alignment columns. Use the
     // original font stack for LuaTeX-ja slides with that face throughout.
     let lua = ja && positioned && !labels && !layout.frames.flowing && layout.lua_sans();
-    let engine = if lua {
+    // upLaTeX owns the Japanese metrics and inter-script glue of pTeX
+    // frames. Placed content and explicit OpenType faces need their own
+    // font commands and must keep the corresponding engine.
+    let up = !positioned && !labels && layout.ptex_frames();
+    let engine = if up {
+        "uplatex"
+    } else if lua {
         "lualatex"
     } else if ja {
         "xelatex"
     } else {
         engine
     };
-    let fonts = if lua {
+    let fonts = if up {
+        r"\usepackage{pxjahyper}
+\renewcommand{\figurename}{図}
+\renewcommand{\tablename}{表}"
+    } else if lua {
         include_str!("beamer/placed_lua.tex")
     } else if ja {
         r"\usepackage{lmodern}
@@ -737,7 +747,7 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
         r"\let\yuGothic\sffamily\let\yuIpa\sffamily\let\yuLatin\sffamily\let\yuStock\sffamily\let\yuMincho\sffamily\let\yuLatinMincho\sffamily\let\yuLatinFull\sffamily\let\yuHeros\sffamily"
     };
     let mut setup = if layout.frames.only_flow {
-        layout.paper_setup()
+        layout.paper_setup(up)
     } else {
         layout.setup()
     };
@@ -764,7 +774,7 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
     } else {
         fonts
     };
-    let fonts = if ja && layout.frames.flowing {
+    let fonts = if ja && !up && layout.frames.flowing {
         let mut settings = fonts.replace(r"\setCJKsansfont[", r"\setCJKsansfont[Scale=0.962216,");
         if japanese == layout::Japanese::Medium {
             settings =
@@ -777,7 +787,7 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
     } else {
         fonts.to_owned()
     };
-    let math = layout.math_setup(ja && !lua);
+    let math = layout.math_setup(ja && !lua && !up);
     let packages = format!("{tables}{macros}");
     let sections = [&setup[..], &fonts, clip, &packages, placed, &helpers, math];
     let mut preamble = format!("% !TeX program = {engine}\n");

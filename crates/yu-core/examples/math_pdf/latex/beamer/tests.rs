@@ -671,6 +671,30 @@ fn boadilla_keeps_the_opentype_family_and_uses_its_own_quad() {
 }
 
 #[test]
+fn flowing_ptex_uses_the_dvi_driver_without_replacing_other_japanese_faces() {
+    let input = concat!(
+        "slide-format 1 \n\n|beamer-169\n|11 14 28 28\n",
+        "slide-start 3000 screen\n28.346457 28.346457 51 51 179 normal roman default default default ptex\n|\n",
+        "text 1 \n\n|測度\nslide-title-end 1 \n\n|\nslide-source 0 center\n\n|\n",
+        "paragraph 1 \n\n|\ntext 1 \n\n|標準の Beamer\nslide-end 1 \n\n|\n",
+    );
+    for face in ["ptex", "ptex sansmath"] {
+        let tex = export(&input.replace("ptex", face)).unwrap();
+        assert!(tex.starts_with("% !TeX program = uplatex\n"), "{tex}");
+        assert!(tex.lines().nth(1).unwrap().contains("dvipdfmx"), "{tex}");
+        assert!(tex.contains(r"\usepackage{pxjahyper}"));
+        assert!(!tex.contains("xeCJK") && !tex.contains("lmodern"), "{tex}");
+        assert!(tex.contains(r"\begin{frame}"));
+    }
+    for face in ["mincho", "medium"] {
+        let tex = export(&input.replace("ptex", face)).unwrap();
+        assert!(tex.starts_with("% !TeX program = xelatex\n"), "{tex}");
+        assert!(tex.contains(r"\usepackage{xeCJK}"));
+        assert!(!tex.contains("dvipdfmx") && !tex.contains("pxjahyper"));
+    }
+}
+
+#[test]
 fn stock_frames_use_beamer_defaults_and_preserve_real_overrides() {
     let input = concat!(
         "slide-format 1 \n\n|beamer-169\n|9 11 28 28\n",

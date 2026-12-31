@@ -456,6 +456,12 @@ Import `ink` from `std::mark::drawing` to define a rounded style once, for examp
 Inside `\column(0.45){...}`, place `\centering()` on its own paragraph
 to center subsequent drawings and text in that column.
 Use `slide_font(japanese="mincho")` for Japanese Mincho or `slide_font(japanese="medium")` for a fixed medium Gothic weight. Latin text can still use bold.
+Standard Beamer decks with `slide_font(japanese="ptex")` now export to upLaTeX,
+including decks written in earlier versions. For `main.tex`, run
+`uplatex main.tex` and then `dvipdfmx main.dvi`.
+If a slide places a figure or text at absolute coordinates, check the first
+line of the exported file for the engine to use.
+
 `beamer(classic=true, font=slide_font(math="sansmath"), manuscript::get())`
 follows standard Beamer. Latin variables use slanted sans serif, digits
 and operator names use upright sans serif, and `upright(Q)` stays Roman.
