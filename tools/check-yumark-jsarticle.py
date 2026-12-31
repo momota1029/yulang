@@ -1133,6 +1133,25 @@ jsbook(size=11, manuscript::get())
     check_export_rows(root, a)
 
 
+def check_bibliography_page_break(root, tool):
+    # With \bigskip's stretch, cutting before item 2 costs 7030.
+    # Splitting its two lines costs 8065 in jsarticle (65 + 4000 + 4000).
+    items = ["先行研究。", "文献の書誌情報が二行目に続くときの改ページを調べる。", "別の書誌情報。"]
+    lead = "前を確かめる。\n\n\\bigskip\n\n続く段落。\n\n最後の段落。\n\n"
+    bib = "\n".join(rf"\bibitem{{k{i}}}{text}" for i, text in enumerate(items, 1))
+    tex = TEX.replace("@", "0").replace("bottom=25mm", "height=48.5mm")
+    tex = tex.replace("BODY", "\\pagestyle{empty}\n" + lead + "\\begin{thebibliography}{9}\n"
+                      + bib + "\n\\end{thebibliography}")
+    entries = "\n\n".join(rf'    \bibitem("k{i}", "{i}"){text}' for i, text in enumerate(items, 1))
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, height=48.5, folio="none",')
+    yu = yu.replace("BODY", lead.replace("bigskip", "bigskip()")
+                    + r'\reference_section(widest="9", "参考文献"):' + "\n" + entries)
+    rows, _, _ = typeset(root, tool, yu, tex)
+    if [page for page, _, s in rows if s.startswith("[")] != [0, 1, 1]:
+        raise ValueError(rows)
+    check_export_rows(root, rows)
+
+
 def check_named_bibliography(root, tool):
     # The sample sets the continuation margin. A label wider than the
     # sample may push the first line further in but must not move the rest.
@@ -3686,6 +3705,8 @@ def main():
         check_heading_after_display(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_named_bibliography(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_bibliography_page_break(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
         check_nocite(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:

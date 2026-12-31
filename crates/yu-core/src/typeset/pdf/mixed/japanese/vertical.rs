@@ -1725,7 +1725,22 @@ impl PageStyle {
     ) -> Result<Vec<Region>, Error> {
         let em = self.em;
         let mut breaks = self.chain(rows, ps, shaped, capacity, true)?;
-        super::super::cuts::paragraph_costs(rows, penalties, |i| {
+        let costs = |i: usize| {
+            let block = &ps[i].composition;
+            // jsarticle.cls and ltjsarticle.cls set both registers to
+            // 4000 inside thebibliography. A two-line entry pays both.
+            // Keep stricter document-level prohibitions in force.
+            if block.js_text && block.bib_label.is_some() {
+                super::super::book::ParagraphPenalties {
+                    club: penalties.club.max(4_000),
+                    widow: penalties.widow.max(4_000),
+                    ..penalties
+                }
+            } else {
+                penalties
+            }
+        };
+        super::super::cuts::paragraph_costs(rows, costs, |i| {
             let next = &ps[i].composition;
             next.role == Display && !next.new_par && !next.starts_page()
         });
@@ -2377,6 +2392,7 @@ impl PageStyle {
                     } else if matches!(next.role, Statement | Entry | Node)
                         || next.after_statement
                         || next.after_proof.is_some()
+                        || next.js_text && next.bib_label.is_some() && block.bib_label.is_some()
                     {
                         -51
                     } else {

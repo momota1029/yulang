@@ -21,7 +21,7 @@ pub(super) struct Metrics {
 // even if another register favours this particular boundary.
 pub(super) fn paragraph_costs(
     rows: &mut [Row],
-    costs: ParagraphPenalties,
+    costs: impl Fn(usize) -> ParagraphPenalties,
     display: impl Fn(usize) -> bool,
 ) {
     for at in 1..rows.len() {
@@ -29,6 +29,7 @@ pub(super) fn paragraph_costs(
         if rows[at - 1].paragraph != p || rows[at].locked || rows[at].table.is_some() {
             continue;
         }
+        let costs = costs(p);
         let club = if at == 1 || rows[at - 2].paragraph != p {
             costs.club
         } else {
@@ -217,9 +218,11 @@ pub(super) fn place(
                 ParagraphPenalties::PAIRS
             }
         });
-        paragraph_costs(&mut rows[..n], edges, |i| {
-            paragraphs[i].display_math && !paragraphs[i].composition.starts_page()
-        });
+        paragraph_costs(
+            &mut rows[..n],
+            |_| edges,
+            |i| paragraphs[i].display_math && !paragraphs[i].composition.starts_page(),
+        );
         let mut layout = with_starts(
             &mut rows[..n],
             lengths,
@@ -879,7 +882,7 @@ mod tests {
         }
         rows[1].page_penalty = 9_700;
         rows[3].page_penalty = 9_849;
-        paragraph_costs(&mut rows, ParagraphPenalties::LATEX, |p| p == 2);
+        paragraph_costs(&mut rows, |_| ParagraphPenalties::LATEX, |p| p == 2);
         // Two lines pay both costs plus the cost of a split word.
         assert_eq!(rows[1].page_penalty, 10_000);
         assert!(rows[1].locked);
@@ -910,7 +913,7 @@ mod tests {
                     for (line, id) in rows.iter_mut().zip(ids) {
                         line.paragraph = id;
                     }
-                    paragraph_costs(&mut rows, costs, |_| false);
+                    paragraph_costs(&mut rows, |_| costs, |_| false);
                     with_starts(
                         &mut rows,
                         &lengths,
