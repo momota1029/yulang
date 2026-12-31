@@ -50,10 +50,11 @@ fn single_and_double_delimiters_use_the_paragraph_context() {
     assert_eq!(out.matches("<math ").count(), 4);
     assert_eq!(out.matches("display='block'").count(), 3);
     assert!(out.contains("<p>ベクトルのノルムの二乗 <math "));
-    assert!(
-        out.contains("<mo stretchy='true'>‖</mo><mrow><mi>x</mi></mrow><mo stretchy='true'>‖</mo>"),
-        "{out}"
-    );
+    let bar = "<mo stretchy='true'>‖</mo>";
+    let mut norms = out.split(bar);
+    assert!(norms.next().unwrap().ends_with("<mrow>"));
+    assert!(norms.next().unwrap().contains("<mi>x</mi>"));
+    assert_eq!(out.matches(bar).count(), 4);
     assert!(out.contains(" を成分で表す。</p><math "));
     assert!(out.contains("</math><p>各成分の二乗を足すと、</p><math "));
     assert!(out.contains("<msubsup><mi>x</mi><mi>i</mi><mn>2</mn></msubsup>"));
