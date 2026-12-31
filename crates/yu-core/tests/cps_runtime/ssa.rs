@@ -360,3 +360,6 @@ say: total(numbers 65536, 1)"#,
     assert_eq!(r.ssa_requests, 131);
     assert_eq!(r.ssa_stops, 1);
 }
+
+#[path = "ssa/pairs.rs"]
+mod pairs;
