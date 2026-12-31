@@ -1353,6 +1353,10 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.Readers.update
 #print axioms Yulang.UnifiedInference.Readers.wake
 #print axioms Yulang.UnifiedInference.Readers.exact_waves
+#print axioms Yulang.UnifiedInference.OperatorFold.stream_exact
+#print axioms Yulang.UnifiedInference.OperatorFold.member
+#print axioms Yulang.UnifiedInference.OperatorFold.append
+#print axioms Yulang.UnifiedInference.OperatorFold.agree
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.bounded
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.path
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.extension_iff

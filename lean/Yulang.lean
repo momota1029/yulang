@@ -226,6 +226,7 @@ import Yulang.ReceiverCone
 import Yulang.ReceiverLayers
 import Yulang.ShapeEnvelope
 import Yulang.Readers
+import Yulang.OperatorFold
 import Yulang.UpperExtension
 import Yulang.ReceiverOutputs
 import Yulang.InlineTree

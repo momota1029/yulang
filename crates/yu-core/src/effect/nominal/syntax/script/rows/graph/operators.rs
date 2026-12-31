@@ -293,96 +293,15 @@ impl Graph {
         if !self.expand_equality() {
             return Some(false);
         }
-        // Collect lower evidence once per component. Never add the
-        // precision floor of division as evidence for its own receiver.
-        let mut divisions = HashMap::new();
-        for &(carrier, out, op) in &self.operators {
-            if op == Arithmetic::Div {
-                divisions.insert(out, carrier);
-                self.ports[out].before.push(carrier);
-            }
-        }
-        let scc = inputs::Inputs::new(self);
-        for &out in divisions.keys() {
-            self.ports[out].before.pop();
-        }
-        // Interface seeds see only the written structure. Only a
-        // structured lower bound enables mark_interface to follow
-        // value predecessors, so hide those lists just in that case.
-        let mut hidden = self.rows.empty_buffer();
-        if !self.product_bounds.is_empty() {
-            hidden.extend(self.ports.iter_mut().map(|p| std::mem::take(&mut p.before)));
-        }
-        // One extra slot records seeds outside the operator inputs.
-        let mut live = vec![false; scc.members.len() + 1];
-        let shared = shared::Ports::new(self)
-            .leaves
-            .into_iter()
-            .collect::<HashSet<_>>();
-        let mut structured = vec![false; live.len()];
-        // Lifting an already computed number adds an input port, but
-        // does not introduce a variable shared by its consumers.
-        self.mark_interface(
-            self.members.iter().chain(&self.projections).copied(),
-            |i, pos| {
-                if !pos
-                    && !self.ports[i].annotated
-                    && self.ports[i].closed_number.is_none()
-                    && !shared.contains(&i)
-                {
-                    live[scc.seed(i)] = true;
-                }
-            },
-        );
-        for (port, before) in self.ports.iter_mut().zip(hidden.drain(..)) {
-            port.before = before;
-        }
-        drop(hidden);
-        for &(_, _, item) in &self.elements {
-            live[scc.seed(item)] = true;
-        }
-        for &target in self.product_bounds.keys() {
-            structured[scc.seed(target)] = true;
-        }
+        // OperatorFold.agree. Collect only from the two endpoints of
+        // each demand. Nothing below reschedules completed components.
+        let mut inputs = inputs::Inputs::new(self);
         let numeric = Bound::scalar(Base::Float);
-        let mut bounds = vec![Bound::default(); scc.members.len()];
-        for (i, members) in scc.members.iter().enumerate() {
-            let mut lower = Bound::default();
-            for &j in members {
-                lower = lower.join(self.ports[j].lower);
-                // The temporary dependency orders a division before
-                // its consumers. Only a selected numeric dictionary
-                // transfers a scalar lower to the associated output.
-                if let Some(&carrier) = divisions.get(&j) {
-                    let source = scc.index[carrier];
-                    if source != i {
-                        let input = bounds[source];
-                        if !live[source]
-                            && !structured[source]
-                            && input != Bound::NEVER
-                            && input.meet(numeric) == input
-                        {
-                            lower = lower.join(input).join(Bound::scalar(Base::Rat));
-                        } else {
-                            live[i] = true;
-                        }
-                    }
-                }
-                for &k in &self.ports[j].before {
-                    let source = scc.index[k];
-                    lower = lower.join(bounds[source]);
-                    if !self.ports[j].annotated {
-                        live[i] |= live[source];
-                        structured[i] |= structured[source];
-                    }
-                }
-            }
-            bounds[i] = lower;
-        }
         for (a, b, kind) in std::mem::take(&mut self.comparisons) {
-            let left = bounds[scc.index[a]];
-            let lower = left.join(bounds[scc.index[b]]);
-            let structural = structured[scc.index[a]] || structured[scc.index[b]];
+            let (lhs, rhs) = (inputs.get(a), inputs.get(b));
+            let left = lhs.lower;
+            let lower = left.join(rhs.lower);
+            let structural = lhs.structured || rhs.structured;
             // A visible method may determine a different result type.
             // The right operand alone cannot select the builtin until
             // the receiver rules out nominal dispatch.
@@ -427,12 +346,13 @@ impl Graph {
             }
             return None;
         }
-        if !self.product_bounds.is_empty() || live.iter().any(|x| *x) {
+        if !self.product_bounds.is_empty() || inputs.open {
             *upper = self.start_upper::<true>();
         }
         let text = Bound::scalar(Base::Str);
         for (receiver, out, op) in std::mem::take(&mut self.operators) {
-            let lower = bounds[scc.index[receiver]];
+            let input = inputs.get(receiver);
+            let lower = input.lower;
             if !self.leaf(receiver) || !self.leaf(out) {
                 return None;
             }
@@ -440,10 +360,10 @@ impl Graph {
             // record containing the argument). It still feeds the same
             // weak receiver. Its bound must constrain that parameter
             // too. Missing and structured inputs remain unresolved.
-            let open = live[scc.index[receiver]]
+            let open = input.live
                 && self.ports[receiver].upper != Some(lower)
                 && !self.weak_operators.contains(&receiver);
-            let composite = structured[scc.index[receiver]];
+            let composite = input.structured;
             // A scalar comparison retains the domain chosen by comparison_bound,
             // even when an application supplies its evidence late (e.g. any xs).
             let scalar_eq = op == Arithmetic::Eq
@@ -489,19 +409,8 @@ impl Graph {
             upper.changed(self, out);
         }
         if self.operators.len() > 1 {
-            // Only paths carrying a variable witness sharing. The
-            // temporary edges into unresolved Div outputs don't change
-            // this test, since those outputs are seeds themselves.
-            for &(carrier, out, _) in &self.operators {
-                live[scc.index[carrier]] = true;
-                live[scc.index[out]] = true;
-            }
-            for (i, members) in scc.members.iter().enumerate() {
-                live[i] |= members
-                    .iter()
-                    .any(|&j| self.ports[j].before.iter().any(|&k| live[scc.index[k]]));
-            }
-            self.group_operators(|i| live[scc.index[i]], upper);
+            inputs.group(self);
+            self.group_operators(|i| inputs.get(i).live, upper);
         }
         Some(true)
     }
