@@ -56,7 +56,7 @@ impl Closed {
 impl Graph {
     pub(in super::super) fn solve_cut(
         &mut self,
-        prefix: Option<&mut shape::Prefix>,
+        prefix: Option<&mut ShapeWork>,
         aligned: &mut Option<Alignment>,
     ) -> Option<bool> {
         // Keep phases that can rewrite the initial stream, observe
@@ -87,7 +87,7 @@ impl Graph {
             ports: self.ports.len(),
             leaves: false,
         };
-        let shared_prefix = prefix.is_some();
+        let shared_prefix = matches!(prefix, Some(ShapeWork::Prefix(_)));
         if !self.align_with_cut(&mut width, prefix, Some(&mut cut))? || !width.finish(self) {
             return Some(false);
         }
@@ -243,7 +243,7 @@ impl Graph {
     pub(in super::super) fn solve_continuation(
         &mut self,
         open: Self,
-        prefix: Option<&mut shape::Prefix>,
+        prefix: Option<&mut ShapeWork>,
         aligned: Option<Alignment>,
     ) -> Option<bool> {
         self.defaults.clear();
@@ -301,7 +301,7 @@ impl Graph {
     // after the cut. Replay the newly demanded edges from the original
     // graph, before width erasure. Each retry removes at least one
     // deferred target. Unrelated alternatives remain separate.
-    fn solve_linked_bounds(&mut self, mut prefix: Option<&mut shape::Prefix>) -> Option<bool> {
+    fn solve_linked_bounds(&mut self, mut prefix: Option<&mut ShapeWork>) -> Option<bool> {
         while !self.product_bounds.is_empty() {
             let mut trial = self.snapshot();
             let result = trial.solve_inner(prefix.take());

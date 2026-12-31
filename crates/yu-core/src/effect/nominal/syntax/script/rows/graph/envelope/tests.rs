@@ -6,7 +6,7 @@ thread_local! {
     static MODELS: Cell<usize> = const { Cell::new(0) };
 }
 
-pub(super) fn observe(_g: &Graph, _shapes: &shape::Classes) {
+pub(super) fn observe() {
     MODELS.update(|n| n + 1);
 }
 
@@ -176,6 +176,91 @@ fn shared_outer_head_does_not_close_open_nominal_arguments() {
         );
         g.flow(value, output);
     }
+    assert!(Envelope::build(&g).is_none());
+    compare(g);
+}
+
+// A closed literal query consumes no edge and introduces no new
+// alternative. Check the underlying statement as well as the solution.
+fn literal(g: &Graph) {
+    let option_fields = g.option_owner.is_some() && g.variants.len() >= 2;
+    let mut compare = g.clone();
+    assert!(!compare.literal_alternatives(option_fields));
+    assert_eq!(g.pending, compare.pending);
+    assert_eq!(g.defaults.len(), compare.defaults.len());
+    assert_eq!(g.ports.len(), compare.ports.len());
+    assert!(
+        g.ports
+            .iter()
+            .zip(compare.ports.iter())
+            .all(|(a, b)| a.joined_items == b.joined_items)
+    );
+}
+
+#[test]
+fn literals_reuse_only_the_unmodified_cut() {
+    let mut covered = 0;
+    let mut separated = 0;
+    for heads in 0..64 {
+        for mode in 0..8 {
+            let mut g = Graph::default();
+            let (a, b) = (g.literal_center(), g.literal_center());
+            let (xs, ys) = (g.list(a, true), g.list(b, true));
+            let result = g.join_branch_values(xs, ys);
+            let z = g.port();
+            for (i, target) in [a, b, z].into_iter().enumerate() {
+                let source = g.port();
+                match (heads >> (2 * i)) & 3 {
+                    0 => (),
+                    1 => g.supply(source, Bound::scalar(Base::Int)),
+                    2 => {
+                        let child = g.port();
+                        g.bind_list(source, child, true);
+                    }
+                    _ => g.product(source, Product::new(), true),
+                }
+                g.flow(source, target);
+            }
+            if mode & 1 != 0 {
+                g.elements.push((result, None, z));
+            }
+            if mode & 2 != 0 {
+                g.alternative(z, a);
+            }
+            if mode & 4 != 0 {
+                g.flow(z, b);
+            }
+            if let Some(model) = Envelope::build(&g)
+                && model.covers_literals(&g)
+            {
+                covered += 1;
+                literal(&g);
+                assert!(matches!(
+                    g.clone().prepare_literals(),
+                    Some(ShapeWork::Closed(_))
+                ));
+            } else {
+                separated += 1;
+            }
+            compare(g);
+        }
+    }
+    assert!(covered > 0 && separated > 0);
+}
+
+#[test]
+fn a_recursive_element_is_kept_separate() {
+    let mut g = Graph::default();
+    let input = g.port();
+    let item = g.literal_center();
+    let _xs = g.list(item, true);
+    let nested = g.list(input, true);
+    g.flow(input, item);
+    g.flow(nested, item);
+    assert!(matches!(
+        g.clone().prepare_literals(),
+        Some(ShapeWork::Separate)
+    ));
     assert!(Envelope::build(&g).is_none());
     compare(g);
 }

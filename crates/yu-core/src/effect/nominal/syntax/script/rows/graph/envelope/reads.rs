@@ -5,7 +5,7 @@ use smallvec::SmallVec;
 
 type Indices = SmallVec<[usize; 8]>;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Reads {
     order: Indices,
 }
@@ -75,12 +75,12 @@ impl Reads {
         Some(())
     }
 
-    pub(super) fn install(self, g: &mut Graph) {
+    pub(super) fn install(&self, g: &mut Graph) {
         if self.order.is_empty() {
             return;
         }
         let mut elements = std::mem::take(&mut g.elements);
-        for i in self.order {
+        for &i in &self.order {
             let (source, key, item) = &mut elements[i];
             g.connect_element(*source, key.as_ref(), *item);
             // A vector index never occupies the sentinel. Keep every

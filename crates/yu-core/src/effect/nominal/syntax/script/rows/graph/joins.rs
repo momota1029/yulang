@@ -202,7 +202,7 @@ impl Graph {
     // §6.5. A literal contributes lower bounds to a fresh center. Keep
     // incompatible products separate until the consumer's demands are
     // known. Do not cut the invariant links of an existing list.
-    pub(in super::super) fn literal_alternatives(&mut self) {
+    pub(in super::super) fn prepare_literals(&mut self) -> Option<ShapeWork> {
         let option_fields = self.option_owner.is_some() && self.variants.len() >= 2;
         let product_branches = !self.covariant_joins.is_empty()
             && (option_fields || !self.declared_record_presence.is_empty());
@@ -210,8 +210,34 @@ impl Graph {
             || self.pending.len() < 2
             || self.lists.is_empty() && !product_branches
         {
-            return;
+            return None;
         }
+        // An omission or an indexed assignment may change the stream
+        // before alignment. Never attach a speculative model to these.
+        if !self.pending_calls.is_empty()
+            || !self.indexed_writes.is_empty()
+            || self.casts.is_some()
+            || self.families.is_some()
+        {
+            self.literal_alternatives(option_fields);
+            return None;
+        }
+        let mut work = ShapeWork::plan(self);
+        if let ShapeWork::Closed(m) = &work
+            && m.covers_literals(self)
+        {
+            return Some(work);
+        }
+        if self.literal_alternatives(option_fields) {
+            work = ShapeWork::Separate;
+        }
+        Some(work)
+    }
+
+    // Return true if the original stream or any of its delayed
+    // alternatives may have changed. Temporary writes are truncated.
+    pub(super) fn literal_alternatives(&mut self, option_fields: bool) -> bool {
+        let original = self.defaults.len();
         self.separate_recursive_rows();
         let mut inputs = PortMap::<ProductLinks>::default();
         for &(from, to) in &self.pending {
@@ -258,7 +284,7 @@ impl Graph {
         );
         self.pending.truncate(saved);
         if mixed.is_empty() {
-            return;
+            return self.defaults.len() != original;
         }
         for reads::Replacement { index, rhs, slot } in writes {
             if let Some(plan) = mixed.get(&slot) {
@@ -294,6 +320,7 @@ impl Graph {
         // Decomposing a common tuple can expose a new join inside
         // the tuple, such as the second field of (x,x) and (x,[x]).
         self.separate_recursive_rows();
+        true
     }
 
     // A map reopens the single-element constructor in its fold

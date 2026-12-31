@@ -6,7 +6,23 @@ use super::*;
 mod reads;
 use reads::Reads;
 
-pub(super) struct Envelope {
+// The first two forms belong to different points in the input
+// stream. Only a prefix can cross the addition of default edges.
+#[derive(Clone)]
+pub(in super::super) enum ShapeWork {
+    Closed(Envelope),
+    Prefix(shape::Prefix),
+    Separate,
+}
+
+impl ShapeWork {
+    pub(super) fn plan(g: &Graph) -> Self {
+        Envelope::build(g).map_or(Self::Separate, Self::Closed)
+    }
+}
+
+#[derive(Clone)]
+pub(in super::super) struct Envelope {
     shapes: shape::Classes,
     reads: Reads,
 }
@@ -33,13 +49,30 @@ impl Envelope {
             return None;
         }
         #[cfg(test)]
-        tests::observe(g, &shapes);
+        tests::observe();
         Some(Self { shapes, reads })
     }
 
-    pub(super) fn install(self, g: &mut Graph) -> shape::Classes {
+    // In these positions no pair of probes can have incompatible
+    // families. Keeping visible products and option payloads separate
+    // also preserves the correlations of projected branch inputs.
+    pub(super) fn covers_literals(&self, g: &Graph) -> bool {
+        let clear = |i| self.shapes.unstructured(i) || self.shapes.list(i).is_some();
+        !g.elements
+            .iter()
+            .any(|(_, key, _)| key.as_ref().is_some_and(|k| k.declaration.is_some()))
+            && g.variants
+                .values()
+                .all(|(h, i)| !g.option_head(h) || clear(*i))
+            && g.ports.iter().enumerate().all(|(i, p)| {
+                !(p.literal_center || p.branch_join || p.item_origin == ItemOrigin::Construction)
+                    || clear(i)
+            })
+    }
+
+    pub(super) fn install(&self, g: &mut Graph) -> &shape::Classes {
         self.reads.install(g);
-        self.shapes
+        &self.shapes
     }
 }
 

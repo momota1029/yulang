@@ -301,19 +301,23 @@ impl Graph {
         for (source, row) in std::mem::take(&mut self.pending_reads) {
             self.flow(source, row);
         }
-        self.literal_alternatives();
+        let mut ready = self.prepare_literals();
+        if self.pending_calls.is_empty() {
+            return self.solve_defaults(ready.as_mut());
+        }
+        debug_assert!(ready.is_none());
         let mut pending = std::mem::take(&mut self.pending_calls);
         if self.products.is_empty() && self.automatic.is_empty() {
             for call in pending {
                 self.resolve_call(call, false);
             }
-            return self.solve_defaults();
+            return self.solve_defaults(None);
         }
         while !pending.is_empty() {
             // Solve the formal and actual independently. Adding the
             // ordinary argument edge first could rule out omission.
             let mut probe = self.decision_probe();
-            if !probe.solve_defaults()? {
+            if !probe.solve_defaults(None)? {
                 self.product_error = probe.product_error;
                 self.failed_bound = probe.failed_bound;
                 self.undeclared = probe.undeclared;
@@ -353,26 +357,34 @@ impl Graph {
             }
             pending = later;
         }
-        self.solve_defaults()
+        self.solve_defaults(None)
     }
 
-    fn solve_defaults(&mut self) -> Option<bool> {
+    fn solve_defaults(&mut self, ready: Option<&mut graph::ShapeWork>) -> Option<bool> {
         self.default_thunks
             .extend(self.defaults.iter().filter(|d| d.thunk).map(|d| d.to));
         if !self.has_structured_bounds() {
+            debug_assert!(ready.is_none());
             for d in std::mem::take(&mut self.defaults) {
                 self.flow(d.from, d.to);
             }
         }
         if self.defaults.is_empty() {
-            return self.solve_inner(None);
+            return self.solve_inner(ready);
         }
         // First project the constraints with the conditional edges cut.
         // Width computes the remaining sources of possible absence.
         let mut open = self.snapshot();
         let mut prefix = self.default_prefix();
         let mut aligned = None;
-        if !open.solve_cut(prefix.clone().as_mut(), &mut aligned)? {
+        // Only the cut sees the original graph. Its continuation may
+        // add edges and uses at most the common ordered prefix.
+        let mut copied = if ready.is_none() {
+            prefix.clone()
+        } else {
+            None
+        };
+        if !open.solve_cut(ready.or(copied.as_mut()), &mut aligned)? {
             self.product_error = open.product_error;
             self.failed_bound = open.failed_bound;
             self.undeclared = open.undeclared;

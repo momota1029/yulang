@@ -10,6 +10,7 @@ mod cones;
 pub(super) mod constructors;
 mod envelope;
 use cones::Cones;
+pub(super) use envelope::ShapeWork;
 mod default_members;
 #[cfg(test)]
 mod default_probe;
@@ -1254,7 +1255,7 @@ impl Graph {
     // The cut graph and its continuation share only the original shape
     // equations. include_default appends edges without changing the heads.
     // Decline when either prepass can add ports or rewrite that prefix.
-    pub(super) fn default_prefix(&self) -> Option<shape::Prefix> {
+    pub(super) fn default_prefix(&self) -> Option<ShapeWork> {
         if self.pending.is_empty()
             || !self.indexed_writes.is_empty()
             || self.has_top
@@ -1267,7 +1268,9 @@ impl Graph {
         {
             return None;
         }
-        self.initial_shapes().prefix(&self.pending)
+        self.initial_shapes()
+            .prefix(&self.pending)
+            .map(ShapeWork::Prefix)
     }
 
     // A list producer can establish its companion even when a later
@@ -1309,7 +1312,7 @@ impl Graph {
 
     // None denotes an unsupported skeleton. A scalar contradiction is
     // definitive only after the entire component has been elaborated.
-    pub(super) fn solve_inner(&mut self, prefix: Option<&mut shape::Prefix>) -> Option<bool> {
+    pub(super) fn solve_inner(&mut self, prefix: Option<&mut ShapeWork>) -> Option<bool> {
         if !self.indexed_writes.is_empty() && !self.resolve_writes()? {
             return Some(false);
         }
@@ -1524,7 +1527,7 @@ impl Graph {
         Some(true)
     }
 
-    fn solve_constraints(&mut self, prefix: Option<&mut shape::Prefix>) -> Option<bool> {
+    fn solve_constraints(&mut self, prefix: Option<&mut ShapeWork>) -> Option<bool> {
         // A family may transfer a list from a producer to an as yet
         // unshaped receiver. Only in this case can new value edges
         // require another structural closure.
@@ -1558,7 +1561,7 @@ impl Graph {
         self.finish_values()
     }
 
-    fn prepare_shapes(&mut self, prefix: Option<&mut shape::Prefix>) -> Option<bool> {
+    fn prepare_shapes(&mut self, prefix: Option<&mut ShapeWork>) -> Option<bool> {
         let prefix = if self.meet_option_inputs() {
             None
         } else {
@@ -1725,7 +1728,7 @@ impl Graph {
     fn align_products(
         &mut self,
         width: &mut width::Width,
-        prefix: Option<&mut shape::Prefix>,
+        prefix: Option<&mut ShapeWork>,
     ) -> Option<bool> {
         self.align_with_cut(width, prefix, None)
     }
@@ -1753,7 +1756,7 @@ impl Graph {
     fn align_with_cut(
         &mut self,
         width: &mut width::Width,
-        prefix: Option<&mut shape::Prefix>,
+        prefix: Option<&mut ShapeWork>,
         cut: Option<&mut default_shapes::Cut>,
     ) -> Option<bool> {
         // include_default can introduce new structural bounds between
@@ -1769,13 +1772,21 @@ impl Graph {
             }
             return Some(true);
         }
-        if prefix.is_none()
-            && let Some(model) = envelope::Envelope::build(self)
-        {
-            let shapes = model.install(self);
-            return self.expand_shapes(width, &shapes, cut);
+        let mut fresh;
+        let plan = if let Some(work) = prefix {
+            work
+        } else {
+            fresh = ShapeWork::plan(self);
+            &mut fresh
+        };
+        match plan {
+            ShapeWork::Closed(model) => {
+                let shapes = model.install(self);
+                self.expand_shapes(width, shapes, cut)
+            }
+            ShapeWork::Prefix(start) => self.align_separate(width, Some(start), cut),
+            ShapeWork::Separate => self.align_separate(width, None, cut),
         }
-        self.align_separate(width, prefix, cut)
     }
 
     // Keep alternative sources apart when a common constructor model
