@@ -1399,6 +1399,11 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.ConstructorIndex.enumeration
 #print axioms Yulang.UnifiedInference.ConstructorIndex.pointwise
 #print axioms Yulang.UnifiedInference.ConstructorIndex.seed
+#print axioms Yulang.UnifiedInference.ForkedNames.fork
+#print axioms Yulang.UnifiedInference.ForkedNames.edit
+#print axioms Yulang.UnifiedInference.ForkedNames.trace
+#print axioms Yulang.UnifiedInference.ForkedNames.shared
+#print axioms Yulang.UnifiedInference.ForkedNames.sibling
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.bounded
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.path
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.extension_iff
