@@ -2268,6 +2268,37 @@ fn dormant_nominal_payload_alternatives_are_source_errors() {
 }
 
 #[test]
+fn wrapped_result_patterns_use_the_lexically_open_constructors() {
+    let source = include_str!("fixtures/wrapped-result-patterns.yu");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("main.yu");
+    let file = path.to_str().unwrap();
+    std::fs::write(&path, source).unwrap();
+    let checked = cli(&["check", "--types-full", file]);
+    assert!(
+        checked.status.success() && checked.stderr.is_empty(),
+        "{checked:?}"
+    );
+    let run = cli(&["run", file]);
+    assert!(run.status.success() && run.stderr.is_empty(), "{run:?}");
+    assert_eq!(run.stdout, b"7\n5\nok 7\n13\n");
+
+    // Leave only the first observation: the ambiguity must be caught at the
+    // guard's constructor, independently of any later whole-value binding.
+    let before_binding = source.split_once("say: case failed:").unwrap().0;
+    let conflict = before_binding.replace("error bad:", "use other::*\nerror bad:");
+    std::fs::write(&path, conflict).unwrap();
+    for mode in ["check", "run"] {
+        let out = cli(&[mode, file]);
+        assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("Ambiguous(\"ok\")"),
+            "{out:?}"
+        );
+    }
+}
+
+#[test]
 fn wrapped_error_result_uses_the_declaration_identity() {
     let source = include_str!("fixtures/wrapped-error-family.yu");
     let dir = tempfile::tempdir().unwrap();

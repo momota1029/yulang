@@ -3861,6 +3861,40 @@ for (const errorType of ["(origin::bad int)", "absent"]) {
     assert.ok(run(wrappedFamily.replace("result int origin::bad", "result int " + errorType)).error);
 }
 
+// Reference centers distinguish a standard sequence from a lexical nominal head.
+for (const c of JSON.parse(read("../../../crates/yu-core/tests/fixtures/reference-sequence-heads.json"))) {
+    const source = "// 型の照合 🦋\n" + c.source;
+    const result = run(source);
+    if (c.error) {
+        assert.equal(result.error?.message, c.error, c.name);
+        const start = Buffer.byteLength(source.slice(0, source.lastIndexOf(c.span)));
+        assert.deepEqual([result.error.start, result.error.end], [start, start + Buffer.byteLength(c.span)], c.name);
+        assert.equal(result.stdout, "", c.name);
+    } else {
+        assert.equal(result.error, null, c.name);
+        assert.deepEqual(result.types, c.types, c.name);
+        assert.equal(result.stdout, c.stdout, c.name);
+    }
+}
+
+// A wrapped result's bare arms resolve at the written scope, not by their spelling.
+const wrappedPatterns = read("../../../crates/yu-core/tests/fixtures/wrapped-result-patterns.yu").toString("utf8");
+const wrappedPatternOutput = "7\n5\nok 7\n13\n";
+const clearPattern = run(wrappedPatterns);
+assert.equal(clearPattern.error, null);
+assert.equal(clearPattern.stdout, wrappedPatternOutput);
+const beforePattern = wrappedPatterns.indexOf("error bad:");
+const conflictPattern = edit(beforePattern, beforePattern, "use other::*\n");
+assert.equal(conflictPattern.error.message, 'Ambiguous("ok")');
+assert.equal(conflictPattern.stdout, "");
+const coldPattern = new Playground();
+try {
+    assert.deepEqual(conflictPattern.error, JSON.parse(coldPattern.run(wrappedPatterns.replace("error bad:", "use other::*\nerror bad:"))).error);
+} finally {
+    coldPattern.free();
+}
+assert.equal(run(wrappedPatterns).stdout, wrappedPatternOutput);
+
 // A known missing record field affects selection, not guard/body checking.
 const missingCaseField = "our pick()=case {}: {x:_} -> {say 9; 7}, _ -> 0\npick()";
 const missedRecord = run(missingCaseField);

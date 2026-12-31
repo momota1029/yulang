@@ -1,0 +1,403 @@
+[
+  {
+    "name": "local list",
+    "source": "struct list 'a {v:'a}\nmy $xs=[7]\nmy r:ref _ (list int) = &xs\nsay: r.get()",
+    "span": "ref _ (list int)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "parameter list",
+    "source": "struct list 'a {v:'a}\npub read(r:ref _ (list int))=r.get()\nmy $xs=[7]\nsay: read &xs",
+    "span": "ref _ (list int)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "result list",
+    "source": "struct list 'a {v:'a}\nmy $xs=[7]\npub get():ref _ (list int) = &xs\nsay: get().get()",
+    "span": "ref _ (list int)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "custom list",
+    "source": "struct list 'a {v:'a}\nmy r:ref _ (list int) = ref {run: \\f -> {f [7]; ()}}\nsay: r.get()",
+    "span": "ref _ (list int)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "deferred unused list",
+    "source": "struct list 'a {v:'a}\npub read(r:ref _ (list int))=r.get()\nsay 3",
+    "status": "deferred",
+    "stdout": "3\n",
+    "types": [
+      [
+        "read",
+        null
+      ]
+    ]
+  },
+  {
+    "name": "builtin list",
+    "source": "pub read(r:ref _ (list int))=r.get()\nmy $xs=[7]\nsay: read &xs",
+    "stdout": "[7]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list int) -> ['e] list int"
+      ]
+    ]
+  },
+  {
+    "name": "qualified under list",
+    "source": "struct list 'a {v:'a}\npub read(r:ref _ (std::data::list::list int))=r.get()\nmy $xs=[7]\nsay: read &xs",
+    "stdout": "[7]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list int) -> ['e] list int"
+      ]
+    ]
+  },
+  {
+    "name": "actual declaration list",
+    "source": "struct list 'a {v:'a}\nmy x=list {v:7}\nsay x.v",
+    "stdout": "7\n",
+    "types": []
+  },
+  {
+    "name": "inferred reference to actual enum list",
+    "source": "enum list 'a = mine 'a\npub read(r)=r.get()\nmy $xs=list::mine 7\nsay: read &xs",
+    "stdout": "mine 7\n",
+    "types": [
+      [
+        "read",
+        "{get: () -> ['e] 'a} -> ['e] 'a"
+      ]
+    ]
+  },
+  {
+    "name": "nested list",
+    "source": "struct list 'a {v:'a}\npub read(r:ref _ (std::data::list::list (list int)))=r.get()\nmy $xs=[[7]]\nsay: read &xs",
+    "span": "ref _ (std::data::list::list (list int))",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "explicit ref import with shadowed list",
+    "source": "struct list 'a {v:'a}\nuse std::prelude::ref as rtype\npub read(r:rtype _ (list int))=r.get()\nmy $xs=[7]\nsay: read &xs",
+    "span": "rtype _ (list int)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "foreign import as list",
+    "source": "mod foreign:\n    pub struct own 'a {v:'a}\nuse foreign::own as list\npub read(r:ref _ (list int))=r.get()\nmy $xs=[7]\nsay: read &xs",
+    "span": "ref _ (list int)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "unrelated module does not shadow list",
+    "source": "mod foreign:\n    pub struct list 'a {v:'a}\npub read(r:ref _ (list int))=r.get()\nmy $xs=[7]\nsay: read &xs",
+    "stdout": "[7]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list int) -> ['e] list int"
+      ]
+    ]
+  },
+  {
+    "name": "monomorphic alias list",
+    "source": "type entries=list int\npub read(r:ref _ entries)=r.get()\nmy $xs=[7]\nsay: read &xs",
+    "stdout": "[7]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list int) -> ['e] list int"
+      ]
+    ]
+  },
+  {
+    "name": "local array",
+    "source": "struct array 'a {v:'a}\nmy $xs=[7]\nmy r:ref _ (array int) = &xs\nsay: r.get()",
+    "span": "ref _ (array int)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "parameter array",
+    "source": "struct array 'a {v:'a}\npub read(r:ref _ (array int))=r.get()\nmy $xs=[7]\nsay: read &xs",
+    "span": "ref _ (array int)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "result array",
+    "source": "struct array 'a {v:'a}\nmy $xs=[7]\npub get():ref _ (array int) = &xs\nsay: get().get()",
+    "span": "ref _ (array int)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "custom array",
+    "source": "struct array 'a {v:'a}\nmy r:ref _ (array int) = ref {run: \\f -> {f [7]; ()}}\nsay: r.get()",
+    "span": "ref _ (array int)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "deferred unused array",
+    "source": "struct array 'a {v:'a}\npub read(r:ref _ (array int))=r.get()\nsay 3",
+    "status": "deferred",
+    "stdout": "3\n",
+    "types": [
+      [
+        "read",
+        null
+      ]
+    ]
+  },
+  {
+    "name": "builtin array",
+    "source": "pub read(r:ref _ (array int))=r.get()\nmy $xs=[7]\nsay: read &xs",
+    "stdout": "[7]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (array int) -> ['e] array int"
+      ]
+    ]
+  },
+  {
+    "name": "qualified under array",
+    "source": "struct array 'a {v:'a}\npub read(r:ref _ (std::data::list::list int))=r.get()\nmy $xs=[7]\nsay: read &xs",
+    "stdout": "[7]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list int) -> ['e] list int"
+      ]
+    ]
+  },
+  {
+    "name": "actual declaration array",
+    "source": "struct array 'a {v:'a}\nmy x=array {v:7}\nsay x.v",
+    "stdout": "7\n",
+    "types": []
+  },
+  {
+    "name": "inferred reference to actual enum array",
+    "source": "enum array 'a = mine 'a\npub read(r)=r.get()\nmy $xs=array::mine 7\nsay: read &xs",
+    "stdout": "mine 7\n",
+    "types": [
+      [
+        "read",
+        "{get: () -> ['e] 'a} -> ['e] 'a"
+      ]
+    ]
+  },
+  {
+    "name": "nested array",
+    "source": "struct array 'a {v:'a}\npub read(r:ref _ (std::data::list::list (array int)))=r.get()\nmy $xs=[[7]]\nsay: read &xs",
+    "span": "ref _ (std::data::list::list (array int))",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "explicit ref import with shadowed array",
+    "source": "struct array 'a {v:'a}\nuse std::prelude::ref as rtype\npub read(r:rtype _ (array int))=r.get()\nmy $xs=[7]\nsay: read &xs",
+    "span": "rtype _ (array int)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "foreign import as array",
+    "source": "mod foreign:\n    pub struct own 'a {v:'a}\nuse foreign::own as array\npub read(r:ref _ (array int))=r.get()\nmy $xs=[7]\nsay: read &xs",
+    "span": "ref _ (array int)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "unrelated module does not shadow array",
+    "source": "mod foreign:\n    pub struct array 'a {v:'a}\npub read(r:ref _ (array int))=r.get()\nmy $xs=[7]\nsay: read &xs",
+    "stdout": "[7]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (array int) -> ['e] array int"
+      ]
+    ]
+  },
+  {
+    "name": "monomorphic alias array",
+    "source": "type entries=array int\npub read(r:ref _ entries)=r.get()\nmy $xs=[7]\nsay: read &xs",
+    "stdout": "[7]\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (array int) -> ['e] array int"
+      ]
+    ]
+  },
+  {
+    "name": "imported alias of foreign list",
+    "source": "mod lib:\n    pub struct list 'a {v:'a}\n    pub type entries=list int\nuse lib::entries\npub read(r:ref _ entries)=r.get()\nmy $xs=[7]\nsay: read &xs",
+    "span": "ref _ entries",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "imported alias of standard list",
+    "source": "mod harmless:\n    pub struct list 'a {v:'a}\nmod lib:\n    pub type entries=list int\nuse lib::entries\npub read(r:ref _ entries)=r.get()\nmy $xs=[7]\nsay: read &xs",
+    "types": [
+      [
+        "read",
+        "ref 'e (list int) -> ['e] list int"
+      ]
+    ],
+    "stdout": "[7]\n"
+  },
+  {
+    "name": "imported alias of foreign array",
+    "source": "mod lib:\n    pub struct array 'a {v:'a}\n    pub type entries=array int\nuse lib::entries\npub read(r:ref _ entries)=r.get()\nmy $xs=[7]\nsay: read &xs",
+    "span": "ref _ entries",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "imported alias of standard array",
+    "source": "mod harmless:\n    pub struct array 'a {v:'a}\nmod lib:\n    pub type entries=array int\nuse lib::entries\npub read(r:ref _ entries)=r.get()\nmy $xs=[7]\nsay: read &xs",
+    "types": [
+      [
+        "read",
+        "ref 'e (array int) -> ['e] array int"
+      ]
+    ],
+    "stdout": "[7]\n"
+  },
+  {
+    "name": "independent nominal control",
+    "source": "struct widget 'a {v:'a}\npub read(r:ref _ (widget int))=r.get()\nmy $xs=[7]\nsay: read &xs",
+    "span": "ref _ (widget int)",
+    "error": "Unsupported(TypeExpression)"
+  },
+  {
+    "name": "deferred list field",
+    "source": "struct list 'a {v:'a}\npub read(r:ref _ (list int))=r.get().v\nsay 3",
+    "status": "deferred",
+    "stdout": "3\n",
+    "types": [
+      [
+        "read",
+        null
+      ]
+    ]
+  },
+  {
+    "name": "deferred list index",
+    "source": "struct list 'a {v:'a}\npub read(r:ref _ (list int))=r.get()[0]\nsay 3",
+    "status": "deferred",
+    "stdout": "3\n",
+    "types": [
+      [
+        "read",
+        null
+      ]
+    ]
+  },
+  {
+    "name": "deferred list explicit int result",
+    "source": "struct list 'a {v:'a}\npub read(r:ref _ (list int)):int=r.get()\nsay 3",
+    "status": "deferred",
+    "stdout": "3\n",
+    "types": [
+      [
+        "read",
+        null
+      ]
+    ]
+  },
+  {
+    "name": "deferred array field",
+    "source": "struct array 'a {v:'a}\npub read(r:ref _ (array int))=r.get().v\nsay 3",
+    "status": "deferred",
+    "stdout": "3\n",
+    "types": [
+      [
+        "read",
+        null
+      ]
+    ]
+  },
+  {
+    "name": "deferred array index",
+    "source": "struct array 'a {v:'a}\npub read(r:ref _ (array int))=r.get()[0]\nsay 3",
+    "status": "deferred",
+    "stdout": "3\n",
+    "types": [
+      [
+        "read",
+        null
+      ]
+    ]
+  },
+  {
+    "name": "deferred array explicit int result",
+    "source": "struct array 'a {v:'a}\npub read(r:ref _ (array int)):int=r.get()\nsay 3",
+    "status": "deferred",
+    "stdout": "3\n",
+    "types": [
+      [
+        "read",
+        null
+      ]
+    ]
+  },
+  {
+    "name": "deferred widget field",
+    "source": "struct widget 'a {v:'a}\npub read(r:ref _ (widget int))=r.get().v\nsay 3",
+    "status": "deferred",
+    "stdout": "3\n",
+    "types": [
+      [
+        "read",
+        null
+      ]
+    ]
+  },
+  {
+    "name": "deferred widget index",
+    "source": "struct widget 'a {v:'a}\npub read(r:ref _ (widget int))=r.get()[0]\nsay 3",
+    "status": "deferred",
+    "stdout": "3\n",
+    "types": [
+      [
+        "read",
+        null
+      ]
+    ]
+  },
+  {
+    "name": "deferred widget explicit int result",
+    "source": "struct widget 'a {v:'a}\npub read(r:ref _ (widget int)):int=r.get()\nsay 3",
+    "status": "deferred",
+    "stdout": "3\n",
+    "types": [
+      [
+        "read",
+        null
+      ]
+    ]
+  },
+  {
+    "name": "deferred unused widget",
+    "source": "struct widget 'a {v:'a}\npub read(r:ref _ (widget int))=r.get()\nsay 3",
+    "status": "deferred",
+    "stdout": "3\n",
+    "types": [
+      [
+        "read",
+        null
+      ]
+    ]
+  },
+  {
+    "name": "qualified unused list",
+    "source": "struct list 'a {v:'a}\npub read(r:ref _ (std::data::list::list int))=r.get()\nsay 3",
+    "stdout": "3\n",
+    "types": [
+      [
+        "read",
+        "ref 'e (list int) -> ['e] list int"
+      ]
+    ]
+  }
+]

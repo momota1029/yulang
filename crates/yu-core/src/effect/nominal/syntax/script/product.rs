@@ -249,7 +249,9 @@ impl Driver<'_> {
         let value = group.as_ref().unwrap_or(value);
         let declared = self.types_at(value).aliases.plain_at(value);
         let value = declared.as_ref().unwrap_or(value);
-        if self.is_list_annotation(value) {
+        // Only the resolved standard head supplies a sequence center.
+        // A lexical declaration with the same spelling has its own identity.
+        if kinds::standard_list_head(self, value) {
             let arg = self.annotation_list_argument(value).ok()?;
             let item = lists::ungroup_element(one(&arg, K::TypeExpression).ok()?).ok()?;
             let kind = match identifier(value).ok()?.as_str() {

@@ -152,3 +152,54 @@ fn a_reference_reader_preserves_both_head_choices_until_the_caller() {
         assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
     }
 }
+
+#[test]
+fn a_sequence_center_uses_its_lexical_declaration() {
+    #[derive(serde::Deserialize)]
+    struct Case {
+        name: String,
+        source: String,
+        span: Option<String>,
+        error: Option<String>,
+        stdout: Option<String>,
+        types: Option<Vec<(String, Option<String>)>>,
+        status: Option<String>,
+    }
+
+    let lib = Prelude::standard().unwrap();
+    let cases: Vec<Case> =
+        serde_json::from_str(include_str!("../fixtures/reference-sequence-heads.json")).unwrap();
+    for case in cases {
+        let checked = lib.inspect_script(case.source.clone().into());
+        if let Some(span) = case.span {
+            let pos = case.source.rfind(&span).expect(&case.name);
+            let error = checked.err().expect(&case.name);
+            assert_eq!(
+                format!("{:?}", error.cause),
+                case.error.unwrap(),
+                "{}",
+                case.name
+            );
+            assert_eq!(error.range, pos..pos + span.len(), "{}", case.name);
+            assert_eq!(
+                lib.compile_script(case.source.into()).err().as_ref(),
+                Some(&error),
+                "{}",
+                case.name
+            );
+        } else {
+            let (script, types) = checked.unwrap_or_else(|e| panic!("{}: {e:?}", case.name));
+            let expected = case.types.unwrap();
+            assert_eq!(types, expected, "{}", case.name);
+            assert_eq!(
+                types.iter().any(|(_, t)| t.is_none()),
+                case.status.as_deref() == Some("deferred"),
+                "{}",
+                case.name
+            );
+            let mut out = Vec::new();
+            script.run(&mut out, 65536).expect(&case.name);
+            assert_eq!(out, case.stdout.unwrap().as_bytes(), "{}", case.name);
+        }
+    }
+}

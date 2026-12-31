@@ -499,7 +499,13 @@ impl Driver<'_> {
                     }
                 }
                 continue;
-            } else if let Tag::Enum(key) = &tag {
+            } else if matches!(tag, Tag::Enum(_) | Tag::Ok(_) | Tag::Err) {
+                // A wrap specializes the representation of the installed result;
+                // a bare arm still uses the constructors opened at that arm.
+                let expected = match &tag {
+                    Tag::Enum(key) => Some(key.owner),
+                    _ => self.lib.exports.owner("result"),
+                };
                 let Some(resolved) = self.types_at(&head).resolve(&head, None)? else {
                     // §3b.2. A bare name that was not opened binds the
                     // entire value. Use the matrix path to share that
@@ -509,11 +515,9 @@ impl Driver<'_> {
                     }
                     return Err(error(&head, Cause::Unknown(first)));
                 };
-                if resolved.owner != key.owner {
+                if Some(resolved.owner) != expected {
                     return Err(error(&head, Cause::WrongEnum));
                 }
-                first
-            } else if owner == "result" {
                 first
             } else {
                 return Err(error(&head, Cause::Unknown(first)));
