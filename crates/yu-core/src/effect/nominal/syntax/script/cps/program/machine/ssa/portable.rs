@@ -86,6 +86,13 @@ pub(super) fn run(
     for &(i, j) in &prepared.inputs {
         values[i] = *inputs.get(j)?;
     }
+    if let [buffer] = memory.as_mut_slice()
+        && matches!(body.arrays.as_slice(), [a] if a.writes == 1 && a.pushes == 1)
+        && let Some(block) =
+            block::append::Append::bind(plan, prepared, values, start, buffer.len())
+    {
+        return block.run(start, len, values, state, buffer);
+    }
     let pairs = pair_prefix(plan, prepared, &views, start, len);
     if let Some((rows, slots)) = pairs
         && let Some(block) = block::Block::bind(plan, prepared, slots)
