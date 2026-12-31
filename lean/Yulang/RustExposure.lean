@@ -23,7 +23,7 @@ private def action (pad : String) (a : Action) :=
   let each := fun coll => pad ++ "for &j in " ++ coll ++ " {\n" ++ pad ++ "    " ++ add "j" ++ pad ++ "}\n"
   match a.1 with
   | .fromRoot => pad ++ add "g.value_root(i)"
-  | .predecessors => each "&g.ports[i].before"
+  | .predecessors => each "&g.before[i]"
   | .alternatives =>
     pad ++ "if let Some(bounds) = g.product_bounds.get(&i) {\n" ++
     pad ++ "    for &j in bounds {\n" ++ pad ++ "        " ++ add "j" ++
@@ -40,7 +40,7 @@ private def casesFor (pad : String) (positive : Bool) :=
   let steps := fun tag => String.join ((plan positive tag).map (action (pad ++ "    ")))
   let endCase := if (plan positive .atom).isEmpty then "" else
       pad ++ "} else if !skip {\n" ++ steps .atom
-  pad ++ "if let Some(arrow) = g.ports[i].arrow {\n" ++ steps .arrow ++
+  pad ++ "if let Some(arrow) = g.arrow_at(i) {\n" ++ steps .arrow ++
   pad ++ "} else if let Some(&child) = g.lists.get(&i) {\n" ++ steps .child ++
   pad ++ "} else if let Some(&(_, child)) = g.variants.get(&i) {\n" ++ steps .child ++
   pad ++ "} else if let Some(fields) = g.products.get(&i) {\n" ++ steps .product ++
