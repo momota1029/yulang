@@ -1403,6 +1403,18 @@ pub(in super::super) fn layout(
                 let right = f64::from(b.x_max) / f64::from(face.units_per_em());
                 (m.after.width - em(i) * (right + f64::from(m.offset))).clamp(0., m.after.width)
             })
+        } else if !p.composition.italic_ends.is_empty()
+            && !p.composition.xe
+            && !p.composition.lua
+            && !piece.hard
+            && piece.end == piece.visible
+            && visible > 0
+            && metrics[visible - 1].class == Latin
+            && metrics.get(visible).is_some_and(|m| m.class.japanese())
+        {
+            let i = visible - 1;
+            let range = g.items[i].text_range.clone();
+            em(i) * super::super::latin::trailing_correction(p, p.runs[owners[i]].face, range)
         } else {
             0.
         };

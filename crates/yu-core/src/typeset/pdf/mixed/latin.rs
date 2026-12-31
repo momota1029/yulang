@@ -480,6 +480,33 @@ pub(super) fn dimensions(p: &Paragraph, slot: usize, size: f32, text: &str) -> O
     Some((scale(up), scale(down)))
 }
 
+// LaTeX inserts \/ at the end of an italic span unless immediately
+// followed by a period or a comma.
+fn corrected(p: &Paragraph, face: usize, end: usize) -> bool {
+    (17..MONO).contains(&face)
+        && (p.article_corrections.binary_search(&end).is_ok()
+            || p.composition.italic_ends.binary_search(&end).is_ok()
+                && !p.text[end..].starts_with(['.', ',']))
+}
+
+/// An explicit italic correction immediately before pTeX's inter-script
+/// glue is discarded when TeX breaks at that kern.
+pub(super) fn trailing_correction(
+    p: &Paragraph,
+    slot: usize,
+    range: std::ops::Range<usize>,
+) -> f64 {
+    if let Some(face) = metric_face(p, slot)
+        && corrected(p, face, range.end)
+        && let Some(c) = letter(p, face, &p.text[range])
+        && let Some([_, _, _, correction]) = c.metrics(face, p.lmodern)
+    {
+        f64::from(correction) / EM
+    } else {
+        0.
+    }
+}
+
 /// A discretionary replaces the next letter by a printed dash. The
 /// original pair adjustment is part of the preceding glyph's advance.
 pub(super) fn split_kern(p: &Paragraph, slot: usize, before: &str, after: &str) -> f64 {
@@ -539,13 +566,7 @@ pub(super) fn advances(
                 .get(i + 1)
                 .and_then(|next| Letter::read(face, p.lmodern, &p.text[next.text_range.clone()]))
                 .map_or(0, |right| c.kern(face, p.lmodern, right));
-            // LaTeX inserts \/ at the end of an italic span unless
-            // immediately followed by a period or a comma.
-            let italic = if (17..MONO).contains(&face)
-                && (p.article_corrections.binary_search(&range.end).is_ok()
-                    || p.composition.italic_ends.binary_search(&range.end).is_ok()
-                        && !p.text[range.end..].starts_with(['.', ',']))
-            {
+            let italic = if corrected(p, face, range.end) {
                 correction
             } else {
                 0

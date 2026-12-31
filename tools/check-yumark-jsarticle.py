@@ -3090,6 +3090,20 @@ def check_japanese_emphasis(root, tool):
             raise ValueError((pdf, expected, got))
 
 
+def check_emphasis_break(root, tool):
+    # The explicit correction for the italic d fits inside the second
+    # line of prose. At the end of the first it would move the whole
+    # English word onto the next line.
+    prefix = "この条件が成立する場合に対象とする圏が常に"
+    body = prefix + r"\emph{groupoid}であると仮定する。" + "\n\n" + r"圏が\emph{groupoid}である。"
+    tex = TEX.replace("@", "0").replace("BODY", body)
+    yu = YU.replace("@", "0").replace("BODY", body.replace("{", "[").replace("}", "]"))
+    rows_tex, _, _ = typeset(root, tool, yu, tex)
+    if not rows_tex[0][2].endswith("groupoid"):
+        raise ValueError(rows_tex)
+    check_export_rows(root, rows_tex)
+
+
 def check_section_sign(root, tool):
     # The Latin sign and a literal Japanese section mark share Unicode
     # but use different fonts, advances, and inter-script glue.
@@ -3696,6 +3710,8 @@ def main():
     with TemporaryDirectory() as folder:
         check_ja_dash(Path(folder), str(Path(tool).resolve()))
         check_japanese_emphasis(Path(folder), str(Path(tool).resolve()))
+    with TemporaryDirectory() as folder:
+        check_emphasis_break(Path(folder), str(Path(tool).resolve()))
         check_appendix_heading(Path(folder), str(Path(tool).resolve()))
         check_norm_spacing(Path(folder), str(Path(tool).resolve()))
     with TemporaryDirectory() as folder:
