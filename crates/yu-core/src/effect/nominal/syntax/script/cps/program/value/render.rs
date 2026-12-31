@@ -130,6 +130,7 @@ impl V {
                 });
             }
             Self::Range(span) => {
+                let span = span.exact();
                 out.push_str("within (");
                 if span.exclude {
                     write!(out, "excluded {}, ", &span.first - 1)

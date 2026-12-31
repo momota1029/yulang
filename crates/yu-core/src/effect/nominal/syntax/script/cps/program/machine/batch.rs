@@ -205,10 +205,13 @@ impl<'a> Source<'a> {
                 }
             }
             V::Range(span) => {
-                let start = i64::try_from(&span.first).ok()?;
-                let end = i64::try_from(span.end.as_ref()?).ok()?;
-                let n = i128::from(end) - i128::from(start) + i128::from(span.inclusive);
-                Some((Self::Range(start), usize::try_from(n).ok()?))
+                let value::Interval::Small(span) = &**span else {
+                    return None;
+                };
+                Some((
+                    Self::Range(span.first),
+                    usize::try_from(span.count()?).ok()?,
+                ))
             }
             _ => None,
         }

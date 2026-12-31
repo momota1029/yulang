@@ -12,6 +12,8 @@ mod block;
 mod boundary;
 pub(super) use block::Block;
 pub(super) mod dense;
+mod interval;
+pub(super) use interval::Interval;
 mod node;
 pub(super) use node::{Node, TagFields};
 mod packed;
@@ -140,13 +142,6 @@ impl Elements {
             *self = Self::Plain;
         }
     }
-}
-
-pub(super) struct Interval {
-    pub first: BigInt,
-    pub exclude: bool,
-    pub end: Option<BigInt>,
-    pub inclusive: bool,
 }
 
 #[derive(Clone)]

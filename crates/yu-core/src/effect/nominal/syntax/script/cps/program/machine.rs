@@ -698,29 +698,12 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     self.write(dst, value);
                 }
                 Range(dst, x, y, inclusive) => {
-                    let first = self.read(x)?.integer()?;
-                    let end = Some(self.read(y)?.integer()?);
-                    self.write(
-                        dst,
-                        V::Range(Rc::new(value::Interval {
-                            first,
-                            end,
-                            inclusive,
-                            exclude: false,
-                        })),
-                    );
+                    let range = self.read(x)?.range(&self.read(y)?, inclusive)?;
+                    self.write(dst, range);
                 }
                 OpenRange(dst, x, exclude) => {
-                    let first = self.read(x)?.integer()? + usize::from(exclude);
-                    self.write(
-                        dst,
-                        V::Range(Rc::new(value::Interval {
-                            first,
-                            end: None,
-                            inclusive: true,
-                            exclude,
-                        })),
-                    );
+                    let range = self.read(x)?.open_range(exclude)?;
+                    self.write(dst, range);
                 }
                 Replace(dst, x) => self.regs[self.base + dst as usize] = self.read(x)?,
                 Push(dst, x) => {

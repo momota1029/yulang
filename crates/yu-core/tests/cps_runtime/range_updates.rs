@@ -1,5 +1,41 @@
-//! A single indexed store can precede a loop over the same range.
+//! Exact range boundaries and indexed updates of range-backed lists.
 use super::*;
+
+#[test]
+fn the_final_machine_integer_is_included_only_for_a_closed_range() {
+    check(
+        r#"my hi = 9223372036854775807
+say: ((hi-1)..hi).map: \i -> i
+say: ((hi-1)..<hi).map: \i -> i
+say: (hi..<(hi+2)).map: \i -> i"#,
+        "[9223372036854775806, 9223372036854775807]\n[9223372036854775806]\n\
+         [9223372036854775807, 9223372036854775808]\n",
+    );
+}
+
+#[test]
+fn a_wide_lower_bound_can_step_into_machine_integers() {
+    check(
+        r#"my lo = -9223372036854775808
+for i in (lo-1)..lo: say i
+say: (lo..<(lo+2)).map: \i -> i
+say: (9223372036854775807..lo).map: \i -> i"#,
+        "-9223372036854775809\n-9223372036854775808\n\
+         [-9223372036854775808, -9223372036854775807]\n[]\n",
+    );
+}
+
+#[test]
+fn display_keeps_the_excluded_bound_when_the_first_item_is_wide() {
+    check(
+        r#"my r = (9223372036854775807<..)
+say r
+for i in r:
+    say i
+    last"#,
+        "within (excluded 9223372036854775807, unbounded)\n9223372036854775808\n",
+    );
+}
 
 #[test]
 fn seeding_a_running_total_keeps_the_numeric_loop() {
