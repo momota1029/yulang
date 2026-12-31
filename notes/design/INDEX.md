@@ -2,6 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [未解決の演算子の到達範囲を合流後も使う](2026-12-31-operator-sharing.md) — Draft。入力の同値閉包と追加した辺からの伝播。
 - [列の要素と探索順を一度ずつ持つ](2026-12-31-single-list-table.md) — Draft。リスト要素の直接参照と合流点の列挙。
 - [関数の直接適用で省く値ポート](2026-12-31-direct-ports.md) — Draft。省略した外側の矢印と論理上の探索予算。
 - [直接適用と構造探索順](2026-12-31-join-order.md) — Draft。論理番号、ハッシュ表と探索順。

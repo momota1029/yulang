@@ -229,6 +229,8 @@ import Yulang.ShapeEnvelope
 import Yulang.LiteralCuts
 import Yulang.Readers
 import Yulang.OperatorFold
+import Yulang.OperatorSharing
+import Yulang.SharedLeaves
 import Yulang.ProductCheck
 import Yulang.ProductReplay
 import Yulang.SuppliedMethods
