@@ -45,7 +45,7 @@ say: (weighted 3, weighted 7, xs.fold 0 dot)"
 }
 
 #[test]
-fn stepped_pairs_retained_in_other_values_are_never_recycled() {
+fn retained_pairs_are_stable_both_in_the_step_loop_and_packed_rows() {
     let r = trial(
         &format!(
             "{ROWS}{}",
@@ -54,7 +54,15 @@ say: (ys[0],ys[64],ys[130])"
         ),
         "([(0, 1)], [(64, 65)], [(130, 131)])\n",
     );
-    assert_eq!(r.ssa_steps, 0);
+    assert_eq!(r.ssa_steps, 131);
+    // Keep testing the ordinary Step path below the SSA threshold.
+    let short = trial(
+        r"my xs = (0..<17).map: \i -> (i,i+1)
+my ys = xs.map: \p -> [p]
+say: (ys[0],ys[8],ys[16])",
+        "([(0, 1)], [(8, 9)], [(16, 17)])\n",
+    );
+    assert_eq!(short.ssa_steps, 0);
 }
 
 fn send(n: usize, cut: usize) -> String {
@@ -240,3 +248,6 @@ say: gen (-7) 4";
     assert_eq!(out, b"((2, 12), (32769, 32779))\n((0, 9223372036854743041), (32767, 9223372036854775808))\n((-7, -3), (32760, 32764))\n");
     assert_eq!((r.ssa_native_steps, r.ssa_rollbacks), (65536, 1));
 }
+
+#[path = "rows.rs"]
+mod rows;
