@@ -391,6 +391,11 @@ TeXには`\dots`と書き出すため、TeX側で次の記号を編集したと�
 `lr(|| x ||)_((d))` では、添字の `(d)` がノルム全体に付く。
 以前の `lr(|| x ||)` も伸縮するので、固定したい場合は `fixed(|| x ||)` に変更する。
 
+TeX の文書クラスでは、`lr(floor.l frac(x,p) floor.r)` は分数に合わせて床関数の括弧を
+伸ばし、直後のコンマとの間に細い空きを入れる。通常の高さなら
+`fixed(floor.l frac(x,p) floor.r)` と書く。二項係数を `fixed((binom(n,k)))` と
+囲むと、外側の丸括弧だけ高さを固定する。
+
 `op("arg min")` や `limits("ess sup")` は英単語の間に3muの空きを入れる。
 TeXに戻すと、それぞれ `\operatorname{arg\,min}`、`\operatorname*{ess\,sup}` になる。
 単語は半角空白1個で区切る。数字や句読点を含む名前は文字列として組む。

@@ -1535,6 +1535,74 @@ The following line measures the depth.
         raise ValueError("Changed the scope of scalable power fences")
 
 
+def check_tall_pairs(root, yulang, size=11):
+    # A raised pair in a row is Inner. Function calls suppress only the
+    # leading space. A fixed pair or a scripted group behaves differently.
+    # In the inline test a row boundary before |L| must clear prior height.
+    tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
+    tex += r"""\usepackage{amssymb}
+\begin{document}
+Compare these coefficients and round the sum.
+\[T_r(c)_a=\left\lfloor\frac{ar+c_a}{p}\right\rfloor,\qquad w_a(c,r)=\binom{(ar+c_a)\bmod p}{r}\in\mathbb F_p\]
+\[A\left\lceil\frac{a}{p}\right\rceil B,\qquad C\left\lfloor\frac{b}{p}\right\rfloor D.\]
+\[A\lceil\frac{a}{p}\rceil B,\qquad C\lfloor\frac{b}{p}\rfloor D.\]
+\[A\lceil x\rceil B,\qquad C\lfloor y\rfloor D.\]
+\[f\mathopen{}\left(\frac{x}{z}\right)Y,\qquad A\left[\frac{a}{b}\right]B.\]
+\[f_i\mathopen{}\left(\frac{x}{y}\right)A,\qquad 2\left(\frac{a}{b}\right)B.\]
+\[X{\left(\frac{x}{z}\right)}^2Y,\qquad C{\left\lfloor\frac{a}{p}\right\rfloor}_k D.\]
+The last sum $\sum_i(\binom{a_in}{2}-\binom{b_in}{2})=T$ uses ordinary parentheses.
+
+Keep $|L|\delta$ and $\ell_L(1)\le\ell_L(1-\nu(B))+|L|\delta$ close.
+\[D(Y;k)=\inf\{r>0\mid\underline{\mathrm{diam}}(Y)\le r\}.\]
+Now consider the next integer.
+
+We now evaluate the difference of the two coefficients by computing $(\binom{a}{k}-\binom{b}{k}-\binom{c}{k})$ explicitly.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::math::{*, binom}
+amsart(size=SIZE, manuscript::get())
+
+...
+
+Compare these coefficients and round the sum.
+
+$$ T_r(c)_a=lr(floor.l frac(a r+c_a,p) floor.r),wide w_a(c,r)=binom((a r+c_a) bmod p,r) in bb(F)_p $$
+
+$$ A lr(ceil.l frac(a,p) ceil.r) B,wide C lr(floor.l frac(b,p) floor.r) D. $$
+
+$$ A fixed(ceil.l frac(a,p) ceil.r) B,wide C fixed(floor.l frac(b,p) floor.r) D. $$
+
+$$ A lr(ceil.l x ceil.r) B,wide C lr(floor.l y floor.r) D. $$
+
+$$ f(frac(x,z))Y,wide A[frac(a,b)]B. $$
+
+$$ f_i(frac(x,y))A,wide 2(frac(a,b))B. $$
+
+$$ X(frac(x,z))^2 Y,wide C lr(floor.l frac(a,p) floor.r)_k D. $$
+
+The last sum $ sum_i fixed((binom(a_i n,2)-binom(b_i n,2)))=T $ uses ordinary parentheses.
+
+Keep $ |L|delta $ and $ ell_L(1) <= ell_L(1-nu (B))+|L|delta $ close.
+
+$$ D(Y;k)=limits("inf")fixed(brace.l r>0 mid underline(upright(diam))(Y) <= r brace.r). $$
+
+Now consider the next integer.
+
+We now evaluate the difference of the two coefficients by computing $ fixed((binom(a,k)-binom(b,k)-binom(c,k))) $ explicitly.
+""".replace("SIZE", str(size))
+    source, ref, _ = roundtrip_positions(root, yulang, tex, yu, 275)
+    # At 11pt TeX breaks after the first minus. Each coefficient is
+    # atomic, but the parentheses alone do not prevent a line break.
+    if size == 11:
+        assert any(line["key"] == "bc" for line in ref[0]["lines"])
+    assert source.count(r"\mathopen{}\left(") == 2
+    assert r"\left\lfloor" in source and r"\lceil\frac" in source
+    assert r"\inf \{" in source
+
+
 def check_congruences(root, yulang, size=10):
     tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
     tex += r"""\usepackage{amssymb}
@@ -3698,7 +3766,8 @@ if __name__ == "__main__":
                      check_end_display_ink,
                      check_final_color_space, check_overlaid_relations,
                      check_accented_operators, check_text_accents, check_typewriter_words,
-                     check_scripted_fences, check_power_fences, check_scalable_norms, check_long_arrow_limits,
+                     check_scripted_fences, check_power_fences, check_tall_pairs,
+                     check_scalable_norms, check_long_arrow_limits,
                      check_paragraph_table, check_table_row_alignment, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_runin_counter,

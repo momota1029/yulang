@@ -1125,9 +1125,12 @@ my after_space(f: metrics, atom) =
     else: atom
 my math_gap(f: metrics, level: int, before, after) =
     my left = if before == "greek" or before == "spaced" or kanji_end before: "ord"
+        else if before == "auto-pair" or before == "auto-call": "inner"
         else if before == "spaced-pair": "paired"
         else if before == "spaced-close": "close" else: before
-    my right = if after == "greek" or kanji_start after: "ord" else: after
+    my right = if after == "greek" or kanji_start after: "ord"
+        else if after == "auto-call": "open"
+        else if after == "auto-pair": "inner" else: after
     // A matched (...) is reduced as one row. On its left it still
     // behaves like an opening delimiter, notably after a named operator.
     my gap = if f.tex and left == "op" and right == "paired": 0
@@ -2004,6 +2007,9 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
             else if p.mark == "note" and (p.atom == "bin" or p.atom == "rel"): p.atom
             else if f.tex and p.tag == "mrow" and p.atom == "paired": "paired"
             else if f.tex and p.tag == "mrow" and p.atom == "inner" and p.cols == 1: "inner"
+            // The LaTeX writer braces automatically enlarged pairs
+            // when they form a script base. The braces make them Ord.
+            else if p.tag == "mrow" and p.cols == 1 and (p.atom == "auto-pair" or p.atom == "auto-call") and parent.tag == "mrow": p.atom
             else if p.tag == "mtext" and parent.tag == "mrow": p.atom
             else if p.tag == "mo" or (f.tex and p.tag == "mi") or p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup": p.atom
             else: "ord"
@@ -2031,7 +2037,18 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
 // no powers, 1 for simple powers only, 2 for one compound power, or
 // 3 for tall material. Two powers need scalable fences if at least
 // one is compound. A prime on its own does not count as a power.
-my struct surrounding {outer:frame,rise:int}
+my struct surrounding {outer:frame,rise:int,start:int}
+// sequence in the LaTeX writer emits \mathopen{} before a scalable
+// parenthesized argument. It affects only the left edge of the pair.
+my call_pair(words: list str, start: int) =
+    if start == 0 or not (words[start-1] == any ["/mi>","/msub>","/msup>","/msubsup>"]): false
+    else:
+        my $call = false
+        for i in start..<(builtin::length words):
+            if not (words[i] == "mrow>"):
+                &call = words[i] == "mo>("
+                last
+        $call
 my combine_rise a b =
     if a == 0: b else if b == 0: a else if a == 1 and b == 1: 1 else: 3
 my power_rise(words: list str, i: int) =
@@ -2096,7 +2113,10 @@ my add_child(f: metrics, parent: frame, p: frame, tall) =
         my body = enclose(f, em_at f parent.level, left, content, p.mark, binomial, parent.level, plain)
         my kind = if binomial: "ord"
             else if p.atom == "stretch-norm": "inner"
-            else if f.tex and (atom_class(left) == "open" or (left == "‖" and (not tall or p.atom == "plain-fence"))): "paired"
+            // A \left ... \right group has thin glue before a comma
+            // and between adjacent operands, unlike a pair of glyphs.
+            else if f.tex and not plain: "auto-pair"
+            else if f.tex and (atom_class(left) == "open" or left == "‖"): "paired"
             else: "close"
         push(f, start parent.tag parent.level parent.tight, body, kind)
     else: add_script_or_atom f parent p
@@ -2859,10 +2879,14 @@ my flexible_pair(words: list str, i: int, count: int, inline: bool) =
             for j in (i+4)..<count:
                 my w = words[j]
                 if fixed:
-                    if w == "msqrt>" or w == "mroot>" or w == "mfrac>":
+                    // A nested row such as a binomial stays boxed.
+                    // Its contents cannot provide break points, but
+                    // a minus between two such rows can still stretch.
+                    if w == "msqrt>" or w == "mroot>" or w == "mfrac>" or w.starts_with "mfrac "
+                        or w == "mrow>" or w.starts_with "mrow ":
                         &boxes = $boxes+1
                         next
-                    if w == "/msqrt>" or w == "/mroot>" or w == "/mfrac>":
+                    if w == "/msqrt>" or w == "/mroot>" or w == "/mfrac>" or (w == "/mrow>" and $boxes > 0):
                         if $boxes == 0: last
                         &boxes = $boxes-1
                         next
@@ -3192,7 +3216,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                     if at == 0: next
                     for j in at..<(script_base words at count):
                         my prior = $top
-                        &parents = [surrounding {outer:prior,rise:$rise}] + $parents
+                        &parents = [surrounding {outer:prior,rise:$rise,start:j}] + $parents
                         &rise = 0
                         &top = reopen_script f prior words[j]
         // amsmath permits a cut immediately before the congruence
@@ -3209,6 +3233,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 my em = math_quad f level
                 &space = if level == 0: em else: std::int::div(mu*em+9,18)
                 &top = resume_row level prior
+                &rise = 0
                 &skip = true
         my parent = $top
         if adjust and i > $right and parent.tag == "mrow" and parent.mark == "" and builtin::length $parents == (if $implicit: 0 else: 1):
@@ -3294,6 +3319,8 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         my set_child = group_child and (words[$left] == "mo>{" or words[$left] == "mo stretchy='false'>{")
         my p = if f.tex and atom.atom == "colon" and parent.tag == "mrow" and (set_child or parent.mark == "{" or (parent.mark == "" and builtin::length $parents > 0 and $parents[0].outer.mark == "{")):
             frame {tag:atom.tag,level:atom.level,tight:atom.tight,a:atom.a,b:atom.b,c:atom.c,atom:"rel",mark:atom.mark,cols:atom.cols,rows:atom.rows}
+        else if closing and atom.atom == "auto-pair" and atom.cols == 1 and builtin::length $parents > 0 and call_pair words $parents[0].start:
+            frame {tag:atom.tag,level:atom.level,tight:atom.tight,a:atom.a,b:atom.b,c:atom.c,atom:"auto-call",mark:atom.mark,cols:atom.cols,rows:atom.rows}
         else if f.tex and atom.atom == "bin" and (closing or parent.tag == "mrow") and ends_binary(words, if closing: i+1 else: i+2):
             frame {tag:atom.tag,level:atom.level,tight:atom.tight,a:atom.a,b:atom.b,c:atom.c,atom:"ord",mark:atom.mark,cols:atom.cols,rows:atom.rows}
         // A math value containing just op("Ent") adds one transparent
@@ -3309,7 +3336,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 [_,_,_,_,_,_,_,"1"] -> &heavy = if closing: $heavy-1 else: $heavy+1
                 _ -> ()
         if not closing and not closes_next(p.tag, words, i, count):
-            &parents = [surrounding {outer:parent,rise:$rise}] + $parents
+            &parents = [surrounding {outer:parent,rise:$rise,start:i}] + $parents
             if word == "mrow class='sans'>" and $sans_depth == 0:
                 &sans_depth = builtin::length $parents
             &rise = 0
@@ -3398,6 +3425,10 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             &parts = $parts + break_info height part edge $whole $space
             &whole = prefix_box $whole $space part
             &space = gap+lead+tail
+            // The new top-level row cannot contain the previous
+            // fragment. A fraction or fixed delimiter before + must
+            // not turn the following |L| into a scalable Inner pair.
+            &rise = 0
             resume_row level prev
         else: prev
         if f.tex and $rise < 3:

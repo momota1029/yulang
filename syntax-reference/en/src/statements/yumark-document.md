@@ -386,6 +386,11 @@ In `lr(|| x ||)_((d))` the subscript `(d)` attaches to the entire norm.
 Existing `lr(|| x ||)` expressions also scale. Change them to `fixed(|| x ||)`
 to keep the bars at text height.
 
+In a TeX article, `lr(floor.l frac(x,p) floor.r)` scales the floor brackets
+and leaves TeX's thin space before a following comma. Use
+`fixed(floor.l frac(x,p) floor.r)` for ordinary brackets. In
+`fixed((binom(n,k)))` only the outer parentheses stay at text height.
+
 `op("arg min")` and `limits("ess sup")` put 3mu between words.
 They export as `\operatorname{arg\,min}` and `\operatorname*{ess\,sup}`.
 Separate words with a single ASCII space. Names containing digits or
