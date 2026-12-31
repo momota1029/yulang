@@ -1560,7 +1560,8 @@ impl Reader<'_> {
                     // the literal's element. Reopening an indexed write
                     // must not turn the element into an array demand.
                     Container::Array
-                        if (!pos || g.ports[i].literal_center) && !g.ports[i].array_required =>
+                        if (!pos || g.ports[i].literal_center)
+                            && !g.ports[i].sequence.required() =>
                     {
                         Container::Literal
                     }

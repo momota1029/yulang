@@ -4,6 +4,9 @@
 use super::super::super::dense::Function;
 use super::*;
 
+mod heads;
+pub(super) use heads::Occurrence;
+
 #[derive(Clone)]
 pub(super) struct SequenceCell {
     id: Id,
@@ -116,7 +119,7 @@ impl Graph {
                 cell.slot,
                 cell.site,
                 cell.supplied_list,
-                self.ports[cell.id].array_required,
+                self.ports[cell.id].sequence.required(),
             );
         }
     }
@@ -326,163 +329,6 @@ impl Graph {
             work.extend(next.into_iter().map(|j| (j, kind)));
         }
     }
-
-    pub(super) fn resolve_families(&mut self, edges: Vec<(Id, Id)>) -> bool {
-        if !self.indexed_inputs.is_empty() {
-            self.indexed_transfers(&edges);
-        }
-        if self.containers.values().all(|k| *k == Container::List) {
-            return true;
-        }
-        use crate::recursive::graph::edges::{Edges, Lists};
-
-        // The ports are fixed once structural expansion has finished.
-        // Keep both directions in one table, with one inline neighbour
-        // per direction. Only forks and joins need an entry in lists.
-        let mut links: Vec<_> = (0..self.ports.len())
-            .map(|_| (Edges::new(), Edges::new()))
-            .collect();
-        let mut lists = Lists::new();
-        for (a, b) in edges {
-            links[a].1.push(&mut lists, b);
-            links[b].0.push(&mut lists, a);
-        }
-        let before = |i: Id| links[i].0.slice(&lists);
-        let after = |i: Id| links[i].1.slice(&lists);
-
-        // Numeric heads are unrelated to every other constructor.
-        // Equality propagates across both sides of a branch join.
-        let mut todo = self
-            .containers
-            .iter()
-            .filter_map(|(&i, k)| k.numeric().then_some(i))
-            .collect::<Vec<_>>();
-        while let Some(i) = todo.pop() {
-            let k = self.containers[&i];
-            for &j in before(i).iter().chain(after(i)) {
-                match self.containers.insert(j, k) {
-                    Some(old) if old != k => return false,
-                    None => todo.push(j),
-                    _ => (),
-                }
-            }
-        }
-        // Preserve the original heads until the final compatibility
-        // check. In particular, a literal supplies a lower bound but
-        // never requires an array from an upstream parameter.
-        #[derive(Default, Clone, Copy)]
-        struct Bounds {
-            fixed: Option<Container>,
-            required: Option<Container>,
-            resolved: Option<Container>,
-            // A list *producer*, as distinct from the default List
-            // interface of an open reader on a reference back edge.
-            supplied_list: bool,
-        }
-        let mut bounds = vec![Bounds::default(); self.ports.len()];
-        for (&id, &kind) in &self.containers {
-            let b = &mut bounds[id];
-            b.resolved = Some(kind);
-            b.supplied_list = kind == Container::List;
-            if kind != Container::Literal {
-                b.fixed = Some(kind);
-                b.required = Some(kind);
-                todo.push(id);
-            }
-        }
-        for &source in &self.sequence_consumers {
-            let b = &mut bounds[source];
-            match b.required {
-                Some(k) if k.numeric() => return false,
-                Some(_) => (),
-                None => {
-                    b.required = Some(Container::List);
-                    todo.push(source);
-                }
-            }
-        }
-        // A negative occurrence with no lower bound inherits the
-        // narrowest requested interface, independently of worklist order.
-        while let Some(b) = todo.pop() {
-            let need = bounds[b].required.unwrap().head();
-            for &a in before(b) {
-                let entry = &mut bounds[a];
-                if let Some(old) = entry.required {
-                    if need.accepts(old) {
-                        continue;
-                    }
-                    if entry.fixed.is_some() || !old.accepts(need) {
-                        return false;
-                    }
-                }
-                entry.required = Some(need);
-                todo.push(a);
-            }
-        }
-        // An open parameter joined with a literal must still accept lists.
-        // Only an actual downstream requirement can narrow that parameter.
-        todo.extend(self.containers.keys().copied());
-        for a in self.ports.iter().filter_map(|p| p.arrow.map(|a| a.input)) {
-            let entry = &mut bounds[a];
-            if entry.resolved.is_none()
-                && (self.sequence_consumers.contains(&a)
-                    || (!after(a).is_empty()
-                        && (before(a).is_empty() || entry.required == Some(Container::List))))
-            {
-                entry.resolved = Some(entry.required.unwrap_or(Container::List));
-                todo.push(a);
-            }
-        }
-        while let Some(a) = todo.pop() {
-            let src = bounds[a].resolved.unwrap();
-            let supplied = bounds[a].supplied_list;
-            for &b in after(a) {
-                let entry = &mut bounds[b];
-                if let Some(required) = entry.fixed {
-                    if !required.accepts(src) {
-                        return false;
-                    }
-                    continue;
-                }
-                // A later producer can make an existing list demand
-                // into a lower bound without changing its resolved head.
-                let new_list = supplied && !entry.supplied_list;
-                entry.supplied_list |= supplied;
-                entry.resolved = Some(match entry.resolved {
-                    None => src,
-                    Some(old) => {
-                        let Some(joined) = old.join(src) else {
-                            return false;
-                        };
-                        if joined == old && !new_list {
-                            continue;
-                        }
-                        joined
-                    }
-                });
-                todo.push(b);
-            }
-        }
-        for (port, b) in self.ports.iter_mut().zip(&mut bounds) {
-            if let Some(need) = b.required {
-                port.array_required = need == Container::Array;
-                if !need.accepts(*b.resolved.get_or_insert(need)) {
-                    return false;
-                }
-            }
-        }
-        for cell in &mut self.sequence_cells {
-            cell.supplied_list = bounds[cell.id].supplied_list;
-        }
-        for (id, b) in bounds.into_iter().enumerate() {
-            if b.fixed.is_none()
-                && let Some(k) = b.resolved
-            {
-                self.containers.insert(id, k);
-            }
-        }
-        true
-    }
 }
 
 #[test]
@@ -528,19 +374,23 @@ fn only_a_consumer_can_require_the_array_head() {
                 })
                 .collect();
             assert_eq!(
-                refs.resolve_families(links.clone()),
+                refs.resolve_families(links.clone(), Vec::new()),
                 !solutions.is_empty(),
                 "reference {kinds:?} {mask}"
             );
             assert_eq!(
-                g.resolve_families(links),
+                g.resolve_families(links, Vec::new()),
                 !solutions.is_empty(),
                 "{kinds:?} {mask}"
             );
             if !solutions.is_empty() {
                 for i in 0..3 {
                     let forced = solutions.iter().all(|&bits| bits & (1 << i) == 0);
-                    assert_eq!(g.ports[i].array_required, forced, "{kinds:?} {mask} {i}");
+                    assert_eq!(
+                        g.ports[i].sequence.required(),
+                        forced,
+                        "{kinds:?} {mask} {i}"
+                    );
                     // ReferenceHeads.at_iff. Publish a variable exactly
                     // when both choices extend to a complete solution.
                     let can_array = solutions.iter().any(|bits| bits & (1 << i) == 0);
@@ -566,11 +416,11 @@ fn numeric_heads_cross_joins_in_both_directions_but_reject_sequence_consumers() 
         let edges = vec![(0, 1), (2, 1), (2, 3), (2, 4), (0, 1), (4, 2)];
         let mut receiver = graph.clone();
         receiver.sequence_consumers.insert(3);
-        assert!(!receiver.resolve_families(edges.clone()));
-        assert!(graph.resolve_families(edges));
+        assert!(!receiver.resolve_families(edges.clone(), Vec::new()));
+        assert!(graph.resolve_families(edges, Vec::new()));
         for i in 0..5 {
             assert_eq!(graph.containers.get(&i), Some(&kind));
-            assert!(!graph.ports[i].array_required);
+            assert!(!graph.ports[i].sequence.required());
         }
         assert!(!graph.containers.contains_key(&5));
     }

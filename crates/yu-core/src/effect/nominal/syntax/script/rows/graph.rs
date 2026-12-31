@@ -94,9 +94,7 @@ struct Port {
     // The top probe can allocate structural fields before the width
     // pass. These carry payload edges only, just like Width::align.
     top_skeleton: bool,
-    // True only for a constructor upper bound. An array producer
-    // alone cannot fix the interface of an enclosing literal's row.
-    array_required: bool,
+    sequence: arrays::Occurrence,
     lower: Bound,
     upper: Option<Bound>,
     before: Predecessors,
@@ -957,12 +955,21 @@ impl Graph {
 
     pub fn arrow(&mut self, input: Id, output: Id, latent: Id) -> Id {
         let i = self.port();
-        self.ports[i].arrow = Some(Arrow {
-            input,
-            output,
-            latent,
-        });
+        self.install_arrow(
+            i,
+            Arrow {
+                input,
+                output,
+                latent,
+            },
+        );
         i
+    }
+
+    fn install_arrow(&mut self, i: Id, a: Arrow) {
+        debug_assert!(self.ports[i].arrow.is_none());
+        self.ports[a.input].sequence.mark_domain();
+        self.ports[i].arrow = Some(a);
     }
 
     pub(super) fn mark_block_document(&mut self, value: Id) {
@@ -1073,7 +1080,7 @@ impl Graph {
             output: output.unwrap_or_else(|| self.port()),
             latent: self.row(),
         };
-        self.ports[i].arrow = Some(arrow);
+        self.install_arrow(i, arrow);
         arrow
     }
 
@@ -1086,7 +1093,7 @@ impl Graph {
             output: self.port(),
             latent: self.row(),
         };
-        self.ports[i].arrow = Some(a);
+        self.install_arrow(i, a);
         a
     }
 
@@ -1961,7 +1968,26 @@ impl Graph {
             return Some(false);
         }
         self.equality_sites(shapes);
-        if !self.resolve_families(sequence_edges) {
+        // Reject concrete shape conflicts in this fragment. An arbitrary
+        // unknown value still accepts any lower, including an arrow.
+        // Only existence matters here. Visit the materialized heads
+        // directly instead of probing three maps per bounded scalar.
+        // Keep the original edge order for the diagnostic walk.
+        let bounded = |p: &Port| p.lower != Bound::default() || p.upper.is_some();
+        let (scratch, witness) = if self.ports.iter().any(|p| p.arrow.is_some() && bounded(p))
+            || self
+                .products
+                .keys()
+                .chain(self.lists.keys())
+                .chain(self.variants.keys())
+                .any(|&i| bounded(&self.ports[i]))
+        {
+            // The diagnostic below still needs the original order.
+            (Vec::new(), Some(incoming))
+        } else {
+            (incoming.into_scratch(), None)
+        };
+        if !self.resolve_families(sequence_edges, scratch) {
             return Some(false);
         }
         // An input is forced to be an enum only by a demand downstream.
@@ -1983,20 +2009,7 @@ impl Graph {
                 }
             }
         }
-        // Reject concrete shape conflicts in this fragment. An arbitrary
-        // unknown value still accepts any lower, including an arrow.
-        // Only existence matters here. Visit the materialized heads
-        // directly instead of probing three maps per bounded scalar.
-        // Keep the original edge order for the diagnostic walk.
-        let bounded = |p: &Port| p.lower != Bound::default() || p.upper.is_some();
-        if self.ports.iter().any(|p| p.arrow.is_some() && bounded(p))
-            || self
-                .products
-                .keys()
-                .chain(self.lists.keys())
-                .chain(self.variants.keys())
-                .any(|&i| bounded(&self.ports[i]))
-        {
+        if let Some(incoming) = witness {
             // A further curried stage cannot fit a written terminal
             // scalar. An explicit any has no scalar upper bound.
             return (self.binding_arrows.iter().any(|&(_, result)| {

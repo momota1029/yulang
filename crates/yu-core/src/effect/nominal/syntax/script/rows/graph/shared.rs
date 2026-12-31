@@ -127,7 +127,7 @@ impl Ports {
             } else if let Some(&center) = g.lists.get(&i) {
                 pending.push(center);
                 let kind = g.family(i);
-                let fixed = kind.head() != Container::Array || g.ports[i].array_required;
+                let fixed = kind.head() != Container::Array || g.ports[i].sequence.required();
                 // The invariant item stores the selected view, which
                 // can be list even when [] supplied an array. Reopen
                 // an unconstrained producer with a lower bound only.

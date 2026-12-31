@@ -1375,6 +1375,16 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.LocalBlock.one
 #print axioms Yulang.UnifiedInference.LocalBlock.block
 #print axioms Yulang.UnifiedInference.LocalBlock.discarded
+#print axioms Yulang.UnifiedInference.SequenceSupport.Path.append
+#print axioms Yulang.UnifiedInference.SequenceSupport.upward
+#print axioms Yulang.UnifiedInference.SequenceSupport.conflict_iff
+#print axioms Yulang.UnifiedInference.SequenceSupport.lookup
+#print axioms Yulang.UnifiedInference.SequenceSupport.paths
+#print axioms Yulang.UnifiedInference.SequenceSupport.forward
+#print axioms Yulang.UnifiedInference.SequenceSupport.backward
+#print axioms Yulang.UnifiedInference.SequenceSupport.active
+#print axioms Yulang.UnifiedInference.SequenceSupport.sparse
+#print axioms Yulang.UnifiedInference.SequenceSupport.producer
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.bounded
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.Growth.path
 #print axioms Yulang.UnifiedInference.SccProjection.Upper.Delta.extension_iff
