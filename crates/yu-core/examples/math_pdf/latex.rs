@@ -406,6 +406,7 @@ struct Index {
     beamer_bib: BTreeSet<String>,
     beamer_cites: Option<manual::Style>,
     document_captions: BTreeSet<&'static str>,
+    section_captions: BTreeSet<&'static str>,
     table_array: bool,
     caption_package: bool,
     here_float: bool,
@@ -1855,7 +1856,10 @@ impl Paper {
                         if !body.ends_with('\n') {
                             body.push('\n');
                         }
-                        let default = match (page.is_some(), env) {
+                        let japanese_label = page
+                            .as_ref()
+                            .is_some_and(|p| !p.english || !p.standard_article());
+                        let default = match (japanese_label, env) {
                             (true, "figure") => "図",
                             (true, _) => "表",
                             (false, "figure") => "Figure",
@@ -2386,6 +2390,7 @@ impl Paper {
                             "table" => "table",
                             _ => return Err("unknown float kind".into()),
                         };
+                        index.section_captions.insert(env);
                         let star = if wide { "*" } else { "" };
                         let text = take_text(&mut spans, index)?;
                         let label = index.label(c.name, env, &c.text)?;
@@ -2888,7 +2893,7 @@ impl Paper {
             || self.index.listing_names.caption_package && self.page.is_some();
         if caption_package {
             out.push_str("\\usepackage{caption}\n");
-            if self.page.as_ref().is_some_and(|page| !page.is_native()) {
+            if js {
                 out.push_str("\\captionsetup{font=small,labelsep=quad}\n");
             }
         } else if document.contains("\\captionof{") {
@@ -2897,7 +2902,7 @@ impl Paper {
         if !caption_package
             && (document.contains("\\captionof{") || document.contains("\\caption{"))
         {
-            if let Some(page) = self.page.as_ref().filter(|p| !p.is_native()) {
+            if let Some(page) = self.page.as_ref().filter(|p| p.jsclasses()) {
                 // jsclasses captions use a 9/13 design and a full CJK cell
                 // after the number. Scale from the actual body font.
                 let size = 0.9 * page.em;
@@ -2916,13 +2921,24 @@ impl Paper {
                 .unwrap();
             }
         }
-        for env in self
-            .index
-            .document_captions
-            .iter()
-            .filter(|_| self.structure.ams.is_none())
+        if self
+            .page
+            .as_ref()
+            .is_some_and(ArticlePage::standard_article)
         {
-            writeln!(out, r"\counterwithout{{{env}}}{{{scope}}}").unwrap();
+            // article.cls counts figures and tables across the document.
+            // Only a section-numbered panel needs a counter declaration.
+            for env in self
+                .index
+                .section_captions
+                .difference(&self.index.document_captions)
+            {
+                writeln!(out, r"\counterwithin{{{env}}}{{section}}").unwrap();
+            }
+        } else if self.structure.ams.is_none() {
+            for env in &self.index.document_captions {
+                writeln!(out, r"\counterwithout{{{env}}}{{{scope}}}").unwrap();
+            }
         }
         if document.contains("\\stackon[") {
             out.push_str("\\usepackage{stackengine}\n");

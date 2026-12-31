@@ -427,6 +427,9 @@ TeX 出力では `\enlargethispage{2\baselineskip}` と `\enlargethispage{-3pt}`
 正の `height_percent` は `height` より優先する。HTMLでは表示領域の高さを基準にする。
 図は縦横比を保つ。
 キャプションは `\figcaption(ref="chart"){図の説明}` と書く。
+欧文の `article` と `xearticle(english=true, ...)` では、図表を本文と同じ大きさで
+「Figure 1: First plot」「Table 1: Small sample」のように組む。
+`\figcaption` と `\tablecaption` の番号は文書を通して図と表で別々に数える。
 和文の図表を「図1: 説明」のように本文サイズで組むときは、クラスに
 `ltjsarticle(captions="colon", manuscript::get())` と指定する。
 既定の `captions="class"` は和文クラスの小さな文字と全角の空きを使う。

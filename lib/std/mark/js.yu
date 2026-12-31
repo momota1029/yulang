@@ -347,11 +347,18 @@ my japanese family engine {
             else: 1.00001
         my thm_gap = nearest((1000.0 * nearest(5000.0*pt))/one)
         my proof_gap = if xe: thm_gap else: nearest((1000.0 * nearest(500.0*zw))/one)
+        // Both article templates use article.cls. Its caption has the
+        // surrounding font and a colon even without the caption package.
+        my colon = captions == "colon" or (xe and not editor_latex)
         my content = body.items.map: \p ->
-            if captions == "colon" and p.target.family == "layout" and p.target.name == "caption":
+            if colon and p.target.family == "layout" and p.target.name == "caption":
                 structural (if editor_latex: "colon-caption" else: "plain-caption") p
-            else if captions == "colon" and p.target.family == "layout" and p.target.name == "caption-gap" and not editor_latex:
+            else if colon and p.target.family == "layout" and p.target.name == "caption-gap" and not editor_latex:
                 span {font:p.font,kind:"text",content:": ",target:cite "" ""}
+            else if xe and english and p.kind == "heading" and p.target.family == "texdoc-figure" and (p.content == "図" or p.content == "Fig. "):
+                span {font:p.font,kind:p.kind,content:"Figure ",target:p.target}
+            else if xe and english and p.kind == "heading" and p.target.family == "texdoc-table" and p.content == "表":
+                span {font:p.font,kind:p.kind,content:"Table ",target:p.target}
             else if p.target.family == "layout" and p.target.name == "reference-heading":
                 structural (if family == "article": "section-star" else: "chapter-star") p
             else if p.kind == "reference-title":

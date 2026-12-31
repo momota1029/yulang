@@ -426,6 +426,9 @@ The limit follows changes to the paper size and margins. A positive
 `height_percent` takes precedence over `height`. HTML uses the viewport height.
 Figures retain their aspect ratio. Use `\figcaption(ref="chart"){Figure description}`
 to add a caption.
+English `article` and `xearticle(english=true, ...)` set captions at the body size,
+as in “Figure 1: First plot” and “Table 1: Small sample”.
+`\figcaption` and `\tablecaption` use separate counters throughout the document.
 With Japanese classes, `ltjsarticle(captions="colon", manuscript::get())`
 uses the body size and a colon after the figure or table number. The
 default `captions="class"` uses smaller text and a full-width gap.

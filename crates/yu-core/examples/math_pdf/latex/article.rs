@@ -63,7 +63,9 @@ impl Class {
             if !page.map_or(document_equations, |p| p.document_equations) {
                 out.push_str("\\numberwithin{equation}{section}\n");
             }
-            out.push_str("\\counterwithin{figure}{section}\n\\counterwithin{table}{section}\n");
+            if !page.is_some_and(ArticlePage::standard_article) {
+                out.push_str("\\counterwithin{figure}{section}\n\\counterwithin{table}{section}\n");
+            }
             return out;
         }
         // book and report already give figures, tables and equations a
@@ -617,8 +619,12 @@ impl ArticlePage {
 
     // Both article templates share the design size. Only ordinary
     // article specifies an OT1 or Latin Modern text family.
+    pub(super) fn standard_article(&self) -> bool {
+        self.xe.is_some() && !self.is_native()
+    }
+
     pub(super) fn xearticle(&self) -> bool {
-        self.xe.is_some() && self.article_font.is_none() && !self.is_native()
+        self.standard_article() && self.article_font.is_none()
     }
 
     pub(super) fn is_native(&self) -> bool {
@@ -990,6 +996,43 @@ mod tests {
         "paper 1 layout\njs-v1 class=book unit=10 em=10 zw=9.25 left=54 even=128 top=100 ",
         "width=400 height=620 leading=16 indent=9.25 open=1 cover=true equations=section\n|595 842\n",
     );
+
+    #[test]
+    fn standard_article_leaves_caption_names_spacing_and_counters_to_the_class() {
+        let floats = concat!(
+            "statement-end 1 layout\ngroup figure plain \n|\n",
+            "paragraph 1 layout\ncaption\n|\nheading 1 texdoc-figure\nfig\n|Figure \n",
+            "glue 1 layout\ncaption-gap\n|900 0 0\ntext 1 \n\n|First plot\n",
+            "statement-end 1 layout\nendgroup\n|\n",
+            "statement-end 1 layout\ngroup table centered t\n|\n",
+            "paragraph 1 layout\ncaption\n|\nheading 1 texdoc-table\ntab\n|Table \n",
+            "glue 1 layout\ncaption-gap\n|900 0 0\ntext 1 \n\n|Small sample\n",
+            "statement-end 1 layout\nendgroup\n|\n",
+        );
+        for face in ["", " article_font=cm", " article_font=lmodern"] {
+            let page = BOOK.replace(
+                "class=book",
+                &format!("class=article xe=10 english=true{face}"),
+            );
+            let tex = export(&format!("{page}{floats}")).unwrap();
+            assert!(tex.contains(r"\caption{First plot}\label{fig}"), "{tex}");
+            assert!(tex.contains(r"\caption{Small sample}\label{tab}"), "{tex}");
+            for redundant in [
+                "@makecaption",
+                "figurename",
+                "tablename",
+                "counterwithin",
+                "counterwithout",
+                "usepackage{caption}",
+            ] {
+                assert!(!tex.contains(redundant), "{tex}");
+            }
+            let star = floats.replace("\ncaption\n", "\ncolon-caption\n");
+            let tex = export(&format!("{page}{star}")).unwrap();
+            assert!(tex.contains(r"\usepackage{caption}"), "{tex}");
+            assert!(!tex.contains(r"\captionsetup{font=small"), "{tex}");
+        }
+    }
 
     #[test]
     fn xearticle_keeps_its_engine_when_the_last_japanese_word_is_removed() {
