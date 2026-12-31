@@ -968,6 +968,14 @@ beamer(classic=true, size=11, font=slide_font(japanese="medium"), manuscript::ge
 
     \ref:goal;「\page_ref:goal;」
 
+    \ref:goal;〜\page_ref:goal;
+
+    \ref:goal;～\page_ref:goal;
+
+    \ref:goal;…\page_ref:goal;
+
+    \ref:goal;―\page_ref:goal;
+
 \frame[Answer]:
     \slide_label("goal")
 
@@ -986,7 +994,7 @@ beamer(classic=true, size=11, font=slide_font(japanese="medium"), manuscript::ge
                     .canvas(revision, 0..1, None, &mut Default::default())
                     .unwrap();
                 let links = view["links"].as_array().unwrap();
-                assert_eq!(links.len(), 4);
+                assert_eq!(links.len(), 12);
                 // Beamer's 11pt class uses 10.95 TeX points. Neither hit box
                 // includes the intervening bracket or its left side bearing.
                 let zw = 10.95 * 72. / 72.27 * 0.962216;

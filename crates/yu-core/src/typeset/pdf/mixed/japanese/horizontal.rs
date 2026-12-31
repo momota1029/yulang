@@ -765,6 +765,15 @@ pub(in super::super) fn layout(
         && !p.composition.runin
         && p.composition.item.is_none();
     let luaja = !p.composition.xe && p.slide_format.is_some_and(|s| s.themed());
+    // pTeX's inhibitxspcode and LuaTeX-ja's jaxspmode suppress both
+    // inter-script skips in e.g. 0〜7. Keep the full JFM advance and
+    // the usual Japanese neighbors of each mark.
+    let inhibit_xspace = |i: usize| {
+        matches!(
+            &p.text[g.items[i].text_range.clone()],
+            "〜" | "～" | "…" | "―" | "—"
+        )
+    };
     // xeCJK's quanjiao style can reduce the outside margin of a mark
     // down to its opposite bearing. Both values belong to the mark's
     // own font, even at the boundary of a size or weight change.
@@ -1122,6 +1131,16 @@ pub(in super::super) fn layout(
                 stretch,
                 shrink,
             }
+        } else if p.slide_format.is_some()
+            && !p.composition.xe
+            && i > 0
+            && match (prev, class) {
+                (Latin | Object, Ja | Dash) => inhibit_xspace(i),
+                (Ja | Dash, Latin | Object) => inhibit_xspace(i - 1),
+                _ => false,
+            }
+        {
+            SpaceBox::default()
         } else if p.slide_format.is_some()
             && ((prev == Mid && !class.japanese()) || (class == Mid && !prev.japanese()))
         {
