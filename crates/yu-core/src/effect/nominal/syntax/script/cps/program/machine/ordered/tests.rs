@@ -223,3 +223,32 @@ say: [1,2,1,3,1,1].fold 1 visit"#
         );
     }
 }
+
+#[test]
+fn failure_in_the_last_arm_and_unused_prefix_is_replayed() {
+    for (prefix, absent) in [
+        ("", "std::int::mod s 0"),
+        ("my unused = std::int::div 1 (5-i)\n    ", "s"),
+    ] {
+        let src = format!(
+            r#"use std::data::map::*
+my lt (a:int) (b:int) = a < b
+my table = insert (empty lt) 2 17
+my step s i =
+    {prefix}case get table i:
+        just v -> s+v
+        nil -> {absent}
+say: [2,2,2,2,5].fold 3 step"#
+        );
+        let lib = Prelude::standard().unwrap();
+        let p = lib.compile_cps_program_at(src.into(), None).unwrap();
+        let expected = p.observe(65536).unwrap_err();
+        assert!(matches!(&expected, RuntimeError::Abort(s) if s.as_ref() == "division by zero"));
+        let mut report = Report::default();
+        assert_eq!(
+            execute::<false>(&p.0, 65536, &mut report, None).unwrap_err(),
+            expected
+        );
+        assert_eq!(report.tree_folds, 0);
+    }
+}

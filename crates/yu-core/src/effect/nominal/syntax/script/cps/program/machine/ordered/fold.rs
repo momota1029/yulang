@@ -4,6 +4,7 @@ use super::lower::{Action, Bank, Plan, evaluate};
 use super::*;
 
 mod builder;
+mod memo;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(in super::super) fn tree_fold(&self, callee: &V, seq: Src, seed: &V) -> Option<V> {
@@ -79,12 +80,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             let order = self.scalar_order(less)?;
             let layout = Layout::new(p, plan.map)?;
             let budget = budget()?;
+            // The reported size is only a hint. Every saved answer comes
+            // from a checked walk of this root, even with bad metadata.
+            let mut memo = memo::Memo::new(len, layout.node(root).map_or(0, |n| n.size));
             return plan.run(items, |key| {
-                let mut remaining = budget;
-                match layout.seek(root, key, order, &mut remaining, |_, _| {})? {
-                    Target::Hit(branch) => Some(Some(branch.item.1)),
-                    Target::Empty(_) => Some(None),
-                }
+                memo.get(key, |query| {
+                    let mut remaining = budget;
+                    match layout.seek(root, query, order, &mut remaining, |_, _| {})? {
+                        Target::Hit(branch) => Some(Some(branch.item.1)),
+                        Target::Empty(_) => Some(None),
+                    }
+                })
             });
         }
         let Some(plan) = Plan::lower(p, f.pc, up) else {
