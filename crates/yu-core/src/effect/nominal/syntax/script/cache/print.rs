@@ -10,7 +10,9 @@ use super::{Buffer, Lock, Manifest, Request, saved};
 use crate::effect::nominal::syntax::SourceFile;
 use std::{cell::OnceCell, collections::BTreeSet, io::Write, sync::Arc};
 
-const VERSION: &[u8] = concat!("YUPRINT5", env!("YULANG_IMAGE_BUILD")).as_bytes();
+mod tape;
+
+const VERSION: &[u8] = concat!("YUPRINT6", env!("YULANG_IMAGE_BUILD")).as_bytes();
 
 #[derive(Default)]
 pub(in super::super) struct Capture(OnceCell<Buffer>);
@@ -82,7 +84,7 @@ impl Capture {
             .collect::<Vec<_>>();
         labels.sort_unstable_by_key(|&(pc, _)| pc);
         postcard::to_io(&(window, steps, &slots, &labels), &mut out).ok()?;
-        code.image().save_print(&mut out)?;
+        tape::encode(&mut out, |writer| code.image().save_print(writer))?;
         self.0.set(out).ok()
     }
 }
@@ -170,7 +172,9 @@ impl Request<'_> {
         };
         let ((mut steps, actions, sites), image): (Instructions, _) =
             postcard::take_from_bytes(code).ok()?;
-        let program = Program::from_print_image(image, actions.len())?;
+        let image = tape::decode(image)?;
+        let program = Program::from_print_image(&image, actions.len())?;
+        drop(image);
         let events = actions.into_iter().map(Action::restore).collect::<Vec<_>>();
         if !program.check_steps(&mut steps, |i| Event::kind(&events, i)) {
             return None;
