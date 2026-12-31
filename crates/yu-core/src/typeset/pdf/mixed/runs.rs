@@ -59,10 +59,26 @@ impl Paragraph {
         self.form_from(start, TextForm::Emphasis);
     }
 
-    /// The tag produced by \eqref is packed before line adjustment.
+    /// The tag produced by \eqref or a bibliography mark is packed before line adjustment.
     /// Keep the original text and link ranges for selection.
     pub fn boxed_reference_from(&mut self, start: usize) {
         self.form_from(start, TextForm::BoxedReference);
+    }
+
+    /// A BibTeX link includes the surrounding brackets and any locator.
+    /// Only the mark in \@cite@ofmt is inside the horizontal box.
+    pub fn boxed_citation_from(&mut self, start: usize, label: &str) {
+        let Some(mark) = label.strip_prefix('[').and_then(|s| s.strip_suffix(']')) else {
+            return;
+        };
+        let Some(text) = self.text.get(start..).and_then(|s| s.strip_prefix('[')) else {
+            return;
+        };
+        if !mark.is_empty() && text.starts_with(mark) {
+            let first = start + 1;
+            self.form_from(first, TextForm::BoxedReference);
+            self.form_from(first + mark.len(), TextForm::Ordinary);
+        }
     }
 
     fn form_from(&mut self, start: usize, form: TextForm) {

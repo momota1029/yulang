@@ -251,6 +251,7 @@ impl<'a> Article<'a> {
 
     pub fn work_gap(&self, p: &mut Paragraph) {
         fixed_space(p, 500, Some(Self::roman_quad(self.normal - 2)));
+        p.finish_article_label();
     }
 
     pub fn bysame(&self, p: &mut Paragraph) {

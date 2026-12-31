@@ -4321,16 +4321,21 @@ my column(s: str) = {
     if bad or s == "": builtin::abort "empty field or tab in bibliography"
     field s
 }
-pub bib(name: str) = phrase {items:[plain current() "citation" column(name)],}
+// amsart's cite style resets the shape and series for the entire
+// citation, including brackets, separators and the optional locator.
+our citation_style() =
+    my s = current()
+    if flow and s.english: change s {fonts:single 0,heavy:false,slanted:false} else: s
+pub bib(name: str) = phrase {items:[plain citation_style() "citation" column(name)],}
 pub bib_at(name: str, note: str) =
-    phrase {items:[plain current() "citation" (column(name)+"\t"+column(note))],}
+    phrase {items:[plain citation_style() "citation" (column(name)+"\t"+column(note))],}
 // A formatted locator belongs to the citation even when it contains
 // mathematics. Keep the intervening spans and their source sites intact.
 pub bib_note(name: str, d: _ -> [typography] phrase) =
-    my font = current()
+    my font = citation_style()
     my start = span {font:font, kind:"citation", content:column(name), target:cite "citation-note" ""}
     my finish = span {font:font, kind:"text", content:"]", target:cite "citation-end" ""}
-    my note = d(paper {site:"",})
+    my note = with_style(d(paper {site:"",}), font)
     phrase {items:[start]+note.items+[finish],}
 // Only a BibTeX database supplies inline markup. A user-written work,
 // a TOML value or an ordinary string stays literal. The same spans drive

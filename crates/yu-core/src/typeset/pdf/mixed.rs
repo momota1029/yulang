@@ -273,6 +273,7 @@ pub struct Paragraph {
     /// from LaTeX's \addvspace at the next statement or section.
     pub article_separate_skips: bool,
     article_head_space: Option<usize>,
+    article_label_end: usize,
     article_control_space: Option<usize>,
     article_corrections: Vec<usize>,
     article_joins: Vec<Range<usize>>,
@@ -488,6 +489,15 @@ impl Paragraph {
             self.article_head_space = Some(self.text.len());
         }
         self.styled_text(if stop { ". " } else { " " }, face, size);
+        if self.article_skip == ArticleSkip::Proof {
+            self.finish_article_label();
+        }
+    }
+
+    /// The proof heading and bibliography marker are already packed
+    /// when amsart adjusts or breaks the rest of the paragraph.
+    pub fn finish_article_label(&mut self) {
+        self.article_label_end = self.text.len();
     }
 
     /// The AMS abstract list has a 3pc margin on each side. Keep the
@@ -599,7 +609,7 @@ impl Paragraph {
         }
         // A proof label can end in the same face that starts the body.
         // The two still have independent expansion when painting the line.
-        if self.proof_label_end() == self.text.len()
+        if self.article_label_end == self.text.len()
             || !self.runs.last().is_some_and(|r| {
                 matches!(r.content, Content::Text)
                     && r.form == form

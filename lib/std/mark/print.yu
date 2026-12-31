@@ -401,8 +401,8 @@ pub bibitem(key: str, label: str) =
     phrase {items:(literal "[").items+[mark]+(literal "] ").items,}
 pub bibref(key: str) = phrase {items:[span {font:current(),kind:"ref",content:"",target:cite "tex-bib" ("bib-"+key)}],}
 my brackets(text: phrase) = phrase {items:(literal "[").items+text.items+(literal "]").items,}
-pub citation(key: str) = brackets(bibref key)
-pub citations(d: _ -> [typography] phrase) = brackets(in_text d)
+pub citation(key: str) = with_style(brackets(bibref key), citation_style())
+pub citations(d: _ -> [typography] phrase) = with_style(brackets(in_text d), citation_style())
 
 // Text decorations preserve the original runs and wrap with the line.
 my decoration(name:str,padding:int,d: _ -> [typography] phrase) =
