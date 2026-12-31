@@ -60,6 +60,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             && !self.debugging
             && matches!(self.regs[self.base + position as usize], V::Small(0))
             && (!MAP || self.regs[dst].len().ok() == Some(0))
+            && !matches!(sequence, Src::Local(i) if matches!(self.regs[self.base + i as usize], V::Range(_)))
             && let Some(done) = self.ssa_products::<MAP>(fun, acc, sequence, exit)
         {
             return done;

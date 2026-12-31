@@ -91,3 +91,37 @@ fn descriptions_remain_bounded_and_distinct_by_step() {
     assert!(entries.get(0).is_none());
     assert!(entries.get(CAPACITY * 3 - 1).is_some());
 }
+
+#[test]
+fn a_value_request_can_enter_ssa_without_a_discarded_local_plan() {
+    let src = r"act out:
+    our give: int -> int
+my sum n =
+    my $s = 0
+    for i in 0..<n:
+        if i < 64: &s += out::give i
+        else: &s += i
+    $s
+my total(x: [out] _, s: int) = catch x:
+    out::give v, k -> total(k (v+1), s+v)
+    ans -> ans+s
+say: total(sum 128, 0)";
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    let mut report = Report::default();
+    let mut used_local = false;
+    let out = execute_with::<false>(&p.0, 65536, &mut report, None, false, |m| {
+        used_local |= !m.local_loops.sites.is_empty();
+        true
+    })
+    .unwrap();
+    assert_eq!(out, b"10208\n");
+    assert_eq!(out, p.observe(65536).unwrap().0);
+    assert_eq!((report.ssa_steps, report.ssa_requests), (128, 64));
+    assert!(!used_local);
+    for depth in [0, 1, 2, 8] {
+        assert_eq!(p.run(depth), p.observe(depth).map(|r| r.0));
+    }
+}

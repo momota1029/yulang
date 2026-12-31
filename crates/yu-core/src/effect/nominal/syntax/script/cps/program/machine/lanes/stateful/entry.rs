@@ -134,9 +134,25 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
             Some(result)
         };
-        // The hint is only an ordering decision. SSA rechecks the live
-        // handler and permissions and may roll back without publishing.
-        if preferred && let Some(result) = try_whole(self) {
+        // Before building the first local plan, look for operations
+        // that would stop it. Even on an unreachable arm this is only
+        // a hint: SSA rechecks all live handlers and permissions.
+        let whole_first = preferred
+            || (ordinary
+                && matches!(entry, Entry::Cold)
+                && self.local_loops.sites.is_empty()
+                && self
+                    .p
+                    .code
+                    .get(pc + 2..exit.saturating_sub(2))
+                    .is_some_and(|body| {
+                        body.iter().take(32).any(|op| match op {
+                            Instr::Send(_, _, arg) => !matches!(arg, Src::Unit),
+                            Instr::StepFields(..) => true,
+                            _ => false,
+                        })
+                    }));
+        if whole_first && let Some(result) = try_whole(self) {
             return result;
         }
         let Some(mut window) = Window::new(span, 0) else {
@@ -151,7 +167,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         };
         // Committing even one local item would prevent SSA from running
         // a closed handler across the send and the remaining suffix.
-        let first = preferred
+        let first = whole_first
             || ordinary
                 && runner.as_ref().is_some_and(|r| match r.request {
                     Request::None => false,
@@ -159,7 +175,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     Request::Value => true,
                 });
         if first
-            && !preferred
+            && !whole_first
             && let Some(result) = try_whole(self)
         {
             self.local_loops = cache;
