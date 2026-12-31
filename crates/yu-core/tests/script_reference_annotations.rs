@@ -958,6 +958,21 @@ f (std::data::opt::opt {value:17})"#;
 }
 
 #[test]
+fn the_qualified_option_belongs_to_the_installed_standard_prelude() {
+    // A real custom prelude installs its own enum and operator declarations.
+    // Retain the ordinary operators used by the bundled companion modules.
+    let text = include_str!("../../../lib/std/prelude.yu").replace("prefix(fail)", "prefix(raise)");
+    let custom = Prelude::load(text.into()).unwrap();
+    let unqualified = "pub keep(x:opt int):opt int=x\nkeep (just 7)";
+    let (script, types) = custom.inspect_script(unqualified.into()).unwrap();
+    assert_eq!(types[0].1.as_deref(), Some("opt int -> opt int"));
+    assert_eq!(script.run(&mut vec![], 64).unwrap(), ["opt::just 7"]);
+    let qualified = unqualified.replace("opt int", "std::prelude::opt int");
+    assert!(custom.inspect_script(qualified.clone().into()).is_err());
+    assert!(custom.compile_script(qualified.into()).is_err());
+}
+
+#[test]
 fn named_imports_keep_the_standard_reference_constructor_and_annotation() {
     let lib = Prelude::standard().unwrap();
     for (imports, name) in [

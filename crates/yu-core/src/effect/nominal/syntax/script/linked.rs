@@ -93,11 +93,11 @@ pub(super) fn member(
 // Inspect the written path without allocating owned identifiers or
 // creating a cursor for each part. Only the path itself is compared
 // here when a caller will process the type arguments separately.
-pub(super) fn standard_type_path(
+pub(super) fn standard_type_path<const N: usize>(
     lib: &Prelude,
     link: Option<&modules::Link>,
     ty: &Node,
-    path: [&str; 3],
+    path: [&str; N],
     applied: bool,
 ) -> bool {
     let green = ty.green();
@@ -849,13 +849,29 @@ impl<'link> Driver<'link> {
             .filter(|name| self.attached.layouts[name].arity == 0)
     }
 
-    // The exact installed companion path names the Prelude enum, not a
-    // separately declared type. Lexical std and custom preludes stay local.
-    pub(super) fn qualified_opt_annotation(&self, ty: &Node) -> bool {
-        self.standard_type_path(ty, ["data", "opt", "opt"], true)
+    // Both public spellings denote the installed declaration. Return its key
+    // and the number of path tails before the type argument.
+    pub(super) fn qualified_opt_annotation(&self, ty: &Node) -> Option<(usize, usize)> {
+        let length = if self.standard_type_path(ty, ["data", "opt", "opt"], true) {
+            3
+        } else if self.standard_type_path(ty, ["prelude", "opt"], true)
+            && !self
+                .link
+                .is_some_and(|link| link.shadows_bundled_std(None, ty))
+        {
+            2
+        } else {
+            return None;
+        };
+        Some((self.lib.exports.owner("opt")?, length))
     }
 
-    pub(super) fn standard_type_path(&self, ty: &Node, path: [&str; 3], applied: bool) -> bool {
+    pub(super) fn standard_type_path<const N: usize>(
+        &self,
+        ty: &Node,
+        path: [&str; N],
+        applied: bool,
+    ) -> bool {
         standard_type_path(self.lib, self.link, ty, path, applied)
     }
 

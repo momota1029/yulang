@@ -14,6 +14,7 @@ pub(super) use written::WrittenKinds;
 #[derive(Default)]
 pub(super) struct Registry {
     pub active: bool,
+    written: written::Facts,
     expansions: HashMap<usize, Term>,
     declarations: Option<Box<Declarations>>,
     pub higher: HashMap<Constructor, Vec<bool>>,
@@ -398,6 +399,7 @@ pub(super) fn install<I: Iterator<Item = Node>>(
     let mut applications = Vec::new();
     let mut bodies = Vec::new();
     let mut ordinary = Vec::new();
+    let mut compound_enums = Vec::new();
     let mut headers = Vec::new();
     for item in items() {
         let before = applications.len();
@@ -409,6 +411,14 @@ pub(super) fn install<I: Iterator<Item = Node>>(
         }
         match item.kind() {
             K::StructDeclaration | K::TypeDeclaration | K::EnumDeclaration => {
+                if item.kind() == K::EnumDeclaration
+                    && item
+                        .children()
+                        .any(|n| n.kind() == K::DeclarationTypeParameterList)
+                    && let Some(owner) = d.types_at(&item).owner(&identifier(&item)?)
+                {
+                    compound_enums.push(Constructor::Enum(owner));
+                }
                 if applications.len() == before && !contains_application(&item.green()) {
                     if item.kind() != K::EnumDeclaration
                         && item
@@ -478,6 +488,18 @@ pub(super) fn install<I: Iterator<Item = Node>>(
     // The ordinary path records only definite written Type/Row witnesses.
     // It does not activate constructor elaboration or reject a head on
     // the basis of its arity; those checks retain their existing owners.
+    d.attached.kinds.written = written::infer(
+        d,
+        ordinary
+            .iter()
+            .copied()
+            .map(Constructor::Structure)
+            .chain(compound_enums)
+            .chain(bodies.iter().filter_map(|(owner, _, _)| match owner {
+                Constructor::Structure(_) => Some(*owner),
+                _ => None,
+            })),
+    );
     for id in ordinary {
         if let Some((name, _)) = d.attached.layout_by_id(id)
             && let Some(shape) = d.shapes.get(name.as_ref())

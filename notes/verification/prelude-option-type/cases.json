@@ -1,0 +1,99 @@
+[
+  {
+    "label": "prelude",
+    "source": "pub keep(x:std::prelude::opt int):std::prelude::opt int=x\nsay: keep (just 7)\nsay: keep nil",
+    "types": {
+      "keep": "opt int -> opt int"
+    },
+    "stdout": "just 7\nnil\n"
+  },
+  {
+    "label": "bare",
+    "source": "pub keep(x:opt int):opt int=x\nsay: keep (just 7)\nsay: keep nil",
+    "types": {
+      "keep": "opt int -> opt int"
+    },
+    "stdout": "just 7\nnil\n"
+  },
+  {
+    "label": "companion",
+    "source": "pub keep(x:std::data::opt::opt int):std::data::opt::opt int=x\nsay: keep (just 7)\nsay: keep nil",
+    "types": {
+      "keep": "opt int -> opt int"
+    },
+    "stdout": "just 7\nnil\n"
+  },
+  {
+    "label": "linked",
+    "source": "mod app:\n    pub keep(x:std::prelude::opt int):std::prelude::opt int=x\nsay: app::keep (just 7)",
+    "types": {
+      "app::keep": "opt int -> opt int"
+    },
+    "stdout": "just 7\n",
+    "cps": false
+  },
+  {
+    "label": "value-alias",
+    "source": "type row={p:std::prelude::opt {n:int}}\nmy a:row={p:just {n:7,},}\nsay: case a.p: just v -> v.n, nil -> 0",
+    "types": {},
+    "stdout": "7\n"
+  },
+  {
+    "label": "bare-shadow",
+    "source": "struct opt {v:int}\npub keep(x:std::prelude::opt int):std::prelude::opt int=x\nsay: keep (just 7)",
+    "types": {
+      "keep": "opt int -> opt int"
+    },
+    "stdout": "just 7\n"
+  },
+  {
+    "label": "module-shadow",
+    "source": "mod std:\n    pub mod prelude:\n        pub struct opt 'a {value:'a}\npub keep(x:std::prelude::opt int)=x.value\nsay: keep (std::prelude::opt {value:17})",
+    "types": {
+      "keep": "std::prelude::opt int -> int"
+    },
+    "stdout": "17\n",
+    "cps": false
+  },
+  {
+    "label": "module-shadow-rejects-standard",
+    "source": "mod std:\n    pub mod prelude:\n        pub struct opt 'a {value:'a}\npub keep(x:std::prelude::opt int)=x.value\nsay: keep (just 7)",
+    "error": "InconsistentTypes",
+    "cps": false
+  },
+  {
+    "label": "payload",
+    "source": "pub keep(x:std::prelude::opt int):std::prelude::opt int=x\nsay: keep (just \"s\")",
+    "error": "InconsistentTypes"
+  },
+  {
+    "label": "missing-argument",
+    "source": "pub keep(x:std::prelude::opt)=x\nsay: keep (just 7)",
+    "error": "Arity"
+  },
+  {
+    "label": "excess-argument",
+    "source": "pub keep(x:std::prelude::opt int bool)=x\nsay: keep (just 7)",
+    "error": "Arity"
+  },
+  {
+    "label": "prelude-dormant-extra-argument",
+    "source": "pub f(x:std::prelude::opt int bool)=7\nsay 3",
+    "error": "Arity"
+  },
+  {
+    "label": "prelude-dormant-bad-return",
+    "source": "pub never_called():std::prelude::opt int=just \"s\"\nsay 3",
+    "error": "InconsistentTypes"
+  },
+  {
+    "label": "bare-dormant-extra-argument",
+    "source": "pub f(x:opt int bool)=7\nsay 3",
+    "error": "Arity"
+  },
+  {
+    "label": "bare-dormant-bad-return",
+    "source": "pub never_called():opt int=just \"s\"\nsay 3",
+    "error": "InconsistentTypes"
+  }
+]

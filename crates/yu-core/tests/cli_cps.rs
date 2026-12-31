@@ -61,6 +61,38 @@ fn unused_struct_formal_has_value_kind_before_running_the_body() {
 }
 
 #[test]
+fn stored_row_witness_reaches_a_dormant_signature_through_a_forward_declaration() {
+    let prefix = "struct outer 'p {v:leaf 'p}\nstruct leaf 'r {f:()->['r] int}\n";
+    for flags in [
+        &[][..],
+        #[cfg(feature = "cps-experiment")]
+        &["--experimental-cps"][..],
+    ] {
+        for (other, ok) in [("'e", false), ("'a", true)] {
+            let src = format!("{prefix}our hold(x:outer (('e)),v:{other})=7\nsay 3");
+            let out = cli(&[&["run"][..], flags, &["-e", &src]].concat());
+            if ok {
+                assert!(out.status.success(), "{out:?}");
+                assert_eq!(out.stdout, b"3\n");
+            } else {
+                let first = src.find("'e").unwrap();
+                let second = src.rfind("'e").unwrap();
+                let diagnostic = format!(
+                    "{second}..{}: InconsistentKinds {{ expected: \"Type\", actual: \"Row\", first: {first}..{} }}",
+                    second + 2,
+                    first + 2
+                );
+                assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+                assert!(
+                    String::from_utf8_lossy(&out.stderr).contains(&diagnostic),
+                    "{out:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn non_label_sigils_start_case_and_catch_subjects() {
     let src = include_str!("fixtures/sigil-scrutinees.yu");
     let out = cli(&["run", "-e", src]);
