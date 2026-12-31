@@ -243,6 +243,19 @@ impl<const T: bool> Builder<'_, '_, T> {
         {
             return self.literal(v);
         }
+        // The operands have already been emitted, including any checked
+        // reads. Only discard an operation that cannot overflow. In
+        // particular these identities must not change a floating zero.
+        if kind == Kind::Int {
+            match (op, self.body.plan.nodes[x].op, self.body.plan.nodes[y].op) {
+                (Arithmetic::Add | Arithmetic::Sub, _, Op::Constant(0))
+                | (Arithmetic::Mul, _, Op::Constant(1)) => return Some(x),
+                (Arithmetic::Add, Op::Constant(0), _) | (Arithmetic::Mul, Op::Constant(1), _) => {
+                    return Some(y);
+                }
+                _ => {}
+            }
+        }
         let result = match op {
             Arithmetic::Less | Arithmetic::Greater | Arithmetic::Eq => Kind::Bit,
             _ => kind,

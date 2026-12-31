@@ -37,7 +37,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 self.regs.get(self.base + item as usize - 1),
                 Some(V::Small(0))
             )
-            || !matches!(self.p.code.get(self.pc + 2), Some(Instr::Load(..)))
+            // Decline an impossible scalar call before allocating a site.
+            || Loop::prefix(self.p, self.pc, item, exit).is_none()
         {
             return false;
         }
@@ -98,17 +99,22 @@ impl Sites {
 }
 
 impl Loop {
-    fn build<const TRACE: bool>(m: &Machine<'_, TRACE>, item: u32, exit: usize) -> Option<Self> {
-        use Instr::*;
-        let p = m.p;
-        let &[Load(dst, cell @ Src::Local(r)), ref rest @ ..] =
-            p.code.get(m.pc + 2..exit.checked_sub(2)?)?
+    fn prefix(p: &Program, pc: usize, item: u32, exit: usize) -> Option<(u32, Src, &[Instr])> {
+        let &[Instr::Load(dst, cell @ Src::Local(r)), ref rest @ ..] =
+            p.code.get(pc + 2..exit.checked_sub(2)?)?
         else {
             return None;
         };
         if r + 1 >= item || dst != item + 1 || rest.len() > 32 {
             return None;
         }
+        Some((dst, cell, rest))
+    }
+
+    fn build<const TRACE: bool>(m: &Machine<'_, TRACE>, item: u32, exit: usize) -> Option<Self> {
+        use Instr::*;
+        let p = m.p;
+        let (dst, cell, rest) = Self::prefix(p, m.pc, item, exit)?;
         let at = rest.iter().position(|op| matches!(op, Call { .. }))?;
         let &[
             Call {

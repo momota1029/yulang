@@ -17,6 +17,7 @@ mod nested;
 mod paired;
 mod portable;
 mod stateful;
+pub(in super::super) use stateful::RangeCache;
 
 type Slot = u8;
 

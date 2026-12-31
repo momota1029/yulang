@@ -57,6 +57,13 @@ pub(in super::super::super) fn prepare<'a, const TRACE: bool>(
             _ => None,
         })
         .unwrap_or(Action::Check);
+    // The very first cell read must be the accumulator. Check before
+    // allocating a builder for a traversal that cannot bind it.
+    if let Instr::Load(_, r) = p.code[pc]
+        && action != Action::Update(r)
+    {
+        return None;
+    }
     let up: &[V] = match outer.first() {
         Some(V::Closure(_, f)) if f.guard.is_none() => &f.captures,
         _ => &[],

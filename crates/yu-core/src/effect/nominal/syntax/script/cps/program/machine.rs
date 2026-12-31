@@ -16,6 +16,7 @@ pub use debug::{DebugFrame, DebugStop, DebugValue};
 mod direct;
 mod evidence;
 mod lanes;
+pub(super) use lanes::RangeCache;
 mod lines;
 mod lists;
 mod numbers;

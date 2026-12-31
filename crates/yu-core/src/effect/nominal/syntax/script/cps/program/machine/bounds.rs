@@ -69,6 +69,12 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 {
                     return Ok(());
                 }
+                if matches!(sequence, V::Range(_))
+                    && position.checked_add(1) == Some(item)
+                    && let Some(result) = self.prepared_range(&sequence, position, item, exit)
+                {
+                    return result;
+                }
             }
             // Long columns can already have a certified bound from
             // their producer. Let checked_loop consume it without a scan.
