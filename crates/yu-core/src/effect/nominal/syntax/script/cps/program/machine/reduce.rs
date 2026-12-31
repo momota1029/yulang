@@ -91,29 +91,6 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if f.arity != (if MAP { 1 } else { 2 }) {
             return Ok(());
         }
-        // For a range each item is distinct. Give the whole fold and
-        // its scalar tail loop a chance to share one generated function
-        // before using the per-item answer table for repeated values.
-        let preferred = cfg!(all(feature = "jit", target_pointer_width = "64"))
-            && !MAP
-            && !TRACE
-            && matches!(self.p.code[f.pc],
-                Instr::Call { function: Src::Function(target), args, .. }
-                if args.count >= 2
-                    && matches!(self.p.code[self.p.functions[target as usize].pc..],
-                        [Instr::Binary(..), Instr::Unless(..), ..]))
-            && matches!(self.read(sequence), Ok(V::Range(_)));
-        if preferred {
-            #[cfg(test)]
-            let before = self.report.ssa_steps;
-            if let Some(done) = self.ssa_fold(fun, acc, sequence, position, exit) {
-                #[cfg(test)]
-                {
-                    self.report.grouped_steps += self.report.ssa_steps - before;
-                }
-                return done;
-            }
-        }
         // A wrapper over a closed tail loop may itself be numeric.
         if (!f.numeric
             || (!MAP && matches!(self.p.code[f.pc], Instr::Closure(..) | Instr::Jump(_)))
@@ -123,10 +100,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         || cfg!(all(feature = "jit", target_pointer_width = "64")))))
             && !TRACE
             && (!MAP || self.regs[dst].len().ok() == Some(0))
-            && let Some(done) = self.recursive_items::<MAP>(id, up, sequence, value)
+            && self
+                .recursive_items::<MAP>(id, up, sequence, value, dst, exit)
+                .is_some()
         {
-            self.regs[dst] = done;
-            self.pc = exit;
             return Ok(());
         }
         if matches!(value, Word::Unit) {
@@ -158,10 +135,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             {
                 self.regs[dst] = result;
                 self.pc = exit;
-            } else if !MAP
-                && !preferred
-                && let Some(done) = self.ssa_fold(fun, acc, sequence, position, exit)
-            {
+            } else if !MAP && let Some(done) = self.ssa_fold(fun, acc, sequence, position, exit) {
                 return done;
             }
             return Ok(());
@@ -198,15 +172,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
         // Keep the established column paths first. Captured functions
         // and aggregate values otherwise need a callback at every item.
-        let try_captures = !preferred
-            && !MAP
+        let tried_ssa = !MAP
             && up.iter().any(|x| {
                 matches!(
                     x,
                     V::Function(_) | V::Closure(..) | V::List(..) | V::Struct(..) | V::Record(..)
                 )
             });
-        if try_captures && let Some(done) = self.ssa_fold(fun, acc, input, position, exit) {
+        if tried_ssa && let Some(done) = self.ssa_fold(fun, acc, input, position, exit) {
             return done;
         }
         // Use the original Push buffer. It belongs to this invocation,
@@ -303,8 +276,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return Ok(());
         }
         if !MAP
-            && !preferred
-            && !try_captures
+            && !tried_ssa
             && done == 0
             && let Some(done) = self.ssa_fold(fun, acc, input, position, exit)
         {

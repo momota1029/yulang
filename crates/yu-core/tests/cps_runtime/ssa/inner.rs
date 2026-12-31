@@ -35,8 +35,9 @@ fn the_accumulator_can_supply_a_recursive_argument() {
     let src = r"my gcd(a,b) = if b == 0: a else: gcd(b, std::int::mod a b)
 my run n = (1..n).fold 1 \s i -> s+gcd(s,i)
 say: run 131";
-    let answer = (1..=131i64).fold(1, |s, i| s + num_integer::gcd(s, i));
-    let r = trial(src, &format!("{answer}\n"));
+    // The first two updates yield 2 and 4. From i=3 the arguments
+    // are consecutive integers, so each update adds exactly one.
+    let r = trial(src, "133\n");
     assert_eq!(r.ssa_steps, 131);
 }
 
@@ -130,8 +131,12 @@ say: f 120";
         .unwrap()
         .compile_cps_program_at(src.into(), None)
         .unwrap();
-    for _ in 0..4 {
-        let (result, _r) = p.evaluate_ssa(65536).unwrap();
+    for run in 0..4 {
+        let (result, report) = p.evaluate_ssa(65536).unwrap();
+        if run < 2 {
+            // The direct integer decoder runs until the traversal is hot.
+            assert_eq!((report.ssa_steps, report.ssa_native_steps), (0, 0));
+        }
         assert_eq!(result, b"46432\n");
     }
     for d in 0..8 {
@@ -174,5 +179,31 @@ say: total(run 2, 2)",
         (r.ssa_native_steps, r.ssa_rollbacks, r.ssa_requests),
         (65540, 1, 1031)
     );
+    assert_eq!((r.ssa_native_builds, r.ssa_native_hits), (1, 2));
+}
+
+#[cfg(all(feature = "jit", target_arch = "x86_64", target_os = "linux"))]
+#[test]
+fn a_promoted_range_fold_does_not_replay_a_failed_native_attempt_twice() {
+    let total = (0..32768i128).map(|i| i + 7).sum::<i128>();
+    let too_large = i128::from(i64::MAX) + 1;
+    let seed = too_large - total;
+    let src = format!(
+        r"my go(n,x,c) = if n == 0: x else: go(n-1,x+c,c)
+my run k = (0..<32768).fold k \s i -> s+go(1,i,7)
+say: run 0
+say: run {seed}
+say: run 5"
+    );
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    let (out, r) = p.evaluate_ssa(65536).unwrap();
+    assert_eq!(
+        out,
+        format!("{total}\n{too_large}\n{}\n", total + 5).as_bytes()
+    );
+    assert_eq!((r.ssa_native_steps, r.ssa_rollbacks), (65536, 1));
     assert_eq!((r.ssa_native_builds, r.ssa_native_hits), (1, 2));
 }

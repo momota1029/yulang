@@ -226,7 +226,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         up: &[V],
         sequence: Src,
         acc: Word,
-    ) -> Option<V> {
+        dst: usize,
+        exit: usize,
+    ) -> Option<()> {
         if TRACE || self.debugging {
             return None;
         }
@@ -244,7 +246,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             {
                 self.report.grouped_steps += _len;
             }
-            return Some(done);
+            self.regs[dst] = done;
+            self.pc = exit;
+            return Some(());
         }
         let fold = if MAP {
             if !up.is_empty() {
@@ -317,13 +321,30 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 });
             }
             let mut call = integer::recur::Iteration::read(self.p, target, root, initial)?;
-            let mut answers = Answers::new(|x| call.at(x));
-            let result = join.apply(&mut answers, &xs, offset, len, acc)?;
-            #[cfg(test)]
+            let mut run = |input: &Source| {
+                join.apply(&mut Answers::new(|x| call.at(x)), input, offset, len, acc)
+            };
+            #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+            let result = if let Source::Range(first) = xs
+                && join.index.is_none()
             {
-                self.report.grouped_steps += len;
+                self.promote_range_fold(first, len, || run(&Source::Range(first)))
+            } else {
+                run(&xs)
+            };
+            #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
+            let result = run(&xs);
+            if let Some(value) = result {
+                #[cfg(test)]
+                {
+                    self.report.grouped_steps += len;
+                }
+                self.regs[dst] = value;
+                self.pc = exit;
             }
-            return Some(result);
+            // A failed checked traversal already exhausted its attempt.
+            // Leave the original Step live rather than retrying SSA.
+            return Some(());
         }
         let branch = Unary::read(self.p, target, root, budget);
         #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
@@ -365,7 +386,9 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         {
             self.report.grouped_steps += len;
         }
-        Some(result)
+        self.regs[dst] = result;
+        self.pc = exit;
+        Some(())
     }
 }
 
