@@ -1,0 +1,7 @@
+case	requests	reallocs	bytes	peak	live	after_drop	result
+exit	2072	2	182248	1640	8	0	"6306816\n"
+fold	2069	1	181712	960	8	0	"6300672\n"
+map	6164	1	394640	960	8	0	"2104320\n"
+text	2071	1	181776	1024	8	0	"6144\n"
+walk	2068	1	181648	960	8	0	"6300672\n"
+wide	10263	2	575264	1136	8	0	"2048\n"

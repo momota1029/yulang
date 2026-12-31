@@ -1,0 +1,9 @@
+case	calls	caller
+border	1	ssa::native::cache::Executable>::lookup
+init	0	-
+offset	1	ssa::native::cache::Executable>::lookup
+pair	1	Machine<false>>::map_pairs::{closure#1}>
+resume	1	ssa::native::cache::Executable>::lookup
+shared	1	lanes::stateful::native::recent::entry
+tiny	0	-
+variable91	1	ssa::native::cache::Executable>::lookup

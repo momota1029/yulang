@@ -61,6 +61,7 @@ pub(in super::super) struct Format {
     pub(in super::super) running: bool,
     pub(in super::super) hang: f32,
     pub(in super::super) liberation: bool,
+    pub(in super::super) ptex: bool,
     pub(in super::super) width_delta: i32,
     pub(in super::super) label: Option<u32>,
     cell_width: Option<u32>,
@@ -362,6 +363,7 @@ impl Paragraph {
             cell_width: None,
             liberation: fonts.liberation.is_some()
                 && matches!(font, "ipa" | "ja-latin" | "ja-latin-bold"),
+            ptex: japanese == "ptex",
             stock: None,
             flow,
             symbol_advance: None,

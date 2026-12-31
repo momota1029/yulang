@@ -167,6 +167,7 @@ impl Paragraph {
                 stock: Some(st),
                 flow: None,
                 liberation: false,
+                ptex: japanese == "ptex",
                 width_delta: 0,
                 label: None,
                 cell_width: None,

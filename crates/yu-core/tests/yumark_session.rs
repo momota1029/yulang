@@ -951,6 +951,184 @@ Done.
 
 #[test]
 #[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn japanese_openers_keep_their_full_advance_between_slide_links() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::beamer::*
+use std::mark::beamer::theme::*
+use std::mark::print::*
+
+beamer(classic=true, size=11, font=slide_font(japanese="medium"), manuscript::get())
+
+...
+
+\frame[Question]:
+    \ref:goal;（\page_ref:goal;）
+
+    \ref:goal;「\page_ref:goal;」
+
+    \ref:goal;〜\page_ref:goal;
+
+    \ref:goal;～\page_ref:goal;
+
+    \ref:goal;…\page_ref:goal;
+
+    \ref:goal;―\page_ref:goal;
+
+\frame[Answer]:
+    \slide_label("goal")
+
+    Done.
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            for (revision, style) in [(1, "classic=true"), (2, r#"theme="Boadilla""#)] {
+                let source = SOURCE.replace("classic=true", style);
+                let files = [(PathBuf::from("main.yu"), Some(Arc::from(source.as_str())))];
+                session.build(revision, files, false, None).unwrap();
+                let view = session
+                    .canvas(revision, 0..1, None, &mut Default::default())
+                    .unwrap();
+                let links = view["links"].as_array().unwrap();
+                assert_eq!(links.len(), 12);
+                // Beamer's 11pt class uses 10.95 TeX points. Neither hit box
+                // includes the intervening bracket or its left side bearing.
+                let zw = 10.95 * 72. / 72.27 * 0.962216;
+                for pair in links.chunks_exact(2) {
+                    let gap =
+                        pair[1]["left"].as_f64().unwrap() - pair[0]["right"].as_f64().unwrap();
+                    assert!((gap - zw).abs() < 0.02, "{style}: {gap} {pair:?}");
+                }
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn ptex_slide_inline_sums_keep_their_elastic_spaces_and_following_number() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::beamer::*
+use std::mark::beamer::theme::*
+use std::mark::print::*
+
+beamer(theme="Boadilla", size=10, margin=7.0, font=slide_font(japanese="ptex"), manuscript::get())
+
+...
+
+\frame[]:
+    PREFIX$ f(x+y)=g(m+r) $\ref:goal;1の組を比べて次の関係式が得られる。
+
+    PREFIXと$ f(x+y)=g(m+r) $\ref:goal;1の組を比べて次の関係式が得られる。
+
+\frame[]:
+    \slide_label("goal")
+
+    Answer
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let source = SOURCE.replace("PREFIX", &"あ".repeat(33));
+            let files = [(PathBuf::from("main.yu"), Some(Arc::from(source.as_str())))];
+            session.build(1, files, false, None).unwrap();
+            let view = session
+                .canvas(1, 0..1, None, &mut Default::default())
+                .unwrap();
+            let links = view["links"].as_array().unwrap();
+            assert_eq!(links.len(), 2);
+            // upLaTeX, 160 mm paper with 7 mm margins. A two-digit
+            // number fits at the end with 33 full-width characters.
+            // One more character moves the formula and number together.
+            for (link, x) in links.iter().zip([423.74, 108.49]) {
+                assert!(
+                    (link["left"].as_f64().unwrap() - x).abs() < 0.05,
+                    "{links:?}"
+                );
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn ptex_slides_keep_the_format_skip_and_the_bearings_at_box_edges() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::beamer::*
+use std::mark::beamer::theme::*
+use std::mark::print::*
+
+my red = textcolor(255, 0, 0)
+beamer(theme="Boadilla", size=11, font=slide_font(japanese="ptex"), manuscript::get())
+
+...
+
+\frame[]:
+    \ref:goal;本\ref:goal;
+
+    （\ref:goal;）
+
+    \table[c]:
+        \row[0000000000]
+
+        \row[2（\ref:goal;）]
+
+        \row[\red[2（\ref:goal;）]]
+
+\frame[Answer]:
+    \slide_label("goal")
+
+    Done.
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            for (revision, size, points) in [(1, "11", 10.95), (2, "9", 9.)] {
+                let source = SOURCE.replace("size=11", &format!("size={size}"));
+                let files = [(PathBuf::from("main.yu"), Some(Arc::from(source.as_str())))];
+                session.build(revision, files, false, None).unwrap();
+                let view = session
+                    .canvas(revision, 0..1, None, &mut Default::default())
+                    .unwrap();
+                let links = view["links"].as_array().unwrap();
+                assert_eq!(links.len(), 5);
+                let left = |i: usize| links[i]["left"].as_f64().unwrap();
+                let pt = 72. / 72.27;
+                let zw = points * pt * 0.962216;
+                let gap = left(1) - links[0]["right"].as_f64().unwrap();
+                assert!((gap - zw - 2. * 2.40555 * pt).abs() < 0.02, "{size}: {gap}");
+                assert!((left(2) - left(0) - zw).abs() < 0.02, "{size}: {links:?}");
+                // The color pop retains the outer half of the closing
+                // bracket. Centering translates the text by half that.
+                assert!(
+                    (left(3) - left(4) - zw / 4.).abs() < 0.02,
+                    "{size}: {links:?}"
+                );
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
 fn slide_space_before_columns_moves_both_cells_and_the_next_paragraph_once() {
     const SOURCE: &str = r#"use std::mark::format::*
 use std::mark::typeset::*

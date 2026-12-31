@@ -3342,7 +3342,11 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     my $divided: list (int,box) = []
     my $rise = 0
     my $cells = []
-    my adjust = wrap and f.tex and (f.alphabet == "" or cm_symbols f.alphabet)
+    // Plain slide math has the same elastic binary spaces as TeX
+    // prose. In f(x+y), the parentheses do not box the sum. Keep the
+    // separate slide display and explicit scalable delimiter paths.
+    my adjust = wrap and f.tex and (f.alphabet == "" or cm_symbols f.alphabet or
+        (level == 1 and f.alphabet == "slide"))
     my two_quads = 2 * text_quad f
     my $left = 0
     my $right = 0

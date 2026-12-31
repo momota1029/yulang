@@ -4,7 +4,7 @@ use super::super::{Column, Report};
 use super::memory::{Layout, Layouts};
 use super::{Function, Plan, compile};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     rc::Rc,
     sync::atomic::{AtomicUsize, Ordering::Relaxed},
     time::Instant,
@@ -41,14 +41,15 @@ pub(in super::super) struct Executable {
 const CAPACITY: usize = 8;
 
 thread_local! {
+    // Reading a const Cell needs no TLS destructor. A thread that only
+    // executes short loops never has to initialize the code cache.
+    static POPULATED: Cell<bool> = const { Cell::new(false) };
     static RECENT: RefCell<Vec<Rc<Executable>>> = const { RefCell::new(Vec::new()) };
 }
 
 impl Executable {
     pub(in super::super) fn cold() -> bool {
-        RECENT
-            .try_with(|recent| recent.try_borrow().is_ok_and(|r| r.is_empty()))
-            .unwrap_or(false)
+        !POPULATED.get()
     }
 
     pub(in super::super) fn lookup(
@@ -56,6 +57,9 @@ impl Executable {
         inputs: usize,
         columns: &[Column],
     ) -> Option<Rc<Self>> {
+        if Self::cold() {
+            return None;
+        }
         // A hit pins the module through the call, independently of the
         // table borrow. TLS destruction can only disable reuse.
         RECENT
@@ -105,6 +109,8 @@ impl Executable {
             if let Ok(mut entries) = recent.try_borrow_mut() {
                 entries.truncate(CAPACITY - 1);
                 entries.insert(0, Rc::clone(&code));
+                // Entries may be replaced, but the cache never empties.
+                POPULATED.set(true);
             }
         });
         Some(code)

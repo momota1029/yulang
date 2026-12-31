@@ -242,14 +242,15 @@ struct Window {
 
 impl Window {
     fn new(span: &value::Interval, offset: usize) -> Option<Self> {
-        let first = i64::try_from(&span.first).ok()?;
-        let limit = match &span.end {
-            Some(end) => i128::from(i64::try_from(end).ok()?) + i128::from(span.inclusive),
-            None => i128::from(i64::MAX) + 1,
+        let value::Interval::Small(span) = span else {
+            return None;
         };
+        let first = span.first;
         // The last item, not just the endpoints, must fit the word
         // representation. A longer (or open) range resumes at the cap.
-        let count = limit - i128::from(first);
+        let count = span
+            .count()
+            .unwrap_or(i128::from(i64::MAX) + 1 - i128::from(first));
         let cap = usize::try_from(count.min(MAX_CELLS as i128)).ok()?;
         if offset >= cap {
             return None;

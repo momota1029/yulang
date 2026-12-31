@@ -13,23 +13,32 @@ fn bad() -> RuntimeError {
 
 impl Interval {
     pub(super) fn endpoints(&self, s: &str) -> Run<(usize, usize)> {
-        let start = usize::try_from(&self.first).map_err(|_| bad())?;
-        if self.exclude && start == 0 {
-            return Err(bad());
+        match self {
+            Self::Small(bounds) => bounds.endpoints(s),
+            Self::Wide(bounds) => bounds.endpoints(s),
         }
-        let stop = match &self.end {
-            Some(n) => usize::try_from(n)
-                .ok()
-                .and_then(|i| i.checked_add(usize::from(self.inclusive)))
-                .ok_or_else(bad)?,
-            None => primitive::length(s),
-        };
-        Ok((start, stop))
     }
 
     fn bounds(&self, s: &str) -> Run<(usize, usize)> {
         let (start, stop) = self.endpoints(s)?;
         primitive::slice(s, start, stop).ok_or_else(bad)
+    }
+}
+
+impl<T: num_traits::ToPrimitive> interval::Bounds<T> {
+    fn endpoints(&self, s: &str) -> Run<(usize, usize)> {
+        let start = self.first.to_usize().ok_or_else(bad)?;
+        if self.exclude && start == 0 {
+            return Err(bad());
+        }
+        let stop = match &self.end {
+            Some(n) => n
+                .to_usize()
+                .and_then(|i| i.checked_add(usize::from(self.inclusive)))
+                .ok_or_else(bad)?,
+            None => primitive::length(s),
+        };
+        Ok((start, stop))
     }
 }
 

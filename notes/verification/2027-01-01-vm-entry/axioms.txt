@@ -1,0 +1,6 @@
+'Yuami.VMEntry.countFits' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yuami.VMEntry.inBounds' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yuami.VMEntry.window' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Yuami.VMEntry.columnBefore' does not depend on any axioms
+'Yuami.VMEntry.blockSize' depends on axioms: [propext, Quot.sound]
+'Yuami.VMEntry.localSize' depends on axioms: [propext, Quot.sound]

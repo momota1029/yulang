@@ -106,7 +106,7 @@ impl Cell {
             self.side.unwrap_or(self.columns[self.index].align)
         }
     }
-    pub(super) fn natural(&self) -> bool {
+    pub(in super::super::super) fn natural(&self) -> bool {
         let col = self.columns[self.index];
         self.stack || self.span > 1 || (col.width.is_none() && col.align != Alignment::Justify)
     }

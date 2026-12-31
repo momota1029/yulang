@@ -24,17 +24,7 @@ impl V {
                     fields.iter().map(|&i| data.fields[i].clone()).collect(),
                 ))
             }
-            Self::Range(span) => {
-                let end = span.end.as_ref().ok_or(Invalid)?;
-                let len = (end - &span.first + usize::from(span.inclusive)).max(0.into());
-                Ok(Self::List(
-                    0,
-                    Rc::new(Sequence::Range {
-                        first: span.first.clone(),
-                        len: usize::try_from(len).map_err(|_| Invalid)?,
-                    }),
-                ))
-            }
+            Self::Range(span) => Ok(Self::List(0, Rc::new(span.sequence()?))),
             _ => Err(Invalid),
         }
     }
@@ -470,29 +460,7 @@ impl V {
                 Ok(fields.get(i).map(|&j| data.fields[j].clone()))
             }
             _ if self.is_list() => (i < self.len()?).then(|| self.at(i)).transpose(),
-            Self::Range(span) => {
-                if let Ok(first) = i64::try_from(&span.first)
-                    && let Ok(delta) = i64::try_from(i)
-                    && let Some(x) = first.checked_add(delta)
-                {
-                    match &span.end {
-                        None => return Ok(Some(V::Small(x))),
-                        Some(end) if let Ok(end) = i64::try_from(end) => {
-                            return Ok(
-                                (x < end || span.inclusive && x == end).then_some(V::Small(x))
-                            );
-                        }
-                        _ => (),
-                    }
-                }
-                let x = &span.first + i;
-                if let Some(end) = &span.end
-                    && (x > *end || !span.inclusive && x == *end)
-                {
-                    return Ok(None);
-                }
-                Ok(Some(V::pack(Value::Num(x))))
-            }
+            Self::Range(span) => Ok(span.step(i)),
             _ => Err(Invalid),
         }
     }

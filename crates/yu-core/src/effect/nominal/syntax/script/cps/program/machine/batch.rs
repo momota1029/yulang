@@ -6,9 +6,10 @@ use std::collections::VecDeque;
 use value::Sequence;
 
 const WIDTH: usize = 256;
-type Block = [i64; WIDTH];
+const SCRATCH: usize = 2 * WIDTH;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
+    #[inline(never)]
     pub(super) fn batch(&mut self, plan: &Plan) -> Run<()> {
         let sequence = self.read(plan.sequence)?;
         let Some((input, len)) = Source::from(&sequence) else {
@@ -38,14 +39,29 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return self.numeric_columns(plan.destination, len);
         };
         let mut mapped = Vec::new();
-        let mut blocks = vec![[0; WIDTH]; plan.ops.len() + 1];
+        // Each uniform needs only the current block width. Use the rest
+        // of the same stack budget for input and intermediate columns.
+        // Size the heap fallback to one block, even for a short, wide plan.
+        let width = len.min(WIDTH);
+        let words = (plan.ops.len() + 1).checked_mul(width).ok_or(Invalid)?;
+        let mut local = [0; SCRATCH];
+        let (uniforms, space) = local.split_at_mut(2 * width);
+        let mut heap;
+        let blocks = if words <= space.len() {
+            &mut space[..words]
+        } else {
+            heap = vec![0; words];
+            &mut heap[..]
+        };
+
         let mut done = 0;
         while done < len {
             let size = WIDTH.min(len - done);
-            if input.fill(done, &mut blocks[0][..size]).is_none() {
+            if input.fill(done, &mut blocks[..size]).is_none() {
                 break;
             }
-            let Some(result) = self.calculate(plan, &mut blocks, acc, size, &mut mapped) else {
+            let Some(result) = self.calculate(plan, blocks, uniforms, acc, size, &mut mapped)
+            else {
                 break;
             };
             acc = result;
@@ -96,18 +112,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     fn calculate(
         &self,
         plan: &Plan,
-        blocks: &mut [Block],
+        blocks: &mut [i64],
+        uniforms: &mut [i64],
         acc: i64,
         size: usize,
         mapped: &mut Vec<i64>,
     ) -> Option<i64> {
-        let mut a = [0; WIDTH];
-        let mut b = [0; WIDTH];
+        // The last block may be narrower. Column zero and every
+        // subsequent definition are overwritten before they are read.
+        let (a, b) = uniforms.split_at_mut(size);
         for (i, &Op(op, x, y)) in plan.ops.iter().enumerate() {
-            let (sources, target) = blocks.split_at_mut(i + 1);
-            let left = self.column(sources, &mut a, x, size)?;
-            let right = self.column(sources, &mut b, y, size)?;
-            let out = &mut target[0][..size];
+            let (sources, target) = blocks.split_at_mut((i + 1) * size);
+            let left = self.column(sources, a, x, size)?;
+            let right = self.column(sources, b, y, size)?;
+            let out = &mut target[..size];
             match op {
                 Arithmetic::Add => pair(left, right, out, i64::checked_add)?,
                 Arithmetic::Sub => pair(left, right, out, i64::checked_sub)?,
@@ -115,7 +133,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 _ => return None,
             }
         }
-        let vals = self.column(blocks, &mut a, plan.output, size)?;
+        let vals = self.column(blocks, a, plan.output, size)?;
         if let Some((op, reverse)) = plan.reduce {
             match op {
                 Arithmetic::Add => reduce(vals, acc, i64::checked_add),
@@ -134,13 +152,13 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 
     fn column<'a>(
         &self,
-        columns: &'a [Block],
-        fill: &'a mut Block,
+        columns: &'a [i64],
+        fill: &'a mut [i64],
         x: Input,
         n: usize,
     ) -> Option<&'a [i64]> {
         match x {
-            Input::Column(i) => Some(&columns[i][..n]),
+            Input::Column(i) => columns.get(i.checked_mul(n)?..)?.get(..n),
             Input::Uniform(src) => {
                 let V::Small(x) = self.read(src).ok()? else {
                     return None;
@@ -205,10 +223,13 @@ impl<'a> Source<'a> {
                 }
             }
             V::Range(span) => {
-                let start = i64::try_from(&span.first).ok()?;
-                let end = i64::try_from(span.end.as_ref()?).ok()?;
-                let n = i128::from(end) - i128::from(start) + i128::from(span.inclusive);
-                Some((Self::Range(start), usize::try_from(n).ok()?))
+                let value::Interval::Small(span) = &**span else {
+                    return None;
+                };
+                Some((
+                    Self::Range(span.first),
+                    usize::try_from(span.count()?).ok()?,
+                ))
             }
             _ => None,
         }
