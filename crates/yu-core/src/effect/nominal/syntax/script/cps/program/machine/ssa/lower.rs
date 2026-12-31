@@ -3,6 +3,7 @@
 use super::*;
 
 mod arrays;
+mod available;
 mod control;
 mod functions;
 mod inner;
@@ -39,7 +40,8 @@ pub(super) fn build<const TRACE: bool>(
         handlers: Vec::new(),
         budget: 512,
         response: None,
-        available: SmallVec::new(),
+        available: available::Available::default(),
+        spare: SmallVec::new(),
     };
     // A column traversal starts with its index, addressing and reads.
     // Reserve the common short plan before emitting the first definition.
@@ -56,11 +58,8 @@ pub(super) fn build<const TRACE: bool>(
         b.body.plan.nodes.reserve(16);
     }
     let index = b.emit(Kind::Int, Op::Index)?;
-    let mut k = Continuation {
-        slots: vec![Term::Value(index)],
-        versions: Vec::new(),
-        installs: 0,
-    };
+    let mut k = Continuation::default();
+    k.slots.push(Term::Value(index));
     match site {
         Site::Loop { item, exit, column } => {
             b.item = item;
@@ -125,12 +124,14 @@ struct Builder<'m, 'p, const TRACE: bool> {
     names: Vec<Arc<[Arc<str>]>>,
     handlers: Vec<usize>,
     response: Option<linear::Response<'m>>,
-    available: SmallVec<[Id; 16]>,
+    available: available::Available,
+    spare: SmallVec<[Continuation; 2]>,
     budget: usize,
 }
 
 // This is not a captured VM stack. The continuation is consumed by
 // a tail transfer. Its only fork is a pair of mutually exclusive edges.
+#[derive(Default)]
 struct Continuation {
     slots: Vec<Term>,
     versions: Vec<Id>,
@@ -206,20 +207,6 @@ impl<const T: bool> Builder<'_, '_, T> {
 
     fn kind(&self, x: Id) -> Kind {
         self.body.plan.nodes[x].kind
-    }
-
-    // Reuse only dominating, pure definitions. Guarded arithmetic
-    // stays in its original arm even if its result becomes dead.
-    fn value(&mut self, kind: Kind, op: Op) -> Option<Id> {
-        for &id in self.available.iter().rev().take(24) {
-            let n = self.body.plan.nodes[id];
-            if n.kind == kind && n.op == op {
-                return Some(id);
-            }
-        }
-        let id = self.emit(kind, op)?;
-        self.available.push(id);
-        Some(id)
     }
 
     fn literal(&mut self, x: Word) -> Option<Id> {
