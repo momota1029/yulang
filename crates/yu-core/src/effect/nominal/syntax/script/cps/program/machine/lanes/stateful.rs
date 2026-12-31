@@ -326,7 +326,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return outcome;
         }
         if let Some(progress) = result {
-            self.finish_local(&window, position, exit, progress);
+            self.finish_local(&window, position, exit, progress, resume::RETRIES);
         }
         Ok(())
     }

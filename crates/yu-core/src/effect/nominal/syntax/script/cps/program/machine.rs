@@ -63,7 +63,7 @@ enum Mark {
         table: usize,
         installation: usize,
         // Copied with the pending iteration in each continuation packet.
-        retry_loop: bool,
+        loop_retries: u8,
     },
     Join {
         at: Origin,
@@ -557,7 +557,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                     };
                     self.returned(value)?;
                 }
-                Enter(table, width) => self.install(table, width, false),
+                Enter(table, width) => self.install(table, width, 0),
                 Label(dst) => {
                     let Some(Mark::Handler { installation, .. }) = self.marks.last() else {
                         return Err(Invalid);

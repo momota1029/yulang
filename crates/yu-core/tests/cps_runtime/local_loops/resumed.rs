@@ -100,3 +100,18 @@ fn native_rebinds_a_replacement_range_at_the_next_index() {
         assert_eq!(r.local_native_steps, 2 + 2 * 33000);
     }
 }
+
+#[test]
+fn adjacent_requests_each_keep_their_own_retry_budget() {
+    let r = shots(
+        r#"    my $n = 0
+    for i in 1..20:
+        &n += i
+        if i == 3: &n += ask::get ()
+        if i == 4: &n += ask::get ()
+    [$n]"#,
+        "[230, 240, 240, 250]\n",
+    );
+    assert_eq!(r.resumed_steps, 4 * 16);
+    assert_eq!(r.local_steps, 2 + r.resumed_steps);
+}

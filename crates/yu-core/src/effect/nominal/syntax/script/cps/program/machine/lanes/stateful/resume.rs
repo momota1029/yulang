@@ -2,6 +2,11 @@
 //! There is no per-Step probe, and no machine-global pending continuation.
 use super::*;
 
+// Cross short bursts without rebinding on every item of a dense stream.
+// A successful batch renews the budget independently in each branch.
+pub(super) const RETRIES: u8 = 8;
+const MIN_SUFFIX: usize = 8;
+
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn finish_local(
         &mut self,
@@ -9,6 +14,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         position: u32,
         exit: usize,
         (done, inner): (usize, usize),
+        retries: u8,
     ) {
         if TRACE {
             let calls = window.slots[PRIMITIVES as usize] as usize;
@@ -30,22 +36,22 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         self.regs[self.base + position as usize] = V::Small((window.offset + done) as i64);
 
         // Fuse exactly Step; Enter for the first uncommitted item. It is
-        // still in the checked window. Leave short tails to dispatch, and
-        // stop probing when a retry made no progress (e.g. a dense send).
+        // still in the checked window. Leave short tails to dispatch.
+        let retries = if done != 0 { RETRIES } else { retries };
         if !TRACE
             && !self.debugging
-            && window.len - done > 8
-            && (window.offset == 0 || done != 0)
+            && window.len - done > MIN_SUFFIX
+            && retries != 0
             && let Instr::Enter(table, width) = self.p.code[self.pc + 1]
             && position.checked_add(2) == Some(width)
         {
             self.write(position + 1, V::Small(window.first + done as i64));
-            self.install(table, width, true);
+            self.install(table, width, retries);
             self.pc += 2;
         }
     }
 
-    pub(in super::super::super) fn resume_local(&mut self) {
+    pub(in super::super::super) fn resume_local(&mut self, retries: u8) {
         // A packet can move to a different frame or run more than once.
         // Recognize the actual back edge and bind only the current values.
         let [
@@ -97,7 +103,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             .and_then(|r| self.run_local(r, &mut window));
         self.lanes = Some(engine);
         if let Some(progress) = result {
-            self.finish_local(&window, pos, exit, progress);
+            self.finish_local(&window, pos, exit, progress, retries);
         }
     }
 }

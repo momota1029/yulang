@@ -531,7 +531,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return Ok(());
         }
         if let Some((table, k, x, guard)) = immediate {
-            self.install(table, k.skip as u32, false);
+            self.install(table, k.skip as u32, 0);
             if let Some(t) = guard {
                 self.push(Mark::Cross(t, 1, 1));
             }
