@@ -318,3 +318,25 @@ say: xs"#
         compare(&src, 0);
     }
 }
+
+#[test]
+fn indexed_pairs_only_replace_their_own_unpack_window() {
+    let src = r#"my xs = (0..<17).map: \i -> (i, i+1)
+my step s i =
+    my (k,v) = xs[std::int::mod (i*421) 17]
+    s+k+v
+say: (0..<48).fold 0 step
+say: xs[7]"#;
+    let lib = Prelude::standard().unwrap();
+    let (_, p) = lib.compile_cps_at(src.into(), None).unwrap();
+    let mut t = Report::default();
+    let output = execute::<false>(&p.0, 65536, &mut t, None).unwrap();
+    assert_eq!(output, p.observe(65536).unwrap().0);
+    assert_eq!(t.pair_reads, 48, "{:?}", p.0.code);
+
+    for index in ["-1", "17"] {
+        let src = src.replace("std::int::mod (i*421) 17", index);
+        let (_, p) = lib.compile_cps_at(src.into(), None).unwrap();
+        assert_eq!(p.run(65536).unwrap_err(), p.observe(65536).unwrap_err());
+    }
+}

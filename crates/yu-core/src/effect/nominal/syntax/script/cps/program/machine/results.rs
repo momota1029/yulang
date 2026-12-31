@@ -57,6 +57,18 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         Ok(())
     }
 
+    // Only a private Unpack can replace the indexed tuple with its fields.
+    // Read both operands before changing the window. Leave other index
+    // types and bounds errors to the ordinary instruction.
+    pub(super) fn indexed_pair(&self, list: Src, index: Src) -> Option<[i64; 2]> {
+        let list = self.read(list).ok()?;
+        let rows = list.integer_pairs()?;
+        let V::Small(i) = self.read(index).ok()? else {
+            return None;
+        };
+        rows.get(usize::try_from(i).ok()?).copied()
+    }
+
     pub(super) fn receives(&self, pc: usize, dst: u32, n: u32) -> bool {
         matches!(self.p.code.get(pc), Some(&Instr::Unpack(start, Src::Local(x), count))
             if start == dst && x == dst && count == n)
