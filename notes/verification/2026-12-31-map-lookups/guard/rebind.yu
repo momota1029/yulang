@@ -1,0 +1,12 @@
+use std::data::map::*
+my lt (a:int) (b:int) = a > b
+my table = from_list lt [(0,1),(128,2),(256,3),(384,4),(512,5),(640,6),(768,7),(896,8)]
+my query m =
+    (0..<1024).fold (0,0,1,2): \(n,s,a,b) i ->
+        case get m ((std::int::mod i 9)*128):
+            just v -> (n+1,s+v,b,a+v)
+            nil -> (n,s,a,b)
+my changed = insert (insert table 1024 11) 0 13
+say: query table
+say: query changed
+say: query table

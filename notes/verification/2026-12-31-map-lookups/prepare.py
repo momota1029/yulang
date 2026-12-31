@@ -7,6 +7,16 @@ HERE = Path(__file__).resolve().parent
 PROBE = (HERE.parent / "2026-12-30-map-and-text/samples/probe.yu").read_text()
 
 
+def feedback(table, count, modulus):
+    hits = total = 0
+    for i in range(count):
+        key = (total + i) % modulus
+        if key in table:
+            hits += 1
+            total += table[key]
+    return hits, total
+
+
 def prepare(folder, size, modulus, count):
     folder.mkdir(parents=True, exist_ok=True)
 
@@ -46,6 +56,17 @@ def prepare(folder, size, modulus, count):
             nil -> (hits, total)
 say: query original 421
 """, answer)
+
+    # Keep the number of queries fixed while changing reuse and key spacing.
+    sparse = (probe.replace(f"std::int::mod (i*233) {size}",
+                            f"((std::int::mod (i*233) {size})*65537-100000)")
+              .replace(key, f"({key}*65537-100000)"))
+    write("sparse", sparse, answer)
+    write("distinct", probe.replace(key, "i"), summary(table, range(count)))
+    write("repeat", probe.replace(key, "(std::int::mod i 7)"),
+          summary(table, (i % 7 for i in range(count))))
+    write("feedback", probe.replace(key, f"(std::int::mod (total+i) {modulus})"),
+          feedback(table, count, modulus))
 
     # Materialize the keys only. Consume each lookup result inside the fold.
     visit = "my visit " + body.replace(key, "i").replace(indexes, "keys")

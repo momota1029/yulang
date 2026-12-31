@@ -1,0 +1,9 @@
+use std::data::map::*
+my lt (a:int) (b:int) = a < b
+my table = from_list lt [(0,1),(1,2),(2,3),(3,4),(4,5),(5,6),(6,7),(7,8)]
+my step s i =
+    my checked = std::int::div 1 (1023-i)
+    case get table (std::int::mod i 11):
+        just v -> s+v
+        nil -> s
+say: (0..<1024).fold 0 step
